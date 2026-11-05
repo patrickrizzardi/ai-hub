@@ -16,6 +16,12 @@ import { RoleSchema } from './Role';
 import { RuleViewSchema } from './Rule';
 import { RunbookViewSchema } from './Runbook';
 import { SecretViewSchema } from './Secret';
+import { AttachmentViewSchema } from './ServiceAttachment';
+import {
+  ServiceInstanceViewSchema,
+  ServiceSettingsViewSchema,
+  ServicesViewSchema,
+} from './Services';
 import { SessionTreeEntrySchema } from './Session';
 import { WorktreeViewSchema } from './Worktree';
 
@@ -100,6 +106,41 @@ export const RowUpdatedMessageSchema = v.variant('kind', [
   // a session's git worktree the hub created, marked needsAttention, put back to active or removed
   // (Worktree.ts WorktreeView, the row GET /api/v1/worktrees answers with)
   v.object({ type: v.literal('rowUpdated'), kind: v.literal('worktree'), row: WorktreeViewSchema }),
+  // a service instance whose state, failure, leases or idle stop changed (Services.ts
+  // ServiceInstanceView, the row GET /api/v1/service-instances answers with), sent to every
+  // signed-in client: services are the hub's, not a user's
+  v.object({
+    type: v.literal('rowUpdated'),
+    kind: v.literal('serviceInstance'),
+    row: ServiceInstanceViewSchema,
+  }),
+  // one service's settings after a PATCH (ServiceSettingsView), to every signed-in client
+  v.object({
+    type: v.literal('rowUpdated'),
+    kind: v.literal('serviceSettings'),
+    row: ServiceSettingsViewSchema,
+  }),
+  // the hub-wide service settings after a PATCH (ServicesView), to every signed-in client
+  v.object({ type: v.literal('rowUpdated'), kind: v.literal('services'), row: ServicesViewSchema }),
+  // a project's service attachment after it was made or edited, or its instance, sessions or last
+  // use changed (ServiceAttachment.ts AttachmentView), to the project's owner
+  v.object({
+    type: v.literal('rowUpdated'),
+    kind: v.literal('serviceAttachment'),
+    row: AttachmentViewSchema,
+  }),
+  // an attachment removed (its databases and user dropped): the ids for the client to drop
+  v.object({
+    type: v.literal('rowUpdated'),
+    kind: v.literal('serviceAttachmentRemoved'),
+    row: v.object({ id: v.number(), projectId: v.number() }),
+  }),
+  // an instance removed with the last attachment of its per-project service, to every client
+  v.object({
+    type: v.literal('rowUpdated'),
+    kind: v.literal('serviceInstanceRemoved'),
+    row: v.object({ id: v.number() }),
+  }),
 ]);
 
 export type RowUpdatedMessage = v.InferOutput<typeof RowUpdatedMessageSchema>;

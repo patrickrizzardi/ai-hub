@@ -7,26 +7,31 @@ import type {
   GitMergeMethod,
 } from '../../../shared/validation/LibraryChange';
 import { liveWorktreeStatuses } from '../../../shared/validation/Worktree';
+import { shortSha as short } from '../git/git';
 import { repoGit } from '../git/repoGit';
 import { GithubError, githubApi } from '../github/client';
 import { LibraryError } from '../library/errors';
 import { shownText, WorktreeError } from './errors';
 import { branchPath, isProtectedBranch, readPull, repoInfo } from './github';
 import type { PullSummary } from './github';
-import { assessLoss, markAttention, removeWorktree } from './lifecycle';
+import { assessLoss, HUB_IDENTITY, markAttention, removeWorktree } from './lifecycle';
 import { withProjectLock } from './lock';
 import { repoPath } from './paths';
-import { gitProjectOf, gitTokenOf } from './project';
-import type { GitProject } from './project';
+import { gitProjectOf, gitTokenOf, repoProjectOf } from './project';
+import type { GitProject, RepoProject } from './project';
 import { pullOfWorktree } from './pull';
+import { refreshShared } from './shared';
 import { runningTurn } from '../sessions/turns';
 import { publishWorktree } from './store';
 
 /*
  * The git actions that wait for the owner before they run (shared/validation/LibraryChange.ts
  * GitChangeFieldsSchema): pushing a worktree's branch, opening its pull request, merging it (with
- * the branch on GitHub deleted after, when asked), opening an issue, and removing a worktree that
- * holds uncommitted or unpushed work. Each is described here as a request (requestFields), and run
+ * the branch on GitHub deleted after, when asked), opening an issue, removing a worktree that
+ * holds uncommitted or unpushed work, and, in a project with no GitHub repository, merging a
+ * worktree's branch into the default branch of the hub's own repository (localMerge, git_merge),
+ * after which the project's shared folder is moved to the new tip (shared.ts). The GitHub actions
+ * refuse a project with no GitHub repository, and the local merge one on GitHub. Each is described here as a request (requestFields), and run
  * here (runGitAction): by the tool at once when the project's switch is 'auto', or by the owner's
  * approval of the Inbox request (library/changes.ts, through gitChangeSpec in changeKinds.ts).
  *
@@ -56,8 +61,6 @@ export interface GitActionDone {
   targetId: number;
   text: string;
 }
-
-const short = (sha: string | null): string => (sha === null ? 'none' : sha.slice(0, 12));
 
 const LIVE: ReadonlyArray<string> = liveWorktreeStatuses;
 
@@ -340,9 +343,22 @@ const prMerge = async (userId: number, fields: GitChangeFields): Promise<GitActi
  * 'auto' switch) keeps it until the run ends, when the reconcile pass removes it as merged. One
  * holding other work is kept and marked for the owner.
  */
-const cleanUpMerged = async (row: Worktree, pullHead: string): Promise<string> => {
+// What a merge landed in, in the clean-up's words: the pull request, or the default branch of a
+// project with no GitHub repository.
+interface Landed {
+  into: string;
+  what: string;
+}
+
+const PULL: Landed = { into: 'the pull request', what: 'Its pull request was merged' };
+
+const cleanUpMerged = async (
+  row: Worktree,
+  pullHead: string,
+  { into, what }: Landed = PULL,
+): Promise<string> => {
   if (row.sessionId !== null && runningTurn(row.sessionId) !== undefined) {
-    return 'Your worktree stays until this run ends; then the hub removes it, if everything in it is in the pull request.';
+    return `Your worktree stays until this run ends; then the hub removes it, if everything in it is in ${into}.`;
   }
   try {
     await removeWorktree(row, 'merged', { safe: [pullHead], notWhileRunning: true });
@@ -351,7 +367,7 @@ const cleanUpMerged = async (row: Worktree, pullHead: string): Promise<string> =
     if (!(error instanceof WorktreeError)) throw error;
     const { lost } = await assessLoss(row, [pullHead]);
     if (lost === null) return `Your worktree was kept: ${error.message}`;
-    await markAttention(row, `Its pull request was merged, but it still holds ${lost}.`);
+    await markAttention(row, `${what}, but it still holds ${lost}.`);
     return `Your worktree was kept because it holds ${lost}; it is marked as needing the owner's attention.`;
   }
 };
@@ -441,6 +457,67 @@ const worktreeRemove = async (userId: number, fields: GitChangeFields): Promise<
   };
 };
 
+/*
+ * Merges the worktree's branch, at the commit that was asked for, into the default branch of the
+ * hub's repository (a project with no GitHub repository): a fast-forward when the default branch
+ * has nothing the branch lacks, else a merge commit by the hub; with conflicts nothing changes and
+ * the agent is told to bring the default branch in with git_sync first. Then, as after a pull
+ * request's merge, the worktree goes when nothing in it is lost and its session has no run going.
+ * A retry after a merge that landed finds the branch already in and carries on to the clean-up.
+ */
+const localMerge = async (userId: number, fields: GitChangeFields): Promise<GitActionDone> => {
+  const row = await rowOf(userId, fields);
+  const project = await repoProjectOf(userId, row.projectId);
+  if (project.github !== null) {
+    throw new WorktreeError(
+      `The project ${project.name} is on GitHub: its work lands through a pull request (pr_create, then pr_merge), not git_merge.`,
+    );
+  }
+  const target = fields.base ?? row.baseBranch;
+  if (row.removedAt !== null) {
+    if (row.mergedAt === null) throw new WorktreeError(GONE);
+    return {
+      targetId: row.id,
+      text: `${row.branch} is merged into ${target} and its worktree removed.`,
+    };
+  }
+  if (row.removalReason !== null) throw new WorktreeError(GONE);
+  const repoDir = repoPath(project.id);
+  const merged = await withProjectLock(project.id, async () => {
+    const head = await headStill(row, fields.commit);
+    const current = await repoGit.localDefault(repoDir);
+    if (current !== target) {
+      throw new WorktreeError(
+        `The project's default branch is now ${current ?? 'unset'}, not ${target} as asked; nothing was merged. Ask again.`,
+      );
+    }
+    const result = await repoGit.mergeInto(repoDir, {
+      branch: target,
+      from: head,
+      by: HUB_IDENTITY,
+      message: `Merge ${row.branch} into ${target}`,
+    });
+    if (result.state === 'conflicts') {
+      const paths = result.paths.join(', ');
+      throw new WorktreeError(
+        `${row.branch} conflicts with ${target} in ${result.paths.length} ${result.paths.length === 1 ? 'file' : 'files'} (${paths}); nothing was merged. Run git_sync to bring ${target} into your branch, resolve the conflicts there and git_commit them, then ask again.`,
+        paths,
+      );
+    }
+    await row.update({ mergedAt: row.mergedAt ?? new Date() });
+    await refreshShared(project);
+    return { ...result, head };
+  });
+  publishWorktree(row);
+  const how = {
+    upToDate: `${target} already had everything on ${row.branch} up to ${short(merged.head)}`,
+    fastForward: `Fast-forwarded ${target} to ${short(merged.head)} from ${row.branch}`,
+    merged: `Merged ${row.branch} (up to ${short(merged.head)}) into ${target}`,
+  }[merged.state];
+  const landed = { into: target, what: `Its branch was merged into ${target}` };
+  return { targetId: row.id, text: `${how}. ${await cleanUpMerged(row, merged.head, landed)}` };
+};
+
 const RUNNERS: Record<
   GitAction,
   (userId: number, fields: GitChangeFields) => Promise<GitActionDone>
@@ -450,6 +527,7 @@ const RUNNERS: Record<
   prMerge,
   issueCreate,
   worktreeRemove,
+  localMerge,
 };
 
 export const runGitAction = async (
@@ -459,11 +537,13 @@ export const runGitAction = async (
 
 // The actions that take a session out of its worktree when they succeed.
 export const leavesWorktree = (fields: GitChangeFields): boolean =>
-  fields.action === 'prMerge' || fields.action === 'worktreeRemove';
+  fields.action === 'prMerge' ||
+  fields.action === 'worktreeRemove' ||
+  fields.action === 'localMerge';
 
 // A request as the Inbox shows it: the whole action, with one line naming it.
 export const requestFields = (
-  project: GitProject,
+  project: Pick<RepoProject, 'id' | 'name'>,
   action: GitAction,
   input: Partial<Omit<GitChangeFields, 'action' | 'project' | 'projectId' | 'name' | 'detail'>> & {
     name: string;
@@ -506,7 +586,7 @@ export const gitChangeSpec = {
     return v.parse(GitChangeFieldsSchema, input);
   },
   owned: async (userId: number, fields: GitChangeFields): Promise<void> => {
-    await gitProjectOf(userId, fields.projectId).catch((error: unknown) => {
+    await repoProjectOf(userId, fields.projectId).catch((error: unknown) => {
       throw refusal(shownText(error) ?? 'No such project');
     });
     if (fields.worktreeId !== null) {

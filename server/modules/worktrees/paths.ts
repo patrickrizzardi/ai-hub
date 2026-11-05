@@ -5,8 +5,9 @@ import { projectsRoot } from '../projects/workspace';
 /*
  * Where sessions' worktrees live on disk. WORKTREES_ROOT (default /worktrees, a volume in
  * compose.yml) is its own place: not the hub's tree, not under HOME (the hub's, whose .claude a
- * sandbox reads), and not under PROJECTS_ROOT, so no project's agent, which has its workspace
- * mounted read-write, can reach a worktree or the repositories behind them.
+ * sandbox reads), and not under PROJECTS_ROOT, so no agent, which sees its project's workspace (or
+ * its own scratch folder) and nothing else under PROJECTS_ROOT, can reach a worktree or the
+ * repositories behind them except its own, mounted for it (claude/confine.ts).
  *
  * A worktree is WORKTREES_ROOT/<uuid>, the uuid minted here; nothing an agent types becomes part of
  * a path. What mounts or deletes a worktree first asks isWorktreePath: the sandbox's mounts

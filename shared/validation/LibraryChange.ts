@@ -150,16 +150,24 @@ export type OrgProposedFields = v.InferOutput<typeof OrgProposedFieldsSchema>;
 /*
  * A git action an agent's tool asked for that waits for the owner (server/modules/worktrees/
  * gated.ts; migration 71): pushing its branch, opening or merging its pull request, opening an
- * issue, or removing a worktree that holds uncommitted or unpushed work. It is only ever a create
+ * issue, removing a worktree that holds uncommitted or unpushed work, or (localMerge) merging its
+ * branch into the default branch of a project with no GitHub repository, `base` naming that branch. It is only ever a create
  * (libraryChanges_git_create_only): nothing exists until it is approved, and approving runs it.
  * `name` is the action in one line, which is also what a newer request for the same action replaces
  * an older one by; `detail` says what approving does, in words; `content` is the body of the pull
  * request or issue it opens. `commit` is the branch's commit when it was asked for: an approval
  * refuses, leaving it pending, once the branch has moved on. Once approved, the request's targetId
- * is the pull request or issue number it opened or merged, or the worktree's id for a push or a
- * removal.
+ * is the pull request or issue number it opened or merged, or the worktree's id for a push, a
+ * removal or a local merge.
  */
-export const gitActions = ['push', 'prCreate', 'prMerge', 'issueCreate', 'worktreeRemove'] as const;
+export const gitActions = [
+  'push',
+  'prCreate',
+  'prMerge',
+  'issueCreate',
+  'worktreeRemove',
+  'localMerge',
+] as const;
 
 export type GitAction = (typeof gitActions)[number];
 

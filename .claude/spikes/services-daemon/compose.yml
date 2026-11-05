@@ -1,0 +1,81 @@
+# Spike stack for the Services daemon: run with
+#   docker compose -p spike-svc -f .claude/spikes/services-daemon/compose.yml up -d --build
+# from the worktree root. `services-host` is the candidate block; `hub` stands in for the compose
+# `server` service (the real ai-hub image, uid 1000), `outsider` is a plain container on the hub's
+# default network, and `neighbour` is a plain container on the services network.
+# The Dockerfile and seccomp-services.json it built from now live, changed, in services-host/ (the
+# findings file quotes the Dockerfile that ran), so this stack is the record of the run and no
+# longer builds as it stands.
+name: spike-svc
+
+services:
+  services-host:
+    build:
+      context: .
+    image: spike-svc-dind-rootless:local
+    restart: unless-stopped
+    # The daemon's API is the unix socket in this volume, nothing else; the hub mounts the same
+    # volume. No TCP listener, no published host port.
+    volumes:
+      - services_sock:/sock
+      - services_data:/home/rootless/.local/share/docker
+    # Least privilege that starts rootless dockerd on this host (each line was removed in turn and
+    # the daemon failed without it; findings file, exit question 1):
+    #  - seccomp: Docker's default profile refuses unshare(CLONE_NEWUSER), and refuses keyctl, which
+    #    the nested runc needs for each container's session keyring; seccomp-services.json is the
+    #    repo's seccomp.json (the default plus the namespace and mount calls) plus keyctl, add_key
+    #    and request_key
+    #  - apparmor=unconfined: docker-default refuses mount; unconfined lets the host's `rootlesskit`
+    #    profile attach to /usr/bin/rootlesskit (see Dockerfile)
+    #  - systempaths=unconfined: with Docker's masked /proc paths the kernel refuses the nested
+    #    runc a fresh proc mount for each service container
+    #  - /dev/net/tun: slirp4netns gives the daemon's network namespace its uplink
+    security_opt:
+      - seccomp=./seccomp-services.json
+      - apparmor=unconfined
+      - systempaths=unconfined
+      # no-new-privileges cannot be set: newuidmap needs its file capabilities to map the daemon's
+      # user namespace ("newuidmap: Could not set caps")
+    devices:
+      - /dev/net/tun
+    # Rootless dockerd without systemd has no cgroups, so per-container --memory is discarded.
+    # This cap on the whole daemon container is the only enforced memory limit.
+    # memswap_limit equal to mem_limit: no swap on top, so the cap is the cap.
+    mem_limit: 3g
+    memswap_limit: 3g
+    pids_limit: 4096
+    # Stopping this container stops dockerd, which stops every service container with its own
+    # timeout first; Docker's default 10 s would SIGKILL the databases mid-shutdown.
+    stop_grace_period: 60s
+    networks:
+      - services
+
+  hub:
+    image: ai-hub
+    entrypoint: ['sleep', 'infinity']
+    volumes:
+      - services_sock:/services-sock
+    networks:
+      - default
+      - services
+
+  outsider:
+    image: curlimages/curl:8.10.1
+    entrypoint: ['sleep', 'infinity']
+    networks:
+      - default
+
+  neighbour:
+    image: curlimages/curl:8.10.1
+    entrypoint: ['sleep', 'infinity']
+    networks:
+      - services
+
+networks:
+  default: {}
+  # only the hub and the daemon. Not `internal`: the daemon pulls its images through it.
+  services: {}
+
+volumes:
+  services_sock: {}
+  services_data: {}

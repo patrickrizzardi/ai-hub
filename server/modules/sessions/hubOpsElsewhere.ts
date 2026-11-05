@@ -9,6 +9,7 @@ import { libraryWriteOps } from './hubLibraryWrite';
 import { orgOps } from './hubOrg';
 import { planOps } from './hubPlan';
 import { projectOps } from './hubProject';
+import { servicesOps } from './hubServices';
 import { pauseOps } from './pause';
 import { stopOps } from './stop';
 
@@ -31,4 +32,5 @@ export const opsMadeElsewhere = (
   ...planOps(caller),
   ...projectOps(caller),
   ...gitOps(caller, limits, move),
+  ...servicesOps(caller, limits),
 });

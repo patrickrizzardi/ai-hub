@@ -4,7 +4,7 @@ import { newUser } from '../seeds';
 import type { Step } from '../step';
 
 /*
- * Migration 74 (secrets."plain", and the change log's 'made-plain' and 'made-secret' lines), over a
+ * Migration 78 (secrets."plain", and the change log's 'made-plain' and 'made-secret' lines), over a
  * user with a GitHub token, a project variable and a change-log line from before it. High tier
  * (secrets, data integrity, a migration): the check is what keeps a token out of the plain set,
  * and so in the scrubbing set, whatever the application does.

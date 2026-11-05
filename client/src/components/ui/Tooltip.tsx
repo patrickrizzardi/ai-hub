@@ -14,14 +14,22 @@ interface TooltipProps {
   /** One focusable element; it becomes the trigger and keeps its own role and name. */
   readonly children: ReactElement;
   readonly side?: 'top' | 'right' | 'bottom' | 'left';
+  /** Where the tip sits along its side of the trigger: centred, or flush with its start or end. */
+  readonly align?: 'start' | 'center' | 'end';
 }
 
-export const Tooltip = ({ content, children, side = 'top' }: TooltipProps): ReactElement => (
+export const Tooltip = ({
+  content,
+  children,
+  side = 'top',
+  align = 'center',
+}: TooltipProps): ReactElement => (
   <RadixTooltip.Root>
     <RadixTooltip.Trigger asChild>{children}</RadixTooltip.Trigger>
     <RadixTooltip.Portal>
       <RadixTooltip.Content
         side={side}
+        align={align}
         sideOffset={6}
         className="z-[1000] max-w-[300px] rounded-control bg-tip px-2.5 py-2 text-label leading-[1.45] font-normal text-fg ring-1 ring-line"
       >

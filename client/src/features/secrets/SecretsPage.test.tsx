@@ -44,7 +44,8 @@ const rowOf = (text: string): HTMLElement => {
   return row;
 };
 
-// Bug: a new secret goes out with a variable that is not the one shown (or with none), the page
+// Bug: a new secret goes out with a variable that is not the one shown (or with none), or into
+// another project because the dialog opened on its Project select and the typed name picked one, the page
 // re-reads the list instead of swapping the answer in, a saved value shows anywhere on the page, is
 // still in the box when the dialog opens again, or stays in the page's mutation cache after the
 // dialog closes, or a secret due within 30 days is not flagged on its row and in the count line. Tier: Medium (the Secrets page's
@@ -74,12 +75,13 @@ test('a secret is added and replaced without its value coming back, and a near e
   await user.click(screen.getByRole('button', { name: 'Add a secret to Storefront' }));
   const add = await screen.findByRole('dialog', { name: 'Add a project secret' });
   expect(within(add).getByText('Filled in because you opened this from Storefront.')).toBeDefined();
-  fireEvent.change(within(add).getByLabelText('Friendly name'), {
-    target: { value: 'Stripe test key' },
-  });
-  expect(within(add).getByLabelText<HTMLInputElement>('Environment variable').value).toBe(
-    'STRIPE_TEST_KEY',
-  );
+  // the dialog opens on Friendly name, past the Project select: a letter typed into a Radix select
+  // picks the project it starts ('a' is ai-hub), so typing a name would move the secret
+  await user.keyboard('API test key');
+  expect([
+    within(add).getByRole('combobox', { name: 'Project' }).textContent,
+    within(add).getByLabelText<HTMLInputElement>('Environment variable').value,
+  ]).toEqual(['Storefront', 'API_TEST_KEY']);
   fireEvent.change(within(add).getByLabelText('Value'), { target: { value: 'sk_test_first' } });
   await user.click(within(add).getByRole('button', { name: 'Save secret' }));
 
@@ -88,14 +90,14 @@ test('a secret is added and replaced without its value coming back, and a near e
     {
       kind: 'project',
       projectId: 2,
-      envName: 'STRIPE_TEST_KEY',
-      name: 'Stripe test key',
+      envName: 'API_TEST_KEY',
+      name: 'API test key',
       value: 'sk_test_first',
       expiresAt: null,
       plain: false,
     },
   ]);
-  expect(within(rowOf('STRIPE_TEST_KEY')).getByText('Stripe test key')).toBeDefined();
+  expect(within(rowOf('API_TEST_KEY')).getByText('API test key')).toBeDefined();
   expect(server.sent('GET', '/secrets')).toHaveLength(1);
   // the dialog that saved it is gone; the next one opens empty
   await user.click(screen.getByRole('button', { name: 'Add a secret to Storefront' }));

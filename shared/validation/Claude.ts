@@ -42,10 +42,14 @@ export const claudeTools = [
  * server/modules/board/), and plan through the guided planning questions (plan_start, plan_answer,
  * plan_defer, plan_revisit, plan_abandon, plan_status; server/modules/planning/), and work in git and on GitHub
  * from a worktree of their own, with every commit, push, pull request, issue and CI read done by the
- * hub with the owner's GitHub token (worktree_create, worktree_status, worktree_remove, git_status,
- * git_diff, git_log, git_commit, git_push, git_sync, pr_create, pr_read, pr_comment, pr_update,
+ * hub with the owner's GitHub token, and in a project with no GitHub repository a merge into its
+ * default branch in the hub's own repository (worktree_create, worktree_status, worktree_remove,
+ * git_status, git_diff, git_log, git_commit, git_push, git_sync, git_merge, pr_create, pr_read,
+ * pr_comment, pr_update,
  * pr_merge, issue_read, issue_list, issue_comment, issue_create, pr_checks, ci_logs,
- * wait_for_checks, ci_rerun_failed; server/modules/worktrees/). Each
+ * wait_for_checks, ci_rerun_failed; server/modules/worktrees/), and see and start the databases and
+ * caches their project attaches (services_status, services_start; server/modules/services/
+ * projectTools.ts). Each
  * is granted one of two ways (server/modules/org/reach.ts grantedHubTools): the ones in
  * attachedHubTools by naming them in the agent's own tool list, and every other one by the agent's
  * org chart lines alone, where a name in the tool list grants nothing. The agent's board settings
@@ -69,6 +73,7 @@ export const hubTools = [
   'mcp__hub__git_commit',
   'mcp__hub__git_diff',
   'mcp__hub__git_log',
+  'mcp__hub__git_merge',
   'mcp__hub__git_push',
   'mcp__hub__git_status',
   'mcp__hub__git_sync',
@@ -102,6 +107,8 @@ export const hubTools = [
   'mcp__hub__record_lesson',
   'mcp__hub__resume_agent',
   'mcp__hub__review_lesson',
+  'mcp__hub__services_start',
+  'mcp__hub__services_status',
   'mcp__hub__stop_agent',
   'mcp__hub__unwatch',
   'mcp__hub__update_task',
@@ -144,6 +151,7 @@ export const attachedHubTools = [
   'mcp__hub__git_commit',
   'mcp__hub__git_diff',
   'mcp__hub__git_log',
+  'mcp__hub__git_merge',
   'mcp__hub__git_push',
   'mcp__hub__git_status',
   'mcp__hub__git_sync',
@@ -174,6 +182,8 @@ export const attachedHubTools = [
   'mcp__hub__read_tools',
   'mcp__hub__record_lesson',
   'mcp__hub__review_lesson',
+  'mcp__hub__services_start',
+  'mcp__hub__services_status',
   'mcp__hub__unwatch',
   'mcp__hub__update_task',
   'mcp__hub__view_org',

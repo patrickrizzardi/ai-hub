@@ -12,7 +12,9 @@ import type { RunErrorKind } from '../../../shared/validation/Run';
  * built only from this file's own wording plus numbers and names taken from a closed shape (an HTTP
  * status, an exit code, a signal name, the SDK's terminal reason); no text of the error is ever
  * copied into it, and it is cut to DETAIL_MAX_LENGTH characters. The real error is logged where the
- * run catches it (execute.ts), never stored.
+ * run catches it (execute.ts), never stored. The one detail that is longer is a `service` failure's
+ * (SERVICE_DETAIL_MAX_LENGTH): the hub writes it from a start that failed, with the container's last
+ * log lines, scrubbed, which are what says why (claude/turnAccess.ts turnServices).
  *
  * A thrown error is read by its structure only: a TurnError's kind, the `errorClass` the SDK stamps
  * on the errors it throws (process_exited_nonzero with an `exitCode`, process_killed_by_signal with a
@@ -28,6 +30,7 @@ export interface RunFailure {
 }
 
 export const DETAIL_MAX_LENGTH = 200;
+export const SERVICE_DETAIL_MAX_LENGTH = 1000;
 
 // What the hub shows for an error it can say nothing about; the wording the owner saw before kinds.
 export const UNKNOWN_FAILURE: RunFailure = { kind: 'unknown', detail: 'The run failed' };
@@ -101,12 +104,13 @@ const REASON_KINDS: Readonly<Record<string, ResultKind>> = {
 // The startup failures that are the account's credentials; every other startup failure is unknown.
 const STARTUP_AUTH = new Set(['gateway_signin_required', 'gateway_access_denied']);
 
-const bounded = (text: string): string => {
+const bounded = (text: string, max = DETAIL_MAX_LENGTH): string => {
   const characters = Array.from(text);
-  return characters.length <= DETAIL_MAX_LENGTH
-    ? text
-    : `${characters.slice(0, DETAIL_MAX_LENGTH - 1).join('')}…`;
+  return characters.length <= max ? text : `${characters.slice(0, max - 1).join('')}…`;
 };
+
+const maxFor = (kind: RunErrorKind): number =>
+  kind === 'service' ? SERVICE_DETAIL_MAX_LENGTH : DETAIL_MAX_LENGTH;
 
 // A name from a closed set the SDK defines (a terminal reason, a subtype), or null for anything
 // that does not look like one, so a made-up value cannot carry text into a detail.
@@ -140,7 +144,9 @@ const classifyStatus = (status: number | null): RunFailure | null => {
 };
 
 const classifyThrown = (error: unknown): RunFailure => {
-  if (error instanceof TurnError) return { kind: error.kind, detail: bounded(error.message) };
+  if (error instanceof TurnError) {
+    return { kind: error.kind, detail: bounded(error.message, maxFor(error.kind)) };
+  }
   if (typeof error !== 'object' || error === null) return UNKNOWN_FAILURE;
   const errorClass = field(error, 'errorClass');
   if (errorClass === 'process_exited_nonzero') {
@@ -204,5 +210,5 @@ export const classifyRunError = (
 ): RunFailure => {
   const failure =
     'result' in source ? classifyResult(source.result) : classifyThrown(source.thrown);
-  return { kind: failure.kind, detail: bounded(failure.detail) };
+  return { kind: failure.kind, detail: bounded(failure.detail, maxFor(failure.kind)) };
 };

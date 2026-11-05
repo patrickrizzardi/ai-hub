@@ -376,6 +376,8 @@ const register = (
     (result) => {
       settle();
       if (!stopped.has(turn)) {
+        // a turn stopped before its spawn is always cancelled: its first message goes with it
+        if (result.unopened !== undefined) takeSender(result.unopened.id);
         for (const message of result.undelivered) {
           const sender = takeSender(message.id);
           if (!result.cancelled) {
@@ -422,6 +424,9 @@ export interface StoppedTurn {
   cancelled: boolean;
   // the send() messages it never delivered, in the order they were sent
   undelivered: TurnResult['undelivered'];
+  // its first message, when the stop came before its agent was spawned (claude/stopBeforeSpawn.ts):
+  // the model never saw the turn, so nothing of it was cut short
+  unopened: TurnResult['unopened'];
 }
 
 /*
@@ -437,8 +442,8 @@ export const stopTurn = (sessionId: string): Promise<StoppedTurn> | null => {
   stopped.add(turn);
   turn.cancel();
   return turn.done.then(
-    ({ cancelled, undelivered }) => ({ cancelled, undelivered }),
-    () => ({ cancelled: false, undelivered: [] }),
+    ({ cancelled, undelivered, unopened }) => ({ cancelled, undelivered, unopened }),
+    () => ({ cancelled: false, undelivered: [], unopened: undefined }),
   );
 };
 

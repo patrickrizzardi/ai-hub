@@ -47,6 +47,7 @@ const GIT_WRITE_TOOLS: ReadonlyArray<AttachedTool> = [
   'mcp__hub__git_commit',
   'mcp__hub__git_push',
   'mcp__hub__git_sync',
+  'mcp__hub__git_merge',
   'mcp__hub__pr_create',
   'mcp__hub__pr_comment',
   'mcp__hub__pr_update',
@@ -65,6 +66,7 @@ const BOARD_HELD_TOOLS: ReadonlyArray<AttachedTool> = [
 
 const refusedBy = (tool: AttachedTool): string => {
   if (tool === 'mcp__hub__change_project') return 'moves nothing';
+  if (tool === 'mcp__hub__services_start') return 'starts nothing';
   if (WRITE_TOOLS.includes(tool)) return 'submits nothing';
   return BOARD_WRITE_TOOLS.includes(tool) || GIT_WRITE_TOOLS.includes(tool)
     ? 'changes nothing'

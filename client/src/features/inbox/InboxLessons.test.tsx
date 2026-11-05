@@ -17,7 +17,10 @@ test('the owner reads an approved lesson and dismisses it with a reason, and a p
   render(<InboxHarness transport={server.transport} />);
 
   const waiting = await screen.findByRole('listbox', { name: 'Waiting on you' });
-  const row = within(waiting).getByRole('option', { name: /executor.*Tests over the 1 s limit/ });
+  // the row names its agent once the library has loaded, which can land after the list does
+  const row = await within(waiting).findByRole('option', {
+    name: /executor.*Tests over the 1 s limit/,
+  });
   expect(
     within(row).getByText('planning question · Ask: is a slow test fixed by less setup?'),
   ).toBeDefined();

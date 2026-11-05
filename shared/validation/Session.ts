@@ -24,8 +24,9 @@ export type LibraryItem = v.InferOutput<typeof LibraryItemSchema>;
  * Glob in a project mounted read-only (a no-project asker's consultant gets its own empty
  * scratch folder, mounted the same way), and has no hub tools (server/modules/claude/modeHook.ts).
  * brief: a delegate dispatched along a delegate line whose back brief switch is on, writing its
- * back brief: only Read, Grep and Glob run (the same hook; its project stays writable and its hub
- * tools are served but refused) until its dispatcher approves, which turns it to work.
+ * back brief: only Read, Grep and Glob run (the same hook; its worktree or scratch folder stays
+ * writable, its project's shared folder is read-only as every session's is, and its hub tools are
+ * served but refused) until its dispatcher approves, which turns it to work.
  * Set when the session starts and kept on every later run; the approval is the one change.
  */
 export const sessionModes = ['work', 'consult', 'brief'] as const;

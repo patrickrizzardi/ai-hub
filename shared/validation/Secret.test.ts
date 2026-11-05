@@ -60,8 +60,11 @@ describe('EnvNameSchema', () => {
   // Bug caught: a project secret that overrides what the sandbox or the CLI depends on (HOME,
   // PATH, CLAUDE_CONFIG_DIR, LD_PRELOAD, and the C runtime's loader and locale variables that bwrap
   // reads outside the sandbox), sends the CLI's requests and its token elsewhere
-  // (ANTHROPIC_BASE_URL, a proxy, a CA bundle), or shadows the hub's own configuration; a name a
-  // shell cannot export; or a fine name refused.
+  // (ANTHROPIC_BASE_URL, a proxy, a CA bundle, a telemetry, transcript or sign-in endpoint); a name
+  // a shell cannot export; or a fine name
+  // refused, the hub's own configuration names among them, which the sandbox never sees and a
+  // project's services use (High tier: the sandbox's integrity; each name that stays and each that
+  // went is a row).
   test.each([
     ['STRIPE_TEST_KEY', true],
     ['_PRIVATE', true],
@@ -78,16 +81,21 @@ describe('EnvNameSchema', () => {
     ['TMPDIR', false],
     ['IFS', false],
     ['HTTPS_PROXY', false],
+    ['HTTP_PROXY', false],
+    ['ALL_PROXY', false],
+    ['NO_PROXY', false],
     ['SSL_CERT_FILE', false],
-    ['SECRETS_ENCRYPTION_KEY', false],
-    ['POSTGRES_PASSWORD', false],
-    ['DRAGONFLY_URL', false],
-    ['AUTH_STUB_USER_ID', false],
-    ['GITHUB_TOKEN', false],
+    ['SSL_CERT_DIR', false],
+    ['PWD', false],
+    ['OLDPWD', false],
+    ['SHELL', false],
+    ['USER', false],
+    ['LOGNAME', false],
+    ['LANG', false],
+    ['TERM', false],
     ['CLAUDE_CONFIG_DIR', false],
     ['CLAUDE_CODE_OAUTH_TOKEN', false],
     ['ANTHROPIC_BASE_URL', false],
-    ['HUB_STALL_SECONDS', false],
     ['LD_PRELOAD', false],
     ['BUN_CONFIG', false],
     ['NODE_OPTIONS', false],
@@ -96,9 +104,37 @@ describe('EnvNameSchema', () => {
     ['GLIBC_TUNABLES', false],
     ['LOCPATH', false],
     ['MALLOC_ARENA_MAX', false],
+    ['OTEL_EXPORTER_OTLP_ENDPOINT', false],
+    ['CCR_ENDPOINT', false],
+    ['SESSION_INGRESS_URL', false],
+    ['BETA_TRACING_ENDPOINT', false],
+    ['ENABLE_BETA_TRACING_DETAILED', false],
+    ['USE_STAGING_OAUTH', false],
     ['PATHS', true],
     ['MY_CLAUDE_KEY', true],
     ['POSTGRES_URL', true],
+    // the hub's own configuration: the agent's environment never holds the hub's, so these protect
+    // nothing in the sandbox, and a project's own services use the same keys
+    ['SECRETS_ENCRYPTION_KEY', true],
+    ['POSTGRES_PASSWORD', true],
+    ['POSTGRES_HOST', true],
+    ['POSTGRES_PORT', true],
+    ['POSTGRES_USER', true],
+    ['POSTGRES_DB', true],
+    ['DB_POOL_MAX', true],
+    ['DB_POOL_MIN', true],
+    ['DRAGONFLY_PASSWORD', true],
+    ['DRAGONFLY_URL', true],
+    ['AUTH_STUB_USER_ID', true],
+    ['GITHUB_TOKEN', true],
+    ['WS_ALLOWED_ORIGINS', true],
+    ['RELEVANCE_PICKER', true],
+    ['RATE_LIMIT_MAX', true],
+    ['PROJECTS_ROOT', true],
+    ['HUB_STALL_SECONDS', true],
+    ['DATABASE_URL', true],
+    ['DB_PASSWORD', true],
+    ['REDIS_URL', true],
   ])('%s: accepted %p', (name, accepted) => {
     expect(v.safeParse(EnvNameSchema, name).success).toBe(accepted);
   });

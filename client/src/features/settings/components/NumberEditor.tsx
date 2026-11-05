@@ -114,7 +114,9 @@ export const NumberEditor = ({
                   aria-invalid={refused}
                   inputMode="numeric"
                   value={draft.draft}
-                  disabled={draft.off || editor.busy}
+                  disabled={draft.off}
+                  readOnly={editor.busy}
+                  aria-disabled={editor.busy}
                   className={`${mono} py-2! leading-[1.4]! ring-acc-edge! aria-invalid:ring-crit! max-sm:h-11 max-sm:py-0! max-sm:text-[16px]!`}
                   onChange={(event) => {
                     editor.change({ ...draft, draft: event.target.value });

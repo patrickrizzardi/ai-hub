@@ -36,6 +36,9 @@ export const ProjectSchema = v.object({
   // (.claude/plans/parked.md, "The project's git approval switch and the needsAttention worktrees
   // have no UI")
   gitApproval: v.optional(v.picklist(projectGitApprovals)),
+  // whether the workspace is the hub's read-only checkout of the project's hub repository
+  // (migration 74; server/modules/worktrees/shared.ts); optional for the same reason
+  hubCheckout: v.optional(v.boolean()),
   createdAt: v.date(),
   updatedAt: v.date(),
 });
@@ -52,6 +55,7 @@ export type ProjectCreationAttributes = Optional<
   | 'status'
   | 'failure'
   | 'gitApproval'
+  | 'hubCheckout'
   | 'createdAt'
   | 'updatedAt'
 >;

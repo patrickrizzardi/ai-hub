@@ -13,6 +13,11 @@ interface FieldProps {
   readonly labelTip?: string;
   /** A field that may be left empty: a faint "optional" follows the label. */
   readonly optional?: boolean;
+  /**
+   * The field holds several controls (a list of inputs, a radio group, a table), so no one of them
+   * is the label's: the label names a group around them instead of pointing at a control.
+   */
+  readonly group?: boolean;
 }
 
 /** A label above one control; the mockup's `.fld`. Labels are sentence case. */
@@ -22,14 +27,27 @@ export const Field = ({
   aside,
   labelTip,
   optional = false,
+  group = false,
 }: FieldProps): ReactElement => {
   const controlId = useId();
+  const labelId = useId();
   const text = (
     <>
       {label}
       {optional ? <span className="ml-1 font-normal text-faint">optional</span> : null}
     </>
   );
+  if (group) {
+    return (
+      <div role="group" aria-labelledby={labelId} className="grid content-start gap-[7px]">
+        <div className="flex items-center gap-2.5 text-label font-medium text-dim">
+          <span id={labelId}>{text}</span>
+          {aside === undefined ? null : <span className="ml-auto">{aside}</span>}
+        </div>
+        {children(controlId)}
+      </div>
+    );
+  }
   return (
     <div className="grid content-start gap-[7px]">
       <div className="flex items-center gap-2.5 text-label font-medium text-dim">

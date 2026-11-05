@@ -2,6 +2,8 @@ import type { Transaction } from 'sequelize';
 import * as v from 'valibot';
 import { sequelize } from '../../database/models';
 import Secret from '../../database/models/Secret';
+import ServiceEnvEntry from '../../database/models/ServiceEnvEntry';
+import { lockProjectEnv } from './projectEnvNames';
 import {
   EnvNameSchema,
   ExpiresAtSchema,
@@ -55,6 +57,8 @@ type Judged =
 
 interface Seen {
   byEnv: Map<string, Secret>;
+  // the project's variables that come from a service attachment, which no typed secret may take
+  serviceNames: Set<string>;
   names: Set<string>;
   envNames: Set<string>;
 }
@@ -106,6 +110,12 @@ const judge = (item: Item, seen: Seen): Judged => {
     return { reject: 'Listed more than once; only the first was used' };
   }
   seen.envNames.add(envName.output);
+  if (seen.serviceNames.has(envName.output)) {
+    return {
+      reject:
+        "A service attachment's variable has this name; rename it on the project's Credentials tab, or pick another name",
+    };
+  }
   const value = v.safeParse(SecretValueSchema, item.value);
   if (!value.success) return { reject: `Value: ${firstIssue(value.issues)}` };
   const plain = v.safeParse(v.optional(PlainSchema), item.plain);
@@ -162,6 +172,12 @@ export const importSecrets = async (
   return guarded(async () =>
     sequelize.transaction(async (transaction) => {
       await findOwnProject(userId, projectId, transaction);
+      await lockProjectEnv(transaction, projectId);
+      const entries = await ServiceEnvEntry.findAll({
+        where: { projectId },
+        attributes: ['envName'],
+        transaction,
+      });
       const existing = await Secret.findAll({
         where: { userId, projectId, kind: 'project' },
         transaction,
@@ -169,6 +185,7 @@ export const importSecrets = async (
       });
       const seen: Seen = {
         byEnv: new Map(existing.map((secret) => [secret.envName ?? '', secret])),
+        serviceNames: new Set(entries.map(({ envName }) => envName)),
         names: new Set(existing.map((secret) => secret.name)),
         envNames: new Set(),
       };

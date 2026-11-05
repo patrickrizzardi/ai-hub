@@ -7,6 +7,7 @@ import * as v from 'valibot';
 
 import { TooltipProvider } from '@/components/ui/Tooltip';
 import type { AccountView } from '@shared/validation/Account';
+import type { AttachmentView } from '@shared/validation/ServiceAttachment';
 import type {
   SecretEventView,
   SecretImportResult,
@@ -19,6 +20,8 @@ import type { SocketLike, Transport } from '../library/api/http';
 import { TransportProvider } from '../library/api/http';
 import type { Project } from '../library/api/types';
 import { fakeServer, makeLibrary } from '../library/testServer';
+import type { AttachmentsSeed } from '../services/attachmentsHub';
+import { attachmentsHub } from '../services/attachmentsHub';
 import type { SessionView } from '../sessions/api/types';
 import { SettingsLayout } from '../settings/SettingsLayout';
 import { useSecretsSocket } from './api/useSecretsSocket';
@@ -90,6 +93,8 @@ export interface SecretsSeed {
   readonly values?: Readonly<Record<number, string>>;
   /** Variables an import is refused for, with the hub's reason. */
   readonly importRefusals?: Readonly<Record<string, string>>;
+  /** The service attachments the hub holds, and the projects' names they are made under. */
+  readonly services?: AttachmentsSeed;
 }
 
 export interface Sent {
@@ -105,6 +110,8 @@ export interface SecretsHub {
   readonly sent: (method: string, path: string) => Array<unknown>;
   /** The next DELETE of this path is refused with 409 and these reasons. */
   readonly refuseDelete: (path: string, reasons: ReadonlyArray<string>) => void;
+  /** The service attachments as the hub holds them now. */
+  readonly attachments: () => ReadonlyArray<AttachmentView>;
   /** What the next Test of any token answers. */
   readonly nextTest: (result: (typeof secretTestResults)[number]) => void;
   /** The next `method path` request is answered with this status and JSON body instead. */
@@ -187,6 +194,7 @@ export const secretsHub = (
   library: { projects: Array<Project> },
   seed: SecretsSeed = {},
 ): SecretsHub => {
+  const services = attachmentsHub(seed.services);
   let accounts = (seed.accounts ?? []).map((account) => ({ ...account }));
   let secrets = [...(seed.secrets ?? [])];
   const events = [...(seed.events ?? [])];
@@ -467,6 +475,7 @@ export const secretsHub = (
     refuseDelete: (path, reasons) => {
       refusals.set(path, reasons);
     },
+    attachments: services.attachments,
     nextTest: (result) => {
       testResult = result;
     },
@@ -485,6 +494,7 @@ export const secretsHub = (
         accountRoute(method, path, body) ??
         secretRoute(method, url, body) ??
         projectRoute(library, method, path, body) ??
+        services.route(method, url, body) ??
         (method === 'GET' && path === '/sessions' ? json(sessions) : undefined);
       if (answer !== undefined) {
         requests.push({ method, path, body });

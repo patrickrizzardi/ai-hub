@@ -13,6 +13,7 @@ import { registerRoleRoutes } from './roles';
 import { registerRunbookRoutes } from './runbooks';
 import { registerRuleRoutes } from './rules';
 import { registerSecretRoutes } from './secrets';
+import { registerServiceRoutes } from './services';
 import { registerSessionRoutes } from './sessions';
 import { registerSettingsRoutes } from './settings';
 import { registerToolRoutes } from './tools';
@@ -40,5 +41,6 @@ export const registerRoutes = (app: YinzerFlow): void => {
     registerBoardRoutes(api);
     registerLessonRoutes(api);
     registerWorktreeRoutes(api);
+    registerServiceRoutes(api);
   });
 };

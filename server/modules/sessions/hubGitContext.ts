@@ -4,6 +4,7 @@ import Worktree from '../../database/models/Worktree';
 import type { attachedHubTools } from '../../../shared/validation/Claude';
 import type { GitChangeFields } from '../../../shared/validation/LibraryChange';
 import { HubToolError } from '../claude/tools/contract';
+import { shortSha } from '../git/git';
 import type { HubCaller } from '../claude/tools/contract';
 import type { WorktreeState } from '../git/repoGit';
 import { proposeChange } from '../library/changes';
@@ -14,9 +15,9 @@ import { leavesWorktree, runGitAction } from '../worktrees/gated';
 import type { PullSummary } from '../worktrees/github';
 import { agentIdentity } from '../worktrees/lifecycle';
 import { repoPath } from '../worktrees/paths';
-import { gitProjectOf } from '../worktrees/project';
+import { asGithub, repoProjectOf } from '../worktrees/project';
 import { pullOfWorktree } from '../worktrees/pull';
-import type { GitProject } from '../worktrees/project';
+import type { GitProject, RepoProject } from '../worktrees/project';
 import { liveWorktreeOf, publishWorktree } from '../worktrees/store';
 import { stillGranted } from './hubGrant';
 import { worktreeMoveMessage } from './hubMessage';
@@ -35,7 +36,7 @@ export type AttachedTool = (typeof attachedHubTools)[number];
 // The most text one answer carries.
 export const OUTPUT_CAP = 60_000;
 
-export const short = (sha: string | null | undefined): string => (sha ?? '').slice(0, 12) || 'none';
+export const short = shortSha;
 
 export const capped = (text: string): string =>
   text.length <= OUTPUT_CAP
@@ -108,13 +109,18 @@ export interface GitContext {
   // runs one op: the grant checked, the answer scrubbed and capped, a shown refusal the agent's error
   // `work` wraps every outside string it answers with in the call's fence
   guarded: (tool: AttachedTool, work: (fence: Fence) => Promise<string>) => Promise<string>;
+  // the session's project, of either kind (worktrees/project.ts)
+  anyProjectOf: () => Promise<RepoProject>;
+  // the same, on GitHub, or a refusal saying what to use in a project with no GitHub repository
   projectOf: () => Promise<GitProject>;
   // the session's live worktree in its project, or a refusal saying to create one
+  anyWorktreeOf: () => Promise<{ project: RepoProject; row: Worktree; repoDir: string }>;
+  // the same in a project on GitHub
   worktreeOf: () => Promise<{ project: GitProject; row: Worktree; repoDir: string }>;
   identity: () => Promise<ReturnType<typeof agentIdentity>>;
   proposerReason: (reason: string | undefined, fallback: string) => string;
   // a gated action: done at once under 'auto', else submitted for the owner's approval
-  gated: (project: GitProject, fields: GitChangeFields, reason: string) => Promise<string>;
+  gated: (project: RepoProject, fields: GitChangeFields, reason: string) => Promise<string>;
   // moves the session after the handler returns (see gitContext), unless its run was stopped
   moveSoon: (text: string) => void;
   // what the agent sends to GitHub (a body, a comment), the user's secret values taken out
@@ -187,14 +193,20 @@ export const gitContext = (
     }
   };
 
-  const projectOf = async (): Promise<GitProject> => {
+  const anyProjectOf = async (): Promise<RepoProject> => {
     const session = await ownedSession(userId, sessionId);
-    return gitProjectOf(userId, session.projectId);
+    return repoProjectOf(userId, session.projectId);
   };
 
+  const projectOf = async (): Promise<GitProject> => asGithub(await anyProjectOf());
+
   // The session's live worktree in its project, ready to work on.
-  const worktreeOf = async (): Promise<{ project: GitProject; row: Worktree; repoDir: string }> => {
-    const project = await projectOf();
+  const anyWorktreeOf = async (): Promise<{
+    project: RepoProject;
+    row: Worktree;
+    repoDir: string;
+  }> => {
+    const project = await anyProjectOf();
     const row = await liveWorktreeOf(userId, sessionId);
     if (row === null || row.projectId !== project.id) {
       throw new HubToolError(
@@ -207,6 +219,11 @@ export const gitContext = (
       );
     }
     return { project, row, repoDir: repoPath(row.projectId) };
+  };
+
+  const worktreeOf = async (): Promise<{ project: GitProject; row: Worktree; repoDir: string }> => {
+    const found = await anyWorktreeOf();
+    return { ...found, project: asGithub(found.project) };
   };
 
   const identity = async (): Promise<ReturnType<typeof agentIdentity>> => {
@@ -222,7 +239,7 @@ export const gitContext = (
    * approval. The answer says which, and when and how the rest arrives.
    */
   const gated = async (
-    project: GitProject,
+    project: RepoProject,
     fields: GitChangeFields,
     reason: string,
   ): Promise<string> => {
@@ -230,7 +247,7 @@ export const gitContext = (
       const done = await runGitAction(userId, fields);
       if (leavesWorktree(fields) && (await liveWorktreeOf(userId, sessionId)) === null) {
         moveSoon(
-          `Your worktree is gone (${fields.name}), so this session now works in the project's own folder. Create a new worktree (worktree_create) before you change anything else.`,
+          `Your worktree is gone (${fields.name}), so this session now works in the project's shared folder, which is read-only. Create a new worktree (worktree_create) before you change any file.`,
         );
       }
       return `Done at once: the owner lets agents' git actions in ${project.name} run without approval. ${done.text}`;
@@ -270,7 +287,9 @@ export const gitContext = (
     userId,
     sessionId,
     guarded,
+    anyProjectOf,
     projectOf,
+    anyWorktreeOf,
     worktreeOf,
     identity,
     proposerReason,
@@ -290,8 +309,8 @@ export const gitOutcome = async (
   fields: GitChangeFields,
   targetId: number | null,
 ): Promise<{ done: string; moved: boolean }> => {
-  const slug = await gitProjectOf(userId, fields.projectId).then(
-    (project) => project.slug,
+  const slug = await repoProjectOf(userId, fields.projectId).then(
+    (project) => project.github?.slug ?? null,
     () => null,
   );
   const row =
@@ -299,6 +318,7 @@ export const gitOutcome = async (
       ? null
       : await Worktree.findOne({ where: { id: fields.worktreeId, userId } });
   const removed = row !== null && row.removedAt !== null;
+  const kept = `your worktree was kept${row?.attention === null || row === null ? '' : `: ${row.attention}`}.`;
   const at = (kind: 'pull' | 'issues'): string =>
     slug === null || targetId === null ? '' : ` https://github.com/${slug}/${kind}/${targetId}`;
   const done: Record<GitChangeFields['action'], string> = {
@@ -306,9 +326,10 @@ export const gitOutcome = async (
     prCreate: `Opened pull request #${targetId ?? '?'}:${at('pull')}`,
     prMerge: removed
       ? `Merged pull request #${targetId ?? '?'}; your worktree and its local branch were removed.`
-      : `Merged pull request #${targetId ?? '?'}; your worktree was kept${row?.attention === null || row === null ? '' : `: ${row.attention}`}.`,
+      : `Merged pull request #${targetId ?? '?'}; ${kept}`,
     issueCreate: `Opened issue #${targetId ?? '?'}:${at('issues')}`,
     worktreeRemove: `The worktree on branch ${fields.branch ?? '?'} was removed.`,
+    localMerge: `Merged ${fields.branch ?? '?'} into ${fields.base ?? '?'}; ${removed ? 'your worktree and its local branch were removed.' : kept}`,
   };
   return { done: done[fields.action], moved: removed && leavesWorktree(fields) };
 };

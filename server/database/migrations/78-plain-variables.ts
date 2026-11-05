@@ -46,7 +46,7 @@ export const down = async (transaction: Transaction): Promise<void> => {
     { type: QueryTypes.SELECT, transaction },
   );
   if (removed.length > 0) {
-    console.log(`Migration 74 down: deleted ${removed.length} made-plain and made-secret lines`);
+    console.log(`Migration 78 down: deleted ${removed.length} made-plain and made-secret lines`);
   }
   await sequelize.query(
     `ALTER TABLE "secretEvents"

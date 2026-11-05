@@ -18,7 +18,7 @@ export interface SecretAttributes {
   nonce: Buffer;
   keyVersion: number;
   multiline: boolean;
-  // a project variable that is plain configuration (migration 74): not scrubbed from agent output,
+  // a project variable that is plain configuration (migration 78): not scrubbed from agent output,
   // and its value shown in its view; false (a secret) for every other row
   plain: boolean;
   projectId: number | null;

@@ -1,0 +1,99 @@
+import { mkdir, readdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { repoGit } from '../git/repoGit';
+import { REMOTE_HEAD } from '../git/hubRepo';
+import { hasPath } from '../git/repoGitRun';
+import { isWorkspacePath } from '../projects/workspace';
+import { repoPath } from './paths';
+import type { RepoProject } from './project';
+
+/*
+ * A project's shared folder (its workspacePath, PROJECTS_ROOT/<uuid>), once the project is on the
+ * hub's layout (hubCheckout, migration 74): the hub's checkout of the project's default branch, made
+ * from the hub repository (WORKTREES_ROOT/.repos/<id>.git) as a worktree with a detached HEAD
+ * (git/hubRepo.ts). Every session with no worktree of its own runs there with the folder and the
+ * repository mounted read-only (claude/confine.ts), so it can read the files and run git log,
+ * status and diff, and can write nothing; writing takes a worktree (worktree_create).
+ *
+ * The default branch is GitHub's (refs/remotes/origin/HEAD, as last fetched) for a project on
+ * GitHub, and the hub repository's own HEAD for one without. refreshShared moves the checkout to
+ * that branch's tip, or makes it when it is not there yet; it runs under the project's lock
+ * (worktrees/lock.ts), after every fetch the hub makes of the project (fetch.ts fetchRepo), after a
+ * merge into the default branch of a project with no GitHub repository (gated.ts), when a project is
+ * made, and for every project at the hub's start (refreshAllShared, main.ts). A project not on the
+ * layout yet is left alone: its folder is whatever an agent left there, and only the conversion
+ * step turns it over (projects/convert.ts).
+ *
+ * The hub runs git only on the hub repository and the checkout's metadata inside it, never on a
+ * `.git` an agent could have written: the folder's own `.git` is a file git wrote and nobody reads,
+ * since every run names the metadata outright (GIT_DIR, repoGitRun.ts).
+ */
+
+// The ref the default branch is read from in the hub repository.
+export const defaultRefOf = (onGithub: boolean): string => (onGithub ? REMOTE_HEAD : 'HEAD');
+
+// The commit the project's default branch is on in the hub repository, or null when there is none
+// (no repository yet, an empty GitHub repository, a default branch never learned).
+export const defaultTip = async (projectId: number, onGithub: boolean): Promise<string | null> => {
+  const repoDir = repoPath(projectId);
+  if (!(await hasPath(join(repoDir, 'HEAD')))) return null;
+  return repoGit.tipOf(repoDir, defaultRefOf(onGithub));
+};
+
+// The repository the sandbox mounts read-only beside the shared folder, so git works in it; null
+// for a folder that is not the hub's checkout (a project not converted yet, or a checkout missing).
+export const sharedGitDir = async (
+  project: Pick<RepoProject, 'id' | 'hubCheckout' | 'workspacePath'>,
+): Promise<string | null> => {
+  const { workspacePath } = project;
+  if (!project.hubCheckout || workspacePath === null || !isWorkspacePath(workspacePath)) {
+    return null;
+  }
+  const repoDir = repoPath(project.id);
+  if (!(await hasPath(join(repoDir, 'HEAD')))) return null;
+  return (await repoGit.isCheckedOut(repoDir, workspacePath)) ? repoDir : null;
+};
+
+const isEmptyOrMissing = async (path: string): Promise<boolean> =>
+  readdir(path).then(
+    (names) => names.length === 0,
+    (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT',
+  );
+
+/*
+ * Moves the shared folder to the default branch's tip, making the checkout when there is none (an
+ * empty or missing folder); with no tip yet it leaves an empty folder. Its caller holds the
+ * project's lock. syncShared throws what goes wrong (a project being made fails with it);
+ * refreshShared, for every refresh after some other git work, logs it instead and leaves the folder
+ * as it was, so the work it follows (a fetch, a merge) still answers as it did.
+ */
+export const syncShared = async (project: RepoProject): Promise<void> => {
+  const { workspacePath } = project;
+  if (!project.hubCheckout || workspacePath === null || !isWorkspacePath(workspacePath)) return;
+  const repoDir = repoPath(project.id);
+  const tip = await defaultTip(project.id, project.github !== null);
+  if (tip === null) {
+    await mkdir(workspacePath, { recursive: true });
+    return;
+  }
+  if (await repoGit.isCheckedOut(repoDir, workspacePath)) {
+    if ((await repoGit.checkoutTip(repoDir, workspacePath)) !== tip) {
+      await repoGit.checkoutDetached(repoDir, workspacePath, tip);
+    }
+    return;
+  }
+  if (!(await isEmptyOrMissing(workspacePath))) {
+    throw new Error(
+      `The shared folder of project ${project.id} holds files but is not the hub's checkout`,
+    );
+  }
+  await repoGit.addDetached(repoDir, workspacePath, tip);
+};
+
+export const refreshShared = async (project: RepoProject): Promise<void> => {
+  try {
+    await syncShared(project);
+  } catch (error) {
+    console.error(`Refreshing the shared folder of project ${project.id} failed`, error);
+  }
+};

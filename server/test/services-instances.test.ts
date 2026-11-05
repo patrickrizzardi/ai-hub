@@ -1,0 +1,977 @@
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  spyOn,
+  test,
+} from 'bun:test';
+import { SQL } from 'bun';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { ServiceState } from '../../shared/validation/Services';
+import { serviceStates } from '../../shared/validation/Services';
+import { serverConfig, withAdmin } from '../database/admin';
+import { createDaemon } from '../modules/services/daemon';
+import type { DaemonOptions } from '../modules/services/daemon';
+import { generatePassword } from '../modules/services/definition';
+import type { AdminTarget, ServiceDefinition } from '../modules/services/definition';
+import type { Clock, Instances, StartHook } from '../modules/services/instances';
+import type { InstanceEvent } from '../modules/services/state';
+import { fakeClock } from './fakeClock';
+import { daemonTime, startFakeDaemon } from './fakeDaemon';
+import type { FakeDaemon } from './fakeDaemon';
+import { startScratchDatabase } from './harness';
+import type { ScratchDatabase } from './harness';
+import { scratchName } from './template-database';
+
+/*
+ * The services' instance lifecycle (modules/services/instances.ts, state.ts, keeper.ts,
+ * registry.ts, daemon.ts) against a real scratch database and a fake Engine API on a unix socket
+ * (fakeDaemon.ts), so the daemon client's requests and its reading of the answers are the real
+ * ones. High tier throughout: the state machine, the one door's concurrency, failure and timeout,
+ * leases and the idle timer, the start hooks and the image mapping all decide what runs, what is
+ * stopped and what a project's agent finds on the server.
+ */
+
+let db: ScratchDatabase;
+let fake: FakeDaemon;
+let modules: {
+  instances: typeof import('../modules/services/instances');
+  registry: typeof import('../modules/services/registry');
+  settings: typeof import('../modules/services/settings');
+  state: typeof import('../modules/services/state');
+  startError: typeof import('../modules/services/startError');
+  errors: typeof import('../modules/services/errors');
+  model: typeof import('../database/models/ServiceInstance').default;
+  project: number;
+};
+const made: Array<Instances> = [];
+
+const make = (
+  options: {
+    clock?: Clock;
+    startTimeoutMs?: number;
+    socket?: string;
+    extra?: ServiceDefinition;
+    daemon?: DaemonOptions;
+    portRange?: { min: number; max: number };
+    reconcileRetryMs?: ReadonlyArray<number>;
+  } = {},
+): Instances => {
+  const { registry, createRegistry } = modules.registry;
+  const instances = modules.instances.createInstances({
+    daemon: createDaemon(options.socket ?? fake.socket, options.daemon),
+    registry: createRegistry(
+      options.extra === undefined ? registry.list() : [...registry.list(), options.extra],
+    ),
+    host: 'services-host',
+    pollMs: 5,
+    startTimeoutMs: options.startTimeoutMs ?? 500,
+    leaseTtlMs: 90_000,
+    reconcileRetryMs: options.reconcileRetryMs ?? [],
+    ...(options.clock === undefined ? {} : { clock: options.clock }),
+    ...(options.portRange === undefined ? {} : { portRange: options.portRange }),
+  });
+  made.push(instances);
+  return instances;
+};
+
+const postgres18 = (): { service: string; version: string; projectId: number } => ({
+  service: 'postgres',
+  version: '18',
+  projectId: modules.project,
+});
+
+const errorOf = async (work: Promise<unknown>): Promise<unknown> =>
+  work.then(
+    () => null,
+    (error: unknown) => error,
+  );
+
+const starts = (): number => fake.calls.filter((call) => call.endsWith('/start')).length;
+
+const onlyContainer = (): NonNullable<ReturnType<FakeDaemon['containers']['get']>> => {
+  const [container] = [...fake.containers.values()];
+  if (container === undefined) throw new Error('no container');
+  return container;
+};
+
+// What `read` answers once `done` holds for it, waiting on the work a timer began (a lease ending,
+// the idle stop), which runs on its own; the last answer when it never does.
+const eventually = async <T>(read: () => Promise<T>, done: (value: T) => boolean): Promise<T> => {
+  let value = await read();
+  for (let i = 0; i < 100 && !done(value); i += 1) {
+    await Bun.sleep(2);
+    value = await read();
+  }
+  return value;
+};
+
+beforeAll(async () => {
+  db = await startScratchDatabase();
+  fake = await startFakeDaemon();
+  const { default: User } = await import('../database/models/User');
+  const { default: Project } = await import('../database/models/Project');
+  const user = await User.create({ email: 'svc@test.local', password: 'unused', name: 'svc' });
+  const project = await Project.create({
+    userId: user.id,
+    name: 'Shop',
+    githubUrl: null,
+    workspacePath: `/workspaces/${crypto.randomUUID()}`,
+  });
+  modules = {
+    instances: await import('../modules/services/instances'),
+    registry: await import('../modules/services/registry'),
+    settings: await import('../modules/services/settings'),
+    state: await import('../modules/services/state'),
+    startError: await import('../modules/services/startError'),
+    errors: await import('../modules/services/errors'),
+    model: (await import('../database/models/ServiceInstance')).default,
+    project: project.id,
+  };
+  for (const service of ['postgres', 'mysql', 'dragonfly']) {
+    await modules.settings.updateServiceSettings(service, { enabled: true });
+  }
+  await modules.settings.updateServicesSettings({ idleMinutes: 30 });
+});
+
+beforeEach(async () => {
+  await modules.model.destroy({ where: {} });
+  fake.containers.clear();
+  fake.volumes.clear();
+  fake.calls.length = 0;
+  Object.assign(fake.behaviour, {
+    health: 'healthy',
+    logs: [],
+    pullError: null,
+    pullBody: null,
+    hang: null,
+    delay: null,
+    fail: null,
+  });
+});
+
+afterEach(() => {
+  for (const instances of made.splice(0)) instances.close();
+});
+
+afterAll(async () => {
+  await fake.stop();
+  await db.stop();
+});
+
+describe('the state machine', () => {
+  // High tier (state machine). Bug caught: a transition the lifecycle was not written for let
+  // through (a stop that lands as running, a start over a running container, a failure written over
+  // a healthy start, a failed instance's failure cleared before it has stopped) or a legitimate one
+  // refused (a retried stop of one stuck stopping, the hooks of a restarted container run again).
+  const allowed: Record<InstanceEvent, Partial<Record<ServiceState, ServiceState>>> = {
+    start: { stopped: 'starting', failed: 'starting' },
+    restarted: { running: 'starting' },
+    healthy: { starting: 'running' },
+    startFailed: { starting: 'failed' },
+    stop: { running: 'stopping', starting: 'stopping', stopping: 'stopping' },
+    stopped: { stopping: 'stopped', failed: 'stopped' },
+    adopt: {
+      stopped: 'running',
+      starting: 'running',
+      running: 'running',
+      stopping: 'running',
+      failed: 'running',
+    },
+    lost: {
+      stopped: 'stopped',
+      starting: 'stopped',
+      running: 'stopped',
+      stopping: 'stopped',
+      failed: 'failed',
+    },
+    unreachable: { starting: 'failed', running: 'failed', stopping: 'failed' },
+  };
+  const cases = Object.entries(allowed).flatMap(([event, to]) =>
+    serviceStates.map((from) => [event, from, to[from] ?? null] as const),
+  );
+  test.each(cases)('%s from %s -> %p', (event, from, to) => {
+    const { nextState, InvalidTransition } = modules.state;
+    if (to === null) {
+      expect(() => nextState(from, event as InstanceEvent)).toThrow(InvalidTransition);
+    } else {
+      expect(nextState(from, event as InstanceEvent)).toBe(to);
+    }
+  });
+});
+
+describe('versions and images', () => {
+  // High tier (validator: what image the daemon pulls). Bug caught: an image from another registry,
+  // repository or digest smuggled in through a version, an unlisted version started, or a version
+  // mapped to the wrong tag.
+  test.each([
+    ['postgres', '18', ['18'], 'postgres:18'],
+    ['mysql', '5.7', ['8.4', '5.7'], 'mysql:5.7'],
+    ['dragonfly', '1.38.0', ['1.38.0'], 'docker.dragonflydb.io/dragonflydb/dragonfly:v1.38.0'],
+    ['postgres', '17', ['18'], 'not allowed'],
+    ['postgres', 'evil.io/postgres:18', ['evil.io/postgres:18'], 'not a version'],
+    ['postgres', '18@sha256:00', ['18@sha256:00'], 'not a version'],
+    ['postgres', '../18', ['../18'], 'not a version'],
+    ['postgres', '', [''], 'not a version'],
+    ['postgres', `1${'8'.repeat(64)}`, [`1${'8'.repeat(64)}`], 'not a version'],
+  ])('%s %p allowed %p -> %p', (service, version, allowed, expected) => {
+    const { imageOf, registry } = modules.registry;
+    const definition = registry.get(service);
+    let answer: string;
+    try {
+      answer = imageOf(definition, version, allowed);
+    } catch (error) {
+      answer = (error as Error).message.includes('not an allowed')
+        ? 'not allowed'
+        : 'not a version';
+    }
+    expect(answer).toBe(expected);
+  });
+});
+
+describe('the one door', () => {
+  // High tier (concurrency, and what the daemon is asked to run). Bug caught: two callers at once
+  // creating two containers or starting one twice; the second caller answered before the health
+  // check passed; a container made without its data volume at the definition's path, on another
+  // port than the row's, without the restart policy, or without the definition's health check.
+  test('two callers share one start, and the container is made as the definition says', async () => {
+    const instances = make();
+    const instance = await instances.findOrCreate(postgres18());
+    const [a, b] = await Promise.all([
+      instances.ensureRunning(instance.id),
+      instances.ensureRunning(instance.id),
+    ]);
+    expect([a.state, b.state]).toEqual(['running', 'running']);
+    expect(fake.calls.filter((call) => call === 'POST /containers/create')).toHaveLength(1);
+    expect(starts()).toBe(1);
+    // and a third, later, finds it running and starts nothing
+    await instances.ensureRunning(instance.id);
+    expect(starts()).toBe(1);
+    const body = onlyContainer().created as {
+      HostConfig: {
+        Mounts: Array<{ Type: string; Source: string; Target: string }>;
+        PortBindings: Record<string, Array<{ HostPort: string }>>;
+        RestartPolicy: { Name: string };
+      };
+      Healthcheck: { Test: Array<string>; Retries: number };
+    };
+    expect(body.HostConfig.Mounts).toEqual([
+      { Type: 'volume', Source: [...fake.volumes][0] ?? '', Target: '/var/lib/postgresql' },
+    ]);
+    expect(body.HostConfig.PortBindings).toEqual({ '5432/tcp': [{ HostPort: String(a.port) }] });
+    expect(body.HostConfig.RestartPolicy).toEqual({ Name: 'unless-stopped' });
+    expect([body.Healthcheck.Test, body.Healthcheck.Retries]).toEqual([
+      ['CMD-SHELL', 'pg_isready -U postgres -h 127.0.0.1'],
+      3,
+    ]);
+  });
+
+  // High tier (concurrency). Bug caught: the in-flight start not shared, so a second caller queued
+  // on the lock starts the broken service again after the first failed (two /start calls, two
+  // failures), where it should share the first caller's start and its one failure.
+  test('two callers of a start that fails get its one error, from one start', async () => {
+    const instances = make();
+    fake.behaviour.health = 'unhealthy';
+    const instance = await instances.findOrCreate(postgres18());
+    const [a, b] = await Promise.all([
+      errorOf(instances.ensureRunning(instance.id)),
+      errorOf(instances.ensureRunning(instance.id)),
+    ]);
+    expect(a).toBeInstanceOf(modules.startError.ServiceStartError);
+    expect(b).toBe(a);
+    expect(starts()).toBe(1);
+  });
+
+  // High tier (the instance's admin password, untrusted log text reaching storage and every
+  // client). Bug caught: a failed start that loses the container's log lines, leaves the row
+  // starting, or leaves the container running for its restart policy to loop; or that stores,
+  // pushes or throws a log line carrying the admin password as it is, including when the daemon
+  // fails the inspect that reads the password, so nothing could scrub the lines.
+  test('a failed start throws and stores the log lines, scrubbed, and stops the container', async () => {
+    const instances = make();
+    fake.behaviour.health = 'unhealthy';
+    fake.behaviour.logs = ['FATAL: bad config', 'started with password ${env:POSTGRES_PASSWORD}'];
+    const instance = await instances.findOrCreate(postgres18());
+    const error = await errorOf(instances.ensureRunning(instance.id));
+    expect(error).toBeInstanceOf(modules.startError.ServiceStartError);
+    const scrubbed = [
+      'FATAL: bad config',
+      'started with password [secret: Postgres admin password]',
+    ];
+    expect((error as { logLines: Array<string> }).logLines).toEqual(scrubbed);
+    const after = await instances.find(instance.id);
+    expect(after.state).toBe('failed');
+    expect(after.failure).toBe(['Its health check failed', ...scrubbed].join('\n'));
+    expect(onlyContainer().status).toBe('exited');
+    fake.behaviour.health = 'healthy';
+    instances.onStarted(async () => {
+      fake.behaviour.fail = { path: /\/json$/, status: 500, message: 'inspect broke' };
+      throw new Error('provisioning failed');
+    });
+    const unread = await errorOf(instances.ensureRunning(instance.id));
+    expect([
+      (unread as { logLines: Array<string> }).logLines,
+      (await instances.find(instance.id)).failure,
+    ]).toEqual([[], 'provisioning failed']);
+  });
+
+  // High tier. Bug caught: a start that waits forever on a health check that never passes; a failed
+  // pull reported in the daemon's 200 progress stream taken as a success; a progress stream cut
+  // short mid-line failing with a bare JSON SyntaxError, or taken as a success.
+  test('a start times out, and a failed or broken-off pull fails the start', async () => {
+    const instances = make({ startTimeoutMs: 60 });
+    fake.behaviour.health = 'never';
+    const instance = await instances.findOrCreate(postgres18());
+    const timedOut = await errorOf(instances.ensureRunning(instance.id));
+    expect((timedOut as Error).message).toBe(
+      'Postgres 18 did not start: It was not healthy after 0.06 s',
+    );
+    fake.behaviour.pullError = 'manifest unknown';
+    fake.images.clear();
+    const shared = await instances.findOrCreate({
+      service: 'mysql',
+      version: '9.7',
+      projectId: null,
+    });
+    const pulled = await errorOf(instances.ensureRunning(shared.id));
+    expect((pulled as Error).message).toBe(
+      'MySQL 9.7 did not start: Pulling mysql:9.7 failed: manifest unknown',
+    );
+    fake.behaviour.pullBody = '{"status":"Pulling"}\n{"status":"Downlo';
+    const broken = await errorOf(instances.ensureRunning(shared.id));
+    expect((broken as Error).message).toBe(
+      'MySQL 9.7 did not start: Pulling mysql:9.7 ended without the image',
+    );
+  });
+
+  // High tier (liveness of the lock every action takes). Bug caught: a daemon call or a start hook
+  // that never answers holding the instance's lock forever, so every later start dedups onto the
+  // hung one and no stop gets through; an answer read whole however large it is; a close (the
+  // hub shutting down) leaving an image pull running for up to its ten minutes under the lock.
+  test('a hung daemon or hook fails the start in time and frees the lock; answers are capped', async () => {
+    const instances = make({ startTimeoutMs: 100, daemon: { callTimeoutMs: 50 } });
+    const instance = await instances.findOrCreate(postgres18());
+    fake.behaviour.hang = /\/start$/;
+    const hung = await errorOf(instances.ensureRunning(instance.id));
+    expect((hung as Error).message).toBe(
+      'Postgres 18 did not start: The services daemon did not answer POST /containers/:name/start within 0.05 s'.replace(
+        ':name',
+        onlyContainer().name,
+      ),
+    );
+    expect((await instances.stop(instance.id).done).state).toBe('stopped');
+    fake.behaviour.hang = null;
+    instances.onStarted(async () => new Promise<void>(() => undefined));
+    const hook = await errorOf(instances.ensureRunning(instance.id));
+    expect([(hook as Error).message, (await instances.find(instance.id)).state]).toEqual([
+      'Postgres 18 did not start: Its start hooks did not finish within 0.1 s',
+      'failed',
+    ]);
+    const small = createDaemon(fake.socket, { maxBodyBytes: 64 });
+    expect(
+      ((await errorOf(small.listContainers('ai-hub.service-instance'))) as Error).message,
+    ).toBe("GET /containers/json: the daemon's answer ran past 64 bytes");
+    fake.images.clear();
+    fake.behaviour.hang = /^\/images\/create$/;
+    const pulling = errorOf(instances.ensureRunning(instance.id));
+    await eventually(
+      async () => fake.calls.includes('POST /images/create'),
+      (seen) => seen,
+    );
+    instances.close();
+    expect(((await pulling) as Error).message).toBe(
+      'Postgres 18 did not start: The services module has closed',
+    );
+  });
+
+  // High tier (what runs in the daemon after a start has failed). Bug caught: a start whose
+  // deadline passes while a daemon call is in flight carrying on once that call answers (the
+  // create, then a start sent after the failed start's stop), so a container runs under its
+  // restart policy behind a failed row with no idle timer.
+  test('a deadline that passes during the create leaves no container running, and its stop is the last call', async () => {
+    const instances = make({ startTimeoutMs: 50 });
+    const instance = await instances.findOrCreate(postgres18());
+    fake.behaviour.delay = { path: /^\/containers\/create$/, ms: 150 };
+    const error = await errorOf(instances.ensureRunning(instance.id));
+    await eventually(
+      async () => fake.containers.size,
+      (made) => made === 1,
+    );
+    // a start the abandoned work still sent would follow the create's answer at once
+    await Bun.sleep(20);
+    expect([
+      (error as Error).message,
+      onlyContainer().status,
+      fake.calls.at(-1),
+      (await instances.find(instance.id)).state,
+    ]).toEqual([
+      'Postgres 18 did not start: It was not healthy after 0.05 s',
+      'created',
+      `POST /containers/${onlyContainer().name}/stop`,
+      'failed',
+    ]);
+  });
+
+  // High tier (authorization of what may run). Bug caught: an instance made or started for a
+  // service switched off, a version the owner no longer allows, or the wrong isolation.
+  test('a switched-off service, an unlisted version and the wrong isolation are refused', async () => {
+    const instances = make();
+    const instance = await instances.findOrCreate({
+      service: 'dragonfly',
+      version: '1.38.0',
+      projectId: modules.project,
+    });
+    await modules.settings.updateServiceSettings('dragonfly', { enabled: false });
+    try {
+      expect(((await errorOf(instances.ensureRunning(instance.id))) as Error).message).toBe(
+        'Dragonfly is switched off in Settings › Services',
+      );
+    } finally {
+      await modules.settings.updateServiceSettings('dragonfly', { enabled: true });
+    }
+    const refused = await Promise.all([
+      errorOf(
+        instances.findOrCreate({ service: 'postgres', version: '16', projectId: modules.project }),
+      ),
+      errorOf(
+        instances.findOrCreate({ service: 'mysql', version: '9.7', projectId: modules.project }),
+      ),
+      errorOf(instances.findOrCreate({ service: 'postgres', version: '18', projectId: null })),
+      errorOf(instances.findOrCreate({ service: 'redis', version: '7', projectId: null })),
+    ]);
+    expect(refused.map((error) => (error as Error).message)).toEqual([
+      'Postgres 16 is not an allowed version; allow it in Settings › Services',
+      'MySQL is shared: its instance has no project',
+      'Postgres runs one instance per project: name the project',
+      'No service "redis"',
+    ]);
+    expect(starts()).toBe(0);
+  });
+
+  // High tier. Bug caught: a fourth service needing more than its definition and one registry line
+  // (a name switch somewhere in the lifecycle that only knows the three).
+  test('a fourth service runs from its definition alone', async () => {
+    const { postgres } = await import('../modules/services/definitions/postgres');
+    const fourth: ServiceDefinition = {
+      ...postgres,
+      name: 'valkey',
+      label: 'Valkey',
+      repository: 'valkey/valkey',
+      tagOf: (version) => `${version}-alpine`,
+      defaultVersions: ['8'],
+      adminPasswordEnv: 'VALKEY_PASSWORD',
+    };
+    const instances = make({ extra: fourth });
+    const { default: ServiceSetting } = await import('../database/models/ServiceSetting');
+    await ServiceSetting.upsert({ service: 'valkey', enabled: true, updatedAt: new Date() });
+    const instance = await instances.findOrCreate({
+      service: 'valkey',
+      version: '8',
+      projectId: modules.project,
+    });
+    expect((await instances.ensureRunning(instance.id)).state).toBe('running');
+    expect(onlyContainer().image).toBe('valkey/valkey:8-alpine');
+    expect((await instances.adminTarget(instance.id)).password).toMatch(/^[A-Za-z0-9_-]{32}$/);
+  });
+
+  // High tier (data integrity of the port column). Bug caught: two callers making the same
+  // instance at once answered with a unique-violation 500 or two rows, instead of the one row; a
+  // full port range answered with a constraint error instead of the plain 409 refusal.
+  test('two callers make one instance, and a full port range is refused', async () => {
+    const instances = make({ portRange: { min: 20_500, max: 20_500 } });
+    const [a, b] = await Promise.all([
+      instances.findOrCreate(postgres18()),
+      instances.findOrCreate(postgres18()),
+    ]);
+    expect([a.id, a.port]).toEqual([b.id, 20_500]);
+    expect(await modules.model.count()).toBe(1);
+    const full = await errorOf(
+      instances.findOrCreate({ service: 'mysql', version: '9.7', projectId: null }),
+    );
+    expect(full).toBeInstanceOf(modules.errors.ServicesError);
+    expect([(full as Error).message, (full as { kind: string }).kind]).toEqual([
+      'Every service port is taken',
+      'conflict',
+    ]);
+  });
+});
+
+describe('start hooks', () => {
+  // High tier. Bug caught: a start hook's failure (a project's user not made) swallowed, so the
+  // instance reads running and the agent's turn runs against a server without its user; an error
+  // with no message stored as an empty failure, so the failed row says nothing of why.
+  test('a hook that throws fails the start', async () => {
+    const instances = make();
+    instances.onStarted(async () => {
+      throw new Error('provisioning shop failed');
+    });
+    const instance = await instances.findOrCreate(postgres18());
+    const error = await errorOf(instances.ensureRunning(instance.id));
+    expect((error as Error).message).toBe('Postgres 18 did not start: provisioning shop failed');
+    expect((await instances.find(instance.id)).failure).toBe('provisioning shop failed');
+    const blank = make();
+    blank.onStarted(async () => {
+      throw new Error('');
+    });
+    const shared = await blank.findOrCreate({ service: 'mysql', version: '9.7', projectId: null });
+    await errorOf(blank.ensureRunning(shared.id));
+    expect((await blank.find(shared.id)).failure).toBe('The start failed and gave no reason');
+  });
+
+  // High tier (the wiped-volume path). Bug caught: the hooks not run on the start after a wipe, so
+  // the project's user does not come back on the fresh server and the agent cannot log in. The
+  // fake daemon cannot hold a server, so the hook provisions the suite's real Postgres, and the
+  // wipe's loss of the role is done by hand.
+  test('a wiped instance comes back with the hook-provisioned user', async () => {
+    const { postgres } = await import('../modules/services/definitions/postgres');
+    const config = serverConfig();
+    const admin: AdminTarget = { ...config, version: '16' };
+    const grant = {
+      user: scratchName(),
+      password: generatePassword(),
+      databases: [],
+      reserved: [],
+    };
+    const instances = make();
+    instances.onStarted(async () => {
+      await postgres.provision(admin, grant);
+    });
+    const login = async (): Promise<boolean> => {
+      const sql = new SQL({
+        adapter: 'postgres',
+        hostname: config.host,
+        port: config.port,
+        username: grant.user,
+        password: grant.password,
+        database: 'postgres',
+        max: 1,
+        connectionTimeout: 5,
+      });
+      try {
+        await sql`SELECT 1`;
+        return true;
+      } catch {
+        return false;
+      } finally {
+        await sql.close();
+      }
+    };
+    const instance = await instances.findOrCreate(postgres18());
+    await instances.ensureRunning(instance.id);
+    expect(await login()).toBe(true);
+    await instances.wipe(instance.id).done;
+    await withAdmin(async (client) => {
+      await client.query(`DROP ROLE "${grant.user}"`);
+    });
+    expect(await login()).toBe(false);
+    expect((await instances.ensureRunning(instance.id)).state).toBe('running');
+    expect(await login()).toBe(true);
+  });
+
+  // High tier. Bug caught: a container that restarted without the hub (a daemon restart, its
+  // restart policy) taken as still set up, so Dragonfly's in-memory project user stays gone and
+  // the agent gets auth errors; or the hooks run again on every call though nothing restarted.
+  test('a container restarted behind the hub runs its hooks again, through the door and reconcile', async () => {
+    let ran = 0;
+    const hook: StartHook = async () => {
+      ran += 1;
+    };
+    const instances = make();
+    instances.onStarted(hook);
+    const instance = await instances.findOrCreate(postgres18());
+    await instances.ensureRunning(instance.id);
+    await instances.ensureRunning(instance.id);
+    expect(ran).toBe(1);
+    onlyContainer().startedAt = daemonTime(new Date(Date.now() + 5000));
+    expect((await instances.ensureRunning(instance.id)).state).toBe('running');
+    await instances.ensureRunning(instance.id);
+    expect(ran).toBe(2);
+    instances.close();
+    onlyContainer().startedAt = daemonTime(new Date(Date.now() + 10_000));
+    const after = make();
+    after.onStarted(hook);
+    await after.reconcile();
+    const view = await eventually(
+      async () => after.find(instance.id),
+      (found) => ran === 3 && found.state === 'running',
+    );
+    expect([ran, view.state, starts()]).toEqual([3, 'running', 1]);
+  });
+});
+
+describe('stops, leases, the idle timer, wipe and reconcile', () => {
+  // High tier (state machine, liveness). Bug caught: a stop of an instance whose container never
+  // existed (a failed pull) stuck in stopping on the daemon's 404, after which every Stop and Wipe
+  // fails; a stop that died part-way never retried; a wipe of a stopped instance not recording
+  // `wipedAt` (the Settings row would tell the owner its data stays).
+  test('a stop with no container, and one left stopping, both end stopped', async () => {
+    const instances = make();
+    fake.behaviour.pullError = 'manifest unknown';
+    fake.images.clear();
+    const instance = await instances.findOrCreate(postgres18());
+    await errorOf(instances.ensureRunning(instance.id));
+    expect(fake.containers.size).toBe(0);
+    expect((await instances.stop(instance.id).done).state).toBe('stopped');
+    await modules.model.update(
+      { state: 'stopping', failure: null },
+      { where: { id: instance.id } },
+    );
+    expect((await instances.stop(instance.id).done).state).toBe('stopped');
+    // a wipe of a stopped instance (it never ran) still records that its data was wiped
+    const wiped = await instances.wipe(instance.id).done;
+    expect([wiped.state, wiped.wipedAt !== null]).toEqual(['stopped', true]);
+  });
+
+  // High tier (lease expiry and the idle timer). Bug caught: an instance stopped under a live lease,
+  // a lease that lives longer or shorter than its 90 s from the last heartbeat, an idle timer that
+  // never starts after the last lease ends or counts from another moment than that end, or one that
+  // a new lease does not cancel.
+  test('the idle timer stops an instance only once no lease holds it', async () => {
+    const clock = fakeClock();
+    const instances = make({ clock });
+    const instance = await instances.findOrCreate(postgres18());
+    await instances.ensureRunning(instance.id);
+    expect((await instances.find(instance.id)).idleStopAt).toBe(
+      new Date(30 * 60_000).toISOString(),
+    );
+    const lease = instances.acquireLease(instance.id, 'session-a');
+    expect((await instances.find(instance.id)).idleStopAt).toBeNull();
+    clock.advance(60_000);
+    expect(lease.heartbeat()).toBe(true);
+    // the heartbeats stop: the lease lives 90 s from the last one, to the millisecond
+    clock.advance(89_999);
+    expect((await instances.find(instance.id)).leases).toBe(1);
+    clock.advance(1);
+    expect(lease.heartbeat()).toBe(false);
+    const idle = await eventually(
+      async () => instances.find(instance.id),
+      (view) => view.idleStopAt !== null,
+    );
+    expect([idle.leases, idle.state, idle.idleStopAt]).toEqual([
+      0,
+      'running',
+      new Date(150_000 + 30 * 60_000).toISOString(),
+    ]);
+    clock.advance(30 * 60_000 - 1);
+    expect((await instances.find(instance.id)).state).toBe('running');
+    clock.advance(1);
+    const stopped = await eventually(
+      async () => instances.find(instance.id),
+      (view) => view.state === 'stopped',
+    );
+    expect(stopped.state).toBe('stopped');
+    expect(onlyContainer().status).toBe('exited');
+  });
+
+  // High tier (a removal is all or nothing). Bug caught: an instance removed while a lease holds it
+  // (its data deleted under a running session), or one whose daemon refused the removal losing its
+  // row anyway (a container and volume nothing tracks, and its port handed out again).
+  test('remove is refused under a lease, and keeps the row when the daemon refuses', async () => {
+    const instances = make();
+    const instance = await instances.findOrCreate(postgres18());
+    await instances.ensureRunning(instance.id);
+    const lease = instances.acquireLease(instance.id, 'session-a');
+    const held = await errorOf(instances.remove(instance.id, async () => Promise.resolve()));
+    lease.release();
+    fake.behaviour.fail = { path: /^\/volumes\//, status: 500, message: 'volume is in use' };
+    const refused = await errorOf(instances.remove(instance.id, async () => Promise.resolve()));
+    fake.behaviour.fail = null;
+    expect([
+      (held as Error).message,
+      refused instanceof Error,
+      await modules.model.count({ where: { id: instance.id } }),
+    ]).toEqual([
+      'A running session holds this instance; remove it once the session has ended',
+      true,
+      1,
+    ]);
+    await instances.remove(instance.id, async () => Promise.resolve());
+    expect(await modules.model.count({ where: { id: instance.id } })).toBe(0);
+  });
+
+  // High tier (a lease held through a long wait). Bug caught: a launch's lease beaten only once its
+  // start returns, so a start longer than the lease's 90 s (an image pull) lets it expire and the
+  // idle timer stop the database under the agent; and a lease found expired at a beat left expired
+  // for the rest of the run instead of taken again.
+  test('held leases outlive a long wait, and one found expired is taken again', async () => {
+    const clock = fakeClock();
+    const instances = make({ clock });
+    const instance = await instances.findOrCreate(postgres18());
+    await instances.ensureRunning(instance.id);
+    const held = instances.holdLeases([instance.id], 'project:1:session:a');
+    clock.advance(200_000);
+    expect([
+      instances.leaseHolders(instance.id),
+      (await instances.find(instance.id)).idleStopAt,
+    ]).toEqual([['project:1:session:a'], null]);
+    const warned = spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      // the expiry runs before the beat that was due first
+      clock.advance(200_000, { lateFirst: true });
+      await instances.find(instance.id);
+      expect([
+        instances.leaseHolders(instance.id),
+        (await instances.find(instance.id)).idleStopAt,
+        warned.mock.calls.length > 0,
+      ]).toEqual([['project:1:session:a'], null, true]);
+    } finally {
+      warned.mockRestore();
+    }
+    held.release();
+    expect(instances.leaseHolders(instance.id)).toEqual([]);
+  });
+
+  // High tier (the idle timer against a start). Bug caught: an idle timer that ran out while a start
+  // held the instance's lock stopping, once the lock was free, the instance that start had just
+  // brought up and armed a fresh timer for (the owner pressing Start as the idle timeout expired).
+  test('an idle stop that waited behind a start leaves the started instance running', async () => {
+    const clock = fakeClock();
+    const instances = make({ clock });
+    const instance = await instances.findOrCreate(postgres18());
+    await instances.ensureRunning(instance.id);
+    // the daemon lost the container, so the next start makes a new one, and its image check is slow
+    fake.containers.clear();
+    fake.calls.length = 0;
+    fake.behaviour.delay = { path: /^\/images\//, ms: 50 };
+    const started = instances.ensureRunning(instance.id);
+    await eventually(
+      async () => fake.calls.some((call) => call.startsWith('GET /images/')),
+      (seen) => seen,
+    );
+    // the first start's timer runs out while this start holds the lock
+    clock.advance(30 * 60_000);
+    await started;
+    // queued behind the idle stop, so it runs once that stop has had its turn
+    await instances.start(instance.id).done;
+    const view = await instances.find(instance.id);
+    expect([
+      view.state,
+      view.idleStopAt,
+      fake.calls.filter((call) => call.endsWith('/stop')).length,
+    ]).toEqual(['running', new Date(60 * 60_000).toISOString(), 0]);
+  });
+
+  // High tier. Bug caught: the idle timer armed on a failed instance when a lease ends, whose stop
+  // half an hour later erases the failed start's log lines; a Stop of a failed instance clearing
+  // them before its container has stopped.
+  test('a failed instance gets no idle timer, and keeps its failure until it has stopped', async () => {
+    const clock = fakeClock();
+    const instances = make({ clock });
+    fake.behaviour.health = 'unhealthy';
+    const instance = await instances.findOrCreate(postgres18());
+    await errorOf(instances.ensureRunning(instance.id));
+    instances.acquireLease(instance.id, 'session-a').release();
+    // the lease's end reads the row before it would arm a timer; give that read its moment
+    await Bun.sleep(25);
+    clock.advance(31 * 60_000);
+    await Bun.sleep(25);
+    const kept = await instances.find(instance.id);
+    expect([kept.state, kept.idleStopAt, kept.failure]).toEqual([
+      'failed',
+      null,
+      'Its health check failed',
+    ]);
+    const { begun, done } = instances.stop(instance.id);
+    expect([(await begun).state, (await begun).failure]).toEqual([
+      'failed',
+      'Its health check failed',
+    ]);
+    expect([(await done).state, (await done).failure]).toEqual(['stopped', null]);
+  });
+
+  // High tier. Bug caught: the idle timeout's settings row unreadable (missing) failing a start
+  // whose container is already up, instead of the timer falling back to the default.
+  test('an unreadable idle timeout leaves the start up, timed by the default', async () => {
+    const clock = fakeClock();
+    const instances = make({ clock });
+    const { default: ServicesSettings } = await import('../database/models/ServicesSettings');
+    const error = spyOn(console, 'error').mockImplementation(() => undefined);
+    await ServicesSettings.destroy({ where: { id: 1 } });
+    try {
+      const instance = await instances.findOrCreate(postgres18());
+      const view = await instances.ensureRunning(instance.id);
+      expect([view.state, view.idleStopAt]).toEqual([
+        'running',
+        new Date(30 * 60_000).toISOString(),
+      ]);
+      expect(String(error.mock.calls[0]?.[1])).toContain(
+        'INSERT INTO "servicesSettings" (id) VALUES (1)',
+      );
+    } finally {
+      error.mockRestore();
+      await ServicesSettings.create({ id: 1, idleMinutes: 30, updatedAt: new Date() });
+    }
+  });
+
+  // High tier (data loss). Bug caught: a wipe under a running session's lease, or one that refuses
+  // but has already removed something; a wipe that keeps the volume, so the next start finds the
+  // old data; a wipe of a running instance that leaves it, because the removal was sent without
+  // force and the daemon refuses to remove a running container; the row (its view and its push are
+  // one) not saying the data was wiped (the Settings row would tell the owner the data stays), on a running instance or
+  // a stopped one, or still saying so once a start has put a fresh volume in use.
+  test('a wipe is refused under a lease, and removes the container and its volume', async () => {
+    const instances = make();
+    const instance = await instances.findOrCreate(postgres18());
+    await instances.ensureRunning(instance.id);
+    const lease = instances.acquireLease(instance.id, 'session-a');
+    expect(((await errorOf(instances.wipe(instance.id).done)) as Error).message).toBe(
+      'A running session holds this instance; wipe it once the session has ended',
+    );
+    expect([onlyContainer().status, fake.volumes.size]).toEqual(['running', 1]);
+    lease.release();
+    const wiped = await instances.wipe(instance.id).done;
+    expect([
+      wiped.state,
+      wiped.wipedAt !== null,
+      (await instances.find(instance.id)).wipedAt,
+    ]).toEqual(['stopped', true, wiped.wipedAt]);
+    expect([fake.containers.size, fake.volumes.size]).toEqual([0, 0]);
+    // a second wipe, of a stopped instance, is safe and is the latest
+    const again = await instances.wipe(instance.id).done;
+    expect([again.state, (again.wipedAt ?? '') >= (wiped.wipedAt ?? '')]).toEqual([
+      'stopped',
+      true,
+    ]);
+    // the next start makes a fresh container and volume, and the data is in use again
+    const started = await instances.ensureRunning(instance.id);
+    expect([started.state, started.wipedAt, (await instances.find(instance.id)).wipedAt]).toEqual([
+      'running',
+      null,
+      null,
+    ]);
+    expect([fake.containers.size, fake.volumes.size]).toEqual([1, 1]);
+  });
+
+  // High tier. Bug caught: a hub restart that leaves rows saying running for containers that are
+  // gone, misses a container still running (no idle timer, so it never stops), leaves a container
+  // that is up but not healthy yet unmanaged instead of waiting for it, or, with the daemon down,
+  // keeps rows reading running, or stores (and so answers clients) a failure naming the socket's
+  // file path.
+  test('reconcile adopts running containers, waits for unhealthy ones, marks lost ones stopped, and fails all when the daemon is down', async () => {
+    const before = make();
+    const kept = await before.findOrCreate(postgres18());
+    const gone = await before.findOrCreate({ service: 'mysql', version: '9.7', projectId: null });
+    const late = await before.findOrCreate({
+      service: 'dragonfly',
+      version: '1.38.0',
+      projectId: modules.project,
+    });
+    await before.ensureRunning(kept.id);
+    await before.ensureRunning(gone.id);
+    await before.ensureRunning(late.id);
+    before.close();
+    const goneName = [...fake.containers.keys()].find((name) => name.startsWith('hub-svc-mysql-'));
+    fake.containers.delete(goneName ?? '');
+    const lateContainer = [...fake.containers.values()].find((c) =>
+      c.name.startsWith('hub-svc-dragonfly-'),
+    );
+    if (lateContainer !== undefined) lateContainer.health = 'starting';
+    const after = make();
+    await after.reconcile();
+    const [k, g] = await Promise.all([after.find(kept.id), after.find(gone.id)]);
+    expect([k.state, k.idleStopAt === null, g.state]).toEqual(['running', false, 'stopped']);
+    // the one door takes it over, and waits on its health check
+    const waiting = await eventually(
+      async () => after.find(late.id),
+      (view) => view.state === 'starting',
+    );
+    expect(waiting.state).toBe('starting');
+    if (lateContainer !== undefined) lateContainer.health = 'healthy';
+    const back = await eventually(
+      async () => after.find(late.id),
+      (view) => view.state === 'running',
+    );
+    expect(back.state).toBe('running');
+    const down = make({ socket: '/nowhere/docker.sock' });
+    const logged = spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      await down.reconcile();
+    } finally {
+      logged.mockRestore();
+    }
+    const failed = await down.find(kept.id);
+    expect([failed.state, failed.failure]).toEqual([
+      'failed',
+      'The services daemon did not answer GET /_ping (ENOENT)',
+    ]);
+  });
+
+  // High tier (reconcile's liveness). Bug caught: one row whose inspect the daemon refuses ending
+  // reconcile, so the rows after it are never judged and a running one gets no idle timer.
+  test('reconcile judges every row when one row fails', async () => {
+    const before = make();
+    const first = await before.findOrCreate(postgres18());
+    const second = await before.findOrCreate({ service: 'mysql', version: '9.7', projectId: null });
+    await before.ensureRunning(first.id);
+    await before.ensureRunning(second.id);
+    before.close();
+    const firstName = [...fake.containers.keys()].find((name) =>
+      name.startsWith('hub-svc-postgres-'),
+    );
+    fake.behaviour.fail = {
+      path: new RegExp(`^/containers/${firstName ?? ''}/json$`),
+      status: 500,
+      message: 'inspect broke',
+    };
+    const logged = spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const after = make();
+      await after.reconcile();
+      const view = await after.find(second.id);
+      expect([view.state, view.idleStopAt === null, String(logged.mock.calls[0]?.[0])]).toEqual([
+        'running',
+        false,
+        `Services: reconciling instance ${first.id} failed; it is left as it was`,
+      ]);
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  // High tier. Bug caught: the module closing (the hub shutting down) while reconcile waits for
+  // the daemon taken as a daemon that never answered, so every instance that was up is written
+  // failed on the way down.
+  test('a close while reconcile waits for the daemon writes nothing', async () => {
+    const instance = await make().findOrCreate(postgres18());
+    await modules.model.update({ state: 'running' }, { where: { id: instance.id } });
+    const instances = make({ socket: '/nowhere/docker.sock', reconcileRetryMs: [60_000] });
+    const logged = spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const reconciled = instances.reconcile();
+      instances.close();
+      await reconciled;
+    } finally {
+      logged.mockRestore();
+    }
+    const view = await instances.find(instance.id);
+    expect([view.state, view.failure]).toEqual(['running', null]);
+  });
+
+  // High tier. Bug caught: a daemon a moment slower to start than the hub (both start together)
+  // taken as down at once, every running instance marked failed and its container left unmanaged.
+  test('reconcile waits for a daemon that answers late', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'late-daemon-'));
+    const socket = join(dir, 'docker.sock');
+    const instance = await make().findOrCreate(postgres18());
+    await modules.model.update({ state: 'running' }, { where: { id: instance.id } });
+    const instances = make({ socket, reconcileRetryMs: [20, 20, 20, 20, 20] });
+    const reconciled = instances.reconcile();
+    const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
+    await Bun.sleep(10);
+    const lateDaemon = await startFakeDaemon(socket);
+    try {
+      await reconciled;
+      const view = await instances.find(instance.id);
+      expect([view.state, view.failure]).toEqual(['stopped', null]);
+    } finally {
+      warn.mockRestore();
+      await lateDaemon.stop();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});

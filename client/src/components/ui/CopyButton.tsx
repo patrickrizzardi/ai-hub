@@ -6,6 +6,7 @@ import { cx } from '@/lib/cx';
 
 import type { ButtonVariant } from './Button';
 import { Button } from './Button';
+import { Icon } from './Icon';
 
 type CopyState = 'idle' | 'copied' | 'failed';
 
@@ -26,6 +27,8 @@ interface CopyButtonProps {
   readonly variant?: ButtonVariant;
   /** Extra classes for the `box` button, such as a taller padding in a header. */
   readonly className?: string;
+  /** The `box` button leads with the copy mark (the Services boards' log well). */
+  readonly icon?: boolean;
 }
 
 const words: Record<CopyState, string> = { idle: 'Copy', copied: 'Copied', failed: 'Not copied' };
@@ -38,6 +41,7 @@ export const CopyButton = ({
   idleWord = words.idle,
   variant = 'ghost',
   className,
+  icon = false,
 }: CopyButtonProps): ReactElement => {
   const [state, setState] = useState<CopyState>('idle');
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -67,6 +71,7 @@ export const CopyButton = ({
         onClick={onClick}
         {...(className === undefined ? {} : { className })}
       >
+        {icon ? <Icon name="copy" size={13} strokeWidth={2} /> : null}
         {word}
       </Button>
     );

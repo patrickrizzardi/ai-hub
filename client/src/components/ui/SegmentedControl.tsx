@@ -3,13 +3,24 @@ import { useRef, useState } from 'react';
 
 import { cx } from '@/lib/cx';
 
+import { Icon } from './Icon';
 import { Tooltip } from './Tooltip';
 
 export interface Segment<Value extends string> {
   readonly value: Value;
   readonly label: ReactNode;
+  /**
+   * A card's name, the line above its `label`: the chosen card draws a check mark after it, so the
+   * choice reads without its colour (the scope and account cards).
+   */
+  readonly title?: ReactNode;
   /** What the choice means, for one that could be read two ways (such as "Keep"). */
   readonly tip?: string;
+  /**
+   * Shown but not choosable (a service switched off): dimmed, skipped by the arrow keys, and never
+   * chosen. Say why beside the group, since a disabled button shows no tooltip.
+   */
+  readonly disabled?: boolean;
 }
 
 interface SegmentedControlProps<Value extends string> {
@@ -48,6 +59,20 @@ interface SegmentedControlProps<Value extends string> {
   readonly activation?: 'automatic' | 'manual';
 }
 
+/** A card's name, with the check mark the chosen card draws after it. */
+export const CardTitle = ({
+  title,
+  on,
+}: {
+  readonly title: ReactNode;
+  readonly on: boolean;
+}): ReactElement => (
+  <span className="flex flex-wrap items-center gap-1.5 text-row leading-[1.3] font-medium">
+    {title}
+    {on ? <Icon name="check" size={13} strokeWidth={2.4} className="text-acc" /> : null}
+  </span>
+);
+
 /**
  * Pick one of a few: a row of segments where the chosen one has the raised fill. A radio group, so
  * the arrow keys move the choice and Tab leaves the group.
@@ -68,6 +93,7 @@ export const SegmentedControl = <Value extends string>({
   const tiles = look !== 'segments';
   // nothing chosen yet (the start panel's agents): the first tile stays reachable by Tab
   const anyOn = segments.some((segment) => segment.value === value);
+  const firstOpen = segments.findIndex((segment) => segment.disabled !== true);
   const refs = useRef<Array<HTMLButtonElement | null>>([]);
   const manual = activation === 'manual';
   // manual activation: the option holding focus, which can differ from the chosen one; null while
@@ -86,7 +112,11 @@ export const SegmentedControl = <Value extends string>({
     if (index < 0) {
       next = step > 0 ? 0 : segments.length - 1;
     }
-    const segment = segments[next];
+    // a disabled choice is passed over
+    for (let tries = 1; tries < segments.length && segments[next]?.disabled === true; tries += 1) {
+      next = (next + step + segments.length) % segments.length;
+    }
+    const segment = segments[next]?.disabled === true ? undefined : segments[next];
     if (segment !== undefined) {
       if (manual) {
         setFocused(next);
@@ -134,8 +164,13 @@ export const SegmentedControl = <Value extends string>({
             type="button"
             role="radio"
             aria-checked={on}
+            disabled={segment.disabled}
             tabIndex={
-              (manual && focused !== null ? focused === index : on || (!anyOn && index === 0))
+              (
+                manual && focused !== null
+                  ? focused === index
+                  : on || (!anyOn && index === firstOpen)
+              )
                 ? 0
                 : -1
             }
@@ -143,7 +178,7 @@ export const SegmentedControl = <Value extends string>({
             onClick={() => onValueChange(segment.value)}
             className={cx(
               framed && !tiles ? 'rounded-[1px]' : 'rounded-control',
-              'border-0',
+              'border-0 disabled:cursor-not-allowed disabled:opacity-40',
               tiles
                 ? cx(
                     'text-left ring-1 ring-inset',
@@ -162,6 +197,7 @@ export const SegmentedControl = <Value extends string>({
                   ),
             )}
           >
+            {segment.title === undefined ? null : <CardTitle title={segment.title} on={on} />}
             {segment.label}
           </button>
         );

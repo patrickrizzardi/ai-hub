@@ -30,6 +30,7 @@ const LABELS: Record<Category, string> = {
   board: 'Task board',
   planning: 'Planning',
   git: 'Git',
+  services: 'Services',
 };
 
 const BUILTIN: Record<(typeof claudeTools)[number], Entry> = {
@@ -289,12 +290,13 @@ const CUSTOM: Record<(typeof hubTools)[number], Entry> = {
   mcp__hub__worktree_create: {
     category: 'git',
     label: 'Git Worktree Create',
-    description: "Creates the session's own worktree on a new branch, where it works from then on",
+    description:
+      "Creates the session's own worktree on a branch, where it works from then on; the only way to change a project's files",
   },
   mcp__hub__worktree_status: {
     category: 'git',
     label: 'Git Worktree Status',
-    description: "Shows the session's worktree: branch, unpushed commits, changes and pull request",
+    description: "Shows the session's worktree: branch, unsaved commits, changes and pull request",
   },
   mcp__hub__worktree_remove: {
     category: 'git',
@@ -332,7 +334,13 @@ const CUSTOM: Record<(typeof hubTools)[number], Entry> = {
     category: 'git',
     label: 'Git Sync',
     description:
-      "Fetches from GitHub and brings the base branch into the worktree's branch, reporting conflicts",
+      "Brings the base branch (from GitHub, or the hub's repository in a project without one) into the worktree's branch, reporting conflicts",
+  },
+  mcp__hub__git_merge: {
+    category: 'git',
+    label: 'Git Merge',
+    description:
+      "Merges the worktree's branch into the default branch of a project with no GitHub repository; needs the owner's approval, unless the project auto-approves",
   },
   mcp__hub__pr_create: {
     category: 'git',
@@ -401,6 +409,18 @@ const CUSTOM: Record<(typeof hubTools)[number], Entry> = {
     category: 'git',
     label: 'GitHub CI Rerun Failed',
     description: 'Reruns the failed Actions jobs of the own pull request',
+  },
+  mcp__hub__services_status: {
+    category: 'services',
+    label: 'Services Status',
+    description:
+      "Shows the databases and caches the session's project attaches: state, databases, variable names and failures, never a password",
+  },
+  mcp__hub__services_start: {
+    category: 'services',
+    label: 'Services Start',
+    description:
+      "Starts the session's project's stopped or failed services and waits for them; stops, wipes and attaching stay with the owner",
   },
 };
 

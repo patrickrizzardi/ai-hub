@@ -1,0 +1,354 @@
+import ServiceAttachment from '../../database/models/ServiceAttachment';
+import Session from '../../database/models/Session';
+import { ENV_NAME_PATTERN, isReservedEnvName } from '../../../shared/validation/Secret';
+import type { ServiceRoute } from '../sandbox/egress';
+import type { RedactionEntry } from '../secrets/redact';
+import type { Attachments, Loaded, RuntimeEnvOptions } from './attachments';
+import { holderOf, reservedOn } from './attachments';
+import { passwordOf, refuseBroken } from './attachmentProvision';
+import { holdersFor, loadAll, reasonOf, scrubberOf, sessionOf } from './attachmentRows';
+import { publishViews } from './attachmentViews';
+import { untilAborted } from './containers';
+import type { ServiceDefinition } from './definition';
+import { plainCause, ServicesError } from './errors';
+import { SESSION_TAG_LENGTH, sessionDatabase, sessionTag } from './names';
+import { allocateSandboxPorts, checkRoute } from './sandboxPorts';
+
+/*
+ * projectRuntimeEnv (docs/services.md, "Instances, leases and the one door"): what a launch of
+ * something that uses a project's services gets from them, for an agent's sandbox (claude/execute.ts
+ * hands `env` to the agent, `routes` to confinedSpawn's `services`, `secretsForRedaction` to its
+ * redactor) or for a process in the hub (the consumer a terminal will use once one is built; there
+ * is no caller yet, and no agent or sandbox in it). The project's
+ * typed secrets are not here: the secrets store gives those (secrets/store.ts projectEnvironment).
+ *
+ * In order: a lease on every attachment's instance, taken under the attachments' project lock so a
+ * removal either finishes first or sees the lease and refuses; every instance started at once
+ * (ensureRunning, the one door); for a session-scoped attachment the session's own copies of its
+ * databases (names.ts sessionDatabase), made on the service; then each variable resolved for the
+ * consumer:
+ *   sandbox  host 127.0.0.1, port the instance's sandbox port for this launch (sandboxPorts.ts),
+ *            and one route per instance from that port to the services host and its published
+ *            port, each checked against the services host and the instance port range
+ *   hub      the services host and the published port; no routes
+ * Every password is in secretsForRedaction, labelled with its variable, and so is every other value
+ * that holds one (a URL), under its own variable, so it is scrubbed whole. A variable whose name is
+ * reserved now (a name a later reserved list took, shared/validation/Secret.ts) is left out and
+ * logged, as the typed secrets' are. The leases are beaten from the moment they are taken until
+ * release (keeper.ts hold), so a start that takes minutes keeps them; release is the caller's, when
+ * the launch ends, and a failure or an abort (options.signal) on the way releases them itself. An
+ * abort ends every wait at once (for the project's lock, the starts, a broken attachment's retry, a
+ * session's copies, the sweep), and one that comes before the leases are taken takes none.
+ * An attachment whose last provisioning failed (attachmentProvision.ts) is tried once more, and
+ * fails the launch with its reason when it fails again (attachmentBroken). A session-scoped
+ * attachment needs a session (sessionScopeNeedsSession, for a launch with none: a terminal's, once built). A session keeps its copies
+ * between turns; a launch of a project with a session-scoped attachment drops the copies of the
+ * sessions that are over (sweepSessionDatabases), awaited, under the project's lock its correctness
+ * rests on, each admin connection within its deadline (definition.ts ADMIN_WORK_MS).
+ */
+
+export interface RuntimeEnv {
+  env: Record<string, string>;
+  secretsForRedaction: Array<RedactionEntry>;
+  routes: Array<ServiceRoute>;
+  // per attachment id, what its client libraries need to be told
+  notes: Map<number, Array<string>>;
+  // ends the launch's leases, once; never throws
+  release: () => void;
+}
+
+const SANDBOX_HOST = '127.0.0.1';
+
+// The databases a session-scoped attachment uses in this session, or its own for a project one.
+export const databasesFor = (loaded: Loaded, sessionId: string | null): Map<number, string> => {
+  const { attachment, databases } = loaded;
+  if (attachment.scope === 'project') return new Map(databases.map(({ id, name }) => [id, name]));
+  if (sessionId === null) {
+    throw new ServicesError(
+      `The ${attachment.service} ${attachment.version} attachment makes a database per session, and this launch has no session to make it for. Attach the service with project scope to use it from here.`,
+      'invalid',
+      'sessionScopeNeedsSession',
+    );
+  }
+  return new Map(databases.map(({ id, name }) => [id, sessionDatabase(name, sessionId)]));
+};
+
+/*
+ * One attachment's variables at an address, and what the redactor takes from them: the password
+ * under the variable that carries it (else the service's name for it), and each other value that
+ * holds the password (a URL) whole under its own variable.
+ */
+const variablesOf = (
+  { attachment, entries }: Loaded,
+  definition: ServiceDefinition,
+  {
+    address,
+    names,
+    password,
+  }: {
+    address: { host: string; port: number; version: string };
+    names: Map<number, string>;
+    password: string;
+  },
+): { env: Record<string, string>; redaction: Array<RedactionEntry> } => {
+  const env: Record<string, string> = {};
+  const redaction: Array<RedactionEntry> = [];
+  const first = [...names.values()][0] ?? '';
+  for (const entry of entries) {
+    if (!ENV_NAME_PATTERN.test(entry.envName) || isReservedEnvName(entry.envName)) {
+      console.error(
+        `Service variable ${entry.id} (${entry.envName}) was not given to the launch: reserved name`,
+      );
+      continue;
+    }
+    const database = entry.databaseId === null ? first : (names.get(entry.databaseId) ?? first);
+    const values = definition.exposedValues(address, {
+      user: attachment.dbUser,
+      password,
+      database,
+    });
+    const value = String(values[entry.carries]);
+    env[entry.envName] = value;
+    if (entry.carries !== 'password' && value.includes(password)) {
+      redaction.push({ label: entry.envName, value });
+    }
+  }
+  const label =
+    entries.find(({ carries }) => carries === 'password')?.envName ??
+    `${definition.label} ${attachment.version} password`;
+  redaction.push({ label, value: password });
+  return { env, redaction };
+};
+
+export interface RuntimeEnvs {
+  projectRuntimeEnv: (projectId: number, options: RuntimeEnvOptions) => Promise<RuntimeEnv>;
+}
+
+// the 12 hex characters a session copy's name ends in (names.ts sessionTag)
+const SESSION_TAG = new RegExp(`^[0-9a-f]{${SESSION_TAG_LENGTH}}$`);
+
+export const createRuntimeEnv = (attachments: Attachments): RuntimeEnvs => {
+  const { ctx } = attachments;
+  const { instances, registry, withProject } = ctx;
+  const loadProject = async (projectId: number): Promise<Array<Loaded>> => loadAll({ projectId });
+  const publish = async (rows: ReadonlyArray<Loaded>): Promise<void> => publishViews(ctx, rows);
+
+  // Makes a session-scoped attachment's session databases on its (started) instance.
+  const provisionSession = async (
+    loaded: Loaded,
+    names: ReadonlyArray<string>,
+    password: string,
+  ): Promise<void> => {
+    const { attachment } = loaded;
+    const definition = registry.get(attachment.service);
+    for (const name of names) {
+      if (!definition.namePattern.test(name)) {
+        throw new ServicesError(
+          `${definition.label} cannot use the session database "${name}"`,
+          'invalid',
+        );
+      }
+    }
+    const admin = await instances.adminTarget(attachment.instanceId);
+    const others = await reservedOn(attachment.instanceId, attachment.id);
+    try {
+      await definition.provision(admin, {
+        user: attachment.dbUser,
+        password,
+        databases: names,
+        reserved: others,
+      });
+    } catch (error) {
+      throw new ServicesError(
+        `${definition.label} ${attachment.version} would not make this session's copies of its databases: ${plainCause(error)}. The turn did not start; the next one tries again.`,
+        'conflict',
+        'sessionCopyFailed',
+        { detail: scrubberOf(admin, password)(reasonOf(error)) },
+      );
+    }
+  };
+
+  // The tags of the sessions whose copies on this instance stay: the project's sessions that are
+  // not retired, and every session holding a lease on it for the project now (one that is running,
+  // retired or moved to another project meanwhile).
+  const liveTags = async (projectId: number, instanceId: number): Promise<Set<string>> => {
+    const leased = holdersFor(instances.leaseHolders(instanceId), projectId).flatMap((who) => {
+      const session = sessionOf(who);
+      return session === null ? [] : [session];
+    });
+    const kept = await Session.findAll({
+      where: { projectId, retired: false },
+      attributes: ['id'],
+    });
+    return new Set([...leased, ...kept.map(({ id }) => id)].map((id) => sessionTag(id)));
+  };
+
+  /*
+   * Drops the session copies whose session is over: on each running instance of the project's
+   * session-scoped attachments, every database named `<one of its databases>_s<12 hex>` whose tag
+   * is no live session's (liveTags), and on a shared server the user's grants on every such name,
+   * its database there or not (definition.ts grantedTo). Run by every launch of a project with such an attachment, so a
+   * session that was retired or moved to another project loses its copies at the project's next
+   * launch, whatever happened in between (a hub crash, a service that was down). Under the
+   * project's lock, which every launch takes its leases under, and the server's list is read before
+   * the sessions: a copy on the list was made by a launch whose session row and lease came first,
+   * so it is never taken for a dead one. A stopped instance is not started for it, and a failure
+   * is logged, never thrown: the launch that ran it goes on.
+   */
+  const sweepSessionDatabases = async (projectId: number): Promise<void> =>
+    withProject(projectId, async () => {
+      const rows = (await loadProject(projectId)).filter(
+        ({ attachment, databases }) => attachment.scope === 'session' && databases.length > 0,
+      );
+      for (const { attachment, databases } of rows) {
+        const definition = registry.get(attachment.service);
+        try {
+          if ((await instances.find(attachment.instanceId)).state !== 'running') continue;
+          const admin = await instances.adminTarget(attachment.instanceId);
+          // a copy its agent dropped itself leaves only its grants, which go too
+          const onServer = [
+            ...(await definition.listDatabases(admin)),
+            ...((await definition.grantedTo?.(admin, attachment.dbUser)) ?? []),
+          ];
+          const live = await liveTags(projectId, attachment.instanceId);
+          const dead = [
+            ...new Set(
+              onServer.filter((name) =>
+                databases.some(({ name: base }) => {
+                  const tag = name.slice(base.length + 2);
+                  return name.startsWith(`${base}_s`) && SESSION_TAG.test(tag) && !live.has(tag);
+                }),
+              ),
+            ),
+          ];
+          if (dead.length === 0) continue;
+          await definition.dropDatabases(admin, {
+            user: attachment.dbUser,
+            databases: dead,
+            keep: databases.map(({ name }) => name),
+            reserved: await reservedOn(attachment.instanceId, attachment.id),
+          });
+        } catch (error) {
+          console.error(
+            `Dropping ended sessions' databases on ${definition.label} ${attachment.version} failed: ${reasonOf(error)}`,
+          );
+        }
+      }
+    });
+
+  // What a launch leaves behind: each attachment's lastUsedAt, pushed, and the ended sessions'
+  // copies dropped (a failure there is logged; the launch goes on). An abort ends the wait for the
+  // sweep, which takes the project's lock, and leaves the sweep to run.
+  const afterLaunch = async (
+    projectId: number,
+    rows: ReadonlyArray<Loaded>,
+    signal: AbortSignal,
+  ): Promise<void> => {
+    if (rows.length === 0) return;
+    await ServiceAttachment.update(
+      { lastUsedAt: new Date() },
+      { where: { id: rows.map(({ attachment }) => attachment.id) }, silent: true },
+    );
+    await publish(await loadProject(projectId));
+    if (!rows.some(({ attachment }) => attachment.scope === 'session')) return;
+    await untilAborted(
+      signal,
+      sweepSessionDatabases(projectId).catch((error: unknown) => {
+        console.error(`Sweeping project ${projectId}'s ended sessions' databases failed`, error);
+      }),
+    );
+  };
+
+  const projectRuntimeEnv = async (
+    projectId: number,
+    { consumer, sessionId, signal }: RuntimeEnvOptions,
+  ): Promise<RuntimeEnv> => {
+    const holder = holderOf(projectId, sessionId === null ? consumer : `session:${sessionId}`);
+    const stop = signal ?? new AbortController().signal;
+    // the leases are taken, and beaten from here on, under the lock a removal takes too; an abort
+    // while the lock is held elsewhere (an edit, a detach, a project's delete, each of which can
+    // start an instance under it) ends the wait at once, and the lock's work, when it runs, takes
+    // nothing, or gives back what it took
+    const taking = withProject(projectId, async () => {
+      stop.throwIfAborted();
+      const loaded = await loadProject(projectId);
+      stop.throwIfAborted();
+      return {
+        rows: loaded,
+        held: instances.holdLeases(
+          loaded.map(({ attachment }) => attachment.instanceId),
+          holder,
+        ),
+      };
+    });
+    const { rows, held } = await untilAborted(stop, taking).catch((error: unknown) => {
+      if (stop.aborted) {
+        taking.then(
+          ({ held: late }) => late.release(),
+          () => undefined,
+        );
+      }
+      throw error;
+    });
+    try {
+      // only the waits are cut short by an abort: a start goes on for any other waiter, and a
+      // provisioning left running ends within its admin deadline
+      const started = await untilAborted(
+        stop,
+        Promise.all(
+          rows.map(async ({ attachment }) => instances.ensureRunning(attachment.instanceId)),
+        ),
+      );
+      await untilAborted(stop, refuseBroken(ctx, rows));
+      const ports =
+        consumer === 'sandbox'
+          ? allocateSandboxPorts(
+              rows.map(({ attachment }) => ({
+                instanceId: attachment.instanceId,
+                preferred: registry.get(attachment.service).containerPort,
+              })),
+            )
+          : new Map<number, number>();
+      const env: Record<string, string> = {};
+      const secretsForRedaction: Array<RedactionEntry> = [];
+      const routes: Array<ServiceRoute> = [];
+      const notes = new Map<number, Array<string>>();
+      for (const [index, loaded] of rows.entries()) {
+        const { attachment } = loaded;
+        const definition = registry.get(attachment.service);
+        const instance = started[index];
+        if (instance === undefined) throw new Error(`No instance started for ${attachment.id}`);
+        const password = await passwordOf(ctx, loaded);
+        const names = databasesFor(loaded, sessionId);
+        if (attachment.scope === 'session') {
+          await untilAborted(stop, provisionSession(loaded, [...names.values()], password));
+        }
+        const sandboxPort = ports.get(attachment.instanceId);
+        if (consumer === 'sandbox' && sandboxPort !== undefined) {
+          routes.push(
+            checkRoute(
+              { sandboxPort, target: { host: instances.host, port: instance.port } },
+              { host: instances.host, portRange: instances.portRange },
+            ),
+          );
+        }
+        const address =
+          consumer === 'sandbox'
+            ? { host: SANDBOX_HOST, port: sandboxPort ?? 0, version: attachment.version }
+            : { host: instances.host, port: instance.port, version: attachment.version };
+        const resolved = variablesOf(loaded, definition, { address, names, password });
+        Object.assign(env, resolved.env);
+        secretsForRedaction.push(...resolved.redaction);
+        notes.set(attachment.id, definition.notes(attachment.version));
+      }
+      await afterLaunch(projectId, rows, stop);
+      stop.throwIfAborted();
+      return { env, secretsForRedaction, routes, notes, release: held.release };
+    } catch (error) {
+      held.release();
+      throw error;
+    }
+  };
+
+  return { projectRuntimeEnv };
+};

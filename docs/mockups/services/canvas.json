@@ -1,0 +1,151 @@
+{
+  "v": 3,
+  "attachments": {},
+  "boards": {
+    "Services.dc.html": {
+      "expand": "fill",
+      "h": 1768,
+      "w": 1280,
+      "x": 0,
+      "y": 0,
+      "title": "1 \u00b7 Settings \u203a Services: idle timeout, catalog cards, every instance state"
+    },
+    "ServicesPhone.dc.html": {
+      "h": 3158,
+      "w": 400,
+      "x": 1360,
+      "y": 0,
+      "title": "1 \u00b7 Settings \u203a Services on a phone"
+    },
+    "ServicesStates.dc.html": {
+      "h": 641,
+      "w": 1120,
+      "x": 1840,
+      "y": 0,
+      "title": "1 \u00b7 States: service off, no instances yet, wipe blocked, idle timeout editor"
+    },
+    "AddVersion.dc.html": {
+      "h": 400,
+      "w": 560,
+      "x": 1840,
+      "y": 760,
+      "title": "2 \u00b7 Add a version (Dialog)"
+    },
+    "AddVersionErrors.dc.html": {
+      "h": 418,
+      "w": 1232,
+      "x": 1840,
+      "y": 1300,
+      "title": "2 \u00b7 Add a version: tag not found, not the official image"
+    },
+    "WipeData.dc.html": {
+      "h": 464,
+      "w": 560,
+      "x": 2480,
+      "y": 760,
+      "title": "3 \u00b7 Wipe data confirm (shared MySQL 8.4)"
+    },
+    "ProjectCredentials.dc.html": {
+      "expand": "fill",
+      "h": 1047,
+      "w": 1280,
+      "x": 0,
+      "y": 3300,
+      "title": "4 \u00b7 Project page \u203a Credentials: Services group above Project secrets"
+    },
+    "ProjectCredentialsPhone.dc.html": {
+      "h": 1570,
+      "w": 400,
+      "x": 1360,
+      "y": 3300,
+      "title": "4 \u00b7 Project Credentials on a phone"
+    },
+    "AttachDialog.dc.html": {
+      "h": 1085,
+      "w": 560,
+      "x": 1840,
+      "y": 3300,
+      "title": "5 \u00b7 Attach a service (Dialog)"
+    },
+    "AttachErrors.dc.html": {
+      "h": 658,
+      "w": 1232,
+      "x": 1840,
+      "y": 5050,
+      "title": "5 \u00b7 Attach: name taken, name reserved"
+    },
+    "AttachPhone.dc.html": {
+      "h": 1642,
+      "w": 400,
+      "x": 2480,
+      "y": 3300,
+      "title": "5 \u00b7 Attach a service on a phone"
+    },
+    "EditAttachment.dc.html": {
+      "h": 924,
+      "w": 560,
+      "x": 2960,
+      "y": 3300,
+      "title": "6 \u00b7 Edit attachment: Remove blocked while sessions use it"
+    },
+    "SecretTyped.dc.html": {
+      "h": 788,
+      "w": 560,
+      "x": 0,
+      "y": 5900,
+      "title": "7 \u00b7 Add a project secret: Value from \u203a Typed value"
+    },
+    "SecretFromService.dc.html": {
+      "h": 765,
+      "w": 560,
+      "x": 640,
+      "y": 5900,
+      "title": "7 \u00b7 Add a project secret: Value from \u203a From a service"
+    },
+    "SecretsCrossLink.dc.html": {
+      "expand": "fill",
+      "h": 698,
+      "w": 1280,
+      "x": 1280,
+      "y": 5900,
+      "title": "8 \u00b7 Secrets page: where service passwords live"
+    }
+  },
+  "createdOnFiles": {
+    "at": "2026-11-04T18:00:00Z",
+    "v": 1
+  },
+  "designSystems": [],
+  "launch": {
+    "view": "canvas"
+  },
+  "notes": {
+    "heading": {
+      "kind": "title1",
+      "maxW": 3680,
+      "text": "Services: the hub's databases and caches, in Settings and on each project's Credentials tab",
+      "w": 240,
+      "x": 0,
+      "y": -300
+    }
+  },
+  "order": [
+    "Services.dc.html",
+    "ServicesPhone.dc.html",
+    "ServicesStates.dc.html",
+    "AddVersion.dc.html",
+    "AddVersionErrors.dc.html",
+    "WipeData.dc.html",
+    "ProjectCredentials.dc.html",
+    "ProjectCredentialsPhone.dc.html",
+    "AttachDialog.dc.html",
+    "AttachErrors.dc.html",
+    "AttachPhone.dc.html",
+    "EditAttachment.dc.html",
+    "SecretTyped.dc.html",
+    "SecretFromService.dc.html",
+    "SecretsCrossLink.dc.html"
+  ],
+  "pages": [],
+  "title": "Services Mockups"
+}

@@ -1,0 +1,341 @@
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, expect, jest, test } from 'bun:test';
+
+import { fakeServicesServer, instanceOf, ServicesHarness } from './testServer';
+
+afterEach(cleanup);
+
+const postgres = async (): Promise<HTMLElement> =>
+  screen.findByRole('article', { name: 'Postgres' });
+
+// Bug: the hub's refusal to switch off a service projects attach is swallowed (the switch looks off
+// though the service still runs, or nothing says which projects hold it), or a typed tag naming
+// another image is sent to the hub, or an added version lands after the old default so new
+// attachments keep the older one. Tier: Medium (the catalog card's flow, with its two refusals).
+test('the switch shows the refusal naming the projects, and Add version refuses another image then adds the newest first', async () => {
+  const user = userEvent.setup({ delay: null });
+  const server = fakeServicesServer();
+  render(<ServicesHarness transport={server.transport} />);
+
+  const card = await postgres();
+  const toggle = within(card).getByRole('switch', { name: /Postgres/ });
+  await user.click(toggle);
+  const refusal = await within(card).findByRole('alert');
+  expect(refusal.textContent).toBe(
+    'Postgres cannot be switched off while ai-hub and Storefront attach it. Remove those attachments first.',
+  );
+  expect(toggle.getAttribute('aria-checked')).toBe('true');
+
+  await user.click(within(card).getByRole('button', { name: 'Add version' }));
+  const dialog = screen.getByRole('dialog', { name: 'Add a Postgres version' });
+  const field = within(dialog).getByRole('textbox', { name: 'Tag' });
+  await user.type(field, 'bitnami/postgresql:17');
+  expect((await within(dialog).findByRole('alert')).textContent).toContain(
+    'That names another image.',
+  );
+  expect(within(dialog).getByRole('button', { name: 'Add version' }).hasAttribute('disabled')).toBe(
+    true,
+  );
+
+  await user.clear(field);
+  await user.type(field, '18');
+  expect(within(dialog).getByText('18 becomes the default.')).toBeDefined();
+  await user.click(within(dialog).getByRole('button', { name: 'Add version' }));
+
+  const patches = server.requests.filter((request) => request.method === 'PATCH');
+  expect(patches.at(-1)).toEqual({
+    method: 'PATCH',
+    path: '/services/postgres',
+    body: { allowedVersions: ['18', '17', '16'] },
+  });
+  expect(await within(card).findByRole('button', { name: 'Remove 18' })).toBeDefined();
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+// Bug: Wipe data is offered on an instance two sessions are using (losing their data mid-turn) or
+// is blocked with no reason, Stop is blocked under a lease, the wipe confirm does not say which
+// databases go, a start's end pushed over the socket never reaches the row, or the action's answer
+// is not swapped in. Tier: Medium (the instance row's flow, with the blocked wipe).
+test('a held instance can stop but not wipe, a free one wipes after a confirm naming its databases, and a pushed end lands on the row', async () => {
+  const user = userEvent.setup({ delay: null });
+  const server = fakeServicesServer();
+  render(<ServicesHarness transport={server.transport} />);
+
+  await postgres();
+  const held = screen.getByRole('row', { name: 'Storefront' });
+  const blocked = within(held).getByRole('button', { name: 'Wipe data Storefront, unavailable' });
+  expect(blocked.getAttribute('aria-disabled')).toBe('true');
+  expect(blocked.getAttribute('aria-description')).toBe(
+    '2 sessions are using it: Storefront lead and Checkout fixer. Wipe it when they end.',
+  );
+  await user.click(within(held).getByRole('button', { name: 'Stop Storefront' }));
+  expect(await within(held).findByText('Stopping')).toBeDefined();
+  expect(server.requests.at(-1)).toMatchObject({
+    method: 'POST',
+    path: '/service-instances/1/stop',
+  });
+
+  const free = screen.getByRole('row', { name: 'ai-hub' });
+  await user.click(within(free).getByRole('button', { name: 'Wipe data ai-hub' }));
+  const confirm = screen.getByRole('dialog', { name: "Wipe the data in ai-hub's Postgres 17?" });
+  expect(within(confirm).getByText('ai_hub, ai_hub_test')).toBeDefined();
+  expect(server.requests.some((request) => request.path.endsWith('/wipe'))).toBe(false);
+  await user.click(within(confirm).getByRole('button', { name: 'Wipe Postgres 17' }));
+  expect(await within(free).findByText('Stopping')).toBeDefined();
+  expect(server.requests.at(-1)).toMatchObject({
+    method: 'POST',
+    path: '/service-instances/2/wipe',
+  });
+  expect(screen.queryByRole('dialog')).toBeNull();
+
+  act(() => {
+    server.push({
+      type: 'rowUpdated',
+      kind: 'serviceInstance',
+      row: instanceOf(2, 2, {
+        state: 'failed',
+        failure: 'FATAL: database files are incompatible with server',
+        updatedAt: '2026-11-03T12:00:00.000Z',
+      }),
+    });
+  });
+  const failed = await screen.findByRole('row', { name: 'ai-hub' });
+  expect(within(failed).getByText('Failed')).toBeDefined();
+  expect(screen.getByText('FATAL: database files are incompatible with server')).toBeDefined();
+});
+
+/** What the dialog's live regions read now: the lookup's line, and the foot's (empty here). */
+const spoken = (dialog: HTMLElement): string =>
+  within(dialog)
+    .getAllByRole('status')
+    .map((region) => region.textContent)
+    .join('');
+
+const addVersion = async (user: ReturnType<typeof userEvent.setup>): Promise<HTMLElement> => {
+  await user.click(within(await postgres()).getByRole('button', { name: 'Add version' }));
+  return screen.getByRole('dialog', { name: 'Add a Postgres version' });
+};
+
+// Bug: the dialog says a tag is on the registry before or without asking, lets a tag the registry
+// lacks be added (its first start fails minutes later), blocks a tag the registry could not be asked
+// about (a registry down stops the owner), names no registry, or loses the hub's versionNotFound
+// when the save's lookup finds a tag the check could not ask about. Tier: Medium (the Add version
+// dialog's lookup states, through the real HTTP calls).
+test('Add version says a tag is on Docker Hub, refuses one it lacks, and allows one it could not ask about', async () => {
+  const user = userEvent.setup({ delay: null });
+  const server = fakeServicesServer();
+  render(<ServicesHarness transport={server.transport} />);
+  const dialog = await addVersion(user);
+  // the form opens on its field
+  const field = within(dialog).getByRole('textbox', { name: 'Tag' });
+  expect(document.activeElement).toBe(field);
+  const add = within(dialog).getByRole('button', { name: 'Add version' });
+
+  await user.type(field, '18');
+  await waitFor(() =>
+    expect(spoken(dialog)).toBe(
+      'postgres:18 is on Docker Hub. It is pulled the first time an instance needs it.',
+    ),
+  );
+  expect(add.hasAttribute('disabled')).toBe(false);
+
+  await user.clear(field);
+  await user.type(field, '17.9.9');
+  expect((await within(dialog).findByRole('alert')).textContent).toBe(
+    'postgres:17.9.9 isn’t on Docker Hub. Check the tag on the image’s page, then try again.',
+  );
+  expect(add.hasAttribute('disabled')).toBe(true);
+
+  await user.clear(field);
+  await user.type(field, '19');
+  await waitFor(() =>
+    expect(spoken(dialog)).toBe(
+      'Could not check right now. It is pulled the first time an instance needs it.',
+    ),
+  );
+  expect(add.hasAttribute('disabled')).toBe(false);
+
+  // one the registry could not be asked about, which the save's own lookup finds missing: the hub's
+  // refusal shows at the field and the dialog stays
+  await user.clear(field);
+  await user.type(field, '20');
+  await waitFor(() => expect(spoken(dialog)).toContain('Could not check right now.'));
+  await user.click(add);
+  expect((await within(dialog).findByRole('alert')).textContent).toBe(
+    'Postgres 20 isn\'t on Docker Hub: Docker Hub has no postgres image tagged "20". Check the version for a typo; nothing was saved.',
+  );
+  expect(field.getAttribute('aria-invalid')).toBe('true');
+});
+
+// Bug: a late answer for a tag typed earlier replaces the line for the tag in the field (a missing
+// tag shown as there, or the reverse), or a tag the field refuses is sent to the hub. Tier: Medium
+// (the lookup's ordering and its client-side gate).
+test('Add version ignores a late answer for an earlier tag, and never sends a tag the field refuses', async () => {
+  const user = userEvent.setup({ delay: null });
+  const server = fakeServicesServer();
+  render(<ServicesHarness transport={server.transport} />);
+  const dialog = await addVersion(user);
+  const field = within(dialog).getByRole('textbox', { name: 'Tag' });
+  const checks = (): Array<unknown> =>
+    server.requests.filter((request) => request.path.endsWith('/check-version'));
+
+  await user.type(field, 'bitnami/postgresql:17');
+  expect((await within(dialog).findByRole('alert')).textContent).toContain(
+    'That names another image.',
+  );
+  expect(checks()).toEqual([]);
+
+  const release = server.holdCheck('17.9.9');
+  await user.clear(field);
+  await user.type(field, '17.9.9');
+  await waitFor(() => expect(checks()).toHaveLength(1));
+  await user.clear(field);
+  await user.type(field, '18');
+  await waitFor(() => expect(spoken(dialog)).toContain('postgres:18 is on Docker Hub'));
+  release();
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(within(dialog).queryByRole('alert')).toBeNull();
+  expect(spoken(dialog)).toContain('postgres:18 is on Docker Hub');
+});
+
+/** Moves the fake clock `ms` on, then lets the answers and renders it set off land. */
+const tick = async (ms: number): Promise<void> => {
+  await act(async () => {
+    jest.advanceTimersByTime(ms);
+    // a fetch's answer and the query's notices take a few turns of the event loop each
+    for (let turn = 0; turn < 6; turn += 1) {
+      await new Promise<void>((resolve) => {
+        setImmediate(resolve);
+      });
+      jest.advanceTimersByTime(0);
+    }
+  });
+};
+
+// Bug: an answer for a tag typed before the field held still shows under the tag typed after it (a
+// tag the registry lacks shown as there), since the lookup for the newer tag has not been asked yet.
+// With the test delay at 0 the newer tag is asked at once, so only the real 400 ms pause shows it.
+// Tier: Medium (the lookup's ordering, on a fake clock).
+test('Add version shows no answer under a tag the field has not held still on yet', async () => {
+  jest.useFakeTimers();
+  try {
+    const server = fakeServicesServer();
+    render(<ServicesHarness transport={server.transport} debounce={null} />);
+    await tick(0);
+    fireEvent.click(within(await postgres()).getByRole('button', { name: 'Add version' }));
+    const dialog = screen.getByRole('dialog', { name: 'Add a Postgres version' });
+    const field = within(dialog).getByRole('textbox', { name: 'Tag' });
+    const release = server.holdCheck('18');
+    fireEvent.change(field, { target: { value: '18' } });
+    await tick(400);
+    fireEvent.change(field, { target: { value: '19' } });
+    // the answer for 18 lands while the field still waits to ask about 19
+    release();
+    await tick(0);
+    await tick(0);
+    expect(spoken(dialog)).toBe('Checking postgres:19…');
+    await tick(400);
+    await tick(0);
+    expect(spoken(dialog)).toBe(
+      'Could not check right now. It is pulled the first time an instance needs it.',
+    );
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+// Bug: the shared instance's wipe confirm says "all 0 projects that use it" while the list of who
+// uses it is loading or could not be read, or lets the owner wipe before it knows whose data goes,
+// or says nothing when the list failed. Tier: Medium (the wipe confirm's gate).
+test('the shared wipe confirm holds Wipe and names no count until the list is in, then names both projects', async () => {
+  const user = userEvent.setup({ delay: null });
+  const server = fakeServicesServer({ sharedMysql: true });
+  const release = server.holdAttachments();
+  render(<ServicesHarness transport={server.transport} />);
+  await screen.findByRole('article', { name: 'MySQL' });
+  await user.click(screen.getByRole('button', { name: 'Wipe data instance 3' }));
+  const confirm = screen.getByRole('dialog', { name: 'Wipe the data in MySQL 8.4?' });
+  expect(spoken(confirm)).toBe('Reading which projects use it. Wipe waits until the list is here.');
+  // the sentence stops where it would count whose data goes
+  expect(within(confirm).getByText(/^This deletes every database/).textContent).toBe(
+    'This deletes every database in the shared MySQL 8.4 instance.',
+  );
+  const wipe = within(confirm).getByRole('button', { name: 'Wipe MySQL 8.4' });
+  expect(wipe.getAttribute('aria-disabled')).toBe('true');
+  await user.click(wipe);
+  expect(server.requests.some((request) => request.path.endsWith('/wipe'))).toBe(false);
+
+  release();
+  await waitFor(() => expect(confirm.textContent).toContain('for both projects that use it:'));
+  expect([spoken(confirm), wipe.getAttribute('aria-disabled')]).toEqual(['', 'false']);
+});
+
+// Bug: a list of attachments that could not be read leaves the wipe confirm counting nobody, or
+// lets Wipe go without saying why it waits. Tier: Medium (the wipe confirm's failed read).
+test('the wipe confirm says when the list of projects could not be read, and keeps Wipe held', async () => {
+  const user = userEvent.setup({ delay: null });
+  const server = fakeServicesServer({ attachmentsFail: true, sharedMysql: true });
+  render(<ServicesHarness transport={server.transport} />);
+  await screen.findByRole('article', { name: 'MySQL' });
+  await user.click(screen.getByRole('button', { name: 'Wipe data instance 3' }));
+  const confirm = screen.getByRole('dialog', { name: 'Wipe the data in MySQL 8.4?' });
+  await waitFor(() => expect(spoken(confirm)).toContain('could not be read'));
+  // the sentence stops where it would count whose data goes
+  expect(within(confirm).getByText(/^This deletes every database/).textContent).toBe(
+    'This deletes every database in the shared MySQL 8.4 instance.',
+  );
+  const wipe = within(confirm).getByRole('button', { name: 'Wipe MySQL 8.4' });
+  expect(wipe.getAttribute('aria-disabled')).toBe('true');
+  await user.click(wipe);
+  expect(server.requests.some((request) => request.path.endsWith('/wipe'))).toBe(false);
+});
+
+// Bug: a Settings › Services link to an instance's row (an attachment's See why, the Attach wait)
+// lands at the top of the page: nothing scrolls to the hash once the page has loaded, or the row it
+// names carries no anchor because it is not failed. Tier: Medium (the links into this page).
+test('a #service-instance link scrolls to its row once the page has loaded, failed or not', async () => {
+  const scrolled: Array<string> = [];
+  const original = Element.prototype.scrollIntoView;
+  Element.prototype.scrollIntoView = function scrollIntoView(this: Element): void {
+    scrolled.push(this.id);
+  };
+  try {
+    const server = fakeServicesServer();
+    render(
+      <ServicesHarness
+        transport={server.transport}
+        entry="/settings/services#service-instance-2"
+      />,
+    );
+    expect(scrolled).toEqual([]);
+    await postgres();
+    await waitFor(() => expect(scrolled).toEqual(['service-instance-2']));
+    expect(screen.getByRole('row', { name: 'ai-hub' }).id).toBe('service-instance-2');
+  } finally {
+    Element.prototype.scrollIntoView = original;
+  }
+});
+
+// Bug: focus falls to the page at a swap: the idle timeout's Edit opens a strip without focusing its
+// field, its Cancel closes it with focus nowhere, and a pressed Stop is disabled under the focus.
+// Tier: Medium (keyboard flow of the Settings rows).
+test('the idle editor takes focus and gives it back to Edit, and a pressed Stop keeps it', async () => {
+  const user = userEvent.setup({ delay: null });
+  const server = fakeServicesServer();
+  render(<ServicesHarness transport={server.transport} />);
+  await postgres();
+  await user.click(screen.getByRole('button', { name: 'Edit Idle timeout' }));
+  expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'New value' }));
+  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Edit Idle timeout' }));
+
+  await user.click(screen.getByRole('button', { name: 'Stop Storefront' }));
+  const pressed = await screen.findByRole('button', { name: 'Start Storefront' });
+  expect([pressed.getAttribute('aria-disabled'), document.activeElement]).toEqual([
+    'true',
+    pressed,
+  ]);
+});

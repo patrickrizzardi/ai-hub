@@ -6,13 +6,18 @@ import { Dialog } from '@/components/ui/Dialog';
 import { Field } from '@/components/ui/Field';
 import { Icon } from '@/components/ui/Icon';
 import { Select } from '@/components/ui/Select';
+import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { TextInput } from '@/components/ui/TextInput';
 import type { SecretView } from '@shared/validation/Secret';
 
 import type { Project } from '../../library/api/types';
+import { RefusalNotice } from '../../services/components/RefusalNotice';
+import type { ServicesRefusal } from '../../services/logic/refusals';
+import { isWholeRefusal, readRefusal } from '../../services/logic/refusals';
 import { useCreateSecret, useDeleteSecret, useUpdateSecret } from '../api/queries';
 import { envNameFrom, envNameProblem } from '../logic/envName';
 import { dayMonth, expiryDay, expiryInputValue, expiryIso } from '../logic/format';
+import { FromServiceFields, useFromService } from './FromServiceFields';
 import {
   ExpiryField,
   FieldError,
@@ -37,6 +42,20 @@ import {
 const projectName = (projects: ReadonlyArray<Project>, id: number | null): string =>
   projects.find((project) => project.id === id)?.name ?? 'this project';
 
+/** The service variant's refusal for the foot: one that names no field the dialog shows. */
+/** The add button's word: a typed value is a secret, one from a service a variable. */
+const saveWord = (source: 'typed' | 'service', pending: boolean): string => {
+  if (source === 'service') {
+    return pending ? 'Adding…' : 'Add variable';
+  }
+  return pending ? 'Saving…' : 'Save secret';
+};
+
+const serviceNotice = (refusal: ServicesRefusal | null): ReactElement | undefined =>
+  refusal !== null && isWholeRefusal(refusal, (path) => path === 'add.0.envName') ? (
+    <RefusalNotice refusal={refusal} />
+  ) : undefined;
+
 interface AddProps {
   readonly projects: ReadonlyArray<Project>;
   /** The project the dialog opened from, filled in; null lets the owner pick. */
@@ -57,6 +76,8 @@ export const AddSecretDialog = ({
 }: AddProps): ReactElement => {
   const create = useCreateSecret();
   const [projectId, setProjectId] = useState<number | null>(preset ?? projects[0]?.id ?? null);
+  const [source, setSource] = useState<'typed' | 'service'>('typed');
+  const fromService = useFromService(projectId);
   const [name, setName] = useState('');
   // the variable follows the name until the owner edits it
   const [envEdited, setEnvEdited] = useState<string | null>(null);
@@ -79,10 +100,16 @@ export const AddSecretDialog = ({
     name.trim() !== '' &&
     envName !== '' &&
     envProblem === null &&
-    value.trim() !== '';
+    (source === 'typed' ? value.trim() !== '' : fromService.attachment !== null);
   const { error } = create;
+  const pending = create.isPending || fromService.pending;
+  const serviceRefusal = readRefusal(fromService.error);
   const save = (): void => {
-    if (!ready || create.isPending) {
+    if (!ready || pending) {
+      return;
+    }
+    if (source === 'service') {
+      fromService.add({ envName, label: name.trim() }, onClose);
       return;
     }
     create.mutate(
@@ -104,27 +131,33 @@ export const AddSecretDialog = ({
       onOpenChange={(open) => (open ? undefined : onClose())}
       title="Add a project secret"
       description="It becomes an environment variable in every session of the project you pick."
-      busy={create.isPending}
+      busy={pending}
+      focusFirstField
       footer={
         <>
           <Button
             variant="ghost"
-            className="mr-auto"
-            disabled={create.isPending}
+            // on a phone it takes a row of its own, so Cancel and Save share the next
+            className="mr-auto max-sm:basis-full max-sm:justify-start"
+            disabled={pending}
             onClick={() => onImport(projectId)}
           >
             <Icon name="upload" size={14} />
             Import a .env instead
           </Button>
-          <Button variant="ghost" disabled={create.isPending} onClick={onClose}>
+          <Button variant="ghost" disabled={pending} onClick={onClose}>
             Cancel
           </Button>
-          <Button disabled={!ready} aria-disabled={create.isPending} onClick={save}>
-            {create.isPending ? 'Saving…' : 'Save secret'}
+          <Button disabled={!ready} aria-disabled={pending} onClick={save}>
+            {saveWord(source, pending)}
           </Button>
         </>
       }
-      notice={footAlert(footMessage(error, ['name', 'envName', 'value', 'expiresAt']))}
+      notice={
+        source === 'typed'
+          ? footAlert(footMessage(error, ['name', 'envName', 'value', 'expiresAt']))
+          : serviceNotice(serviceRefusal)
+      }
     >
       <Field label="Project">
         {(id) => (
@@ -167,31 +200,77 @@ export const AddSecretDialog = ({
                 className="font-mono text-ui"
                 aria-invalid={envProblem === null ? undefined : true}
               />
-              <FieldError message={envProblem ?? issueFor(error, 'envName')} />
+              <FieldError
+                message={
+                  envProblem ??
+                  (source === 'typed'
+                    ? issueFor(error, 'envName')
+                    : (serviceRefusal?.fields.get('add.0.envName') ?? null))
+                }
+              />
               {envProblem === null ? (
-                <Hint>
-                  {envEdited === null ? 'Made from the name. ' : ''}Capital letters, digits and
-                  underscores{envName === '' ? '.' : `; free in ${where}.`}
-                </Hint>
+                <span className="flex items-start gap-1.5 text-small leading-[1.4] text-dim">
+                  {envName === '' ? null : (
+                    <Icon name="check" size={12} className="mt-[3px] flex-none text-ok" />
+                  )}
+                  <span>
+                    {envEdited === null ? 'Made from the name. ' : ''}Capital letters, digits and
+                    underscores{envName === '' ? '.' : `; free in ${where}.`}
+                  </span>
+                </span>
               ) : null}
             </>
           )}
         </Field>
       </div>
-      <ValueField
-        label="Value"
-        value={value}
-        onChange={setValue}
-        error={issueFor(error, 'value')}
-        hint={
-          plain
-            ? 'Several lines are fine. Once saved it is sealed at rest and shown on this page.'
-            : 'Several lines are fine, for an SSH key or a certificate. Once saved it is sealed: it can be replaced, never shown again.'
-        }
-      />
-      <KindField plain={plain} onChange={setPlain} />
-      <ExpiryField value={expiry} onChange={setExpiry} error={issueFor(error, 'expiresAt')} />
-      <ReadableNotice project={where} plain={plain} />
+      <Field label="Value from" group>
+        {() => (
+          <>
+            <SegmentedControl
+              aria-label="Value from"
+              framed
+              segments={[
+                { value: 'typed', label: 'Typed value' },
+                { value: 'service', label: 'From a service' },
+              ]}
+              wide
+              value={source}
+              onValueChange={setSource}
+            />
+            <Hint>
+              Typed is a value you paste. From a service follows an attachment, so it stays right
+              after a wipe or a restart.
+            </Hint>
+          </>
+        )}
+      </Field>
+      {source === 'typed' ? (
+        <>
+          <ValueField
+            label="Value"
+            value={value}
+            onChange={setValue}
+            error={issueFor(error, 'value')}
+            hint={
+              plain
+                ? 'Several lines are fine. Once saved it is sealed at rest and shown on this page.'
+                : 'Several lines are fine, for an SSH key or a certificate. Once saved it is sealed: it can be replaced, never shown again.'
+            }
+          />
+          <KindField plain={plain} onChange={setPlain} />
+          <ExpiryField value={expiry} onChange={setExpiry} error={issueFor(error, 'expiresAt')} />
+          <ReadableNotice project={where} plain={plain} />
+        </>
+      ) : (
+        <>
+          <FromServiceFields from={fromService} projectId={projectId} projectName={where} />
+          <ReadableNotice project={where}>
+            {fromService.attachment === null
+              ? 'Use dev and test values only.'
+              : `It reaches ${where}’s own ${fromService.attachment.label} ${fromService.attachment.version}, so use it for dev and test data only.`}
+          </ReadableNotice>
+        </>
+      )}
     </Dialog>
   );
 };

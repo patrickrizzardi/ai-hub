@@ -92,11 +92,14 @@ export const refusalAlert = (error: ApiError | null): ReactElement | undefined =
 
 export const FieldError = ({
   message,
+  id,
 }: {
   readonly message: string | null;
+  /** For the input that names this message as its description (`aria-describedby`). */
+  readonly id?: string;
 }): ReactElement | null =>
   message === null ? null : (
-    <span role="alert" className="text-small leading-[1.4] text-crit">
+    <span id={id} role="alert" className="text-small leading-[1.4] text-crit">
       {message}
     </span>
   );
@@ -340,9 +343,12 @@ export const KindField = ({
 export const ReadableNotice = ({
   project,
   plain = false,
+  children = 'Use a dev or test key.',
 }: {
   readonly project: string;
   readonly plain?: boolean;
+  /** What to do about it, after the heads-up; the masking line follows it for a secret. */
+  readonly children?: ReactNode;
 }): ReactElement => (
   <div
     role="note"
@@ -352,9 +358,11 @@ export const ReadableNotice = ({
     <span>
       <b className="font-semibold">Agents in {project} can read this value.</b>{' '}
       <span className="text-fg">
-        {plain
-          ? 'It is not masked in transcripts and logs, and this page shows it.'
-          : 'Use a dev or test key. It is masked in transcripts and logs.'}
+        {plain ? (
+          'It is not masked in transcripts and logs, and this page shows it.'
+        ) : (
+          <>{children} It is masked in transcripts and logs.</>
+        )}
       </span>
     </span>
   </div>

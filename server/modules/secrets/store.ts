@@ -11,6 +11,9 @@ import { sequelize } from '../../database/models';
 import Account from '../../database/models/Account';
 import Project from '../../database/models/Project';
 import Secret from '../../database/models/Secret';
+import ServiceAttachment from '../../database/models/ServiceAttachment';
+import { plainValues } from './plainValues';
+import { lockProjectEnv, serviceVariableHolding } from './projectEnvNames';
 import type { SecretAttributes } from '../../database/models/Secret';
 import {
   ENV_NAME_PATTERN,
@@ -21,6 +24,7 @@ import {
   SecretPatchSchema,
 } from '../../../shared/validation/Secret';
 import type {
+  ListedSecretKind,
   SecretKind,
   SecretTestResult,
   SecretUser,
@@ -45,7 +49,7 @@ import type { RedactionEntry } from './redact';
  * redactionEntries (the scrubbing pass, userRedactor.ts); nothing that answers a request or writes a
  * log line ever holds one. The one value a view carries is a plain project variable's (plain
  * configuration, not a secret: secretViews opens it), and redactionEntries leaves those out. Reads
- * that build a view load no ciphertext but a plain variable's (VIEW_ATTRIBUTES, plainValues). A
+ * that build a view load no ciphertext but a plain variable's (VIEW_ATTRIBUTES, plainValues.ts). A
  * database error from a write is replaced before it leaves here
  * (guarded): Sequelize's errors carry the statement's parameters, which hold the ciphertext, and
  * the transport logs unexpected errors whole.
@@ -83,8 +87,14 @@ export type SecretRow = Omit<SecretAttributes, 'ciphertext' | 'nonce' | 'keyVers
 
 const iso = (date: Date | null): string | null => (date === null ? null : date.toISOString());
 
-// `shown` is the opened value of a plain variable (plainValues); a secret's view never carries one,
-// whatever is passed.
+// A service secret is never listed or shown (Secret.ts); a view of one is a bug, refused here.
+const listedKind = (kind: SecretKind): ListedSecretKind => {
+  if (kind === 'service') throw new Error('A service secret has no view');
+  return kind;
+};
+
+// `shown` is the opened value of a plain variable (plainValues.ts); a secret's view never carries
+// one, whatever is passed.
 export const viewOf = (
   secret: SecretRow,
   usedBy: Array<SecretUser>,
@@ -94,7 +104,7 @@ export const viewOf = (
   const expiresIn = secret.expiresAt === null ? null : secret.expiresAt.getTime() - now.getTime();
   return {
     id: secret.id,
-    kind: secret.kind,
+    kind: listedKind(secret.kind),
     name: secret.name,
     projectId: secret.projectId,
     envName: secret.envName,
@@ -127,36 +137,6 @@ const githubProjects = async (
       ...(transaction === undefined ? {} : { transaction }),
     })
   ).map(({ id, name }) => ({ type: 'project' as const, id, name }));
-
-/*
- * The values the views of these rows show: each plain variable's, opened, by id. The sealed columns
- * are read here, and only for rows still plain, so one made a secret since `rows` were read shows no
- * value. A value that will not open is left out and logged by id, and its view shows null.
- */
-const plainValues = async (
-  userId: number,
-  rows: ReadonlyArray<SecretRow>,
-  transaction?: Transaction,
-): Promise<Map<number, string>> => {
-  const ids = rows.filter((row) => row.plain).map((row) => row.id);
-  const values = new Map<number, string>();
-  if (ids.length === 0) return values;
-  const sealed = await Secret.findAll({
-    where: { userId, id: ids, kind: 'project', plain: true },
-    attributes: ['id', 'kind', 'ciphertext', 'nonce', 'keyVersion'],
-    ...(transaction === undefined ? {} : { transaction }),
-  });
-  const keyring = activeKeyring();
-  for (const row of sealed) {
-    try {
-      values.set(row.id, open(keyring, row, { userId, kind: row.kind, id: row.id }));
-    } catch (error) {
-      if (!(error instanceof SecretOpenError)) throw error;
-      console.error(`Plain variable ${row.id} would not open for its view`, error);
-    }
-  }
-  return values;
-};
 
 /*
  * The views of a user's secrets, each with what uses it and a plain variable's value, in three
@@ -192,6 +172,7 @@ export const secretViews = async (
 };
 
 const CONFLICTS: Readonly<Record<string, string>> = {
+  serviceEnvEntries_project_envName_key: 'This project already has a variable with that name',
   secrets_user_kind_name_key: 'You already have a secret of this kind with that name',
   secrets_project_env_name_key: 'This project already has a secret with that variable name',
   secrets_project_name_key: 'This project already has a secret with that name',
@@ -357,7 +338,7 @@ export const listSecrets = async (userId: number, query: unknown): Promise<Array
   const rows = await Secret.findAll({
     where: {
       userId,
-      ...(kind === undefined ? {} : { kind }),
+      kind: kind ?? { [Op.ne]: 'service' },
       ...(projectId === undefined ? {} : { projectId }),
     },
     attributes: VIEW_ATTRIBUTES,
@@ -394,7 +375,12 @@ export const createSecret = async (userId: number, input: unknown): Promise<Secr
   const body = v.parse(SecretCreateSchema, input);
   const secret = await guarded(async () =>
     sequelize.transaction(async (transaction) => {
-      if (body.kind === 'project') await findOwnProject(userId, body.projectId, transaction);
+      if (body.kind === 'project') {
+        await findOwnProject(userId, body.projectId, transaction);
+        await lockProjectEnv(transaction, body.projectId);
+        const held = await serviceVariableHolding(transaction, body.projectId, body.envName);
+        if (held !== null) throw new SecretsError(held, 'conflict');
+      }
       if (
         body.kind === 'git' &&
         (await Secret.count({ where: { userId, kind: 'git' }, transaction })) > 0
@@ -423,8 +409,12 @@ export const createSecret = async (userId: number, input: unknown): Promise<Secr
 const renameRefusal = (kind: SecretKind): string | null => {
   if (kind === 'git') return "The GitHub token's name is fixed";
   if (kind === 'model') return "A Claude token takes its account's name: rename the account";
+  if (kind === 'service') return SERVICE_REFUSAL;
   return null;
 };
+
+const SERVICE_REFUSAL =
+  "A service's password is made by the hub and belongs to its attachment: it cannot be renamed, replaced or deleted here. Remove the attachment on the project's Credentials tab instead.";
 
 const MODEL_VALUE_REFUSAL =
   'A Claude token is replaced on its account (PATCH /api/v1/accounts/:id with token), or removed there (DELETE /api/v1/accounts/:id/token)';
@@ -452,6 +442,7 @@ export const updateSecret = async (
         await row.update({ name: patch.name }, { transaction });
         events.push(eventOf(plainRow(row), 'renamed', previous));
       }
+      if (row.kind === 'service') throw new SecretsError(SERVICE_REFUSAL, 'invalid');
       if (patch.value !== undefined) {
         if (row.kind === 'model') throw new SecretsError(MODEL_VALUE_REFUSAL, 'invalid');
         // a token is one word (TokenValueSchema); a project secret's value is kept as given
@@ -491,6 +482,17 @@ const inUseReasons = async (secret: Secret, transaction: Transaction): Promise<A
     return account === null
       ? []
       : [`${account.name} runs on this token. Replace the token, or delete the account instead.`];
+  }
+  if (secret.kind === 'service') {
+    const attachment = await ServiceAttachment.findOne({
+      where: { secretId: secret.id },
+      transaction,
+    });
+    return attachment === null
+      ? []
+      : [
+          `The ${attachment.service} ${attachment.version} attachment of project ${attachment.projectId} logs in with it. Remove the attachment instead.`,
+        ];
   }
   if (secret.kind === 'git') {
     const projects = await githubProjects(secret.userId, transaction);

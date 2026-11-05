@@ -7,7 +7,7 @@ import type {
   TaskTrigger,
   TaskView,
 } from '../../shared/validation/Board';
-import { commitFiles, startHarness } from './harness';
+import { commitToBranch, startHarness } from './harness';
 import type { Harness } from './harness';
 
 /*
@@ -542,13 +542,20 @@ describe('date and file-change triggers', () => {
   const arm = async (user: number, task: TaskView, trigger: TaskTrigger): Promise<TaskView> =>
     board.updateTask(user, task.id, { version: task.version, trigger });
 
-  // A parked card in a fresh project whose workspace main already has a commit touching src/old.ts.
-  const inWorkspace = async (): Promise<{ user: number; task: TaskView; directory: string }> => {
+  // A parked card in a fresh project whose default branch already has a commit touching
+  // src/old.ts, and a way to land more commits there (as git_merge would).
+  const inWorkspace = async (): Promise<{
+    user: number;
+    task: TaskView;
+    land: (files: Record<string, string>) => Promise<void>;
+  }> => {
+    const { repoPath } = await import('../modules/worktrees/paths');
     const user = await h.newUser();
     const project = await saveProject(user, { name: 'P' });
-    const directory = project.workspacePath ?? '';
-    await commitFiles(directory, { 'src/old.ts': 'old' });
-    return { user, task: await parkedCard(user, project.id), directory };
+    const land = async (files: Record<string, string>): Promise<void> =>
+      commitToBranch(repoPath(project.id), 'main', files);
+    await land({ 'src/old.ts': 'old' });
+    return { user, task: await parkedCard(user, project.id), land };
   };
 
   const statusOf = async (user: number, id: number): Promise<TaskView | undefined> => {
@@ -600,19 +607,21 @@ describe('date and file-change triggers', () => {
   // Bug caught: a file trigger firing on a commit from before it was set, on a commit that touches
   // nothing it watches, or not firing on one that does.
   test('a file trigger fires only on a later commit touching its path', async () => {
-    const { user, task, directory } = await inWorkspace();
+    const { user, task, land } = await inWorkspace();
     const armed = await arm(user, task, { kind: 'fileChange', path: 'src' });
     expect(armed).toMatchObject({ status: 'parked', triggerPath: 'src' });
     await triggers.runTriggerSweep();
     expect((await statusOf(user, task.id))?.status).toBe('parked');
-    await commitFiles(directory, { 'docs/readme.md': 'docs' });
+    await land({ 'docs/readme.md': 'docs' });
     await triggers.runTriggerSweep();
     expect((await statusOf(user, task.id))?.status).toBe('parked');
-    await commitFiles(directory, { 'src/new.ts': 'new' });
+    await land({ 'src/new.ts': 'new' });
     await triggers.runTriggerSweep();
     expect(await statusOf(user, task.id)).toMatchObject({ status: 'backlog' });
     const history = await h.api(user, 'GET', `/api/v1/tasks/${task.id}/history`);
-    expect(history.json.at(-1)).toMatchObject({ note: 'A commit on main changed src/new.ts' });
+    expect(history.json.at(-1)).toMatchObject({
+      note: 'A commit on the default branch changed src/new.ts',
+    });
   });
 
   // Bug caught: one workspace that cannot be read throwing out of the sweep or stopping the other
@@ -620,12 +629,12 @@ describe('date and file-change triggers', () => {
   test('a workspace that cannot be read does not stop the sweep', async () => {
     const broken = await inWorkspace();
     await arm(broken.user, broken.task, { kind: 'fileChange', path: 'src' });
-    await commitFiles(broken.directory, { 'src/x.ts': 'x' });
+    await broken.land({ 'src/x.ts': 'x' });
     const { default: Task } = await import('../database/models/Task');
     await Task.update({ triggerSinceSha: 'b'.repeat(40) }, { where: { id: broken.task.id } });
     const good = await inWorkspace();
     await arm(good.user, good.task, { kind: 'fileChange', path: 'src' });
-    await commitFiles(good.directory, { 'src/y.ts': 'y' });
+    await good.land({ 'src/y.ts': 'y' });
     await triggers.runTriggerSweep();
     expect((await statusOf(broken.user, broken.task.id))?.status).toBe('parked');
     expect((await statusOf(good.user, good.task.id))?.status).toBe('backlog');
@@ -641,7 +650,7 @@ describe('date and file-change triggers', () => {
       kind: 'fileChange',
       path: 'src',
     });
-    await commitFiles(made.directory, { 'src/z.ts': 'z' });
+    await made.land({ 'src/z.ts': 'z' });
     const name = `refuse_card_${failing.id}`;
     await sequelize.query(
       `CREATE FUNCTION ${name}() RETURNS trigger AS $$
@@ -659,38 +668,48 @@ describe('date and file-change triggers', () => {
   });
 
   // Bug caught: a file trigger set on a card with no project or a workspace that is not ready
-  // (which no sweep could ever read), or a project change leaving the trigger on the old
-  // workspace's sha.
-  test.each<[string]>([['no project'], ['a clone still running'], ['a project change']])(
-    'a file trigger with %s is refused',
-    async (name) => {
-      const user = await h.newUser();
-      if (name === 'no project') {
-        await expect(
-          arm(user, await parkedCard(user), { kind: 'fileChange', path: 'src' }),
-        ).rejects.toMatchObject({ kind: 'invalid' });
-        return;
-      }
-      if (name === 'a clone still running') {
-        const cloning = await Project.create({
-          userId: user,
-          name: 'Cloning',
-          workspacePath: join(h.workspaceRoot, crypto.randomUUID()),
-          status: 'cloning',
-        });
-        await expect(
-          arm(user, await parkedCard(user, cloning.id), { kind: 'fileChange', path: 'src' }),
-        ).rejects.toMatchObject({ kind: 'invalid' });
-        return;
-      }
-      const made = await inWorkspace();
-      const task = await arm(made.user, made.task, { kind: 'fileChange', path: 'src' });
-      const other = await saveProject(made.user, { name: 'Q' });
+  // (which no sweep could ever read), on a project not converted to the hub's layout (whose only
+  // repository is one an agent wrote, which the hub must not read), or a project change leaving
+  // the trigger on the old project's sha.
+  test.each<[string]>([
+    ['no project'],
+    ['a clone still running'],
+    ['a project not on the hub layout'],
+    ['a project change'],
+  ])('a file trigger with %s is refused', async (name) => {
+    const user = await h.newUser();
+    if (name === 'no project') {
       await expect(
-        board.updateTask(made.user, task.id, { version: task.version, projectId: other.id }),
+        arm(user, await parkedCard(user), { kind: 'fileChange', path: 'src' }),
       ).rejects.toMatchObject({ kind: 'invalid' });
-    },
-  );
+      return;
+    }
+    if (name === 'a project not on the hub layout') {
+      const old = await h.newProject(user, 'Old');
+      await expect(
+        arm(user, await parkedCard(user, old), { kind: 'fileChange', path: 'src' }),
+      ).rejects.toMatchObject({ kind: 'invalid' });
+      return;
+    }
+    if (name === 'a clone still running') {
+      const cloning = await Project.create({
+        userId: user,
+        name: 'Cloning',
+        workspacePath: join(h.workspaceRoot, crypto.randomUUID()),
+        status: 'cloning',
+      });
+      await expect(
+        arm(user, await parkedCard(user, cloning.id), { kind: 'fileChange', path: 'src' }),
+      ).rejects.toMatchObject({ kind: 'invalid' });
+      return;
+    }
+    const made = await inWorkspace();
+    const task = await arm(made.user, made.task, { kind: 'fileChange', path: 'src' });
+    const other = await saveProject(made.user, { name: 'Q' });
+    await expect(
+      board.updateTask(made.user, task.id, { version: task.version, projectId: other.id }),
+    ).rejects.toMatchObject({ kind: 'invalid' });
+  });
 });
 
 describe('notePath', () => {

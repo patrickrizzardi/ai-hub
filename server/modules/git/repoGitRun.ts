@@ -31,7 +31,7 @@ const SAFE_KEYS = new Set([
 // Settings on every run, at command-line rank, so no file can turn them back on. The submodule
 // ones keep git out of a nested repository an agent made in its worktree: diffing or staging one
 // would otherwise run git inside it, under that repository's own config (filters included).
-const HARDENED: ReadonlyArray<GitConfigEntry> = [
+export const HARDENED: ReadonlyArray<GitConfigEntry> = [
   ['core.hooksPath', '/dev/null'],
   ['core.fsmonitor', 'false'],
   ['core.untrackedCache', 'false'],
@@ -114,52 +114,68 @@ export const remoteRef = (branch: string): string => `refs/remotes/origin/${bran
 export const remoteUrl = (remote: Remote, slug: string): string => `${remote.base}/${slug}.git`;
 
 // What one run is: the repository (and work tree) it names, whether it may reach GitHub, with whose
-// token, and who it commits as.
+// token, and who it commits as. indexFile names an index of the hub's own (a commit made from a
+// folder that is not a worktree); localSource lets a fetch read another repository on this disk
+// (the file transport), for the conversion's import from a repository the hub checked first
+// (projects/convert.ts); extraConfig adds command-line settings after the hardened ones.
 interface RunScope {
   gitDir: string;
   workTree?: string;
   network?: { remote: Remote; slug: string; token: string };
   by?: Identity;
+  indexFile?: string;
+  localSource?: boolean;
+  extraConfig?: ReadonlyArray<GitConfigEntry>;
 }
 
 const authHeader = (token: string): string =>
   `Authorization: Basic ${Buffer.from(`x-access-token:${token}`).toString('base64')}`;
 
-const envOf = ({ gitDir, workTree, network, by }: RunScope): Record<string, string> => ({
-  ...baseEnv({ allowProtocol: network === undefined ? '' : network.remote.transports }),
-  GIT_DIR: gitDir,
-  ...(workTree === undefined ? {} : { GIT_WORK_TREE: workTree }),
-  GIT_NO_LAZY_FETCH: '1',
-  GIT_NO_REPLACE_OBJECTS: '1',
-  GIT_ATTR_NOSYSTEM: '1',
-  GIT_LITERAL_PATHSPECS: '1',
-  // a read takes no lock, so only the writes (one at a time per project) ever hold one
-  GIT_OPTIONAL_LOCKS: '0',
-  GIT_EDITOR: 'false',
-  GIT_SEQUENCE_EDITOR: 'false',
-  GIT_PAGER: 'cat',
-  GIT_SSH_COMMAND: 'false',
-  GIT_ASKPASS: 'false',
-  ...(by === undefined
-    ? {}
-    : {
-        GIT_AUTHOR_NAME: by.name,
-        GIT_AUTHOR_EMAIL: by.email,
-        GIT_COMMITTER_NAME: by.name,
-        GIT_COMMITTER_EMAIL: by.email,
-      }),
-  ...configEnv([
-    ...HARDENED,
-    ...(network === undefined
-      ? []
-      : ([
-          [
-            `http.${remoteUrl(network.remote, network.slug)}.extraheader`,
-            authHeader(network.token),
-          ],
-        ] as const)),
-  ]),
-});
+const transportsOf = ({ network, localSource }: RunScope): string => {
+  if (network !== undefined) return network.remote.transports;
+  return localSource === true ? 'file' : '';
+};
+
+const envOf = (scope: RunScope): Record<string, string> => {
+  const { gitDir, workTree, network, by, indexFile, extraConfig = [] } = scope;
+  return {
+    ...baseEnv({ allowProtocol: transportsOf(scope) }),
+    GIT_DIR: gitDir,
+    ...(workTree === undefined ? {} : { GIT_WORK_TREE: workTree }),
+    ...(indexFile === undefined ? {} : { GIT_INDEX_FILE: indexFile }),
+    GIT_NO_LAZY_FETCH: '1',
+    GIT_NO_REPLACE_OBJECTS: '1',
+    GIT_ATTR_NOSYSTEM: '1',
+    GIT_LITERAL_PATHSPECS: '1',
+    // a read takes no lock, so only the writes (one at a time per project) ever hold one
+    GIT_OPTIONAL_LOCKS: '0',
+    GIT_EDITOR: 'false',
+    GIT_SEQUENCE_EDITOR: 'false',
+    GIT_PAGER: 'cat',
+    GIT_SSH_COMMAND: 'false',
+    GIT_ASKPASS: 'false',
+    ...(by === undefined
+      ? {}
+      : {
+          GIT_AUTHOR_NAME: by.name,
+          GIT_AUTHOR_EMAIL: by.email,
+          GIT_COMMITTER_NAME: by.name,
+          GIT_COMMITTER_EMAIL: by.email,
+        }),
+    ...configEnv([
+      ...HARDENED,
+      ...(network === undefined
+        ? []
+        : ([
+            [
+              `http.${remoteUrl(network.remote, network.slug)}.extraheader`,
+              authHeader(network.token),
+            ],
+          ] as const)),
+      ...extraConfig,
+    ]),
+  };
+};
 
 // What a failed local git said, in the words the agent reads. Matched on stderr only, at the start
 // of git's own "error:" / "fatal:" / "hint:" lines, so a file named unmerged.ts or diverge.ts in a
@@ -307,6 +323,8 @@ interface LocalRun {
   cap?: number;
   // the run may write the repository: a stopped one has its stale locks cleared
   writes?: boolean;
+  // longer than a local read's limit (a checkout of a large tree)
+  timeoutMs?: number;
 }
 
 const finished = async (
@@ -325,6 +343,7 @@ export const local = async ({
   by,
   cap = LIST_CAP,
   writes = false,
+  timeoutMs = LOCAL_TIMEOUT_MS,
 }: LocalRun): Promise<GitResult> => {
   const gitDir = worktreeGitDir(repoDir, path);
   await checkRepo(repoDir);
@@ -332,7 +351,7 @@ export const local = async ({
     args,
     cwd: path,
     env: envOf({ gitDir, workTree: path, ...(by === undefined ? {} : { by }) }),
-    timeoutMs: LOCAL_TIMEOUT_MS,
+    timeoutMs,
     stdoutCap: cap,
   });
   return finished(result, { repoDir, gitDir, writes });
@@ -352,23 +371,32 @@ export const localOk = async (spec: LocalRun): Promise<Buffer> => {
   return result.stdout;
 };
 
-// A git on the bare repository itself (no work tree), reaching GitHub only when `network` is given.
+// What a bare run may add to its scope (RunScope says what each is for).
+export type BareScope = Pick<
+  RunScope,
+  'network' | 'by' | 'workTree' | 'indexFile' | 'localSource' | 'extraConfig'
+>;
+
+// A git on the bare repository itself (no work tree unless `workTree` names a folder the hub
+// commits from), reaching GitHub only when `network` is given.
 export const bare = async (
   repoDir: string,
   args: Array<string>,
   {
-    network,
     writes = false,
     timeoutMs,
-  }: { network?: RunScope['network']; writes?: boolean; timeoutMs?: number } = {},
+    cap = LIST_CAP,
+    ...scope
+  }: BareScope & { writes?: boolean; timeoutMs?: number; cap?: number } = {},
 ): Promise<GitResult> => {
   await checkRepo(repoDir);
+  const { network } = scope;
   const result = await spawnGit({
     args,
-    cwd: repoDir,
-    env: envOf({ gitDir: repoDir, ...(network === undefined ? {} : { network }) }),
+    cwd: scope.workTree ?? repoDir,
+    env: envOf({ gitDir: repoDir, ...scope }),
     timeoutMs: timeoutMs ?? (network === undefined ? LOCAL_TIMEOUT_MS : REMOTE_TIMEOUT_MS),
-    stdoutCap: LIST_CAP,
+    stdoutCap: cap,
   });
   return finished(result, { repoDir, gitDir: repoDir, writes });
 };
