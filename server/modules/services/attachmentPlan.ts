@@ -15,6 +15,8 @@ import type { Registry } from './registry';
 import { allowedVersionsOf, startRefusal } from './settings';
 import type { Refusal } from './settings';
 
+// cspell:words shoptest
+
 /*
  * What an attach would make, and every name it would refuse, before anything is made: the version
  * (the first allowed when none is asked for), the databases (a slug of the project's name by
@@ -53,15 +55,20 @@ const instanceRowFor = async (
   });
 
 /*
- * Why two names on one shared server overlap, in plain words, and what name is safe: one is the
+ * Why two names on one shared server overlap, in plain words, and a name that is safe: one is the
  * other plus `_` and more, which is how a database's test databases are named, so a grant or a drop
- * of the shorter would reach the longer.
+ * of the shorter would reach the longer. The example is safe beside `other`: the new name without
+ * the `_` after `other` (`shop_test` beside `shop` gives `shoptest`), or the new name plus `2` when
+ * it is the shorter (`shop` beside `shop_test` gives `shop2`, which `shop_test` does not extend).
  */
 const overlapOf = (name: string, other: string, whose: string): string => {
-  const [short, long] = name.startsWith(`${other}_`) ? [other, name] : [name, other];
-  const safe = name.startsWith(`${other}_`)
-    ? `a name that does not start with "${other}_"`
-    : `a name that "${other}" does not start with, followed by "_"`;
+  const longer = name.startsWith(`${other}_`);
+  const [short, long] = longer ? [other, name] : [name, other];
+  const joined = `${other}${name.slice(other.length + 1)}`;
+  const example = longer && !joined.startsWith(`${other}_`) ? joined : `${short}2`;
+  const safe = longer
+    ? `a name that does not start with "${other}_", such as "${example}"`
+    : `another name, such as "${example}", so that "${other}" is not the new name plus "_" and more`;
   return `"${name}" would share test databases with "${other}", ${whose}: on a shared server a database's test databases are its name plus "_" and more, so "${long}" is one of "${short}"'s, and the grant or the removal of one would reach the other. Pick ${safe}; names that only share their first letters, such as "shop" and "shopping", are safe.`;
 };
 
@@ -144,14 +151,15 @@ export const leftoverRefusals = (
         path: `${path}.${index}`,
         refusal: {
           code: 'databaseNameLeftover' as const,
-          message:
+          message: `${
             left === name
               ? `The ${definition.label} server already holds a database named "${name}" that no project attaches (a deleted project's, most likely), and its data would go to this one. Pick another name.`
               : overlapOf(
                   name,
                   left,
                   `a database the ${definition.label} server holds that no project attaches (a deleted project's, most likely)`,
-                ),
+                )
+          } "${left}" stays on the server: only Wipe data on this shared ${definition.label} instance clears it, and that removes every project's databases on it.`,
         },
       },
     ];

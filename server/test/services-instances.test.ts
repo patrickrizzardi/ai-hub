@@ -429,7 +429,7 @@ describe('the one door', () => {
     await modules.settings.updateServiceSettings('dragonfly', { enabled: false });
     try {
       expect(((await errorOf(instances.ensureRunning(instance.id))) as Error).message).toBe(
-        'Dragonfly is switched off in Settings > Services',
+        'Dragonfly is switched off in Settings › Services',
       );
     } finally {
       await modules.settings.updateServiceSettings('dragonfly', { enabled: true });
@@ -445,7 +445,7 @@ describe('the one door', () => {
       errorOf(instances.findOrCreate({ service: 'redis', version: '7', projectId: null })),
     ]);
     expect(refused.map((error) => (error as Error).message)).toEqual([
-      'Postgres 16 is not an allowed version; allow it in Settings > Services',
+      'Postgres 16 is not an allowed version; allow it in Settings › Services',
       'MySQL is shared: its instance has no project',
       'Postgres runs one instance per project: name the project',
       'No service "redis"',
@@ -607,7 +607,8 @@ describe('start hooks', () => {
 describe('stops, leases, the idle timer, wipe and reconcile', () => {
   // High tier (state machine, liveness). Bug caught: a stop of an instance whose container never
   // existed (a failed pull) stuck in stopping on the daemon's 404, after which every Stop and Wipe
-  // fails; a stop that died part-way never retried.
+  // fails; a stop that died part-way never retried; a wipe of a stopped instance not recording
+  // `wipedAt` (the Settings row would tell the owner its data stays).
   test('a stop with no container, and one left stopping, both end stopped', async () => {
     const instances = make();
     fake.behaviour.pullError = 'manifest unknown';
@@ -621,7 +622,9 @@ describe('stops, leases, the idle timer, wipe and reconcile', () => {
       { where: { id: instance.id } },
     );
     expect((await instances.stop(instance.id).done).state).toBe('stopped');
-    expect((await instances.wipe(instance.id).done).state).toBe('stopped');
+    // a wipe of a stopped instance (it never ran) still records that its data was wiped
+    const wiped = await instances.wipe(instance.id).done;
+    expect([wiped.state, wiped.wipedAt !== null]).toEqual(['stopped', true]);
   });
 
   // High tier (lease expiry and the idle timer). Bug caught: an instance stopped under a live lease,

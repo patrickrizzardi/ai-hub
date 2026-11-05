@@ -131,32 +131,56 @@ describe('attaching through the routes', () => {
   });
 });
 
-describe('a first attach whose service does not start', () => {
-  // Medium tier (the error state the attach dialog shows apart). Bug caught: the refusal of a first
-  // attach whose instance fails to start losing the container's last log lines from its body once
-  // the attach removes the instance it made, so the dialog has nothing to show and Settings no
-  // instance to point at; or that instance left behind.
-  test('answers the log lines in the body and leaves no instance', async () => {
-    const project = await h.newProject(owner, 'Cold Start');
+describe('an attach whose service does not start', () => {
+  // Medium tier (the two error states the attach dialog shows apart). Bug caught: the refusal of a
+  // first attach whose instance fails to start losing the container's last log lines from its body
+  // once the attach removes the instance it made, so the dialog has nothing to show; that instance
+  // left behind; the body not saying whether the instance is still there, so the dialog points the
+  // owner at a Settings row that is gone, or hides the one that is (a shared instance another
+  // project attaches, which stays failed).
+  test.each([
+    ['its first, which goes with it', 'postgres', false],
+    ['a shared one another project attaches, which stays', 'mysql', true],
+  ] as const)('on an instance that is %s', async (_case, service, kept) => {
+    const project = await h.newProject(owner, `Cold Start ${service}`);
+    if (kept) {
+      await h.api(owner, 'PATCH', `/api/v1/services/${service}`, { enabled: true });
+      const other = await h.newProject(owner, 'Warm Start');
+      const first = await h.api(owner, 'POST', `/api/v1/projects/${other}/service-attachments`, {
+        service,
+        databases: ['warm'],
+      });
+      expect(first.status).toBe(201);
+      // its container gone behind the hub, so the next attach starts it again
+      for (const container of fake.containers.values()) {
+        if (container.name.includes(service)) container.status = 'exited';
+      }
+    }
     fake.behaviour.health = 'unhealthy';
     fake.behaviour.logs = ['FATAL: data directory has wrong ownership'];
     try {
       const made = await h.api(owner, 'POST', `/api/v1/projects/${project}/service-attachments`, {
-        service: 'postgres',
+        service,
+        databases: ['cold'],
       });
-      expect([made.status, made.json.code, made.json.reasons]).toEqual([
+      expect([made.status, made.json.code, made.json.reasons, made.json.instanceKept]).toEqual([
         409,
         'startFailed',
         ['FATAL: data directory has wrong ownership'],
+        kept,
       ]);
+      expect(made.json.error).toEndWith('Nothing was attached.');
     } finally {
       fake.behaviour.health = 'healthy';
       fake.behaviour.logs = [];
     }
     const instances = await h.api(owner, 'GET', '/api/v1/service-instances');
     expect(
-      instances.json.filter((row: { projectId: number | null }) => row.projectId === project),
-    ).toEqual([]);
+      instances.json.filter(
+        (row: { service: string; projectId: number | null }) =>
+          row.service === service && (row.projectId === project || row.projectId === null),
+      ).length,
+    ).toBe(kept ? 1 : 0);
   });
 });
 

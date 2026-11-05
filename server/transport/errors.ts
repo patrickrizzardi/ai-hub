@@ -111,6 +111,7 @@ export const toErrorResponse = (error: unknown): ErrorResponse => {
         ...(error instanceof ServiceStartError && error.logLines.length > 0
           ? { reasons: [...error.logLines] }
           : {}),
+        ...(error instanceof ServiceStartError ? { instanceKept: error.instanceKept } : {}),
       },
     };
   }

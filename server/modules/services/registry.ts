@@ -45,7 +45,7 @@ export const imageOf = (
   }
   if (!allowedVersions.includes(version)) {
     throw new ServicesError(
-      `${definition.label} ${version} is not an allowed version; allow it in Settings > Services`,
+      `${definition.label} ${version} is not an allowed version; allow it in Settings › Services`,
       'conflict',
     );
   }
