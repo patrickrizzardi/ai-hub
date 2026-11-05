@@ -12,6 +12,7 @@ import type { LessonView } from '../../../../shared/validation/Lesson';
 import type { PlanSessionView, PlanStep } from '../../../../shared/validation/PlanSession';
 import type { AgentBoard, AgentTaskDetail, BoardFilter } from '../../board/agentReads';
 import type { TodoChanges } from '../../board/todos';
+import type { ProjectServices, StartResult } from '../../services/projectTools';
 import type {
   LibraryToolProposal,
   LibraryDeleteProposal,
@@ -422,6 +423,21 @@ export const gitOpNames = [
   'ciRerunFailed',
 ] as const satisfies ReadonlyArray<keyof GitOps>;
 
+/*
+ * The Services tools' operations (sessions/hubServices.ts over services/projectTools.ts), bound to
+ * the calling session: its own project's attachments only, the grant checked on every call. They
+ * answer with names, states and scrubbed text, never a value a launch hands the agent; a refusal is
+ * a HubToolError. `start` goes through the instances' one door and waits no longer than the run's
+ * tool limit, whatever is still starting then going on; `signal` is the call's abort.
+ */
+export interface ServicesOps {
+  status: () => Promise<ProjectServices>;
+  start: (input: {
+    service?: string | undefined;
+    signal: AbortSignal | undefined;
+  }) => Promise<StartResult>;
+}
+
 export interface HubOps {
   // starts the run and answers once the message is handed over, with the session it went to
   dispatch: (request: DispatchRequest) => Promise<{ sessionId: string }>;
@@ -542,13 +558,15 @@ export interface HubOps {
   watchHeld: (sessionId: string) => Promise<void>;
   // the git and GitHub tools (GitOps above)
   git: GitOps;
+  // the Services tools (ServicesOps above)
+  services: ServicesOps;
 }
 
 // The ops sessions/hubOps.ts leaves to the files that make them: the dispatchable agents
 // (hubAgents.ts), pause and resume (pause.ts), stop (stop.ts), the org chart (hubOrg.ts), the library reads
 // roles and projects (hubLibrary.ts), the library change proposals (hubLibraryWrite.ts), the task
-// board (hubBoard.ts), guided planning (hubPlan.ts), the session's own project (hubProject.ts) and
-// its git worktree and GitHub repository (hubGit.ts).
+// board (hubBoard.ts), guided planning (hubPlan.ts), the session's own project (hubProject.ts), its
+// git worktree and GitHub repository (hubGit.ts) and its project's services (hubServices.ts).
 export type OpsMadeElsewhere =
   | 'agents'
   | 'pause'
@@ -587,7 +605,8 @@ export type OpsMadeElsewhere =
   | 'taskWatch'
   | 'taskUnwatch'
   | 'watchHeld'
-  | 'git';
+  | 'git'
+  | 'services';
 
 // What a tool hands back to the CLI: text only. The index signature is the MCP result type's,
 // which allows fields of its own beside these.
