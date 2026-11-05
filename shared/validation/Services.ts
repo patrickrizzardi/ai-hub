@@ -23,7 +23,8 @@ import * as v from 'valibot';
  * GET   /api/v1/services                 ServicesView: the idle timeout and every catalog service
  * PATCH /api/v1/services                 ServicesPatch (the idle timeout); answers the ServicesView
  * GET   /api/v1/services/:service        ServiceSettingsView; an unknown service answers 404
- * PATCH /api/v1/services/:service        ServiceSettingsPatch; answers the ServiceSettingsView
+ * PATCH /api/v1/services/:service        ServiceSettingsPatch; answers the ServiceSettingsUpdate
+ *                                        (a version it adds is looked up on its registry first)
  * GET   /api/v1/service-instances        ServiceInstanceView[], every instance, oldest first
  * POST  /api/v1/service-instances/:id/start|stop|wipe
  *   answers the instance as it is once the action has begun (start: starting, or running when it
@@ -104,6 +105,32 @@ export const ServiceSettingsViewSchema = v.object({
 });
 
 export type ServiceSettingsView = v.InferOutput<typeof ServiceSettingsViewSchema>;
+
+/*
+ * The answer to PATCH /api/v1/services/:service: the settings as they now stand, and each version
+ * the update added to the allowed list, looked up on the image's registry (`verified` false when
+ * the registry could not be asked just now: the version is saved, and pulled at its first use, whose
+ * start fails then if the tag does not exist); empty when it added none. A version the registry
+ * says does not exist is refused with versionNotFound instead, and nothing is saved. The push and
+ * the GET carry the settings alone.
+ */
+export const ServiceSettingsUpdateSchema = v.object({
+  ...ServiceSettingsViewSchema.entries,
+  checked: v.array(v.object({ version: v.string(), verified: v.boolean() })),
+});
+
+export type ServiceSettingsUpdate = v.InferOutput<typeof ServiceSettingsUpdateSchema>;
+
+/*
+ * The refusals only PATCH /api/v1/services/:service answers, kept apart from ServiceAttachment.ts
+ * servicesErrorCodes (the attach and edit routes' codes, which a client keys every refusal of
+ * theirs on); its error body is ErrorResponse.ts ServiceSettingsErrorResponseSchema:
+ *   versionNotFound  a version added to the allowed list has no tag on the image's registry; the
+ *                    message names the tag and the registry, and `issues` the version's place in
+ *                    the list
+ */
+export const serviceSettingsErrorCodes = ['versionNotFound'] as const;
+export type ServiceSettingsErrorCode = (typeof serviceSettingsErrorCodes)[number];
 
 /*
  * The idle timeout: how many minutes an instance no lease holds keeps running before the hub stops

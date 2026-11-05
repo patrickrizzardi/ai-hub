@@ -66,6 +66,14 @@ export const dragonfly: ServiceDefinition = {
   name: 'dragonfly',
   label: 'Dragonfly',
   repository: 'docker.dragonflydb.io/dragonflydb/dragonfly',
+  // docker.dragonflydb.io is a name for GitHub's registry: its /v2/ answers 307 to ghcr.io, whose
+  // token realm is ghcr.io/token (checked against both: git log --grep=services-registry)
+  imageRegistry: {
+    url: 'https://ghcr.io',
+    label: 'GitHub Container Registry',
+    repository: 'dragonflydb/dragonfly',
+    authHosts: ['ghcr.io'],
+  },
   // versions are written as released (1.38.0); the repository tags them v1.38.0
   tagOf: (version) => `v${version.replace(/^v/, '')}`,
   defaultVersions: ['1.38.0'],

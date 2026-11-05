@@ -10,7 +10,8 @@ import { ServicesError } from './errors';
  * service is a file in definitions/ and one line in `catalog`.
  *
  * createRegistry checks each definition as it is listed (a name and a repository in their
- * grammars, a default version it can map), so a malformed one fails the hub's start, not its first
+ * grammars, an image registry with a URL and an image path, a default version it can map), so a
+ * malformed one fails the hub's start, not its first
  * use. imageOf is the one place an image reference is built: always the definition's own repository
  * and a tag from a version the owner allowed, so no setting can name another registry, another
  * repository or a digest.
@@ -23,7 +24,7 @@ const REPOSITORY =
   /^(?:[a-z0-9]+(?:[.-][a-z0-9]+)*(?::\d+)?\/)?[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*(?:\/[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*)*$/;
 
 // Docker's tag grammar.
-const TAG = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/;
+export const IMAGE_TAG = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/;
 
 export interface Registry {
   list: () => ReadonlyArray<ServiceDefinition>;
@@ -49,7 +50,7 @@ export const imageOf = (
     );
   }
   const tag = definition.tagOf(version);
-  if (!TAG.test(tag)) {
+  if (!IMAGE_TAG.test(tag)) {
     throw new ServicesError(
       `${definition.label} ${version} does not map to an image tag`,
       'invalid',
@@ -69,6 +70,10 @@ export const createRegistry = (definitions: ReadonlyArray<ServiceDefinition>): R
     }
     if (!REPOSITORY.test(definition.repository)) {
       throw new Error(`Service "${definition.name}" names no repository: ${definition.repository}`);
+    }
+    const { url, repository } = definition.imageRegistry;
+    if (!URL.canParse(url) || new URL(url).pathname !== '/' || !REPOSITORY.test(repository)) {
+      throw new Error(`Service "${definition.name}" names no image registry: ${url} ${repository}`);
     }
     if (definition.defaultVersions.length === 0) {
       throw new Error(`Service "${definition.name}" has no default version`);

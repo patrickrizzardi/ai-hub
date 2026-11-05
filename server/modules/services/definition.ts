@@ -1,4 +1,5 @@
 import type { HealthcheckConfig } from './daemon';
+import type { ImageRegistry } from './imageTags';
 import type { EnvValueKind } from '../../../shared/validation/ServiceAttachment';
 import type { ServiceIsolation } from '../../../shared/validation/Services';
 
@@ -132,6 +133,8 @@ export interface ServiceDefinition {
   label: string;
   // the official image repository; every image is `${repository}:${tagOf(version)}`, and no other
   repository: string;
+  // the registry that repository is on, where an allowed version's tag is looked up (imageTags.ts)
+  imageRegistry: ImageRegistry;
   // a version as the owner writes it (a tag of the repository, or what maps to one) -> the tag
   tagOf: (version: string) => string;
   // the newest major version: what is allowed when the owner has chosen none

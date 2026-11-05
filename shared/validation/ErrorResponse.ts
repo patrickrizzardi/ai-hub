@@ -2,6 +2,7 @@ import * as v from 'valibot';
 import { BoardPlanViewSchema, TaskViewSchema } from './Board';
 import { LessonViewSchema } from './Lesson';
 import { servicesErrorCodes } from './ServiceAttachment';
+import { serviceSettingsErrorCodes } from './Services';
 
 /*
  * The body of every error the API answers with: `error` is a message written to be shown, and
@@ -36,3 +37,17 @@ export const ErrorResponseSchema = v.object({
 });
 
 export type ErrorResponseBody = v.InferOutput<typeof ErrorResponseSchema>;
+
+/*
+ * The error body of PATCH /api/v1/services/:service: the same, with `code` also one of the
+ * settings' own refusals (Services.ts serviceSettingsErrorCodes, versionNotFound), which no
+ * attachment route answers.
+ */
+export const ServiceSettingsErrorResponseSchema = v.object({
+  ...ErrorResponseSchema.entries,
+  code: v.optional(v.picklist([...servicesErrorCodes, ...serviceSettingsErrorCodes])),
+});
+
+export type ServiceSettingsErrorResponseBody = v.InferOutput<
+  typeof ServiceSettingsErrorResponseSchema
+>;

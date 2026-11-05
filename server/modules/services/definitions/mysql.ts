@@ -155,6 +155,12 @@ export const mysql: ServiceDefinition = {
   name: 'mysql',
   label: 'MySQL',
   repository: 'mysql',
+  imageRegistry: {
+    url: 'https://registry-1.docker.io',
+    label: 'Docker Hub',
+    repository: 'library/mysql',
+    authHosts: ['auth.docker.io'],
+  },
   tagOf: (version) => version,
   defaultVersions: ['9.7'],
   containerPort: 3306,

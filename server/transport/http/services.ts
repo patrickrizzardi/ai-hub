@@ -4,6 +4,7 @@ import type { RouteGroup } from 'yinzerflow';
 import { SERVICE_NAME } from '../../../shared/validation/Services';
 import type {
   ServiceInstanceView,
+  ServiceSettingsUpdate,
   ServiceSettingsView,
   ServicesView,
 } from '../../../shared/validation/Services';
@@ -62,7 +63,7 @@ export const registerServiceRoutes = (api: RouteGroup): void => {
     findServiceSettings(serviceParam(ctx)),
   );
 
-  api.patch('/services/:service', async (ctx: AuthedContext): Promise<ServiceSettingsView> =>
+  api.patch('/services/:service', async (ctx: AuthedContext): Promise<ServiceSettingsUpdate> =>
     updateServiceSettings(serviceParam(ctx), ctx.request.body),
   );
 

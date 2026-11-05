@@ -116,6 +116,12 @@ export const postgres: ServiceDefinition = {
   name: 'postgres',
   label: 'Postgres',
   repository: 'postgres',
+  imageRegistry: {
+    url: 'https://registry-1.docker.io',
+    label: 'Docker Hub',
+    repository: 'library/postgres',
+    authHosts: ['auth.docker.io'],
+  },
   tagOf: (version) => version,
   defaultVersions: ['18'],
   containerPort: 5432,

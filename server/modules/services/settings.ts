@@ -10,12 +10,19 @@ import {
   ServiceSettingsPatchSchema,
   ServicesPatchSchema,
 } from '../../../shared/validation/Services';
-import type { ServiceSettingsView, ServicesView } from '../../../shared/validation/Services';
+import type {
+  ServiceSettingsPatch,
+  ServiceSettingsUpdate,
+  ServiceSettingsView,
+  ServicesView,
+} from '../../../shared/validation/Services';
 import type { ServicesErrorCode } from '../../../shared/validation/ServiceAttachment';
 import { publishHubRowUpdated } from '../library/rowUpdated';
 import type { ServiceDefinition } from './definition';
 import { namesOf, ServicesError } from './errors';
-import { registry as catalog } from './registry';
+import { tagChecker } from './imageTags';
+import type { TagChecker } from './imageTags';
+import { IMAGE_TAG, registry as catalog } from './registry';
 import type { Registry } from './registry';
 
 /*
@@ -172,23 +179,79 @@ const refuseInUse = async (
 };
 
 /*
- * Stores the fields the input names for one service (null clears one) and returns its settings.
- * Invalid input throws ValiError (400) and writes nothing; an empty input writes nothing. A change
- * that would switch off a service a project attaches, or drop a version one uses, is refused with a
- * ServicesError conflict (serviceInUse, versionInUse) and writes nothing.
+ * Each version the patch adds to the versions in force, looked up on the image's registry
+ * (imageTags.ts), all at once and before anything is written: one the registry says does not exist
+ * is refused (versionNotFound, at its place in the list), and the rest answer whether the registry
+ * confirmed them.
+ */
+const checkAdded = async (
+  definition: ServiceDefinition,
+  patch: ServiceSettingsPatch,
+  tags: TagChecker,
+): Promise<ServiceSettingsUpdate['checked']> => {
+  const list = patch.allowedVersions ?? [];
+  const before = (await findServiceSettings(definition.name, catalogOf(definition))).allowedVersions
+    .value;
+  const added = list.filter((version) => !before.includes(version));
+  const looked = await Promise.all(
+    added.map(async (version) => {
+      const tag = definition.tagOf(version);
+      if (!IMAGE_TAG.test(tag)) {
+        throw new ServicesError(
+          `${definition.label} ${version} does not map to an image tag`,
+          'invalid',
+        );
+      }
+      return { version, tag, state: await tags.check(definition.imageRegistry, tag) };
+    }),
+  );
+  const missing = looked.filter(({ state }) => state === 'notFound');
+  const where = definition.imageRegistry.label;
+  const sayMissing = ({ version, tag }: { version: string; tag: string }): string =>
+    `${definition.label} ${version} isn't on ${where}: ${where} has no ${definition.repository} image tagged "${tag}". Check the version for a typo; nothing was saved.`;
+  const [first] = missing;
+  if (first !== undefined) {
+    throw new ServicesError(sayMissing(first), 'invalid', 'versionNotFound', {
+      issues: missing.map((one) => ({
+        path: `allowedVersions.${list.indexOf(one.version)}`,
+        message: sayMissing(one),
+      })),
+    });
+  }
+  return looked.map(({ version, state }) => ({ version, verified: state === 'exists' }));
+};
+
+// A registry holding the one definition, for reading its stored settings.
+const catalogOf = (definition: ServiceDefinition): Registry => ({
+  list: () => [definition],
+  get: () => definition,
+  find: () => definition,
+});
+
+/*
+ * Stores the fields the input names for one service (null clears one) and returns its settings,
+ * with each version it added looked up on the image's registry (checkAdded). Invalid input throws
+ * ValiError (400) and writes nothing; an empty input writes nothing. A version the registry says
+ * does not exist is refused with a ServicesError invalid (versionNotFound), and a change that would
+ * switch off a service a project attaches, or drop a version one uses, with a ServicesError conflict
+ * (serviceInUse, versionInUse); each writes nothing.
  */
 export const updateServiceSettings = async (
   name: string,
   input: unknown,
   registry: Registry = catalog,
-): Promise<ServiceSettingsView> => {
+  tags: TagChecker = tagChecker(),
+): Promise<ServiceSettingsUpdate> => {
   const definition = registry.get(name);
   const patch = v.parse(ServiceSettingsPatchSchema, input);
   const changes = {
     ...(patch.enabled === undefined ? {} : { enabled: patch.enabled }),
     ...(patch.allowedVersions === undefined ? {} : { allowedVersions: patch.allowedVersions }),
   };
-  if (Object.keys(changes).length === 0) return findServiceSettings(name, registry);
+  if (Object.keys(changes).length === 0) {
+    return { ...(await findServiceSettings(name, registry)), checked: [] };
+  }
+  const checked = await checkAdded(definition, patch, tags);
   const row = await sequelize.transaction(async (transaction) => {
     const current = await ServiceSetting.findByPk(definition.name, { transaction });
     const enabled = changes.enabled === undefined ? (current?.enabled ?? null) : changes.enabled;
@@ -209,7 +272,7 @@ export const updateServiceSettings = async (
   });
   const view = settingView(definition, row);
   publishHubRowUpdated({ type: 'rowUpdated', kind: 'serviceSettings', row: view });
-  return view;
+  return { ...view, checked };
 };
 
 // Stores the hub-wide service settings the input names (null clears one) and returns them all.
