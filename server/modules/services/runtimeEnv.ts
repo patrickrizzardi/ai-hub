@@ -184,7 +184,8 @@ export const createRuntimeEnv = (attachments: Attachments): RuntimeEnvs => {
   /*
    * Drops the session copies whose session is over: on each running instance of the project's
    * session-scoped attachments, every database named `<one of its databases>_s<12 hex>` whose tag
-   * is no live session's (liveTags). Run by every launch of a project with such an attachment, so a
+   * is no live session's (liveTags), and on a shared server the user's grants on every such name,
+   * its database there or not (definition.ts grantedTo). Run by every launch of a project with such an attachment, so a
    * session that was retired or moved to another project loses its copies at the project's next
    * launch, whatever happened in between (a hub crash, a service that was down). Under the
    * project's lock, which every launch takes its leases under, and the server's list is read before
@@ -202,18 +203,27 @@ export const createRuntimeEnv = (attachments: Attachments): RuntimeEnvs => {
         try {
           if ((await instances.find(attachment.instanceId)).state !== 'running') continue;
           const admin = await instances.adminTarget(attachment.instanceId);
-          const onServer = await definition.listDatabases(admin);
+          // a copy its agent dropped itself leaves only its grants, which go too
+          const onServer = [
+            ...(await definition.listDatabases(admin)),
+            ...((await definition.grantedTo?.(admin, attachment.dbUser)) ?? []),
+          ];
           const live = await liveTags(projectId, attachment.instanceId);
-          const dead = onServer.filter((name) =>
-            databases.some(({ name: base }) => {
-              const tag = name.slice(base.length + 2);
-              return name.startsWith(`${base}_s`) && SESSION_TAG.test(tag) && !live.has(tag);
-            }),
-          );
+          const dead = [
+            ...new Set(
+              onServer.filter((name) =>
+                databases.some(({ name: base }) => {
+                  const tag = name.slice(base.length + 2);
+                  return name.startsWith(`${base}_s`) && SESSION_TAG.test(tag) && !live.has(tag);
+                }),
+              ),
+            ),
+          ];
           if (dead.length === 0) continue;
           await definition.dropDatabases(admin, {
             user: attachment.dbUser,
             databases: dead,
+            keep: databases.map(({ name }) => name),
             reserved: await reservedOn(attachment.instanceId, attachment.id),
           });
         } catch (error) {

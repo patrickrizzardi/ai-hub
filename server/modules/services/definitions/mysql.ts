@@ -5,9 +5,10 @@ import {
   adminDeadline,
   checkNames,
   DATABASE_ENV,
+  databasesToDrop,
   passwordLiteral,
 } from '../definition';
-import type { AdminTarget, ServiceDefinition } from '../definition';
+import type { AdminTarget, DropGrant, ServiceDefinition } from '../definition';
 
 /*
  * MySQL, one container per version shared by every project (shared-instance): each project gets a
@@ -53,26 +54,40 @@ const SYSTEM_SCHEMAS = new Set(['mysql', 'sys', 'information_schema', 'performan
 export const namesCollide = (a: string, b: string): boolean =>
   a === b || a.startsWith(`${b}_`) || b.startsWith(`${a}_`);
 
-// Whether a database belongs to another grant: one of `reserved`, or a scratch database of one.
-const ownedByOther = (name: string, reserved: ReadonlyArray<string>): boolean =>
-  reserved.some((other) => name === other || name.startsWith(`${other}_`));
+/*
+ * The schemas a drop takes among those the server holds: definition.ts databasesToDrop's rule
+ * (each named database and each scratch database of one, minus what another grant owns or the
+ * attachment keeps), never a system schema.
+ */
+export const schemasToDrop = (
+  grant: Pick<DropGrant, 'databases' | 'keep' | 'reserved'>,
+  existing: ReadonlyArray<string>,
+): Array<string> =>
+  databasesToDrop(
+    grant,
+    existing.filter((name) => !SYSTEM_SCHEMAS.has(name)),
+  );
 
 /*
- * The databases deprovision drops for `own` among the schemas the server holds: each of `own` and
- * each scratch database of one (`<database>_...`), minus what another grant owns and the system
- * schemas. Pure, so the rule is tested without a server.
+ * The name a database-level grant in mysql.db is on, as GRANT wrote it (grantName): `shop\_a` is
+ * shop_a, and the scratch pattern `shop\_a\_%` is shop_a too. Null for a pattern no grant of the
+ * hub's writes (a bare `%`, a `_` or `%` left unescaped).
  */
-export const databasesToDrop = (
-  own: ReadonlyArray<string>,
-  existing: ReadonlyArray<string>,
-  reserved: ReadonlyArray<string>,
-): Array<string> =>
-  existing.filter(
-    (name) =>
-      own.some((database) => name === database || name.startsWith(`${database}_`)) &&
-      !ownedByOther(name, reserved) &&
-      !SYSTEM_SCHEMAS.has(name),
-  );
+export const grantedName = (db: string): string | null => {
+  const base = db.endsWith('\\_%') ? db.slice(0, -3) : db;
+  return /[_%\\]/.test(base.replaceAll('\\_', '')) ? null : base.replaceAll('\\_', '_');
+};
+
+// The user's database-level grants, each with the name it is on (grantedName).
+const grantsOf = async (
+  sql: SQL,
+  user: string,
+): Promise<Array<{ db: string; name: string | null }>> =>
+  (
+    await sql<
+      Array<{ db: string }>
+    >`SELECT Db AS db FROM mysql.db WHERE User = ${user} AND Host = '%'`
+  ).map(({ db }) => ({ db, name: grantedName(db) }));
 
 const clientTls = (version: string): boolean => !version.startsWith('5.');
 
@@ -91,13 +106,13 @@ const schemata = async (sql: SQL): Promise<Array<string>> =>
     await sql<Array<{ name: string }>>`SELECT schema_name AS name FROM information_schema.schemata`
   ).map(({ name }) => name);
 
-// Drops the grant's databases and their scratch databases, minus what another grant owns; answers
-// the names it dropped.
+// Drops the grant's databases and their scratch databases, minus what another grant owns or the
+// attachment keeps; answers the names it dropped.
 const dropOwn = async (
   sql: SQL,
-  grant: { databases: ReadonlyArray<string>; reserved: ReadonlyArray<string> },
+  grant: Pick<DropGrant, 'databases' | 'keep' | 'reserved'>,
 ): Promise<Array<string>> => {
-  const names = databasesToDrop(grant.databases, await schemata(sql), grant.reserved);
+  const names = schemasToDrop(grant, await schemata(sql));
   for (const name of names) {
     await sql.unsafe(`DROP DATABASE IF EXISTS \`${name.replaceAll('`', '``')}\``);
   }
@@ -207,32 +222,37 @@ export const mysql: ServiceDefinition = {
   deprovision: async (admin, grant) => {
     checkNames(mysql, [grant.user, ...grant.databases]);
     await withAdmin(admin, async (sql) => {
-      await dropOwn(sql, grant);
+      await dropOwn(sql, { ...grant, keep: [] });
       await sql.unsafe(`DROP USER IF EXISTS '${grant.user}'@'%'`);
     });
   },
 
-  // the user stays, so its grants on each dropped name and that name's scratch pattern are revoked:
-  // MySQL keeps a grant after its database goes, and it would reach a database another project
-  // attaches under the same name later
+  /*
+   * The user stays, so every grant of its that a dropped name owns is revoked (the same rule as the
+   * drop's, read on the name the grant is on): the name's own and its scratch pattern, and a session
+   * copy's own and its pattern, whether its database is still there or its agent dropped it. MySQL
+   * keeps a grant after its database goes, and it would reach a database another project attaches
+   * under that name later. Grants on what the attachment keeps stay.
+   */
   dropDatabases: async (admin, grant) => {
     checkNames(mysql, [grant.user, ...grant.databases]);
     return withAdmin(admin, async (sql) => {
       const dropped = await dropOwn(sql, grant);
-      for (const name of new Set([...grant.databases, ...dropped])) {
-        const plain = grantName(name);
-        const rows = await sql<Array<{ db: string }>>`
-          SELECT Db AS db FROM mysql.db
-           WHERE User = ${grant.user} AND Host = '%' AND (Db = ${plain} OR Db = ${`${plain}\\_%`})`;
-        for (const { db } of rows) {
-          await sql.unsafe(
-            `REVOKE ALL PRIVILEGES ON \`${db.replaceAll('`', '``')}\`.* FROM '${grant.user}'@'%'`,
-          );
-        }
+      const owner = { databases: grant.databases, keep: grant.keep, reserved: [] };
+      for (const { db, name } of await grantsOf(sql, grant.user)) {
+        if (name === null || databasesToDrop(owner, [name]).length === 0) continue;
+        await sql.unsafe(
+          `REVOKE ALL PRIVILEGES ON \`${db.replaceAll('`', '``')}\`.* FROM '${grant.user}'@'%'`,
+        );
       }
       return dropped;
     });
   },
+
+  grantedTo: async (admin, user) =>
+    withAdmin(admin, async (sql) =>
+      (await grantsOf(sql, user)).flatMap(({ name }) => (name === null ? [] : [name])),
+    ),
 
   listDatabases: async (admin) => withAdmin(admin, async (sql) => schemata(sql)),
 

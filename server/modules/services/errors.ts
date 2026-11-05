@@ -17,7 +17,9 @@ export interface ServicesIssue {
 
 /*
  * `code`, when set, is the stable name a client keys its message on (ServiceAttachment.ts
- * ServicesErrorCode), and `issues` the fields a refused name is in.
+ * ServicesErrorCode), `issues` the fields a refused name is in, and `detail` what a database server
+ * said, scrubbed of every password: the message says the cause in plain words, and the server's own
+ * line stays beside it for whoever needs it.
  */
 export class ServicesError extends Error {
   readonly kind: ServicesErrorKind;
@@ -26,18 +28,48 @@ export class ServicesError extends Error {
 
   readonly issues: ReadonlyArray<ServicesIssue>;
 
+  readonly detail: string | null;
+
   constructor(
     message: string,
     kind: ServicesErrorKind,
     code?: ServicesErrorCode,
-    issues: ReadonlyArray<ServicesIssue> = [],
+    {
+      issues = [],
+      detail = null,
+    }: { issues?: ReadonlyArray<ServicesIssue>; detail?: string | null } = {},
   ) {
     super(message);
     this.kind = kind;
     this.code = code;
     this.issues = issues;
+    this.detail = detail;
   }
 }
+
+/*
+ * What went wrong with an admin statement, in plain words, from the error a definition threw: a
+ * lock another connection held past the wait (MySQL's lock_wait_timeout, Postgres's lock_timeout),
+ * a connection's work past its deadline (definition.ts adminDeadline), a server that could not be
+ * reached, or else a refusal. The server's own text is the caller's `detail`.
+ */
+export const plainCause = (error: unknown): string => {
+  const text = error instanceof Error ? error.message : String(error);
+  if (/lock wait timeout|lock timeout|canceling statement due to lock/i.test(text)) {
+    return 'another connection to it (a dev server, a test run, an open client) held a lock for more than 5 seconds; close it and try again';
+  }
+  if (
+    /did not finish within|statement timeout|canceling statement due to statement timeout/i.test(
+      text,
+    )
+  ) {
+    return 'the server did not finish within 30 seconds';
+  }
+  if (/ECONNREFUSED|ECONNRESET|connection (?:refused|closed|terminated)|ETIMEDOUT/i.test(text)) {
+    return 'the hub lost its connection to the server';
+  }
+  return 'the server refused the statement';
+};
 
 // An error's text for a message or a log line, never empty: `empty` when it gave none.
 export const reasonOf = (error: unknown, empty = 'it gave no reason'): string => {

@@ -6,9 +6,10 @@ import {
   adminDeadline,
   checkNames,
   DATABASE_ENV,
+  databasesToDrop,
   passwordLiteral,
 } from '../definition';
-import type { AdminTarget, ServiceDefinition } from '../definition';
+import type { AdminTarget, DropGrant, ServiceDefinition } from '../definition';
 
 // cspell:words SASLprep
 
@@ -89,6 +90,27 @@ const codeOf = (error: unknown): string | undefined =>
 const quoted = (name: string): string => `"${name.replaceAll('"', '""')}"`;
 
 const major = (version: string): number => Number.parseInt(version, 10);
+
+/*
+ * The databases a drop takes on this server (definition.ts databasesToDrop over what it holds): each
+ * named database that exists, and each database the project's role made whose name extends a named
+ * one with `_` (a test suite's scratch database, a session's copy). One the admin made is never a
+ * scratch database, so it is never taken for one.
+ */
+const dropChoice = async (sql: SQL, grant: DropGrant): Promise<Array<string>> => {
+  const owned = await sql<Array<{ datname: string }>>`
+    SELECT d.datname FROM pg_database d JOIN pg_roles r ON r.oid = d.datdba
+     WHERE r.rolname = ${grant.user}`;
+  const existing = new Set(
+    (await sql<Array<{ datname: string }>>`SELECT datname FROM pg_database`).map(
+      ({ datname }) => datname,
+    ),
+  );
+  return databasesToDrop(grant, [
+    ...grant.databases.filter((name) => existing.has(name)),
+    ...owned.map(({ datname }) => datname),
+  ]);
+};
 
 export const postgres: ServiceDefinition = {
   name: 'postgres',
@@ -194,28 +216,11 @@ export const postgres: ServiceDefinition = {
     url: `postgres://${user}:${password}@${host}:${port}/${database}`,
   }),
 
-  // the instance is the project's own: each named database, and each database its role made whose
-  // name extends a named one with `_` (a test suite's scratch database, a session's copy), minus
-  // `reserved` and their scratch databases; the role owns no grant that outlives a drop
+  // the instance is the project's own; the role owns no grant that outlives a drop
   dropDatabases: async (admin, grant) => {
     checkNames(postgres, [grant.user, ...grant.databases]);
     return withAdmin(admin, async (sql) => {
-      const owned = await sql<Array<{ datname: string }>>`
-        SELECT d.datname FROM pg_database d JOIN pg_roles r ON r.oid = d.datdba
-         WHERE r.rolname = ${grant.user}`;
-      const existing = new Set(
-        (await sql<Array<{ datname: string }>>`SELECT datname FROM pg_database`).map(
-          ({ datname }) => datname,
-        ),
-      );
-      const scratch = owned
-        .map(({ datname }) => datname)
-        .filter((name) => grant.databases.some((database) => name.startsWith(`${database}_`)));
-      const names = [...new Set([...grant.databases, ...scratch])].filter(
-        (name) =>
-          existing.has(name) &&
-          !grant.reserved.some((other) => name === other || name.startsWith(`${other}_`)),
-      );
+      const names = await dropChoice(sql, grant);
       for (const database of names) {
         await sql.unsafe(`DROP DATABASE IF EXISTS ${quoted(database)} WITH (FORCE)`);
       }
@@ -234,4 +239,14 @@ export const postgres: ServiceDefinition = {
   namesCollide: (a, b) => a === b,
   defaultEnv: DATABASE_ENV,
   notes: () => [],
+};
+
+// What dropDatabases would drop, read from the server and dropping nothing: the drop's choice for a
+// test against a real server (a DROP DATABASE waits for a checkpoint, longer than a test may take).
+export const postgresDropChoice = async (
+  admin: AdminTarget,
+  grant: DropGrant,
+): Promise<Array<string>> => {
+  checkNames(postgres, [grant.user, ...grant.databases]);
+  return withAdmin(admin, async (sql) => dropChoice(sql, grant));
 };

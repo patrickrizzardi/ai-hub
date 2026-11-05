@@ -193,7 +193,7 @@ export const throwRefusals = (refusals: ReadonlyArray<FieldRefusal>): void => {
     first.refusal.message,
     KIND_OF[first.refusal.code] ?? 'conflict',
     first.refusal.code,
-    issues,
+    { issues },
   );
 };
 

@@ -48,27 +48,34 @@ export const passwordOf = async (ctx: AttachmentCtx, loaded: Loaded): Promise<st
 };
 
 /*
- * Stores the attachment's failure (null: it was made) when it changed, and pushes its view. Never
- * throws: a database error here is logged, and the start the hook runs in goes on for the other
- * attachments (the row keeps its last outcome until the next try).
+ * Stores an attachment's failure (null: it was made), scrubbed by the caller, and pushes its view.
+ * A failure set makes the project's next launch try the attachment once more (refuseBroken). Never
+ * throws: a database error here is logged, and the work it reports on goes on (the row keeps its
+ * last outcome until the next try).
  */
+export const storeFailure = async (
+  ctx: AttachmentCtx,
+  attachmentId: number,
+  failure: string | null,
+): Promise<void> => {
+  try {
+    await ServiceAttachment.update({ failure }, { where: { id: attachmentId }, silent: true });
+    await publishViews(ctx, await loadAll({ id: attachmentId }));
+  } catch (error) {
+    console.error(
+      `Recording service attachment ${attachmentId}'s provisioning outcome failed: ${reasonOf(error)}`,
+    );
+  }
+};
+
+// storeFailure, when the outcome changed.
 const recordFailure = async (
   ctx: AttachmentCtx,
   loaded: Loaded,
   failure: string | null,
 ): Promise<void> => {
   if (loaded.attachment.failure === failure) return;
-  try {
-    await ServiceAttachment.update(
-      { failure },
-      { where: { id: loaded.attachment.id }, silent: true },
-    );
-    await publishViews(ctx, await loadAll({ id: loaded.attachment.id }));
-  } catch (error) {
-    console.error(
-      `Recording service attachment ${loaded.attachment.id}'s provisioning outcome failed: ${reasonOf(error)}`,
-    );
-  }
+  await storeFailure(ctx, loaded.attachment.id, failure);
 };
 
 // The attachment with its rows, read under its lock, or a reason it could not be read (logged).

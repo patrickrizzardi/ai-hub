@@ -71,7 +71,12 @@ const heldLockDrop = async (
     const since = Date.now();
     const outcome = await registry
       .get('mysql')
-      .dropDatabases(admin, { user: `hub_p${at.blog}`, databases: ['smoke_blog'], reserved: [] })
+      .dropDatabases(admin, {
+        user: `hub_p${at.blog}`,
+        databases: ['smoke_blog'],
+        keep: [],
+        reserved: [],
+      })
       .then(
         () => 'dropped',
         (error: unknown) => (error instanceof Error ? error.message : String(error)),
@@ -226,6 +231,7 @@ const postgresDrop = async ({ instances, log }: Deps, { at }: Where): Promise<vo
   await postgres.dropDatabases(admin, {
     user: 'smoke_probe_owner',
     databases: ['smoke_drop_probe'],
+    keep: [],
     reserved: [],
   });
   await held.close({ timeout: 0 });

@@ -49,6 +49,50 @@ export interface ProjectGrant {
   startOver?: boolean;
 }
 
+/*
+ * What a drop of some of an attachment's databases is given (dropDatabases):
+ *  - databases: the names to drop, each with its scratch databases and session copies (any database
+ *    whose name extends it with `_`)
+ *  - keep: the attachment's own names that stay (the ones it keeps, and the ones the same edit adds).
+ *    One of them is never dropped, and neither is a database whose most specific owner among
+ *    `databases` and `keep` is one of them: removing `shop` from [shop, shop_test] keeps shop_test
+ *    and shop_test_t1 and drops shop_t1, and removing `shop_test` from it drops shop_test_t1.
+ *  - reserved: the databases other attachments own on the instance; none is dropped, nor any that
+ *    extends one, a name to drop included.
+ */
+export interface DropGrant {
+  user: string;
+  databases: ReadonlyArray<string>;
+  keep: ReadonlyArray<string>;
+  reserved: ReadonlyArray<string>;
+}
+
+// Whether `name` is `base` or one of its scratch databases (`base` plus `_` and more).
+export const isOrExtends = (name: string, base: string): boolean =>
+  name === base || name.startsWith(`${base}_`);
+
+/*
+ * Of `candidates` (the databases a server holds that the drop could reach), the ones it drops, by
+ * the rule DropGrant describes: a name another attachment owns or extends is spared, and the rest
+ * go to their most specific owner (the longest of `databases` and `keep` they are or extend), so
+ * one is dropped only when that owner is a name being dropped. Pure, so the rule is tested without
+ * a server; every definition's drop and deprovision decide with it.
+ */
+export const databasesToDrop = (
+  grant: Pick<DropGrant, 'databases' | 'keep' | 'reserved'>,
+  candidates: ReadonlyArray<string>,
+): Array<string> =>
+  [...new Set(candidates)].filter((name) => {
+    if (grant.reserved.some((other) => isOrExtends(name, other))) return false;
+    const owner = [...grant.databases, ...grant.keep]
+      .filter((base) => isOrExtends(name, base))
+      .reduce<string | null>(
+        (best, base) => (best === null || base.length > best.length ? base : best),
+        null,
+      );
+    return owner !== null && grant.databases.includes(owner) && !grant.keep.includes(owner);
+  });
+
 // The values a project's environment can take from a service: what a client connects with.
 export interface ExposedValues {
   host: string;
@@ -134,13 +178,15 @@ export interface ServiceDefinition {
     databases: ReadonlyArray<string>,
   ) => Promise<Map<string, Array<string>>>;
   // drops these databases of the user (a session's copies, a database an edit removes) and their
-  // scratch databases, never one of `reserved` nor a scratch database of one, and on a shared server
-  // revokes the user's grants on each (so a name another project attaches later is not reached);
-  // the user stays. Missing ones are skipped. Answers the names it dropped.
-  dropDatabases: (
-    admin: AdminTarget,
-    grant: Omit<ProjectGrant, 'password'>,
-  ) => Promise<Array<string>>;
+  // scratch databases, by databasesToDrop's rule, and on a shared server revokes every grant of the
+  // user on each name and on any name that extends it, whether its database is still there or not
+  // (so a name another project attaches later is not reached); the user stays. Missing ones are
+  // skipped. Answers the names it dropped.
+  dropDatabases: (admin: AdminTarget, grant: DropGrant) => Promise<Array<string>>;
+  // a shared server's: the names the user holds a database-level grant on, scratch patterns read as
+  // their name (`shop\_%` as shop), whether the database exists or not; for a sweep that must reach
+  // the grants of a copy its agent already dropped
+  grantedTo?: (admin: AdminTarget, user: string) => Promise<Array<string>>;
   // the variables an attachment gets by default, in the order the dialog lists them
   defaultEnv: ReadonlyArray<DefaultEnvEntry>;
   // what a client library must be told to connect to this version, as sentences

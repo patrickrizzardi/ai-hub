@@ -1,7 +1,7 @@
-import { checkNames } from '../modules/services/definition';
+import { checkNames, databasesToDrop } from '../modules/services/definition';
 import type { AdminTarget, ServiceDefinition } from '../modules/services/definition';
 import { dragonfly } from '../modules/services/definitions/dragonfly';
-import { databasesToDrop, mysql } from '../modules/services/definitions/mysql';
+import { mysql } from '../modules/services/definitions/mysql';
 import { postgres } from '../modules/services/definitions/postgres';
 import { createRegistry } from '../modules/services/registry';
 import type { Registry } from '../modules/services/registry';
@@ -11,7 +11,8 @@ import type { Registry } from '../modules/services/registry';
  * Dragonfly and cannot reach an instance's published port, so each catalog definition keeps its
  * names, patterns, defaults and exposed values but provisions into an in-memory server per
  * published port, with what the real ones do (users with passwords, databases, IF NOT EXISTS, a
- * shared server's collision refusal, MySQL's scratch-aware drop). The SQL each real definition
+ * shared server's collision refusal, the drop's rule, definition.ts databasesToDrop, which every
+ * real definition decides with). The SQL each real definition
  * sends is proven against real servers by services-provision.test.ts (Postgres) and
  * scripts/services-smoke.ts (all three).
  *
@@ -28,8 +29,9 @@ import type { Registry } from '../modules/services/registry';
  * empties one server, standing for a wiped volume or Dragonfly's restart. Each server keeps the
  * grants a provision made (`grants`), as MySQL's mysql.db does: each on a database name, and like
  * the real scratch grant reaching that name's scratch databases too (`reaches`). A grant outlives
- * the drop of its database, as MySQL's does; it goes with its user's drop, or with a provision that
- * starts the user over (`startOver`).
+ * the drop of its database, as MySQL's does; it goes with its user's drop, with a provision that
+ * starts the user over (`startOver`), or with a drop of the name that owns it (the drop's rule), as
+ * MySQL's dropDatabases revokes them.
  */
 
 export interface FakeServer {
@@ -121,7 +123,7 @@ export const createFakeServers = (): FakeServers => {
       beforeDeprovision.run = null;
       if (before !== null) await before();
       const server = at(admin.port);
-      for (const name of databasesToDrop(grant.databases, [...server.databases], grant.reserved)) {
+      for (const name of databasesToDrop({ ...grant, keep: [] }, [...server.databases])) {
         server.databases.delete(name);
         server.grants.delete(name);
       }
@@ -134,14 +136,15 @@ export const createFakeServers = (): FakeServers => {
       beforeDrop.run = null;
       if (before !== null) await before();
       const server = at(admin.port);
-      const dropped = databasesToDrop(grant.databases, [...server.databases], grant.reserved);
+      const dropped = databasesToDrop(grant, [...server.databases]);
       for (const name of dropped) {
         if (failDrop.has(name)) throw new Error(`"${name}" is locked`);
         server.databases.delete(name);
       }
-      // the user stays, its grants on each dropped name revoked
-      for (const name of new Set([...grant.databases, ...dropped])) {
-        server.grants.get(name)?.delete(grant.user);
+      // the user stays, its grants on every name a dropped one owns revoked, database or not
+      const owner = { databases: grant.databases, keep: grant.keep, reserved: [] };
+      for (const [name, users] of server.grants) {
+        if (databasesToDrop(owner, [name]).length > 0) users.delete(grant.user);
       }
       return Promise.resolve(dropped);
     },
@@ -152,6 +155,12 @@ export const createFakeServers = (): FakeServers => {
           granteesOf: async (admin: AdminTarget, databases: ReadonlyArray<string>) =>
             Promise.resolve(
               new Map(databases.map((name) => [name, granteesOn(at(admin.port), name)])),
+            ),
+          grantedTo: async (admin: AdminTarget, user: string) =>
+            Promise.resolve(
+              [...at(admin.port).grants].flatMap(([name, users]) =>
+                users.has(user) ? [name] : [],
+              ),
             ),
         }),
   });

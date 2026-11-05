@@ -13,12 +13,15 @@ import { servicesErrorCodes } from './ServiceAttachment';
  * the removal must send back with acknowledgeLostWork (Worktree.ts). A 409 for a service start that
  * failed carries the container's last log lines as `reasons` (Services.ts). A refusal from the service
  * attachments carries `code`, one stable name per state the attach and edit dialogs show
- * (ServiceAttachment.ts ServicesErrorCode), and `issues` naming the field a refused name is in. The server builds these and a client
- * can parse a failed response with the same schema to show each message under its field.
+ * (ServiceAttachment.ts ServicesErrorCode), `issues` naming the field a refused name is in, and,
+ * when a database server refused a statement, `detail` with its own words, scrubbed of every
+ * password, while `error` says the cause in plain words. The server builds these and a client can
+ * parse a failed response with the same schema to show each message under its field.
  */
 export const ErrorResponseSchema = v.object({
   error: v.string(),
   code: v.optional(v.picklist(servicesErrorCodes)),
+  detail: v.optional(v.string()),
   current: v.optional(v.union([TaskViewSchema, BoardPlanViewSchema, LessonViewSchema])),
   reasons: v.optional(v.array(v.string())),
   lossToken: v.optional(v.string()),
