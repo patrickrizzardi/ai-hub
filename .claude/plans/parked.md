@@ -3085,11 +3085,11 @@ unpublishedDefault`), its board file triggers wait (they read GitHub's default b
 
 - **What** — (1) Four paths read whether a project is on GitHub before they take the project lock, so an
   attach that holds the lock can flip it under them: `gated.ts localMerge`, `lifecycle.ts
-  createWorktree`, `hubGitLocal.ts` git_sync and `reconcile.ts`; a git_merge approved at the same
+createWorktree`, `hubGitLocal.ts` git_sync and `reconcile.ts`; a git_merge approved at the same
   moment as an attach merges into the hub-local default branch and the agent is told "Merged". Fix:
   re-read the project inside the lock. (2) A dispatch refused after `Worktree.create` (a leftover local
   branch with commits not on GitHub) leaves a `removed` worktree row with a null session in `GET
-  /worktrees?status=all` (`childWorktree.ts`, `lifecycle.ts abandonCreate`). (3) `childWorktree.ts`
+/worktrees?status=all` (`childWorktree.ts`, `lifecycle.ts abandonCreate`). (3) `childWorktree.ts`
   quotes git's and GitHub's words with `shownText`, not the fenced text the git tools use. (4) The
   GitHub address is split into owner and slug by hand in `hubGitLocal.ts` and `attach.ts` beside
   `githubOf`, and the tool-side checks copy `refuseUnfit` without its `status` check. (5)
