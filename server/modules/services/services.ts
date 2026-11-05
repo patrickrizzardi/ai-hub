@@ -3,6 +3,8 @@ import type { Attachments } from './attachments';
 import { createDaemon } from './daemon';
 import { createInstances } from './instances';
 import type { Instances, InstancesOptions } from './instances';
+import { createProjectTools } from './projectTools';
+import type { ProjectTools } from './projectTools';
 import { registry } from './registry';
 import type { Registry } from './registry';
 import { createRuntimeEnv } from './runtimeEnv';
@@ -18,6 +20,7 @@ import type { RuntimeEnvs } from './runtimeEnv';
 let instances: Instances | null = null;
 let attachments: Attachments | null = null;
 let runtime: RuntimeEnvs | null = null;
+let projectTools: ProjectTools | null = null;
 let catalog: Registry = registry;
 let timing: Pick<InstancesOptions, 'clock' | 'pollMs'> = {};
 
@@ -42,6 +45,13 @@ export const serviceAttachments = (): Attachments => {
 export const serviceRuntime = (): RuntimeEnvs => {
   runtime ??= createRuntimeEnv(serviceAttachments());
   return runtime;
+};
+
+// What the hub tools services_status and services_start work with (projectTools.ts), over the one
+// Attachments.
+export const serviceProjectTools = (): ProjectTools => {
+  projectTools ??= createProjectTools(serviceAttachments());
+  return projectTools;
 };
 
 /*
