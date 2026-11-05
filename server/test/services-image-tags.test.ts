@@ -258,7 +258,7 @@ describe('a settings update that adds an allowed version', () => {
     );
     expect([saved.allowedVersions.stored, saved.checked]).toEqual([
       ['18', '17'],
-      [{ version: '17', verified: false }],
+      [{ version: '17', verified: false, registry: 'Fake Hub' }],
     ]);
     const seenBefore = fake.seen.length;
     const invalid = await updateServiceSettings(

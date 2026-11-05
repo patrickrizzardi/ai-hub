@@ -67,8 +67,8 @@ describe('the service settings', () => {
     // each version it added, looked up on the registry (none is reachable here: unconfirmed)
     const { checked, ...settings } = changed.json;
     expect(checked).toEqual([
-      { version: '8.4', verified: false },
-      { version: '5.7', verified: false },
+      { version: '8.4', verified: false, registry: 'Docker Hub' },
+      { version: '5.7', verified: false, registry: 'Docker Hub' },
     ]);
     const pushed = await watcher.next(
       (m) => m.type === 'rowUpdated' && m.kind === 'serviceSettings' && m.row.service === 'mysql',
