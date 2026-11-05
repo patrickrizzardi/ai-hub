@@ -133,6 +133,13 @@ const paths = {
       <path d="M12 8v4l2.5 1.5" />
     </>
   ),
+  // two sheets, one over the other: copy to the clipboard
+  copy: (
+    <>
+      <rect x="9" y="9" width="11" height="11" rx="1.5" />
+      <path d="M5 15V5a1 1 0 0 1 1-1h10" />
+    </>
+  ),
   // a box with an arrow leaving it: the link opens another site
   external: <path d="M14 5h5v5M19 5l-8 8M17 14v5H5V7h5" />,
 } as const;
