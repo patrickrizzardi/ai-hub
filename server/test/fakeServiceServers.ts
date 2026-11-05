@@ -22,7 +22,9 @@ import type { Registry } from '../modules/services/registry';
  * provision of one user throw, standing for a server that keeps refusing one project;
  * `afterProvision`, once set, runs once after the next provision succeeds (a change another writer
  * makes between an attach's provision and its rows), and `beforeDeprovision` once before the next
- * drop of a user (what runs while a detach holds its locks). `wipe`
+ * drop of a user (what runs while a detach holds its locks), `beforeDrop` once before the next
+ * drop of databases that keeps the user, and `failDrop` names databases whose drop throws (a client
+ * holding a lock on it), the ones before it in the drop's order already gone. `wipe`
  * empties one server, standing for a wiped volume or Dragonfly's restart. Each server keeps the
  * grants a provision made (`grants`), as MySQL's mysql.db does: each on a database name, and like
  * the real scratch grant reaching that name's scratch databases too (`reaches`). A grant outlives
@@ -54,6 +56,8 @@ export interface FakeServers {
   failFor: Set<string>;
   afterProvision: { run: (() => Promise<void>) | null };
   beforeDeprovision: { run: (() => Promise<void>) | null };
+  beforeDrop: { run: (() => Promise<void>) | null };
+  failDrop: Set<string>;
   provisions: Array<{ port: number; user: string; databases: ReadonlyArray<string> }>;
 }
 
@@ -63,6 +67,8 @@ export const createFakeServers = (): FakeServers => {
   const failFor = new Set<string>();
   const afterProvision: FakeServers['afterProvision'] = { run: null };
   const beforeDeprovision: FakeServers['beforeDeprovision'] = { run: null };
+  const beforeDrop: FakeServers['beforeDrop'] = { run: null };
+  const failDrop = new Set<string>();
   const provisions: FakeServers['provisions'] = [];
   const at = (port: number): FakeServer => {
     const found = servers.get(port);
@@ -124,11 +130,20 @@ export const createFakeServers = (): FakeServers => {
       return Promise.resolve();
     },
     dropDatabases: async (admin, grant) => {
+      const before = beforeDrop.run;
+      beforeDrop.run = null;
+      if (before !== null) await before();
       const server = at(admin.port);
-      for (const name of databasesToDrop(grant.databases, [...server.databases], grant.reserved)) {
+      const dropped = databasesToDrop(grant.databases, [...server.databases], grant.reserved);
+      for (const name of dropped) {
+        if (failDrop.has(name)) throw new Error(`"${name}" is locked`);
         server.databases.delete(name);
       }
-      return Promise.resolve();
+      // the user stays, its grants on each dropped name revoked
+      for (const name of new Set([...grant.databases, ...dropped])) {
+        server.grants.get(name)?.delete(grant.user);
+      }
+      return Promise.resolve(dropped);
     },
     listDatabases: async (admin) => Promise.resolve([...at(admin.port).databases]),
     ...(definition.granteesOf === undefined
@@ -148,6 +163,8 @@ export const createFakeServers = (): FakeServers => {
     failFor,
     afterProvision,
     beforeDeprovision,
+    beforeDrop,
+    failDrop,
     provisions,
   };
 };

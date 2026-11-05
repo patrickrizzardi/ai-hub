@@ -14,6 +14,7 @@ import { createRuntimeEnv } from '../server/modules/services/runtimeEnv';
 import { registry } from '../server/modules/services/registry';
 import type { ServiceInstanceView } from '../shared/validation/Services';
 import { failureChecks } from './services-smoke-failures';
+import { removeDatabaseChecks } from './services-smoke-remove';
 
 // cspell:words nopass REPLICAOF PGHOST PGUSER PGDATABASE
 
@@ -40,8 +41,9 @@ import { failureChecks } from './services-smoke-failures';
  * stops everything. Then the attachments (modules/services/attachments.ts, runtimeEnv.ts) end to end:
  * two projects on one MySQL 8.4, the second refused a name that extends the first's and a name the
  * server holds that nobody attaches, then attached beside it; the first's variables for the sandbox
- * and for the hub, each connection made as the project's user with the hub's values; the first
- * detached, dropping only its own database and user while the second's and its scratch database
+ * and for the hub, each connection made as the project's user with the hub's values; one database
+ * removed from an attachment on MySQL and on Postgres, with its scratch database and the user's
+ * grants on it, and nothing else (services-smoke-remove.ts); the first detached, dropping only its own database and user while the second's and its scratch database
  * survive; a drop under another client's table lock giving up within its deadline; one project's
  * attachment whose password will not open leaving the shared server running for the other project,
  * reported on the broken project's launch, and still detachable; a project's own orphan (its rows
@@ -617,6 +619,10 @@ const attachmentsFlow = async (): Promise<void> => {
   try {
     await attachBlog(root, at);
     await connectWithEnv(at.shop);
+    await removeDatabaseChecks(
+      { instances, attachments, runtime, log },
+      { root, at, mysqlInstanceId: view.instance.id },
+    );
     await detachShop(root, at, view.instance.id);
     await failureChecks(
       { instances, attachments, runtime, log },
