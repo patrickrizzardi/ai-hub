@@ -93,9 +93,14 @@
 - **Cost later** — A project that needs another toolchain cannot run until the image changes for
   every project. Baking toolchains into the image is the stopgap: one version of each, a rebuild and
   restart for every change, every project carrying every toolchain.
-- **Trigger** — The Services end-to-end run (the hub tools have landed; only that run remains; the
-  owner asked for the main toolchains to be built right after it), or earlier the first project that
-  needs a tool the image lacks.
+- **Trigger** — FIRED: Services landed on main (423079b) and passed its real end-to-end run, and the
+  owner asked for the main toolchains next. This entry is the handoff: start with /plan (OPORD tier),
+  then mockups for the Settings page. Build on the Services patterns: the catalog and one-file
+  definitions (`server/modules/services/registry.ts`, `definition.ts`), the registry client for
+  verifying downloads (`imageTags.ts`), settings with allowed versions (`services/settings.ts`,
+  `client/src/features/services/`), the sandbox's read-only binds and PATH
+  (`server/modules/sandbox/bwrap.ts`, `claude/confine.ts`) and the egress proxy installs go through
+  (`sandbox/egress.ts`, CONNECT to 443 and 80 only). The spec style to copy is `docs/services.md`.
 
 ## A glob rule touched by a subagent reaches only the subagent
 
