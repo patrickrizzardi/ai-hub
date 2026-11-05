@@ -57,12 +57,20 @@ const step: Step = {
   // version that could name another repository or a digest; an empty allowed list, one of 21, or
   // one element holding a space (`17 18`, which a check on the space-joined list reads as two
   // versions); a port of 1023 or 65536 accepted, or 1024 or 65535 refused; a project deleted with
-  // its instance rows left behind.
+  // its instance rows left behind; no wipedAt column, or one a new instance cannot leave empty (every
+  // read of an instance fails, or a never-wiped one reads as wiped).
   afterUp: async (db) => {
     expect(await db.one('SELECT "id", "idleMinutes" FROM "servicesSettings"')).toEqual({
       id: 1,
       idleMinutes: null,
     });
+    expect(
+      await db.one(
+        `SELECT data_type AS "type", is_nullable AS "nullable", column_default AS "default"
+           FROM information_schema.columns
+          WHERE table_name = 'serviceInstances' AND column_name = 'wipedAt'`,
+      ),
+    ).toEqual({ type: 'timestamp with time zone', nullable: 'YES', default: null });
     expect(await db.refused('INSERT INTO "servicesSettings" ("id") VALUES (2)')).toBe(true);
     expect(await instance(db, { projectId: fixture.project })).toBeNull();
     expect(await instance(db, { service: 'mysql', version: '8.4', port: 20_001 })).toBeNull();

@@ -808,7 +808,9 @@ describe('stops, leases, the idle timer, wipe and reconcile', () => {
   // High tier (data loss). Bug caught: a wipe under a running session's lease, or one that refuses
   // but has already removed something; a wipe that keeps the volume, so the next start finds the
   // old data; a wipe of a running instance that leaves it, because the removal was sent without
-  // force and the daemon refuses to remove a running container.
+  // force and the daemon refuses to remove a running container; the row (its view and its push are
+  // one) not saying the data was wiped (the Settings row would tell the owner the data stays), on a running instance or
+  // a stopped one, or still saying so once a start has put a fresh volume in use.
   test('a wipe is refused under a lease, and removes the container and its volume', async () => {
     const instances = make();
     const instance = await instances.findOrCreate(postgres18());
@@ -819,11 +821,21 @@ describe('stops, leases, the idle timer, wipe and reconcile', () => {
     );
     expect([onlyContainer().status, fake.volumes.size]).toEqual(['running', 1]);
     lease.release();
-    expect((await instances.wipe(instance.id).done).state).toBe('stopped');
+    const wiped = await instances.wipe(instance.id).done;
+    expect([wiped.state, wiped.wipedAt !== null, (await instances.find(instance.id)).wipedAt]).toEqual(
+      ['stopped', true, wiped.wipedAt],
+    );
     expect([fake.containers.size, fake.volumes.size]).toEqual([0, 0]);
-    // a second wipe is safe, and the next start makes a fresh container and volume
-    expect((await instances.wipe(instance.id).done).state).toBe('stopped');
-    expect((await instances.ensureRunning(instance.id)).state).toBe('running');
+    // a second wipe, of a stopped instance, is safe and is the latest
+    const again = await instances.wipe(instance.id).done;
+    expect([again.state, (again.wipedAt ?? '') >= (wiped.wipedAt ?? '')]).toEqual(['stopped', true]);
+    // the next start makes a fresh container and volume, and the data is in use again
+    const started = await instances.ensureRunning(instance.id);
+    expect([started.state, started.wipedAt, (await instances.find(instance.id)).wipedAt]).toEqual([
+      'running',
+      null,
+      null,
+    ]);
     expect([fake.containers.size, fake.volumes.size]).toEqual([1, 1]);
   });
 
