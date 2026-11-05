@@ -3013,3 +3013,33 @@ moveSession`); `dispatch_agent` cannot ask for a child to start in a worktree, s
   wrong files) until the owner moves them by hand.
 - **Trigger** — Before an agent that holds the git tools takes a card with acceptance checks: the
   first such card, or the owner granting `worktree_create` to a board worker.
+
+## Tests at half to two thirds of the 1 s limit fail under load, and tear the database down under their own tail
+
+- **What** — Two full `bun run test` runs at once (12 runs) each failed 11 to 15 tests that pass on an
+  idle host, all by `--timeout=1000`: seven fail in every loaded run (`server/test/hub-tools.test.ts`
+  "what the org chart lets a dispatcher reach", 645 ms idle; `worktree-gate.test.ts` "an 'ask'
+  project's gated tools wait for the owner" and "unpushed work is never thrown away", about 650 ms;
+  `plan-tools.test.ts` "a rapid operational plan"; `worktree-reconcile.test.ts` "the sweep >
+  reconcileAll"), and about a dozen more now and then
+  (`board-watch.test.ts`, client `SessionsPage`, `LibraryPage` and Credentials tests, and
+  `services-provision.test.ts` "an edit naming the agent's analytics", 479 ms in a full run, once in
+  12). A timed-out test's file runs its `afterAll` (`harness.ts` `stop`, which closes Sequelize) while
+  the test's body goes on, and what it calls then throws "ConnectionManager.getConnection was called
+  after the connection manager was closed!" (`sessions.ts` 286, `agentStatus.ts` 36 to 69): the nine
+  failures the security seat saw once. The same message is logged without failing anything on every
+  run, an idle one included (34 times), by five files whose fire-and-forget pushes outlive their
+  `afterAll`: `hub-tools`, `plan-tools`, `backbrief`, `github-tools` and `board-watch`
+  (`pushView` in `sessions.ts`, `pushAgents` in `agentStatus.ts`, the wake-ups in `agents.ts`,
+  `org/reach.ts`, `dispatch.ts`, `projects/launch.ts`). No services, hub-tool or turn test of the
+  Services work is among them; its `status shows only the calling session's project` test was one
+  (556 ms in a full run) and now takes under 200 ms.
+- **Why deferred** — Both halves are other features' tests (about ten files) and the harness: slowing
+  the suite down to see them is not a Services change, and the idle gate is green. Draining the
+  pushes before `h.stop()` needs a registry of in-flight background work that nothing keeps, and
+  slimming each near-limit test means reading each one.
+- **Cost later** — A gate run beside another suite or an agent's own run goes red with failures that
+  look like database bugs, and a reviewer or a seat chases the message instead of the timeout.
+- **Trigger** — The next edit of `server/test/harness.ts`, or the next gate run that goes red on a
+  1 s timeout of a test that passes alone: then `h.stop()` drains the background pushes (or waits for
+  them to settle) and the seven near-limit tests lose setup until they take a third of the limit.

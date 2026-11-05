@@ -182,6 +182,12 @@ beforeAll(async () => {
   restoreEnv = setEnv({ SERVICES_SOCKET: fake.socket });
   h = await startHarness();
   servers = createFakeServers();
+  // loaded here so the first test does not pay for them against its second of limit
+  await Promise.all([
+    import('../database/models/Session'),
+    import('../modules/claude/tools'),
+    import('../modules/sessions/hubOpsElsewhere'),
+  ]);
   const { useServiceCatalog } = await import('../modules/services/services');
   useServiceCatalog(servers.registry, { pollMs: 1, toolClock });
   owner = await h.newUser();
@@ -225,10 +231,12 @@ describe('what a session reads and starts', () => {
     const shop = await h.newProject(owner, 'Shop');
     const blog = await h.newProject(owner, 'Blog');
     const theirs = await h.newProject(stranger, 'Their store');
-    const shopDb = await attach(owner, shop, 'postgres', ['shop_db']);
-    const shopCache = await attach(owner, shop, 'dragonfly');
-    const blogDb = await attach(owner, blog, 'postgres', ['blog_db']);
-    const theirDb = await attach(stranger, theirs, 'postgres', ['secret_db']);
+    const [shopDb, shopCache, blogDb, theirDb] = await Promise.all([
+      attach(owner, shop, 'postgres', ['shop_db']),
+      attach(owner, shop, 'dragonfly'),
+      attach(owner, blog, 'postgres', ['blog_db']),
+      attach(stranger, theirs, 'postgres', ['secret_db']),
+    ]);
     const inShop = await caller(owner, agent, shop);
     const inBlog = await caller(owner, agent, blog);
     const theirOwn = await caller(stranger, strangerAgent, theirs);
