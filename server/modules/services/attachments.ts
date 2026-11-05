@@ -34,7 +34,7 @@ import {
 import type { AttachmentCtx, FieldRefusal, Loaded } from './attachmentRows';
 import { refuseLeased } from './attachmentLeases';
 import { previewOf, publishViews, variableViews, viewsOf } from './attachmentViews';
-import { generatePassword } from './definition';
+import { generatePassword, isOrExtends } from './definition';
 import { ServicesError } from './errors';
 import { createLocks } from './instances';
 import type { Instances } from './instances';
@@ -60,8 +60,9 @@ import type { Refusal } from './settings';
  * again (attachmentRows.ts writeRows). All or nothing: a provision that fails drops what it made on
  * the server, rows that fail to write drop the user and databases again, and an instance this
  * attach made is removed with them, so a failed attach leaves nothing behind in the hub or on the
- * service. A failure's text is scrubbed of the new password and the admin password before it is
- * thrown.
+ * service that was not there before it: the project's own data an earlier crash left (an orphan it
+ * took back) stays, with the user granted it. A failure's text is scrubbed of the new password and
+ * the admin password before it is thrown.
  *
  * The start hook (attachmentProvision.ts) provisions every attachment of the instance being
  * started, on every start, each on its own: one that fails is recorded on its row and the start
@@ -169,14 +170,36 @@ const provisionAndWrite = async (
     user: p.user,
   });
   const reserved = await reservedOn(instanceId, null);
+  // what the server held before this attempt among the names it attaches: the project's own data a
+  // crash left (an orphan refuseOnServer let it take back), which a failed attempt must not drop
+  const before = new Set(await definition.listDatabases(admin));
+  const found = [...before].filter((name) => p.databases.some((wanted) => isOrExtends(name, wanted)));
+  /*
+   * A failed attempt's undo. With nothing found, the user and everything it made go. With the
+   * project's own data found, only the databases this attempt made go (none that found data extends,
+   * whose grant keeps that data reachable), and the user stays with its grants on what was found, so
+   * that data is still the project's to take back on its next attach.
+   */
   const undo = async (): Promise<void> => {
-    await definition
-      .deprovision(admin, { user: p.user, databases: p.databases, reserved })
-      .catch((error: unknown) => {
-        console.error(
-          `Dropping a failed attach's user and databases on ${definition.label} ${version} failed: ${scrub(reasonOf(error))}`,
-        );
-      });
+    const made = p.databases.filter(
+      (name) => !before.has(name) && !found.some((data) => isOrExtends(data, name)),
+    );
+    try {
+      if (found.length === 0) {
+        await definition.deprovision(admin, { user: p.user, databases: p.databases, reserved });
+      } else if (made.length > 0) {
+        await definition.dropDatabases(admin, {
+          user: p.user,
+          databases: made,
+          keep: found,
+          reserved,
+        });
+      }
+    } catch (error) {
+      console.error(
+        `Dropping a failed attach's user and databases on ${definition.label} ${version} failed: ${scrub(reasonOf(error))}`,
+      );
+    }
   };
   try {
     // no attachment owns the user yet: an orphan's old grants are revoked first
