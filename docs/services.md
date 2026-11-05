@@ -51,7 +51,15 @@ isolation:
 
 Settings > Services is global. Each catalog row has an on or off switch and a list of allowed
 versions. A version is a tag of the official image repository, chosen by the owner; no other
-registry is accepted. The default is the newest major version. The same page holds the idle timeout
+registry is accepted. The default is the newest major version. A version the owner adds is looked
+up on the image's registry before it is saved (`server/modules/services/imageTags.ts`): the
+definition names the registry (Docker Hub for Postgres and MySQL; GitHub's registry for Dragonfly,
+whose `docker.dragonflydb.io` redirects there), and the lookup is the registry API's anonymous pull
+flow, a token from the realm the registry names, then the tag's manifest. A tag the registry does
+not have is refused with the code `versionNotFound`; one it could not be asked about (no answer in
+5 seconds, a 429 or a 5xx) is saved and answered as unverified, and is pulled at its first use. The
+hosts are the definition's, a realm on any host the registry does not list is refused, no redirect
+is followed, and an answer is kept 10 minutes (exists) or 1 minute (not found). The same page holds the idle timeout
 (30 minutes by default) and shows every instance with its state, version, port and memory. A
 service's switch cannot be turned off while any project attaches it, and a version cannot be
 removed from the list while an attachment uses it. Wipe data is blocked while a session leases the
@@ -64,7 +72,8 @@ An instance is one container. Its state is `stopped`, `starting`, `running`, `st
 (with the container's last log lines, scrubbed of the instance's admin password before they are
 stored, shown or logged). A failed instance keeps those lines until it is started again or has
 really stopped, and gets no idle timer. Its data lives in a named volume, so a stop loses nothing;
-only the explicit wipe action deletes data. State changes reach the client as a "row updated"
+only the explicit wipe action deletes data, and the instance then records when (`wipedAt`) until a
+start puts its fresh volume in use. State changes reach the client as a "row updated"
 websocket message, like every other row.
 
 `ensureRunning` is the one door. It is idempotent: a running instance returns at once, a stopped
@@ -140,7 +149,10 @@ user. On the shared MySQL instance the database names must not overlap: a scratc
 them. So attaching refuses a new database name that, on the same instance, equals another
 attachment's name, extends one with `_` and more (`shop_test` beside `shop`), or is extended by one
 (`shop` beside `shop_test`); the definition's `namesCollide` is that rule, and provisioning refuses
-a collision the same way. Removing an attachment never drops a database another attachment owns
+a collision the same way. The refusal names the project that owns the other database and says the
+rule in plain words. The preview asks a running shared server what it already holds; a stopped one
+is not started for it, and the preview says the leftover check was skipped (`leftoverCheck`), so a
+leftover refusal can still come from the attach. Removing an attachment never drops a database another attachment owns
 or one of its scratch databases, and never a system schema; names that are, or whose scratch names
 could be, a system schema (`mysql`, `sys`, `information`, `performance` and the schemas themselves)
 are refused. Postgres refuses its template databases and the role names it reserves. A Postgres
@@ -162,7 +174,8 @@ three rules:
   own user (`hub_p<id>`) is what a crash between an attach's provisioning and its rows left, and the
   project's next attach takes it back when the new attachment will own it (one of its names, or a
   scratch database of one); one the new names only reach (an orphan `shop` beside a new
-  `shop_test`) stays a leftover. Attaching also revokes whatever an existing project user was
+  `shop_test`) stays a leftover. An attach that takes an orphan back and then fails keeps it, with
+  the user granted it, and drops only what it made itself. Attaching also revokes whatever an existing project user was
   granted before (the orphan's grants, its scratch pattern among them), so an old grant never comes
   back to life with the new password and reaches a name another project attaches later.
 - **One attachment's failure is its own.** The hook provisions each attachment on its own. One whose
@@ -171,7 +184,8 @@ three rules:
   runs and serves every other attachment, so one project's broken attachment never stops a shared
   server for the others, and removing it (which needs the server) still works. A launch of the
   broken project tries it once more and, when it fails again, fails with the code
-  `attachmentBroken` naming the attachment and why; the agent does not run. Other projects'
+  `attachmentBroken` naming the attachment and why; the agent does not run. Each launch tries once
+  more, and the message says that removing the attachment drops its databases. Other projects'
   launches are unaffected.
 - **Two runs of the hook at once are safe.** The hook runs on every start, and starts of two
   instances, a restart's re-run and an attach can overlap, so creating a user or a database that
@@ -209,13 +223,22 @@ one. The removal is refused while a session of the project holds the instance, a
 attachment is, and while any variable still carries the database (the refusal names them; point
 them at another database or remove them first, which the same edit can do). The database is
 dropped with its scratch databases and session copies (on Postgres, the databases the project's
-role made under a name that extends it with `_`), never another attachment's, and on the shared
-MySQL the project user's grants on the name and its scratch pattern are revoked, since MySQL keeps
-a grant after its database goes and it would reach a database another project attaches under that
-name later. The drop comes first and the rows after it; when the drop or the rows fail, the
-attachment's databases are provisioned again, so its rows never name a database the server lost
-(one dropped before the failure comes back empty) and the server never keeps one no row declares.
-The answer lists every database dropped. The variable names
+role made under a name that extends it with `_`), never another attachment's and never one the
+attachment keeps or the same edit adds: Postgres lets one attachment hold `shop` and `shop_test`,
+and a database goes to its most specific owner among the names (`definition.ts databasesToDrop`),
+so removing `shop` keeps `shop_test` and its scratch databases. On the shared MySQL every grant of
+the project user that a removed name owns is revoked (its own, its scratch pattern, and each session
+copy's, whether or not the agent dropped that copy itself), since MySQL keeps a grant after its
+database goes and it would reach a database another project attaches under that name later; the
+sweep of ended sessions' copies revokes the same way. The drop comes first and the rows after it;
+when the drop or the rows fail, the attachment's databases are provisioned again, so its rows never
+name a database the server lost and the server never keeps one no row declares, and the answer
+(`editFailed`) leads with the databases that came back empty, or says none lost its data. When
+making them again fails too, or the hub dies between the drop and the rows, the attachment is left
+marked failed, so the project's next launch makes them again before its agent runs. A detach from
+a shared server whose drop fails partway is marked the same way when a database is gone. These
+refusals say the cause in plain words; the database server's own line, scrubbed, is the error
+body's `detail`. The answer lists every database dropped. The variable names
 default to `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` and `DATABASE_URL`
 (Dragonfly's to `REDIS_URL`, `REDIS_HOST` and `REDIS_PORT`), and the owner can rename them. A
 project's delete checks its worktrees first, then removes its attachments, the same way, and any

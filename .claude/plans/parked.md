@@ -122,7 +122,11 @@
   entry "An escaped service container can call the hub's API as the owner"). Anyone who can reach the port
   acts as that user, with the owner's OAuth token and the agents' Bash tool, and, through the git
   tools and the Inbox approvals, GitHub write access with the owner's GitHub token (pushes, pull
-  requests and merges, issues, CI reruns), so neither guard may be loosened first.
+  requests and merges, issues, CI reruns), so neither guard may be loosened first. A shared MySQL
+  server's collision refusals name the project that owns the colliding database
+  (`modules/services/attachmentPlan.ts collides`), which with a second user would tell one user
+  another's project and database names (the entry "Shared MySQL's log lines and refusals name other
+  projects' databases").
 - **Trigger** — A second user, any deploy beyond the local compose stack, publishing the port beyond
   loopback, or the first browser client that needs to sign in.
 
@@ -591,8 +595,8 @@ not reach` line; (2) a slow `bun install` or `git clone` inside a session, fixed
 - **What** — On the shared MySQL server, a few texts name what belongs to another project of the
   same user: the start hook's log line for a broken attachment (its project id and service), the
   attach preview's and the attach's refusal of a colliding or leftover database (the other database's
-  name), and the settings guards' refusals (the projects attaching a service). All stay within one
-  owner's hub today.
+  name, and for a collision the name of the project that owns it), and the settings guards' refusals
+  (the projects attaching a service). All stay within one owner's hub today.
 - **Why deferred** — The hub has one owner (see "Auth is a stub"): every project and every database
   named is that owner's own, so nothing crosses a trust boundary yet, and what a refusal may say
   about another user's project is a decision for the multi-user work.
@@ -643,12 +647,15 @@ provisionAdded`), detaching from a shared instance (`attachments.ts`), and the a
   its client, but the server does not kill a statement already running: the drop can finish after
   the hub has answered that the detach failed and kept the attachment, leaving it with some or all of
   its databases gone.
-- **Why deferred** — A retry of the detach recovers (every drop is `IF EXISTS`), and if the owner
-  keeps the attachment instead, the next start's provisioning makes the missing databases again,
-  empty. Killing the statement needs a second admin connection that finds and `KILL QUERY`s the
-  first one's thread, which nothing has measured the need for; the spike saw drops in milliseconds.
-- **Cost later** — An attachment that reads as kept while its data is gone, until the owner retries
-  or the next start re-creates the databases empty.
+- **Why deferred** — A retry of the detach recovers (every drop is `IF EXISTS`). A detach that fails
+  reads what the server still holds and marks the attachment failed when one of its databases is
+  gone or cannot be checked (`attachments.ts detachFailed`), so the project's next launch makes it
+  again, empty, before its agent runs; a drop that finishes after that read is the gap left. Killing
+  the statement needs a second admin connection that finds and `KILL QUERY`s the first one's
+  thread, which nothing has measured the need for; the spike saw drops in milliseconds.
+- **Cost later** — After a deadline mid-drop, an attachment that reads as kept and unmarked while a
+  database the drop finished afterwards is gone, until the owner retries or a launch's agent finds
+  it missing.
 - **Trigger** — Any observed half-detach (a detach failing on its deadline while its databases
   disappear), or a drop measured over 10 s.
 
@@ -684,6 +691,103 @@ provisionAdded`), detaching from a shared instance (`attachments.ts`), and the a
 - **Trigger** — A second user on one hub (see "Auth is a stub"), any observed hub crash during an
   edit, or the next change to how an attach checks names on the server (`attachmentPlan.ts
 refuseOnServer`).
+
+## Migration 74's EXCLUSIVE lock on projects has no test
+
+- **What** — Migration 74 (`server/database/migrations/74-service-attachments.ts`) takes `LOCK TABLE
+"projects" IN EXCLUSIVE MODE` so its up and down cannot deadlock with a project's delete. Nothing
+  tests the mode: a weaker lock would pass the chain test and the rehearsal.
+- **Why deferred** — Showing the deadlock needs two connections racing the migration against a
+  delete, with timing a 1 s test cannot hold reliably, for a lock the code review read correct and
+  that only matters while the migration runs.
+- **Cost later** — A later edit that weakens the mode reopens a deadlock between a deploy's
+  migration and an owner's project delete, seen as a failed deploy.
+- **Trigger** — The next edit of that lock statement or of migration 74's header about it.
+
+## A plain Stop followed quickly by an interrupt can bring back the stopped turn's first message
+
+- **What** — A plain Stop cancels the turn, and the turn's own clean-up then drops its leftovers
+  and their senders (`server/modules/sessions/turns.ts`, about lines 376 to 380). An interrupt that
+  arrives after that Stop but before the stopped turn has ended calls `stopTurn` on it, which marks
+  the leftovers as the interrupt's, so `sessions/startInterrupted.ts` starts the next turn with the
+  first message the owner meant to stop.
+- **Why deferred** — The window runs from the Stop to the turn's end, which for a turn waiting on
+  its services is at once (the wait ends on the abort), the same narrow window every ordinary turn's
+  Stop and interrupt share today; closing it means making a plain Stop and an interrupt one ordered
+  decision in `stopTurn`, a change to the turn loop with no observed case.
+- **Cost later** — Rarely, a message the owner stopped runs anyway in the next turn.
+- **Trigger** — The next change to `stopTurn` or to how an interrupt reads a stopped turn.
+
+## A turn stopped before its agent starts still counts as an interruption in reports
+
+- **What** — `server/modules/sessions/reports.ts cutShort` (about line 106) counts every interrupted,
+  cancelled run, including one stopped while it waited for its services, which the model never saw
+  and which cut nothing short.
+- **Why deferred** — It changes a count in a report, not what any agent receives, and the run's own
+  record already says it was stopped before the spawn; the right rule (a run with `unopened`) needs
+  the field the report reads to carry it.
+- **Cost later** — A report that overstates how often the owner cut an agent short.
+- **Trigger** — The next change to `reports.ts` or to what a run records about its end.
+
+## Retry work a Stop abandons runs without a lease
+
+- **What** — A launch's Stop ends its wait at once (`server/modules/services/runtimeEnv.ts`, the
+  `refuseBroken` retry at about line 301 and `provisionSession` at about line 323) and releases its
+  leases, but the provisioning it was waiting on goes on, under its admin deadline, with no lease
+  on the instance: the idle timer could stop the instance under its statements.
+- **Why deferred** — The work ends within its 30 s admin deadline and is idempotent: a stop under it
+  fails it, and the next launch tries again. Keeping a lease until abandoned work settles means
+  handing the lease to the work rather than the launch, with no spurious failure observed.
+- **Cost later** — A broken attachment's retry or a session copy failing once, spuriously, when an
+  idle stop lands in that window.
+- **Trigger** — Any observed provisioning failure whose cause is an instance stopping under it.
+
+## execute.ts is exactly at the 750-line limit
+
+- **What** — `server/modules/claude/execute.ts` is 750 lines, the lint's `max-lines` limit, so any
+  added line fails the lint.
+- **Why deferred** — Nothing in this round needed a line there; splitting a module of the turn loop
+  is a refactor with its own review, not a services fix.
+- **Cost later** — The next edit of the turn loop starts with a split under time pressure.
+- **Trigger** — The next edit of `execute.ts`.
+
+## The phone top nav clips Library
+
+- **What** — At about 400 px wide the app shell's top nav (`client/src/app/AppShell.tsx`) cuts off
+  the Library entry.
+- **Why deferred** — It is the app shell's, outside the Services interface, and found while
+  rendering the Services boards.
+- **Cost later** — On a phone, the Library link is partly hidden.
+- **Trigger** — The next change to the app shell.
+
+## A failed first attach on a per-project instance a crash left can drop that instance's other data
+
+- **What** — A failed attach's undo (`server/modules/services/attachments.ts provisionAndWrite`)
+  keeps the project's own data among the names it attaches, but when none of those names was on the
+  server it deprovisions, and Postgres's deprovision drops every database the project's role owns.
+  On a per-project instance that a crash left with no attachment (a failed attach whose removal of
+  the instance also failed), databases of the earlier attempt under other names go with it.
+- **Why deferred** — It needs a crash, a failed instance removal, an attach under different names
+  and a rows refusal in a row; the fix is a definition operation that drops a user only with what
+  it made, which changes the definition contract for one path.
+- **Cost later** — The scratch databases or data of a crashed earlier attach, on an instance no
+  attachment had, are dropped.
+- **Trigger** — The next change to the undo in `provisionAndWrite` or to `deprovision`.
+
+## Three view fields are optional only until the client's fixtures carry them
+
+- **What** — `wipedAt` on the instance view (`shared/validation/Services.ts`), `leftoverCheck` on
+  the attach preview (`ServiceAttachment.ts`), and the settings route's `versionNotFound` in its own
+  code list with its own error body (`Services.ts serviceSettingsErrorCodes`,
+  `ErrorResponse.ts ServiceSettingsErrorResponseSchema`) are shaped so the client compiles
+  unchanged: the server always sends the two fields, and the client keys every attach and edit
+  refusal on `servicesErrorCodes` with an exhaustive map.
+- **Why deferred** — The server round that added them leaves `client/` to the UI round that follows
+  it, which words the Settings row and the Add version dialog from them.
+- **Cost later** — A schema that says optional for a field that is always there, and a refusal code
+  outside the list the client reads, until merged.
+- **Trigger** — The UI round's edit of the services client (`client/src/features/services`): make
+  the two fields required and move `versionNotFound` into `servicesErrorCodes` with its next step.
 
 ## An acceptance check gets no services, and a consultant gets them read-write
 
