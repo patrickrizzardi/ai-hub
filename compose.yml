@@ -87,8 +87,8 @@ services:
       # minutes an instance with no lease runs before the hub stops it, when none is stored (the
       # servicesSettings table, changed with PATCH /api/v1/services idleMinutes); unset means 30.
       # The hub does not wait for services-host (no depends_on): it starts without the daemon, and
-      # its reconcile pings the daemon for 30 s before it marks any instance failed (up to a
-      # minute for a daemon that takes connections and never answers, each ping waiting 5 s)
+      # its reconcile pings the daemon before it marks any instance failed (how long:
+      # RECONCILE_RETRY_MS in server/modules/services/reconcile.ts, PING_TIMEOUT_MS in daemon.ts)
       HUB_SERVICE_IDLE_MINUTES: '${HUB_SERVICE_IDLE_MINUTES:-}'
     # What bubblewrap needs to confine each agent process to its project
     # (server/modules/claude/confine.ts): seccomp.json is Docker's default profile plus the namespace

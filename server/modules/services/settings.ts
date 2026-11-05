@@ -145,7 +145,8 @@ export const idleMinutes = async (): Promise<number> => idleView(await hubRow())
  * values the change would leave in force (a null falls back to the defaults). Refused with the
  * projects named. Under a share lock on serviceAttachments, held by the caller's transaction until
  * the change commits, so an attach that commits first is seen here, and one that comes after reads
- * the changed settings when it checks them again before its own commit (attachments.ts).
+ * the changed settings when it checks them again before its own commit (attachmentRows.ts writeRows,
+ * which calls refuseStart).
  */
 const refuseInUse = async (
   definition: ServiceDefinition,

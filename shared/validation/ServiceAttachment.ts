@@ -69,7 +69,9 @@ export type EnvValueKind = (typeof envValueKinds)[number];
  *   attachmentBroken     a launch: the attachment's user or databases could not be made (its
  *                        password will not open, the service refuses it); the attachment's failure
  *   sessionScopeNeedsSession  a launch with no session of a project with a session-scoped attachment
- *   databaseNamesOverlap a name that extends another of the same list with `_` (`shop`, `shop_test`)
+ *   databaseNamesOverlap two names of one list that the service counts as one (its definition's
+ *                        namesCollide): on MySQL equal, or one extending the other with `_`
+ *                        (`shop`, `shop_test`); on Postgres and Dragonfly equal only
  *   startFailed          the instance did not start
  *   entryFixed           a default variable's value kind cannot change, nor a default be removed
  *   databaseFixed        edit: the first database (the one the default variables carry) cannot be

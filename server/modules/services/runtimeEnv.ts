@@ -18,7 +18,8 @@ import { allocateSandboxPorts, checkRoute } from './sandboxPorts';
  * projectRuntimeEnv (docs/services.md, "Instances, leases and the one door"): what a launch of
  * something that uses a project's services gets from them, for an agent's sandbox (claude/execute.ts
  * hands `env` to the agent, `routes` to confinedSpawn's `services`, `secretsForRedaction` to its
- * redactor) or for a process in the hub (a terminal, with no agent and no sandbox). The project's
+ * redactor) or for a process in the hub (the consumer a terminal will use once one is built; there
+ * is no caller yet, and no agent or sandbox in it). The project's
  * typed secrets are not here: the secrets store gives those (secrets/store.ts projectEnvironment).
  *
  * In order: a lease on every attachment's instance, taken under the attachments' project lock so a
@@ -40,7 +41,7 @@ import { allocateSandboxPorts, checkRoute } from './sandboxPorts';
  * session's copies, the sweep), and one that comes before the leases are taken takes none.
  * An attachment whose last provisioning failed (attachmentProvision.ts) is tried once more, and
  * fails the launch with its reason when it fails again (attachmentBroken). A session-scoped
- * attachment needs a session (sessionScopeNeedsSession, for a terminal). A session keeps its copies
+ * attachment needs a session (sessionScopeNeedsSession, for a launch with none: a terminal's, once built). A session keeps its copies
  * between turns; a launch of a project with a session-scoped attachment drops the copies of the
  * sessions that are over (sweepSessionDatabases), awaited, under the project's lock its correctness
  * rests on, each admin connection within its deadline (definition.ts ADMIN_WORK_MS).

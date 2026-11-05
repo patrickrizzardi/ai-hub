@@ -10,7 +10,7 @@ import { HEAD_MAX_BYTES, parseProxyRequest } from './proxyRequest';
 
 /*
  * The hub-side half of a sandboxed agent's network (claude/confine.ts). The agent runs in a
- * network namespace of its own with loopback only (sandbox/bwrap.ts `network: 'egress'`), and the
+ * network namespace of its own with loopback only (sandbox/bwrap.ts, `network` an EgressNetwork with `mode: 'egress'`), and the
  * one way out is the unix sockets this module listens on, in the launch's own directory, which
  * the sandbox binds in read-only. They are served here, in the hub process and its network:
  *  - proxy.sock: an HTTP proxy, CONNECT for HTTPS and absolute-form requests for plain HTTP

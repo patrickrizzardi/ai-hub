@@ -33,8 +33,9 @@ import { removeDatabaseChecks } from './services-smoke-remove';
  * nothing; writes a table (a key in Dragonfly) as the project's user, MySQL 8.4 over TLS and 5.7
  * without, and connects to MySQL 8.4 with the exposed URL alone; shows the Dragonfly project user
  * runs a cache's commands, KEYS, the flushes, PUBLISH and a short SUBSCRIBE, and is refused ACL,
- * CONFIG, DEBUG, REPLICAOF, CLIENT (LIST, SETNAME, PAUSE, and KILL of the hub's admin connection)
- * and SHUTDOWN; shows a failing
+ * CONFIG, DEBUG, REPLICAOF and SHUTDOWN; prints the answer to each CLIENT command (LIST, SETNAME,
+ * PAUSE, and KILL of the hub's admin connection), which its rules leave open (definitions/dragonfly.ts)
+ * for the libraries that name their connection; shows a failing
  * Postgres statement leaves its text (a password in it) out of the server's log, and whether
  * Dragonfly's log names its requirepass; wipes Postgres, MySQL 8.4 and Dragonfly,
  * starts them again and provisions again, to show the user and an empty database come back; and

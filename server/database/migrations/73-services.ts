@@ -23,9 +23,9 @@ import { sequelize } from '../models';
  *    wiped the instance's data, cleared by its next start, which makes a fresh volume; null when its
  *    data was never wiped or has been in use since. containerKey names the
  *    instance's container and volume in the daemon, so a container left from an earlier database
- *    is never taken for a new row's. Deleting the project deletes its instance rows (the daemon's
- *    container and volume are not the database's; see .claude/plans/parked.md, "Deleting a project
- *    leaves its service containers").
+ *    is never taken for a new row's. Deleting the project deletes its instance rows, and only the
+ *    rows (the daemon's container and volume are not the database's): the project's delete removes
+ *    them first (modules/projects/projects.ts deleteProject, through attachments.ts).
  *
  * The down refuses while any instance is not stopped (a failed one included: a failed start's
  * container may still run, since the hub does not always manage to stop it, and a daemon that did

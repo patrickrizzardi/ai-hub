@@ -28,7 +28,7 @@ import { join } from 'node:path';
  * The network is never the hub's: every process gets a network namespace of its own with only a
  * loopback, so no compose service (the databases included), no listener of the hub or the host and
  * no outside host is reachable directly. A snapshot or a check gets nothing more (`network:
- * 'none'`). An agent gets one way out (`network: 'egress'`): the directory of unix sockets its
+ * 'none'`). An agent gets one way out (`network` an EgressNetwork, `mode: 'egress'`): the directory of unix sockets its
  * launch's egress proxy listens on (sandbox/egress.ts), bound read-only, and the relay
  * (sandbox/relay.ts) as the first process, which listens on the sandbox's 127.0.0.1 ports, forwards
  * each to its socket, and starts the command with the proxy variables set. There is no mode that

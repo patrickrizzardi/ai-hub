@@ -125,8 +125,8 @@ export interface Instances {
   adminTarget: (id: number) => Promise<AdminTarget>;
   onStarted: (hook: StartHook) => void;
   reconcile: () => Promise<void>;
-  // clears every timer and abandons every wait (a health poll, a reconcile retry), for a test's end
-  // or a shutdown
+  // clears every timer and abandons every wait (a health poll, a reconcile retry), for a test's end;
+  // nothing calls it at the hub's shutdown yet
   close: () => void;
 }
 
@@ -225,7 +225,8 @@ export const createInstances = (options: InstancesOptions): Instances => {
 
   // set below, once stop exists: the keeper's idle timer stops an instance through it
   let stopIdle: (id: number, stillDue: () => boolean) => void = () => undefined;
-  // set below: the keeper asks it to start an instance no lease holds's idle timer if it is running
+  // set below: the keeper calls it when an instance's last lease ends; it starts the idle timer if
+  // the instance is running
   let armIdle: (id: number) => Promise<void> = async () => Promise.resolve();
 
   const viewOf = (row: ServiceInstance): ServiceInstanceView => {

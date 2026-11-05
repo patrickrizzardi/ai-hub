@@ -88,8 +88,9 @@
 - **Cost later** — A project that needs another toolchain cannot run until the image changes for
   every project. Baking toolchains into the image is the stopgap: one version of each, a rebuild and
   restart for every change, every project carrying every toolchain.
-- **Trigger** — Services phase 5 landing (the owner asked for the main toolchains to be built right
-  after it), or earlier the first project that needs a tool the image lacks.
+- **Trigger** — The Services end-to-end run (the hub tools have landed; only that run remains; the
+  owner asked for the main toolchains to be built right after it), or earlier the first project that
+  needs a tool the image lacks.
 
 ## A glob rule touched by a subagent reaches only the subagent
 
@@ -170,8 +171,8 @@ not reach` line; (2) a slow `bun install` or `git clone` inside a session, fixed
   When the client's timeout fires on `createContainer` or `startContainer`, the daemon may still
   finish the request. The failed start's stop then finds nothing running, and the daemon completes
   the start: a running `unless-stopped` container behind a `failed` row, with no idle timer
-  (`server/modules/services/start.ts`, `daemon.ts`). Found by the round-3 lifecycle review; the same
-  class as the deadline leak that round fixed, in the case the abort signal cannot reach.
+  (`server/modules/services/start.ts`, `daemon.ts`). The abort signal cannot reach this case; it is
+  the class of a deadline that leaks work past it.
 - **Why deferred** — It needs a daemon that takes over 30 s to start one container, which the spike
   never saw (Postgres and Dragonfly 1 to 2 s, MySQL 12 to 20 s cold), and the next hub boot's
   reconcile adopts the container. A fix that is not itself racy (force-remove after a wait, or poll
@@ -181,21 +182,21 @@ not reach` line; (2) a slow `bun install` or `git clone` inside a session, fixed
 - **Trigger** — The first observed start timeout in real use, or a periodic reconcile being built
   (see "Reconcile runs once, at the hub's start").
 
-## Services lifecycle: five small review notes
+## Services lifecycle: three small review notes
 
 - **What** — (1) A start whose deadline passes during the inspect, create or start still stores
   "It was not healthy after N s" (`start.ts`, `phase` starts as `health`); the test asserts that
-  wording. (3) `close()` during a start in flight makes `failStart` write `failed` and stop a
-  healthy container; `close()` is wired to nothing but tests today (`reconcile.ts`,
-  `services.ts`). (5) The deadline can hold the instance lock for about 130 s: the call in flight
-  plus the failure path's own bounded calls. (Notes 2 and 4 were fixed with keeper.ts's next edit,
-  the attachments' lease holders.)
+  wording. (2) `Instances.close()`, the module's close, wired to nothing but tests today
+  (`reconcile.ts`, `services.ts`): called during a start in flight it makes `failStart` write
+  `failed` and stop a healthy container, so the hub's shutdown does not call it yet. (3) The
+  deadline can hold the instance lock for about 130 s: the call in flight plus the failure path's
+  own bounded calls.
 - **Why deferred** — Each is cosmetic, brief, latent or bounded by the number of rows; none loses
   data or leaves a container unmanaged.
-- **Cost later** — (1) a misleading failure reason; (3) a wrong `failed` row on shutdown once
-  `close()` is wired; (5) a slow Stop or Wipe behind a stuck start.
-- **Trigger** — (3) wiring `close()` into the hub's shutdown; (1) and (5) the next edit of
-  `start.ts` beyond a hook's redaction (phase 3a's edit added only that, and did not take these on).
+- **Cost later** — (1) a misleading failure reason; (2) a wrong `failed` row on shutdown once
+  `close()` is wired; (3) a slow Stop or Wipe behind a stuck start.
+- **Trigger** — (2) wiring `close()` into the hub's shutdown; (1) and (3) the next edit of
+  `start.ts` beyond a hook's redaction.
 
 ## A clone has no size limit
 
@@ -577,8 +578,8 @@ not reach` line; (2) a slow `bun install` or `git clone` inside a session, fixed
 - **What** — A launch of a project with a session-scoped attachment runs the sweep of ended
   sessions' copies (`server/modules/services/runtimeEnv.ts sweepSessionDatabases`) inside the
   launch, under the project's lock: per session-scoped attachment one admin connection that lists
-  every database on the server, one query for the project's live sessions, and a drop only when a
-  copy is dead. Each admin connection is bounded (`definition.ts ADMIN_WORK_MS`), so it cannot hang a
+  every database on the server (a second, on MySQL, for the user's grants: `grantedTo`), one query
+  for the project's live sessions, and a drop only when a copy is dead. Each admin connection is bounded (`definition.ts ADMIN_WORK_MS`), so it cannot hang a
   launch.
 - **Why deferred** — The sweep's correctness rests on the project's lock that launches take their
   leases under (the server's list is read before the sessions); a sweep moved off the launch would
@@ -596,17 +597,17 @@ not reach` line; (2) a slow `bun install` or `git clone` inside a session, fixed
   same user: the start hook's log line for a broken attachment (its project id and service), the
   attach preview's and the attach's refusal of a colliding or leftover database (the other database's
   name, and for a collision the name of the project that owns it), the settings guards' refusals
-  (the projects attaching a service), and a failed shared instance's last container log lines, which
-  `services_status` and `services_start` (`server/modules/services/projectTools.ts`) hand to the
-  agent of every project that attaches it. All stay within one owner's hub today.
+  (the projects attaching a service). All stay within one owner's hub today. The hub tools'
+  answers do not: `services_status` and `services_start` (`server/modules/services/projectTools.ts`)
+  replace every other project's user and database names in a failed shared instance's log lines
+  with "[another project]".
 - **Why deferred** — The hub has one owner (see "Auth is a stub"): every project and every database
   named is that owner's own, so nothing crosses a trust boundary yet, and what a refusal may say
   about another user's project is a decision for the multi-user work.
 - **Cost later** — Once a second user shares the MySQL server, a refusal or a log line would tell
   one user the names of another's databases and projects. The fix is a refusal that says only
   "another project's database" for a project of another user, and log lines that name ids, not
-  names; the tools' answers would need the same filter on the instance's log lines for a shared
-  instance, since the lines are the container's and name whatever the server logged.
+  names.
 - **Trigger** — The real-auth work of "Auth is a stub", or a second user on one hub.
 
 ## A lease that expires mid-turn leaves the sandbox's routes up
@@ -794,7 +795,8 @@ refuseOnServer`).
 
 ## Remove is an amber two-step and Wipe a red modal: which weight a destructive confirm gets
 
-- **What** — Removing an attachment (it drops its databases) confirms inline in the edit dialog's
+- **What** — Removing an attachment (it deletes its databases, and on Postgres and Dragonfly the
+  project's whole instance) confirms inline in the edit dialog's
   foot with an amber warning and a second button; wiping an instance's data confirms in a red modal
   of its own. Both delete data that cannot come back, and they look unlike each other.
 - **Why deferred** — The boards draw them this way, and which weight each deserves is the owner's
@@ -815,7 +817,7 @@ refuseOnServer`).
 ## The real DROP loop, MySQL's REVOKE and the record's revert run only in the smoke script
 
 - **What** — The statements that drop a project's databases and revoke its grants on a real server
-  (`definitions/postgres.ts` and `mysql.ts` `dropDatabases`, `deprovision`, `revert`, and MySQL's
+  (`definitions/postgres.ts` and `mysql.ts` `dropDatabases`, `revert`, MySQL's `deprovision`, and its
   `provision` revoking an orphan's other grants) are proven only by `scripts/services-smoke.ts` with
   `services-smoke-remove.ts` and `services-smoke-failures.ts`, against a real `services-host`. The
   suite reads Postgres's choices from the real catalog (`postgresChoicesForTests`) and runs the

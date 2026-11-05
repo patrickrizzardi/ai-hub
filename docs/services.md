@@ -11,7 +11,9 @@ The agent never touches Docker. Postgres, MySQL and Dragonfly (the Redis protoco
 fourth service is one definition file and one registry line.
 
 Evidence for the choices below is in `.claude/spikes/services-daemon-findings.md` and
-`.claude/spikes/services-network-findings.md`. Decided: `git log --grep=services-design`.
+`.claude/spikes/services-network-findings.md`; where they describe the agent sandbox sharing the
+hub's network, that is historical, replaced by the egress proxy below. Decided:
+`git log --grep='Services design from the daemon'`.
 
 ## Where the containers run
 
@@ -25,10 +27,12 @@ volume is not mounted into any agent sandbox.
   `systempaths=unconfined` and `/dev/net/tun`. Each was tested by removing it.
 - Its rootlesskit binary lives at `/usr/bin/rootlesskit`, the path the host's AppArmor profile
   attaches to. The daemon runs as a uid the host's user does not use.
-- Memory is capped for the daemon as a whole (`mem_limit`, with `memswap_limit` equal). A cap on one
-  service container is ignored under rootless, so each service is sized through its own
-  configuration (`shared_buffers`, `innodb_buffer_pool_size`, Dragonfly `--maxmemory`). The hub
-  never reads `OOMKilled` from this daemon, since a container-wide kill marks every service.
+- Memory is capped for the daemon as a whole (`mem_limit`, with `memswap_limit` equal), by
+  `SERVICES_HOST_MEMORY` in compose, 3 GB when unset. A cap on one service container is ignored
+  under rootless, so each service is sized through its own configuration: Postgres for 512 MB
+  (`shared_buffers` 128 MB), MySQL for 768 MB (`innodb_buffer_pool_size` 256 MB) and Dragonfly for
+  256 MB (`--maxmemory`). The hub never reads `OOMKilled` from this daemon, since a container-wide
+  kill marks every service.
 - Services are created with `--restart unless-stopped`. The daemon's stop grace period is 60
   seconds so databases are not killed mid-write.
 - Service containers must not open new connections to the hub or the host. A rule inside the
@@ -46,11 +50,12 @@ isolation:
   can see another's databases and a flush or a drop affects only that project.
 - `shared-instance` (MySQL): one container per version, and a user per project whose grants cover
   only that project's databases and its scratch databases named `<database>_*`. The oldest MySQL
-  it works with is 5.7.6 (`CREATE USER IF NOT EXISTS`); an admin statement's own time limit
-  (`max_execution_time`, from 5.7.8) is set only on a server that has it.
+  it works with is 5.7.6 (`CREATE USER IF NOT EXISTS`); a read's own time limit
+  (`max_execution_time`, from 5.7.8) is set only on a server that has it, and every other
+  statement is bounded by its lock wait and the connection's deadline alone.
 
-Settings › Services is global. Each catalog row has an on or off switch and a list of allowed
-versions. A version is a tag of the official image repository, chosen by the owner; no other
+Settings › Services is global. Each catalog row has an on or off switch, off until the owner
+switches it on, and a list of allowed versions. A version is a tag of the official image repository, chosen by the owner; no other
 registry is accepted. The default is the newest major version. A version the owner adds is looked
 up on the image's registry before it is saved (`server/modules/services/imageTags.ts`): the
 definition names the registry (Docker Hub for Postgres and MySQL; GitHub's registry for Dragonfly,
@@ -60,12 +65,14 @@ not have is refused with the code `versionNotFound`; one it could not be asked a
 5 seconds, a 429 or a 5xx) is saved and answered as unverified, and is pulled at its first use.
 The answer names, for each version added, the registry it was looked up on. The
 hosts are the definition's, a realm on any host the registry does not list is refused, no redirect
-is followed, and an answer is kept 10 minutes (exists) or 1 minute (not found). The same page holds the idle timeout
-(30 minutes by default) and shows every instance with its state, version, port and memory. A
-service's switch cannot be turned off while any project attaches it, and a version cannot be
-removed from the list while an attachment uses it. Wipe data is blocked while a session leases the
-instance (Stop stays allowed, since the next turn starts it again). The approved mockups are in
-`docs/mockups/services/`.
+is followed, and an answer is kept 10 minutes (exists) or 1 minute (not found). The same page holds the idle timeout (1 to 1,440 minutes, or 0 for never; the stored
+value, else `HUB_SERVICE_IDLE_MINUTES`, else 30) and shows every instance with its state, version,
+port and memory. A service's switch cannot be turned off while any project attaches it, and a
+version cannot be removed from the list while an attachment uses it. Wipe data is blocked while any
+lease holds the instance (a session's, but also an attach or an edit under way, and, on the shared
+MySQL instance, any project's); Stop stays allowed, since the next turn starts it again. A wipe
+deletes every database on the instance: on the shared MySQL instance, every project's. The approved
+mockups are in `docs/mockups/services/`.
 
 ## Instances, leases and the one door
 
@@ -79,8 +86,8 @@ websocket message, like every other row.
 
 `ensureRunning` is the one door. It is idempotent: a running instance returns at once, a stopped
 one starts. The call waits for the image when the daemon lacks it (a pull has a limit of its own,
-ten minutes, which a shutdown of the hub ends), then for the health check and the start hooks, 60
-seconds at most for both. Every other call to the daemon has its own deadline (30 seconds, or a
+ten minutes, which the module's `close()` ends; nothing calls it at the hub's shutdown yet), then for the health check and the start hooks, 60
+seconds at most for both. Every other call to the daemon has its own deadline (30 seconds, a ping 5, or a
 stop's grace period more), so a daemon or a hook that hangs fails the start instead of holding it.
 A start whose 60 seconds run out makes no daemon call after the one in flight, and its failure is
 recorded and its container stopped once that call has answered, so the stop is the start's last
@@ -94,13 +101,15 @@ hub (a daemon restart, its restart policy) runs its start hooks again on the nex
 they made in memory (Dragonfly's users) is gone.
 
 Everything that needs a service goes through it: agent dispatch, the Settings page's Start button,
-the REST start endpoints (per instance and per project, both safe to call twice), the hub tools
-below, and the terminal when it exists. The shared helper `projectRuntimeEnv(project, { consumer })`
+the REST start endpoint (`POST /service-instances/:id/start`, per instance, safe to call twice),
+the hub tools below, and a terminal once one is built. The shared helper
+`projectRuntimeEnv(projectId, { consumer, sessionId, signal })`
 calls `ensureRunning` for everything the project attaches and returns its resolved service values
 (`server/modules/services/runtimeEnv.ts`); the project's typed secrets come from the secrets store
 beside it. The consumer decides what host and port a value resolves to: inside the sandbox it is
 `127.0.0.1:<sandbox port>`, and for a process in the hub it is the daemon's published address.
-A launch with no session (a terminal) of a project with a session-scoped attachment is refused
+A launch with no session (a terminal, once one is built; the agent's turn is the only caller today)
+of a project with a session-scoped attachment is refused
 with the code `sessionScopeNeedsSession`, since there is no session to make the copies for. A
 sandbox port is chosen per launch: each instance gets the port its service usually listens on
 (5432, 3306, 6379) unless an earlier one in the same launch took it, then the lowest free port from
@@ -124,17 +133,19 @@ of the launch and logged, as a typed secret's is. A hub-run CLI with no project 
 relevance picker, the token check and meter) and an acceptance check (no network, a fixed
 environment) get no services.
 
-A running session holds a lease on its project's services, and an open terminal holds one until it
-closes. A lease that misses its heartbeats expires. When the last lease on an instance ends, an idle
+A running session holds a lease on its project's services, and a terminal, once one is built, will
+hold one until it closes. A lease that misses its heartbeats expires. When the last lease on an instance ends, an idle
 timer starts, and the instance stops when it runs out, unless a lease was taken or it stopped
 running in the meantime, or a start finished while the stop waited and armed a timer of its own.
-On start the hub reconciles: it waits 30 seconds for the daemon to answer before it marks anything
-failed (the hub starts without the daemon, so the two may come up in either order), up to a minute
-when the daemon takes connections and never answers, since each ping waits 5 seconds. Then it
+On start the hub reconciles: it pings the daemon, with waits between the pings
+(`RECONCILE_RETRY_MS`), before it marks anything failed (the hub starts without the daemon, so the
+two may come up in either order), and a ping the daemon takes and never answers waits
+`PING_TIMEOUT_MS`, so the whole wait stays about a minute at most. Then it
 adopts running service containers, runs the start hooks again where a container restarted, and
 starts the idle timers. Each row is judged under its own lock, since the routes already serve, and
-a row the daemon fails on is logged and left while the rest are judged. A shutdown of the hub while
-reconcile waits marks nothing.
+a row the daemon fails on is logged and left while the rest are judged. Closing the module
+(`Instances.close()`, which nothing calls at the hub's shutdown yet) while reconcile waits marks
+nothing.
 
 ## Attachments, databases and credentials
 
@@ -200,7 +211,7 @@ three rules:
   server for the others, and removing it (which needs the server) still works. A launch of the
   broken project tries it once more and, when it fails again, fails with the code
   `attachmentBroken` naming the attachment and why; the agent does not run. Each launch tries once
-  more, and the message says that removing the attachment drops its databases. Other projects'
+  more, and the message says what removing the attachment deletes. Other projects'
   launches are unaffected.
 - **Two runs of the hook at once are safe.** The hook runs on every start, and starts of two
   instances, a restart's re-run and an attach can overlap, so creating a user or a database that
@@ -227,10 +238,14 @@ unique in a project across typed secrets and every attachment's variables. The r
 registered with the redactor like any held value, under its variable's name. An attachment cannot be removed while a session that leases it is
 running. Attaching, editing and removing hold a lease of their own on the instance while they work,
 so its idle timer cannot stop it under their statements, and every statement the hub sends a service
-as its admin has a deadline (a 5-second wait for a lock, 30 seconds for the whole connection), so a
+as its admin has a deadline (a wait for a lock, `ADMIN_LOCK_WAIT_SECONDS`, and one for the whole
+connection, `ADMIN_WORK_MS`, both in `definition.ts`), so a
 client holding a table lock cannot make a removal, and the project's launches queued behind it,
-hang. Removing one drops its databases and its user, after a confirmation that lists the
-databases; an attachment owns its environment variables, so they go with it.
+hang. Removing one deletes what the service keeps for it, after a confirmation that says so. On the
+shared MySQL that is the attachment's databases, their scratch databases and the project's user.
+On Postgres and Dragonfly it is the project's whole instance, its container and data volume,
+including any database or key the attachment does not list (an agent's own `analytics`, every
+Dragonfly key). An attachment owns its environment variables, so they go with it.
 
 One database can be removed from an attachment without the rest (`removeDatabases` in the edit).
 The first database cannot, since the default variables carry it, so an attachment always keeps
@@ -261,7 +276,7 @@ refusals say the cause in plain words; the database server's own line, scrubbed,
 body's `detail`. The answer lists every database dropped. The variable names
 default to `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` and `DATABASE_URL`
 (Dragonfly's to `REDIS_URL`, `REDIS_HOST` and `REDIS_PORT`), and the owner can rename them. A
-project's delete checks its worktrees first, then removes its attachments, the same way, and any
+project's delete checks its worktrees first, then removes its attachments, each as above, and any
 instance of its own that nothing attaches; it is refused, with nothing dropped, while a session holds
 one, and refused again if any attachment or instance of the project is still there.
 
@@ -273,8 +288,8 @@ allowed service gets one raw relay: a listener on a fixed `127.0.0.1:<port>` in 
 the hub forwards to that service. The hub dials the service by a name it resolves on each
 connection, so a changed container address is harmless.
 
-- The proxy (`server/modules/sandbox/egress.ts`) listens on `127.0.0.1:3128` inside the sandbox.
-  It takes CONNECT for HTTPS and absolute-form requests for plain HTTP, one request per upstream
+- The proxy (`server/modules/sandbox/egress.ts`) listens on a unix socket, `proxy.sock`, in the
+  hub; the relay inside the sandbox listens on `127.0.0.1:3128` and pipes to it. It takes CONNECT for HTTPS and absolute-form requests for plain HTTP, one request per upstream
   connection, to ports 443 and 80 only (`EGRESS_PORTS` in `policy.ts`), and refuses anything else.
   Both forms end as a raw pipe once the upstream answers, so any other port would carry ssh, SMTP
   or a database's protocol; a refused port answers 403 and is logged.
@@ -301,7 +316,8 @@ connection, so a changed container address is harmless.
 - The proxy variables are reserved names a project secret cannot set, and the relay sets them over
   anything in the agent's environment. The relay starts outside the project directory with Bun's
   `.env` and `bunfig.toml` loading off, so a repository's own files cannot reach its environment.
-- The sandbox's old shared-network mode is removed, so no code path returns to the hub's network.
+- No sandbox mode shares the hub's network: `network` is `'none'` or an egress network (`mode:
+'egress'`), each in a network namespace of its own.
 - The agent can still send a project secret to any public host over HTTPS. Closing that takes a
   domain allow-list in the proxy, which is one function.
 
@@ -329,23 +345,43 @@ and these carry none either: the descriptions are all the agent is told.
   hold the instance (never the count of another project's, which a shared MySQL instance would add)
   and whether this session's step does; and how to start it. A session with no project, or a
   project with no attachment, is told so and that the owner attaches services in the project's
-  Credentials tab. A step that does not hold the instance (the service was attached after the step
-  began) is told it has no variables for it until its next step. The state is the row, so an
-  instance whose container died since reads `running` until a start checks it.
-- `services_start` takes one optional field, `service`, a catalog name checked against the
-  project's own attachments (a name the project does not attach, another project's included, is
-  refused with the names it does attach). It calls `Instances.ensureRunning`, the one door a launch
-  calls, for each instance of the chosen attachments at once: a running instance whose container is
-  up changes nothing (so it is idempotent), a stopped or failed one is started, a container that
-  restarted without the hub runs its start hooks again. Afterwards an attachment whose user or
-  databases could not be made is tried once more with `refuseBroken`, the launch's own retry, since a
-  running instance's hooks do not run again. It waits for the outcome, but no longer than the run's
-  hub tool limit less a margin (`HubToolLimits.waitMs`, as `wait_for_agents` does), so its answer
-  arrives before the CLI's own timeout: a start still going then is listed as starting and goes on, and
-  the agent asks again. The call's abort signal (the turn's Stop, or the CLI's timeout) ends the wait
-  at once with a refusal; a start under way goes on for anyone else waiting on it. A failed start
-  answers as an error with the instance's stored reason and the container's last log lines and leaves
-  the instance `failed`; the next call starts it again.
+  Credentials tab. An attachment that gives the step no variable is told so. A step that does not hold the
+  instance is told that, if the service was attached after the step began, it has no variables for
+  it until its next step (a lease can also be lost mid-turn, so the hub does not claim the
+  variables are missing). The state is the row, so an instance whose container died since reads
+  `running` until a start checks it.
+- `services_start` takes one optional field, `service`, a catalog name of 1 to 32 characters (an
+  empty string and null are refused), checked against the project's own attachments (a name the
+  project does not attach, another project's included, is refused with the names it does attach).
+  For each instance of the chosen attachments at once it calls `Instances.ensureRunning`, the one
+  door a launch calls, and then, on that instance's own chain, tries again each of its attachments
+  whose user or databases could not be made (`refuseBroken`, the launch's own retry, since a
+  running instance's hooks do not run again), so one instance's retry waits for its own start and
+  never for another's image pull. A running instance whose container is up changes nothing (so the
+  call is idempotent), a stopped or failed one is started, a container that restarted without the
+  hub runs its start hooks again. A service the owner switched off, or a version no longer
+  allowed, is refused for a start; an instance already up is returned before that check and left
+  running. The call waits for the outcome, but no longer than the run's hub tool limit less a
+  margin (`HubToolLimits.waitMs`, as `wait_for_agents` does), so its answer arrives before the
+  CLI's own timeout: a start still going then is listed as starting and goes on, and the agent asks
+  again. The call's abort signal (the turn's Stop, or the CLI's timeout) ends the wait at once with
+  a refusal, and a signal that has already fired starts nothing; a start under way goes on for
+  anyone else waiting on it. An attachment the owner removes while the call waits is named as
+  removed, not as "no service attached".
+- **The answer** is an error when any instance is not running (a start still going when the wait
+  ran out is not one), when it could not be started or its container checked (the first line says
+  "could not be started" or "could not be checked", then why: a refusal, a daemon that did not
+  answer, a cooldown), or when an attachment is still not usable. A failed start answers with the
+  instance's stored reason and the container's last log lines and leaves the instance `failed`; the
+  next call starts it again. An attachment's cause and what can be done about it are said once, from
+  its stored failure.
+- **Cooldown.** After a start fails, a retry fails again, or the daemon does not answer (not after
+  a refusal, which costs nothing to repeat and which the owner cures at once), the tool leaves that
+  instance alone for 15 seconds (`COOLDOWN_MS`; the description says "a short cooldown"): a call
+  within it answers the last failure with the seconds that remain and starts and retries nothing,
+  so a looping agent does not keep a crash-looping instance's lock busy. An instance the owner has
+  started since is no longer blamed. The cooldown is per instance, in the hub's memory; the owner's
+  Start button and a launch never read it.
 - **Leases.** The running step already holds a beaten lease on every instance its project attached
   when it began (`projectRuntimeEnv`, released by the turn), so `services_start` takes none of its
   own and drops none: `ensureRunning` takes no lease, and an instance the step holds cannot start
@@ -354,27 +390,18 @@ and these carry none either: the descriptions are all the agent is told.
   attached after the step began is held by no lease: the call starts it and its idle timer starts
   when it is up, as for the Settings page's Start button; its variables and routes still arrive
   with the next step, since a sandbox's routes are fixed when it is spawned.
-- **No secrets.** An answer holds names and states, never a variable's value, an address, a user
-  or a password. Its free text (the instance's failure and log lines, an attachment's failure, a
-  refusal) was scrubbed of the instance's admin password and the project user's when it was stored,
-  and is scrubbed again with the user's redactor, which holds every sealed service password, before
-  it is returned.
+- **No secrets.** An answer holds names and states, never a variable's value or a password. Its
+  free text (the instance's failure and log lines, an attachment's failure, a refusal) was scrubbed
+  of the instance's admin password and the project user's when it was stored, and is scrubbed again
+  before it is returned: with the user's redactor, which holds every sealed service password; and of
+  the services host, the published ports of the project's instances, any IPv4 address, every
+  `hub_p<number>` user name (the project's own, and another project's) and, on a shared server,
+  every other project's database names, scratch databases and session copies included. Not
+  scrubbed: whatever else a service prints about itself in its log lines (its admin user's name, its
+  container's own port and hostname). An attachment's stored failure is the plain cause alone
+  (`attachmentProvision.ts`); the server's own line, with any address or user in it, stays in the
+  hub's log, scrubbed of the passwords.
 - **Cannot.** Stop or restart a running instance, wipe data, attach, detach, or change a setting.
   The descriptions say so and name where the owner does each: Settings › Services (start, stop or
   wipe an instance, switch a service off, the allowed versions) and the project's Credentials tab
   (attach or detach, add databases and variables).
-
-## Build order
-
-1. **Foundation**: the `services-host` compose service, the daemon client, the service definitions
-   and registry, instances with `ensureRunning`, leases, idle stop and reconcile, the tables and
-   migrations, the settings and the REST routes with their pushes.
-2. **Sandbox egress**: the sandbox module with the egress proxy and the relays, `confine.ts` moved
-   to `network: 'egress'`, and the High-tier test through the real sandbox.
-3. **Attachments and secrets**: attachments, provisioning, the `service` secret kind, service-backed
-   environment entries, `projectRuntimeEnv`, redaction, and the reserved-name list cut to the names
-   that protect the sandbox.
-4. **Interface**: Settings › Services and the project's attachment controls, built from approved
-   mockups.
-5. **Hub tools and the end-to-end run**: the two tools, then a real run of a sandboxed agent
-   testing ai-hub against its own attached Postgres and Dragonfly.

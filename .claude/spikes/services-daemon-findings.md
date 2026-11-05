@@ -106,8 +106,10 @@ $ bun -e 'const r = await fetch("http://localhost/info", { unix: "/services-sock
 
 Bun's `fetch` takes a `unix` option, so the hub needs no Docker client library.
 
-Why a socket and not TCP: the agent sandbox shares the hub's network namespace (`--share-net`,
-see parked "A sandboxed agent can call the hub's own HTTP API"). A TCP API on the compose network
+Why a socket and not TCP: the agent sandbox shared the hub's network namespace when this was
+measured (`--share-net`, see parked "A sandboxed agent can call the hub's own HTTP API"; superseded
+by the egress proxy: the sandbox now has a network namespace of its own, docs/services.md, "The
+sandbox's network"). A TCP API on the compose network
 would be reachable by every agent. TLS client certificates would close that gap only while the key
 file stays outside the sandbox. The socket file sits in a path bwrap never binds, so agents
 cannot see it. The design must keep it that way: agents also run as uid 1000, so a sandbox that
@@ -159,8 +161,10 @@ The hub should allocate one port per service instance and store it.
 | `neighbour` (on `services`)                                  | all four open                                                    |
 
 The network is the boundary: anything on `services` reaches every service, and the password is
-the only gate. Agents reach the services because they share the hub's network namespace, which is
-intended.
+the only gate. When this was measured, agents reached the services because they shared the hub's
+network namespace, which was intended then. Superseded by the egress proxy: an agent now reaches a
+service only through the relay port the hub opens for its launch (docs/services.md, "The
+sandbox's network").
 
 The databases see every client as `172.17.0.1`, because the port driver loses the source address.
 Host-based rules inside a database cannot tell one caller from another.

@@ -1,7 +1,8 @@
 /*
  * Leases and idle timers (docs/services.md, "Instances, leases and the one door"), for instances.ts.
- * Process memory: the hub is one process, the leases belong to running sessions and open terminals,
- * which a hub restart ends, and reconcile starts the timers again for what is still running.
+ * Process memory: the hub is one process, the leases belong to running sessions (and to terminals,
+ * once one is built), which a hub restart ends, and reconcile starts the timers again for what is
+ * still running.
  *
  * A lease lives leaseTtlMs from its last heartbeat; one that misses expires. When an instance's last
  * lease ends (released or expired), onLeasesGone runs, and instances.ts starts the idle timer if the
