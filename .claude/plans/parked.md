@@ -595,15 +595,18 @@ not reach` line; (2) a slow `bun install` or `git clone` inside a session, fixed
 - **What** — On the shared MySQL server, a few texts name what belongs to another project of the
   same user: the start hook's log line for a broken attachment (its project id and service), the
   attach preview's and the attach's refusal of a colliding or leftover database (the other database's
-  name, and for a collision the name of the project that owns it), and the settings guards' refusals
-  (the projects attaching a service). All stay within one owner's hub today.
+  name, and for a collision the name of the project that owns it), the settings guards' refusals
+  (the projects attaching a service), and a failed shared instance's last container log lines, which
+  `services_status` and `services_start` (`server/modules/services/projectTools.ts`) hand to the
+  agent of every project that attaches it. All stay within one owner's hub today.
 - **Why deferred** — The hub has one owner (see "Auth is a stub"): every project and every database
   named is that owner's own, so nothing crosses a trust boundary yet, and what a refusal may say
   about another user's project is a decision for the multi-user work.
 - **Cost later** — Once a second user shares the MySQL server, a refusal or a log line would tell
   one user the names of another's databases and projects. The fix is a refusal that says only
   "another project's database" for a project of another user, and log lines that name ids, not
-  names.
+  names; the tools' answers would need the same filter on the instance's log lines for a shared
+  instance, since the lines are the container's and name whatever the server logged.
 - **Trigger** — The real-auth work of "Auth is a stub", or a second user on one hub.
 
 ## A lease that expires mid-turn leaves the sandbox's routes up
@@ -734,7 +737,9 @@ refuseOnServer`).
 - **What** — A launch's Stop ends its wait at once (`server/modules/services/runtimeEnv.ts`, the
   `refuseBroken` retry at about line 301 and `provisionSession` at about line 323) and releases its
   leases, but the provisioning it was waiting on goes on, under its admin deadline, with no lease
-  on the instance: the idle timer could stop the instance under its statements.
+  on the instance: the idle timer could stop the instance under its statements. `services_start`'s
+  retry of a broken attachment (`projectTools.ts`, the same `refuseBroken`) is a second case: a
+  Stop, or the tool's wait running out, leaves it running after the turn's lease is released.
 - **Why deferred** — The work ends within its 30 s admin deadline and is idempotent: a stop under it
   fails it, and the next launch tries again. Keeping a lease until abandoned work settles means
   handing the lease to the work rather than the launch, with no spurious failure observed.

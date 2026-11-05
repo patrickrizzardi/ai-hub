@@ -307,9 +307,62 @@ connection, so a changed container address is harmless.
 
 ## Hub tools
 
-Two hub tools, scoped to the calling session's project: one reports each attached service's state
-and address, and one asks for a restart of an instance that died mid-session. They can touch no
-other project's services. Their descriptions follow `.claude/rules/tool-descriptions.md`.
+Two hub tools serve the services of the project the calling session works in
+(`server/modules/claude/tools/services.ts`; the work is `sessions/hubServices.ts` over
+`services/projectTools.ts`). They are built per run around the session's user and id like every hub
+tool, take no project, instance or attachment id, and read the session's project from its row on
+each call (so `change_project` is followed). Every row is loaded for that project and that user
+together, so nothing of another project or user is reachable. They are granted by attaching them on
+the agent's Tools tab, under the catalog's Services group, as the git tools are
+(`attachedHubTools`), and each call checks the grant again. Starting an attached service is not
+destructive, so neither tool has an owner approval path. Their descriptions follow
+`.claude/rules/tool-descriptions.md`; the git tools carry no steering text in the platform prompt,
+and these carry none either: the descriptions are all the agent is told.
+
+- `services_status` (read only, answers at once, asks no container): for each attachment, the
+  service's catalog name, label and version; its instance's state as the hub last recorded it
+  (`stopped`, `starting`, `running`, `stopping`, `failed`); for a failed instance, the stored
+  reason and the container's last log lines; the databases as this session reaches them (a
+  session-scoped attachment shows its `_s<tag>` copies); the variable names with the kind of value
+  each carries (host, port, user, password, database, url) and never a value; the notes a client
+  library needs; the attachment's failure and its kind; how many of the project's own sessions
+  hold the instance (never the count of another project's, which a shared MySQL instance would add)
+  and whether this session's step does; and how to start it. A session with no project, or a
+  project with no attachment, is told so and that the owner attaches services in the project's
+  Credentials tab. A step that does not hold the instance (the service was attached after the step
+  began) is told it has no variables for it until its next step. The state is the row, so an
+  instance whose container died since reads `running` until a start checks it.
+- `services_start` takes one optional field, `service`, a catalog name checked against the
+  project's own attachments (a name the project does not attach, another project's included, is
+  refused with the names it does attach). It calls `Instances.ensureRunning`, the one door a launch
+  calls, for each instance of the chosen attachments at once: a running instance whose container is
+  up changes nothing (so it is idempotent), a stopped or failed one is started, a container that
+  restarted without the hub runs its start hooks again. Afterwards an attachment whose user or
+  databases could not be made is tried once more with `refuseBroken`, the launch's own retry, since a
+  running instance's hooks do not run again. It waits for the outcome, but no longer than the run's
+  hub tool limit less a margin (`HubToolLimits.waitMs`, as `wait_for_agents` does), so its answer
+  arrives before the CLI's own timeout: a start still going then is listed as starting and goes on, and
+  the agent asks again. The call's abort signal (the turn's Stop, or the CLI's timeout) ends the wait
+  at once with a refusal; a start under way goes on for anyone else waiting on it. A failed start
+  answers as an error with the instance's stored reason and the container's last log lines and leaves
+  the instance `failed`; the next call starts it again.
+- **Leases.** The running step already holds a beaten lease on every instance its project attached
+  when it began (`projectRuntimeEnv`, released by the turn), so `services_start` takes none of its
+  own and drops none: `ensureRunning` takes no lease, and an instance the step holds cannot start
+  its idle timer under the call. A second lease would have to be released by something other than
+  the turn, and a call cut off by a Stop or a timeout could not be trusted to release it. A service
+  attached after the step began is held by no lease: the call starts it and its idle timer starts
+  when it is up, as for the Settings page's Start button; its variables and routes still arrive
+  with the next step, since a sandbox's routes are fixed when it is spawned.
+- **No secrets.** An answer holds names and states, never a variable's value, an address, a user
+  or a password. Its free text (the instance's failure and log lines, an attachment's failure, a
+  refusal) was scrubbed of the instance's admin password and the project user's when it was stored,
+  and is scrubbed again with the user's redactor, which holds every sealed service password, before
+  it is returned.
+- **Cannot.** Stop or restart a running instance, wipe data, attach, detach, or change a setting.
+  The descriptions say so and name where the owner does each: Settings › Services (start, stop or
+  wipe an instance, switch a service off, the allowed versions) and the project's Credentials tab
+  (attach or detach, add databases and variables).
 
 ## Build order
 
