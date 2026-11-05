@@ -708,6 +708,33 @@ describe('one broken attachment on a shared server', () => {
 });
 
 describe('detaching', () => {
+  // High tier (data loss the owner is told about). Bug caught: a shared detach whose drop fails
+  // partway answering that the attachment was kept while one of its databases is gone, with no mark
+  // on the attachment, so the next launch hands the agent a database the server lost; the next
+  // launch not making it again, or keeping the mark once it has.
+  test('a detach whose drop fails partway names the lost database, and the next launch heals it', async () => {
+    const w = world();
+    const view = await w.attachments.attach(user, shop, {
+      service: 'mysql',
+      databases: ['shop', 'shop2'],
+    });
+    const server = w.servers.at(view.instance.port);
+    w.servers.failDrop.add('shop2');
+    const refused = await errorOf(w.attachments.detach(user, view.id));
+    expect([
+      (refused as { code?: string }).code,
+      server.databases.has('shop'),
+      (await m.Attachment.findByPk(view.id))?.failure ?? '',
+    ]).toEqual(['detachFailed', false, refused.message]);
+    expect(refused.message).toStartWith('"shop" lost its data:');
+    w.servers.failDrop.clear();
+    const launch = await w.runtime.projectRuntimeEnv(shop, { consumer: 'hub', sessionId: null });
+    launch.release();
+    expect([server.databases.has('shop'), (await m.Attachment.findByPk(view.id))?.failure]).toEqual(
+      [true, null],
+    );
+  });
+
   // High tier (what a removal drops). Bug caught: a removal while a session of the project holds
   // the instance; one that drops another project's database or scratch database on the shared
   // server, or leaves its own; a per-project instance (and its data) left behind with no

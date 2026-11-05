@@ -24,8 +24,9 @@ import type { Registry } from '../modules/services/registry';
  * `afterProvision`, once set, runs once after the next provision succeeds (a change another writer
  * makes between an attach's provision and its rows), and `beforeDeprovision` once before the next
  * drop of a user (what runs while a detach holds its locks), `beforeDrop` once before the next
- * drop of databases that keeps the user, and `failDrop` names databases whose drop throws (a client
- * holding a lock on it), the ones before it in the drop's order already gone. `wipe`
+ * drop of databases that keeps the user, and `failDrop` names databases whose drop, or whose
+ * user's drop, throws (a client holding a lock on it), the ones before it in the drop's order
+ * already gone. `wipe`
  * empties one server, standing for a wiped volume or Dragonfly's restart. Each server keeps the
  * grants a provision made (`grants`), as MySQL's mysql.db does: each on a database name, and like
  * the real scratch grant reaching that name's scratch databases too (`reaches`). A grant outlives
@@ -124,6 +125,7 @@ export const createFakeServers = (): FakeServers => {
       if (before !== null) await before();
       const server = at(admin.port);
       for (const name of databasesToDrop({ ...grant, keep: [] }, [...server.databases])) {
+        if (failDrop.has(name)) throw new Error(`"${name}" is locked`);
         server.databases.delete(name);
         server.grants.delete(name);
       }
