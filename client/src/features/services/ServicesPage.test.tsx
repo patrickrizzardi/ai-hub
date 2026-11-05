@@ -32,9 +32,9 @@ test('the switch shows the refusal naming the projects, and Add version refuses 
   const field = within(dialog).getByRole('textbox', { name: 'Tag' });
   await user.type(field, 'bitnami/postgresql:17');
   expect(within(dialog).getByRole('alert').textContent).toContain('That names another image.');
-  expect(
-    (within(dialog).getByRole('button', { name: 'Add version' }) as HTMLButtonElement).disabled,
-  ).toBe(true);
+  expect(within(dialog).getByRole('button', { name: 'Add version' }).hasAttribute('disabled')).toBe(
+    true,
+  );
 
   await user.clear(field);
   await user.type(field, '18');
@@ -69,7 +69,10 @@ test('a held instance can stop but not wipe, a free one wipes after a confirm na
   );
   await user.click(within(held).getByRole('button', { name: 'Stop Storefront' }));
   expect(await within(held).findByText('Stopping')).toBeDefined();
-  expect(server.requests.at(-1)).toMatchObject({ method: 'POST', path: '/service-instances/1/stop' });
+  expect(server.requests.at(-1)).toMatchObject({
+    method: 'POST',
+    path: '/service-instances/1/stop',
+  });
 
   const free = screen.getByRole('row', { name: 'ai-hub' });
   await user.click(within(free).getByRole('button', { name: 'Wipe data ai-hub' }));
@@ -78,7 +81,10 @@ test('a held instance can stop but not wipe, a free one wipes after a confirm na
   expect(server.requests.some((request) => request.path.endsWith('/wipe'))).toBe(false);
   await user.click(within(confirm).getByRole('button', { name: 'Wipe Postgres 17' }));
   expect(await within(free).findByText('Stopping')).toBeDefined();
-  expect(server.requests.at(-1)).toMatchObject({ method: 'POST', path: '/service-instances/2/wipe' });
+  expect(server.requests.at(-1)).toMatchObject({
+    method: 'POST',
+    path: '/service-instances/2/wipe',
+  });
   expect(screen.queryByRole('dialog')).toBeNull();
 
   act(() => {

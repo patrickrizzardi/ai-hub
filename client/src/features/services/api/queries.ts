@@ -55,8 +55,7 @@ export const useUpdateIdleMinutes = (): UseMutationResult<
   const request = useRequest();
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async (idleMinutes) =>
-      request<ServicesView>('PATCH', '/services', { idleMinutes }),
+    mutationFn: async (idleMinutes) => request<ServicesView>('PATCH', '/services', { idleMinutes }),
     onSuccess: (view) => {
       swapServicesView(client, view);
     },

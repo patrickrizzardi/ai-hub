@@ -109,7 +109,11 @@ export const AddVersionDialog = ({
           <Button variant="ghost" disabled={update.isPending} onClick={onClose}>
             Cancel
           </Button>
-          <Button disabled={shownError !== null || tag === ''} aria-disabled={update.isPending} onClick={add}>
+          <Button
+            disabled={shownError !== null || tag === ''}
+            aria-disabled={update.isPending}
+            onClick={add}
+          >
             Add version
           </Button>
         </>

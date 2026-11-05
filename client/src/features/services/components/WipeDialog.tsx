@@ -86,7 +86,9 @@ export const WipeDialog = ({
             <b className="font-semibold text-fg">{howMany(use.attachments.length)}</b>:
           </>
         ) : (
-          <>This deletes every database in {owner}&apos;s {name} instance:</>
+          <>
+            This deletes every database in {owner}&apos;s {name} instance:
+          </>
         )}
       </p>
       {use.attachments.length === 0 ? null : (

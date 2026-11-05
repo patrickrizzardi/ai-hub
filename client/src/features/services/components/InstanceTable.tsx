@@ -70,7 +70,12 @@ const StateCell = ({ summary }: { readonly summary: InstanceSummary }): ReactEle
   const { badge } = summary;
   return (
     <span role="cell" className="grid justify-items-start gap-[5px] max-sm:contents">
-      <Badge tone={badge.tone} size="sm" role="status" className="max-sm:order-2 max-sm:self-center max-sm:justify-self-end">
+      <Badge
+        tone={badge.tone}
+        size="sm"
+        role="status"
+        className="max-sm:order-2 max-sm:self-center max-sm:justify-self-end"
+      >
         {badge.dot ? <span aria-hidden="true" className="size-1.5 rounded-round bg-ok" /> : null}
         {badge.spinner ? (
           <span
@@ -125,7 +130,10 @@ const InstanceRow = ({
         !failed && 'border-b border-line last:border-b-0',
       )}
     >
-      <span role="cell" className="min-w-0 max-sm:order-1 max-sm:flex max-sm:items-baseline max-sm:gap-1.5">
+      <span
+        role="cell"
+        className="min-w-0 max-sm:order-1 max-sm:flex max-sm:items-baseline max-sm:gap-1.5"
+      >
         {isolation === 'shared-instance' ? (
           <span className="flex flex-wrap gap-1">
             {use.projects.length === 0 ? (
@@ -155,7 +163,10 @@ const InstanceRow = ({
       <span role="cell" className="font-mono text-meta max-sm:hidden">
         {running ? memoryLabel(instance.memoryMb) : <span className="text-dim">none</span>}
       </span>
-      <span role="cell" className="flex justify-end gap-1.5 max-sm:order-5 max-sm:col-span-2 max-sm:mt-1 max-sm:gap-2">
+      <span
+        role="cell"
+        className="flex justify-end gap-1.5 max-sm:order-5 max-sm:col-span-2 max-sm:mt-1 max-sm:gap-2"
+      >
         <Button
           variant="secondary"
           size="sm"
@@ -204,8 +215,8 @@ const InstanceRow = ({
       <div className="grid gap-2.5 px-4 pt-0.5 pb-3.5">
         <CodeBlock code={instance.failure ?? ''} caption="Last lines from the container" />
         <span className="text-small leading-[1.4] text-dim">
-          {projects}&apos;s sessions wait for it: no agent turn runs without its database. Start tries
-          again; Wipe data starts it empty if the data itself is the problem.
+          {projects}&apos;s sessions wait for it: no agent turn runs without its database. Start
+          tries again; Wipe data starts it empty if the data itself is the problem.
         </span>
       </div>
     </div>
@@ -240,7 +251,10 @@ export const InstanceTable = ({
     <div role="table" aria-label={`${label} instances`} className="border-t border-line">
       <div
         role="row"
-        className={cx('grid h-[30px] items-center px-4 text-meta leading-none font-medium text-dim max-sm:hidden', columns)}
+        className={cx(
+          'grid h-[30px] items-center px-4 text-meta leading-none font-medium text-dim max-sm:hidden',
+          columns,
+        )}
       >
         <span role="columnheader">{shared ? 'Projects on it' : 'Project'}</span>
         <span role="columnheader">Version</span>

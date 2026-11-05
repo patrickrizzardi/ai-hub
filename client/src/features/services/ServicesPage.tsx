@@ -23,10 +23,11 @@ import { WipeDialog } from './components/WipeDialog';
 import { instanceCounts } from './logic/instances';
 
 /** Who uses each instance, from the attachments on it and, for a per-project one, its project. */
-const instanceUsages = (
-  attachments: ReadonlyArray<AttachmentView>,
-  projectName: (id: number) => string | undefined,
-): ((instance: ServiceInstanceView) => InstanceUse) =>
+const instanceUsages =
+  (
+    attachments: ReadonlyArray<AttachmentView>,
+    projectName: (id: number) => string | undefined,
+  ): ((instance: ServiceInstanceView) => InstanceUse) =>
   (instance) => {
     const on = attachments.filter((attachment) => attachment.instance.id === instance.id);
     const names = on.map((attachment) => attachment.projectName);
@@ -50,9 +51,9 @@ const Header = ({
       <div className="flex max-w-[640px] min-w-0 flex-col gap-1.5">
         <h1 className="m-0 text-title font-semibold">Services</h1>
         <p className="m-0 text-ui leading-normal text-dim">
-          Databases and caches the hub runs for agents, so a project&apos;s tests and dev server have
-          something to talk to. Each instance is a container on the hub&apos;s own Docker. Agents get
-          connection details as environment variables and never touch Docker.
+          Databases and caches the hub runs for agents, so a project&apos;s tests and dev server
+          have something to talk to. Each instance is a container on the hub&apos;s own Docker.
+          Agents get connection details as environment variables and never touch Docker.
         </p>
       </div>
       <div

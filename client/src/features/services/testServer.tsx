@@ -73,13 +73,19 @@ export const instanceOf = (
   ...extra,
 });
 
-const attachmentOn = (
-  id: number,
-  projectName: string,
-  instance: ServiceInstanceView,
-  databases: Array<string>,
-  sessions: Array<string>,
-): AttachmentView => ({
+const attachmentOn = ({
+  id,
+  projectName,
+  instance,
+  databases,
+  sessions,
+}: {
+  readonly id: number;
+  readonly projectName: string;
+  readonly instance: ServiceInstanceView;
+  readonly databases: Array<string>;
+  readonly sessions: Array<string>;
+}): AttachmentView => ({
   id,
   projectId: instance.projectId ?? 0,
   projectName,
@@ -121,12 +127,28 @@ export const fakeServicesServer = (): ServicesServer => {
     instanceOf(1, 1, { leases: 2 }),
     instanceOf(2, 2, { idleStopAt: '2026-11-04T12:30:00.000Z' }),
   ];
+  const instanceAt = (id: number): ServiceInstanceView => {
+    const found = instances.find((instance) => instance.id === id);
+    if (found === undefined) {
+      throw new Error(`The fake hub has no instance ${id}`);
+    }
+    return found;
+  };
   const attachments = (): Array<AttachmentView> => [
-    attachmentOn(11, 'Storefront', instances[0] as ServiceInstanceView, ['storefront'], [
-      'Storefront lead',
-      'Checkout fixer',
-    ]),
-    attachmentOn(12, 'ai-hub', instances[1] as ServiceInstanceView, ['ai_hub', 'ai_hub_test'], []),
+    attachmentOn({
+      id: 11,
+      projectName: 'Storefront',
+      instance: instanceAt(1),
+      databases: ['storefront'],
+      sessions: ['Storefront lead', 'Checkout fixer'],
+    }),
+    attachmentOn({
+      id: 12,
+      projectName: 'ai-hub',
+      instance: instanceAt(2),
+      databases: ['ai_hub', 'ai_hub_test'],
+      sessions: [],
+    }),
   ];
   const view = (): ServicesView => ({
     idleMinutes: { value: 30, source: 'default', stored: null, fallback: 30 },
@@ -233,11 +255,7 @@ const ShellSocket = (): null => {
 };
 
 /** The Services page with the shell's services socket, wired to `transport`, with retries off. */
-export const ServicesHarness = ({
-  transport,
-}: {
-  readonly transport: Transport;
-}): ReactElement => {
+export const ServicesHarness = ({ transport }: { readonly transport: Transport }): ReactElement => {
   const [client] = useState(
     () =>
       new QueryClient({
