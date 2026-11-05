@@ -4,6 +4,7 @@ import { sequelize } from '../../database/models';
 import AgentProject from '../../database/models/AgentProject';
 import Project from '../../database/models/Project';
 import { LibraryError } from '../library/errors';
+import { sharedGitDir } from '../worktrees/shared';
 import { isWorkspacePath } from './workspace';
 
 /*
@@ -22,7 +23,10 @@ import { isWorkspacePath } from './workspace';
  * the same way: the cwd of an agent must never be the hub's own tree.
  *
  * The session dispatch (modules/sessions/dispatch.ts) calls it for a new session and again on
- * every resume. It returns what RunOptions.cwd in claude/execute.ts takes.
+ * every resume. It returns what RunOptions.cwd in claude/execute.ts takes: the project's shared
+ * folder, which every launch there mounts read-only (sessions/runOptions.ts, claude/confine.ts),
+ * and, once that folder is the hub's checkout (worktrees/shared.ts), the hub repository it is
+ * checked out of as gitDir, mounted read-only beside it so git works inside.
  *
  * launchableProjects lists, for the hub's list_agents tool, the projects of several agents that
  * resolveLaunchProject would accept (attached, ready, a workspace folder present), and those
@@ -41,8 +45,7 @@ const isDirectory = async (path: string): Promise<boolean> => {
 };
 
 // The folder a launch in this project runs in, or null while it has none to launch in: a clone
-// still running or failed, a path outside PROJECTS_ROOT, or a directory that is gone. The board's
-// file triggers (board/triggers.ts) read a workspace only where this answers a folder.
+// still running or failed, a path outside PROJECTS_ROOT, or a directory that is gone.
 export const launchCwd = async (project: {
   status: string;
   workspacePath: string | null;
@@ -55,7 +58,7 @@ export const resolveLaunchProject = async (
   userId: number,
   agentId: number,
   projectId: number,
-): Promise<{ cwd: string }> => {
+): Promise<{ cwd: string; gitDir?: string }> => {
   // One project means one id. At runtime a caller can hand over whatever it parsed (a JSON array
   // would otherwise reach the query as an IN list), so anything but a whole number is refused.
   if (!Number.isSafeInteger(projectId)) throw refused();
@@ -63,8 +66,9 @@ export const resolveLaunchProject = async (
   if (link === null) throw refused();
   const project = await Project.findOne({ where: { id: projectId, userId } });
   const cwd = project === null ? null : await launchCwd(project);
-  if (cwd === null) throw refused();
-  return { cwd };
+  if (project === null || cwd === null) throw refused();
+  const gitDir = await sharedGitDir(project);
+  return gitDir === null ? { cwd } : { cwd, gitDir };
 };
 
 export interface AttachedProject {

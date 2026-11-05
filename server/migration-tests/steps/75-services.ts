@@ -4,7 +4,7 @@ import { newUser } from '../seeds';
 import type { Step } from '../step';
 
 /*
- * Migration 74 (servicesSettings, serviceSettings, serviceInstances), over a user with a project.
+ * Migration 75 (servicesSettings, serviceSettings, serviceInstances), over a user with a project.
  * High tier (migration; the instance table decides which container and which published port a
  * project's database is): the constraints are what keep one instance per service, version and
  * project, one instance per port, a failed instance's log lines with it, and a version that cannot
@@ -152,7 +152,7 @@ const step: Step = {
   beforeDown: async (db) => {
     const live = await db.count(`SELECT count(*)::int AS "n" FROM "serviceInstances"`);
     expect(live).toBeGreaterThan(0);
-    const refusal = `Cannot roll back migration 74: ${live} service ${live === 1 ? 'instance is' : 'instances are'} not stopped. Stop them with POST /api/v1/service-instances/:id/stop first, then roll back again, and only then deploy the older code.`;
+    const refusal = `Cannot roll back migration 75: ${live} service ${live === 1 ? 'instance is' : 'instances are'} not stopped. Stop them with POST /api/v1/service-instances/:id/stop first, then roll back again, and only then deploy the older code.`;
     for (const [state, failure] of [
       ['running', null],
       ['starting', null],
@@ -160,7 +160,7 @@ const step: Step = {
       ['failed', 'the last start failed'],
     ] as const) {
       await db.rows(`UPDATE "serviceInstances" SET "state" = $1, "failure" = $2`, [state, failure]);
-      expect([state, await errorOf(db.migrate('74-services', 'down'))]).toEqual([state, refusal]);
+      expect([state, await errorOf(db.migrate('75-services', 'down'))]).toEqual([state, refusal]);
     }
     await db.rows(`UPDATE "serviceInstances" SET "state" = 'stopped', "failure" = NULL`);
   },

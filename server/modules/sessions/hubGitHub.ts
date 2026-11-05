@@ -12,6 +12,7 @@ import { pullOfWorktree } from '../worktrees/pull';
 import { ciOps } from './hubGitCi';
 import { pullLine, short } from './hubGitContext';
 import type { Fence, GitContext } from './hubGitContext';
+import type { LocalOps } from './hubGitLocal';
 
 /*
  * The GitHub ops (claude/tools/github.ts): pull requests and issues here, CI in hubGitCi.ts, over
@@ -342,18 +343,7 @@ const pullIssueOps = (ctx: GitContext): Pick<GitOps, PullIssueOps> => {
 export const githubOps = (
   ctx: GitContext,
   limits: HubToolLimits,
-): Pick<GitOps, Exclude<keyof GitOps, LocalOpNames>> => ({
+): Pick<GitOps, Exclude<keyof GitOps, LocalOps>> => ({
   ...pullIssueOps(ctx),
   ...ciOps(ctx, limits),
 });
-
-type LocalOpNames =
-  | 'worktreeCreate'
-  | 'worktreeStatus'
-  | 'worktreeRemove'
-  | 'status'
-  | 'diff'
-  | 'log'
-  | 'commit'
-  | 'push'
-  | 'sync';

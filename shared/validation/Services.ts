@@ -3,8 +3,8 @@ import * as v from 'valibot';
 /*
  * Services: the databases and caches the hub runs for its agents' projects (docs/services.md,
  * server/modules/services/). The catalog is code, a registry of service definitions; what the owner
- * sets is per service (serviceSettings, migration 74) plus the idle timeout, stored in the one-row
- * servicesSettings table (migration 74) and changed with PATCH /api/v1/services.
+ * sets is per service (serviceSettings, migration 75) plus the idle timeout, stored in the one-row
+ * servicesSettings table (migration 75) and changed with PATCH /api/v1/services.
  *
  * A service's settings, like the hub's: a stored value wins, and a stored null (or no row at all)
  * means the default applies; `source` says which.
@@ -13,7 +13,7 @@ import * as v from 'valibot';
  *                    repository (or, for Dragonfly, its release number); the default is the newest
  *                    major version the definition names
  *
- * An instance is one container (serviceInstances, migration 74). Its state:
+ * An instance is one container (serviceInstances, migration 75). Its state:
  *   stopped   no container running; its data, in a named volume, is kept
  *   starting  the hub is starting it and waits for its health check
  *   running   healthy

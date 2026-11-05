@@ -1,7 +1,7 @@
 import { DataTypes, Model } from 'sequelize';
 import { sequelize } from '.';
 
-// One database a service attachment names (migration 75, ServiceAttachment.ts).
+// One database a service attachment names (migration 76, ServiceAttachment.ts).
 export interface ServiceDatabaseAttributes {
   id: number;
   attachmentId: number;

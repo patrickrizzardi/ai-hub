@@ -19,7 +19,8 @@ import type { Harness } from './harness';
  * SDK spawns through the real confinedSpawn hook, and bubblewrap starts the process inside the
  * sandbox. The one thing replaced is the CLI binary the SDK starts (its pathToClaudeCodeExecutable,
  * set by a wrapper around the SDK's own startup): a stand-in shell script that writes its
- * environment and what it reads from descriptor 3 into its working directory, then exits, so the
+ * environment and what it reads from descriptor 3 into its working directory (a worktree of the
+ * session's project, since a project's shared folder is read-only), then exits, so the
  * turn then fails to start, which is expected here. A shell command the real CLI runs inherits the
  * CLI's environment the same way, through the same sandbox.
  *
@@ -102,7 +103,7 @@ const launched = async (cwd: string): Promise<{ env: Map<string, string>; token:
   return { env, token: await readFile(join(cwd, '.agent-token'), 'utf8') };
 };
 
-const options = (cwd: string): RunOptions => ({
+const options = (cwd: string, gitDir?: string): RunOptions => ({
   model: 'haiku',
   effort: 'low',
   cwd,
@@ -110,7 +111,21 @@ const options = (cwd: string): RunOptions => ({
   tools: [],
   systemPrompt: '',
   context: [],
+  ...(gitDir === undefined ? {} : { gitDir }),
 });
+
+// Where each project's session works: a worktree, its repository beside it.
+const places = new Map<string, string>();
+
+// A new worktree of a project on the hub's layout, on a branch of its own from main.
+const worktreeOf = async (id: number): Promise<string> => {
+  const { repoGit } = await import('../modules/git/repoGit');
+  const { newWorktreePath, repoPath } = await import('../modules/worktrees/paths');
+  const path = newWorktreePath();
+  await repoGit.addWorktree(repoPath(id), path, `env/${crypto.randomUUID()}`, 'refs/heads/main');
+  places.set(path, repoPath(id));
+  return path;
+};
 
 const world = {
   user: 0,
@@ -123,15 +138,14 @@ const world = {
 };
 
 beforeAll(async () => {
-  const { default: Project } = await import('../database/models/Project');
   const { default: Session } = await import('../database/models/Session');
   const { sequelize } = await import('../database/models');
   const { createSecret, insertSecret } = await import('../modules/secrets/store');
   const { makeScratch } = await import('../modules/projects/workspace');
   world.user = await h.newUser();
   const accountId = await h.newAccount(world.user);
-  const storefront = await h.newProject(world.user, 'Storefront');
-  const game = await h.newProject(world.user, 'Game');
+  const { id: storefront } = await h.newHubProject(world.user, 'Storefront');
+  const { id: game } = await h.newHubProject(world.user, 'Game');
   const secret = async (projectId: number, envName: string, value: string): Promise<void> => {
     await createSecret(world.user, { kind: 'project', projectId, envName, name: envName, value });
   };
@@ -155,10 +169,8 @@ beforeAll(async () => {
       });
     }
   });
-  const pathOf = async (id: number): Promise<string> =>
-    (await Project.findByPk(id))?.workspacePath ?? '';
-  world.storefront = await pathOf(storefront);
-  world.game = await pathOf(game);
+  world.storefront = await worktreeOf(storefront);
+  world.game = await worktreeOf(game);
   const session = async (fields: {
     projectId: number | null;
     parentSessionId?: string;
@@ -184,7 +196,7 @@ beforeAll(async () => {
 const turnIn = async (sessionId: string, cwd: string): Promise<void> => {
   const error = spyOn(console, 'error').mockImplementation(() => undefined);
   try {
-    await run('hello', { userId: world.user, id: sessionId }, options(cwd), {
+    await run('hello', { userId: world.user, id: sessionId }, options(cwd, places.get(cwd)), {
       emit: () => undefined,
     }).done.catch(() => undefined);
   } finally {
@@ -281,9 +293,14 @@ describe('what goes wrong at the start of a turn', () => {
     const events: Array<SessionEvent> = [];
     const error = spyOn(console, 'error').mockImplementation(() => undefined);
     try {
-      await run('hello', { userId: world.user, id }, options(cwd), {
-        emit: (event) => events.push(event),
-      }).done.catch(() => undefined);
+      await run(
+        'hello',
+        { userId: world.user, id },
+        { ...options(cwd), readOnlyProject: true },
+        {
+          emit: (event) => events.push(event),
+        },
+      ).done.catch(() => undefined);
     } finally {
       error.mockRestore();
     }
@@ -345,11 +362,10 @@ describe("a project's services in the agent's sandbox", () => {
   let holders: () => Array<string> = () => [];
 
   beforeAll(async () => {
-    const { default: Project } = await import('../database/models/Project');
     const { default: Session } = await import('../database/models/Session');
     const { serviceInstances } = await import('../modules/services/services');
     await h.api(world.user, 'PATCH', '/api/v1/services/postgres', { enabled: true });
-    shop.id = await h.newProject(world.user, 'Shop');
+    shop.id = (await h.newHubProject(world.user, 'Shop')).id;
     const made = await h.api(
       world.user,
       'POST',
@@ -366,7 +382,8 @@ describe("a project's services in the agent's sandbox", () => {
       name: 'Shop API key',
       value: 'shop-key-0123456789',
     });
-    shop.cwd = (await Project.findByPk(shop.id))?.workspacePath ?? '';
+    // a worktree: the project's shared folder is read-only, and the stand-in writes where it runs
+    shop.cwd = await worktreeOf(shop.id);
     shop.session = crypto.randomUUID();
     shop.holder = `project:${shop.id}:session:${shop.session}`;
     const { accountId } = (await Session.findByPk(world.parent)) ?? { accountId: 0 };
@@ -401,7 +418,7 @@ describe("a project's services in the agent's sandbox", () => {
       const failure = await run(
         'hello',
         { userId: world.user, id: shop.session },
-        options(shop.cwd),
+        options(shop.cwd, places.get(shop.cwd)),
         {
           emit: (event) => events.push(event),
         },

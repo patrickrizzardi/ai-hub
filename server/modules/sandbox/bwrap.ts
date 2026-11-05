@@ -5,7 +5,9 @@ import { join } from 'node:path';
 // cspell:words bwrap userns
 
 /*
- * The bubblewrap recipe an agent's whole CLI is confined by (claude/confine.ts).
+ * The bubblewrap recipe an agent's whole CLI is confined by (claude/confine.ts confinedSpawn).
+ * Its namespaces and system folders (systemArgs) also start the one other sandbox, confine.ts
+ * confinedGit's, which binds its own paths after them and gets no way out at all.
  *
  * Inside, the process sees:
  *  - its project directory, at the same path as outside: read-write, or read-only when asked, so
@@ -13,7 +15,7 @@ import { join } from 'node:path';
  *  - /usr (with the /bin, /lib, /lib64, /sbin links) and /etc read-only: the toolchain (bun, git,
  *    the shells) and TLS certificates;
  *  - the extra paths its caller binds at their own path (the agent's CLI binary, read-only, the
- *    SDK's resume directory, a worktree's repository);
+ *    SDK's resume directory, the repository a worktree or a shared folder is checked out of);
  *  - its own HOME and /tmp: two directories of a per-launch scratch directory (newScratch);
  *  - a fresh /proc for a new PID namespace, so no process outside the launch is visible, the hub
  *    and its environment included;
@@ -99,15 +101,9 @@ const egressBinds = (network: EgressNetwork): Array<string> =>
     ...(process.execPath.startsWith('/usr/') ? [] : [process.execPath]),
   ].flatMap((path) => ['--ro-bind', path, path]);
 
-export const sandboxArgs = ({
-  cwd,
-  readOnly,
-  network,
-  home,
-  scratch,
-  binds,
-  command,
-}: SandboxSpec): Array<string> => [
+// The namespaces and system folders every sandbox starts with: none of them shares the hub's
+// network, so what follows decides the only way out, if any.
+export const systemArgs = (): Array<string> => [
   '--unshare-all',
   // a user namespace of its own, and none creatable inside it, so mounts cannot be redone
   '--unshare-user',
@@ -138,6 +134,18 @@ export const sandboxArgs = ({
   '/proc',
   '--dev',
   '/dev',
+];
+
+export const sandboxArgs = ({
+  cwd,
+  readOnly,
+  network,
+  home,
+  scratch,
+  binds,
+  command,
+}: SandboxSpec): Array<string> => [
+  ...systemArgs(),
   '--bind',
   join(scratch, 'tmp'),
   '/tmp',

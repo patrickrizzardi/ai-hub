@@ -720,9 +720,11 @@ describe('the reconcile pass and removal', () => {
       'removed',
       false,
     ]);
-    expect(await told(session.sessionId, (text) => text.includes("project's own folder"))).toBe(
-      true,
-    );
+    expect(
+      await told(session.sessionId, (text) =>
+        text.includes("project's shared folder, which is read-only"),
+      ),
+    ).toBe(true);
   });
 
   // Bug caught: one user's worktrees listed for another.

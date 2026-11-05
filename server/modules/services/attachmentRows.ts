@@ -22,7 +22,7 @@ import { refuseStart } from './settings';
 import type { Refusal } from './settings';
 
 /*
- * The rows of service attachments (migration 75) and what every part of attachments.ts shares:
+ * The rows of service attachments (migration 76) and what every part of attachments.ts shares:
  * loading an attachment with its databases and variables, the project's taken variable names, the
  * reserved databases of an instance, writing and deleting an attachment's rows, turning a database
  * error into a refusal that holds nothing of the statement, and the lease holders' names.

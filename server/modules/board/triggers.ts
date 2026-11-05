@@ -3,9 +3,11 @@ import { sequelize } from '../../database/models';
 import Project from '../../database/models/Project';
 import Task from '../../database/models/Task';
 import { GitError } from '../git/errors';
-import { EMPTY_TREE_SHA, git, isSha } from '../git/git';
+import { EMPTY_TREE_SHA, isSha } from '../git/git';
 import type { ChangedPaths } from '../git/git';
-import { launchCwd } from '../projects/launch';
+import { repoGit } from '../git/repoGit';
+import { repoPath } from '../worktrees/paths';
+import { defaultTip } from '../worktrees/shared';
 import { BoardError } from './errors';
 import { fireTrigger, inBoardTransaction, lockTask } from './write';
 import type { Write } from './write';
@@ -22,24 +24,24 @@ import type { Write } from './write';
  * Date: due once `now >= triggerAt`. Setting a time already past fires at once (tasks.ts), as a
  * cardDone trigger on a card already done does.
  *
- * File change: the card fires when a commit touching a matching path is on the main branch of the
- * card's project workspace (the project's clone on disk, where agents' work lands) and was not
- * when the trigger was set. Setting it needs the card to be in a project whose workspace is ready
- * (projects/launch.ts launchCwd), and stores the sha main points at then as triggerSinceSha (the
- * empty tree for a branch with no commit yet), so a hub restart loses nothing. Main is the branch
- * the clone's origin/HEAD names, else main, else master, else the branch HEAD is on (git.ts
- * mainTip): origin/HEAD first because an agent working in the workspace may leave HEAD on a
- * feature branch, whose commits have not landed. Each pass reads main's tip once per project, and
- * for each distinct since-sha among that project's waiting cards runs one
+ * File change: the card fires when a commit touching a matching path is on the default branch of
+ * the card's project and was not when the trigger was set. The default branch is read from the
+ * project's hub repository (WORKTREES_ROOT/.repos/<id>.git; worktrees/shared.ts defaultTip): GitHub's
+ * default branch as the hub last fetched it, or, for a project with no GitHub repository, the hub
+ * repository's own, where git_merge lands work. Every read is the hub's own git on that repository,
+ * which no agent can write (git/hubRepo.ts), never on a workspace's `.git`. Setting it needs the
+ * card to be in a project that is ready and on the hub's layout (hubCheckout, migration 74; one not
+ * converted yet is refused, and its waiting cards wait without a read), and stores the sha the
+ * default branch points at then as triggerSinceSha (the empty tree for a branch with no commit
+ * yet), so a hub restart loses nothing. Each pass reads the default branch's tip once per project,
+ * and for each distinct since-sha among that project's waiting cards runs one
  * `git diff --name-only <since>..<tip>` (renames counted as both paths), then matches every card's
  * path against those paths.
  *
- * The limit: the hub never fetches the workspace. A commit pushed to GitHub counts only once it is
- * in the workspace's main on disk (merged or pulled there by an agent or by hand). Work done in a
- * worktree (worktrees/) lands on GitHub only, through its push and pull request: it reaches the
- * workspace, and so fires a trigger, only once someone pulls it there. And the diff compares
- * two trees, so a change made and then undone between two passes, or between the trigger being set
- * and a pass, nets to nothing and does not fire.
+ * The limit: a commit counts once the hub has it on the default branch: on GitHub, at the hub's next
+ * fetch of the project (a worktree's tools, the reconcile pass, the hub's start), not the moment it
+ * lands there. And the diff compares two trees, so a change made and then undone between two
+ * passes, or between the trigger being set and a pass, nets to nothing and does not fire.
  *
  * Matching (pathMatches): the trigger's path is a Bun.Glob pattern, with a trailing slash ignored.
  * A changed path matches when the pattern matches it or any folder above it. So a plain path
@@ -52,18 +54,18 @@ import type { Write } from './write';
  * held; the write then checks the card is still in the project that was read. A project holds at
  * most MAX_FILE_TRIGGERS waiting file triggers, and one more is refused as it is set.
  *
- * Bounds on a pass: each card's glob is compiled once per pass, and a diff is capped (git.ts
+ * Bounds on a pass: each card's glob is compiled once per pass, and a diff is capped (git/hubRepo.ts
  * changedPaths: 4 MiB, 20,000 paths). A diff past the cap still fires every card a listed path
  * matches (those paths did change); the cards it matches none of are skipped, with one log line,
  * until the next pass, since an unlisted path cannot be ruled in or out.
  *
- * A workspace that cannot be read (gone, not a repository, a since-sha that no longer exists, a
- * timeout) is tried again on the next pass and logged once per distinct failure (keyed by project,
+ * A repository that cannot be read (gone, a since-sha it does not hold, a timeout) is tried again on
+ * the next pass and logged once per distinct failure (keyed by project,
  * and by since-sha for a diff), not on every pass; a success clears it, so a failure that comes
  * back is logged again. Each card fires in its own transaction, and one that fails (deleted
  * mid-pass) is logged without stopping the others. Nothing a pass meets throws out of the timer.
  * A pass never overlaps the one before it: the next is scheduled only when one has finished. A card
- * whose project was deleted, or whose workspace is not ready, waits without a read.
+ * whose project was deleted, or is not ready or not converted, waits without a read.
  */
 
 const SWEEP_INTERVAL_MS = 30_000;
@@ -110,19 +112,19 @@ const cleared = (key: string): void => {
   logged.delete(key);
 };
 
-// A file trigger's workspace read, made before the write that sets it: the project it read and the
-// sha main pointed at.
+// A file trigger's read, made before the write that sets it: the project it read and the sha its
+// default branch pointed at.
 export interface PreparedFileTrigger {
   projectId: number;
   since: string;
 }
 
 /*
- * For setting a file trigger, outside any transaction: the since-sha of the workspace main of the
+ * For setting a file trigger, outside any transaction: the since-sha of the default branch of the
  * project the card will be in (`projectId` from the write, or the card's own when the write leaves
  * it). Null when the write sets no file trigger, or the card is not the user's (the write answers
- * that). 400 when there is no project, the project is not the user's, its workspace is not ready,
- * or the workspace cannot be read.
+ * that). 400 when there is no project, the project is not the user's, is not ready or not on the
+ * hub's layout, or its repository cannot be read.
  */
 export const prepareFileTrigger = async (
   userId: number,
@@ -137,21 +139,20 @@ export const prepareFileTrigger = async (
     ({ projectId } = card);
   }
   const refused = new BoardError(
-    'A file trigger needs the card to be in a project whose workspace is ready',
+    "A file trigger needs the card to be in a project that is ready and whose folder is the hub's checkout of its repository",
     'invalid',
   );
   if (projectId === null) throw refused;
   const project = await Project.findOne({
-    attributes: ['status', 'workspacePath'],
+    attributes: ['id', 'status', 'githubUrl', 'hubCheckout'],
     where: { id: projectId, userId },
   });
-  const directory = project === null ? null : await launchCwd(project);
-  if (directory === null) throw refused;
+  if (project === null || !readable(project)) throw refused;
   try {
-    return { projectId, since: (await git.mainTip(directory)) ?? EMPTY_TREE_SHA };
+    return { projectId, since: (await tipOf(project)) ?? EMPTY_TREE_SHA };
   } catch (error) {
     if (error instanceof GitError) {
-      throw new BoardError("The project's workspace could not be read", 'invalid');
+      throw new BoardError("The project's repository could not be read", 'invalid');
     }
     throw error;
   }
@@ -193,8 +194,17 @@ interface WaitingFile extends Waiting {
   triggerPath: string;
   triggerSinceSha: string;
   status: string;
-  workspacePath: string | null;
+  githubUrl: string | null;
+  hubCheckout: boolean;
 }
+
+// A project whose default branch a trigger reads: ready, and on the hub's layout.
+const readable = (project: { status: string; hubCheckout: boolean }): boolean =>
+  project.status === 'ready' && project.hubCheckout;
+
+// The default branch's tip in the project's hub repository, or null when it has none.
+const tipOf = async (project: { id: number; githubUrl: string | null }): Promise<string | null> =>
+  defaultTip(project.id, project.githubUrl !== null);
 
 // Fires the card when it is still parked with this trigger unfired and `due` holds of it now.
 const fireIf = async (
@@ -233,18 +243,19 @@ const fireDates = async (now: Date): Promise<void> => {
 // The waiting file-trigger cards of one project, and what to read for them.
 const fireProjectFiles = async (cards: ReadonlyArray<WaitingFile>): Promise<void> => {
   const [first] = cards;
-  if (first === undefined) return;
-  const directory = await launchCwd(first);
-  if (directory === null) return;
+  if (first === undefined || !readable(first)) return;
+  const repoDir = repoPath(first.projectId);
   const projectKey = `project ${first.projectId}`;
-  const tip = await git.mainTip(directory).catch((error: unknown) => {
-    logOnce(
-      projectKey,
-      `The file triggers of project ${first.projectId} could not be checked`,
-      error,
-    );
-    return undefined;
-  });
+  const tip = await tipOf({ id: first.projectId, githubUrl: first.githubUrl }).catch(
+    (error: unknown) => {
+      logOnce(
+        projectKey,
+        `The file triggers of project ${first.projectId} could not be checked`,
+        error,
+      );
+      return undefined;
+    },
+  );
   if (tip === undefined) return;
   cleared(projectKey);
   if (tip === null) return;
@@ -253,10 +264,10 @@ const fireProjectFiles = async (cards: ReadonlyArray<WaitingFile>): Promise<void
     if (!isSha(since) || since === tip) continue;
     const sinceKey = `${projectKey} since ${since}`;
     try {
-      changedSince.set(since, await git.changedPaths(directory, since, tip));
+      changedSince.set(since, await repoGit.changedPaths(repoDir, since, tip));
       cleared(sinceKey);
     } catch (error) {
-      // a since-sha the workspace no longer has fails alone; the other cards still get read
+      // a since-sha the repository does not hold fails alone; the other cards still get read
       logOnce(
         sinceKey,
         `Reading the changes since ${since} in project ${first.projectId} failed`,
@@ -286,7 +297,7 @@ const fireProjectFiles = async (cards: ReadonlyArray<WaitingFile>): Promise<void
           task.triggerSinceSha === card.triggerSinceSha &&
           task.triggerPath === card.triggerPath &&
           task.projectId === card.projectId,
-        () => `A commit on main changed ${notePath(hit)}`,
+        () => `A commit on the default branch changed ${notePath(hit)}`,
       );
     } catch (error) {
       console.error(`Firing the file trigger of card ${card.id} failed`, error);
@@ -297,7 +308,7 @@ const fireProjectFiles = async (cards: ReadonlyArray<WaitingFile>): Promise<void
 const fireFiles = async (): Promise<void> => {
   const waiting = await sequelize.query<WaitingFile>(
     `SELECT t."id", t."userId", t."projectId", t."triggerPath", t."triggerSinceSha",
-            p."status", p."workspacePath"
+            p."status", p."githubUrl", p."hubCheckout"
        FROM "tasks" t
        JOIN "projects" p ON p."id" = t."projectId" AND p."userId" = t."userId"
       WHERE t."status" = 'parked' AND t."triggerFiredAt" IS NULL AND t."triggerKind" = 'fileChange'

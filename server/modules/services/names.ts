@@ -11,7 +11,7 @@ import type { Refusal } from './settings';
  * The names an attachment is made with (docs/services.md, "Attachments, databases and
  * credentials"), as pure functions so each rule is tested on its own:
  *  - userOf: the project's user on every instance it attaches, from its id and nothing else, so two
- *    projects never reach one user (migration 75 checks the same shape);
+ *    projects never reach one user (migration 76 checks the same shape);
  *  - slugOf: a project name as a default database name (`ai-hub` -> `ai_hub`);
  *  - sessionDatabase: a session-scoped attachment's copy of a database for one session, the name
  *    plus `_s` and 12 hex characters of the session id's SHA-256, the same for every launch of that

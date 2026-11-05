@@ -243,7 +243,7 @@ export const down = async (transaction: Transaction): Promise<void> => {
   );
   if (attached > 0) {
     throw new Error(
-      `Cannot roll back migration 75: ${attached} service ${attached === 1 ? 'attachment holds its' : 'attachments hold their'} only stored password. ` +
+      `Cannot roll back migration 76: ${attached} service ${attached === 1 ? 'attachment holds its' : 'attachments hold their'} only stored password. ` +
         "Detach each one with DELETE /api/v1/service-attachments/:id first (that removes a Postgres or Dragonfly attachment's whole instance, container and data volume, and drops a MySQL attachment's databases and user), then roll back again.",
     );
   }
@@ -263,7 +263,7 @@ export const down = async (transaction: Transaction): Promise<void> => {
   );
   if (stray > 0) {
     throw new Error(
-      `Cannot roll back migration 75: ${stray} service ${stray === 1 ? 'secret is' : 'secrets are'} left with no attachment. ` +
+      `Cannot roll back migration 76: ${stray} service ${stray === 1 ? 'secret is' : 'secrets are'} left with no attachment. ` +
         `Delete them (DELETE FROM "secrets" WHERE "kind" = 'service'), then roll back again.`,
     );
   }
@@ -294,7 +294,7 @@ export const down = async (transaction: Transaction): Promise<void> => {
   );
   if (lines > 0) {
     console.warn(
-      `Migration 75 down: if this rollback commits, ${lines} change log ${lines === 1 ? 'line' : 'lines'} of kind 'service' ${lines === 1 ? 'is' : 'are'} gone.`,
+      `Migration 76 down: if this rollback commits, ${lines} change log ${lines === 1 ? 'line' : 'lines'} of kind 'service' ${lines === 1 ? 'is' : 'are'} gone.`,
     );
   }
 };

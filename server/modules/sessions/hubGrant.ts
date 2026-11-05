@@ -47,6 +47,7 @@ const GIT_WRITE_TOOLS: ReadonlyArray<AttachedTool> = [
   'mcp__hub__git_commit',
   'mcp__hub__git_push',
   'mcp__hub__git_sync',
+  'mcp__hub__git_merge',
   'mcp__hub__pr_create',
   'mcp__hub__pr_comment',
   'mcp__hub__pr_update',

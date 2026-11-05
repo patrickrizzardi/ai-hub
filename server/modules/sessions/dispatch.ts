@@ -452,9 +452,9 @@ const startSession = async (
   const agent = await findAgent(userId, agentId);
   const id = crypto.randomUUID();
   const noProject = projectId === null;
-  const cwd = noProject
-    ? scratchPath(id)
-    : (await resolveLaunchProject(userId, agent.id, projectId)).cwd;
+  const { cwd, gitDir } = noProject
+    ? { cwd: scratchPath(id), gitDir: undefined }
+    : await resolveLaunchProject(userId, agent.id, projectId);
   const accountId = await accountForNewSession(userId, {
     parentSessionId: parentSessionId ?? null,
     projectId,
@@ -481,6 +481,7 @@ const startSession = async (
     lineContext,
     mode,
     rows,
+    gitDir,
   });
   const rules = await loadRelevanceRules(agent, projectId);
   await Session.create({

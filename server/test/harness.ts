@@ -34,7 +34,7 @@ import { seedAgentLibrary, seedRole, seedRule, seedRunbook } from './seeds';
  *    counters in the compose Dragonfly, so that service must be up too;
  *  - a scratch PROJECTS_ROOT, and a fixture directory standing in for github.com;
  *  - two things replaced, both ours and both seams a test cannot reach any other way: the sign-in
- *    stub and the git runner (modules/git/git.ts) the projects module calls (see below).
+ *    stub and where the hub's git (modules/git/repoGit.ts) finds github.com (see below).
  *
  * Run it where the compose network is: `docker compose run --rm server bun run test` (a single file:
  * `bun test <file>`, which loads the same preload). A file
@@ -83,22 +83,16 @@ import { seedAgentLibrary, seedRole, seedRule, seedRunbook } from './seeds';
  * connection to it, with no app (the migration chain test, server/migration-tests/chain.migration.ts,
  * does not use it: it applies the migrations itself, on purpose).
  *
- * The git seam: the `git` the projects module calls (modules/git/git.ts) is built with no options,
- * so it allows only the https transport (the projects schema admits only github.com addresses).
- * The harness replaces that one export with a Git built from the same createGit but pointed at a
- * local directory: url.<fixtures>.insteadOf rewrites https://github.com/ to it, and file is
- * allowed as a transport. The clone path, argument handling, environment and cleanup under test
- * are production's; only where github.com is, is not.
- *
  * The GitHub API seam: the token Test (modules/secrets/github.ts) and the REST client the git
  * tools use (modules/github/client.ts) are built against `githubApi`, a local server a test starts
  * as its fake GitHub, so the requests the hub sends and how it reads the answers are production's.
  * Without one they point at a closed port, so no test ever reaches GitHub.
  *
- * The worktree git seam: the `repoGit` the worktree tools run (modules/git/repoGit.ts) is built
- * from the same createRepoGit with github.com moved to `gitRemote`, a local git server a test
- * starts (http), or else to the fixture directory (file); everything else about it, the hardening
- * included, is production's. WORKTREES_ROOT is a scratch directory of the run (worktreeRoot).
+ * The git seam: the `repoGit` every hub git runs on (modules/git/repoGit.ts: a project's clone, the
+ * worktree tools, the conversion) is built from the same createRepoGit with github.com moved to
+ * `gitRemote`, a local git server a test starts (http), or else to the fixture directory (file),
+ * where fixtureRepo makes <owner>/<repo>.git; everything else about it, the hardening included, is
+ * production's. WORKTREES_ROOT is a scratch directory of the run (worktreeRoot).
  *
  * The secrets key: SECRETS_ENCRYPTION_KEY is set to TEST_SECRETS_KEY, made fresh for each file, so
  * the store seals and opens with a real key that no other run shares (startScratchDatabase sets it
@@ -136,6 +130,8 @@ export interface Harness {
   worktreeRoot: string;
   // a scratch directory outside PROJECTS_ROOT, for tests that need a path that is not a workspace
   outsideRoot: string;
+  // the directory standing in for github.com (fixtureRepo makes <owner>/<repo>.git there)
+  fixtureRoot: string;
   // makes a user row and returns its id
   newUser: () => Promise<number>;
   // a request as that user; a body is sent as JSON
@@ -149,8 +145,13 @@ export interface Harness {
   // Seeds for a test's world, each one insert: a test whose subject is not the write itself starts
   // from these, since the endpoint behind each costs a dozen queries (a project's also a git init).
   // They skip the endpoint's checks, so a seed must be a valid row.
-  // a ready project with an empty workspace directory (no git repository)
+  // a ready project with an empty workspace directory (no git repository), as a project made before
+  // the hub's layout has it (hubCheckout false)
   newProject: (userId: number, name: string) => Promise<number>;
+  // a ready project on the hub's layout with no GitHub repository, made the way the endpoint makes
+  // one (projects.ts saveProject): its hub repository with one commit on main, and its workspace
+  // the hub's checkout of it
+  newHubProject: (userId: number, name: string) => Promise<{ id: number; workspacePath: string }>;
   // an agent of the user with these tools, linked to these projects; rules, runbooks and roles
   // only when given (the ids of rows of the same user), so a test of how the library is read
   // starts from the library without writing it through the endpoints
@@ -371,6 +372,23 @@ const runGit = async (cwd: string, args: Array<string>): Promise<void> => {
   if (exitCode !== 0) throw new Error(`git ${args.join(' ')} failed: ${stderr}`);
 };
 
+// Commits `files` (path -> content) onto `branch` of a bare repository (a project's hub repository)
+// through a throwaway worktree, as work landing there would; for tests of what reads that branch.
+export const commitToBranch = async (
+  repoDir: string,
+  branch: string,
+  files: Record<string, string>,
+): Promise<void> => {
+  const work = await mkdtemp(join(tmpdir(), 'commit-'));
+  await rm(work, { recursive: true });
+  await runGit(repoDir, ['worktree', 'add', '--quiet', work, branch]);
+  try {
+    await commitFiles(work, files);
+  } finally {
+    await runGit(repoDir, ['worktree', 'remove', '--force', work]);
+  }
+};
+
 // Writes `files` (path -> content) into a repository and commits them on its current branch, as a
 // test author would; for tests of the hub's own reads of a repository.
 export const commitFiles = async (
@@ -496,15 +514,6 @@ const replaceSeams = async (options: HarnessOptions, fixtureRoot: string): Promi
         : { remoteBase: options.gitRemote, allowProtocol: 'http' },
     ),
   }));
-
-  const realGit = await import('../modules/git/git');
-  await mock.module('../modules/git/git', () => ({
-    ...realGit,
-    git: realGit.createGit({
-      allowProtocol: 'https:file',
-      extraConfig: [[`url.file://${fixtureRoot}/.insteadOf`, 'https://github.com/']],
-    }),
-  }));
 };
 
 // The run's scratch directory and the roots inside it (see the header).
@@ -592,7 +601,7 @@ export const startHarness = async (options: HarnessOptions = {}): Promise<Harnes
   };
 
   const fixtureRepo: Harness['fixtureRepo'] = async (owner, repo) => {
-    const directory = join(fixtureRoot, owner, repo);
+    const directory = join(fixtureRoot, owner, `${repo}.git`);
     await mkdir(directory, { recursive: true });
     await runGit(directory, ['init', '--quiet', '--initial-branch=main']);
     await writeFile(join(directory, 'README.md'), `# ${owner}/${repo}\n`);
@@ -618,6 +627,12 @@ export const startHarness = async (options: HarnessOptions = {}): Promise<Harnes
     await mkdir(workspacePath, { recursive: true });
     const project = await Project.create({ userId, name, githubUrl: null, workspacePath });
     return project.id;
+  };
+
+  const newHubProject: Harness['newHubProject'] = async (userId, name) => {
+    const { saveProject } = await import('../modules/projects/projects');
+    const project = await saveProject(userId, { name });
+    return { id: project.id, workspacePath: project.workspacePath ?? '' };
   };
 
   const newAgent: Harness['newAgent'] = async (
@@ -689,12 +704,14 @@ export const startHarness = async (options: HarnessOptions = {}): Promise<Harnes
     workspaceRoot,
     worktreeRoot,
     outsideRoot,
+    fixtureRoot,
     newUser,
     api,
     fixtureRepo,
     newAccount,
     newGitToken,
     newProject,
+    newHubProject,
     newAgent,
     newRole: seedRole,
     newRule: seedRule,

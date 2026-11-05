@@ -4,7 +4,7 @@ import { newUser } from '../seeds';
 import type { Step } from '../step';
 
 /*
- * Migration 75 (serviceAttachments, serviceDatabases, serviceEnvEntries, and the `service` secret
+ * Migration 76 (serviceAttachments, serviceDatabases, serviceEnvEntries, and the `service` secret
  * kind), over a user with a project, a project secret and a running instance from before it. High
  * tier (migration; these rows decide which database user a project's agents log in as, and which
  * databases a detach drops). Two existing checks are redefined (secrets' kind and scope,
@@ -509,11 +509,11 @@ const step: Step = {
   beforeDown: async (db) => {
     const live = await db.count(`SELECT count(*)::int AS "n" FROM "serviceAttachments"`);
     expect(live).toBeGreaterThan(0);
-    const refusal = await db.migrate('75-service-attachments', 'down').then(
+    const refusal = await db.migrate('76-service-attachments', 'down').then(
       () => null,
       (error: unknown) => (error instanceof Error ? error.message : String(error)),
     );
-    expect(refusal).toStartWith(`Cannot roll back migration 75: ${live} service attachment`);
+    expect(refusal).toStartWith(`Cannot roll back migration 76: ${live} service attachment`);
     const secrets = await db.rows(`DELETE FROM "serviceAttachments" RETURNING "secretId"`);
     // with the project secret seeded here, which migration 69's down counts
     await db.rows(`DELETE FROM "secrets" WHERE "id" = ANY($1)`, [
@@ -534,7 +534,7 @@ const step: Step = {
     const printed = warned ?? [];
     warned = null;
     expect(printed).toEqual([
-      "Migration 75 down: if this rollback commits, 1 change log line of kind 'service' is gone.",
+      "Migration 76 down: if this rollback commits, 1 change log line of kind 'service' is gone.",
     ]);
     expect(
       await db.rows(

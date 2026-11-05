@@ -4,7 +4,7 @@ import { serviceIsolations, ServiceInstanceViewSchema, ServiceVersionSchema } fr
 
 /*
  * Service attachments (docs/services.md, "Attachments, databases and credentials";
- * server/modules/services/attachments.ts, migration 75): a project's use of one service version.
+ * server/modules/services/attachments.ts, migration 76): a project's use of one service version.
  * Attaching makes the project's user and databases on the service and the environment variables its
  * sessions get. The user is named from the project's id (`hub_p<id>`); its password is generated,
  * sealed, and never part of any answer, push or log line: an entry that carries it shows no value.

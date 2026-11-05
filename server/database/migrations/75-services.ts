@@ -132,7 +132,7 @@ export const down = async (transaction: Transaction): Promise<void> => {
   );
   if (live > 0) {
     throw new Error(
-      `Cannot roll back migration 74: ${live} service ${live === 1 ? 'instance is' : 'instances are'} not stopped. ` +
+      `Cannot roll back migration 75: ${live} service ${live === 1 ? 'instance is' : 'instances are'} not stopped. ` +
         'Stop them with POST /api/v1/service-instances/:id/stop first, then roll back again, and only then deploy the older code.',
     );
   }
@@ -150,7 +150,7 @@ export const down = async (transaction: Transaction): Promise<void> => {
   // so the warning says what is left if it commits
   if (left.length > 0) {
     console.warn(
-      `Migration 74 down: if this rollback commits, the services daemon keeps any of these that exist, which no instance row names any more (the migration's header says how to recover or remove them):\n${left.map(({ line }) => `  ${line}`).join('\n')}`,
+      `Migration 75 down: if this rollback commits, the services daemon keeps any of these that exist, which no instance row names any more (the migration's header says how to recover or remove them):\n${left.map(({ line }) => `  ${line}`).join('\n')}`,
     );
   }
 };

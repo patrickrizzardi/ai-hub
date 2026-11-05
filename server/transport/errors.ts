@@ -40,14 +40,11 @@ const secretsStatus: Record<SecretsError['kind'], InternalHttpStatusCode> = {
 
 // A clone that failed is answered as a bad request: the address or the token's reach is what the
 // caller can change. The library has no 502 or 503 in its status set. A user with no GitHub token
-// saved is a conflict with their own state, which they fix in Settings › Secrets. A workspace that
-// could not be read is the project's state, which the caller can see and fix, so a bad request.
+// saved is a conflict with their own state, which they fix in Settings › Secrets.
 // A worktree's git (git/repoGit.ts) runs inside hub tools and an Inbox approval, never a route of
 // its own; should one reach a route, its refusal is a conflict with the repository's state.
 const gitStatus: Record<GitError['kind'], InternalHttpStatusCode> = {
-  cloneFailed: httpStatusCode.badRequest,
   noToken: httpStatusCode.conflict,
-  readFailed: httpStatusCode.badRequest,
   repoRefused: httpStatusCode.conflict,
   worktreeFailed: httpStatusCode.conflict,
   remoteFailed: httpStatusCode.conflict,

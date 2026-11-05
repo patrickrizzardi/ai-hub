@@ -55,22 +55,30 @@ const agentBody = (name: string, projectIds?: Array<number>) => ({
   ...(projectIds === undefined ? {} : { projectIds }),
 });
 
+// The hub repository a project's workspace is checked out of (worktrees/paths.ts repoPath).
+const repoOf = async (projectId: number): Promise<string> =>
+  (await import('../modules/worktrees/paths')).repoPath(projectId);
+
 describe('creating a project', () => {
-  // High tier (data integrity). Bug caught: an "empty" project that is not a git repository, or
-  // that already has a remote, hands an agent a workspace that cannot commit or pushes elsewhere;
-  // a description dropped on save (ignored on create, cleared by a rename that leaves it out, or
-  // not changed by an update that gives it), so agents read a wrong one in list_projects.
-  test('with no address makes a local-only git repository inside PROJECTS_ROOT, and keeps its description', async () => {
+  // High tier (data integrity). Bug caught: a project with no address whose hub repository has no
+  // default branch with a commit (a worktree then has nothing to start from) or has a remote (work
+  // pushed elsewhere), or whose workspace is not the hub's checkout of that branch, or a description
+  // dropped on save (ignored on create, cleared by a rename that leaves it out, or not changed by an
+  // update that gives it), so agents read a wrong one in list_projects.
+  test('with no address makes a hub repository with a first commit on main, the workspace its checkout, and keeps its description', async () => {
+    const { repoGit } = await import('../modules/git/repoGit');
     const user = await h.newUser();
     const created = await createProject(user, { name: 'Scratch', description: '  Try things  ' });
     expect(created.description).toBe('Try things');
 
     expect(created.githubUrl).toBeNull();
     expect(dirname(created.workspacePath)).toBe(h.workspaceRoot);
-    expect(await exists(join(created.workspacePath, '.git'))).toBe(true);
-    expect(await readFile(join(created.workspacePath, '.git', 'config'), 'utf8')).not.toContain(
-      '[remote',
-    );
+    const repoDir = await repoOf(created.id);
+    const main = await repoGit.tipOf(repoDir, 'refs/heads/main');
+    expect(main).toMatch(/^[0-9a-f]{40}$/);
+    expect(await repoGit.localDefault(repoDir)).toBe('main');
+    expect(await repoGit.checkoutTip(repoDir, created.workspacePath)).toBe(main);
+    expect(await readFile(join(repoDir, 'config'), 'utf8')).not.toContain('[remote');
     const read = await h.api(user, 'GET', `/api/v1/projects/${created.id}`);
     expect(read.json).toEqual(created);
 
@@ -115,10 +123,14 @@ describe('creating a project', () => {
     expect(await readFile(join(created.workspacePath, 'README.md'), 'utf8')).toContain(
       'acme/widget',
     );
-    const config = await readFile(join(created.workspacePath, '.git', 'config'), 'utf8');
+    const repoDir = await repoOf(created.id);
+    const stored = [
+      await readFile(join(repoDir, 'config'), 'utf8'),
+      await readFile(join(created.workspacePath, '.git'), 'utf8'),
+    ].join('\n');
     const header = Buffer.from(`x-access-token:${TEST_GITHUB_TOKEN}`).toString('base64');
     for (const secret of [TEST_GITHUB_TOKEN, header]) {
-      expect(config).not.toContain(secret);
+      expect(stored).not.toContain(secret);
       expect(JSON.stringify(created)).not.toContain(secret);
       expect(JSON.stringify(pushed)).not.toContain(secret);
     }
@@ -128,7 +140,7 @@ describe('creating a project', () => {
   // (failing later with git's text, or running on someone else's token) instead of refused at once
   // with where to add one, leaving a row behind; a clone handed another user's token, or this
   // user's with the line break it was pasted with (git's Authorization header then breaks), which
-  // the fixture github.com, serving over file://, would never notice, so the token git.clone is
+  // the fixture github.com, serving over file://, would never notice, so the token the fetch is
   // handed is checked itself; a clone on the stored token that never stamps its last use, so the
   // Secrets page shows a token in use as never used.
   test('needs the user’s own GitHub token, clones with it, and stamps its last use', async () => {
@@ -146,12 +158,12 @@ describe('creating a project', () => {
     const own = `ghp_own_${crypto.randomUUID().replaceAll('-', '')}`;
     const saved = await h.api(user, 'POST', '/api/v1/secrets', { kind: 'git', value: `${own}\n` });
     expect(saved.status).toBe(201);
-    const { git } = await import('../modules/git/git');
-    const realClone = git.clone;
+    const { repoGit } = await import('../modules/git/repoGit');
+    const realFetch = repoGit.fetch;
     const handed: Array<string> = [];
-    git.clone = async (url, directory, token) => {
+    repoGit.fetch = async (repoDir, slug, token) => {
       handed.push(token);
-      await realClone(url, directory, token);
+      await realFetch(repoDir, slug, token);
     };
     const client = h.connect(user);
     await client.opened;
@@ -162,7 +174,7 @@ describe('creating a project', () => {
       );
       expect(pushed.row.status).toBe('ready');
     } finally {
-      git.clone = realClone;
+      repoGit.fetch = realFetch;
       await client.close();
     }
     expect(handed).toEqual([own]);
@@ -180,12 +192,12 @@ describe('creating a project', () => {
     await h.newGitToken(user);
     const { default: Project } = await import('../database/models/Project');
     const { default: Secret } = await import('../database/models/Secret');
-    const { git } = await import('../modules/git/git');
-    const realClone = git.clone;
+    const { repoGit } = await import('../modules/git/repoGit');
+    const realFetch = repoGit.fetch;
     const handed: Array<string> = [];
-    git.clone = async (url, directory, token) => {
+    repoGit.fetch = async (repoDir, slug, token) => {
       handed.push(token);
-      await realClone(url, directory, token);
+      await realFetch(repoDir, slug, token);
     };
     // the row is written, then the token goes before the clone, which runs after the response
     const hook = 'test-delete-git-token';
@@ -209,15 +221,15 @@ describe('creating a project', () => {
       expect(await exists(created.workspacePath)).toBe(false);
     } finally {
       Project.removeHook('afterCreate', hook);
-      git.clone = realClone;
+      repoGit.fetch = realFetch;
       await client.close();
     }
     expect(handed).toEqual([]);
   });
 
-  // High tier (data integrity, secrets). Bug caught: a failed clone that leaves its directory
-  // behind, never tells the client (a row stuck on 'cloning'), or whose message carries git's
-  // output (which can echo credentials and paths).
+  // High tier (data integrity, secrets). Bug caught: a failed clone that leaves its directory or
+  // its hub repository behind, never tells the client (a row stuck on 'cloning'), or whose message
+  // carries git's output (which can echo credentials and paths).
   test('a clone that fails is pushed as failed with fixed text and leaves no directory', async () => {
     const user = await h.newUser();
     await h.newGitToken(user);
@@ -248,6 +260,7 @@ describe('creating a project', () => {
       expect(text).not.toContain(h.workspaceRoot);
     }
     expect(await readdir(h.workspaceRoot)).toEqual(before);
+    expect(await exists(await repoOf(res.json.id))).toBe(false);
   });
 });
 
@@ -317,19 +330,23 @@ describe('clones that end without a finished row', () => {
   // resurrects the row (or reports it) and leaves the directory it made on disk for good.
   test('a clone that finishes after its project was deleted leaves no row and no directory', async () => {
     await h.fixtureRepo('acme', 'late');
-    const { git } = await import('../modules/git/git');
+    const { repoGit } = await import('../modules/git/repoGit');
     const { default: Project } = await import('../database/models/Project');
-    const realClone = git.clone;
+    const realFetch = repoGit.fetch;
+    const realAdd = repoGit.addDetached;
     let release: () => void = () => undefined;
     const held = new Promise<void>((resolve) => {
       release = resolve;
     });
     // the clone starts only once the project is deleted, which is the order a late clone ends in
     const clone: { made: boolean | null } = { made: null };
-    git.clone = async (url, directory, token) => {
+    repoGit.fetch = async (repoDir, slug, token) => {
       await held;
-      await realClone(url, directory, token);
-      clone.made = await exists(directory);
+      await realFetch(repoDir, slug, token);
+    };
+    repoGit.addDetached = async (repoDir, path, sha) => {
+      await realAdd(repoDir, path, sha);
+      clone.made = await exists(path);
     };
     try {
       const user = await h.newUser();
@@ -353,7 +370,8 @@ describe('clones that end without a finished row', () => {
       expect(await exists(created.workspacePath)).toBe(false);
       expect(await Project.findByPk(created.id)).toBeNull();
     } finally {
-      git.clone = realClone;
+      repoGit.fetch = realFetch;
+      repoGit.addDetached = realAdd;
     }
   });
 });
@@ -448,8 +466,10 @@ describe('launching in a project', () => {
       .json.id as number;
     const agentB = (await h.api(userB, 'POST', '/api/v1/agents', agentBody('B'))).json.id as number;
 
+    // the hub's checkout of the project's repository, the repository mounted beside it
     expect(await resolveLaunchProject(userA, agentA, attached.id)).toEqual({
       cwd: attached.workspacePath,
+      gitDir: await repoOf(attached.id),
     });
 
     const refusal = async (attempt: Promise<unknown>): Promise<string> => {
@@ -487,7 +507,8 @@ describe('launching in a project', () => {
 
 describe('the scratch folders of sessions with no project', () => {
   // High tier (destructive, and the sandbox's boundary). Bug caught: a start-up sweep that leaves
-  // a folder a killed hub left behind, or touches a project workspace beside the scratch root; the
+  // a folder a killed hub left behind, deletes a folder the conversion moved aside (the only copy of
+  // what it holds until its rerun), or touches a project workspace beside the scratch root; the
   // scratch root taken for a workspace, so a project row naming it launches in every session's
   // folder at once or deletes them all; the sandbox started in a path under the scratch root that is
   // not one session's own folder (the root itself, a name that is no session id, a folder inside
@@ -500,10 +521,17 @@ describe('the scratch folders of sessions with no project', () => {
     const left = scratchPath(crypto.randomUUID());
     await mkdir(left, { recursive: true });
     await writeFile(join(left, 'half-done.txt'), 'a run the restart cut off');
+    // a workspace a conversion moved aside, which its rerun or the owner removes
+    const aside = join(dirname(left), `.converted-1-${crypto.randomUUID()}`);
+    await mkdir(aside);
 
     await sweepScratch();
     const root = dirname(left);
-    expect([await exists(root), await exists(project.workspacePath)]).toEqual([false, true]);
+    expect([await exists(left), await exists(aside), await exists(project.workspacePath)]).toEqual([
+      false,
+      true,
+      true,
+    ]);
 
     expect(isWorkspacePath(root)).toBe(false);
     const spawnIn = (cwd: string) => () =>

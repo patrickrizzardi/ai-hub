@@ -4,8 +4,11 @@ import { mkdirSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { Writable } from 'node:stream';
 import type { SpawnOptions, SpawnedProcess } from '@anthropic-ai/claude-agent-sdk';
+import { baseEnv, configEnv, run } from '../git/git';
+import type { GitResult } from '../git/git';
+import { HARDENED } from '../git/repoGitRun';
 import { isScratchPath, isWorkspacePath } from '../projects/workspace';
-import { dropScratch, newScratch, sandboxArgs } from '../sandbox/bwrap';
+import { dropScratch, newScratch, sandboxArgs, systemArgs } from '../sandbox/bwrap';
 import { checkServiceRoutes, openEgress } from '../sandbox/egress';
 import type { Egress, ServiceRoute } from '../sandbox/egress';
 import { isRepoPath, isWorktreePath } from '../worktrees/paths';
@@ -21,16 +24,20 @@ import type { Redactor } from '../secrets/redact';
  * settings. Handed to the SDK as its spawnClaudeCodeProcess hook (execute.ts).
  *
  * Inside, the agent sees:
- *  - its project directory, at the same path as outside, and nothing else under the workspaces
- *    root: read-write, or read-only for a launch that asks for it (a consultant's, modeHook.ts),
- *    so a write into the project then fails in the kernel whatever tool attempts it. A session with
- *    no project runs in its scratch folder (projects/workspace.ts) the same way: that folder alone,
- *    no project and no other session's folder. A session with a git worktree (worktrees/) runs in
- *    that worktree instead, read-write, with the hub's repository it is checked out of
- *    (gitDir, WORKTREES_ROOT/.repos/<project>.git) read-only beside it: git status, diff and log
- *    work inside, and nothing the agent does can write a commit, a branch, a hook or a config of
- *    that repository (the hub's git tools do those). No project workspace and no other worktree
- *    is there;
+ *  - its project's shared folder, at the same path as outside, and nothing else under the
+ *    workspaces root, always read-only: a launch there that does not ask for read-only is refused
+ *    (sessions/runOptions.ts asks for it), so a write into the shared folder fails in the kernel
+ *    whatever tool attempts it, Bash and its git included, and writing anything in a project takes
+ *    a worktree. Once the folder is the hub's checkout of the project's hub repository
+ *    (worktrees/shared.ts), that repository (gitDir, WORKTREES_ROOT/.repos/<project>.git) is
+ *    mounted read-only beside it, so git log, status and diff work there and write nothing. A
+ *    session with no project runs in its scratch folder (projects/workspace.ts): that folder alone,
+ *    read-write unless the launch asks otherwise (a consultant's, modeHook.ts), no project and no
+ *    other session's folder. A session with a git worktree (worktrees/) runs in that worktree
+ *    instead, read-write, with the hub's repository it is checked out of (gitDir) read-only beside
+ *    it: git status, diff and log work inside, and nothing the agent does can write a commit, a
+ *    branch, a hook or a config of that repository (the hub's git tools do those). No project
+ *    workspace and no other worktree is there;
  *  - /usr (with the /bin, /lib, /lib64, /sbin links) and /etc read-only: the toolchain (bun, git,
  *    the shells) and TLS certificates;
  *  - the CLI binary itself, read-only, at its own path; the rest of the hub's tree is absent;
@@ -67,7 +74,8 @@ import type { Redactor } from '../secrets/redact';
  * ~/.claude/settings.json); that one directory is bound in at its own path.
  *
  * Fails closed: a cwd that is neither a workspace, a session's scratch folder nor a worktree, a
- * worktree without its repository, a repository that is not a project's under WORKTREES_ROOT, or a
+ * workspace that is not asked for read-only, a worktree without its repository, a repository beside
+ * a scratch folder, a repository that is not a project's under WORKTREES_ROOT, or a
  * CLAUDE_CONFIG_DIR that is not the SDK's resume directory, throws before anything starts, and if bwrap cannot build the sandbox it exits before
  * the CLI runs, which the SDK reports as a failed start. Nothing here ever starts the CLI without
  * bwrap.
@@ -115,9 +123,10 @@ const egressIn = (scratch: string, services: ReadonlyArray<ServiceRoute>): Egres
 
 /*
  * The spawn hook for one launch. cwd is the launch's project directory (resolveLaunchProject in
- * modules/projects/launch.ts), or a no-project session's scratch folder; it must be one of the two,
- * so the hub's own tree can never be the writable directory; or a session's worktree, with gitDir
- * the repository it is checked out of. readOnly mounts it read-only. token is
+ * modules/projects/launch.ts), mounted read-only, or a no-project session's scratch folder; it must be
+ * one of the two, so the hub's own tree can never be the writable directory; or a session's
+ * worktree, with gitDir the repository it is checked out of (a shared folder may have one too).
+ * readOnly mounts it read-only. token is
  * the Claude account's OAuth token, written to descriptor 3. redactor scrubs the user's secret
  * values from the process's stderr before any of it is kept for the log (secrets/redact.ts); none
  * scrubs nothing. services are the ones the agent may reach for this launch, each on its own
@@ -127,10 +136,35 @@ export interface Confinement {
   readOnly: boolean;
   token: string;
   redactor?: Redactor;
-  // a worktree cwd's repository (worktrees/paths.ts repoPath); required with one, refused without
+  // the repository a worktree cwd (required) or a shared-folder cwd (when it is the hub's checkout)
+  // is checked out of (worktrees/paths.ts repoPath); refused beside a scratch folder
   gitDir?: string;
   services?: ReadonlyArray<ServiceRoute>;
 }
+
+// Refuses a launch whose folder is not a place an agent may run, as the header says.
+const checkPlace = (cwd: string, readOnly: boolean, gitDir: string | undefined): void => {
+  const worktree = isWorktreePath(cwd);
+  const workspace = isWorkspacePath(cwd);
+  if (!workspace && !isScratchPath(cwd) && !worktree) {
+    throw new Error(
+      'An agent can only run in a project workspace, its scratch folder or its worktree',
+    );
+  }
+  if (workspace && !readOnly) {
+    throw new Error("A project's shared folder is only ever mounted read-only");
+  }
+  const repoAllowed = worktree || workspace;
+  if (
+    (worktree && gitDir === undefined) ||
+    (!repoAllowed && gitDir !== undefined) ||
+    (gitDir !== undefined && !isRepoPath(gitDir))
+  ) {
+    throw new Error(
+      "A worktree runs with its project's repository beside it, a shared folder may, and nothing else does",
+    );
+  }
+};
 
 export const confinedSpawn =
   (
@@ -138,17 +172,7 @@ export const confinedSpawn =
     { readOnly, token, redactor = NO_REDACTION, gitDir, services = [] }: Confinement,
   ): ((options: SpawnOptions) => SpawnedProcess) =>
   ({ command, args, env, signal }) => {
-    const worktree = isWorktreePath(cwd);
-    if (!isWorkspacePath(cwd) && !isScratchPath(cwd) && !worktree) {
-      throw new Error(
-        'An agent can only run in a project workspace, its scratch folder or its worktree',
-      );
-    }
-    if (worktree !== (gitDir !== undefined) || (gitDir !== undefined && !isRepoPath(gitDir))) {
-      throw new Error(
-        "A worktree runs with its project's repository beside it, and nothing else does",
-      );
-    }
+    checkPlace(cwd, readOnly, gitDir);
     const home = env['HOME'];
     if (home === undefined || !isAbsolute(home)) {
       throw new Error('An agent needs an absolute HOME');
@@ -172,7 +196,7 @@ export const confinedSpawn =
     const binds = [
       ...(configDir === undefined ? [] : [{ path: configDir, readOnly: false }]),
       { path: command, readOnly: true },
-      // a worktree's repository, read-only beside it
+      // the repository a worktree or the shared folder is checked out of, read-only beside it
       ...(gitDir === undefined ? [] : [{ path: gitDir, readOnly: true }]),
     ];
     const child = spawn(
@@ -210,3 +234,67 @@ export const confinedSpawn =
     });
     return child;
   };
+
+// What a confined git may take: no more than this, then it is stopped.
+const CONFINED_GIT_TIMEOUT_MS = 5 * 60_000;
+const CONFINED_GIT_CAP = 16 * 1024 * 1024;
+
+/*
+ * One git run on a repository the hub does not trust (a workspace folder an agent wrote, read by
+ * the conversion, projects/convert.ts), inside bubblewrap with no network at all: the system
+ * folders read-only, `readable` read-only and `writable` read-write at their own paths, a fresh
+ * /tmp as HOME, and nothing else, so whatever that repository's config, hooks or files make git do
+ * reaches only those paths. It runs with no system or global config, with every setting the hub's
+ * own git runs with (repoGitRun.ts HARDENED: hooks, fsmonitor, ssh, filters' helpers, pagers and
+ * editors off) at command-line rank, and with the file transport alone, for a push into a
+ * repository the hub made. The answer is git.ts run's: exit code, stdout up to 16 MiB, stderr.
+ */
+export const confinedGit = async ({
+  args,
+  cwd,
+  readable,
+  writable = [],
+}: {
+  args: Array<string>;
+  cwd: string;
+  readable: Array<string>;
+  writable?: Array<string>;
+}): Promise<GitResult> => {
+  const scratch = newScratch('git-');
+  try {
+    const prefix = [
+      'bwrap',
+      ...systemArgs(),
+      '--bind',
+      join(scratch, 'tmp'),
+      '/tmp',
+      ...readable.flatMap((path) => ['--ro-bind', path, path]),
+      ...writable.flatMap((path) => ['--bind', path, path]),
+      '--remount-ro',
+      '/',
+      '--chdir',
+      cwd,
+      '--',
+    ];
+    return await run({
+      args,
+      prefix,
+      cwd: scratch,
+      env: {
+        ...baseEnv({ allowProtocol: 'file' }),
+        HOME: '/tmp',
+        GIT_OPTIONAL_LOCKS: '0',
+        ...configEnv([
+          ...HARDENED,
+          ['protocol.allow', 'never'],
+          ['protocol.file.allow', 'always'],
+          ['safe.directory', '*'],
+        ]),
+      },
+      timeoutMs: CONFINED_GIT_TIMEOUT_MS,
+      stdoutCap: CONFINED_GIT_CAP,
+    });
+  } finally {
+    dropScratch(scratch);
+  }
+};

@@ -7,7 +7,7 @@ import type {
 
 /*
  * A project's attachment to one service version, its databases and its environment variables
- * (migration 75, modules/services/attachments.ts). Only the services module writes these. dbUser is
+ * (migration 76, modules/services/attachments.ts). Only the services module writes these. dbUser is
  * `hub_p<projectId>` (the database checks it); secretId is the sealed password, kind `service`,
  * which never leaves the server.
  */
@@ -26,7 +26,7 @@ export interface ServiceAttachmentAttributes {
   lastUsedAt: Date | null;
   // why its last provisioning failed, scrubbed; null once one succeeds
   failure: string | null;
-  // which kind of failure, set with it (migration 75)
+  // which kind of failure, set with it (migration 76)
   failureKind: AttachmentFailureKind | null;
   createdAt: Date;
   updatedAt: Date;

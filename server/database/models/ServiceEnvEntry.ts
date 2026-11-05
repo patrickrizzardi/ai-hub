@@ -2,7 +2,7 @@ import { DataTypes, Model } from 'sequelize';
 import { sequelize } from '.';
 import type { EnvValueKind } from '../../../shared/validation/ServiceAttachment';
 
-// One environment variable a service attachment owns (migration 75, ServiceAttachment.ts).
+// One environment variable a service attachment owns (migration 76, ServiceAttachment.ts).
 export interface ServiceEnvEntryAttributes {
   id: number;
   attachmentId: number;

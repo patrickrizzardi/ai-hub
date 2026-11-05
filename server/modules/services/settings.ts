@@ -27,7 +27,7 @@ import { IMAGE_TAG, registry as catalog } from './registry';
 import type { Registry } from './registry';
 
 /*
- * The owner's service settings (migration 74), read the way the hub's own settings are
+ * The owner's service settings (migration 75), read the way the hub's own settings are
  * (modules/settings/hubSettings.ts): a stored value wins, a stored null or a missing row falls
  * through to the default, and the idle timeout has the environment between the two. Everything
  * that needs one asks here on each use; the rows are small and read rarely (a start, a page load),
@@ -86,7 +86,7 @@ const idleFromEnvironment = (): number | null => {
 const hubRow = async (): Promise<ServicesSettings> => {
   const row = await ServicesSettings.findByPk(1);
   if (row === null) {
-    // migration 74 inserts it, and an applied migration never runs again, so the row is put back by
+    // migration 75 inserts it, and an applied migration never runs again, so the row is put back by
     // hand
     throw new Error(
       'The servicesSettings row is missing; restore it with INSERT INTO "servicesSettings" (id) VALUES (1)',
