@@ -343,6 +343,8 @@ const EditDialog = ({
             setDropped(result.dropped);
           }
         },
+        // a refusal asks again before the next drop, since what the hub knows may have changed
+        onError: () => setConfirmDrop(false),
       },
     );
   };
@@ -371,7 +373,7 @@ const EditDialog = ({
             onRemove={() => detach.mutate(attachment.id, { onSuccess: onClose })}
           />
           <Button variant="ghost" disabled={busy} onClick={onClose}>
-            {dropped === null ? 'Cancel' : 'Close'}
+            {dropped === null ? 'Cancel' : 'Done'}
           </Button>
           {confirmDrop ? (
             <Button variant="danger-solid" aria-disabled={busy} onClick={save}>
