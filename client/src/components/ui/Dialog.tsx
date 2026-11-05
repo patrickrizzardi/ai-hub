@@ -34,6 +34,11 @@ interface DialogProps {
    * A confirm leaves this off and opens on its safe default.
    */
   readonly focusFirstField?: boolean;
+  /**
+   * The control to open on, found in the dialog's body (the variable a row was clicked for); when
+   * it finds none, `focusFirstField` or the default applies.
+   */
+  readonly focusOn?: (body: HTMLElement) => HTMLElement | null;
 }
 
 // the controls a form's first field can be
@@ -75,6 +80,7 @@ export const Dialog = ({
   actions,
   busy = false,
   focusFirstField = false,
+  focusOn,
 }: DialogProps): ReactElement => {
   const large = size === 'large';
   // A dialog opened by state has no Radix trigger to hand focus back to, so what held focus when
@@ -103,10 +109,14 @@ export const Dialog = ({
             // the page body holds focus when the opener was removed as the dialog opened
             opener.current =
               active instanceof HTMLElement && active !== document.body ? active : null;
-            const field = focusFirstField ? body.current?.querySelector<HTMLElement>(FIELD) : null;
+            const root = body.current;
+            const asked = root === null || focusOn === undefined ? null : focusOn(root);
+            const field =
+              asked ?? (focusFirstField ? root?.querySelector<HTMLElement>(FIELD) : null);
             if (field !== null && field !== undefined) {
               event.preventDefault();
               field.focus();
+              field.scrollIntoView({ block: 'nearest' });
             }
           }}
           onCloseAutoFocus={(event) => {
