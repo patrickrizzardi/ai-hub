@@ -20,7 +20,7 @@ import type { Registry } from './registry';
 import { allowedVersionsOf, refuseStart } from './settings';
 import { ServiceStartError } from './startError';
 import { isSettled } from './state';
-import type { InstanceEvent } from './state';
+import type { InstanceEvent, TransitionFields } from './state';
 
 /*
  * One start of an instance, under its lock (instances.ts holds the lock, shares a start between
@@ -69,11 +69,7 @@ export interface StartDeps {
   // read at each start, so a hook registered later runs on the next one
   hooks: ReadonlyArray<StartHook>;
   rowOf: (id: number) => Promise<ServiceInstance>;
-  transition: (
-    row: ServiceInstance,
-    event: InstanceEvent,
-    fields?: { failure?: string; startedAt?: Date | null },
-  ) => Promise<void>;
+  transition: (row: ServiceInstance, event: InstanceEvent, fields?: TransitionFields) => Promise<void>;
   viewOf: (row: ServiceInstance) => ServiceInstanceView;
   startIdle: (id: number) => Promise<void>;
 }
@@ -142,13 +138,15 @@ export const createStart = (
     );
   };
 
-  // Marks a start that came up running, with the start time of the container its hooks ran on.
+  // Marks a start that came up running, with the start time of the container its hooks ran on; a
+  // wiped instance's data is in use again from here (its volume was made fresh by this start).
   const finishStart = async (
     row: ServiceInstance,
     container: ContainerState,
   ): Promise<ServiceInstanceView> => {
     await transition(row, 'healthy', {
       startedAt: container.startedAt === null ? new Date() : new Date(container.startedAt),
+      wipedAt: null,
     });
     await deps.startIdle(row.id);
     return viewOf(row);

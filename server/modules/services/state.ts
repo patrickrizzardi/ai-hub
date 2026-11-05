@@ -37,6 +37,14 @@ export type InstanceEvent =
   | 'lost'
   | 'unreachable';
 
+// What a transition stores beside the state: the failure's lines, the container's start time, and
+// when the data was wiped (null once a start makes it in use again).
+export interface TransitionFields {
+  failure?: string;
+  startedAt?: Date | null;
+  wipedAt?: Date | null;
+}
+
 const table: Record<InstanceEvent, Partial<Record<ServiceState, ServiceState>>> = {
   start: { stopped: 'starting', failed: 'starting' },
   restarted: { running: 'starting' },

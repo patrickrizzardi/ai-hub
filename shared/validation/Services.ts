@@ -170,6 +170,9 @@ export const ServiceInstanceViewSchema = v.object({
   createdAt: v.string(),
   updatedAt: v.string(),
   startedAt: v.nullable(v.string()),
+  // when the owner last wiped its data; null when it never was, or once it has started again over
+  // its fresh, empty volume. The server always sends it
+  wipedAt: v.optional(v.nullable(v.string())),
 });
 
 export type ServiceInstanceView = v.InferOutput<typeof ServiceInstanceViewSchema>;

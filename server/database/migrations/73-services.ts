@@ -19,7 +19,9 @@ import { sequelize } from '../models';
  *    user's). What the database refuses by itself: a second instance of one service and version
  *    for one project, or for none (a shared instance); two instances on one published port, or a
  *    port outside 1024-65535; a state outside the five; a failed instance with no failure lines, or
- *    lines on any other state; a version outside the tag alphabet. containerKey names the
+ *    lines on any other state; a version outside the tag alphabet. wipedAt is when the owner last
+ *    wiped the instance's data, cleared by its next start, which makes a fresh volume; null when its
+ *    data was never wiped or has been in use since. containerKey names the
  *    instance's container and volume in the daemon, so a container left from an earlier database
  *    is never taken for a new row's. Deleting the project deletes its instance rows (the daemon's
  *    container and volume are not the database's; see .claude/plans/parked.md, "Deleting a project
@@ -104,6 +106,7 @@ export const up = async (transaction: Transaction): Promise<void> => {
        "createdAt" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
        "updatedAt" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
        "startedAt" TIMESTAMP WITH TIME ZONE,
+       "wipedAt" TIMESTAMP WITH TIME ZONE,
        CONSTRAINT "serviceInstances_state_check"
          CHECK ("state" IN ('stopped', 'starting', 'running', 'stopping', 'failed')),
        CONSTRAINT "serviceInstances_failure_check"

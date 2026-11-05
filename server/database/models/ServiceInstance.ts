@@ -19,6 +19,8 @@ export interface ServiceInstanceAttributes {
   createdAt: Date;
   updatedAt: Date;
   startedAt: Date | null;
+  // when the owner last wiped its data; null again once it has started over a fresh volume
+  wipedAt: Date | null;
 }
 
 export type ServiceInstanceCreationAttributes = Pick<
@@ -41,6 +43,7 @@ export default class ServiceInstance
   declare readonly createdAt: Date;
   declare readonly updatedAt: Date;
   declare readonly startedAt: Date | null;
+  declare readonly wipedAt: Date | null;
 }
 
 ServiceInstance.init(
@@ -56,6 +59,7 @@ ServiceInstance.init(
     createdAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
     updatedAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
     startedAt: { type: DataTypes.DATE, allowNull: true },
+    wipedAt: { type: DataTypes.DATE, allowNull: true },
   },
   {
     modelName: 'ServiceInstance', // Explicit modelName prevents minification issues in bundled code

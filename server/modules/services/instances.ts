@@ -17,7 +17,7 @@ import { idleMinutes, refuseStart } from './settings';
 import { createStart } from './start';
 import type { StartHook } from './start';
 import { isSettled, nextState } from './state';
-import type { InstanceEvent } from './state';
+import type { InstanceEvent, TransitionFields } from './state';
 
 /*
  * Service instances (docs/services.md, "Instances, leases and the one door"): one container each in
@@ -245,6 +245,7 @@ export const createInstances = (options: InstancesOptions): Instances => {
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
       startedAt: row.startedAt?.toISOString() ?? null,
+      wipedAt: row.wipedAt?.toISOString() ?? null,
     };
   };
 
@@ -283,13 +284,14 @@ export const createInstances = (options: InstancesOptions): Instances => {
   const transition = async (
     row: ServiceInstance,
     event: InstanceEvent,
-    fields: { failure?: string; startedAt?: Date | null } = {},
+    fields: TransitionFields = {},
   ): Promise<void> => {
     const state = nextState(row.state, event);
     await row.update({
       state,
       failure: state === 'failed' ? (fields.failure ?? row.failure ?? 'The start failed') : null,
       ...(fields.startedAt === undefined ? {} : { startedAt: fields.startedAt }),
+      ...(fields.wipedAt === undefined ? {} : { wipedAt: fields.wipedAt }),
       updatedAt: new Date(),
     });
     publish(row);
@@ -322,7 +324,14 @@ export const createInstances = (options: InstancesOptions): Instances => {
     } else {
       await daemon.stopContainer(containerName(row), stopTimeoutSeconds);
     }
-    if (row.state !== 'stopped') await transition(row, 'stopped', { startedAt: null });
+    // a removal is a wipe: the data is gone, and the row says so until the next start
+    const wiped = remove ? { wipedAt: new Date() } : {};
+    if (row.state !== 'stopped') {
+      await transition(row, 'stopped', { startedAt: null, ...wiped });
+    } else if (remove) {
+      await row.update({ ...wiped, updatedAt: new Date() });
+      publish(row);
+    }
     return viewOf(row);
   };
 

@@ -4,7 +4,7 @@ import { DaemonError } from './daemon';
 import type { Daemon } from './daemon';
 import type { Clock } from './keeper';
 import { isSettled } from './state';
-import type { InstanceEvent } from './state';
+import type { InstanceEvent, TransitionFields } from './state';
 
 /*
  * The hub's start (docs/services.md "Instances, leases and the one door"): the rows meet the
@@ -37,11 +37,7 @@ export interface ReconcileDeps {
   // aborts when the module closes, which ends the retries and the reconcile with them
   closing: AbortSignal;
   withLock: <T>(id: number, work: () => Promise<T>) => Promise<T>;
-  transition: (
-    row: ServiceInstance,
-    event: InstanceEvent,
-    fields?: { failure?: string; startedAt?: Date | null },
-  ) => Promise<void>;
+  transition: (row: ServiceInstance, event: InstanceEvent, fields?: TransitionFields) => Promise<void>;
   startIdle: (id: number) => Promise<void>;
   // the one door, for a row whose container must be waited for or set up again
   start: (id: number) => Promise<unknown>;
