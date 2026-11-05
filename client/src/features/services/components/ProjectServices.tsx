@@ -103,7 +103,7 @@ const AttachmentRow = ({
             <Badge
               tone={attachment.scope === 'session' ? 'strong' : 'outline'}
               size="sm"
-              className="sm:hidden"
+              className={cx('sm:hidden', attachment.scope === 'project' && 'text-dim!')}
             >
               {attachment.scope === 'session' ? 'Per session' : 'For the project'}
             </Badge>
@@ -115,7 +115,11 @@ const AttachmentRow = ({
         </span>
         <DatabasesCell attachment={attachment} projectName={projectName} />
         <span className="max-sm:hidden">
-          <Badge tone={attachment.scope === 'session' ? 'strong' : 'outline'} size="sm">
+          <Badge
+            tone={attachment.scope === 'session' ? 'strong' : 'outline'}
+            size="sm"
+            className={cx(attachment.scope === 'project' && 'text-dim!')}
+          >
             {attachment.scope === 'session' ? 'Per session' : 'For the project'}
           </Badge>
         </span>

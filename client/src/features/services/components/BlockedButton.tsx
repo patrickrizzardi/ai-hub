@@ -22,7 +22,7 @@ export const BlockedButton = ({
   readonly className?: string;
   readonly children: ReactNode;
 }): ReactElement => (
-  <Tooltip content={reason}>
+  <Tooltip content={reason} align="start">
     <span
       role="button"
       tabIndex={0}

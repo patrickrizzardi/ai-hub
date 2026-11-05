@@ -123,6 +123,24 @@ export const useFromService = (projectId: number | null): FromService => {
   };
 };
 
+/** The line under what a session reads: when it is looked up, what the suffix and the seal mean. */
+const readsHint = (from: FromService): string => {
+  const suffix = from.attachment?.scope === 'session' && takesDatabase(from.carries);
+  const sealed = from.carries === 'url' || from.carries === 'password';
+  const first = 'Looked up each time a session starts.';
+  const closing = 'No expiry: the service owns the value.';
+  if (suffix && sealed) {
+    return `${first} The database name ends with the session, because the attachment is per session; the password inside it stays sealed and masked. ${closing}`;
+  }
+  if (suffix) {
+    return `${first} The database name ends with the session, because the attachment is per session. ${closing}`;
+  }
+  if (sealed) {
+    return `${first} The password${from.carries === 'url' ? ' inside it' : ''} stays sealed and masked. ${closing}`;
+  }
+  return `${first} ${closing}`;
+};
+
 /** What a session reads for the chosen value: the text, or the sealed password's row. */
 const Reads = ({ from }: { readonly from: FromService }): ReactElement => (
   <Field label="In a session it reads">
@@ -147,16 +165,7 @@ const Reads = ({ from }: { readonly from: FromService }): ReactElement => (
             (from.preview ?? '')
           )}
         </output>
-        <Hint>
-          Looked up each time a session starts.
-          {from.attachment?.scope === 'session' && takesDatabase(from.carries)
-            ? ' The database name ends with the session, because the attachment is per session;'
-            : ''}
-          {from.carries === 'url' || from.carries === 'password'
-            ? ' the password inside it stays sealed and masked.'
-            : ''}{' '}
-          No expiry: the service owns the value.
-        </Hint>
+        <Hint>{readsHint(from)}</Hint>
       </>
     )}
   </Field>

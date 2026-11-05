@@ -196,10 +196,15 @@ export const AddSecretDialog = ({
                 }
               />
               {envProblem === null ? (
-                <Hint>
-                  {envEdited === null ? 'Made from the name. ' : ''}Capital letters, digits and
-                  underscores{envName === '' ? '.' : `; free in ${where}.`}
-                </Hint>
+                <span className="flex items-start gap-1.5 text-small leading-[1.4] text-dim">
+                  {envName === '' ? null : (
+                    <Icon name="check" size={12} className="mt-[3px] flex-none text-ok" />
+                  )}
+                  <span>
+                    {envEdited === null ? 'Made from the name. ' : ''}Capital letters, digits and
+                    underscores{envName === '' ? '.' : `; free in ${where}.`}
+                  </span>
+                </span>
               ) : null}
             </>
           )}
