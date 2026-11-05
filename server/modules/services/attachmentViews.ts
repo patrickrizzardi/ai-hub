@@ -140,6 +140,7 @@ export const viewsOf = async (
         name: titles.get(id) ?? 'A session',
       })),
       failure: attachment.failure,
+      failureKind: attachment.failureKind,
       lastUsedAt: attachment.lastUsedAt?.toISOString() ?? null,
       createdAt: attachment.createdAt.toISOString(),
       updatedAt: attachment.updatedAt.toISOString(),

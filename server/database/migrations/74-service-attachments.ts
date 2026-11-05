@@ -22,7 +22,8 @@ import { sequelize } from '../models';
  *    user and project (a composite key over the secret's id, user, project and kind, the
  *    attachment's secretKind held to 'service'), which the database will not let go while the
  *    attachment stands. failure is why its last provisioning failed (its password would not open,
- *    the service refused its user), scrubbed, or null. Deleting the project deletes its attachments
+ *    the service refused its user), scrubbed, or null, and failureKind which of the two
+ *    (`password`, which trying again cannot cure, or `provision`): set together or not at all. Deleting the project deletes its attachments
  *    (the hub deprovisions them first, modules/projects/projects.ts deleteProject); an instance
  *    cannot be deleted while an attachment uses it, nor its password. Those two keys are checked at
  *    commit, since a project's delete cascades to the instance, the secret and the attachment as
@@ -122,9 +123,13 @@ export const up = async (transaction: Transaction): Promise<void> => {
        "secretKind" TEXT NOT NULL DEFAULT 'service',
        "lastUsedAt" TIMESTAMP WITH TIME ZONE,
        "failure" TEXT,
+       "failureKind" TEXT,
        "createdAt" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
        "updatedAt" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
        CONSTRAINT "serviceAttachments_scope_check" CHECK ("scope" IN ('project', 'session')),
+       CONSTRAINT "serviceAttachments_failureKind_check"
+         CHECK (("failure" IS NULL) = ("failureKind" IS NULL)
+           AND ("failureKind" IS NULL OR "failureKind" IN ('password', 'provision'))),
        CONSTRAINT "serviceAttachments_dbUser_check" CHECK ("dbUser" = 'hub_p' || "projectId"),
        CONSTRAINT "serviceAttachments_instanceProject_check"
          CHECK ("instanceProjectId" IN (0, "projectId")),

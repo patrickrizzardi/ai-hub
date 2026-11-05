@@ -365,6 +365,24 @@ const step: Step = {
         'serviceAttachments_secret_fkey',
         'serviceAttachments_version_check',
       ]);
+      // a failure stored without its kind, a kind with no failure, or a kind outside the two (the
+      // client could not tell a password that will never open from a provision the next launch
+      // tries again)
+      const setFailure = async (sets: string): Promise<string | null> =>
+        q.refusal(`UPDATE "serviceAttachments" SET ${sets} WHERE "id" = $1`, [first]);
+      expect([
+        await setFailure(`"failure" = 'refused'`),
+        await setFailure(`"failureKind" = 'provision'`),
+        await setFailure(`"failure" = 'refused', "failureKind" = 'other'`),
+        await setFailure(`"failure" = 'refused', "failureKind" = 'password'`),
+        await setFailure(`"failure" = NULL, "failureKind" = NULL`),
+      ]).toEqual([
+        'serviceAttachments_failureKind_check',
+        'serviceAttachments_failureKind_check',
+        'serviceAttachments_failureKind_check',
+        null,
+        null,
+      ]);
       const sharedOne = await lastAttachment(q);
       expect(
         await attach(q, {

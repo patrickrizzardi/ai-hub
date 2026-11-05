@@ -29,13 +29,17 @@ import { serviceIsolations, ServiceInstanceViewSchema, ServiceVersionSchema } fr
 export const attachmentScopes = ['project', 'session'] as const;
 export type AttachmentScope = (typeof attachmentScopes)[number];
 
+// Why an attachment is marked failed (AttachmentView.failureKind).
+export const attachmentFailureKinds = ['password', 'provision'] as const;
+export type AttachmentFailureKind = (typeof attachmentFailureKinds)[number];
+
 // Which value an environment variable carries.
 export const envValueKinds = ['host', 'port', 'user', 'password', 'database', 'url'] as const;
 export type EnvValueKind = (typeof envValueKinds)[number];
 
 /*
  * The stable codes a refusal answers with, one per state the attach and edit dialogs show:
- *   serviceDisabled      the service is switched off in Settings > Services
+ *   serviceDisabled      the service is switched off in Settings › Services
  *   versionNotAllowed    the version is not in the service's allowed list
  *   alreadyAttached      the project already attaches this service and version
  *   databaseNameInvalid  a name the service does not accept (its pattern, a system schema, too long
@@ -212,9 +216,17 @@ export const AttachmentViewSchema = v.object({
   // the project's sessions that hold the instance now: a removal waits for them
   sessionsUsing: v.array(v.object({ id: v.string(), name: v.string() })),
   // why the attachment's user or databases could not be made on the instance's last start or
-  // launch (its password will not open, the service refused it), scrubbed of every password; null
-  // when they were. A launch of the project fails while it is set; other projects are unaffected
+  // launch, scrubbed of every password, or null when they were: the cause alone, a clause ending in
+  // a full stop that reads after "could not be made:" ("the server refused the statement (...)."),
+  // never what happens next. A launch of the project fails while it is set; other projects are
+  // unaffected
   failure: v.nullable(v.string()),
+  // which failure, null with it: `password` (its sealed password will not open with the hub's key,
+  // so trying again cannot help; only removing and attaching again can), or `provision` (the
+  // service refused the user or a database, or an edit or a removal stopped partway; the project's
+  // next session start tries once more before its agent runs). The hub always sends it; optional
+  // only until the client's fixtures carry it
+  failureKind: v.optional(v.nullable(v.picklist(attachmentFailureKinds))),
   lastUsedAt: v.nullable(v.string()),
   createdAt: v.string(),
   updatedAt: v.string(),

@@ -1,6 +1,9 @@
 import { DataTypes, Model } from 'sequelize';
 import { sequelize } from '.';
-import type { AttachmentScope } from '../../../shared/validation/ServiceAttachment';
+import type {
+  AttachmentFailureKind,
+  AttachmentScope,
+} from '../../../shared/validation/ServiceAttachment';
 
 /*
  * A project's attachment to one service version, its databases and its environment variables
@@ -23,13 +26,15 @@ export interface ServiceAttachmentAttributes {
   lastUsedAt: Date | null;
   // why its last provisioning failed, scrubbed; null once one succeeds
   failure: string | null;
+  // which kind of failure, set with it (migration 74)
+  failureKind: AttachmentFailureKind | null;
   createdAt: Date;
   updatedAt: Date;
 }
 
 export type ServiceAttachmentCreationAttributes = Omit<
   ServiceAttachmentAttributes,
-  'lastUsedAt' | 'failure' | 'createdAt' | 'updatedAt'
+  'lastUsedAt' | 'failure' | 'failureKind' | 'createdAt' | 'updatedAt'
 >;
 
 export default class ServiceAttachment
@@ -48,6 +53,7 @@ export default class ServiceAttachment
   declare readonly secretId: number;
   declare readonly lastUsedAt: Date | null;
   declare readonly failure: string | null;
+  declare readonly failureKind: AttachmentFailureKind | null;
   declare readonly createdAt: Date;
   declare readonly updatedAt: Date;
 }
@@ -67,6 +73,7 @@ ServiceAttachment.init(
     secretId: { type: DataTypes.BIGINT, allowNull: false },
     lastUsedAt: { type: DataTypes.DATE, allowNull: true },
     failure: { type: DataTypes.TEXT, allowNull: true },
+    failureKind: { type: DataTypes.TEXT, allowNull: true },
     createdAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
     updatedAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
   },
