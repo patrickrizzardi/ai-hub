@@ -156,6 +156,104 @@
 - **Trigger** — The owner asking for install progress or a last-used time, or the first install the
   owner finds slow enough to wonder whether it is hung.
 
+## Deleting a project leaves an open Settings › Toolchains page stale
+
+- **What** — `deleteProject` (`server/modules/projects/projects.ts`) destroys the project row inside
+  its transaction, and the project's picks go with it through `ON DELETE CASCADE` on
+  `projectToolchains.projectId` (migration `server/database/migrations/78-toolchains.ts`). Nothing
+  pushes the toolchain rows those picks belonged to, so a Settings › Toolchains page that is already
+  open keeps "used by <deleted project>" on each version the project picked, and keeps blocking
+  "Turn off" and "Remove from list" on the strength of it. The hub's own answer is right; only the
+  page's copy is old, until the page is reloaded or the socket reconnects (both re-read over GET).
+- **Why deferred** — The fix is for `deleteProject` to read which toolchains the project picked
+  before the destroy and call `publishToolchain` (`toolchains/settings.ts`) for each after the
+  transaction commits. That adds a call from the projects module into the toolchains module on a
+  delete path that already reaches worktrees, services and the cache removal, for a label that a
+  reload clears and that one owner on one tab sees.
+- **Cost later** — An owner who deletes a project and then tries to switch a toolchain off or remove
+  a version from the page already open is told it is in use by a project that no longer exists, with
+  nothing on the page saying why; the cure is a reload nobody is told to do. The fix is about ten
+  lines in `deleteProject` and one test (delete a project that picks a version, expect the toolchain
+  row pushed without it).
+- **Trigger** — The next edit to `deleteProject`, the first report of a stale "used by" after a
+  delete, or a second user (a second open tab of the owner's already shows it).
+
+## A remembered install failure outlives the version's removal from the list
+
+- **What** — The failure the hub remembers for a version (`failed` in `createInstallStates`,
+  `server/modules/toolchains/state.ts`) is forgotten only when `install()` runs again, which is a
+  Retry. Removing a version from the list and adding it again does not touch it, so the re-added
+  version still reads failed with the old message, and a launch skips it (a launch never retries a
+  failed version, `launch.ts installFor`) until the owner presses Retry on the row.
+- **Why deferred** — Forgetting needs a new method on `InstallStates` and a call to it from the add
+  or remove path in `toolchains/settings.ts`, with a decision on which of the two clears it (removal
+  is the cleaner moment: the old failure then belongs to a version no longer listed). It touches the
+  install state's contract, which the launch and the Settings page both read, and a failed version
+  has a one-click remedy in the row.
+- **Cost later** — An owner who removes a version after a vendor outage and adds it back sees the
+  outage's error on a version that was never tried again, and every launch of a project that picks
+  it starts without it and tells the agent it "could not be installed", until Retry. No data is at
+  risk. The fix is the method, its call, and one test (fail an install, remove from the list, add
+  again, expect notInstalled).
+- **Trigger** — The next edit to `state.ts` or to the add or remove version functions in
+  `settings.ts`, or the first report of an old failure on a version that was re-added.
+
+## An install's "installing" row can overwrite the push that said it failed
+
+- **What** — `swapToolchain` (`client/src/features/toolchains/api/cache.ts`) keeps an incoming
+  toolchain row when its `updatedAt` is the same as or later than the held one's. An install's
+  start or end does not move `updatedAt` (it moves only when the toolchain's settings change), so
+  for rows about installs the order of arrival decides. If the response to the install request,
+  carrying the row that says "installing", reaches the client after the pushed row that says
+  "failed", the card goes back to "installing" and stays there until the page is reloaded. It takes
+  a failure fast enough to overtake the response, such as a vendor 404 on a version the hub could
+  not verify.
+- **Why deferred** — The fix is a version on the row that orders it: the hub stamps `updatedAt` (or
+  a counter) on every install-state change, `ToolchainView` carries it, and the client compares
+  it. That changes the shared view type, the server's row builder and the client comparison, each
+  with its tests, to close a window that needs both messages inside a few milliseconds, and the
+  reload recovers it.
+- **Cost later** — A card stuck on "installing" for a version that failed: no Retry button, its
+  projects' launches reading it as missing, and an owner waiting on an install that is over. The
+  fix is the stamp and its comparison, plus one test (apply the failed row, then the installing row
+  with the same time, expect failed).
+- **Trigger** — The next edit to `swapToolchain` or to `ToolchainView`'s time field, the first
+  report of a card stuck on installing, or a second user installing from another tab.
+
+## The version-form check is written three times
+
+- **What** — The same check, "this is not a `<label>` version" (`ToolchainsError`, `invalid`,
+  `versionInvalid`, against `definition.versionPattern`), is written out in `checkForm`
+  (`server/modules/toolchains/settings.ts`), in `checkVersion` (`install.ts`) and inline in
+  `check` (`versions.ts`), word for word.
+- **Why deferred** — One shared function has to live somewhere all three import: beside
+  `versionPattern` in `definition.ts`, or exported from `install.ts`, which `settings.ts` does not
+  import for this today. Which place owns it is a small design choice, and moving it touches three
+  modules this round's review fixes do not otherwise change.
+- **Cost later** — The three can drift: a changed message or code in one gives a different
+  `versionInvalid` answer depending on which route the version came in by, and a test of one proves
+  nothing of the other two. The fix is one helper and three one-line calls, with the existing tests
+  covering it.
+- **Trigger** — The next edit to any of the three, any change to the `versionInvalid` message or
+  code, or a fourth place that checks a version's form.
+
+## A pick ticked while a save is in flight is dropped without a word
+
+- **What** — On a project's Toolchains tab, the tick handler in
+  `client/src/features/toolchains/components/ProjectToolchains.tsx` (`onPick`) does nothing while a
+  save is pending. The boxes keep showing the picks of the save in flight, so nothing wrong is on the
+  screen, but the second tick is lost: the owner must notice it did not take and tick again.
+- **Why deferred** — Each cure has a cost. Disabling the boxes during a save greys the whole list
+  on every tick. Queueing the second tick behind the first has to be ordered against the pushed
+  `projectToolchains` row. Sending one change per tick instead of the whole list changes the
+  endpoint's contract (the save replaces the picks, `docs/toolchains.md`). The save is one short
+  request, so the window is two ticks inside its round trip.
+- **Cost later** — On a slow connection, an owner who ticks Node and then Go quickly gets Node only,
+  with no message, and may start a session without the toolchain they meant to pick. The fix is
+  one of the three above plus a test of two quick ticks.
+- **Trigger** — The next edit to `onPick` or `useSavePicks`, a save seen taking over a second, or the
+  first report of a tick that did not stick.
+
 ## A worktree removed while its agent runs is deleted by path
 
 - **What** — `worktree_remove` on a clean worktree removes it during the agent's own turn
