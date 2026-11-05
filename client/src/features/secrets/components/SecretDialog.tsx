@@ -42,6 +42,14 @@ const projectName = (projects: ReadonlyArray<Project>, id: number | null): strin
   projects.find((project) => project.id === id)?.name ?? 'this project';
 
 /** The service variant's refusal for the foot: one that names no field the dialog shows. */
+/** The add button's word: a typed value is a secret, one from a service a variable. */
+const saveWord = (source: 'typed' | 'service', pending: boolean): string => {
+  if (source === 'service') {
+    return pending ? 'Adding…' : 'Add variable';
+  }
+  return pending ? 'Saving…' : 'Save secret';
+};
+
 const serviceNotice = (refusal: ServicesRefusal | null): ReactElement | undefined =>
   refusal !== null && isWholeRefusal(refusal, (path) => path === 'add.0.envName') ? (
     <RefusalNotice refusal={refusal} />
@@ -121,11 +129,13 @@ export const AddSecretDialog = ({
       title="Add a project secret"
       description="It becomes an environment variable in every session of the project you pick."
       busy={pending}
+      focusFirstField
       footer={
         <>
           <Button
             variant="ghost"
-            className="mr-auto"
+            // on a phone it takes a row of its own, so Cancel and Save share the next
+            className="mr-auto max-sm:basis-full max-sm:justify-start"
             disabled={pending}
             onClick={() => onImport(projectId)}
           >
@@ -136,7 +146,7 @@ export const AddSecretDialog = ({
             Cancel
           </Button>
           <Button disabled={!ready} aria-disabled={pending} onClick={save}>
-            {pending ? 'Saving…' : 'Save secret'}
+            {saveWord(source, pending)}
           </Button>
         </>
       }
@@ -210,7 +220,7 @@ export const AddSecretDialog = ({
           )}
         </Field>
       </div>
-      <Field label="Value from">
+      <Field label="Value from" group>
         {() => (
           <>
             <SegmentedControl

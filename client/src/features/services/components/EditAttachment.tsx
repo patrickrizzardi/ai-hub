@@ -6,7 +6,7 @@ import type { AttachmentView } from '@shared/validation/ServiceAttachment';
 import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
 import { useNow } from '@/lib/clock';
-import { changeThenFocus } from '@/lib/focus';
+import { changeThenFocus, namedIn } from '@/lib/focus';
 
 import { Hint } from '../../secrets/components/dialogParts';
 import { dayMonth, listNames } from '../../secrets/logic/format';
@@ -18,7 +18,7 @@ import { instanceSummary } from '../logic/instances';
 import { isWholeRefusal, readRefusal } from '../logic/refusals';
 import { AttachmentFailure } from './AttachmentFailure';
 import { EditDatabases } from './EditDatabases';
-import { EditVariables } from './EditVariables';
+import { EditVariables, variableInputLabel } from './EditVariables';
 import { InstanceBadge } from './InstanceBadge';
 import { EditNotices, RemoveControl } from './EditFoot';
 import { fixedOnceAttached, ScopeFact } from './scopeCards';
@@ -91,9 +91,12 @@ const EditBody = ({ attachment, draft, onChange, placed }: BodyProps): ReactElem
 /** The attachment as the cache holds it, and the dialog that edits it. Closes when it is gone. */
 export const EditAttachment = ({
   attachmentId,
+  variableId,
   onClose,
 }: {
   readonly attachmentId: number;
+  /** The variable a Secrets row was clicked for: the dialog opens on its name. */
+  readonly variableId?: number;
   readonly onClose: () => void;
 }): ReactElement | null => {
   const attachments = useAllAttachments();
@@ -105,7 +108,13 @@ export const EditAttachment = ({
     }
   }, [gone, onClose]);
   if (attachment !== undefined) {
-    return <EditDialog attachment={attachment} onClose={onClose} />;
+    return (
+      <EditDialog
+        attachment={attachment}
+        {...(variableId === undefined ? {} : { variableId })}
+        onClose={onClose}
+      />
+    );
   }
   if (gone) {
     return null;
@@ -206,11 +215,14 @@ const useEditSave = (
 
 const EditDialog = ({
   attachment,
+  variableId,
   onClose,
 }: {
   readonly attachment: AttachmentView;
+  readonly variableId?: number;
   readonly onClose: () => void;
 }): ReactElement => {
+  const clicked = attachment.env.find((entry) => entry.id === variableId);
   const cancel = useRef<HTMLButtonElement>(null);
   const ids = { remove: useId(), drop: useId() };
   const { draft, setDraft, confirmDrop, dropped, built, ready, save, edit } = useEditSave(
@@ -244,6 +256,9 @@ const EditDialog = ({
       description={`Attached ${dayMonth(attachment.createdAt)} · ${scopeText} · ${madeText}`}
       busy={edit.isPending}
       focusFirstField
+      {...(clicked === undefined
+        ? {}
+        : { focusOn: (body: HTMLElement) => namedIn(body, variableInputLabel(clicked)) })}
       footer={
         <>
           <RemoveControl

@@ -165,7 +165,8 @@ const ServiceRow = ({
   readonly onOpen: (dialog: OpenDialog) => void;
 }): ReactElement => {
   const now = useNow();
-  const open = (): void => onOpen({ kind: 'attachment', attachmentId: variable.attachment.id });
+  const open = (): void =>
+    onOpen({ kind: 'attachment', attachmentId: variable.attachment.id, variableId: variable.id });
   return (
     <div
       role="row"
@@ -254,7 +255,7 @@ const ProjectGroup = ({
   const [open, setOpen] = useState(true);
   const { account } = projectAccount(project, accounts);
   return (
-    <div role="rowgroup">
+    <div role="rowgroup" aria-label={project.name}>
       <CollapsibleGroupHeader
         label={project.name}
         open={open}

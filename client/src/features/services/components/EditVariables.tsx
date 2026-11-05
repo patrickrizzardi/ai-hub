@@ -30,6 +30,12 @@ const databasesOf = (attachment: AttachmentView, draft: EditDraft): Array<string
   ...draft.addedDatabases.map((name) => name.trim()).filter((name) => name !== ''),
 ];
 
+/** The name input's label of one of the attachment's variables; two can carry the same kind. */
+export const variableInputLabel = (entry: AttachmentView['env'][number]): string =>
+  entry.isDefault
+    ? `${carriesLabel[entry.carries]} variable`
+    : `${carriesLabel[entry.carries]} variable ${entry.envName}`;
+
 const AddForm = ({
   attachment,
   draft,
@@ -134,9 +140,7 @@ export const EditVariables = ({
       carries: entry.carries,
       detail: entry.isDefault ? null : entry.database,
       name: nameOf(entry, draft.renames),
-      inputLabel: entry.isDefault
-        ? `${carriesLabel[entry.carries]} variable`
-        : `${carriesLabel[entry.carries]} variable ${entry.envName}`,
+      inputLabel: variableInputLabel(entry),
       preview: entry.preview,
       error: placed.entries.get(entry.id) ?? null,
       onRename: (name) => onChange({ ...draft, renames: { ...draft.renames, [entry.id]: name } }),
