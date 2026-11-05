@@ -28,8 +28,7 @@ export interface DelegateTarget {
   description: string | null;
   // the seat's cap on running sessions of this definition; null is no cap
   maxRunning: number | null;
-  // the line's back brief switch (at dispatch, and at a card's accept: board/backbrief.ts); only a
-  // delegate line can have it on
+  // the line's startup back brief switch; only a delegate line can have it on
   backBrief: boolean;
   // the line's closing checklist switch; only a delegate line's is read
   closingChecklist: boolean;
@@ -324,9 +323,9 @@ export type AddressedTarget = DelegateTarget & { mode: SessionMode };
 
 /*
  * A session the caller may address, with its seat: one the caller's own session started, along a
- * line the caller's seat still has to its definition. A work, brief or accept session needs a
- * delegate line from the caller's seat to its seat; a consultant (mode consult) a consult line
- * between the two, in either direction. null for any other session: a grandchild, a sibling, a session the user
+ * line the caller's seat still has to its definition. A work or brief session needs a delegate line
+ * from the caller's seat to its seat; a consultant (mode consult) a consult line between the two, in
+ * either direction. null for any other session: a grandchild, a sibling, a session the user
  * started, another user's, or one whose line was removed.
  */
 export const addressableTarget = async (
@@ -339,7 +338,7 @@ export const addressableTarget = async (
      JOIN "orgSeats" AS "to" ON "to"."agentId" = "t"."agentId" AND "to"."userId" = "t"."userId"
      JOIN "orgSeats" AS "from" ON "from"."agentId" = :callerAgentId AND "from"."userId" = "t"."userId"
      JOIN "orgLines" AS "l" ON
-       ("t"."mode" IN ('work', 'brief', 'accept') AND "l"."kind" = 'delegate'
+       ("t"."mode" IN ('work', 'brief') AND "l"."kind" = 'delegate'
          AND "l"."fromSeatId" = "from"."id" AND "l"."toSeatId" = "to"."id")
        OR ("t"."mode" = 'consult' AND "l"."kind" = 'consult'
          AND (("l"."fromSeatId" = "from"."id" AND "l"."toSeatId" = "to"."id")

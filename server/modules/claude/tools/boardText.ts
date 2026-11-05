@@ -1,6 +1,4 @@
-import type { TaskDetailView, TaskStatus, TaskView } from '../../../../shared/validation/Board';
-import type { CheckResult } from '../../../../shared/validation/Checks';
-import { checkOutputBlock, fenced } from '../../board/checks';
+import type { TaskStatus, TaskView } from '../../../../shared/validation/Board';
 
 /*
  * How the board's cards read to an agent (read_board, read_task and the board writes): the meaning
@@ -89,75 +87,6 @@ const triggerLine = (task: TaskView): string => {
   return task.triggerText ?? '';
 };
 
-const outcomeText = (result: CheckResult): string => {
-  if (result.timedOut) return `timed out after ${result.durationMs} ms`;
-  if (result.exitCode === null) return `ended by ${result.signal ?? 'a signal'}`;
-  return `exit ${result.exitCode}, ${result.durationMs} ms`;
-};
-
-const resultText = (result: CheckResult): string => {
-  const outcome = outcomeText(result);
-  const failed = result.timedOut || result.exitCode !== 0;
-  return [
-    `- ${result.run}: ${failed ? 'FAILED, ' : 'passed, '}${outcome}`,
-    ...(failed ? [checkOutputBlock(result.run, result.tail)] : []),
-  ].join('\n');
-};
-
-// What proves the card done, and how its latest run went (read_task).
-export const checksText = (task: TaskDetailView): Array<string> => {
-  const run = task.latestRun;
-  return [
-    ...(task.highRisk
-      ? [
-          `High-risk${task.highRiskReason === null ? '' : `: ${task.highRiskReason}`}. A passing check run waits on the owner's approval before done.`,
-        ]
-      : []),
-    ...(task.checks.length === 0
-      ? []
-      : [
-          'Acceptance checks (the hub runs the commands when the card is moved to done; only a lead of its assignee or the owner changes them):',
-          ...task.checks.map((check) =>
-            check.kind === 'command' ? `- run: ${check.run ?? ''}` : `- look: ${check.what ?? ''}`,
-          ),
-        ]),
-    ...(run === null
-      ? []
-      : [
-          `Latest check run #${run.id}: ${run.status}${run.tree === null ? '' : ` on tree ${run.tree.slice(0, 12)}`}, started ${run.startedAt}${run.finishedAt === null ? '' : `, finished ${run.finishedAt}`}${run.error === null ? '' : `. Could not run: ${run.error}`}`,
-          ...run.results.map(resultText),
-        ]),
-  ];
-};
-
-const BRIEF_STATE: Record<NonNullable<TaskDetailView['backbrief']>['state'], string> = {
-  logged: 'logged, nothing waited on it',
-  waiting: "waiting for the leader's answer, the card blocked on them",
-  approved: 'approved by the leader',
-  rejected: 'rejected by the leader, the card sent back to queued',
-  cancelled: 'answered by the leader cancelling the card',
-  withdrawn: 'withdrawn, the card left the wait with no answer reaching its worker',
-};
-
-// The card's latest backbrief, the worker's words fenced and labelled as theirs (read_task).
-export const backbriefText = (task: TaskDetailView): Array<string> => {
-  const brief = task.backbrief;
-  if (brief === null) return [];
-  return [
-    `Latest backbrief, by agentId ${brief.agentId} (session ${brief.sessionId}) at ${brief.at}: ${BRIEF_STATE[brief.state]}.`,
-    "Confirmation (the worker's own words):",
-    fenced(brief.confirmation),
-    "Backbrief (the worker's own words):",
-    fenced(brief.backbrief),
-    ...(brief.ambiguities.length === 0
-      ? ['Ambiguities: none listed.']
-      : [
-          "Ambiguities (the worker's own words):",
-          fenced(brief.ambiguities.map((item) => `- ${item}`).join('\n')),
-        ]),
-  ];
-};
-
 // A card in full, without its notes, checklist or history (read_task adds those).
 export const cardHeader = (task: TaskView): Array<string> => [
   `#${task.id} "${task.title}"`,
@@ -165,7 +94,7 @@ export const cardHeader = (task: TaskView): Array<string> => [
   `Version: ${task.version}`,
   `Assigned to: ${task.assignedAgent === null ? 'nobody' : `${task.assignedAgent.name} (agentId ${task.assignedAgent.id})`}`,
   `Project: ${task.projectId ?? 'none'}   Plan: ${task.planId ?? 'none'}`,
-  ...(task.exitTest === null || task.checks.length > 0 ? [] : [`Exit test: ${task.exitTest}`]),
+  ...(task.exitTest === null ? [] : [`Exit test: ${task.exitTest}`]),
   ...(task.links.length === 0 ? [] : [`Links: ${task.links.join(', ')}`]),
   ...(task.triggerKind === null
     ? []

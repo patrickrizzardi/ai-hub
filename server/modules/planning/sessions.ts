@@ -1,6 +1,7 @@
 import { Op } from 'sequelize';
 import * as v from 'valibot';
-import type { StoredIntent } from '../../../shared/planning/answers';
+import { StoredHardToUndoSchema } from '../../../shared/planning/answers';
+import type { StoredHardToUndo, StoredIntent } from '../../../shared/planning/answers';
 import {
   answerable,
   answeredOf,
@@ -12,13 +13,11 @@ import {
   reopenedByAnswer,
 } from '../../../shared/planning/engine';
 import { routeOf } from '../../../shared/planning/route';
-import { CommandAnswerSchema, OverlapAnswerSchema } from '../../../shared/planning/rapid';
-import type { StoredCommand, StoredOverlap } from '../../../shared/planning/rapid';
+import { OverlapAnswerSchema } from '../../../shared/planning/rapid';
 import { questionOf, questions } from '../../../shared/planning/sequences';
 import type { SequenceName } from '../../../shared/planning/sequences';
 import type { TaskStatus, TaskTodoView } from '../../../shared/validation/Board';
 import type {
-  LeadWake,
   PlanOutcome,
   PlanSessionView,
   PlanShown,
@@ -31,7 +30,7 @@ import type { PlanAnswerAttributes } from '../../database/models/PlanAnswer';
 import PlanSession from '../../database/models/PlanSession';
 import type { PlanSessionAttributes } from '../../database/models/PlanSession';
 import Session from '../../database/models/Session';
-import { closeFiled, fileForOwner, leadDecision, ownerDecision } from '../board/moves';
+import { closeFiled, fileForOwner, ownerDecision } from '../board/moves';
 import { publishPlan, tellFinished } from '../board/plans';
 import { insertTask } from '../board/tasks';
 import { publishTodos } from '../board/todos';
@@ -42,10 +41,9 @@ import { checkAnswer } from './checks';
 import { answeredIn, finishers } from './finish';
 import type { PlanCaller } from './finish';
 import { statesOf, WAIT_NAMES, WAITS } from './lookups';
-import { confirmedCommand, recordCommand, recordOverlap } from './rapid';
+import { recordOverlap } from './rapid';
 import { overlapFlags, parkedFor } from './reads';
 import type { PlanContext } from './reads';
-import { endLeadWatches } from './wake';
 
 /*
  * Guided planning sessions: the rows behind plan_start, plan_answer, plan_defer, plan_revisit and
@@ -67,17 +65,15 @@ import { endLeadWatches } from './wake';
  * approved).
  *
  * Waits: R3's proposal files a card "Approve intent: <text>" blocked on the owner (board/moves.ts
- * fileForOwner), and O1's calls, when anything was flagged, a card for the caller's lead to confirm
- * (rapid.ts recordOverlap: blocked on lead, or on the owner when no seat leads the caller). The
- * session waits (status awaiting) on that card, whose id the answer stores. The answer wakes the
- * agent's run (sessions/boardWake.ts: the owner's answer to the asker, a lead's move to the watching
- * session); the next call of any planning tool on the session reads it (ownerDecision,
- * leadDecision): approved, the answer stands and the card is closed as done; rejected, the answer
- * and those built on it reopen with the note and the card is closed too (done after the owner's
- * rejection, which is their answer; cancelled after a lead's, which is a move away from
- * inProgress); moved on without a decision, or by someone who cannot confirm, they reopen and the
- * card is left where it was put. What is approved or confirmed is the stored answer, which the card
- * shows in its blocked reason, written by the hub (rapid.ts callsText, fileIntent here).
+ * fileForOwner), and R5's list of hard-to-undo items a card "Approve hard-to-undo items" naming
+ * each one, the only approval a plan asks for. The session waits (status awaiting) on that card,
+ * whose id the answer stores. The owner's answer wakes the agent's run (sessions/boardWake.ts); the
+ * next call of any planning tool on the session reads it (ownerDecision): approved, the answer
+ * stands and the card is closed as done; rejected, the answer and those built on it reopen with the
+ * note and the card is closed too (done, the rejection being their answer); moved on without a
+ * decision, they reopen and the card is left where it was put. What is approved is the stored
+ * answer, which the card shows in its blocked reason, written by the hub (fileIntent and fileRisk
+ * here). O1's overlap calls need no approval: they stand as the planner's.
  *
  * Questions wait for what they are built on (shared/planning/engine.ts): an answer is refused while
  * a question it depends on does not stand, and an answer reopens the answers built on it. A finisher
@@ -104,30 +100,16 @@ interface Wait {
   key: string;
   on: PlanWait;
   taskId: number;
-  by: 'lead' | 'patrick';
-  wake: LeadWake | null;
-  stored: StoredIntent | StoredOverlap | StoredCommand;
+  stored: StoredIntent | StoredHardToUndo;
 }
-
-// An answer stored before the wake was recorded said only whether the card waited for the lead's
-// next run (nextRun true) or a running session was woken (false).
-const legacyWake = (nextRun: boolean | undefined): LeadWake =>
-  nextRun === false ? 'running' : 'none';
 
 // The answer the session waits on: one that stands, filed a card, and is not approved yet.
 const waitOf = (rows: ReadonlyArray<PlanAnswer>): Wait | null => {
   for (const { key, on } of WAITS) {
     const row = rows.find((candidate) => candidate.questionKey === key);
-    const stored = row?.answer as (StoredIntent & StoredOverlap & StoredCommand) | null | undefined;
+    const stored = row?.answer as (StoredIntent & StoredHardToUndo) | null | undefined;
     if (row?.status === 'answered' && stored?.taskId !== undefined && stored.approved !== true) {
-      return {
-        key,
-        on,
-        taskId: stored.taskId,
-        by: stored.confirmBy ?? 'patrick',
-        wake: stored.confirmBy === 'lead' ? (stored.wake ?? legacyWake(stored.nextRun)) : null,
-        stored,
-      };
+      return { key, on, taskId: stored.taskId, stored };
     }
   }
   return null;
@@ -139,7 +121,7 @@ const awaitingOf = (
   rows: ReadonlyArray<PlanAnswer>,
 ): PlanSessionView['awaiting'] => {
   const wait = session.status === 'awaiting' ? waitOf(rows) : null;
-  return wait === null ? null : { taskId: wait.taskId, on: wait.on, by: wait.by, wake: wait.wake };
+  return wait === null ? null : { taskId: wait.taskId, on: wait.on };
 };
 
 export const viewOf = (session: PlanSession, rows: ReadonlyArray<PlanAnswer>): PlanSessionView => {
@@ -281,7 +263,7 @@ const closedAs = (status: TaskStatus | null): 'done' | 'cancelled' | null =>
 
 // Takes in the answer to the card the session waits on, when one has come.
 const settle = async (pass: Pass): Promise<void> => {
-  const { write, session, caller } = pass;
+  const { write, session } = pass;
   const rows = await loadRows(write, session);
   const wait = waitOf(rows);
   if (wait === null) {
@@ -289,24 +271,16 @@ const settle = async (pass: Pass): Promise<void> => {
     await bump(pass, { status: 'open' });
     return;
   }
-  const answer =
-    wait.by === 'lead'
-      ? await leadDecision(write, wait.taskId, caller.agentId)
-      : await ownerDecision(write, wait.taskId);
+  const answer = await ownerDecision(write, wait.taskId);
   if (answer.state === 'waiting') return;
-  if (wait.by === 'lead') await endLeadWatches(pass, wait.taskId);
   const what = WAIT_NAMES[wait.on];
-  const who = wait.by === 'lead' ? 'Your lead' : 'The owner';
   if (answer.state === 'decided' && answer.decision === 'approved') {
     await putAnswer(
       write,
       { session, rows, key: wait.key },
       {
         status: 'answered',
-        answer:
-          wait.on === 'command'
-            ? confirmedCommand(wait.stored as StoredCommand, wait.by)
-            : { ...wait.stored, approved: true },
+        answer: { ...wait.stored, approved: true },
         note: null,
       },
     );
@@ -320,7 +294,6 @@ const settle = async (pass: Pass): Promise<void> => {
     pass.outcomes.push({
       kind: 'decided',
       on: wait.on,
-      by: wait.by,
       approved: true,
       note: null,
       taskId: wait.taskId,
@@ -331,32 +304,27 @@ const settle = async (pass: Pass): Promise<void> => {
   }
   const keys = reopenedBy(session.sequence, statesOf(rows), wait.key);
   const note = answer.note === null ? '' : `: ${answer.note}`;
-  let why = `${who} rejected the ${what}${note}`;
-  if (answer.state === 'withdrawn') {
-    why =
-      wait.by === 'lead'
-        ? `The confirmation card was moved by someone other than your lead or the owner, which confirms nothing; it stays where it was put`
-        : `The owner moved the approval card on without deciding${note}`;
-  }
+  const why =
+    answer.state === 'withdrawn'
+      ? `The owner moved the approval card on without deciding${note}`
+      : `The owner rejected the ${what}${note}`;
   await reopen(pass, rows, Array.isArray(keys) ? keys : [wait.key], (key) =>
     key === wait.key ? why : `Reopened because ${wait.key} was reopened`,
   );
   let closed: TaskStatus | null = null;
   if (answer.state === 'decided') {
-    // the owner's rejection is their answer to the card, which ends done; a lead rejects by moving
-    // the card anywhere but inProgress, which ends it cancelled
+    // the owner's rejection is their answer to the card, which ends done
     closed = await closeFiled(
       write,
       wait.taskId,
       `Rejected; planning session ${session.id} reopened ${wait.key}`,
-      wait.by === 'lead' ? 'cancelled' : 'done',
+      'done',
     );
   }
   await bump(pass, { status: 'open' });
   pass.outcomes.push({
     kind: 'decided',
     on: wait.on,
-    by: wait.by,
     approved: false,
     note: answer.note,
     taskId: wait.taskId,
@@ -374,9 +342,8 @@ const closedText = (session: PlanSession, rows: ReadonlyArray<PlanAnswer>): stri
   }
   if (session.status === 'awaiting') {
     const wait = waitOf(rows);
-    const whose = wait?.by === 'lead' ? "your lead's" : "the owner's";
     const what = wait === null ? 'the proposed intent' : `the ${WAIT_NAMES[wait.on]}`;
-    return `Plan session ${session.id} waits on ${whose} answer to card #${wait?.taskId ?? '?'}, ${what}. You are woken with the answer; then call plan_status to go on`;
+    return `Plan session ${session.id} waits on the owner's answer to card #${wait?.taskId ?? '?'}, ${what}. You are woken with the answer; then call plan_status to go on`;
   }
   return null;
 };
@@ -479,7 +446,7 @@ export const readSession = async (caller: PlanCaller, id: number): Promise<PlanS
   });
 
 // Ends a session that is open or waiting, at any question, with the agent's reason: the card it
-// waits on is cancelled (its lead's watches ended), and the plan row it created is cancelled when
+// waits on is cancelled, and the plan row it created is cancelled when
 // it has not been started and no card but the session's own is on it (abandon.ts). A decision already
 // made on the card is taken in first (inSession), so an answer that has come is not lost, and the
 // card it closed is the one the reply names.
@@ -499,7 +466,6 @@ export const abandonSession = async (
       taken?.kind === 'decided' ? { taskId: taken.taskId, status: taken.closedAs ?? 'open' } : null;
     const wait = session.status === 'awaiting' ? waitOf(rows) : null;
     if (wait !== null) {
-      if (wait.by === 'lead') await endLeadWatches(pass, wait.taskId);
       const status = closedAs(
         await closeFiled(
           pass.write,
@@ -551,8 +517,14 @@ export const listSessions = async (caller: PlanCaller): Promise<Array<PlanSessio
   );
 };
 
-// What an R3 proposal files: the approval card, blocked on the owner, and the session waiting.
-const fileIntent = async (pass: Pass, proposal: string): Promise<StoredIntent> => {
+// Files an approval card, blocked on the owner, for the session's own answer, and makes the session
+// wait on it. The hub writes the reason from the stored answer, so what the owner approves is that
+// answer whatever the title and notes say. The card records the session that filed it
+// (tasks.planSessionId).
+const fileApproval = async (
+  pass: Pass,
+  card: { on: PlanWait; title: string; notes: string; reason: string },
+): Promise<number> => {
   const { write, caller, session } = pass;
   const actor = { kind: 'agent', agentId: caller.agentId, sessionId: caller.sessionId } as const;
   const run = await Session.findOne({
@@ -560,31 +532,59 @@ const fileIntent = async (pass: Pass, proposal: string): Promise<StoredIntent> =
     where: { id: caller.sessionId, userId: caller.userId },
     transaction: write.transaction,
   });
-  const title = `Approve intent: ${proposal}`;
-  const task = await insertTask(write, actor, {
-    title: title.length > 300 ? `${title.slice(0, 299)}…` : title,
+  const task = await insertTask(
+    write,
+    actor,
+    {
+      title: card.title.length > 300 ? `${card.title.slice(0, 299)}…` : card.title,
+      notes: card.notes,
+      projectId: run?.projectId ?? null,
+    },
+    { planSessionId: session.id },
+  );
+  await fileForOwner(write, actor, task, card.reason);
+  await bump(pass, { status: 'awaiting' });
+  pass.outcomes.push({ kind: 'awaiting', on: card.on, taskId: task.id });
+  return task.id;
+};
+
+// What an R3 proposal files: the approval card, blocked on the owner, and the session waiting.
+const fileIntent = async (pass: Pass, proposal: string): Promise<StoredIntent> => {
+  const taskId = await fileApproval(pass, {
+    on: 'intent',
+    title: `Approve intent: ${proposal}`,
     notes: [
-      `Planning session ${session.id} proposes an intent for its plan and waits on your answer. The proposal is this card's blocked reason, which the hub wrote from the answer the session stored; what you approve is that stored proposal, whatever the title and these notes say.`,
+      `Planning session ${pass.session.id} proposes an intent for its plan and waits on your answer. The proposal is this card's blocked reason, which the hub wrote from the answer the session stored; what you approve is that stored proposal, whatever the title and these notes say.`,
       '',
       "Approve it to make it the plan's intent. Reject it with a note to send the agent back to write the intent again; the note reaches the agent.",
     ].join('\n'),
-    projectId: run?.projectId ?? null,
+    reason: `Approve or reject this proposed intent: ${proposal}`,
   });
-  await fileForOwner(write, actor, task, `Approve or reject this proposed intent: ${proposal}`);
-  await bump(pass, { status: 'awaiting' });
-  pass.outcomes.push({
-    kind: 'awaiting',
-    on: 'intent',
-    taskId: task.id,
-    by: 'patrick',
-    wake: null,
-  });
-  return { proposal, taskId: task.id };
+  return { proposal, taskId };
 };
 
-// What an answer of `key` records beyond its row: R3's proposal files its approval card, O1
-// writes the plan row and files its calls (rapid.ts recordOverlap), and O12's proposed stop rules
-// file a card for the leader (rapid.ts recordCommand).
+// What an R5 list of items files: one approval card naming each item, and the session waiting. The
+// owner approves the risk once, here; the cards that carry the items out need no approval of their
+// own.
+const fileRisk = async (pass: Pass, answer: StoredHardToUndo): Promise<StoredHardToUndo> => {
+  const items = (answer.items ?? []).map(
+    (item, index) => `${index + 1}. ${item.what} (${item.kind})`,
+  );
+  const taskId = await fileApproval(pass, {
+    on: 'risk',
+    title: `Approve hard-to-undo items: ${items.length === 1 ? '1 item' : `${items.length} items`}`,
+    notes: [
+      `Planning session ${pass.session.id} found work that is hard to undo and waits on your answer. The items are this card's blocked reason, which the hub wrote from the answer the session stored; what you approve is those stored items, whatever the title and these notes say.`,
+      '',
+      'Approve to let the plan go on and carry them out. Reject with a note to send the agent back to answer the question again; the note reaches the agent.',
+    ].join('\n'),
+    reason: `Approve or reject these hard-to-undo items:\n${items.join('\n')}`,
+  });
+  return { ...answer, taskId };
+};
+
+// What an answer of `key` records beyond its row: R3's proposal files its approval card, R5's items
+// file theirs, and O1 writes the plan row (rapid.ts recordOverlap).
 const recordAnswer = async (
   pass: Pass,
   rows: ReadonlyArray<PlanAnswer>,
@@ -593,20 +593,15 @@ const recordAnswer = async (
 ): Promise<unknown> => {
   const intent = v.safeParse(v.object({ proposal: v.string() }), checked);
   if (key === 'R3' && intent.success) return fileIntent(pass, intent.output.proposal);
+  const risk = v.safeParse(StoredHardToUndoSchema, checked);
+  if (key === 'R5' && risk.success && (risk.output.items?.length ?? 0) > 0) {
+    return fileRisk(pass, risk.output);
+  }
   if (key === 'O1') {
     return recordOverlap(
       { ...pass, rows, bump: async (values) => bump(pass, values) },
       answeredIn(rows),
       v.parse(OverlapAnswerSchema, checked),
-    );
-  }
-  if (
-    key === 'O12' &&
-    v.safeParse(v.object({ proposedStopRules: v.array(v.string()) }), checked).success
-  ) {
-    return recordCommand(
-      { ...pass, rows, bump: async (values) => bump(pass, values) },
-      v.parse(CommandAnswerSchema, checked),
     );
   }
   return checked;

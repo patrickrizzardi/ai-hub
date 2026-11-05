@@ -8,9 +8,9 @@ import type { SequenceName } from '../planning/sequences';
  * every answer keeps its time. No REST route or socket frame carries these yet: only the hub tools
  * (plan_start, plan_answer, plan_defer, plan_revisit, plan_status) read and write them.
  *
- * status: open (questions to answer), awaiting (a card waits on an answer: a proposed intent on the
- * owner's, overlap calls on the lead's confirmation, proposed stop rules on the leader's), committed (the plan or card it led to is
- * written), abandoned (stopped at the route choice).
+ * status: open (questions to answer), awaiting (a card waits on the owner's answer: a proposed
+ * intent, or the hard-to-undo items R5 named), committed (the plan or card it led to is written),
+ * abandoned (stopped at the route choice).
  */
 
 export const planSessionStatuses = ['open', 'awaiting', 'committed', 'abandoned'] as const;
@@ -54,14 +54,8 @@ export interface PlanSessionView {
   // far point to is `route`
   routedTo: Route | null;
   route: Route | null;
-  // the card the session waits on while it is awaiting, what it waits for, on whom, and which wake
-  // the hub made for a lead as the card was filed (null: the owner is the one asked)
-  awaiting: {
-    taskId: number;
-    on: PlanWait;
-    by: 'lead' | 'patrick';
-    wake: LeadWake | null;
-  } | null;
+  // the card the session waits on while it is awaiting, and what it waits for: the owner's answer
+  awaiting: { taskId: number; on: PlanWait } | null;
   answers: Array<PlanAnswerView>;
   current: PlanQuestionView | null;
   // the questions still needed: deferred, reopened, or not reached yet, in order
@@ -71,27 +65,15 @@ export interface PlanSessionView {
   updatedAt: string;
 }
 
+// What an answer can wait on the owner for: R3's proposed intent, R5's hard-to-undo items.
+export type PlanWait = 'intent' | 'risk';
+
 // What happened along the way of one call, beyond the answer it recorded.
-export type PlanWait = 'intent' | 'overlap' | 'command';
-
-// How the hub woke a lead for the card it filed: a session of a lead was running (or dispatched the
-// planner), an idle session of the lead in the project was resumed, a new session was started for
-// the lead, or none of these happened (the card waits for the lead's next run).
-export type LeadWake = 'running' | 'resumed' | 'started' | 'none';
-
 export type PlanOutcome =
-  | {
-      kind: 'awaiting';
-      on: PlanWait;
-      taskId: number;
-      by: 'lead' | 'patrick';
-      // null when the owner is asked
-      wake: LeadWake | null;
-    }
+  | { kind: 'awaiting'; on: PlanWait; taskId: number }
   | {
       kind: 'decided';
       on: PlanWait;
-      by: 'lead' | 'patrick';
       approved: boolean;
       note: string | null;
       // the card the answer came on, and how the hub closed it (null: left where it was put)
@@ -108,7 +90,7 @@ export type PlanOutcome =
   | { kind: 'card'; taskId: number }
   | { kind: 'sequence'; sequence: SequenceName }
   // reason: the agent's, null at the route choice; planCancelled: the plan row it cancelled, if any;
-  // card: the confirmation card the session waited on (or took an answer on) and how it stands:
+  // card: the approval card the session waited on (or took an answer on) and how it stands:
   // done or cancelled by the hub, open (an answer that decided nothing left it where it was put, on
   // a plan that was kept), or gone (deleted); null when it waited on none
   | {

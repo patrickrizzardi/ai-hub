@@ -156,11 +156,8 @@ export const ChainBox = ({
   );
 };
 
-// A line with the same status on both sides moved nothing: it is a note (checks or risk changed,
-// checks started again on a card already in Needs review).
 const historyLine = (event: TaskEventView): string => {
   const who = event.actorName ?? 'An agent';
-  if (event.fromStatus === event.toStatus) return `${who} noted: ${event.note ?? ''}`;
   const move =
     event.fromStatus === null
       ? `${who} created it in ${statusLabels[event.toStatus]}`

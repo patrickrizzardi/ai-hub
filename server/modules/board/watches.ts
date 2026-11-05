@@ -1,5 +1,4 @@
 import { QueryTypes } from 'sequelize';
-import type { Transaction } from 'sequelize';
 import { sequelize } from '../../database/models';
 import Agent from '../../database/models/Agent';
 import BoardPlan from '../../database/models/BoardPlan';
@@ -52,22 +51,6 @@ const addWatch = async (
   return rows.length > 0;
 };
 
-// Watches a card or plan as the session inside the caller's transaction, for a card the hub files
-// on the session's behalf (board/moves.ts fileForLead); a watch already there stays one watch.
-export const watchInWrite = async (
-  transaction: Transaction,
-  userId: number,
-  sessionId: string,
-  { kind, id }: WatchTarget,
-): Promise<void> => {
-  await sequelize.query(
-    `INSERT INTO "taskWatches" ("userId", "watcherSessionId", "targetKind", "targetId")
-     VALUES (:userId, :sessionId, :kind, :id)
-     ON CONFLICT ("watcherSessionId", "targetKind", "targetId") DO NOTHING`,
-    { replacements: { userId, sessionId, kind, id }, transaction },
-  );
-};
-
 // Watches the card or plan as the agent's session; false when it already did. A card the agent
 // does not see, or a plan that is not its user's, is not found.
 export const watchAs = async (
@@ -98,26 +81,6 @@ export const unwatchAs = async (
       { replacements: { userId, sessionId, kind, id }, type: QueryTypes.SELECT },
     )
   ).length > 0;
-
-// Ends the watches on a card held by sessions of the given agents, inside the caller's transaction,
-// except the watch of the session `keep` names (a lead has answered the card it was woken for: the
-// watches that wake placed are the lead's, never a third agent's; planning/wake.ts and
-// backbrief.ts, which keeps the watch of the session that dispatched the worker).
-export const dropWatchesOf = async (
-  transaction: Transaction,
-  userId: number,
-  taskId: number,
-  { agentIds, keep = null }: { agentIds: ReadonlyArray<number>; keep?: string | null },
-): Promise<void> => {
-  if (agentIds.length === 0) return;
-  await sequelize.query(
-    `DELETE FROM "taskWatches" w USING "sessions" s
-      WHERE s."id" = w."watcherSessionId" AND w."userId" = :userId
-        AND w."targetKind" = 'task' AND w."targetId" = :taskId AND s."agentId" IN (:agentIds)
-        AND w."watcherSessionId" IS DISTINCT FROM :keep`,
-    { replacements: { userId, taskId, agentIds: [...agentIds], keep }, transaction },
-  );
-};
 
 // The cards the session holds: accepted by it and still inProgress (a check keeps acceptedSessionId
 // to inProgress), by id.

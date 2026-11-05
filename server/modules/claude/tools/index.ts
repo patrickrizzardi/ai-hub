@@ -31,6 +31,7 @@ import { pauseAgentTool, resumeAgentTool } from './pauseAgent';
 import { readAgentTool } from './readAgent';
 import { readRoleTool } from './readRole';
 import { readRuleTool } from './readRule';
+import { readToolsTool } from './readTools';
 import { readRunbookTool } from './readRunbook';
 import { servicesStartTool, servicesStatusTool } from './services';
 import type { HubToolLimits } from './settings';
@@ -150,6 +151,7 @@ const registry: Record<HubToolName, ToolBuilder> = {
   mcp__hub__read_rule: (ops) => asMember(readRuleTool(ops)),
   mcp__hub__read_runbook: (ops) => asMember(readRunbookTool(ops)),
   mcp__hub__read_task: (ops) => asMember(readTaskTool(ops)),
+  mcp__hub__read_tools: () => asMember(readToolsTool()),
   mcp__hub__record_lesson: (ops) => asMember(recordLessonTool(ops)),
   mcp__hub__review_lesson: (ops) => asMember(reviewLessonTool(ops)),
   mcp__hub__resume_agent: (ops) => asMember(resumeAgentTool(ops)),

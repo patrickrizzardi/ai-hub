@@ -63,7 +63,7 @@ export const down = async (transaction: Transaction): Promise<void> => {
   const rewritten = row?.n ?? 0;
   if (rewritten > 0) {
     console.warn(
-      `Migration 75 down: if this rollback commits, ${rewritten} ${rewritten === 1 ? 'run' : 'runs'} of kind 'service' ${rewritten === 1 ? 'reads' : 'read'} 'unknown', each keeping its error text.`,
+      `Migration 76 down: if this rollback commits, ${rewritten} ${rewritten === 1 ? 'run' : 'runs'} of kind 'service' ${rewritten === 1 ? 'reads' : 'read'} 'unknown', each keeping its error text.`,
     );
   }
 };

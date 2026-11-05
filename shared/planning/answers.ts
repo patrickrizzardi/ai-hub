@@ -90,8 +90,7 @@ export type AreasAnswer = v.InferOutput<typeof AreasAnswerSchema>;
 
 export const hardToUndoKinds = ['data', 'money', 'publishedApi'] as const;
 
-// R5: what is hard to undo, or an explicit none. Exactly one of the two fields.
-export const HardToUndoAnswerSchema = v.strictObject({
+const hardToUndoEntries = {
   none: v.optional(v.literal(true)),
   items: v.optional(
     v.pipe(
@@ -99,9 +98,23 @@ export const HardToUndoAnswerSchema = v.strictObject({
       v.maxLength(HARD_TO_UNDO_MAX),
     ),
   ),
-});
+};
+
+// R5: what is hard to undo, or an explicit none. Exactly one of the two fields. A list of items
+// waits once for the owner's approval; the hub adds taskId when it files the approval card and
+// approved once the owner approves, so an agent sending either is refused by the strict shape.
+export const HardToUndoAnswerSchema = v.strictObject(hardToUndoEntries);
 
 export type HardToUndoAnswer = v.InferOutput<typeof HardToUndoAnswerSchema>;
+
+// R5 as stored, with the approval card the hub filed and the owner's approval.
+export const StoredHardToUndoSchema = v.strictObject({
+  ...hardToUndoEntries,
+  taskId: v.optional(v.pipe(v.number(), v.safeInteger(), v.minValue(1))),
+  approved: v.optional(v.literal(true)),
+});
+
+export type StoredHardToUndo = v.InferOutput<typeof StoredHardToUndoSchema>;
 
 export const searchPlaces = ['docs', 'code', 'plans', 'spikes', 'parked'] as const;
 

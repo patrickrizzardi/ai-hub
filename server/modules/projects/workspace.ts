@@ -19,13 +19,7 @@ import { basename, dirname, join, resolve } from 'node:path';
  * nothing is lost with it, and the path stays the same for every run of the session. The scratch
  * root is never a workspace (isWorkspacePath refuses it), so no project row can name it, launch in
  * it or delete it; only isScratchPath admits a path under it, and only a session's own folder.
- *
- * An acceptance check run's scratch directory (checks/runner.ts), holding its snapshot of the
- * workspace, lives there too, as PROJECTS_ROOT/.scratch/check-run-<uuid> (makeCheckRunScratch): on
- * the workspaces' own volume, beside the copies it holds, mounted into no agent's sandbox, and
- * removed with everything else under the scratch root at start-up (sweepScratch), so a copy a
- * crash left behind does not outlive the process. Its name is no session id, so isScratchPath
- * never admits it.
+
  */
 
 const SCRATCH_DIR = '.scratch';
@@ -96,16 +90,7 @@ export const dropScratch = (sessionId: string): void => {
   });
 };
 
-// Makes a fresh scratch directory for one acceptance check run; the runner removes it when the run
-// ends.
-export const makeCheckRunScratch = (): string => {
-  const path = join(scratchRoot(), `check-run-${crypto.randomUUID()}`);
-  mkdirSync(path, { recursive: true });
-  return path;
-};
-
-// Removes everything under the scratch root, check runs' directories included, at start-up, when
-// no run can be using it (main.ts).
+// Removes everything under the scratch root, at start-up, when no run can be using it (main.ts).
 export const sweepScratch = async (): Promise<void> => {
   await rm(scratchRoot(), { recursive: true, force: true });
 };

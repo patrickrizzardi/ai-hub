@@ -29,7 +29,6 @@ import { startInterrupted } from './startInterrupted';
 import { buildRunOptions } from './runOptions';
 import { noting } from './noting';
 import type { Emit } from './noting';
-import { storeMode } from './modes';
 import { noteRunMode } from './reports';
 import { ownedSession, publishSessionUpdated } from './sessions';
 import { inSessionOrder } from './sessionOrder';
@@ -149,14 +148,13 @@ import type { Delivery, OnSent, StartTurn } from './turns';
  * running session on the next message it is handed, and the hub tools it is served change with it.
  *
  * A session's mode (shared/validation/Session.ts) is set when it starts and stored on its row; every
- * turn starts under the stored mode, and its tool calls follow a change made while it runs
- * (modes.ts, board/backbrief.ts). A consult session, one an agent asked through consult_agent, is
+ * turn runs under the stored mode. A consult session, one an agent asked through consult_agent, is
  * read-only (runOptions.ts), gets no hub tools and no text about its own lines, since it can use
  * neither. A brief session, a delegate writing its back brief (hubOps.ts), gets both like a work
  * session, and the mode hook refuses its hub tools until it is approved. The approval is the one
- * change of mode a message makes: a message to a continued session can carry the mode it switches
- * to, which is stored (modes.ts storeMode), in the session's order, before the turn that message
- * starts is built. Each turn's starting mode is noted for its report (reports.ts).
+ * change of mode: a message to a continued session can carry the mode it switches to, which is
+ * stored in the session's order, before the turn that message starts is built; a turn already
+ * running keeps the mode it started with. Each turn's mode is noted for its report (reports.ts).
  *
  * A hub message (sendHubMessage: a wake-up, a question, a hand-over's note or take-back) goes
  * through the session's inbox when its hub tools were built in this process (inbox.ts), and
@@ -482,7 +480,6 @@ const startSession = async (
     hubTools,
     lineContext,
     mode,
-    sessionId: id,
     rows,
   });
   const rules = await loadRelevanceRules(agent, projectId);
@@ -500,9 +497,6 @@ const startSession = async (
     // the first prompt is built from the library as it stands, so that is what the agent has been told
     deliveredLibrary: toDelivered(items),
     mode,
-    // a session starts in accept mode only when dispatched for its card on a switched line, and is
-    // held there until its first accept is approved or goes through without waiting (board/briefMode.ts)
-    awaitsAccept: mode === 'accept',
   });
   // before any event of the new session, so a page following its dispatcher misses none of them
   if (parentSessionId !== undefined) followDispatched(userId, parentSessionId, id);
@@ -562,7 +556,10 @@ const continueSession = async (
     // checked now so a session that cannot run is refused before anything is sent; the folder a
     // turn actually runs in is worked out again when the turn is prepared (below)
     if ((await sessionPlace(userId, agentId, session)) === null) throw gone();
-    if (mode !== undefined) await storeMode({ userId, sessionId: session.id }, mode);
+    if (mode !== undefined && mode !== session.mode) {
+      await session.update({ mode });
+      publishSessionUpdated(userId, session.id);
+    }
     // a message to a retired session brings it back (sessionEdit.ts); updatedAt stays the last activity
     if (session.retired) {
       await Session.update({ retired: false }, { where: { id: session.id, userId }, silent: true });
@@ -612,7 +609,6 @@ const continueSession = async (
                 ),
             lineContext,
             mode: current.mode,
-            sessionId: session.id,
             rows: turnRows,
             gitDir: place.gitDir,
           }),
@@ -717,16 +713,6 @@ export const moveSession = (userId: number, sessionId: string, text: string): vo
     console.error(`Moving session ${sessionId} to its new folder failed`, error);
   });
 };
-
-// Starts a new session of the user's agent, opened with a hub message, for a wake the hub makes
-// itself when the agent has no session to message (sessions/leadStart.ts). Resolves with the new
-// session's id once its turn has started; rejects as dispatch does.
-export const startHubSession = async (
-  input: Pick<
-    DispatchInput & { agentId: number; projectId: number | null },
-    'userId' | 'agentId' | 'projectId' | 'text' | 'title'
-  >,
-): Promise<string> => dispatch({ ...input, skipRelevance: true, attach: hubAttach });
 
 // Stops the session's running turn, if it has one; the session must be the user's.
 export const cancelTurn = async (userId: number, sessionId: string): Promise<void> => {

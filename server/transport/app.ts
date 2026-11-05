@@ -2,11 +2,8 @@ import { YinzerFlow, httpStatusCode } from 'yinzerflow';
 import type { ErrorResponseBody } from '../../shared/validation/ErrorResponse';
 import { watchLiveAgents } from '../modules/library/agentStatus';
 import { setHubRowUpdatePublisher, setRowUpdatePublisher } from '../modules/library/rowUpdated';
-import { rerunInterrupted, watchCheckRuns } from '../modules/checks/runner';
 import { watchTaskBoard } from '../modules/sessions/boardWake';
-import { setLeadStarter } from '../modules/planning/wake';
 import { setFollowDispatched, setHubAttach } from '../modules/sessions/dispatch';
-import { startLeadSession } from '../modules/sessions/leadStart';
 import { watchSessions } from '../modules/sessions/sessions';
 import { isExpectedError, toErrorResponse } from './errors';
 import { registerHooks } from './hooks';
@@ -95,8 +92,6 @@ export const createApp = async (): Promise<YinzerFlow> => {
   // a run the hub starts itself, for a session no connection has run since the hub started (a
   // hand-over's note, a wake-up, a question), publishes to the session's channel all the same
   setHubAttach((sessionId) => sessionEmit(app, sessionId));
-  // a lead whose confirmation card has no session to wake is started one
-  setLeadStarter(startLeadSession);
   // a session an agent dispatches is followed by whoever follows that agent's session
   setFollowDispatched(followDispatched);
   // an agent going live or idle is pushed the same way
@@ -105,12 +100,5 @@ export const createApp = async (): Promise<YinzerFlow> => {
   watchSessions();
   // and the task board's watches and its end-of-task gate
   watchTaskBoard();
-  // and the acceptance check runs a move to done starts (modules/checks/runner.ts), the ones the
-  // last hub process left running first
-  watchCheckRuns();
-  const rerun = await rerunInterrupted();
-  if (rerun > 0) {
-    console.warn(`Running ${rerun} acceptance check run(s) the last hub process left open`);
-  }
   return app;
 };

@@ -47,7 +47,7 @@ import type { Registry } from './registry';
 import type { Refusal } from './settings';
 
 /*
- * Service attachments (docs/services.md, "Attachments, databases and credentials"; migration 74;
+ * Service attachments (docs/services.md, "Attachments, databases and credentials"; migration 75;
  * shared/validation/ServiceAttachment.ts for every route and shape). An attachment is a project's
  * use of one service version: the instance it runs on (the project's own for an
  * instance-per-project service, the version's shared one for MySQL), the project's user there

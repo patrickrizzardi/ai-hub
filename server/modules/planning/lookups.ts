@@ -10,9 +10,8 @@ import { onTurnEnd } from '../sessions/turns';
 
 /*
  * What the planning module reads and links outside a session's own writes (sessions.ts): the answer
- * states of a session's rows, the waits an answer can be on, the sessions waiting on a card or
- * holding their commit on a plan (read by sessions/boardWake.ts), and the plan-to-message link
- * filled when a turn ends.
+ * states of a session's rows, the waits an answer can be on, the sessions holding their commit on a
+ * plan (read by sessions/boardWake.ts), and the plan-to-message link filled when a turn ends.
  */
 
 export const statesOf = (rows: ReadonlyArray<PlanAnswer>): AnswerStates =>
@@ -20,39 +19,16 @@ export const statesOf = (rows: ReadonlyArray<PlanAnswer>): AnswerStates =>
     rows.map((row) => [row.questionKey, { status: row.status, answer: row.answer }]),
   );
 
-// The answers that can wait on a card, and what each waits for.
+// The answers that can wait on the owner's card, and what each waits for.
 export const WAITS: ReadonlyArray<{ key: string; on: PlanWait }> = [
   { key: 'R3', on: 'intent' },
-  { key: 'O1', on: 'overlap' },
-  { key: 'O12', on: 'command' },
+  { key: 'R5', on: 'risk' },
 ];
 
 // What each wait is for, as the replies name it.
 export const WAIT_NAMES: Record<PlanWait, string> = {
   intent: 'proposed intent',
-  overlap: 'overlap calls',
-  command: 'proposed stop rules',
-};
-
-// The planning session waiting on a card its lead confirms, with the agent that runs it and what
-// it waits on, or null when no session does (a lead's wake of the card says which, boardWake.ts).
-export const confirmationOf = async (
-  userId: number,
-  taskId: number,
-): Promise<{ planSessionId: number; agentId: number; waitsOn: string } | null> => {
-  const [found] = await sequelize.query<{ id: number; agentId: number; questionKey: string }>(
-    `SELECT s."id", s."agentId", a."questionKey" FROM "planSessions" s
-       JOIN "planAnswers" a ON a."planSessionId" = s."id" AND a."userId" = s."userId"
-      WHERE s."userId" = :userId AND s."status" = 'awaiting'
-        AND a."questionKey" IN ('O1', 'O12') AND a."status" = 'answered'
-        AND a."answer"->>'confirmBy' = 'lead' AND a."answer"->>'taskId' = CAST(:taskId AS TEXT)
-      LIMIT 1`,
-    { replacements: { userId, taskId }, type: QueryTypes.SELECT },
-  );
-  const on = WAITS.find(({ key }) => key === found?.questionKey)?.on;
-  return found === undefined || on === undefined
-    ? null
-    : { planSessionId: Number(found.id), agentId: Number(found.agentId), waitsOn: WAIT_NAMES[on] };
+  risk: 'hard-to-undo items',
 };
 
 /*

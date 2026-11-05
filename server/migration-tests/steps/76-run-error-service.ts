@@ -4,7 +4,7 @@ import { newAccount, newSession, newUser } from '../seeds';
 import type { Step } from '../step';
 
 /*
- * Migration 75 (runs."errorKind" takes `service`), over a session with a failed run of every older
+ * Migration 76 (runs."errorKind" takes `service`), over a session with a failed run of every older
  * kind's shape. High tier: the column holds what the hub writes for a failure. Widens one check, so
  * it declares that check; the down rewrites the new kind to `unknown`, which no seeded row has.
  */
@@ -84,7 +84,7 @@ const step: Step = {
     const printed = warned ?? [];
     warned = null;
     expect(printed).toEqual([
-      "Migration 75 down: if this rollback commits, 1 run of kind 'service' reads 'unknown', each keeping its error text.",
+      "Migration 76 down: if this rollback commits, 1 run of kind 'service' reads 'unknown', each keeping its error text.",
     ]);
     expect(
       await db.one(`SELECT "outcome", "error", "errorKind" FROM "runs" WHERE "runId" = $1`, [

@@ -3,7 +3,7 @@ import { sequelize } from '.';
 import type { ServiceState } from '../../../shared/validation/Services';
 
 /*
- * One service container the hub runs (migration 73). Only modules/services writes it. What a client
+ * One service container the hub runs (migration 74). Only modules/services writes it. What a client
  * sees is shared/validation/Services.ts ServiceInstanceView; containerKey is the hub's own: it
  * names the container and the volume in the services daemon (modules/services/instances.ts).
  */

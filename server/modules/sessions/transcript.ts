@@ -248,8 +248,8 @@ interface Words {
   interrupted: boolean;
   // every block is the hub's or a background task's (hubBlock)
   fromHub: boolean;
-  // the blocks someone typed, each without the hub's additions: what a quote of the owner's or a
-  // lead's words is looked for in, in a row that holds one message (mergedRow, planning/checks.ts)
+  // the blocks someone typed, each without the hub's additions: what a quote of the owner's words
+  // is looked for in, in a row that holds one message (mergedRow, planning/quotes.ts)
   typed: Array<string>;
 }
 

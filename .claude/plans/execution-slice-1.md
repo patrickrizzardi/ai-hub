@@ -303,3 +303,50 @@ still waits.
    keeps the session in `accept`; after the last wait ends the session returns to its base mode.
 
 Exit: commits carrying `Plan-Phase: execution-slice-1#4c`; `bun run validate` and `bun run test` pass.
+
+## Phase 5: the cut (ad hoc, owner's call)
+
+Decided by the owner: no approvals during execution, no security hardening beyond what Claude Code
+itself allows, no stop rules. Risk is approved once, at planning time. Done criteria are text on
+the card that leaders and fixers verify; nothing runs them. Live hub is migrated through 65, so
+migrations after 65 are unreleased and can be deleted or rewritten; the live budget columns
+(migration 62) need a new migration that drops them, declaring the loss.
+
+1. Delete acceptance checks: the runner, snapshot, sandbox extraction for checks (keep the agent
+   sandbox recipe in confine.ts working), taskChecks/checkRuns, the done gate, highRisk, GET
+   /tasks/:id detail only if nothing else needs it, their tests and docs. O10 asks for each card's
+   done criteria as text, written to the card's exitTest.
+2. Delete the backbrief at accept: its fields, gate, leader wait, accept mode, awaitsAccept, taskId
+   on dispatch, tasks.backbrief. The original dispatch-time back-brief switch stays as it was before
+   execution slice 1.
+3. Delete stop rules and leader triggers from O12 (remove O12 if nothing is left); O1's overlap calls
+   stand as the planner's and are logged in the plan, with no leader confirmation card.
+4. Remove budgets from O11 and the plan body; a migration drops boardPlans.budgetMinutes and
+   budgetCostUsd, declaring the loss.
+5. Risk at planning time: when R5 names hard-to-undo items, the plan waits once for the owner's
+   approval through the Inbox (the approval flow R3's proposed intent uses), the card naming each
+   item; approved commits, rejected returns to R5 with the note.
+6. Delete code left with no caller (the lead wake/start for confirmation cards, if nothing uses it).
+   Keep: filed-cards record (planSessionId), abandon, create_plan's retirement, the hub-tag stripping.
+7. Renumber the unreleased migrations so they run contiguously after 65; step files in step;
+   `bun run test:migrations` passes. Docs and tool descriptions match what remains.
+
+No review seats; green-check is the gate.
+
+## Phase 5b: keep released migrations, drop forward
+
+The live hub has already run migrations 66 through 72 (its sequelizeMeta lists each by name), so
+phase 5's deletion of 66 and 68 and renumbering of 67 and 69-72 would make the live hub re-run or
+miss migrations. Released migrations are history and never change.
+
+1. Restore every migration and step file that main has (66-72) byte for byte from main; delete the
+   renumbered copies and the new drop-budget migration.
+2. Add one migration 73 (+ step file) that drops what phase 5 removed from the code: taskChecks,
+   checkRuns, tasks.highRisk/highRiskReason and their constraint, tasks.backbrief,
+   sessions.awaitsAccept, the accept session mode (rows in accept become work, then the mode check
+   goes back to its pre-68 values), and boardPlans.budgetMinutes/budgetCostUsd. It declares every
+   loss in its step (rowLoss and declares), and its down restores the columns and tables empty.
+3. bun run test:migrations passes over the full chain 1-73; the code from phase 5 is unchanged.
+
+Exit: commit carrying Plan-Phase: execution-slice-1#5b; bun run validate, bun run test and
+bun run test:migrations pass.

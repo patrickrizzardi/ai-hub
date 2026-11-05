@@ -67,14 +67,12 @@ const CUSTOM: Record<(typeof hubTools)[number], Entry> = {
   mcp__hub__read_task: {
     category: 'board',
     label: 'Board Read Task',
-    description:
-      'Reads one card whole: its checks, latest backbrief, dependencies, checklist, notes and history',
+    description: 'Reads one card whole: its dependencies, checklist, notes and history',
   },
   mcp__hub__accept_task: {
     category: 'board',
     label: 'Board Accept Task',
-    description:
-      'Starts a queued card assigned to the agent with its backbrief, which may wait for its leader',
+    description: 'Starts a queued card assigned to the agent',
   },
   mcp__hub__move_task: {
     category: 'board',
@@ -203,6 +201,12 @@ const CUSTOM: Record<(typeof hubTools)[number], Entry> = {
     label: 'Org View',
     description:
       'Reads the org chart: who may dispatch and consult whom, and what each agent is told',
+  },
+  mcp__hub__read_tools: {
+    category: 'library',
+    label: 'Library Read Tools',
+    description:
+      'Lists every tool the hub offers with its one-line description and how it is granted',
   },
   mcp__hub__read_agent: {
     category: 'library',

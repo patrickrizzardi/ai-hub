@@ -47,7 +47,7 @@ export type RunOutcome = v.InferOutput<typeof RunOutcomeSchema>;
  *   stall             the hub's stall watchdog stopped it
  *   no_result         the agent's stream ended without a result
  *   service           a service the project attaches (its database or cache) would not start or
- *                     could not be reached, so the agent never ran (migration 75)
+ *                     could not be reached, so the agent never ran (migration 76)
  *   unknown           anything else
  */
 export const runErrorKinds = [

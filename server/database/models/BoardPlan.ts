@@ -27,9 +27,6 @@ export interface BoardPlanAttributes {
   intentMessageId: number | null;
   styleFields: Record<string, unknown> | null;
   measures: Array<PlanMeasure>;
-  budgetMinutes: number | null;
-  // NUMERIC, which the pg driver reads as text; the board's view turns it into a number
-  budgetCostUsd: string | number | null;
   version: number;
   createdAt: Date;
   updatedAt: Date;
@@ -58,8 +55,6 @@ export default class BoardPlan
   declare readonly intentMessageId: number | null;
   declare readonly styleFields: Record<string, unknown> | null;
   declare readonly measures: Array<PlanMeasure>;
-  declare readonly budgetMinutes: number | null;
-  declare readonly budgetCostUsd: string | number | null;
   declare readonly version: number;
   declare readonly createdAt: Date;
   declare readonly updatedAt: Date;
@@ -85,8 +80,6 @@ BoardPlan.init(
     intentMessageId: { type: DataTypes.BIGINT, allowNull: true },
     styleFields: { type: DataTypes.JSONB, allowNull: true },
     measures: { type: DataTypes.JSONB, allowNull: false, defaultValue: [] },
-    budgetMinutes: { type: DataTypes.INTEGER, allowNull: true },
-    budgetCostUsd: { type: DataTypes.DECIMAL, allowNull: true },
     version: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 1 },
     createdAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
     updatedAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },

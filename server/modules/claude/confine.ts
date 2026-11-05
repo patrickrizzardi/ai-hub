@@ -16,10 +16,9 @@ import type { Redactor } from '../secrets/redact';
 
 /*
  * Runs the whole agent process (the Claude Code CLI the SDK spawns, every tool it runs in-process
- * and every shell command it starts) inside bubblewrap, with the hub's one sandbox recipe
- * (sandbox/bwrap.ts, which an acceptance check's command runs under too), so what the agent can
- * reach is decided by the kernel's mount, PID and network namespaces, not by tool settings. Handed to the
- * SDK as its spawnClaudeCodeProcess hook (execute.ts).
+ * and every shell command it starts) inside bubblewrap, with the recipe in sandbox/bwrap.ts, so what
+ * the agent can reach is decided by the kernel's mount, PID and network namespaces, not by tool
+ * settings. Handed to the SDK as its spawnClaudeCodeProcess hook (execute.ts).
  *
  * Inside, the agent sees:
  *  - its project directory, at the same path as outside, and nothing else under the workspaces

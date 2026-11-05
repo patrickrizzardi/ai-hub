@@ -15,15 +15,13 @@ import type { Answered } from '../../../shared/planning/sequences';
 import BoardPlan from '../../database/models/BoardPlan';
 import Project from '../../database/models/Project';
 import Session from '../../database/models/Session';
-import { delegatorReach } from '../org/reach';
 import { launchCwd } from '../projects/launch';
 
 /*
  * What the planning checks and the questions' shown lists read outside the answer: the caller's
  * project and its workspace, the project's open plans that look like the new one (O1), the parked
- * ledger entries for R4's areas (O2), a parent plan's and grandparent's intent (O4), and the
- * agents that lead the caller (O1's confirmation, O12's stop rules). Nothing here writes. Finding a
- * quote in the owner's or a lead's words is quotes.ts.
+ * ledger entries for R4's areas (O2) and a parent plan's and grandparent's intent (O4). Nothing here
+ * writes. Finding a quote in the owner's words is quotes.ts.
  */
 
 export interface PlanContext {
@@ -167,7 +165,3 @@ export const ancestorIntents = async (
     return plan === null || intent === '' ? [] : [{ planId: plan.id, intent }];
   });
 };
-
-// The agents whose seats delegate to the caller's: its leads.
-export const leadsOf = async (userId: number, agentId: number): Promise<Array<number>> =>
-  (await delegatorReach(userId, agentId)).targets.map((target) => target.agentId);

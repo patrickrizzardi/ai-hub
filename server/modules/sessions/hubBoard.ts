@@ -1,5 +1,4 @@
 import * as v from 'valibot';
-import { BackbriefInputSchema } from '../../../shared/validation/Backbrief';
 import { TaskCreateSchema, TaskFieldsSchema } from '../../../shared/validation/Board';
 import type { TaskView } from '../../../shared/validation/Board';
 import { LessonRecordSchema, LessonReviewSchema } from '../../../shared/validation/Lesson';
@@ -114,19 +113,17 @@ export const boardOps = (
       guarded(caller, 'mcp__hub__read_board', async () => readBoardAs(userId, agentId, filter)),
     taskRead: async (id) =>
       guarded(caller, 'mcp__hub__read_task', async () => readTaskAs(userId, agentId, id)),
-    taskAccept: async (id, brief) =>
+    taskAccept: async (id) =>
       // The default watch is added between the accept's commit and the telling of its change, so
       // the one telling reaches the dispatcher once, as it does a dispatcher that watched already.
       guarded(caller, 'mcp__hub__accept_task', async () =>
-        acceptTask(userId, actor, id, {
-          brief: v.parse(BackbriefInputSchema, brief),
-          committed: async (accepted) =>
-            defaultWatch(
-              userId,
-              async () => parentOf(userId, sessionId),
-              async () => Promise.resolve([accepted]),
-            ),
-        }),
+        acceptTask(userId, actor, id, async (accepted) =>
+          defaultWatch(
+            userId,
+            async () => parentOf(userId, sessionId),
+            async () => Promise.resolve([accepted]),
+          ),
+        ),
       ),
     taskMove: async ({ id, ...request }) =>
       guarded(caller, 'mcp__hub__move_task', async () => {

@@ -696,9 +696,9 @@ editOnServer`), detaching from a shared instance (`attachments.ts`), and the att
   edit, or the next change to how an attach checks names on the server (`attachmentPlan.ts
 refuseOnServer`).
 
-## Migration 74's EXCLUSIVE lock on projects has no test
+## Migration 75's EXCLUSIVE lock on projects has no test
 
-- **What** — Migration 74 (`server/database/migrations/74-service-attachments.ts`) takes `LOCK TABLE
+- **What** — Migration 75 (`server/database/migrations/75-service-attachments.ts`) takes `LOCK TABLE
 "projects" IN EXCLUSIVE MODE` so its up and down cannot deadlock with a project's delete. Nothing
   tests the mode: a weaker lock would pass the chain test and the rehearsal.
 - **Why deferred** — Showing the deadlock needs two connections racing the migration against a
@@ -706,7 +706,7 @@ refuseOnServer`).
   that only matters while the migration runs.
 - **Cost later** — A later edit that weakens the mode reopens a deadlock between a deploy's
   migration and an owner's project delete, seen as a failed deploy.
-- **Trigger** — The next edit of that lock statement or of migration 74's header about it.
+- **Trigger** — The next edit of that lock statement or of migration 75's header about it.
 
 ## A plain Stop followed quickly by an interrupt can bring back the stopped turn's first message
 
@@ -2227,17 +2227,17 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
   row's one sender for all of them (`git log --grep=sequence-engine`). The kill is a sender per
   block: each carried message keeps its sender to the stored row (a `blockSenders` list beside
   `fromSessionId`, or one row per carried message), and `transcript.ts` labels and the planning
-  quote checks read it. Until then the quote checks (`planning/checks.ts` `findOwnerQuote`,
-  `findLeadQuote`, both in `planning/quotes.ts`, through `transcript.ts` `typedWords`) skip any row
+  quote checks read it. Until then the quote checks (`planning/quotes.ts` `findOwnerQuote`, through
+  `transcript.ts` `typedWords`) skip any row
   that merged more than one message (`transcript.ts` `mergedRow`), and the same rule judges the
   opening message of a running turn (`sessions/openingMessage.ts`), and the transcript still labels every block of such a row with the
   last sender. Item (3) of "Loose ends from Pause" is the same producer.
 - **Why deferred** — The kill needs a migration and a change to how the session store writes the
   sender (`claude/sessionStore.ts` notes one sender per message id), across every path that starts a
   turn with carried messages; the guard closes the one place a wrong sender grants anything (a quote
-  taken as the owner's intent or the leader's stop rule) for the cost of refusing quotes from those
+  taken as the owner's intent) for the cost of refusing quotes from those
   rare rows.
-- **Cost later** — An owner's or lead's words sent as an interrupt that carried other messages, or
+- **Cost later** — An owner's words sent as an interrupt that carried other messages, or
   released after a pause, cannot be quoted: the planner must ask for them again. A transcript shows a
   carried dispatcher's or child's text as the owner's (or as the last sender's). Fix: a migration for
   the per-block senders, `register` passing each carried message's sender with its block, the
@@ -2255,10 +2255,9 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
   agent, not run, so a second run of the same agent in another project checks R4 paths and files the
   approval card against its own run's project; the run's project lookup is written three times
   (`planning/sessions.ts`, `finish.ts`, `checks.ts`) and stored JSON is cast (`as StoredIntent`,
-  `as StoredOverlap`, `as StoredCommand`) where neighbours `v.parse`; `answeredIn` is repeated in
+  `as OverlapAnswer`) where neighbours `v.parse`; `answeredIn` is repeated in
   `planning/rapid.ts` to dodge an import cycle; the O1 overlap flags are read outside the answer's
-  transaction, so a plan created in that window goes unflagged until the next read; `leadDecision`
-  reads who leads at decision time, not at filing, so an org edit in between can flip it; the hub's
+  transaction, so a plan created in that window goes unflagged until the next read; the hub's
   auto-queue history line credits the hub when an editor removed the last dependency; changing the
   dependency-gate setting doesn't re-check cards already waiting; `pathsOverlap` doesn't collapse
   `a//b`; `boardWake.ts` `wakePlanWatchers` runs `planWatchers` and `heldPlanners` in one
@@ -2266,7 +2265,7 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
   the plan it waited on" (it no longer does) and pins no negative case (a card change in a held plan
   wakes nothing; a committed or abandoned session isn't woken); a message sent into a turn that is
   already running is stored as a queued-command entry that neither quote check reads
-  (`planning/quotes.ts`), so an owner or lead message sent mid-turn cannot be quoted, stored or not
+  (`planning/quotes.ts`), so an owner message sent mid-turn cannot be quoted, stored or not
   (the plan tool descriptions say so; the fix reads `attachment` entries of type `queued_command`
   as messages and keeps every message handed to the running turn in
   `sessions/openingMessage.ts`, not only the first).
@@ -2408,20 +2407,6 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
 - **Trigger** — Anything that reads `intentMessageId` to show or verify a plan's source, a turn-end
   measurement showing `linkIntentMessages` in the profile, or the next edit to
   `planning/lookups.ts` `linkIntentMessages`.
-
-## Two planning sessions filing at once can each start a lead session
-
-- **What** — `wakeLeads` (`server/modules/planning/wake.ts`) decides "the lead has no work session in
-  the project" inside the filing's transaction, but the session row is created after commit by
-  `startLeadFor`. Two planning sessions of one planner filing in the same window both start one, and
-  so do two accepts that wait on the same lead's answer to their backbriefs
-  (`server/modules/board/backbrief.ts`, which wakes the lead the same way).
-- **Why deferred** — A duplicate start, not a loop: each needs a full routing sequence to reach a
-  filing, inside the owner's own project; an in-flight guard (advisory lock per user, lead and
-  project) is new locking across planning and dispatch for a case no run has hit.
-- **Cost later** — An extra lead run per collision, billed to the owner.
-- **Trigger** — A lead seen with two hub-started sessions from the same minute, or parallel planners
-  in one project becoming normal.
 
 ## Creating an MCP server must offer "requires secret"
 
@@ -2577,17 +2562,17 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
 - **Trigger** — The next change to readSecret, the import or the advisory locks; a project with more
   than 50 secrets; a turn failing on a lastUsedAt write.
 
-## Secrets migrations 69 and 70: notes from the review
+## Secrets migrations 67 and 68: notes from the review
 
 - **What** — (1) The database does not hold an account's secret to kind 'model':
   `accounts_secret_fkey` names (id, userId) only, so a row written around the store could point an
-  account at a git or project secret, whose value would then run turns; (2) migration 70 adds the
+  account at a git or project secret, whose value would then run turns; (2) migration 68 adds the
   column, its key and its index in one transaction, holding an ACCESS EXCLUSIVE lock on sessions
   while the key is checked and the index is built over every row; (3) 70's down drops every pin,
   with no refusal while pins exist.
 - **Why deferred** — (1) Only the store writes accounts.secretId and it writes model secrets only;
   a kind check needs the kind on the key (a composite key with a constant) or a trigger. (2) The
-  sessions table is small and the hub is stopped to migrate (69's header). (3) A pin is the owner's
+  sessions table is small and the hub is stopped to migrate (67's header). (3) A pin is the owner's
   choice to redo, not data that cannot be recreated.
 - **Cost later** — (1) A hand-edited row running turns on the wrong credential; (2) a long lock on a
   large sessions table; (3) every pin lost on a rollback, to be set again by hand.
@@ -2760,7 +2745,7 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
 
 ## The project's git approval switch and the needsAttention worktrees have no UI
 
-- **What** — `projects.gitApproval` ('ask' or 'auto', migration 71) is set only through
+- **What** — `projects.gitApproval` ('ask' or 'auto', migration 69) is set only through
   `PUT /api/v1/projects/:id`, and `GET /api/v1/worktrees` (needsAttention ones included) and the
   `worktree` rowUpdated frame have no page that shows them; the frame is read by the client
   (`stringTimeKinds` in `library/api/rowUpdated.ts`) and dropped by every cache. `gitApproval` is
@@ -2770,7 +2755,40 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
 - **Cost later** — The owner cannot turn a project to 'auto' without a request by hand, and a worktree
   the hub kept because it holds unpushed work is visible only to the agent (worktree_status).
 - **Trigger** — The Projects page's next settings work, or the first needsAttention worktree the owner
-  asks about. Make `gitApproval` required in ProjectSchema in the same change.
+  asks about. Make `gitApproval` required in ProjectSchema in the same change. Fired by the owner's
+  ask below; built by the plan that follows the git-enforcement plan.
+
+## Git approvals per action, and an Inbox that shows the pull request
+
+The owner asked for this (2026-11-04) and chose to build it right after the git-enforcement plan
+(worktrees forced per agent, the shared folder read-only), not inside it. It takes over the entry
+above.
+
+- **What** — Checklist:
+  - [ ] Replace the all-or-nothing `projects.gitApproval` ('ask' | 'auto') with one toggle per
+        action, per project: push, open pull request, open issue, merge a pull request into the
+        base branch, remove a worktree that holds uncommitted or unpushed work.
+  - [ ] Defaults: push, pull request and issue run at once; a merge into the base branch waits
+        in the Inbox; a removal that would lose work keeps waiting (it destroys work).
+  - [ ] Migrate existing projects from `gitApproval`: 'ask' turns every toggle on, 'auto' turns
+        every toggle off; down migration restores the single switch.
+  - [ ] Projects page: a git approvals section showing each toggle, saved over REST, the full row
+        returned and swapped into the client's state.
+  - [ ] Projects page: list the worktrees the hub kept as needsAttention (the second half of the
+        entry above).
+  - [ ] Inbox git request: render the pull request or issue body as markdown, not as a raw text
+        diff.
+  - [ ] Inbox git request for a merge or an opened pull request: a link to the pull request on
+        GitHub, and its number.
+  - [ ] Update the git tools' descriptions (git_push, pr_create, pr_merge, issue_create,
+        worktree_remove) to say which actions wait for the owner, per project, in the same
+        commit as the toggles.
+- **Why deferred** — The owner sequenced it after git-enforcement, which changes the sandbox and
+  the shared folder that these tools act from; building the toggles first would describe a flow
+  the next plan changes.
+- **Cost later** — Until it lands, every push, pull request and issue on an 'ask' project waits for
+  the owner, and the Inbox shows a pull request's body as raw text with no link to it.
+- **Trigger** — The git-enforcement plan's close.
 
 ## The Git access card does not list the token permissions the git tools need
 
@@ -2912,107 +2930,35 @@ moveSession`); `dispatch_agent` cannot ask for a child to start in a worktree, s
   profile of these tools; (3) the next change to either copy; (4)/(5) a repository with that many
   issues or checks; (6) that test failing once.
 
-## Acceptance check runs: review leftovers from execution slice 1
-
-- **What** — From the phase 2, 3 and 3b reviews of the hub-run acceptance checks
-  (`server/modules/board/checks.ts`, `server/modules/checks/`), none a blocker. (1) The owner's
-  approval of a card the hub blocked on them after a passing run (a human look or high risk) moves
-  it to done without naming the tree again, so files changed between the run and the approval are
-  not what was checked. (2) The two-run cap (`MAX_CONCURRENT_RUNS`) is global across users and the
-  waiting queue has no bound, and the snapshot and check sandboxes have no memory, PID or disk
-  limit, as an agent's own Bash call has none; the snapshot takes the project's size (its files and
-  its `node_modules`) under the workspaces' scratch root per running run, and is removed with a
-  synchronous delete that holds the hub's event loop for a large copy. (3) A card's dependents start
-  once it reaches needsReview under a `needsReview` dependency gate, while its checks may still
-  fail. (4) A run that finishes after its card left needsReview and came back by moves that start no
-  run (the owner moves it out, the worker moves it to needsReview) is still the card's latest, so it
-  settles the card on what it checked before. (5) `replaceChecks` writes up to 20 checks one
-  statement at a time. (6) No test covers the settle-failure retry in `checks/runner.ts`, the grant
-  holder's done from needsReview writing a note, `PATCH {checks: [], exitTest}` keeping the
-  exitTest, or the runner taking nothing before `rerunInterrupted` (`started`). (7) A card a
-  committed plan made skips the assignee-attached-to-project check (`board/checks.ts`
-  `setPlannedChecks` adds the checks after `board/tasks.ts` `assertRefs` passed a card with none). (8) A run keeps running its checks after
-  the owner detaches the assignee from the project. (9) A multi-line check is flattened onto one line
-  in the history line that names it.
-- **Why deferred** — The owner is the only user and every agent is his; (1) is his own decision on a
-  card he looks at, (2) needs a worker already acting against its owner or a project far past any
-  run so far, (3) is how the configured gate reads today, (4) needs an owner move in the middle of a
-  run, (5) is 20 rows at most, (6) covers fallbacks reached only by a failed database write or a
-  boot race, (7) and (8) need the owner to plan or detach against his own card, and (9) is
-  presentation. Each fix is new machinery (a tree check at approval, per-user queues and cgroup
-  limits, a background delete, a gate that waits on a run, a run id on the move, a bulk upsert, a
-  check at commit, a cancel on detach) for no case seen.
-- **Cost later** — (1) A card approved on files nobody checked; (2) one user's runs starving
-  another's, a check exhausting the container's memory, PIDs or disk, a large delete stalling every
-  request for its length; (3) dependents started on work that fails its checks; (4) a card moved by
-  a run that checked an earlier state; (5) a slower checks edit; (6) a regression in a fallback
-  found only when it fires; (7) a planned card whose checks run in a project its assignee cannot
-  work in; (8) a result recorded for a project the agent no longer has; (9) a history line harder to
-  read. Fixes: re-name the tree at approval and send it back on a change; per-user caps, bwrap
-  under a cgroup and a rename-then-background delete like `projects/workspace.ts` `dropScratch`; a
-  gate that counts a running card below needsReview; tie settling to the move that started the run;
-  one `bulkCreate` with `updateOnDuplicate`; one test each; the attachment check in the commit; a
-  detach that ends the card's running run; a history line that quotes the check whole.
-- **Trigger** — A second real user, a check run seen exhausting the container or stalling the hub, a
-  dependent seen starting on a card whose checks then failed, the first owner move into needsReview
-  that skips the gate, a profile showing `replaceChecks`, a change to the runner's settle-failure
-  path, the PATCH exitTest path or the boot order, a planned card refused at its first done for its
-  project, or any deploy beyond the local compose stack.
-
-## The board's file-trigger git reads run in the hub process, and two snapshot nits
+## The board's file-trigger git reads run in the hub process
 
 - **What** — `mainTip` and `changedPaths` (`server/modules/git/git.ts`) `lstat` the workspace's
   `.git`, then spawn git in the hub process unsandboxed; a worker that swaps `.git` for a symlink in
   that window points the read at another repository the hub can read (`/app/.git`), turning its own
   board's file-change triggers into a weak oracle on whether paths changed there, with git parsing
   worker-crafted objects in the hub process. The header's "a symlink cannot send a read to another
-  repository" holds only without the race. Also: the check snapshot's stderr (up to 4000 chars,
-  worker-shaped file names) reaches the hub log with control characters intact
-  (`server/modules/checks/snapshot.ts`), and that file's claim that attributes are inert is too
-  strong (`text`, `eol`, `working-tree-encoding`, `ident` still apply in `add` and `checkout-index`;
-  the copy matches a checkout of the recorded tree, so the proof holds).
+  repository" holds only without the race.
 - **Why deferred** — Nothing executes and no secret leaves (fsmonitor and hooks overridden, no ext
-  diff or textconv, no transport, no token in the environment); the snapshot nits spoof log lines
-  at most. The fix is moving two read paths onto the snapshot's bwrap recipe, outside the checks
-  slice.
-- **Cost later** — A file-trigger read can be pointed at a hub repository; log lines can be forged.
-- **Trigger** — The next edit to `git.ts` `mainTip` or `changedPaths` or the file triggers, or the
-  first log-reading tool that trusts hub log lines.
+  diff or textconv, no transport, no token in the environment). The fix is moving the two read
+  paths into a bwrap sandbox like an agent's (`claude/confine.ts`).
+- **Cost later** — A file-trigger read can be pointed at a hub repository.
+- **Trigger** — The next edit to `git.ts` `mainTip` or `changedPaths` or the file triggers.
 
-## Backbrief: the first-accept hold ends on any card, and one lock order is not universal
+## Plain config values imported as secrets are scrubbed from agent output
 
-- **What** — A `taskId` session's hold (`sessions.awaitsAccept`, `server/modules/board/briefMode.ts`
-  `endAcceptHold`) ends on an approved or logged accept of any card, not the card it was dispatched
-  for, so a session dispatched for card A that accepts card B gets work mode back before A was
-  briefed (it still can't move A without accepting it). And the card-then-session lock order holds
-  only for the first card: `setStatus` locks the session mid-transaction and `applySideEffects` may
-  then lock dependents, so an accept by that session on one of those dependents can deadlock
-  (Postgres aborts one with 40P01; the session stays locked, it never frees). The comment at
-  `moves.ts` `oneWaitAtATime` overstates the guarantee.
-- **Why deferred** — The first matches the plan's wording and is narrow (the leader is usually the
-  dispatcher on the same switched line, so B waits too); the second costs availability, never the
-  gate, and needs a dependency between two cards one session accepts at once.
-- **Cost later** — A worker on a switched line starts unrelated work before its dispatched card is
-  briefed; a rare 500 on an accept, retried.
-- **Trigger** — The owner wanting the hold tied to the dispatched card, or a 40P01 seen on an
-  accept or a backbrief answer.
-
-## A card's acceptance checks run on the project's workspace, never on its worker's worktree
-
-- **What** — A check run (`server/modules/checks/runner.ts`) snapshots the card's project workspace
-  (`launchCwd`), and `checks/snapshot.ts` refuses any `.git` that is not a real directory, so it
-  cannot read a worktree (`WORKTREES_ROOT/<uuid>`, whose `.git` is a `gitdir:` file into the hub's
-  bare repository). A worker that made a worktree with `worktree_create` edits files there, so the
-  checks judge the workspace, which holds none of its changes: they fail on work that is done, or
-  pass on the workspace's own state.
-- **Why deferred** — Found landing the secrets branch on main; which tree a card is judged on (the
-  worker's worktree, its pushed branch, or the workspace after a merge) is a design call, and
-  reading a worktree means binding the bare repository into the snapshot sandbox and loosening the
-  snapshot's refusal of borrowed object stores, which is the check gate's security boundary.
-- **Cost later** — Cards whose worker used a worktree go back to it as failed (or through on the
-  wrong files) until the owner moves them by hand.
-- **Trigger** — Before an agent that holds the git tools takes a card with acceptance checks: the
-  first such card, or the owner granting `worktree_create` to a board worker.
+- **What** — Every project variable is a secret, and the redactor (`server/modules/secrets/redact.ts`)
+  scrubs any value of `REDACT_MIN_LENGTH` (8) characters or more from what agents write. Thrively's
+  `DB_NAME` is `thrively`, so its GitHub URLs reach the owner as
+  `https://github.com/[secret: DB_NAME]-ai/[secret: DB_NAME]/pull/356`. Fix: a project variable is
+  either a secret (redacted, as now) or plain config (not redacted, its value shown on the Secrets
+  page), set per variable on the Secrets page and at .env import; a value that is part of the
+  project's GitHub URL or name is never redacted.
+- **Why deferred** — Found while planning git-enforcement (2026-11-04), which does not touch the
+  secrets store; it needs its own Secrets page and import change.
+- **Cost later** — Links and names in agent replies keep arriving scrubbed for any project whose
+  plain config values are 8 or more characters.
+- **Trigger** — A worker is put on it (the owner may start one alongside git-enforcement), or the
+  git-enforcement plan's close, whichever comes first.
 
 ## Tests at half to two thirds of the 1 s limit fail under load, and tear the database down under their own tail
 
