@@ -17,6 +17,7 @@ import { adoptableOf, leftoverRefusals, planAttach, refuseOnServer } from './att
 import type { Plan } from './attachmentPlan';
 import { provisionOnStart, storeFailure } from './attachmentProvision';
 import {
+  alsoGoneOf,
   deleteRows,
   fail,
   guarded,
@@ -34,9 +35,12 @@ import {
 import type { AttachmentCtx, FieldRefusal, Loaded } from './attachmentRows';
 import { refuseLeased } from './attachmentLeases';
 import { previewOf, publishViews, variableViews, viewsOf } from './attachmentViews';
-import { generatePassword, isOrExtends } from './definition';
+import { generatePassword } from './definition';
 import type { AdminTarget } from './definition';
-import { namesOf, plainCause, ServicesError } from './errors';
+import { namesOf, plainCause, sentenceOf, ServicesError } from './errors';
+import { beginAttempt } from './madeByAttempt';
+import type { Attempt } from './madeByAttempt';
+import { ServiceStartError } from './startError';
 import { createLocks } from './instances';
 import type { Instances } from './instances';
 import type { Registry } from './registry';
@@ -58,12 +62,15 @@ import type { Refusal } from './settings';
  * every attachment already on it), outside the project's lock; then under the project's lock and
  * the instance's the names are checked again, the user and the databases are provisioned, and only
  * then are the rows written, in one transaction that checks the variable names and the settings
- * again (attachmentRows.ts writeRows). All or nothing: a provision that fails drops what it made on
- * the server, rows that fail to write drop the user and databases again, and an instance this
+ * again (attachmentRows.ts writeRows). All or nothing: the server is read before the provision
+ * (madeByAttempt.ts), and a provision or rows that fail take back exactly what this attempt made
+ * there (the databases and user it created, the grants it added or revoked), and an instance this
  * attach made is removed with them, so a failed attach leaves nothing behind in the hub or on the
- * service that was not there before it: the project's own data an earlier crash left (an orphan it
- * took back) stays, with the user granted it. A failure's text is scrubbed of the new password and
- * the admin password before it is thrown.
+ * service that was not there before it, and drops nothing that was: the project's own data an
+ * earlier crash left (an orphan it took back) stays, with the user granted it. A first attach
+ * whose instance does not start says whether that instance is kept (ServiceStartError
+ * instanceKept). A failure's text is scrubbed of the new password and the admin password before it
+ * is thrown.
  *
  * The start hook (attachmentProvision.ts) provisions every attachment of the instance being
  * started, on every start, each on its own: one that fails is recorded on its row and the start
@@ -171,41 +178,36 @@ const provisionAndWrite = async (
     user: p.user,
   });
   const reserved = await reservedOn(instanceId, null);
-  // what the server held before this attempt among the names it attaches: the project's own data a
-  // crash left (an orphan refuseOnServer let it take back), which a failed attempt must not drop
-  const before = new Set(await definition.listDatabases(admin));
-  const found = [...before].filter((name) =>
-    p.databases.some((wanted) => isOrExtends(name, wanted)),
-  );
-  /*
-   * A failed attempt's undo. With nothing found, the user and everything it made go. With the
-   * project's own data found, only the databases this attempt made go (none that found data extends,
-   * whose grant keeps that data reachable), and the user stays with its grants on what was found, so
-   * that data is still the project's to take back on its next attach.
-   */
-  const undo = async (): Promise<void> => {
-    const made = p.databases.filter(
-      (name) => !before.has(name) && !found.some((data) => isOrExtends(data, name)),
+  const failed = (error: unknown): ServicesError =>
+    new ServicesError(
+      `${definition.label} ${version} would not make the project's user or databases: ${plainCause(error)}. Nothing was attached.`,
+      'conflict',
+      'provisionFailed',
+      { detail: scrub(reasonOf(error)) },
     );
-    try {
-      if (found.length === 0) {
-        await definition.deprovision(admin, { user: p.user, databases: p.databases, reserved });
-      } else if (made.length > 0) {
-        await definition.dropDatabases(admin, {
-          user: p.user,
-          databases: made,
-          keep: found,
-          reserved,
-        });
-      }
-    } catch (error) {
+  /*
+   * The server read before anything is made (madeByAttempt.ts), so a failed attempt takes back what
+   * it made and nothing else: never the project's own data an earlier crash left (an orphan
+   * refuseOnServer let it take back, or a per-project instance's databases under other names), nor
+   * the user that orphan belongs to, nor its grants, which the MySQL provision revokes only once
+   * the new ones are in place and the undo gives back.
+   */
+  const attempt = await beginAttempt(definition, admin, {
+    user: p.user,
+    databases: p.scope === 'project' ? p.databases : [],
+    dropsUser: true,
+  }).catch((error: unknown) => {
+    throw failed(error);
+  });
+  const undo = async (): Promise<void> => {
+    await attempt.undo().catch((error: unknown) => {
       console.error(
-        `Dropping a failed attach's user and databases on ${definition.label} ${version} failed: ${scrub(reasonOf(error))}`,
+        `Taking back a failed attach's user and databases on ${definition.label} ${version} failed: ${scrub(reasonOf(error))}`,
       );
-    }
+    });
   };
   try {
-    // no attachment owns the user yet: an orphan's old grants are revoked first
+    // no attachment owns the user yet: an orphan's other grants are revoked once these are made
     await definition.provision(admin, {
       user: p.user,
       password,
@@ -215,12 +217,7 @@ const provisionAndWrite = async (
     });
   } catch (error) {
     await undo();
-    throw new ServicesError(
-      `${definition.label} ${version} would not make the project's user or databases: ${plainCause(error)}. Nothing was attached.`,
-      'conflict',
-      'provisionFailed',
-      { detail: scrub(reasonOf(error)) },
-    );
+    throw failed(error);
   }
   try {
     return await writeRows({ ...p, userId, project, instanceId, password }, ctx.registry);
@@ -268,7 +265,14 @@ const attachWith = async (
   } catch (error) {
     lease.release();
     if (first.instanceId === null) await removeUnused(ctx, instance.id);
-    throw error;
+    if (!(error instanceof ServiceStartError)) throw error;
+    // whether the failed instance is still there to look at, or went with this attach
+    const kept = (await ServiceInstance.count({ where: { id: instance.id } })) > 0;
+    throw new ServiceStartError(
+      `${sentenceOf(error.message)} Nothing was attached.`,
+      error.logLines,
+      kept,
+    );
   }
 };
 
@@ -339,10 +343,12 @@ const previewWith = async (
 };
 
 /*
- * The answer to a shared detach whose drop failed, leading with what happened to the data: the
- * attachment's databases the server no longer holds (the drop reached them first), which mark the
- * attachment broken so the project's next launch makes them again, empty, before its agent runs; or
- * that none was lost. When the server cannot be asked, it says some may be gone, and marks it too.
+ * The answer to a shared detach whose drop failed, leading with what happened to the data, read off
+ * the server against what it held before the drop (madeByAttempt.ts): the attachment's databases it
+ * no longer holds, which mark the attachment broken so the project's next launch makes them again,
+ * empty, before its agent runs, and any scratch database or session copy the drop took, which are
+ * not made again (a session's copies come back empty at its next start); or that none was lost.
+ * When the server cannot be asked, it says some may be gone, and marks it too.
  */
 const detachFailed = async (
   ctx: AttachmentCtx,
@@ -350,24 +356,53 @@ const detachFailed = async (
     attachment,
     databases,
     admin,
-  }: { attachment: ServiceAttachment; databases: Array<string>; admin: AdminTarget },
+    attempt,
+  }: {
+    attachment: ServiceAttachment;
+    databases: Array<string>;
+    admin: AdminTarget;
+    attempt: Attempt | null;
+  },
   error: unknown,
 ): Promise<ServicesError> => {
   const definition = ctx.registry.get(attachment.service);
   const label = `${definition.label} ${attachment.version}`;
   const scrub = scrubberOf(admin, null);
-  const onServer = await definition.listDatabases(admin).catch(() => null);
-  const gone =
-    attachment.scope === 'project' && onServer !== null
-      ? databases.filter((name) => !onServer.includes(name))
-      : null;
+  // no record: the server could not be read before the drop, so nothing was dropped
+  const gone = attempt === null ? [] : ((await attempt.compare().catch(() => null))?.gone ?? null);
+  const own = attachment.scope === 'project' ? databases : [];
+  const lost = gone?.filter((name) => own.includes(name)) ?? null;
+  const others = gone?.filter((name) => !own.includes(name)) ?? [];
   const cause = `${label} did not finish dropping the attachment's databases and user (${plainCause(error)})`;
-  const message =
-    gone !== null && gone.length === 0
-      ? `Nothing was removed and no database lost its data: ${cause}. The attachment is kept; remove it again to finish.`
-      : `${gone === null ? 'Some of its databases may be gone' : `${namesOf(gone.map((name) => `"${name}"`))} lost ${gone.length === 1 ? 'its' : 'their'} data`}: ${cause}. The attachment is kept and marked broken, so the next session start makes its databases again, empty; remove it again to finish.`;
-  if (gone === null || gone.length > 0) await storeFailure(ctx, attachment.id, message);
-  return new ServicesError(message, 'conflict', 'detachFailed', { detail: scrub(reasonOf(error)) });
+  const quoted = (names: ReadonlyArray<string>): string =>
+    namesOf(names.map((name) => `"${name}"`));
+  const also = alsoGoneOf(attachment.scope, others);
+  if (lost !== null && lost.length === 0) {
+    const message =
+      others.length === 0
+        ? `Nothing was removed and no database lost its data: ${cause}. The attachment is kept; remove it again to finish.`
+        : `${quoted(others)} lost ${others.length === 1 ? 'its' : 'their'} data: ${cause}. The attachment is kept with its databases; remove it again to finish.${also}`;
+    return new ServicesError(message, 'conflict', 'detachFailed', {
+      detail: scrub(reasonOf(error)),
+    });
+  }
+  const what =
+    lost === null
+      ? 'Some of its databases may be gone'
+      : `${quoted(lost)} lost ${lost.length === 1 ? 'its' : 'their'} data`;
+  await storeFailure(ctx, attachment.id, {
+    kind: 'provision',
+    cause:
+      lost === null
+        ? `removing the attachment stopped partway (${plainCause(error)}), and some of its databases may be gone.`
+        : `removing the attachment stopped partway (${plainCause(error)}), and ${quoted(lost)} ${lost.length === 1 ? 'is' : 'are'} gone.`,
+  });
+  return new ServicesError(
+    `${what}: ${cause}. The attachment is kept and marked broken, so the next session start makes its databases again, empty; remove it again to finish.${also}`,
+    'conflict',
+    'detachFailed',
+    { detail: scrub(reasonOf(error)) },
+  );
 };
 
 /*
@@ -393,10 +428,21 @@ const detachShared = async (
       ctx.withAttachment(attachment.id, async () => {
         const admin = await ctx.instances.adminTarget(attachment.instanceId);
         const reserved = await reservedOn(attachment.instanceId, attachment.id);
+        const { deprovision } = definition;
+        if (deprovision === undefined) {
+          throw new Error(`${definition.label} is a shared service with no deprovision`);
+        }
+        // read first, so a drop that fails partway can say what it took
+        let attempt: Attempt | null = null;
         try {
-          await definition.deprovision(admin, { user: attachment.dbUser, databases, reserved });
+          attempt = await beginAttempt(definition, admin, {
+            user: attachment.dbUser,
+            databases: [],
+            dropsUser: false,
+          });
+          await deprovision(admin, { user: attachment.dbUser, databases, reserved });
         } catch (error) {
-          throw await detachFailed(ctx, { attachment, databases, admin }, error);
+          throw await detachFailed(ctx, { attachment, databases, admin, attempt }, error);
         }
         await guarded(async () =>
           sequelize.transaction(async (transaction) => deleteRows(transaction, attachment)),

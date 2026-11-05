@@ -204,13 +204,10 @@ export const mysql: ServiceDefinition = {
         Array<{ found: number }>
       >`SELECT 1 AS found FROM mysql.user WHERE user = ${grant.user}`;
       await sql.unsafe(`CREATE USER IF NOT EXISTS '${grant.user}'@'%' IDENTIFIED BY ${password}`);
-      // an attach's user that existed is an orphan: none of its old grants outlives the attach
-      if (found !== undefined && grant.startOver === true) {
-        await sql.unsafe(`REVOKE ALL PRIVILEGES, GRANT OPTION FROM '${grant.user}'@'%'`);
-      }
       // brings the password up to date on a user that existed
       await sql.unsafe(`ALTER USER '${grant.user}'@'%' IDENTIFIED BY ${password}`);
       const databasesCreated: Array<string> = [];
+      const wanted = new Set<string>();
       for (const database of grant.databases) {
         const [exists] = await sql<
           Array<{ found: number }>
@@ -220,8 +217,63 @@ export const mysql: ServiceDefinition = {
         await sql.unsafe(`GRANT ALL ON \`${grantName(database)}\`.* TO '${grant.user}'@'%'`);
         // and its scratch databases, <database>_<anything>
         await sql.unsafe(`GRANT ALL ON \`${grantName(database)}\\_%\`.* TO '${grant.user}'@'%'`);
+        wanted.add(grantName(database)).add(`${grantName(database)}\\_%`);
+      }
+      /*
+       * An attach's user that existed is an orphan: none of its old grants outlives the attach. Its
+       * other grants are revoked only now, once the new ones are in place, so a provision that
+       * failed above left the orphan's data granted to it and still the project's to take back. The
+       * hub grants a project's user database-level privileges only, never GRANT OPTION, so the
+       * user's mysql.db rows are every grant it can hold.
+       */
+      if (found !== undefined && grant.startOver === true) {
+        for (const { db } of await grantsOf(sql, grant.user)) {
+          if (wanted.has(db)) continue;
+          await sql.unsafe(
+            `REVOKE ALL PRIVILEGES ON \`${db.replaceAll('`', '``')}\`.* FROM '${grant.user}'@'%'`,
+          );
+        }
       }
       return { userCreated: found === undefined, databasesCreated };
+    });
+  },
+
+  snapshot: async (admin, user) => {
+    checkNames(mysql, [user]);
+    return withAdmin(admin, async (sql) => {
+      const [found] = await sql<
+        Array<{ found: number }>
+      >`SELECT 1 AS found FROM mysql.user WHERE user = ${user} AND host = '%'`;
+      return {
+        databases: await schemata(sql),
+        userExists: found !== undefined,
+        grants: (await grantsOf(sql, user)).map(({ db, name }) => ({ on: db, name })),
+      };
+    });
+  },
+
+  // the grants given back first, so a database found before the attempt is never left with no
+  // grantee by a revert that stops partway
+  revert: async (admin, reversal) => {
+    checkNames(mysql, [reversal.user, ...reversal.databases]);
+    const on = (db: string): string => `\`${db.replaceAll('`', '``')}\`.*`;
+    await withAdmin(admin, async (sql) => {
+      for (const grant of reversal.regrant) {
+        await sql.unsafe(`GRANT ALL ON ${on(grant.on)} TO '${reversal.user}'@'%'`);
+      }
+      for (const grant of reversal.revoke) {
+        try {
+          await sql.unsafe(`REVOKE ALL PRIVILEGES ON ${on(grant.on)} FROM '${reversal.user}'@'%'`);
+        } catch (error) {
+          // 1141 ER_NONEXISTING_GRANT: gone already
+          if ((error as { errno?: unknown }).errno !== 1141) throw error;
+        }
+      }
+      for (const database of reversal.databases) {
+        if (SYSTEM_SCHEMAS.has(database)) continue;
+        await sql.unsafe(`DROP DATABASE IF EXISTS \`${database.replaceAll('`', '``')}\``);
+      }
+      if (reversal.dropUser) await sql.unsafe(`DROP USER IF EXISTS '${reversal.user}'@'%'`);
     });
   },
 

@@ -1,4 +1,5 @@
 import ServiceAttachment from '../../database/models/ServiceAttachment';
+import type { AttachmentFailureKind } from '../../../shared/validation/ServiceAttachment';
 import type { RedactionEntry } from '../secrets/redact';
 import { createRedactor } from '../secrets/redact';
 import { loadAll, passwordEntries, reasonOf, reservedOn } from './attachmentRows';
@@ -25,6 +26,20 @@ import type { StartedInstance } from './instances';
  * start that loaded the attachment before a detach dropped it finds no row and makes nothing.
  */
 
+/*
+ * An attachment's stored failure (AttachmentView failure and failureKind): the cause alone, a
+ * clause the client puts after "could not be made:", and which kind it is; what happens next is
+ * the client's to say, by the kind.
+ */
+export interface AttachmentFailure {
+  kind: AttachmentFailureKind;
+  cause: string;
+}
+
+// The cause a password that will not open is stored with.
+const PASSWORD_CAUSE =
+  "its password will not open with the hub's key, so the hub cannot sign in as the project's user.";
+
 // One attachment's password; throws attachmentBroken, naming it, when it will not open.
 export const passwordOf = async (ctx: AttachmentCtx, loaded: Loaded): Promise<string> => {
   const { attachment } = loaded;
@@ -47,6 +62,18 @@ export const passwordOf = async (ctx: AttachmentCtx, loaded: Loaded): Promise<st
   }
 };
 
+// The row's columns for a failure (null: none).
+export const failureColumns = (
+  failure: AttachmentFailure | null,
+): { failure: string | null; failureKind: AttachmentFailureKind | null } => ({
+  failure: failure?.cause ?? null,
+  failureKind: failure?.kind ?? null,
+});
+
+// The failure a row holds now, or null.
+export const failureOf = (row: ServiceAttachment): AttachmentFailure | null =>
+  row.failure === null ? null : { kind: row.failureKind ?? 'provision', cause: row.failure };
+
 /*
  * Stores an attachment's failure (null: it was made), scrubbed by the caller, and pushes its view.
  * A failure set makes the project's next launch try the attachment once more (refuseBroken). Never
@@ -56,10 +83,13 @@ export const passwordOf = async (ctx: AttachmentCtx, loaded: Loaded): Promise<st
 export const storeFailure = async (
   ctx: AttachmentCtx,
   attachmentId: number,
-  failure: string | null,
+  failure: AttachmentFailure | null,
 ): Promise<void> => {
   try {
-    await ServiceAttachment.update({ failure }, { where: { id: attachmentId }, silent: true });
+    await ServiceAttachment.update(failureColumns(failure), {
+      where: { id: attachmentId },
+      silent: true,
+    });
     await publishViews(ctx, await loadAll({ id: attachmentId }));
   } catch (error) {
     console.error(
@@ -72,9 +102,10 @@ export const storeFailure = async (
 const recordFailure = async (
   ctx: AttachmentCtx,
   loaded: Loaded,
-  failure: string | null,
+  failure: AttachmentFailure | null,
 ): Promise<void> => {
-  if (loaded.attachment.failure === failure) return;
+  const was = failureOf(loaded.attachment);
+  if (was?.cause === failure?.cause && was?.kind === failure?.kind) return;
   await storeFailure(ctx, loaded.attachment.id, failure);
 };
 
@@ -92,7 +123,8 @@ const reload = async (attachmentId: number): Promise<Loaded | null | string> => 
 
 /*
  * Makes one attachment's user and databases on its running instance; returns null when they were
- * made, or the scrubbed reason they were not, which is stored on the row either way. `redact` takes
+ * made, or the scrubbed failure they were not (AttachmentFailure), which is stored on the row
+ * either way. A reason the row could not even be read is answered as a provision failure. `redact` takes
  * the password before any statement holds it (a start's redactor). Under the attachment's lock.
  * Never throws, so one attachment's database error does not fail a shared server's start.
  */
@@ -103,11 +135,12 @@ export const provisionAttachment = async (
     admin,
     redact,
   }: { admin: AdminTarget; redact: (entries: ReadonlyArray<RedactionEntry>) => void },
-): Promise<string | null> =>
+): Promise<AttachmentFailure | null> =>
   ctx.withAttachment(attachmentId, async () => {
     // read under the lock: a detach that finished meanwhile left no row
     const loaded = await reload(attachmentId);
-    if (loaded === null || typeof loaded === 'string') return loaded;
+    if (loaded === null) return null;
+    if (typeof loaded === 'string') return { kind: 'provision', cause: `${loaded}.` };
     const { attachment, databases } = loaded;
     const definition = ctx.registry.get(attachment.service);
     let password: string | null = null;
@@ -128,13 +161,13 @@ export const provisionAttachment = async (
         { label: 'admin password', value: admin.password },
         ...(password === null ? [] : [{ label: `${definition.label} password`, value: password }]),
       ]).text;
-      const failure = scrub(
-        error instanceof ServicesError
-          ? error.message
-          : `${definition.label} ${attachment.version} would not make the attachment's user or databases: ${plainCause(error)} (${reasonOf(error)}). Each session start of the project tries again once, and the session does not run while it fails; removing the attachment drops its databases and their data.`,
-      );
+      // no password: it would not open (passwordOf), which no retry cures
+      const failure: AttachmentFailure =
+        password === null
+          ? { kind: 'password', cause: PASSWORD_CAUSE }
+          : { kind: 'provision', cause: scrub(`${plainCause(error)} (${reasonOf(error)}).`) };
       console.error(
-        `Service attachment ${attachment.id} (project ${attachment.projectId}, ${definition.label} ${attachment.version}) could not be provisioned: ${failure}`,
+        `Service attachment ${attachment.id} (project ${attachment.projectId}, ${definition.label} ${attachment.version}) could not be provisioned: ${failure.cause}`,
       );
       await recordFailure(ctx, loaded, failure);
       return failure;
@@ -171,7 +204,11 @@ export const refuseBroken = async (
     const failure = await provisionAttachment(ctx, row.id, { admin, redact: () => undefined });
     if (failure !== null) {
       throw new ServicesError(
-        `The ${ctx.registry.get(row.service).label} ${row.version} attachment is not usable, and trying it again for this session failed: ${failure}`,
+        `The ${ctx.registry.get(row.service).label} ${row.version} attachment is not usable, and trying it again for this session failed: ${failure.cause} ${
+          failure.kind === 'password'
+            ? 'Trying again will not help: removing the attachment drops its databases and their data, and attaching again makes new ones.'
+            : 'The next session start tries once more; removing the attachment drops its databases and their data instead.'
+        }`,
         'conflict',
         'attachmentBroken',
       );

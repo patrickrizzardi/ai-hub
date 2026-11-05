@@ -12,7 +12,7 @@ import { createRedactor } from '../secrets/redact';
 import type { RedactionEntry } from '../secrets/redact';
 import { deleteServiceSecret, insertServiceSecret } from '../secrets/serviceSecrets';
 import type { AdminTarget, ServiceDefinition } from './definition';
-import { ServicesError } from './errors';
+import { namesOf, ServicesError } from './errors';
 import type { ServicesIssue } from './errors';
 import type { Instances } from './instances';
 import { envNameRefusal } from './names';
@@ -276,6 +276,24 @@ export const guarded = async <T>(work: () => Promise<T>): Promise<T> => {
 };
 
 export { namesOf, reasonOf } from './errors';
+
+/*
+ * The sentence an answer adds for the databases a failed drop took that are not made again: a
+ * project-scoped attachment's scratch databases, or a session-scoped one's copies (which come back
+ * empty at their session's next start); '' for none, and a warning when the server could not be
+ * read again (null).
+ */
+export const alsoGoneOf = (scope: AttachmentScope, gone: ReadonlyArray<string> | null): string => {
+  if (gone === null) {
+    return ' Scratch databases and session copies the drop reached first may be gone too.';
+  }
+  if (gone.length === 0) return '';
+  const names = namesOf(gone.map((name) => `"${name}"`));
+  if (scope === 'session') {
+    return ` The session copies ${names} are gone; each comes back empty at its session's next start.`;
+  }
+  return ` The drop also took ${names}, which ${gone.length === 1 ? 'is' : 'are'} not made again.`;
+};
 
 // What a statement's error text is scrubbed of before it is thrown or logged: the instance's admin
 // password and, when one is held, the attachment's own.

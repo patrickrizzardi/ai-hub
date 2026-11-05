@@ -1,10 +1,19 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  spyOn,
+  test,
+} from 'bun:test';
 import type { AttachmentView } from '../../shared/validation/ServiceAttachment';
 import type { Attachments } from '../modules/services/attachments';
 import { createDaemon } from '../modules/services/daemon';
 import type { Instances } from '../modules/services/instances';
 import type { RuntimeEnvs } from '../modules/services/runtimeEnv';
-import { createFakeServers } from './fakeServiceServers';
+import { createFakeServers, granteesOn, ownedBy } from './fakeServiceServers';
 import type { FakeServer, FakeServers } from './fakeServiceServers';
 import { startFakeDaemon } from './fakeDaemon';
 import type { FakeDaemon } from './fakeDaemon';
@@ -163,15 +172,10 @@ afterAll(async () => {
 });
 
 describe("removing an attachment's database: refusals", () => {
-  // one world for every refusal: each asserts it changed nothing, so the next starts from the same
-  let shared: Awaited<ReturnType<typeof shopWorld>>;
+  // a world of its own per refusal, so a row that changes something fails alone, by its name
+  beforeEach(reset);
 
-  beforeAll(async () => {
-    await reset();
-    shared = await shopWorld();
-  });
-
-  afterAll(() => {
+  afterEach(() => {
     for (const instances of made.splice(0)) instances.close();
   });
 
@@ -206,7 +210,7 @@ describe("removing an attachment's database: refusals", () => {
       'an untitled session',
     ],
   ] as const)('refuses %s', async (_name, change, code, says) => {
-    const { w, view, server } = shared;
+    const { w, view, server } = await shopWorld();
     const lease =
       'lease' in change
         ? w.instances.acquireLease(
@@ -282,6 +286,8 @@ describe("removing an attachment's database", () => {
         isDefault && database !== null ? [database] : [],
       ),
     ).toEqual(['shop', 'shop']);
+    // the commit put the removal's crash marker back to the attachment's own failure (none)
+    expect((await m.Attachment.findByPk(view.id))?.failure).toBeNull();
     const added = await w.attachments.update(user, view.id, { addDatabases: ['shop4'] });
     expect(added.databases).toEqual(['shop', 'shop3', 'shop4']);
   });
@@ -319,8 +325,7 @@ describe("removing an attachment's database", () => {
     const w = world();
     const view = await w.attachments.attach(user, shop, { service: 'postgres', databases });
     const server = w.servers.at(view.instance.port);
-    server.databases.add('shop_t1');
-    server.databases.add('shop_test_t1');
+    ownedBy(server, view.user, 'shop_t1', 'shop_test_t1');
     const result = await w.attachments.update(user, view.id, patch);
     expect([[...result.dropped].sort(), projectDatabases(server)]).toEqual([dropped, left]);
   });
@@ -335,7 +340,7 @@ describe("removing an attachment's database", () => {
       databases: ['shop_test'],
     });
     const server = w.servers.at(view.instance.port);
-    server.databases.add('shop_test_t1');
+    ownedBy(server, view.user, 'shop_test_t1');
     const entry = view.env.find(({ carries }) => carries === 'database')?.id ?? 0;
     w.servers.afterProvision.run = async () => {
       await m.store.createSecret(user, {
@@ -424,10 +429,16 @@ describe("removing an attachment's database", () => {
       }),
     );
     const marked = await m.Attachment.findByPk(view.id);
-    expect([refused.code, server.databases.has('shop2'), marked?.failure ?? '']).toEqual([
+    expect([
+      refused.code,
+      server.databases.has('shop2'),
+      marked?.failureKind,
+      marked?.failure ?? '',
+    ]).toEqual([
       'editFailed',
       false,
-      expect.stringContaining('"shop2" and "shop3" may have lost their data'),
+      'provision',
+      expect.stringContaining('an edit that removed "shop2" and "shop3" stopped partway'),
     ]);
     expect(refused.message).toStartWith('"shop2" and "shop3" may have lost their data:');
     expect(refused.message).toContain('the next session start makes its databases again');
@@ -438,5 +449,141 @@ describe("removing an attachment's database", () => {
       server.databases.has('shop2'),
       (await m.Attachment.findByPk(view.id))?.failure,
     ]).toEqual([true, null]);
+  });
+});
+
+describe('a failed edit takes back only what it made', () => {
+  beforeEach(reset);
+
+  afterEach(() => {
+    for (const instances of made.splice(0)) instances.close();
+  });
+
+  /*
+   * High tier (data loss: the server's own data dropped by a failed edit while the answer says none
+   * was lost; madeByAttempt.ts). An edit names a database that is already on the server and removes
+   * another: on Postgres the agent's own `analytics` (its role has CREATEDB) with its scratch
+   * database `analytics_t1`; on the shared MySQL an orphan of the project's own that the edit takes
+   * back. Bug caught, one per row: the put-back dropping that database (with its scratch database,
+   * by the scratch rule) or revoking its grant, because it was "added" by name, when the drop fails
+   * or when the rows fail after it.
+   */
+  test.each([
+    ['Postgres, the drop fails', 'postgres', 'drop'],
+    ['Postgres, the rows fail after the drop', 'postgres', 'rows'],
+    ['MySQL, the drop fails', 'mysql', 'drop'],
+  ] as const)('keeps a database that was there before it: %s', async (_case, service, how) => {
+    const w = world();
+    const view = await w.attachments.attach(user, shop, { service, databases: ['app', 'gone'] });
+    const server = w.servers.at(view.instance.port);
+    const kept = service === 'postgres' ? 'analytics' : 'legacy';
+    if (service === 'postgres') {
+      ownedBy(server, view.user, 'analytics', 'analytics_t1');
+    } else {
+      // a crash's orphan of this project's, with its scratch database: its user alone is granted
+      // it, so the edit takes it back
+      server.databases.add('legacy').add('legacy_t1');
+      server.grants.set('legacy', new Set([view.user]));
+    }
+    const entry = view.env.find(({ carries }) => carries === 'host')?.id ?? 0;
+    if (how === 'drop') {
+      w.servers.failDrop.add('gone');
+    } else {
+      w.servers.beforeDrop.run = async () => {
+        await m.store.createSecret(user, {
+          kind: 'project',
+          projectId: shop,
+          envName: 'TAKEN_LATER',
+          name: 'Typed',
+          value: 'typed-value-123',
+        });
+      };
+    }
+    const refused = await refusalOf(
+      w.attachments.update(user, view.id, {
+        addDatabases: [kept],
+        removeDatabases: ['gone'],
+        ...(how === 'rows' ? { rename: [{ id: entry, envName: 'TAKEN_LATER' }] } : {}),
+      }),
+    );
+    expect([
+      refused.code,
+      server.databases.has(kept),
+      server.databases.has(`${kept}_t1`),
+      granteesOn(server, kept),
+      (await w.attachments.list(user, shop))[0]?.databases,
+    ]).toEqual(['editFailed', true, true, [view.user], ['app', 'gone']]);
+    expect(refused.message).toStartWith(
+      how === 'drop'
+        ? 'Nothing was removed and no database lost its data:'
+        : '"gone" lost its data:',
+    );
+  });
+
+  /*
+   * High tier (an attachment shown healthy while its user and databases are missing). The instance
+   * is stopped, so the edit starts it, and the start hook's provision fails (a transient refusal)
+   * and records it on the attachment while the edit waits for the lock. Bug caught: the edit writing
+   * back the failure it read before the start (none), so the next launch skips the retry and the
+   * agent runs against a server with no user and no databases.
+   */
+  test("keeps a failure the instance's start recorded during the edit", async () => {
+    const w = world();
+    const view = await w.attachments.attach(user, shop, {
+      service: 'postgres',
+      databases: ['shop', 'shop_b'],
+    });
+    await w.instances.stop(view.instance.id).done;
+    w.servers.failNext.message = 'the database system is starting up';
+    const result = await w.attachments.update(user, view.id, { removeDatabases: ['shop_b'] });
+    const row = await m.Attachment.findByPk(view.id);
+    expect([result.databases, row?.failureKind, row?.failure]).toEqual([
+      ['shop'],
+      'provision',
+      expect.stringContaining('the database system is starting up'),
+    ]);
+  });
+
+  /*
+   * High tier (a database made with no row, granted to the project's live user). Bug caught, one per
+   * row: a provision that made the first added database and then failed on the second leaving the
+   * first on the server; a marker write that fails before the drop leaving the added database there.
+   */
+  test.each([
+    ['the provision fails on the second added name', 'provision'],
+    ["the removal's marker cannot be written", 'marker'],
+  ] as const)('drops what it added when %s', async (_case, how) => {
+    const w = world();
+    const view = await w.attachments.attach(user, shop, {
+      service: 'postgres',
+      databases: ['shop', 'shop_b'],
+    });
+    const server = w.servers.at(view.instance.port);
+    const spy =
+      how === 'marker'
+        ? spyOn(m.Attachment, 'update').mockImplementationOnce(async () =>
+            Promise.reject(new Error('the hub lost its database')),
+          )
+        : null;
+    if (how === 'provision') w.servers.failCreate.add('shop_d');
+    try {
+      const refused = await refusalOf(
+        w.attachments.update(user, view.id, {
+          addDatabases: ['shop_c', 'shop_d'],
+          ...(how === 'marker' ? { removeDatabases: ['shop_b'] } : {}),
+        }),
+      );
+      expect([
+        refused.code,
+        projectDatabases(server),
+        (await w.attachments.list(user, shop))[0]?.databases,
+      ]).toEqual([
+        how === 'provision' ? 'editFailed' : 'none',
+        ['shop', 'shop_b'],
+        ['shop', 'shop_b'],
+      ]);
+    } finally {
+      spy?.mockRestore();
+    }
   });
 });

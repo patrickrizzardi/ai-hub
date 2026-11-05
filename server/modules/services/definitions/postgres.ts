@@ -9,7 +9,7 @@ import {
   databasesToDrop,
   passwordLiteral,
 } from '../definition';
-import type { AdminTarget, DropGrant, ServiceDefinition } from '../definition';
+import type { AdminTarget, DropGrant, Reversal, ServiceDefinition } from '../definition';
 
 // cspell:words SASLprep
 
@@ -25,6 +25,10 @@ import type { AdminTarget, DropGrant, ServiceDefinition } from '../definition';
  * verifier computed here (scramVerifier), which the server stores as it is. And the server is
  * started with log_min_error_statement=panic, so a statement that fails is not written to its log,
  * whose last lines the hub keeps when a start fails.
+ *
+ * There is no deprovision: a detach removes the project's instance whole (attachments.ts), and a
+ * failed attach takes back only what it made (madeByAttempt.ts, revert). postgresChoicesForTests,
+ * at the end, is for the tests alone.
  */
 
 const ADMIN_USER = 'postgres';
@@ -110,6 +114,19 @@ const dropChoice = async (sql: SQL, grant: DropGrant): Promise<Array<string>> =>
     ...grant.databases.filter((name) => existing.has(name)),
     ...owned.map(({ datname }) => datname),
   ]);
+};
+
+// The databases an undo drops (Reversal): of the ones it names, those the project's role owns, so
+// one the admin or another role made is never taken, whatever the record says.
+const revertChoice = async (sql: SQL, reversal: Reversal): Promise<Array<string>> => {
+  const owned = new Set(
+    (
+      await sql<Array<{ datname: string }>>`
+        SELECT d.datname FROM pg_database d JOIN pg_roles r ON r.oid = d.datdba
+         WHERE r.rolname = ${reversal.user}`
+    ).map(({ datname }) => datname),
+  );
+  return [...new Set(reversal.databases)].filter((name) => owned.has(name));
 };
 
 export const postgres: ServiceDefinition = {
@@ -198,21 +215,6 @@ export const postgres: ServiceDefinition = {
     });
   },
 
-  deprovision: async (admin, grant) => {
-    checkNames(postgres, [grant.user, ...grant.databases]);
-    await withAdmin(admin, async (sql) => {
-      // its own databases and every scratch database its role made
-      const owned = await sql<Array<{ datname: string }>>`
-        SELECT d.datname FROM pg_database d JOIN pg_roles r ON r.oid = d.datdba
-         WHERE r.rolname = ${grant.user}`;
-      const names = new Set([...grant.databases, ...owned.map((row) => row.datname)]);
-      for (const database of names) {
-        await sql.unsafe(`DROP DATABASE IF EXISTS ${quoted(database)} WITH (FORCE)`);
-      }
-      await sql.unsafe(`DROP ROLE IF EXISTS "${grant.user}"`);
-    });
-  },
-
   exposedValues: ({ host, port }, { user, password, database }) => ({
     host,
     port,
@@ -234,6 +236,33 @@ export const postgres: ServiceDefinition = {
     });
   },
 
+  // the role owns its databases, so no grant outlives a drop: none to read
+  snapshot: async (admin, user) => {
+    checkNames(postgres, [user]);
+    return withAdmin(admin, async (sql) => {
+      const [role] = await sql<
+        Array<{ found: number }>
+      >`SELECT 1 AS "found" FROM pg_roles WHERE rolname = ${user}`;
+      return {
+        databases: (await sql<Array<{ datname: string }>>`SELECT datname FROM pg_database`).map(
+          ({ datname }) => datname,
+        ),
+        userExists: role !== undefined,
+        grants: [],
+      };
+    });
+  },
+
+  revert: async (admin, reversal) => {
+    checkNames(postgres, [reversal.user, ...reversal.databases]);
+    await withAdmin(admin, async (sql) => {
+      for (const database of await revertChoice(sql, reversal)) {
+        await sql.unsafe(`DROP DATABASE IF EXISTS ${quoted(database)} WITH (FORCE)`);
+      }
+      if (reversal.dropUser) await sql.unsafe(`DROP ROLE IF EXISTS "${reversal.user}"`);
+    });
+  },
+
   listDatabases: async (admin) =>
     withAdmin(admin, async (sql) =>
       (await sql<Array<{ datname: string }>>`SELECT datname FROM pg_database`).map(
@@ -247,12 +276,18 @@ export const postgres: ServiceDefinition = {
   notes: () => [],
 };
 
-// What dropDatabases would drop, read from the server and dropping nothing: the drop's choice for a
-// test against a real server (a DROP DATABASE waits for a checkpoint, longer than a test may take).
-export const postgresDropChoice = async (
-  admin: AdminTarget,
-  grant: DropGrant,
-): Promise<Array<string>> => {
-  checkNames(postgres, [grant.user, ...grant.databases]);
-  return withAdmin(admin, async (sql) => dropChoice(sql, grant));
+/*
+ * Test-only: what dropDatabases and revert would drop, read from the server and dropping nothing,
+ * for services-provision.test.ts against the real compose Postgres (a DROP DATABASE waits for a
+ * checkpoint, longer than a test may take). Nothing in the hub calls these.
+ */
+export const postgresChoicesForTests = {
+  drop: async (admin: AdminTarget, grant: DropGrant): Promise<Array<string>> => {
+    checkNames(postgres, [grant.user, ...grant.databases]);
+    return withAdmin(admin, async (sql) => dropChoice(sql, grant));
+  },
+  revert: async (admin: AdminTarget, reversal: Reversal): Promise<Array<string>> => {
+    checkNames(postgres, [reversal.user, ...reversal.databases]);
+    return withAdmin(admin, async (sql) => revertChoice(sql, reversal));
+  },
 };

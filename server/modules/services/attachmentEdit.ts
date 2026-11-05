@@ -9,8 +9,10 @@ import type { AttachmentPatch } from '../../../shared/validation/ServiceAttachme
 import { lockProjectEnv } from '../secrets/projectEnvNames';
 import { refuseLeased } from './attachmentLeases';
 import { databaseRefusals, refuseOnServer } from './attachmentPlan';
-import { passwordOf, storeFailure } from './attachmentProvision';
+import { failureColumns, failureOf, passwordOf, storeFailure } from './attachmentProvision';
+import type { AttachmentFailure } from './attachmentProvision';
 import {
+  alsoGoneOf,
   envRefusals,
   guarded,
   holderOf,
@@ -29,6 +31,7 @@ import {
 import type { AttachmentCtx, FieldRefusal, Loaded } from './attachmentRows';
 import type { ServiceDefinition } from './definition';
 import { plainCause, ServicesError } from './errors';
+import { beginAttempt } from './madeByAttempt';
 
 /*
  * PATCH /service-attachments/:id (ServiceAttachment.ts AttachmentPatch): rename variables, add or
@@ -42,12 +45,16 @@ import { plainCause, ServicesError } from './errors';
  * order is the server first, then the rows, so a row never names a database the server lost:
  * new databases are made, removed ones dropped (with their scratch databases and session copies,
  * never another attachment's nor one the attachment keeps), then the rows are written. When the
- * drop or the rows fail, the server is put back as the rows still have it: the attachment's
- * databases provisioned again and the added ones dropped, so one the drop reached before it failed
- * comes back empty and still owned (the answer names it), never a row pointing at a missing
- * database nor a database on the server no row declares. When putting back fails too, or the hub
- * dies between the drop and the rows, the attachment is left marked failed, so the project's next
- * launch makes its databases again before its agent runs. Removing is refused while a session of the project holds the instance, for the
+ * provision, the drop or the rows fail, the server is put back as the rows still have it: the
+ * attachment's databases provisioned again once a drop began, and the added databases this edit
+ * made taken back (madeByAttempt.ts, read before the provision: one that was on the server before
+ * the edit stays), so one the drop reached before it failed comes back empty and still owned (the
+ * answer names it, and any scratch database or session copy it took), never a row pointing at a
+ * missing database nor a database this edit made that no row declares. When putting back fails
+ * too, or the hub dies between the drop and the rows, the attachment is left marked failed, so the
+ * project's next launch makes its databases again before its agent runs; a failure a start of the
+ * instance recorded during the edit is kept, read under the attachment's lock. Removing is refused
+ * while a session of the project holds the instance, for the
  * attachment's first database (the default variables carry it, so the attachment always keeps
  * one), and while a variable the patch leaves still carries a removed one, since its row would go
  * with the database's.
@@ -156,7 +163,7 @@ const removalRefusals = (loaded: Loaded, patch: AttachmentPatch): Array<FieldRef
         path,
         refusal: {
           code: 'databaseCarried',
-          message: `${namesOf(carriers)} still ${carriers.length === 1 ? 'carries' : 'carry'} "${name}"; point ${carriers.length === 1 ? 'it' : 'them'} at another database or remove ${carriers.length === 1 ? 'it' : 'them'} first`,
+          message: `${namesOf(carriers)} still ${carriers.length === 1 ? 'carries' : 'carry'} "${name}". Remove ${carriers.length === 1 ? 'that variable' : 'those variables'} here (you can add one for another database), then drop the database.`,
         },
       },
     ];
@@ -233,8 +240,11 @@ const judge = async (
  * between leaves it set, so the project's next launch tries the attachment once more
  * (attachmentProvision.ts refuseBroken) and makes its databases again, as its rows still name them.
  */
-const UNFINISHED =
-  "An edit that removed databases stopped before it finished, when the hub restarted. The next session start makes this attachment's databases again; any the edit had dropped come back empty. Removing the attachment drops its databases instead.";
+const UNFINISHED: AttachmentFailure = {
+  kind: 'provision',
+  cause:
+    'an edit that removed databases stopped before it finished, when the hub restarted, so any database it had dropped comes back empty.',
+};
 
 const quotedNames = (names: ReadonlyArray<string>): string =>
   namesOf(names.map((name) => `"${name}"`));
@@ -242,21 +252,27 @@ const quotedNames = (names: ReadonlyArray<string>): string =>
 interface PutBack {
   // the attachment's databases that were missing and were made again, empty
   remade: Array<string>;
+  // databases the server held before the edit and lost (scratch databases or session copies a
+  // drop took first, which are not made again), or null when the server could not be read again
+  gone: Array<string> | null;
   // why making them again failed, or null
   failed: unknown;
 }
 
 /*
  * The answer to a removal whose drop or rows failed, once the server was put back as the rows have
- * it, leading with what happened to the data: which databases came back empty, or that none did,
- * or, when putting back failed too, that they may be gone and the attachment is marked broken.
+ * it, leading with what happened to the data: which databases came back empty, which scratch
+ * databases or session copies the drop took first, or that none did, or, when putting back failed
+ * too, that they may be gone and the attachment is marked broken. A refusal of the rows keeps the
+ * fields it names in `issues`, and the message says the data's outcome either way, so a client
+ * showing it beside the fields loses nothing.
  */
 const removalFailed = (
   at: { label: string; scope: 'project' | 'session'; removed: ReadonlyArray<string> },
   { dropError, writeError }: { dropError: unknown; writeError: unknown },
   back: PutBack,
   scrub: (text: string) => string,
-): ServicesError => {
+): { error: ServicesError; stored: AttachmentFailure | null } => {
   const { label, removed } = at;
   const raw = [dropError ?? writeError, back.failed]
     .filter((error) => error !== null)
@@ -265,40 +281,52 @@ const removalFailed = (
     dropError === null
       ? `the edit was not saved (${scrub(reasonOf(writeError))})`
       : `${label} did not finish the drop (${plainCause(dropError)})`;
+  const gone = back.gone ?? [];
+  const also = alsoGoneOf(at.scope, back.gone);
+  const its = (names: ReadonlyArray<string>): string => (names.length === 1 ? 'its' : 'their');
   if (back.failed !== null) {
-    return new ServicesError(
-      `${quotedNames(removed)} may have lost ${removed.length === 1 ? 'its' : 'their'} data: ${what}, and making the attachment's databases again failed too (${plainCause(back.failed)}). The attachment is marked broken: the next session start makes its databases again, and any that were dropped come back empty. Removing the attachment drops its databases instead.`,
-      'conflict',
-      'editFailed',
-      { detail: raw.join('\n') },
-    );
+    return {
+      error: new ServicesError(
+        `${quotedNames(removed)} may have lost ${its(removed)} data: ${what}, and making the attachment's databases again failed too (${plainCause(back.failed)}). The attachment is marked broken: the next session start makes its databases again, and any that were dropped come back empty. Removing the attachment drops its databases instead.${also}`,
+        'conflict',
+        'editFailed',
+        { detail: raw.join('\n') },
+      ),
+      stored: {
+        kind: 'provision',
+        cause: `an edit that removed ${quotedNames(removed)} stopped partway (${plainCause(dropError ?? writeError)}), and making the databases again failed too (${plainCause(back.failed)}), so ${removed.length === 1 ? 'it' : 'they'} may be gone.`,
+      },
+    };
   }
-  const gone =
-    at.scope === 'session'
-      ? " Session copies the drop reached first are gone, and come back empty at their session's next start."
-      : '';
-  const message =
-    back.remade.length > 0
-      ? `${quotedNames(back.remade)} lost ${back.remade.length === 1 ? 'its' : 'their'} data: ${what} after dropping ${back.remade.length === 1 ? 'it' : 'them'}, so ${back.remade.length === 1 ? 'it was' : 'they were'} made again, empty. Nothing was removed: the attachment keeps all its databases.${gone}`
-      : `Nothing was removed and no database lost its data: ${what}. The attachment keeps its databases.${gone}`;
-  // a refusal of the rows keeps the fields it names
+  const one = back.remade.length === 1;
+  let message = `Nothing was removed and no database lost its data: ${what}. The attachment keeps its databases.${also}`;
+  if (back.remade.length > 0) {
+    message = `${quotedNames(back.remade)} lost ${its(back.remade)} data: ${what} after dropping ${one ? 'it' : 'them'}, so ${one ? 'it was' : 'they were'} made again, empty. Nothing was removed: the attachment keeps all its databases.${also}`;
+  } else if (gone.length > 0) {
+    message = `${quotedNames(gone)} lost ${its(gone)} data: ${what}. Nothing was removed: the attachment keeps all its databases.${also}`;
+  }
   const issues = writeError instanceof ServicesError ? writeError.issues : [];
-  return new ServicesError(message, 'conflict', 'editFailed', { issues, detail: raw.join('\n') });
+  return {
+    error: new ServicesError(message, 'conflict', 'editFailed', { issues, detail: raw.join('\n') }),
+    stored: null,
+  };
 };
 
 /*
  * The server work of a patch that adds or removes databases, then `write` (the rows), under a lease
  * on the instance, the instance's lock and the attachment's (see the header for the order and what
  * a failure puts back). Answers the databases dropped. A drop spares the names the attachment keeps
- * and the ones the same patch adds, and the clean-up's drop of the added ones spares every name the
- * attachment had (definition.ts DropGrant), so `shop_test` beside a removed `shop`, or a first
- * database `shop_main`, is never taken for one of its scratch databases.
+ * and the ones the same patch adds (definition.ts DropGrant), so `shop_test` beside a removed
+ * `shop`, or a first database `shop_main`, is never taken for one of its scratch databases. The
+ * server is read before anything changes (madeByAttempt.ts), and every failure from the provision
+ * on takes back exactly the added databases this edit made, never one that was there before it
+ * (an agent's own `analytics`, which the patch then names), nor one of its scratch databases.
  */
 const editOnServer = async (
   ctx: AttachmentCtx,
   loaded: Loaded,
   { added, removed }: { added: ReadonlyArray<string>; removed: ReadonlyArray<string> },
-  write: (failure: { restore: string | null } | null) => Promise<void>,
+  write: (failure: { restore: AttachmentFailure | null } | null) => Promise<void>,
 ): Promise<Array<string>> => {
   const { attachment, databases } = loaded;
   const definition = ctx.registry.get(attachment.service);
@@ -328,28 +356,23 @@ const editOnServer = async (
       const made = (list: ReadonlyArray<string>): ReadonlyArray<string> =>
         attachment.scope === 'project' ? list : [];
       return ctx.withAttachment(attachment.id, async () => {
-        if (added.length > 0) {
-          try {
-            await definition.provision(admin, {
-              user,
-              password,
-              databases: made([...own, ...added]),
-              reserved,
-            });
-          } catch (error) {
-            throw new ServicesError(
-              `Nothing changed: ${label} would not make ${quotedNames(added)} (${plainCause(error)}).`,
-              'conflict',
-              'editFailed',
-              { detail: scrub(reasonOf(error)) },
-            );
-          }
-        }
-        // the server as the rows still have it: every database the attachment has made again (one
-        // a failed drop reached comes back empty), then the added ones dropped
-        const putBack = async (): Promise<PutBack> => {
-          const back: PutBack = { remade: [], failed: null };
-          if (removed.length > 0) {
+        const attempt = await beginAttempt(definition, admin, {
+          user,
+          databases: made(added),
+          dropsUser: false,
+        }).catch((error: unknown) => {
+          throw new ServicesError(
+            `Nothing changed: ${label} could not be read before the edit (${plainCause(error)}).`,
+            'conflict',
+            'editFailed',
+            { detail: scrub(reasonOf(error)) },
+          );
+        });
+        // the server as the rows still have it: every database the attachment has made again when
+        // the drop began (one it reached comes back empty), then what this edit made taken back
+        const putBack = async (dropBegan: boolean): Promise<PutBack> => {
+          const back: PutBack = { remade: [], gone: null, failed: null };
+          if (dropBegan) {
             try {
               const report = await definition.provision(admin, {
                 user,
@@ -362,25 +385,41 @@ const editOnServer = async (
               back.failed = error;
             }
           }
-          if (made(added).length > 0) {
-            await definition
-              .dropDatabases(admin, { user, databases: made(added), keep: own, reserved })
-              .catch((error: unknown) => {
-                // left on the server with no row: .claude/plans/parked.md, "An edit's crash window
-                // leaves a live user granted a database with no row"
-                console.error(
-                  `Dropping a failed edit's new databases failed: ${scrub(reasonOf(error))}`,
-                );
-              });
+          try {
+            back.gone = (await attempt.undo()).gone;
+          } catch (error) {
+            // left on the server with no row: .claude/plans/parked.md, "An edit's crash window
+            // leaves a live user granted a database with no row"
+            console.error(
+              `Taking back a failed edit's new databases failed: ${scrub(reasonOf(error))}`,
+            );
           }
           return back;
         };
-        const restore = removed.length > 0 ? { restore: attachment.failure } : null;
-        if (restore !== null) await storeUnpublished(attachment.id, UNFINISHED);
+        let provisionError: unknown = null;
         let dropError: unknown = null;
+        // the failure as it stands under the attachment's lock, which the start hook takes to set
+        // or clear it: one the instance's start recorded during this edit is never written over
+        let restore: { restore: AttachmentFailure | null } | null = null;
         try {
+          if (added.length > 0) {
+            try {
+              await definition.provision(admin, {
+                user,
+                password,
+                databases: made([...own, ...added]),
+                reserved,
+              });
+            } catch (error) {
+              provisionError = error;
+              throw error;
+            }
+          }
           let dropped: Array<string> = [];
           if (removed.length > 0) {
+            const now = await ServiceAttachment.findByPk(attachment.id);
+            restore = { restore: now === null ? null : failureOf(now) };
+            await storeUnpublished(attachment.id, UNFINISHED);
             try {
               dropped = await definition.dropDatabases(admin, {
                 user,
@@ -396,7 +435,16 @@ const editOnServer = async (
           await write(restore);
           return dropped;
         } catch (error) {
-          const back = await putBack();
+          const back = await putBack(restore !== null);
+          if (provisionError !== null) {
+            throw new ServicesError(
+              `Nothing changed: ${label} would not make ${quotedNames(added)} (${plainCause(provisionError)}).`,
+              'conflict',
+              'editFailed',
+              { detail: scrub(reasonOf(provisionError)) },
+            );
+          }
+          // nothing was dropped (an add whose rows failed, or the marker's write)
           if (restore === null) throw error;
           const failed = removalFailed(
             { label, scope: attachment.scope, removed },
@@ -404,17 +452,16 @@ const editOnServer = async (
             back,
             scrub,
           );
-          await storeFailure(
-            ctx,
-            attachment.id,
-            back.failed === null
-              ? restore.restore
-              : `${failed.message} ${failed.detail ?? ''}`.trim(),
-          );
+          await storeFailure(ctx, attachment.id, failed.stored ?? restore.restore);
           // a refusal of the rows (a name another writer took meanwhile) keeps its own code when
           // nothing was lost
-          if (dropError === null && back.failed === null && back.remade.length === 0) throw error;
-          throw failed;
+          const lost =
+            back.remade.length > 0 ||
+            back.gone === null ||
+            back.gone.length > 0 ||
+            dropError !== null;
+          if (!lost && back.failed === null) throw error;
+          throw failed.error;
         }
       });
     });
@@ -425,8 +472,14 @@ const editOnServer = async (
 
 // Writes an attachment's failure without pushing it: the edit's marker, which a client is shown only
 // when the edit never finishes (a reload reads it).
-const storeUnpublished = async (attachmentId: number, failure: string | null): Promise<void> => {
-  await ServiceAttachment.update({ failure }, { where: { id: attachmentId }, silent: true });
+const storeUnpublished = async (
+  attachmentId: number,
+  failure: AttachmentFailure,
+): Promise<void> => {
+  await ServiceAttachment.update(failureColumns(failure), {
+    where: { id: attachmentId },
+    silent: true,
+  });
 };
 
 // The rows of an edit, in one transaction; `failure`, when set, is the attachment's own failure,
@@ -439,7 +492,7 @@ const writeEdit = async (
     patch,
     judged,
   }: { loaded: Loaded; project: Project; patch: AttachmentPatch; judged: Judged },
-  failure: { restore: string | null } | null,
+  failure: { restore: AttachmentFailure | null } | null,
 ): Promise<void> =>
   guarded(async () =>
     sequelize.transaction(async (transaction) => {
@@ -509,7 +562,7 @@ const writeEdit = async (
         { transaction },
       );
       await ServiceAttachment.update(
-        { updatedAt: new Date(), ...(failure === null ? {} : { failure: failure.restore }) },
+        { updatedAt: new Date(), ...(failure === null ? {} : failureColumns(failure.restore)) },
         { where: { id }, transaction },
       );
     }),
@@ -533,7 +586,7 @@ export const updateAttachment = async (
     if (removed.length > 0) {
       await refuseLeased(ctx, [loaded.attachment], 'Remove the database');
     }
-    const write = async (failure: { restore: string | null } | null): Promise<void> =>
+    const write = async (failure: { restore: AttachmentFailure | null } | null): Promise<void> =>
       writeEdit(ctx, { loaded, project, patch, judged }, failure);
     if (added.length === 0 && removed.length === 0) {
       await write(null);

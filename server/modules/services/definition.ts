@@ -37,10 +37,12 @@ export interface AdminTarget {
  *    one (namesCollide in definitions/mysql.ts), and deprovision never drops one, nor a scratch
  *    database of one.
  *  - startOver: set by an attach, when no attachment owns the user yet. A user that exists then is
- *    a crash's orphan, and what it was granted then is revoked before the new grants, so a grant on
- *    a database the project no longer owns (a scratch pattern among them) never comes back to life
- *    with the new password and reaches a name another project attaches later. A shared-instance
- *    service honours it; on an instance of the project's own there is no other project to reach.
+ *    a crash's orphan, and once the new grants are in place every other grant it holds is revoked,
+ *    so a grant on a database the project no longer owns (a scratch pattern among them) never comes
+ *    back to life with the new password and reaches a name another project attaches later. The
+ *    revoke comes last so a provision that fails midway leaves the orphan its old grants, and its
+ *    data stays the project's to take back. A shared-instance service honours it; on an instance of
+ *    the project's own there is no other project to reach.
  */
 export interface ProjectGrant {
   user: string;
@@ -77,7 +79,9 @@ export const isOrExtends = (name: string, base: string): boolean =>
  * the rule DropGrant describes: a name another attachment owns or extends is spared, and the rest
  * go to their most specific owner (the longest of `databases` and `keep` they are or extend), so
  * one is dropped only when that owner is a name being dropped. Pure, so the rule is tested without
- * a server; every definition's drop and deprovision decide with it.
+ * a server; every definition's dropDatabases, and MySQL's deprovision (the only one), decide with
+ * it. What a server offers as candidates is the definition's: every schema on MySQL, and on
+ * Postgres the named databases that exist plus the ones the project's role owns.
  */
 export const databasesToDrop = (
   grant: Pick<DropGrant, 'databases' | 'keep' | 'reserved'>,
@@ -109,6 +113,42 @@ export interface ExposedValues {
 export interface ProvisionReport {
   userCreated: boolean;
   databasesCreated: ReadonlyArray<string>;
+}
+
+/*
+ * One database-level grant of a user: `on` as the server holds it (MySQL's mysql.db `Db`, a LIKE
+ * pattern: `shop\_a`, or `shop\_a\_%` for the scratch grant) and `name`, the database it is on
+ * (shop_a for both), or null for a pattern no hub statement writes.
+ */
+export interface ServerGrant {
+  on: string;
+  name: string | null;
+}
+
+/*
+ * What a server holds that an attach or an edit could change, read before it provisions and again
+ * after (madeByAttempt.ts): every database, system ones included; whether the project's user
+ * exists; and the user's database-level grants (MySQL's; Postgres's role owns its databases and
+ * Dragonfly has none, so theirs are empty).
+ */
+export interface ServerSnapshot {
+  databases: ReadonlyArray<string>;
+  userExists: boolean;
+  grants: ReadonlyArray<ServerGrant>;
+}
+
+/*
+ * What one failed attempt takes back (madeByAttempt.ts): exactly these databases, each by its own
+ * name and never a scratch database of one (on Postgres only one the project's role owns), these
+ * grants revoked and these given back (an attach's startOver revoked them), then the user dropped
+ * when `dropUser` is set. Missing ones are skipped.
+ */
+export interface Reversal {
+  user: string;
+  databases: ReadonlyArray<string>;
+  revoke: ReadonlyArray<ServerGrant>;
+  regrant: ReadonlyArray<ServerGrant>;
+  dropUser: boolean;
 }
 
 // A variable an attachment is made with: its default name and the value it carries.
@@ -160,9 +200,15 @@ export interface ServiceDefinition {
   // creates the project's user and databases, or brings them up to date; safe to call any number of
   // times, and called on every start
   provision: (admin: AdminTarget, grant: ProjectGrant) => Promise<ProvisionReport>;
-  // drops the project's databases, its scratch databases and its user; missing ones are skipped,
-  // and so is any database another grant owns (`reserved`)
-  deprovision: (admin: AdminTarget, grant: Omit<ProjectGrant, 'password'>) => Promise<void>;
+  // a shared server's: drops the project's databases, its scratch databases and its user, by
+  // databasesToDrop's rule; missing ones are skipped, and so is any database another grant owns
+  // (`reserved`). A detach from an instance of the project's own removes the instance whole, so
+  // those services have none.
+  deprovision?: (admin: AdminTarget, grant: Omit<ProjectGrant, 'password'>) => Promise<void>;
+  // what the server holds that an attempt could change (ServerSnapshot); reads only
+  snapshot: (admin: AdminTarget, user: string) => Promise<ServerSnapshot>;
+  // takes back exactly what a failed attempt made (Reversal)
+  revert: (admin: AdminTarget, reversal: Reversal) => Promise<void>;
   exposedValues: (
     address: { host: string; port: number; version: string },
     grant: Pick<ProjectGrant, 'user' | 'password'> & { database: string },

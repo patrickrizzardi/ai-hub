@@ -14,9 +14,10 @@ import {
 } from '../modules/services/definitions/mysql';
 import {
   postgres,
-  postgresDropChoice,
+  postgresChoicesForTests,
   scramVerifier,
 } from '../modules/services/definitions/postgres';
+import { beginAttempt, reversalOf } from '../modules/services/madeByAttempt';
 import { scratchName } from './template-database';
 
 /*
@@ -210,13 +211,80 @@ describe("Postgres's drop of some of an attachment's databases", () => {
         ...made.admin.map((suffix) => `CREATE DATABASE "${name(suffix)}"`),
       ].map(async (statement) => withAdmin(async (client) => client.query(statement))),
     );
-    const chosen = await postgresDropChoice(admin(), {
+    const chosen = await postgresChoicesForTests.drop(admin(), {
       user: role,
       databases: grant.databases.map(name),
       keep: grant.keep.map(name),
       reserved: grant.reserved.map(name),
     });
     expect(chosen.map((full) => full.slice(prefix.length + 1)).sort()).toEqual(dropped);
+  });
+});
+
+describe("Postgres's record of what a failed attempt made", () => {
+  /*
+   * High tier (data loss: madeByAttempt.ts over the real catalog). The record is read with the
+   * definition's own snapshot SQL before and after a stand-in for the attempt's provision, and the
+   * revert's choice read with its own SQL (the DROP itself is the smoke's, scripts/
+   * services-smoke-remove.ts). Bug caught, one per row: an edit that names the agent's existing
+   * `analytics` taking it back with its scratch database `analytics_t1` when the edit fails (the
+   * answer would say nothing was lost); a revert that takes a named database the role does not
+   * own; an attach on an instance a crash left taking the earlier attempt's databases under other
+   * names (`old`) with the role, which existed before it.
+   */
+  test.each<
+    [
+      string,
+      { before: Array<string>; admin: Array<string>; made: Array<string> },
+      { asked: Array<string>; dropsUser: boolean },
+      { databases: Array<string>; dropUser: boolean },
+    ]
+  >([
+    [
+      "an edit naming the agent's analytics",
+      { before: ['analytics', 'analytics_t1', 'app'], admin: [], made: ['fresh'] },
+      { asked: ['analytics', 'fresh'], dropsUser: false },
+      { databases: ['fresh'], dropUser: false },
+    ],
+    [
+      'a named database the admin made during the attempt',
+      { before: [], admin: ['admins'], made: ['fresh'] },
+      { asked: ['admins', 'fresh'], dropsUser: false },
+      { databases: ['fresh'], dropUser: false },
+    ],
+    [
+      'an attach over a role a crash left',
+      { before: ['old', 'old_t1'], admin: [], made: ['new'] },
+      { asked: ['new'], dropsUser: true },
+      { databases: ['new'], dropUser: false },
+    ],
+  ])('%s', async (_case, made, scope, taken) => {
+    const prefix = scratchName();
+    const role = scratchName();
+    const name = (suffix: string): string => `${prefix}_${suffix}`;
+    const create = async (suffixes: Array<string>, owner: string | null): Promise<void> => {
+      await Promise.all(
+        suffixes.map(async (suffix) =>
+          withAdmin(async (client) =>
+            client.query(
+              `CREATE DATABASE "${name(suffix)}"${owner === null ? '' : ` OWNER "${owner}"`}`,
+            ),
+          ),
+        ),
+      );
+    };
+    await withAdmin(async (client) => client.query(`CREATE ROLE "${role}"`));
+    await create(made.before, role);
+    const at = { user: role, databases: scope.asked.map(name), dropsUser: scope.dropsUser };
+    const attempt = await beginAttempt(postgres, admin(), at);
+    await Promise.all([create(made.made, role), create(made.admin, null)]);
+    const { change } = await attempt.compare();
+    const reversal = reversalOf(at, change);
+    const chosen = await postgresChoicesForTests.revert(admin(), reversal);
+    expect({
+      databases: chosen.map((full) => full.slice(prefix.length + 1)).sort(),
+      dropUser: reversal.dropUser,
+    }).toEqual(taken);
   });
 });
 

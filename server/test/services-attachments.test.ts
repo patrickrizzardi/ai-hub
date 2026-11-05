@@ -12,7 +12,7 @@ import type { Attachments } from '../modules/services/attachments';
 import { createDaemon } from '../modules/services/daemon';
 import type { Instances } from '../modules/services/instances';
 import type { RuntimeEnvs } from '../modules/services/runtimeEnv';
-import { createFakeServers, granteesOn } from './fakeServiceServers';
+import { createFakeServers, granteesOn, ownedBy } from './fakeServiceServers';
 import type { FakeServer, FakeServers } from './fakeServiceServers';
 import { daemonTime, startFakeDaemon } from './fakeDaemon';
 import type { FakeDaemon } from './fakeDaemon';
@@ -76,6 +76,10 @@ const codeOf = async (work: Promise<unknown>): Promise<string | null> =>
     (error: unknown) =>
       (error as { code?: string }).code ?? (error instanceof Error ? error.message : String(error)),
   );
+
+// The databases a fake server holds, its own system ones left out.
+const projectDatabases = (server: FakeServer): Array<string> =>
+  [...server.databases].filter((name) => name !== 'mysql' && name !== 'sys').sort();
 
 const errorOf = async (work: Promise<unknown>): Promise<Error> =>
   work.then(
@@ -683,6 +687,108 @@ describe('one broken attachment on a shared server', () => {
     ]).toEqual(['envNameSecret', [true, true, false], [`hub_p${shop}`], true]);
   });
 
+  // A typed secret takes DB_HOST between the provision and the rows, so the attach's rows fail.
+  const rowsFailNext = (w: World): void => {
+    w.servers.afterProvision.run = async () => {
+      await m.store.createSecret(user, {
+        kind: 'project',
+        projectId: shop,
+        envName: 'DB_HOST',
+        name: 'Typed',
+        value: 'typed-value-123',
+      });
+    };
+  };
+
+  /*
+   * High tier (an orphan stranded for good). A re-attach whose first database's create waits past
+   * the lock timeout, before the orphan's own name is granted again. Two things keep the orphan's
+   * grant: the MySQL provision revokes an orphan's other grants last (the fake mirrors it), and the
+   * undo gives back any grant the attempt revoked; this fails only when neither does (each alone was
+   * mutation-checked and is masked by the other). Bug caught: the orphan's database left with no
+   * grantee, no longer the project's own to take back, so every later attach of that name is
+   * refused as a leftover.
+   */
+  test('a re-attach that fails midway leaves the orphan its own to take back', async () => {
+    const w = world();
+    const server = await crashedShop(w);
+    w.servers.failCreate.add('store');
+    const refused = await codeOf(
+      w.attachments.attach(user, shop, { service: 'mysql', databases: ['store', 'shop'] }),
+    );
+    w.servers.failCreate.clear();
+    const granted = granteesOn(server, 'shop_t1');
+    expect([
+      refused,
+      granted,
+      await codeOf(w.attachments.attach(user, shop, { service: 'mysql', databases: ['shop'] })),
+    ]).toEqual(['provisionFailed', [`hub_p${shop}`], null]);
+  });
+
+  /*
+   * High tier (data loss through an undo). The orphan holds `shop_test_x` (attached under that name,
+   * then crashed) and the re-attach asks for `shop_test`, which takes it back as one of its scratch
+   * databases; then the rows fail. Bug caught: the undo dropping `shop_test_x` with the `shop_test`
+   * it made (the scratch rule), or leaving it with no grant (the attach revoked the orphan's own, and
+   * an undo that only revokes what it added strands it), so the next attach is refused as a
+   * leftover.
+   */
+  test("a failed re-attach of a name the orphan extends keeps the orphan's data and grant", async () => {
+    const w = world();
+    const view = await w.attachments.attach(user, shop, {
+      service: 'mysql',
+      databases: ['shop_test_x'],
+    });
+    const server = w.servers.at(view.instance.port);
+    const { sequelize } = await import('../database/models');
+    await sequelize.query(`DELETE FROM "serviceAttachments"; DELETE FROM "secrets"`);
+    rowsFailNext(w);
+    const refused = await codeOf(
+      w.attachments.attach(user, shop, { service: 'mysql', databases: ['shop_test'] }),
+    );
+    expect([
+      refused,
+      server.databases.has('shop_test_x'),
+      server.databases.has('shop_test'),
+      granteesOn(server, 'shop_test_x'),
+      // DB_HOST is the typed secret's now
+      await codeOf(
+        w.attachments.attach(user, shop, {
+          service: 'mysql',
+          databases: ['shop_test'],
+          env: { host: 'SHOP_HOST' },
+        }),
+      ),
+    ]).toEqual(['envNameSecret', true, false, [`hub_p${shop}`], null]);
+  });
+
+  /*
+   * High tier (data loss). A per-project Postgres a crash left with no attachment (a failed attach
+   * whose removal of the instance failed), holding the earlier attempt's databases under other
+   * names, made by the project's role. A new attach whose rows fail must take back what it made and
+   * nothing else. Bug caught: the undo dropping every database the role owns, with the role.
+   */
+  test('a failed attach on an instance a crash left keeps what was there', async () => {
+    const w = world();
+    const view = await w.attachments.attach(user, shop, {
+      service: 'postgres',
+      databases: ['before'],
+    });
+    const server = w.servers.at(view.instance.port);
+    ownedBy(server, view.user, 'before_t1');
+    const { sequelize } = await import('../database/models');
+    await sequelize.query(`DELETE FROM "serviceAttachments"; DELETE FROM "secrets"`);
+    rowsFailNext(w);
+    const refused = await codeOf(
+      w.attachments.attach(user, shop, { service: 'postgres', databases: ['fresh'] }),
+    );
+    expect([refused, projectDatabases(server), server.users.has(view.user)]).toEqual([
+      'envNameSecret',
+      ['before', 'before_t1'],
+      true,
+    ]);
+  });
+
   // High tier (one project's user reaching another's database). Bug caught: an orphan's grants (its
   // scratch pattern `shop\_%` among them) left on its project's user when the project attaches
   // other names, so once its agent drops the orphan, a database another project attaches under that
@@ -710,8 +816,9 @@ describe('one broken attachment on a shared server', () => {
 describe('detaching', () => {
   // High tier (data loss the owner is told about). Bug caught: a shared detach whose drop fails
   // partway answering that the attachment was kept while one of its databases is gone, with no mark
-  // on the attachment, so the next launch hands the agent a database the server lost; the next
-  // launch not making it again, or keeping the mark once it has.
+  // on the attachment, so the next launch hands the agent a database the server lost; a scratch
+  // database the drop took left unnamed; the mark stored as the whole answer rather than its cause;
+  // the next launch not making it again, or keeping the mark once it has.
   test('a detach whose drop fails partway names the lost database, and the next launch heals it', async () => {
     const w = world();
     const view = await w.attachments.attach(user, shop, {
@@ -719,14 +826,24 @@ describe('detaching', () => {
       databases: ['shop', 'shop2'],
     });
     const server = w.servers.at(view.instance.port);
-    w.servers.failDrop.add('shop2');
+    // its scratch databases, the second's after the first's in the drop's order
+    server.databases.add('shop_t1').add('shop2_t1');
+    w.servers.failDrop.add('shop2_t1');
     const refused = await errorOf(w.attachments.detach(user, view.id));
+    const marked = await m.Attachment.findByPk(view.id);
     expect([
       (refused as { code?: string }).code,
       server.databases.has('shop'),
-      (await m.Attachment.findByPk(view.id))?.failure ?? '',
-    ]).toEqual(['detachFailed', false, refused.message]);
-    expect(refused.message).toStartWith('"shop" lost its data:');
+      marked?.failureKind,
+      marked?.failure,
+    ]).toEqual([
+      'detachFailed',
+      false,
+      'provision',
+      'removing the attachment stopped partway (the server refused the statement), and "shop" and "shop2" are gone.',
+    ]);
+    expect(refused.message).toStartWith('"shop" and "shop2" lost their data:');
+    expect(refused.message).toEndWith('The drop also took "shop_t1", which is not made again.');
     w.servers.failDrop.clear();
     const launch = await w.runtime.projectRuntimeEnv(shop, { consumer: 'hub', sessionId: null });
     launch.release();
@@ -886,15 +1003,15 @@ describe('the settings guards', () => {
     ).toEqual([
       [
         'serviceInUse',
-        'MySQL cannot be switched off while Shop attaches it. Remove those attachments first.',
+        'MySQL cannot be switched off while Shop attaches it. Remove those attachments first; removing an attachment drops its databases.',
       ],
       [
         'versionInUse',
-        'MySQL 8.4 cannot leave the allowed versions while Shop uses it. Remove those attachments first.',
+        'MySQL 8.4 cannot leave the allowed versions while Shop uses it. Remove those attachments first; removing an attachment drops its databases.',
       ],
       [
         'versionInUse',
-        'MySQL 8.4 cannot leave the allowed versions while Shop uses it. Remove those attachments first.',
+        'MySQL 8.4 cannot leave the allowed versions while Shop uses it. Remove those attachments first; removing an attachment drops its databases.',
       ],
     ]);
     expect((await m.settings.findServiceSettings('mysql')).allowedVersions.value).toEqual([

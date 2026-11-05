@@ -77,6 +77,10 @@ export const reasonOf = (error: unknown, empty = 'it gave no reason'): string =>
   return text.trim() === '' ? empty : text;
 };
 
+// Text as a sentence: a full stop added when it ends with none.
+export const sentenceOf = (text: string): string =>
+  /[.!?…]$/.test(text.trim()) ? text.trim() : `${text.trim()}.`;
+
 // Names as a sentence lists them: `a`, `a and b`, `a, b and c`.
 export const namesOf = (names: ReadonlyArray<string>): string =>
   names.length <= 1

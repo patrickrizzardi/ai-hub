@@ -128,11 +128,23 @@ export const dragonfly: ServiceDefinition = {
     });
   },
 
-  deprovision: async (admin, grant) => {
-    checkNames(dragonfly, [grant.user]);
+  // no databases and no grants: only whether the user exists (a detach removes the instance whole,
+  // so there is no deprovision)
+  snapshot: async (admin, user) => {
+    checkNames(dragonfly, [user]);
+    return withAdmin(admin, async (client) => ({
+      databases: [],
+      userExists: (await users(client)).includes(user),
+      grants: [],
+    }));
+  },
+
+  revert: async (admin, reversal) => {
+    checkNames(dragonfly, [reversal.user]);
+    if (!reversal.dropUser) return;
     await withAdmin(admin, async (client) => {
-      if ((await users(client)).includes(grant.user)) {
-        await client.send('ACL', ['DELUSER', grant.user]);
+      if ((await users(client)).includes(reversal.user)) {
+        await client.send('ACL', ['DELUSER', reversal.user]);
       }
     });
   },
