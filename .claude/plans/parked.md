@@ -751,15 +751,52 @@ refuseOnServer`).
 - **Cost later** — The next edit of the turn loop starts with a split under time pressure.
 - **Trigger** — The next edit of `execute.ts`.
 
-## A log well's caption and its Copy collide at 320 px
+## A log well's caption and its Copy collide at 320 px, and its lines are larger than the boards'
 
 - **What** — `client/src/components/ui/CodeBlock.tsx` sets the caption ("Last lines from the
   container") absolutely at the top left and Copy at the top right; at 320 px (400% zoom) the two
-  overlap on Settings › Services' failed instance and the attach dialog's failed-start foot.
-- **Why deferred** — The atom is the transcript's code block too; moving its header into flow
-  changes every code block the chat renders, which the Services boards do not draw.
+  overlap on Settings › Services' failed instance and the attach dialog's failed-start foot. Its
+  lines are `text-label` (12.5 px) where the Services boards draw the log well at 12 px, and a
+  container line the server indents (Postgres's `DETAIL:` continuation) keeps its leading spaces
+  under `whitespace-pre-wrap`, so on a phone it wraps with a ragged gap.
+- **Why deferred** — The atom is the transcript's code block too; moving its header into flow, its
+  size, or how it keeps whitespace changes every code block the chat renders, which the Services
+  boards do not draw, and a code block must keep a program's indentation.
 - **Cost later** — At 400% zoom the caption's last words sit under Copy; the lines themselves read.
-- **Trigger** — The next change to CodeBlock, or an accessibility pass on the transcript.
+  A failed instance's well reads half a point larger than the board, and an indented line wraps
+  unevenly on a phone. The fix is a log-well look of the atom (`look="log"`: 12 px, continuation
+  lines' indent folded) beside the transcript's.
+- **Trigger** — The next change to CodeBlock, an accessibility pass on the transcript, or a second
+  surface that shows container or process logs.
+
+## The danger-solid button's text and the crit text colour miss 4.5:1
+
+- **What** — Measured on the dialog and panel surfaces: `Button variant="danger-solid"` text
+  (`text-on-crit` on `bg-crit`) is 3.37:1, and `text-crit` as text on the page background is
+  4.23:1; both are app-wide tokens (`client/src/styles/index.css`), and normal text needs 4.5:1.
+  The Services round stopped using them where it could (its destructive confirms are the outlined
+  `danger` button, as the boards draw Wipe and the Secrets delete; the header's failed count is the
+  prose colour with a red mark) and left the tokens as they are.
+- **Why deferred** — Changing a colour token changes every refusal line, error and red confirm in
+  the app, which is a design call for the owner and a sweep across every screen, not a side effect
+  of the Services interface.
+- **Cost later** — Every red line of text (field errors, refusals, the failed lines) and any
+  `danger-solid` button elsewhere stay below 4.5:1 for a low-vision owner, and each new screen
+  copies them.
+- **Trigger** — The next change to the crit tokens in `styles/index.css`, the next screen that
+  reaches for `danger-solid`, an accessibility pass over any page, or the owner approving a darker
+  or lighter crit.
+
+## Remove is an amber two-step and Wipe a red modal: which weight a destructive confirm gets
+
+- **What** — Removing an attachment (it drops its databases) confirms inline in the edit dialog's
+  foot with an amber warning and a second button; wiping an instance's data confirms in a red modal
+  of its own. Both delete data that cannot come back, and they look unlike each other.
+- **Why deferred** — The boards draw them this way, and which weight each deserves is the owner's
+  call, not a defect: both name what goes and need a second press.
+- **Cost later** — An owner who has learned that red means data goes may read the amber Remove as
+  milder than it is.
+- **Trigger** — The owner ruling on the two weights, or a third destructive confirm in Services.
 
 ## The phone top nav clips Library
 
@@ -2839,8 +2876,7 @@ moveSession`); `dispatch_agent` cannot ask for a child to start in a worktree, s
   view at a short viewport. (8) A few accessible names differ from the visible text ("Edit
   NPM_TOKEN" on a button that reads the variable name; "Replace the token for Claude · Work" on
   "Replace token"), which voice-control users must say in full. (9) Heading order skips levels in the
-  zones and cards. (10) `Button`'s hover colours still apply while `aria-disabled`, so a held button
-  looks live under the pointer.
+  zones and cards.
 - **Why deferred** — Each is graded below a blocker by the review: none loses data, blocks a task or
   breaks the build, and (5) and (6) have no measured cost.
 - **Cost later** — A few extra clicks and reads for the owner; a doubled request per account write;
