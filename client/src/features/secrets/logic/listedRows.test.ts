@@ -14,15 +14,14 @@ const attachment = postgresAttachment({
 });
 const variables = mergeVariables([], attachment) ?? [];
 
-// Bug: the project's list shows the attachment's own six variables (they are shown on the
-// Credentials tab) or lists them after the typed ones, a project's typed secret leaves the list when
-// a service variable joins it, or the search cannot find a variable by where it comes from. Tier:
-// Medium (what the Secrets lists are made of).
-test('the list holds the service extras ahead of the typed secrets, and finds them by their source', () => {
+// Bug: a hub-held secret (the GitHub token) joins a project's list, or the search cannot find a
+// variable by where it comes from. The list's order and its leaving out the attachment's own
+// variables are ServiceVariables.test.tsx's. Tier: Medium (what the Secrets lists are made of).
+test('the list leaves out the hub-held secrets, and finds a service variable by its source', () => {
   const typed = secretView(31, { projectId: 2, envName: 'SENTRY_DSN', name: 'Sentry DSN' });
   const hub = secretView(32, { kind: 'git', projectId: null, envName: null });
   const rows = listedRows([typed, hub], variables);
-  expect(rows.map(rowKey)).toEqual([`service-${attachment.env.at(-1)?.id}`, 'secret-31']);
+  expect(rows.map(rowKey)).not.toContain('secret-32');
   expect(rows.filter((row) => rowMatches(row, 'postgres 17'))).toHaveLength(1);
   expect(rows.filter((row) => rowMatches(row, 'sentry'))).toHaveLength(1);
   expect(rows.filter((row) => rowMatches(row, ''))).toHaveLength(2);

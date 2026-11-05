@@ -159,12 +159,16 @@ test.each([
     expected: 'postgresql://hub_p7:••••@127.0.0.1:5432/shop_test_s…',
   },
   { carries: 'database', database: 'shop', scope: 'project', expected: 'shop' },
-  { carries: 'host', database: null, scope: 'project', expected: '127.0.0.1' },
-  { carries: 'password', database: null, scope: 'project', expected: null },
+  { carries: 'host', database: 'no database', scope: 'project', expected: '127.0.0.1' },
+  { carries: 'password', database: 'no database', scope: 'project', expected: 'no value' },
 ] as const)(
   'a $carries variable of $database in a $scope attachment reads $expected',
   ({ carries, database, scope, expected }) => {
-    expect(previewFor(attached({ scope }), carries, database)).toBe(expected);
+    // the titles read the words; the call takes the null they stand for
+    const asked = database === 'no database' ? null : database;
+    expect(previewFor(attached({ scope }), carries, asked)).toBe(
+      expected === 'no value' ? null : expected,
+    );
   },
 );
 

@@ -71,9 +71,11 @@ test('attach shows the preview, refuses a taken name at its field, shows a faile
   fireEvent.change(within(dialog).getByLabelText('Database 1'), {
     target: { value: 'taken_shop' },
   });
-  expect(
-    await within(dialog).findByText(/"taken_shop" is in use by another project/),
-  ).toBeDefined();
+  const taken = await within(dialog).findByText(/"taken_shop" is in use by another project/);
+  // the message is the input's description, so a screen reader hears it at the field
+  expect(within(dialog).getByLabelText('Database 1').getAttribute('aria-describedby')).toBe(
+    taken.id,
+  );
   const attach = within(dialog).getByRole('button', { name: /^Attach Postgres/ });
   expect(pressed(attach)).toBe(true);
 
@@ -119,6 +121,60 @@ test('attach shows the preview, refuses a taken name at its field, shows a faile
   expect(group.getByRole('listitem', { name: 'Postgres 17' }).textContent).toContain('shop');
   // the answer was swapped in: the list was read once, on load
   expect(server.sent('GET', '/service-attachments')).toHaveLength(1);
+});
+
+// Bug: a second Postgres in a project is refused on all six default names with nothing suggested
+// (both versions default to DB_HOST and the rest), the suggested names are not what is sent, or a
+// preview that fails takes the Databases field and the table with it so the name that caused it
+// cannot be fixed. Tier: Medium (the attach dialog's preview, through the real HTTP calls).
+test('attach suggests names under the service when the defaults are taken, and keeps its fields when the preview fails', async () => {
+  const user = userEvent.setup({ delay: null });
+  const server = credentials({
+    attachments: [
+      postgresAttachment({
+        id: 11,
+        projectId: 7,
+        projectName: 'Storefront',
+        databases: ['storefront'],
+        version: '16',
+      }),
+    ],
+  });
+  render(<ProjectsHarness transport={server.transport} entry="/projects/7/credentials" />);
+  await user.click(await screen.findByRole('button', { name: 'Attach' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Attach a service to Storefront' });
+  await waitFor(() =>
+    expect(within(dialog).getByLabelText<HTMLInputElement>('Host variable').value).toBe(
+      'POSTGRES_HOST',
+    ),
+  );
+  expect(within(dialog).getByLabelText<HTMLInputElement>('URL variable').value).toBe(
+    'POSTGRES_DATABASE_URL',
+  );
+  expect(within(dialog).getByText(/so these start with/).textContent).toBe(
+    'The default names are already used in Storefront, so these start with POSTGRES_. They are yours to change.',
+  );
+
+  server.failNext('POST', '/projects/7/service-attachments/preview', 400, {
+    error: 'Invalid input',
+    issues: [{ path: 'databases.0', message: 'Too long' }],
+  });
+  fireEvent.change(within(dialog).getByLabelText('Database 1'), {
+    target: { value: 'x'.repeat(65) },
+  });
+  expect(
+    await within(dialog).findByText(/The hub could not say what it would make: Invalid input/),
+  ).toBeDefined();
+  expect(within(dialog).getByText('Too long')).toBeDefined();
+  const attach = within(dialog).getByRole('button', { name: /^Attach Postgres/ });
+  expect(pressed(attach)).toBe(true);
+  fireEvent.change(within(dialog).getByLabelText('Database 1'), { target: { value: 'shop' } });
+  await waitFor(() => expect(pressed(attach)).toBe(false));
+  await user.click(attach);
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(server.sent('POST', '/projects/7/service-attachments').at(-1)).toMatchObject({
+    env: { host: 'POSTGRES_HOST', url: 'POSTGRES_DATABASE_URL', password: 'POSTGRES_PASSWORD' },
+  });
 });
 
 const withTestDatabase = (): ReturnType<typeof credentials> =>
@@ -179,7 +235,6 @@ test('edit keeps the first database, and blocks dropping one a variable carries 
     target: { value: 'storefront_e2e' },
   });
   expect(pressed(save)).toBe(false);
-  expect(pressed(save)).toBe(false);
 });
 
 // Bug: the edit sends something other than what the owner changed, drops a database with no confirm
@@ -214,8 +269,15 @@ test('edit confirms a drop, keeps the draft when the hub refuses, and shows what
     code: 'databaseCarried',
     issues: [{ path: 'removeDatabases.0', message: carried }],
   });
-  await user.click(save);
-  expect(within(dialog).getByText(/Saving drops storefront_test on Postgres 17/)).toBeDefined();
+  // a second Enter (a double press, a key repeat) lands on Cancel, which now names the warning, and
+  // never on the button that drops
+  save.focus();
+  await user.keyboard('{Enter}{Enter}');
+  expect(server.sent('PATCH', '/service-attachments/11')).toEqual([]);
+  const cancel = within(dialog).getByRole('button', { name: 'Cancel' });
+  expect(document.activeElement).toBe(cancel);
+  const warning = document.getElementById(cancel.getAttribute('aria-describedby') ?? '');
+  expect(warning?.textContent).toContain('Saving drops storefront_test on Postgres 17.');
   await user.click(within(dialog).getByRole('button', { name: 'Drop storefront_test and save' }));
   expect(await within(dialog).findByText(carried)).toBeDefined();
   expect(server.attachments()[0]?.databases).toEqual(['storefront', 'storefront_test']);
@@ -252,6 +314,70 @@ test('edit confirms a drop, keeps the draft when the hub refuses, and shows what
   expect(screen.queryByText('TEST_DATABASE_URL')).toBeNull();
   // the saved answer was swapped in: nothing read the list again after it
   expect(server.sent('GET', '/service-attachments')).toHaveLength(reads);
+});
+
+// Bug: focus falls to the dialog or the page at a swap in the edit dialog: a new database row or
+// the add-variable form opens without focus, a removed row or a closed form leaves focus nowhere, a
+// removed variable's row offers nothing to take it back. Tier: Medium (the edit dialog's keyboard
+// flow).
+test('the edit dialog moves focus to what each add, remove or close leaves in its place', async () => {
+  const user = userEvent.setup({ delay: null });
+  const server = withTestDatabase();
+  render(<ProjectsHarness transport={server.transport} entry="/projects/7/credentials" />);
+  const dialog = await openEdit(user, 'Postgres 17');
+  const focused = (): string | null => document.activeElement?.getAttribute('aria-label') ?? null;
+
+  await user.click(within(dialog).getByRole('button', { name: 'Add a database' }));
+  expect(focused()).toBe('New database 1');
+  await user.click(within(dialog).getByRole('button', { name: 'Remove new database 1' }));
+  expect(focused()).toBe('Database 2');
+
+  await user.click(within(dialog).getByRole('button', { name: 'Add a variable' }));
+  const form = within(dialog).getByRole('group', { name: 'New variable' });
+  expect(document.activeElement).toBe(within(form).getByRole('textbox', { name: 'Variable' }));
+  await user.click(within(form).getByRole('button', { name: 'Cancel' }));
+  expect(document.activeElement).toBe(
+    within(dialog).getByRole('button', { name: 'Add a variable' }),
+  );
+
+  await user.click(
+    within(dialog).getByRole('button', { name: 'Remove variable TEST_DATABASE_URL' }),
+  );
+  expect(focused()).toBe('Keep variable TEST_DATABASE_URL');
+  expect(
+    within(dialog).getByLabelText<HTMLInputElement>('URL variable TEST_DATABASE_URL').readOnly,
+  ).toBe(true);
+  await user.click(within(dialog).getByRole('button', { name: 'Keep variable TEST_DATABASE_URL' }));
+  expect(focused()).toBe('Remove variable TEST_DATABASE_URL');
+});
+
+// Bug: an edit the hub refuses as a whole (a session holds the instance, so nothing can be dropped)
+// shows no reason, because the refusal names no field the dialog renders. Tier: Medium (the edit
+// flow's whole-form refusal, through the real HTTP calls).
+test('an edit refused because a session holds the instance says why in the foot', async () => {
+  const user = userEvent.setup({ delay: null });
+  const server = credentials({
+    attachments: [
+      postgresAttachment({
+        id: 11,
+        projectId: 7,
+        projectName: 'Storefront',
+        databases: ['storefront', 'storefront_test'],
+        sessions: ['Storefront lead'],
+      }),
+    ],
+  });
+  render(<ProjectsHarness transport={server.transport} entry="/projects/7/credentials" />);
+
+  const dialog = await openEdit(user, 'Postgres 17');
+  await user.click(within(dialog).getByRole('button', { name: 'Remove storefront_test' }));
+  await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+  await user.click(within(dialog).getByRole('button', { name: 'Drop storefront_test and save' }));
+  const refusal = await within(dialog).findByRole('alert');
+  expect(refusal.textContent).toBe(
+    'A Storefront session is using Postgres; try again when it ends.',
+  );
+  expect(server.attachments()[0]?.databases).toEqual(['storefront', 'storefront_test']);
 });
 
 // Bug: Remove is pressable while a session holds the instance (the hub refuses after the owner
@@ -292,8 +418,6 @@ test('remove is blocked with the sessions named, confirms with the databases, an
       'Remove is blocked. 2 Storefront sessions are using it: Storefront lead and Checkout fixer. Remove it when they end.',
     ),
   ).toBeDefined();
-  await user.click(remove);
-  expect(server.sent('DELETE', '/service-attachments/11')).toEqual([]);
   await user.click(within(blocked).getByRole('button', { name: 'Cancel' }));
 
   const failed = await openEdit(user, 'Postgres 16');

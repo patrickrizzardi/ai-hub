@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test } from 'bun:test';
 
@@ -101,4 +101,115 @@ test('a held instance can stop but not wipe, a free one wipes after a confirm na
   const failed = await screen.findByRole('row', { name: 'ai-hub' });
   expect(within(failed).getByText('Failed')).toBeDefined();
   expect(screen.getByText('FATAL: database files are incompatible with server')).toBeDefined();
+});
+
+const addVersion = async (user: ReturnType<typeof userEvent.setup>): Promise<HTMLElement> => {
+  await user.click(within(await postgres()).getByRole('button', { name: 'Add version' }));
+  return screen.getByRole('dialog', { name: 'Add a Postgres version' });
+};
+
+// Bug: the dialog says a tag is on the registry before or without asking, lets a tag the registry
+// lacks be added (its first start fails minutes later), blocks a tag the registry could not be asked
+// about (a registry down stops the owner), or names no registry. Tier: Medium (the Add version
+// dialog's lookup states, through the real HTTP calls).
+test('Add version says a tag is on Docker Hub, refuses one it lacks, and allows one it could not ask about', async () => {
+  const user = userEvent.setup({ delay: null });
+  const server = fakeServicesServer();
+  render(<ServicesHarness transport={server.transport} />);
+  const dialog = await addVersion(user);
+  // the form opens on its field
+  const field = within(dialog).getByRole('textbox', { name: 'Tag' });
+  expect(document.activeElement).toBe(field);
+  const add = within(dialog).getByRole('button', { name: 'Add version' });
+
+  await user.type(field, '18');
+  expect((await within(dialog).findByRole('status')).textContent).toBe(
+    'postgres:18 is on Docker Hub. It is pulled the first time an instance needs it.',
+  );
+  expect(add.hasAttribute('disabled')).toBe(false);
+
+  await user.clear(field);
+  await user.type(field, '17.9.9');
+  expect((await within(dialog).findByRole('alert')).textContent).toBe(
+    'postgres:17.9.9 isn’t on Docker Hub. Check the tag on the image’s page, then try again.',
+  );
+  expect(add.hasAttribute('disabled')).toBe(true);
+
+  await user.clear(field);
+  await user.type(field, '19');
+  expect((await within(dialog).findByRole('status')).textContent).toBe(
+    'Could not check right now. It is pulled the first time an instance needs it.',
+  );
+  expect(add.hasAttribute('disabled')).toBe(false);
+});
+
+// Bug: a late answer for a tag typed earlier replaces the line for the tag in the field (a missing
+// tag shown as there, or the reverse), or a tag the field refuses is sent to the hub. Tier: Medium
+// (the lookup's ordering and its client-side gate).
+test('Add version ignores a late answer for an earlier tag, and never sends a tag the field refuses', async () => {
+  const user = userEvent.setup({ delay: null });
+  const server = fakeServicesServer();
+  render(<ServicesHarness transport={server.transport} />);
+  const dialog = await addVersion(user);
+  const field = within(dialog).getByRole('textbox', { name: 'Tag' });
+  const checks = (): Array<unknown> =>
+    server.requests.filter((request) => request.path.endsWith('/check-version'));
+
+  await user.type(field, 'bitnami/postgresql:17');
+  expect(within(dialog).getByRole('alert').textContent).toContain('That names another image.');
+  expect(checks()).toEqual([]);
+
+  const release = server.holdCheck('17.9.9');
+  await user.clear(field);
+  await user.type(field, '17.9.9');
+  await waitFor(() => expect(checks()).toHaveLength(1));
+  await user.clear(field);
+  await user.type(field, '18');
+  expect((await within(dialog).findByRole('status')).textContent).toContain(
+    'postgres:18 is on Docker Hub',
+  );
+  release();
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(within(dialog).queryByRole('alert')).toBeNull();
+  expect(within(dialog).getByRole('status').textContent).toContain('postgres:18 is on Docker Hub');
+});
+
+// Bug: the wipe confirm says "all 0 projects that use it" with an empty list while the attachments
+// are loading or could not be read, and lets the owner wipe without knowing whose data goes. Tier:
+// Medium (the wipe confirm's gate).
+test('the wipe confirm waits for the list of projects, and says when it could not be read', async () => {
+  const user = userEvent.setup({ delay: null });
+  const server = fakeServicesServer({ attachmentsFail: true });
+  render(<ServicesHarness transport={server.transport} />);
+  await postgres();
+  await user.click(screen.getByRole('button', { name: 'Wipe data instance 2' }));
+  const confirm = screen.getByRole('dialog', { name: /Wipe the data in/ });
+  expect(within(confirm).getByRole('status').textContent).toContain('could not be read');
+  const wipe = within(confirm).getByRole('button', { name: 'Wipe Postgres 17' });
+  expect(wipe.getAttribute('aria-disabled')).toBe('true');
+  await user.click(wipe);
+  expect(server.requests.some((request) => request.path.endsWith('/wipe'))).toBe(false);
+});
+
+// Bug: focus falls to the page at a swap: the idle timeout's Edit opens a strip without focusing its
+// field, its Cancel closes it with focus nowhere, and a pressed Stop is disabled under the focus.
+// Tier: Medium (keyboard flow of the Settings rows).
+test('the idle editor takes focus and gives it back to Edit, and a pressed Stop keeps it', async () => {
+  const user = userEvent.setup({ delay: null });
+  const server = fakeServicesServer();
+  render(<ServicesHarness transport={server.transport} />);
+  await postgres();
+  await user.click(screen.getByRole('button', { name: 'Edit Idle timeout' }));
+  expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'New value' }));
+  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Edit Idle timeout' }));
+
+  await user.click(screen.getByRole('button', { name: 'Stop Storefront' }));
+  const pressed = await screen.findByRole('button', { name: 'Start Storefront' });
+  expect([pressed.getAttribute('aria-disabled'), document.activeElement]).toEqual([
+    'true',
+    pressed,
+  ]);
 });
