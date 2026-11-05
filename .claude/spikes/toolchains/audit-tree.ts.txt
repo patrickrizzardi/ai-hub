@@ -1,0 +1,41 @@
+// Spike: the post-unpack walk a safe install needs, run over the real unpacked toolchains. Counts
+// entries by type, and lists anything a strict validator would refuse: a type other than file,
+// directory or symlink, a setuid/setgid/world-writable mode, or a symlink whose target is
+// absolute or resolves outside the root.
+//   bun audit-tree.ts <root> [<root> ...]
+import { lstatSync, readdirSync, readlinkSync } from 'node:fs';
+import { dirname, join, resolve, sep } from 'node:path';
+
+for (const root of process.argv.slice(2)) {
+  const counts = { file: 0, dir: 0, symlink: 0, other: 0 };
+  const refused: Array<string> = [];
+  const walk = (path: string): void => {
+    const st = lstatSync(path);
+    if (st.isSymbolicLink()) {
+      counts.symlink++;
+      const target = readlinkSync(path);
+      const landed = resolve(dirname(path), target);
+      if (target.startsWith('/') || (landed !== root && !landed.startsWith(root + sep))) {
+        refused.push(`symlink ${path.slice(root.length)} -> ${target}`);
+      }
+      return;
+    }
+    if ((st.mode & 0o6000) !== 0)
+      refused.push(`setid ${path.slice(root.length)} ${(st.mode & 0o7777).toString(8)}`);
+    if ((st.mode & 0o002) !== 0) refused.push(`world-writable ${path.slice(root.length)}`);
+    if (st.isDirectory()) {
+      counts.dir++;
+      for (const entry of readdirSync(path)) walk(join(path, entry));
+    } else if (st.isFile()) counts.file++;
+    else {
+      counts.other++;
+      refused.push(`type ${path.slice(root.length)}`);
+    }
+  };
+  const t = performance.now();
+  walk(root);
+  console.log(
+    `${root}: ${JSON.stringify(counts)} in ${Math.round(performance.now() - t)}ms; refused ${refused.length}`,
+  );
+  for (const line of refused.slice(0, 8)) console.log(`  ${line}`);
+}

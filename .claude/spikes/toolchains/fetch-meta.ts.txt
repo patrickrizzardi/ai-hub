@@ -1,0 +1,150 @@
+// Spike: what each vendor publishes for version lookup and checksums, fetched live with a plain
+// fetch from the hub's container (no proxy). Prints the facts the findings file records.
+const t0 = performance.now();
+const get = async (url: string): Promise<Response> => {
+  const started = performance.now();
+  const res = await fetch(url, { redirect: 'follow' });
+  console.log(
+    `GET ${url} -> ${res.status} ${res.headers.get('content-type') ?? ''} final=${res.url} ${Math.round(performance.now() - started)}ms`,
+  );
+  return res;
+};
+
+// Go
+{
+  const latest = (await (await get('https://go.dev/dl/?mode=json')).json()) as Array<{
+    version: string;
+    stable: boolean;
+    files: Array<{
+      filename: string;
+      os: string;
+      arch: string;
+      kind: string;
+      sha256: string;
+      size: number;
+    }>;
+  }>;
+  const all = (await (
+    await get('https://go.dev/dl/?mode=json&include=all')
+  ).json()) as typeof latest;
+  console.log(
+    'go latest versions:',
+    latest.map((r) => `${r.version}${r.stable ? '' : '(unstable)'}`).join(' '),
+  );
+  console.log('go include=all count:', all.length, 'oldest:', all.at(-1)?.version);
+  const f = latest[0]?.files.find(
+    (x) => x.os === 'linux' && x.arch === 'amd64' && x.kind === 'archive',
+  );
+  console.log('go file entry:', JSON.stringify(f));
+  console.log(
+    'go: does include=all hold go1.21.0?',
+    all.some((r) => r.version === 'go1.21.0'),
+  );
+  const head = await fetch(`https://go.dev/dl/${f?.filename}`, {
+    method: 'HEAD',
+    redirect: 'manual',
+  });
+  console.log('go download redirect:', head.status, head.headers.get('location'));
+}
+
+// Node
+{
+  const index = (await (await get('https://nodejs.org/dist/index.json')).json()) as Array<{
+    version: string;
+    lts: string | false;
+    files: Array<string>;
+  }>;
+  const lts = index.find((r) => r.lts !== false);
+  console.log(
+    'node newest:',
+    index[0]?.version,
+    'newest LTS:',
+    lts?.version,
+    lts?.lts,
+    'files has linux-x64:',
+    lts?.files.includes('linux-x64'),
+  );
+  const sums = await (await get(`https://nodejs.org/dist/${lts?.version}/SHASUMS256.txt`)).text();
+  console.log(
+    'node SHASUMS256 lines:',
+    sums
+      .split('\n')
+      .filter((l) => l.includes('linux-x64.tar'))
+      .join(' | '),
+  );
+  for (const signed of ['SHASUMS256.txt.asc', 'SHASUMS256.txt.sig']) {
+    const r = await get(`https://nodejs.org/dist/${lts?.version}/${signed}`);
+    console.log(`node ${signed}:`, (await r.text()).slice(0, 60).replace(/\n/g, '\\n'));
+  }
+}
+
+// Rust
+{
+  const toml = await (
+    await get('https://static.rust-lang.org/dist/channel-rust-stable.toml')
+  ).text();
+  const version = /\[pkg\.rust\]\nversion = "([^"]+)"/.exec(toml)?.[1];
+  console.log('rust stable [pkg.rust] version:', version, 'manifest bytes:', toml.length);
+  const v = version?.split(' ')[0];
+  for (const name of [
+    `rust-${v}-x86_64-unknown-linux-gnu.tar.gz`,
+    `rustc-${v}-x86_64-unknown-linux-gnu.tar.gz`,
+  ]) {
+    const sha = await (await get(`https://static.rust-lang.org/dist/${name}.sha256`)).text();
+    console.log('rust .sha256 body:', JSON.stringify(sha));
+    const asc = await get(`https://static.rust-lang.org/dist/${name}.asc`);
+    console.log('rust .asc:', (await asc.text()).slice(0, 40).replace(/\n/g, '\\n'));
+  }
+  const ascManifest = await get('https://static.rust-lang.org/dist/channel-rust-stable.toml.asc');
+  console.log('rust manifest .asc:', (await ascManifest.text()).slice(0, 40).replace(/\n/g, '\\n'));
+  const pinned = await get('https://static.rust-lang.org/dist/channel-rust-1.80.0.toml');
+  console.log('rust pinned channel-rust-1.80.0.toml:', pinned.status);
+  const missing = await get('https://static.rust-lang.org/dist/channel-rust-1.999.0.toml');
+  console.log('rust missing version:', missing.status);
+  const hashLine =
+    /\[pkg\.rust\.target\.x86_64-unknown-linux-gnu\]\navailable = true\nurl = "([^"]+)"\nhash = "([^"]+)"/.exec(
+      toml,
+    );
+  console.log('rust manifest entry gnu:', hashLine?.[1], hashLine?.[2]);
+}
+
+// python-build-standalone
+{
+  const rel = (await (
+    await get('https://api.github.com/repos/astral-sh/python-build-standalone/releases/latest')
+  ).json()) as {
+    tag_name: string;
+    assets: Array<{ name: string; digest?: string; browser_download_url: string; size: number }>;
+  };
+  console.log('pbs latest tag:', rel.tag_name, 'assets:', rel.assets.length);
+  const installOnly = rel.assets.filter((a) =>
+    a.name.endsWith("x86_64-unknown-linux-gnu-install_only.tar.gz"),
+  );
+  console.log(
+    'pbs install_only gnu assets:',
+    installOnly.map((a) => `${a.name} digest=${a.digest} size=${a.size}`).join('\n  '),
+  );
+  const sumsAsset = rel.assets.find((a) => a.name === 'SHA256SUMS');
+  console.log('pbs SHA256SUMS asset:', sumsAsset?.browser_download_url);
+  const perFile = rel.assets.filter((a) => a.name.endsWith('.sha256')).length;
+  console.log('pbs per-file .sha256 assets:', perFile);
+  const other = rel.assets
+    .filter((a) => !a.name.endsWith('.tar.gz') && !a.name.endsWith('.tar.zst'))
+    .map((a) => a.name);
+  console.log('pbs non-archive assets:', other.join(', '));
+  if (sumsAsset) {
+    const sums = await (await get(sumsAsset.browser_download_url)).text();
+    const line = sums.split('\n').find((l) => installOnly[0] && l.endsWith(installOnly[0].name));
+    console.log('pbs SHA256SUMS line:', JSON.stringify(line));
+  }
+  const rl = await fetch('https://api.github.com/rate_limit');
+  console.log(
+    'github unauthenticated rate limit:',
+    JSON.stringify(((await rl.json()) as { rate: unknown }).rate),
+  );
+  const byTag = await get(
+    `https://api.github.com/repos/astral-sh/python-build-standalone/releases/tags/${rel.tag_name}`,
+  );
+  console.log('pbs release by tag:', byTag.status);
+}
+console.log('total ms', Math.round(performance.now() - t0));

@@ -1,0 +1,201 @@
+// Spike: download one official release with a plain fetch, verify its sha256 against the vendor's
+// published checksum before anything reads it, unpack it with GNU tar into a temp folder on the
+// cache volume, then rename it into place. Prints size and time for each step.
+//   bun install.ts <go|node|rust|rust-std-musl|python>
+import {
+  mkdtempSync,
+  renameSync,
+  mkdirSync,
+  rmSync,
+  existsSync,
+  readdirSync,
+  cpSync,
+} from 'node:fs';
+import { join } from 'node:path';
+
+const CACHE = '/toolchains';
+const which = process.argv[2];
+
+interface Release {
+  name: string;
+  version: string;
+  url: string;
+  sha256: () => Promise<string>;
+  strip: number;
+}
+
+const text = async (url: string): Promise<string> => {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`${url} answered ${res.status}`);
+  return res.text();
+};
+const sumsLine = (body: string, file: string): string => {
+  const line = body.split('\n').find((l) => l.trim().split(/\s+/)[1]?.replace(/^\*/, '') === file);
+  const hex = line?.split(/\s+/)[0];
+  if (hex === undefined || !/^[0-9a-f]{64}$/.test(hex)) throw new Error(`no checksum for ${file}`);
+  return hex;
+};
+
+const release = async (): Promise<Release> => {
+  switch (which) {
+    case 'go': {
+      const list = (await (await fetch('https://go.dev/dl/?mode=json')).json()) as Array<{
+        version: string;
+        files: Array<{ filename: string; os: string; arch: string; kind: string; sha256: string }>;
+      }>;
+      const r = list[0];
+      const f = r.files.find(
+        (x) => x.os === 'linux' && x.arch === 'amd64' && x.kind === 'archive',
+      )!;
+      return {
+        name: 'go',
+        version: r.version.replace(/^go/, ''),
+        url: `https://go.dev/dl/${f.filename}`,
+        sha256: async () => f.sha256,
+        strip: 1,
+      };
+    }
+    case 'node': {
+      const index = (await (await fetch('https://nodejs.org/dist/index.json')).json()) as Array<{
+        version: string;
+        lts: string | false;
+      }>;
+      const v = index.find((r) => r.lts !== false)!.version;
+      const file = `node-${v}-linux-x64.tar.gz`;
+      return {
+        name: 'node',
+        version: v.slice(1),
+        url: `https://nodejs.org/dist/${v}/${file}`,
+        sha256: async () =>
+          sumsLine(await text(`https://nodejs.org/dist/${v}/SHASUMS256.txt`), file),
+        strip: 1,
+      };
+    }
+    case 'rust':
+    case 'rust-std-musl': {
+      const toml = await text('https://static.rust-lang.org/dist/channel-rust-stable.toml');
+      const v = /\[pkg\.rust\]\nversion = "([^ "]+)/.exec(toml)![1];
+      const file =
+        which === 'rust'
+          ? `rust-${v}-x86_64-unknown-linux-gnu.tar.gz`
+          : `rust-std-${v}-x86_64-unknown-linux-musl.tar.gz`;
+      const url = `https://static.rust-lang.org/dist/${file}`;
+      return {
+        name: which,
+        version: v,
+        url,
+        sha256: async () => sumsLine(await text(`${url}.sha256`), file),
+        strip: 1,
+      };
+    }
+    case 'python': {
+      const rel = (await (
+        await fetch(
+          'https://api.github.com/repos/astral-sh/python-build-standalone/releases/latest',
+        )
+      ).json()) as {
+        tag_name: string;
+        assets: Array<{ name: string; browser_download_url: string }>;
+      };
+      const a = rel.assets.find((x) =>
+        /^cpython-3\.13\.\d+\+\d+-x86_64-unknown-linux-gnu-install_only\.tar\.gz$/.test(x.name),
+      )!;
+      const sums = rel.assets.find((x) => x.name === 'SHA256SUMS')!.browser_download_url;
+      return {
+        name: 'python',
+        version: a.name.split('-')[1],
+        url: a.browser_download_url,
+        sha256: async () => sumsLine(await text(sums), a.name),
+        strip: 1,
+      };
+    }
+    default:
+      throw new Error(`unknown toolchain ${which}`);
+  }
+};
+
+const ms = (t: number): string => `${Math.round(performance.now() - t)}ms`;
+const du = (path: string): string =>
+  Bun.spawnSync(['du', '-sh', '--apparent-size', path]).stdout.toString().trim().split('\t')[0]!;
+
+const r = await release();
+console.log(`${r.name} ${r.version} from ${r.url}`);
+// the download's own new empty folder, apart from the scripts and from the cache
+const dl = mkdtempSync(`/tmp/tc-dl-${r.name}-`);
+const archive = join(dl, 'archive.tar.gz');
+let t = performance.now();
+const res = await fetch(r.url);
+if (!res.ok || !res.body) throw new Error(`download answered ${res.status}`);
+const hasher = new Bun.CryptoHasher('sha256');
+const sink = Bun.file(archive).writer();
+let bytes = 0;
+for await (const chunk of res.body) {
+  hasher.update(chunk);
+  sink.write(chunk);
+  bytes += chunk.byteLength;
+}
+await sink.end();
+const got = hasher.digest('hex');
+console.log(`downloaded ${(bytes / 1e6).toFixed(1)} MB in ${ms(t)}`);
+const want = await r.sha256();
+if (got !== want) {
+  rmSync(dl, { recursive: true, force: true });
+  throw new Error(`checksum mismatch: got ${got}, vendor says ${want}`);
+}
+console.log(`sha256 verified ${got}`);
+
+// unpack into a temp folder on the same volume, then one rename into place
+mkdirSync(join(CACHE, r.name), { recursive: true });
+const staging = mkdtempSync(join(CACHE, `.staging-${r.name}-`));
+t = performance.now();
+const tar = Bun.spawnSync([
+  'tar',
+  '-xzf',
+  archive,
+  '-C',
+  staging,
+  `--strip-components=${r.strip}`,
+  '--no-same-owner',
+  '--no-same-permissions',
+  '--no-overwrite-dir',
+  '--delay-directory-restore',
+]);
+if (tar.exitCode !== 0) throw new Error(`tar failed: ${tar.stderr.toString()}`);
+console.log(`unpacked in ${ms(t)}`);
+rmSync(dl, { recursive: true, force: true });
+
+let final = join(CACHE, r.name, r.version);
+if (r.name === 'rust' || r.name === 'rust-std-musl') {
+  // the installer's components, merged by copying files (install.sh is never run)
+  const components = (await Bun.file(join(staging, 'components')).text())
+    .split('\n')
+    .filter(Boolean);
+  console.log('components:', components.join(' '));
+  const keep =
+    r.name === 'rust' ? ['rustc', 'cargo', 'rust-std-x86_64-unknown-linux-gnu'] : components;
+  const prefix =
+    r.name === 'rust'
+      ? mkdtempSync(join(CACHE, '.staging-rust-prefix-'))
+      : join(CACHE, 'rust', r.version);
+  t = performance.now();
+  for (const c of keep) {
+    for (const entry of readdirSync(join(staging, c))) {
+      if (entry === 'manifest.in') continue;
+      cpSync(join(staging, c, entry), join(prefix, entry), {
+        recursive: true,
+        force: false,
+        errorOnExist: false,
+        verbatimSymlinks: true,
+      });
+    }
+  }
+  console.log(`merged ${keep.join(', ')} in ${ms(t)}`);
+  console.log(`full installer unpacked: ${du(staging)}`);
+  rmSync(staging, { recursive: true, force: true });
+  if (r.name === 'rust') renameSync(prefix, final);
+  else final = prefix;
+} else {
+  if (existsSync(final)) rmSync(final, { recursive: true, force: true });
+  renameSync(staging, final);
+}
+console.log(`installed at ${final}: ${du(final)}`);

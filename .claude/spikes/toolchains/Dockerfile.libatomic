@@ -1,0 +1,9 @@
+# Throwaway: the spike image plus Debian's libatomic1, the one library official Node needs that
+# the server image lacks (ldd: libatomic.so.1 => not found).
+FROM ai-hub-toolchains-spike
+USER root
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends libatomic1 \
+  && dpkg-query -W -f='${Package} ${Version} ${Installed-Size}KiB\n' libatomic1 \
+  && rm -rf /var/lib/apt/lists/*
+USER bun

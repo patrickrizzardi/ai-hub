@@ -1,0 +1,13 @@
+# Throwaway override for the toolchains spike, used as
+#   docker compose --env-file .env --env-file .env.worktree \
+#     -f compose.yml -f .claude/spikes/toolchains/compose.spike.yml run ...
+services:
+  server:
+    image: ${TC_SPIKE_IMAGE:-ai-hub-toolchains-spike}
+    volumes:
+      - toolchains_cache:/toolchains
+      # the same kind of volume mounted where the image has no folder, to see who owns it
+      - toolchains_rootowned:/toolchains-noimagedir
+volumes:
+  toolchains_cache:
+  toolchains_rootowned:

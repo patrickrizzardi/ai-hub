@@ -1,0 +1,6 @@
+# Throwaway: the server image plus a bun-owned /toolchains, the way the Dockerfile makes
+# /workspaces and /worktrees, so a named volume mounted there starts bun-owned.
+FROM ai-hub:latest
+USER root
+RUN mkdir /toolchains && chown bun:bun /toolchains
+USER bun
