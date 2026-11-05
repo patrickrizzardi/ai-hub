@@ -92,12 +92,16 @@ const SecretsCount = (): ReactElement | null => {
   );
 };
 
-/** The red count beside Services: the instances whose last start failed, or nothing. */
+/**
+ * The red count beside Services: the instances whose last start failed, or nothing. As with the
+ * Secrets count, a warning mark leads the number, so colour is not the only cue.
+ */
 const ServicesCount = (): ReactElement | null => {
   const instances = useServiceInstances();
   const failed = instances.data?.filter((instance) => instance.state === 'failed').length ?? 0;
   return failed === 0 ? null : (
-    <Badge tone="crit" size="sm" mono className="px-[5px]">
+    <Badge tone="crit" size="sm" mono>
+      <Icon name="warn" size={10} />
       <span aria-hidden="true">{failed}</span>
       <span className="sr-only">{failed} failed</span>
     </Badge>

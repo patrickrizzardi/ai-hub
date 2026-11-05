@@ -13,7 +13,7 @@ import { cx } from '@/lib/cx';
 import { describeFailure } from '@/lib/failure';
 import { useFocusFallback } from '@/lib/focus';
 
-import { useAllAttachments, useInstanceAction } from '../api/queries';
+import { useAllAttachments, useInstanceAction, useServicesView } from '../api/queries';
 import { instanceSummary } from '../logic/instances';
 import { AttachmentFailure } from './AttachmentFailure';
 import { InstanceBadge } from './InstanceBadge';
@@ -209,7 +209,11 @@ export const ProjectServices = ({
   readonly onEdit?: (attachment: AttachmentView) => void;
 }): ReactElement => {
   const attachments = useAllAttachments();
+  const view = useServicesView();
   const own = (attachments.data ?? []).filter((attachment) => attachment.projectId === projectId);
+  // said here as well as in the dialog: Attach would open on nothing to pick
+  const noneOn =
+    view.data !== undefined && view.data.services.every((service) => !service.enabled.value);
   return (
     <div role="group" aria-labelledby="c-services" className="flex flex-col gap-2.5">
       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2">
@@ -240,6 +244,15 @@ export const ProjectServices = ({
       ) : null}
       {attachments.data === undefined && !attachments.isError ? (
         <Spinner label="Loading the services" />
+      ) : null}
+      {noneOn ? (
+        <p className="m-0 text-small leading-[1.45] text-warn">
+          No service is switched on, so there is nothing to attach yet. Switch one on in{' '}
+          <Link to="/settings/services" className={settingsLink}>
+            Settings › Services
+          </Link>
+          .
+        </p>
       ) : null}
       {attachments.data !== undefined && own.length === 0 ? (
         <p className="m-0 rounded-control bg-panel px-3.5 py-3 text-ui leading-normal text-dim ring-1 ring-line ring-inset">
