@@ -5,13 +5,16 @@ import type { AttachmentView } from '@shared/validation/ServiceAttachment';
 import type { ServiceInstanceView, ServiceSettingsView } from '@shared/validation/Services';
 
 import { EmptyState } from '@/components/ui/EmptyState';
+import { Icon } from '@/components/ui/Icon';
 import { Spinner } from '@/components/ui/Spinner';
 import { describeFailure } from '@/lib/failure';
+import { useHashScroll } from '@/lib/useHashScroll';
 
 import { useProjects } from '../library/api/queries';
 import { ledgerColumns, ledgerTable, ledgerWide } from '../settings/components/LedgerRow';
 import {
   useAllAttachments,
+  useClearWhenMoved,
   useInstanceAction,
   useServiceInstances,
   useServicesView,
@@ -88,9 +91,10 @@ const Header = ({
             onClick={() => {
               setHash(`#service-instance-${target}`);
             }}
-            className="flex items-center gap-2 text-crit no-underline hover:underline max-sm:min-h-11"
+            // the prose colour with the red mark: the crit text colour is 4.23:1 here
+            className="flex min-h-6 items-center gap-1.5 text-prose no-underline hover:underline max-sm:min-h-11"
           >
-            <span aria-hidden="true" className="size-[7px] rounded-round bg-crit" />
+            <Icon name="warn" size={13} className="text-crit" />
             {counts.failed} failed
             {counts.failed > 1 ? <span className="sr-only">, go to the next</span> : null}
           </a>
@@ -115,6 +119,12 @@ export const ServicesPage = (): ReactElement => {
   const attachments = useAllAttachments();
   const projects = useProjects();
   const action = useInstanceAction();
+  useClearWhenMoved(
+    action.isError,
+    instances.data?.find((instance) => instance.id === action.variables?.id)?.state,
+    action.reset,
+  );
+  useHashScroll(view.data !== undefined && instances.data !== undefined);
   const [wiping, setWiping] = useState<
     { instance: ServiceInstanceView; setting: ServiceSettingsView } | undefined
   >(undefined);

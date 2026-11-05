@@ -31,6 +31,11 @@ export interface InstanceSummary {
   readonly line: string;
   /** The line is the failure's red, or the ordinary dim. */
   readonly lineTone: 'dim' | 'crit';
+  /**
+   * The line starts with the chip's word ("Starting · 0 s", "Failed to start"), so a screen reader
+   * reading both hears it twice: the chip is then hidden from it.
+   */
+  readonly badgeRepeated: boolean;
   /** A clock leads the line while the idle timer runs. */
   readonly idle: boolean;
   /** The one of Start and Stop the row shows, and whether it can be pressed now. */
@@ -127,9 +132,12 @@ export const instanceSummary = (
   const held = instance.leases > 0;
   const action: InstanceAction =
     instance.state === 'running' || instance.state === 'starting' ? 'stop' : 'start';
+  const badge = badges[instance.state];
+  const line = lineOf(instance, now);
   return {
-    badge: badges[instance.state],
-    line: lineOf(instance, now),
+    badge,
+    line,
+    badgeRepeated: line.startsWith(badge.label),
     lineTone: instance.state === 'failed' ? 'crit' : 'dim',
     idle: instance.state === 'running' && !held && instance.idleStopAt !== null,
     action,

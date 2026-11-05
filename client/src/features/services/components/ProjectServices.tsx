@@ -13,7 +13,12 @@ import { cx } from '@/lib/cx';
 import { describeFailure } from '@/lib/failure';
 import { useFocusFallback } from '@/lib/focus';
 
-import { useAllAttachments, useInstanceAction, useServicesView } from '../api/queries';
+import {
+  useAllAttachments,
+  useClearWhenMoved,
+  useInstanceAction,
+  useServicesView,
+} from '../api/queries';
 import { instanceSummary } from '../logic/instances';
 import { AttachmentFailure } from './AttachmentFailure';
 import { InstanceBadge } from './InstanceBadge';
@@ -81,6 +86,7 @@ const AttachmentRow = ({
 }): ReactElement => {
   const now = useNow();
   const action = useInstanceAction();
+  useClearWhenMoved(action.isError, attachment.instance.state, action.reset);
   const summary = instanceSummary(
     attachment.instance,
     attachment.sessionsUsing.map(({ name }) => name),
@@ -133,7 +139,7 @@ const AttachmentRow = ({
           </Badge>
         </span>
         <span className="flex flex-wrap items-center gap-x-2 gap-y-1 max-sm:order-3 sm:grid sm:justify-items-start">
-          <InstanceBadge badge={badge} />
+          <InstanceBadge badge={badge} repeated={summary.badgeRepeated} />
           <span
             className={cx(
               'flex items-center gap-[5px] text-small leading-[1.35]',

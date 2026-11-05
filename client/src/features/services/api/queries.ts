@@ -1,5 +1,6 @@
 import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useRef } from 'react';
 
 import type { AttachmentView } from '@shared/validation/ServiceAttachment';
 import type {
@@ -134,5 +135,29 @@ export const useInstanceAction = (): UseMutationResult<
     onSuccess: (instance) => {
       swapInstance(client, instance);
     },
+  });
+};
+
+/**
+ * Clears a failed Start or Stop once the instance it was pressed on has moved to another state (it
+ * started anyway, a session started it, it was stopped): the failure is about the state it was
+ * pressed in, so it does not stay red on a row that now runs.
+ */
+export const useClearWhenMoved = (
+  failed: boolean,
+  state: ServiceInstanceView['state'] | undefined,
+  clear: () => void,
+): void => {
+  const at = useRef<ServiceInstanceView['state'] | undefined>(undefined);
+  useEffect(() => {
+    if (!failed) {
+      at.current = undefined;
+      return;
+    }
+    if (at.current === undefined) {
+      at.current = state;
+    } else if (at.current !== state) {
+      clear();
+    }
   });
 };

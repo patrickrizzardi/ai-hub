@@ -24,7 +24,7 @@ import type { OpenDialog } from './components/SecretDialogs';
 import { SecretDialogs } from './components/SecretDialogs';
 import { listedRows } from './logic/listedRows';
 import { secretsSummary } from './logic/summary';
-import { useHashScroll } from './useHashScroll';
+import { useHashScroll } from '@/lib/useHashScroll';
 
 /** The count line in the page's header: what needs you, then what is saved. */
 const CountLine = ({

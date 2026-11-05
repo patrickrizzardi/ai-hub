@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactElement } from 'react';
 import { useState } from 'react';
+import { MemoryRouter } from 'react-router';
 import * as v from 'valibot';
 
 import type { AttachmentView } from '@shared/validation/ServiceAttachment';
@@ -296,8 +297,17 @@ const ShellSocket = (): null => {
   return null;
 };
 
-/** The Services page with the shell's services socket, wired to `transport`, with retries off. */
-export const ServicesHarness = ({ transport }: { readonly transport: Transport }): ReactElement => {
+/**
+ * The Services page with the shell's services socket, wired to `transport`, with retries off, at
+ * `entry` (a `#service-instance-<id>` link lands there).
+ */
+export const ServicesHarness = ({
+  transport,
+  entry = '/settings/services',
+}: {
+  readonly transport: Transport;
+  readonly entry?: string;
+}): ReactElement => {
   const [client] = useState(
     () =>
       new QueryClient({
@@ -311,7 +321,9 @@ export const ServicesHarness = ({ transport }: { readonly transport: Transport }
           <ShellSocket />
           {/* the version lookup goes as soon as the field changes, so a test waits on the answer */}
           <DebounceDelay.Provider value={0}>
-            <ServicesPage />
+            <MemoryRouter initialEntries={[entry]}>
+              <ServicesPage />
+            </MemoryRouter>
           </DebounceDelay.Provider>
         </TransportProvider>
       </TooltipProvider>

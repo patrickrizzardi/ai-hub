@@ -13,6 +13,7 @@ import { cx } from '@/lib/cx';
 import type { InstanceSummary } from '../logic/instances';
 import { instanceSummary, memoryLabel } from '../logic/instances';
 import { BlockedButton } from './BlockedButton';
+import { InstanceBadge } from './InstanceBadge';
 
 /** Project, version, state, port, memory, actions; a phone stacks them. */
 const columns =
@@ -34,20 +35,11 @@ const StateCell = ({ summary }: { readonly summary: InstanceSummary }): ReactEle
   const { badge } = summary;
   return (
     <span role="cell" className="grid justify-items-start gap-[5px] max-sm:contents">
-      <Badge
-        tone={badge.tone}
-        size="sm"
+      <InstanceBadge
+        badge={badge}
+        repeated={summary.badgeRepeated}
         className="max-sm:order-2 max-sm:self-center max-sm:justify-self-end"
-      >
-        {badge.dot ? <span aria-hidden="true" className="size-1.5 rounded-round bg-ok" /> : null}
-        {badge.spinner ? (
-          <span
-            aria-hidden="true"
-            className="size-2.5 animate-spinner rounded-round border-[1.5px] border-transparent border-t-current"
-          />
-        ) : null}
-        {badge.label}
-      </Badge>
+      />
       <span
         className={cx(
           'flex items-center gap-[5px] text-small leading-[1.35] max-sm:order-3 max-sm:col-span-2',
@@ -130,11 +122,11 @@ const RowActions = ({
           </BlockedButton>
         )}
       </span>
-      {/* what a phone cannot hover for: the blocked wipe's reason, and what Stop does now */}
+      {/* said on screen, not only in a tip: why Wipe data is blocked, and what Stop does now */}
       {summary.wipeBlocked === null ? null : (
         <span
           role="cell"
-          className="col-span-2 text-small leading-[1.4] text-dim max-sm:order-6 sm:hidden"
+          className="col-span-full text-small leading-[1.4] text-dim max-sm:order-6 sm:text-right"
         >
           {summary.wipeBlocked}
         </span>
@@ -181,10 +173,14 @@ const InstanceRow = ({
   const running = instance.state === 'running' || instance.state === 'starting';
   const memory = running ? memoryLabel(instance.memoryMb) : 'none';
   const failed = instance.state === 'failed' && instance.failure !== null;
+  // every row is a link's target (Settings links, the header's failed count); a failed one's
+  // group holds the anchor, so the lines under it come into view with it
+  const anchor = `service-instance-${instance.id}`;
   const row = (
     <div
       role="row"
       aria-label={name}
+      {...(failed ? {} : { id: anchor })}
       className={cx(
         'grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1.5 px-4 py-3 sm:py-2.5',
         columns,
@@ -200,11 +196,15 @@ const InstanceRow = ({
             {use.projects.length === 0 ? (
               <span className="text-small text-dim">No project yet</span>
             ) : (
-              use.projects.map((project) => (
-                <Badge key={project} tone="strong" size="sm">
-                  {project}
-                </Badge>
-              ))
+              <>
+                {/* chips on a wide screen, the names in a line on a phone (the boards) */}
+                {use.projects.map((project) => (
+                  <Badge key={project} tone="strong" size="sm" className="max-sm:hidden">
+                    {project}
+                  </Badge>
+                ))}
+                <span className="text-row font-medium sm:hidden">{name}</span>
+              </>
             )}
           </span>
         ) : (
@@ -238,10 +238,14 @@ const InstanceRow = ({
   if (!failed) {
     return row;
   }
-  const projects = use.projects.length === 0 ? 'Its projects' : `${use.projects.join(' and ')}`;
+  // a turn of a project on it fails with a service error until it runs (turnAccess.ts)
+  const fails =
+    use.projects.length === 0
+      ? 'Nothing attaches it yet.'
+      : `Until it runs, a turn in ${use.projects.join(' or ')} fails: no agent turn runs without its database.`;
   return (
     <div
-      id={`service-instance-${instance.id}`}
+      id={anchor}
       role="rowgroup"
       className="border-b border-line shadow-[inset_2px_0_0_var(--color-crit)] last:border-b-0"
     >
@@ -255,9 +259,7 @@ const InstanceRow = ({
             copyIcon
           />
           <span className="text-small leading-[1.4] text-dim">
-            {projects}&apos;s sessions wait for it: no agent turn runs without its database. Start
-            tries again. If the data itself is the problem, Wipe data stops it and deletes its data,
-            and the next start makes the databases again, empty.
+            {fails} Start tries again; Wipe data starts it empty if the data itself is the problem.
           </span>
         </div>
       </div>

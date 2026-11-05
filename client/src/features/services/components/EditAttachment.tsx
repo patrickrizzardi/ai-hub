@@ -57,7 +57,7 @@ const Facts = ({ attachment }: { readonly attachment: AttachmentView }): ReactEl
       <div className="grid gap-1 max-sm:flex max-sm:items-center max-sm:gap-3">
         <dt className="text-dim max-sm:w-16">Instance</dt>
         <dd className="m-0 flex flex-wrap items-center gap-1.5">
-          <InstanceBadge badge={summary.badge} />
+          <InstanceBadge badge={summary.badge} repeated={summary.badgeRepeated} />
           <span className="text-dim">{summary.line}</span>
         </dd>
       </div>
