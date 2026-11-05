@@ -929,7 +929,9 @@ describe('projectRuntimeEnv', () => {
   // getting the shared name; a session's copies kept once it is retired or moved to another project
   // (left on the server for good after a crash or a failed drop); a copy dropped while its session
   // is still the project's, or while it holds a lease (retired mid-run); a database that is not a
-  // session copy, or another session's, dropped by the sweep.
+  // session copy, or another session's, dropped by the sweep; the grants of a copy its agent dropped
+  // itself left on the shared server's user once its session ends (they would reach a database
+  // another project attaches under that name).
   test("gives each session its own databases and drops a session's at the launch after it ends", async () => {
     const { default: Session } = await import('../database/models/Session');
     const { default: Account } = await import('../database/models/Account');
@@ -974,6 +976,8 @@ describe('projectRuntimeEnv', () => {
       server.databases.has(running.name),
       server.databases.has('blog'),
     ]).toEqual([true, true, true, false]);
+    // s1's agent drops its own copy, whose grant MySQL keeps
+    server.databases.delete(one);
     // s1 retired, s2 moved to another project, s3 retired while its launch still holds the lease
     await Session.update({ retired: true }, { where: { id: [s1, s3] } });
     await Session.update({ projectId: shop }, { where: { id: s2 } });
@@ -981,6 +985,10 @@ describe('projectRuntimeEnv', () => {
     const left = (): Array<boolean> =>
       [one, two, running.name, four, 'blog_s_not_a_copy'].map((name) => server.databases.has(name));
     expect(left()).toEqual([false, false, true, true, true]);
+    expect([one, running.name].map((name) => [...(server.grants.get(name) ?? [])])).toEqual([
+      [],
+      [`hub_p${blog}`],
+    ]);
     running.end();
     await ended(s4);
     expect(left()).toEqual([false, false, false, true, true]);

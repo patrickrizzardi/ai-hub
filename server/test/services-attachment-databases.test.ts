@@ -3,6 +3,7 @@ import type { AttachmentView } from '../../shared/validation/ServiceAttachment';
 import type { Attachments } from '../modules/services/attachments';
 import { createDaemon } from '../modules/services/daemon';
 import type { Instances } from '../modules/services/instances';
+import type { RuntimeEnvs } from '../modules/services/runtimeEnv';
 import { createFakeServers } from './fakeServiceServers';
 import type { FakeServer, FakeServers } from './fakeServiceServers';
 import { startFakeDaemon } from './fakeDaemon';
@@ -14,9 +15,11 @@ import type { ScratchDatabase } from './harness';
  * Removing one database from an attachment (PATCH /service-attachments/:id removeDatabases,
  * modules/services/attachmentEdit.ts) against a real scratch database, the real daemon client over
  * a fake Engine API and the definitions with their servers faked at the wire (fakeServiceServers.ts,
- * whose drop mirrors MySQL's scratch-aware one). High tier throughout: this drops a project's data,
- * on a server it may share with other projects. The real servers' drops are driven by
- * scripts/services-smoke.ts, and Postgres's role-owned scratch rule by services-provision.test.ts.
+ * whose drop decides with the rule every real definition's does, definition.ts databasesToDrop,
+ * and revokes the grants MySQL's revokes). High tier throughout: this drops a project's data, on a
+ * server it may share with other projects. The real servers' drops and MySQL's REVOKE are driven by
+ * scripts/services-smoke-remove.ts, and Postgres's choice of what to drop, read from its catalog, by
+ * services-provision.test.ts.
  */
 
 let db: ScratchDatabase;
@@ -24,8 +27,10 @@ let fake: FakeDaemon;
 let m: {
   attachments: typeof import('../modules/services/attachments');
   instances: typeof import('../modules/services/instances');
+  runtime: typeof import('../modules/services/runtimeEnv');
   settings: typeof import('../modules/services/settings');
   store: typeof import('../modules/secrets/store');
+  Attachment: typeof import('../database/models/ServiceAttachment').default;
   Database: typeof import('../database/models/ServiceDatabase').default;
   Entry: typeof import('../database/models/ServiceEnvEntry').default;
 };
@@ -37,6 +42,7 @@ interface World {
   servers: FakeServers;
   instances: Instances;
   attachments: Attachments;
+  runtime: RuntimeEnvs;
 }
 const made: Array<Instances> = [];
 
@@ -51,19 +57,21 @@ const world = (): World => {
     reconcileRetryMs: [],
   });
   made.push(instances);
-  return {
-    servers,
-    instances,
-    attachments: m.attachments.createAttachments({ instances, registry: servers.registry }),
-  };
+  const attachments = m.attachments.createAttachments({ instances, registry: servers.registry });
+  return { servers, instances, attachments, runtime: m.runtime.createRuntimeEnv(attachments) };
 };
 
-const refusalOf = async (work: Promise<unknown>): Promise<{ code: string; message: string }> =>
+const refusalOf = async (
+  work: Promise<unknown>,
+): Promise<{ code: string; message: string; issues: Array<string> }> =>
   work.then(
-    () => ({ code: 'accepted', message: '' }),
+    () => ({ code: 'accepted', message: '', issues: [] }),
     (error: unknown) => ({
       code: (error as { code?: string }).code ?? 'none',
       message: error instanceof Error ? error.message : String(error),
+      issues: ((error as { issues?: Array<{ path: string }> }).issues ?? []).map(
+        ({ path }) => path,
+      ),
     }),
   );
 
@@ -78,6 +86,10 @@ const stateOf = async (
   rows: (await w.attachments.list(user, shop)).map(({ databases, env }) => ({ databases, env })),
   onServer: [...server.databases].sort(),
 });
+
+// The databases a fake server holds, its own system ones left out.
+const projectDatabases = (server: FakeServer): Array<string> =>
+  [...server.databases].filter((name) => name !== 'mysql' && name !== 'sys').sort();
 
 /*
  * Shop on the shared MySQL with shop, shop2 and shop3, an extra SHOP2_URL carrying shop2, and on the
@@ -105,6 +117,17 @@ const shopWorld = async (): Promise<{
   return { w, view, server, extra };
 };
 
+const reset = async (): Promise<void> => {
+  const { sequelize } = await import('../database/models');
+  await sequelize.query(`DELETE FROM "serviceAttachments"; DELETE FROM "secrets";
+    DELETE FROM "serviceInstances"; DELETE FROM "serviceSettings"`);
+  for (const service of ['postgres', 'mysql', 'dragonfly']) {
+    await m.settings.updateServiceSettings(service, { enabled: true });
+  }
+  fake.containers.clear();
+  fake.volumes.clear();
+};
+
 beforeAll(async () => {
   db = await startScratchDatabase();
   fake = await startFakeDaemon();
@@ -125,26 +148,13 @@ beforeAll(async () => {
   m = {
     attachments: await import('../modules/services/attachments'),
     instances: await import('../modules/services/instances'),
+    runtime: await import('../modules/services/runtimeEnv'),
     settings: await import('../modules/services/settings'),
     store: await import('../modules/secrets/store'),
+    Attachment: (await import('../database/models/ServiceAttachment')).default,
     Database: (await import('../database/models/ServiceDatabase')).default,
     Entry: (await import('../database/models/ServiceEnvEntry')).default,
   };
-});
-
-beforeEach(async () => {
-  const { sequelize } = await import('../database/models');
-  await sequelize.query(`DELETE FROM "serviceAttachments"; DELETE FROM "secrets";
-    DELETE FROM "serviceInstances"; DELETE FROM "serviceSettings"`);
-  for (const service of ['mysql', 'dragonfly']) {
-    await m.settings.updateServiceSettings(service, { enabled: true });
-  }
-  fake.containers.clear();
-  fake.volumes.clear();
-});
-
-afterEach(() => {
-  for (const instances of made.splice(0)) instances.close();
 });
 
 afterAll(async () => {
@@ -152,13 +162,24 @@ afterAll(async () => {
   await db.stop();
 });
 
-describe("removing an attachment's database", () => {
+describe("removing an attachment's database: refusals", () => {
+  // one world for every refusal: each asserts it changed nothing, so the next starts from the same
+  let shared: Awaited<ReturnType<typeof shopWorld>>;
+
+  beforeAll(async () => {
+    await reset();
+    shared = await shopWorld();
+  });
+
+  afterAll(() => {
+    for (const instances of made.splice(0)) instances.close();
+  });
+
   // High tier (each refusal of removeDatabases, with its code, changing nothing in the hub or on
   // the server). Bug caught: a removal of the first database (the default variables would point at
   // nothing), of a name the attachment does not have or names twice, of a database a kept or a
   // newly added variable still carries (its row would go with the database's by cascade, silently),
-  // one while a session of the project holds the instance (its agent's database dropped under it),
-  // or one on a service with no databases.
+  // or one while a session of the project holds the instance (its agent's database dropped under it).
   test.each([
     ['its first database', { removeDatabases: ['shop'] }, 'databaseFixed', 'first database'],
     ['a name it does not have', { removeDatabases: ['blog'] }, 'databaseFixed', 'not one of'],
@@ -185,7 +206,7 @@ describe("removing an attachment's database", () => {
       'an untitled session',
     ],
   ] as const)('refuses %s', async (_name, change, code, says) => {
-    const { w, view, server } = await shopWorld();
+    const { w, view, server } = shared;
     const lease =
       'lease' in change
         ? w.instances.acquireLease(
@@ -201,6 +222,14 @@ describe("removing an attachment's database", () => {
     expect(refused.message).toContain(says);
     expect(await stateOf(w, server)).toEqual(before);
   });
+});
+
+describe("removing an attachment's database", () => {
+  beforeEach(reset);
+
+  afterEach(() => {
+    for (const instances of made.splice(0)) instances.close();
+  });
 
   // High tier. Bug caught: a removeDatabases on Dragonfly (no databases) that reaches the drop.
   test('refuses a service with no databases', async () => {
@@ -214,10 +243,12 @@ describe("removing an attachment's database", () => {
   // High tier (data loss across projects; the cascade). Bug caught: a removal that leaves the
   // database's scratch database or a session copy behind, or drops another attachment's database
   // that extends the removed name (`shop2_test` owned by Blog); one that keeps the project user's
-  // grant on the removed name (it would reach a database another project attaches under it later);
-  // a removal and an extra's removal in one patch refused although nothing would carry the database
-  // after it; a variable deleted by the cascade beyond the one the patch removes; and an add after a
-  // removal that takes a position still in use (the unique key fails the write).
+  // grants on the removed name or on a session copy its agent already dropped (they would reach a
+  // database another project attaches under that name later; the fake revokes what MySQL's drop
+  // does, and the smoke shows the real REVOKE); a removal and an extra's removal in one patch
+  // refused although nothing would carry the database after it; a variable deleted by the cascade
+  // beyond the one the patch removes; and an add after a removal that takes a position still in use
+  // (the unique key fails the write).
   test('drops it with its scratch and session copies, keeps the others, and frees the position', async () => {
     const { w, view, server, extra } = await shopWorld();
     const blogView = (await w.attachments.list(user, blog))[0];
@@ -228,6 +259,8 @@ describe("removing an attachment's database", () => {
       name: 'shop2_test',
       position: 1,
     });
+    // a session copy its agent dropped, whose grant MySQL keeps
+    server.grants.set('shop2_s99999999999a', new Set([`hub_p${shop}`]));
     const entriesBefore = await m.Entry.count({ where: { attachmentId: view.id } });
     const result = await w.attachments.update(user, view.id, {
       remove: [extra],
@@ -237,15 +270,12 @@ describe("removing an attachment's database", () => {
       ['shop', 'shop3'],
       ['shop2', 'shop2_s0123456789ab'],
     ]);
-    expect([...server.databases].sort()).toEqual([
-      'blog',
-      'mysql',
-      'shop',
-      'shop2_test',
-      'shop3',
-      'sys',
-    ]);
-    expect([...(server.grants.get('shop2') ?? [])]).toEqual([]);
+    expect(projectDatabases(server)).toEqual(['blog', 'shop', 'shop2_test', 'shop3']);
+    expect([
+      [...(server.grants.get('shop2') ?? [])],
+      [...(server.grants.get('shop2_s99999999999a') ?? [])],
+      [...(server.grants.get('shop3') ?? [])],
+    ]).toEqual([[], [], [`hub_p${shop}`]]);
     expect(await m.Entry.count({ where: { attachmentId: view.id } })).toBe(entriesBefore - 1);
     expect(
       result.env.flatMap(({ isDefault, database }) =>
@@ -256,11 +286,84 @@ describe("removing an attachment's database", () => {
     expect(added.databases).toEqual(['shop', 'shop3', 'shop4']);
   });
 
-  // High tier (all or nothing as far as the server allows). Bug caught: a drop that fails midway
-  // (a client holding a lock on a scratch database) leaving the rows pointing at a database it
-  // already dropped, or its rows deleted anyway; and rows that fail to write after the drop (a typed
-  // secret took a renamed variable's name meanwhile) leaving the attachment naming a database the
-  // server no longer has.
+  /*
+   * High tier (data loss within one attachment; Postgres lets one attachment hold `shop` and
+   * `shop_test`). Bug caught, one per row: a removal of `shop` that also drops a database the
+   * attachment keeps because its name extends `shop`, or that database's own scratch database; one
+   * that drops the first database (`shop_main`), which every default variable carries; an edit
+   * that adds `shop_v2` and removes `shop` dropping the database it has just made.
+   */
+  test.each<[string, Array<string>, Record<string, Array<string>>, Array<string>, Array<string>]>([
+    [
+      'a kept database that extends it',
+      ['app', 'shop', 'shop_test'],
+      { removeDatabases: ['shop'] },
+      ['shop', 'shop_t1'],
+      ['app', 'shop_test', 'shop_test_t1'],
+    ],
+    [
+      'the first database, which extends it',
+      ['shop_main', 'shop'],
+      { removeDatabases: ['shop'] },
+      ['shop', 'shop_t1', 'shop_test_t1'],
+      ['shop_main'],
+    ],
+    [
+      'a database the same edit adds',
+      ['app', 'shop'],
+      { addDatabases: ['shop_v2'], removeDatabases: ['shop'] },
+      ['shop', 'shop_t1', 'shop_test_t1'],
+      ['app', 'shop_v2'],
+    ],
+  ])('on Postgres, keeps %s', async (_case, databases, patch, dropped, left) => {
+    const w = world();
+    const view = await w.attachments.attach(user, shop, { service: 'postgres', databases });
+    const server = w.servers.at(view.instance.port);
+    server.databases.add('shop_t1');
+    server.databases.add('shop_test_t1');
+    const result = await w.attachments.update(user, view.id, patch);
+    expect([[...result.dropped].sort(), projectDatabases(server)]).toEqual([dropped, left]);
+  });
+
+  // High tier (data loss in a failed edit's clean-up). Bug caught: the clean-up of an edit whose rows
+  // failed dropping the added `shop` with every database that extends it, the attachment's existing
+  // `shop_test` and its scratch database among them.
+  test('on Postgres, the clean-up of a failed add keeps an existing database that extends it', async () => {
+    const w = world();
+    const view = await w.attachments.attach(user, shop, {
+      service: 'postgres',
+      databases: ['shop_test'],
+    });
+    const server = w.servers.at(view.instance.port);
+    server.databases.add('shop_test_t1');
+    const entry = view.env.find(({ carries }) => carries === 'database')?.id ?? 0;
+    w.servers.afterProvision.run = async () => {
+      await m.store.createSecret(user, {
+        kind: 'project',
+        projectId: shop,
+        envName: 'TAKEN_LATER',
+        name: 'Typed',
+        value: 'typed-value-123',
+      });
+    };
+    const refused = await refusalOf(
+      w.attachments.update(user, view.id, {
+        addDatabases: ['shop'],
+        rename: [{ id: entry, envName: 'TAKEN_LATER' }],
+      }),
+    );
+    expect([refused.code, projectDatabases(server)]).toEqual([
+      'envNameSecret',
+      ['shop_test', 'shop_test_t1'],
+    ]);
+  });
+
+  // High tier (all or nothing as far as the server allows, and an honest answer). Bug caught: a
+  // drop that fails midway (a client holding a lock on a scratch database) leaving the rows pointing
+  // at a database it already dropped, or its rows deleted anyway; rows that fail to write after the
+  // drop (a typed secret took a renamed variable's name meanwhile) leaving the attachment naming a
+  // database the server no longer has; either answer not saying the database lost its data, or a
+  // refusal of the rows losing the field it names.
   test.each([['the drop fails midway'], ['the rows fail after the drop']] as const)(
     'puts the server back when %s',
     async (how) => {
@@ -286,12 +389,54 @@ describe("removing an attachment's database", () => {
           rename: [{ id: extra, envName: 'TAKEN_LATER' }],
         }),
       );
-      expect(refused.code).toBe(how === 'the drop fails midway' ? 'editFailed' : 'envNameSecret');
+      expect([refused.code, refused.issues]).toEqual([
+        'editFailed',
+        how === 'the drop fails midway' ? [] : ['rename.0'],
+      ]);
+      expect(refused.message).toStartWith('"shop3" lost its data:');
       const after = await stateOf(w, server);
       expect(after.rows).toEqual(before.rows);
       // shop3 is back (empty) and granted; its scratch database is what the drop did not reach
       expect(server.databases.has('shop3')).toBe(true);
       expect([...(server.grants.get('shop3') ?? [])]).toEqual([`hub_p${shop}`]);
+      expect((await m.Attachment.findByPk(view.id))?.failure).toBeNull();
     },
   );
+
+  // High tier (data loss the owner is told about, and a hub that dies mid-removal). Bug caught: a
+  // removal whose drop fails partway and whose putting back fails too, leaving rows that name a
+  // database the server lost while the answer says it was made again, or an attachment not marked
+  // broken, so the next launch hands the agent a database that is not there; a hub that dies between
+  // the drop and the rows leaving the attachment unmarked the same way; the next launch not making
+  // the lost database again, or keeping the attachment marked once it has.
+  test('a removal whose putting back fails marks the attachment, and the next launch heals it', async () => {
+    const { w, view, server, extra } = await shopWorld();
+    w.servers.failDrop.add('shop3');
+    let during: string | null | undefined;
+    w.servers.beforeDrop.run = async () => {
+      during = (await m.Attachment.findByPk(view.id))?.failure;
+    };
+    w.servers.failNext.message = 'out of disk';
+    const refused = await refusalOf(
+      w.attachments.update(user, view.id, {
+        remove: [extra],
+        removeDatabases: ['shop2', 'shop3'],
+      }),
+    );
+    const marked = await m.Attachment.findByPk(view.id);
+    expect([refused.code, server.databases.has('shop2'), marked?.failure ?? '']).toEqual([
+      'editFailed',
+      false,
+      expect.stringContaining('"shop2" and "shop3" may have lost their data'),
+    ]);
+    expect(refused.message).toStartWith('"shop2" and "shop3" may have lost their data:');
+    expect(refused.message).toContain('the next session start makes its databases again');
+    expect(during).toContain('stopped before it finished');
+    const launch = await w.runtime.projectRuntimeEnv(shop, { consumer: 'hub', sessionId: null });
+    launch.release();
+    expect([
+      server.databases.has('shop2'),
+      (await m.Attachment.findByPk(view.id))?.failure,
+    ]).toEqual([true, null]);
+  });
 });

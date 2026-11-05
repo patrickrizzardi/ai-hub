@@ -7,11 +7,16 @@ import type { AdminTarget, ProjectGrant } from '../modules/services/definition';
 import { dragonfly } from '../modules/services/definitions/dragonfly';
 import {
   capsReadTime,
-  databasesToDrop,
+  grantedName,
   mysql,
   namesCollide,
+  schemasToDrop,
 } from '../modules/services/definitions/mysql';
-import { postgres, scramVerifier } from '../modules/services/definitions/postgres';
+import {
+  postgres,
+  postgresDropChoice,
+  scramVerifier,
+} from '../modules/services/definitions/postgres';
 import { scratchName } from './template-database';
 
 /*
@@ -148,6 +153,73 @@ describe('Postgres provisioning', () => {
   });
 });
 
+describe("Postgres's drop of some of an attachment's databases", () => {
+  /*
+   * High tier (data loss). What dropDatabases chooses, read from the real catalog (pg_database and
+   * the owning roles) with its own SQL; the DROP DATABASE it then runs on each is
+   * scripts/services-smoke-remove.ts's, since one waits for a checkpoint, longer than a test may
+   * take. Each case makes a scratch role and the databases it names, `<prefix>_<suffix>`, made by
+   * the role unless listed as the admin's. Bug caught, one per row: a database the attachment keeps
+   * taken for a scratch database of the removed one because its name extends it (`shop_test`
+   * beside `shop`), with its own scratch database; a database the admin made taken for the role's
+   * scratch, or a named one the server lacks answered as dropped; another attachment's database or
+   * its scratch taken; the scratch databases of a removed `shop_test` left behind because `shop`
+   * stays.
+   */
+  test.each<
+    [
+      string,
+      { role: Array<string>; admin: Array<string> },
+      { databases: Array<string>; keep: Array<string>; reserved: Array<string> },
+      Array<string>,
+    ]
+  >([
+    [
+      'a kept name that extends it',
+      { role: ['shop', 'shop_test', 'shop_t1'], admin: [] },
+      { databases: ['shop'], keep: ['shop_test'], reserved: [] },
+      ['shop', 'shop_t1'],
+    ],
+    [
+      "the admin's database",
+      { role: ['x', 'x_t1'], admin: ['x_admin'] },
+      { databases: ['x', 'x_gone'], keep: [], reserved: [] },
+      ['x', 'x_t1'],
+    ],
+    [
+      'a reserved name',
+      { role: ['shop', 'shop_test'], admin: [] },
+      { databases: ['shop'], keep: [], reserved: ['shop_test'] },
+      ['shop'],
+    ],
+    [
+      'a removed name that extends a kept one',
+      { role: ['shop', 'shop_test', 'shop_test_t1'], admin: [] },
+      { databases: ['shop_test'], keep: ['shop'], reserved: [] },
+      ['shop_test', 'shop_test_t1'],
+    ],
+  ])('%s', async (_case, made, grant, dropped) => {
+    const prefix = scratchName();
+    const role = scratchName();
+    const name = (suffix: string): string => `${prefix}_${suffix}`;
+    await withAdmin(async (client) => client.query(`CREATE ROLE "${role}"`));
+    // side by side, one connection each: one after another runs near a test's second under load
+    await Promise.all(
+      [
+        ...made.role.map((suffix) => `CREATE DATABASE "${name(suffix)}" OWNER "${role}"`),
+        ...made.admin.map((suffix) => `CREATE DATABASE "${name(suffix)}"`),
+      ].map(async (statement) => withAdmin(async (client) => client.query(statement))),
+    );
+    const chosen = await postgresDropChoice(admin(), {
+      user: role,
+      databases: grant.databases.map(name),
+      keep: grant.keep.map(name),
+      reserved: grant.reserved.map(name),
+    });
+    expect(chosen.map((full) => full.slice(prefix.length + 1)).sort()).toEqual(dropped);
+  });
+});
+
 describe('the SCRAM-SHA-256 verifier', () => {
   // High tier (an authentication derivation). Bug caught: a StoredKey or ServerKey derived wrong
   // (the HMAC keys swapped, the hash left out, the iterations or salt misplaced), which the server
@@ -280,17 +352,25 @@ describe("MySQL's names on a shared server", () => {
     expect(capsReadTime(version)).toBe(caps);
   });
 
-  // High tier (data loss). Bug caught: a deprovision that drops another project's database because
-  // it matches this one's scratch pattern, a database its own scratch pattern does not cover (`_`
-  // read as any character, so `shopX1` for `shop`), or a system schema; or one that leaves its own
-  // database or a scratch one behind.
-  test.each<[ReadonlyArray<string>, ReadonlyArray<string>, ReadonlyArray<string>]>([
-    [['shop'], [], ['shop', 'shop_1', 'shop_test', 'shop_test_2']],
-    [['shop'], ['shop_test'], ['shop', 'shop_1']],
-    [['shop_test'], ['shop'], []],
-    [['shop', 'blog'], ['blog_x'], ['shop', 'shop_1', 'shop_test', 'shop_test_2', 'blog']],
-    [['information'], [], []],
-  ])('own %p, reserved %p -> drops %p', (own, reserved, dropped) => {
+  // High tier (data loss; definition.ts databasesToDrop, which every definition's drop decides
+  // with). Bug caught: a drop that takes another project's database because it matches this one's
+  // scratch pattern, a database its own scratch pattern does not cover (`_` read as any character,
+  // so `shopX1` for `shop`), or a system schema; one that leaves its own database or a scratch one
+  // behind; one that takes a database the attachment keeps because its name extends the removed one
+  // (`shop_test` beside `shop`), or keeps the scratch databases of a removed name that extends a
+  // kept one (`shop_test_2` once `shop_test` goes and `shop` stays).
+  test.each<
+    [ReadonlyArray<string>, ReadonlyArray<string>, ReadonlyArray<string>, ReadonlyArray<string>]
+  >([
+    [['shop'], [], [], ['shop', 'shop_1', 'shop_test', 'shop_test_2']],
+    [['shop'], [], ['shop_test'], ['shop', 'shop_1']],
+    [['shop_test'], [], ['shop'], []],
+    [['shop', 'blog'], [], ['blog_x'], ['shop', 'shop_1', 'shop_test', 'shop_test_2', 'blog']],
+    [['information'], [], [], []],
+    [['shop'], ['shop_test'], [], ['shop', 'shop_1']],
+    [['shop_test'], ['shop'], [], ['shop_test', 'shop_test_2']],
+    [['shop'], ['shop'], [], []],
+  ])('drops %p, keeps %p, reserved %p -> drops %p', (databases, keep, reserved, dropped) => {
     const existing = [
       'shop',
       'shop_1',
@@ -305,7 +385,22 @@ describe("MySQL's names on a shared server", () => {
       'information_schema',
       'performance_schema',
     ];
-    expect(databasesToDrop(own, existing, reserved)).toEqual([...dropped]);
+    expect(schemasToDrop({ databases, keep, reserved }, existing)).toEqual([...dropped]);
+  });
+
+  // High tier (a grant reaching another project's database). Bug caught: a revoke that reads a
+  // grant's name wrong, so a session copy's own grant or its scratch pattern (`shop\_s0123\_%`)
+  // outlives its name's removal, or a wildcard grant no hub statement writes is taken for a name.
+  test.each([
+    ['shop', 'shop'],
+    ['shop\\_%', 'shop'],
+    ['shop\\_s0123456789ab', 'shop_s0123456789ab'],
+    ['shop\\_s0123456789ab\\_%', 'shop_s0123456789ab'],
+    ['shop_x', null],
+    ['%', null],
+    ['shop\\%', null],
+  ])('a grant on %p is on %p', (db, name) => {
+    expect(grantedName(db)).toBe(name);
   });
 
   // High tier. Bug caught: the URL a project's environment carries for MySQL 8 and later without
