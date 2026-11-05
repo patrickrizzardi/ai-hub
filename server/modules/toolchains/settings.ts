@@ -13,11 +13,13 @@ import {
   ToolchainPatchSchema,
   ToolchainVersionSchema,
   VersionAddInputSchema,
+  VersionCheckInputSchema,
 } from '../../../shared/validation/Toolchains';
 import type {
   ProjectToolchainsView,
   ToolchainsView,
   ToolchainVersionAdded,
+  ToolchainVersionCheck,
   ToolchainVersionView,
   ToolchainView,
 } from '../../../shared/validation/Toolchains';
@@ -259,6 +261,52 @@ export const setToolchainEnabled = async (
   return changed(definition.name, ctx);
 };
 
+// Why a version cannot join the list as it stands: already on it, or the list is full.
+const refuseListed = (
+  definition: ToolchainDefinition,
+  version: string,
+  listed: ReadonlyArray<ToolchainVersion>,
+): void => {
+  if (listed.some((row) => row.version === version)) {
+    throw new ToolchainsError(
+      `${definition.label} ${version} is already on the list`,
+      'conflict',
+      'versionAlreadyAllowed',
+    );
+  }
+  if (listed.length >= MAX_TOOLCHAIN_VERSIONS) {
+    throw new ToolchainsError(
+      `${definition.label} allows at most ${MAX_TOOLCHAIN_VERSIONS} versions; remove one first`,
+      'conflict',
+      'tooManyVersions',
+    );
+  }
+};
+
+/*
+ * Whether a version is at its vendor, looked up as addToolchainVersion would look it up (the same
+ * refusals before the lookup, the same cache and deadline), with nothing saved and nothing
+ * published. The Add version dialog asks this as the owner types; the add does its own lookup and
+ * stays the authority, since the vendor's answer can change in between. Refused as an add is: a
+ * version not in the definition's form (versionInvalid), one already on the list
+ * (versionAlreadyAllowed) and a full list (tooManyVersions).
+ */
+export const checkToolchainVersion = async (
+  name: string,
+  input: unknown,
+  ctx: Toolchains = toolchains(),
+): Promise<ToolchainVersionCheck> => {
+  const definition = ctx.registry.get(name);
+  const { version } = v.parse(VersionCheckInputSchema, input);
+  checkForm(definition, version);
+  refuseListed(
+    definition,
+    version,
+    await ToolchainVersion.findAll({ where: { toolchain: definition.name } }),
+  );
+  return { status: await ctx.checker.check(definition, version), vendor: definition.vendor };
+};
+
 /*
  * Adds a version to a toolchain's allowed list, looked up at its vendor first (versions.ts), and
  * returns the row with the lookup's answer. A version the vendor says it does not have is refused
@@ -275,24 +323,12 @@ export const addToolchainVersion = async (
   const definition = ctx.registry.get(name);
   const { version } = v.parse(VersionAddInputSchema, input);
   checkForm(definition, version);
-  const refuseListed = (listed: ReadonlyArray<ToolchainVersion>): void => {
-    if (listed.some((row) => row.version === version)) {
-      throw new ToolchainsError(
-        `${definition.label} ${version} is already on the list`,
-        'conflict',
-        'versionAlreadyAllowed',
-      );
-    }
-    if (listed.length >= MAX_TOOLCHAIN_VERSIONS) {
-      throw new ToolchainsError(
-        `${definition.label} allows at most ${MAX_TOOLCHAIN_VERSIONS} versions; remove one first`,
-        'conflict',
-        'tooManyVersions',
-      );
-    }
-  };
   // before the lookup, so a version already listed costs no call to the vendor
-  refuseListed(await ToolchainVersion.findAll({ where: { toolchain: definition.name } }));
+  refuseListed(
+    definition,
+    version,
+    await ToolchainVersion.findAll({ where: { toolchain: definition.name } }),
+  );
   // outside the transaction: a vendor may take seconds to answer
   const looked = await ctx.checker.check(definition, version);
   if (looked === 'notFound') {
@@ -305,6 +341,8 @@ export const addToolchainVersion = async (
   await sequelize.transaction(async (transaction) => {
     await lockToolchain(definition.name, transaction);
     refuseListed(
+      definition,
+      version,
       await ToolchainVersion.findAll({ where: { toolchain: definition.name }, transaction }),
     );
     await ToolchainVersion.create(

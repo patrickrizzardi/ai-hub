@@ -6,10 +6,12 @@ import type {
   ProjectToolchainsView,
   ToolchainsView,
   ToolchainVersionAdded,
+  ToolchainVersionCheck,
   ToolchainView,
 } from '../../../shared/validation/Toolchains';
 import {
   addToolchainVersion,
+  checkToolchainVersion,
   findProjectToolchains,
   findToolchainsView,
   installToolchainVersion,
@@ -26,7 +28,9 @@ import { idParam } from './params';
  * answer): the catalog with the owner's settings and each version's install state, the versions'
  * install and file removal, and a project's picks. Every write answers the full row; an install
  * answers 202 once it has begun, and its end arrives as a toolchain rowUpdated on every client's
- * socket. Errors from the toolchains module map in transport/errors.ts.
+ * socket. A version is looked up before it is added with a POST to check-version (a body, so the
+ * version is not in a URL), which saves and publishes nothing. Errors from the toolchains module
+ * map in transport/errors.ts.
  *
  * The settings are the hub's: any signed-in user may change them, as Services' (the hub has one
  * owner today; .claude/plans/parked.md, "Any signed-in user may change the hub's settings"). A
@@ -58,6 +62,12 @@ export const registerToolchainRoutes = (api: RouteGroup): void => {
       ctx.response.setStatusCode(httpStatusCode.created);
       return added;
     },
+  );
+
+  api.post(
+    '/toolchains/:toolchain/check-version',
+    async (ctx: AuthedContext): Promise<ToolchainVersionCheck> =>
+      checkToolchainVersion(toolchainParam(ctx), ctx.request.body),
   );
 
   api.delete(

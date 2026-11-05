@@ -24,6 +24,10 @@ import * as v from 'valibot';
  *        ToolchainVersionAdded, the version looked up at its vendor first; 400 versionNotFound
  *        when the vendor answers that it has no such version, 409 versionAlreadyAllowed or
  *        tooManyVersions
+ * POST   /api/v1/toolchains/:toolchain/check-version            VersionCheckInput ->
+ *        ToolchainVersionCheck: the same lookup, with nothing saved and no row pushed (the Add
+ *        version dialog asks as the owner types); the refusals of an add that come before its
+ *        lookup (400 versionInvalid, 409 versionAlreadyAllowed or tooManyVersions) answer the same
  * DELETE /api/v1/toolchains/:toolchain/versions/:version        ToolchainView; the version leaves
  *        the allowed list and its files stay; 409 versionInUse while a project picks it
  * POST   /api/v1/toolchains/:toolchain/versions/:version/install  202 ToolchainView with the
@@ -137,6 +141,24 @@ export type ToolchainPatch = v.InferOutput<typeof ToolchainPatchSchema>;
 export const VersionAddInputSchema = v.strictObject({ version: ToolchainVersionSchema });
 
 export type VersionAddInput = v.InferOutput<typeof VersionAddInputSchema>;
+
+// POST /api/v1/toolchains/:toolchain/check-version: the version an add would send.
+export const VersionCheckInputSchema = VersionAddInputSchema;
+
+export type VersionCheckInput = VersionAddInput;
+
+/*
+ * Whether a version is at its vendor, looked up as an add would look it up (the same cache and
+ * deadline): `found`, `notFound` (an add is refused with versionNotFound), or `unverified` (the
+ * vendor could not be asked just now; an add saves the version unchecked). `vendor` is where it
+ * was looked up, as the owner reads it.
+ */
+export const ToolchainVersionCheckSchema = v.object({
+  status: v.picklist(['found', 'notFound', 'unverified']),
+  vendor: v.string(),
+});
+
+export type ToolchainVersionCheck = v.InferOutput<typeof ToolchainVersionCheckSchema>;
 
 export const ToolchainFailureSchema = v.object({
   code: v.picklist(toolchainFailureCodes),

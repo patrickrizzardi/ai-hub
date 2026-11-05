@@ -199,6 +199,42 @@ describe('the toolchain settings', () => {
     expect(listed.json.toolchains[0]).toEqual(on.json);
   });
 
+  // Medium tier. Bug caught: the check-before-save route saving the version it only looks up (or
+  // publishing a row), so the Add version dialog's preview changes the list; the route not asking
+  // the vendor (found, notFound and unverified collapsing into one answer) or not naming the
+  // vendor it asked; a version already on the list, outside the toolchain's form, or of an unknown
+  // toolchain answered with a lookup instead of the refusal an add gives.
+  test('a version check answers what the vendor says and saves nothing', async () => {
+    const before = await h.api(owner, 'GET', '/api/v1/toolchains');
+    const checks = await Promise.all(
+      [
+        ['node', '26.12.0'],
+        ['node', '27.0.0'],
+        ['go', '1.27.4'],
+        ['node', '26.13.0'],
+        ['node', 'v26.13.0'],
+        ['ruby', '3.4.0'],
+      ].map(async ([name, version]) => {
+        const answer = await h.api(
+          owner,
+          'POST',
+          `/api/v1/toolchains/${String(name)}/check-version`,
+          { version },
+        );
+        return [answer.status, answer.json.status ?? answer.json.code, answer.json.vendor];
+      }),
+    );
+    expect(checks).toEqual([
+      [200, 'found', 'nodejs.org'],
+      [200, 'notFound', 'nodejs.org'],
+      [200, 'unverified', 'go.dev'],
+      [409, 'versionAlreadyAllowed', undefined],
+      [400, 'versionInvalid', undefined],
+      [404, 'unknownToolchain', undefined],
+    ]);
+    expect((await h.api(owner, 'GET', '/api/v1/toolchains')).json).toEqual(before.json);
+  });
+
   // Medium tier. Bug caught: Python's `+` read as a space (or refused) once a client encodes the
   // version into the path, so a Python version could never leave the list.
   test("a version's path keeps Python's +", async () => {
