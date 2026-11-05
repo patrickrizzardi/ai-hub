@@ -22,8 +22,8 @@ export { gitOutcome } from './hubGitContext';
  * (github/client.ts), never the gh binary.
  *
  * The gated actions (push, opening and merging a pull request, opening an issue, removing a worktree
- * with unsaved work) go through `gated`: with the project's switch on 'auto' they run at once,
- * otherwise they become an Inbox request (library/changes.ts proposeChange, kind git) and the call
+ * with unsaved work) go through `gated`: with the project's switch for that action off they run at
+ * once (projects.gitApprovals), otherwise they become an Inbox request (library/changes.ts proposeChange, kind git) and the call
  * answers with its number at once; the owner's decision reaches the session later as a hub message
  * (changeDecisions.ts). Making or removing the session's worktree moves the session at once
  * (dispatch.ts moveSession): the step running is stopped and the next works in the new folder.

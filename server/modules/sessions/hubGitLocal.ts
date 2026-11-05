@@ -76,7 +76,7 @@ const keptWhere = (project: RepoProject, row: Worktree): string =>
 /*
  * git_attach_github: a request to give the session's project, which has no GitHub repository, the
  * one the agent names. Checked here so a request the approval could only refuse is not filed, and
- * always submitted to the owner's Inbox, whatever the project's approval switch, since it changes
+ * always submitted to the owner's Inbox, whatever the project's approval switches, since it changes
  * where the project's code goes; the approval does the attach (projects/attach.ts), checking all of
  * it again.
  */

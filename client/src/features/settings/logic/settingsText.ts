@@ -70,7 +70,7 @@ export const settingTexts: Readonly<Record<HubSettingName, SettingText>> = {
   worktreeIdleDays: {
     label: 'Remove abandoned worktrees',
     description:
-      "How long a retired or deleted session's git worktree may sit unused before the hub removes it. Only one that is clean and fully pushed is removed; any other is kept and marked as needing your attention. No page lists those yet: the hub's worktrees API (GET /api/v1/worktrees) does, and removes one on your say (DELETE; for one holding unsaved work, send back the lossToken its first refusal gives, and it is removed only while that work is unchanged and its session is not running).",
+      "How long a retired or deleted session's git worktree may sit unused before the hub removes it. Only one that is clean and fully pushed is removed; any other is kept and marked as needing your attention. Each project's Git section lists the ones it kept; the hub's worktrees API (GET /api/v1/worktrees) lists them too, and removes one on your say (DELETE; for one holding unsaved work, send back the lossToken its first refusal gives, and it is removed only while that work is unchanged and its session is not running).",
     unit: 'days',
     fieldLabel: 'Remove after',
     offPhrase: 'Off saves 0, so an idle worktree is never removed for that',

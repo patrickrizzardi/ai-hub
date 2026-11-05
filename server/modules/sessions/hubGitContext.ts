@@ -3,6 +3,7 @@ import Agent from '../../database/models/Agent';
 import Worktree from '../../database/models/Worktree';
 import type { attachedHubTools } from '../../../shared/validation/Claude';
 import type { GitChangeFields } from '../../../shared/validation/LibraryChange';
+import { waitsForOwner } from '../../../shared/validation/Project';
 import { HubToolError } from '../claude/tools/contract';
 import { shortSha } from '../git/git';
 import type { HubCaller } from '../claude/tools/contract';
@@ -119,9 +120,10 @@ export interface GitContext {
   worktreeOf: () => Promise<{ project: GitProject; row: Worktree; repoDir: string }>;
   identity: () => Promise<ReturnType<typeof agentIdentity>>;
   proposerReason: (reason: string | undefined, fallback: string) => string;
-  // a gated action: done at once under 'auto', else submitted for the owner's approval
+  // a gated action: done at once when the project's switch for it is off, else submitted for the
+  // owner's approval
   gated: (project: RepoProject, fields: GitChangeFields, reason: string) => Promise<string>;
-  // submitted for the owner's approval whatever the project's switch (an attach of a repository)
+  // submitted for the owner's approval whatever the project's switches (an attach of a repository)
   submitted: (fields: GitChangeFields, reason: string) => Promise<string>;
   // moves the session after the handler returns (see gitContext), unless its run was stopped
   moveSoon: (text: string) => void;
@@ -130,6 +132,17 @@ export interface GitContext {
   // the worktree branch's own pull request, or a refusal saying to open one
   pullOrRefuse: (token: string, project: GitProject, row: Worktree) => Promise<PullSummary>;
 }
+
+// The actions a project's switch lets run at once, in the "Done at once" answer's words.
+const RUNS_AT_ONCE: Record<GitChangeFields['action'], string> = {
+  push: 'pushes',
+  prCreate: 'pull requests being opened',
+  issueCreate: 'issues being opened',
+  prMerge: 'merges',
+  localMerge: 'merges',
+  worktreeRemove: 'removals of worktrees holding unsaved work',
+  attachGithub: 'attaching a GitHub repository',
+};
 
 // Moves the calling session to where it now works (dispatch.ts moveSession, bound to it).
 export type MoveSession = (text: string) => void;
@@ -253,24 +266,24 @@ export const gitContext = (
   };
 
   /*
-   * A gated action: done at once under the project's 'auto' switch, else submitted for the owner's
-   * approval. The answer says which, and when and how the rest arrives.
+   * A gated action: done at once when the project's switch for its action is off, else submitted
+   * for the owner's approval; the first publish of a default branch always waits
+   * (shared/validation/Project.ts waitsForOwner). The answer says which, and when and how the rest
+   * arrives.
    */
   const gated = async (
     project: RepoProject,
     fields: GitChangeFields,
     reason: string,
   ): Promise<string> => {
-    if (project.gitApproval === 'auto') {
-      const done = await runGitAction(userId, fields);
-      if (leavesWorktree(fields) && (await liveWorktreeOf(userId, sessionId)) === null) {
-        moveSoon(
-          `Your worktree is gone (${fields.name}), so this session now works in the project's shared folder, which is read-only. Create a new worktree (worktree_create) before you change any file.`,
-        );
-      }
-      return `Done at once: the owner lets agents' git actions in ${project.name} run without approval. ${done.text}`;
+    if (waitsForOwner(project.gitApprovals, fields)) return submitted(fields, reason);
+    const done = await runGitAction(userId, fields);
+    if (leavesWorktree(fields) && (await liveWorktreeOf(userId, sessionId)) === null) {
+      moveSoon(
+        `Your worktree is gone (${fields.name}), so this session now works in the project's shared folder, which is read-only. Create a new worktree (worktree_create) before you change any file.`,
+      );
     }
-    return submitted(fields, reason);
+    return `Done at once: the owner lets ${RUNS_AT_ONCE[fields.action]} in ${project.name} run without approval. ${done.text}`;
   };
 
   const pullOrRefuse = async (

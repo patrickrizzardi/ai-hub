@@ -1,4 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query';
+import type { WorktreeView } from '@shared/validation/Worktree';
 
 import { applyBoardPush } from '../../board/api/cache';
 import { applyPushedEntry } from '../../inbox/api/cache';
@@ -25,6 +26,8 @@ export const libraryKeys = {
   roles: ['library', 'roles'] as const,
   tools: ['library', 'tools'] as const,
   projects: ['library', 'projects'] as const,
+  /** The worktrees the hub kept because they hold unsaved work (GET /worktrees?status=needsAttention). */
+  keptWorktrees: ['library', 'keptWorktrees'] as const,
   /** One project's own rules or runbooks, read fresh (GET /rules?projectId=) before it is removed. */
   projectItems: (kind: 'rules' | 'runbooks', projectId: number) =>
     ['library', 'projectItems', kind, projectId] as const,
@@ -173,6 +176,18 @@ export const swapProject = (client: QueryClient, project: Project): void => {
   );
 };
 
+/**
+ * A worktree the hub changed (the reconcile pass keeping one for the owner, or removing it): in the
+ * kept list while it is needsAttention, out of it once it is anything else.
+ */
+export const swapKeptWorktree = (client: QueryClient, worktree: WorktreeView): void => {
+  client.setQueryData<Array<WorktreeView>>(libraryKeys.keptWorktrees, (list) =>
+    worktree.status === 'needsAttention'
+      ? upsertLatestRow(list, worktree)
+      : removeRow(list, worktree.id),
+  );
+};
+
 export const swapRole = (client: QueryClient, role: Role): void => {
   client.setQueryData<Array<Role>>(libraryKeys.roles, (list) => upsertLatestRow(list, role));
 };
@@ -180,8 +195,8 @@ export const swapRole = (client: QueryClient, role: Role): void => {
 /**
  * The kinds other parts of the client own: the sessions page owns session rows, the top bar the
  * plan meters, the Inbox's socket the pushed org chart and the lessons, and the Secrets socket the
- * secrets and the accounts. No page shows the sessions' git worktrees or the services' rows (instances, settings, attachments) yet.
- * The library holds none of them.
+ * secrets and the accounts, and the Services socket the services' rows (instances, settings,
+ * attachments). The library holds none of them.
  */
 const elsewhereKinds = [
   'session',
@@ -190,7 +205,6 @@ const elsewhereKinds = [
   'lesson',
   'secret',
   'account',
-  'worktree',
   'serviceInstance',
   'serviceSettings',
   'services',
@@ -231,6 +245,10 @@ export const applyRowUpdated = async (client: QueryClient, message: RowUpdated):
       break;
     case 'project':
       swapProject(client, message.row);
+      break;
+    case 'worktree':
+      // the Projects page's Git section lists the ones the hub kept for the owner
+      swapKeptWorktree(client, message.row);
       break;
     case 'libraryChange':
       // the Inbox owns the requests agents propose; every socket hands them over so none misses one

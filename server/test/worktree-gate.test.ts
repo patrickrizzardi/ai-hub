@@ -7,7 +7,7 @@ import type { startTurn } from '../modules/claude/execute';
 import type { HubOps, ToolText } from '../modules/claude/tools/contract';
 import { git, startFakeGithub, startGitHost } from './fakeGithub';
 import type { FakeGithub, GitHost } from './fakeGithub';
-import { startHarness, TEST_GITHUB_TOKEN } from './harness';
+import { everyGitApproval, startHarness, TEST_GITHUB_TOKEN } from './harness';
 import type { Harness } from './harness';
 
 /*
@@ -137,14 +137,15 @@ interface World {
   name: string;
   slug: string;
   session: () => Promise<Caller>;
-  mode: (gitApproval: 'ask' | 'auto') => Promise<void>;
+  // 'ask' turns every git approval switch of the project on, 'auto' every one off
+  mode: (mode: 'ask' | 'auto') => Promise<void>;
 }
 
 let worlds = 0;
 
 // A project of its own, cloned from its own repository on the git host, with an agent holding the
-// git tools; `gitApproval` is its switch.
-const world = async (gitApproval: 'ask' | 'auto', of?: Owner): Promise<World> => {
+// git tools; `mode` sets its switches, every one on ('ask') or off ('auto').
+const world = async (mode: 'ask' | 'auto', of?: Owner): Promise<World> => {
   owner ??= newOwner();
   const { user, account } = of ?? (await owner);
   worlds += 1;
@@ -165,7 +166,7 @@ const world = async (gitApproval: 'ask' | 'auto', of?: Owner): Promise<World> =>
       name,
       githubUrl: `https://github.com/${slug}`,
       workspacePath,
-      gitApproval,
+      gitApprovals: everyGitApproval(mode === 'ask'),
     })
   ).id;
   const agent = await h.newAgent(user, { name: 'Coder', tools: [...TOOLS], projectIds: [project] });
@@ -177,8 +178,11 @@ const world = async (gitApproval: 'ask' | 'auto', of?: Owner): Promise<World> =>
     name,
     slug,
     session: async () => caller(self),
-    mode: async (mode) => {
-      await Project.update({ gitApproval: mode }, { where: { id: project } });
+    mode: async (next) => {
+      await Project.update(
+        { gitApprovals: everyGitApproval(next === 'ask') },
+        { where: { id: project } },
+      );
     },
   };
   return self;
@@ -190,12 +194,12 @@ const world = async (gitApproval: 'ask' | 'auto', of?: Owner): Promise<World> =>
  * own session, branch and pull request numbers, sets the approval switch it needs, puts back any
  * project-wide route or row it changes, and counts GitHub's writes from where it started.
  */
-const sharedWorld = (): ((gitApproval: 'ask' | 'auto') => Promise<World>) => {
+const sharedWorld = (): ((mode: 'ask' | 'auto') => Promise<World>) => {
   let made: Promise<World> | null = null;
-  return async (gitApproval) => {
-    made ??= world(gitApproval);
+  return async (mode) => {
+    made ??= world(mode);
     const w = await made;
-    await w.mode(gitApproval);
+    await w.mode(mode);
     return w;
   };
 };
@@ -291,10 +295,10 @@ const withCommit = async (
   await commitFile(session, path, `${branch.replaceAll('/', '-')}.ts`);
   if (pushed) {
     const { default: Project } = await import('../database/models/Project');
-    const mode = (await Project.findByPk(w.project))?.gitApproval ?? 'ask';
+    const before = (await Project.findByPk(w.project))?.gitApprovals ?? everyGitApproval(true);
     await w.mode('auto');
     expect((await session.call('mcp__hub__git_push')).text).toContain('Pushed commit');
-    await w.mode(mode);
+    await Project.update({ gitApprovals: before }, { where: { id: w.project } });
   }
   return { session, path, sha: await headOf(w, path) };
 };

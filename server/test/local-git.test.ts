@@ -6,7 +6,7 @@ import type { startTurn } from '../modules/claude/execute';
 import type { HubOps, ToolText } from '../modules/claude/tools/contract';
 import { git, startFakeGithub } from './fakeGithub';
 import type { FakeGithub } from './fakeGithub';
-import { commitFiles, commitToBranch, startHarness } from './harness';
+import { commitFiles, commitToBranch, everyGitApproval, startHarness } from './harness';
 import type { Harness } from './harness';
 
 /*
@@ -177,11 +177,14 @@ const endRun = async (sessionId: string): Promise<void> => {
   await turn?.done;
 };
 
-const setApproval = async (gitApproval: 'ask' | 'auto'): Promise<void> => {
-  const answer = await h.api(world.user, 'PUT', `/api/v1/projects/${world.project}`, {
-    name: world.name,
-    gitApproval,
-  });
+// 'ask' turns every git approval switch of the project on, 'auto' every one off.
+const setApproval = async (mode: 'ask' | 'auto'): Promise<void> => {
+  const answer = await h.api(
+    world.user,
+    'PUT',
+    `/api/v1/projects/${world.project}/git-approvals`,
+    everyGitApproval(mode === 'ask'),
+  );
   expect(answer.status).toBe(200);
 };
 
@@ -509,17 +512,26 @@ describe('giving a project with no GitHub repository one', () => {
     });
 
     // Bug caught: a project attached to an empty repository left with no way to publish its work
-    // (no worktree base, or a push to a branch GitHub then makes the default), or the first push
-    // publishing the branch alone. Tier: High.
-    test('a worktree starts from main, and the first push publishes main, then the branch', async () => {
+    // (no worktree base, or a push to a branch GitHub then makes the default), the first push
+    // publishing the branch alone, or that push, which lands the project's main on GitHub's default
+    // branch, running without the owner because every switch is off. Tier: High.
+    test('a worktree starts from main, and the first push waits for the owner, then publishes main and the branch', async () => {
       const session = await caller();
       const made = await session.call('mcp__hub__worktree_create', { branch: 'feat/first' });
       expect([made.error, made.text]).toEqual([false, expect.stringContaining('from main')]);
-      const pushed = await session.call('mcp__hub__git_push');
-      expect([pushed.error, pushed.text]).toEqual([
+      const asked = await session.call('mcp__hub__git_push');
+      expect([asked.error, asked.text]).toEqual([
         false,
-        expect.stringContaining('Published main'),
+        expect.stringContaining('Submitted as git request'),
       ]);
+      expect(await git(remote.dir, ['for-each-ref'])).toBe('');
+      await endRun(session.sessionId);
+      const approved = await h.api(
+        world.user,
+        'POST',
+        `/api/v1/library-changes/${changeOf(asked.text)}/approve`,
+      );
+      expect(approved.status).toBe(200);
       const main = (await tip('refs/heads/main')) ?? '';
       const remoteTip = async (branch: string): Promise<string> =>
         git(remote.dir, ['rev-parse', `refs/heads/${branch}`]);

@@ -229,7 +229,8 @@ const nameTakenIn =
     ).length > 0;
 
 // A project's update with both fields required: a merged project change always carries both. The
-// git approval switch is not among them: it is the owner's alone, never a request's.
+// git approval switches are not in that update at all: they are the owner's alone, set through
+// their own route (projects.ts updateGitApprovals), never a request's.
 const ProjectChangeSchema = v.required(v.pick(ProjectUpdateSchema, ['name', 'description']));
 
 const notByRequest = (what: string): LibraryError =>

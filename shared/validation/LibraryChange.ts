@@ -154,8 +154,10 @@ export type OrgProposedFields = v.InferOutput<typeof OrgProposedFieldsSchema>;
  * issue, removing a worktree that holds uncommitted or unpushed work, (localMerge) merging its
  * branch into the default branch of a project with no GitHub repository, `base` naming that branch,
  * or (attachGithub) giving such a project the GitHub repository `githubUrl` names, which always
- * waits for the owner, whatever the project's approval switch. A push with `base` set (a project
- * whose GitHub repository was still empty) publishes that branch first. It is only ever a create
+ * waits for the owner, whatever the project's approval switches. A push with `base` set (a project
+ * whose GitHub repository was still empty) publishes that branch first, and always waits too
+ * (Project.ts gitWaitOf). Whether any other action waits is the project's switch for it
+ * (projects.gitApprovals). It is only ever a create
  * (libraryChanges_git_create_only): nothing exists until it is approved, and approving runs it.
  * `name` is the action in one line, which is also what a newer request for the same action replaces
  * an older one by; `detail` says what approving does, in words; `content` is the body of the pull

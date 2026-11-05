@@ -7,6 +7,7 @@ import {
   agentUpdate,
   entryOfDetail,
   fakeInboxServer,
+  gitRequest,
   InboxHarness,
   orgChange,
   roleDelete,
@@ -169,4 +170,44 @@ test('a delete shows what it takes away, and approving it is a Delete', async ()
   expect(
     server.requests.some((r) => r.method === 'POST' && r.path === '/library-changes/4/approve'),
   ).toBe(true);
+});
+
+// Bug: a git request's pull request or issue body shown as raw text (the owner approves markdown
+// they cannot read as it will show), HTML in a body an agent wrote turned into elements on the
+// owner's page, or a merge request with no way to open the pull request it merges. Tier: Medium
+// (the Inbox's git request view, over text an agent wrote).
+test('a git request shows its body as markdown and links the pull request a merge is for', async () => {
+  const user = userEvent.setup({ delay: null });
+  const server = fakeInboxServer([
+    gitRequest(21, {
+      action: 'prCreate',
+      name: 'Open a pull request from agent/cart into main in patrick/ai-hub',
+      title: 'Cart',
+      content: '## Summary\n\n- adds the cart\n\n<img src=x onerror=alert(1)>',
+    }),
+    gitRequest(22, {
+      action: 'prMerge',
+      name: 'Merge pull request #12 (agent/cart into main) in patrick/ai-hub',
+      prNumber: 12,
+      method: 'squash',
+    }),
+  ]);
+  render(<InboxHarness transport={server.transport} />);
+  const waiting = await screen.findByRole('listbox', { name: 'Waiting on you' });
+
+  await user.click(within(waiting).getByRole('option', { name: /Open a pull request/ }));
+  const detail = screen.getByRole('region', { name: 'Selected item' });
+  expect(await within(detail).findByRole('heading', { name: 'Summary' })).toBeDefined();
+  expect(within(detail).getByRole('listitem').textContent).toBe('adds the cart');
+  expect(within(detail).queryByRole('img')).toBeNull();
+  expect(
+    within(detail).getByText(/its number and link show here once you approve it/),
+  ).toBeDefined();
+
+  await user.click(within(waiting).getByRole('option', { name: /Merge pull request #12/ }));
+  const link = await within(detail).findByRole('link', { name: '#12 on GitHub' });
+  expect([link.getAttribute('href'), link.getAttribute('target')]).toEqual([
+    'https://github.com/patrick/ai-hub/pull/12',
+    '_blank',
+  ]);
 });

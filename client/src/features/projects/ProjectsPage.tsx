@@ -34,21 +34,22 @@ import { initialRail, ProjectRail, railRows, shortPlace } from './ProjectRail';
 import type { ProjectCentreApi } from './ProjectCentre';
 import { CentreNote, ProjectCentre } from './ProjectCentre';
 import { ProjectCredentials } from './ProjectCredentials';
+import { ProjectGit } from './ProjectGit';
 import { libraryCount, ProjectLibrary, useProjectLibrary } from './ProjectLibrary';
 import { ProjectRight } from './ProjectRight';
 
 /**
  * A project's sections, the tabs along its header's foot: Overview at the project's own address,
- * Library and Credentials at /projects/:id/library and /projects/:id/credentials.
+ * Library, Credentials and Git at /projects/:id/library, /credentials and /git.
  */
-export type ProjectSection = 'overview' | 'library' | 'credentials';
+export type ProjectSection = 'overview' | 'library' | 'credentials' | 'git';
 
 /** The section an address names; null for a word that is not one. */
 const sectionOf = (word: string | undefined): ProjectSection | null => {
   if (word === undefined) {
     return 'overview';
   }
-  return word === 'library' || word === 'credentials' ? word : null;
+  return word === 'library' || word === 'credentials' || word === 'git' ? word : null;
 };
 
 /** Where a project's section lives. */
@@ -223,6 +224,9 @@ const SectionTabs = ({ project }: { readonly project: Project }): ReactElement =
       >
         Credentials
       </TabsTrigger>
+      <TabsTrigger value="git" className={trigger}>
+        Git
+      </TabsTrigger>
     </TabsList>
   );
 };
@@ -235,7 +239,8 @@ const kept = 'min-h-0 flex-1 data-[state=inactive]:hidden';
  * The open project, one region beside the rail: the header across it with the section tabs, the
  * attach strip, then the section. Overview is the org flow (or the clone's state while there is no
  * workspace) beside the board; Library is the project's own rules and runbooks; Credentials what
- * it runs on and what its sessions are given.
+ * it runs on and what its sessions are given; Git which of its agents' git actions wait for the
+ * owner, and the worktrees the hub kept for them.
  */
 const ProjectWorkspace = ({
   project,
@@ -321,6 +326,9 @@ const ProjectWorkspace = ({
         <TabsContent value="credentials" className="flex min-h-0 flex-1 flex-col">
           <ProjectCredentials project={project} />
         </TabsContent>
+        <TabsContent value="git" className="flex min-h-0 flex-1 flex-col">
+          <ProjectGit project={project} />
+        </TabsContent>
       </Tabs>
     </Panel>
   );
@@ -385,7 +393,7 @@ const RemoveProjectDialog = ({
 
 /**
  * The Projects page: every project down the left, and the one in the address (/projects/:projectId,
- * or /projects/:projectId/library and /credentials for its other sections) filling the rest: its
+ * or /projects/:projectId/library, /credentials and /git for its other sections) filling the rest: its
  * header with the section tabs, then the section. /projects alone opens the first project in the
  * rail's order, and a section word that is not one opens the project's Overview. New project creates one and selects
  * it (its attach to the agents ticked runs on its own, `createProject.ts`); a GitHub project shows

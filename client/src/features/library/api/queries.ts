@@ -2,6 +2,9 @@ import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback } from 'react';
 
+import type { GitApprovals } from '@shared/validation/Project';
+import type { WorktreeView } from '@shared/validation/Worktree';
+
 import {
   applyBulkSaved,
   dropAgent,
@@ -453,6 +456,45 @@ export const useAttachProjectGithub = (): UseMutationResult<
     onSuccess: (project) => {
       swapProject(client, project);
     },
+  });
+};
+
+/**
+ * Sets some of a project's git approval switches (PUT /projects/:id/git-approvals), the rest kept
+ * by the hub; the answered row replaces the project everywhere.
+ */
+export const useSaveGitApprovals = (): UseMutationResult<
+  Project,
+  ApiError,
+  { readonly projectId: number; readonly patch: Partial<GitApprovals> }
+> => {
+  const request = useRequest();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ projectId, patch }) => {
+      // the hub answers the stored row, its owner included; the client's rows leave it out
+      const { userId: _owner, ...project } = await request<Project & { userId?: number }>(
+        'PUT',
+        `/projects/${projectId}/git-approvals`,
+        patch,
+      );
+      return project;
+    },
+    onSuccess: (project) => {
+      swapProject(client, project);
+    },
+  });
+};
+
+/**
+ * Every worktree the hub kept because it holds unsaved work, across projects; a "row updated"
+ * push for one moves it in or out (`swapKeptWorktree`).
+ */
+export const useKeptWorktrees = (): UseQueryResult<Array<WorktreeView>, ApiError> => {
+  const request = useRequest();
+  return useQuery({
+    queryKey: libraryKeys.keptWorktrees,
+    queryFn: async () => request('GET', '/worktrees?status=needsAttention'),
   });
 };
 

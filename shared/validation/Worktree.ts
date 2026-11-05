@@ -14,7 +14,7 @@ import * as v from 'valibot';
  *                   on GitHub, its session retired and idle, its folder found gone, a removal cut
  *                   short) while it holds uncommitted or unpushed work; `attention` says what. The
  *                   hub's own clean-up never throws that work away: only the owner's removal, or a
- *                   worktree_remove the owner approved or the project's 'auto' switch let run, does
+ *                   worktree_remove the owner approved or the project's switch let run, does
  *   merged          removed because its pull request was merged
  *   abandoned       removed because its session was retired and idle past the setting
  *   removed         removed by the worktree_remove tool, an approval of one, or the owner; because

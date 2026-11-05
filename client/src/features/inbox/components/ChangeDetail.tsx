@@ -27,6 +27,7 @@ import { DeleteImpact } from './DeleteImpact';
 import { Ago, Banner, DetailHeader, linkClass, Quote, Section } from './DetailParts';
 import { OrgChange } from './OrgChange';
 import { DetailFooter } from './DetailFooter';
+import { GitRequest } from './GitRequest';
 import { TextDiff } from './TextDiff';
 
 /** The operation's tag: a create in green, an update in cyan, a delete in the danger red. */
@@ -233,7 +234,10 @@ export const ChangeDetail = ({
           <Quote>{detail.reason}</Quote>
         </Section>
         <WhatChanges detail={detail} />
-        {detail.operation === 'delete' || text.before === text.after ? null : (
+        {detail.kind === 'git' ? <GitRequest detail={detail} /> : null}
+        {detail.kind === 'git' ||
+        detail.operation === 'delete' ||
+        text.before === text.after ? null : (
           <TextDiff
             label={text.label}
             before={text.before}

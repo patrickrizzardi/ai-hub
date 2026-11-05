@@ -10,7 +10,13 @@ import { serviceAttachments } from '../services/services';
 import Project from '../../database/models/Project';
 import Secret from '../../database/models/Secret';
 import type { AgentSummary } from '../../../shared/validation/Agent';
-import { ProjectInputSchema, ProjectUpdateSchema } from '../../../shared/validation/Project';
+import {
+  gitApprovalKeys,
+  GitApprovalsUpdateSchema,
+  ProjectInputSchema,
+  ProjectUpdateSchema,
+} from '../../../shared/validation/Project';
+import type { GitApprovals } from '../../../shared/validation/Project';
 import { findAgentSummaries } from '../library/agents';
 import { LibraryError } from '../library/errors';
 import { publishRowUpdated } from '../library/rowUpdated';
@@ -64,11 +70,11 @@ import { newWorkspacePath, projectsRoot, removeWorkspace } from './workspace';
  * leaves no directory and no row.
  *
  * Where a project lives is fixed at creation, except that one with no GitHub repository can be
- * given one later (attach.ts), and never moved or detached after that; an update renames it, changes its one-line
- * description, or switches whether its agents' gated git actions wait for the owner (gitApproval,
- * 'ask' or 'auto'; worktrees/gated.ts); a description or switch left out of the body stays as
- * stored. An agent's write_project request passes only the name and description, so no agent can
- * turn the switch. A delete removes the row
+ * given one later (attach.ts), and never moved or detached after that; an update renames it or
+ * changes its one-line description, a description left out of the body staying as stored. Which of
+ * its agents' gated git actions wait for the owner (gitApprovals; worktrees/gated.ts) changes only
+ * through updateGitApprovals, the owner's REST call: an agent's write_project request passes only
+ * the name and description, so no agent can turn a switch. A delete removes the row
  * and the workspace directory in one transaction, so a directory that cannot be removed keeps the
  * row and the delete can be retried. A project whose worktrees hold work GitHub lacks is refused,
  * naming them; clean ones go first (clearWorktrees). Deleting a project also detaches it from every agent (the
@@ -287,13 +293,9 @@ export const updateProject = async (
   input: unknown,
   transaction?: Transaction,
 ): Promise<Project> => {
-  const { name, description, gitApproval } = v.parse(ProjectUpdateSchema, input);
-  // a description or a git approval switch left out of the body stays as stored
-  const fields = {
-    name,
-    ...(description === undefined ? {} : { description }),
-    ...(gitApproval === undefined ? {} : { gitApproval }),
-  };
+  const { name, description } = v.parse(ProjectUpdateSchema, input);
+  // a description left out of the body stays as stored
+  const fields = { name, ...(description === undefined ? {} : { description }) };
   const [count, [updated]] = await Project.update(fields, {
     where: { id, userId },
     returning: true,
@@ -301,6 +303,33 @@ export const updateProject = async (
   });
   if (count === 0 || updated === undefined) throw new LibraryError('No such project', 'notFound');
   return updated;
+};
+
+/*
+ * The owner's change to which gated git actions wait for them (PUT /projects/:id/git-approvals):
+ * the switches named are set, the rest kept, under a row lock, so two switches flipped at once both
+ * land. Answers the full row.
+ */
+export const updateGitApprovals = async (
+  userId: number,
+  id: number,
+  input: unknown,
+): Promise<Project> => {
+  const patch = v.parse(GitApprovalsUpdateSchema, input);
+  return sequelize.transaction(async (transaction) => {
+    const project = await Project.findOne({
+      where: { id, userId },
+      lock: transaction.LOCK.UPDATE,
+      transaction,
+    });
+    if (project === null) throw new LibraryError('No such project', 'notFound');
+    const gitApprovals: GitApprovals = { ...project.gitApprovals };
+    for (const key of gitApprovalKeys) {
+      const value = patch[key];
+      if (value !== undefined) gitApprovals[key] = value;
+    }
+    return project.update({ gitApprovals }, { transaction });
+  });
 };
 
 /*

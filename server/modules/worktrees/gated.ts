@@ -34,11 +34,13 @@ import { publishWorktree } from './store';
  * worktree's branch into the default branch of the hub's own repository (localMerge, git_merge),
  * after which the project's shared folder is moved to the new tip (shared.ts). The GitHub actions
  * refuse a project with no GitHub repository, and the local merge one on GitHub. Giving such a
- * project a GitHub repository (attachGithub, projects/attach.ts) is one too, and the only one that
- * waits for the owner whatever the project's switch, since it changes where the project's code goes
- * (sessions/hubGitLocal.ts submits it straight to the Inbox). Each is described here as a request (requestFields), and run
- * here (runGitAction): by the tool at once when the project's switch is 'auto', or by the owner's
- * approval of the Inbox request (library/changes.ts, through gitChangeSpec in changeKinds.ts).
+ * project a GitHub repository (attachGithub, projects/attach.ts) is one too, and waits for the
+ * owner whatever the project's switches, since it changes where the project's code goes
+ * (sessions/hubGitLocal.ts submits it straight to the Inbox); so does a push that first publishes
+ * the default branch to an empty repository (publishDefault). Each is described here as a request
+ * (requestFields), and run here (runGitAction): by the tool at once when the project's switch for
+ * that action is off (shared/validation/Project.ts waitsForOwner), or by the owner's approval of
+ * the Inbox request (library/changes.ts, through gitChangeSpec in changeKinds.ts).
  *
  * Running re-reads everything it acts on and refuses, with a reason the owner or the agent reads,
  * what no longer holds: the worktree no longer the requesting session's (rowOf), the branch moved
@@ -388,8 +390,8 @@ const prMerge = async (userId: number, fields: GitChangeFields): Promise<GitActi
 /*
  * After a merge: the worktree goes when everything in it reached the pull request (its head is in
  * the pull request's history) and its session has no run going; removeWorktree fetches from GitHub
- * and checks again before it deletes. A session that is running (the agent's own merge, under the
- * 'auto' switch) keeps it until the run ends, when the reconcile pass removes it as merged. One
+ * and checks again before it deletes. A session that is running (the agent's own merge, with the
+ * project's merge switch off) keeps it until the run ends, when the reconcile pass removes it as merged. One
  * holding other work is kept and marked for the owner.
  */
 // What a merge landed in, in the clean-up's words: the pull request, or the default branch of a

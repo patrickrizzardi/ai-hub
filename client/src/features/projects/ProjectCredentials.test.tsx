@@ -7,6 +7,7 @@ import type { SecretEventView } from '@shared/validation/Secret';
 import type { Project } from '../library/api/types';
 import { accountView, modelToken, secretView } from '../secrets/testServer';
 import { fakeProjectsServer, ProjectsHarness } from './testServer';
+import { DEFAULT_GIT_APPROVALS } from '@shared/validation/Project';
 
 afterEach(cleanup);
 
@@ -19,6 +20,7 @@ const storefront: Project = {
   description: '',
   githubUrl: null,
   workspacePath: '/workspaces/storefront',
+  gitApprovals: { ...DEFAULT_GIT_APPROVALS },
   status: 'ready',
   failure: null,
   createdAt: '2026-10-01T09:00:00.000Z',

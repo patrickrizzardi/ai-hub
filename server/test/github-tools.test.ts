@@ -8,7 +8,7 @@ import type { HubToolLimits } from '../modules/claude/tools/settings';
 import { createGithubApi, GithubError } from '../modules/github/client';
 import { startFakeGithub, startGitHost } from './fakeGithub';
 import type { FakeGithub, GitHost } from './fakeGithub';
-import { startHarness, TEST_GITHUB_TOKEN } from './harness';
+import { everyGitApproval, startHarness, TEST_GITHUB_TOKEN } from './harness';
 import type { Harness } from './harness';
 
 /*
@@ -154,7 +154,7 @@ const seed = async (): Promise<void> => {
       name: 'CI',
       githubUrl: `https://github.com/${SLUG}`,
       workspacePath: workspace,
-      gitApproval: 'auto',
+      gitApprovals: everyGitApproval(false),
     })
   ).id;
   world.agent = await h.newAgent(world.user, {

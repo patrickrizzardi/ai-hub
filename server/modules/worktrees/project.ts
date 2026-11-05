@@ -28,7 +28,8 @@ export interface RepoProject {
   id: number;
   userId: number;
   name: string;
-  gitApproval: Project['gitApproval'];
+  // which gated git actions wait for the owner (gated.ts, shared/validation/Project.ts)
+  gitApprovals: Project['gitApprovals'];
   // owner/repo and owner on GitHub, or null for a project whose branches live in the hub only
   github: { slug: string; owner: string } | null;
   workspacePath: string | null;
@@ -61,7 +62,7 @@ export const repoProjectFrom = (project: Project): RepoProject => ({
   id: project.id,
   userId: project.userId,
   name: project.name,
-  gitApproval: project.gitApproval,
+  gitApprovals: project.gitApprovals,
   github: githubOf(project),
   workspacePath: project.workspacePath,
   hubCheckout: project.hubCheckout,

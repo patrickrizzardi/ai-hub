@@ -12,6 +12,7 @@ import type {
   measureTokens,
 } from '../modules/claude/tokenMeter';
 import type { RulePicker } from '../modules/relevance/picker';
+import type { GitApprovalKey } from '../../shared/validation/Project';
 import { isScratchName } from './template-database';
 import { seedAgentLibrary, seedRole, seedRule, seedRunbook } from './seeds';
 
@@ -110,6 +111,16 @@ export const TEST_SECRETS_KEY = Buffer.from(crypto.getRandomValues(new Uint8Arra
 );
 
 export const TEST_CLAUDE_TOKEN = `sk-ant-oat01-test-${crypto.randomUUID()}`;
+
+// Every git approval switch of a project on (every gated action waits for the owner) or off (every
+// one runs at once), as the git tool tests set a project.
+export const everyGitApproval = (wait: boolean): Record<GitApprovalKey, boolean> => ({
+  push: wait,
+  prCreate: wait,
+  issueCreate: wait,
+  merge: wait,
+  worktreeRemove: wait,
+});
 
 // A port nothing listens on, so a fetch to it fails at once.
 const CLOSED_URL = 'http://127.0.0.1:9';
