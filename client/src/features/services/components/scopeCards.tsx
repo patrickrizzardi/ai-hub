@@ -44,7 +44,7 @@ export const scopeSegments = (
 
 /** The line under the choice: what can never change once attached. */
 export const fixedOnceAttached =
-  'The service, version and scope are fixed once attached: changing one means attaching again and removing this attachment, which drops its data.';
+  'The service, version and scope are fixed once attached: changing one means attaching again and removing this attachment, which deletes its data (the confirmation says what goes).';
 
 /**
  * The edit dialog's scope: the two cards as the attach dialog draws them, the attachment's own
