@@ -192,10 +192,11 @@ export const localGitOps = (ctx: GitContext): Pick<GitOps, LocalOps> => {
       guarded('mcp__hub__worktree_create', async () => {
         const project = await anyProjectOf();
         const row = await createWorktree({ userId, sessionId, project, branch, base });
+        // a project kept on the hub's own default branch says why, with what the owner can do;
+        // read before the move is set going, which must not fire before this answer is returned
+        const held = await unpublishedDefault(project);
         moveSoon(`${worktreeReadyText(project, row)} Carry on with your task there.`);
         const picked = startText(project, row);
-        // a project kept on the hub's own default branch says why, with what the owner can do
-        const held = await unpublishedDefault(project);
         return [
           `Created your worktree on branch ${row.branch} from ${row.baseBranch}${picked}, at ${row.path}.`,
           'The hub now stops this step and starts your next one inside the worktree, with a message saying so; nothing you do in this step reaches the worktree, so end it now.',
