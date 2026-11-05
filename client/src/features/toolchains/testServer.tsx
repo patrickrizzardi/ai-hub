@@ -17,6 +17,7 @@ import {
 } from '@shared/validation/Toolchains';
 
 import { TooltipProvider } from '@/components/ui/Tooltip';
+import { DebounceDelay } from '@/lib/useDebounced';
 
 import type { SocketLike, Transport } from '../library/api/http';
 import { TransportProvider } from '../library/api/http';
@@ -27,7 +28,8 @@ import { useToolchainsSocket } from './api/useToolchainsSocket';
  * boundary (the injected fetch and socket), so the screens' real request and cache code runs. It
  * refuses what the hub refuses (server/modules/toolchains/settings.ts): switching off a toolchain
  * a project picks (409 toolchainInUse), a version the vendor does not list (400 versionNotFound),
- * a repeat (409 versionAlreadyAllowed), removing a version a project picks (409 versionInUse),
+ * a repeat (409 versionAlreadyAllowed), a version check that answers what an add would find
+ * (found, notFound, unverified) and saves nothing, removing a version a project picks (409 versionInUse),
  * removing files a running session holds (409 versionHeld), and a pick of a version that is not
  * allowed (409 versionNotAllowed).
  */
@@ -92,8 +94,8 @@ const storefront = { projectId: 1, name: 'Storefront' };
 const gameServer = { projectId: 2, name: 'Game server' };
 
 /**
- * What the vendors say when a version is added: 1.99.9 is on no release list, and go.dev cannot be
- * asked about 1.23.4 (saved unchecked). Any other version is found.
+ * What the vendors say when a version is checked or added: 1.99.9 is on no release list, and go.dev
+ * cannot be asked about 1.23.4 (saved unchecked). Any other version is found.
  */
 const notListed = '1.99.9';
 const unreachable = '1.23.4';
@@ -197,6 +199,29 @@ export const fakeToolchainsServer = ({
     return json(replace({ ...current, enabled: parsed.output.enabled, updatedAt: touch() }));
   };
 
+  const checkVersion = (name: string, body: unknown): Response => {
+    const current = find(name);
+    const parsed = v.safeParse(VersionAddInputSchema, body);
+    if (current === undefined || !parsed.success) {
+      return json({ error: 'Invalid input', issues: [] }, 400);
+    }
+    const { version } = parsed.output;
+    if (current.versions.some((held) => held.version === version)) {
+      return refuse(
+        409,
+        'versionAlreadyAllowed',
+        `${current.label} ${version} is already on the list`,
+      );
+    }
+    let status = 'found';
+    if (version === notListed) {
+      status = 'notFound';
+    } else if (version === unreachable) {
+      status = 'unverified';
+    }
+    return json({ status, vendor: current.vendor });
+  };
+
   const addVersion = (name: string, body: unknown): Response => {
     const current = find(name);
     const parsed = v.safeParse(VersionAddInputSchema, body);
@@ -290,7 +315,7 @@ export const fakeToolchainsServer = ({
 
   const answer = (method: string, path: string, body: unknown): Response => {
     const view = /^\/toolchains\/([a-z-]+)$/.exec(path);
-    const add = /^\/toolchains\/([a-z-]+)\/versions$/.exec(path);
+    const add = /^\/toolchains\/([a-z-]+)\/(versions|check-version)$/.exec(path);
     const one = /^\/toolchains\/([a-z-]+)\/versions\/([^/]+?)(?:\/(install|files))?$/.exec(path);
     if (method === 'GET' && path === '/toolchains') {
       const all: ToolchainsView = {
@@ -312,7 +337,7 @@ export const fakeToolchainsServer = ({
       return patch(view[1], body);
     }
     if (method === 'POST' && add?.[1] !== undefined) {
-      return addVersion(add[1], body);
+      return (add[2] === 'versions' ? addVersion : checkVersion)(add[1], body);
     }
     if (one?.[1] !== undefined && one[2] !== undefined) {
       return versionAction(one[1], decodeURIComponent(one[2]), one[3] ?? '', method);
@@ -383,10 +408,13 @@ export const ToolchainsHarness = ({
   transport,
   children,
   entry = '/settings/toolchains',
+  debounce = 0,
 }: {
   readonly transport: Transport;
   readonly children: ReactNode;
   readonly entry?: string;
+  /** How long the Add version dialog waits for the field to hold still; a test waits on the answer. */
+  readonly debounce?: number | null;
 }): ReactElement => {
   const [client] = useState(
     () =>
@@ -399,7 +427,9 @@ export const ToolchainsHarness = ({
       <TooltipProvider>
         <TransportProvider transport={transport}>
           <ShellSocket />
-          <MemoryRouter initialEntries={[entry]}>{children}</MemoryRouter>
+          <DebounceDelay.Provider value={debounce}>
+            <MemoryRouter initialEntries={[entry]}>{children}</MemoryRouter>
+          </DebounceDelay.Provider>
         </TransportProvider>
       </TooltipProvider>
     </QueryClientProvider>

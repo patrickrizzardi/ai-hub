@@ -128,6 +128,34 @@
   The fix is a per-project line in the breakdown, or a note on it naming the block.
 - **Trigger** — The breakdown gains a per-project view, or the block grows past about 1,000 tokens.
 
+## The install row shows no progress, no last use, and no in-flight disk
+
+- **What** — The approved mockups draw an install in numbers: "Downloading · 212 of 342 MB",
+  "Checking the download · 342 MB" and "Unpacking · 71%" under a bar that fills
+  (`docs/mockups/toolchains/ToolchainsStates.dc.html`), "Last used 3 hours ago" on an installed
+  version, a Disk cell that shows the bytes written so far ("212 MB") and a disk total that counts a
+  download in progress ("1.73 GB", "4 installed, 1 downloading"). The server reports none of them,
+  so the page stands in: `stateLine` and `InstallBar` in
+  `client/src/features/toolchains/components/VersionRow.tsx` write "Downloading, checking and
+  unpacking" under an indeterminate sweeping bar, and "Installed <time> ago" from `installedAt`
+  (when the install finished, not when a project last used it); the Disk cell reads "none" until the
+  install ends; `diskTotal` and `toolchainBytes` in `logic/summary.ts` (shown by `DiskPanel` in
+  `ToolchainsPage.tsx`) sum finished installs only.
+- **Why deferred** — Each needs a new thing the hub does not have. Progress needs the installer
+  (`server/modules/toolchains/install.ts`, which already counts the bytes it streams and knows the
+  answer's Content-Length) to report its step and its counts, a field on `ToolchainVersionView`, and
+  a throttled push of the toolchain's row to every signed-in client while it runs. A last-used time
+  needs a write on each launch that mounts a version (a column or table, so a migration). The first
+  build shipped the row the hub can truthfully describe rather than numbers it would invent.
+- **Cost later** — An install of a few hundred megabytes (Rust's is 861 MB on disk) takes minutes
+  behind a bar that does not move, so the owner cannot tell a slow download from a hung one. "Installed
+  3 days ago" does not say whether anything still uses the version, which is what the owner decides
+  by when choosing what to remove to free space. A download that fills the cache is invisible in the
+  total until it fails with `noDiskSpace`. The fix is the reporting above, then the client dropping
+  the stand-ins.
+- **Trigger** — The owner asking for install progress or a last-used time, or the first install the
+  owner finds slow enough to wonder whether it is hung.
+
 ## A worktree removed while its agent runs is deleted by path
 
 - **What** — `worktree_remove` on a clean worktree removes it during the agent's own turn

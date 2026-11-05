@@ -6,6 +6,7 @@ import type {
   ProjectToolchainsView,
   ToolchainsView,
   ToolchainVersionAdded,
+  ToolchainVersionCheck,
   ToolchainView,
 } from '@shared/validation/Toolchains';
 
@@ -51,10 +52,35 @@ export const useSetEnabled = (
 };
 
 /**
+ * Whether a version is at its vendor, as the Add version dialog asks before anything is saved
+ * (the add looks it up again and stays the authority); null asks nothing. Each version is its own
+ * query, so an answer for a version the owner has typed past lands under that version and never
+ * shows for the one in the field. The hub refuses what an add would refuse before its lookup: 400
+ * `versionInvalid`, 409 `versionAlreadyAllowed` or `tooManyVersions`.
+ */
+export const useVersionCheck = (
+  toolchain: string,
+  version: string | null,
+): UseQueryResult<ToolchainVersionCheck, ApiError> => {
+  const request = useRequest();
+  return useQuery({
+    queryKey: [...toolchainKeys.all, 'versionCheck', toolchain, version],
+    queryFn: async () =>
+      request<ToolchainVersionCheck>('POST', `/toolchains/${toolchain}/check-version`, {
+        version,
+      }),
+    enabled: version !== null,
+    // the hub keeps a found version 10 minutes and a missing one 1; asking again sooner learns nothing
+    staleTime: 60_000,
+    retry: false,
+  });
+};
+
+/**
  * Adds a version to the allowed list after the hub looks it up at its vendor: 400 `versionNotFound`
  * when the vendor has no such version (nothing saved), 409 `versionAlreadyAllowed` or
- * `tooManyVersions`. The answer carries the lookup: `verified` false means the vendor could not be
- * asked and the version was saved unchecked.
+ * `tooManyVersions`. A vendor that could not be asked saves the version unchecked, and its first
+ * install says whether it exists.
  */
 export const useAddVersion = (
   toolchain: string,

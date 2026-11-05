@@ -106,6 +106,14 @@ meanwhile, so a version released within the minute shows once it passes, and one
 every Go or Node version, or every CPython version of one Python release tag. `unverified` is never
 kept. Lookups of one address while one is under way share it.
 
+The Add version dialog asks the same lookup before anything is saved, through `POST
+/toolchains/:toolchain/check-version` (`{ version }`, a body so the version is not in a URL), and
+the add looks the version up again when it is pressed. The check refuses what an add refuses before
+its lookup (`versionInvalid`, `versionAlreadyAllowed`, `tooManyVersions`, with the same statuses),
+then answers `{ status, vendor }` with `status` one of the three above and `vendor` the vendor the
+version was looked up on. It saves nothing, changes no row and pushes nothing; its answers come from
+the same cache, so a dialog that checks as the owner types costs the vendor no more calls.
+
 ## Installing
 
 `server/modules/toolchains/install.ts` installs one version, and nothing the hub installs ever runs
@@ -349,6 +357,7 @@ body and answer.
 | ------------------------------------------------- | -------------------------------------------------------------------- |
 | `GET /toolchains`                                 | every toolchain's row, in catalog order, and the cache's disk total  |
 | `PATCH /toolchains/:toolchain`                    | turns the switch on or off (`{ enabled }`)                           |
+| `POST /toolchains/:toolchain/check-version`       | looks a version up at its vendor and saves nothing (`{ version }`)   |
 | `POST /toolchains/:toolchain/versions`            | adds a version after its lookup; 201 with the row and the lookup     |
 | `DELETE /toolchains/:toolchain/versions/:version` | takes a version off the list; its files stay                         |
 | `POST …/versions/:version/install`                | installs now, or retries a failure; 202 with the version installing  |
@@ -390,10 +399,14 @@ sidebar, which carries a red count of failed versions):
   the row and in a tip, while a project picks the version. A failed row opens under itself with what
   the hub found (`failure.message`) and what to do next. The hub reports no progress, so an
   installing row shows an indeterminate bar.
-- Add version checks only what the browser can know (the form, a repeat, a full list). The hub's
-  lookup runs on Add, so the dialog says it is checking while the hub asks the vendor: a version
-  the vendor does not list is refused at the field, and one saved because the vendor could not be
-  asked stays open with that said, until Done.
+- Add version judges what the browser can know (the form, a repeat, a full list) as the owner
+  types, and once the field holds still asks the hub to check the version at its vendor
+  (`check-version`, above), saving nothing. The line under the field says the answer: "Node 22.12.0
+  is on nodejs.org", or, while the hub asks, that it is checking. A version the vendor does not
+  list is refused at the field and Add goes off; one the vendor could not be asked about shows a
+  warning and says it is saved without the check and checked at first use. Add saves the version
+  and closes the dialog either way; the hub looks it up again, and a refusal then (the vendor
+  lacking it by now) shows at the field.
 
 **A project's Toolchains tab** (`/projects/:id/toolchains`, a tab after Credentials with the number
 of picks): a group per toolchain that has allowed versions, a box per version, saved at once as the

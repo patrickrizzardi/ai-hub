@@ -54,6 +54,12 @@ const its = (users: Users): string => (users.length === 1 ? 'its' : 'their');
 export const inUseReason = (version: string, users: Users): string =>
   `${nameList(users.map(({ name }) => name))} ${users.length === 1 ? 'picks' : 'pick'} ${version}, so it can’t leave the list. Take it off ${its(users)} Toolchains tab first.`;
 
+/** The vendor's answer that it has no such version, as the dialog's field says it. */
+export const notOnVendorWords = (toolchain: ToolchainView, version: string): string => {
+  const { name, vendor } = catalogText(toolchain);
+  return `${name} ${version} isn’t on ${vendor}. Check the number on the releases page, then try again.`;
+};
+
 /**
  * The words for a refusal of something done to one toolchain or one of its versions. A code with
  * no words here, or whose words need a name the row no longer has (a race with a push), falls back
@@ -64,7 +70,7 @@ export const refusalWords = (
   toolchain: ToolchainView,
   version?: string,
 ): string => {
-  const { name, vendor, examples } = catalogText(toolchain);
+  const { name, examples } = catalogText(toolchain);
   const users = projectsUsing(toolchain);
   const using = toolchain.versions.find((held) => held.version === version)?.usedBy ?? [];
   const shown = version ?? 'That version';
@@ -73,7 +79,7 @@ export const refusalWords = (
       users.length === 0
         ? null
         : `${name} can’t be turned off: ${nameList(users.map((project) => project.name))} ${users.length === 1 ? 'picks versions' : 'pick versions'} of it. Take ${name} off ${its(users)} Toolchains tab, then try again.`,
-    versionNotFound: `${name} ${shown} isn’t on ${vendor}. Check the number on the releases page, then try again.`,
+    versionNotFound: notOnVendorWords(toolchain, shown),
     versionAlreadyAllowed: `${shown} is already on the list.`,
     tooManyVersions: `${name} allows at most ${MAX_TOOLCHAIN_VERSIONS} versions. Remove one first.`,
     versionInvalid: `${shown} isn’t a ${name} version number. Use just the number${examples[0] === undefined ? '' : `, such as ${examples[0]}`}.`,

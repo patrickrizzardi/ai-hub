@@ -12,18 +12,32 @@ type User = ReturnType<typeof userEvent.setup>;
 
 const card = async (name: string): Promise<HTMLElement> => screen.findByRole('article', { name });
 
-/** Types `version` into the open dialog's field and presses Add version. */
-const addVersion = async (user: User, dialog: HTMLElement, version: string): Promise<void> => {
+/** Types `version` into the open dialog's field. */
+const typeVersion = async (user: User, dialog: HTMLElement, version: string): Promise<void> => {
   const field = within(dialog).getByRole('textbox', { name: 'Version' });
   await user.clear(field);
   await user.click(field);
   await user.paste(version);
-  await user.click(within(dialog).getByRole('button', { name: 'Add version' }));
 };
 
+/** The text of the dialog's status line, once the lookup has answered. */
+const looked = async (dialog: HTMLElement, text: string): Promise<void> => {
+  await waitFor(() =>
+    expect(
+      within(dialog)
+        .getAllByRole('status')
+        .map((region) => region.textContent)
+        .join(''),
+    ).toBe(text),
+  );
+};
+
+const addButton = (dialog: HTMLElement): HTMLElement =>
+  within(dialog).getByRole('button', { name: 'Add version' });
+
 /**
- * Go goes on; a version go.dev does not list is refused, one it lists is saved, and one it could
- * not be asked about is saved unchecked.
+ * Go goes on; a version go.dev does not list is refused at the field before anything is saved, one
+ * it lists is checked and then saved, and one it could not be asked about is saved unchecked.
  */
 const turnOnAndAdd = async (user: User, server: ToolchainsServer): Promise<HTMLElement> => {
   const go = await card('Go');
@@ -36,31 +50,30 @@ const turnOnAndAdd = async (user: User, server: ToolchainsServer): Promise<HTMLE
 
   await user.click(await within(go).findByRole('button', { name: 'Add version' }));
   const dialog = screen.getByRole('dialog', { name: 'Add a Go version' });
-  await addVersion(user, dialog, '1.99.9');
+  await typeVersion(user, dialog, '1.99.9');
   expect((await within(dialog).findByRole('alert')).textContent).toBe(
     'Go 1.99.9 isn’t on go.dev. Check the number on the releases page, then try again.',
   );
-  expect(within(dialog).getByRole('button', { name: 'Add version' }).hasAttribute('disabled')).toBe(
-    true,
-  );
+  expect(addButton(dialog).hasAttribute('disabled')).toBe(true);
+  expect(server.requests.some(({ path }) => path === '/toolchains/go/versions')).toBe(false);
 
-  await addVersion(user, dialog, '1.23.3');
+  await typeVersion(user, dialog, '1.23.3');
+  await looked(dialog, 'Go 1.23.3 is on go.dev.');
+  expect(within(dialog).queryByRole('alert')).toBeNull();
+  await user.click(addButton(dialog));
   expect(await within(go).findByRole('row', { name: 'Go 1.23.3' })).toBeDefined();
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(within(go).getByRole('row', { name: 'Go 1.23.3' }).textContent).toContain('Not installed');
 
   await user.click(within(go).getByRole('button', { name: 'Add version' }));
   const unchecked = screen.getByRole('dialog', { name: 'Add a Go version' });
-  await addVersion(user, unchecked, '1.23.4');
-  await waitFor(() =>
-    expect(
-      within(unchecked)
-        .getAllByRole('status')
-        .map((region) => region.textContent)
-        .join(''),
-    ).toBe('Couldn’t reach go.dev to check Go 1.23.4 right now.'),
-  );
-  await user.click(within(unchecked).getByRole('button', { name: 'Done' }));
+  await typeVersion(user, unchecked, '1.23.4');
+  await looked(unchecked, 'Couldn’t reach go.dev to check Go 1.23.4 right now.');
+  expect(unchecked.textContent).toContain('It is saved without the check.');
+  expect(addButton(unchecked).hasAttribute('disabled')).toBe(false);
+  await user.click(addButton(unchecked));
+  expect(await within(go).findByRole('row', { name: 'Go 1.23.4' })).toBeDefined();
+  expect(screen.queryByRole('dialog')).toBeNull();
   expect(within(go).getByRole('row', { name: 'Go 1.23.4' }).textContent).toContain(
     'Not checked yet',
   );
@@ -151,8 +164,9 @@ const readRefusals = async (user: User): Promise<void> => {
 };
 
 // Bug: an owner turns a toolchain on and adds a version, and the screen (a) saves a version the
-// vendor does not list or says nothing about why, (b) closes the dialog on a version saved without
-// the vendor's check as if it were verified, (c) never shows an install the hub finished or failed
+// vendor does not list or says nothing about why, or only says so after saving, (b) offers Add on a
+// version the check refused, or saves one the vendor could not be asked about without having said
+// so first, (c) never shows an install the hub finished or failed
 // after the answer (the push), or shows a failure with no reason, or (d) hides why a version cannot
 // leave the list or lose its files, or shows the hub's log wording instead of the page's words.
 // Tier: Medium (the Settings page's flow, with its refusals and its pushed install states).
