@@ -7,7 +7,8 @@ import type { ServicesErrorCode } from '@shared/validation/ServiceAttachment';
 /*
  * A refusal of the attach and edit dialogs, read off the hub's answer: its message (written to be
  * shown, with the names in it), the fields it names (`databases.1`, `env.password`,
- * `removeDatabases.0`), and, by its stable code (ServiceAttachment.ts servicesErrorCodes), what the
+ * `removeDatabases.0`), the database server's own line (`detail`) and a failed start's last log
+ * lines (`reasons`), and, by its stable code (ServiceAttachment.ts servicesErrorCodes), what the
  * owner can do next and where. A refusal about one field shows at that field; the rest show in the
  * dialog's foot with the next step.
  */
@@ -48,10 +49,12 @@ export const nextSteps: Record<ServicesErrorCode, NextStep> = {
   attachmentInUse: none,
   serviceInUse: none,
   versionInUse: none,
-  provisionFailed: { next: 'The instance and its last log lines are in', link: settings },
-  editFailed: { next: 'The instance and its last log lines are in', link: settings },
-  detachFailed: { next: 'The instance and its last log lines are in', link: settings },
-  sessionCopyFailed: { next: 'The instance and its last log lines are in', link: settings },
+  // these four happen on a running instance: the server's own line is the refusal's detail, and
+  // Settings has nothing more to show
+  provisionFailed: none,
+  editFailed: none,
+  detachFailed: none,
+  sessionCopyFailed: none,
   attachmentBroken: none,
   sessionScopeNeedsSession: none,
   databaseNamesOverlap: none,
@@ -62,6 +65,19 @@ export const nextSteps: Record<ServicesErrorCode, NextStep> = {
   versionNotFound: none,
 };
 
+/** The text as a sentence: a message the hub ends with no full stop gets one before the next step. */
+export const sentence = (text: string): string =>
+  /[.!?…:]$/.test(text.trim()) ? text : `${text}.`;
+
+/**
+ * A refusal's words where a field shows it: the message, then the next step when it has one with
+ * no link (a link belongs in the foot), so a refusal raised at a field never loses what to do.
+ */
+export const atField = (code: ServicesErrorCode | null, message: string): string => {
+  const step = code === null ? none : nextSteps[code];
+  return step.next === null || step.link !== null ? message : `${sentence(message)} ${step.next}`;
+};
+
 export interface ServicesRefusal {
   /** The hub's code; null for a failure that carries none (the network, an older or newer hub). */
   readonly code: ServicesErrorCode | null;
@@ -70,6 +86,13 @@ export interface ServicesRefusal {
   readonly fields: ReadonlyMap<string, string>;
   readonly next: string | null;
   readonly link: RefusalLink | null;
+  /** What the database server said, scrubbed, shown under the message; null when it said nothing. */
+  readonly detail: string | null;
+  /**
+   * A failed start's last lines from the container, shown in the foot. A first attach's instance
+   * is removed when it fails to start, so these lines are the only place the owner sees why.
+   */
+  readonly reasons: ReadonlyArray<string>;
 }
 
 /** The refusal a failed attach, preview or edit answered, or null when nothing failed. */
@@ -80,18 +103,22 @@ export const readRefusal = (error: unknown): ServicesRefusal | null => {
   const body: unknown = typeof error === 'object' && 'body' in error ? error.body : undefined;
   const parsed = v.safeParse(ErrorResponseSchema, body);
   const code = parsed.success ? (parsed.output.code ?? null) : null;
-  const step = code === null ? none : nextSteps[code];
+  const reasons = parsed.success ? (parsed.output.reasons ?? []) : [];
+  // the lines are shown here, so the pointer to where Settings shows them goes
+  const step = code === null || reasons.length > 0 ? none : nextSteps[code];
   return {
     code,
     message: parsed.success ? parsed.output.error : describeFailure(error).message,
     fields: new Map(
       (parsed.success ? (parsed.output.issues ?? []) : []).map((issue) => [
         issue.path,
-        issue.message,
+        atField(code, issue.message),
       ]),
     ),
     next: step.next,
     link: step.link,
+    detail: parsed.success ? (parsed.output.detail ?? null) : null,
+    reasons,
   };
 };
 
@@ -104,6 +131,8 @@ export const previewRefusal = (refusal: {
   message: refusal.message,
   fields: new Map(),
   ...nextSteps[refusal.code],
+  detail: null,
+  reasons: [],
 });
 
 /**

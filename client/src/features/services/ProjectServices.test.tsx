@@ -43,11 +43,12 @@ const openEdit = async (
 const pressed = (button: HTMLElement): boolean => (button as HTMLButtonElement).disabled;
 
 // Bug: Attach sends a name the preview refused (or none), the refusal shows nowhere near the name or
-// is lost on the next try, the foot shows the hub's message without the next step, the password row
-// shows or asks for a value, the attach re-reads the list instead of swapping the answer in, or the
-// new attachment is missing from the Services group. Tier: Medium (the attach flow, through the real
-// HTTP calls).
-test('attach shows the preview, refuses a taken name at its field, shows a failure with its next step, then adds the row', async () => {
+// is lost on the next try, a first attach whose start failed points at Settings (where the removed
+// instance is gone) instead of showing its log lines, a refusal on a running instance hides the
+// server's line or points at Settings, the password row shows or asks for a value, the attach
+// re-reads the list instead of swapping the answer in, or the new attachment is missing from the
+// Services group. Tier: Medium (the attach flow, through the real HTTP calls).
+test('attach shows the preview, refuses a taken name at its field, shows a failed start with its lines and a refusal with its detail, then adds the row', async () => {
   const user = userEvent.setup({ delay: null });
   const server = credentials({ taken: ['taken_shop'] });
   render(<ProjectsHarness transport={server.transport} entry="/projects/7/credentials" />);
@@ -78,19 +79,39 @@ test('attach shows the preview, refuses a taken name at its field, shows a failu
 
   fireEvent.change(within(dialog).getByLabelText('Database 1'), { target: { value: 'shop' } });
   await waitFor(() => expect(pressed(attach)).toBe(false));
+  // a first attach whose instance fails to start: the hub removes the instance, so its last lines
+  // are only in the answer, and a pointer to Settings would lead nowhere
+  server.failNext('POST', '/projects/7/service-attachments', 409, {
+    error: 'Postgres 17 did not start.',
+    code: 'startFailed',
+    reasons: ['FATAL: could not map anonymous shared memory', 'LOG: database system is shut down'],
+  });
+  await user.click(attach);
+  const started = await within(dialog).findByRole('alert');
+  expect(started.textContent).toContain('Postgres 17 did not start.');
+  expect(within(started).getByText(/FATAL: could not map anonymous shared memory/)).toBeDefined();
+  expect(within(dialog).queryByRole('link', { name: 'Settings › Services' })).toBeNull();
+
+  // a refusal on a running instance: the plain cause first, the server's own line under it, and no
+  // pointer to Settings, which has nothing more to show
   server.failNext('POST', '/projects/7/service-attachments', 409, {
     error: 'Postgres refused the user for Storefront, so nothing was kept.',
     code: 'provisionFailed',
+    detail: 'ERROR: permission denied to create role',
     issues: [],
   });
-  await user.click(attach);
+  await user.click(within(dialog).getByRole('button', { name: /^Attach Postgres/ }));
   const refusal = await within(dialog).findByText(/Postgres refused the user for Storefront/);
-  expect(refusal.textContent).toContain('The instance and its last log lines are in');
-  expect(within(dialog).getByRole('link', { name: 'Settings › Services' })).toBeDefined();
+  expect(refusal.textContent).toBe(
+    'Postgres refused the user for Storefront, so nothing was kept.',
+  );
+  expect(within(dialog).getByText('ERROR: permission denied to create role')).toBeDefined();
+  expect(within(dialog).queryByRole('link', { name: 'Settings › Services' })).toBeNull();
 
   await user.click(within(dialog).getByRole('button', { name: /^Attach Postgres/ }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(server.sent('POST', '/projects/7/service-attachments')).toEqual([
+    { service: 'postgres', databases: ['shop'], scope: 'project', env: {} },
     { service: 'postgres', databases: ['shop'], scope: 'project', env: {} },
     { service: 'postgres', databases: ['shop'], scope: 'project', env: {} },
   ]);
