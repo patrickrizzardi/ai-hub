@@ -52,7 +52,8 @@ export const buttonClasses = (
     // screen while its request is on its way
     'transition-colors disabled:cursor-not-allowed disabled:opacity-40 aria-disabled:cursor-not-allowed aria-disabled:opacity-40',
     variants[variant],
-    iconOnly ? sizes[size].icon : sizes[size].text,
+    // a square never gives up width to the row it sits in
+    iconOnly ? cx(sizes[size].icon, 'flex-none') : sizes[size].text,
   );
 
 export const Button = ({
