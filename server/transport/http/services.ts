@@ -7,6 +7,7 @@ import type {
   ServiceSettingsUpdate,
   ServiceSettingsView,
   ServicesView,
+  VersionCheck,
 } from '../../../shared/validation/Services';
 import { queryNumber } from '../../../shared/validation/queryNumber';
 import type {
@@ -18,6 +19,7 @@ import type {
 } from '../../../shared/validation/ServiceAttachment';
 import { serviceAttachments, serviceInstances } from '../../modules/services/services';
 import {
+  checkVersion,
   findServiceSettings,
   findServicesView,
   updateServiceSettings,
@@ -65,6 +67,10 @@ export const registerServiceRoutes = (api: RouteGroup): void => {
 
   api.patch('/services/:service', async (ctx: AuthedContext): Promise<ServiceSettingsUpdate> =>
     updateServiceSettings(serviceParam(ctx), ctx.request.body),
+  );
+
+  api.post('/services/:service/check-version', async (ctx: AuthedContext): Promise<VersionCheck> =>
+    checkVersion(serviceParam(ctx), ctx.request.body),
   );
 
   api.get(

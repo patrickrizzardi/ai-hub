@@ -9,12 +9,14 @@ import {
   isAllowedIdleMinutes,
   ServiceSettingsPatchSchema,
   ServicesPatchSchema,
+  VersionCheckInputSchema,
 } from '../../../shared/validation/Services';
 import type {
   ServiceSettingsPatch,
   ServiceSettingsUpdate,
   ServiceSettingsView,
   ServicesView,
+  VersionCheck,
 } from '../../../shared/validation/Services';
 import type { ServicesErrorCode } from '../../../shared/validation/ServiceAttachment';
 import { publishHubRowUpdated } from '../library/rowUpdated';
@@ -223,6 +225,33 @@ const checkAdded = async (
     verified: state === 'exists',
     registry: where,
   }));
+};
+
+/*
+ * Whether one version is a tag on the service's image registry, looked up as an update adding it
+ * would be (the same tag mapping, cache and deadline), with nothing written. Invalid input throws
+ * ValiError (400); a version that maps to no image tag, a ServicesError invalid.
+ */
+export const checkVersion = async (
+  name: string,
+  input: unknown,
+  registry: Registry = catalog,
+  tags: TagChecker = tagChecker(),
+): Promise<VersionCheck> => {
+  const definition = registry.get(name);
+  const { version } = v.parse(VersionCheckInputSchema, input);
+  const tag = definition.tagOf(version);
+  if (!IMAGE_TAG.test(tag)) {
+    throw new ServicesError(
+      `${definition.label} ${version} does not map to an image tag`,
+      'invalid',
+    );
+  }
+  const state = await tags.check(definition.imageRegistry, tag);
+  return {
+    status: state === 'notFound' ? 'missing' : state,
+    registry: definition.imageRegistry.label,
+  };
 };
 
 // A registry holding the one definition, for reading its stored settings.
