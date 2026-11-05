@@ -18,6 +18,12 @@ interface DialogProps {
   /** A line under the action row, such as the reason the server refused what the buttons did. */
   readonly notice?: ReactNode;
   /**
+   * A result line under the notice (saved, a lookup's answer, a wait's progress). The foot always
+   * holds one polite live region for it, empty until a line arrives, so a screen reader reads each
+   * new line: a region inserted with its text already in it is often not read at all.
+   */
+  readonly status?: ReactNode;
+  /**
    * `large` is a reading surface: a tall window of up to 1040px that fills the screen at phone
    * width. Its children lay themselves out and scroll themselves, edge to edge under the header.
    */
@@ -31,7 +37,8 @@ interface DialogProps {
   readonly busy?: boolean;
   /**
    * A form: it opens with focus on its first field instead of on Close, so typing starts at once.
-   * A confirm leaves this off and opens on its safe default.
+   * That is the first text field or radio group that is shown and enabled, never a select. A
+   * confirm leaves this off and opens on its safe default.
    */
   readonly focusFirstField?: boolean;
   /**
@@ -41,8 +48,28 @@ interface DialogProps {
   readonly focusOn?: (body: HTMLElement) => HTMLElement | null;
 }
 
-// the controls a form's first field can be
-const FIELD = 'input:not([type=hidden]):not([readonly]), textarea, select, [role=combobox]';
+// The controls a form can open on, in the order they appear: a field typed into, or the chosen
+// option of a radio group (the arrow keys move it, a letter does not). A select is never one: a
+// Radix select picks the option a typed letter starts, so a name typed into a dialog that opened on
+// its Project select would move the secret to another project.
+const FIELD = [
+  `input${['[type=hidden]', '[type=checkbox]', '[type=radio]', '[type=button]', '[type=submit]', '[type=reset]', '[type=file]', '[readonly]', '[disabled]'].map((skip) => `:not(${skip})`).join('')}`,
+  'textarea:not([readonly]):not([disabled])',
+  '[role=radio][tabindex="0"]:not([disabled])',
+].join(', ');
+
+/** The first field in `root` that is shown and takes focus, focused; null when none does. */
+const focusFirst = (root: HTMLElement): HTMLElement | null => {
+  for (const field of root.querySelectorAll<HTMLElement>(FIELD)) {
+    if (field.closest('[hidden], [inert], [aria-hidden="true"]') === null) {
+      field.focus();
+      if (document.activeElement === field) {
+        return field;
+      }
+    }
+  }
+  return null;
+};
 
 /**
  * Where a dialog returns focus when what opened it is gone, or never held focus: a parent that
@@ -76,6 +103,7 @@ export const Dialog = ({
   children,
   footer,
   notice,
+  status,
   size = 'default',
   actions,
   busy = false,
@@ -110,12 +138,18 @@ export const Dialog = ({
             opener.current =
               active instanceof HTMLElement && active !== document.body ? active : null;
             const root = body.current;
-            const asked = root === null || focusOn === undefined ? null : focusOn(root);
-            const field =
-              asked ?? (focusFirstField ? root?.querySelector<HTMLElement>(FIELD) : null);
-            if (field !== null && field !== undefined) {
+            if (root === null) {
+              return;
+            }
+            const asked = focusOn?.(root) ?? null;
+            asked?.focus();
+            let field = asked !== null && document.activeElement === asked ? asked : null;
+            if (field === null && focusFirstField) {
+              field = focusFirst(root);
+            }
+            // only a field that took focus keeps Radix from focusing the dialog itself
+            if (field !== null) {
               event.preventDefault();
-              field.focus();
               field.scrollIntoView({ block: 'nearest' });
             }
           }}
@@ -169,11 +203,15 @@ export const Dialog = ({
             {children}
           </div>
           {footer === undefined ? null : (
-            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line px-[18px] py-3">
+            // on a phone every button in the action row is a 44px touch target, whatever wraps it
+            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line px-[18px] py-3 max-sm:[&_button]:min-h-11 max-sm:[&_button]:text-ui">
               {footer}
             </div>
           )}
           {notice === undefined ? null : <div className="px-[18px] pb-3.5">{notice}</div>}
+          <div role="status" className="px-[18px] pb-3.5 empty:p-0">
+            {status}
+          </div>
         </RadixDialog.Content>
       </RadixDialog.Portal>
     </RadixDialog.Root>
