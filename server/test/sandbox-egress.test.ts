@@ -125,6 +125,8 @@ describe("the agent sandbox's network", () => {
         `get hub-by-address http://${ip}:${hubPort}/api/v1/health`,
         "get postgres-direct --noproxy '*' http://postgres:5432/",
         'tunnel postgres http://postgres:5432/',
+        "get dragonfly-direct --noproxy '*' http://dragonfly:6379/",
+        'tunnel dragonfly http://dragonfly:6379/',
         "get private-direct --noproxy '*' http://10.1.2.3/",
         'tunnel private https://10.1.2.3/',
         'get metadata http://169.254.169.254/latest/meta-data/',
@@ -143,6 +145,9 @@ describe("the agent sandbox's network", () => {
       'postgres-direct=000 6',
       // 56: the CONNECT was answered 403
       'postgres=403 56',
+      // the same two probes for the cache: no DNS inside, and the CONNECT answered 403
+      'dragonfly-direct=000 6',
+      'dragonfly=403 56',
       'private-direct=000 7',
       'private=403 56',
       'metadata=403 0',

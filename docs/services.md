@@ -129,9 +129,9 @@ for anyone else waiting on it, arming the idle timer when it finishes with no le
 saw that turn, so nothing of it is lost: its first message and anything sent while it waited are
 handed back as undelivered, so an interrupt starts the next turn with them, in order, and with no
 note that a step was cut short. A variable whose name is reserved now (a name a later reserved list took) is left out
-of the launch and logged, as a typed secret's is. A hub-run CLI with no project (the
-relevance picker, the token check and meter) and an acceptance check (no network, a fixed
-environment) get no services.
+of the launch and logged, as a typed secret's is. A hub-run CLI with no project gets no
+services: the token check (confined, with the egress proxy only) and the relevance picker and token
+meter (no tools, outside the sandbox).
 
 A running session holds a lease on its project's services, and a terminal, once one is built, will
 hold one until it closes. A lease that misses its heartbeats expires. When the last lease on an instance ends, an idle
@@ -316,8 +316,10 @@ connection, so a changed container address is harmless.
 - The proxy variables are reserved names a project secret cannot set, and the relay sets them over
   anything in the agent's environment. The relay starts outside the project directory with Bun's
   `.env` and `bunfig.toml` loading off, so a repository's own files cannot reach its environment.
-- No sandbox mode shares the hub's network: `network` is `'none'` or an egress network (`mode:
-'egress'`), each in a network namespace of its own.
+- No sandbox shares the hub's network: every agent launch gets an egress network in a network
+  namespace of its own (`bwrap.ts` passes `--unshare-all` and no `--share-net`; `confinedSpawn`
+  is the only launcher). The relevance picker and the token meter run outside the sandbox, with no
+  tools.
 - The agent can still send a project secret to any public host over HTTPS. Closing that takes a
   domain allow-list in the proxy, which is one function.
 
