@@ -13,6 +13,11 @@ interface CatalogText {
   readonly otherImage: string;
   /** Where the official repository lists its tags. */
   readonly tagsUrl: string;
+  /**
+   * The registry the image is on, as the field's hint names it before any lookup has answered (a
+   * lookup's answer names it itself).
+   */
+  readonly registry: string;
   /** What it is beyond its image, before how it keeps projects apart. */
   readonly speaks?: string;
 }
@@ -22,16 +27,19 @@ const texts: Partial<Record<string, CatalogText>> = {
     examples: ['18', '17.6', '17-bookworm'],
     otherImage: 'bitnami/postgresql',
     tagsUrl: 'https://hub.docker.com/_/postgres/tags',
+    registry: 'Docker Hub',
   },
   mysql: {
     examples: ['9.7', '8.4', '8.0.40'],
     otherImage: 'bitnami/mysql',
     tagsUrl: 'https://hub.docker.com/_/mysql/tags',
+    registry: 'Docker Hub',
   },
   dragonfly: {
     examples: ['1.38.0', '1.34.1'],
     otherImage: 'redis',
     tagsUrl: 'https://github.com/dragonflydb/dragonfly/releases',
+    registry: 'GitHub Container Registry',
     speaks: 'speaks the Redis protocol',
   },
 };
@@ -45,6 +53,7 @@ export const catalogText = (setting: ServiceSettingsView): CatalogText =>
     examples: setting.allowedVersions.fallback,
     otherImage: 'another/image',
     tagsUrl: `https://hub.docker.com/r/${setting.repository}/tags`,
+    registry: 'Docker Hub',
   };
 
 /** How the service keeps projects apart, as the card's switch line ends. */

@@ -5,8 +5,9 @@ import type { AttachmentView } from '@shared/validation/ServiceAttachment';
 import type {
   ServiceInstanceView,
   ServiceSettingsPatch,
-  ServiceSettingsView,
+  ServiceSettingsUpdate,
   ServicesView,
+  VersionCheck,
 } from '@shared/validation/Services';
 
 import type { ApiError } from '../../library/api/http';
@@ -73,7 +74,7 @@ export interface ServicePatchInput {
  * naming the projects.
  */
 export const useUpdateService = (): UseMutationResult<
-  ServiceSettingsView,
+  ServiceSettingsUpdate,
   ApiError,
   ServicePatchInput
 > => {
@@ -81,10 +82,32 @@ export const useUpdateService = (): UseMutationResult<
   const client = useQueryClient();
   return useMutation({
     mutationFn: async ({ service, patch }) =>
-      request<ServiceSettingsView>('PATCH', `/services/${service}`, patch),
-    onSuccess: (setting) => {
+      request<ServiceSettingsUpdate>('PATCH', `/services/${service}`, patch),
+    // the cache holds the settings as the GET and the push carry them, without the lookups
+    onSuccess: ({ checked: _checked, ...setting }) => {
       swapServiceSettings(client, setting);
     },
+  });
+};
+
+/**
+ * Whether `version` is a tag on the service's image registry (POST /services/:service/check-version,
+ * which changes nothing); null asks nothing. Each version is its own query, so an answer for a tag
+ * the owner has typed past lands under that tag and never shows for the one in the field.
+ */
+export const useVersionCheck = (
+  service: string,
+  version: string | null,
+): UseQueryResult<VersionCheck, ApiError> => {
+  const request = useRequest();
+  return useQuery({
+    queryKey: [...serviceKeys.all, 'versionCheck', service, version],
+    queryFn: async () =>
+      request<VersionCheck>('POST', `/services/${service}/check-version`, { version }),
+    enabled: version !== null,
+    // the hub keeps a found tag 10 minutes and a missing one 1; asking again sooner learns nothing
+    staleTime: 60_000,
+    retry: false,
   });
 };
 

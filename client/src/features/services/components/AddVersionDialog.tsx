@@ -1,7 +1,7 @@
 import type { ReactElement, ReactNode } from 'react';
 import { useId, useState } from 'react';
 
-import type { ServiceSettingsView } from '@shared/validation/Services';
+import type { ServiceSettingsView, VersionCheck } from '@shared/validation/Services';
 
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -9,10 +9,12 @@ import { Dialog } from '@/components/ui/Dialog';
 import { Icon } from '@/components/ui/Icon';
 import { TextInput } from '@/components/ui/TextInput';
 import { cx } from '@/lib/cx';
+import { useDebounced } from '@/lib/useDebounced';
 
+import type { ApiError } from '../../library/api/http';
 import { refusalText } from '../../settings/logic/settingsText';
-import { useUpdateService } from '../api/queries';
-import { catalogText } from '../logic/catalogText';
+import { useUpdateService, useVersionCheck } from '../api/queries';
+import { catalogText, imageName } from '../logic/catalogText';
 import { tagProblem, withVersion } from '../logic/versions';
 
 const mono = 'font-mono';
@@ -53,10 +55,103 @@ const mentionList = (tags: ReadonlyArray<string>): ReactNode =>
     );
   });
 
+// how long the field must hold still before the tag is looked up
+const CHECK_DELAY_MS = 400;
+
+/** What the lookup of the typed tag says now: still asking, or the registry's answer. */
+type CheckLine = { readonly state: 'checking' } | VersionCheck;
+
+/**
+ * The line under the field once a tag passes the field's own checks: the lookup on the image's
+ * registry, which the Add button's update makes again. A tag the registry lacks is refused there,
+ * so it is an error here; one it could not be asked about is saved unconfirmed.
+ */
+const CheckStatus = ({
+  line,
+  image,
+  id,
+}: {
+  readonly line: CheckLine;
+  readonly image: string;
+  readonly id: string;
+}): ReactElement => {
+  if ('state' in line) {
+    return (
+      <span id={id} className="text-small leading-[1.4] text-dim">
+        Checking <span className={mono}>{image}</span>…
+      </span>
+    );
+  }
+  if (line.status === 'missing') {
+    return (
+      <span id={id} role="alert" className="text-small leading-[1.4] text-crit">
+        <span className={mono}>{image}</span> isn’t on {line.registry}. Check the tag on the image’s
+        page, then try again.
+      </span>
+    );
+  }
+  return (
+    <span
+      id={id}
+      role="status"
+      className="flex items-start gap-1.5 text-small leading-[1.4] text-dim"
+    >
+      {line.status === 'exists' ? (
+        <>
+          <Icon name="check" size={12} strokeWidth={2.6} className="mt-0.5 text-ok" />
+          <span>
+            <span className={mono}>{image}</span> is on {line.registry}. It is pulled the first time
+            an instance needs it.
+          </span>
+        </>
+      ) : (
+        'Could not check right now. It is pulled the first time an instance needs it.'
+      )}
+    </span>
+  );
+};
+
+/**
+ * The lookup's line for the typed tag: none while the field refuses it (nothing it refuses leaves
+ * the browser) or the update failed, `checking` until the field holds still and the hub answers.
+ */
+const useCheckLine = (
+  setting: ServiceSettingsView,
+  tag: string | null,
+  registry: string,
+): CheckLine | null => {
+  const asked = useDebounced(tag, CHECK_DELAY_MS);
+  const check = useVersionCheck(setting.service, asked);
+  if (tag === null) {
+    return null;
+  }
+  if (asked !== tag || check.isPending) {
+    return { state: 'checking' };
+  }
+  // a lookup that failed on its way is no answer about the tag: Add stays open
+  return check.data ?? { status: 'unverified', registry };
+};
+
+/**
+ * The field's error: the hub's refusal of the update (a tag its registry lacks among them), else the
+ * field's own once there is something to judge (a tag typed, or Add pressed on an empty field).
+ */
+const fieldError = (
+  refused: ApiError | null,
+  problem: string | null,
+  judged: boolean,
+): string | null => {
+  if (refused !== null) {
+    return refusalText(refused);
+  }
+  return judged ? problem : null;
+};
+
 /**
  * Adds one tag of the service's official image to its allowed versions. The tag is checked here
- * first (no other image, no repeat), then sent as the whole new list, newest first, so a newer
- * major becomes the default new attachments get; the hub's refusal shows at the field.
+ * first (no other image, no repeat), then looked up on the image's registry once the field holds
+ * still, then sent as the whole new list, newest first, so a newer major becomes the default new
+ * attachments get; the hub's refusal shows at the field.
  */
 export const AddVersionDialog = ({
   setting,
@@ -71,6 +166,7 @@ export const AddVersionDialog = ({
   const fieldId = useId();
   const errorId = useId();
   const hintId = useId();
+  const checkId = useId();
   const list = setting.allowedVersions.value;
   const text = catalogText(setting);
   const example = list[0] ?? text.examples[0] ?? '';
@@ -78,12 +174,15 @@ export const AddVersionDialog = ({
   const tag = typed.trim();
   const next = problem === null ? withVersion(list, tag) : list;
   const becomesDefault = problem === null && next[0] === tag && list.length > 0;
-  let shownError: string | null = null;
-  if (update.isError) {
-    shownError = refusalText(update.error);
-  } else if (tried || (problem !== null && tag !== '')) {
-    shownError = problem;
-  }
+  const checked = useCheckLine(setting, problem === null ? tag : null, text.registry);
+  const line = update.isError ? null : checked;
+  const missing = line !== null && 'status' in line && line.status === 'missing';
+  const shownError = fieldError(update.error, problem, tried || tag !== '');
+  const described = [
+    shownError === null ? null : errorId,
+    line === null ? null : checkId,
+    hintId,
+  ].filter((part) => part !== null);
   const add = (): void => {
     setTried(true);
     if (problem === null && !update.isPending) {
@@ -104,13 +203,14 @@ export const AddVersionDialog = ({
       title={`Add a ${setting.label} version`}
       description="Projects can attach any version on this list."
       busy={update.isPending}
+      focusFirstField
       footer={
         <>
           <Button variant="ghost" disabled={update.isPending} onClick={onClose}>
             Cancel
           </Button>
           <Button
-            disabled={shownError !== null || tag === ''}
+            disabled={shownError !== null || tag === '' || missing}
             aria-disabled={update.isPending}
             onClick={add}
           >
@@ -137,8 +237,8 @@ export const AddVersionDialog = ({
           value={typed}
           spellCheck={false}
           autoComplete="off"
-          aria-invalid={shownError !== null}
-          aria-describedby={shownError === null ? hintId : `${errorId} ${hintId}`}
+          aria-invalid={shownError !== null || missing}
+          aria-describedby={described.join(' ')}
           className={cx(mono, 'text-ui leading-[1.65] aria-invalid:ring-crit!')}
           onChange={(event) => {
             update.reset();
@@ -156,11 +256,13 @@ export const AddVersionDialog = ({
             {shownError}
           </span>
         )}
+        {line === null ? null : (
+          <CheckStatus line={line} image={`${imageName(setting)}:${tag}`} id={checkId} />
+        )}
         <span id={hintId} className="text-small leading-[1.4] text-dim">
-          A tag of the official <span className={mono}>{setting.repository}</span> image:{' '}
-          {mentionList(text.examples)}. Another image or registry, such as{' '}
-          <span className={mono}>{text.otherImage}</span>, is refused. It is pulled the first time
-          an instance needs it.
+          A tag of the official <span className={mono}>{setting.repository}</span> image on{' '}
+          {text.registry}: {mentionList(text.examples)}. Another image or registry, such as{' '}
+          <span className={mono}>{text.otherImage}</span>, is refused.
         </span>
       </div>
       <div className="grid content-start gap-[7px]">
