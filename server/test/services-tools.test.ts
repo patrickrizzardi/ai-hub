@@ -495,14 +495,24 @@ describe('starting', () => {
     const door = await instances();
     await door.stop(made.instance.id).done;
     const patient = await caller(owner, agent, project);
+    // A Stop that fired before the call: no start may begin. A start that did would be queued on
+    // the instance's lock and reach the daemon, where it is held; a stop of the instance, queued
+    // behind it, would wait for it, so the daemon's record and the stop race, and the stop must win.
     const fired = new AbortController();
     fired.abort(new Error('Stopped'));
-    fake.calls.length = 0;
-    const before = await patient.call('mcp__hub__services_start', {}, fired.signal);
-    expect(before.error).toBe(true);
-    expect(fake.calls.filter((call) => call.startsWith('POST'))).toEqual([]);
-    expect((await door.find(made.instance.id)).state).toBe('stopped');
-
+    const early = holdStart(/postgres/);
+    try {
+      const before = await patient.call('mcp__hub__services_start', {}, fired.signal);
+      expect(before.error).toBe(true);
+      await Bun.sleep(0);
+      const first = await Promise.race([
+        door.stop(made.instance.id).done.then(() => 'nothing began'),
+        early.reached.then(() => 'a start began'),
+      ]);
+      expect(first).toBe('nothing began');
+    } finally {
+      early.release();
+    }
     const held = holdStart(/postgres/);
     const stop = new AbortController();
     try {
