@@ -6,6 +6,7 @@ import { MemoryRouter, Route, Routes } from 'react-router';
 
 import { TooltipProvider } from '@/components/ui/Tooltip';
 import type { TaskView } from '@shared/validation/Board';
+import type { AttachmentView } from '@shared/validation/ServiceAttachment';
 
 import type { SocketLike, Transport } from '../library/api/http';
 import { TransportProvider } from '../library/api/http';
@@ -58,6 +59,10 @@ export interface ProjectsServer {
    * reaches the client only on `release`. `answered` resolves with the body it will carry.
    */
   readonly holdNext: (method: string, path: string) => HeldAnswer;
+  /** The next `method path` request is answered with this status and JSON body instead. */
+  readonly failNext: (method: string, path: string, status: number, body: unknown) => void;
+  /** The service attachments as the hub holds them now. */
+  readonly attachments: () => ReadonlyArray<AttachmentView>;
   /** The next `method path` request fails as a dropped connection does: fetch rejects, the hub never sees it. */
   readonly dropNext: (method: string, path: string) => void;
 }
@@ -249,6 +254,8 @@ export const fakeProjectsServer = (seed: ProjectsSeed = {}): ProjectsServer => {
       holds.push({ method, path, answered, gate });
       return { answered: reached, release };
     },
+    failNext: secrets.failNext,
+    attachments: secrets.attachments,
     dropNext: (method, path) => {
       drops.push({ method, path });
     },

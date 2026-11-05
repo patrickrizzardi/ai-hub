@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { mkdirSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { Writable } from 'node:stream';
 import type { SpawnOptions, SpawnedProcess } from '@anthropic-ai/claude-agent-sdk';
@@ -8,17 +8,20 @@ import { baseEnv, configEnv, run } from '../git/git';
 import type { GitResult } from '../git/git';
 import { HARDENED } from '../git/repoGitRun';
 import { isScratchPath, isWorkspacePath } from '../projects/workspace';
+import { dropScratch, newScratch, sandboxArgs, systemArgs } from '../sandbox/bwrap';
+import { checkServiceRoutes, openEgress } from '../sandbox/egress';
+import type { Egress, ServiceRoute } from '../sandbox/egress';
 import { isRepoPath, isWorktreePath } from '../worktrees/paths';
 import { NO_REDACTION } from '../secrets/redact';
 import type { Redactor } from '../secrets/redact';
 
-// cspell:words bwrap userns
+// cspell:words bwrap
 
 /*
  * Runs the whole agent process (the Claude Code CLI the SDK spawns, every tool it runs in-process
- * and every shell command it starts) inside bubblewrap, so what the agent can reach is decided by
- * the kernel's mount and PID namespaces, not by tool settings. Handed to the SDK as its
- * spawnClaudeCodeProcess hook (execute.ts).
+ * and every shell command it starts) inside bubblewrap, with the recipe in sandbox/bwrap.ts, so what
+ * the agent can reach is decided by the kernel's mount, PID and network namespaces, not by tool
+ * settings. Handed to the SDK as its spawnClaudeCodeProcess hook (execute.ts).
  *
  * Inside, the agent sees:
  *  - its project's shared folder, at the same path as outside, and nothing else under the
@@ -43,7 +46,12 @@ import type { Redactor } from '../secrets/redact';
  *    and its environment included;
  *  - nothing else, and the sandbox's own root is read-only, so a write outside the project, HOME
  *    and /tmp fails.
- * The network is shared, as it is without the wrapper. The OS user stays the same (bun).
+ * The network is the sandbox's own, with only a loopback, and the one way out is the launch's
+ * egress (sandbox/egress.ts, proven by server/test/sandbox-egress.test.ts): HTTP and HTTPS to
+ * public hosts through the proxy the relay names in HTTPS_PROXY and the rest, and each service the
+ * caller allows on its own 127.0.0.1 port. The hub's HTTP API, the compose services, the host and
+ * every private address are out of reach, and a tool that ignores the proxy variables has no
+ * network at all (there is no DNS inside). The OS user stays the same (bun).
  *
  * The Claude account's OAuth token is handed to this hook by the caller (execute.ts reads it from
  * the secrets store for the turn's account) and reaches the CLI on file descriptor 3
@@ -53,12 +61,13 @@ import type { Redactor } from '../secrets/redact';
  * arrives in the environment anyway is dropped.
  *
  * The environment the SDK hands over (the `env` option, which replaces the hub's own) passes
- * through bwrap unchanged: bwrap is not told to clear it, and nothing here adds to it but the
- * descriptor's variable. That is how a project's secrets reach the agent, its shell commands
- * included (execute.ts; proven by server/test/agent-env.test.ts).
+ * through bwrap and the relay unchanged: bwrap is not told to clear it, and nothing adds to it but
+ * the descriptor's variable here and the proxy variables in the relay, which override any given
+ * ones. That is how a project's secrets reach the agent, its shell commands included (execute.ts;
+ * proven by server/test/agent-env.test.ts).
  *
  * HOME and /tmp are two directories of a per-launch scratch directory under the hub's temp dir,
- * removed when the process exits. HOME keeps its path inside: the SDK's transcript mirror matches
+ * removed when the process exits; the egress sockets are a third (net), closed and removed with it. HOME keeps its path inside: the SDK's transcript mirror matches
  * the CLI's transcript paths against the hub's own `$HOME/.claude`, so a different path inside
  * would silently drop every mirrored entry. On a resume the SDK points CLAUDE_CONFIG_DIR at a
  * directory it wrote the stored transcript to (with copies of the hub's ~/.claude.json and
@@ -80,101 +89,6 @@ const STDERR_TAIL = 4096;
 
 const RESUME_DIR_PREFIX = join(tmpdir(), 'claude-resume-');
 
-interface Sandbox {
-  // the project directory (or worktree), the only writable path besides HOME and /tmp unless readOnly
-  cwd: string;
-  // true mounts the project directory read-only
-  readOnly: boolean;
-  // the CLI binary the SDK asked for
-  command: string;
-  // HOME as the CLI sees it
-  home: string;
-  // this launch's scratch directory, holding the home and tmp directories bound in
-  scratch: string;
-  // further paths bound in at their own path, after HOME and before the project: the SDK's resume
-  // directory, the CLI binary, a worktree's repository
-  binds: ReadonlyArray<{ path: string; readOnly: boolean }>;
-}
-
-// The namespaces and system folders every sandbox here starts with: no network unless `network`.
-const systemArgs = (network: boolean): Array<string> => [
-  '--unshare-all',
-  ...(network ? ['--share-net'] : []),
-  // a user namespace of its own, and none creatable inside it, so mounts cannot be redone
-  '--unshare-user',
-  '--disable-userns',
-  '--die-with-parent',
-  '--new-session',
-  '--cap-drop',
-  'ALL',
-  '--ro-bind',
-  '/usr',
-  '/usr',
-  '--symlink',
-  'usr/bin',
-  '/bin',
-  '--symlink',
-  'usr/sbin',
-  '/sbin',
-  '--symlink',
-  'usr/lib',
-  '/lib',
-  '--symlink',
-  'usr/lib64',
-  '/lib64',
-  '--ro-bind',
-  '/etc',
-  '/etc',
-  '--proc',
-  '/proc',
-  '--dev',
-  '/dev',
-];
-
-const sandboxArgs = ({ cwd, readOnly, command, home, scratch, binds }: Sandbox): Array<string> => [
-  ...systemArgs(true),
-  '--bind',
-  join(scratch, 'tmp'),
-  '/tmp',
-  '--bind',
-  join(scratch, 'home'),
-  home,
-  ...binds.flatMap(({ path, readOnly: bindReadOnly }) => [
-    bindReadOnly ? '--ro-bind' : '--bind',
-    path,
-    path,
-  ]),
-  readOnly ? '--ro-bind' : '--bind',
-  cwd,
-  cwd,
-  // the sandbox's own root (where the mount points above live) read-only, so a write anywhere
-  // else fails instead of landing in a throwaway directory the agent then believes was written
-  '--remount-ro',
-  '/',
-  '--chdir',
-  cwd,
-  '--',
-  command,
-];
-
-// A fresh scratch directory with the home and tmp directories a sandbox binds in. The caller
-// removes it (dropScratch) when the process has exited.
-const newScratch = (prefix: string): string => {
-  const scratch = mkdtempSync(join(tmpdir(), prefix));
-  mkdirSync(join(scratch, 'home'));
-  mkdirSync(join(scratch, 'tmp'));
-  return scratch;
-};
-
-// Removes a scratch directory; never throws, since it runs where a process has just exited.
-const dropScratch = (scratch: string): void => {
-  try {
-    rmSync(scratch, { recursive: true, force: true });
-  } catch (error) {
-    console.error(`Removing agent scratch ${scratch} failed`, error);
-  }
-};
-
 const TOKEN_ENV = 'CLAUDE_CODE_OAUTH_TOKEN';
 const TOKEN_FD_ENV = 'CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR';
 const TOKEN_FD = 3;
@@ -195,6 +109,18 @@ const tailOf = (stream: NodeJS.ReadableStream, redactor: Redactor): (() => strin
   return () => (tail + scrub.flush()).slice(-STDERR_TAIL);
 };
 
+// The launch's egress sockets in <scratch>/net; the scratch is removed if they cannot be opened.
+const egressIn = (scratch: string, services: ReadonlyArray<ServiceRoute>): Egress => {
+  try {
+    const dir = join(scratch, 'net');
+    mkdirSync(dir);
+    return openEgress(dir, services);
+  } catch (error) {
+    dropScratch(scratch);
+    throw error;
+  }
+};
+
 /*
  * The spawn hook for one launch. cwd is the launch's project directory (resolveLaunchProject in
  * modules/projects/launch.ts), mounted read-only, or a no-project session's scratch folder; it must be
@@ -203,7 +129,8 @@ const tailOf = (stream: NodeJS.ReadableStream, redactor: Redactor): (() => strin
  * readOnly mounts it read-only. token is
  * the Claude account's OAuth token, written to descriptor 3. redactor scrubs the user's secret
  * values from the process's stderr before any of it is kept for the log (secrets/redact.ts); none
- * scrubs nothing.
+ * scrubs nothing. services are the ones the agent may reach for this launch, each on its own
+ * sandbox port (none when left out).
  */
 export interface Confinement {
   readOnly: boolean;
@@ -212,6 +139,7 @@ export interface Confinement {
   // the repository a worktree cwd (required) or a shared-folder cwd (when it is the hub's checkout)
   // is checked out of (worktrees/paths.ts repoPath); refused beside a scratch folder
   gitDir?: string;
+  services?: ReadonlyArray<ServiceRoute>;
 }
 
 // Refuses a launch whose folder is not a place an agent may run, as the header says.
@@ -241,7 +169,7 @@ const checkPlace = (cwd: string, readOnly: boolean, gitDir: string | undefined):
 export const confinedSpawn =
   (
     cwd: string,
-    { readOnly, token, redactor = NO_REDACTION, gitDir }: Confinement,
+    { readOnly, token, redactor = NO_REDACTION, gitDir, services = [] }: Confinement,
   ): ((options: SpawnOptions) => SpawnedProcess) =>
   ({ command, args, env, signal }) => {
     checkPlace(cwd, readOnly, gitDir);
@@ -256,12 +184,15 @@ export const confinedSpawn =
     if (configDir !== undefined && !configDir.startsWith(RESUME_DIR_PREFIX)) {
       throw new Error('CLAUDE_CONFIG_DIR is not the SDK resume directory');
     }
+    checkServiceRoutes(services);
 
     // the token goes on descriptor 3, never in the environment (see the top of this file)
     const { [TOKEN_ENV]: _dropped, ...rest } = env;
     const childEnv = { ...rest, [TOKEN_FD_ENV]: String(TOKEN_FD) };
 
     const scratch = newScratch('agent-');
+    // the egress sockets, served in the hub's own network namespace and bound into the sandbox
+    const egress = egressIn(scratch, services);
     const binds = [
       ...(configDir === undefined ? [] : [{ path: configDir, readOnly: false }]),
       { path: command, readOnly: true },
@@ -270,7 +201,10 @@ export const confinedSpawn =
     ];
     const child = spawn(
       'bwrap',
-      [...sandboxArgs({ cwd, readOnly, command, home, scratch, binds }), ...args],
+      [
+        ...sandboxArgs({ cwd, readOnly, network: egress.network, command, home, scratch, binds }),
+        ...args,
+      ],
       {
         cwd,
         env: childEnv,
@@ -288,6 +222,7 @@ export const confinedSpawn =
     const stderr = tailOf(child.stderr, redactor);
     // runs in an event handler, where a throw would take the hub down
     const cleanup = (): void => {
+      egress.close();
       dropScratch(scratch);
     };
     child.once('error', cleanup);
@@ -329,7 +264,7 @@ export const confinedGit = async ({
   try {
     const prefix = [
       'bwrap',
-      ...systemArgs(false),
+      ...systemArgs(),
       '--bind',
       join(scratch, 'tmp'),
       '/tmp',

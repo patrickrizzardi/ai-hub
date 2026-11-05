@@ -6,11 +6,13 @@ import { BoardError } from '../modules/board/errors';
 import { LibraryError } from '../modules/library/errors';
 import { GitError } from '../modules/git/errors';
 import { SecretsError } from '../modules/secrets/errors';
+import { ServicesError } from '../modules/services/errors';
+import { ServiceStartError } from '../modules/services/startError';
 
 /*
  * What a failed request answers with, registered through the library's onError (app.ts). A handler
  * just throws; this decides the status and the body. Only messages written to be shown (ValiError
- * issues, LibraryError, BoardError, GitError, SecretsError) reach the client: anything else is logged by onError and
+ * issues, LibraryError, BoardError, GitError, SecretsError, ServicesError) reach the client: anything else is logged by onError and
  * answered with a fixed text, so a stack trace, a SQL error or a file path never leaves the server.
  */
 
@@ -46,6 +48,15 @@ const gitStatus: Record<GitError['kind'], InternalHttpStatusCode> = {
   repoRefused: httpStatusCode.conflict,
   worktreeFailed: httpStatusCode.conflict,
   remoteFailed: httpStatusCode.conflict,
+};
+
+// A service start that failed is a conflict with the instance's state, its log lines the reasons;
+// the daemon refusing or not answering (DaemonError) and a state the instance cannot leave that way
+// (InvalidTransition) are too, both ServicesErrors: the library has no 503.
+const servicesStatus: Record<ServicesError['kind'], InternalHttpStatusCode> = {
+  notFound: httpStatusCode.notFound,
+  invalid: httpStatusCode.badRequest,
+  conflict: httpStatusCode.conflict,
 };
 
 export const toErrorResponse = (error: unknown): ErrorResponse => {
@@ -86,6 +97,21 @@ export const toErrorResponse = (error: unknown): ErrorResponse => {
       },
     };
   }
+  if (error instanceof ServicesError) {
+    return {
+      status: servicesStatus[error.kind],
+      body: {
+        error: error.message,
+        ...(error.code === undefined ? {} : { code: error.code }),
+        ...(error.issues.length === 0 ? {} : { issues: [...error.issues] }),
+        ...(error.detail === null ? {} : { detail: error.detail }),
+        ...(error instanceof ServiceStartError && error.logLines.length > 0
+          ? { reasons: [...error.logLines] }
+          : {}),
+        ...(error instanceof ServiceStartError ? { instanceKept: error.instanceKept } : {}),
+      },
+    };
+  }
   return { status: httpStatusCode.internalServerError, body: { error: 'Something went wrong' } };
 };
 
@@ -95,4 +121,5 @@ export const isExpectedError = (error: unknown): boolean =>
   error instanceof LibraryError ||
   error instanceof BoardError ||
   error instanceof GitError ||
-  error instanceof SecretsError;
+  error instanceof SecretsError ||
+  error instanceof ServicesError;

@@ -27,7 +27,8 @@ import type { WsSocket } from './register';
  * never misses the start of what it dispatched, down to any depth. The one answer to a
  * send, `sent`, is a reply to the sending connection and is not published to the channel. Apart from
  * sessions, every connection follows its user's own channel from the moment it opens, for the
- * "row updated" messages (library/rowUpdated.ts).
+ * "row updated" messages (library/rowUpdated.ts), and the hub's channel, for those of rows that are
+ * the whole hub's (the services').
  *
  * Sends are handled one at a time per connection, in the order they arrived (inSendOrder): a send
  * starts only once the connection's previous send has been accepted, that is once its `sent` or
@@ -51,6 +52,10 @@ const channel = (sessionId: string): string => `session:${sessionId}`;
 // after a response (rowUpdated), whatever session the connection follows. The user id is the
 // upgrade's own (register.ts), so a connection can only ever join its own user's channel.
 export const userChannel = (userId: number): string => `user:${userId}`;
+
+// Every connection joins this channel too when it opens: it carries the rowUpdated messages of
+// rows that are the hub's and not one user's (library/rowUpdated.ts publishHubRowUpdated).
+export const HUB_CHANNEL = 'hub';
 
 // a reply to a connection that has closed is dropped by the library
 const reply = (ws: WsSocket, message: ServerMessage): void => {
@@ -214,6 +219,7 @@ export const registerSessionSocket = (app: YinzerFlow, allowedOrigins: Array<str
         // a connection that closed during the upgrade would stay in the channel for good
         if (!isOpen(ws)) return;
         ws.subscribe(userChannel(ws.data.userId));
+        ws.subscribe(HUB_CHANNEL);
         const own = connections.get(ws.data.userId) ?? new Set<WsSocket>();
         connections.set(ws.data.userId, own);
         own.add(ws);

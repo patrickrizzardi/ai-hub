@@ -67,6 +67,7 @@ const BOARD_HELD_TOOLS: ReadonlyArray<AttachedTool> = [
 
 const refusedBy = (tool: AttachedTool): string => {
   if (tool === 'mcp__hub__change_project') return 'moves nothing';
+  if (tool === 'mcp__hub__services_start') return 'starts nothing';
   if (WRITE_TOOLS.includes(tool)) return 'submits nothing';
   return BOARD_WRITE_TOOLS.includes(tool) || GIT_WRITE_TOOLS.includes(tool)
     ? 'changes nothing'

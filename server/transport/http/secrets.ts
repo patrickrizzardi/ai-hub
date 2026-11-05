@@ -19,8 +19,9 @@ import { idParam } from './params';
 
 /*
  * /secrets: the caller's sealed keys and tokens (modules/secrets/store.ts), shapes in
- * shared/validation/Secret.ts. No answer ever carries a value: a value goes in on POST, PATCH and
- * import, and only the hub's own consumers read it back. Every write answers with the full view,
+ * shared/validation/Secret.ts. No answer ever carries a secret's value: a value goes in on POST,
+ * PATCH and import, and only the hub's own consumers read it back. The one exception is a plain
+ * project variable (plain configuration, not a secret), whose view carries its value. Every write answers with the full view,
  * for the client to swap in without a refetch; a read by a consumer later (lastUsedAt) arrives as a
  * "row updated" message of kind 'secret'. Claude tokens are written through /accounts.
  *

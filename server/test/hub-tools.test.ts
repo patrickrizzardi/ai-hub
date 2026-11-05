@@ -636,6 +636,9 @@ describe('which hub tools an agent is served', () => {
       'mcp__hub__worktree_create',
       'mcp__hub__worktree_remove',
       'mcp__hub__worktree_status',
+      // the Services tools, attach-granted too
+      'mcp__hub__services_start',
+      'mcp__hub__services_status',
     ].toSorted();
     const rows = [
       [w.manager, dispatcher],
@@ -663,8 +666,8 @@ describe('which hub tools an agent is served', () => {
   });
 
   // High tier (authorization). Bug caught: an attach-granted tool (view_org, read_rule as one of the
-  // library read tools, list_projects, and write_rule as one of the write tools, which share the
-  // check) still
+  // library read tools, list_projects, services_status and services_start, and write_rule as one of
+  // the write tools, which share the check) still
   // answering once its name is taken off the agent, because the grant was fixed when the session
   // started, so a proposal still reaches the Inbox; or the agent read still listing it.
   test('taking an attached tool off the agent refuses its next call in a running session', async () => {
@@ -674,6 +677,8 @@ describe('which hub tools an agent is served', () => {
       'mcp__hub__change_project',
       'mcp__hub__list_projects',
       'mcp__hub__read_rule',
+      'mcp__hub__services_start',
+      'mcp__hub__services_status',
       'mcp__hub__view_org',
       'mcp__hub__write_rule',
     ]);
@@ -691,6 +696,8 @@ describe('which hub tools an agent is served', () => {
     expect((await call('list_projects', {})).isError).toBeUndefined();
     expect((await call('write_rule', proposal)).isError).toBeUndefined();
     expect((await call('change_project', { projectId: w.beta })).isError).toBeUndefined();
+    expect((await call('services_status', {})).isError).toBeUndefined();
+    expect((await call('services_start', {})).isError).toBeUndefined();
 
     const updated = await h.api(
       w.user,
@@ -720,6 +727,17 @@ describe('which hub tools an agent is served', () => {
     expect([moveRefused.isError, textOf(moveRefused)]).toEqual([
       true,
       'Move refused: change_project is no longer attached to your agent, so it moves nothing. The owner can attach it again on your Tools tab.',
+    ]);
+    const servicesRefused = [await call('services_status', {}), await call('services_start', {})];
+    expect(servicesRefused.map((answer) => [answer.isError, textOf(answer)])).toEqual([
+      [
+        true,
+        'Services status refused: services_status is no longer attached to your agent, so it shows nothing. The owner can attach it again on your Tools tab.',
+      ],
+      [
+        true,
+        'Services not started: services_start is no longer attached to your agent, so it starts nothing. The owner can attach it again on your Tools tab.',
+      ],
     ]);
     const writeRefused = await call('write_rule', { ...proposal, name: 'House two' });
     expect([writeRefused.isError, textOf(writeRefused)]).toEqual([

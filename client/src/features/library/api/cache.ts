@@ -178,10 +178,42 @@ export const swapRole = (client: QueryClient, role: Role): void => {
 };
 
 /**
+ * The kinds other parts of the client own: the sessions page owns session rows, the top bar the
+ * plan meters, the Inbox's socket the pushed org chart and the lessons, and the Secrets socket the
+ * secrets and the accounts. No page shows the sessions' git worktrees or the services' rows (instances, settings, attachments) yet.
+ * The library holds none of them.
+ */
+const elsewhereKinds = [
+  'session',
+  'planLimits',
+  'orgChart',
+  'lesson',
+  'secret',
+  'account',
+  'worktree',
+  'serviceInstance',
+  'serviceSettings',
+  'services',
+  'serviceAttachment',
+  'serviceAttachmentRemoved',
+  'serviceInstanceRemoved',
+] as const;
+
+type ElsewhereKind = (typeof elsewhereKinds)[number];
+
+const isElsewhere = (
+  message: RowUpdated,
+): message is Extract<RowUpdated, { kind: ElsewhereKind }> =>
+  (elsewhereKinds as ReadonlyArray<string>).includes(message.kind);
+
+/**
  * A row the server changed after its save (a token count measured seconds later): swap it in.
  * A rule's or runbook's counts feed every agent's figures, so open agent details re-read.
  */
 export const applyRowUpdated = async (client: QueryClient, message: RowUpdated): Promise<void> => {
+  if (isElsewhere(message)) {
+    return;
+  }
   switch (message.kind) {
     case 'agent':
       await swapAgent(client, message.row);
@@ -211,17 +243,8 @@ export const applyRowUpdated = async (client: QueryClient, message: RowUpdated):
       // the board owns its cards, steps and plans; every socket hands them over so none misses one
       applyBoardPush(client, message);
       break;
-    case 'session':
-    case 'planLimits':
-    case 'orgChart':
-    case 'lesson':
-    case 'secret':
-    case 'account':
-    case 'worktree':
     default:
-      // the sessions page owns session rows, the top bar the plan meters, the Inbox's socket the
-      // pushed org chart and the lessons, and the Secrets socket the secrets and the accounts; the
-      // library holds none of them, nor the sessions' git worktrees, which no page shows yet
+      // unreachable while every library kind has a case: the guard above took the rest
       break;
   }
 };

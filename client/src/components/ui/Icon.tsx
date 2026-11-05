@@ -117,6 +117,31 @@ const paths = {
       <path d="M14 3v4h4M12 17v-6M9.5 13.5L12 11l2.5 2.5" />
     </>
   ),
+  // a stack of disks: the databases and caches the hub runs
+  database: (
+    <>
+      <ellipse cx="12" cy="6" rx="7" ry="3" />
+      <path d="M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6" />
+      <path d="M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3" />
+    </>
+  ),
+  play: <path d="M8 5.5l10 6.5-10 6.5z" />,
+  stop: <rect x="7" y="7" width="10" height="10" rx="1" />,
+  clock: (
+    <>
+      <circle cx="12" cy="12" r="8" />
+      <path d="M12 8v4l2.5 1.5" />
+    </>
+  ),
+  // two sheets, one over the other: copy to the clipboard
+  copy: (
+    <>
+      <rect x="9" y="9" width="11" height="11" rx="1.5" />
+      <path d="M5 15V5a1 1 0 0 1 1-1h10" />
+    </>
+  ),
+  // a box with an arrow leaving it: the link opens another site
+  external: <path d="M14 5h5v5M19 5l-8 8M17 14v5H5V7h5" />,
 } as const;
 
 export type IconName = keyof typeof paths;
@@ -125,11 +150,18 @@ interface IconProps {
   readonly name: IconName;
   /** Pixel size; the mockup uses 15, 16 and 18. */
   readonly size?: number;
+  /** The line weight; the mockup draws a check mark heavier than the rest. */
+  readonly strokeWidth?: number;
   readonly className?: string;
 }
 
 /** Decorative: the control that holds it carries the accessible name. */
-export const Icon = ({ name, size = 18, className }: IconProps): ReactElement => (
+export const Icon = ({
+  name,
+  size = 18,
+  strokeWidth = 1.6,
+  className,
+}: IconProps): ReactElement => (
   <svg
     aria-hidden="true"
     viewBox="0 0 24 24"
@@ -137,7 +169,7 @@ export const Icon = ({ name, size = 18, className }: IconProps): ReactElement =>
     height={size}
     fill="none"
     stroke="currentColor"
-    strokeWidth={1.6}
+    strokeWidth={strokeWidth}
     strokeLinecap="round"
     strokeLinejoin="round"
     className={cx('flex-none', className)}

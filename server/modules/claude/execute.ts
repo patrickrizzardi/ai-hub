@@ -10,7 +10,7 @@ import type {
 import Session from '../../database/models/Session';
 import { NO_REDACTION } from '../secrets/redact';
 import type { Redactor } from '../secrets/redact';
-import { loadRedactor } from '../secrets/userRedactor';
+import { loadRedaction } from '../secrets/userRedactor';
 import { hubSettings } from '../settings/hubSettings';
 import {
   CONTEXT_NUDGE_MESSAGE,
@@ -26,8 +26,9 @@ import { sessionStore } from './sessionStore';
 import { createBlockStream } from './blockStream';
 import type { BlockStream, TurnBlock } from './blockStream';
 import { cliEnv, defaultSettings } from './settings';
-import { redactingStore, turnAccount, turnEnvironment } from './turnAccess';
-import type { TurnAccess } from './turnAccess';
+import { accessOf, NO_SERVICES, redactingStore, turnAccount } from './turnAccess';
+import { projectOrStopped, stoppedBeforeSpawn } from './stopBeforeSpawn';
+import type { TurnAccess, TurnServices } from './turnAccess';
 import type { ProjectSettings } from './settings';
 import { createTurnControl } from './turnControl';
 import type { TurnControl } from './turnControl';
@@ -92,10 +93,9 @@ interface LiveSession extends SessionRef {
  * calling session, with the timeout the CLI is to put on each call; startTurn serves them to the
  * CLI as the in-process server `hub`. Their names must also be in `tools`, which is what lets the
  * CLI run them.
- * readOnlyProject mounts the folder read-only in the agent's sandbox (confine.ts); absent or false,
- * it is read-write, which the sandbox refuses for a project's shared folder. gitDir is set when cwd
- * is the session's git worktree, or a shared folder that is the hub's checkout: the repository it
- * is checked out of, which the sandbox mounts read-only beside it.
+ * readOnlyProject mounts the folder read-only (confine.ts; absent or false, read-write, refused for
+ * a shared folder). gitDir is set when cwd is the session's worktree or a shared folder that is the
+ * hub's checkout: the repository it is checked out of, mounted read-only beside it in the sandbox.
  */
 export type RunOptions = Required<Pick<Options, 'model' | 'effort' | 'cwd' | 'title'>> &
   Pick<Options, 'plugins' | 'mcpServers' | 'hooks'> & {
@@ -141,6 +141,8 @@ export interface TurnResult {
   contextMax: number;
   // send() messages the model never received; the caller starts a new turn with them
   undelivered: Array<{ id: string; text: string }>;
+  // a turn stopped before its spawn only (stopBeforeSpawn.ts): its first message, never received
+  unopened?: { id: string; prompt: TurnPrompt; carried: Array<string> };
   // the pieces of the system prompt that were sent, each with its owner, for the caller to persist
   systemPrompt: Array<PromptPart>;
   // the hub's stall watchdog stopped the turn (runWatch.ts); cancelled is then true too
@@ -502,11 +504,12 @@ const spawn = async (
       sessionStore: store,
       ...pinned,
       // the agent process runs confined to its project directory (confine.ts), its account's token
-      // on a descriptor
+      // on a descriptor, its project's services on their sandbox ports
       spawnClaudeCodeProcess: confinedSpawn(options.cwd, {
         readOnly: readOnlyProject,
         token: access.token,
         redactor: access.redactor,
+        services: access.routes,
         ...(gitDir === undefined ? {} : { gitDir }),
       }),
     },
@@ -546,7 +549,8 @@ const consume = async (response: Query, run: TurnRun): Promise<TurnResult> => {
  * prompt cache with nothing to explain it (cacheMiss.ts), and turnEnd once the run's results (the
  * turn's own and a late turn the CLI ran after it) are stored, each as its own usage rows, with
  * cost and tokens their sum. Every API request of the turn is recorded as it ends (requestLog.ts).
- * The session row is created first (the transcript, usage and request rows reference it).
+ * The session row is created first (the transcript, usage and request rows reference it); then the
+ * project's services are started and leased until the turn ends (turnAccess.ts turnServices).
  *
  * While it runs, the hub's run watch (runWatch.ts, with the hub settings read at its start) may
  * push a nudge into it, which is the hub's message and never reported as a delivered one (the
@@ -583,7 +587,6 @@ export const startTurn = (
   // what the SDK receives: the composed text replaces the agent's raw prompt
   const sdkOptions = { ...agentOptions, systemPrompt: system.text };
   const openingId = input.push(prompt, undefined, givenOpeningId);
-
   // the nudges go in like a send(), but are the hub's: never reported, never carried on
   const hubSent = new Map<string, HubNudge>();
   // the CLI's input ended at a result with messages pending (readStream): nothing reaches it now
@@ -622,24 +625,32 @@ export const startTurn = (
   // the turn's thinking and answer blocks, once the stream starts; closed on a failure too, so the
   // tail its redaction holds back still reaches the live view
   let stream: BlockStream | null = null;
+  // the project's services and the turn's leases on them, released in the finally below
+  let services: TurnServices = NO_SERVICES;
   const run = async (): Promise<TurnResult> => {
     let turnEndSent = false;
     try {
       // Resolved before anything is spawned or written: an unknown model fails here, not
       // mid-stream.
       const max = contextWindow(modelFamily(options.model));
-      // The account, the scrubbing set and the project's secrets are read for this turn alone, so
-      // a pin, a project's account or a secret changed since the last turn applies from here on.
+      // The account, the scrubbing set, the project's secrets and its services are read for this
+      // turn alone, so a pin, a project's account, a secret or an attachment changed since the last
+      // turn applies from here on.
       const [limits, account, loaded] = await Promise.all([
         hubSettings(),
         turnAccount(session),
-        loadRedactor(session.userId),
+        loadRedaction(session.userId),
       ]);
-      redactor = loaded;
+      ({ redactor } = loaded);
       const live: LiveSession = { ...session, accountId: account.accountId };
       const row = await claimSession(live);
       const nudgedBefore = row.contextNudgedAt !== null;
-      const projectEnv = await turnEnvironment(session.userId, row.projectId);
+      // waits for the project's instances; a Stop meanwhile ends the turn, its messages handed back
+      const ids = { userId: session.userId, sessionId: session.id, projectId: row.projectId };
+      const project = await projectOrStopped(ids, loaded, control.signal);
+      const unspent = { control, pending, opening: { id: openingId, prompt, carried } };
+      if (project === null) return stoppedBeforeSpawn(emit, { max, system, limits }, unspent);
+      ({ services, redactor } = project);
       // the run's clocks start here, the CLI's start-up included (runWatch.ts)
       watch = createRunWatch(
         {
@@ -659,8 +670,8 @@ export const startTurn = (
       const warmup = await spawn(session, sdkOptions, settings, {
         abortController: abort,
         store: tracked.store,
-        // the hub's PATH and HOME last, so no project secret replaces them
-        access: { token: account.token, env: { ...projectEnv, ...cliEnv() }, redactor },
+        // the hub's PATH and HOME last, so no project secret or service variable replaces them
+        access: accessOf(account.token, { ...project, hub: cliEnv() }),
       });
       const response = openQuery(warmup, input);
       stream = createBlockStream(emit, redactor);
@@ -721,6 +732,8 @@ export const startTurn = (
       requests?.finish().catch(() => undefined);
       control.finish();
       input.close();
+      // the services' leases end with the turn, however it ended (release never throws)
+      services.release();
       // the run's end is reported once the next run can read that its context nudge went
       await marking;
     }

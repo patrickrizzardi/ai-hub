@@ -51,6 +51,12 @@ import { seedAgentLibrary, seedRole, seedRule, seedRunbook } from './seeds';
  * stand-in for login, which is the thing that will be replaced by real sessions, so no hub
  * behavior goes untested by it.
  *
+ * The image registries, in every file that uses the harness (startHarness and startScratchDatabase):
+ * a settings update that adds an allowed version looks its tag up on Docker Hub or GitHub's
+ * registry (modules/services/imageTags.ts). The suite reaches neither: the checker every update
+ * uses has a closed network, so each lookup answers `unverified` at once. A test of the lookup gives
+ * its own checker, over a fake registry.
+ *
  * The agent seam, optional: with `runner` given, the startTurn every dispatch calls
  * (modules/claude/execute.ts) is that function instead, so a test of the session socket runs no
  * real agent and spends nothing. Everything else in that module is the real one.
@@ -426,8 +432,19 @@ const assertScratch = (sequelize: Sequelize): void => {
   }
 };
 
+// The image registries' seam (see the header): a checker whose every request is refused here.
+const closeImageRegistries = async (): Promise<void> => {
+  const { createTagChecker, useTagCheckerForTests } = await import('../modules/services/imageTags');
+  useTagCheckerForTests(
+    createTagChecker({
+      fetch: async () => Promise.reject(new Error('The suite reaches no image registry')),
+    }),
+  );
+};
+
 export const startScratchDatabase = async (): Promise<ScratchDatabase> => {
   startOnce();
+  await closeImageRegistries();
   Bun.env['SECRETS_ENCRYPTION_KEY'] = TEST_SECRETS_KEY;
   const { sequelize } = await import('../database/models');
   assertScratch(sequelize);
@@ -441,6 +458,7 @@ export const startScratchDatabase = async (): Promise<ScratchDatabase> => {
 
 // The agent and picker seams the caller asked for, and the token and git seams always (see the header).
 const replaceSeams = async (options: HarnessOptions, fixtureRoot: string): Promise<void> => {
+  await closeImageRegistries();
   if (options.runner !== undefined) {
     const { runner } = options;
     const realExecute = await import('../modules/claude/execute');

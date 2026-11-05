@@ -2,7 +2,14 @@ import { afterAll, beforeAll, describe, expect, jest, mock, spyOn, test } from '
 import * as sdk from '@anthropic-ai/claude-agent-sdk';
 import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { RunOptions, startTurn, Turn } from '../modules/claude/execute';
+import type { StartTurn } from '../modules/sessions/turns';
 import type { SessionEvent } from '../../shared/validation/SessionEvent';
+import type { ServiceInstanceView } from '../../shared/validation/Services';
+import { setEnv } from './envVars';
+import { fakeClock } from './fakeClock';
+import { createFakeServers } from './fakeServiceServers';
+import { startFakeDaemon } from './fakeDaemon';
+import type { FakeDaemon } from './fakeDaemon';
 import { startScratchDatabase, TEST_CLAUDE_TOKEN } from './harness';
 import type { ScratchDatabase } from './harness';
 
@@ -26,6 +33,11 @@ import type { ScratchDatabase } from './harness';
  * And it streams tool calls and their results, in the shapes a live CLI run sent and stored them,
  * to check the toolUse and toolResult events against what the transcript route returns for the
  * same entries once they are stored (modules/claude/toolEvents.ts, sessions/transcript.ts).
+ *
+ * And a turn of a project that attaches a service (claude/turnAccess.ts turnServices), with the
+ * services daemon faked at its Engine API (fakeDaemon.ts) and the catalog's servers at their wire
+ * (fakeServiceServers.ts): what the turn scrubs of the service's password, and when its lease ends.
+ * What the agent reaches through the sandbox is agent-env.test.ts's.
  */
 
 let db: ScratchDatabase;
@@ -654,15 +666,22 @@ describe('the messages a turn reports delivered', () => {
       await Bun.sleep(20);
       yield result({ terminal_reason: 'aborted_streaming', modelUsage: { [SONNET_5_5]: used() } });
     };
+    // the cancel comes while the CLI is being started: one before the spawn ends the turn there
+    // (stopBeforeSpawn.ts), with nothing to hold
+    let turn: Turn | null = null;
+    onStartup = async () => {
+      turn?.cancel();
+      return Promise.resolve();
+    };
     try {
-      const turn = run('hello', { userId, id: crypto.randomUUID() }, options, {
+      turn = run('hello', { userId, id: crypto.randomUUID() }, options, {
         emit: () => undefined,
       });
-      turn.cancel();
       expect((await turn.done).cancelled).toBe(true);
       expect(seen).toEqual(['started', 'interrupt']);
     } finally {
       scripted = null;
+      onStartup = null;
     }
   });
 });
@@ -1265,5 +1284,389 @@ describe("a turn's scrubbing", () => {
         .filter((event) => event.type === 'answer' || event.type === 'error')
         .map((event) => (event.type === 'answer' ? event.text : event.type)),
     ).toEqual(['the token starts ', 'ghp_scr', 'error']);
+  });
+});
+
+describe("a turn's services", () => {
+  const MARK_URL = '[secret: DATABASE_URL]';
+  const MARK_PASSWORD = '[secret: DB_PASSWORD]';
+  let fake: FakeDaemon;
+  let restoreEnv = (): void => undefined;
+  let shop = 0;
+  let holders: () => Array<string> = () => [];
+  let instanceId = 0;
+  // the services module's clock and health poll here: a start waits on no real timer
+  const clock = fakeClock();
+  const POLL_MS = 7;
+  const streamEvent = (event: Record<string, unknown>): Record<string, unknown> => ({
+    type: 'stream_event',
+    parent_tool_use_id: null,
+    uuid: crypto.randomUUID(),
+    session_id: 'unused',
+    event,
+  });
+  const delta = (text: string): Record<string, unknown> =>
+    streamEvent({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } });
+
+  beforeAll(async () => {
+    fake = await startFakeDaemon();
+    restoreEnv = setEnv({ SERVICES_SOCKET: fake.socket });
+    const services = await import('../modules/services/services');
+    services.useServiceCatalog(createFakeServers().registry, { clock, pollMs: POLL_MS });
+    const { updateServiceSettings } = await import('../modules/services/settings');
+    const { default: Project } = await import('../database/models/Project');
+    await updateServiceSettings('postgres', { enabled: true });
+    shop = (
+      await Project.create({
+        userId,
+        name: 'Shop',
+        githubUrl: null,
+        workspacePath: `/workspaces/${crypto.randomUUID()}`,
+      })
+    ).id;
+    const view = await services.serviceAttachments().attach(userId, shop, { service: 'postgres' });
+    instanceId = view.instance.id;
+    holders = () => services.serviceInstances().leaseHolders(view.instance.id);
+  });
+
+  afterAll(async () => {
+    const { serviceInstances } = await import('../modules/services/services');
+    serviceInstances().close();
+    await fake.stop();
+    restoreEnv();
+  });
+
+  const shopSession = async (): Promise<string> => {
+    const { default: Session } = await import('../database/models/Session');
+    const id = crypto.randomUUID();
+    await Session.create({ id, accountId, userId, projectId: shop });
+    return id;
+  };
+
+  // High tier (a generated password). Bug caught: the service's password, or the connection URL
+  // that holds it, reaching a client in an answer streamed across deltas or in a tool's result, or
+  // stored in the transcript, as written; the password shown under its sealed secret's name rather
+  // than the variable the agent knows it by; the lease not held while the CLI runs, or kept after
+  // the turn's normal end.
+  test('scrubs the URL and the password from the events and the transcript, and ends the lease', async () => {
+    const { default: SessionMessage } = await import('../database/models/SessionMessage');
+    const { sessionStore } = await import('../modules/claude/sessionStore');
+    const id = await shopSession();
+    const given = { url: '', password: '', holders: [] as Array<string> };
+    onStartup = async (startOptions) => {
+      const env = startOptions['env'] as Record<string, string>;
+      given.url = env['DATABASE_URL'] ?? '';
+      given.password = env['DB_PASSWORD'] ?? '';
+      given.holders = holders();
+      const store = startOptions['sessionStore'] as typeof sessionStore;
+      await store.append({ projectKey: 'unused', sessionId: id }, [
+        {
+          type: 'user',
+          uuid: crypto.randomUUID(),
+          message: { role: 'user', content: `use ${given.url} or ${given.password}` },
+        },
+      ]);
+      streamed = [
+        init(SONNET_5_5),
+        streamEvent({
+          type: 'content_block_start',
+          index: 0,
+          content_block: { type: 'text', text: '' },
+        }),
+        delta(`url ${given.url.slice(0, 20)}`),
+        delta(`${given.url.slice(20)} and ${given.password}`),
+        streamEvent({ type: 'content_block_stop', index: 0 }),
+        {
+          type: 'assistant',
+          uuid: crypto.randomUUID(),
+          parent_tool_use_id: null,
+          session_id: 'unused',
+          message: {
+            role: 'assistant',
+            content: [
+              { type: 'tool_use', id: 'toolu_env', name: 'Bash', input: { command: 'env' } },
+            ],
+          },
+        },
+        {
+          type: 'user',
+          uuid: crypto.randomUUID(),
+          parent_tool_use_id: null,
+          session_id: 'unused',
+          message: {
+            role: 'user',
+            content: [
+              {
+                type: 'tool_result',
+                tool_use_id: 'toolu_env',
+                content: `DB_PASSWORD=${given.password}`,
+              },
+            ],
+          },
+          tool_use_result: `DB_PASSWORD=${given.password}`,
+        },
+        result({ modelUsage: { [SONNET_5_5]: used() } }),
+      ];
+    };
+    const events: Array<SessionEvent> = [];
+    try {
+      await run('hello', { userId, id }, options, { emit: (event) => events.push(event) }).done;
+    } finally {
+      onStartup = null;
+    }
+    expect(given.password.length).toBeGreaterThan(16);
+    expect(given.holders).toEqual([`project:${shop}:session:${id}`]);
+    expect(holders()).toEqual([]);
+    const answer = events.flatMap((event) => (event.type === 'answer' ? [event.text] : []));
+    expect(answer.join('')).toBe(`url ${MARK_URL} and ${MARK_PASSWORD}`);
+    expect(events.find((event) => event.type === 'toolResult')).toMatchObject({
+      output: `DB_PASSWORD=${MARK_PASSWORD}`,
+    });
+    const stored = JSON.stringify(await SessionMessage.findAll({ where: { sessionId: id } }));
+    expect(stored).toContain(`use ${MARK_URL} or ${MARK_PASSWORD}`);
+    for (const text of [JSON.stringify(events), stored]) expect(text).not.toContain(given.password);
+  });
+
+  /*
+   * Holds the instance's next start in its health poll (the container never reports healthy), so a
+   * turn launched now waits on it; `polling` resolves once the start sleeps in that poll on the fake
+   * clock, and `finish` lets the container come up healthy and the start finish, with no real timer.
+   */
+  const coldStart = async (): Promise<{
+    polling: Promise<void>;
+    finish: () => Promise<ServiceInstanceView>;
+  }> => {
+    const { serviceInstances } = await import('../modules/services/services');
+    const instances = serviceInstances();
+    await instances.stop(instanceId).done;
+    fake.behaviour.health = 'never';
+    return {
+      polling: clock.whenSet(POLL_MS),
+      finish: async () => {
+        fake.behaviour.health = 'healthy';
+        for (const container of fake.containers.values()) container.health = 'healthy';
+        const finished = instances.ensureRunning(instanceId);
+        clock.advance(POLL_MS);
+        return finished;
+      },
+    };
+  };
+
+  // High tier (a Stop before the agent spawns). Bug caught: a Stop while the turn waits for its
+  // database to start doing nothing until the start ends (a minute, ten with an image pull) and the
+  // turn then running or ending as an error rather than stopped; the lease kept after the Stop; the
+  // start abandoned, or left with no idle timer, once nobody waits on it.
+  test('a Stop while its database starts ends the turn stopped at once, and the start goes on', async () => {
+    const { serviceInstances } = await import('../modules/services/services');
+    const instances = serviceInstances();
+    const cold = await coldStart();
+    let spawned = false;
+    onStartup = async () => {
+      spawned = true;
+      return Promise.resolve();
+    };
+    const events: Array<SessionEvent> = [];
+    try {
+      const id = await shopSession();
+      const turn = run('hello', { userId, id }, options, { emit: (event) => events.push(event) });
+      // the turn holds its lease and waits on a start under way
+      await cold.polling;
+      expect([holders(), (await instances.find(instanceId)).state]).toEqual([
+        [`project:${shop}:session:${id}`],
+        'starting',
+      ]);
+      turn.cancel();
+      const ended = await turn.done;
+      expect([
+        ended.cancelled,
+        ended.isError,
+        spawned,
+        holders(),
+        (await instances.find(instanceId)).state,
+        events.filter((event) => event.type === 'error'),
+      ]).toEqual([true, false, false, [], 'starting', []]);
+      expect(events.find((event) => event.type === 'turnEnd')).toMatchObject({ cancelled: true });
+      // the container comes up healthy now: the start the turn left finishes on its own
+      const view = await cold.finish();
+      expect([view.state, view.leases, view.idleStopAt !== null]).toEqual(['running', 0, true]);
+    } finally {
+      await cold.finish();
+      onStartup = null;
+    }
+  });
+
+  // High tier (no message lost). Bug caught: an interrupt that stops a turn still waiting for its
+  // database dropping the turn's first message and what was sent into it meanwhile (the model never
+  // received either, and neither is in the transcript), leaving their senders noted for good, or
+  // starting the next turn with the hub's "your step was interrupted" note for a step the model
+  // never saw.
+  test('an interrupt before its agent starts carries the first message and what was sent meanwhile', async () => {
+    const turns = await import('../modules/sessions/turns');
+    const { startInterrupted } = await import('../modules/sessions/startInterrupted');
+    const { takeSender } = await import('../modules/claude/sessionStore');
+    const cold = await coldStart();
+    const id = await shopSession();
+    const owned = { sessionId: id, userId, agentId: 0 };
+    const events: Array<SessionEvent> = [];
+    const next: Array<{ prompt: unknown; carried: Array<string> }> = [];
+    let first: Turn | null = null;
+    const start: StartTurn = (prompt, resume, carried, ids) => {
+      if (first !== null) {
+        next.push({ prompt, carried });
+        return { send: () => null, cancel: () => undefined, done: first.done };
+      }
+      first = run(prompt, { userId, id, resume }, options, {
+        emit: (event) => events.push(event),
+        carried,
+        ...ids,
+      });
+      return first;
+    };
+    let openingId = '';
+    try {
+      turns.deliver(
+        { ...owned, from: 'session-a', onSent: (sent) => (openingId = sent) },
+        'run the tests',
+        start,
+        true,
+      );
+      await cold.polling;
+      const during = turns.sendInto(id, 'use the fixtures', 'session-b') ?? '';
+      const stopped = await turns.stopTurn(id);
+      if (stopped === null) throw new Error('no turn was running');
+      startInterrupted(stopped, {
+        ...owned,
+        text: 'only the unit tests',
+        start,
+        emit: (event) => events.push(event),
+        onSent: undefined,
+        from: null,
+      });
+      expect(next).toEqual([
+        {
+          prompt: ['run the tests', 'use the fixtures', 'only the unit tests'],
+          carried: [openingId, during],
+        },
+      ]);
+      expect([
+        events.some((event) => event.type === 'turnInterrupted'),
+        takeSender(openingId),
+        takeSender(during),
+        holders(),
+      ]).toEqual([false, null, null, []]);
+    } finally {
+      await cold.finish();
+    }
+  });
+
+  // High tier (no message lost). Bug caught: an interrupt with no text of a turn still waiting for
+  // its database (a second one, started by an earlier interrupt) taken for a bare stop because
+  // nothing was sent meanwhile, so its first message, which the model never received, is dropped;
+  // or the ids that opening carried for the turn before it (whose messages it holds) left off the
+  // next turn, so their senders are never told the messages were delivered.
+  test('a textless interrupt before its agent starts brings back the opening, with the ids it carried', async () => {
+    const turns = await import('../modules/sessions/turns');
+    const { startInterrupted } = await import('../modules/sessions/startInterrupted');
+    const cold = await coldStart();
+    const id = await shopSession();
+    const owned = { sessionId: id, userId, agentId: 0 };
+    const next: Array<{ prompt: unknown; carried: Array<string> }> = [];
+    const openings: Array<string> = [];
+    let current: Turn | null = null;
+    // the first two turns run (each waits for the database); the third is only recorded
+    const start: StartTurn = (prompt, resume, carried, ids) => {
+      openings.push(ids.openingId);
+      if (openings.length > 2) {
+        next.push({ prompt, carried });
+        return { send: () => null, cancel: () => undefined, done: new Promise(() => undefined) };
+      }
+      current = run(prompt, { userId, id, resume }, options, {
+        emit: () => undefined,
+        carried,
+        ...ids,
+      });
+      return current;
+    };
+    const interrupt = async (text: string | null): Promise<'started' | 'stopped'> => {
+      const stopped = await turns.stopTurn(id);
+      if (stopped === null) throw new Error('no turn was running');
+      return startInterrupted(stopped, {
+        ...owned,
+        text,
+        start,
+        emit: () => undefined,
+        onSent: undefined,
+        from: null,
+      });
+    };
+    try {
+      turns.deliver({ ...owned, from: 'session-a' }, 'run the tests', start, true);
+      await cold.polling;
+      expect(await interrupt('only the unit tests')).toBe('started');
+      // the second turn has taken its lease and waits on the same start
+      while (holders().length === 0) await Bun.sleep(1);
+      expect(await interrupt(null)).toBe('started');
+      const [first = '', second = ''] = openings;
+      expect(next).toEqual([
+        { prompt: ['run the tests', 'only the unit tests'], carried: [first, second] },
+      ]);
+    } finally {
+      await cold.finish();
+    }
+  });
+
+  // High tier (no message lost; a turn of a project with no services). Bug caught: a Stop that
+  // lands while a turn with no services reads its secrets (no service wait to end it) seen only
+  // once the CLI has started, so the agent runs a turn the owner stopped; or the turn ending without
+  // handing back its first message and what was sent into it meanwhile.
+  test('a Stop during a no-services turn’s secrets read ends it unopened, its messages handed back', async () => {
+    let spawned = false;
+    onStartup = async () => {
+      spawned = true;
+      return Promise.resolve();
+    };
+    try {
+      const turn = run('hello', { userId, id: crypto.randomUUID() }, options, {
+        emit: () => undefined,
+      });
+      const sent = turn.send('and this') ?? '';
+      turn.cancel();
+      const ended = await turn.done;
+      expect([
+        ended.cancelled,
+        ended.isError,
+        spawned,
+        ended.unopened?.prompt,
+        ended.undelivered,
+      ]).toEqual([true, false, false, 'hello', [{ id: sent, text: 'and this' }]]);
+    } finally {
+      onStartup = null;
+    }
+  });
+
+  // High tier (leases). Bug caught: a turn the owner stops keeping its lease, so the instance it
+  // ran on never idles down.
+  test('a turn that is stopped ends its lease', async () => {
+    seen.length = 0;
+    const during: Array<Array<string>> = [];
+    scripted = async function* (prompt) {
+      const first = await prompt.next();
+      if (first.done === true) return;
+      yield init(SONNET_5_5);
+      yield { type: 'command_lifecycle', command_uuid: first.value.uuid ?? '', state: 'started' };
+      during.push(holders());
+      while (!seen.includes('interrupt')) await Bun.sleep(5);
+      yield result({ terminal_reason: 'aborted_streaming', modelUsage: { [SONNET_5_5]: used() } });
+    };
+    try {
+      const id = await shopSession();
+      const turn = run('hello', { userId, id }, options, { emit: () => undefined });
+      while (during.length === 0) await Bun.sleep(5);
+      turn.cancel();
+      expect((await turn.done).cancelled).toBe(true);
+      expect([during, holders()]).toEqual([[[`project:${shop}:session:${id}`]], []]);
+    } finally {
+      scripted = null;
+    }
   });
 });

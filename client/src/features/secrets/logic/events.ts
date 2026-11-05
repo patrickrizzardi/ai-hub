@@ -33,12 +33,27 @@ const subject = (event: SecretEventView): ReadonlyArray<Part> => {
   return [plain('the token for '), name(event.name)];
 };
 
-const sentence = (
-  event: SecretEventView,
-  count: number,
-  project: (id: number | null) => string,
-): ReadonlyArray<Part> => {
-  const where = name(project(event.projectId));
+// a service secret's name as the hub writes it (attachmentRows.ts): `<service> <version> password
+// (attachment <id>)`; the row id means nothing to the owner
+const SERVICE_SECRET = /^(.+) password \(attachment \d+\)$/;
+
+/** A service password's line: the hub made it with an attachment, and took it away with one. */
+const serviceSentence = (event: SecretEventView, where: Part): ReadonlyArray<Part> => {
+  const service = SERVICE_SECRET.exec(event.name)?.[1] ?? event.name;
+  const verbs: Partial<Record<SecretEventView['action'], string>> = {
+    created: 'made',
+    replaced: 'replaced',
+    deleted: 'removed',
+  };
+  return [
+    plain(`The hub ${verbs[event.action] ?? 'changed'} the password for `),
+    name(service),
+    ...(event.projectId === null ? [] : [plain(' in '), where]),
+  ];
+};
+
+/** A line about something the owner did: every kind but a service password. */
+const ownerSentence = (event: SecretEventView, count: number, where: Part): ReadonlyArray<Part> => {
   const inProject = event.kind === 'project' ? [plain(' in '), where] : [];
   switch (event.action) {
     case 'created':
@@ -89,9 +104,34 @@ const sentence = (
         name(event.name),
         plain(', back to the default'),
       ];
+    case 'made-plain':
+      return [
+        plain('You made '),
+        ...subject(event),
+        ...inProject,
+        plain(' plain config: agents’ output no longer hides it'),
+      ];
+    case 'made-secret':
+      return [
+        plain('You made '),
+        ...subject(event),
+        ...inProject,
+        plain(' a secret: agents’ output now hides it'),
+      ];
     default:
       return [plain('You changed '), ...subject(event)];
   }
+};
+
+const sentence = (
+  event: SecretEventView,
+  count: number,
+  project: (id: number | null) => string,
+): ReadonlyArray<Part> => {
+  const where = name(project(event.projectId));
+  return event.kind === 'service'
+    ? serviceSentence(event, where)
+    : ownerSentence(event, count, where);
 };
 
 /**

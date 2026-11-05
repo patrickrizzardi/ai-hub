@@ -1,6 +1,7 @@
 import * as v from 'valibot';
 import { BoardPlanViewSchema, TaskViewSchema } from './Board';
 import { LessonViewSchema } from './Lesson';
+import { servicesErrorCodes } from './ServiceAttachment';
 
 /*
  * The body of every error the API answers with: `error` is a message written to be shown, and
@@ -9,14 +10,24 @@ import { LessonViewSchema } from './Lesson';
  * fresh card, plan or lesson for the client to swap in (Board.ts, Lesson.ts). A 409 from the
  * secrets store that refuses a delete carries `reasons`, each thing that stops it as a sentence. A
  * 409 from DELETE /api/v1/worktrees/:id for a worktree holding unsaved work carries `lossToken`, which
- * the removal must send back with acknowledgeLostWork (Worktree.ts). The server builds these and a client
- * can parse a failed response with the same schema to show each message under its field.
+ * the removal must send back with acknowledgeLostWork (Worktree.ts). A 409 for a service start that
+ * failed (code `startFailed`) carries the container's last log lines as `reasons` (Services.ts) and
+ * always `instanceKept`: true when the failed instance is still there, with its lines, in Settings ›
+ * Services; false when a first attach removed the instance it had made, so nothing is there. A refusal from the services
+ * routes carries `code`, one stable name per state the settings, attach and edit screens show
+ * (ServiceAttachment.ts ServicesErrorCode), `issues` naming the field a refused name is in, and,
+ * when a database server refused a statement, `detail` with its own words, scrubbed of every
+ * password, while `error` says the cause in plain words. The server builds these and a client can
+ * parse a failed response with the same schema to show each message under its field.
  */
 export const ErrorResponseSchema = v.object({
   error: v.string(),
+  code: v.optional(v.picklist(servicesErrorCodes)),
+  detail: v.optional(v.string()),
   current: v.optional(v.union([TaskViewSchema, BoardPlanViewSchema, LessonViewSchema])),
   reasons: v.optional(v.array(v.string())),
   lossToken: v.optional(v.string()),
+  instanceKept: v.optional(v.boolean()),
   issues: v.optional(
     v.array(
       v.object({

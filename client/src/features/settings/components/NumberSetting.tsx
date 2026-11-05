@@ -6,7 +6,7 @@ import { hubSettingSpecs } from '@shared/validation/HubSettings';
 import { grouped, readingOf, settingTexts } from '../logic/settingsText';
 import type { SettingDrafts } from '../useSettingEditor';
 import { useSettingEditor } from '../useSettingEditor';
-import { LedgerRow } from './LedgerRow';
+import { LedgerRow, ledgerWide } from './LedgerRow';
 import { NumberEditor } from './NumberEditor';
 
 const mono = 'font-mono';
@@ -28,13 +28,13 @@ const Force = ({
     return (
       <>
         <div className="text-[15px] leading-[1.4] font-medium">Off</div>
-        <div className="text-small leading-normal text-dim max-sm:hidden">
+        <div className={`text-small leading-normal text-dim ${ledgerWide}`}>
           {setting.source === 'stored' ? 'stored as' : 'value'} <span className={mono}>0</span>
         </div>
       </>
     );
   }
-  // a phone has no second line: its reading sits in the source line
+  // a stacked row has no second line: its reading sits in the source line
   const below = seconds ? reading : unit;
   return (
     <>
@@ -43,7 +43,7 @@ const Force = ({
         {seconds ? <span className="text-small text-dim"> s</span> : null}
       </div>
       {below === null ? null : (
-        <div className="text-small leading-normal text-dim max-sm:hidden">{below}</div>
+        <div className={`text-small leading-normal text-dim ${ledgerWide}`}>{below}</div>
       )}
     </>
   );

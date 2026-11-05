@@ -40,7 +40,22 @@ interface CollapsibleGroupHeaderProps {
    * them never folds the group.
    */
   readonly actions?: ReactNode;
+  /**
+   * The fold chevron leads the row, before the label, for a group with no checkbox and no leading
+   * mark (the Secrets page's projects); otherwise it ends the row.
+   */
+  readonly chevronFirst?: boolean;
 }
+
+/** The row's grid: lead, label, source, count, total or actions, and the chevron unless it leads. */
+const columnsOf = (chevronFirst: boolean, withActions: boolean): string => {
+  if (chevronFirst) {
+    return 'grid-cols-[16px_auto_auto_minmax(0,1fr)_auto]';
+  }
+  return withActions
+    ? 'grid-cols-[16px_auto_auto_minmax(0,1fr)_auto_14px]'
+    : 'grid-cols-[16px_auto_auto_minmax(0,1fr)_52px_14px]';
+};
 
 const groupBox = (box: ReactElement, tip: string | undefined): ReactElement =>
   tip === undefined ? box : <Tooltip content={tip}>{box}</Tooltip>;
@@ -65,23 +80,38 @@ export const CollapsibleGroupHeader = ({
   total,
   source,
   actions,
+  chevronFirst = false,
 }: CollapsibleGroupHeaderProps): ReactElement => {
   const stop = (event: MouseEvent<HTMLElement>): void => event.stopPropagation();
+  const chevron = (
+    <button
+      type="button"
+      aria-expanded={open}
+      aria-label={`${open ? 'Collapse' : 'Expand'} ${label}`}
+      onClick={(event) => {
+        stop(event);
+        onOpenChange(!open);
+      }}
+      className="grid place-items-center border-0 bg-transparent p-0 text-dim"
+    >
+      <Icon name="chevron" size={16} className={cx('transition-transform', open && 'rotate-90')} />
+    </button>
+  );
+  const columns = columnsOf(chevronFirst, actions !== undefined);
   return (
     <div
       role="row"
       onClick={() => onOpenChange(!open)}
       className={cx(
         'grid h-group-head cursor-pointer items-center gap-3 border-b border-line bg-bg px-2.5 text-ui leading-none',
-        actions === undefined
-          ? 'grid-cols-[16px_auto_auto_minmax(0,1fr)_52px_14px]'
-          : 'grid-cols-[16px_auto_auto_minmax(0,1fr)_auto_14px]',
+        columns,
       )}
     >
       <span className="grid place-items-center" onClick={stop}>
-        {checked === undefined
-          ? leading
-          : groupBox(
+        {chevronFirst ? chevron : null}
+        {!chevronFirst && checked === undefined ? leading : null}
+        {!chevronFirst && checked !== undefined
+          ? groupBox(
               <Checkbox
                 checked={checked}
                 disabled={checkedDisabled}
@@ -89,7 +119,8 @@ export const CollapsibleGroupHeader = ({
                 aria-label={`Attach all in ${label}`}
               />,
               checkedTip,
-            )}
+            )
+          : null}
       </span>
       {labelTip === undefined ? (
         <b className={cx('font-semibold', muted && 'text-dim')}>{label}</b>
@@ -116,22 +147,7 @@ export const CollapsibleGroupHeader = ({
           {actions}
         </span>
       )}
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-label={`${open ? 'Collapse' : 'Expand'} ${label}`}
-        onClick={(event) => {
-          stop(event);
-          onOpenChange(!open);
-        }}
-        className="grid place-items-center border-0 bg-transparent p-0 text-dim"
-      >
-        <Icon
-          name="chevron"
-          size={16}
-          className={cx('transition-transform', open && 'rotate-90')}
-        />
-      </button>
+      {chevronFirst ? null : chevron}
     </div>
   );
 };

@@ -9,7 +9,7 @@ import { Spinner } from '@/components/ui/Spinner';
 
 import { useSettings } from './api/queries';
 import { ChoiceSetting } from './components/ChoiceSetting';
-import { ledgerColumns, sourceTones } from './components/LedgerRow';
+import { ledgerColumns, ledgerTable, ledgerWide, sourceTones } from './components/LedgerRow';
 import { NumberSetting } from './components/NumberSetting';
 import { settingGroups } from './logic/settingsText';
 import { isUnsaved, useSettingDrafts } from './useSettingEditor';
@@ -116,14 +116,10 @@ export const SettingsPage = (): ReactElement => {
         </div>
       </header>
       <SourceKey />
-      <div
-        role="table"
-        aria-label="Hub settings"
-        className="overflow-hidden rounded-control border border-line bg-panel"
-      >
+      <div role="table" aria-label="Hub settings" className={ledgerTable}>
         <div
           role="row"
-          className={`grid h-[30px] items-center gap-x-6 px-4 text-micro font-medium tracking-[0.06em] text-dim uppercase max-sm:hidden ${ledgerColumns}`}
+          className={`grid h-[30px] items-center gap-x-6 px-4 text-micro font-medium tracking-[0.06em] text-dim uppercase ${ledgerWide} ${ledgerColumns}`}
         >
           <span role="columnheader">Setting</span>
           <span role="columnheader">In force</span>
@@ -136,7 +132,7 @@ export const SettingsPage = (): ReactElement => {
           <div key={group.title} role="rowgroup">
             <div
               role="row"
-              className={`flex h-[34px] items-center border-t border-line bg-surface px-3.5 text-label font-semibold text-prose sm:px-4 ${index === 0 ? 'max-sm:border-t-0' : ''}`}
+              className={`flex h-[34px] items-center border-t border-line bg-surface px-3.5 text-label font-semibold text-prose @3xl:px-4 ${index === 0 ? '@max-3xl:border-t-0' : ''}`}
             >
               <span role="rowheader">{group.title}</span>
             </div>

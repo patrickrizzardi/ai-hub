@@ -13,19 +13,26 @@ export type ButtonVariant =
   | 'warn-outline';
 export type ButtonSize = 'sm' | 'md';
 
+// hover lights only a button that can be pressed: a disabled or waiting one (aria-disabled) is
+// held at its resting look under the pointer, so it never seems live
 const variants: Record<ButtonVariant, string> = {
-  primary: 'bg-acc text-on-acc hover:bg-acc-2',
-  secondary: 'bg-surface-2 text-fg ring-1 ring-line ring-inset hover:bg-hover',
+  primary: 'bg-acc text-on-acc hover:bg-acc-2 disabled:hover:bg-acc aria-disabled:hover:bg-acc',
+  secondary:
+    'bg-surface-2 text-fg ring-1 ring-line ring-inset hover:bg-hover disabled:hover:bg-surface-2 aria-disabled:hover:bg-surface-2',
   // a secondary button that lights up while its panel is open (aria-pressed), as New session does
   toggle:
-    'bg-surface-2 text-fg ring-1 ring-line ring-inset hover:bg-hover aria-pressed:bg-acc-soft aria-pressed:text-acc aria-pressed:ring-acc',
-  ghost: 'bg-transparent text-dim hover:bg-surface-2 hover:text-fg',
-  danger: 'bg-transparent text-crit ring-1 ring-crit-edge ring-inset hover:bg-surface-2',
+    'bg-surface-2 text-fg ring-1 ring-line ring-inset hover:bg-hover disabled:hover:bg-surface-2 aria-disabled:hover:bg-surface-2 aria-pressed:bg-acc-soft aria-pressed:text-acc aria-pressed:ring-acc',
+  ghost:
+    'bg-transparent text-dim hover:bg-surface-2 hover:text-fg disabled:hover:bg-transparent disabled:hover:text-dim aria-disabled:hover:bg-transparent aria-disabled:hover:text-dim',
+  danger:
+    'bg-transparent text-crit ring-1 ring-crit-edge ring-inset hover:bg-surface-2 disabled:hover:bg-transparent aria-disabled:hover:bg-transparent',
   // the red twin of `primary`: the step that sends a refusal
-  'danger-solid': 'bg-crit text-on-crit hover:brightness-110',
+  'danger-solid':
+    'bg-crit text-on-crit hover:brightness-110 disabled:hover:brightness-100 aria-disabled:hover:brightness-100',
   warn: 'bg-warn text-on-warn',
   // the amber twin of `danger`: a step you can take that costs something, such as stopping a run
-  'warn-outline': 'bg-transparent text-warn ring-1 ring-warn-edge ring-inset hover:bg-warn-soft',
+  'warn-outline':
+    'bg-transparent text-warn ring-1 ring-warn-edge ring-inset hover:bg-warn-soft disabled:hover:bg-transparent aria-disabled:hover:bg-transparent',
 };
 
 const sizes: Record<ButtonSize, { text: string; icon: string }> = {
@@ -52,7 +59,8 @@ export const buttonClasses = (
     // screen while its request is on its way
     'transition-colors disabled:cursor-not-allowed disabled:opacity-40 aria-disabled:cursor-not-allowed aria-disabled:opacity-40',
     variants[variant],
-    iconOnly ? sizes[size].icon : sizes[size].text,
+    // a square never gives up width to the row it sits in
+    iconOnly ? cx(sizes[size].icon, 'flex-none') : sizes[size].text,
   );
 
 export const Button = ({

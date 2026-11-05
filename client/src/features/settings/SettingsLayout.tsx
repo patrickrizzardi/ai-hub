@@ -9,6 +9,7 @@ import { cx } from '@/lib/cx';
 import { hubChoiceNames, hubSettingNames } from '@shared/validation/HubSettings';
 
 import { useAccounts, useSecrets } from '../secrets/api/queries';
+import { useServiceInstances } from '../services/api/queries';
 import { secretsSummary } from '../secrets/logic/summary';
 
 const itemLook =
@@ -92,7 +93,23 @@ const SecretsCount = (): ReactElement | null => {
 };
 
 /**
- * Settings: a sidebar of its pages (Limits, Secrets, and Account, which is not built yet) beside the
+ * The red count beside Services: the instances whose last start failed, or nothing. As with the
+ * Secrets count, a warning mark leads the number, so colour is not the only cue.
+ */
+const ServicesCount = (): ReactElement | null => {
+  const instances = useServiceInstances();
+  const failed = instances.data?.filter((instance) => instance.state === 'failed').length ?? 0;
+  return failed === 0 ? null : (
+    <Badge tone="crit" size="sm" mono>
+      <Icon name="warn" size={10} />
+      <span aria-hidden="true">{failed}</span>
+      <span className="sr-only">{failed} failed</span>
+    </Badge>
+  );
+};
+
+/**
+ * Settings: a sidebar of its pages (Limits, Secrets, Services, and Account, which is not built yet) beside the
  * page in the address. The sidebar shows only inside Settings; on a phone it stacks above the page.
  */
 export const SettingsLayout = (): ReactElement => (
@@ -125,6 +142,15 @@ export const SettingsLayout = (): ReactElement => (
             label="Secrets"
             hint="Accounts, keys and tokens"
             count={<SecretsCount />}
+          />
+        </li>
+        <li>
+          <SideItem
+            to="/settings/services"
+            icon="database"
+            label="Services"
+            hint="Databases and caches"
+            count={<ServicesCount />}
           />
         </li>
         <li>

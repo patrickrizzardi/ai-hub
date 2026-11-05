@@ -68,9 +68,40 @@ test.each<[string, ReadonlyArray<SecretEventView>, ReadonlyArray<string>]>([
     ],
   ],
   [
+    // Bug: a service password read "You added the token for Dragonfly 1.38.0 password (attachment
+    // 2)": the owner added nothing, and the row id means nothing to them
+    'a service password the hub made and removed',
+    [
+      event(2, {
+        kind: 'service',
+        action: 'deleted',
+        name: 'Postgres 17 password (attachment 12)',
+        envName: null,
+      }),
+      event(1, {
+        kind: 'service',
+        name: 'Dragonfly 1.38.0 password (attachment 2)',
+        envName: null,
+        projectId: 2,
+      }),
+    ],
+    [
+      'The hub removed the password for Postgres 17 in Storefront',
+      'The hub made the password for Dragonfly 1.38.0 in Game server',
+    ],
+  ],
+  [
     'a rename names both names',
     [event(1, { action: 'renamed', previousName: 'Stripe key', name: 'Stripe test key' })],
     ['You renamed Stripe key to Stripe test key in Storefront'],
+  ],
+  [
+    'a variable switched to plain config and back',
+    [event(2, { action: 'made-secret' }), event(1, { action: 'made-plain' })],
+    [
+      'You made STRIPE_TEST_KEY in Storefront a secret: agents’ output now hides it',
+      'You made STRIPE_TEST_KEY in Storefront plain config: agents’ output no longer hides it',
+    ],
   ],
   [
     'the GitHub token and an account token',

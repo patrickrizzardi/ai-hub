@@ -7,6 +7,9 @@ const CANCEL_GRACE_MS = 10_000;
 export interface TurnControl {
   // asks the agent to stop; the turn then ends with a cancelled result
   cancel: () => void;
+  // aborted by the first cancel(), at once: what the turn waits for before its agent is spawned
+  // (its services' start) stops waiting on it (claude/stopBeforeSpawn.ts)
+  signal: AbortSignal;
   // hands over the query once it exists
   attach: (query: Query) => void;
   // the turn's first message has started, so an interrupt now stops it; sends one if cancel() came
@@ -34,6 +37,7 @@ export const createTurnControl = (abort: AbortController): TurnControl => {
   let armed = false;
   let finished = false;
   let backstop: ReturnType<typeof setTimeout> | null = null;
+  const stopped = new AbortController();
 
   const interrupt = (): void => {
     if (query !== null && armed) query.interrupt().catch(() => undefined);
@@ -41,6 +45,7 @@ export const createTurnControl = (abort: AbortController): TurnControl => {
   const cancel = (): void => {
     if (requested || finished) return;
     requested = true;
+    stopped.abort(new Error('The turn was stopped'));
     interrupt();
     backstop = setTimeout(() => {
       abort.abort();
@@ -58,5 +63,5 @@ export const createTurnControl = (abort: AbortController): TurnControl => {
     finished = true;
     if (backstop !== null) clearTimeout(backstop);
   };
-  return { cancel, attach, arm, finish, isFinished: () => finished };
+  return { cancel, signal: stopped.signal, attach, arm, finish, isFinished: () => finished };
 };

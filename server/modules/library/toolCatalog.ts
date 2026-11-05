@@ -30,6 +30,7 @@ const LABELS: Record<Category, string> = {
   board: 'Task board',
   planning: 'Planning',
   git: 'Git',
+  services: 'Services',
 };
 
 const BUILTIN: Record<(typeof claudeTools)[number], Entry> = {
@@ -414,6 +415,18 @@ const CUSTOM: Record<(typeof hubTools)[number], Entry> = {
     category: 'git',
     label: 'GitHub CI Rerun Failed',
     description: 'Reruns the failed Actions jobs of the own pull request',
+  },
+  mcp__hub__services_status: {
+    category: 'services',
+    label: 'Services Status',
+    description:
+      "Shows the databases and caches the session's project attaches: state, databases, variable names and failures, never a password",
+  },
+  mcp__hub__services_start: {
+    category: 'services',
+    label: 'Services Start',
+    description:
+      "Starts the session's project's stopped or failed services and waits for them; stops, wipes and attaching stay with the owner",
   },
 };
 

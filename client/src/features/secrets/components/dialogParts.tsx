@@ -4,6 +4,8 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Field } from '@/components/ui/Field';
 import { Icon } from '@/components/ui/Icon';
+import type { Segment } from '@/components/ui/SegmentedControl';
+import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { TextArea } from '@/components/ui/TextArea';
 import { TextInput } from '@/components/ui/TextInput';
 import { Tooltip } from '@/components/ui/Tooltip';
@@ -90,11 +92,14 @@ export const refusalAlert = (error: ApiError | null): ReactElement | undefined =
 
 export const FieldError = ({
   message,
+  id,
 }: {
   readonly message: string | null;
+  /** For the input that names this message as its description (`aria-describedby`). */
+  readonly id?: string;
 }): ReactElement | null =>
   message === null ? null : (
-    <span role="alert" className="text-small leading-[1.4] text-crit">
+    <span id={id} role="alert" className="text-small leading-[1.4] text-crit">
       {message}
     </span>
   );
@@ -266,8 +271,85 @@ export const ExpiryField = ({
   </div>
 );
 
-/** The amber well that says the agents of a project can read what is saved here. */
-export const ReadableNotice = ({ project }: { readonly project: string }): ReactElement => (
+type Kind = 'secret' | 'plain';
+
+const kindSegments: ReadonlyArray<Segment<Kind>> = [
+  { value: 'secret', label: 'Secret', tip: 'Hidden in agents’ output, never shown here' },
+  { value: 'plain', label: 'Plain', tip: 'Plain config: shown here, not hidden in agents’ output' },
+];
+
+/**
+ * Secret or plain config for a project variable. A plain variable is shown on the Secrets page and
+ * is not hidden in agents' output; a secret is hidden there and never shown. `compact` is the
+ * import row's control, which carries no label above it.
+ */
+export const KindChoice = ({
+  plain,
+  onChange,
+  name = 'Kind',
+}: {
+  readonly plain: boolean;
+  readonly onChange: (plain: boolean) => void;
+  /** The group's name for a screen reader; an import row names its variable. */
+  readonly name?: string;
+}): ReactElement => (
+  <SegmentedControl<Kind>
+    aria-label={name}
+    framed
+    segments={kindSegments}
+    value={plain ? 'plain' : 'secret'}
+    onValueChange={(next) => onChange(next === 'plain')}
+  />
+);
+
+/** What the Kind field says: the kind chosen, or, once it differs from the saved one, the flip. */
+const kindHint = (plain: boolean, saved: boolean | undefined): string => {
+  if (saved !== undefined && saved !== plain) {
+    return plain
+      ? 'Agents’ output stops hiding this value from the next turn, and it is shown on this page.'
+      : 'Agents’ output starts hiding this value from the next turn, and it is no longer shown on this page.';
+  }
+  return plain
+    ? 'Plain config, such as a region or a database name: shown on this page, not hidden in agents’ output.'
+    : 'A secret: hidden in agents’ output, never shown on this page.';
+};
+
+/**
+ * The Kind field of the add and edit dialogs. `saved` is the kind a variable is stored as (edit);
+ * once the choice differs from it, the line under the control says what the flip does and when.
+ */
+export const KindField = ({
+  plain,
+  onChange,
+  saved,
+}: {
+  readonly plain: boolean;
+  readonly onChange: (plain: boolean) => void;
+  readonly saved?: boolean;
+}): ReactElement => (
+  <div className="grid gap-[7px]">
+    <span aria-hidden="true" className="text-label font-medium text-dim">
+      Kind
+    </span>
+    <KindChoice plain={plain} onChange={onChange} />
+    <Hint>{kindHint(plain, saved)}</Hint>
+  </div>
+);
+
+/**
+ * The amber well that says the agents of a project can read what is saved here. A secret is masked
+ * in transcripts and logs; plain config is not.
+ */
+export const ReadableNotice = ({
+  project,
+  plain = false,
+  children = 'Use a dev or test key.',
+}: {
+  readonly project: string;
+  readonly plain?: boolean;
+  /** What to do about it, after the heads-up; the masking line follows it for a secret. */
+  readonly children?: ReactNode;
+}): ReactElement => (
   <div
     role="note"
     className="flex items-start gap-2.5 rounded-control bg-warn-wash px-3 py-2.5 text-ui leading-normal text-warn ring-1 ring-warn-hair ring-inset"
@@ -275,7 +357,13 @@ export const ReadableNotice = ({ project }: { readonly project: string }): React
     <Icon name="warn" size={15} className="mt-0.5" />
     <span>
       <b className="font-semibold">Agents in {project} can read this value.</b>{' '}
-      <span className="text-fg">Use a dev or test key. It is masked in transcripts and logs.</span>
+      <span className="text-fg">
+        {plain ? (
+          'It is not masked in transcripts and logs, and this page shows it.'
+        ) : (
+          <>{children} It is masked in transcripts and logs.</>
+        )}
+      </span>
     </span>
   </div>
 );

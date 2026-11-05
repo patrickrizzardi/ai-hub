@@ -6,6 +6,7 @@ import { restoreHandovers } from './modules/sessions/handover';
 import { restorePauses } from './modules/sessions/pause';
 import { reconcileRuns } from './modules/sessions/runLog';
 import { activeKeyring } from './modules/secrets/crypto';
+import { startServicesReconcile } from './modules/services/services';
 import { refreshAllShared } from './modules/worktrees/fetch';
 import { startWorktreeReconcile } from './modules/worktrees/reconcile';
 import { createApp } from './transport/app';
@@ -41,6 +42,9 @@ startTriggerSweep();
 // clean ones, marks the rest needsAttention, and again every few minutes and after each run
 // (modules/worktrees/reconcile.ts)
 startWorktreeReconcile();
+// service instances: adopts the containers the services daemon still runs and starts their idle
+// timers; the rest read stopped (modules/services/instances.ts)
+startServicesReconcile();
 // every project's shared folder, the hub's read-only checkout of its default branch, fetched and
 // moved to that branch's tip, in the background (modules/worktrees/shared.ts)
 refreshAllShared().catch((error: unknown) => {

@@ -20,11 +20,13 @@
   environment on purpose (`execute.ts`, proven through the real sandbox by
   `server/test/agent-env.test.ts`), so the agent and every command it runs can read them: they are
   meant for dev and test values only, and a stored name the agent's own environment owns (HOME,
-  PATH, CLAUDE_*, the token's descriptor) is dropped. What stays open: (1) the network stays open, so a
-  confined agent can reach Postgres and Dragonfly's ports; only their long random passwords (in the
-  root `.env`, passed to the hub process by `compose.yml`, unreadable inside the sandbox) stand
-  between it and the data, and the hub's database role `admin` is a superuser, so a leaked password
-  is total access; (2) on a resume the SDK copies the hub's `~/.claude.json` and `~/.claude/settings.json`
+  PATH, CLAUDE_*, the token's descriptor) is dropped. The sandbox has a network namespace of its
+  own (`sandbox/egress.ts`, proven by `server/test/sandbox-egress.test.ts`): the hub's API, Postgres,
+  Dragonfly, the host and every private address are out of reach, and only public hosts over the
+  egress proxy and the services a launch allows get through. What stays open: (1) a public host is
+  reachable, so a project secret or anything the agent reads can leave over HTTPS (a domain
+  allow-list in `sandbox/policy.ts` closes it), and "public" is decided by address, so a listener
+  on a public address of the host itself would be reachable; (2) on a resume the SDK copies the hub's `~/.claude.json` and `~/.claude/settings.json`
   (and `~/.claude/.credentials.json` if one ever exists) into the resume directory the agent can
   read; none holds a secret today; (3) the container runs with Docker's default seccomp profile
   plus the namespace and mount calls, `apparmor=unconfined` and `systempaths=unconfined`
@@ -38,17 +40,19 @@
   the hub process with the hub's privileges. That makes every handler trusted code: each one is
   built per run around the calling session's user and session id, which the model cannot change,
   and every lookup in it is scoped to that user (`sessions/hubOps.ts`).
-- **Why deferred** — (2) carries no secret and no caller today; (3) is the price of running
+- **Why deferred** — (1) an allow-list needs the list of hosts a real turn, a package install and
+  a git fetch use, which no run has read yet (the entry "Sandbox egress: what the build has not
+  run"); (2) carries no secret and no caller today; (3) is the price of running
   bubblewrap in this container, and a custom AppArmor profile in its place was not built or run.
   Today the only user is the owner, who already has every one of these secrets.
-- **Cost later** — (1) A password that leaks (a log line, a backup of the root `.env`) gives
-  superuser access to every user's data; the fix is a least-privilege database role for the hub,
-  or a network namespace for the sandbox that cannot route to the compose services. (2) A
+- **Cost later** — (1) A secret that leaves cannot be called back; the fix is the allow-list, one
+  function in the proxy's policy. (2) A
   credentials file in the hub's home would reach every resumed agent. (3) A hole in the hub process
   has more kernel surface to use than under Docker's defaults. Fixes: keep the hub's home free of
   credentials or strip the copies from the resume directory before the spawn; write and test an
   AppArmor profile that allows only bwrap's mounts.
-- **Trigger** — A `.credentials.json` appearing in the hub's home, the first caller passing
+- **Trigger** — A project secret that is not a dev or test value, publishing the hub or any
+  service on a public address of the host, a `.credentials.json` appearing in the hub's home, the first caller passing
   `plugins` or an MCP server that is not the hub's in-process one (stdio, http, sse), a hub tool
   handler that reads anything not scoped to the caller's user, any deploy beyond the local compose
   stack, or a second user.
@@ -59,17 +63,44 @@
 ## A confined agent has only the tools the image ships
 
 - **What** — The agent sandbox mounts the system folders read-only, so an agent runs what the server
-  image ships: `bun`, a Bun-backed `node`, `git` and `curl`. There is no npm, Python, make, gcc or
-  Docker, and a project has no way to declare the tools it needs.
-- **Why deferred** — The owner accepts the image's toolset for now. A per-project install cannot run
-  inside the sandbox (everything outside the project folder is read-only there), so it would have to
-  run before the sandbox starts, and run from a repository's own config that is that repository's
-  code running unconfined.
+  image ships: `bun`, a Bun-backed `node`, `git` and `curl`. There is no npm, Python, Rust, Go, make,
+  gcc, ssh or Docker, and a project has no way to declare the tools it needs. Agents get no Docker
+  by design: the hub runs a project's databases and caches for it (docs/services.md).
+- **Direction (decided, not built)** — A Toolchains feature, a sibling of Services and not a kind of
+  service (a toolchain is a program the agent runs, with nothing to start or provision). Same
+  pattern: a catalog of definitions in code, one file per toolchain (Node, Rust, Python, Go first),
+  versions the owner allows in Settings and projects pick, side by side. The hub downloads the
+  official release on first use, outside the sandbox, checks its checksum (an unverifiable download
+  refuses to install) and unpacks it into a cache volume; the sandbox mounts the chosen folders
+  read-only and puts them on PATH. Build output (`target/`, `node_modules`, the cargo registry) stays
+  in the writable project folder or a per-project cache. Installs go through the egress proxy over
+  HTTPS. It touches code the hub downloads and then executes, so it plans at the OPORD tier. The
+  Settings page needs approved mockups first. Required on that page: a locked group "Built into the
+  image" with Bun (switch locked on, the image's version, "Ships with the image, so it's always
+  on"), git ("We suggest you use our git tools rather than git in bash. They have more control for
+  agents."; in the shell git is read-only in practice, since the hub owns the repository, so commits,
+  branches, pushes, PRs and CI go through the hub's git tools) and curl; the Node row says the
+  image's own `node` is a Bun-backed shim and that Node added here is the real thing. Agents' tool
+  descriptions should also steer them to the hub's git tools when this lands.
+- **ssh** — The client is a tool in the same catalog, but the network is the blocker: the sandbox's
+  proxy tunnels only to ports 443 and 80. ssh needs a per-project outbound allow-list of exact
+  host:port pairs (the address checks still apply, private ranges stay blocked) with a ProxyCommand
+  over the proxy, and a write-only ssh key secret kind for dev and test only (an agent holding a key
+  can act on that server). Off by default; GitHub needs none of it.
+- **Why deferred** — The owner accepts the image's toolset until Services lands. A per-project
+  install cannot run inside the sandbox (everything outside the project folder is read-only there),
+  and installing from a repository's own config would be that repository's code running unconfined.
 - **Cost later** — A project that needs another toolchain cannot run until the image changes for
-  every project. Giving agents Docker would need a separate locked-down daemon of their own, because
-  mounting the host's socket is root on the machine and ends the isolation.
-- **Trigger** — The first project that needs a tool the image lacks, or the first agent that needs
-  containers.
+  every project. Baking toolchains into the image is the stopgap: one version of each, a rebuild and
+  restart for every change, every project carrying every toolchain.
+- **Trigger** — FIRED: Services landed on main (423079b) and passed its real end-to-end run, and the
+  owner asked for the main toolchains next. This entry is the handoff: start with /plan (OPORD tier),
+  then mockups for the Settings page. Build on the Services patterns: the catalog and one-file
+  definitions (`server/modules/services/registry.ts`, `definition.ts`), the registry client for
+  verifying downloads (`imageTags.ts`), settings with allowed versions (`services/settings.ts`,
+  `client/src/features/services/`), the sandbox's read-only binds and PATH
+  (`server/modules/sandbox/bwrap.ts`, `claude/confine.ts`) and the egress proxy installs go through
+  (`sandbox/egress.ts`, CONNECT to 443 and 80 only). The spec style to copy is `docs/services.md`.
 
 ## A glob rule touched by a subagent reaches only the subagent
 
@@ -96,31 +127,86 @@
   route reads the user through `userIdOf(ctx)` and the socket calls the same `resolveUser`, so
   swapping the stub is one function plus the endpoint. Live guards taken now: it fails closed (unset
   env means every request is a 401, and nothing defaults it) and compose publishes the
-  port on `127.0.0.1` only. Publishing on loopback keeps other machines out and nothing more: it
-  does not guard against a caller inside the hub's container, and every sandboxed agent is one
-  (the entry "A sandboxed agent can call the hub's own HTTP API"). Anyone who can reach the port
+  port on `127.0.0.1` only. Publishing on loopback keeps other machines out, and an agent's sandbox
+  has a network of its own that cannot reach the port (`sandbox/egress.ts`); any other process in
+  the hub's container still can, and so could a process that escapes a service container (the
+  entry "An escaped service container can call the hub's API as the owner"). Anyone who can reach the port
   acts as that user, with the owner's OAuth token and the agents' Bash tool, and, through the git
   tools and the Inbox approvals, GitHub write access with the owner's GitHub token (pushes, pull
-  requests and merges, issues, CI reruns), so neither guard may be loosened first.
+  requests and merges, issues, CI reruns), so neither guard may be loosened first. A shared MySQL
+  server's collision refusals name the project that owns the colliding database
+  (`modules/services/attachmentPlan.ts collides`), which with a second user would tell one user
+  another's project and database names (the entry "Shared MySQL's log lines and refusals name other
+  projects' databases").
 - **Trigger** — A second user, any deploy beyond the local compose stack, publishing the port beyond
   loopback, or the first browser client that needs to sign in.
 
-## A sandboxed agent can call the hub's own HTTP API
+## Sandbox egress: what the build has not run
 
-- **What** — The sandbox shares the hub container's network (`--share-net`, `claude/confine.ts`)
-  and `resolveUser` accepts every caller (the entry "Auth is a stub"), so an agent can curl
-  `http://127.0.0.1:3200/api/v1/...` as the owner: approve its own git requests
-  (`POST /library-changes/:id/approve`), call the owner-only `DELETE /worktrees/:id`, set a
-  project's `gitApproval` to 'auto', and change secrets and accounts (their values stay
-  write-only). Found by the round-two security review by reading the code; not run.
-- **Why deferred** — The cause is the auth stub plus a shared network, both older than the git
-  tools, and the fix is a design change that is the owner's call. The options: give the sandbox its
-  own network namespace with outbound-only access, which needs a user-space network helper in the
-  image and also closes the older reachability of Postgres and Dragonfly from the sandbox; or real
-  auth on the HTTP API; or accept approvals as advisory.
-- **Cost later** — Until then, 'ask' approvals do not hold against an agent that tries.
-- **Trigger** — Now. Graded `blocker`: it heads the next "what is next" and blocks calling the git
-  approval gate real.
+- **What** — The egress proxy (`server/modules/sandbox/egress.ts`) is proven by tests through the
+  real sandbox with stand-ins, never by a real agent turn. Not run: (1) a real OAuth turn of the
+  Claude CLI through the proxy, and the hosts it uses beyond `api.anthropic.com` (the spike saw
+  `http-intake.logs.us5.datadoghq.com` telemetry; token refresh, any Statsig or Sentry host,
+  WebFetch and WebSearch, MCP over HTTP are unread); (2) throughput: all agent traffic now crosses
+  the hub's event loop twice (relay and proxy), and only a one-package install was timed in the
+  spike; (3) an IPv6 path (the compose network has none), and with it the container's IPv6
+  gateway, which the proxy never adds to the addresses it refuses (`localAddresses` in `egress.ts`
+  reads only `/proc/net/route`, the IPv4 table; `/proc/net/ipv6_route` is the other); (4) the connect, head and idle timeouts
+  (`CONNECT_TIMEOUT_MS` 10 s, `HEAD_TIMEOUT_MS` 30 s, `IDLE_TIMEOUT_MS` 10 min) are untested,
+  since proving them needs fake timers over real sockets or real waits the 1 s test limit forbids;
+  (5) the Bun relay costs about 24 MB per running session (socat would be 1 to 2 MB, a Dockerfile
+  change).
+- **Why deferred** — (1) needs a Claude token, which a scratch stack does not hold; (2) and (3)
+  need a large install and an IPv6 network that no stack here has; (4) each timeout is one
+  constant on one standard socket call; (5) the Dockerfile belongs to the services foundation
+  phase built beside this one.
+- **Cost later** — (1) A host the CLI needs and the policy refuses shows as a failed feature
+  (telemetry dropped, a WebFetch refused) until someone reads the hub's log, where every refusal is
+  a `Sandbox egress refused <host>:<port>` line and every upstream failure a `Sandbox egress could
+not reach` line; (2) a slow `bun install` or `git clone` inside a session, fixed by measuring and
+  then batching or moving the proxy off the main loop; (3) an IPv6-only host unreachable, and once
+  the network has IPv6, a public IPv6 gateway (the host) reachable through the proxy, which reading
+  `/proc/net/ipv6_route` into the refused set closes; (4) a
+  timeout that never fires holds a connection slot until the launch ends; (5) about 190 MB at 8
+  running sessions.
+- **Trigger** — (1) the first real agent turn on a stack with this change: read the hub's log for
+  refusals, check `api.anthropic.com` answered and the telemetry host was refused or allowed as the
+  owner wants, and that WebFetch to a public page works; (2) a session install or clone the owner
+  calls slow; (3) the first IPv6 network on a stack; (4) a slot leak seen in a long session; (5)
+  memory pressure with many sessions running, or the next Dockerfile edit.
+
+## A daemon call the hub gave up on can still be carried out
+
+- **What** — Every call to the services daemon is bounded (30 s; a stop gets its grace plus 30 s).
+  When the client's timeout fires on `createContainer` or `startContainer`, the daemon may still
+  finish the request. The failed start's stop then finds nothing running, and the daemon completes
+  the start: a running `unless-stopped` container behind a `failed` row, with no idle timer
+  (`server/modules/services/start.ts`, `daemon.ts`). The abort signal cannot reach this case; it is
+  the class of a deadline that leaks work past it.
+- **Why deferred** — It needs a daemon that takes over 30 s to start one container, which the spike
+  never saw (Postgres and Dragonfly 1 to 2 s, MySQL 12 to 20 s cold), and the next hub boot's
+  reconcile adopts the container. A fix that is not itself racy (force-remove after a wait, or poll
+  until the daemon settles) needs the daemon's behaviour under overload measured first.
+- **Cost later** — A stray database container holding memory and a port until someone presses Stop
+  or the hub restarts; no data is lost.
+- **Trigger** — The first observed start timeout in real use, or a periodic reconcile being built
+  (see "Reconcile runs once, at the hub's start").
+
+## Services lifecycle: three small review notes
+
+- **What** — (1) A start whose deadline passes during the inspect, create or start still stores
+  "It was not healthy after N s" (`start.ts`, `phase` starts as `health`); the test asserts that
+  wording. (2) `Instances.close()`, the module's close, wired to nothing but tests today
+  (`reconcile.ts`, `services.ts`): called during a start in flight it makes `failStart` write
+  `failed` and stop a healthy container, so the hub's shutdown does not call it yet. (3) The
+  deadline can hold the instance lock for about 130 s: the call in flight plus the failure path's
+  own bounded calls.
+- **Why deferred** — Each is cosmetic, brief, latent or bounded by the number of rows; none loses
+  data or leaves a container unmanaged.
+- **Cost later** — (1) a misleading failure reason; (2) a wrong `failed` row on shutdown once
+  `close()` is wired; (3) a slow Stop or Wipe behind a stuck start.
+- **Trigger** — (2) wiring `close()` into the hub's shutdown; (1) and (3) the next edit of
+  `start.ts` beyond a hook's redaction.
 
 ## A clone has no size limit
 
@@ -420,13 +506,396 @@
 
 - **What** — `PATCH /api/v1/settings` (`server/transport/http/settings.ts`) lets any signed-in user
   change the settings every agent and every user runs under: the width limit, the tool timeout, the
-  nudges and the stall watchdog.
+  nudges and the stall watchdog. The services routes (`server/transport/http/services.ts`) are the
+  same: any signed-in user may switch a service on or off, change its allowed versions and the idle
+  timeout, and start, stop or wipe any instance, a wipe deleting that instance's data.
 - **Why deferred** — The hub has one user, its owner (see "Auth is a stub"), so the caller and the
   owner are the same person; a role model does not exist to check against.
 - **Cost later** — With a second user, that user can raise the width limit (more agents on the
   owner's subscription at once) or switch the stall watchdog off for everyone. The fix is one check
   in the route (an owner or admin role on the user) and a 403; the module needs no change.
 - **Trigger** — A second user, the auth stub being replaced, or roles being added.
+
+## Reconcile runs once, at the hub's start, so two daemon states after it go unseen
+
+- **What** — `server/modules/services/reconcile.ts` judges the rows against the daemon once, when
+  the hub starts. Two cases it gets wrong because it never looks again: (1) after a start at which
+  the daemon did not answer (every up row written `failed`), the daemon comes back and restarts its
+  `unless-stopped` containers, which then run behind rows that read `failed`, with no idle timer, so
+  nothing stops them until someone presses Start or Stop; (2) a row left `stopping` at the hub's
+  start (the hub went down mid-stop) whose container is still up inside its stop grace period is
+  adopted as `running`, undoing the owner's Stop until the idle timer stops it.
+- **Why deferred** — Both need the hub to see the daemon change after its start: a periodic
+  reconcile, or one run when the daemon's connection comes back. Neither exists, and bolting a
+  second run onto the boot-only reconcile would guess at how that loop holds the per-instance lock
+  against the routes and the idle timers. The second case also needs the hub to know a Stop was
+  under way and finish it, which is the same loop's job.
+- **Cost later** — In case 1 a container runs and holds memory under the daemon's one shared cap
+  until the owner acts, while Settings shows the instance failed; in case 2 an instance the owner
+  stopped runs for up to the idle timeout (30 minutes by default). The fix is that loop: a failed
+  row whose container is up and healthy is adopted (its hooks run again through the one door, since
+  the restart dropped what they made), and a `stopping` row is stopped, not adopted.
+- **Trigger** — The first periodic reconcile or daemon-reconnect handling built in the services
+  module.
+
+## An escaped service container can call the hub's API as the owner
+
+- **What** — The `services` compose network joins the hub (`server`) and `services-host`, so a
+  process that escapes a service container and the rootless daemon around it can reach
+  `server:3200` and call any `/api` route, which the auth stub answers as the owner (see "Auth is a
+  stub"): the owner's GitHub and Claude tokens act for it through the git tools and the agents. The
+  daemon's own rule drops new connections from the container bridge to the hub (docs/services.md),
+  so the reach needs the escape first.
+- **Why deferred** — The guards that compose can express are fragile here: an `internal` network
+  stops the daemon pulling images, and a listener bound away from the services network moves the
+  health check and the client's proxy too. The fix that holds is real authentication, which the
+  existing entry already owns.
+- **Cost later** — One escape from a database image gives the owner's whole account. The fix is the
+  login of "Auth is a stub", after which a request from the services network carries no session.
+- **Trigger** — Real auth, or any deploy beyond the local stack.
+
+## Every agent process belongs to the services socket's group
+
+- **What** — The hub joins group 2000 (`compose.yml` `group_add`) to use the services daemon's
+  socket (mode 0660, uid and gid 2000), and bubblewrap cannot shed a supplementary group, so every
+  sandboxed agent process runs with group 2000 too. Nothing reaches the socket today: its volume is
+  mounted at `/services-sock`, which no sandbox binds.
+- **Why deferred** — No path from the sandbox reaches the socket, and shedding the group needs the
+  hub to reach the daemon some other way (a separate process holding the group, passing a
+  descriptor), a design of its own.
+- **Cost later** — The first bind of that directory, or of a volume group 2000 can write, into a
+  sandbox would hand the agent the daemon, which is every project's services and their data. The
+  fix is a broker process that holds the group, or a socket the hub opens before the sandbox's
+  spawn drops it.
+- **Trigger** — The first change that binds the socket's directory into a sandbox, or the first
+  sandbox given a volume.
+
+## The three service definitions repeat their admin connection
+
+- **What** — `server/modules/services/definitions/postgres.ts`, `mysql.ts` and `dragonfly.ts` each
+  write `withAdmin` nearly line for line, and Postgres's and MySQL's `exposedValues` differ only in
+  the URL's scheme and MySQL's TLS parameter. The wall-clock deadline every copy needs is already
+  one shared helper (`definition.ts adminDeadline`); each copy still sets its own lock and statement
+  timeouts in its own dialect.
+- **Why deferred** — Three copies read plainly, and the right shared shape (which options vary,
+  which client) shows only with a fourth service to compare against.
+- **Cost later** — A fix to one connection's timeouts or TLS made in one copy and missed in the
+  others. The fix is a helper per client kind in `definition.ts`.
+- **Trigger** — The fourth service.
+
+## Every launch of a session-scoped project lists its server's databases
+
+- **What** — A launch of a project with a session-scoped attachment runs the sweep of ended
+  sessions' copies (`server/modules/services/runtimeEnv.ts sweepSessionDatabases`) inside the
+  launch, under the project's lock: per session-scoped attachment one admin connection that lists
+  every database on the server (a second, on MySQL, for the user's grants: `grantedTo`), one query
+  for the project's live sessions, and a drop only when a copy is dead. Each admin connection is bounded (`definition.ts ADMIN_WORK_MS`), so it cannot hang a
+  launch.
+- **Why deferred** — The sweep's correctness rests on the project's lock that launches take their
+  leases under (the server's list is read before the sessions); a sweep moved off the launch would
+  take that same lock and only move the wait to the next launch, and nobody has measured the cost
+  yet: one list of a server with tens of databases is milliseconds.
+- **Cost later** — With many sessions or a slow server, every turn of that project starts later by
+  the sweep's time. The fix is to sweep at most once per interval per project (a timestamp in
+  process memory), or on a session's retire and move instead of on every launch.
+- **Trigger** — A measured launch where the sweep takes more than 500 ms, or a project with more
+  than 200 session copies on one server.
+
+## Shared MySQL's log lines and refusals name other projects' databases
+
+- **What** — On the shared MySQL server, a few texts name what belongs to another project of the
+  same user: the start hook's log line for a broken attachment (its project id and service), the
+  attach preview's and the attach's refusal of a colliding or leftover database (the other database's
+  name, and for a collision the name of the project that owns it), the settings guards' refusals
+  (the projects attaching a service). All stay within one owner's hub today. The hub tools'
+  answers do not: `services_status` and `services_start` (`server/modules/services/projectTools.ts`)
+  replace every other project's user and database names in a failed shared instance's log lines
+  with "[another project]".
+- **Why deferred** — The hub has one owner (see "Auth is a stub"): every project and every database
+  named is that owner's own, so nothing crosses a trust boundary yet, and what a refusal may say
+  about another user's project is a decision for the multi-user work.
+- **Cost later** — Once a second user shares the MySQL server, a refusal or a log line would tell
+  one user the names of another's databases and projects. The fix is a refusal that says only
+  "another project's database" for a project of another user, and log lines that name ids, not
+  names.
+- **Trigger** — The real-auth work of "Auth is a stub", or a second user on one hub.
+
+## A lease that expires mid-turn leaves the sandbox's routes up
+
+- **What** — A turn's routes into the sandbox (`server/modules/claude/turnAccess.ts`,
+  `sandbox/egress.ts`) stay up for the whole turn. If the turn's lease on an instance ever expires
+  (the keeper takes it again at the next beat, `keeper.ts hold`) and the instance is stopped and its
+  port handed to a new instance meanwhile, the route would reach that other instance until the turn
+  ends.
+- **Why deferred** — The lease is now beaten from the moment it is taken and taken again when found
+  expired, so the window needs an event loop stalled past the lease's 90 s and an idle stop, a
+  removal and a new instance on the same port inside it; a port is only handed out again after a
+  removal, and a removal is refused under a lease. Defence in depth, not a reachable path today.
+- **Cost later** — An agent could reach another project's instance on a reused port with the wrong
+  password, which the server refuses, but the connection itself crosses projects. The fix is a lease
+  expiry event that tears the turn's routes down (or the turn) when a lease could not be taken again.
+- **Trigger** — Any lease-expiry event observed in a log (`had expired; taking it again`), or a
+  change that hands a port out again without a removal.
+
+## An edit, a shared detach and an attach start a cold instance under the project's lock
+
+- **What** — Adding databases to an attachment (`server/modules/services/attachmentEdit.ts
+editOnServer`), detaching from a shared instance (`attachments.ts`), and the attach's second
+  `ensureRunning` inside `provisionAndWrite` start the instance while they hold the project's lock
+  (and the instance's). A cold start takes up to 60 s plus an image pull, and every launch of that
+  project waits for the same lock to take its leases.
+- **Why deferred** — It is a stall, never a deadlock: the start hook takes only attachment locks,
+  which nothing holds while waiting for a start (attachmentRows.ts AttachmentCtx), and a launch's
+  Stop now ends its wait for the lock at once. Moving the starts out from under the lock means
+  re-planning each operation after the start, as the attach's first start already does, which is a
+  restructuring of three paths with no observed stall to measure it against.
+- **Cost later** — An owner who edits or detaches while the instance is stopped holds that
+  project's turns for up to a minute (longer with a pull), each showing as starting.
+- **Trigger** — The first observed stall of a launch behind one of these, or the next restructuring
+  of the locks in `attachments.ts` or `attachmentEdit.ts`.
+
+## A detach whose admin connection times out can report its databases kept while MySQL drops them
+
+- **What** — Every admin connection has a 30 s deadline (`definition.ts adminDeadline`). When it
+  fires during a detach's `DROP DATABASE` on MySQL (`definitions/mysql.ts dropOwn`), the hub closes
+  its client, but the server does not kill a statement already running: the drop can finish after
+  the hub has answered that the detach failed and kept the attachment, leaving it with some or all of
+  its databases gone.
+- **Why deferred** — A retry of the detach recovers (every drop is `IF EXISTS`). A detach that fails
+  reads what the server still holds and marks the attachment failed when one of its databases is
+  gone or cannot be checked (`attachments.ts detachFailed`), so the project's next launch makes it
+  again, empty, before its agent runs; a drop that finishes after that read is the gap left. Killing
+  the statement needs a second admin connection that finds and `KILL QUERY`s the first one's
+  thread, which nothing has measured the need for; the spike saw drops in milliseconds.
+- **Cost later** — After a deadline mid-drop, an attachment that reads as kept and unmarked while a
+  database the drop finished afterwards is gone, until the owner retries or a launch's agent finds
+  it missing.
+- **Trigger** — Any observed half-detach (a detach failing on its deadline while its databases
+  disappear), or a drop measured over 10 s.
+
+## A failed attach can remove the shared instance another attach has just found
+
+- **What** — An attach finds or makes its instance (`attachments.ts attachWith`, `findOrCreate`) and
+  only then takes its lease (`holdLeases`). In that gap, another attach of the same new shared
+  instance that failed runs `removeUnused`, which sees no attachment and no lease and removes the
+  instance; the first attach then fails with "No service instance N".
+- **Why deferred** — Nothing leaks and nothing is lost: the first attach fails cleanly and a retry
+  makes the instance again. It needs two attaches of a version nobody attached yet, one failing,
+  inside a gap of one database round trip. Closing it means taking the lease inside `findOrCreate`'s
+  transaction or having `removeUnused` take the instance's lock before the count, which changes
+  `removeUnused`'s contract.
+- **Cost later** — A rare spurious attach failure the owner retries.
+- **Trigger** — The next change to `removeUnused` or to how an attach takes its lease.
+
+## An edit's crash window leaves a live user granted a database with no row
+
+- **What** — Adding a database to a MySQL attachment (`attachmentEdit.ts editOnServer`) makes it
+  and grants it (and its `\_%` scratch pattern) before the rows are written. A hub crash between the
+  two leaves the database granted to the project's live user with no row. Its agent can drop it, and
+  then another project's attach of a name the scratch pattern reaches (`x_y` under `x\_%`) is
+  accepted, and the first project's password reaches it. An attach no longer has this window for an
+  orphan user, since it revokes an existing user's grants first (`ProjectGrant.startOver`).
+- **Why deferred** — It needs a process crash inside one edit's few milliseconds between provision
+  and rows, then an agent that drops the database and another project attaching a name under it. The
+  full fix is to refuse a new name any other user's grant reaches, which reads the server's whole
+  grant table (`mysql.db`) per attach and changes the definition contract (`granteesOf` to a grant
+  listing), or to write an edit's rows before its provision, which changes its all-or-nothing order.
+- **Cost later** — After that crash, one project's agent can read and write a database another
+  project attaches later under the stale pattern.
+- **Trigger** — A second user on one hub (see "Auth is a stub"), any observed hub crash during an
+  edit, or the next change to how an attach checks names on the server (`attachmentPlan.ts
+refuseOnServer`).
+
+## Migration 76's EXCLUSIVE lock on projects has no test
+
+- **What** — Migration 76 (`server/database/migrations/76-service-attachments.ts`) takes `LOCK TABLE
+"projects" IN EXCLUSIVE MODE` so its up and down cannot deadlock with a project's delete. Nothing
+  tests the mode: a weaker lock would pass the chain test and the rehearsal.
+- **Why deferred** — Showing the deadlock needs two connections racing the migration against a
+  delete, with timing a 1 s test cannot hold reliably, for a lock the code review read correct and
+  that only matters while the migration runs.
+- **Cost later** — A later edit that weakens the mode reopens a deadlock between a deploy's
+  migration and an owner's project delete, seen as a failed deploy.
+- **Trigger** — The next edit of that lock statement or of migration 76's header about it.
+
+## A plain Stop followed quickly by an interrupt can bring back the stopped turn's first message
+
+- **What** — A plain Stop cancels the turn, and the turn's own clean-up then drops its leftovers
+  and their senders (`server/modules/sessions/turns.ts`, about lines 376 to 380). An interrupt that
+  arrives after that Stop but before the stopped turn has ended calls `stopTurn` on it, which marks
+  the leftovers as the interrupt's, so `sessions/startInterrupted.ts` starts the next turn with the
+  first message the owner meant to stop.
+- **Why deferred** — The window runs from the Stop to the turn's end, which for a turn waiting on
+  its services is at once (the wait ends on the abort), the same narrow window every ordinary turn's
+  Stop and interrupt share today; closing it means making a plain Stop and an interrupt one ordered
+  decision in `stopTurn`, a change to the turn loop with no observed case.
+- **Cost later** — Rarely, a message the owner stopped runs anyway in the next turn.
+- **Trigger** — The next change to `stopTurn` or to how an interrupt reads a stopped turn.
+
+## A turn stopped before its agent starts still counts as an interruption in reports
+
+- **What** — `server/modules/sessions/reports.ts cutShort` (about line 106) counts every interrupted,
+  cancelled run, including one stopped while it waited for its services, which the model never saw
+  and which cut nothing short.
+- **Why deferred** — It changes a count in a report, not what any agent receives, and the run's own
+  record already says it was stopped before the spawn; the right rule (a run with `unopened`) needs
+  the field the report reads to carry it.
+- **Cost later** — A report that overstates how often the owner cut an agent short.
+- **Trigger** — The next change to `reports.ts` or to what a run records about its end.
+
+## Retry work a Stop abandons runs without a lease
+
+- **What** — A launch's Stop ends its wait at once (`server/modules/services/runtimeEnv.ts`, the
+  `refuseBroken` retry at about line 301 and `provisionSession` at about line 323) and releases its
+  leases, but the provisioning it was waiting on goes on, under its admin deadline, with no lease
+  on the instance: the idle timer could stop the instance under its statements. `services_start`'s
+  retry of a broken attachment (`projectTools.ts`, the same `refuseBroken`) is a second case: a
+  Stop, or the tool's wait running out, leaves it running after the turn's lease is released.
+- **Why deferred** — The work ends within its 30 s admin deadline and is idempotent: a stop under it
+  fails it, and the next launch tries again. Keeping a lease until abandoned work settles means
+  handing the lease to the work rather than the launch, with no spurious failure observed.
+- **Cost later** — A broken attachment's retry or a session copy failing once, spuriously, when an
+  idle stop lands in that window.
+- **Trigger** — Any observed provisioning failure whose cause is an instance stopping under it.
+
+## execute.ts is exactly at the 750-line limit
+
+- **What** — `server/modules/claude/execute.ts` is 750 lines, the lint's `max-lines` limit, so any
+  added line fails the lint.
+- **Why deferred** — Nothing in this round needed a line there; splitting a module of the turn loop
+  is a refactor with its own review, not a services fix.
+- **Cost later** — The next edit of the turn loop starts with a split under time pressure.
+- **Trigger** — The next edit of `execute.ts`.
+
+## A log well's caption and its Copy collide at 320 px, and its lines are larger than the boards'
+
+- **What** — `client/src/components/ui/CodeBlock.tsx` sets the caption ("Last lines from the
+  container") absolutely at the top left and Copy at the top right; at 320 px (400% zoom) the two
+  overlap on Settings › Services' failed instance and the attach dialog's failed-start foot. Its
+  lines are `text-label` (12.5 px) where the Services boards draw the log well at 12 px, and a
+  container line the server indents (Postgres's `DETAIL:` continuation) keeps its leading spaces
+  under `whitespace-pre-wrap`, so on a phone it wraps with a ragged gap.
+- **Why deferred** — The atom is the transcript's code block too; moving its header into flow, its
+  size, or how it keeps whitespace changes every code block the chat renders, which the Services
+  boards do not draw, and a code block must keep a program's indentation.
+- **Cost later** — At 400% zoom the caption's last words sit under Copy; the lines themselves read.
+  A failed instance's well reads half a point larger than the board, and an indented line wraps
+  unevenly on a phone. The fix is a log-well look of the atom (`look="log"`: 12 px, continuation
+  lines' indent folded) beside the transcript's.
+- **Trigger** — The next change to CodeBlock, an accessibility pass on the transcript, or a second
+  surface that shows container or process logs.
+
+## The danger-solid button's text and the crit text colour miss 4.5:1
+
+- **What** — Measured on the dialog and panel surfaces: `Button variant="danger-solid"` text
+  (`text-on-crit` on `bg-crit`) is 3.37:1, and `text-crit` as text on the page background is
+  4.23:1; both are app-wide tokens (`client/src/styles/index.css`), and normal text needs 4.5:1.
+  The Services round stopped using them where it could (its destructive confirms are the outlined
+  `danger` button, as the boards draw Wipe and the Secrets delete; the header's failed count is the
+  prose colour with a red mark) and left the tokens as they are.
+- **Why deferred** — Changing a colour token changes every refusal line, error and red confirm in
+  the app, which is a design call for the owner and a sweep across every screen, not a side effect
+  of the Services interface.
+- **Cost later** — Every red line of text (field errors, refusals, the failed lines) and any
+  `danger-solid` button elsewhere stay below 4.5:1 for a low-vision owner, and each new screen
+  copies them.
+- **Trigger** — The next change to the crit tokens in `styles/index.css`, the next screen that
+  reaches for `danger-solid`, an accessibility pass over any page, or the owner approving a darker
+  or lighter crit.
+
+## Remove is an amber two-step and Wipe a red modal: which weight a destructive confirm gets
+
+- **What** — Removing an attachment (it deletes its databases, and on Postgres and Dragonfly the
+  project's whole instance) confirms inline in the edit dialog's
+  foot with an amber warning and a second button; wiping an instance's data confirms in a red modal
+  of its own. Both delete data that cannot come back, and they look unlike each other.
+- **Why deferred** — The boards draw them this way, and which weight each deserves is the owner's
+  call, not a defect: both name what goes and need a second press.
+- **Cost later** — An owner who has learned that red means data goes may read the amber Remove as
+  milder than it is.
+- **Trigger** — The owner ruling on the two weights, or a third destructive confirm in Services.
+
+## The phone top nav clips Library
+
+- **What** — At about 400 px wide the app shell's top nav (`client/src/app/AppShell.tsx`) cuts off
+  the Library entry.
+- **Why deferred** — It is the app shell's, outside the Services interface, and found while
+  rendering the Services boards.
+- **Cost later** — On a phone, the Library link is partly hidden.
+- **Trigger** — The next change to the app shell.
+
+## The real DROP loop, MySQL's REVOKE and the record's revert run only in the smoke script
+
+- **What** — The statements that drop a project's databases and revoke its grants on a real server
+  (`definitions/postgres.ts` and `mysql.ts` `dropDatabases`, `revert`, MySQL's `deprovision`, and its
+  `provision` revoking an orphan's other grants) are proven only by `scripts/services-smoke.ts` with
+  `services-smoke-remove.ts` and `services-smoke-failures.ts`, against a real `services-host`. The
+  suite reads Postgres's choices from the real catalog (`postgresChoicesForTests`) and runs the
+  flows against `server/test/fakeServiceServers.ts`; nothing in any lane runs the smoke. That MySQL's
+  provision revokes an orphan's grants only after the new ones are in place is proven by neither:
+  the smoke cannot make a real CREATE DATABASE fail midway, and in the suite the undo's regrant
+  covers the same failure, so only the code says it.
+- **Why deferred** — The smoke needs the rootless services daemon and real MySQL and Postgres
+  images, which no hook or CI lane can start today; a Postgres DROP DATABASE also waits for a
+  checkpoint, longer than the suite's 1 s limit.
+- **Cost later** — A change to one of those statements (a quoting slip, a REVOKE on the wrong
+  pattern, an ordering change in the orphan's revoke) passes the gate and is caught only when
+  someone runs the smoke by hand, or by a project losing a grant or a database.
+- **Trigger** — The first CI lane that can run the services daemon, or the first regression that
+  only the smoke would have caught.
+
+## On Postgres, a removed name's session copy can outlive it when the attachment keeps a name that extends it
+
+- **What** — Postgres lets one attachment hold `shop` and `shop_s<12 hex>` (a name that extends
+  another is refused only on the shared MySQL). Removing `shop` then keeps `shop_s<12 hex>`, since
+  the drop gives each database to its most specific owner among the names
+  (`definition.ts databasesToDrop`), and a session copy of the removed `shop` that shares that name
+  is kept as the other database; nothing later sweeps it, since the attachment owns the name.
+- **Why deferred** — It needs an owner to name a database exactly as a session copy of another of
+  the same attachment's names, which the dialog never suggests, and the kept database is the one the
+  attachment names; nothing is lost or reached across projects.
+- **Cost later** — A dead copy that sits under a kept name and holds a removed session's data. The
+  fix is refusing a database name of the form `<other>_s<12 hex>` beside `<other>` at attach and
+  edit (`attachmentPlan.ts databaseRefusals`).
+- **Trigger** — Any report of an unswept copy, or the next change to the session suffix.
+
+## The record of what an attempt made lists the whole shared MySQL server
+
+- **What** — An attach, an edit that adds or removes databases, and a shared detach read the
+  server before they change it and again when they fail (`madeByAttempt.ts`,
+  `definitions/mysql.ts snapshot`): every schema, and the project user's grants. On a shared MySQL
+  with very many databases each read lists them all, under the project's lock.
+- **Why deferred** — A list of tens of schemas is milliseconds; reading only the names an attempt
+  asks for would miss a database it did not name but a drop reached (the detach's scratch
+  databases), which the answer now reports. Nothing has measured a slow read.
+- **Cost later** — With thousands of schemas, every attach, edit and detach on that server, and the
+  launches queued behind the project's lock, wait for two full listings. The fix is a snapshot that
+  lists only the schemas matching the attempt's names and their scratch pattern (`LIKE` on
+  `information_schema.schemata`).
+- **Trigger** — A snapshot measured over 500 ms.
+
+## An acceptance check gets no services, and a consultant gets them read-write
+
+- **What** — Two launches with a project's environment that differ from a session's turn
+  (`server/modules/claude/turnAccess.ts turnServices`, the one caller of `projectRuntimeEnv` for the
+  sandbox). (1) An acceptance check (`server/modules/checks/run.ts`) runs with no network and an
+  environment of PATH, HOME and LANG, so a check whose command runs a test suite against the
+  project's database fails to connect. (2) A consultant's session (`sessions/runOptions.ts`,
+  `readOnlyProject`) mounts the project read-only but gets the project's services like any session
+  of it, with the project's own database user, which can write.
+- **Why deferred** — (1) A check is a proof of the tree alone by design; giving it services means
+  a lease and routes per check run and a decision on which database it may touch (the project's, or
+  a scratch copy), which no plan has made. (2) Each project has one user per instance; a read-only
+  grant is a second user per project and instance, with its own provisioning, which nothing asks
+  for yet, and a consultant already gets the project's typed secrets the same way.
+- **Cost later** — (1) A card whose acceptance check needs the database cannot be checked by the
+  hub; the fix is a `services` route set on the check's sandbox from a `projectRuntimeEnv` of its
+  own, with a session-scoped copy so a check never writes the project's data. (2) A consultant's
+  command can change the project's dev data; the fix is a read-only user per attachment, provisioned
+  beside the project's, and `turnServices` choosing it for a read-only launch.
+- **Trigger** — (1) The first acceptance check written to run a suite that needs the project's
+  database; (2) a consultant changing a project's data, or a read-only grant built for any other
+  reason.
 
 ## The top bar scrolls sideways on a phone
 
@@ -1970,7 +2439,8 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
 
 ## Redaction catches only the secret values the hub holds
 
-- **What** — Every value the secrets store holds for a user is scrubbed by exact match from session
+- **What** — Every secret value the secrets store holds for a user (a project variable marked plain
+  is configuration, not a secret, and is left as written) is scrubbed by exact match from session
   transcripts, session events and the agent's stderr before they are stored or sent to the client
   (`server/modules/secrets/redact.ts`; its own limits are the entry below). A credential
   the hub does not hold (a token an agent finds in a file, a key pasted into chat) passes through.
@@ -2445,8 +2915,7 @@ moveSession`); a dispatched child can be started in one instead (`dispatch_agent
   view at a short viewport. (8) A few accessible names differ from the visible text ("Edit
   NPM_TOKEN" on a button that reads the variable name; "Replace the token for Claude · Work" on
   "Replace token"), which voice-control users must say in full. (9) Heading order skips levels in the
-  zones and cards. (10) `Button`'s hover colours still apply while `aria-disabled`, so a held button
-  looks live under the pointer.
+  zones and cards.
 - **Why deferred** — Each is graded below a blocker by the review: none loses data, blocks a task or
   breaks the build, and (5) and (6) have no measured cost.
 - **Cost later** — A few extra clicks and reads for the owner; a doubled request per account write;
@@ -2561,21 +3030,30 @@ moveSession`); a dispatched child can be started in one instead (`dispatch_agent
   that names a moved folder, or the live conversion's run; (13) a session worktree's branch found
   "already in the hub repository" in a report; (14) the next change to that test row.
 
-## Plain config values imported as secrets are scrubbed from agent output
+## Plain-or-secret variables: notes from the review of the first cut
 
-- **What** — Every project variable is a secret, and the redactor (`server/modules/secrets/redact.ts`)
-  scrubs any value of `REDACT_MIN_LENGTH` (8) characters or more from what agents write. Thrively's
-  `DB_NAME` is `thrively`, so its GitHub URLs reach the owner as
-  `https://github.com/[secret: DB_NAME]-ai/[secret: DB_NAME]/pull/356`. Fix: a project variable is
-  either a secret (redacted, as now) or plain config (not redacted, its value shown on the Secrets
-  page), set per variable on the Secrets page and at .env import; a value that is part of the
-  project's GitHub URL or name is never redacted.
-- **Why deferred** — Found while planning git-enforcement (2026-11-04), which does not touch the
-  secrets store; it needs its own Secrets page and import change.
-- **Cost later** — Links and names in agent replies keep arriving scrubbed for any project whose
-  plain config values are 8 or more characters.
-- **Trigger** — A worker is put on it (the owner may start one alongside git-enforcement), or the
-  git-enforcement plan's close, whichever comes first.
+- **What** — (1) The Edit and import flips to Plain warn less than the Add dialog does: the Edit
+  dialog has only the dim hint (`SecretDialog.tsx`, `kindHint` in `dialogParts.tsx`) and no
+  `ReadableNotice`, it does not say the saved value is shown and copyable at once, and the import
+  row's Secret/Plain meanings live in tooltips only (`ImportDialog.tsx`); the import result says
+  "Replaced" without saying the variable also turned plain. (2) The words for the same behavior
+  differ: "hidden in agents' output", "masked in transcripts and logs". (3) A view built while
+  another request flips the variable reads `plain: true, value: null`, so the page says "cannot be
+  read, replace it" until the pushed row arrives (`plainValues.ts` re-queries
+  `plain: true`). (4) A flip to secret does not refresh `userRedactor.ts`'s cached set until the
+  next turn or a transcript read (the same gap a newly created secret has). (5) Migration 78's down
+  logs the flip lines it deletes but not how many plain variables it turned back into secrets, and
+  its step does not say the deletion is deliberate. (6) The `KindChoice` comment names a `compact`
+  prop that does not exist, and the Edit dialog's `footMessage` field list leaves out `plain`.
+  (7) No screenshots of the Secrets page or the import dialog at desktop and 400 px exist, and there
+  was no mockup; the visual-fidelity seat did not run.
+- **Why deferred** — None ships a wrong value or breaks the build; each is wording, a rare
+  race window or a missing log line, and the owner asked for the cut in one pass.
+- **Cost later** — An owner can flip a real credential to Plain with less warning than adding one
+  gives; a wrong "cannot be read" message shows for a moment; a rollback cannot say how many
+  variables it reverted; the narrow import pane may not fit the Kind control.
+- **Trigger** — The next edit to the Kind control in `SecretDialog.tsx` or `ImportDialog.tsx`,
+  `plainValues.ts`, or migration 78; (7) is the owner's first look at the page.
 
 ## Attaching GitHub to a local project: what the first version leaves
 
@@ -2602,3 +3080,61 @@ unpublishedDefault`), its board file triggers wait (they read GitHub's default b
   first attach to a repository whose default branch is not the hub's; (3) a tool that lists a GitHub
   project's local branches; (4) the owner asking to attach a README-only repository; (5) the next
   change to `ProjectCredentials.tsx`'s attach form, or a mockup for it.
+
+## Attaching GitHub and dispatch worktrees: the code review's should-fix and minor findings
+
+- **What** — (1) Four paths read whether a project is on GitHub before they take the project lock, so an
+  attach that holds the lock can flip it under them: `gated.ts localMerge`, `lifecycle.ts
+  createWorktree`, `hubGitLocal.ts` git_sync and `reconcile.ts`; a git_merge approved at the same
+  moment as an attach merges into the hub-local default branch and the agent is told "Merged". Fix:
+  re-read the project inside the lock. (2) A dispatch refused after `Worktree.create` (a leftover local
+  branch with commits not on GitHub) leaves a `removed` worktree row with a null session in `GET
+  /worktrees?status=all` (`childWorktree.ts`, `lifecycle.ts abandonCreate`). (3) `childWorktree.ts`
+  quotes git's and GitHub's words with `shownText`, not the fenced text the git tools use. (4) The
+  GitHub address is split into owner and slug by hand in `hubGitLocal.ts` and `attach.ts` beside
+  `githubOf`, and the tool-side checks copy `refuseUnfit` without its `status` check. (5)
+  `dispatch_agent`'s `worktree.branch` and `base` have no stated name rule (`branchField` in `git.ts`
+  has one), its description leaves out the leftover-branch and base-in-an-empty-project refusals and
+  says "not on the hub's repository yet" of every project, and `git_attach_github`'s leaves out the
+  not-ready and no-default-branch refusals and the 300-character cap. (6) The stored address compares
+  case-sensitively. (7) The worktree note is appended to the dispatcher's own message text. (8)
+  `githubUrl` is optional on every git action and checked only at runtime; the `{ branch; base? }`
+  shape is declared three times.
+- **Why deferred** — The owner took the blocker alone; the rest ship nothing wrong a person sees in
+  the first use, except (1)'s narrow window of an approval at the same moment as an attach.
+- **Cost later** — (1) a "Merged" that did not reach GitHub; (2) a stray row in a list; (3) quoted
+  remote text reaching an agent unfenced; (4) three copies to edit; (5) an agent finds a rule by
+  refusal; (6) a re-attach with other casing refused as "another repository".
+- **Trigger** — (1) the next change to `gated.ts`, `lifecycle.ts createWorktree` or `reconcile.ts`;
+  (2) and (3) the next change to `childWorktree.ts`; (4) the next change to the address rule; (5) the
+  next change to either tool's description; (6) an owner report of a refused re-attach.
+
+## Tests at half to two thirds of the 1 s limit fail under load, and tear the database down under their own tail
+
+- **What** — Two full `bun run test` runs at once (12 runs) each failed 11 to 15 tests that pass on an
+  idle host, all by `--timeout=1000`: seven fail in every loaded run (`server/test/hub-tools.test.ts`
+  "what the org chart lets a dispatcher reach", 645 ms idle; `worktree-gate.test.ts` "an 'ask'
+  project's gated tools wait for the owner" and "unpushed work is never thrown away", about 650 ms;
+  `plan-tools.test.ts` "a rapid operational plan"; `worktree-reconcile.test.ts` "the sweep >
+  reconcileAll"), and about a dozen more now and then
+  (`board-watch.test.ts`, client `SessionsPage`, `LibraryPage` and Credentials tests, and
+  `services-provision.test.ts` "an edit naming the agent's analytics", 479 ms in a full run, once in
+  12). A timed-out test's file runs its `afterAll` (`harness.ts` `stop`, which closes Sequelize) while
+  the test's body goes on, and what it calls then throws "ConnectionManager.getConnection was called
+  after the connection manager was closed!" (`sessions.ts` 286, `agentStatus.ts` 36 to 69): the nine
+  failures the security seat saw once. The same message is logged without failing anything on every
+  run, an idle one included (34 times), by five files whose fire-and-forget pushes outlive their
+  `afterAll`: `hub-tools`, `plan-tools`, `backbrief`, `github-tools` and `board-watch`
+  (`pushView` in `sessions.ts`, `pushAgents` in `agentStatus.ts`, the wake-ups in `agents.ts`,
+  `org/reach.ts`, `dispatch.ts`, `projects/launch.ts`). No services, hub-tool or turn test of the
+  Services work is among them; its `status shows only the calling session's project` test was one
+  (556 ms in a full run) and now takes under 200 ms.
+- **Why deferred** — Both halves are other features' tests (about ten files) and the harness: slowing
+  the suite down to see them is not a Services change, and the idle gate is green. Draining the
+  pushes before `h.stop()` needs a registry of in-flight background work that nothing keeps, and
+  slimming each near-limit test means reading each one.
+- **Cost later** — A gate run beside another suite or an agent's own run goes red with failures that
+  look like database bugs, and a reviewer or a seat chases the message instead of the timeout.
+- **Trigger** — The next edit of `server/test/harness.ts`, or the next gate run that goes red on a
+  1 s timeout of a test that passes alone: then `h.stop()` drains the background pushes (or waits for
+  them to settle) and the seven near-limit tests lose setup until they take a third of the limit.

@@ -20,10 +20,13 @@ import { ProjectGithubSchema } from '@shared/validation/Project';
 import type { SecretView } from '@shared/validation/Secret';
 
 import { useAttachProjectGithub, useProjects } from '../library/api/queries';
+import { AttachDialog } from '../services/components/AttachDialog';
+import { ProjectServices } from '../services/components/ProjectServices';
 import type { Project } from '../library/api/types';
 import { useAccounts, useAssignProjectAccount, useSecrets } from '../secrets/api/queries';
 import { FieldError } from '../secrets/components/dialogParts';
-import { OneProjectSecrets } from '../secrets/components/ProjectSecrets';
+import { useServiceVariables } from '../services/api/attachments';
+import { OneProjectSecrets, ServiceVariablesFailed } from '../secrets/components/ProjectSecrets';
 import { RecentChanges } from '../secrets/components/RecentChanges';
 import type { OpenDialog } from '../secrets/components/SecretDialogs';
 import { SecretDialogs } from '../secrets/components/SecretDialogs';
@@ -31,13 +34,15 @@ import { TestStatus } from '../secrets/components/TestStatus';
 import { defaultAccount, tokenProblem } from '../secrets/logic/accounts';
 import { expiryFlag, expiryText } from '../secrets/logic/expiry';
 import { lastUsedLabel, listNames } from '../secrets/logic/format';
+import { listedRows } from '../secrets/logic/listedRows';
 import { shortPlace } from './ProjectRail';
 
 /*
  * A project's Credentials section: what it runs on and what its sessions are given. The Claude
  * account is picked here as cards (follow the default, or pin one account) and saved at once with
- * PUT /projects/:id/account; the project's secrets are added, imported and edited with the same
- * dialogs as Settings › Secrets, which holds every project's.
+ * PUT /projects/:id/account; the services it attaches (databases and caches the hub runs for it)
+ * are listed and attached above its secrets; the project's secrets are added, imported and edited
+ * with the same dialogs as Settings › Secrets, which holds every project's.
  */
 
 const settingsLink = 'text-acc no-underline hover:text-acc-2';
@@ -82,9 +87,9 @@ const AccountChoice = ({
   const segments: Array<Segment<string>> = [
     {
       value: 'default',
+      title: 'Use the default',
       label: (
         <>
-          <span className="text-row leading-[1.3] font-medium">Use the default</span>
           <span className="text-small leading-[1.4] text-dim">
             {fallback === null
               ? 'There is no account yet.'
@@ -103,16 +108,18 @@ const AccountChoice = ({
     },
     ...accounts.map((account) => ({
       value: String(account.id),
+      title: (
+        <>
+          {account.name}
+          {account.token === null ? (
+            <Badge tone="warn" size="sm">
+              No token
+            </Badge>
+          ) : null}
+        </>
+      ),
       label: (
         <>
-          <span className="flex flex-wrap items-center gap-1.5 text-row leading-[1.3] font-medium">
-            {account.name}
-            {account.token === null ? (
-              <Badge tone="warn" size="sm">
-                No token
-              </Badge>
-            ) : null}
-          </span>
           <span className="text-small leading-[1.4] text-dim">
             {accountNote(account, project, projects, now)}
           </span>
@@ -302,7 +309,9 @@ export const ProjectCredentials = ({ project }: { readonly project: Project }): 
   const secrets = useSecrets();
   const accounts = useAccounts();
   const projects = useProjects();
+  const variables = useServiceVariables();
   const [dialog, setDialog] = useState<OpenDialog>(null);
+  const [attaching, setAttaching] = useState(false);
   // a failed re-read of what is on screen leaves the page, and any dialog open on it, as it is
   if (
     (secrets.isError && secrets.data === undefined) ||
@@ -322,6 +331,7 @@ export const ProjectCredentials = ({ project }: { readonly project: Project }): 
     (secret) => secret.kind === 'project' && secret.projectId === project.id,
   );
   const gitToken = secrets.data.find((secret) => secret.kind === 'git') ?? null;
+  const rows = listedRows(own, variables.data ?? []).filter((row) => row.projectId === project.id);
   return (
     <div data-focus-landing tabIndex={-1} className="min-h-0 flex-1 overflow-auto outline-none">
       <div className="mx-auto flex w-full max-w-[900px] flex-col gap-7 px-7 pt-6 pb-14 max-sm:px-4 max-sm:pt-4 max-sm:pb-10">
@@ -343,26 +353,46 @@ export const ProjectCredentials = ({ project }: { readonly project: Project }): 
             icon="console"
             title={`Given to ${project.name} sessions`}
             badge="Agents can read these"
-            description={`Environment variables set in every ${project.name} session. The agents there can read them, so use dev and test values only. Values are masked in transcripts and logs.`}
-            actions={
-              <>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => setDialog({ kind: 'import', projectId: project.id })}
-                >
-                  Import .env
-                </Button>
-                <Button size="sm" onClick={() => setDialog({ kind: 'add', projectId: project.id })}>
-                  <Icon name="plus" size={13} />
-                  Add secret
-                </Button>
-              </>
-            }
+            description={`Environment variables set in every ${project.name} session. The agents there can read them, so use dev and test values only. Secret values are masked in transcripts and logs; plain config is not.`}
           />
-          <OneProjectSecrets project={project} secrets={own} onOpen={setDialog} />
+          <ProjectServices
+            projectId={project.id}
+            projectName={project.name}
+            onAttach={() => setAttaching(true)}
+            onEdit={(attachment) => setDialog({ kind: 'attachment', attachmentId: attachment.id })}
+          />
+          <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-2">
+            <h3 className="m-0 text-ui leading-[1.3] font-medium text-fg">Project secrets</h3>
+            <span className="text-small leading-[1.4] text-dim">
+              Values you add by hand, or that follow a service
+            </span>
+            <span className="flex-1" />
+            <span className="flex gap-2 max-sm:basis-full">
+              <Button
+                variant="secondary"
+                size="sm"
+                className="max-sm:min-h-11 max-sm:text-ui"
+                onClick={() => setDialog({ kind: 'import', projectId: project.id })}
+              >
+                Import .env
+              </Button>
+              <Button
+                size="sm"
+                className="max-sm:min-h-11 max-sm:text-ui"
+                onClick={() => setDialog({ kind: 'add', projectId: project.id })}
+              >
+                <Icon name="plus" size={13} />
+                Add secret
+              </Button>
+            </span>
+          </div>
+          {variables.isError && variables.data === undefined ? (
+            <ServiceVariablesFailed message={variables.error.message} />
+          ) : null}
+          <OneProjectSecrets project={project} rows={rows} onOpen={setDialog} />
           <p className="m-0 text-small leading-[1.45] text-dim">
-            Click a row to rename it, change its expiry or delete it. All projects’ secrets are in{' '}
+            Click a row to rename it, change its expiry, make it plain config or a secret, or delete
+            it. All projects’ secrets are in{' '}
             <Link to="/settings/secrets" className={settingsLink}>
               Settings › Secrets
             </Link>
@@ -384,6 +414,13 @@ export const ProjectCredentials = ({ project }: { readonly project: Project }): 
         // this section opens no account dialog, the one place sessions are read
         sessions="loading"
       />
+      {attaching ? (
+        <AttachDialog
+          projectId={project.id}
+          projectName={project.name}
+          onClose={() => setAttaching(false)}
+        />
+      ) : null}
     </div>
   );
 };

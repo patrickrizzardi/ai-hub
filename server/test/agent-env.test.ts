@@ -5,6 +5,10 @@ import { join } from 'node:path';
 import type { RunOptions, startTurn } from '../modules/claude/execute';
 import type { SessionEvent } from '../../shared/validation/SessionEvent';
 import { RESERVED_ENV_NAMES, RESERVED_ENV_PREFIXES } from '../../shared/validation/Secret';
+import { setEnv } from './envVars';
+import { createFakeServers } from './fakeServiceServers';
+import { startFakeDaemon } from './fakeDaemon';
+import type { FakeDaemon } from './fakeDaemon';
 import { startHarness, TEST_CLAUDE_TOKEN } from './harness';
 import type { Harness } from './harness';
 
@@ -23,14 +27,23 @@ import type { Harness } from './harness';
  * High tier (secrets, the sandbox's boundary). Three cases, one per way a session gets its
  * project's variables or none; one for a project secret that will not open; and one for the
  * agent's stderr, scrubbed before the tail the log keeps is cut from it.
+ *
+ * And a project's services (turnAccess.ts turnServices, services/runtimeEnv.ts): the services
+ * daemon is the fake Engine API (fakeDaemon.ts), the catalog's servers are faked at the wire
+ * (fakeServiceServers.ts), SERVICES_HOST is the hub's loopback, and the database the route leads to
+ * is a stand-in HTTP server on the instance's published port there, so the relay's real hop from
+ * the sandbox to the services host is what a request crosses.
  */
 
 let h: Harness;
+let fake: FakeDaemon;
 let run: typeof startTurn;
 let standIn = '';
+const STAND_IN = '#!/bin/sh\nenv -0 > "$(pwd)/.agent-env"\ncat <&3 > "$(pwd)/.agent-token"\n';
 
 // the module's own, taken before the mock replaces the binding
 const realStartup = sdk.startup;
+let restoreEnv = (): void => undefined;
 
 beforeAll(async () => {
   await mock.module('@anthropic-ai/claude-agent-sdk', () => ({
@@ -38,18 +51,23 @@ beforeAll(async () => {
     startup: async (args: Parameters<typeof sdk.startup>[0]) =>
       realStartup({ ...args, options: { ...args?.options, pathToClaudeCodeExecutable: standIn } }),
   }));
+  fake = await startFakeDaemon();
+  restoreEnv = setEnv({ SERVICES_SOCKET: fake.socket, SERVICES_HOST: '127.0.0.1' });
   h = await startHarness();
+  const { useServiceCatalog } = await import('../modules/services/services');
+  useServiceCatalog(createFakeServers().registry);
   standIn = join(h.outsideRoot, 'claude-stand-in');
-  await writeFile(
-    standIn,
-    '#!/bin/sh\nenv -0 > "$(pwd)/.agent-env"\ncat <&3 > "$(pwd)/.agent-token"\n',
-  );
+  await writeFile(standIn, STAND_IN);
   await chmod(standIn, 0o755);
   ({ startTurn: run } = await import('../modules/claude/execute'));
 });
 
 afterAll(async () => {
+  const { serviceInstances } = await import('../modules/services/services');
+  serviceInstances().close();
   await h.stop();
+  await fake.stop();
+  restoreEnv();
 });
 
 const PEM = '-----BEGIN KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASC\n-----END KEY-----\n';
@@ -64,12 +82,13 @@ const PLANTED: ReadonlyArray<string> = [
   'GLIBC_TUNABLES',
   'CLAUDE_PLANTED',
   'ANTHROPIC_BASE_URL',
-  'HUB_PLANTED',
   'LD_PRELOAD',
   'BUN_PLANTED',
   'NODE_OPTIONS',
   'LC_ALL',
   'MALLOC_ARENA_MAX',
+  'OTEL_EXPORTER_OTLP_ENDPOINT',
+  'CCR_PLANTED',
 ];
 
 // What the stand-in wrote: its environment as name to value, and the token it read.
@@ -97,6 +116,16 @@ const options = (cwd: string, gitDir?: string): RunOptions => ({
 
 // Where each project's session works: a worktree, its repository beside it.
 const places = new Map<string, string>();
+
+// A new worktree of a project on the hub's layout, on a branch of its own from main.
+const worktreeOf = async (id: number): Promise<string> => {
+  const { repoGit } = await import('../modules/git/repoGit');
+  const { newWorktreePath, repoPath } = await import('../modules/worktrees/paths');
+  const path = newWorktreePath();
+  await repoGit.addWorktree(repoPath(id), path, `env/${crypto.randomUUID()}`, 'refs/heads/main');
+  places.set(path, repoPath(id));
+  return path;
+};
 
 const world = {
   user: 0,
@@ -140,14 +169,6 @@ beforeAll(async () => {
       });
     }
   });
-  const { repoGit } = await import('../modules/git/repoGit');
-  const { newWorktreePath, repoPath } = await import('../modules/worktrees/paths');
-  const worktreeOf = async (id: number): Promise<string> => {
-    const path = newWorktreePath();
-    await repoGit.addWorktree(repoPath(id), path, `env/${crypto.randomUUID()}`, 'refs/heads/main');
-    places.set(path, repoPath(id));
-    return path;
-  };
   world.storefront = await worktreeOf(storefront);
   world.game = await worktreeOf(game);
   const session = async (fields: {
@@ -189,14 +210,25 @@ describe("what reaches the agent's sandbox", () => {
   // HOME or CLAUDE_CODE_OAUTH_TOKEN overriding the agent's own, a stored row under a reserved name
   // or prefix (the loader's, the C runtime's, the CLI's) reaching bwrap and the agent, the token in
   // the environment where any shell command reads it, or not on the descriptor the CLI reads it
-  // from.
+  // from; and a project with no service attachments still taking the services path (a call to the
+  // services daemon, a load of its attachments, a service variable), which would make every launch
+  // wait on a daemon that may be down.
   test("a session in a project gets that project's secrets, and its token only on the descriptor", async () => {
+    const daemonCalls = fake.calls.length;
+    const { default: ServiceAttachment } = await import('../database/models/ServiceAttachment');
+    const loads = spyOn(ServiceAttachment, 'findAll');
     // the planted rows cover the exact list and every prefix
     expect(PLANTED.filter((name) => RESERVED_ENV_NAMES.includes(name))).toHaveLength(1);
     expect(
       RESERVED_ENV_PREFIXES.filter((prefix) => !PLANTED.some((name) => name.startsWith(prefix))),
     ).toEqual([]);
-    await turnIn(world.parent, world.storefront);
+    try {
+      await turnIn(world.parent, world.storefront);
+    } finally {
+      loads.mockRestore();
+    }
+    // the one count says it has none, and nothing of the services module is loaded
+    expect(loads).toHaveBeenCalledTimes(0);
     const { env, token } = await launched(world.storefront);
     expect(PLANTED.filter((name) => env.has(name))).toEqual([]);
     expect([env.get('STAGING_API_KEY'), env.get('DEPLOY_KEY')]).toEqual([
@@ -208,6 +240,10 @@ describe("what reaches the agent's sandbox", () => {
     expect(env.get('CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR')).toBe('3');
     expect(env.has('GAME_SERVER_TOKEN')).toBe(false);
     expect(token).toBe(TEST_CLAUDE_TOKEN);
+    expect([fake.calls.length, [...env.keys()].filter((name) => name.startsWith('DB_'))]).toEqual([
+      daemonCalls,
+      [],
+    ]);
   });
 
   // Bug caught: a dispatched child given its parent's project's secrets instead of its own
@@ -315,5 +351,191 @@ describe("the agent's stderr in the log", () => {
     const line = logged.find((entry) => entry.includes('exited with 3')) ?? '';
     expect(line).toContain('z'.repeat(4000));
     expect(line).not.toContain(value.slice(-10));
+  });
+});
+
+describe("a project's services in the agent's sandbox", () => {
+  const shop = { id: 0, cwd: '', session: '', instanceId: 0, holder: '' };
+  let database: ReturnType<typeof Bun.serve> | null = null;
+  // the lease holders of the instance at each request the stand-in database answered
+  const reached: Array<Array<string>> = [];
+  let holders: () => Array<string> = () => [];
+
+  beforeAll(async () => {
+    const { default: Session } = await import('../database/models/Session');
+    const { serviceInstances } = await import('../modules/services/services');
+    await h.api(world.user, 'PATCH', '/api/v1/services/postgres', { enabled: true });
+    shop.id = (await h.newHubProject(world.user, 'Shop')).id;
+    const made = await h.api(
+      world.user,
+      'POST',
+      `/api/v1/projects/${shop.id}/service-attachments`,
+      {
+        service: 'postgres',
+      },
+    );
+    shop.instanceId = Number(made.json.instance.id);
+    await h.api(world.user, 'POST', '/api/v1/secrets', {
+      kind: 'project',
+      projectId: shop.id,
+      envName: 'SHOP_API_KEY',
+      name: 'Shop API key',
+      value: 'shop-key-0123456789',
+    });
+    // a worktree: the project's shared folder is read-only, and the stand-in writes where it runs
+    shop.cwd = await worktreeOf(shop.id);
+    shop.session = crypto.randomUUID();
+    shop.holder = `project:${shop.id}:session:${shop.session}`;
+    const { accountId } = (await Session.findByPk(world.parent)) ?? { accountId: 0 };
+    await Session.create({ id: shop.session, accountId, userId: world.user, projectId: shop.id });
+    holders = () => serviceInstances().leaseHolders(shop.instanceId);
+    database = Bun.serve({
+      hostname: '127.0.0.1',
+      port: Number(made.json.instance.port),
+      fetch: () => {
+        reached.push(holders());
+        return new Response('service answered');
+      },
+    });
+  });
+
+  afterAll(async () => {
+    await writeFile(standIn, STAND_IN);
+    void database?.stop(true);
+  });
+
+  // Runs one turn of the shop's session with `script` as the CLI, and returns what was logged.
+  const shopTurn = async (
+    script: string,
+  ): Promise<{ logged: Array<string>; events: Array<SessionEvent>; failure: unknown }> => {
+    await writeFile(standIn, `#!/bin/sh\n${script}\n`);
+    const logged: Array<string> = [];
+    const events: Array<SessionEvent> = [];
+    const error = spyOn(console, 'error').mockImplementation((...args: Array<unknown>) => {
+      logged.push(args.map(String).join(' '));
+    });
+    try {
+      const failure = await run(
+        'hello',
+        { userId: world.user, id: shop.session },
+        options(shop.cwd, places.get(shop.cwd)),
+        {
+          emit: (event) => events.push(event),
+        },
+      ).done.then(
+        () => null,
+        (thrown: unknown) => thrown,
+      );
+      return { logged, events, failure };
+    } finally {
+      error.mockRestore();
+    }
+  };
+
+  // High tier (which value wins). Bug caught: a variable a typed secret and a service both define
+  // (attaching and saving a secret refuse it, so one here is a bug) given silently to the agent with
+  // one of the two values, rather than failing the turn.
+  test('a variable both a typed secret and a service define fails the launch', async () => {
+    const { accessOf, NO_SERVICES } = await import('../modules/claude/turnAccess');
+    const { NO_REDACTION } = await import('../modules/secrets/redact');
+    expect(() =>
+      accessOf('token', {
+        secrets: { DB_HOST: 'typed', KEPT: 'k' },
+        services: { ...NO_SERVICES, env: { DB_HOST: '127.0.0.1' } },
+        hub: {},
+        redactor: NO_REDACTION,
+      }),
+    ).toThrow('share the names DB_HOST');
+  });
+
+  // High tier (the sandbox's boundary, what an agent connects to, a generated password). Bug
+  // caught: the variables resolved for a process in the hub (the services host and the published
+  // port) instead of the sandbox's 127.0.0.1 port; the variables given without their route, so the
+  // port answers nothing; the route reaching more than its instance (the hub's API, a compose
+  // service); the lease not held while the agent runs (the idle timer could stop the database under
+  // it) or left held once the turn has failed (the instance never idles down); the connection URL,
+  // the password alone or DB_PASSWORD's value reaching the hub's log as written.
+  test('reaches its database on the sandbox port and nothing else, under a lease the turn ends', async () => {
+    const hubPort = new URL(h.baseUrl).port;
+    const { logged } = await shopTurn(
+      [
+        'env -0 > "$(pwd)/.agent-env"; cat <&3 > "$(pwd)/.agent-token"',
+        'out="$(pwd)/.agent-net"; : > "$out"',
+        'get() { n=$1; shift; r=$(curl -s -m 2 "$@"); printf "%s=%s %s\\n" "$n" "$r" $? >> "$out"; }',
+        `get service --noproxy '*' "http://127.0.0.1:$DB_PORT/"`,
+        `get hub -o /dev/null -w "%{http_code}" --noproxy '*' http://127.0.0.1:${hubPort}/api/v1/health`,
+        'get postgres -o /dev/null -p -w "%{http_connect}" http://postgres:5432/',
+        'printf "%s\\n" "$DATABASE_URL" "alone $DB_PASSWORD" "DB_PASSWORD=$DB_PASSWORD" >&2',
+        'exit 3',
+      ].join('\n'),
+    );
+    const { env } = await launched(shop.cwd);
+    const password = env.get('DB_PASSWORD') ?? '';
+    expect(password.length).toBeGreaterThan(16);
+    expect([
+      env.get('DB_HOST'),
+      env.get('DB_PORT'),
+      env.get('DATABASE_URL'),
+      env.get('SHOP_API_KEY'),
+    ]).toEqual([
+      '127.0.0.1',
+      '5432',
+      `postgres://hub_p${shop.id}:${password}@127.0.0.1:5432/shop`,
+      'shop-key-0123456789',
+    ]);
+    expect((await readFile(join(shop.cwd, '.agent-net'), 'utf8')).trim().split('\n')).toEqual([
+      'service=service answered 0',
+      // 7: nothing listens on the sandbox's own loopback there
+      'hub=000 7',
+      // 56: the proxy answered the CONNECT 403
+      'postgres=403 56',
+    ]);
+    expect(reached).toEqual([[shop.holder]]);
+    expect(holders()).toEqual([]);
+    const exit = logged.find((line) => line.includes('exited with 3')) ?? '';
+    expect(exit).toContain(
+      '[secret: DATABASE_URL]\nalone [secret: DB_PASSWORD]\nDB_PASSWORD=[secret: DB_PASSWORD]',
+    );
+    expect(logged.join('\n')).not.toContain(password);
+  });
+
+  // High tier (the agent never runs without its database). Bug caught: a start that failed letting
+  // the agent run anyway against nothing; the turn failing as "The run failed" with no word of the
+  // service, its reason or its log lines, or under a kind that does not say it was a service; the
+  // log lines cut to the 200 characters other failures get, or the oldest kept and the last line
+  // (the one that says why) dropped; the lease left held by the failed turn.
+  test('a database that will not start fails the turn with its log lines, before the agent runs', async () => {
+    const { serviceInstances } = await import('../modules/services/services');
+    const { classifyRunError } = await import('../modules/claude/runError');
+    const { rm } = await import('node:fs/promises');
+    await serviceInstances().stop(shop.instanceId).done;
+    await rm(join(shop.cwd, '.agent-env'), { force: true });
+    fake.behaviour.health = 'unhealthy';
+    const early = Array.from({ length: 40 }, (_, i) => `LOG:  checkpoint ${i} starting: time`);
+    fake.behaviour.logs = [...early, 'FATAL:  could not map shared memory'];
+    try {
+      const { events, failure } = await shopTurn('env -0 > "$(pwd)/.agent-env"');
+      const classified = classifyRunError({ thrown: failure });
+      const [head, ...lines] = classified.detail.split('\n');
+      expect([classified.kind, head]).toEqual([
+        'service',
+        'Postgres 18 did not start: Its health check failed, so the agent did not run. Its last log lines:',
+      ]);
+      // the newest whole lines of the start's tail that fit in 1,000 characters, its last included
+      const tail = (failure as { cause: { logLines: Array<string> } }).cause.logLines;
+      expect([tail.length, lines]).toEqual([40, tail.slice(-lines.length)]);
+      expect([classified.detail.length > 800, classified.detail.length <= 1000]).toEqual([
+        true,
+        true,
+      ]);
+      expect(events.filter((event) => event.type === 'error')).toEqual([
+        { type: 'error', sessionId: shop.session, message: classified.detail },
+      ]);
+      expect(await Bun.file(join(shop.cwd, '.agent-env')).exists()).toBe(false);
+      expect(holders()).toEqual([]);
+    } finally {
+      fake.behaviour.health = 'healthy';
+      fake.behaviour.logs = [];
+    }
   });
 });

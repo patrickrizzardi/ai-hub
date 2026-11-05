@@ -62,7 +62,13 @@ const view = (res: ApiResponse): v.InferOutput<typeof SecretViewSchema> =>
 const projectSecret = async (
   user: number,
   projectId: number,
-  fields: { envName: string; name?: string; value?: string; expiresAt?: string | null },
+  fields: {
+    envName: string;
+    name?: string;
+    value?: string;
+    expiresAt?: string | null;
+    plain?: boolean;
+  },
 ): Promise<ApiResponse> =>
   h.api(user, 'POST', `${api}/secrets`, {
     kind: 'project',
@@ -376,6 +382,99 @@ describe('importing a .env file', () => {
     const log = (await h.api(user, 'GET', `${api}/secrets/events?limit=2`)).json.events;
     expect(log.map((e: { action: string }) => e.action)).toEqual(['imported', 'imported']);
     expect(log[0].at).toBe(log[1].at);
+  });
+});
+
+describe('a plain project variable', () => {
+  // High tier (secrets). Bug caught: a plain value scrubbed from agent output (Thrively's
+  // DB_NAME=thrively turning its GitHub links into [secret: DB_NAME]), a secret left unscrubbed
+  // beside a plain one, or a variable made secret again staying out of the next set loaded.
+  test('passes through the scrubbing pass, and is scrubbed again once made a secret', async () => {
+    const { loadRedactor } = await import('../modules/secrets/userRedactor');
+    const user = await h.newUser();
+    const projectId = await h.newProject(user, 'Thrively');
+    const key = `sk-live-${crypto.randomUUID()}`;
+    const plain = view(
+      await projectSecret(user, projectId, { envName: 'DB_NAME', value: 'thrively', plain: true }),
+    );
+    await projectSecret(user, projectId, { envName: 'API_KEY', value: key });
+    const reply = `https://github.com/thrively-ai/thrively/pull/356 with ${key}`;
+    expect((await loadRedactor(user)).text(reply)).toBe(
+      'https://github.com/thrively-ai/thrively/pull/356 with [secret: API_KEY]',
+    );
+    await h.api(user, 'PATCH', `${api}/secrets/${plain.id}`, { plain: false });
+    expect((await loadRedactor(user)).text(reply)).toBe(
+      'https://github.com/[secret: DB_NAME]-ai/[secret: DB_NAME]/pull/356 with [secret: API_KEY]',
+    );
+  });
+
+  // High tier (secrets, untrusted input). Bug caught: a plain value missing from its view, or a
+  // secret's value in any answer (create, patch, import, list, the log); the flag not set, kept or
+  // switched as create, patch and import say; a GitHub token made plain; a bad plain failing the
+  // whole import; or a switch not logged.
+  test('shows its value in every view while a secret never does', async () => {
+    const user = await h.newUser();
+    const projectId = await h.newProject(user, 'P');
+    const hidden = `sk-hidden-${crypto.randomUUID()}`;
+    const created = await projectSecret(user, projectId, {
+      envName: 'REGION',
+      value: 'eu-west-1',
+      plain: true,
+    });
+    const createdSecret = await projectSecret(user, projectId, { envName: 'TOKEN', value: hidden });
+    const [region, secret] = [view(created), view(createdSecret)];
+    const madePlain = await h.api(user, 'PATCH', `${api}/secrets/${secret.id}`, { plain: true });
+    const git = view(await h.api(user, 'POST', `${api}/secrets`, { kind: 'git', value: 'ghp_x' }));
+    const gitPlain = await h.api(user, 'PATCH', `${api}/secrets/${git.id}`, { plain: true });
+    const imported = await h.api(user, 'POST', `${api}/secrets/import`, {
+      projectId,
+      items: [
+        { envName: 'DB_NAME', name: 'Database', value: 'thrively', policy: 'create', plain: true },
+        { envName: 'REGION', value: 'us-east-2', policy: 'replace' },
+        { envName: 'TOKEN', value: hidden, policy: 'replace', plain: false },
+        { envName: 'BAD', name: 'Bad', value: 'x', policy: 'create', plain: 'yes' },
+      ],
+    });
+    const listed = await h.api(user, 'GET', `${api}/secrets?projectId=${projectId}`);
+    const log = await h.api(user, 'GET', `${api}/secrets/events?projectId=${projectId}`);
+
+    expect([region.plain, region.value, secret.plain, secret.value]).toEqual([
+      true,
+      'eu-west-1',
+      false,
+      null,
+    ]);
+    expect([view(madePlain).value, gitPlain.status]).toEqual([hidden, 400]);
+    const results = v.parse(v.array(SecretImportResultSchema), imported.json.results);
+    expect(
+      results.map((r) =>
+        r.status === 'rejected'
+          ? [r.envName, r.reason]
+          : [r.envName, r.secret.plain, r.secret.value],
+      ),
+    ).toEqual([
+      ['DB_NAME', true, 'thrively'],
+      ['REGION', true, 'us-east-2'],
+      ['TOKEN', false, null],
+      ['BAD', 'Plain: Must be true or false'],
+    ]);
+    expect(
+      v.parse(v.array(SecretViewSchema), listed.json).map(({ envName, value }) => [envName, value]),
+    ).toEqual([
+      ['DB_NAME', 'thrively'],
+      ['REGION', 'us-east-2'],
+      ['TOKEN', null],
+    ]);
+    const actions = v
+      .parse(SecretEventPageSchema, log.json)
+      .events.filter(({ envName }) => envName === 'TOKEN')
+      .map(({ action }) => action);
+    // the import's switch is written after its 'imported' lines, so it reads first
+    expect(actions).toEqual(['made-secret', 'imported', 'made-plain', 'created']);
+    // the madePlain answer is the one place the value belongs: it was plain then
+    for (const res of [createdSecret, gitPlain, imported, listed, log]) {
+      expect(res.text).not.toContain(hidden);
+    }
   });
 });
 

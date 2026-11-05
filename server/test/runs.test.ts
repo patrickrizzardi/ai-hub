@@ -14,8 +14,8 @@ import type { ScratchDatabase } from './harness';
  *
  * High tier (data integrity): a run left open, closed twice or closed with the wrong outcome reads
  * as a session running forever, or a failure as a success, on every view built on the table. One
- * table of the ways a run ends (nine cases), one test of the interrupt, which ends one run and
- * opens the next, and one of the start-up close: eleven in all, past the usual eight, because the
+ * table of the ways a run ends (ten cases), one test of the interrupt, which ends one run and
+ * opens the next, and one of the start-up close: twelve in all, past the usual eight, because the
  * brief named each ending path and each one is a separate place the outcome and its kind are
  * decided. Run with the
  * compose stack up: see harness.ts.
@@ -134,11 +134,15 @@ const allClosed =
 
 const LONG = 'x'.repeat(40_000);
 
+// a service start's failure with its log lines, longer than the 200 characters other kinds keep
+const SERVICE_DETAIL = `MySQL 9.7 did not start: It was not healthy after 60 s, so the agent did not run. Its last log lines:\n${'[ERROR] InnoDB: cannot allocate memory\n'.repeat(20)}`;
+
 describe('how a run ends', () => {
   // High tier. Bug caught: a way of ending that leaves the run open, writes a second row, or records
   // the wrong outcome, error, kind or reply: an error result taken for a finish, a stall for a plain
   // stop or failure, a non-hub error's internals stored as the error, a failure stored with no kind
-  // (every failure reads "The run failed" again), or a long reply stored whole.
+  // (every failure reads "The run failed" again), a service's failure cut to the 200 characters
+  // other kinds keep or stored under another kind, or a long reply stored whole.
   test.each([
     [
       'finished',
@@ -212,6 +216,19 @@ describe('how a run ends', () => {
         outcome: 'failed',
         error: 'the agent process exited with code 137',
         errorKind: 'crash',
+        reply: '',
+        replyTruncated: false,
+      },
+    ],
+    [
+      'failed with a service that would not start',
+      (c: Controlled) => {
+        c.end(new TurnError(SERVICE_DETAIL, { kind: 'service' }));
+      },
+      {
+        outcome: 'failed',
+        error: SERVICE_DETAIL,
+        errorKind: 'service',
         reply: '',
         replyTruncated: false,
       },

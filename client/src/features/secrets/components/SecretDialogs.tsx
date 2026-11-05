@@ -7,6 +7,7 @@ import type { AccountView } from '@shared/validation/Account';
 import type { SecretView } from '@shared/validation/Secret';
 
 import type { Project } from '../../library/api/types';
+import { EditAttachment } from '../../services/components/EditAttachment';
 import type { SessionsRead } from '../logic/accounts';
 import { AccountDialog } from './AccountDialog';
 import { GitTokenDialog } from './GitTokenDialog';
@@ -19,6 +20,12 @@ export type OpenDialog =
   | { readonly kind: 'edit'; readonly secret: SecretView }
   | { readonly kind: 'replace'; readonly secret: SecretView }
   | { readonly kind: 'import'; readonly projectId: number | null }
+  | {
+      readonly kind: 'attachment';
+      readonly attachmentId: number;
+      /** The variable the owner clicked, which the dialog opens on. */
+      readonly variableId?: number;
+    }
   | { readonly kind: 'git'; readonly token: SecretView | null }
   | { readonly kind: 'account'; readonly account: AccountView | null; readonly openToken: boolean }
   | null;
@@ -97,6 +104,14 @@ const dialogFor = (
           projects={projects}
           projectId={open.projectId}
           secrets={secrets}
+          onClose={close}
+        />
+      );
+    case 'attachment':
+      return (
+        <EditAttachment
+          attachmentId={open.attachmentId}
+          {...(open.variableId === undefined ? {} : { variableId: open.variableId })}
           onClose={close}
         />
       );

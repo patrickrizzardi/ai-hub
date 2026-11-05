@@ -1,0 +1,478 @@
+import { QueryTypes } from 'sequelize';
+import { sequelize } from '../../database/models';
+import ServiceInstance from '../../database/models/ServiceInstance';
+import type { Transaction } from 'sequelize';
+import type { ServiceInstanceView } from '../../../shared/validation/Services';
+import { publishHubRowUpdated } from '../library/rowUpdated';
+import { idleMinutesSpec } from '../../../shared/validation/Services';
+import { adminTargetOf, containerName, volumeName } from './containers';
+import type { Daemon } from './daemon';
+import type { AdminTarget } from './definition';
+import { ServicesError } from './errors';
+import { createKeeper, LEASE_TTL_MS, realClock } from './keeper';
+import { createReconcile, RECONCILE_RETRY_MS } from './reconcile';
+import type { Clock, HeldLeases, Lease } from './keeper';
+import type { Registry } from './registry';
+import { idleMinutes, refuseStart } from './settings';
+import { createStart } from './start';
+import type { StartHook } from './start';
+import { isSettled, nextState } from './state';
+import type { InstanceEvent, TransitionFields } from './state';
+
+/*
+ * Service instances (docs/services.md, "Instances, leases and the one door"): one container each in
+ * the services daemon, with its data in a named volume of its own (containers.ts). Everything that
+ * runs, stops or removes one goes through the functions here; every state change goes through the
+ * state machine (state.ts) and reaches every client as a serviceInstance rowUpdated.
+ *
+ * ensureRunning is the one door: a running instance returns at once; a stopped or failed one is
+ * started (start.ts), and the call waits for its image (pulled when the daemon lacks it, within the
+ * daemon client's own pull limit, daemon.ts), then for the health check and the start hooks, both
+ * within startTimeoutMs (60 s). Two callers at once share one start. A failed start leaves the
+ * instance failed with the reason and the container's last log lines, both scrubbed of its admin
+ * password (containers.ts instanceRedactor), stops the container so its restart policy does not
+ * loop it, and throws ServiceStartError carrying those lines; its lock is released either way, once
+ * the call in flight when the deadline passed has finished (each daemon call is bounded) and the
+ * failure path has done its own bounded calls. A start of a service switched off, or of a version no
+ * longer allowed, is refused before anything changes.
+ *
+ * A running instance whose container restarted without the hub (a daemon restart, the restart
+ * policy) runs its start hooks again on the next ensureRunning or at reconcile: the row keeps the
+ * start time of the container its hooks ran on (startedAt), and what the hooks made in the
+ * service's memory, Dragonfly's users, is gone after a restart.
+ *
+ * One action per instance at a time: start, stop and wipe queue on a lock per instance (process
+ * memory: the hub is one process, and its start runs reconcile, which reads the daemon for what is
+ * running). Each answers an Action: `begun` once its first state is written, for a route that
+ * answers at once, and `done` once it has ended.
+ *
+ * Leases and the idle timer are keeper.ts's: a running instance that starts with no lease, or loses
+ * its last, starts its idle timer, and stops when it runs out, unless, by the time the stop holds the
+ * lock, a lease was taken, a newer timer was started (a start that finished while the stop waited)
+ * or it stopped running. An instance that is not running gets no idle timer, so a failed start's
+ * log lines stay until someone acts on it.
+ *
+ * Reconcile, at the hub's start, is reconcile.ts's: it waits for the daemon before it marks
+ * anything failed, and judges each row under that row's lock.
+ *
+ * Start hooks run after every healthy start, before the instance counts as running: the
+ * attachments register one that provisions each project's user and databases (definition.ts
+ * provision), so a wiped volume comes back with the project's user and empty databases. A hook that
+ * throws fails the start.
+ *
+ * Ports: an instance gets one published port from portRange when its row is made, the lowest free
+ * one, and keeps it for life (the column is unique).
+ */
+
+export type { Clock, HeldLeases, Lease };
+export type { StartedInstance, StartHook } from './start';
+
+export interface InstancesOptions {
+  daemon: Daemon;
+  registry: Registry;
+  // the host name the daemon publishes instance ports on, as the hub reaches it
+  host: string;
+  clock?: Clock;
+  startTimeoutMs?: number;
+  pollMs?: number;
+  leaseTtlMs?: number;
+  // seconds a stop gives the service before the daemon kills it
+  stopTimeoutSeconds?: number;
+  portRange?: { min: number; max: number };
+  // the waits between reconcile's pings while the daemon does not answer
+  reconcileRetryMs?: ReadonlyArray<number>;
+}
+
+export interface Action {
+  begun: Promise<ServiceInstanceView>;
+  done: Promise<ServiceInstanceView>;
+}
+
+export interface InstanceRequest {
+  service: string;
+  version: string;
+  // the project, for an instance-per-project service; null for a shared one
+  projectId: number | null;
+}
+
+export interface Instances {
+  // the instance for the request, made (with its port) when there is none; refused for a service
+  // switched off or a version not allowed
+  findOrCreate: (request: InstanceRequest) => Promise<ServiceInstanceView>;
+  list: () => Promise<Array<ServiceInstanceView>>;
+  find: (id: number) => Promise<ServiceInstanceView>;
+  ensureRunning: (id: number) => Promise<ServiceInstanceView>;
+  start: (id: number) => Action;
+  stop: (id: number) => Action;
+  // stops it and deletes its container and its data; refused while a lease holds it
+  wipe: (id: number) => Action;
+  /*
+   * Deletes the instance for good, under its lock: refused while a lease holds it; then its
+   * container and its data go, then, in one transaction, whatever `alongside` deletes (the
+   * attachment that owned it) and its row. Its port is free once this resolves. The daemon's part
+   * comes first, so a daemon that refuses leaves every row as it was, to try again.
+   */
+  remove: (id: number, alongside: (transaction: Transaction) => Promise<void>) => Promise<void>;
+  acquireLease: (instanceId: number, holder: string) => Lease;
+  // leases on these instances for one holder, kept alive until release (keeper.ts hold)
+  holdLeases: (instanceIds: ReadonlyArray<number>, holder: string) => HeldLeases;
+  // who holds the instance's leases now, as each acquireLease named itself
+  leaseHolders: (instanceId: number) => Array<string>;
+  // the host the daemon publishes ports on, and the range instance ports are taken from
+  host: string;
+  portRange: { min: number; max: number };
+  // where the hub reaches the instance as admin; refused while it has no container
+  adminTarget: (id: number) => Promise<AdminTarget>;
+  onStarted: (hook: StartHook) => void;
+  reconcile: () => Promise<void>;
+  // clears every timer and abandons every wait (a health poll, a reconcile retry), for a test's end;
+  // nothing calls it at the hub's shutdown yet
+  close: () => void;
+}
+
+const notFound = (id: number): ServicesError =>
+  new ServicesError(`No service instance ${id}`, 'notFound');
+
+const rowOf = async (id: number): Promise<ServiceInstance> => {
+  const row = await ServiceInstance.findByPk(id);
+  if (row === null) throw notFound(id);
+  return row;
+};
+
+// The work queued on one key (an instance's id) at a time; one that fails does not hold up the next.
+export const createLocks = <K extends number | string = number>(): (<T>(
+  id: K,
+  work: () => Promise<T>,
+) => Promise<T>) => {
+  const locks = new Map<K, Promise<void>>();
+  return async <T>(id: K, work: () => Promise<T>): Promise<T> => {
+    const result = (locks.get(id) ?? Promise.resolve()).then(work);
+    const settled = (): void => undefined;
+    const tail: Promise<void> = result.then(settled, settled).then(() => {
+      if (locks.get(id) === tail) locks.delete(id);
+    });
+    locks.set(id, tail);
+    return result;
+  };
+};
+
+// The action, with each of its two promises handled, so a caller that reads only one of them does
+// not leave the other's rejection unhandled.
+const handled = (action: Action): Action => {
+  action.begun.catch(() => undefined);
+  action.done.catch(() => undefined);
+  return action;
+};
+
+// An action whose `begun` resolves when `work` calls `began`, or with what `work` ends on when it
+// never does (nothing to do), and rejects with it when it refuses first; `work` runs under the
+// instance's lock.
+const actionOn = (
+  withLock: <T>(id: number, work: () => Promise<T>) => Promise<T>,
+  id: number,
+  work: (began: (view: ServiceInstanceView) => void) => Promise<ServiceInstanceView>,
+): Action => {
+  let markBegun: (view: ServiceInstanceView) => void = () => undefined;
+  let failBegun: (error: unknown) => void = () => undefined;
+  const begun = new Promise<ServiceInstanceView>((resolve, reject) => {
+    markBegun = resolve;
+    failBegun = reject;
+  });
+  const done = withLock(id, async () => work(markBegun));
+  done.then(markBegun, failBegun);
+  return handled({ begun, done });
+};
+
+const allocate = async (
+  request: InstanceRequest,
+  portRange: { min: number; max: number },
+): Promise<ServiceInstance> =>
+  sequelize.transaction(async (transaction) => {
+    // one allocation at a time, so two never pick the same port or make the same instance
+    await sequelize.query('LOCK TABLE "serviceInstances" IN SHARE ROW EXCLUSIVE MODE', {
+      transaction,
+    });
+    const existing = await ServiceInstance.findOne({ where: { ...request }, transaction });
+    if (existing !== null) return existing;
+    const [free] = await sequelize.query<{ port: number | null }>(
+      `SELECT min(p)::int AS "port" FROM generate_series(:min, :max) AS p
+        WHERE p NOT IN (SELECT "port" FROM "serviceInstances")`,
+      { type: QueryTypes.SELECT, replacements: portRange, transaction },
+    );
+    if (free?.port === null || free?.port === undefined) {
+      throw new ServicesError('Every service port is taken', 'conflict');
+    }
+    return ServiceInstance.create({ ...request, port: free.port }, { transaction });
+  });
+
+export const createInstances = (options: InstancesOptions): Instances => {
+  const {
+    daemon,
+    registry,
+    host,
+    clock = realClock,
+    startTimeoutMs = 60_000,
+    pollMs = 250,
+    stopTimeoutSeconds = 60,
+    portRange = { min: 20_000, max: 29_999 },
+    reconcileRetryMs = RECONCILE_RETRY_MS,
+  } = options;
+  const withLock = createLocks();
+  const starts = new Map<number, Promise<ServiceInstanceView>>();
+  const hooks: Array<StartHook> = [];
+  // aborted by close, which ends every wait still under way
+  const lifetime = new AbortController();
+
+  // set below, once stop exists: the keeper's idle timer stops an instance through it
+  let stopIdle: (id: number, stillDue: () => boolean) => void = () => undefined;
+  // set below: the keeper calls it when an instance's last lease ends; it starts the idle timer if
+  // the instance is running
+  let armIdle: (id: number) => Promise<void> = async () => Promise.resolve();
+
+  const viewOf = (row: ServiceInstance): ServiceInstanceView => {
+    const stopAt = keeper.idleStopAt(row.id);
+    return {
+      id: row.id,
+      service: row.service,
+      version: row.version,
+      projectId: row.projectId,
+      port: row.port,
+      state: row.state,
+      failure: row.failure,
+      memoryMb: registry.find(row.service)?.memoryMb ?? 0,
+      leases: keeper.count(row.id),
+      idleStopAt:
+        stopAt === null || row.state !== 'running' ? null : new Date(stopAt).toISOString(),
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+      startedAt: row.startedAt?.toISOString() ?? null,
+      wipedAt: row.wipedAt?.toISOString() ?? null,
+    };
+  };
+
+  const publish = (row: ServiceInstance): ServiceInstanceView => {
+    const view = viewOf(row);
+    publishHubRowUpdated({ type: 'rowUpdated', kind: 'serviceInstance', row: view });
+    return view;
+  };
+
+  const keeper = createKeeper({
+    clock,
+    leaseTtlMs: options.leaseTtlMs ?? LEASE_TTL_MS,
+    idleMinutes,
+    defaultMinutes: idleMinutesSpec.fallback,
+    onIdle: (id, stillDue) => {
+      stopIdle(id, stillDue);
+    },
+    onLeasesGone: (id) => {
+      armIdle(id).catch((error: unknown) => {
+        console.error(`Starting the idle timer of service instance ${id} failed`, error);
+      });
+    },
+    onChange: (id) => {
+      ServiceInstance.findByPk(id).then(
+        (row) => {
+          if (row !== null) publish(row);
+        },
+        (error: unknown) => {
+          console.error(`Pushing service instance ${id} failed`, error);
+        },
+      );
+    },
+  });
+
+  // Moves the row along the state machine, stores and pushes it.
+  const transition = async (
+    row: ServiceInstance,
+    event: InstanceEvent,
+    fields: TransitionFields = {},
+  ): Promise<void> => {
+    const state = nextState(row.state, event);
+    await row.update({
+      state,
+      failure: state === 'failed' ? (fields.failure ?? row.failure ?? 'The start failed') : null,
+      ...(fields.startedAt === undefined ? {} : { startedAt: fields.startedAt }),
+      ...(fields.wipedAt === undefined ? {} : { wipedAt: fields.wipedAt }),
+      updatedAt: new Date(),
+    });
+    publish(row);
+  };
+
+  const action = (
+    id: number,
+    work: (began: (view: ServiceInstanceView) => void) => Promise<ServiceInstanceView>,
+  ): Action => actionOn(withLock, id, work);
+
+  // stillDue, for the idle timer's stop: checked again once the row is read and before the timer is
+  // cancelled, with nothing awaited between, so a lease taken while the row was read keeps it up
+  const stopLocked = async (
+    id: number,
+    began: (view: ServiceInstanceView) => void,
+    remove: boolean,
+    stillDue: () => boolean = () => true,
+  ): Promise<ServiceInstanceView> => {
+    const row = await rowOf(id);
+    if (!stillDue()) return viewOf(row);
+    keeper.cancelIdle(id);
+    if (row.state === 'stopped' && !remove) return viewOf(row);
+    // a failed instance keeps its failure until its container has really stopped; a stopping one
+    // is a stop that died part-way, tried again
+    if (!isSettled(row.state)) await transition(row, 'stop');
+    began(viewOf(row));
+    if (remove) {
+      await daemon.removeContainer(containerName(row));
+      await daemon.removeVolume(volumeName(row));
+    } else {
+      await daemon.stopContainer(containerName(row), stopTimeoutSeconds);
+    }
+    // a removal is a wipe: the data is gone, and the row says so until the next start
+    const wiped = remove ? { wipedAt: new Date() } : {};
+    if (row.state !== 'stopped') {
+      await transition(row, 'stopped', { startedAt: null, ...wiped });
+    } else if (remove) {
+      await row.update({ ...wiped, updatedAt: new Date() });
+      publish(row);
+    }
+    return viewOf(row);
+  };
+
+  const stop = (id: number): Action => action(id, async (began) => stopLocked(id, began, false));
+
+  stopIdle = (id, stillDue): void => {
+    action(id, async (began) => {
+      const row = await rowOf(id);
+      // while the stop waited for the lock: a lease taken, a newer idle timer started (a start that
+      // finished first arms one of its own), or a stop or a failure
+      if (!stillDue() || row.state !== 'running') return viewOf(row);
+      return stopLocked(id, began, false, stillDue);
+    }).done.catch((error: unknown) => {
+      console.error(`Stopping idle service instance ${id} failed`, error);
+    });
+  };
+
+  armIdle = async (id): Promise<void> => {
+    const row = await ServiceInstance.findByPk(id);
+    if (row?.state === 'running') await keeper.startIdle(id);
+  };
+
+  const startLocked = createStart({
+    daemon,
+    registry,
+    host,
+    clock,
+    startTimeoutMs,
+    pollMs,
+    stopTimeoutSeconds,
+    closing: lifetime.signal,
+    hooks,
+    rowOf,
+    transition,
+    viewOf,
+    startIdle: keeper.startIdle,
+  });
+
+  const find = async (id: number): Promise<ServiceInstanceView> => viewOf(await rowOf(id));
+
+  const start = (id: number): Action => {
+    const inFlight = starts.get(id);
+    if (inFlight !== undefined) return handled({ begun: find(id), done: inFlight });
+    const started = action(id, async (began) => startLocked(id, began));
+    starts.set(id, started.done);
+    const clear = (): void => {
+      if (starts.get(id) === started.done) starts.delete(id);
+    };
+    started.done.then(clear, clear);
+    return started;
+  };
+
+  const findOrCreate: Instances['findOrCreate'] = async (request) => {
+    const definition = registry.get(request.service);
+    const shared = definition.isolation === 'shared-instance';
+    if (shared !== (request.projectId === null)) {
+      throw new ServicesError(
+        shared
+          ? `${definition.label} is shared: its instance has no project`
+          : `${definition.label} runs one instance per project: name the project`,
+        'invalid',
+      );
+    }
+    await refuseStart(definition, request.version);
+    return viewOf(await allocate({ ...request, service: definition.name }, portRange));
+  };
+
+  const wipe = (id: number): Action =>
+    action(id, async (began) => {
+      if (keeper.count(id) > 0) {
+        throw new ServicesError(
+          'A running session holds this instance; wipe it once the session has ended',
+          'conflict',
+        );
+      }
+      return stopLocked(id, began, true);
+    });
+
+  const remove: Instances['remove'] = async (id, alongside) =>
+    withLock(id, async () => {
+      if (keeper.count(id) > 0) {
+        throw new ServicesError(
+          'A running session holds this instance; remove it once the session has ended',
+          'conflict',
+        );
+      }
+      await stopLocked(id, () => undefined, true);
+      await sequelize.transaction(async (transaction) => {
+        await alongside(transaction);
+        await ServiceInstance.destroy({ where: { id }, transaction });
+      });
+      keeper.cancelIdle(id);
+      publishHubRowUpdated({ type: 'rowUpdated', kind: 'serviceInstanceRemoved', row: { id } });
+    });
+
+  const adminTarget: Instances['adminTarget'] = async (id) => {
+    const row = await rowOf(id);
+    const container = await daemon.inspectContainer(containerName(row));
+    if (container === null) {
+      throw new ServicesError(
+        `Service instance ${id} has no container; start it first`,
+        'conflict',
+      );
+    }
+    return adminTargetOf(row, registry.get(row.service), container, host);
+  };
+
+  const reconcile = createReconcile({
+    daemon,
+    clock,
+    retryMs: reconcileRetryMs,
+    closing: lifetime.signal,
+    withLock,
+    transition,
+    startIdle: keeper.startIdle,
+    start: async (id) => start(id).done,
+  });
+
+  return {
+    findOrCreate,
+    list: async () => (await ServiceInstance.findAll({ order: [['id', 'ASC']] })).map(viewOf),
+    find,
+    ensureRunning: async (id) => start(id).done,
+    start,
+    stop,
+    wipe,
+    remove,
+    acquireLease: keeper.acquire,
+    holdLeases: keeper.hold,
+    leaseHolders: keeper.holders,
+    host,
+    portRange,
+    adminTarget,
+    onStarted: (hook) => {
+      hooks.push(hook);
+    },
+    reconcile,
+    close: () => {
+      keeper.close();
+      lifetime.abort(new Error('The services module has closed'));
+    },
+  };
+};

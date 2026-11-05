@@ -99,7 +99,10 @@ import type { Delivery, OnSent, StartTurn } from './turns';
  * it were handed to the running turn already and are carried with the rest (a message still being
  * picked for holds the interrupt's cancel back until its pick ends, at most the picker's cap). If the
  * turn finished on its own before the cancel reached it, or failed, the message starts a plain new
- * turn with no note, anything left undelivered ahead of it in the same first message. With no turn
+ * turn with no note, anything left undelivered ahead of it in the same first message. A turn stopped
+ * before its agent was spawned (it waited for its services) gets no note and no turnInterrupted
+ * either, since the model never saw it: its own first message leads the new turn's, then what was
+ * sent into it, then the interrupt's message (startInterrupted.ts). With no turn
  * running, or one that ended before the cancel was sent, it is a plain send.
  *
  * An interrupt may have no text (an empty text): it has no message of its own, so the picker is not
