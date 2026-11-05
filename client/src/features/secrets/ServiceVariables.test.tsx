@@ -107,8 +107,10 @@ test('a value from a service is picked and previewed, and a password is never sh
   expect(within(add).queryByRole('combobox', { name: 'Of database' })).toBeNull();
 });
 
-// Bug: the dialog's "From a service" sends something other than the attachment and value picked
-// (a typed secret with no value), refuses a name the attachment already has with no message at the
+// Bug: the dialog's "From a service" sends something other than the attachment, value and database
+// picked (a typed secret with no value; the attachment's first database for a variable the owner
+// pointed at its test database, so the agent's suite runs against the main one; a pick lost when the
+// value goes to Password and back), refuses a name the attachment already has with no message at the
 // name, or leaves the new variable out of the list until a reload, or its Edit opens the
 // typed-secret editor, or opens the attachment somewhere other than the variable clicked. Tier:
 // Medium (the secret dialog's service save, through the real HTTP calls).
@@ -117,6 +119,15 @@ test('a value from a service is saved to its attachment, listed with its source,
   const server = storefrontHub();
   render(<SecretsHarness transport={server.transport} />);
   const add = await openFromService(user);
+  await user.click(within(add).getByRole('combobox', { name: 'Of database' }));
+  await user.click(await screen.findByRole('option', { name: 'storefront_test' }));
+  await user.click(within(add).getByRole('combobox', { name: 'Which value' }));
+  await user.click(await screen.findByRole('option', { name: 'Password' }));
+  await user.click(within(add).getByRole('combobox', { name: 'Which value' }));
+  await user.click(await screen.findByRole('option', { name: 'URL' }));
+  expect(within(add).getByLabelText('In a session it reads').textContent).toBe(
+    'postgresql://hub_p2:••••@127.0.0.1:5432/storefront_test',
+  );
 
   fireEvent.change(within(add).getByLabelText('Environment variable'), {
     target: { value: 'TEST_DATABASE_URL' },
@@ -137,7 +148,7 @@ test('a value from a service is saved to its attachment, listed with its source,
       {
         envName: 'E2E_DATABASE_URL',
         carries: 'url',
-        database: 'storefront',
+        database: 'storefront_test',
         label: 'E2E database',
       },
     ],
