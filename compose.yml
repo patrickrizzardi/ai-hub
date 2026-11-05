@@ -18,6 +18,9 @@ services:
       # sessions' git worktrees and the hub-owned repositories they check out of
       # (server/modules/worktrees/paths.ts), apart from the workspaces and the hub's tree
       - worktrees_data:/worktrees
+      # the toolchains the hub downloads, verified and unpacked, one read-only folder per version
+      # (server/modules/toolchains/paths.ts); the sandbox binds the ones a project uses read-only
+      - toolchains_data:/toolchains
       # the services daemon's API socket (services-host below; server/modules/services/daemon.ts).
       # Never bound into an agent's sandbox: whoever holds it controls every project's services
       - services_sock:/services-sock
@@ -202,5 +205,6 @@ volumes:
   postgres_data:
   projects_data:
   worktrees_data:
+  toolchains_data:
   services_sock:
   services_data:
