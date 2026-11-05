@@ -71,7 +71,7 @@ export const ChoiceSetting = ({
                 <Select
                   id={fieldId}
                   value={picked}
-                  disabled={editor.busy}
+                  busy={editor.busy}
                   className="max-sm:min-h-11"
                   options={spec.options.map((option) => ({
                     value: option,

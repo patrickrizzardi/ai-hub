@@ -21,12 +21,15 @@ interface EditorStripProps {
 const phoneButton = 'max-sm:min-h-11 max-sm:flex-1 max-sm:text-ui';
 
 // the strip's first control, which takes focus when it opens: Edit, which opened it, has gone
-const FIRST = 'input:not([disabled]), [role=switch], [role=radio][tabindex="0"]';
+const FIRST =
+  'input:not([disabled]), [role=switch], [role=radio][tabindex="0"], [role=combobox]:not([disabled])';
 
 /**
  * The strip a row opens under itself to edit one setting: field, what would change, Save and
- * Cancel. Nothing reaches the hub until Save. It opens with focus on its field, and Save and Cancel
- * keep focus while a save is on its way (aria-disabled), so focus is never left on the page.
+ * Cancel. Nothing reaches the hub until Save. It opens with focus on its first control (the On and
+ * Off switch, the field, or the select), and while a save is on its way every control keeps focus
+ * and reads as unavailable (aria-disabled, a read-only field) rather than disabled, so focus is never
+ * left on the page.
  */
 export const EditorStrip = ({
   leading,

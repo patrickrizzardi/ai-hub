@@ -1,5 +1,5 @@
 import * as RadixSelect from '@radix-ui/react-select';
-import type { ReactElement } from 'react';
+import type { KeyboardEvent, PointerEvent, ReactElement } from 'react';
 
 import { cx } from '@/lib/cx';
 
@@ -23,6 +23,12 @@ interface SelectProps {
   /** Names the select when no `<label htmlFor>` points at `id`. */
   readonly 'aria-label'?: string;
   readonly disabled?: boolean;
+  /**
+   * A save of the choice is on its way: the select keeps focus and says it is unavailable
+   * (aria-disabled), but does not open or change until it is false again. `disabled` would drop
+   * focus to the page.
+   */
+  readonly busy?: boolean;
   readonly className?: string;
 }
 
@@ -32,6 +38,7 @@ export const Select = ({
   value,
   onValueChange,
   placeholder = 'Select',
+  busy = false,
   className,
   ...rest
 }: SelectProps): ReactElement => (
@@ -40,10 +47,22 @@ export const Select = ({
       className={cx(
         fieldSurface,
         'flex w-full items-center justify-between gap-2 border-0 px-3 py-[9px] text-left text-body leading-normal',
-        'disabled:opacity-40 data-[placeholder]:text-faint',
+        'disabled:opacity-40 aria-disabled:cursor-not-allowed data-[placeholder]:text-faint',
         className,
       )}
       {...rest}
+      {...(busy
+        ? {
+            'aria-disabled': true,
+            // Radix opens on these unless they are prevented; Tab still leaves
+            onPointerDown: (event: PointerEvent<HTMLButtonElement>) => event.preventDefault(),
+            onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => {
+              if (event.key !== 'Tab') {
+                event.preventDefault();
+              }
+            },
+          }
+        : {})}
     >
       <RadixSelect.Value placeholder={placeholder} />
       <RadixSelect.Icon className="text-dim">
