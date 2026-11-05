@@ -18,6 +18,7 @@ import { createNodeDefinition } from './definitions/node';
 import { createPythonDefinition } from './definitions/python';
 import { createRustDefinition } from './definitions/rust';
 import { ToolchainsError } from './errors';
+import type { ToolchainsErrorCode } from './errors';
 import { createInstaller } from './install';
 import { installPath, stagingPath } from './paths';
 import { forceRemove } from './tree';
@@ -182,7 +183,8 @@ describe('a good install', () => {
    * wrong line of a sums file, Go's JSON entry for another platform, a Python asset's encoded `+`),
    * a redirect the definition lists not followed, Rust's components not merged into one prefix or
    * their install.sh, components file and manifest.in left in it, a tree left writable, or a pin
-   * that does not record what was verified.
+   * that does not record what was verified or how much disk the install takes (the settings page
+   * sums the pins, and an empty size reads as a free install).
    */
   test.each<[string, () => ToolchainDefinition, string, () => void, Array<string>, Array<string>]>([
     [
@@ -236,6 +238,8 @@ describe('a good install', () => {
     expect(again?.pin).toEqual(installed.pin);
     expect(installed.pin.archives.length).toBe(definition.name === 'rust' ? 3 : 1);
     for (const archive of installed.pin.archives) expect(archive.sha256).toMatch(/^[0-9a-f]{64}$/);
+    // at least one block per file the row lists
+    expect(installed.pin.diskBytes).toBeGreaterThanOrEqual(present.length * 512);
     expect(stagingEntries()).toEqual([]);
   });
 });
@@ -245,9 +249,10 @@ describe('an unverifiable download', () => {
    * Bug caught, one per row (High): an archive installed although its hash differs from the
    * vendor's (a tampered or corrupt download runs in every sandbox), installed or even downloaded
    * when the vendor publishes no checksum for it, or installed at a length other than the vendor
-   * lists; and any of them leaving a folder at the install's path or in staging.
+   * lists; and any of them leaving a folder at the install's path or in staging, or failing under
+   * a code that does not say which (the settings page names a checksum mismatch apart).
    */
-  test.each<[string, () => ToolchainDefinition, string, () => void, string]>([
+  test.each<[string, () => ToolchainDefinition, string, () => void, string, ToolchainsErrorCode]>([
     [
       'a checksum that does not match',
       nodeOf,
@@ -260,6 +265,7 @@ describe('an unverifiable download', () => {
         );
       },
       'does not match',
+      'checksumMismatch',
     ],
     [
       'no checksum for the archive',
@@ -269,6 +275,7 @@ describe('an unverifiable download', () => {
         serveNode('1.2.3', nodeArchive('1.2.3', {}), '');
       },
       'publishes no sha256',
+      'unverifiable',
     ],
     [
       'a length other than the vendor lists',
@@ -279,13 +286,14 @@ describe('an unverifiable download', () => {
         serveGo('1.27.3', archive, { size: archive.byteLength + 1 });
       },
       'go.dev lists',
+      'unverifiable',
     ],
-  ])('%s refuses and leaves nothing', async (_name, definitionOf, version, serve, says) => {
+  ])('%s refuses and leaves nothing', async (_name, definitionOf, version, serve, says, code) => {
     serve();
     const definition = definitionOf();
     const error = await refusal(createInstaller({ root }).install(definition, version));
 
-    expect(error.code).toBe('unverifiable');
+    expect(error.code).toBe(code);
     expect(error.message).toContain(says);
     expect(existsSync(installPath(root, definition.name, version))).toBe(false);
     expect(stagingEntries()).toEqual([]);

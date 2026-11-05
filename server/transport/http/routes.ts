@@ -16,6 +16,7 @@ import { registerSecretRoutes } from './secrets';
 import { registerServiceRoutes } from './services';
 import { registerSessionRoutes } from './sessions';
 import { registerSettingsRoutes } from './settings';
+import { registerToolchainRoutes } from './toolchains';
 import { registerToolRoutes } from './tools';
 import { registerWorktreeRoutes } from './worktrees';
 
@@ -42,5 +43,6 @@ export const registerRoutes = (app: YinzerFlow): void => {
     registerLessonRoutes(api);
     registerWorktreeRoutes(api);
     registerServiceRoutes(api);
+    registerToolchainRoutes(api);
   });
 };

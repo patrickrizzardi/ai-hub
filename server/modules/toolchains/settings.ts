@@ -1,0 +1,588 @@
+import { QueryTypes } from 'sequelize';
+import type { Order, Transaction } from 'sequelize';
+import * as v from 'valibot';
+import { sequelize } from '../../database/models';
+import Project from '../../database/models/Project';
+import ProjectToolchain from '../../database/models/ProjectToolchain';
+import Session from '../../database/models/Session';
+import ToolchainSetting from '../../database/models/ToolchainSetting';
+import ToolchainVersion from '../../database/models/ToolchainVersion';
+import {
+  MAX_TOOLCHAIN_VERSIONS,
+  ProjectToolchainsInputSchema,
+  ToolchainPatchSchema,
+  ToolchainVersionSchema,
+  VersionAddInputSchema,
+} from '../../../shared/validation/Toolchains';
+import type {
+  ProjectToolchainsView,
+  ToolchainsView,
+  ToolchainVersionAdded,
+  ToolchainVersionView,
+  ToolchainView,
+} from '../../../shared/validation/Toolchains';
+import { publishHubRowUpdated, publishRowUpdated } from '../library/rowUpdated';
+import { namesOf } from '../services/errors';
+import type { ToolchainDefinition } from './definition';
+import { ToolchainsError } from './errors';
+import { toolchains } from './toolchains';
+import type { Toolchains } from './toolchains';
+
+/*
+ * Settings › Toolchains and a project's picks (docs/toolchains.md, "Settings, picks and install
+ * state"). The settings are the hub's: a switch per catalog toolchain, off until the owner turns
+ * it on, and the versions the owner allows, none until the owner adds one; a version is looked up
+ * at its vendor before it is saved. A project picks allowed versions of toolchains that are on.
+ *
+ * The removal rules hold under concurrent writes the way Services' do (services/settings.ts
+ * refuseInUse): a settings write that could strand a pick takes a share lock on projectToolchains
+ * for its transaction, so a pick written first is seen, and a pick written meanwhile waits for it
+ * and then reads the settings it left. A pick also holds a key-share lock on each allowed version
+ * it points at, so no version leaves the list while the pick is being written; the database's
+ * foreign key is the backstop.
+ *
+ * A write returns the full row, which the client swaps in, and the same row goes out as a
+ * rowUpdated: a toolchain's row to every signed-in client (the settings are the hub's), a
+ * project's picks to its owner's clients. An install that ends after its response goes out the
+ * same way, as the toolchain's row.
+ */
+
+interface Use {
+  toolchain: string;
+  version: string;
+  projectId: number;
+  name: string;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const usesOf = async (
+  where: { toolchain?: string; version?: string },
+  transaction?: Transaction,
+): Promise<Array<Use>> =>
+  sequelize.query<Use>(
+    `SELECT t."toolchain", t."version", p."id" AS "projectId", p."name"
+       FROM "projectToolchains" t JOIN "projects" p ON p."id" = t."projectId"
+      WHERE (CAST(:toolchain AS TEXT) IS NULL OR t."toolchain" = :toolchain)
+        AND (CAST(:version AS TEXT) IS NULL OR t."version" = :version)
+      ORDER BY p."name", p."id"`,
+    {
+      type: QueryTypes.SELECT,
+      replacements: { toolchain: where.toolchain ?? null, version: where.version ?? null },
+      ...(transaction === undefined ? {} : { transaction }),
+    },
+  );
+
+const projectNames = (uses: ReadonlyArray<Use>): string =>
+  namesOf([...new Set(uses.map(({ name }) => name))]);
+
+const versionView = (
+  ctx: Toolchains,
+  definition: ToolchainDefinition,
+  { version, allowed, verified }: { version: string; allowed: boolean; verified: boolean | null },
+  uses: ReadonlyArray<Use>,
+): ToolchainVersionView => ({
+  version,
+  allowed,
+  verified,
+  ...ctx.states.stateOf(definition, version),
+  usedBy: uses
+    .filter((use) => use.version === version)
+    .map(({ projectId, name }) => ({ projectId, name })),
+});
+
+/*
+ * One toolchain's row: its allowed versions in the order they were added, then the installs left in
+ * the cache by versions no longer on the list, so the owner sees, and can remove, every install the
+ * disk total counts.
+ */
+const toolchainView = (
+  ctx: Toolchains,
+  definition: ToolchainDefinition,
+  {
+    setting,
+    allowed,
+    uses,
+  }: {
+    setting: ToolchainSetting | null;
+    allowed: ReadonlyArray<ToolchainVersion>;
+    uses: ReadonlyArray<Use>;
+  },
+): ToolchainView => {
+  const listed = new Set(allowed.map(({ version }) => version));
+  const left = ctx.states
+    .onDisk(definition)
+    .filter((version) => !listed.has(version))
+    .sort();
+  const versions = [
+    ...allowed.map((row) =>
+      versionView(
+        ctx,
+        definition,
+        { version: row.version, allowed: true, verified: row.verified },
+        uses,
+      ),
+    ),
+    ...left.map((version) =>
+      versionView(ctx, definition, { version, allowed: false, verified: null }, uses),
+    ),
+  ];
+  return {
+    toolchain: definition.name,
+    label: definition.label,
+    vendor: definition.vendor,
+    enabled: setting?.enabled ?? false,
+    versions,
+    diskBytes: versions.reduce((sum, one) => sum + (one.diskBytes ?? 0), 0),
+    updatedAt: setting?.updatedAt.toISOString() ?? null,
+  };
+};
+
+// the allowed versions in the order the owner added them
+const ORDER: Order = [
+  ['addedAt', 'ASC'],
+  ['version', 'ASC'],
+];
+
+export const findToolchainsView = async (
+  ctx: Toolchains = toolchains(),
+): Promise<ToolchainsView> => {
+  const [settings, versions, uses] = await Promise.all([
+    ToolchainSetting.findAll(),
+    ToolchainVersion.findAll({ order: ORDER }),
+    usesOf({}),
+  ]);
+  const views = ctx.registry.list().map((definition) =>
+    toolchainView(ctx, definition, {
+      setting: settings.find(({ toolchain }) => toolchain === definition.name) ?? null,
+      allowed: versions.filter(({ toolchain }) => toolchain === definition.name),
+      uses: uses.filter(({ toolchain }) => toolchain === definition.name),
+    }),
+  );
+  return { toolchains: views, diskBytes: views.reduce((sum, one) => sum + one.diskBytes, 0) };
+};
+
+// One toolchain's row; an unknown toolchain throws ToolchainsError notFound.
+export const findToolchainView = async (
+  name: string,
+  ctx: Toolchains = toolchains(),
+): Promise<ToolchainView> => {
+  const definition = ctx.registry.get(name);
+  const [setting, versions, uses] = await Promise.all([
+    ToolchainSetting.findByPk(definition.name),
+    ToolchainVersion.findAll({
+      where: { toolchain: definition.name },
+      order: ORDER,
+    }),
+    usesOf({ toolchain: definition.name }),
+  ]);
+  return toolchainView(ctx, definition, { setting, allowed: versions, uses });
+};
+
+// The row as it stands now, to every signed-in client; a failure is logged, never thrown, since
+// it follows a write that has already happened.
+const publishToolchain = async (name: string, ctx: Toolchains): Promise<void> => {
+  try {
+    publishHubRowUpdated({
+      type: 'rowUpdated',
+      kind: 'toolchain',
+      row: await findToolchainView(name, ctx),
+    });
+  } catch (error) {
+    console.error(`Publishing the ${name} toolchain's row failed`, error);
+  }
+};
+
+const changed = async (name: string, ctx: Toolchains): Promise<ToolchainView> => {
+  const view = await findToolchainView(name, ctx);
+  publishHubRowUpdated({ type: 'rowUpdated', kind: 'toolchain', row: view });
+  return view;
+};
+
+// One settings write of a toolchain at a time, so the list a write checks is the list it changes.
+const lockToolchain = async (name: string, transaction: Transaction): Promise<void> => {
+  await sequelize.query('SELECT pg_advisory_xact_lock(hashtext(:key))', {
+    replacements: { key: `toolchainSettings:${name}` },
+    transaction,
+  });
+};
+
+// The settings row's updatedAt moved to now, the row made (switched off) when there is none.
+const touch = async (name: string, transaction: Transaction): Promise<void> => {
+  await sequelize.query(
+    `INSERT INTO "toolchainSettings" ("toolchain") VALUES (:name)
+     ON CONFLICT ("toolchain") DO UPDATE SET "updatedAt" = now()`,
+    { replacements: { name }, transaction },
+  );
+};
+
+const checkForm = (definition: ToolchainDefinition, version: string): void => {
+  if (!definition.versionPattern.test(version)) {
+    throw new ToolchainsError(
+      `"${version}" is not a ${definition.label} version`,
+      'invalid',
+      'versionInvalid',
+    );
+  }
+};
+
+/*
+ * Turns a toolchain's switch on or off and returns its row. Off is refused while any project picks
+ * one of its versions (toolchainInUse, naming the projects); its allowed versions and its installs
+ * stay either way. Invalid input throws ValiError (400).
+ */
+export const setToolchainEnabled = async (
+  name: string,
+  input: unknown,
+  ctx: Toolchains = toolchains(),
+): Promise<ToolchainView> => {
+  const definition = ctx.registry.get(name);
+  const { enabled } = v.parse(ToolchainPatchSchema, input);
+  await sequelize.transaction(async (transaction) => {
+    await lockToolchain(definition.name, transaction);
+    if (!enabled) {
+      await sequelize.query('LOCK TABLE "projectToolchains" IN SHARE MODE', { transaction });
+      const uses = await usesOf({ toolchain: definition.name }, transaction);
+      if (uses.length > 0) {
+        throw new ToolchainsError(
+          `${definition.label} can't be turned off: ${projectNames(uses)} ${uses.length === 1 ? 'picks a version' : 'pick versions'} of it. Take ${definition.label} off their Toolchains tab, then try again.`,
+          'conflict',
+          'toolchainInUse',
+        );
+      }
+    }
+    await ToolchainSetting.upsert(
+      { toolchain: definition.name, enabled, updatedAt: new Date() },
+      { transaction },
+    );
+  });
+  return changed(definition.name, ctx);
+};
+
+/*
+ * Adds a version to a toolchain's allowed list, looked up at its vendor first (versions.ts), and
+ * returns the row with the lookup's answer. A version the vendor says it does not have is refused
+ * (versionNotFound) and nothing is saved; one the vendor could not be asked about is saved
+ * unverified, and its first install says whether it exists. Refused too: a version not in the
+ * definition's form (versionInvalid), one already on the list (versionAlreadyAllowed), and a list
+ * that is full (tooManyVersions). The switch is not touched: a toolchain that is off keeps its list.
+ */
+export const addToolchainVersion = async (
+  name: string,
+  input: unknown,
+  ctx: Toolchains = toolchains(),
+): Promise<ToolchainVersionAdded> => {
+  const definition = ctx.registry.get(name);
+  const { version } = v.parse(VersionAddInputSchema, input);
+  checkForm(definition, version);
+  const refuseListed = (listed: ReadonlyArray<ToolchainVersion>): void => {
+    if (listed.some((row) => row.version === version)) {
+      throw new ToolchainsError(
+        `${definition.label} ${version} is already on the list`,
+        'conflict',
+        'versionAlreadyAllowed',
+      );
+    }
+    if (listed.length >= MAX_TOOLCHAIN_VERSIONS) {
+      throw new ToolchainsError(
+        `${definition.label} allows at most ${MAX_TOOLCHAIN_VERSIONS} versions; remove one first`,
+        'conflict',
+        'tooManyVersions',
+      );
+    }
+  };
+  // before the lookup, so a version already listed costs no call to the vendor
+  refuseListed(await ToolchainVersion.findAll({ where: { toolchain: definition.name } }));
+  // outside the transaction: a vendor may take seconds to answer
+  const looked = await ctx.checker.check(definition, version);
+  if (looked === 'notFound') {
+    throw new ToolchainsError(
+      `${definition.label} ${version} isn't on ${definition.vendor}. Check the number on its release list, then try again; nothing was saved.`,
+      'invalid',
+      'versionNotFound',
+    );
+  }
+  await sequelize.transaction(async (transaction) => {
+    await lockToolchain(definition.name, transaction);
+    refuseListed(
+      await ToolchainVersion.findAll({ where: { toolchain: definition.name }, transaction }),
+    );
+    await ToolchainVersion.create(
+      { toolchain: definition.name, version, verified: looked === 'found', addedAt: new Date() },
+      { transaction },
+    );
+    await touch(definition.name, transaction);
+  });
+  const view = await changed(definition.name, ctx);
+  return {
+    ...view,
+    checked: { version, verified: looked === 'found', vendor: definition.vendor },
+  };
+};
+
+/*
+ * Takes a version off a toolchain's allowed list and returns the row. Refused while any project
+ * picks it (versionInUse, naming the projects). Its install, if any, stays in the cache and stays on
+ * the row (allowed false) until its files are removed. A version not on the list changes nothing.
+ */
+export const removeToolchainVersion = async (
+  name: string,
+  rawVersion: unknown,
+  ctx: Toolchains = toolchains(),
+): Promise<ToolchainView> => {
+  const definition = ctx.registry.get(name);
+  const version = v.parse(ToolchainVersionSchema, rawVersion);
+  await sequelize.transaction(async (transaction) => {
+    await lockToolchain(definition.name, transaction);
+    await sequelize.query('LOCK TABLE "projectToolchains" IN SHARE MODE', { transaction });
+    const uses = await usesOf({ toolchain: definition.name, version }, transaction);
+    if (uses.length > 0) {
+      throw new ToolchainsError(
+        `${definition.label} ${version} can't leave the list: ${projectNames(uses)} ${uses.length === 1 ? 'picks' : 'pick'} it. Take it off their Toolchains tab first.`,
+        'conflict',
+        'versionInUse',
+      );
+    }
+    const removed = await ToolchainVersion.destroy({
+      where: { toolchain: definition.name, version },
+      transaction,
+    });
+    if (removed > 0) await touch(definition.name, transaction);
+  });
+  return changed(definition.name, ctx);
+};
+
+/*
+ * Starts installing an allowed version now, or retries one whose install failed, and returns the
+ * row at once with the version installing; a version already installed is answered as it is. The
+ * end, installed or failed, goes out as the toolchain's row; a version saved unverified is marked
+ * verified once it installs. Refused for a version not on the allowed list (versionNotAllowed).
+ */
+export const installToolchainVersion = async (
+  name: string,
+  rawVersion: unknown,
+  ctx: Toolchains = toolchains(),
+): Promise<ToolchainView> => {
+  const definition = ctx.registry.get(name);
+  const version = v.parse(ToolchainVersionSchema, rawVersion);
+  checkForm(definition, version);
+  const allowed = await ToolchainVersion.findOne({
+    where: { toolchain: definition.name, version },
+  });
+  if (allowed === null) {
+    throw new ToolchainsError(
+      `${definition.label} ${version} is not on the allowed list; add it in Settings › Toolchains first`,
+      'conflict',
+      'versionNotAllowed',
+    );
+  }
+  if (ctx.states.stateOf(definition, version).state === 'installed') {
+    return findToolchainView(definition.name, ctx);
+  }
+  // how the install ends reaches the clients as the toolchain's row, the failure on it
+  const settle = async (): Promise<void> => {
+    try {
+      await ctx.states.install(definition, version);
+      if (!allowed.verified) {
+        await ToolchainVersion.update(
+          { verified: true },
+          { where: { toolchain: definition.name, version } },
+        );
+      }
+    } catch (error) {
+      console.warn(
+        `Installing ${definition.label} ${version} failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+    await publishToolchain(definition.name, ctx);
+  };
+  settle().catch((error: unknown) => {
+    console.error(`Settling the install of ${definition.label} ${version} failed`, error);
+  });
+  return changed(definition.name, ctx);
+};
+
+// How a refusal names the sessions holding a version: by title, as Services' do.
+const sessionNames = async (holders: ReadonlyArray<string>): Promise<Array<string>> => {
+  const ids = holders.filter((id) => UUID.test(id));
+  const sessions =
+    ids.length === 0
+      ? []
+      : await Session.findAll({ where: { id: ids }, attributes: ['id', 'title'] });
+  return holders.map((id) => sessions.find((one) => one.id === id)?.title ?? 'an untitled session');
+};
+
+/*
+ * Deletes a version's install from the cache and returns the row; the version stays on the list
+ * (allowed versions install again at their next use). Refused while the version installs
+ * (versionInstalling) and while a running session holds it (versionHeld, naming the sessions). A
+ * version with no install changes nothing.
+ */
+export const removeToolchainFiles = async (
+  name: string,
+  rawVersion: unknown,
+  ctx: Toolchains = toolchains(),
+): Promise<ToolchainView> => {
+  const definition = ctx.registry.get(name);
+  const version = v.parse(ToolchainVersionSchema, rawVersion);
+  checkForm(definition, version);
+  const removal = ctx.states.removeFiles(definition, version);
+  if ('refused' in removal) {
+    if (removal.refused === 'installing') {
+      throw new ToolchainsError(
+        `${definition.label} ${version} is installing; remove its files once the install has finished`,
+        'conflict',
+        'versionInstalling',
+      );
+    }
+    const { holders } = removal;
+    throw new ToolchainsError(
+      `${holders.length} running ${holders.length === 1 ? 'session uses' : 'sessions use'} ${definition.label} ${version}: ${namesOf(await sessionNames(holders))}. Remove its files when ${holders.length === 1 ? 'it ends' : 'they end'}.`,
+      'conflict',
+      'versionHeld',
+    );
+  }
+  await removal.removed;
+  return changed(definition.name, ctx);
+};
+
+// The project, when it is the user's; another user's answers as one that does not exist.
+const ownProject = async (userId: number, projectId: number): Promise<Project> => {
+  const project = await Project.findOne({ where: { id: projectId, userId } });
+  if (project === null) throw new ToolchainsError('No such project', 'notFound', 'projectNotFound');
+  return project;
+};
+
+const picksView = async (
+  projectId: number,
+  ctx: Toolchains,
+  transaction?: Transaction,
+): Promise<ProjectToolchainsView> => {
+  const rows = await ProjectToolchain.findAll({
+    where: { projectId },
+    order: [
+      ['createdAt', 'ASC'],
+      ['version', 'ASC'],
+    ],
+    ...(transaction === undefined ? {} : { transaction }),
+  });
+  const order = ctx.registry.list().map(({ name }) => name);
+  const rank = (toolchain: string): number => {
+    const at = order.indexOf(toolchain);
+    return at === -1 ? order.length : at;
+  };
+  return {
+    projectId,
+    picks: rows
+      .map(({ toolchain, version }) => ({ toolchain, version }))
+      .sort((a, b) => rank(a.toolchain) - rank(b.toolchain)),
+  };
+};
+
+// A project's picks; another user's project answers 404.
+export const findProjectToolchains = async (
+  userId: number,
+  projectId: number,
+  ctx: Toolchains = toolchains(),
+): Promise<ProjectToolchainsView> => {
+  await ownProject(userId, projectId);
+  return picksView(projectId, ctx);
+};
+
+/*
+ * Replaces a project's picks with the list given and returns them: a pick kept keeps its place, a
+ * new one is added, and one left out is removed. Every pick must be an allowed version
+ * (versionNotAllowed) of a toolchain in the catalog (unknownToolchain) that is switched on
+ * (toolchainDisabled); a refusal writes nothing. Invalid input throws ValiError (400); another
+ * user's project answers 404.
+ */
+export const replaceProjectToolchains = async (
+  userId: number,
+  projectId: number,
+  input: unknown,
+  ctx: Toolchains = toolchains(),
+): Promise<ProjectToolchainsView> => {
+  const { picks } = v.parse(ProjectToolchainsInputSchema, input);
+  for (const pick of picks) {
+    if (ctx.registry.find(pick.toolchain) === null) {
+      throw new ToolchainsError(`No toolchain "${pick.toolchain}"`, 'invalid', 'unknownToolchain');
+    }
+  }
+  await ownProject(userId, projectId);
+  const toolchainList = picks.map(({ toolchain }) => toolchain);
+  const versionList = picks.map(({ version }) => version);
+  const label = (toolchain: string): string => ctx.registry.find(toolchain)?.label ?? toolchain;
+  const { before, after } = await sequelize.transaction(async (transaction) => {
+    await sequelize.query('SELECT pg_advisory_xact_lock(hashtext(:key))', {
+      replacements: { key: `projectToolchains:${projectId}` },
+      transaction,
+    });
+    const was = await picksView(projectId, ctx, transaction);
+    // each picked version locked on the allowed list until this commits
+    const allowed = await sequelize.query<{ toolchain: string; version: string }>(
+      `SELECT v."toolchain", v."version"
+         FROM "toolchainVersions" v
+         JOIN unnest($1::text[], $2::text[]) AS p ("toolchain", "version")
+           ON p."toolchain" = v."toolchain" AND p."version" = v."version"
+          FOR KEY SHARE OF v`,
+      { type: QueryTypes.SELECT, bind: [toolchainList, versionList], transaction },
+    );
+    const missing = picks.filter(
+      (pick) =>
+        !allowed.some((row) => row.toolchain === pick.toolchain && row.version === pick.version),
+    );
+    const [first] = missing;
+    if (first !== undefined) {
+      throw new ToolchainsError(
+        `${label(first.toolchain)} ${first.version} is not an allowed version; allow it in Settings › Toolchains first`,
+        'conflict',
+        'versionNotAllowed',
+      );
+    }
+    await sequelize.query(
+      `DELETE FROM "projectToolchains" t
+        WHERE t."projectId" = $1
+          AND NOT EXISTS (SELECT 1 FROM unnest($2::text[], $3::text[]) AS p ("toolchain", "version")
+                           WHERE p."toolchain" = t."toolchain" AND p."version" = t."version")`,
+      { bind: [projectId, toolchainList, versionList], transaction },
+    );
+    await sequelize.query(
+      `INSERT INTO "projectToolchains" ("projectId", "toolchain", "version")
+       SELECT $1, p."toolchain", p."version" FROM unnest($2::text[], $3::text[]) AS p ("toolchain", "version")
+       ON CONFLICT DO NOTHING`,
+      { bind: [projectId, toolchainList, versionList], transaction },
+    );
+    // after the write: a switch-off that committed first is seen here, and one that comes after
+    // waits for this commit behind its share lock, then sees these picks
+    const off = await sequelize.query<{ toolchain: string }>(
+      `SELECT DISTINCT p."toolchain" FROM unnest($1::text[]) AS p ("toolchain")
+         LEFT JOIN "toolchainSettings" s ON s."toolchain" = p."toolchain"
+        WHERE s."enabled" IS NOT TRUE
+        ORDER BY p."toolchain"`,
+      { type: QueryTypes.SELECT, bind: [toolchainList], transaction },
+    );
+    const [disabled] = off;
+    if (disabled !== undefined) {
+      throw new ToolchainsError(
+        `${label(disabled.toolchain)} is switched off in Settings › Toolchains; turn it on there first`,
+        'conflict',
+        'toolchainDisabled',
+      );
+    }
+    return { before: was, after: await picksView(projectId, ctx, transaction) };
+  });
+  publishRowUpdated(userId, { type: 'rowUpdated', kind: 'projectToolchains', row: after });
+  // the toolchains whose picks changed, whose rows name this project among their users
+  const key = ({ toolchain, version }: { toolchain: string; version: string }): string =>
+    `${toolchain} ${version}`;
+  const had = new Set(before.picks.map(key));
+  const has = new Set(after.picks.map(key));
+  const moved = new Set(
+    [
+      ...before.picks.filter((pick) => !has.has(key(pick))),
+      ...after.picks.filter((pick) => !had.has(key(pick))),
+    ].map(({ toolchain }) => toolchain),
+  );
+  await Promise.all([...moved].map(async (toolchain) => publishToolchain(toolchain, ctx)));
+  return after;
+};

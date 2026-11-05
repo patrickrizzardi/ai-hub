@@ -2,8 +2,8 @@
 
 <!-- cspell:words cgo cpython GOCACHE GOFLAGS GOPATH GOTOOLCHAIN libatomic libc modcacherw pycache rustc venv zstd -->
 
-Reader: an engineer building or changing the Toolchains feature (the settings, a project's picks
-and the sandbox's mounts are built on what is here), and the one who maintains it later.
+Reader: an engineer building or changing the Toolchains feature (the sandbox's mounts and the
+settings and project screens are built on what is here), and the one who maintains it later.
 
 A toolchain is a program an agent runs that the image does not ship: Node, Python, Go and Rust
 first. The hub downloads the vendor's official release, checks it against the vendor's checksum,
@@ -73,9 +73,9 @@ What a launch gets from each, from the findings' measured runs:
 
 ## Versions and the lookup
 
-A version the owner adds is looked up at its vendor before it is saved, once the settings that save
-one are built (`server/modules/toolchains/versions.ts`, `versionChecker()`), from the hub's
-container, within 5 seconds:
+A version the owner adds is looked up at its vendor before it is saved
+(`server/modules/toolchains/versions.ts`, `versionChecker()`), from the hub's container, within 5
+seconds:
 
 - **Go:** go.dev's every-release JSON (`/dl/?mode=json&include=all`, 2.26 MB); a version is found
   when its entry has a linux-amd64 archive.
@@ -130,9 +130,14 @@ the hub executes no downloaded file, a version probe included. An install, in or
 7. One rename moves the tree to `/toolchains/<name>/<version>`, and the root is made read-only.
 
 Any refusal or failure deletes the staging folder, so an install that did not finish leaves nothing
-at its path and nothing in staging. A crash midway leaves only a staging folder:
+at its path and nothing in staging. Each refusal has its code (`server/modules/toolchains/errors.ts`):
+a sha256 other than the vendor's is `checksumMismatch`; no checksum published, or a length other than
+the vendor lists or the download declared, is `unverifiable`; a full volume, wherever the write that
+found it was (the download, tar, the pin), is `noDiskSpace`. A crash midway leaves only a staging folder:
 `sweepToolchainStaging()` deletes everything in `/toolchains/.staging/`, read-only folders
-included, and is for the hub's start, before its first install.
+included. The hub runs it at its start (`server/main.ts`), before the app takes a request that could
+start an install; a sweep that fails is logged and the hub starts anyway, since every install stages
+in a fresh folder of its own.
 
 One install or removal of a version runs at a time in the hub's process: two callers asking for one
 version share its download, and a removal waits for an install under way. An install of a version
@@ -144,9 +149,92 @@ once and another version's folder is never touched. What was built against it br
 its interpreter to the absolute path.
 
 The pin records, for each archive, the address it was downloaded from (before any redirect), the
-sha256 it matched and its length, with the toolchain's name, the version and when it was installed.
-A folder at an install's path with no pin naming that toolchain and version is not taken for an
-install; it is refused until it is removed.
+sha256 it matched and its length, with the toolchain's name, the version, when it was installed,
+and the unpacked tree's size on disk (`diskBytes`: every entry's blocks, as `du` counts them,
+measured by the walk in step 5), which the settings page sums without walking the cache. A folder at
+an install's path with no pin naming that toolchain and version is not taken for an install; it is
+refused until it is removed.
+
+## Settings, picks and install state
+
+Settings › Toolchains is global (`server/modules/toolchains/settings.ts`, migration 78). Each
+catalog toolchain has a switch, off until the owner turns it on, and a list of the versions the owner
+allows, empty until the owner adds one: there is no default version. A toolchain that is off keeps
+its list, and its installs, for when it is turned on again. A version is added in its toolchain's
+canonical form (above) and looked up at its vendor first:
+
+- the vendor lists it: saved, `verified`;
+- the vendor answers that it has no such version: refused with `versionNotFound`, nothing saved;
+- the vendor could not be asked: saved unverified, and its first install says whether it exists
+  (`versionNotFound` when the vendor has no such release); one that installs is marked verified.
+
+The answer names the vendor it was looked up on. A list holds at most 20 versions
+(`tooManyVersions`), each once (`versionAlreadyAllowed`). In the database a stored version is held
+to the cache's path-segment form, so none can become a path outside its folder.
+
+A project picks versions from the allowed lists, several versions of one toolchain at once, and the
+whole list is saved on each change. Picks are stored per (project, toolchain, version), each pointing
+at its allowed version, so the database refuses a pick of a version that is not allowed. A pick must
+be of a toolchain that is on (`toolchainDisabled`) and a version on its list (`versionNotAllowed`).
+Deleting a project deletes its picks; its installs stay.
+
+The removal rules, each refused with the projects named:
+
+- a toolchain's switch cannot go off while any project picks one of its versions (`toolchainInUse`);
+- a version cannot leave the list while any project picks it (`versionInUse`).
+
+Both are judged under a share lock on the picks, so a pick saved at the same moment is either seen
+by the refusal or waits for the change and is then refused itself.
+
+Install state is per version (`server/modules/toolchains/state.ts`):
+
+- `notInstalled`: nothing at its path;
+- `installing`: an install this hub process has under way;
+- `installed`: in the cache, with its size on disk and when it was installed, from its pin;
+- `failed`: the last install's failure, with a stable code (`checksumMismatch`, `unverifiable`,
+  `versionNotFound`, `hostRefused`, `vendorFailed`, `archiveRefused`, `noDiskSpace`, or
+  `installFailed` for anything else, whose details go to the hub's log) and a plain message, and
+  when it failed. It is kept in the hub's memory until the install is retried or the hub restarts.
+  A folder at the path that the hub did not install also reads failed (`notHubInstall`) until its
+  files are removed.
+
+The volume is the truth for installed: the state is read from the version's pin on every look, so it
+holds whoever installed the version and across restarts, and an install's own size is summed into
+the toolchain's and the hub's disk totals without walking the cache. A version that leaves the list
+keeps its files; its row stays on the page (not allowed, still installed, still counted) until its
+files are removed.
+
+Removing a version's files is refused while it installs (`versionInstalling`) and while a running
+session holds it (`versionHeld`, naming the sessions). A hold is a session's claim on a version it
+mounts, kept in the hub's memory. Nothing takes one until the sandbox mounts toolchains; its launch
+takes its hold first and then asks for the install,
+which waits behind any removal of that version under way, so a removal that passed its check a
+moment before the hold puts nothing out from under the session; the launch's install brings the
+version back. Removing the files leaves the version on the list; its next use installs it again.
+
+## Endpoints
+
+Under `/api/v1`, for any signed-in user, as Services' settings are; a project's picks are its
+owner's alone, and another user's project answers 404. `shared/validation/Toolchains.ts` has every
+body and answer.
+
+| method and path                                   | what it does                                                         |
+| ------------------------------------------------- | -------------------------------------------------------------------- |
+| `GET /toolchains`                                 | every toolchain's row, in catalog order, and the cache's disk total  |
+| `PATCH /toolchains/:toolchain`                    | turns the switch on or off (`{ enabled }`)                           |
+| `POST /toolchains/:toolchain/versions`            | adds a version after its lookup; 201 with the row and the lookup     |
+| `DELETE /toolchains/:toolchain/versions/:version` | takes a version off the list; its files stay                         |
+| `POST …/versions/:version/install`                | installs now, or retries a failure; 202 with the version installing  |
+| `DELETE …/versions/:version/files`                | deletes the version's install from the cache                         |
+| `GET /projects/:id/toolchains`                    | the project's picks                                                  |
+| `PUT /projects/:id/toolchains`                    | replaces the project's picks (`{ picks: [{ toolchain, version }] }`) |
+
+A version in a path is its canonical form, URL-encoded (Python's `+` is `%2B`). Every write answers
+the full row, which the client swaps in. What finishes after the response, an install ending
+installed or failed, goes out as a `rowUpdated` of kind `toolchain` carrying the fresh row, to every
+signed-in client, as does every other change to a toolchain's row (its settings, a version's files
+removed, the projects that pick a version); a project's new picks go to its owner's clients as one of
+kind `projectToolchains`. A refusal answers 400, 404 or 409 with a stable `code`.
 
 ## Layout
 

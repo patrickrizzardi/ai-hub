@@ -91,15 +91,18 @@ const kindOf = (stats: Stats): string => {
 
 /*
  * Refuses the tree at `root` (ToolchainsError archiveRefused, naming up to five entries) when it
- * holds anything the rules above refuse; otherwise makes everything below the root read-only. The
+ * holds anything the rules above refuse; otherwise makes everything below the root read-only, and
+ * answers the tree's size on disk in bytes: the blocks every entry takes, as `du` counts them. The
  * root keeps its mode: the caller still writes the pin into it and renames it, and makes it
  * read-only after.
  */
-export const auditAndFreeze = (root: string, label: string): void => {
+export const auditAndFreeze = (root: string, label: string): number => {
   const refused: Array<string> = [];
+  let diskBytes = 0;
   const visit = (path: string): void => {
     const name = relative(root, path) || '.';
     const stats = lstatSync(path);
+    diskBytes += stats.blocks * 512;
     if (stats.isSymbolicLink()) {
       const target = readlinkSync(path);
       const from = relative(root, path).split(sep).slice(0, -1);
@@ -127,6 +130,7 @@ export const auditAndFreeze = (root: string, label: string): void => {
       'archiveRefused',
     );
   }
+  return diskBytes;
 };
 
 /*
