@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from 'react';
 import { flushSync } from 'react-dom';
 
 /**
@@ -16,3 +17,22 @@ export const changeThenFocus = (
 /** The control named `name` inside `root`, for a `changeThenFocus` target. */
 export const namedIn = (root: HTMLElement | null, name: string): HTMLElement | null =>
   root?.querySelector<HTMLElement>(`[aria-label="${name.replace(/["\\]/g, '\\$&')}"]`) ?? null;
+
+/**
+ * When a control that may hold focus goes away for a reason the user did not press here (an answer
+ * arrived, a push changed the row), focus lands on `fallback` instead of the page, but only when it
+ * fell to the page: focus the user moved elsewhere stays where they put it.
+ */
+export const useFocusFallback = (
+  present: boolean,
+  fallback: () => HTMLElement | null | undefined,
+): void => {
+  const was = useRef(present);
+  useLayoutEffect(() => {
+    const fell = document.activeElement === null || document.activeElement === document.body;
+    if (was.current && !present && fell) {
+      fallback()?.focus();
+    }
+    was.current = present;
+  });
+};
