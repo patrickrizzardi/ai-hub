@@ -9,7 +9,7 @@ import { Spinner } from '@/components/ui/Spinner';
 import { describeFailure } from '@/lib/failure';
 
 import { useProjects } from '../library/api/queries';
-import { ledgerColumns } from '../settings/components/LedgerRow';
+import { ledgerColumns, ledgerTable, ledgerWide } from '../settings/components/LedgerRow';
 import {
   useAllAttachments,
   useInstanceAction,
@@ -154,11 +154,11 @@ export const ServicesPage = (): ReactElement => {
       <div
         role="table"
         aria-label="Services settings"
-        className="overflow-hidden rounded-control border border-line bg-panel [&>[role=row]:nth-child(2)]:border-t-0"
+        className={`${ledgerTable} [&>[role=row]:nth-child(2)]:border-t-0`}
       >
         <div
           role="row"
-          className={`grid h-[30px] items-center gap-x-6 border-b border-line px-4 text-meta leading-none font-medium text-dim max-sm:hidden ${ledgerColumns}`}
+          className={`grid h-[30px] items-center gap-x-6 border-b border-line px-4 text-meta leading-none font-medium text-dim ${ledgerWide} ${ledgerColumns}`}
         >
           <span role="columnheader">Setting</span>
           <span role="columnheader">In force</span>

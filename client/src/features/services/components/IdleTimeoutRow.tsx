@@ -7,7 +7,7 @@ import { idleMinutesSpec } from '@shared/validation/Services';
 import { TextInput } from '@/components/ui/TextInput';
 
 import { EditorStrip } from '../../settings/components/EditorStrip';
-import { LedgerRow } from '../../settings/components/LedgerRow';
+import { LedgerRow, ledgerWide } from '../../settings/components/LedgerRow';
 import { readingOf, refusalText } from '../../settings/logic/settingsText';
 import type { Draft, SettingEditor } from '../../settings/useSettingEditor';
 import { useUpdateIdleMinutes } from '../api/queries';
@@ -179,7 +179,7 @@ export const IdleTimeoutRow = ({
             {value === 0 ? 'Off' : `${value} min`}
           </div>
           {value === 0 || reading !== null ? (
-            <div className="text-small leading-normal text-dim max-sm:hidden">
+            <div className={`text-small leading-normal text-dim ${ledgerWide}`}>
               {value === 0 ? 'never stops one' : reading}
             </div>
           ) : null}

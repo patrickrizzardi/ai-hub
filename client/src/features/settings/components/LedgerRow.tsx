@@ -19,11 +19,23 @@ export const sourceTones: Record<Source, { readonly text: string; readonly tone:
   default: { text: 'Default', tone: 'neutral' },
 };
 
-/** The ledger's four columns: setting, in force, source, actions. A phone stacks them. */
-export const ledgerColumns = 'sm:grid-cols-[minmax(0,1fr)_132px_228px_168px]';
+/*
+ * The ledger lays itself out on its own width, not the window's: beside the settings sidebar, or in
+ * a window between a phone's and a desktop's, the four columns would need more room than the table
+ * has and push Edit past its edge. Below 48rem of table each row stacks, as it does on a phone.
+ */
 
-/** Phone buttons are at least 44px tall. */
-const phoneButton = 'max-sm:min-h-11 max-sm:text-ui';
+/** The table's frame: the container the rows' layout reads its width from. */
+export const ledgerTable = '@container overflow-hidden rounded-control border border-line bg-panel';
+
+/** The ledger's four columns: setting, in force, source, actions. A narrow table stacks them. */
+export const ledgerColumns = '@3xl:grid-cols-[minmax(0,1fr)_132px_228px_168px]';
+
+/** Shown only while the columns are side by side, as the column header row is. */
+export const ledgerWide = '@max-3xl:hidden';
+
+/** Stacked buttons are at least 44px tall. */
+const phoneButton = '@max-3xl:min-h-11 @max-3xl:text-ui';
 
 interface LedgerRowProps {
   readonly label: string;
@@ -65,49 +77,51 @@ export const LedgerRow = ({
   const edit = useRef<HTMLButtonElement>(null);
   // a saved or cancelled edit closes its strip: focus goes back to Edit, which opened it
   useFocusFallback(editing, () => edit.current);
+  // Use default goes once it has worked (the row is no longer Stored): focus moves to Edit beside it
+  useFocusFallback(stored, () => edit.current);
   return (
     <div
       role="row"
       aria-label={label}
       className={cx(
-        'border-t border-line p-3.5 sm:px-4',
+        'border-t border-line p-3.5 @3xl:px-4',
         editing && 'bg-acc-wash shadow-[inset_2px_0_0_var(--color-acc)]',
       )}
     >
       <div
         className={cx(
-          'grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2 sm:gap-x-6 sm:gap-y-0',
+          'grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2 @3xl:gap-x-6 @3xl:gap-y-0',
           ledgerColumns,
-          editing && 'max-sm:gap-y-2.5',
+          editing && '@max-3xl:gap-y-2.5',
         )}
       >
-        <div role="cell" className="min-w-0 max-sm:contents">
-          <div className="text-row leading-[1.4] font-medium max-sm:order-1 max-sm:self-baseline">
+        <div role="cell" className="min-w-0 @max-3xl:contents">
+          <div className="text-row leading-[1.4] font-medium @max-3xl:order-1 @max-3xl:self-baseline">
             {label}
           </div>
-          <div className="mt-[3px] text-label leading-normal text-dim max-sm:order-3 max-sm:col-span-2 max-sm:mt-0">
+          <div className="mt-[3px] text-label leading-normal text-dim @max-3xl:order-3 @max-3xl:col-span-2 @max-3xl:mt-0">
             {description}
           </div>
         </div>
-        <div role="cell" className="max-sm:order-2 max-sm:self-baseline max-sm:text-right">
+        <div role="cell" className="@max-3xl:order-2 @max-3xl:self-baseline @max-3xl:text-right">
           {force}
         </div>
-        <div role="cell" className="min-w-0 max-sm:contents">
+        <div role="cell" className="min-w-0 @max-3xl:contents">
           <div
             className={cx(
-              'flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5 text-small leading-normal text-dim sm:flex-col sm:items-start sm:gap-0',
-              'max-sm:order-4',
-              source !== 'default' && 'max-sm:col-span-2',
+              'flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5 text-small leading-normal text-dim @3xl:flex-col @3xl:items-start @3xl:gap-0',
+              '@max-3xl:order-4',
+              source !== 'default' && '@max-3xl:col-span-2',
             )}
           >
             <Badge tone={chip.tone} size="sm">
               {chip.text}
             </Badge>
-            <span className="min-w-0 break-words max-sm:hidden sm:mt-[5px]">{detail}</span>
-            <span className="min-w-0 break-words sm:hidden">{phoneDetail}</span>
+            <span className="min-w-0 break-words @max-3xl:hidden @3xl:mt-[5px]">{detail}</span>
+            <span className="min-w-0 break-words @3xl:hidden">{phoneDetail}</span>
           </div>
           {source === 'environment' ? (
-            <div className="text-small leading-normal text-dim max-sm:order-5 max-sm:self-center">
+            <div className="text-small leading-normal text-dim @max-3xl:order-5 @max-3xl:self-center">
               A value saved here takes over from it
             </div>
           ) : null}
@@ -115,9 +129,9 @@ export const LedgerRow = ({
         <div
           role="cell"
           className={cx(
-            'flex justify-end gap-2 max-sm:order-6',
-            stored && 'max-sm:col-span-2',
-            editing && !refused && 'max-sm:hidden',
+            'flex justify-end gap-2 @max-3xl:order-6',
+            stored && '@max-3xl:col-span-2',
+            editing && !refused && '@max-3xl:hidden',
           )}
         >
           {editing ? (
@@ -135,7 +149,7 @@ export const LedgerRow = ({
                   aria-label={`Use default for ${label}`}
                   className={cx(
                     phoneButton,
-                    'max-sm:flex-1 max-sm:ring-1 max-sm:ring-line max-sm:ring-inset',
+                    '@max-3xl:flex-1 @max-3xl:ring-1 @max-3xl:ring-line @max-3xl:ring-inset',
                   )}
                   aria-disabled={editor.busy}
                   onClick={() => {
@@ -155,7 +169,7 @@ export const LedgerRow = ({
                 className={cx(
                   phoneButton,
                   'px-3!',
-                  stored ? 'max-sm:flex-1' : 'max-sm:min-w-16 max-sm:px-3.5!',
+                  stored ? '@max-3xl:flex-1' : '@max-3xl:min-w-16 @max-3xl:px-3.5!',
                 )}
                 aria-disabled={editor.busy}
                 onClick={() => {
