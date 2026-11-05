@@ -72,6 +72,9 @@ export type EnvValueKind = (typeof envValueKinds)[number];
  *                        removed, nor a name the attachment does not have
  *   databaseCarried      edit: a variable still carries a database being removed (the message names
  *                        them); point it at another database or remove it first
+ *   versionNotFound      settings: a version added to the allowed list has no tag on the image's
+ *                        registry; the message names the tag and the registry, and `issues` the
+ *                        version's place in the list
  */
 export const servicesErrorCodes = [
   'serviceDisabled',
@@ -98,6 +101,7 @@ export const servicesErrorCodes = [
   'entryFixed',
   'databaseFixed',
   'databaseCarried',
+  'versionNotFound',
 ] as const;
 export type ServicesErrorCode = (typeof servicesErrorCodes)[number];
 
@@ -254,8 +258,8 @@ export const AttachPreviewSchema = v.object({
   notes: v.array(v.string()),
   // whether the shared server was asked which databases it already holds: `skipped` when it is not
   // running (a preview does not start it) or did not answer, so a leftover refusal
-  // (databaseNameLeftover) can still come from the attach, once the server runs. Always sent
-  leftoverCheck: v.optional(v.picklist(['done', 'skipped'])),
+  // (databaseNameLeftover) can still come from the attach, once the server runs
+  leftoverCheck: v.picklist(['done', 'skipped']),
 });
 export type AttachPreview = v.InferOutput<typeof AttachPreviewSchema>;
 

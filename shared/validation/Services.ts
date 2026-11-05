@@ -25,6 +25,9 @@ import * as v from 'valibot';
  * GET   /api/v1/services/:service        ServiceSettingsView; an unknown service answers 404
  * PATCH /api/v1/services/:service        ServiceSettingsPatch; answers the ServiceSettingsUpdate
  *                                        (a version it adds is looked up on its registry first)
+ * POST  /api/v1/services/:service/check-version  VersionCheckInput; answers the VersionCheck, and
+ *                                        changes nothing (the Add version dialog asks as the owner
+ *                                        types)
  * GET   /api/v1/service-instances        ServiceInstanceView[], every instance, oldest first
  * POST  /api/v1/service-instances/:id/start|stop|wipe
  *   answers the instance as it is once the action has begun (start: starting, or running when it
@@ -122,16 +125,23 @@ export const ServiceSettingsUpdateSchema = v.object({
 
 export type ServiceSettingsUpdate = v.InferOutput<typeof ServiceSettingsUpdateSchema>;
 
+// POST /api/v1/services/:service/check-version: one version, as the owner writes it.
+export const VersionCheckInputSchema = v.strictObject({ version: ServiceVersionSchema });
+
+export type VersionCheckInput = v.InferOutput<typeof VersionCheckInputSchema>;
+
 /*
- * The refusals only PATCH /api/v1/services/:service answers, kept apart from ServiceAttachment.ts
- * servicesErrorCodes (the attach and edit routes' codes, which a client keys every refusal of
- * theirs on); its error body is ErrorResponse.ts ServiceSettingsErrorResponseSchema:
- *   versionNotFound  a version added to the allowed list has no tag on the image's registry; the
- *                    message names the tag and the registry, and `issues` the version's place in
- *                    the list
+ * Whether a version is a tag on the service's image registry, looked up the way an update that adds
+ * it is: `exists`, `missing` (the registry has no such tag; an update adding it is refused with
+ * versionNotFound), or `unverified` (the registry could not be asked just now; an update adding it
+ * is saved unconfirmed). `registry` is where it was looked up, as the owner reads it ("Docker Hub").
  */
-export const serviceSettingsErrorCodes = ['versionNotFound'] as const;
-export type ServiceSettingsErrorCode = (typeof serviceSettingsErrorCodes)[number];
+export const VersionCheckSchema = v.object({
+  status: v.picklist(['exists', 'missing', 'unverified']),
+  registry: v.string(),
+});
+
+export type VersionCheck = v.InferOutput<typeof VersionCheckSchema>;
 
 /*
  * The idle timeout: how many minutes an instance no lease holds keeps running before the hub stops
@@ -199,8 +209,8 @@ export const ServiceInstanceViewSchema = v.object({
   updatedAt: v.string(),
   startedAt: v.nullable(v.string()),
   // when the owner last wiped its data; null when it never was, or once it has started again over
-  // its fresh, empty volume. The server always sends it
-  wipedAt: v.optional(v.nullable(v.string())),
+  // its fresh, empty volume
+  wipedAt: v.nullable(v.string()),
 });
 
 export type ServiceInstanceView = v.InferOutput<typeof ServiceInstanceViewSchema>;

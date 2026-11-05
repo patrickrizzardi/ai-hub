@@ -6,7 +6,6 @@
  * A start that failed is the subclass in startError.ts.
  */
 import type { ServicesErrorCode } from '../../../shared/validation/ServiceAttachment';
-import type { ServiceSettingsErrorCode } from '../../../shared/validation/Services';
 
 export type ServicesErrorKind = 'notFound' | 'invalid' | 'conflict';
 
@@ -25,7 +24,7 @@ export interface ServicesIssue {
 export class ServicesError extends Error {
   readonly kind: ServicesErrorKind;
 
-  readonly code: ServicesErrorCode | ServiceSettingsErrorCode | undefined;
+  readonly code: ServicesErrorCode | undefined;
 
   readonly issues: ReadonlyArray<ServicesIssue>;
 
@@ -34,7 +33,7 @@ export class ServicesError extends Error {
   constructor(
     message: string,
     kind: ServicesErrorKind,
-    code?: ServicesErrorCode | ServiceSettingsErrorCode,
+    code?: ServicesErrorCode,
     {
       issues = [],
       detail = null,

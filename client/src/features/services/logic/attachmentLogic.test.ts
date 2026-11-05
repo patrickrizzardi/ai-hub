@@ -33,6 +33,7 @@ const attachment = (id: number, env: AttachmentView['env'], updatedAt = stamp): 
     memoryMb: 512,
     leases: 0,
     idleStopAt: null,
+    wipedAt: null,
     createdAt: stamp,
     updatedAt: stamp,
     startedAt: stamp,

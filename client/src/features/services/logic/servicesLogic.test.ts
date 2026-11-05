@@ -24,6 +24,7 @@ const instance = (
   createdAt: '2026-11-01T12:00:00.000Z',
   updatedAt: '2026-11-04T11:56:00.000Z',
   startedAt: null,
+  wipedAt: null,
   ...extra,
 });
 

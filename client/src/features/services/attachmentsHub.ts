@@ -85,6 +85,7 @@ export const instance = (
   createdAt: stamp,
   updatedAt: stamp,
   startedAt: stamp,
+  wipedAt: null,
   ...over,
 });
 
@@ -265,6 +266,7 @@ export const attachmentsHub = (seed: AttachmentsSeed = {}): AttachmentsHub => {
       scope: input.scope,
       user,
       sharedWith: [],
+      leftoverCheck: 'done',
       refusal: already
         ? {
             code: 'alreadyAttached',

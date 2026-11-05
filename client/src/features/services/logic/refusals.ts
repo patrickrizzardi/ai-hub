@@ -59,6 +59,7 @@ export const nextSteps: Record<ServicesErrorCode, NextStep> = {
   entryFixed: none,
   databaseFixed: none,
   databaseCarried: none,
+  versionNotFound: none,
 };
 
 export interface ServicesRefusal {

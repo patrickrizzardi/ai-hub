@@ -774,21 +774,6 @@ refuseOnServer`).
   attachment had, are dropped.
 - **Trigger** — The next change to the undo in `provisionAndWrite` or to `deprovision`.
 
-## Three view fields are optional only until the client's fixtures carry them
-
-- **What** — `wipedAt` on the instance view (`shared/validation/Services.ts`), `leftoverCheck` on
-  the attach preview (`ServiceAttachment.ts`), and the settings route's `versionNotFound` in its own
-  code list with its own error body (`Services.ts serviceSettingsErrorCodes`,
-  `ErrorResponse.ts ServiceSettingsErrorResponseSchema`) are shaped so the client compiles
-  unchanged: the server always sends the two fields, and the client keys every attach and edit
-  refusal on `servicesErrorCodes` with an exhaustive map.
-- **Why deferred** — The server round that added them leaves `client/` to the UI round that follows
-  it, which words the Settings row and the Add version dialog from them.
-- **Cost later** — A schema that says optional for a field that is always there, and a refusal code
-  outside the list the client reads, until merged.
-- **Trigger** — The UI round's edit of the services client (`client/src/features/services`): make
-  the two fields required and move `versionNotFound` into `servicesErrorCodes` with its next step.
-
 ## An acceptance check gets no services, and a consultant gets them read-write
 
 - **What** — Two launches with a project's environment that differ from a session's turn

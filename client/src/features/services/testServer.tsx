@@ -70,6 +70,7 @@ export const instanceOf = (
   createdAt: stamp,
   updatedAt: stamp,
   startedAt: stamp,
+  wipedAt: null,
   ...extra,
 });
 

@@ -1,10 +1,7 @@
 import { httpStatusCode } from 'yinzerflow';
 import type { InternalHttpStatusCode } from 'yinzerflow';
 import * as v from 'valibot';
-import type {
-  ErrorResponseBody,
-  ServiceSettingsErrorResponseBody,
-} from '../../shared/validation/ErrorResponse';
+import type { ErrorResponseBody } from '../../shared/validation/ErrorResponse';
 import { BoardError } from '../modules/board/errors';
 import { LibraryError } from '../modules/library/errors';
 import { GitError } from '../modules/git/errors';
@@ -19,11 +16,9 @@ import { ServiceStartError } from '../modules/services/startError';
  * answered with a fixed text, so a stack trace, a SQL error or a file path never leaves the server.
  */
 
-// A services refusal's body may carry a settings code (versionNotFound), which only the settings
-// route answers (ServiceSettingsErrorResponseSchema).
 export interface ErrorResponse {
   status: InternalHttpStatusCode;
-  body: ErrorResponseBody | ServiceSettingsErrorResponseBody;
+  body: ErrorResponseBody;
 }
 
 const libraryStatus: Record<LibraryError['kind'], InternalHttpStatusCode> = {
