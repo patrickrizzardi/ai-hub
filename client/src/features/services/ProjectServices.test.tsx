@@ -209,16 +209,16 @@ test('edit keeps the first database, and blocks dropping one a variable carries 
   const dialog = await openEdit(user, 'Postgres 17');
   // the first database is the one the default variables carry: nothing can remove it
   expect(
-    within(dialog).getByRole('button', { name: 'Remove storefront, unavailable' }),
+    within(dialog).getByRole('button', { name: 'Drop storefront, unavailable' }),
   ).toBeDefined();
-  expect(within(dialog).queryByRole('button', { name: 'Remove storefront' })).toBeNull();
+  expect(within(dialog).queryByRole('button', { name: 'Drop storefront' })).toBeNull();
   const save = within(dialog).getByRole('button', { name: 'Save' });
   expect(pressed(save)).toBe(true);
 
-  await user.click(within(dialog).getByRole('button', { name: 'Remove storefront_test' }));
+  await user.click(within(dialog).getByRole('button', { name: 'Drop storefront_test' }));
   expect(
     within(dialog).getByText(
-      'TEST_DATABASE_URL still carries storefront_test. Point it at another database or remove it here first.',
+      'TEST_DATABASE_URL still carries storefront_test. Remove that variable here (you can add one for another database), then drop the database.',
     ),
   ).toBeDefined();
   expect(pressed(save)).toBe(true);
@@ -248,7 +248,7 @@ test('edit confirms a drop, keeps the draft when the hub refuses, and shows what
 
   const dialog = await openEdit(user, 'Postgres 17');
   const reads = server.sent('GET', '/service-attachments').length;
-  await user.click(within(dialog).getByRole('button', { name: 'Remove storefront_test' }));
+  await user.click(within(dialog).getByRole('button', { name: 'Drop storefront_test' }));
   await user.click(
     within(dialog).getByRole('button', { name: 'Remove variable TEST_DATABASE_URL' }),
   );
@@ -370,7 +370,7 @@ test('an edit refused because a session holds the instance says why in the foot'
   render(<ProjectsHarness transport={server.transport} entry="/projects/7/credentials" />);
 
   const dialog = await openEdit(user, 'Postgres 17');
-  await user.click(within(dialog).getByRole('button', { name: 'Remove storefront_test' }));
+  await user.click(within(dialog).getByRole('button', { name: 'Drop storefront_test' }));
   await user.click(within(dialog).getByRole('button', { name: 'Save' }));
   await user.click(within(dialog).getByRole('button', { name: 'Drop storefront_test and save' }));
   const refusal = await within(dialog).findByRole('alert');
@@ -382,8 +382,9 @@ test('an edit refused because a session holds the instance says why in the foot'
 
 // Bug: Remove is pressable while a session holds the instance (the hub refuses after the owner
 // confirmed), says nothing of who holds it, removes without listing the databases it drops, or a
-// failed attachment shows no reason or next step. Tier: Medium (the remove flow, through the real
-// HTTP calls).
+// failed attachment shows no reason or the wrong next step: a password the hub's key cannot open
+// told the next start retries it (it never cures), or a retryable one told to remove and lose its
+// data. Tier: Medium (the remove flow, through the real HTTP calls).
 test('remove is blocked with the sessions named, confirms with the databases, and a failed attachment says why', async () => {
   const user = userEvent.setup({ delay: null });
   const server = credentials({
@@ -402,13 +403,33 @@ test('remove is blocked with the sessions named, confirms with the databases, an
         databases: ['legacy', 'legacy_test'],
         version: '16',
         failure: 'Postgres refused the user: role "hub_p7" cannot be created.',
+        failureKind: 'provision',
+      }),
+      postgresAttachment({
+        id: 13,
+        projectId: 7,
+        projectName: 'Storefront',
+        databases: ['reports'],
+        version: '15',
+        failure:
+          "its password will not open with the hub's key, so the hub cannot sign in as the project's user.",
+        failureKind: 'password',
       }),
     ],
   });
   render(<ProjectsHarness transport={server.transport} entry="/projects/7/credentials" />);
 
+  // the cause is the hub's; what comes next is said once, by the kind of failure
+  const sealed = await screen.findByRole('listitem', { name: 'Postgres 15' });
+  expect(within(sealed).getByRole('alert').textContent).toBe(
+    "Its user or databases could not be made on Postgres 15: its password will not open with the hub's key, so the hub cannot sign in as the project's user. Trying again will not help. To go on, remove the attachment and attach it again; removing it drops its databases and their data.",
+  );
+
   const blocked = await openEdit(user, 'Postgres 17');
   const remove = within(blocked).getByRole('button', { name: 'Remove Postgres 17, unavailable' });
+  // the wrapper takes the press and sends nothing
+  await user.click(remove);
+  expect(server.sent('DELETE', '/service-attachments/11')).toHaveLength(0);
   expect(remove.getAttribute('aria-description')).toBe(
     '2 Storefront sessions are using it: Storefront lead and Checkout fixer. Remove it when they end.',
   );
@@ -424,8 +445,8 @@ test('remove is blocked with the sessions named, confirms with the databases, an
   expect(
     within(failed).getByText(/Its user or databases could not be made on Postgres 16:/)
       .parentElement?.textContent,
-  ).toContain(
-    'The next Storefront session start tries to make it again, and sessions fail to start until that works. Removing the attachment drops its databases and their data',
+  ).toBe(
+    'Its user or databases could not be made on Postgres 16: Postgres refused the user: role "hub_p7" cannot be created. The next Storefront session start tries once to make it again; sessions fail to start until that works.',
   );
   await user.click(within(failed).getByRole('button', { name: 'Remove' }));
   expect(within(failed).getByText(/It drops the databases/).textContent).toContain(

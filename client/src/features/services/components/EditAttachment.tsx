@@ -20,7 +20,7 @@ import { AttachmentFailure } from './AttachmentFailure';
 import { EditDatabases } from './EditDatabases';
 import { EditVariables, variableInputLabel } from './EditVariables';
 import { InstanceBadge } from './InstanceBadge';
-import { EditNotices, RemoveControl } from './EditFoot';
+import { EditNotices, EditStatus, RemoveControl } from './EditFoot';
 import { fixedOnceAttached, ScopeFact } from './scopeCards';
 
 /*
@@ -76,7 +76,12 @@ const EditBody = ({ attachment, draft, onChange, placed }: BodyProps): ReactElem
   <>
     <AttachmentFailure attachment={attachment} boxed />
     <Facts attachment={attachment} />
-    <Hint>{fixedOnceAttached}</Hint>
+    {/* a service with no databases (Dragonfly) has no scope to fix */}
+    <Hint>
+      {attachment.databases.length === 0
+        ? 'The service and version are fixed once attached: changing one means attaching again and removing this attachment.'
+        : fixedOnceAttached}
+    </Hint>
     {attachment.databases.length === 0 ? null : (
       <EditDatabases attachment={attachment} draft={draft} placed={placed} onChange={onChange} />
     )}
@@ -144,12 +149,14 @@ export const EditAttachment = ({
 
 /**
  * The edit's save: Save, or once a database is marked for removal, a first press that asks (focus
- * moves to Cancel, which names the warning) and a new button that drops and saves.
+ * moves to Cancel, which names the warning) and a new button that drops and saves. A refusal puts
+ * Save back in its place, and focus with it.
  */
 const useEditSave = (
   attachment: AttachmentView,
   onClose: () => void,
   cancel: RefObject<HTMLButtonElement | null>,
+  saveButton: RefObject<HTMLButtonElement | null>,
 ): {
   readonly draft: EditDraft;
   readonly setDraft: (draft: EditDraft) => void;
@@ -205,13 +212,41 @@ const useEditSave = (
             () => cancel.current,
           );
         },
-        // a refusal asks again before the next drop, since what the hub knows may have changed
-        onError: () => setConfirmDrop(false),
+        // a refusal asks again before the next drop, since what the hub knows may have changed;
+        // the drop button that held focus is replaced by Save
+        onError: () =>
+          changeThenFocus(
+            () => setConfirmDrop(false),
+            () => saveButton.current,
+          ),
       },
     );
   };
   return { draft, setDraft, confirmDrop, dropped, built, ready, save, edit };
 };
+
+/** The description's last words: whether the user or the databases were made, or are wiped. */
+const madeText = (attachment: AttachmentView): string => {
+  // a service with no databases (Dragonfly) makes only a user
+  const made = attachment.databases.length === 0 ? 'user' : 'databases';
+  if (attachment.failure !== null) {
+    return `${made} not made`;
+  }
+  return attachment.instance.wipedAt === null
+    ? `${made} made`
+    : 'data wiped, made again at the next start';
+};
+
+/** The variables the draft removes that carry a database it drops: they go in the same save. */
+const droppingVariables = (attachment: AttachmentView, draft: EditDraft): Array<string> =>
+  attachment.env
+    .filter(
+      (entry) =>
+        draft.removedVariables.includes(entry.id) &&
+        entry.database !== null &&
+        draft.removedDatabases.includes(entry.database),
+    )
+    .map((entry) => entry.envName);
 
 const EditDialog = ({
   attachment,
@@ -224,20 +259,33 @@ const EditDialog = ({
 }): ReactElement => {
   const clicked = attachment.env.find((entry) => entry.id === variableId);
   const cancel = useRef<HTMLButtonElement>(null);
+  const saveButton = useRef<HTMLButtonElement>(null);
   const ids = { remove: useId(), drop: useId() };
-  const { draft, setDraft, confirmDrop, dropped, built, ready, save, edit } = useEditSave(
-    attachment,
-    onClose,
-    cancel,
-  );
+  const savedId = useId();
+  const editSave = useEditSave(attachment, onClose, cancel, saveButton);
+  const { draft, confirmDrop, dropped, built, ready, edit } = editSave;
   const detach = useDetach();
   const [removing, setRemoving] = useState(false);
   const [discarding, setDiscarding] = useState(false);
+  // the discard prompt is about the draft it saw: a change or a save asks again before the next close
+  const setDraft = (next: EditDraft): void => {
+    setDiscarding(false);
+    editSave.setDraft(next);
+  };
+  const save = (pending: boolean): void => {
+    setDiscarding(false);
+    editSave.save(pending);
+  };
   const refusal = readRefusal(edit.error);
   const placed = placeRefusals(built, draft, refusal?.fields ?? new Map());
   const busy = edit.isPending || detach.isPending;
+  // a refusal that names fields shows at them; one that failed after a drop also says, in the
+  // foot, what happened to the data
   const whole =
-    refusal !== null && isWholeRefusal(refusal, (path) => FIELD_PATH.test(path)) ? refusal : null;
+    refusal !== null &&
+    (refusal.code === 'editFailed' || isWholeRefusal(refusal, (path) => FIELD_PATH.test(path)))
+      ? refusal
+      : null;
   // a draft with changes asks once before Cancel or Escape throws it away
   const close = (): void => {
     if (hasChanges(attachment, draft) && !discarding && !busy) {
@@ -247,13 +295,18 @@ const EditDialog = ({
     onClose();
   };
   const scopeText = attachment.scope === 'session' ? 'per session' : 'for the project';
-  const madeText = attachment.failure === null ? 'databases made' : 'databases not made';
+  let doneDescribes: string | undefined = undefined;
+  if (confirmDrop) {
+    doneDescribes = ids.drop;
+  } else if (dropped !== null) {
+    doneDescribes = savedId;
+  }
   return (
     <Dialog
       open
       onOpenChange={(open) => (open ? undefined : close())}
       title={`${attachment.label} ${attachment.version} in ${attachment.projectName}`}
-      description={`Attached ${dayMonth(attachment.createdAt)} · ${scopeText} · ${madeText}`}
+      description={`Attached ${dayMonth(attachment.createdAt)} · ${scopeText} · ${madeText(attachment)}`}
       busy={edit.isPending}
       focusFirstField
       {...(clicked === undefined
@@ -277,7 +330,7 @@ const EditDialog = ({
             ref={cancel}
             variant="ghost"
             aria-disabled={edit.isPending}
-            aria-describedby={confirmDrop ? ids.drop : undefined}
+            aria-describedby={doneDescribes}
             onClick={() => {
               if (!edit.isPending) {
                 close();
@@ -289,7 +342,7 @@ const EditDialog = ({
           {confirmDrop ? (
             <Button
               key="confirm-drop"
-              variant="danger-solid"
+              variant="danger"
               aria-disabled={busy}
               onClick={() => save(busy)}
             >
@@ -297,6 +350,7 @@ const EditDialog = ({
             </Button>
           ) : (
             <Button
+              ref={saveButton}
               key="save"
               disabled={!ready && !busy}
               aria-disabled={busy}
@@ -312,12 +366,19 @@ const EditDialog = ({
           attachment={attachment}
           ids={ids}
           removing={removing}
-          removePending={detach.isPending}
           dropping={confirmDrop ? draft.removedDatabases : []}
-          dropped={dropped}
-          discarding={discarding && hasChanges(attachment, draft)}
+          droppingVariables={confirmDrop ? droppingVariables(attachment, draft) : []}
           refusal={whole}
           removeRefusal={readRefusal(detach.error)}
+        />
+      }
+      status={
+        <EditStatus
+          attachment={attachment}
+          removePending={detach.isPending}
+          dropped={dropped}
+          savedId={savedId}
+          discarding={discarding && hasChanges(attachment, draft)}
         />
       }
     >

@@ -139,9 +139,12 @@ export const carriersOf = (
   ];
 };
 
-/** The sentence under a database marked for removal while variables still carry it. */
+/**
+ * The sentence under a database marked for removal while variables still carry it, as the hub words
+ * its refusal: a variable's database cannot be changed, so the way on is removing it.
+ */
 export const carriedLine = (database: string, carriers: ReadonlyArray<string>): string =>
-  `${listNames(carriers)} still ${carriers.length === 1 ? 'carries' : 'carry'} ${database}. Point ${carriers.length === 1 ? 'it' : 'them'} at another database or remove ${carriers.length === 1 ? 'it' : 'them'} here first.`;
+  `${listNames(carriers)} still ${carriers.length === 1 ? 'carries' : 'carry'} ${database}. Remove ${carriers.length === 1 ? 'that variable' : 'those variables'} here (you can add one for another database), then drop the database.`;
 
 /**
  * What a variable of `carries` reads in a session when it names `database`, from the attachment's own

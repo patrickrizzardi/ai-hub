@@ -130,7 +130,7 @@ export const RemoveControl = ({
     <span className="mr-auto flex max-w-full flex-wrap gap-2">
       <Button
         key="confirm-remove"
-        variant="danger-solid"
+        variant="danger"
         aria-disabled={pending}
         onClick={() => {
           if (!pending) {
@@ -157,74 +157,60 @@ export const RemoveControl = ({
   );
 };
 
-/** While a removal waits on a stopped instance: it is started first, which can take a while. */
-const startingLine = (attachment: AttachmentView): string | null =>
-  attachment.instance.state === 'running'
-    ? null
-    : `Starting ${attachment.label} ${attachment.version} to drop what the attachment made. This can take a minute. You can close this: the hub carries on, and the attachment leaves the list when it is gone.`;
+/**
+ * While a removal waits: a shared instance that is not running is started first to drop what the
+ * attachment made, which can take a while (a project's own instance goes whole, with nothing to
+ * start). A failure shows only in this dialog, so closing it is said to hide one.
+ */
+const removingLine = (attachment: AttachmentView): string => {
+  const starts =
+    attachment.isolation === 'shared-instance' && attachment.instance.state !== 'running';
+  return `${starts ? `Starting ${attachment.label} ${attachment.version} to drop what the attachment made. This can take a minute. ` : ''}If the removal fails, the reason shows here; closing this lets the hub carry on but hides it.`;
+};
 
 /**
- * The notices under the buttons, each its own line: what Remove would take, what Save would drop,
- * what a save did drop, a draft about to be discarded, the hub's refusals, and why Remove is
- * blocked. The Dialog leaves its notice slot out when there is none.
+ * The warnings and refusals under the buttons, each its own line: what Remove would take, what Save
+ * would drop, the hub's refusals, and why Remove is blocked. The Dialog leaves its notice slot out
+ * when there is none.
  */
 export const EditNotices = ({
   attachment,
   ids,
   removing,
-  removePending,
   dropping,
-  dropped,
-  discarding,
+  droppingVariables,
   refusal,
   removeRefusal,
 }: {
   readonly attachment: AttachmentView;
   readonly ids: WarningIds;
   readonly removing: boolean;
-  readonly removePending: boolean;
   /** The databases Save is about to drop, once the owner asked; empty before. */
   readonly dropping: ReadonlyArray<string>;
-  readonly dropped: ReadonlyArray<string> | null;
-  /** The owner closed with changes: one more close discards them. */
-  readonly discarding: boolean;
+  /** The variables the same save removes that carried one of them. */
+  readonly droppingVariables: ReadonlyArray<string>;
   readonly refusal: ServicesRefusal | null;
   readonly removeRefusal: ServicesRefusal | null;
 }): ReactElement | undefined => {
   const where = `${attachment.label} ${attachment.version}`;
   const sessions = attachment.sessionsUsing.length;
-  const starting = removePending ? startingLine(attachment) : null;
   return joinNotices(
     removing ? (
       <p id={ids.remove} className="m-0 text-small leading-[1.45] text-warn">
         {goneLine(attachment)}
       </p>
     ) : null,
-    starting === null ? null : (
-      <p role="status" className="m-0 text-small leading-[1.45] text-dim">
-        {starting}
-      </p>
-    ),
     dropping.length === 0 ? null : (
       <p id={ids.drop} className="m-0 text-small leading-[1.45] text-warn">
         <b className="font-semibold">
           Saving drops {listNames(dropping)} on {where}.
         </b>{' '}
         Each goes with {scratchOf(dropping)}
-        {attachment.scope === 'session' ? ' and every session’s copy' : ''}, and nothing brings it
-        back. This can’t be undone.
+        {attachment.scope === 'session' ? ' and every session’s copy' : ''}
+        {droppingVariables.length === 0 ? '' : `, and ${listNames(droppingVariables)} with them`},
+        and nothing brings it back. This can’t be undone.
       </p>
     ),
-    dropped === null ? null : (
-      <p role="status" className="m-0 text-small leading-[1.45] text-ok">
-        <b className="font-semibold">Saved.</b> Dropped {listNames(dropped)} on {where}.
-      </p>
-    ),
-    discarding ? (
-      <p role="status" className="m-0 text-small leading-[1.45] text-warn">
-        Your changes are not saved. Close again to discard them, or Save.
-      </p>
-    ) : null,
     refusal === null ? null : <RefusalNotice refusal={refusal} />,
     removeRefusal === null ? null : <RefusalNotice refusal={removeRefusal} />,
     sessions === 0 ? null : (
@@ -234,3 +220,38 @@ export const EditNotices = ({
     ),
   );
 };
+
+/**
+ * The result lines, for the dialog's live status region: the removal on its way, what a save
+ * dropped, and a draft about to be discarded. `savedId` names the Saved line, for Done to describe.
+ */
+export const EditStatus = ({
+  attachment,
+  removePending,
+  dropped,
+  savedId,
+  discarding,
+}: {
+  readonly attachment: AttachmentView;
+  readonly removePending: boolean;
+  readonly dropped: ReadonlyArray<string> | null;
+  readonly savedId: string;
+  /** The owner closed with changes: one more close discards them. */
+  readonly discarding: boolean;
+}): ReactElement | undefined =>
+  joinNotices(
+    removePending ? (
+      <p className="m-0 text-small leading-[1.45] text-dim">{removingLine(attachment)}</p>
+    ) : null,
+    dropped === null ? null : (
+      <p id={savedId} className="m-0 text-small leading-[1.45] text-ok">
+        <b className="font-semibold">Saved.</b> Dropped {listNames(dropped)} on {attachment.label}{' '}
+        {attachment.version}.
+      </p>
+    ),
+    discarding ? (
+      <p className="m-0 text-small leading-[1.45] text-warn">
+        Your changes are not saved. Close again to discard them, or Save.
+      </p>
+    ) : null,
+  );

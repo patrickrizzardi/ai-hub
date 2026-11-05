@@ -34,7 +34,7 @@ const FixedRemove = ({ name }: { readonly name: string }): ReactElement => (
       role="button"
       tabIndex={0}
       aria-disabled="true"
-      aria-label={`Remove ${name}, unavailable`}
+      aria-label={`Drop ${name}, unavailable`}
       aria-description={fixedReason}
       className="inline-flex rounded-control max-sm:size-11 max-sm:items-center max-sm:justify-center"
     >
@@ -93,7 +93,7 @@ const ExistingRow = ({
             variant="ghost"
             size="sm"
             iconOnly={!marked}
-            aria-label={marked ? `Keep ${name}` : `Remove ${name}`}
+            aria-label={marked ? `Keep ${name}` : `Drop ${name}`}
             className={marked ? 'max-sm:min-h-11' : removeButton}
             onClick={toggle}
           >
@@ -220,11 +220,12 @@ export const EditDatabases = ({
             </button>
           ) : null}
           <Hint>
-            Letters, digits and underscores; the first is the one the variables carry.{' '}
+            Lowercase letters, digits and underscores, starting with a letter; the first is the one
+            the variables carry.{' '}
             {attachment.scope === 'session'
               ? 'A name added here is made for each session when it starts.'
               : 'A name added here is made on the service when you save.'}{' '}
-            Removing one drops it, so a variable that carries it must point elsewhere first.
+            Dropping one deletes it, so a variable that carries it is removed first.
           </Hint>
         </>
       )}

@@ -135,10 +135,10 @@ test.each(carrierCases)(
 
 test('the carried line says it in the singular and the plural', () => {
   expect(carriedLine('shop_test', ['A'])).toBe(
-    'A still carries shop_test. Point it at another database or remove it here first.',
+    'A still carries shop_test. Remove that variable here (you can add one for another database), then drop the database.',
   );
   expect(carriedLine('shop_test', ['A', 'B'])).toBe(
-    'A and B still carry shop_test. Point them at another database or remove them here first.',
+    'A and B still carry shop_test. Remove those variables here (you can add one for another database), then drop the database.',
   );
 });
 
