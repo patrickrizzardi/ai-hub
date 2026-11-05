@@ -59,7 +59,7 @@ export interface RuntimeEnv {
 const SANDBOX_HOST = '127.0.0.1';
 
 // The databases a session-scoped attachment uses in this session, or its own for a project one.
-const databasesFor = (loaded: Loaded, sessionId: string | null): Map<number, string> => {
+export const databasesFor = (loaded: Loaded, sessionId: string | null): Map<number, string> => {
   const { attachment, databases } = loaded;
   if (attachment.scope === 'project') return new Map(databases.map(({ id, name }) => [id, name]));
   if (sessionId === null) {

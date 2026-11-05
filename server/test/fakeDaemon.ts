@@ -18,7 +18,10 @@ import { API_VERSION } from '../modules/services/daemon';
  * container's own value of NAME, as a service that prints its settings would write it), the raw
  * body of a pull (`pullBody`, which adds no image), the paths it never answers (`hang`), the paths
  * it answers only after a wait, doing what they ask once it is over (`delay`, a daemon slow to
- * create a container), and the paths it refuses with a status and message (`fail`). A daemon that
+ * create a container), the paths it answers only once a test lets it (`hold`: `reached` is called
+ * when a request for the path arrives, and the answer waits for `until`, so a test orders events
+ * by the daemon's own state and never by a clock), and the paths it refuses with a status and
+ * message (`fail`). A daemon that
  * does not answer at all is a client pointed at a socket nobody listens on. `calls` records each request's
  * method and path, without the version prefix, and each container keeps the whole body it was
  * created with.
@@ -46,6 +49,7 @@ export interface FakeDaemonBehaviour {
   pullBody: string | null;
   hang: RegExp | null;
   delay: { path: RegExp; ms: number } | null;
+  hold: { path: RegExp; until: Promise<void>; reached: () => void } | null;
   fail: { path: RegExp; status: number; message: string } | null;
 }
 
@@ -91,6 +95,7 @@ export const startFakeDaemon = async (at?: string): Promise<FakeDaemon> => {
     pullBody: null,
     hang: null,
     delay: null,
+    hold: null,
     fail: null,
   };
 
@@ -286,6 +291,10 @@ export const startFakeDaemon = async (at?: string): Promise<FakeDaemon> => {
         });
       }
       if (behaviour.delay?.path.test(path) === true) await Bun.sleep(behaviour.delay.ms);
+      if (behaviour.hold?.path.test(path) === true) {
+        behaviour.hold.reached();
+        await behaviour.hold.until;
+      }
       if (behaviour.fail?.path.test(path) === true) {
         return json(behaviour.fail.status, { message: behaviour.fail.message });
       }
