@@ -528,26 +528,39 @@ describe('giving a project with no GitHub repository one', () => {
       expect(await tip('refs/remotes/origin/HEAD')).toBe(main);
       await endRun(session.sessionId);
     });
+  });
+
+  describe('once an empty repository is attached and GitHub gains history without main', () => {
+    let remote = { url: '', dir: '', slug: '' };
+    let main = '';
+    let foreign = '';
+
+    // GitHub's page makes a first commit of its own (an empty tree here, so nothing of the project's
+    // is in it) before the first push, and the hub fetches as the reconcile pass does: done here, so
+    // the test's second spends only the reads and the refusals
+    beforeEach(async () => {
+      remote = await remoteOf('empty');
+      expect((await attach(world.user, remote.url)).status).toBe(200);
+      api.route('GET', `/repos/${remote.slug}`, { body: { default_branch: 'main' } });
+      await setApproval('auto');
+      foreign = await git(remote.dir, [
+        'commit-tree',
+        '4b825dc642cb6eb9a060e54bf8d69288fbee4904',
+        '-m',
+        'Initial commit',
+      ]);
+      await git(remote.dir, ['update-ref', 'refs/heads/main', foreign]);
+      const { fetchProject } = await import('../modules/worktrees/fetch');
+      expect(await fetchProject(world.user, world.project)).toBe(true);
+      main = (await tip('refs/heads/main')) ?? '';
+    });
 
     // Bug caught: GitHub gaining an unrelated commit (a README made on its page) before the first
     // push, and the next fetch then moving the shared folder onto it (the project's files gone from
     // it), new worktrees starting from it, or the push publishing over it: the attach refused that
     // history, and nothing judged it again once attached. Tier: High.
-    test('history GitHub gains before the first push that lacks main is never followed', async () => {
-      const seed = join(h.outsideRoot, `seed-${remotes}`);
-      await git(h.outsideRoot, ['init', '--quiet', '--initial-branch=main', seed]);
-      await commitFiles(seed, { 'README.md': '# made on GitHub\n' });
-      await git(seed, ['push', '--quiet', remote.dir, 'main:main']);
-      const readme = await git(remote.dir, ['rev-parse', 'refs/heads/main']);
-      const { fetchProject } = await import('../modules/worktrees/fetch');
-      expect(await fetchProject(world.user, world.project)).toBe(true);
-      const main = (await tip('refs/heads/main')) ?? '';
-      const there = async (name: string): Promise<boolean> =>
-        readFile(join(world.workspace, name), 'utf8').then(
-          () => true,
-          () => false,
-        );
-      expect([await there('shared.txt'), await there('README.md')]).toEqual([true, false]);
+    test('the shared folder, a new worktree and the push stay on main and say why', async () => {
+      expect(await readFile(join(world.workspace, 'shared.txt'), 'utf8')).toBe('one\n');
       const session = await caller();
       const made = await session.call('mcp__hub__worktree_create', { branch: 'feat/held' });
       expect([made.error, made.text]).toEqual([false, expect.stringContaining('shares no commit')]);
@@ -559,7 +572,7 @@ describe('giving a project with no GitHub repository one', () => {
         true,
         expect.stringContaining("has history that shares no commit with this project's main"),
       ]);
-      expect(await git(remote.dir, ['rev-parse', 'refs/heads/main'])).toBe(readme);
+      expect(await git(remote.dir, ['rev-parse', 'refs/heads/main'])).toBe(foreign);
       await endRun(session.sessionId);
     });
   });
