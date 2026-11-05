@@ -528,5 +528,39 @@ describe('giving a project with no GitHub repository one', () => {
       expect(await tip('refs/remotes/origin/HEAD')).toBe(main);
       await endRun(session.sessionId);
     });
+
+    // Bug caught: GitHub gaining an unrelated commit (a README made on its page) before the first
+    // push, and the next fetch then moving the shared folder onto it (the project's files gone from
+    // it), new worktrees starting from it, or the push publishing over it: the attach refused that
+    // history, and nothing judged it again once attached. Tier: High.
+    test('history GitHub gains before the first push that lacks main is never followed', async () => {
+      const seed = join(h.outsideRoot, `seed-${remotes}`);
+      await git(h.outsideRoot, ['init', '--quiet', '--initial-branch=main', seed]);
+      await commitFiles(seed, { 'README.md': '# made on GitHub\n' });
+      await git(seed, ['push', '--quiet', remote.dir, 'main:main']);
+      const readme = await git(remote.dir, ['rev-parse', 'refs/heads/main']);
+      const { fetchProject } = await import('../modules/worktrees/fetch');
+      expect(await fetchProject(world.user, world.project)).toBe(true);
+      const main = (await tip('refs/heads/main')) ?? '';
+      const there = async (name: string): Promise<boolean> =>
+        readFile(join(world.workspace, name), 'utf8').then(
+          () => true,
+          () => false,
+        );
+      expect([await there('shared.txt'), await there('README.md')]).toEqual([true, false]);
+      const session = await caller();
+      const made = await session.call('mcp__hub__worktree_create', { branch: 'feat/held' });
+      expect([made.error, made.text]).toEqual([false, expect.stringContaining('shares no commit')]);
+      const { default: Worktree } = await import('../database/models/Worktree');
+      const row = await Worktree.findOne({ where: { sessionId: session.sessionId } });
+      expect(row?.startSha).toBe(main);
+      const pushed = await session.call('mcp__hub__git_push');
+      expect([pushed.error, pushed.text]).toEqual([
+        true,
+        expect.stringContaining("has history that shares no commit with this project's main"),
+      ]);
+      expect(await git(remote.dir, ['rev-parse', 'refs/heads/main'])).toBe(readme);
+      await endRun(session.sessionId);
+    });
   });
 });

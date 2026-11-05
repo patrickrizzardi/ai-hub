@@ -128,10 +128,12 @@ export const assertPushable = async (
 /*
  * A push asked for while the project's GitHub repository was still empty (fields.base: the hub's
  * own default branch, project.ts unpublishedDefault) publishes that branch first, as the
- * repository's first branch, so GitHub makes it the default. Under the project's lock, after a
- * fetch: still empty, it is pushed (never forced: a branch made there meanwhile refuses it); already
- * at that commit on GitHub (an earlier attempt of this request published it), nothing more is
- * needed; anything else on GitHub by then refuses the push, pushing nothing.
+ * repository's first branch, so GitHub makes it the default, and takes the attach's unpublished
+ * mark away. Under the project's lock, after a fetch, judged as every read judges it
+ * (worktrees/relation.ts): still empty, it is pushed (never forced: a branch made there meanwhile
+ * refuses it); GitHub's default branch holding the hub's whole history already (an earlier attempt
+ * of this request, or someone by hand), nothing more is needed; GitHub holding history unrelated to
+ * it, or gone separate ways from it, refuses the push with the judgement's words, pushing nothing.
  */
 const publishDefault = async (
   project: GitProject,
@@ -144,10 +146,12 @@ const publishDefault = async (
   if (local === null) {
     throw new WorktreeError(`The hub's branch ${branch} has no commit to publish.`);
   }
-  if ((await unpublishedDefault(project)) !== branch) {
-    if ((await repoGit.remoteTip(repoDir, branch)) === local) return '';
+  const held = await unpublishedDefault(project);
+  if (held === null) return '';
+  if (held.refusal !== null) throw new WorktreeError(held.refusal);
+  if (held.branch !== branch) {
     throw new WorktreeError(
-      `The GitHub repository ${project.slug} is no longer empty, and its ${branch} is not the hub's ${branch} at ${short(local)}, so nothing was pushed. Ask again: a push now goes to the repository as it is.`,
+      `The project's default branch is now ${held.branch}, not ${branch} as asked, so nothing was pushed. Ask again.`,
     );
   }
   const result = await repoGit.push(repoDir, { slug: project.slug, token, sha: local, branch });
@@ -157,6 +161,7 @@ const publishDefault = async (
       result.reason,
     );
   }
+  await repoGit.clearUnpublished(repoDir);
   // GitHub's default branch learned and the shared folder on it, as after any fetch
   await fetchRepo(project, token);
   return `Published ${branch} at ${short(local)} as the first branch of ${project.slug}. `;

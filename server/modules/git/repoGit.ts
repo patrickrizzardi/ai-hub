@@ -663,6 +663,9 @@ export const createRepoGit = (options: RepoGitOptions = {}): RepoGit => {
     learnRemoteHead: async (repoDir, slug, token) =>
       hubRepo.learnRemoteHead(remote, repoDir, { slug, token }),
     dropRemoteRefs: hubRepo.dropRemoteRefs,
+    markUnpublished: hubRepo.markUnpublished,
+    clearUnpublished: hubRepo.clearUnpublished,
+    remoteDefault: hubRepo.remoteDefault,
     mergeBase: hubRepo.mergeBase,
     localDefault: hubRepo.localDefault,
     setLocalDefault: hubRepo.setLocalDefault,

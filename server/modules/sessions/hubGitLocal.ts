@@ -194,10 +194,15 @@ export const localGitOps = (ctx: GitContext): Pick<GitOps, LocalOps> => {
         const row = await createWorktree({ userId, sessionId, project, branch, base });
         moveSoon(`${worktreeReadyText(project, row)} Carry on with your task there.`);
         const picked = startText(project, row);
+        // a project kept on the hub's own default branch says why, with what the owner can do
+        const held = await unpublishedDefault(project);
         return [
           `Created your worktree on branch ${row.branch} from ${row.baseBranch}${picked}, at ${row.path}.`,
           'The hub now stops this step and starts your next one inside the worktree, with a message saying so; nothing you do in this step reaches the worktree, so end it now.',
           'The worktree has no installed dependencies: run the project install there before you build or test.',
+          ...(held?.refusal === undefined || held.refusal === null
+            ? []
+            : [`It starts from the hub's own ${held.branch}, not GitHub's: ${held.refusal}`]),
         ].join(' ');
       }),
 
@@ -398,8 +403,13 @@ export const localGitOps = (ctx: GitContext): Pick<GitOps, LocalOps> => {
         if ((await repoGit.remoteTip(repoDir, row.branch)) === head) {
           return `The branch ${row.branch} on GitHub is already at ${short(head)}: nothing to push.`;
         }
-        // a GitHub repository still empty gets the hub's own default branch first (gated.ts push)
-        const publish = await unpublishedDefault(project);
+        // a GitHub repository still empty gets the hub's own default branch first (gated.ts push);
+        // one that gained history unrelated to it, or gone separate ways from it, gets nothing
+        const held = await unpublishedDefault(project);
+        if (held?.refusal !== undefined && held.refusal !== null) {
+          throw new HubToolError(held.refusal);
+        }
+        const publish = held?.branch ?? null;
         const published =
           publish === null ? null : await repoGit.tipOf(repoDir, `refs/heads/${publish}`);
         const first =

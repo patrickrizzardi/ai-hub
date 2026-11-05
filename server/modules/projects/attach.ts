@@ -4,7 +4,6 @@ import Project from '../../database/models/Project';
 import { GithubUrlSchema, ProjectGithubSchema } from '../../../shared/validation/Project';
 import { GitError } from '../git/errors';
 import { shortSha as short } from '../git/git';
-import { REMOTE_HEAD } from '../git/hubRepo';
 import { repoGit } from '../git/repoGit';
 import { hasPath } from '../git/repoGitRun';
 import { LibraryError } from '../library/errors';
@@ -14,6 +13,8 @@ import { withProjectLock } from '../worktrees/lock';
 import { repoPath } from '../worktrees/paths';
 import { gitTokenOf, repoProjectFrom } from '../worktrees/project';
 import type { RepoProject } from '../worktrees/project';
+import { relateToGithub } from '../worktrees/relation';
+import type { Sides } from '../worktrees/relation';
 import { refreshShared, syncShared } from '../worktrees/shared';
 
 /*
@@ -31,7 +32,10 @@ import { refreshShared, syncShared } from '../worktrees/shared';
  * and judges the hub's own default branch (its HEAD, where git_merge landed the project's work)
  * against it:
  *  - GitHub's repository has no branch: nothing moves; the hub's default branch stays where it is,
- *    worktrees start from it, and the first approved git_push publishes it (gated.ts push);
+ *    worktrees start from it, and the first approved git_push publishes it (gated.ts push). The
+ *    repository is marked unpublished (git/hubRepo.ts UNPUBLISHED_REF), and until that push every
+ *    read applies this same judgement again (worktrees/relation.ts, project.ts unpublishedDefault),
+ *    so history GitHub gains meanwhile that does not hold the hub's branch is never followed;
  *  - the hub's default branch is GitHub's default branch or in its history: the shared folder moves
  *    to GitHub's tip, the way every refresh moves it (shared.ts syncShared);
  *  - GitHub's default branch is behind the hub's, the two have gone separate ways, or they share no
@@ -44,8 +48,6 @@ import { refreshShared, syncShared } from '../worktrees/shared';
  */
 
 const NOT_ATTACHED = 'nothing was changed';
-
-const commits = (count: number): string => `${count} ${count === 1 ? 'commit' : 'commits'}`;
 
 // What an attach did, for the approval's answer and the agent's decision message.
 export interface Attached {
@@ -72,40 +74,17 @@ const refuseUnfit = (project: Project, githubUrl: string): void => {
   }
 };
 
-// The hub's default branch against GitHub's, as fetched: what moves, or why it is refused.
-const judge = async (
-  repoDir: string,
-  { slug, local, localTip }: { slug: string; local: string; localTip: string | null },
-  remote: string | null,
-): Promise<string> => {
-  if ((await repoGit.refsUnder(repoDir, 'refs/remotes/origin/')).size === 0) {
-    return `github.com/${slug} is empty, so nothing moved: worktrees start from the hub's ${local}, and the first approved git_push publishes it there as the repository's first branch.`;
+// The hub's default branch against GitHub's, as fetched (worktrees/relation.ts, the judgement every
+// later read applies too): the words for what moves, or a refusal. An empty repository is marked
+// unpublished, so the reads keep the project on the hub's branch until the first push.
+const judge = async (repoDir: string, sides: Sides): Promise<string> => {
+  const relation = await relateToGithub(repoDir, sides, 'attach');
+  if (relation.kind === 'refused') throw new WorktreeError(relation.text);
+  if (relation.kind === 'follows') {
+    return `The project's shared folder now follows ${relation.remote} on GitHub, at ${short(relation.remoteTip)}.`;
   }
-  const remoteTip = remote === null ? null : await repoGit.tipOf(repoDir, REMOTE_HEAD);
-  if (remote === null || remoteTip === null) {
-    throw new WorktreeError(
-      `github.com/${slug} has branches but GitHub names none of them as its default branch, so the hub cannot tell which one this project's ${local} should follow, and ${NOT_ATTACHED}.`,
-    );
-  }
-  if (localTip === null || (await repoGit.isAncestor(repoDir, localTip, remoteTip))) {
-    return `The project's shared folder now follows ${remote} on GitHub, at ${short(remoteTip)}.`;
-  }
-  const base = await repoGit.mergeBase(repoDir, localTip, remoteTip);
-  if (base === null) {
-    throw new WorktreeError(
-      `github.com/${slug} has history that shares no commit with this project's ${local}, so attaching it would strand one of the two, and ${NOT_ATTACHED}. Attach an empty GitHub repository (made with no README, licence or .gitignore), whose first push then publishes ${local}, or one whose ${remote} was made from this project's history.`,
-    );
-  }
-  const ahead = await repoGit.countNotIn(repoDir, localTip, [remoteTip]);
-  const behind = await repoGit.countNotIn(repoDir, remoteTip, [localTip]);
-  if (behind === 0) {
-    throw new WorktreeError(
-      `${remote} on github.com/${slug} is ${commits(ahead)} behind this project's ${local}, and the hub never pushes onto a default branch that already has commits, so ${NOT_ATTACHED}. Attach an empty GitHub repository instead, whose first push then publishes ${local}.`,
-    );
-  }
-  throw new WorktreeError(
-    `${remote} on github.com/${slug} and this project's ${local} have gone separate ways since commit ${short(base)}: ${commits(ahead)} here are not on GitHub and ${commits(behind)} on GitHub are not here. The hub never merges or rewrites either side, so ${NOT_ATTACHED}. Attach an empty GitHub repository instead, or bring GitHub's ${remote} up to include this project's commits first.`,
-  );
+  if (sides.localTip !== null) await repoGit.markUnpublished(repoDir, sides.localTip);
+  return `github.com/${sides.slug} is empty, so nothing moved: worktrees start from the hub's ${sides.local}, and the first approved git_push publishes it there as the repository's first branch.`;
 };
 
 // The fetch and the judgement, under the project's lock; undone when anything fails (see the header).
@@ -135,8 +114,8 @@ const attachHeld = async (project: Project, githubUrl: string): Promise<Attached
       }
       throw error;
     }
-    const remote = await repoGit.learnRemoteHead(repoDir, slug, token);
-    const text = await judge(repoDir, { slug, local: defaultBranch, localTip }, remote);
+    await repoGit.learnRemoteHead(repoDir, slug, token);
+    const text = await judge(repoDir, { slug, local: defaultBranch, localTip });
     moved = true;
     await syncShared(view);
     const [count, [updated]] = await Project.update(

@@ -195,13 +195,14 @@ const planOnGithub = async (
 ): Promise<CreatePlan> => {
   const github = asGithub(project);
   const token = await gitTokenOf(userId);
-  // a GitHub repository still empty: the hub's own default branch is the base until it is published
-  const unpublished = await unpublishedDefault(project);
+  // not published yet (GitHub empty, or holding history the hub's branch is not in): the hub's own
+  // default branch is the base until the first push publishes it
+  const unpublished = (await unpublishedDefault(project))?.branch ?? null;
   const { defaultBranch } =
     unpublished === null ? await repoInfo(token, github.slug) : { defaultBranch: unpublished };
   if (unpublished !== null && givenBase !== undefined && givenBase !== unpublished) {
     throw new WorktreeError(
-      `The project's GitHub repository has no branch yet, so a worktree starts from ${unpublished}, the hub's own default branch, which the first git_push publishes to GitHub; leave base out or name ${unpublished}.`,
+      `The project's ${unpublished} is not on GitHub yet, so a worktree starts from ${unpublished}, the hub's own default branch, which the first git_push publishes to GitHub; leave base out or name ${unpublished}.`,
     );
   }
   const base = givenBase ?? defaultBranch;

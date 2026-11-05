@@ -76,11 +76,45 @@ export const learnRemoteHead = async (
 };
 
 /*
+ * The hub's own mark that a project given an empty GitHub repository (projects/attach.ts) has not
+ * published its default branch there yet: set by the attach, taken away by the push that publishes
+ * it (worktrees/gated.ts). Only the hub writes refs/hub/*; nothing fetches or pushes it.
+ */
+export const UNPUBLISHED_REF = 'refs/hub/unpublished';
+
+export const markUnpublished = async (repoDir: string, sha: string): Promise<void> => {
+  if (!isSha(sha)) throw new Error('markUnpublished takes a 40-hex sha');
+  const set = await bare(repoDir, ['update-ref', UNPUBLISHED_REF, sha], { writes: true });
+  if (!set.ok) fail(`update-ref ${UNPUBLISHED_REF}`, set);
+};
+
+export const clearUnpublished = async (repoDir: string): Promise<void> => {
+  const dropped = await bare(repoDir, ['update-ref', '-d', UNPUBLISHED_REF], { writes: true });
+  if (!dropped.ok) fail(`update-ref -d ${UNPUBLISHED_REF}`, dropped);
+};
+
+// The branch refs/remotes/origin/HEAD names (GitHub's default branch as last learned), or null.
+export const remoteDefault = async (repoDir: string): Promise<string | null> => {
+  const result = await bare(repoDir, ['symbolic-ref', '--quiet', REMOTE_HEAD]);
+  if (!result.ok) {
+    if (!result.timedOut && result.exitCode === 1) return null;
+    return fail(`symbolic-ref ${REMOTE_HEAD} in ${repoDir}`, result);
+  }
+  const branch = result.stdout
+    .toString('utf8')
+    .trim()
+    .replace(/^refs\/remotes\/origin\//, '');
+  return isBranchName(branch) ? branch : null;
+};
+
+/*
  * Takes away every ref a fetch from GitHub wrote (refs/remotes/origin/*, refs/remotes/origin/HEAD
- * first, as a symbolic ref itself): what an attach that did not go through leaves behind
- * (projects/attach.ts), so the repository is the local project's again. Each is a no-op once gone.
+ * first, as a symbolic ref itself), and the unpublished mark: what an attach that did not go through
+ * leaves behind (projects/attach.ts), so the repository is the local project's again. Each is a
+ * no-op once gone.
  */
 export const dropRemoteRefs = async (repoDir: string): Promise<void> => {
+  await clearUnpublished(repoDir);
   const head = await bare(repoDir, ['update-ref', '--no-deref', '-d', REMOTE_HEAD], {
     writes: true,
   });
@@ -222,8 +256,13 @@ export type MergeIntoResult =
 export interface HubRepoGit {
   // the branch GitHub's HEAD names, kept as refs/remotes/origin/HEAD (hubRepo.ts), or null
   learnRemoteHead: (repoDir: string, slug: string, token: string) => Promise<string | null>;
-  // every refs/remotes/origin/* ref taken away (an attach that did not go through)
+  // every refs/remotes/origin/* ref and the unpublished mark taken away (an attach undone)
   dropRemoteRefs: (repoDir: string) => Promise<void>;
+  // the mark that an attached empty repository has not been published to yet, set and taken away
+  markUnpublished: (repoDir: string, sha: string) => Promise<void>;
+  clearUnpublished: (repoDir: string) => Promise<void>;
+  // GitHub's default branch as refs/remotes/origin/HEAD names it, or null
+  remoteDefault: (repoDir: string) => Promise<string | null>;
   // the commit two commits last shared, or null when their histories share none
   mergeBase: (repoDir: string, a: string, b: string) => Promise<string | null>;
   // the branch the repository's own HEAD names (a project with no GitHub repository), or null

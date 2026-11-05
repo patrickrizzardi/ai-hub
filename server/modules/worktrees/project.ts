@@ -2,9 +2,11 @@ import { join } from 'node:path';
 import Project from '../../database/models/Project';
 import { GithubUrlSchema } from '../../../shared/validation/Project';
 import * as v from 'valibot';
+import { UNPUBLISHED_REF } from '../git/hubRepo';
 import { repoGit } from '../git/repoGit';
 import { hasPath } from '../git/repoGitRun';
 import { repoPath } from './paths';
+import { relateToGithub } from './relation';
 import { SecretsError } from '../secrets/errors';
 import { readSecret } from '../secrets/store';
 import { WorktreeError } from './errors';
@@ -105,34 +107,42 @@ export const branchRefsOfProject = async (
 };
 
 /*
- * A project given a GitHub repository after it was made (projects/attach.ts) whose repository on
- * GitHub was empty keeps its work on the hub repository's own default branch until the first push
- * publishes that branch there (gated.ts push): this answers that branch while GitHub, as last
- * fetched, still has no branch at all and the hub's own default branch has a commit; null for every
- * other project, a project made from GitHub with an empty repository included (its hub repository
- * has no branch of its own).
+ * A project given a GitHub repository that was empty (projects/attach.ts) keeps its work on the hub
+ * repository's own default branch until the push that publishes it there (gated.ts push), which
+ * takes away the attach's mark (git/hubRepo.ts UNPUBLISHED_REF). While the mark is there, GitHub's
+ * default branch as last fetched is judged against the hub's on every read (worktrees/relation.ts,
+ * the attach's own judgement): GitHub still empty answers the branch, with no refusal; a default
+ * branch that has gained the hub's whole history since (someone published it) answers null, and the
+ * project follows GitHub like any other; one that gained other history (a README made on GitHub,
+ * say) answers the branch with the refusal's words, so the shared folder and new worktrees stay on
+ * the hub's branch, and nothing is published. Null for every project without the mark.
  */
 export const unpublishedDefault = async (
   project: Pick<RepoProject, 'id' | 'github'>,
-): Promise<string | null> => {
+): Promise<{ branch: string; refusal: string | null } | null> => {
   if (project.github === null) return null;
   const repoDir = repoPath(project.id);
   if (!(await hasPath(join(repoDir, 'HEAD')))) return null;
-  if ((await repoGit.refsUnder(repoDir, 'refs/remotes/origin/')).size > 0) return null;
+  if ((await repoGit.tipOf(repoDir, UNPUBLISHED_REF)) === null) return null;
   const branch = await repoGit.localDefault(repoDir);
-  if (branch === null || (await repoGit.tipOf(repoDir, `refs/heads/${branch}`)) === null) {
-    return null;
-  }
-  return branch;
+  const localTip = branch === null ? null : await repoGit.tipOf(repoDir, `refs/heads/${branch}`);
+  if (branch === null || localTip === null) return null;
+  const relation = await relateToGithub(
+    repoDir,
+    { slug: project.github.slug, local: branch, localTip },
+    'attached',
+  );
+  if (relation.kind === 'follows') return null;
+  return { branch, refusal: relation.kind === 'refused' ? relation.text : null };
 };
 
 // The ref a worktree's base branch is read from: branchRefOf's, except the default branch of a
-// project whose GitHub repository is still empty, which is the hub's own (unpublishedDefault).
+// project that has not published it yet, which is the hub's own (unpublishedDefault).
 export const baseRefOf = async (
   project: Pick<RepoProject, 'id' | 'github'>,
   branch: string,
 ): Promise<string> =>
-  (await unpublishedDefault(project)) === branch
+  (await unpublishedDefault(project))?.branch === branch
     ? `refs/heads/${branch}`
     : branchRefOf(project, branch);
 
