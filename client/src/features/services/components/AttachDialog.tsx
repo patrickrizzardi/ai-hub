@@ -585,7 +585,7 @@ export const AttachDialog = ({
           <p className="m-0 text-small leading-[1.45] text-dim">
             <WaitingLine preview={shown} instance={instance} />
           </p>
-        ) : undefined
+        ) : null
       }
     >
       {current === null || setting === undefined ? (

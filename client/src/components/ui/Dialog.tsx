@@ -18,9 +18,10 @@ interface DialogProps {
   /** A line under the action row, such as the reason the server refused what the buttons did. */
   readonly notice?: ReactNode;
   /**
-   * A result line under the notice (saved, a lookup's answer, a wait's progress). The foot always
-   * holds one polite live region for it, empty until a line arrives, so a screen reader reads each
-   * new line: a region inserted with its text already in it is often not read at all.
+   * A result line under the notice (saved, a lookup's answer, a wait's progress), in one polite live
+   * region the foot holds for as long as the dialog is open, so a screen reader reads each new line:
+   * a region inserted with its text already in it is often not read at all. Pass null while there
+   * is no line, which keeps the region; a dialog that leaves this out has no region.
    */
   readonly status?: ReactNode;
   /**
@@ -209,9 +210,11 @@ export const Dialog = ({
             </div>
           )}
           {notice === undefined ? null : <div className="px-[18px] pb-3.5">{notice}</div>}
-          <div role="status" className="px-[18px] pb-3.5 empty:p-0">
-            {status}
-          </div>
+          {status === undefined ? null : (
+            <div role="status" className="px-[18px] pb-3.5 empty:p-0">
+              {status}
+            </div>
+          )}
         </RadixDialog.Content>
       </RadixDialog.Portal>
     </RadixDialog.Root>

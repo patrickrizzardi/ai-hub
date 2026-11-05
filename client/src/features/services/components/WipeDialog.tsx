@@ -101,7 +101,7 @@ export const WipeDialog = ({
         ) : undefined
       }
       status={
-        line === undefined ? undefined : (
+        line === undefined ? null : (
           <span className="text-small leading-[1.4] text-dim">{line}</span>
         )
       }
