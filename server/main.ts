@@ -7,6 +7,7 @@ import { restorePauses } from './modules/sessions/pause';
 import { reconcileRuns } from './modules/sessions/runLog';
 import { activeKeyring } from './modules/secrets/crypto';
 import { startServicesReconcile } from './modules/services/services';
+import { sweepToolchainStaging } from './modules/toolchains/install';
 import { refreshAllShared } from './modules/worktrees/fetch';
 import { startWorktreeReconcile } from './modules/worktrees/reconcile';
 import { createApp } from './transport/app';
@@ -33,6 +34,16 @@ await sweepScratch();
 await restorePauses();
 // and a session handed over before it reports to its receiver (modules/sessions/handover.ts)
 await restoreHandovers();
+// and the toolchain installs and removals a stopped hub left half done in the cache's staging
+// folder, before the app can take a request that starts an install (modules/toolchains/install.ts).
+// A sweep that fails is logged: the next install stages in a fresh folder of its own
+await sweepToolchainStaging()
+  .then((swept) => {
+    if (swept > 0) console.warn(`Removed ${swept} unfinished toolchain install(s) from staging`);
+  })
+  .catch((error: unknown) => {
+    console.error('Sweeping the toolchains staging folder failed', error);
+  });
 const app = await createApp();
 await app.listen();
 startCountWorker();

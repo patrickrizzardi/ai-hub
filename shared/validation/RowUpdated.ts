@@ -23,6 +23,7 @@ import {
   ServicesViewSchema,
 } from './Services';
 import { SessionTreeEntrySchema } from './Session';
+import { ProjectToolchainsViewSchema, ToolchainViewSchema } from './Toolchains';
 import { WorktreeViewSchema } from './Worktree';
 
 /*
@@ -140,6 +141,21 @@ export const RowUpdatedMessageSchema = v.variant('kind', [
     type: v.literal('rowUpdated'),
     kind: v.literal('serviceInstanceRemoved'),
     row: v.object({ id: v.number() }),
+  }),
+  // one toolchain's row (Toolchains.ts ToolchainView, as GET /api/v1/toolchains lists it) after its
+  // settings changed, an install of one of its versions started or ended, a version's files were
+  // removed, or the projects that pick one of its versions changed; to every signed-in client, since
+  // the settings are the hub's
+  v.object({
+    type: v.literal('rowUpdated'),
+    kind: v.literal('toolchain'),
+    row: ToolchainViewSchema,
+  }),
+  // a project's toolchain picks after they were replaced (ProjectToolchainsView), to its owner
+  v.object({
+    type: v.literal('rowUpdated'),
+    kind: v.literal('projectToolchains'),
+    row: ProjectToolchainsViewSchema,
   }),
 ]);
 

@@ -4,6 +4,7 @@ import {
   createReadStream,
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   renameSync,
   writeFileSync,
@@ -44,11 +45,14 @@ import { discard, vendorFetch, vendorGet } from './vendor';
  *     drop paths are deleted and the folder is merged into the staging folder's tree, which
  *     refuses a path an earlier archive already brought. A link one archive brings therefore never
  *     has another archive written through it (tree.ts says why tar alone does not ensure that).
- *  6. Once every archive is in, the whole tree is checked again, then made read-only.
- *  7. The pin, .install.json, is written into the tree: what was verified, from where, and when.
+ *  6. Once every archive is in, the whole tree is checked again, then made read-only, and its size
+ *     on disk measured.
+ *  7. The pin, .install.json, is written into the tree: what was verified, from where, when, and
+ *     how much disk the unpacked tree takes.
  *  8. One rename moves the tree to <root>/<name>/<version>, and its root is made read-only.
  * Any failure deletes the staging folder, so a refused install leaves nothing behind, and an
- * interrupted one leaves only a staging folder, which sweepStaging deletes at the next start.
+ * interrupted one leaves only a staging folder, which sweepStaging deletes at the next start. A
+ * volume that fills up fails it as noDiskSpace, wherever the write that found it was.
  *
  * One install or removal at a time per (name, version) in this process: two callers asking for one
  * install share its download, and a removal waits for an install under way. A second process that
@@ -115,11 +119,14 @@ const PinSchema = v.object({
   version: v.string(),
   archives: v.array(v.object({ url: v.string(), sha256: v.string(), bytes: v.number() })),
   installedAt: v.string(),
+  // the unpacked tree's size on disk, in bytes, as the walk measured it before the pin was written
+  diskBytes: v.number(),
 });
 
 /*
  * What an install was verified from, written into it as .install.json: for each archive the address
- * it was downloaded from (redirects not included), the sha256 it matched and its length. A later
+ * it was downloaded from (redirects not included), the sha256 it matched and its length, and the
+ * unpacked tree's size on disk, which the settings page sums without walking the cache. A later
  * look compares these, not the files: the files are read-only, and the pin is the record of what
  * was checked before they were unpacked.
  */
@@ -139,6 +146,8 @@ export interface Installer {
   installed: (definition: ToolchainDefinition, version: string) => Installed | null;
   // deletes that version's install, and nothing else; false when there was none
   remove: (definition: ToolchainDefinition, version: string) => Promise<boolean>;
+  // the versions the cache holds a folder for, installed or not, in the definition's form
+  versions: (definition: ToolchainDefinition) => Array<string>;
   // deletes everything in the staging folder, and answers how many entries it held
   sweepStaging: () => Promise<number>;
 }
@@ -155,6 +164,19 @@ const checkVersion = (definition: ToolchainDefinition, version: string): void =>
 
 const unverifiable = (message: string): ToolchainsError =>
   new ToolchainsError(message, 'conflict', 'unverifiable');
+
+const NO_SPACE = /No space left on device/i;
+
+const isNoSpace = (error: unknown): boolean =>
+  (error as NodeJS.ErrnoException | null)?.code === 'ENOSPC';
+
+// A full volume, said as the owner can act on it.
+const noDiskSpace = (label: string): ToolchainsError =>
+  new ToolchainsError(
+    `The toolchains volume ran out of space while installing ${label}; remove files of versions no project uses, or give the volume more room`,
+    'conflict',
+    'noDiskSpace',
+  );
 
 // The pin in an install's folder, or null when there is no folder; ToolchainsError notHubInstall
 // when the folder exists with no pin the hub wrote for this name and version.
@@ -217,6 +239,7 @@ const download = async (
   } catch (error) {
     await answer.body.cancel().catch(() => undefined);
     if (error instanceof ToolchainsError) throw error;
+    if (isNoSpace(error)) throw noDiskSpace(definition.label);
     throw new ToolchainsError(
       `${definition.label}'s download of ${archive.url} failed: ${error instanceof Error ? error.message : String(error)}`,
       'conflict',
@@ -235,8 +258,10 @@ const download = async (
   }
   const sha256 = hasher.digest('hex');
   if (sha256 !== archive.sha256) {
-    throw unverifiable(
+    throw new ToolchainsError(
       `${archive.url} does not match ${definition.vendor}'s checksum (sha256 ${sha256}, expected ${archive.sha256})`,
+      'conflict',
+      'checksumMismatch',
     );
   }
   return bytes;
@@ -338,6 +363,7 @@ const unpack = async ({
   }
   // a clean exit after tar closed its input: it read the archive to its end
   if (exitCode !== 0 || (fed !== null && !inputClosed)) {
+    if (NO_SPACE.test(stderr)) throw noDiskSpace(label);
     // tar's own words when it has any; else why its input failed (not gzip, say)
     const said = stderr.trim().split('\n').slice(0, 5).join('; ') || fed?.message;
     throw new ToolchainsError(
@@ -447,12 +473,13 @@ export const createInstaller = ({
       }
       // again as a whole: a link that led nowhere in its own archive can lead out beside another's
       checkTree(tree, definition.label);
-      freezeTree(tree);
+      const diskBytes = freezeTree(tree);
       const pin: Pin = {
         name: definition.name,
         version,
         archives: pinned,
         installedAt: new Date().toISOString(),
+        diskBytes,
       };
       try {
         // 'wx': an archive that brought its own .install.json is refused, never written through
@@ -492,9 +519,11 @@ export const createInstaller = ({
       const key = `${definition.name} ${version}`;
       const running = installing.get(key);
       if (running !== undefined) return running;
-      const started = serial(key, async () => installNow(definition, version)).finally(() =>
-        installing.delete(key),
-      );
+      const started = serial(key, async () =>
+        installNow(definition, version).catch((error: unknown) => {
+          throw isNoSpace(error) ? noDiskSpace(definition.label) : error;
+        }),
+      ).finally(() => installing.delete(key));
       installing.set(key, started);
       return started;
     },
@@ -518,6 +547,12 @@ export const createInstaller = ({
         await forceRemove(stage);
         return true;
       });
+    },
+
+    versions: (definition) => {
+      const folder = toolchainPath(root, definition.name);
+      if (!existsSync(folder)) return [];
+      return readdirSync(folder).filter((name) => definition.versionPattern.test(name));
     },
 
     sweepStaging: async () => {

@@ -2,6 +2,7 @@ import * as v from 'valibot';
 
 import { describeFailure } from '@/lib/failure';
 import { ErrorResponseSchema } from '@shared/validation/ErrorResponse';
+import { servicesErrorCodes } from '@shared/validation/ServiceAttachment';
 import type { ServicesErrorCode } from '@shared/validation/ServiceAttachment';
 
 /*
@@ -93,6 +94,11 @@ export interface ServicesRefusal {
   readonly reasons: ReadonlyArray<string>;
 }
 
+// The error body's code when it is a Services one; the body also carries the toolchains routes'
+// codes, which no Services dialog is answered with.
+const isServicesCode = (code: string | undefined): code is ServicesErrorCode =>
+  (servicesErrorCodes as ReadonlyArray<string | undefined>).includes(code);
+
 /** The refusal a failed attach, preview or edit answered, or null when nothing failed. */
 export const readRefusal = (error: unknown): ServicesRefusal | null => {
   if (error === null || error === undefined) {
@@ -100,7 +106,7 @@ export const readRefusal = (error: unknown): ServicesRefusal | null => {
   }
   const body: unknown = typeof error === 'object' && 'body' in error ? error.body : undefined;
   const parsed = v.safeParse(ErrorResponseSchema, body);
-  const code = parsed.success ? (parsed.output.code ?? null) : null;
+  const code = parsed.success && isServicesCode(parsed.output.code) ? parsed.output.code : null;
   const reasons = parsed.success ? (parsed.output.reasons ?? []) : [];
   // the lines are shown here, so the pointer to where Settings shows them goes; a first attach
   // that removed its instance has no row there to point at (the message says nothing was attached)

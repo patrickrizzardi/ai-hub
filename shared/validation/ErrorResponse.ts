@@ -2,6 +2,7 @@ import * as v from 'valibot';
 import { BoardPlanViewSchema, TaskViewSchema } from './Board';
 import { LessonViewSchema } from './Lesson';
 import { servicesErrorCodes } from './ServiceAttachment';
+import { toolchainsErrorCodes } from './Toolchains';
 
 /*
  * The body of every error the API answers with: `error` is a message written to be shown, and
@@ -17,12 +18,14 @@ import { servicesErrorCodes } from './ServiceAttachment';
  * routes carries `code`, one stable name per state the settings, attach and edit screens show
  * (ServiceAttachment.ts ServicesErrorCode), `issues` naming the field a refused name is in, and,
  * when a database server refused a statement, `detail` with its own words, scrubbed of every
- * password, while `error` says the cause in plain words. The server builds these and a client can
+ * password, while `error` says the cause in plain words. A refusal from the toolchains routes carries
+ * `code` too (Toolchains.ts ToolchainsErrorCode); the two lists share a few names (versionNotFound,
+ * versionInUse, versionNotAllowed), each meaning the same refusal of its own feature. The server builds these and a client can
  * parse a failed response with the same schema to show each message under its field.
  */
 export const ErrorResponseSchema = v.object({
   error: v.string(),
-  code: v.optional(v.picklist(servicesErrorCodes)),
+  code: v.optional(v.picklist([...new Set([...servicesErrorCodes, ...toolchainsErrorCodes])])),
   detail: v.optional(v.string()),
   current: v.optional(v.union([TaskViewSchema, BoardPlanViewSchema, LessonViewSchema])),
   reasons: v.optional(v.array(v.string())),

@@ -209,13 +209,16 @@ export const mergeInto = (from: string, into: string, label: string): void => {
 };
 
 /*
- * Makes everything below `root` read-only, never following a symlink. The root keeps its mode: the
+ * Makes everything below `root` read-only, never following a symlink, and answers the tree's size
+ * on disk in bytes: the blocks every entry takes, as `du` counts them. The root keeps its mode: the
  * caller still writes the pin into it and renames it, and makes it read-only after. Only for a tree
  * that has passed checkTree.
  */
-export const freezeTree = (root: string): void => {
+export const freezeTree = (root: string): number => {
+  let diskBytes = 0;
   const visit = (path: string): void => {
     const stats = lstatSync(path);
+    diskBytes += stats.blocks * 512;
     if (stats.isSymbolicLink()) return;
     if (stats.isDirectory()) {
       for (const entry of readdirSync(path)) visit(join(path, entry));
@@ -223,6 +226,7 @@ export const freezeTree = (root: string): void => {
     if (path !== root) chmodSync(path, readOnly(stats.mode));
   };
   visit(root);
+  return diskBytes;
 };
 
 /*
