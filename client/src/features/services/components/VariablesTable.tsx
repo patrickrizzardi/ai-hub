@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/Button';
 import { FieldTable } from '@/components/ui/FieldTable';
 import { Icon } from '@/components/ui/Icon';
 import { TextInput } from '@/components/ui/TextInput';
+import { cx } from '@/lib/cx';
 
 import { FieldError } from '../../secrets/components/dialogParts';
 import { carriesLabel } from '../logic/variables';
@@ -36,6 +37,11 @@ export interface VariableRow {
   readonly onRename: (name: string) => void;
   /** Present on a row the owner can remove: the button's name, and what it does. */
   readonly remove?: { readonly label: string; readonly onRemove: () => void };
+  /**
+   * Marked to be removed when the edit is saved: the name is struck through and the button says
+   * Keep, as a database marked for dropping does.
+   */
+  readonly removed?: { readonly label: string; readonly onKeep: () => void };
 }
 
 /** The value column of one variable: what it reads in a session, or the sealed password. */
@@ -85,9 +91,13 @@ const Row = ({ row }: { readonly row: VariableRow }): ReactElement => {
           aria-label={row.inputLabel}
           value={row.name}
           onChange={(event) => row.onRename(event.target.value)}
+          readOnly={row.removed !== undefined}
           spellCheck={false}
           autoComplete="off"
-          className="px-[9px] py-1.5 font-mono text-label leading-normal"
+          className={cx(
+            'px-[9px] py-1.5 font-mono text-label leading-normal',
+            row.removed !== undefined && 'text-dim line-through',
+          )}
           aria-invalid={row.error === null ? undefined : true}
           aria-describedby={row.error === null ? undefined : errorId}
         />
@@ -98,7 +108,18 @@ const Row = ({ row }: { readonly row: VariableRow }): ReactElement => {
         className="flex items-start justify-between gap-2 pt-3 pr-3 pb-2 pl-1.5 max-[760px]:p-0"
       >
         <SessionValue carries={row.carries} preview={row.preview} />
-        {row.remove === undefined ? null : (
+        {row.removed === undefined ? null : (
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label={row.removed.label}
+            className="-my-1.5 -mr-1.5 flex-none max-sm:min-h-11"
+            onClick={row.removed.onKeep}
+          >
+            Keep
+          </Button>
+        )}
+        {row.remove === undefined || row.removed !== undefined ? null : (
           <Button
             variant="ghost"
             size="sm"

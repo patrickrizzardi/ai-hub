@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import type { AttachmentView, EnvValueKind } from '@shared/validation/ServiceAttachment';
 
@@ -7,13 +7,14 @@ import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { Select } from '@/components/ui/Select';
 import { TextInput } from '@/components/ui/TextInput';
+import { changeThenFocus, namedIn } from '@/lib/focus';
 
 import { Hint } from '../../secrets/components/dialogParts';
 import type { EditDraft, Placed } from '../logic/edit';
 import { addableKinds, nameOf, previewFor, takesDatabase } from '../logic/edit';
 import { carriesLabel } from '../logic/variables';
 import type { VariableRow } from './VariablesTable';
-import { VariablesTable } from './VariablesTable';
+import { passwordLine, VariablesTable } from './VariablesTable';
 
 /*
  * The variables of an attachment in the edit dialog (docs/mockups/services/EditAttachment): each
@@ -58,6 +59,8 @@ const AddForm = ({
         <label className="grid gap-[7px] text-label font-medium text-dim">
           Variable
           <TextInput
+            // the form opens from Add a variable, which it replaces: typing starts here
+            autoFocus
             value={envName}
             onChange={(event) => setEnvName(event.target.value)}
             spellCheck={false}
@@ -66,9 +69,9 @@ const AddForm = ({
           />
         </label>
         <div className="grid gap-[7px]">
-          <span className="text-label leading-[1.2] font-medium text-dim">Carries</span>
+          <span className="text-label leading-[1.2] font-medium text-dim">Gives</span>
           <Select
-            aria-label="Carries"
+            aria-label="Gives"
             options={kinds.map((kind) => ({ value: kind, label: carriesLabel[kind] }))}
             value={carries}
             onValueChange={(value) => setCarries(kinds.find((kind) => kind === value) ?? carries)}
@@ -122,31 +125,54 @@ export const EditVariables = ({
   readonly onChange: (draft: EditDraft) => void;
 }): ReactElement => {
   const [adding, setAdding] = useState(false);
+  const area = useRef<HTMLDivElement>(null);
+  const addLink = useRef<HTMLButtonElement>(null);
   const removing = new Set(draft.removedVariables);
   const rows: Array<VariableRow> = [
-    ...attachment.env
-      .filter((entry) => !removing.has(entry.id))
-      .map((entry): VariableRow => ({
-        key: `entry-${entry.id}`,
-        carries: entry.carries,
-        detail: entry.isDefault ? null : entry.database,
-        name: nameOf(entry, draft.renames),
-        inputLabel: entry.isDefault
-          ? `${carriesLabel[entry.carries]} variable`
-          : `${carriesLabel[entry.carries]} variable ${entry.envName}`,
-        preview: entry.preview,
-        error: placed.entries.get(entry.id) ?? null,
-        onRename: (name) => onChange({ ...draft, renames: { ...draft.renames, [entry.id]: name } }),
-        ...(entry.isDefault
-          ? {}
-          : {
-              remove: {
-                label: `Remove variable ${entry.envName}`,
-                onRemove: () =>
-                  onChange({ ...draft, removedVariables: [...draft.removedVariables, entry.id] }),
-              },
-            }),
-      })),
+    ...attachment.env.map((entry): VariableRow => ({
+      key: `entry-${entry.id}`,
+      carries: entry.carries,
+      detail: entry.isDefault ? null : entry.database,
+      name: nameOf(entry, draft.renames),
+      inputLabel: entry.isDefault
+        ? `${carriesLabel[entry.carries]} variable`
+        : `${carriesLabel[entry.carries]} variable ${entry.envName}`,
+      preview: entry.preview,
+      error: placed.entries.get(entry.id) ?? null,
+      onRename: (name) => onChange({ ...draft, renames: { ...draft.renames, [entry.id]: name } }),
+      ...(entry.isDefault
+        ? {}
+        : {
+            remove: {
+              label: `Remove variable ${entry.envName}`,
+              onRemove: () =>
+                changeThenFocus(
+                  () =>
+                    onChange({
+                      ...draft,
+                      removedVariables: [...draft.removedVariables, entry.id],
+                    }),
+                  () => namedIn(area.current, `Keep variable ${entry.envName}`),
+                ),
+            },
+          }),
+      ...(removing.has(entry.id)
+        ? {
+            removed: {
+              label: `Keep variable ${entry.envName}`,
+              onKeep: () =>
+                changeThenFocus(
+                  () =>
+                    onChange({
+                      ...draft,
+                      removedVariables: draft.removedVariables.filter((id) => id !== entry.id),
+                    }),
+                  () => namedIn(area.current, `Remove variable ${entry.envName}`),
+                ),
+            },
+          }
+        : {}),
+    })),
     ...draft.addedVariables.map((variable, index): VariableRow => ({
       key: `new-${index}`,
       carries: variable.carries,
@@ -171,32 +197,42 @@ export const EditVariables = ({
       remove: {
         label: `Remove new variable ${variable.envName}`,
         onRemove: () =>
-          onChange({
-            ...draft,
-            addedVariables: draft.addedVariables.filter((_held, at) => at !== index),
-          }),
+          changeThenFocus(
+            () =>
+              onChange({
+                ...draft,
+                addedVariables: draft.addedVariables.filter((_held, at) => at !== index),
+              }),
+            () => addLink.current ?? namedIn(area.current, 'Variable'),
+          ),
       },
     })),
   ];
+  const closeForm = (): void =>
+    changeThenFocus(
+      () => setAdding(false),
+      () => addLink.current,
+    );
   return (
-    <div className="grid gap-[7px]">
+    <div ref={area} className="grid gap-[7px]">
       <span className="text-label leading-none font-medium text-dim">Environment variables</span>
       <VariablesTable rows={rows} />
       {adding ? (
         <AddForm
           attachment={attachment}
           draft={draft}
-          onCancel={() => setAdding(false)}
+          onCancel={closeForm}
           onAdd={(variable) => {
             onChange({
               ...draft,
               addedVariables: [...draft.addedVariables, { ...variable, label: null }],
             });
-            setAdding(false);
+            closeForm();
           }}
         />
       ) : (
         <button
+          ref={addLink}
           type="button"
           onClick={() => setAdding(true)}
           className="flex w-fit cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-label font-medium text-acc hover:text-acc-2 max-sm:min-h-11"
@@ -207,9 +243,10 @@ export const EditVariables = ({
       )}
       <Hint>
         The names are yours to change; the values come from the service when a session starts, and
-        the host and port are the ones inside the sandbox. The password is generated and sealed:
-        nobody sees it, and it is masked in transcripts and logs. The attachment’s own variables
-        stay with it; ones added here, or from a service on the Secrets page, can be removed.
+        the host and port are the ones inside the sandbox. A new name reaches the agent at its next
+        session start (a session running now keeps the old one), and the project’s own code must
+        read the new name. {passwordLine} The attachment’s own variables stay with it; ones added
+        here, or from a service on the Secrets page, can be removed.
       </Hint>
       {attachment.notes.map((note) => (
         <Hint key={note}>{note}</Hint>
