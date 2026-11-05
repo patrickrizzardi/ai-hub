@@ -115,6 +115,10 @@ export const fakeProjectsServer = (seed: ProjectsSeed = {}): ProjectsServer => {
     if (method === 'GET' && path === '/sessions') {
       return json([]);
     }
+    // the Credentials section's Services group: no project attaches anything here
+    if (method === 'GET' && path === '/service-attachments') {
+      return json([]);
+    }
     if (method === 'GET' && path === '/settings') {
       return json({
         taskDependencyGate: { value: 'done', source: 'default', stored: null, fallback: 'done' },

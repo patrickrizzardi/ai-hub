@@ -17,6 +17,8 @@ import type { AccountView } from '@shared/validation/Account';
 import type { SecretView } from '@shared/validation/Secret';
 
 import { useProjects } from '../library/api/queries';
+import { AttachDialog } from '../services/components/AttachDialog';
+import { ProjectServices } from '../services/components/ProjectServices';
 import type { Project } from '../library/api/types';
 import { useAccounts, useAssignProjectAccount, useSecrets } from '../secrets/api/queries';
 import { OneProjectSecrets } from '../secrets/components/ProjectSecrets';
@@ -32,8 +34,9 @@ import { shortPlace } from './ProjectRail';
 /*
  * A project's Credentials section: what it runs on and what its sessions are given. The Claude
  * account is picked here as cards (follow the default, or pin one account) and saved at once with
- * PUT /projects/:id/account; the project's secrets are added, imported and edited with the same
- * dialogs as Settings › Secrets, which holds every project's.
+ * PUT /projects/:id/account; the services it attaches (databases and caches the hub runs for it)
+ * are listed and attached above its secrets; the project's secrets are added, imported and edited
+ * with the same dialogs as Settings › Secrets, which holds every project's.
  */
 
 const settingsLink = 'text-acc no-underline hover:text-acc-2';
@@ -233,6 +236,7 @@ export const ProjectCredentials = ({ project }: { readonly project: Project }): 
   const accounts = useAccounts();
   const projects = useProjects();
   const [dialog, setDialog] = useState<OpenDialog>(null);
+  const [attaching, setAttaching] = useState(false);
   // a failed re-read of what is on screen leaves the page, and any dialog open on it, as it is
   if (
     (secrets.isError && secrets.data === undefined) ||
@@ -274,22 +278,37 @@ export const ProjectCredentials = ({ project }: { readonly project: Project }): 
             title={`Given to ${project.name} sessions`}
             badge="Agents can read these"
             description={`Environment variables set in every ${project.name} session. The agents there can read them, so use dev and test values only. Values are masked in transcripts and logs.`}
-            actions={
-              <>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => setDialog({ kind: 'import', projectId: project.id })}
-                >
-                  Import .env
-                </Button>
-                <Button size="sm" onClick={() => setDialog({ kind: 'add', projectId: project.id })}>
-                  <Icon name="plus" size={13} />
-                  Add secret
-                </Button>
-              </>
-            }
           />
+          <ProjectServices
+            projectId={project.id}
+            projectName={project.name}
+            onAttach={() => setAttaching(true)}
+          />
+          <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-2">
+            <h3 className="m-0 text-ui leading-[1.3] font-medium text-fg">Project secrets</h3>
+            <span className="text-small leading-[1.4] text-dim">
+              Values you add by hand, or that follow a service
+            </span>
+            <span className="flex-1" />
+            <span className="flex gap-2 max-sm:basis-full">
+              <Button
+                variant="secondary"
+                size="sm"
+                className="max-sm:min-h-11 max-sm:text-ui"
+                onClick={() => setDialog({ kind: 'import', projectId: project.id })}
+              >
+                Import .env
+              </Button>
+              <Button
+                size="sm"
+                className="max-sm:min-h-11 max-sm:text-ui"
+                onClick={() => setDialog({ kind: 'add', projectId: project.id })}
+              >
+                <Icon name="plus" size={13} />
+                Add secret
+              </Button>
+            </span>
+          </div>
           <OneProjectSecrets project={project} secrets={own} onOpen={setDialog} />
           <p className="m-0 text-small leading-[1.45] text-dim">
             Click a row to rename it, change its expiry or delete it. All projects’ secrets are in{' '}
@@ -314,6 +333,13 @@ export const ProjectCredentials = ({ project }: { readonly project: Project }): 
         // this section opens no account dialog, the one place sessions are read
         sessions="loading"
       />
+      {attaching ? (
+        <AttachDialog
+          projectId={project.id}
+          projectName={project.name}
+          onClose={() => setAttaching(false)}
+        />
+      ) : null}
     </div>
   );
 };
