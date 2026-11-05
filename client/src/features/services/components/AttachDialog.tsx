@@ -1,13 +1,8 @@
 import type { ReactElement } from 'react';
-import { useState } from 'react';
+import { useId, useRef } from 'react';
 import { Link } from 'react-router';
 
-import type {
-  AttachInput,
-  AttachmentScope,
-  AttachPreview,
-  EnvValueKind,
-} from '@shared/validation/ServiceAttachment';
+import type { AttachPreview } from '@shared/validation/ServiceAttachment';
 import type { ServiceSettingsView } from '@shared/validation/Services';
 
 import { Button } from '@/components/ui/Button';
@@ -17,17 +12,20 @@ import { Icon } from '@/components/ui/Icon';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { Select } from '@/components/ui/Select';
 import { TextInput } from '@/components/ui/TextInput';
+import { changeThenFocus, namedIn } from '@/lib/focus';
 
 import { FieldError, Hint } from '../../secrets/components/dialogParts';
 import { listNames } from '../../secrets/logic/format';
-import { useAttach, useAttachPreview } from '../api/attachments';
-import { useServicesView } from '../api/queries';
-import { isWholeRefusal, previewRefusal, readRefusal } from '../logic/refusals';
+import { useAttach } from '../api/attachments';
+import { useServiceInstances, useServicesView } from '../api/queries';
+import { atField, isWholeRefusal, previewRefusal, readRefusal } from '../logic/refusals';
 import type { ServicesRefusal } from '../logic/refusals';
 import { carriesLabel } from '../logic/variables';
+import type { Draft, Suggested } from './attachDraft';
+import { inputOf, useAttachDraft } from './attachDraft';
 import { RefusalNotice } from './RefusalNotice';
-import { scopeSegments } from './scopeCards';
-import { VariablesTable } from './VariablesTable';
+import { fixedOnceAttached, scopeSegments } from './scopeCards';
+import { passwordLine, VariablesTable } from './VariablesTable';
 
 /*
  * "Attach a service to <project>" (docs/mockups/services/AttachDialog, AttachErrors, AttachPhone):
@@ -35,8 +33,12 @@ import { VariablesTable } from './VariablesTable';
  * the scope, and the variables with their names to change and what each reads in a session. Every
  * change asks the hub for a preview, which names each refusal at its field before Attach; the
  * attach's own refusal lands at its field the same way, or in the foot with its next step. The
- * password row has no value: the hub makes it and seals it, and nothing here can ask for one.
+ * password row has no value: the hub makes it and seals it, and nothing here can ask for one. An
+ * attach can wait a minute or more for its instance's first start; the dialog can be closed while
+ * it does, and the hub carries on.
  */
+
+const MAX_DATABASES = 8;
 
 /** What the line under the service choice says about where the project's data lives. */
 const isolationLine = (preview: AttachPreview, projectName: string): string =>
@@ -48,100 +50,106 @@ const isolationLine = (preview: AttachPreview, projectName: string): string =>
       }. Neither can see the other’s databases.`
     : `${projectName} gets a ${preview.label} ${preview.version} instance of its own: nothing else runs on it.`;
 
+const linkButton =
+  'flex w-fit cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-label font-medium text-acc hover:text-acc-2 max-sm:min-h-11';
+
 /** The databases: one input each, remove beside each but the last one left, and Add a database. */
 const DatabasesField = ({
   names,
   onChange,
   errorAt,
   scratchOf,
+  skipped,
 }: {
   readonly names: ReadonlyArray<string>;
   readonly onChange: (names: Array<string>) => void;
   readonly errorAt: (index: number) => string | null;
   readonly scratchOf: string;
-}): ReactElement => (
-  <Field label="Databases">
-    {() => (
-      <>
-        <div className="grid gap-2">
-          {names.map((name, index) => {
-            const error = errorAt(index);
-            return (
-              <div key={index} className="grid gap-1">
-                <div className="flex items-center gap-2">
-                  <TextInput
-                    aria-label={`Database ${index + 1}`}
-                    value={name}
-                    onChange={(event) =>
-                      onChange(names.map((held, at) => (at === index ? event.target.value : held)))
-                    }
-                    spellCheck={false}
-                    autoComplete="off"
-                    className="font-mono text-ui"
-                    aria-invalid={error === null ? undefined : true}
-                  />
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    iconOnly
-                    aria-label={`Remove database ${name === '' ? index + 1 : name}`}
-                    disabled={names.length === 1}
-                    onClick={() => onChange(names.filter((_held, at) => at !== index))}
-                  >
-                    <Icon name="close" size={12} />
-                  </Button>
+  /** The shared server was not asked what it holds (it is stopped): say a refusal may come later. */
+  readonly skipped: string | null;
+}): ReactElement => {
+  const list = useRef<HTMLDivElement>(null);
+  const errorBase = useId();
+  const inputName = (index: number): string => `Database ${index + 1}`;
+  return (
+    <Field label="Databases" group>
+      {() => (
+        <>
+          <div ref={list} className="grid gap-2">
+            {names.map((name, index) => {
+              const error = errorAt(index);
+              const errorId = `${errorBase}-${index}`;
+              return (
+                <div key={index} className="grid gap-1">
+                  <div className="flex items-center gap-2">
+                    <TextInput
+                      aria-label={inputName(index)}
+                      value={name}
+                      onChange={(event) =>
+                        onChange(
+                          names.map((held, at) => (at === index ? event.target.value : held)),
+                        )
+                      }
+                      spellCheck={false}
+                      autoComplete="off"
+                      className="font-mono text-ui"
+                      aria-invalid={error === null ? undefined : true}
+                      aria-describedby={error === null ? undefined : errorId}
+                    />
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      iconOnly
+                      aria-label={`Remove database ${name === '' ? index + 1 : name}`}
+                      disabled={names.length === 1}
+                      className="max-sm:size-11"
+                      onClick={() =>
+                        changeThenFocus(
+                          () => onChange(names.filter((_held, at) => at !== index)),
+                          // the row that moved into this place, else the one above
+                          () => namedIn(list.current, inputName(Math.min(index, names.length - 2))),
+                        )
+                      }
+                    >
+                      <Icon name="close" size={12} />
+                    </Button>
+                  </div>
+                  <FieldError message={error} id={errorId} />
                 </div>
-                <FieldError message={error} />
-              </div>
-            );
-          })}
-        </div>
-        {names.length < 8 ? (
-          <button
-            type="button"
-            onClick={() => onChange([...names, ''])}
-            className="flex w-fit cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-label font-medium text-acc hover:text-acc-2"
-          >
-            <Icon name="plus" size={12} />
-            Add a database
-          </button>
-        ) : null}
-        <Hint>
-          Letters, digits and underscores; the first is the one the variables carry. The user can
-          also make scratch databases named <code className="font-mono">{scratchOf}_*</code>, for
-          test suites that make one per file.
-        </Hint>
-      </>
-    )}
-  </Field>
-);
+              );
+            })}
+          </div>
+          {names.length < MAX_DATABASES ? (
+            <button
+              type="button"
+              onClick={() =>
+                changeThenFocus(
+                  () => onChange([...names, '']),
+                  () => namedIn(list.current, inputName(names.length)),
+                )
+              }
+              className={linkButton}
+            >
+              <Icon name="plus" size={12} />
+              Add a database
+            </button>
+          ) : null}
+          <Hint>
+            Letters, digits and underscores; the first is the one the variables carry. The user can
+            also make scratch databases named <code className="font-mono">{scratchOf}_*</code>, for
+            test suites that make one per file.
+          </Hint>
+          {skipped === null ? null : <Hint>{skipped}</Hint>}
+        </>
+      )}
+    </Field>
+  );
+};
 
 const serviceSegments = (
   services: ReadonlyArray<ServiceSettingsView>,
 ): Array<{ value: string; label: string }> =>
   services.map((service) => ({ value: service.service, label: service.label }));
-
-interface Draft {
-  readonly service: string;
-  readonly version: string | null;
-  /** Null until the owner edits them: the hub's default (a slug of the project name) stands. */
-  readonly databases: ReadonlyArray<string> | null;
-  readonly scope: AttachmentScope;
-  readonly env: Readonly<Partial<Record<EnvValueKind, string>>>;
-}
-
-const inputOf = (draft: Draft): AttachInput => ({
-  service: draft.service,
-  ...(draft.version === null ? {} : { version: draft.version }),
-  ...(draft.databases === null ? {} : { databases: [...draft.databases] }),
-  scope: draft.scope,
-  env: draft.env,
-});
-
-const fresh = (service: ServiceSettingsView | undefined): Draft | null =>
-  service === undefined
-    ? null
-    : { service: service.service, version: null, databases: null, scope: 'project', env: {} };
 
 /** Whether the preview refuses anything: the whole attach, a database or a variable name. */
 const previewRefuses = (preview: AttachPreview): boolean =>
@@ -168,7 +176,7 @@ const FootNotice = ({
 };
 
 /** What the dialog shows before a service can be picked: loading, a failed read, or none on. */
-const NoServices = ({
+export const NoServices = ({
   loading,
   error,
 }: {
@@ -192,6 +200,53 @@ const NoServices = ({
   );
 };
 
+/**
+ * While the attach waits: whether the instance is starting (for the first time when there is none
+ * yet), and that closing the dialog leaves the hub working.
+ */
+const WaitingLine = ({
+  preview,
+  projectId,
+}: {
+  readonly preview: AttachPreview;
+  readonly projectId: number;
+}): ReactElement => {
+  const instances = useServiceInstances();
+  const instance = instances.data?.find(
+    (held) =>
+      held.service === preview.service &&
+      held.version === preview.version &&
+      (preview.isolation === 'shared-instance'
+        ? held.projectId === null
+        : held.projectId === projectId),
+  );
+  const name = `${preview.label} ${preview.version}`;
+  const running = instance?.state === 'running';
+  let lead = `Making the user and the databases on ${name}.`;
+  if (!running) {
+    lead = `Starting ${name}${instance === undefined ? ' for the first time' : ''}. This can take a minute, longer if the image has to download.`;
+  }
+  return (
+    <p role="status" className="m-0 text-small leading-[1.45] text-dim">
+      {lead}{' '}
+      {running ? null : (
+        <>
+          Its row in{' '}
+          <Link
+            to={`/settings/services${instance === undefined ? '' : `#service-instance-${instance.id}`}`}
+            className="text-acc no-underline hover:text-acc-2"
+          >
+            Settings › Services
+          </Link>{' '}
+          shows how it is going.{' '}
+        </>
+      )}
+      You can close this: the hub carries on, and the attachment shows in the list when it is made.
+      If it fails after you close, nothing is attached; attach again to see why.
+    </p>
+  );
+};
+
 interface BodyProps {
   readonly projectName: string;
   readonly enabled: ReadonlyArray<ServiceSettingsView>;
@@ -200,10 +255,78 @@ interface BodyProps {
   readonly preview: AttachPreview | undefined;
   /** The preview is on its way: its per-name refusals may be about the names before the edit. */
   readonly checking: boolean;
+  /** The preview could not be read: the fields stay, and the table's place says why. */
+  readonly previewFailed: ServicesRefusal | null;
+  readonly suggested: Suggested | null;
   readonly databases: ReadonlyArray<string>;
   readonly refusal: ServicesRefusal | null;
   readonly update: (change: Partial<Draft>) => void;
 }
+
+/** The variables: the table from the preview, or why there is none yet. */
+const VariablesPart = ({
+  projectName,
+  draft,
+  preview,
+  previewFailed,
+  suggested,
+  fieldRefusal,
+  update,
+}: Pick<
+  BodyProps,
+  'projectName' | 'draft' | 'preview' | 'previewFailed' | 'suggested' | 'update'
+> & {
+  readonly fieldRefusal: (path: string) => string | null;
+}): ReactElement => {
+  // a refusal of the whole attach is the foot's; the same words under every name would be noise
+  const perName = preview?.refusal === null;
+  let table: ReactElement = <Hint>Reading what the hub would make…</Hint>;
+  if (previewFailed !== null) {
+    table = (
+      <p role="alert" className="m-0 text-small leading-[1.4] text-crit">
+        The hub could not say what it would make: {previewFailed.message} Change what it names, or
+        close and try again.
+      </p>
+    );
+  } else if (preview !== undefined) {
+    table = (
+      <VariablesTable
+        rows={preview.env.map(({ carries, envName, preview: value, refusal: problem }) => ({
+          key: carries,
+          carries,
+          name: draft.env[carries] ?? envName,
+          inputLabel: `${carriesLabel[carries]} variable`,
+          preview: value,
+          error:
+            fieldRefusal(`env.${carries}`) ??
+            (perName && problem !== null ? atField(problem.code, problem.message) : null),
+          onRename: (name: string): void => {
+            update({ env: { ...draft.env, [carries]: name } });
+          },
+        }))}
+      />
+    );
+  }
+  return (
+    <div className="grid gap-[7px]">
+      <span className="text-label leading-none font-medium text-dim">Environment variables</span>
+      {table}
+      {suggested === null ? null : (
+        <Hint>
+          The default names are already used in {projectName}, so these start with{' '}
+          <code className="font-mono">{suggested.prefix}</code>. They are yours to change.
+        </Hint>
+      )}
+      <Hint>
+        The names are yours to change; the values come from the service when a session starts, and
+        the host and port are the ones inside the sandbox. {passwordLine}
+      </Hint>
+      {(preview?.notes ?? []).map((note) => (
+        <Hint key={note}>{note}</Hint>
+      ))}
+    </div>
+  );
+};
 
 const AttachBody = ({
   projectName,
@@ -212,18 +335,30 @@ const AttachBody = ({
   draft,
   preview,
   checking,
+  previewFailed,
+  suggested,
   databases,
   refusal,
   update,
 }: BodyProps): ReactElement => {
-  const fieldRefusal = (path: string): string | null => refusal?.fields.get(path) ?? null;
-  const previewAt = (index: number): string | null =>
-    draft.databases === null || checking
+  const fieldRefusal = (path: string): string | null =>
+    refusal?.fields.get(path) ?? previewFailed?.fields.get(path) ?? null;
+  const previewAt = (index: number): string | null => {
+    const problem = preview?.databases[index]?.refusal ?? null;
+    return draft.databases === null || checking || preview?.refusal !== null || problem === null
       ? null
-      : (preview?.databases[index]?.refusal?.message ?? null);
+      : atField(problem.code, problem.message);
+  };
+  // a service with no databases (Dragonfly) has none to name and no scope to choose
+  const hasDatabases =
+    preview === undefined || preview.env.some(({ carries }) => carries === 'database');
+  const skipped =
+    preview?.leftoverCheck === 'skipped'
+      ? `${preview.label} ${preview.version} isn’t running, so these names were not checked against the databases it already holds. If one is a leftover, the attach says so once it has started.`
+      : null;
   return (
     <>
-      <Field label="Service">
+      <Field label="Service" group>
         {() => (
           <>
             <SegmentedControl
@@ -247,7 +382,8 @@ const AttachBody = ({
               id={id}
               options={setting.allowedVersions.value.map((version, index) => ({
                 value: version,
-                label: index === 0 ? `${version} · default` : version,
+                label: version,
+                ...(index === 0 ? { note: 'default' } : {}),
               }))}
               value={draft.version ?? setting.allowedVersions.value[0]}
               onValueChange={(version) => update({ version })}
@@ -256,54 +392,56 @@ const AttachBody = ({
           </>
         )}
       </Field>
-      {preview?.env.some(({ carries }) => carries === 'database') === true ? (
+      {hasDatabases ? (
         <DatabasesField
           names={databases}
           onChange={(names) => update({ databases: names })}
           scratchOf={databases[0] ?? ''}
           errorAt={(index) => fieldRefusal(`databases.${index}`) ?? previewAt(index)}
+          skipped={skipped}
         />
       ) : null}
-      <Field label="Scope">
-        {() => (
-          <SegmentedControl
-            aria-label="Scope"
-            look="cards"
-            segments={scopeSegments(projectName)}
-            value={draft.scope}
-            onValueChange={(scope) => update({ scope })}
-          />
-        )}
-      </Field>
-      <div className="grid gap-[7px]">
-        <span className="text-label leading-none font-medium text-dim">Environment variables</span>
-        {preview === undefined ? (
-          <Hint>Reading what the hub would make…</Hint>
-        ) : (
-          <VariablesTable
-            rows={preview.env.map(({ carries, envName, preview: value, refusal: problem }) => ({
-              key: carries,
-              carries,
-              name: draft.env[carries] ?? envName,
-              inputLabel: `${carriesLabel[carries]} variable`,
-              preview: value,
-              error: fieldRefusal(`env.${carries}`) ?? problem?.message ?? null,
-              onRename: (name: string) => update({ env: { ...draft.env, [carries]: name } }),
-            }))}
-          />
-        )}
-        <Hint>
-          The names are yours to change; the values come from the service when a session starts, and
-          the host and port are the ones inside the sandbox. The password is generated and sealed:
-          nobody sees it, and it is masked in transcripts and logs.
-        </Hint>
-        {(preview?.notes ?? []).map((note) => (
-          <Hint key={note}>{note}</Hint>
-        ))}
-      </div>
+      {hasDatabases ? (
+        <Field label="Scope" group>
+          {() => (
+            <>
+              <SegmentedControl
+                aria-label="Scope"
+                look="cards"
+                segments={scopeSegments(projectName)}
+                value={draft.scope}
+                onValueChange={(scope) => update({ scope })}
+              />
+              <Hint>{fixedOnceAttached}</Hint>
+            </>
+          )}
+        </Field>
+      ) : null}
+      <VariablesPart
+        projectName={projectName}
+        draft={draft}
+        preview={preview}
+        previewFailed={previewFailed}
+        suggested={suggested}
+        fieldRefusal={fieldRefusal}
+        update={update}
+      />
     </>
   );
 };
+
+/** Attach can be pressed: a settled preview that refuses nothing, and every database named. */
+const canAttach = (
+  current: Draft | null,
+  shown: AttachPreview | undefined,
+  settled: boolean,
+  databases: ReadonlyArray<string>,
+): boolean =>
+  current !== null &&
+  shown !== undefined &&
+  settled &&
+  !previewRefuses(shown) &&
+  databases.every((name) => name !== '');
 
 /** Attach a service to the project. */
 export const AttachDialog = ({
@@ -317,27 +455,18 @@ export const AttachDialog = ({
 }): ReactElement => {
   const view = useServicesView();
   const enabled = (view.data?.services ?? []).filter((service) => service.enabled.value);
-  const [draft, setDraft] = useState<Draft | null>(null);
-  const current = draft ?? fresh(enabled[0]);
-  const preview = useAttachPreview(projectId, current === null ? null : inputOf(current));
   const attach = useAttach(projectId);
+  const { current, shown, checking, previewError, suggested, update } = useAttachDraft(
+    projectId,
+    enabled,
+    () => attach.reset(),
+  );
   const setting = enabled.find((service) => service.service === current?.service);
-  const shown = preview.data;
   const refusal = readRefusal(attach.error);
-  const update = (change: Partial<Draft>): void => {
-    if (current !== null) {
-      attach.reset();
-      setDraft({ ...current, ...change });
-    }
-  };
+  const previewFailed = readRefusal(previewError);
   const databases = current?.databases ?? shown?.databases.map(({ name }) => name) ?? [];
   const hasDatabases = shown?.env.some(({ carries }) => carries === 'database') === true;
-  const ready =
-    current !== null &&
-    shown !== undefined &&
-    !previewRefuses(shown) &&
-    !preview.isFetching &&
-    databases.every((name) => name !== '');
+  const ready = canAttach(current, shown, previewFailed === null && !checking, databases);
   const save = (): void => {
     if (current !== null && ready && !attach.isPending) {
       attach.mutate(inputOf({ ...current, databases: hasDatabases ? databases : null }), {
@@ -351,20 +480,30 @@ export const AttachDialog = ({
       onOpenChange={(open) => (open ? undefined : onClose())}
       title={`Attach a service to ${projectName}`}
       description="The hub makes the user and the databases, and hands the agents the connection details."
-      busy={attach.isPending}
+      focusFirstField
       footer={
         <>
-          <Button variant="ghost" disabled={attach.isPending} onClick={onClose}>
-            Cancel
+          <Button variant="ghost" onClick={onClose}>
+            {attach.isPending ? 'Close' : 'Cancel'}
           </Button>
-          <Button disabled={!ready} aria-disabled={attach.isPending} onClick={save}>
+          <Button
+            disabled={!ready && !attach.isPending}
+            aria-disabled={attach.isPending}
+            onClick={save}
+          >
             {attach.isPending
               ? 'Attaching…'
               : `Attach${shown === undefined ? '' : ` ${shown.label} ${shown.version}`}`}
           </Button>
         </>
       }
-      notice={<FootNotice refusal={refusal} preview={shown} />}
+      notice={
+        attach.isPending && shown !== undefined ? (
+          <WaitingLine preview={shown} projectId={projectId} />
+        ) : (
+          <FootNotice refusal={refusal} preview={shown} />
+        )
+      }
     >
       {current === null || setting === undefined ? (
         <NoServices
@@ -378,7 +517,9 @@ export const AttachDialog = ({
           setting={setting}
           draft={current}
           preview={shown}
-          checking={preview.isFetching}
+          checking={checking}
+          previewFailed={previewFailed}
+          suggested={suggested}
           databases={databases}
           refusal={refusal}
           update={update}
