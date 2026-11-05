@@ -751,6 +751,16 @@ refuseOnServer`).
 - **Cost later** — The next edit of the turn loop starts with a split under time pressure.
 - **Trigger** — The next edit of `execute.ts`.
 
+## A log well's caption and its Copy collide at 320 px
+
+- **What** — `client/src/components/ui/CodeBlock.tsx` sets the caption ("Last lines from the
+  container") absolutely at the top left and Copy at the top right; at 320 px (400% zoom) the two
+  overlap on Settings › Services' failed instance and the attach dialog's failed-start foot.
+- **Why deferred** — The atom is the transcript's code block too; moving its header into flow
+  changes every code block the chat renders, which the Services boards do not draw.
+- **Cost later** — At 400% zoom the caption's last words sit under Copy; the lines themselves read.
+- **Trigger** — The next change to CodeBlock, or an accessibility pass on the transcript.
+
 ## The phone top nav clips Library
 
 - **What** — At about 400 px wide the app shell's top nav (`client/src/app/AppShell.tsx`) cuts off
