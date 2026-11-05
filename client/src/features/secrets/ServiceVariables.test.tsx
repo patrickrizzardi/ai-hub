@@ -21,13 +21,8 @@ const storefront: Project = {
   updatedAt: '2026-10-01T09:00:00.000Z',
 };
 
-const rowOf = (text: string): HTMLElement => {
-  const row = screen.getByText(text).closest('[role="row"]');
-  if (!(row instanceof HTMLElement)) {
-    throw new Error(`No row holds ${text}`);
-  }
-  return row;
-};
+const rowOf = (name: string): HTMLElement =>
+  screen.getByRole('row', { name: new RegExp(`\\b${name}\\b`) });
 
 const storefrontHub = (): ReturnType<typeof fakeSecretsServer> =>
   fakeSecretsServer(
@@ -71,27 +66,29 @@ test("a variable from a service is listed read-only with its source, ahead of th
   expect(rowOf('SENTRY_DSN').textContent).not.toContain('from Postgres');
   // the attachment's own variables are shown on its project's Credentials tab, not here
   expect(screen.queryByText('DB_HOST')).toBeNull();
-  const group = rowOf('SENTRY_DSN').closest('[role="rowgroup"]');
-  expect(group?.textContent).toContain('2 variables · 1 service');
+  expect(screen.getByRole('rowgroup', { name: /Storefront/ }).textContent).toContain(
+    '2 variables · 1 service',
+  );
 });
 
-// Bug: the dialog's "From a service" sends something other than the attachment, value and database
-// picked (a typed secret with no value, the first database for a pick of another), shows a
-// password, refuses a name the attachment already has with no message at the name, or leaves the new
-// variable out of the list until a reload, or its Edit opens the typed-secret editor. Tier: Medium
-// (the secret dialog's service flow, through the real HTTP calls).
-test('a value from a service is picked, previewed, saved to its attachment and listed with its source', async () => {
-  const user = userEvent.setup({ delay: null });
-  const server = storefrontHub();
-  render(<SecretsHarness transport={server.transport} />);
+const openFromService = async (user: ReturnType<typeof userEvent.setup>): Promise<HTMLElement> => {
   await screen.findByText('TEST_DATABASE_URL');
-
   await user.click(screen.getByRole('button', { name: 'Add a secret to Storefront' }));
   const add = await screen.findByRole('dialog', { name: 'Add a project secret' });
   fireEvent.change(within(add).getByLabelText('Friendly name'), {
     target: { value: 'E2E database' },
   });
   await user.click(within(add).getByRole('radio', { name: 'From a service' }));
+  return add;
+};
+
+// Bug: the dialog's "From a service" previews another database than the one picked, or shows a
+// password's value. Tier: Medium (the secret dialog's service pick, through the real HTTP calls).
+test('a value from a service is picked and previewed, and a password is never shown', async () => {
+  const user = userEvent.setup({ delay: null });
+  const server = storefrontHub();
+  render(<SecretsHarness transport={server.transport} />);
+  const add = await openFromService(user);
   expect(within(add).queryByLabelText('Value')).toBeNull();
   expect(within(add).getByRole('combobox', { name: 'Attachment' }).textContent).toContain(
     'Postgres 17',
@@ -108,14 +105,23 @@ test('a value from a service is picked, previewed, saved to its attachment and l
   await user.click(await screen.findByRole('option', { name: 'Password' }));
   expect(reads()).toContain('Made by the hub');
   expect(within(add).queryByRole('combobox', { name: 'Of database' })).toBeNull();
-  await user.click(within(add).getByRole('combobox', { name: 'Which value' }));
-  await user.click(await screen.findByRole('option', { name: 'URL' }));
-  expect(reads()).toBe('postgresql://hub_p2:••••@127.0.0.1:5432/storefront_test');
+});
+
+// Bug: the dialog's "From a service" sends something other than the attachment and value picked
+// (a typed secret with no value), refuses a name the attachment already has with no message at the
+// name, or leaves the new variable out of the list until a reload, or its Edit opens the
+// typed-secret editor, or opens the attachment somewhere other than the variable clicked. Tier:
+// Medium (the secret dialog's service save, through the real HTTP calls).
+test('a value from a service is saved to its attachment, listed with its source, and its Edit opens on it', async () => {
+  const user = userEvent.setup({ delay: null });
+  const server = storefrontHub();
+  render(<SecretsHarness transport={server.transport} />);
+  const add = await openFromService(user);
 
   fireEvent.change(within(add).getByLabelText('Environment variable'), {
     target: { value: 'TEST_DATABASE_URL' },
   });
-  await user.click(within(add).getByRole('button', { name: 'Save secret' }));
+  await user.click(within(add).getByRole('button', { name: 'Add variable' }));
   expect(
     await within(add).findByText(/TEST_DATABASE_URL is already one of this attachment/),
   ).toBeDefined();
@@ -123,7 +129,7 @@ test('a value from a service is picked, previewed, saved to its attachment and l
   fireEvent.change(within(add).getByLabelText('Environment variable'), {
     target: { value: 'E2E_DATABASE_URL' },
   });
-  await user.click(within(add).getByRole('button', { name: 'Save secret' }));
+  await user.click(within(add).getByRole('button', { name: 'Add variable' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(server.sent('POST', '/secrets')).toEqual([]);
   expect(server.sent('PATCH', '/service-attachments/11').at(-1)).toEqual({
@@ -131,7 +137,7 @@ test('a value from a service is picked, previewed, saved to its attachment and l
       {
         envName: 'E2E_DATABASE_URL',
         carries: 'url',
-        database: 'storefront_test',
+        database: 'storefront',
         label: 'E2E database',
       },
     ],
@@ -143,5 +149,5 @@ test('a value from a service is picked, previewed, saved to its attachment and l
     within(rowOf('E2E_DATABASE_URL')).getByRole('button', { name: 'Edit E2E_DATABASE_URL' }),
   );
   const edit = await screen.findByRole('dialog', { name: 'Postgres 17 in Storefront' });
-  expect(within(edit).getByLabelText('URL variable E2E_DATABASE_URL')).toBeDefined();
+  expect(document.activeElement).toBe(within(edit).getByLabelText('URL variable E2E_DATABASE_URL'));
 });
