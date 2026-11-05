@@ -224,9 +224,8 @@ export const AttachmentViewSchema = v.object({
   // which failure, null with it: `password` (its sealed password will not open with the hub's key,
   // so trying again cannot help; only removing and attaching again can), or `provision` (the
   // service refused the user or a database, or an edit or a removal stopped partway; the project's
-  // next session start tries once more before its agent runs). The hub always sends it; optional
-  // only until the client's fixtures carry it
-  failureKind: v.optional(v.nullable(v.picklist(attachmentFailureKinds))),
+  // next session start tries once more before its agent runs)
+  failureKind: v.nullable(v.picklist(attachmentFailureKinds)),
   lastUsedAt: v.nullable(v.string()),
   createdAt: v.string(),
   updatedAt: v.string(),

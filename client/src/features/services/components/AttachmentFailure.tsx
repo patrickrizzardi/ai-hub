@@ -4,11 +4,23 @@ import type { AttachmentView } from '@shared/validation/ServiceAttachment';
 
 import { cx } from '@/lib/cx';
 
+/** What happens next, by why it failed: the hub's `failure` is the cause alone. */
+const nextOf = (attachment: AttachmentView): string => {
+  if (attachment.failureKind === 'password') {
+    const loses =
+      attachment.databases.length === 0
+        ? 'removing it removes its user and what it holds'
+        : 'removing it drops its databases and their data';
+    return `Trying again will not help. To go on, remove the attachment and attach it again; ${loses}.`;
+  }
+  return `The next ${attachment.projectName} session start tries once to make it again; sessions fail to start until that works.`;
+};
+
 /**
- * Why an attachment's user or databases could not be made, and what happens next: the next session
- * start tries once more, and its project's sessions fail to start until one works. Removing it
- * drops its databases, so it is said as the last resort it is. The reason is the hub's, scrubbed of
- * every password.
+ * Why an attachment's user or databases could not be made, and what happens next. A failure the
+ * next session start can cure says it tries once more; one it cannot (a password the hub's key no
+ * longer opens) says the way on is to remove and attach again, and what removing drops. The cause is
+ * the hub's, scrubbed of every password.
  */
 export const AttachmentFailure = ({
   attachment,
@@ -29,10 +41,6 @@ export const AttachmentFailure = ({
       <b className="font-medium">
         Its user or databases could not be made on {attachment.label} {attachment.version}:
       </b>{' '}
-      {attachment.failure} The next {attachment.projectName} session start tries to make it again,
-      and sessions fail to start until that works.{' '}
-      {attachment.databases.length === 0
-        ? 'Removing the attachment removes its user and what it holds.'
-        : 'Removing the attachment drops its databases and their data, so do that only if the data can go.'}
+      {attachment.failure} {nextOf(attachment)}
     </p>
   );

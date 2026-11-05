@@ -103,6 +103,7 @@ const attachmentOn = ({
   instance,
   sessionsUsing: sessions.map((name, index) => ({ id: `s${index}`, name })),
   failure: null,
+  failureKind: null,
   lastUsedAt: null,
   createdAt: stamp,
   updatedAt: stamp,

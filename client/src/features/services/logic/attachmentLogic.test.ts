@@ -40,6 +40,7 @@ const attachment = (id: number, env: AttachmentView['env'], updatedAt = stamp): 
   },
   sessionsUsing: [],
   failure: null,
+  failureKind: null,
   lastUsedAt: null,
   createdAt: stamp,
   updatedAt,

@@ -99,6 +99,7 @@ export const postgresAttachment = ({
   scope = 'project',
   sessions = [],
   failure = null,
+  failureKind = failure === null ? null : 'provision',
   extras = [],
   version = '17',
 }: {
@@ -109,6 +110,7 @@ export const postgresAttachment = ({
   readonly scope?: 'project' | 'session';
   readonly sessions?: ReadonlyArray<string>;
   readonly failure?: string | null;
+  readonly failureKind?: AttachmentView['failureKind'];
   /** Extra variables: [envName, carries, database, label]. */
   readonly extras?: ReadonlyArray<readonly [string, EnvValueKind, string | null, string | null]>;
   readonly version?: string;
@@ -152,6 +154,7 @@ export const postgresAttachment = ({
     instance: instance(id, projectId, { version, leases: sessions.length }),
     sessionsUsing: sessions.map((name, index) => ({ id: `s${id}-${index}`, name })),
     failure,
+    failureKind,
     lastUsedAt: null,
     createdAt: stamp,
     updatedAt: stamp,
