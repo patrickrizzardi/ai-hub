@@ -1,4 +1,5 @@
 import type { ReactElement, ReactNode } from 'react';
+import { useRef } from 'react';
 
 import type { HubSetting } from '@shared/validation/HubSettings';
 
@@ -6,6 +7,7 @@ import type { BadgeTone } from '@/components/ui/Badge';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { cx } from '@/lib/cx';
+import { useFocusFallback } from '@/lib/focus';
 
 import type { SettingEditor } from '../useSettingEditor';
 
@@ -60,6 +62,9 @@ export const LedgerRow = ({
   const editing = editor.draft !== undefined;
   const refused = editor.refusal !== undefined;
   const stored = source === 'stored';
+  const edit = useRef<HTMLButtonElement>(null);
+  // a saved or cancelled edit closes its strip: focus goes back to Edit, which opened it
+  useFocusFallback(editing, () => edit.current);
   return (
     <div
       role="row"
@@ -132,13 +137,18 @@ export const LedgerRow = ({
                     phoneButton,
                     'max-sm:flex-1 max-sm:ring-1 max-sm:ring-line max-sm:ring-inset',
                   )}
-                  disabled={editor.busy}
-                  onClick={editor.useDefault}
+                  aria-disabled={editor.busy}
+                  onClick={() => {
+                    if (!editor.busy) {
+                      editor.useDefault();
+                    }
+                  }}
                 >
                   Use default
                 </Button>
               ) : null}
               <Button
+                ref={edit}
                 size="sm"
                 variant="secondary"
                 aria-label={`Edit ${label}`}
@@ -147,8 +157,12 @@ export const LedgerRow = ({
                   'px-3!',
                   stored ? 'max-sm:flex-1' : 'max-sm:min-w-16 max-sm:px-3.5!',
                 )}
-                disabled={editor.busy}
-                onClick={onEdit}
+                aria-disabled={editor.busy}
+                onClick={() => {
+                  if (!editor.busy) {
+                    onEdit();
+                  }
+                }}
               >
                 Edit
               </Button>
