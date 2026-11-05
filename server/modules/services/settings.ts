@@ -20,7 +20,7 @@ import type {
 import type { ServicesErrorCode } from '../../../shared/validation/ServiceAttachment';
 import { publishHubRowUpdated } from '../library/rowUpdated';
 import type { ServiceDefinition } from './definition';
-import { namesOf, ServicesError } from './errors';
+import { namesOf, removalEffect, ServicesError } from './errors';
 import { tagChecker } from './imageTags';
 import type { TagChecker } from './imageTags';
 import { IMAGE_TAG, registry as catalog } from './registry';
@@ -163,7 +163,7 @@ const refuseInUse = async (
     namesOf([...new Set(rows.map(({ project }) => project))]);
   if (!next.enabled && uses.length > 0) {
     throw new ServicesError(
-      `${definition.label} cannot be switched off while ${projects(uses)} ${uses.length === 1 ? 'attaches' : 'attach'} it. Remove those attachments first; removing an attachment drops its databases.`,
+      `${definition.label} cannot be switched off while ${projects(uses)} ${uses.length === 1 ? 'attaches' : 'attach'} it. Remove those attachments first; ${removalEffect(definition)}.`,
       'conflict',
       'serviceInUse',
     );
@@ -172,7 +172,7 @@ const refuseInUse = async (
   if (dropped.length > 0) {
     const versions = [...new Set(dropped.map(({ version }) => version))];
     throw new ServicesError(
-      `${definition.label} ${namesOf(versions)} cannot leave the allowed versions while ${projects(dropped)} ${dropped.length === 1 ? 'uses' : 'use'} ${versions.length === 1 ? 'it' : 'them'}. Remove those attachments first; removing an attachment drops its databases.`,
+      `${definition.label} ${namesOf(versions)} cannot leave the allowed versions while ${projects(dropped)} ${dropped.length === 1 ? 'uses' : 'use'} ${versions.length === 1 ? 'it' : 'them'}. Remove those attachments first; ${removalEffect(definition)}.`,
       'conflict',
       'versionInUse',
     );

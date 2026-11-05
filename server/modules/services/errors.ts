@@ -6,6 +6,8 @@
  * A start that failed is the subclass in startError.ts.
  */
 import type { ServicesErrorCode } from '../../../shared/validation/ServiceAttachment';
+import { ADMIN_LOCK_WAIT_SECONDS, ADMIN_WORK_MS } from './definition';
+import type { ServiceDefinition } from './definition';
 
 export type ServicesErrorKind = 'notFound' | 'invalid' | 'conflict';
 
@@ -56,14 +58,14 @@ export class ServicesError extends Error {
 export const plainCause = (error: unknown): string => {
   const text = error instanceof Error ? error.message : String(error);
   if (/lock wait timeout|lock timeout|canceling statement due to lock/i.test(text)) {
-    return 'another connection to it (a dev server, a test run, an open client) held a lock for more than 5 seconds; close it and try again';
+    return `another connection to it (a dev server, a test run, an open client) held a lock for more than ${ADMIN_LOCK_WAIT_SECONDS} seconds; close it and try again`;
   }
   if (
     /did not finish within|statement timeout|canceling statement due to statement timeout/i.test(
       text,
     )
   ) {
-    return 'the server did not finish within 30 seconds';
+    return `the server did not finish within ${ADMIN_WORK_MS / 1000} seconds`;
   }
   if (/ECONNREFUSED|ECONNRESET|connection (?:refused|closed|terminated)|ETIMEDOUT/i.test(text)) {
     return 'the hub lost its connection to the server';
@@ -86,3 +88,30 @@ export const namesOf = (names: ReadonlyArray<string>): string =>
   names.length <= 1
     ? (names[0] ?? '')
     : `${names.slice(0, -1).join(', ')} and ${names.at(-1) ?? ''}`;
+
+/*
+ * What removing an attachment deletes, as a clause that follows a colon or a semicolon in a message
+ * written for one attachment of a service: the one place the wording lives, so a refusal, a launch
+ * error and a tool never say less than what the removal does (attachments.ts detachLocked). A
+ * service that runs one instance per project loses the whole instance, container and data volume,
+ * including any database (or, with no databases, any key) the attachment does not list; a shared
+ * server loses the attachment's databases, their scratch databases and the project's user.
+ */
+export const removalEffect = (
+  definition: Pick<ServiceDefinition, 'label' | 'isolation' | 'hasDatabases'>,
+): string =>
+  definition.isolation === 'instance-per-project'
+    ? `removing an attachment removes the project's whole ${definition.label} instance, its container and data volume, including ${definition.hasDatabases ? 'any database the attachment does not list' : 'every key'}`
+    : `removing an attachment drops its databases, their scratch databases and the project's user from the shared ${definition.label} server`;
+
+// removalEffect for a message that is not about one service: the catalog's own services named.
+export const removalEffectOfAll = (
+  definitions: ReadonlyArray<Pick<ServiceDefinition, 'label' | 'isolation'>>,
+): string => {
+  const whole = definitions
+    .filter(({ isolation }) => isolation === 'instance-per-project')
+    .map(({ label }) => label);
+  return whole.length === 0
+    ? 'removing an attachment deletes its databases'
+    : `removing an attachment deletes its databases; for ${namesOf(whole)} it removes the project's whole instance, container and data volume, including any database or key the attachment does not list`;
+};

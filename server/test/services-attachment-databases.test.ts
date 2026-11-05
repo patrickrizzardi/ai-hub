@@ -540,7 +540,7 @@ describe('a failed edit takes back only what it made', () => {
     expect([result.databases, row?.failureKind, row?.failure]).toEqual([
       ['shop'],
       'provision',
-      expect.stringContaining('the database system is starting up'),
+      'the server refused the statement.',
     ]);
   });
 

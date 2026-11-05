@@ -483,7 +483,7 @@ test('remove is blocked with the sessions named, confirms with the databases, an
   // the cause is the hub's; what comes next is said once, by the kind of failure
   const sealed = await screen.findByRole('listitem', { name: 'Postgres 15' });
   expect(within(sealed).getByRole('alert').textContent).toBe(
-    "Its user or databases could not be made on Postgres 15: its password will not open with the hub's key, so the hub cannot sign in as the project's user. Trying again will not help. To go on, remove the attachment and attach it again; removing it drops its databases and their data.",
+    "Its user or databases could not be made on Postgres 15: its password will not open with the hub's key, so the hub cannot sign in as the project's user. Trying again will not help. To go on, remove the attachment and attach it again; removing it removes Storefront’s whole Postgres instance, its container and data volume, including any database not listed on it.",
   );
 
   const blocked = await openEdit(user, 'Postgres 17');

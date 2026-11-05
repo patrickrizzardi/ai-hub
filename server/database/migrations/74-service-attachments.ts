@@ -58,10 +58,14 @@ import { sequelize } from '../models';
  *
  * The down refuses while any attachment exists, with how many, since dropping one would lose the
  * only copy of its password while its user and databases stay on the server: detach every
- * attachment first (DELETE /api/v1/service-attachments/:id), then roll back. Run with none, it
- * deletes the change log's lines of kind 'service' (their attachments are gone, and the older code
- * cannot read the kind), printing how many, drops the three tables and serviceInstances' projectKey,
- * and narrows both checks again.
+ * attachment first (DELETE /api/v1/service-attachments/:id), then roll back. A detach of a Postgres
+ * or Dragonfly attachment removes the project's whole instance, container and data volume,
+ * including any database or key the attachment does not list; a detach of a MySQL one drops its
+ * databases, their scratch databases and its user from the shared server. The down also refuses
+ * while a secret of kind 'service' is left with no attachment. Run with none of either, it deletes
+ * the change log's lines of kind 'service' (their attachments are gone, and the older code cannot
+ * read the kind), printing how many, drops the three tables, serviceInstances' projectKey and
+ * secrets_id_user_project_kind_key, and narrows both checks again.
  */
 
 const run = async (transaction: Transaction, sql: string): Promise<void> => {
@@ -240,7 +244,7 @@ export const down = async (transaction: Transaction): Promise<void> => {
   if (attached > 0) {
     throw new Error(
       `Cannot roll back migration 74: ${attached} service ${attached === 1 ? 'attachment holds its' : 'attachments hold their'} only stored password. ` +
-        'Detach each one with DELETE /api/v1/service-attachments/:id first (that drops its databases and user), then roll back again.',
+        "Detach each one with DELETE /api/v1/service-attachments/:id first (that removes a Postgres or Dragonfly attachment's whole instance, container and data volume, and drops a MySQL attachment's databases and user), then roll back again.",
     );
   }
   await run(transaction, `DROP TABLE "serviceEnvEntries"`);

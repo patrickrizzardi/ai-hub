@@ -465,7 +465,9 @@ describe('the start hook', () => {
       expect((await w.instances.ensureRunning(df.instance.id)).state).toBe('running');
       const failure = (await m.Attachment.findByPk(df.id))?.failure ?? '';
       for (const text of [failure, ...logged]) expect(text).not.toContain(password);
-      expect(failure).toContain('[secret: Dragonfly password]');
+      // the row holds the plain cause alone; the server's own line, scrubbed, is only in the log
+      expect(failure).toBe('the server refused the statement.');
+      expect(logged.join('\n')).toContain('[secret: Dragonfly password]');
       // the next launch tries it again, and it is made
       const env = await w.runtime.projectRuntimeEnv(shop, { consumer: 'hub', sessionId: null });
       env.release();
@@ -509,8 +511,8 @@ describe('one broken attachment on a shared server', () => {
   // every password in one batch and stopping at the first failure, so one project's attachment
   // whose password will not open, or whose user the service keeps refusing, fails every start of
   // the shared server: every project's turns fail, and the detach that would fix it (which starts
-  // the server first) fails too; the broken project's refusal not telling the owner that removing
-  // the attachment drops its data.
+  // the server first) fails too; the broken project's refusal not telling the owner what removing
+  // the attachment deletes.
   test.each([
     ['its password will not open', 'password'],
     ['the service keeps refusing its user', 'refused'],
@@ -543,7 +545,9 @@ describe('one broken attachment on a shared server', () => {
         broken.message.startsWith(
           'The MySQL 9.7 attachment is not usable, and trying it again for this session failed: ',
         ),
-        broken.message.includes('drops its databases and their data'),
+        broken.message.includes(
+          "removing an attachment drops its databases, their scratch databases and the project's user from the shared MySQL server",
+        ),
         (await m.Attachment.findByPk(blogId))?.failure === null,
         w.instances.leaseHolders(shopView.instance.id),
       ]).toEqual(['shop', true, 'attachmentBroken', true, true, false, []]);
@@ -1003,15 +1007,15 @@ describe('the settings guards', () => {
     ).toEqual([
       [
         'serviceInUse',
-        'MySQL cannot be switched off while Shop attaches it. Remove those attachments first; removing an attachment drops its databases.',
+        "MySQL cannot be switched off while Shop attaches it. Remove those attachments first; removing an attachment drops its databases, their scratch databases and the project's user from the shared MySQL server.",
       ],
       [
         'versionInUse',
-        'MySQL 8.4 cannot leave the allowed versions while Shop uses it. Remove those attachments first; removing an attachment drops its databases.',
+        "MySQL 8.4 cannot leave the allowed versions while Shop uses it. Remove those attachments first; removing an attachment drops its databases, their scratch databases and the project's user from the shared MySQL server.",
       ],
       [
         'versionInUse',
-        'MySQL 8.4 cannot leave the allowed versions while Shop uses it. Remove those attachments first; removing an attachment drops its databases.',
+        "MySQL 8.4 cannot leave the allowed versions while Shop uses it. Remove those attachments first; removing an attachment drops its databases, their scratch databases and the project's user from the shared MySQL server.",
       ],
     ]);
     expect((await m.settings.findServiceSettings('mysql')).allowedVersions.value).toEqual([

@@ -30,7 +30,7 @@ import {
 } from './attachmentRows';
 import type { AttachmentCtx, FieldRefusal, Loaded } from './attachmentRows';
 import type { ServiceDefinition } from './definition';
-import { plainCause, ServicesError } from './errors';
+import { plainCause, removalEffect, ServicesError } from './errors';
 import { beginAttempt } from './madeByAttempt';
 
 /*
@@ -268,7 +268,13 @@ interface PutBack {
  * showing it beside the fields loses nothing.
  */
 const removalFailed = (
-  at: { label: string; scope: 'project' | 'session'; removed: ReadonlyArray<string> },
+  at: {
+    label: string;
+    scope: 'project' | 'session';
+    removed: ReadonlyArray<string>;
+    // what removing the whole attachment would delete (errors.ts removalEffect)
+    effect: string;
+  },
   { dropError, writeError }: { dropError: unknown; writeError: unknown },
   back: PutBack,
   scrub: (text: string) => string,
@@ -287,7 +293,7 @@ const removalFailed = (
   if (back.failed !== null) {
     return {
       error: new ServicesError(
-        `${quotedNames(removed)} may have lost ${its(removed)} data: ${what}, and making the attachment's databases again failed too (${plainCause(back.failed)}). The attachment is marked broken: the next session start makes its databases again, and any that were dropped come back empty. Removing the attachment drops its databases instead.${also}`,
+        `${quotedNames(removed)} may have lost ${its(removed)} data: ${what}, and making the attachment's databases again failed too (${plainCause(back.failed)}). The attachment is marked broken: the next session start makes its databases again, and any that were dropped come back empty. The other way out: ${at.effect}.${also}`,
         'conflict',
         'editFailed',
         { detail: raw.join('\n') },
@@ -447,7 +453,7 @@ const editOnServer = async (
           // nothing was dropped (an add whose rows failed, or the marker's write)
           if (restore === null) throw error;
           const failed = removalFailed(
-            { label, scope: attachment.scope, removed },
+            { label, scope: attachment.scope, removed, effect: removalEffect(definition) },
             { dropError, writeError: error },
             back,
             scrub,
