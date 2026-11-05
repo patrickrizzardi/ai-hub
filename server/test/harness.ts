@@ -416,8 +416,8 @@ const assertScratch = (sequelize: Sequelize): void => {
 
 // The image registries' seam (see the header): a checker whose every request is refused here.
 const closeImageRegistries = async (): Promise<void> => {
-  const { createTagChecker, useTagChecker } = await import('../modules/services/imageTags');
-  useTagChecker(
+  const { createTagChecker, useTagCheckerForTests } = await import('../modules/services/imageTags');
+  useTagCheckerForTests(
     createTagChecker({
       fetch: async () => Promise.reject(new Error('The suite reaches no image registry')),
     }),

@@ -12,7 +12,6 @@ import {
   VersionCheckInputSchema,
 } from '../../../shared/validation/Services';
 import type {
-  ServiceSettingsPatch,
   ServiceSettingsUpdate,
   ServiceSettingsView,
   ServicesView,
@@ -164,7 +163,7 @@ const refuseInUse = async (
     namesOf([...new Set(rows.map(({ project }) => project))]);
   if (!next.enabled && uses.length > 0) {
     throw new ServicesError(
-      `${definition.label} cannot be switched off while ${projects(uses)} ${uses.length === 1 ? 'attaches' : 'attach'} it. Remove those attachments first.`,
+      `${definition.label} cannot be switched off while ${projects(uses)} ${uses.length === 1 ? 'attaches' : 'attach'} it. Remove those attachments first; removing an attachment drops its databases.`,
       'conflict',
       'serviceInUse',
     );
@@ -173,30 +172,27 @@ const refuseInUse = async (
   if (dropped.length > 0) {
     const versions = [...new Set(dropped.map(({ version }) => version))];
     throw new ServicesError(
-      `${definition.label} ${namesOf(versions)} cannot leave the allowed versions while ${projects(dropped)} ${dropped.length === 1 ? 'uses' : 'use'} ${versions.length === 1 ? 'it' : 'them'}. Remove those attachments first.`,
+      `${definition.label} ${namesOf(versions)} cannot leave the allowed versions while ${projects(dropped)} ${dropped.length === 1 ? 'uses' : 'use'} ${versions.length === 1 ? 'it' : 'them'}. Remove those attachments first; removing an attachment drops its databases.`,
       'conflict',
       'versionInUse',
     );
   }
 };
 
+type Looked = ServiceSettingsUpdate['checked'];
+
 /*
- * Each version the patch adds to the versions in force, looked up on the image's registry
- * (imageTags.ts), all at once and before anything is written: one the registry says does not exist
- * is refused (versionNotFound, at its place in the list), and the rest answer whether the registry
- * confirmed them.
+ * Each of `versions` (ones a patch adds to the versions in force) looked up on the image's registry
+ * (imageTags.ts), all at once: one the registry says does not exist is refused (versionNotFound, at
+ * its place in the patch's list `list`), and the rest answer whether the registry confirmed them.
  */
-const checkAdded = async (
+const lookUp = async (
   definition: ServiceDefinition,
-  patch: ServiceSettingsPatch,
+  { versions, list }: { versions: ReadonlyArray<string>; list: ReadonlyArray<string> },
   tags: TagChecker,
-): Promise<ServiceSettingsUpdate['checked']> => {
-  const list = patch.allowedVersions ?? [];
-  const before = (await findServiceSettings(definition.name, catalogOf(definition))).allowedVersions
-    .value;
-  const added = list.filter((version) => !before.includes(version));
+): Promise<Looked> => {
   const looked = await Promise.all(
-    added.map(async (version) => {
+    versions.map(async (version) => {
       const tag = definition.tagOf(version);
       if (!IMAGE_TAG.test(tag)) {
         throw new ServicesError(
@@ -227,6 +223,10 @@ const checkAdded = async (
   }));
 };
 
+// The versions of `list` that `inForce` does not hold: what a patch adds.
+const addedTo = (list: ReadonlyArray<string>, inForce: ReadonlyArray<string>): Array<string> =>
+  list.filter((version) => !inForce.includes(version));
+
 /*
  * Whether one version is a tag on the service's image registry, looked up as an update adding it
  * would be (the same tag mapping, cache and deadline), with nothing written. Invalid input throws
@@ -254,16 +254,9 @@ export const checkVersion = async (
   };
 };
 
-// A registry holding the one definition, for reading its stored settings.
-const catalogOf = (definition: ServiceDefinition): Registry => ({
-  list: () => [definition],
-  get: () => definition,
-  find: () => definition,
-});
-
 /*
  * Stores the fields the input names for one service (null clears one) and returns its settings,
- * with each version it added looked up on the image's registry (checkAdded). Invalid input throws
+ * with each version it added looked up on the image's registry (lookUp). Invalid input throws
  * ValiError (400) and writes nothing; an empty input writes nothing. A version the registry says
  * does not exist is refused with a ServicesError invalid (versionNotFound), and a change that would
  * switch off a service a project attaches, or drop a version one uses, with a ServicesError conflict
@@ -284,9 +277,32 @@ export const updateServiceSettings = async (
   if (Object.keys(changes).length === 0) {
     return { ...(await findServiceSettings(name, registry)), checked: [] };
   }
-  const checked = await checkAdded(definition, patch, tags);
+  const list = patch.allowedVersions ?? [];
+  // looked up before the transaction, since a registry may take seconds to answer
+  const early = await lookUp(
+    definition,
+    {
+      versions: addedTo(list, (await findServiceSettings(name, registry)).allowedVersions.value),
+      list,
+    },
+    tags,
+  );
+  let checked: Looked = [];
   const row = await sequelize.transaction(async (transaction) => {
+    // one settings write of a service at a time, so the versions in force are read here and stay
+    // what this write replaces: a version another write took off the list meanwhile is added by
+    // this one, and looked up like any other, never saved unchecked
+    await sequelize.query('SELECT pg_advisory_xact_lock(hashtext(:key))', {
+      replacements: { key: `serviceSettings:${definition.name}` },
+      transaction,
+    });
     const current = await ServiceSetting.findByPk(definition.name, { transaction });
+    const added = addedTo(list, settingView(definition, current).allowedVersions.value);
+    const late = added.filter((version) => !early.some((one) => one.version === version));
+    checked = [
+      ...early.filter(({ version }) => added.includes(version)),
+      ...(await lookUp(definition, { versions: late, list }, tags)),
+    ];
     const enabled = changes.enabled === undefined ? (current?.enabled ?? null) : changes.enabled;
     const versions =
       changes.allowedVersions === undefined
@@ -345,13 +361,13 @@ export const startRefusal = async (
   if (!view.enabled.value) {
     return {
       code: 'serviceDisabled',
-      message: `${definition.label} is switched off in Settings > Services`,
+      message: `${definition.label} is switched off in Settings › Services`,
     };
   }
   if (!view.allowedVersions.value.includes(version)) {
     return {
       code: 'versionNotAllowed',
-      message: `${definition.label} ${version} is not an allowed version; allow it in Settings > Services`,
+      message: `${definition.label} ${version} is not an allowed version; allow it in Settings › Services`,
     };
   }
   return null;
