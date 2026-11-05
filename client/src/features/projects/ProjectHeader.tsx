@@ -164,7 +164,7 @@ export const ProjectHeader = ({
 }: ProjectHeaderProps): ReactElement => {
   const ready = project.status === 'ready';
   return (
-    <div className="grid flex-none gap-2.5 border-b border-line-solid bg-rail px-4 pt-3 max-[520px]:px-3">
+    <div className="grid flex-none grid-cols-1 gap-2.5 border-b border-line-solid bg-rail px-4 pt-3 max-[520px]:px-3">
       {/*
         One wrapping row: the name, pill, place, the live counts, Sessions, Open in Editor and Talk
         to lead, wrapping where the width runs out; on a phone the name and pill, then the place

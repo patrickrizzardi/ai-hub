@@ -1,22 +1,55 @@
 import * as RadixTabs from '@radix-ui/react-tabs';
+import { useEffect, useRef } from 'react';
 import type { ComponentProps, ReactElement } from 'react';
 
 import { cx } from '@/lib/cx';
 
 export const Tabs = RadixTabs.Root;
 
+/**
+ * The row of tabs. Where it is too narrow for them it scrolls sideways, and it keeps the active tab
+ * in view: on load, when another tab becomes active, and when a count beside it arrives and pushes
+ * it out.
+ */
 export const TabsList = ({
   className,
   ...rest
-}: ComponentProps<typeof RadixTabs.List>): ReactElement => (
-  <RadixTabs.List
-    className={cx(
-      'flex flex-none [scrollbar-width:none] gap-1 overflow-x-auto border-b border-line px-3.5',
-      className,
-    )}
-    {...rest}
-  />
-);
+}: ComponentProps<typeof RadixTabs.List>): ReactElement => {
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const row = list.current;
+    if (row === null) {
+      return undefined;
+    }
+    const showActive = (): void => {
+      row
+        .querySelector<HTMLElement>('[data-state="active"]')
+        ?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+    };
+    showActive();
+    const watch = new MutationObserver(showActive);
+    watch.observe(row, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: ['data-state'],
+    });
+    return (): void => {
+      watch.disconnect();
+    };
+  }, []);
+  return (
+    <RadixTabs.List
+      ref={list}
+      className={cx(
+        'flex flex-none [scrollbar-width:none] gap-1 overflow-x-auto border-b border-line px-3.5',
+        className,
+      )}
+      {...rest}
+    />
+  );
+};
 
 interface TabsTriggerProps extends ComponentProps<typeof RadixTabs.Trigger> {
   /**
