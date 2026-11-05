@@ -238,7 +238,7 @@ const AttachGithub = ({ project }: { readonly project: Project }): ReactElement 
           }}
         />
         <Button type="submit" size="sm" disabled={attach.isPending}>
-          {attach.isPending ? 'Attaching…' : 'Attach'}
+          {attach.isPending ? 'Attaching…' : 'Attach repository'}
         </Button>
       </div>
       <span id={`${id}-error`}>
