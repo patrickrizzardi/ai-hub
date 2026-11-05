@@ -4,6 +4,7 @@ import type { AttachmentView, ServiceVariableView } from '@shared/validation/Ser
 
 import { ApiError } from '../../library/api/http';
 import { readRefusal } from './refusals';
+import { namesUnder, prefixesFor } from './suggest';
 import { dropVariables, mergeVariables } from './variables';
 
 const stamp = '2026-11-01T12:00:00.000Z';
@@ -145,4 +146,29 @@ test.each<[string, unknown, { code: string | null; fields: Array<string>; link: 
   }).toEqual(expected);
   expect(refusal?.message).not.toBe('');
   expect(refusal?.message).not.toContain('Failed to fetch');
+});
+
+// Bug: the names the attach dialog fills when the defaults are taken are not the service's and then
+// the service's and version's (a third Postgres of a project gets names the second already holds),
+// or a version's dot reaches a variable name, which the hub refuses. Tier: High (a pure function
+// whose output is sent as the attachment's variable names).
+test.each([
+  { service: 'mysql', version: '8.4', level: 0, host: 'MYSQL_HOST', url: 'MYSQL_DATABASE_URL' },
+  {
+    service: 'postgres',
+    version: '17',
+    level: 1,
+    host: 'POSTGRES_17_HOST',
+    url: 'POSTGRES_17_DATABASE_URL',
+  },
+  {
+    service: 'mysql',
+    version: '8.4',
+    level: 1,
+    host: 'MYSQL_8_4_HOST',
+    url: 'MYSQL_8_4_DATABASE_URL',
+  },
+])('names under prefix $level of $service $version', ({ service, version, level, host, url }) => {
+  const prefix = prefixesFor(service, version)[level] ?? '';
+  expect(namesUnder({ host: 'DB_HOST', url: 'DATABASE_URL' }, prefix)).toEqual({ host, url });
 });

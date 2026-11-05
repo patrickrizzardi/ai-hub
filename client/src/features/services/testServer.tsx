@@ -10,7 +10,7 @@ import type {
   ServiceSettingsView,
   ServicesView,
 } from '@shared/validation/Services';
-import { ServiceSettingsPatchSchema } from '@shared/validation/Services';
+import { ServiceSettingsPatchSchema, VersionCheckInputSchema } from '@shared/validation/Services';
 
 import { TooltipProvider } from '@/components/ui/Tooltip';
 import { DebounceDelay } from '@/lib/useDebounced';
@@ -33,6 +33,9 @@ export interface Recorded {
   readonly path: string;
   readonly body: unknown;
 }
+
+// the image tag rule of server/modules/services/registry.ts, which the hub applies to a check
+const IMAGE_TAG = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/;
 
 const json = (body: unknown, status = 200): Response =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -117,14 +120,28 @@ export interface ServicesServer {
   readonly push: (frame: unknown) => void;
   /** Holds the version check for `version` until the returned release is called. */
   readonly holdCheck: (version: string) => () => void;
+  /** Holds the next GET /service-attachments until the returned release, which answers it. */
+  readonly holdAttachments: () => () => void;
 }
 
-/** What the fake registry says of each tag: found, not there, or not reachable just now. */
-const registry: Readonly<Record<string, 'exists' | 'missing' | 'unverified'>> = {
+type TagState = 'exists' | 'missing' | 'unverified';
+
+/**
+ * What the fake registry says of each tag when the dialog checks it: found, not there, or not
+ * reachable just now. Any other tag is not on it, as on a real registry.
+ */
+const registry: Readonly<Record<string, TagState>> = {
   '18': 'exists',
   '17.9.9': 'missing',
   '19': 'unverified',
+  '20': 'unverified',
 };
+
+/** What it says when a save adds the tag: the registry answered this time, and 20 is not there. */
+const registryAtSave: Readonly<Record<string, TagState>> = { ...registry, '20': 'missing' };
+
+const stateOf = (table: Readonly<Record<string, TagState>>, tag: string): TagState =>
+  table[tag] ?? 'missing';
 
 /**
  * Postgres with two instances: Storefront's, which two sessions hold, and ai-hub's, which nothing
@@ -132,19 +149,27 @@ const registry: Readonly<Record<string, 'exists' | 'missing' | 'unverified'>> = 
  */
 export const fakeServicesServer = ({
   attachmentsFail = false,
+  sharedMysql = false,
 }: {
   /** GET /service-attachments answers 500, as a hub that cannot read them would. */
   readonly attachmentsFail?: boolean;
+  /** MySQL too, with one shared 8.4 instance that Storefront and ai-hub both attach. */
+  readonly sharedMysql?: boolean;
 } = {}): ServicesServer => {
   const requests: Array<Recorded> = [];
   const holds = new Map<string, Promise<void>>();
+  let attachmentsHeld: Promise<void> | undefined = undefined;
   const sockets: Array<SocketLike> = [];
   let services: Array<ServiceSettingsView> = [
     setting('postgres', 'Postgres', 'instance-per-project', ['17', '16']),
+    ...(sharedMysql ? [setting('mysql', 'MySQL', 'shared-instance', ['8.4'])] : []),
   ];
   let instances: Array<ServiceInstanceView> = [
     instanceOf(1, 1, { leases: 2 }),
     instanceOf(2, 2, { idleStopAt: '2026-11-04T12:30:00.000Z' }),
+    ...(sharedMysql
+      ? [instanceOf(3, 0, { service: 'mysql', version: '8.4', projectId: null })]
+      : []),
   ];
   const instanceAt = (id: number): ServiceInstanceView => {
     const found = instances.find((instance) => instance.id === id);
@@ -168,6 +193,34 @@ export const fakeServicesServer = ({
       databases: ['ai_hub', 'ai_hub_test'],
       sessions: [],
     }),
+    ...(sharedMysql
+      ? [
+          {
+            ...attachmentOn({
+              id: 13,
+              projectName: 'Storefront',
+              instance: instanceAt(3),
+              databases: ['shop'],
+              sessions: [],
+            }),
+            projectId: 1,
+            label: 'MySQL',
+            isolation: 'shared-instance' as const,
+          },
+          {
+            ...attachmentOn({
+              id: 14,
+              projectName: 'ai-hub',
+              instance: instanceAt(3),
+              databases: ['hub_app'],
+              sessions: [],
+            }),
+            projectId: 2,
+            label: 'MySQL',
+            isolation: 'shared-instance' as const,
+          },
+        ]
+      : []),
   ];
   const view = (): ServicesView => ({
     idleMinutes: { value: 30, source: 'default', stored: null, fallback: 30 },
@@ -195,6 +248,23 @@ export const fakeServicesServer = ({
       );
     }
     const versions = parsed.output.allowedVersions ?? current.allowedVersions.value;
+    // as settings.ts lookUp: a tag the save adds that the registry says is not there is refused
+    const missing = versions.findIndex(
+      (version) =>
+        !current.allowedVersions.value.includes(version) &&
+        stateOf(registryAtSave, version) === 'missing',
+    );
+    if (missing !== -1) {
+      const message = `${current.label} ${versions[missing]} isn't on Docker Hub: Docker Hub has no ${current.repository} image tagged "${versions[missing]}". Check the version for a typo; nothing was saved.`;
+      return json(
+        {
+          error: message,
+          code: 'versionNotFound',
+          issues: [{ path: `allowedVersions.${missing}`, message }],
+        },
+        400,
+      );
+    }
     const next: ServiceSettingsView = {
       ...current,
       allowedVersions: { ...current.allowedVersions, value: versions, stored: versions },
@@ -221,12 +291,13 @@ export const fakeServicesServer = ({
     return json(next, 202);
   };
 
-  const answer = (method: string, path: string, body: unknown): Response => {
+  const answer = async (method: string, path: string, body: unknown): Promise<Response> => {
     const service = /^\/services\/([a-z-]+)$/.exec(path);
     const action = /^\/service-instances\/(\d+)\/(start|stop|wipe)$/.exec(path);
     if (method === 'GET' && path === '/services') return json(view());
     if (method === 'GET' && path === '/service-instances') return json(instances);
     if (method === 'GET' && path === '/service-attachments') {
+      await attachmentsHeld;
       return attachmentsFail
         ? json({ error: 'The hub could not read them.' }, 500)
         : json(attachments());
@@ -239,15 +310,30 @@ export const fakeServicesServer = ({
     return json({ error: `No fake route for ${method} ${path}` }, 404);
   };
 
+  // as settings.ts checkVersion: input the shared schema refuses is a 400, like a version that
+  // maps to no image tag
   const check = async (body: unknown): Promise<Response> => {
-    const version =
-      typeof body === 'object' && body !== null && 'version' in body ? String(body.version) : '';
+    const parsed = v.safeParse(VersionCheckInputSchema, body);
+    if (!parsed.success || !IMAGE_TAG.test(parsed.output.version)) {
+      return json({ error: 'Invalid input', issues: [] }, 400);
+    }
+    const { version } = parsed.output;
     await holds.get(version);
-    return json({ status: registry[version] ?? 'exists', registry: 'Docker Hub' });
+    return json({ status: stateOf(registry, version), registry: 'Docker Hub' });
   };
 
   return {
     requests,
+    holdAttachments: () => {
+      let release = (): void => undefined;
+      attachmentsHeld = new Promise((resolve) => {
+        release = resolve;
+      });
+      return () => {
+        attachmentsHeld = undefined;
+        release();
+      };
+    },
     holdCheck: (version) => {
       let release = (): void => undefined;
       holds.set(
@@ -304,9 +390,12 @@ const ShellSocket = (): null => {
 export const ServicesHarness = ({
   transport,
   entry = '/settings/services',
+  debounce = 0,
 }: {
   readonly transport: Transport;
   readonly entry?: string;
+  /** The typing pauses' length: 0 sends at once; null keeps each caller's own, for fake timers. */
+  readonly debounce?: number | null;
 }): ReactElement => {
   const [client] = useState(
     () =>
@@ -320,7 +409,7 @@ export const ServicesHarness = ({
         <TransportProvider transport={transport}>
           <ShellSocket />
           {/* the version lookup goes as soon as the field changes, so a test waits on the answer */}
-          <DebounceDelay.Provider value={0}>
+          <DebounceDelay.Provider value={debounce}>
             <MemoryRouter initialEntries={[entry]}>
               <ServicesPage />
             </MemoryRouter>
