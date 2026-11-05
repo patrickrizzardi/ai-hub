@@ -46,8 +46,9 @@ export const relateToGithub = async (
   { slug, local, localTip }: Sides,
   phase: 'attach' | 'attached',
 ): Promise<Relation> => {
-  if ((await repoGit.refsUnder(repoDir, 'refs/remotes/origin/')).size === 0)
+  if ((await repoGit.refsUnder(repoDir, 'refs/remotes/origin/')).size === 0) {
     return { kind: 'empty' };
+  }
   const { kept, cure } = outcome(phase, local);
   const remote = await repoGit.remoteDefault(repoDir);
   const remoteTip = remote === null ? null : await repoGit.tipOf(repoDir, REMOTE_HEAD);
