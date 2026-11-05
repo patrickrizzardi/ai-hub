@@ -31,7 +31,8 @@ const instance = (
 // Bug: a row offers Wipe data on an instance a session is using (the click would lose the
 // session's data mid-turn, or the hub refuses with no reason shown), offers Start and Stop while
 // the hub is already moving it, blocks Stop under a lease, or shows the wrong chip or line for a
-// state. Tier: High (a state machine deciding which destructive action is offered).
+// state; after a confirmed wipe the row says its data was kept (the line read the state alone).
+// Tier: High (a state machine deciding which destructive action is offered).
 test.each<
   [
     string,
@@ -80,7 +81,7 @@ test.each<
     [],
     {
       label: 'Running',
-      line: 'Unused · stops in 12m',
+      line: 'Unused · stops in 12 min',
       action: 'stop',
       actionEnabled: true,
       wipeEnabled: true,
@@ -114,12 +115,12 @@ test.each<
     },
   ],
   [
-    'stopping: Start waits for the stop',
-    instance('stopping'),
+    'stopping: Start waits for the stop, and the line says nothing of the data',
+    instance('stopping', { updatedAt: '2026-11-04T11:59:52.000Z' }),
     [],
     {
       label: 'Stopping',
-      line: 'Its data stays',
+      line: 'Stopping · 8 s',
       action: 'start',
       actionEnabled: false,
       wipeEnabled: false,
@@ -132,7 +133,7 @@ test.each<
     [],
     {
       label: 'Failed',
-      line: 'Failed to start · 4m ago',
+      line: 'Failed to start · 4 min ago',
       action: 'start',
       actionEnabled: true,
       wipeEnabled: true,
@@ -145,10 +146,39 @@ test.each<
     [],
     {
       label: 'Stopped',
-      line: 'Data kept · stopped 3d ago',
+      line: 'Data kept · stopped 3 days ago',
       action: 'start',
       actionEnabled: true,
       wipeEnabled: true,
+      wipeBlocked: null,
+    },
+  ],
+  [
+    'stopped after a wipe: the line says the data went, and the next start is empty',
+    instance('stopped', { wipedAt: '2026-11-04T11:48:00.000Z' }),
+    [],
+    {
+      label: 'Stopped',
+      line: 'Data wiped 12 min ago · starts empty',
+      action: 'start',
+      actionEnabled: true,
+      wipeEnabled: true,
+      wipeBlocked: null,
+    },
+  ],
+  [
+    'stopping for a wipe: still no claim about the data',
+    instance('stopping', {
+      wipedAt: '2026-11-04T11:59:58.000Z',
+      updatedAt: '2026-11-04T11:59:58.000Z',
+    }),
+    [],
+    {
+      label: 'Stopping',
+      line: 'Stopping · 2 s',
+      action: 'start',
+      actionEnabled: false,
+      wipeEnabled: false,
       wipeBlocked: null,
     },
   ],

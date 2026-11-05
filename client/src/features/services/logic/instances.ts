@@ -1,7 +1,6 @@
 import type { ServiceInstanceView, ServiceState } from '@shared/validation/Services';
 
 import type { BadgeTone } from '@/components/ui/Badge';
-import { formatAgo, formatUntil } from '@/lib/duration';
 
 import { listNames, plural } from '../../secrets/logic/format';
 
@@ -45,6 +44,38 @@ export interface InstanceSummary {
 
 const seconds = (ms: number): string => `${Math.max(0, Math.floor(ms / 1_000))} s`;
 
+const wholeMinutes = (ms: number): number => Math.max(0, Math.round(ms / 60_000));
+
+/** How long until something happens, in the boards' words: "12 min", "2 h 14 min", "3 days". */
+export const untilWords = (ms: number): string => {
+  const minutes = Math.max(1, Math.ceil(ms / 60_000));
+  if (minutes < 60) {
+    return `${minutes} min`;
+  }
+  if (minutes < 1_440) {
+    const rest = minutes % 60;
+    return rest === 0 ? `${minutes / 60} h` : `${Math.floor(minutes / 60)} h ${rest} min`;
+  }
+  return plural(Math.round(minutes / 1_440), 'day');
+};
+
+/** How long ago something was, in the boards' words: "just now", "4 min ago", "yesterday". */
+export const agoWords = (ms: number): string => {
+  if (ms < 45_000) {
+    return 'just now';
+  }
+  const minutes = Math.max(1, wholeMinutes(ms));
+  if (minutes < 60) {
+    return `${minutes} min ago`;
+  }
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) {
+    return `${plural(hours, 'hour')} ago`;
+  }
+  const days = Math.round(hours / 24);
+  return days === 1 ? 'yesterday' : `${days} days ago`;
+};
+
 /** The sentence a held instance's Wipe data gives: who uses it, and when it can go. */
 const blockedReason = (leases: number, sessions: ReadonlyArray<string>): string => {
   if (sessions.length === 0) {
@@ -63,15 +94,19 @@ const lineOf = (instance: ServiceInstanceView, now: number): string => {
       }
       return instance.idleStopAt === null
         ? 'Unused · kept running'
-        : `Unused · stops in ${formatUntil(Date.parse(instance.idleStopAt) - now)}`;
+        : `Unused · stops in ${untilWords(Date.parse(instance.idleStopAt) - now)}`;
     },
     starting: () =>
       instance.leases > 0
         ? `${plural(instance.leases, 'session')} waiting for it · ${seconds(since)}`
         : `Starting · ${seconds(since)}`,
-    stopping: () => 'Its data stays',
-    failed: () => `Failed to start · ${formatAgo(since)}`,
-    stopped: () => `Data kept · stopped ${formatAgo(since)}`,
+    // a stop says nothing about the data: a wipe stops the instance too
+    stopping: () => `Stopping · ${seconds(since)}`,
+    failed: () => `Failed to start · ${agoWords(since)}`,
+    stopped: () =>
+      instance.wipedAt === null
+        ? `Data kept · stopped ${agoWords(since)}`
+        : `Data wiped ${agoWords(now - Date.parse(instance.wipedAt))} · starts empty`,
   };
   return lines[instance.state]();
 };
