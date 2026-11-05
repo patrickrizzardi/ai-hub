@@ -3,6 +3,7 @@ import * as v from 'valibot';
 import type {
   AttachInput,
   AttachmentEditResult,
+  AttachmentPatch,
   AttachmentView,
   AttachPreview,
   EnvEntryView,
@@ -238,6 +239,65 @@ const variableOf = (attachment: AttachmentView, entry: EnvEntryView): ServiceVar
   updatedAt: attachment.updatedAt,
 });
 
+/** The preview's refusal of one variable name: one the sandbox owns, or one the project has. */
+const envRefusal = (
+  envName: string,
+  holder: AttachmentView | undefined,
+): { code: ServicesErrorCode; message: string } | null => {
+  if (envName === 'PATH') {
+    return { code: 'envNameReserved', message: 'PATH is a name the sandbox owns.' };
+  }
+  return holder === undefined
+    ? null
+    : {
+        code: 'envNameAttachment',
+        message: `${envName} is already a variable of ${holder.label} ${holder.version} in ${holder.projectName}.`,
+      };
+};
+
+/**
+ * The refusal of a patch's removeDatabases, as attachmentEdit.ts removalRefusals: a name listed
+ * twice, one the attachment lacks, its first, and one a variable still carries after the patch (an
+ * entry it keeps, or an extra it adds); null when there is none.
+ */
+const removalRefusal = (found: AttachmentView, patch: AttachmentPatch): Response | null => {
+  const removing = patch.removeDatabases ?? [];
+  const dropEntries = new Set(patch.remove ?? []);
+  for (const [index, name] of removing.entries()) {
+    // as attachmentEdit.ts removalRefusals: a name listed twice, one the attachment lacks, its first
+    if (removing.indexOf(name) !== index) {
+      return refuse(400, 'databaseFixed', `"${name}" is listed twice`, [
+        { path: `removeDatabases.${index}`, message: `"${name}" is listed twice` },
+      ]);
+    }
+    if (name === found.databases[0] || !found.databases.includes(name)) {
+      return refuse(400, 'databaseFixed', `"${name}" cannot be removed`, [
+        { path: `removeDatabases.${index}`, message: `"${name}" cannot be removed` },
+      ]);
+    }
+    // an entry the patch keeps, or an extra it adds, that names the database
+    const carriers = [
+      ...found.env
+        .filter((entry) => entry.database === name && !dropEntries.has(entry.id))
+        .map((entry) => entry.envName),
+      ...(patch.add ?? [])
+        .filter(
+          (extra) =>
+            (extra.carries === 'database' || extra.carries === 'url') &&
+            (extra.database ?? found.databases[0]) === name,
+        )
+        .map((extra) => extra.envName),
+    ];
+    if (carriers.length > 0) {
+      const message = `${carriers.join(', ')} still carries "${name}"; point it at another database or remove it first`;
+      return refuse(409, 'databaseCarried', message, [
+        { path: `removeDatabases.${index}`, message },
+      ]);
+    }
+  }
+  return null;
+};
+
 export const attachmentsHub = (seed: AttachmentsSeed = {}): AttachmentsHub => {
   let held: Array<AttachmentView> = [...(seed.attachments ?? [])];
   let nextId = Math.max(0, ...held.map((attachment) => attachment.id)) + 100;
@@ -284,6 +344,12 @@ export const attachmentsHub = (seed: AttachmentsSeed = {}): AttachmentsHub => {
       })),
       env: envValueKinds.map((carries) => {
         const envName = input.env[carries] ?? defaults[carries];
+        // as attachmentPlan.ts: a name another attachment of the project already gives
+        const holder = held.find(
+          (attachment) =>
+            attachment.projectId === projectId &&
+            attachment.env.some((entry) => entry.envName === envName),
+        );
         return {
           carries,
           envName,
@@ -293,10 +359,7 @@ export const attachmentsHub = (seed: AttachmentsSeed = {}): AttachmentsHub => {
             carries === 'database' || carries === 'url' ? (databases[0] ?? null) : null,
             input.scope,
           ),
-          refusal:
-            envName === 'PATH'
-              ? { code: 'envNameReserved' as const, message: 'PATH is a name the sandbox owns.' }
-              : null,
+          refusal: envRefusal(envName, holder),
         };
       }),
       notes: [],
@@ -317,6 +380,12 @@ export const attachmentsHub = (seed: AttachmentsSeed = {}): AttachmentsHub => {
     if (named !== undefined && named !== null) {
       return refuse(409, named.code, named.message, [
         { path: `databases.${bad}`, message: named.message },
+      ]);
+    }
+    const badName = made.env.find((entry) => entry.refusal !== null);
+    if (badName?.refusal !== undefined && badName.refusal !== null) {
+      return refuse(409, badName.refusal.code, badName.refusal.message, [
+        { path: `env.${badName.carries}`, message: badName.refusal.message },
       ]);
     }
     const created = postgresAttachment({
@@ -358,21 +427,9 @@ export const attachmentsHub = (seed: AttachmentsSeed = {}): AttachmentsHub => {
       );
     }
     const dropEntries = new Set(patch.remove ?? []);
-    for (const [index, name] of removing.entries()) {
-      if (name === found.databases[0] || !found.databases.includes(name)) {
-        return refuse(400, 'databaseFixed', `"${name}" cannot be removed`, [
-          { path: `removeDatabases.${index}`, message: `"${name}" cannot be removed` },
-        ]);
-      }
-      const carriers = found.env.filter(
-        (entry) => entry.database === name && !dropEntries.has(entry.id),
-      );
-      if (carriers.length > 0) {
-        const message = `${carriers.map((entry) => entry.envName).join(', ')} still carries "${name}"; point it at another database or remove it first`;
-        return refuse(409, 'databaseCarried', message, [
-          { path: `removeDatabases.${index}`, message },
-        ]);
-      }
+    const removal = removalRefusal(found, patch);
+    if (removal !== null) {
+      return removal;
     }
     for (const [index, add] of (patch.add ?? []).entries()) {
       if (found.env.some((entry) => entry.envName === add.envName)) {

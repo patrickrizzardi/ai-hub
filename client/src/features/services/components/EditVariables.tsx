@@ -60,7 +60,11 @@ const AddForm = ({
   const [database, setDatabase] = useState<string | null>(null);
   const chosen = databases.includes(database ?? '') ? database : (databases[0] ?? null);
   return (
-    <div className="grid gap-2.5 rounded-control bg-surface p-3 ring-1 ring-line ring-inset">
+    <div
+      role="group"
+      aria-label="New variable"
+      className="grid gap-2.5 rounded-control bg-surface p-3 ring-1 ring-line ring-inset"
+    >
       <div className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] gap-2.5 max-sm:grid-cols-1">
         <label className="grid gap-[7px] text-label font-medium text-dim">
           Variable

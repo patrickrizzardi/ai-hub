@@ -12,6 +12,7 @@ import type {
 import { ServiceSettingsPatchSchema } from '@shared/validation/Services';
 
 import { TooltipProvider } from '@/components/ui/Tooltip';
+import { DebounceDelay } from '@/lib/useDebounced';
 
 import type { SocketLike, Transport } from '../library/api/http';
 import { TransportProvider } from '../library/api/http';
@@ -112,14 +113,29 @@ export interface ServicesServer {
   readonly requests: Array<Recorded>;
   /** Sends one frame down every open socket, as the hub's push would. */
   readonly push: (frame: unknown) => void;
+  /** Holds the version check for `version` until the returned release is called. */
+  readonly holdCheck: (version: string) => () => void;
 }
+
+/** What the fake registry says of each tag: found, not there, or not reachable just now. */
+const registry: Readonly<Record<string, 'exists' | 'missing' | 'unverified'>> = {
+  '18': 'exists',
+  '17.9.9': 'missing',
+  '19': 'unverified',
+};
 
 /**
  * Postgres with two instances: Storefront's, which two sessions hold, and ai-hub's, which nothing
  * holds. Both projects attach Postgres, so it cannot be switched off.
  */
-export const fakeServicesServer = (): ServicesServer => {
+export const fakeServicesServer = ({
+  attachmentsFail = false,
+}: {
+  /** GET /service-attachments answers 500, as a hub that cannot read them would. */
+  readonly attachmentsFail?: boolean;
+} = {}): ServicesServer => {
   const requests: Array<Recorded> = [];
+  const holds = new Map<string, Promise<void>>();
   const sockets: Array<SocketLike> = [];
   let services: Array<ServiceSettingsView> = [
     setting('postgres', 'Postgres', 'instance-per-project', ['17', '16']),
@@ -208,7 +224,11 @@ export const fakeServicesServer = (): ServicesServer => {
     const action = /^\/service-instances\/(\d+)\/(start|stop|wipe)$/.exec(path);
     if (method === 'GET' && path === '/services') return json(view());
     if (method === 'GET' && path === '/service-instances') return json(instances);
-    if (method === 'GET' && path === '/service-attachments') return json(attachments());
+    if (method === 'GET' && path === '/service-attachments') {
+      return attachmentsFail
+        ? json({ error: 'The hub could not read them.' }, 500)
+        : json(attachments());
+    }
     if (method === 'GET' && path === '/projects') return json([]);
     if (method === 'PATCH' && service?.[1] !== undefined) return patchService(service[1], body);
     if (method === 'POST' && action?.[1] !== undefined && action[2] !== undefined) {
@@ -217,8 +237,25 @@ export const fakeServicesServer = (): ServicesServer => {
     return json({ error: `No fake route for ${method} ${path}` }, 404);
   };
 
+  const check = async (body: unknown): Promise<Response> => {
+    const version =
+      typeof body === 'object' && body !== null && 'version' in body ? String(body.version) : '';
+    await holds.get(version);
+    return json({ status: registry[version] ?? 'exists', registry: 'Docker Hub' });
+  };
+
   return {
     requests,
+    holdCheck: (version) => {
+      let release = (): void => undefined;
+      holds.set(
+        version,
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+      );
+      return () => release();
+    },
     push: (frame) => {
       for (const socket of sockets) {
         socket.onmessage?.({ data: JSON.stringify(frame) } as MessageEvent);
@@ -244,6 +281,9 @@ export const fakeServicesServer = (): ServicesServer => {
         const method = init?.method ?? 'GET';
         const path = input.replace(/^\/api\/v1/, '');
         requests.push({ method, path, body });
+        if (method === 'POST' && /^\/services\/[a-z-]+\/check-version$/.test(path)) {
+          return check(body);
+        }
         return answer(method, path, body);
       },
     },
@@ -268,7 +308,10 @@ export const ServicesHarness = ({ transport }: { readonly transport: Transport }
       <TooltipProvider>
         <TransportProvider transport={transport}>
           <ShellSocket />
-          <ServicesPage />
+          {/* the version lookup goes as soon as the field changes, so a test waits on the answer */}
+          <DebounceDelay.Provider value={0}>
+            <ServicesPage />
+          </DebounceDelay.Provider>
         </TransportProvider>
       </TooltipProvider>
     </QueryClientProvider>
