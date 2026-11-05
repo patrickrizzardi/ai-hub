@@ -31,7 +31,11 @@ export const RefusalNotice = ({ refusal }: { readonly refusal: ServicesRefusal }
       </span>
     )}
     {refusal.reasons.length === 0 ? null : (
-      <CodeBlock code={refusal.reasons.join('\n')} caption="Last lines from the container" />
+      <CodeBlock
+        code={refusal.reasons.join('\n')}
+        caption="Last lines from the container"
+        copyIcon
+      />
     )}
   </div>
 );

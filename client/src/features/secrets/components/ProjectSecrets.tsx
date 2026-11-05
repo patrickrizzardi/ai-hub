@@ -260,6 +260,7 @@ const ProjectGroup = ({
         label={project.name}
         open={open}
         onOpenChange={setOpen}
+        chevronFirst
         countTone="dim"
         count={[
           plural(rows.length, 'variable'),

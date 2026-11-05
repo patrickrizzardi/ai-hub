@@ -252,6 +252,7 @@ const InstanceRow = ({
             code={instance.failure ?? ''}
             caption="Last lines from the container"
             copyLabel={`Copy ${name}’s last lines`}
+            copyIcon
           />
           <span className="text-small leading-[1.4] text-dim">
             {projects}&apos;s sessions wait for it: no agent turn runs without its database. Start
