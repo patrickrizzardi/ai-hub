@@ -18,6 +18,7 @@ import type { SecretView } from '@shared/validation/Secret';
 
 import { useProjects } from '../library/api/queries';
 import { AttachDialog } from '../services/components/AttachDialog';
+import { EditAttachment } from '../services/components/EditAttachment';
 import { ProjectServices } from '../services/components/ProjectServices';
 import type { Project } from '../library/api/types';
 import { useAccounts, useAssignProjectAccount, useSecrets } from '../secrets/api/queries';
@@ -237,6 +238,7 @@ export const ProjectCredentials = ({ project }: { readonly project: Project }): 
   const projects = useProjects();
   const [dialog, setDialog] = useState<OpenDialog>(null);
   const [attaching, setAttaching] = useState(false);
+  const [editing, setEditing] = useState<number | null>(null);
   // a failed re-read of what is on screen leaves the page, and any dialog open on it, as it is
   if (
     (secrets.isError && secrets.data === undefined) ||
@@ -283,6 +285,7 @@ export const ProjectCredentials = ({ project }: { readonly project: Project }): 
             projectId={project.id}
             projectName={project.name}
             onAttach={() => setAttaching(true)}
+            onEdit={(attachment) => setEditing(attachment.id)}
           />
           <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-2">
             <h3 className="m-0 text-ui leading-[1.3] font-medium text-fg">Project secrets</h3>
@@ -333,6 +336,9 @@ export const ProjectCredentials = ({ project }: { readonly project: Project }): 
         // this section opens no account dialog, the one place sessions are read
         sessions="loading"
       />
+      {editing === null ? null : (
+        <EditAttachment attachmentId={editing} onClose={() => setEditing(null)} />
+      )}
       {attaching ? (
         <AttachDialog
           projectId={project.id}

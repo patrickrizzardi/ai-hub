@@ -13,6 +13,8 @@ import { describeFailure } from '@/lib/failure';
 
 import { useAllAttachments, useInstanceAction } from '../api/queries';
 import { instanceSummary } from '../logic/instances';
+import { AttachmentFailure } from './AttachmentFailure';
+import { InstanceBadge } from './InstanceBadge';
 
 /*
  * The Services group of a project's Credentials tab (docs/mockups/services/ProjectCredentials and
@@ -118,18 +120,7 @@ const AttachmentRow = ({
           </Badge>
         </span>
         <span className="flex flex-wrap items-center gap-x-2 gap-y-1 sm:grid sm:justify-items-start">
-          <Badge tone={badge.tone} size="sm" role="status">
-            {badge.dot ? (
-              <span aria-hidden="true" className="size-1.5 rounded-round bg-ok" />
-            ) : null}
-            {badge.spinner ? (
-              <span
-                aria-hidden="true"
-                className="size-2.5 animate-spinner rounded-round border-[1.5px] border-transparent border-t-current"
-              />
-            ) : null}
-            {badge.label}
-          </Badge>
+          <InstanceBadge badge={badge} />
           <span
             className={cx(
               'flex items-center gap-[5px] text-small leading-[1.35]',
@@ -170,15 +161,7 @@ const AttachmentRow = ({
           )}
         </span>
       </div>
-      {attachment.failure === null ? null : (
-        <p role="alert" className="m-0 text-small leading-[1.45] text-crit">
-          <b className="font-medium">
-            Its user or databases could not be made on {attachment.label} {attachment.version}:
-          </b>{' '}
-          {attachment.failure} {projectName} sessions fail to start until it is fixed: remove the
-          attachment and attach again.
-        </p>
-      )}
+      <AttachmentFailure attachment={attachment} />
       {action.error === null ? null : (
         <p role="alert" className="m-0 text-small leading-[1.45] text-crit">
           {describeFailure(action.error).message}

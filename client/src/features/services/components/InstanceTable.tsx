@@ -1,4 +1,4 @@
-import type { ReactElement, ReactNode } from 'react';
+import type { ReactElement } from 'react';
 
 import type { AttachmentView } from '@shared/validation/ServiceAttachment';
 import type { ServiceInstanceView, ServiceIsolation } from '@shared/validation/Services';
@@ -7,12 +7,12 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { CodeBlock } from '@/components/ui/CodeBlock';
 import { Icon } from '@/components/ui/Icon';
-import { Tooltip } from '@/components/ui/Tooltip';
 import { useNow } from '@/lib/clock';
 import { cx } from '@/lib/cx';
 
 import type { InstanceSummary } from '../logic/instances';
 import { instanceSummary, memoryLabel } from '../logic/instances';
+import { BlockedButton } from './BlockedButton';
 
 /** Project, version, state, port, memory, actions; a phone stacks them. */
 const columns =
@@ -29,42 +29,6 @@ export interface InstanceUse {
   /** Each project's attachment on it, for the wipe's list of what goes. */
   readonly attachments: ReadonlyArray<AttachmentView>;
 }
-
-/**
- * A button that cannot be pressed for a reason the owner can act on: a disabled button takes no
- * focus or pointer, so a wrapper carries the tooltip and the name and state a focus stop needs.
- */
-const BlockedButton = ({
-  name,
-  reason,
-  children,
-}: {
-  readonly name: string;
-  readonly reason: string;
-  readonly children: ReactNode;
-}): ReactElement => (
-  <Tooltip content={reason}>
-    <span
-      role="button"
-      tabIndex={0}
-      aria-disabled="true"
-      aria-label={`${name}, unavailable`}
-      aria-description={reason}
-      className="inline-flex rounded-control max-sm:flex-1"
-    >
-      <Button
-        variant="danger"
-        size="sm"
-        disabled
-        aria-hidden="true"
-        tabIndex={-1}
-        className={phoneButton}
-      >
-        {children}
-      </Button>
-    </span>
-  </Tooltip>
-);
 
 const StateCell = ({ summary }: { readonly summary: InstanceSummary }): ReactElement => {
   const { badge } = summary;
@@ -194,7 +158,11 @@ const InstanceRow = ({
             Wipe data
           </Button>
         ) : (
-          <BlockedButton name={`Wipe data ${name}`} reason={summary.wipeBlocked}>
+          <BlockedButton
+            name={`Wipe data ${name}`}
+            reason={summary.wipeBlocked}
+            className={phoneButton}
+          >
             Wipe data
           </BlockedButton>
         )}
