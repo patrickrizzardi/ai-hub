@@ -57,7 +57,8 @@ definition names the registry (Docker Hub for Postgres and MySQL; GitHub's regis
 whose `docker.dragonflydb.io` redirects there), and the lookup is the registry API's anonymous pull
 flow, a token from the realm the registry names, then the tag's manifest. A tag the registry does
 not have is refused with the code `versionNotFound`; one it could not be asked about (no answer in
-5 seconds, a 429 or a 5xx) is saved and answered as unverified, and is pulled at its first use. The
+5 seconds, a 429 or a 5xx) is saved and answered as unverified, and is pulled at its first use.
+The answer names, for each version added, the registry it was looked up on. The
 hosts are the definition's, a realm on any host the registry does not list is refused, no redirect
 is followed, and an answer is kept 10 minutes (exists) or 1 minute (not found). The same page holds the idle timeout
 (30 minutes by default) and shows every instance with its state, version, port and memory. A

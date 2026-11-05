@@ -116,7 +116,8 @@ export type ServiceSettingsView = v.InferOutput<typeof ServiceSettingsViewSchema
  */
 export const ServiceSettingsUpdateSchema = v.object({
   ...ServiceSettingsViewSchema.entries,
-  checked: v.array(v.object({ version: v.string(), verified: v.boolean() })),
+  // registry: where it was looked up, as the owner reads it ("Docker Hub")
+  checked: v.array(v.object({ version: v.string(), verified: v.boolean(), registry: v.string() })),
 });
 
 export type ServiceSettingsUpdate = v.InferOutput<typeof ServiceSettingsUpdateSchema>;

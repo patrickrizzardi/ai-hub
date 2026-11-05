@@ -218,7 +218,11 @@ const checkAdded = async (
       })),
     });
   }
-  return looked.map(({ version, state }) => ({ version, verified: state === 'exists' }));
+  return looked.map(({ version, state }) => ({
+    version,
+    verified: state === 'exists',
+    registry: where,
+  }));
 };
 
 // A registry holding the one definition, for reading its stored settings.
