@@ -1,4 +1,5 @@
 import type { ReactElement } from 'react';
+import { useRef } from 'react';
 import { Link } from 'react-router';
 
 import type { AttachmentView } from '@shared/validation/ServiceAttachment';
@@ -10,6 +11,7 @@ import { Spinner } from '@/components/ui/Spinner';
 import { useNow } from '@/lib/clock';
 import { cx } from '@/lib/cx';
 import { describeFailure } from '@/lib/failure';
+import { useFocusFallback } from '@/lib/focus';
 
 import { useAllAttachments, useInstanceAction } from '../api/queries';
 import { instanceSummary } from '../logic/instances';
@@ -88,14 +90,19 @@ const AttachmentRow = ({
   const { shown, more } = variablesLine(attachment);
   const name = `${attachment.label} ${attachment.version}`;
   const startable = summary.action === 'start' && summary.actionEnabled;
+  const edit = useRef<HTMLButtonElement>(null);
+  // Start goes once the instance is starting: focus moves to Edit beside it, not the page
+  useFocusFallback(startable, () => edit.current);
+  const failed = attachment.instance.state === 'failed';
   return (
     <li
       aria-label={name}
       className="grid gap-x-3 gap-y-2 border-b border-line px-3.5 py-3 last:border-b-0 max-sm:px-3.5 max-sm:py-3.5"
     >
+      {/* a phone stacks the name, the databases, the state, then the variable names */}
       <div className={cx('grid gap-y-2', columns)}>
-        <span className="grid min-w-0 gap-1">
-          <span className="flex items-center justify-between gap-2">
+        <span className="grid min-w-0 gap-1 max-sm:contents">
+          <span className="flex items-center justify-between gap-2 max-sm:order-1">
             <b className="text-row leading-[1.3] font-medium">
               {attachment.label}{' '}
               <span className="font-mono font-normal text-acc">{attachment.version}</span>
@@ -113,7 +120,9 @@ const AttachmentRow = ({
             {more > 0 ? <span className="font-sans"> and {more} more</span> : null}
           </span>
         </span>
-        <DatabasesCell attachment={attachment} projectName={projectName} />
+        <span className="min-w-0 max-sm:order-2">
+          <DatabasesCell attachment={attachment} projectName={projectName} />
+        </span>
         <span className="max-sm:hidden">
           <Badge
             tone={attachment.scope === 'session' ? 'strong' : 'outline'}
@@ -123,7 +132,7 @@ const AttachmentRow = ({
             {attachment.scope === 'session' ? 'Per session' : 'For the project'}
           </Badge>
         </span>
-        <span className="flex flex-wrap items-center gap-x-2 gap-y-1 sm:grid sm:justify-items-start">
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-1 max-sm:order-3 sm:grid sm:justify-items-start">
           <InstanceBadge badge={badge} />
           <span
             className={cx(
@@ -132,9 +141,20 @@ const AttachmentRow = ({
             )}
           >
             {summary.line}
+            {failed ? (
+              <>
+                {' · '}
+                <Link
+                  to={`/settings/services#service-instance-${attachment.instance.id}`}
+                  className={settingsLink}
+                >
+                  See why
+                </Link>
+              </>
+            ) : null}
           </span>
         </span>
-        <span className="flex items-center justify-end gap-1.5 max-sm:mt-1 max-sm:grid max-sm:grid-cols-2">
+        <span className="flex items-center justify-end gap-1.5 max-sm:order-5 max-sm:mt-1 max-sm:grid max-sm:grid-cols-2">
           {startable ? (
             <Button
               variant="secondary"
@@ -154,6 +174,7 @@ const AttachmentRow = ({
           ) : null}
           {onEdit === undefined ? null : (
             <Button
+              ref={edit}
               variant="ghost"
               size="sm"
               aria-label={`Edit ${name}`}
@@ -199,15 +220,18 @@ export const ProjectServices = ({
           Databases and caches the hub runs for {projectName}
         </span>
         <span className="flex-1" />
-        <Button
-          variant="secondary"
-          size="sm"
-          className="max-sm:min-h-11 max-sm:basis-full max-sm:justify-start max-sm:text-ui"
-          onClick={onAttach}
-        >
-          <Icon name="plus" size={13} />
-          Attach
-        </Button>
+        {/* a phone puts it on a line of its own, at the left, at its own width */}
+        <span className="max-sm:basis-full">
+          <Button
+            variant="secondary"
+            size="sm"
+            className="max-sm:min-h-11 max-sm:text-ui"
+            onClick={onAttach}
+          >
+            <Icon name="plus" size={13} />
+            Attach
+          </Button>
+        </span>
       </div>
       {attachments.isError && attachments.data === undefined ? (
         <p role="alert" className="m-0 text-ui text-crit">

@@ -286,9 +286,10 @@ test('remove is blocked with the sessions named, confirms with the databases, an
   expect(remove.getAttribute('aria-description')).toBe(
     '2 Storefront sessions are using it: Storefront lead and Checkout fixer. Remove it when they end.',
   );
+  // the reason is on screen too, not only in the blocked button's description (a phone has no hover)
   expect(
     within(blocked).getByText(
-      'Remove is blocked while a session is using it: 2 Storefront sessions are running now.',
+      'Remove is blocked. 2 Storefront sessions are using it: Storefront lead and Checkout fixer. Remove it when they end.',
     ),
   ).toBeDefined();
   await user.click(remove);
@@ -299,7 +300,9 @@ test('remove is blocked with the sessions named, confirms with the databases, an
   expect(
     within(failed).getByText(/Its user or databases could not be made on Postgres 16:/)
       .parentElement?.textContent,
-  ).toContain('remove the attachment and attach again');
+  ).toContain(
+    'The next Storefront session start tries to make it again, and sessions fail to start until that works. Removing the attachment drops its databases and their data',
+  );
   await user.click(within(failed).getByRole('button', { name: 'Remove' }));
   expect(within(failed).getByText(/It drops the databases/).textContent).toContain(
     'legacy, legacy_test',
