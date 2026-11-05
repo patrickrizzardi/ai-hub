@@ -1,6 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query';
 
-import type { AttachmentView } from '@shared/validation/ServiceAttachment';
+import type { AttachmentView, ServiceVariableView } from '@shared/validation/ServiceAttachment';
 import type {
   ServiceInstanceView,
   ServiceSettingsView,
@@ -8,6 +8,7 @@ import type {
 } from '@shared/validation/Services';
 
 import { isSameOrLater, removeRow, upsertLatestRow } from '../../library/api/cache';
+import { dropVariables, mergeVariables } from '../logic/variables';
 
 /** Every key the services screens cache under; one place, so a swap and a fetch never disagree. */
 export const serviceKeys = {
@@ -18,6 +19,8 @@ export const serviceKeys = {
   instances: ['services', 'instances'] as const,
   /** Every attachment of every project the user owns (GET /service-attachments). */
   attachments: ['services', 'attachments'] as const,
+  /** Every variable the user's projects take from a service (GET /secrets/service-variables). */
+  variables: ['services', 'variables'] as const,
 };
 
 /** The hub-wide settings the hub answered or pushed, kept only when newer than the held copy. */
@@ -73,16 +76,33 @@ export const dropInstance = (client: QueryClient, id: number): void => {
   );
 };
 
-/** An attachment made, edited or pushed; its instance comes with it and lands in the list too. */
+/**
+ * An attachment made, edited or pushed; its instance comes with it and lands in the list too, and
+ * its variables replace the ones the Secrets lists held for it. An answer older than the held copy
+ * changes nothing.
+ */
 export const swapAttachment = (client: QueryClient, attachment: AttachmentView): void => {
+  const held = client
+    .getQueryData<Array<AttachmentView>>(serviceKeys.attachments)
+    ?.find((row) => row.id === attachment.id);
+  if (held !== undefined && !isSameOrLater(held, attachment)) {
+    return;
+  }
   client.setQueryData<Array<AttachmentView>>(serviceKeys.attachments, (list) =>
     upsertLatestRow(list, attachment),
+  );
+  client.setQueryData<Array<ServiceVariableView>>(serviceKeys.variables, (list) =>
+    mergeVariables(list, attachment),
   );
   swapInstance(client, attachment.instance);
 };
 
+/** A removed attachment, and the variables that went with it. */
 export const dropAttachment = (client: QueryClient, id: number): void => {
   client.setQueryData<Array<AttachmentView>>(serviceKeys.attachments, (list) =>
     removeRow(list, id),
+  );
+  client.setQueryData<Array<ServiceVariableView>>(serviceKeys.variables, (list) =>
+    dropVariables(list, id),
   );
 };
