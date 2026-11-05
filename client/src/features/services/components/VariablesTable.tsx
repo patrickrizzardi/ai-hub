@@ -95,7 +95,7 @@ const Row = ({ row }: { readonly row: VariableRow }): ReactElement => {
           spellCheck={false}
           autoComplete="off"
           className={cx(
-            'px-[9px] py-1.5 font-mono text-label leading-normal',
+            'px-[9px]! py-1.5! font-mono text-label! leading-normal!',
             row.removed !== undefined && 'text-dim line-through',
           )}
           aria-invalid={row.error === null ? undefined : true}

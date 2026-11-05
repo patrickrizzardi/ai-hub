@@ -12,18 +12,24 @@ export const BlockedButton = ({
   name,
   reason,
   size = 'sm',
+  align = 'end',
   className,
   children,
 }: {
   readonly name: string;
   readonly reason: string;
   readonly size?: ButtonSize;
+  /**
+   * Which edge of the button the tip lines up with: `end` (a row's actions at the right, so the tip
+   * opens leftward under the row) or `start` (a button at a dialog's left).
+   */
+  readonly align?: 'start' | 'end';
   /** Classes of the button inside the wrapper; the wrapper itself shares the row on a phone. */
   readonly className?: string;
   readonly children: ReactNode;
 }): ReactElement => (
-  // below the row and flush with the button's start, so it covers nothing above it (the boards)
-  <Tooltip content={reason} side="bottom" align="start">
+  // below the row, so it covers nothing above it (the boards)
+  <Tooltip content={reason} side="bottom" align={align}>
     <span
       role="button"
       tabIndex={0}

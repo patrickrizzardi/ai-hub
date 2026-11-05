@@ -112,6 +112,7 @@ export const RemoveControl = ({
           name={`Remove ${attachment.label} ${attachment.version}`}
           reason={blockedReason(attachment)}
           size="md"
+          align="start"
         >
           Remove
         </BlockedButton>
