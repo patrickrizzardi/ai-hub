@@ -83,9 +83,9 @@ const AccountChoice = ({
   const segments: Array<Segment<string>> = [
     {
       value: 'default',
+      title: 'Use the default',
       label: (
         <>
-          <span className="text-row leading-[1.3] font-medium">Use the default</span>
           <span className="text-small leading-[1.4] text-dim">
             {fallback === null
               ? 'There is no account yet.'
@@ -104,16 +104,18 @@ const AccountChoice = ({
     },
     ...accounts.map((account) => ({
       value: String(account.id),
+      title: (
+        <>
+          {account.name}
+          {account.token === null ? (
+            <Badge tone="warn" size="sm">
+              No token
+            </Badge>
+          ) : null}
+        </>
+      ),
       label: (
         <>
-          <span className="flex flex-wrap items-center gap-1.5 text-row leading-[1.3] font-medium">
-            {account.name}
-            {account.token === null ? (
-              <Badge tone="warn" size="sm">
-                No token
-              </Badge>
-            ) : null}
-          </span>
           <span className="text-small leading-[1.4] text-dim">
             {accountNote(account, project, projects, now)}
           </span>

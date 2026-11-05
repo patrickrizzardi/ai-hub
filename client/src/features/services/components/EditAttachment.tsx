@@ -5,7 +5,6 @@ import type { AttachmentView } from '@shared/validation/ServiceAttachment';
 
 import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
-import { Field } from '@/components/ui/Field';
 import { useNow } from '@/lib/clock';
 
 import { Hint, joinNotices } from '../../secrets/components/dialogParts';
@@ -23,7 +22,7 @@ import { EditDatabases } from './EditDatabases';
 import { EditVariables } from './EditVariables';
 import { InstanceBadge } from './InstanceBadge';
 import { RefusalNotice } from './RefusalNotice';
-import { scopeSegments } from './scopeCards';
+import { fixedOnceAttached, ScopeFact } from './scopeCards';
 
 /*
  * "Postgres 16 in Storefront" (docs/mockups/services/EditAttachment): what an attachment is, and
@@ -66,37 +65,6 @@ const Facts = ({ attachment }: { readonly attachment: AttachmentView }): ReactEl
     </dl>
   );
 };
-
-/** The two scopes as the attach dialog draws them, with the attachment's own marked and neither pressable. */
-const ScopeTiles = ({ attachment }: { readonly attachment: AttachmentView }): ReactElement => (
-  <Field label="Scope">
-    {() => (
-      <div
-        role="radiogroup"
-        aria-label="Scope"
-        aria-disabled="true"
-        className="grid grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-2"
-      >
-        {scopeSegments(attachment.projectName).map((segment) => {
-          const on = segment.value === attachment.scope;
-          return (
-            <div
-              key={segment.value}
-              role="radio"
-              aria-checked={on}
-              aria-disabled="true"
-              className={`grid content-start justify-items-start gap-1 rounded-control p-2.5 text-left ring-1 ring-inset ${
-                on ? 'bg-acc-soft ring-acc' : 'bg-surface ring-line'
-              }`}
-            >
-              {segment.label}
-            </div>
-          );
-        })}
-      </div>
-    )}
-  </Field>
-);
 
 const blockedReason = (attachment: AttachmentView): string => {
   const names = attachment.sessionsUsing.map(({ name }) => name);
@@ -266,13 +234,14 @@ const EditBody = ({ attachment, draft, onChange, placed }: BodyProps): ReactElem
   <>
     <AttachmentFailure attachment={attachment} boxed />
     <Facts attachment={attachment} />
-    <Hint>
-      The service, version and scope are fixed. To change one, attach again, then remove this one.
-    </Hint>
+    <Hint>{fixedOnceAttached}</Hint>
     {attachment.databases.length === 0 ? null : (
       <EditDatabases attachment={attachment} draft={draft} placed={placed} onChange={onChange} />
     )}
-    <ScopeTiles attachment={attachment} />
+    {/* a service with no databases (Dragonfly) has no scope to show */}
+    {attachment.databases.length === 0 ? null : (
+      <ScopeFact projectName={attachment.projectName} scope={attachment.scope} />
+    )}
     <EditVariables attachment={attachment} draft={draft} placed={placed} onChange={onChange} />
   </>
 );
