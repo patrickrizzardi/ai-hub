@@ -33,12 +33,34 @@ const subject = (event: SecretEventView): ReadonlyArray<Part> => {
   return [plain('the token for '), name(event.name)];
 };
 
+// a service secret's name as the hub writes it (attachmentRows.ts): `<service> <version> password
+// (attachment <id>)`; the row id means nothing to the owner
+const SERVICE_SECRET = /^(.+) password \(attachment \d+\)$/;
+
+/** A service password's line: the hub made it with an attachment, and took it away with one. */
+const serviceSentence = (event: SecretEventView, where: Part): ReadonlyArray<Part> => {
+  const service = SERVICE_SECRET.exec(event.name)?.[1] ?? event.name;
+  const verbs: Partial<Record<SecretEventView['action'], string>> = {
+    created: 'made',
+    replaced: 'replaced',
+    deleted: 'removed',
+  };
+  return [
+    plain(`The hub ${verbs[event.action] ?? 'changed'} the password for `),
+    name(service),
+    ...(event.projectId === null ? [] : [plain(' in '), where]),
+  ];
+};
+
 const sentence = (
   event: SecretEventView,
   count: number,
   project: (id: number | null) => string,
 ): ReadonlyArray<Part> => {
   const where = name(project(event.projectId));
+  if (event.kind === 'service') {
+    return serviceSentence(event, where);
+  }
   const inProject = event.kind === 'project' ? [plain(' in '), where] : [];
   switch (event.action) {
     case 'created':
