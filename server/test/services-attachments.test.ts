@@ -626,6 +626,33 @@ describe('one broken attachment on a shared server', () => {
     ).toBe(code);
   });
 
+  // High tier (data loss). Bug caught: an attach that takes back the project's own orphan and then
+  // fails to write its rows dropping that orphan's databases (the project's data an earlier crash
+  // left) with what it made itself, or the user granted them, so the data is gone or no longer the
+  // project's to take back.
+  test("a failed re-attach keeps the orphan it took back, and drops only what it made", async () => {
+    const w = world();
+    const server = await crashedShop(w);
+    w.servers.afterProvision.run = async () => {
+      await m.store.createSecret(user, {
+        kind: 'project',
+        projectId: shop,
+        envName: 'DB_HOST',
+        name: 'Typed',
+        value: 'typed-value-123',
+      });
+    };
+    const refused = await codeOf(
+      w.attachments.attach(user, shop, { service: 'mysql', databases: ['shop', 'store'] }),
+    );
+    expect([
+      refused,
+      ['shop', 'shop_t1', 'store'].map((name) => server.databases.has(name)),
+      granteesOn(server, 'shop_t1'),
+      server.users.has(`hub_p${shop}`),
+    ]).toEqual(['envNameSecret', [true, true, false], [`hub_p${shop}`], true]);
+  });
+
   // High tier (one project's user reaching another's database). Bug caught: an orphan's grants (its
   // scratch pattern `shop\_%` among them) left on its project's user when the project attaches
   // other names, so once its agent drops the orphan, a database another project attaches under that
