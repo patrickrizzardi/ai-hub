@@ -71,6 +71,8 @@ const AddForm = ({
           <TextInput
             // the form opens from Add a variable, which it replaces: typing starts here
             autoFocus
+            // its name as the label reads, for a removed row's focus to find (namedIn)
+            aria-label="Variable"
             value={envName}
             onChange={(event) => setEnvName(event.target.value)}
             spellCheck={false}

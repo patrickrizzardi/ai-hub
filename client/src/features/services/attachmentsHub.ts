@@ -167,6 +167,8 @@ export interface AttachmentsSeed {
   readonly projects?: Readonly<Record<number, string>>;
   /** Database names another project holds on the shared server: attaching one is refused. */
   readonly taken?: ReadonlyArray<string>;
+  /** Dragonfly is in the catalog too, switched off. */
+  readonly dragonflyOff?: boolean;
   /**
    * A password-looking string the hub puts in fields the contract does not have (`password`,
    * `secret`, `value`, `connectionString`) on every attachment, variable, preview and edit answer,
@@ -181,7 +183,7 @@ export interface AttachmentsHub {
   readonly attachments: () => ReadonlyArray<AttachmentView>;
 }
 
-const servicesView = (): ServicesView => {
+const servicesView = (dragonflyOff: boolean): ServicesView => {
   const setting = (
     service: string,
     label: string,
@@ -198,7 +200,17 @@ const servicesView = (): ServicesView => {
   });
   return {
     idleMinutes: { value: 30, source: 'default', stored: null, fallback: 30 },
-    services: [setting('postgres', 'Postgres', 'instance-per-project', ['17', '16'])],
+    services: [
+      setting('postgres', 'Postgres', 'instance-per-project', ['17', '16']),
+      ...(dragonflyOff
+        ? [
+            {
+              ...setting('dragonfly', 'Dragonfly', 'instance-per-project', ['v1.34']),
+              enabled: { value: false, source: 'stored' as const, stored: false, fallback: false },
+            },
+          ]
+        : []),
+    ],
     updatedAt: stamp,
   };
 };
@@ -516,7 +528,9 @@ export const attachmentsHub = (seed: AttachmentsSeed = {}): AttachmentsHub => {
     attachments: () => held,
     route: (method, url, body) => {
       const path = url.pathname.replace(/^\/api\/v1/, '');
-      if (method === 'GET' && path === '/services') return json(servicesView());
+      if (method === 'GET' && path === '/services') {
+        return json(servicesView(seed.dragonflyOff === true));
+      }
       if (method === 'GET' && path === '/service-attachments') return reply(held);
       if (method === 'GET' && path === '/secrets/service-variables') {
         return reply(

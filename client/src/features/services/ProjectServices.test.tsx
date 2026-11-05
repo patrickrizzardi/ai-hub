@@ -42,21 +42,27 @@ const openEdit = async (
 
 const pressed = (button: HTMLElement): boolean => (button as HTMLButtonElement).disabled;
 
-// Bug: Attach sends a name the preview refused (or none), the refusal shows nowhere near the name or
-// is lost on the next try, a first attach whose start failed points at Settings (where the removed
-// instance is gone) instead of showing its log lines, a refusal on a running instance hides the
+// Bug: Attach sends a name the preview refused (or none), leaves a switched-off service out of the
+// picker with no reason (or lets it be picked), the refusal shows nowhere near the name or is lost
+// on the next try, a first attach whose start failed points at Settings (where the removed instance
+// is gone) instead of showing its log lines or, with none, saying nothing was attached, a refusal on a running instance hides the
 // server's line or points at Settings, the password row shows or asks for a value, the attach
 // re-reads the list instead of swapping the answer in, or the new attachment is missing from the
 // Services group. Tier: Medium (the attach flow, through the real HTTP calls).
 test('attach shows the preview, refuses a taken name at its field, shows a failed start with its lines and a refusal with its detail, then adds the row', async () => {
   const user = userEvent.setup({ delay: null });
-  const server = credentials({ taken: ['taken_shop'] });
+  const server = credentials({ taken: ['taken_shop'], dragonflyOff: true });
   render(<ProjectsHarness transport={server.transport} entry="/projects/7/credentials" />);
 
   expect(await screen.findByText(/No services yet/)).toBeDefined();
   await user.click(screen.getByRole('button', { name: 'Attach' }));
   const dialog = await screen.findByRole('dialog', { name: 'Attach a service to Storefront' });
   const table = await within(dialog).findByRole('table', { name: 'Environment variables' });
+  // a switched-off service is shown, dimmed and not choosable, with why and where to switch it on
+  expect([
+    within(dialog).getByRole('radio', { name: 'Dragonfly' }).hasAttribute('disabled'),
+    within(dialog).getByText(/is turned off in/).textContent,
+  ]).toEqual([true, 'Dragonfly is turned off in Settings › Services.']);
   expect(within(dialog).getByLabelText<HTMLInputElement>('Database 1').value).toBe('storefront');
   expect(within(table).getByLabelText<HTMLInputElement>('URL variable').value).toBe('DATABASE_URL');
   expect(
@@ -87,12 +93,28 @@ test('attach shows the preview, refuses a taken name at its field, shows a faile
     error: 'Postgres 17 did not start.',
     code: 'startFailed',
     reasons: ['FATAL: could not map anonymous shared memory', 'LOG: database system is shut down'],
+    instanceKept: false,
   });
   await user.click(attach);
   const started = await within(dialog).findByRole('alert');
-  expect(started.textContent).toContain('Postgres 17 did not start.');
-  expect(within(started).getByText(/FATAL: could not map anonymous shared memory/)).toBeDefined();
-  expect(within(dialog).queryByRole('link', { name: 'Settings › Services' })).toBeNull();
+  expect([
+    started.textContent.includes('Postgres 17 did not start.'),
+    within(started).queryByText(/FATAL: could not map anonymous shared memory/) === null,
+    started.querySelector('a'),
+  ]).toEqual([true, false, null]);
+  // the same with no lines from the container: still no pointer to the removed instance
+  server.failNext('POST', '/projects/7/service-attachments', 409, {
+    error: 'Postgres 17 did not start before its deadline. Nothing was attached.',
+    code: 'startFailed',
+    reasons: [],
+    instanceKept: false,
+  });
+  await user.click(within(dialog).getByRole('button', { name: /^Attach Postgres/ }));
+  const bare = await within(dialog).findByText(/did not start before its deadline/);
+  expect([bare.textContent, bare.querySelector('a')]).toEqual([
+    'Postgres 17 did not start before its deadline. Nothing was attached.',
+    null,
+  ]);
 
   // a refusal on a running instance: the plain cause first, the server's own line under it, and no
   // pointer to Settings, which has nothing more to show
@@ -104,15 +126,16 @@ test('attach shows the preview, refuses a taken name at its field, shows a faile
   });
   await user.click(within(dialog).getByRole('button', { name: /^Attach Postgres/ }));
   const refusal = await within(dialog).findByText(/Postgres refused the user for Storefront/);
-  expect(refusal.textContent).toBe(
-    'Postgres refused the user for Storefront, so nothing was kept.',
-  );
-  expect(within(dialog).getByText('ERROR: permission denied to create role')).toBeDefined();
-  expect(within(dialog).queryByRole('link', { name: 'Settings › Services' })).toBeNull();
+  expect([
+    refusal.textContent,
+    within(dialog).queryByText('ERROR: permission denied to create role') === null,
+    refusal.closest('[role="alert"]')?.querySelector('a'),
+  ]).toEqual(['Postgres refused the user for Storefront, so nothing was kept.', false, null]);
 
   await user.click(within(dialog).getByRole('button', { name: /^Attach Postgres/ }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(server.sent('POST', '/projects/7/service-attachments')).toEqual([
+    { service: 'postgres', databases: ['shop'], scope: 'project', env: {} },
     { service: 'postgres', databases: ['shop'], scope: 'project', env: {} },
     { service: 'postgres', databases: ['shop'], scope: 'project', env: {} },
     { service: 'postgres', databases: ['shop'], scope: 'project', env: {} },
@@ -124,7 +147,9 @@ test('attach shows the preview, refuses a taken name at its field, shows a faile
 });
 
 // Bug: a second Postgres in a project is refused on all six default names with nothing suggested
-// (both versions default to DB_HOST and the rest), the suggested names are not what is sent, or a
+// (both versions default to DB_HOST and the rest), the dialog fires an alert per name that the
+// suggestion makes false a moment later, the rewrite is not announced, the suggested names are
+// not what is sent, or a
 // preview that fails takes the Databases field and the table with it so the name that caused it
 // cannot be fixed. Tier: Medium (the attach dialog's preview, through the real HTTP calls).
 test('attach suggests names under the service when the defaults are taken, and keeps its fields when the preview fails', async () => {
@@ -141,6 +166,14 @@ test('attach suggests names under the service when the defaults are taken, and k
     ],
   });
   render(<ProjectsHarness transport={server.transport} entry="/projects/7/credentials" />);
+  // every alert the dialog raises on its way to the suggestion
+  const alerts: Array<string> = [];
+  const watch = new MutationObserver(() => {
+    for (const alert of document.querySelectorAll('[role="alert"]')) {
+      alerts.push(alert.textContent);
+    }
+  });
+  watch.observe(document.body, { childList: true, subtree: true, characterData: true });
   await user.click(await screen.findByRole('button', { name: 'Attach' }));
   const dialog = await screen.findByRole('dialog', { name: 'Attach a service to Storefront' });
   await waitFor(() =>
@@ -148,12 +181,17 @@ test('attach suggests names under the service when the defaults are taken, and k
       'POSTGRES_HOST',
     ),
   );
+  watch.disconnect();
+  expect(alerts).toEqual([]);
   expect(within(dialog).getByLabelText<HTMLInputElement>('URL variable').value).toBe(
     'POSTGRES_DATABASE_URL',
   );
-  expect(within(dialog).getByText(/so these start with/).textContent).toBe(
+  // said once, in a polite region that was there before the line arrived
+  const rewritten = within(dialog).getByText(/so these start with/);
+  expect([rewritten.textContent, rewritten.closest('[role="status"]') === null]).toEqual([
     'The default names are already used in Storefront, so these start with POSTGRES_. They are yours to change.',
-  );
+    false,
+  ]);
 
   server.failNext('POST', '/projects/7/service-attachments/preview', 400, {
     error: 'Invalid input',
@@ -237,7 +275,9 @@ test('edit keeps the first database, and blocks dropping one a variable carries 
   expect(pressed(save)).toBe(false);
 });
 
-// Bug: the edit sends something other than what the owner changed, drops a database with no confirm
+// Bug: the edit sends something other than what the owner changed, sends it twice when the drop is
+// pressed again while it is on its way, leaves focus on the page when a refusal puts Save back,
+// drops a database with no confirm
 // that names it, loses the draft when the hub refuses, hides the databases the hub dropped, or
 // leaves the Credentials list showing a variable or database the edit removed. Tier: Medium (the
 // edit flow, through the real HTTP calls).
@@ -277,34 +317,42 @@ test('edit confirms a drop, keeps the draft when the hub refuses, and shows what
   const cancel = within(dialog).getByRole('button', { name: 'Cancel' });
   expect(document.activeElement).toBe(cancel);
   const warning = document.getElementById(cancel.getAttribute('aria-describedby') ?? '');
-  expect(warning?.textContent).toContain('Saving drops storefront_test on Postgres 17.');
+  // the warning names the variable that goes with the database
+  expect(warning?.textContent).toContain(
+    'Saving drops storefront_test on Postgres 17. Each goes with the scratch databases its tests make (storefront_test_*), and TEST_DATABASE_URL with them,',
+  );
   await user.click(within(dialog).getByRole('button', { name: 'Drop storefront_test and save' }));
   expect(await within(dialog).findByText(carried)).toBeDefined();
-  expect(server.attachments()[0]?.databases).toEqual(['storefront', 'storefront_test']);
+  // nothing was dropped, and the drop button that held focus is gone: focus is on Save, in its place
+  expect([server.attachments()[0]?.databases, document.activeElement]).toEqual([
+    ['storefront', 'storefront_test'],
+    within(dialog).getByRole('button', { name: 'Save' }),
+  ]);
 
-  // the refusal changed nothing the owner entered: the same edit goes again, and the hub takes it
+  // the refusal changed nothing the owner entered: the same edit goes again, and the hub takes it;
+  // a second press while it is on its way sends nothing more
   await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+  const held = server.holdNext('PATCH', '/service-attachments/11');
   await user.click(within(dialog).getByRole('button', { name: 'Drop storefront_test and save' }));
+  await held.answered;
+  await user.click(within(dialog).getByRole('button', { name: 'Saving…' }));
+  held.release();
   expect(
     await within(dialog).findByText(
       /Dropped storefront_test and storefront_test_ci on Postgres 17/,
     ),
   ).toBeDefined();
-  const sent = server.sent('PATCH', '/service-attachments/11');
-  expect(sent).toHaveLength(2);
-  expect(sent[1]).toEqual(sent[0]);
-  expect(sent[1]).toEqual({
+  const patch = {
     rename: [{ id: 1100, envName: 'DB_HOSTNAME' }],
     remove: [1110],
     addDatabases: ['storefront_e2e'],
     removeDatabases: ['storefront_test'],
-  });
-  expect(within(dialog).getByLabelText<HTMLInputElement>('Database 2').value).toBe(
-    'storefront_e2e',
-  );
-  expect(within(dialog).getByLabelText<HTMLInputElement>('Host variable').value).toBe(
-    'DB_HOSTNAME',
-  );
+  };
+  expect(server.sent('PATCH', '/service-attachments/11')).toEqual([patch, patch]);
+  expect([
+    within(dialog).getByLabelText<HTMLInputElement>('Database 2').value,
+    within(dialog).getByLabelText<HTMLInputElement>('Host variable').value,
+  ]).toEqual(['storefront_e2e', 'DB_HOSTNAME']);
 
   await user.click(within(dialog).getByRole('button', { name: 'Done' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -338,6 +386,19 @@ test('the edit dialog moves focus to what each add, remove or close leaves in it
   await user.click(within(form).getByRole('button', { name: 'Cancel' }));
   expect(document.activeElement).toBe(
     within(dialog).getByRole('button', { name: 'Add a variable' }),
+  );
+
+  // a new variable removed while the form is open again: focus goes to the form's field
+  await user.click(within(dialog).getByRole('button', { name: 'Add a variable' }));
+  await user.keyboard('EXTRA_HOST');
+  await user.click(within(dialog).getByRole('button', { name: 'Add variable' }));
+  await user.click(within(dialog).getByRole('button', { name: 'Add a variable' }));
+  await user.click(within(dialog).getByRole('button', { name: 'Remove new variable EXTRA_HOST' }));
+  expect(focused()).toBe('Variable');
+  await user.click(
+    within(within(dialog).getByRole('group', { name: 'New variable' })).getByRole('button', {
+      name: 'Cancel',
+    }),
   );
 
   await user.click(
