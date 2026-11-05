@@ -38,10 +38,8 @@ export const nextSteps: Record<ServicesErrorCode, NextStep> = {
   },
   databaseNameInvalid: none,
   databaseNameCollides: none,
-  databaseNameLeftover: {
-    next: 'Pick another name; the leftover database stays until its owner drops it.',
-    link: null,
-  },
+  // the hub's message says to pick another name and how the leftover can go
+  databaseNameLeftover: none,
   envNameInvalid: none,
   envNameReserved: none,
   envNameSecret: none,
@@ -104,8 +102,10 @@ export const readRefusal = (error: unknown): ServicesRefusal | null => {
   const parsed = v.safeParse(ErrorResponseSchema, body);
   const code = parsed.success ? (parsed.output.code ?? null) : null;
   const reasons = parsed.success ? (parsed.output.reasons ?? []) : [];
-  // the lines are shown here, so the pointer to where Settings shows them goes
-  const step = code === null || reasons.length > 0 ? none : nextSteps[code];
+  // the lines are shown here, so the pointer to where Settings shows them goes; a first attach
+  // that removed its instance has no row there to point at (the message says nothing was attached)
+  const gone = parsed.success && parsed.output.instanceKept === false;
+  const step = code === null || reasons.length > 0 || gone ? none : nextSteps[code];
   return {
     code,
     message: parsed.success ? parsed.output.error : describeFailure(error).message,

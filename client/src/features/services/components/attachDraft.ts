@@ -58,8 +58,44 @@ export interface AttachDraft {
   /** The preview's own failure, with the field it names when it names one. */
   readonly previewError: ApiError | null;
   readonly suggested: Suggested | null;
+  /**
+   * The preview refuses the names only because the project has them, and the dialog is about to
+   * fill names under a prefix: those refusals are about to be gone, so they are not shown.
+   */
+  readonly suggesting: boolean;
   readonly update: (change: Partial<Draft>) => void;
 }
+
+interface NextSuggestion {
+  readonly level: number;
+  readonly prefix: string;
+  readonly defaults: EnvNames;
+}
+
+/**
+ * The names the dialog will fill next, or null: the preview says only that the names are taken, the
+ * names are still the hub's or the dialog's own (one the owner typed is theirs), and a prefix is left
+ * to try. A suggestion for another service starts over.
+ */
+const nextSuggestion = (
+  current: Draft | null,
+  preview: AttachPreview | undefined,
+  settled: boolean,
+  suggested: Suggested | null,
+): NextSuggestion | null => {
+  if (current === null || preview === undefined || !settled || !namesTaken(preview)) {
+    return null;
+  }
+  const held = suggested?.service === current.service ? suggested : null;
+  const untouched =
+    held === null ? Object.keys(current.env).length === 0 : sameNames(current.env, held.env);
+  const level = (held?.level ?? 0) + 1;
+  const prefix = prefixesFor(preview.service, preview.version)[level - 1];
+  if (!untouched || prefix === undefined || preview.service !== current.service) {
+    return null;
+  }
+  return { level, prefix, defaults: held?.defaults ?? namesOf(preview) };
+};
 
 /** Fills names under the next prefix while the preview says only that the names are taken. */
 const useSuggestion = (
@@ -67,33 +103,23 @@ const useSuggestion = (
   preview: AttachPreview | undefined,
   settled: boolean,
   setDraft: (draft: Draft) => void,
-): Suggested | null => {
+): { readonly suggested: Suggested | null; readonly suggesting: boolean } => {
   const [suggested, setSuggested] = useState<Suggested | null>(null);
+  const next = nextSuggestion(current, preview, settled, suggested);
   useEffect(() => {
-    if (current === null || preview === undefined || !settled || !namesTaken(preview)) {
+    if (next === null || current === null) {
       return;
     }
-    // a suggestion for another service starts over; only names the dialog chose move on, since a
-    // name the owner typed is theirs
-    const held = suggested?.service === current.service ? suggested : null;
-    const untouched =
-      held === null ? Object.keys(current.env).length === 0 : sameNames(current.env, held.env);
-    const level = (held?.level ?? 0) + 1;
-    const prefix = prefixesFor(preview.service, preview.version)[level - 1];
-    if (!untouched || prefix === undefined || preview.service !== current.service) {
-      return;
-    }
-    const defaults = held?.defaults ?? namesOf(preview);
-    const env = namesUnder(defaults, prefix);
-    setSuggested({ service: current.service, prefix, level, defaults, env });
+    const env = namesUnder(next.defaults, next.prefix);
+    setSuggested({ service: current.service, ...next, env });
     setDraft({ ...current, env });
-  }, [current, preview, settled, suggested, setDraft]);
+  }, [next, current, setDraft]);
   const stillOurs =
     suggested !== null &&
     current !== null &&
     suggested.service === current.service &&
     sameNames(current.env, suggested.env);
-  return stillOurs ? suggested : null;
+  return { suggested: stillOurs ? suggested : null, suggesting: next !== null };
 };
 
 export const useAttachDraft = (
@@ -110,13 +136,19 @@ export const useAttachDraft = (
   }
   const kept = last.current?.service === current?.service ? last.current : undefined;
   const shown = preview.data ?? kept;
-  const suggested = useSuggestion(current, preview.data, !preview.isFetching, setDraft);
+  const { suggested, suggesting } = useSuggestion(
+    current,
+    preview.data,
+    !preview.isFetching,
+    setDraft,
+  );
   return {
     current,
     shown,
     checking: preview.isFetching,
     previewError: preview.isError ? preview.error : null,
     suggested,
+    suggesting,
     update: (change) => {
       if (current !== null) {
         onChange();

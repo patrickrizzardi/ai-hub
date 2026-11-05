@@ -3,7 +3,7 @@ import { useId, useRef } from 'react';
 import { Link } from 'react-router';
 
 import type { AttachPreview } from '@shared/validation/ServiceAttachment';
-import type { ServiceSettingsView } from '@shared/validation/Services';
+import type { ServiceInstanceView, ServiceSettingsView } from '@shared/validation/Services';
 
 import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
@@ -135,9 +135,10 @@ const DatabasesField = ({
             </button>
           ) : null}
           <Hint>
-            Letters, digits and underscores; the first is the one the variables carry. The user can
-            also make scratch databases named <code className="font-mono">{scratchOf}_*</code>, for
-            test suites that make one per file.
+            Lowercase letters, digits and underscores, starting with a letter; the first is the one
+            the variables carry. The user can also make scratch databases named{' '}
+            <code className="font-mono">{scratchOf === '' ? '<first database>' : scratchOf}_*</code>
+            , for test suites that make one per file.
           </Hint>
           {skipped === null ? null : <Hint>{skipped}</Hint>}
         </>
@@ -146,10 +147,33 @@ const DatabasesField = ({
   );
 };
 
+/** Every catalog service, the ones switched off shown but not choosable. */
 const serviceSegments = (
   services: ReadonlyArray<ServiceSettingsView>,
-): Array<{ value: string; label: string }> =>
-  services.map((service) => ({ value: service.service, label: service.label }));
+): Array<{ value: string; label: string; disabled: boolean }> =>
+  services.map((service) => ({
+    value: service.service,
+    label: service.label,
+    disabled: !service.enabled.value,
+  }));
+
+/** Why a service is dimmed in the picker, and where to switch it on. */
+const SwitchedOff = ({
+  services,
+}: {
+  readonly services: ReadonlyArray<ServiceSettingsView>;
+}): ReactElement | null => {
+  const off = services.filter((service) => !service.enabled.value).map(({ label }) => label);
+  return off.length === 0 ? null : (
+    <Hint>
+      {listNames(off)} {off.length === 1 ? 'is' : 'are'} turned off in{' '}
+      <Link to="/settings/services" className="text-acc no-underline hover:text-acc-2">
+        Settings › Services
+      </Link>
+      .
+    </Hint>
+  );
+};
 
 /** Whether the preview refuses anything: the whole attach, a database or a variable name. */
 const previewRefuses = (preview: AttachPreview): boolean =>
@@ -160,16 +184,25 @@ const previewRefuses = (preview: AttachPreview): boolean =>
 // the paths the dialog's fields show a refusal at; any other refusal shows in the foot
 const FIELD_PATH = /^(?:databases\.\d+|env\.[a-z]+)$/;
 
-/** The foot's refusal: the attach's own when it names no field, else the preview's whole one. */
+/**
+ * The foot's refusal: the attach's own when it names no field, else the preview's whole one. A
+ * failed start whose instance is still there points at that instance's row.
+ */
 const FootNotice = ({
   refusal,
   preview,
+  instance,
 }: {
   readonly refusal: ServicesRefusal | null;
   readonly preview: AttachPreview | undefined;
+  readonly instance: ServiceInstanceView | undefined;
 }): ReactElement | null => {
   if (refusal !== null && isWholeRefusal(refusal, (path) => FIELD_PATH.test(path))) {
-    return <RefusalNotice refusal={refusal} />;
+    const link =
+      refusal.link === null || refusal.code !== 'startFailed'
+        ? refusal.link
+        : { ...refusal.link, to: instanceHref(instance) };
+    return <RefusalNotice refusal={{ ...refusal, link }} />;
   }
   const whole = preview?.refusal ?? null;
   return whole === null ? null : <RefusalNotice refusal={previewRefusal(whole)} />;
@@ -200,56 +233,75 @@ export const NoServices = ({
   );
 };
 
+/** The instance an attach goes to: the shared one of its version, or the project's own. */
+const useAttachInstance = (
+  preview: AttachPreview | undefined,
+  projectId: number,
+): ServiceInstanceView | undefined => {
+  const instances = useServiceInstances();
+  return preview === undefined
+    ? undefined
+    : instances.data?.find(
+        (held) =>
+          held.service === preview.service &&
+          held.version === preview.version &&
+          (preview.isolation === 'shared-instance'
+            ? held.projectId === null
+            : held.projectId === projectId),
+      );
+};
+
+/** Settings › Services, at the instance's row when there is one. */
+const instanceHref = (instance: ServiceInstanceView | undefined): string =>
+  `/settings/services${instance === undefined ? '' : `#service-instance-${instance.id}`}`;
+
 /**
  * While the attach waits: whether the instance is starting (for the first time when there is none
- * yet), and that closing the dialog leaves the hub working.
+ * yet), and what closing the dialog leaves. A first start that fails removes the instance it made,
+ * so its reason shows only here: that wait asks the owner to keep the dialog open.
  */
 const WaitingLine = ({
   preview,
-  projectId,
+  instance,
 }: {
   readonly preview: AttachPreview;
-  readonly projectId: number;
+  readonly instance: ServiceInstanceView | undefined;
 }): ReactElement => {
-  const instances = useServiceInstances();
-  const instance = instances.data?.find(
-    (held) =>
-      held.service === preview.service &&
-      held.version === preview.version &&
-      (preview.isolation === 'shared-instance'
-        ? held.projectId === null
-        : held.projectId === projectId),
-  );
   const name = `${preview.label} ${preview.version}`;
   const running = instance?.state === 'running';
-  let lead = `Making the user and the databases on ${name}.`;
-  if (!running) {
-    lead = `Starting ${name}${instance === undefined ? ' for the first time' : ''}. This can take a minute, longer if the image has to download.`;
+  if (instance === undefined) {
+    return (
+      <>
+        Starting {name} for the first time. This can take a minute, longer if the image has to
+        download. Keep this open to see the outcome: if the start fails, nothing is attached and the
+        reason shows only here. Closing leaves the hub working, and the attachment shows in the list
+        when it is made.
+      </>
+    );
   }
   return (
-    <p role="status" className="m-0 text-small leading-[1.45] text-dim">
-      {lead}{' '}
+    <>
+      {running
+        ? `Making the user and the databases on ${name}.`
+        : `Starting ${name}. This can take a minute, longer if the image has to download. Its row in `}
       {running ? null : (
         <>
-          Its row in{' '}
-          <Link
-            to={`/settings/services${instance === undefined ? '' : `#service-instance-${instance.id}`}`}
-            className="text-acc no-underline hover:text-acc-2"
-          >
+          <Link to={instanceHref(instance)} className="text-acc no-underline hover:text-acc-2">
             Settings › Services
           </Link>{' '}
-          shows how it is going.{' '}
+          shows how it is going.
         </>
-      )}
+      )}{' '}
       You can close this: the hub carries on, and the attachment shows in the list when it is made.
       If it fails after you close, nothing is attached; attach again to see why.
-    </p>
+    </>
   );
 };
 
 interface BodyProps {
   readonly projectName: string;
-  readonly enabled: ReadonlyArray<ServiceSettingsView>;
+  /** Every catalog service, switched on or off. */
+  readonly services: ReadonlyArray<ServiceSettingsView>;
   readonly setting: ServiceSettingsView;
   readonly draft: Draft;
   readonly preview: AttachPreview | undefined;
@@ -258,6 +310,8 @@ interface BodyProps {
   /** The preview could not be read: the fields stay, and the table's place says why. */
   readonly previewFailed: ServicesRefusal | null;
   readonly suggested: Suggested | null;
+  /** Names under a prefix are about to replace names the project already has. */
+  readonly suggesting: boolean;
   readonly databases: ReadonlyArray<string>;
   readonly refusal: ServicesRefusal | null;
   readonly update: (change: Partial<Draft>) => void;
@@ -270,16 +324,19 @@ const VariablesPart = ({
   preview,
   previewFailed,
   suggested,
+  suggesting,
   fieldRefusal,
   update,
 }: Pick<
   BodyProps,
-  'projectName' | 'draft' | 'preview' | 'previewFailed' | 'suggested' | 'update'
+  'projectName' | 'draft' | 'preview' | 'previewFailed' | 'suggested' | 'suggesting' | 'update'
 > & {
   readonly fieldRefusal: (path: string) => string | null;
 }): ReactElement => {
-  // a refusal of the whole attach is the foot's; the same words under every name would be noise
-  const perName = preview?.refusal === null;
+  // a refusal of the whole attach is the foot's; the same words under every name would be noise.
+  // While the dialog fills names under a prefix the "already given" refusals are about to go, and a
+  // refusal of a name no longer in its field is about the name before the edit: neither is shown.
+  const perName = preview?.refusal === null && !suggesting;
   let table: ReactElement = <Hint>Reading what the hub would make…</Hint>;
   if (previewFailed !== null) {
     table = (
@@ -299,7 +356,9 @@ const VariablesPart = ({
           preview: value,
           error:
             fieldRefusal(`env.${carries}`) ??
-            (perName && problem !== null ? atField(problem.code, problem.message) : null),
+            (perName && problem !== null && (draft.env[carries] ?? envName) === envName
+              ? atField(problem.code, problem.message)
+              : null),
           onRename: (name: string): void => {
             update({ env: { ...draft.env, [carries]: name } });
           },
@@ -311,12 +370,16 @@ const VariablesPart = ({
     <div className="grid gap-[7px]">
       <span className="text-label leading-none font-medium text-dim">Environment variables</span>
       {table}
-      {suggested === null ? null : (
-        <Hint>
-          The default names are already used in {projectName}, so these start with{' '}
-          <code className="font-mono">{suggested.prefix}</code>. They are yours to change.
-        </Hint>
-      )}
+      {/* always here, so the one line that says the names were rewritten is read when it appears;
+          empty, it takes back the grid's gap */}
+      <p role="status" className="m-0 empty:-mt-[7px]">
+        {suggested === null ? null : (
+          <Hint>
+            The default names are already used in {projectName}, so these start with{' '}
+            <code className="font-mono">{suggested.prefix}</code>. They are yours to change.
+          </Hint>
+        )}
+      </p>
       <Hint>
         The names are yours to change; the values come from the service when a session starts, and
         the host and port are the ones inside the sandbox. {passwordLine}
@@ -330,13 +393,14 @@ const VariablesPart = ({
 
 const AttachBody = ({
   projectName,
-  enabled,
+  services,
   setting,
   draft,
   preview,
   checking,
   previewFailed,
   suggested,
+  suggesting,
   databases,
   refusal,
   update,
@@ -364,14 +428,15 @@ const AttachBody = ({
             <SegmentedControl
               aria-label="Service"
               framed
-              segments={serviceSegments(enabled)}
+              wide
+              segments={serviceSegments(services)}
               value={draft.service}
               onValueChange={(service) =>
                 update({ service, version: null, databases: null, env: {} })
               }
-              className="w-fit max-sm:w-full"
             />
             {preview === undefined ? null : <Hint>{isolationLine(preview, projectName)}</Hint>}
+            <SwitchedOff services={services} />
           </>
         )}
       </Field>
@@ -423,6 +488,7 @@ const AttachBody = ({
         preview={preview}
         previewFailed={previewFailed}
         suggested={suggested}
+        suggesting={suggesting}
         fieldRefusal={fieldRefusal}
         update={update}
       />
@@ -443,6 +509,17 @@ const canAttach = (
   !previewRefuses(shown) &&
   databases.every((name) => name !== '');
 
+/**
+ * The database names the fields show: the owner's, else the preview's default; with no preview to
+ * name one (its read failed), one empty field to type a name in.
+ */
+const databasesOf = (
+  current: Draft | null,
+  shown: AttachPreview | undefined,
+  previewFailed: boolean,
+): ReadonlyArray<string> =>
+  current?.databases ?? shown?.databases.map(({ name }) => name) ?? (previewFailed ? [''] : []);
+
 /** Attach a service to the project. */
 export const AttachDialog = ({
   projectId,
@@ -456,7 +533,7 @@ export const AttachDialog = ({
   const view = useServicesView();
   const enabled = (view.data?.services ?? []).filter((service) => service.enabled.value);
   const attach = useAttach(projectId);
-  const { current, shown, checking, previewError, suggested, update } = useAttachDraft(
+  const { current, shown, checking, previewError, suggested, suggesting, update } = useAttachDraft(
     projectId,
     enabled,
     () => attach.reset(),
@@ -464,7 +541,8 @@ export const AttachDialog = ({
   const setting = enabled.find((service) => service.service === current?.service);
   const refusal = readRefusal(attach.error);
   const previewFailed = readRefusal(previewError);
-  const databases = current?.databases ?? shown?.databases.map(({ name }) => name) ?? [];
+  const databases = databasesOf(current, shown, previewFailed !== null);
+  const instance = useAttachInstance(shown, projectId);
   const hasDatabases = shown?.env.some(({ carries }) => carries === 'database') === true;
   const ready = canAttach(current, shown, previewFailed === null && !checking, databases);
   const save = (): void => {
@@ -498,11 +576,16 @@ export const AttachDialog = ({
         </>
       }
       notice={
-        attach.isPending && shown !== undefined ? (
-          <WaitingLine preview={shown} projectId={projectId} />
-        ) : (
-          <FootNotice refusal={refusal} preview={shown} />
+        attach.isPending ? undefined : (
+          <FootNotice refusal={refusal} preview={shown} instance={instance} />
         )
+      }
+      status={
+        attach.isPending && shown !== undefined ? (
+          <p className="m-0 text-small leading-[1.45] text-dim">
+            <WaitingLine preview={shown} instance={instance} />
+          </p>
+        ) : undefined
       }
     >
       {current === null || setting === undefined ? (
@@ -513,13 +596,14 @@ export const AttachDialog = ({
       ) : (
         <AttachBody
           projectName={projectName}
-          enabled={enabled}
+          services={view.data?.services ?? []}
           setting={setting}
           draft={current}
           preview={shown}
           checking={checking}
           previewFailed={previewFailed}
           suggested={suggested}
+          suggesting={suggesting}
           databases={databases}
           refusal={refusal}
           update={update}
