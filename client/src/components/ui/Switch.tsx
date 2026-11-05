@@ -15,6 +15,11 @@ interface SwitchProps {
   /** Right-aligned, mono: a figure such as a token count. */
   readonly figure?: ReactNode;
   readonly disabled?: boolean;
+  /**
+   * A change is on its way: the switch looks as disabled does and ignores presses, but keeps focus
+   * (aria-disabled), so focus is not dropped to the page while it waits.
+   */
+  readonly waiting?: boolean;
 }
 
 /**
@@ -28,14 +33,20 @@ export const Switch = ({
   description,
   figure,
   disabled = false,
+  waiting = false,
 }: SwitchProps): ReactElement => (
   <button
     type="button"
     role="switch"
     aria-checked={checked === 'indeterminate' ? 'mixed' : checked}
     disabled={disabled}
-    onClick={() => onCheckedChange(checked !== true)}
-    className="grid w-full grid-cols-[auto_1fr_auto] items-center gap-x-3 gap-y-0.5 rounded-control border-0 bg-transparent px-2.5 py-2 text-left hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40"
+    aria-disabled={waiting || undefined}
+    onClick={() => {
+      if (!waiting) {
+        onCheckedChange(checked !== true);
+      }
+    }}
+    className="grid w-full grid-cols-[auto_1fr_auto] items-center gap-x-3 gap-y-0.5 rounded-control border-0 bg-transparent px-2.5 py-2 text-left hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
   >
     <span
       aria-hidden="true"
