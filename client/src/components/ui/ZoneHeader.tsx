@@ -14,9 +14,10 @@ interface ZoneHeaderProps {
   readonly description: ReactNode;
   /**
    * `sealed` is a zone only the hub reads (a green mark); `exposed` one the agents can read (an
-   * amber mark, and the `badge` beside the title says so).
+   * amber mark, and the `badge` beside the title says so). `plain` is a zone that holds neither,
+   * such as the toolchains a project's agents may run: a cyan mark.
    */
-  readonly tone: 'sealed' | 'exposed';
+  readonly tone: 'sealed' | 'exposed' | 'plain';
   readonly icon: IconName;
   /** An amber tag after the title, such as "Agents can read these". */
   readonly badge?: string;
@@ -42,9 +43,11 @@ export const ZoneHeader = ({
       aria-hidden="true"
       className={cx(
         'grid size-[30px] flex-none place-items-center rounded-control',
-        tone === 'sealed'
-          ? 'bg-surface-2 text-ok ring-1 ring-line ring-inset'
-          : 'bg-warn-soft text-warn ring-1 ring-warn-hair ring-inset',
+        tone === 'exposed'
+          ? 'bg-warn-soft text-warn ring-1 ring-warn-hair ring-inset'
+          : 'bg-surface-2 ring-1 ring-line ring-inset',
+        tone === 'sealed' && 'text-ok',
+        tone === 'plain' && 'text-acc',
       )}
     >
       <Icon name={icon} size={15} />

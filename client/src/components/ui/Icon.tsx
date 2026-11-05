@@ -142,6 +142,21 @@ const paths = {
   ),
   // a box with an arrow leaving it: the link opens another site
   external: <path d="M14 5h5v5M19 5l-8 8M17 14v5H5V7h5" />,
+  // three stacked sheets: the toolchains an agent can run
+  layers: (
+    <>
+      <path d="M12 4l9 4.5-9 4.5-9-4.5z" />
+      <path d="M3 12.5l9 4.5 9-4.5" />
+      <path d="M3 16.5l9 4.5 9-4.5" />
+    </>
+  ),
+  // an arrow turning back on itself: try again
+  retry: (
+    <>
+      <path d="M20 12a8 8 0 1 1-2.6-5.9" />
+      <path d="M20 4v5h-5" />
+    </>
+  ),
 } as const;
 
 export type IconName = keyof typeof paths;

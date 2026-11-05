@@ -12,6 +12,7 @@ import { ServicesPage } from '@/features/services/ServicesPage';
 import { SessionsPage } from '@/features/sessions/SessionsPage';
 import { SettingsLayout } from '@/features/settings/SettingsLayout';
 import { SettingsPage } from '@/features/settings/SettingsPage';
+import { ToolchainsPage } from '@/features/toolchains/ToolchainsPage';
 import { ShowcasePage } from '@/features/dev/ShowcasePage';
 
 import { AppShell } from './AppShell';
@@ -39,6 +40,7 @@ export const router = createBrowserRouter([
           { path: 'limits', element: <SettingsPage /> },
           { path: 'secrets', element: <SecretsPage /> },
           { path: 'services', element: <ServicesPage /> },
+          { path: 'toolchains', element: <ToolchainsPage /> },
         ],
       },
       // the atom showcase exists only under `vite dev`; a production build leaves it out

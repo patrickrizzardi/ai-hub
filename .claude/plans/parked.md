@@ -60,47 +60,41 @@
   Secrets page says so where they are added), and real ones are injected by the hub at deploy,
   never through a process the agent can read.
 
-## A confined agent has only the tools the image ships
+## A confined agent cannot reach an ssh server
 
-- **What** — The agent sandbox mounts the system folders read-only, so an agent runs what the server
-  image ships: `bun`, a Bun-backed `node`, `git` and `curl`. There is no npm, Python, Rust, Go, make,
-  gcc, ssh or Docker, and a project has no way to declare the tools it needs. Agents get no Docker
-  by design: the hub runs a project's databases and caches for it (docs/services.md).
-- **Direction (decided, not built)** — A Toolchains feature, a sibling of Services and not a kind of
-  service (a toolchain is a program the agent runs, with nothing to start or provision). Same
-  pattern: a catalog of definitions in code, one file per toolchain (Node, Rust, Python, Go first),
-  versions the owner allows in Settings and projects pick, side by side. The hub downloads the
-  official release on first use, outside the sandbox, checks its checksum (an unverifiable download
-  refuses to install) and unpacks it into a cache volume; the sandbox mounts the chosen folders
-  read-only and puts them on PATH. Build output (`target/`, `node_modules`, the cargo registry) stays
-  in the writable project folder or a per-project cache. Installs go through the egress proxy over
-  HTTPS. It touches code the hub downloads and then executes, so it plans at the OPORD tier. The
-  Settings page needs approved mockups first. Required on that page: a locked group "Built into the
-  image" with Bun (switch locked on, the image's version, "Ships with the image, so it's always
-  on"), git ("We suggest you use our git tools rather than git in bash. They have more control for
-  agents."; in the shell git is read-only in practice, since the hub owns the repository, so commits,
-  branches, pushes, PRs and CI go through the hub's git tools) and curl; the Node row says the
-  image's own `node` is a Bun-backed shim and that Node added here is the real thing. Agents' tool
-  descriptions should also steer them to the hub's git tools when this lands.
-- **ssh** — The client is a tool in the same catalog, but the network is the blocker: the sandbox's
-  proxy tunnels only to ports 443 and 80. ssh needs a per-project outbound allow-list of exact
-  host:port pairs (the address checks still apply, private ranges stay blocked) with a ProxyCommand
-  over the proxy, and a write-only ssh key secret kind for dev and test only (an agent holding a key
-  can act on that server). Off by default; GitHub needs none of it.
-- **Why deferred** — The owner accepts the image's toolset until Services lands. A per-project
-  install cannot run inside the sandbox (everything outside the project folder is read-only there),
-  and installing from a repository's own config would be that repository's code running unconfined.
-- **Cost later** — A project that needs another toolchain cannot run until the image changes for
-  every project. Baking toolchains into the image is the stopgap: one version of each, a rebuild and
-  restart for every change, every project carrying every toolchain.
-- **Trigger** — FIRED: Services landed on main (423079b) and passed its real end-to-end run, and the
-  owner asked for the main toolchains next. This entry is the handoff: start with /plan (OPORD tier),
-  then mockups for the Settings page. Build on the Services patterns: the catalog and one-file
-  definitions (`server/modules/services/registry.ts`, `definition.ts`), the registry client for
-  verifying downloads (`imageTags.ts`), settings with allowed versions (`services/settings.ts`,
-  `client/src/features/services/`), the sandbox's read-only binds and PATH
-  (`server/modules/sandbox/bwrap.ts`, `claude/confine.ts`) and the egress proxy installs go through
-  (`sandbox/egress.ts`, CONNECT to 443 and 80 only). The spec style to copy is `docs/services.md`.
+- **What** — The image ships no ssh client, and the toolchains catalog (docs/toolchains.md) has none
+  either, but the missing client is not the blocker: the sandbox's egress proxy tunnels only to
+  ports 443 and 80, so an agent in a sandbox has no route to an ssh server at all. A project that
+  needs one (a dev box to deploy to, a git remote that is not GitHub) cannot get it from the hub.
+  GitHub needs none of this, since git goes through the hub's git tools.
+- **Why deferred** — Reaching a server over ssh is a change to the sandbox's network boundary and to
+  what an agent can hold, not a catalog entry. It needs a per-project outbound allow-list of exact
+  host:port pairs (the address checks still apply, so private ranges stay blocked) with a
+  ProxyCommand over the proxy, an ssh client in the image or the catalog, and a write-only ssh key
+  secret kind for dev and test keys only (an agent holding a key can act on that server). It is off
+  by default. No project has asked for it, and the toolchains work touches neither the proxy nor the
+  secrets.
+- **Cost later** — Until it exists, an agent that has to run a command on a server cannot, and the
+  owner does that step by hand outside the hub. Building it is the allow-list setting and its
+  enforcement in `server/modules/sandbox/policy.ts`, the ProxyCommand, the client, and the secret
+  kind, with a test that a host:port pair outside the list is still refused.
+- **Trigger** — The first project whose agent needs an ssh connection (a deploy target or a remote
+  that is not GitHub), or any change that lets the proxy tunnel to a port other than 443 and 80.
+
+## The image tools' versions on the Toolchains page are typed in the client
+
+- **What** — Settings › Toolchains lists Bun, git and curl under "Built into the image" with a
+  version each. The hub reports no tool versions, so they are constants in
+  `client/src/features/toolchains/logic/catalogText.tsx` (`imageTools`), set from what the image's
+  `bun`, `git` and `curl` print.
+- **Why deferred** — Reading them from the image means the hub running each `--version` at its start
+  (or the build writing them down) and a new field in `GET /toolchains` for three values that change
+  only when the base image does; the page was built client-only.
+- **Cost later** — A base-image bump that moves git, curl or Bun leaves the page naming versions the
+  image no longer has, a wrong claim on a page about what agents run. The fix is the hub reading the
+  versions and sending them in `ToolchainsView`, and the client dropping the constants.
+- **Trigger** — The next change to the Dockerfile's base image or its apt packages, or a fourth tool
+  listed under "Built into the image".
 
 ## Toolchain caches are neither counted nor capped
 
@@ -117,8 +111,9 @@
   fails every install with `noDiskSpace` and every writable launch's package manager. The fix is a
   periodic size walk per project cache shown on the project's toolchain page with a clear button,
   then a quota if a cap is wanted.
-- **Trigger** — The first `noDiskSpace` refusal, a cache over 5 GB found by hand, or phase 3's
-  project page, which is where a clear button would live.
+- **Trigger** — The first `noDiskSpace` refusal, a cache over 5 GB found by hand, or a design of the
+  project's Toolchains tab that draws a cache size and a clear button (the approved one,
+  `docs/mockups/toolchains/ProjectToolchains.dc.html`, draws neither, so the tab shipped without).
 
 ## A launch's toolchains block is not in the agent's context breakdown
 

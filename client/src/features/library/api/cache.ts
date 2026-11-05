@@ -180,8 +180,9 @@ export const swapRole = (client: QueryClient, role: Role): void => {
 /**
  * The kinds other parts of the client own: the sessions page owns session rows, the top bar the
  * plan meters, the Inbox's socket the pushed org chart and the lessons, and the Secrets socket the
- * secrets and the accounts. No page shows the sessions' git worktrees, the services' rows (instances, settings, attachments) or the toolchains' rows (a toolchain's, a project's picks) yet.
- * The library holds none of them.
+ * secrets and the accounts, the services socket the services' rows (instances, settings,
+ * attachments) and the toolchains socket the toolchains' rows (a toolchain's, a project's picks).
+ * No page shows the sessions' git worktrees yet. The library holds none of them.
  */
 const elsewhereKinds = [
   'session',

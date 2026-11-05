@@ -1,0 +1,106 @@
+import type { ReactNode } from 'react';
+
+import type { ToolchainView } from '@shared/validation/Toolchains';
+
+/*
+ * The words the Toolchains screens say about each catalog toolchain beyond what its row carries:
+ * the name as the page says it, a line under its switch, where its releases are listed and a few
+ * example versions. The hub's own label and vendor are written for its logs and prompts
+ * ("Node.js", "static.rust-lang.org"), so a toolchain the client has no entry for reads them
+ * through the generic lines until it gets its own.
+ */
+
+export interface CatalogText {
+  /** The name on the card, the dialog and the project tab ("Node"). */
+  readonly name: string;
+  /** Under the switch while the toolchain is on. */
+  readonly on: ReactNode;
+  /** Under the switch while it is off. */
+  readonly off: string;
+  /** Where its versions are looked up, as the card's rule says it ("nodejs.org's release list"). */
+  readonly lookup: string;
+  /** The vendor as a refusal names it: "Node 22.99.0 isn't on nodejs.org". */
+  readonly vendor: string;
+  /** Example versions in the dialog's hint, newest first. */
+  readonly examples: ReadonlyArray<string>;
+  /** The vendor's page listing its releases; none when the client does not know it. */
+  readonly releasesUrl?: string;
+}
+
+const offLine = "Off: projects can't pick it.";
+
+const texts: Partial<Record<string, CatalogText>> = {
+  node: {
+    name: 'Node',
+    on: (
+      <>
+        Node added here is the real thing, from nodejs.org, with npm. The image&rsquo;s own{' '}
+        <span className="font-mono">node</span> is a stand-in that runs on Bun.
+      </>
+    ),
+    off: offLine,
+    lookup: 'nodejs.org’s release list',
+    vendor: 'nodejs.org',
+    examples: ['23.2.0', '22.11.0', '20.18.1'],
+    releasesUrl: 'https://nodejs.org/en/about/previous-releases',
+  },
+  python: {
+    name: 'Python',
+    on: 'Python builds from python-build-standalone, a community project, not from python.org.',
+    off: "Off: projects can't pick it. Builds come from python-build-standalone, a community project, not from python.org.",
+    lookup: 'python-build-standalone’s release list',
+    vendor: 'python-build-standalone',
+    examples: ['3.13.18+20261026'],
+    releasesUrl: 'https://github.com/astral-sh/python-build-standalone/releases',
+  },
+  go: {
+    name: 'Go',
+    on: 'The Go compiler and tools, from go.dev.',
+    off: offLine,
+    lookup: 'the Go release list',
+    vendor: 'go.dev',
+    examples: ['1.23.3', '1.22.9'],
+    releasesUrl: 'https://go.dev/dl/',
+  },
+  rust: {
+    name: 'Rust',
+    on: 'The Rust compiler and cargo, from the official releases at rust-lang.org.',
+    off: offLine,
+    lookup: 'the Rust release list',
+    vendor: 'rust-lang.org',
+    examples: ['1.82.0', '1.81.0', '1.75.0'],
+    releasesUrl: 'https://github.com/rust-lang/rust/blob/master/RELEASES.md',
+  },
+};
+
+export const catalogText = (toolchain: ToolchainView): CatalogText =>
+  texts[toolchain.toolchain] ?? {
+    name: toolchain.label,
+    on: `${toolchain.label}, from ${toolchain.vendor}.`,
+    off: offLine,
+    lookup: `${toolchain.vendor}’s release list`,
+    vendor: toolchain.vendor,
+    examples: toolchain.versions.slice(0, 3).map(({ version }) => version),
+  };
+
+/**
+ * What ships with the image, which is not in the catalog and cannot change: Bun, git and curl.
+ * The hub does not report their versions, so these are typed here: what `bun`, `git` and `curl`
+ * print in the image built from the Dockerfile (`oven/bun:1.4.4` and the packages that base brings).
+ */
+export const imageTools: ReadonlyArray<{
+  readonly name: string;
+  readonly version: string;
+  readonly line: string;
+  readonly extra?: string;
+}> = [
+  { name: 'Bun', version: '1.4.4', line: 'Ships with the image, so it’s always on' },
+  {
+    name: 'git',
+    version: '2.47.3',
+    line: 'We suggest you use our git tools rather than git in bash. They have more control for agents.',
+    extra:
+      'In the shell, git is read-only in practice, because the hub owns the repository. Commits, branches, pushes, pull requests and CI all go through the hub’s git tools.',
+  },
+  { name: 'curl', version: '8.14.1', line: 'Ships with the image, so it’s always on' },
+];

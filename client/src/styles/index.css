@@ -137,6 +137,8 @@
   --animate-step-flash: step-flash 1s ease;
   --animate-saved: saved-fade 1.8s ease forwards;
   --animate-spinner: spinner 0.8s linear infinite;
+  /* an install's bar: the hub reports no progress, so a segment sweeps along it */
+  --animate-sweep: sweep 1.6s ease-in-out infinite;
   --animate-caret: caret 1s steps(2) infinite;
   /* the org chart's Running view: a line draws in, its node fades in as it lands, a message travels */
   --animate-line-draw: line-draw 1s linear backwards;
@@ -192,6 +194,15 @@
   @keyframes spinner {
     to {
       transform: rotate(360deg);
+    }
+  }
+
+  @keyframes sweep {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(250%);
     }
   }
 

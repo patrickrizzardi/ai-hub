@@ -10,6 +10,8 @@ import { hubChoiceNames, hubSettingNames } from '@shared/validation/HubSettings'
 
 import { useAccounts, useSecrets } from '../secrets/api/queries';
 import { useServiceInstances } from '../services/api/queries';
+import { useToolchainsView } from '../toolchains/api/queries';
+import { toolchainCounts } from '../toolchains/logic/summary';
 import { secretsSummary } from '../secrets/logic/summary';
 
 const itemLook =
@@ -109,7 +111,23 @@ const ServicesCount = (): ReactElement | null => {
 };
 
 /**
- * Settings: a sidebar of its pages (Limits, Secrets, Services, and Account, which is not built yet) beside the
+ * The red count beside Toolchains: the versions whose last install failed, or nothing. A warning
+ * mark leads the number, as in the Services count.
+ */
+const ToolchainsCount = (): ReactElement | null => {
+  const view = useToolchainsView();
+  const failed = view.data === undefined ? 0 : toolchainCounts(view.data.toolchains).failed;
+  return failed === 0 ? null : (
+    <Badge tone="crit" size="sm" mono>
+      <Icon name="warn" size={10} />
+      <span aria-hidden="true">{failed}</span>
+      <span className="sr-only">{failed} failed</span>
+    </Badge>
+  );
+};
+
+/**
+ * Settings: a sidebar of its pages (Limits, Secrets, Services, Toolchains, and Account, which is not built yet) beside the
  * page in the address. The sidebar shows only inside Settings; on a phone it stacks above the page.
  */
 export const SettingsLayout = (): ReactElement => (
@@ -151,6 +169,15 @@ export const SettingsLayout = (): ReactElement => (
             label="Services"
             hint="Databases and caches"
             count={<ServicesCount />}
+          />
+        </li>
+        <li>
+          <SideItem
+            to="/settings/toolchains"
+            icon="layers"
+            label="Toolchains"
+            hint="Languages and tools for agents"
+            count={<ToolchainsCount />}
           />
         </li>
         <li>

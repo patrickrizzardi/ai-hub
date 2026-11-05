@@ -2,8 +2,9 @@
 
 <!-- cspell:words cgo gnueabi libatomic libgcc lld modcacherw musl pycache rlib rustlib rustc sumdb venv xattrs -->
 
-For the engineer writing the Toolchains feature (parked: "A confined agent has only the tools the
-image ships"). Every claim below comes from a run on 2026-11-05 in the `toolchains` worktree
+For the engineer writing the Toolchains feature (`docs/toolchains.md`; the parked entry that asked
+for it, "A confined agent has only the tools the image ships", closed when the client landed).
+Every claim below comes from a run on 2026-11-05 in the `toolchains` worktree
 (`toolchains-bbe2cf67`), in one-off `server` containers started from compose with the server's
 `security_opt`, user `bun`, plus a throwaway override (`toolchains/compose.spike.yml`) that adds a
 named volume at `/toolchains`. Base image `ai-hub:latest` (`oven/bun:1.4.4`, Debian 13.7, x86_64

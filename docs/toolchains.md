@@ -363,6 +363,51 @@ signed-in client, as does every other change to a toolchain's row (its settings,
 removed, the projects that pick a version); a project's new picks go to its owner's clients as one of
 kind `projectToolchains`. A refusal answers 400, 404 or 409 with a stable `code`.
 
+## Screens
+
+The client is `client/src/features/toolchains/`, shaped like Services' (`api/`, `components/`,
+`logic/`), built from the approved mockups in `docs/mockups/toolchains/`. Both screens read over GET
+on load and keep what they show live from the app shell's socket (`api/useToolchainsSocket.ts`): a
+pushed `toolchain` row lands on its card, a pushed `projectToolchains` on its tab, and every open
+after a gap reads them again. A write swaps the hub's answer in with no refetch. A toolchain's row
+carries no time except when its settings changed, so a row dated the same as the held one replaces
+it (that is how an install's end lands); an older one is dropped.
+
+**Settings › Toolchains** (`/settings/toolchains`, `ToolchainsPage.tsx`, after Services in the
+sidebar, which carries a red count of failed versions):
+
+- The header counts installed, installing, failed (a link that walks the failed versions, each row
+  answering to `#<toolchain>-<version>`) and allowed versions. The disk panel sums the rows' sizes
+  rather than reading the answer's total, since a pushed row carries none, and splits them by
+  toolchain.
+- "Built into the image" lists Bun, git and curl behind the Switch atom's `locked` look. The hub
+  does not report their versions, so `logic/catalogText.tsx` types them (what the image's `bun`,
+  `git` and `curl` print) and a change to the image changes them there.
+- A card per catalog toolchain: its switch, then a table of its versions (a switched-off toolchain
+  lists its allowed versions as chips). A row shows the install state, its size, the projects that
+  pick it, and its buttons: Remove files once something is on disk (also over a folder the hub did
+  not install), Retry on a failed install, and Remove from list, which is blocked, with the reason on
+  the row and in a tip, while a project picks the version. A failed row opens under itself with what
+  the hub found (`failure.message`) and what to do next. The hub reports no progress, so an
+  installing row shows an indeterminate bar.
+- Add version checks only what the browser can know (the form, a repeat, a full list). The hub's
+  lookup runs on Add, so the dialog says it is checking while the hub asks the vendor: a version
+  the vendor does not list is refused at the field, and one saved because the vendor could not be
+  asked stays open with that said, until Done.
+
+**A project's Toolchains tab** (`/projects/:id/toolchains`, a tab after Credentials with the number
+of picks): a group per toolchain that has allowed versions, a box per version, saved at once as the
+whole list. The list being saved shows while it is on its way, and a refusal puts the hub's list
+back. A switched-off toolchain is a group with its reason and no boxes; with nothing allowed
+anywhere the tab says so and links to Settings.
+
+The words come from three places. `logic/refusals.ts` words each refusal code the owner can reach
+(`toolchainInUse`, `versionNotFound`, `versionAlreadyAllowed`, `tooManyVersions`, `versionInvalid`,
+`versionInUse`) against the row it was pressed on, and each install failure code as a title and
+a next step; any other refusal, `versionHeld` among them (only the hub knows the sessions), shows the
+hub's own message. `logic/catalogText.tsx` has each toolchain's name, its lines and its examples; one
+the client has no entry for reads the hub's label and vendor.
+
 ## Layout
 
 The layout is a contract (`server/modules/toolchains/paths.ts` is the one place it is written):
