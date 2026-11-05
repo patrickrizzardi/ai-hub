@@ -267,7 +267,14 @@ export const ExpiryField = ({
 );
 
 /** The amber well that says the agents of a project can read what is saved here. */
-export const ReadableNotice = ({ project }: { readonly project: string }): ReactElement => (
+export const ReadableNotice = ({
+  project,
+  children = 'Use a dev or test key.',
+}: {
+  readonly project: string;
+  /** What to do about it, after the heads-up; the masking line always follows. */
+  readonly children?: ReactNode;
+}): ReactElement => (
   <div
     role="note"
     className="flex items-start gap-2.5 rounded-control bg-warn-wash px-3 py-2.5 text-ui leading-normal text-warn ring-1 ring-warn-hair ring-inset"
@@ -275,7 +282,7 @@ export const ReadableNotice = ({ project }: { readonly project: string }): React
     <Icon name="warn" size={15} className="mt-0.5" />
     <span>
       <b className="font-semibold">Agents in {project} can read this value.</b>{' '}
-      <span className="text-fg">Use a dev or test key. It is masked in transcripts and logs.</span>
+      <span className="text-fg">{children} It is masked in transcripts and logs.</span>
     </span>
   </div>
 );

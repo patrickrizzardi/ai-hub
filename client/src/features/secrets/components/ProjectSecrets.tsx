@@ -12,18 +12,23 @@ import { useNow } from '@/lib/clock';
 import { cx } from '@/lib/cx';
 import type { AccountView } from '@shared/validation/Account';
 import type { SecretView } from '@shared/validation/Secret';
+import type { ServiceVariableView } from '@shared/validation/ServiceAttachment';
 
 import type { Project } from '../../library/api/types';
+import { sourceTag } from '../../services/logic/variables';
 import { projectAccount } from '../logic/accounts';
 import { expiryFlag, expiryText, needsReplacing } from '../logic/expiry';
 import { dayMonth, expiryDay, lastUsedLabel, plural } from '../logic/format';
+import type { ListedRow } from '../logic/listedRows';
+import { rowKey, rowMatches } from '../logic/listedRows';
 import type { OpenDialog } from './SecretDialogs';
 
 /*
- * A table of project secrets: variable, friendly name, last used, updated, expiry and Replace. A
- * click on a row (or its variable) opens it to rename it, change its expiry or delete it. The
- * Secrets page groups it by project under folding headers; a project's Credentials section shows
- * its own rows alone.
+ * A table of project variables: variable, friendly name, last used, updated, expiry and Replace. A
+ * click on a row (or its variable) opens it to rename it, change its expiry or delete it. A variable
+ * that follows a service is listed beside them, read-only and tagged with its source; its Edit opens
+ * the attachment that gives it. The Secrets page groups the table by project under folding
+ * headers; a project's Credentials section shows its own rows alone.
  */
 
 const columns =
@@ -138,15 +143,111 @@ const SecretRow = ({
   );
 };
 
+/** What a service variable's name cell says: its friendly name, then where the value comes from. */
+const SourceCell = ({ variable }: { readonly variable: ServiceVariableView }): ReactElement => (
+  <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-ui text-prose">
+    {variable.label === null ? null : <span className="truncate">{variable.label}</span>}
+    <Badge tone="accent" size="sm" className="flex-none">
+      from {sourceTag(variable)}
+    </Badge>
+  </span>
+);
+
+/**
+ * A variable a service gives: nothing here changes it, so its action is Edit, which opens the
+ * attachment (its name, what it carries, and its removal are there), and it has no expiry.
+ */
+const ServiceRow = ({
+  variable,
+  onOpen,
+}: {
+  readonly variable: ServiceVariableView;
+  readonly onOpen: (dialog: OpenDialog) => void;
+}): ReactElement => {
+  const now = useNow();
+  const open = (): void => onOpen({ kind: 'attachment', attachmentId: variable.attachment.id });
+  return (
+    <div
+      role="row"
+      onClick={open}
+      className={cx(
+        'grid min-h-row cursor-pointer items-center gap-x-3 gap-y-1 border-b border-line px-3.5 py-1.5 text-row last:border-b-0 hover:bg-surface-2',
+        columns,
+      )}
+    >
+      <span role="cell" className="min-w-0 max-sm:col-start-1 max-sm:row-start-1">
+        <button
+          type="button"
+          aria-label={`Open ${variable.envName} in its attachment`}
+          onClick={(event) => {
+            event.stopPropagation();
+            open();
+          }}
+          className="max-w-full cursor-pointer truncate border-0 bg-transparent p-0 text-left font-mono text-label text-acc-2 hover:underline"
+        >
+          {variable.envName}
+        </button>
+      </span>
+      <span role="cell" className="min-w-0 max-sm:col-start-1 max-sm:row-start-2">
+        <SourceCell variable={variable} />
+      </span>
+      <span role="cell" className="font-mono text-meta text-dim max-sm:hidden">
+        {lastUsedLabel(variable.lastUsedAt, now)}
+      </span>
+      <span role="cell" className="font-mono text-meta text-dim max-sm:hidden">
+        {dayMonth(variable.updatedAt)}
+      </span>
+      <span
+        role="cell"
+        className="font-mono text-meta text-dim max-sm:col-start-1 max-sm:row-start-3"
+      >
+        none
+      </span>
+      <span
+        role="cell"
+        className="flex justify-end max-sm:col-start-2 max-sm:row-span-3 max-sm:row-start-1"
+      >
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-label={`Edit ${variable.envName}`}
+          onClick={(event) => {
+            event.stopPropagation();
+            open();
+          }}
+        >
+          Edit
+        </Button>
+      </span>
+    </div>
+  );
+};
+
+const RowOf = ({
+  row,
+  onOpen,
+}: {
+  readonly row: ListedRow;
+  readonly onOpen: (dialog: OpenDialog) => void;
+}): ReactElement =>
+  row.kind === 'secret' ? (
+    <SecretRow secret={row.secret} onOpen={onOpen} />
+  ) : (
+    <ServiceRow variable={row.variable} onOpen={onOpen} />
+  );
+
 /** One project's rows, under its folding header on the Secrets page. */
 const ProjectGroup = ({
   project,
-  secrets,
+  rows,
+  services,
   accounts,
   onOpen,
 }: {
   readonly project: Project;
-  readonly secrets: ReadonlyArray<SecretView>;
+  readonly rows: ReadonlyArray<ListedRow>;
+  /** How many services the project attaches. */
+  readonly services: number;
   readonly accounts: ReadonlyArray<AccountView>;
   readonly onOpen: (dialog: OpenDialog) => void;
 }): ReactElement => {
@@ -159,7 +260,11 @@ const ProjectGroup = ({
         open={open}
         onOpenChange={setOpen}
         countTone="dim"
-        count={`${plural(secrets.length, 'variable')}${account === null ? '' : ` · runs on ${account.name}`}`}
+        count={[
+          plural(rows.length, 'variable'),
+          ...(services === 0 ? [] : [plural(services, 'service')]),
+          ...(account === null ? [] : [`runs on ${account.name}`]),
+        ].join(' · ')}
         actions={
           <>
             <Link
@@ -180,19 +285,8 @@ const ProjectGroup = ({
           </>
         }
       />
-      {open
-        ? secrets.map((secret) => <SecretRow key={secret.id} secret={secret} onOpen={onOpen} />)
-        : null}
+      {open ? rows.map((row) => <RowOf key={rowKey(row)} row={row} onOpen={onOpen} />) : null}
     </div>
-  );
-};
-
-const matches = (secret: SecretView, search: string): boolean => {
-  const needle = search.trim().toLowerCase();
-  return (
-    needle === '' ||
-    secret.name.toLowerCase().includes(needle) ||
-    (secret.envName ?? '').toLowerCase().includes(needle)
   );
 };
 
@@ -203,13 +297,16 @@ type Chip =
 
 /** The Secrets page's table of every project's secrets, with its filter chips and search. */
 export const ProjectSecretsTable = ({
-  secrets,
+  rows: listed,
+  services,
   projects,
   accounts,
   onOpen,
 }: {
-  /** The project secrets only. */
-  readonly secrets: ReadonlyArray<SecretView>;
+  /** Every project's variables: the typed secrets and the service extras. */
+  readonly rows: ReadonlyArray<ListedRow>;
+  /** How many services each project attaches, by project id. */
+  readonly services: ReadonlyMap<number, number>;
   readonly projects: ReadonlyArray<Project>;
   readonly accounts: ReadonlyArray<AccountView>;
   readonly onOpen: (dialog: OpenDialog) => void;
@@ -217,9 +314,11 @@ export const ProjectSecretsTable = ({
   const [held, setChip] = useState<Chip>({ kind: 'all' });
   const [search, setSearch] = useState('');
   const withSecrets = projects.filter((project) =>
-    secrets.some((secret) => secret.projectId === project.id),
+    listed.some((row) => row.projectId === project.id),
   );
-  const expiring = secrets.filter((secret) => needsReplacing(expiryFlag(secret)));
+  const expiring = listed.filter(
+    (row) => row.kind === 'secret' && needsReplacing(expiryFlag(row.secret)),
+  );
   // a chip whose kind no longer exists (the last expiring secret was replaced, a project's last
   // secret deleted) goes back to All, so the table never filters by a chip that is not on screen
   const gone =
@@ -231,19 +330,20 @@ export const ProjectSecretsTable = ({
       setChip({ kind: 'all' });
     }
   }, [gone]);
-  const shown = secrets.filter(
-    (secret) =>
-      matches(secret, search) &&
-      (chip.kind !== 'project' || secret.projectId === chip.id) &&
-      (chip.kind !== 'expiring' || needsReplacing(expiryFlag(secret))),
+  const shown = listed.filter(
+    (row) =>
+      rowMatches(row, search) &&
+      (chip.kind !== 'project' || row.projectId === chip.id) &&
+      (chip.kind !== 'expiring' ||
+        (row.kind === 'secret' && needsReplacing(expiryFlag(row.secret)))),
   );
   const groups = withSecrets
     .map((project) => ({
       project,
-      rows: shown.filter((secret) => secret.projectId === project.id),
+      rows: shown.filter((row) => row.projectId === project.id),
     }))
     .filter((group) => group.rows.length > 0);
-  if (secrets.length === 0) {
+  if (listed.length === 0) {
     return (
       <div className="rounded-control bg-panel px-6 py-10 text-center ring-1 ring-line ring-inset">
         <h3 className="m-0 text-body font-medium">No project secrets yet</h3>
@@ -262,7 +362,7 @@ export const ProjectSecretsTable = ({
           <FilterChip
             pressed={chip.kind === 'all'}
             onPressedChange={() => setChip({ kind: 'all' })}
-            count={secrets.length}
+            count={listed.length}
           >
             All
           </FilterChip>
@@ -273,7 +373,7 @@ export const ProjectSecretsTable = ({
               onPressedChange={(on) =>
                 setChip(on ? { kind: 'project', id: project.id } : { kind: 'all' })
               }
-              count={secrets.filter((secret) => secret.projectId === project.id).length}
+              count={listed.filter((row) => row.projectId === project.id).length}
             >
               {project.name}
             </FilterChip>
@@ -313,7 +413,8 @@ export const ProjectSecretsTable = ({
             <ProjectGroup
               key={group.project.id}
               project={group.project}
-              secrets={group.rows}
+              rows={group.rows}
+              services={services.get(group.project.id) ?? 0}
               accounts={accounts}
               onOpen={onOpen}
             />
@@ -321,23 +422,24 @@ export const ProjectSecretsTable = ({
         )}
       </div>
       <p className="m-0 text-small leading-[1.45] text-dim">
-        Click a row to rename it, change its expiry or delete it.
+        Click a row to rename it, change its expiry or delete it. A row that follows a service is
+        changed in its attachment: its Edit opens it.
       </p>
     </>
   );
 };
 
-/** One project's secrets alone, for its Credentials section. */
+/** One project's variables alone, for its Credentials section. */
 export const OneProjectSecrets = ({
   project,
-  secrets,
+  rows,
   onOpen,
 }: {
   readonly project: Project;
-  readonly secrets: ReadonlyArray<SecretView>;
+  readonly rows: ReadonlyArray<ListedRow>;
   readonly onOpen: (dialog: OpenDialog) => void;
 }): ReactElement =>
-  secrets.length === 0 ? (
+  rows.length === 0 ? (
     <div className="rounded-control bg-panel px-6 py-8 text-center ring-1 ring-line ring-inset">
       <h4 className="m-0 text-body font-medium">No secrets in {project.name} yet</h4>
       <p className="mx-auto mt-2 mb-0 max-w-[48ch] text-ui leading-normal text-dim">
@@ -353,9 +455,17 @@ export const OneProjectSecrets = ({
     >
       <HeadRow />
       <div role="rowgroup">
-        {secrets.map((secret) => (
-          <SecretRow key={secret.id} secret={secret} onOpen={onOpen} />
+        {rows.map((row) => (
+          <RowOf key={rowKey(row)} row={row} onOpen={onOpen} />
         ))}
       </div>
     </div>
   );
+
+/** The line above a variable list when the variables from services could not be read. */
+export const ServiceVariablesFailed = ({ message }: { readonly message: string }): ReactElement => (
+  <p role="alert" className="m-0 text-small leading-[1.45] text-crit">
+    The variables that come from services could not be loaded, so they are missing from this list:{' '}
+    {message}
+  </p>
+);

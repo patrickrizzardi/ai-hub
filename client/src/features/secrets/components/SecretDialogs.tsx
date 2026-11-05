@@ -7,6 +7,7 @@ import type { AccountView } from '@shared/validation/Account';
 import type { SecretView } from '@shared/validation/Secret';
 
 import type { Project } from '../../library/api/types';
+import { EditAttachment } from '../../services/components/EditAttachment';
 import type { SessionsRead } from '../logic/accounts';
 import { AccountDialog } from './AccountDialog';
 import { GitTokenDialog } from './GitTokenDialog';
@@ -19,6 +20,7 @@ export type OpenDialog =
   | { readonly kind: 'edit'; readonly secret: SecretView }
   | { readonly kind: 'replace'; readonly secret: SecretView }
   | { readonly kind: 'import'; readonly projectId: number | null }
+  | { readonly kind: 'attachment'; readonly attachmentId: number }
   | { readonly kind: 'git'; readonly token: SecretView | null }
   | { readonly kind: 'account'; readonly account: AccountView | null; readonly openToken: boolean }
   | null;
@@ -100,6 +102,8 @@ const dialogFor = (
           onClose={close}
         />
       );
+    case 'attachment':
+      return <EditAttachment attachmentId={open.attachmentId} onClose={close} />;
     case 'git':
       return <GitTokenDialog token={open.token} onClose={close} />;
     case 'account': {
