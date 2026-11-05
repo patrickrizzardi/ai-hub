@@ -133,9 +133,14 @@ export interface ServiceDefinition {
     admin: AdminTarget,
     databases: ReadonlyArray<string>,
   ) => Promise<Map<string, Array<string>>>;
-  // drops these databases of the user (a session's copies) and their scratch databases, never one
-  // of `reserved`; the user stays. Missing ones are skipped.
-  dropDatabases: (admin: AdminTarget, grant: Omit<ProjectGrant, 'password'>) => Promise<void>;
+  // drops these databases of the user (a session's copies, a database an edit removes) and their
+  // scratch databases, never one of `reserved` nor a scratch database of one, and on a shared server
+  // revokes the user's grants on each (so a name another project attaches later is not reached);
+  // the user stays. Missing ones are skipped. Answers the names it dropped.
+  dropDatabases: (
+    admin: AdminTarget,
+    grant: Omit<ProjectGrant, 'password'>,
+  ) => Promise<Array<string>>;
   // the variables an attachment gets by default, in the order the dialog lists them
   defaultEnv: ReadonlyArray<DefaultEnvEntry>;
   // what a client library must be told to connect to this version, as sentences

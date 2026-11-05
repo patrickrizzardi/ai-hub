@@ -201,7 +201,21 @@ so its idle timer cannot stop it under their statements, and every statement the
 as its admin has a deadline (a 5-second wait for a lock, 30 seconds for the whole connection), so a
 client holding a table lock cannot make a removal, and the project's launches queued behind it,
 hang. Removing one drops its databases and its user, after a confirmation that lists the
-databases; an attachment owns its environment variables, so they go with it. The variable names
+databases; an attachment owns its environment variables, so they go with it.
+
+One database can be removed from an attachment without the rest (`removeDatabases` in the edit).
+The first database cannot, since the default variables carry it, so an attachment always keeps
+one. The removal is refused while a session of the project holds the instance, as removing an
+attachment is, and while any variable still carries the database (the refusal names them; point
+them at another database or remove them first, which the same edit can do). The database is
+dropped with its scratch databases and session copies (on Postgres, the databases the project's
+role made under a name that extends it with `_`), never another attachment's, and on the shared
+MySQL the project user's grants on the name and its scratch pattern are revoked, since MySQL keeps
+a grant after its database goes and it would reach a database another project attaches under that
+name later. The drop comes first and the rows after it; when the drop or the rows fail, the
+attachment's databases are provisioned again, so its rows never name a database the server lost
+(one dropped before the failure comes back empty) and the server never keeps one no row declares.
+The answer lists every database dropped. The variable names
 default to `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` and `DATABASE_URL`
 (Dragonfly's to `REDIS_URL`, `REDIS_HOST` and `REDIS_PORT`), and the owner can rename them. A
 project's delete checks its worktrees first, then removes its attachments, the same way, and any

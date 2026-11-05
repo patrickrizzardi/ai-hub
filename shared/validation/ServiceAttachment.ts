@@ -16,7 +16,7 @@ import { serviceIsolations, ServiceInstanceViewSchema, ServiceVersionSchema } fr
  *        409 / 400 with a `code` (ServicesErrorCode) and, for a refused name, `issues` whose path
  *        names the field (`databases.<i>` or `env.<kind>`)
  * GET    /api/v1/service-attachments                       AttachmentView[], every project's
- * PATCH  /api/v1/service-attachments/:id                   AttachmentPatch -> AttachmentView
+ * PATCH  /api/v1/service-attachments/:id                   AttachmentPatch -> AttachmentEditResult
  * DELETE /api/v1/service-attachments/:id                   DetachResult, or 409 `attachmentInUse`
  *        while a session of the project holds the instance
  * GET    /api/v1/secrets/service-variables?projectId=      ServiceVariableView[]: the variables
@@ -52,7 +52,8 @@ export type EnvValueKind = (typeof envValueKinds)[number];
  *   serviceInUse         settings: the service cannot be switched off while projects attach it
  *   versionInUse         settings: a version cannot leave the list while projects attach it
  *   provisionFailed      attach: the service refused the user or the databases; nothing was kept
- *   editFailed           edit: the service refused the new databases; nothing changed
+ *   editFailed           edit: the service refused the new databases, or would not drop a removed
+ *                        one; the attachment's rows did not change
  *   detachFailed         detach: the service would not drop the databases or the user; it was kept
  *   sessionCopyFailed    a launch: the service would not make the session's copies
  *   attachmentBroken     a launch: the attachment's user or databases could not be made (its
@@ -61,6 +62,10 @@ export type EnvValueKind = (typeof envValueKinds)[number];
  *   databaseNamesOverlap a name that extends another of the same list with `_` (`shop`, `shop_test`)
  *   startFailed          the instance did not start
  *   entryFixed           a default variable's value kind cannot change, nor a default be removed
+ *   databaseFixed        edit: the first database (the one the default variables carry) cannot be
+ *                        removed, nor a name the attachment does not have
+ *   databaseCarried      edit: a variable still carries a database being removed (the message names
+ *                        them); point it at another database or remove it first
  */
 export const servicesErrorCodes = [
   'serviceDisabled',
@@ -85,6 +90,8 @@ export const servicesErrorCodes = [
   'databaseNamesOverlap',
   'startFailed',
   'entryFixed',
+  'databaseFixed',
+  'databaseCarried',
 ] as const;
 export type ServicesErrorCode = (typeof servicesErrorCodes)[number];
 
@@ -126,9 +133,12 @@ export type AttachInput = v.InferOutput<typeof AttachInputSchema>;
  * What PATCH /service-attachments/:id takes, applied in one go: rename (an entry's variable name,
  * a default's included), add (an extra variable: its name, its kind, for a database or a url which
  * of the attachment's databases by name, the first when left out, and the label the Secrets page
- * shows it under), remove (extras, by id; a default is removed only with the attachment) and
- * addDatabases (new names, made on the service before the answer). The service, version and scope
- * are fixed: to change one, attach again and remove this one.
+ * shows it under), remove (extras, by id; a default is removed only with the attachment),
+ * addDatabases (new names, made on the service before the answer) and removeDatabases (names the
+ * attachment has, other than its first: each is dropped on the service with its scratch databases
+ * and session copies before the answer; refused while a session of the project holds the instance,
+ * and while any variable the attachment ends with still carries one). The service, version and
+ * scope are fixed: to change one, attach again and remove this one.
  */
 export const AttachmentPatchSchema = v.pipe(
   v.strictObject({
@@ -145,6 +155,7 @@ export const AttachmentPatchSchema = v.pipe(
     ),
     remove: v.optional(v.array(v.number())),
     addDatabases: v.optional(v.pipe(v.array(DatabaseNameInputSchema), v.maxLength(8))),
+    removeDatabases: v.optional(v.pipe(v.array(DatabaseNameInputSchema), v.maxLength(8))),
   }),
   v.check(
     (patch) => Object.values(patch).some((field) => field !== undefined && field.length > 0),
@@ -199,6 +210,15 @@ export const AttachmentViewSchema = v.object({
   updatedAt: v.string(),
 });
 export type AttachmentView = v.InferOutput<typeof AttachmentViewSchema>;
+
+// PATCH /service-attachments/:id: the attachment as it now stands, and every database the edit
+// dropped on the service (a removed name, its scratch databases and session copies), for the UI to
+// report; empty when the patch removed none.
+export const AttachmentEditResultSchema = v.object({
+  ...AttachmentViewSchema.entries,
+  dropped: v.array(v.string()),
+});
+export type AttachmentEditResult = v.InferOutput<typeof AttachmentEditResultSchema>;
 
 const RefusalSchema = v.nullable(
   v.object({ code: v.picklist(servicesErrorCodes), message: v.string() }),

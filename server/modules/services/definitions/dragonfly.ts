@@ -139,7 +139,7 @@ export const dragonfly: ServiceDefinition = {
   }),
 
   // no databases: the instance and its keys are the project's own
-  dropDatabases: async () => Promise.resolve(),
+  dropDatabases: async () => Promise.resolve([]),
   listDatabases: async () => Promise.resolve([]),
   hasDatabases: false,
   namesCollide: (a, b) => a === b,

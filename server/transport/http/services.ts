@@ -9,6 +9,7 @@ import type {
 } from '../../../shared/validation/Services';
 import { queryNumber } from '../../../shared/validation/queryNumber';
 import type {
+  AttachmentEditResult,
   AttachmentView,
   AttachPreview,
   DetachResult,
@@ -94,7 +95,7 @@ export const registerServiceRoutes = (api: RouteGroup): void => {
     serviceAttachments().listAll(ctx.state.userId),
   );
 
-  api.patch('/service-attachments/:id', async (ctx: AuthedContext): Promise<AttachmentView> =>
+  api.patch('/service-attachments/:id', async (ctx: AuthedContext): Promise<AttachmentEditResult> =>
     serviceAttachments().update(ctx.state.userId, idParam(ctx), ctx.request.body),
   );
 

@@ -3,9 +3,9 @@ import { sequelize } from '../../database/models';
 import type Project from '../../database/models/Project';
 import ServiceAttachment from '../../database/models/ServiceAttachment';
 import ServiceInstance from '../../database/models/ServiceInstance';
-import Session from '../../database/models/Session';
 import { AttachInputSchema } from '../../../shared/validation/ServiceAttachment';
 import type {
+  AttachmentEditResult,
   AttachmentView,
   AttachPreview,
   DetachResult,
@@ -21,21 +21,19 @@ import {
   fail,
   guarded,
   holderOf,
-  holdersFor,
   loadAll,
-  namesOf,
   ownAttachment,
   ownProject,
   reasonOf,
   reservedOn,
   scrubberOf,
-  sessionOf,
   throwRefusals,
   WORK_HOLDER,
   writeRows,
 } from './attachmentRows';
 import type { AttachmentCtx, FieldRefusal, Loaded } from './attachmentRows';
-import { previewOf, publishViews, UUID, variableViews, viewsOf } from './attachmentViews';
+import { refuseLeased } from './attachmentLeases';
+import { previewOf, publishViews, variableViews, viewsOf } from './attachmentViews';
 import { generatePassword } from './definition';
 import { ServicesError } from './errors';
 import { createLocks } from './instances';
@@ -108,7 +106,7 @@ export interface Attachments {
   listAll: (userId: number) => Promise<Array<AttachmentView>>;
   preview: (userId: number, projectId: number, input: unknown) => Promise<AttachPreview>;
   attach: (userId: number, projectId: number, input: unknown) => Promise<AttachmentView>;
-  update: (userId: number, id: number, input: unknown) => Promise<AttachmentView>;
+  update: (userId: number, id: number, input: unknown) => Promise<AttachmentEditResult>;
   detach: (userId: number, id: number) => Promise<DetachResult>;
   // every attachment of the project detached, refused (with nothing dropped) while any is leased
   removeProjectAttachments: (projectId: number) => Promise<void>;
@@ -309,47 +307,6 @@ const previewWith = async (
   };
 };
 
-// How a refusal names a lease holder: a session by its title, the hub's own work, or a terminal.
-const holderNames = async (holders: ReadonlyArray<string>): Promise<Array<string>> => {
-  const ids = holders.flatMap((who) => {
-    const session = sessionOf(who);
-    return session === null || !UUID.test(session) ? [] : [session];
-  });
-  const sessions =
-    ids.length === 0
-      ? []
-      : await Session.findAll({ where: { id: ids }, attributes: ['id', 'title'] });
-  return holders.map((who) => {
-    if (who === WORK_HOLDER) return 'an attach or an edit under way';
-    const session = sessionOf(who);
-    if (session === null) return 'a terminal';
-    return sessions.find(({ id }) => id === session)?.title ?? 'an untitled session';
-  });
-};
-
-// Refused while a session (or, for a per-project instance, anything) holds an instance of these.
-const refuseLeased = async (
-  ctx: AttachmentCtx,
-  rows: ReadonlyArray<{ instanceId: number; projectId: number; service: string }>,
-): Promise<void> => {
-  const holders = [
-    ...new Set(
-      rows.flatMap((row) =>
-        holdersFor(
-          ctx.instances.leaseHolders(row.instanceId),
-          ctx.registry.get(row.service).isolation === 'shared-instance' ? row.projectId : null,
-        ),
-      ),
-    ),
-  ];
-  if (holders.length === 0) return;
-  throw new ServicesError(
-    `${holders.length} ${holders.length === 1 ? 'session is' : 'sessions are'} using it: ${namesOf(await holderNames(holders))}. Remove it when ${holders.length === 1 ? 'it ends' : 'they end'}.`,
-    'conflict',
-    'attachmentInUse',
-  );
-};
-
 /*
  * Drops an attachment from a shared instance (its user, its databases and their copies), then its
  * rows, holding a lease on the instance (so the idle timer cannot stop it under the statements) and
@@ -480,8 +437,8 @@ export const createAttachments = ({ instances, registry }: AttachmentsOptions): 
     preview: async (userId, projectId, input) => previewWith(ctx, { userId, projectId, input }),
     attach: async (userId, projectId, input) => attachWith(ctx, { userId, projectId, input }),
     update: async (userId, id, input) => {
-      await updateAttachment(ctx, { userId, id, input });
-      return oneView(ctx, id);
+      const dropped = await updateAttachment(ctx, { userId, id, input });
+      return { ...(await oneView(ctx, id)), dropped };
     },
     detach: async (userId, id) => {
       const found = await ownAttachment(userId, id);

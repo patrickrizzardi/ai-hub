@@ -568,22 +568,6 @@ not reach` line; (2) a slow `bun install` or `git clone` inside a session, fixed
   others. The fix is a helper per client kind in `definition.ts`.
 - **Trigger** — The fourth service.
 
-## An attachment's database cannot be removed on its own
-
-- **What** — The EditAttachment board shows a remove control on each database of an attachment;
-  PATCH /api/v1/service-attachments/:id adds databases but removes none
-  (`server/modules/services/attachmentEdit.ts`). To drop one database, the owner removes the
-  attachment and attaches again.
-- **Why deferred** — Dropping one database is destructive, needs its own confirmation listing it
-  and its scratch and session copies, and needs a drop that keeps the user, which only session
-  databases use today (`dropDatabases`); phase 3a built the attach, edit and detach the other
-  boards need, and the UI phase decides how that confirmation reads.
-- **Cost later** — A project that named a database it no longer wants keeps it, or loses every
-  other database of the attachment to get rid of it. The fix is a `removeDatabases` field in the
-  patch that refuses the first database (the variables carry it), drops the named ones with
-  `dropDatabases` before the rows go, and answers what it dropped.
-- **Trigger** — Phase 4 builds the EditAttachment board's database list.
-
 ## Every launch of a session-scoped project lists its server's databases
 
 - **What** — A launch of a project with a session-scoped attachment runs the sweep of ended

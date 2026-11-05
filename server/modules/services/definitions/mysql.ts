@@ -91,14 +91,17 @@ const schemata = async (sql: SQL): Promise<Array<string>> =>
     await sql<Array<{ name: string }>>`SELECT schema_name AS name FROM information_schema.schemata`
   ).map(({ name }) => name);
 
-// Drops the grant's databases and their scratch databases, minus what another grant owns.
+// Drops the grant's databases and their scratch databases, minus what another grant owns; answers
+// the names it dropped.
 const dropOwn = async (
   sql: SQL,
   grant: { databases: ReadonlyArray<string>; reserved: ReadonlyArray<string> },
-): Promise<void> => {
-  for (const name of databasesToDrop(grant.databases, await schemata(sql), grant.reserved)) {
+): Promise<Array<string>> => {
+  const names = databasesToDrop(grant.databases, await schemata(sql), grant.reserved);
+  for (const name of names) {
     await sql.unsafe(`DROP DATABASE IF EXISTS \`${name.replaceAll('`', '``')}\``);
   }
+  return names;
 };
 
 const withAdmin = async <T>(admin: AdminTarget, work: (sql: SQL) => Promise<T>): Promise<T> => {
@@ -209,9 +212,26 @@ export const mysql: ServiceDefinition = {
     });
   },
 
+  // the user stays, so its grants on each dropped name and that name's scratch pattern are revoked:
+  // MySQL keeps a grant after its database goes, and it would reach a database another project
+  // attaches under the same name later
   dropDatabases: async (admin, grant) => {
     checkNames(mysql, [grant.user, ...grant.databases]);
-    await withAdmin(admin, async (sql) => dropOwn(sql, grant));
+    return withAdmin(admin, async (sql) => {
+      const dropped = await dropOwn(sql, grant);
+      for (const name of new Set([...grant.databases, ...dropped])) {
+        const plain = grantName(name);
+        const rows = await sql<Array<{ db: string }>>`
+          SELECT Db AS db FROM mysql.db
+           WHERE User = ${grant.user} AND Host = '%' AND (Db = ${plain} OR Db = ${`${plain}\\_%`})`;
+        for (const { db } of rows) {
+          await sql.unsafe(
+            `REVOKE ALL PRIVILEGES ON \`${db.replaceAll('`', '``')}\`.* FROM '${grant.user}'@'%'`,
+          );
+        }
+      }
+      return dropped;
+    });
   },
 
   listDatabases: async (admin) => withAdmin(admin, async (sql) => schemata(sql)),

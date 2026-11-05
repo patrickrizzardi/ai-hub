@@ -194,13 +194,32 @@ export const postgres: ServiceDefinition = {
     url: `postgres://${user}:${password}@${host}:${port}/${database}`,
   }),
 
-  // the instance is the project's own, so its role owns every database it names
+  // the instance is the project's own: each named database, and each database its role made whose
+  // name extends a named one with `_` (a test suite's scratch database, a session's copy), minus
+  // `reserved` and their scratch databases; the role owns no grant that outlives a drop
   dropDatabases: async (admin, grant) => {
     checkNames(postgres, [grant.user, ...grant.databases]);
-    await withAdmin(admin, async (sql) => {
-      for (const database of grant.databases) {
-        await sql.unsafe(`DROP DATABASE IF EXISTS "${database}" WITH (FORCE)`);
+    return withAdmin(admin, async (sql) => {
+      const owned = await sql<Array<{ datname: string }>>`
+        SELECT d.datname FROM pg_database d JOIN pg_roles r ON r.oid = d.datdba
+         WHERE r.rolname = ${grant.user}`;
+      const existing = new Set(
+        (await sql<Array<{ datname: string }>>`SELECT datname FROM pg_database`).map(
+          ({ datname }) => datname,
+        ),
+      );
+      const scratch = owned
+        .map(({ datname }) => datname)
+        .filter((name) => grant.databases.some((database) => name.startsWith(`${database}_`)));
+      const names = [...new Set([...grant.databases, ...scratch])].filter(
+        (name) =>
+          existing.has(name) &&
+          !grant.reserved.some((other) => name === other || name.startsWith(`${other}_`)),
+      );
+      for (const database of names) {
+        await sql.unsafe(`DROP DATABASE IF EXISTS ${quoted(database)} WITH (FORCE)`);
       }
+      return names;
     });
   },
 
