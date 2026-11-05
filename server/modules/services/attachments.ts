@@ -15,7 +15,7 @@ import { publishHubRowUpdated, publishRowUpdated } from '../library/rowUpdated';
 import { updateAttachment } from './attachmentEdit';
 import { adoptableOf, leftoverRefusals, planAttach, refuseOnServer } from './attachmentPlan';
 import type { Plan } from './attachmentPlan';
-import { provisionOnStart } from './attachmentProvision';
+import { provisionOnStart, storeFailure } from './attachmentProvision';
 import {
   deleteRows,
   fail,
@@ -35,7 +35,8 @@ import type { AttachmentCtx, FieldRefusal, Loaded } from './attachmentRows';
 import { refuseLeased } from './attachmentLeases';
 import { previewOf, publishViews, variableViews, viewsOf } from './attachmentViews';
 import { generatePassword, isOrExtends } from './definition';
-import { ServicesError } from './errors';
+import type { AdminTarget } from './definition';
+import { namesOf, plainCause, ServicesError } from './errors';
 import { createLocks } from './instances';
 import type { Instances } from './instances';
 import type { Registry } from './registry';
@@ -173,7 +174,9 @@ const provisionAndWrite = async (
   // what the server held before this attempt among the names it attaches: the project's own data a
   // crash left (an orphan refuseOnServer let it take back), which a failed attempt must not drop
   const before = new Set(await definition.listDatabases(admin));
-  const found = [...before].filter((name) => p.databases.some((wanted) => isOrExtends(name, wanted)));
+  const found = [...before].filter((name) =>
+    p.databases.some((wanted) => isOrExtends(name, wanted)),
+  );
   /*
    * A failed attempt's undo. With nothing found, the user and everything it made go. With the
    * project's own data found, only the databases this attempt made go (none that found data extends,
@@ -213,9 +216,10 @@ const provisionAndWrite = async (
   } catch (error) {
     await undo();
     throw new ServicesError(
-      `${definition.label} refused the project's user or databases, so nothing was attached: ${scrub(reasonOf(error))}`,
+      `${definition.label} ${version} would not make the project's user or databases: ${plainCause(error)}. Nothing was attached.`,
       'conflict',
       'provisionFailed',
+      { detail: scrub(reasonOf(error)) },
     );
   }
   try {
@@ -276,9 +280,11 @@ const previewWith = async (
   const project = await ownProject(userId, projectId);
   const p = await planAttach(ctx.registry, project, body);
   // a running shared server is asked what it already holds; a stopped one is not started for a
-  // preview, and the attach asks it then
+  // preview, and the attach asks it then (the preview says it skipped the check)
+  let leftoverCheck: 'done' | 'skipped' = 'done';
   if (p.instanceId !== null && p.definition.isolation === 'shared-instance') {
     const instance = await ctx.instances.find(p.instanceId);
+    leftoverCheck = 'skipped';
     if (instance.state === 'running') {
       try {
         const admin = await ctx.instances.adminTarget(p.instanceId);
@@ -297,6 +303,7 @@ const previewWith = async (
             { onServer, owned, adoptable },
           ),
         );
+        leftoverCheck = 'done';
       } catch (error) {
         console.warn(
           `A preview could not list the ${p.definition.label} databases: ${reasonOf(error)}`,
@@ -327,7 +334,40 @@ const previewWith = async (
       refusal: refusalAt(`env.${carries}`),
     })),
     notes: p.definition.notes(p.version),
+    leftoverCheck,
   };
+};
+
+/*
+ * The answer to a shared detach whose drop failed, leading with what happened to the data: the
+ * attachment's databases the server no longer holds (the drop reached them first), which mark the
+ * attachment broken so the project's next launch makes them again, empty, before its agent runs; or
+ * that none was lost. When the server cannot be asked, it says some may be gone, and marks it too.
+ */
+const detachFailed = async (
+  ctx: AttachmentCtx,
+  {
+    attachment,
+    databases,
+    admin,
+  }: { attachment: ServiceAttachment; databases: Array<string>; admin: AdminTarget },
+  error: unknown,
+): Promise<ServicesError> => {
+  const definition = ctx.registry.get(attachment.service);
+  const label = `${definition.label} ${attachment.version}`;
+  const scrub = scrubberOf(admin, null);
+  const onServer = await definition.listDatabases(admin).catch(() => null);
+  const gone =
+    attachment.scope === 'project' && onServer !== null
+      ? databases.filter((name) => !onServer.includes(name))
+      : null;
+  const cause = `${label} did not finish dropping the attachment's databases and user (${plainCause(error)})`;
+  const message =
+    gone !== null && gone.length === 0
+      ? `Nothing was removed and no database lost its data: ${cause}. The attachment is kept; remove it again to finish.`
+      : `${gone === null ? 'Some of its databases may be gone' : `${namesOf(gone.map((name) => `"${name}"`))} lost ${gone.length === 1 ? 'its' : 'their'} data`}: ${cause}. The attachment is kept and marked broken, so the next session start makes its databases again, empty; remove it again to finish.`;
+  if (gone === null || gone.length > 0) await storeFailure(ctx, attachment.id, message);
+  return new ServicesError(message, 'conflict', 'detachFailed', { detail: scrub(reasonOf(error)) });
 };
 
 /*
@@ -356,11 +396,7 @@ const detachShared = async (
         try {
           await definition.deprovision(admin, { user: attachment.dbUser, databases, reserved });
         } catch (error) {
-          throw new ServicesError(
-            `${definition.label} would not drop the attachment's databases and user, so it was kept: ${scrubberOf(admin, null)(reasonOf(error))}`,
-            'conflict',
-            'detachFailed',
-          );
+          throw await detachFailed(ctx, { attachment, databases, admin }, error);
         }
         await guarded(async () =>
           sequelize.transaction(async (transaction) => deleteRows(transaction, attachment)),

@@ -6,7 +6,7 @@ import type {
   AttachmentScope,
   EnvValueKind,
 } from '../../../shared/validation/ServiceAttachment';
-import { envRefusals, reservedOn, takenNames, throwRefusals } from './attachmentRows';
+import { envRefusals, reservedOwnersOn, takenNames, throwRefusals } from './attachmentRows';
 import type { FieldRefusal } from './attachmentRows';
 import { defaultEntries } from './attachmentViews';
 import type { AdminTarget, ServiceDefinition } from './definition';
@@ -52,17 +52,34 @@ const instanceRowFor = async (
     },
   });
 
+/*
+ * Why two names on one shared server overlap, in plain words, and what name is safe: one is the
+ * other plus `_` and more, which is how a database's test databases are named, so a grant or a drop
+ * of the shorter would reach the longer.
+ */
+const overlapOf = (name: string, other: string, whose: string): string => {
+  const [short, long] = name.startsWith(`${other}_`) ? [other, name] : [name, other];
+  const safe = name.startsWith(`${other}_`)
+    ? `a name that does not start with "${other}_"`
+    : `a name that "${other}" does not start with, followed by "_"`;
+  return `"${name}" would share test databases with "${other}", ${whose}: on a shared server a database's test databases are its name plus "_" and more, so "${long}" is one of "${short}"'s, and the grant or the removal of one would reach the other. Pick ${safe}; names that only share their first letters, such as "shop" and "shopping", are safe.`;
+};
+
 const collides = (
   definition: ServiceDefinition,
   name: string,
-  other: string,
+  other: { name: string; project: string },
   version: string,
 ): Refusal => ({
   code: 'databaseNameCollides',
   message:
-    other === name
-      ? `"${name}" is already a database of another project on this ${definition.label} ${version} server. Pick another name.`
-      : `"${name}" overlaps "${other}", another project's database on this ${definition.label} ${version} server: one name extends the other with "_", so one grant would reach both. Pick another name.`,
+    other.name === name
+      ? `"${name}" is already ${other.project}'s database on this ${definition.label} ${version} server. Pick another name.`
+      : overlapOf(
+          name,
+          other.name,
+          `${other.project}'s database on this ${definition.label} ${version} server`,
+        ),
 });
 
 /*
@@ -74,7 +91,7 @@ export const databaseRefusals = (
   definition: ServiceDefinition,
   at: { version: string; scope: AttachmentScope; path: string; offset?: number },
   names: ReadonlyArray<string>,
-  taken: { own: ReadonlyArray<string>; reserved: ReadonlyArray<string> },
+  taken: { own: ReadonlyArray<string>; reserved: ReadonlyArray<{ name: string; project: string }> },
 ): Array<FieldRefusal> => {
   const seen = [...taken.own];
   return names.flatMap((name, index) => {
@@ -82,7 +99,7 @@ export const databaseRefusals = (
     const invalid = databaseRefusal(definition, name, at.scope);
     const twice = seen.find((other) => definition.namesCollide(name, other));
     seen.push(name);
-    const other = taken.reserved.find((reserved) => definition.namesCollide(name, reserved));
+    const other = taken.reserved.find((reserved) => definition.namesCollide(name, reserved.name));
     const refusal: Refusal | null =
       invalid ??
       (twice === undefined
@@ -129,8 +146,12 @@ export const leftoverRefusals = (
           code: 'databaseNameLeftover' as const,
           message:
             left === name
-              ? `The ${definition.label} server already holds a database named "${name}" that no project attaches (a deleted project's, most likely). Pick another name.`
-              : `"${name}" would reach "${left}", a database the ${definition.label} server holds that no project attaches. Pick another name.`,
+              ? `The ${definition.label} server already holds a database named "${name}" that no project attaches (a deleted project's, most likely), and its data would go to this one. Pick another name.`
+              : overlapOf(
+                  name,
+                  left,
+                  `a database the ${definition.label} server holds that no project attaches (a deleted project's, most likely)`,
+                ),
         },
       },
     ];
@@ -186,7 +207,7 @@ export const refuseOnServer = async (
   names: { list: ReadonlyArray<string>; path: string; except: number | null; user: string },
 ): Promise<void> => {
   if (definition.isolation !== 'shared-instance') return;
-  const reserved = await reservedOn(instanceId, names.except);
+  const reserved = await reservedOwnersOn(instanceId, names.except);
   throwRefusals(
     databaseRefusals(
       definition,
@@ -195,18 +216,19 @@ export const refuseOnServer = async (
       { own: [], reserved },
     ).filter(({ refusal }) => refusal.code === 'databaseNameCollides'),
   );
+  const owned = reserved.map(({ name }) => name);
   const onServer = await definition.listDatabases(admin);
   const adoptable = await adoptableOf(definition, admin, {
     user: names.user,
     names: names.list,
     onServer,
-    owned: reserved,
+    owned,
   });
   throwRefusals(
     leftoverRefusals(
       definition,
       { names: names.list, path: names.path },
-      { onServer, owned: reserved, adoptable },
+      { onServer, owned, adoptable },
     ),
   );
 };
@@ -242,7 +264,7 @@ export const planAttach = async (
     };
   }
   const instance = await instanceRowFor(definition, version, project.id);
-  const reserved = instance === null ? [] : await reservedOn(instance.id, null);
+  const reserved = instance === null ? [] : await reservedOwnersOn(instance.id, null);
   const taken = await takenNames(project.id, null, registry);
   return {
     definition,

@@ -10,7 +10,7 @@ import { holdersFor, loadAll, reasonOf, scrubberOf, sessionOf } from './attachme
 import { publishViews } from './attachmentViews';
 import { untilAborted } from './containers';
 import type { ServiceDefinition } from './definition';
-import { ServicesError } from './errors';
+import { plainCause, ServicesError } from './errors';
 import { SESSION_TAG_LENGTH, sessionDatabase, sessionTag } from './names';
 import { allocateSandboxPorts, checkRoute } from './sandboxPorts';
 
@@ -159,9 +159,10 @@ export const createRuntimeEnv = (attachments: Attachments): RuntimeEnvs => {
       });
     } catch (error) {
       throw new ServicesError(
-        `${definition.label} would not make this session's databases: ${scrubberOf(admin, password)(reasonOf(error))}`,
+        `${definition.label} ${attachment.version} would not make this session's copies of its databases: ${plainCause(error)}. The turn did not start; the next one tries again.`,
         'conflict',
         'sessionCopyFailed',
+        { detail: scrubberOf(admin, password)(reasonOf(error)) },
       );
     }
   };

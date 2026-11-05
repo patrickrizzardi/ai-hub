@@ -52,10 +52,16 @@ export type EnvValueKind = (typeof envValueKinds)[number];
  *   serviceInUse         settings: the service cannot be switched off while projects attach it
  *   versionInUse         settings: a version cannot leave the list while projects attach it
  *   provisionFailed      attach: the service refused the user or the databases; nothing was kept
- *   editFailed           edit: the service refused the new databases, or would not drop a removed
- *                        one; the attachment's rows did not change
- *   detachFailed         detach: the service would not drop the databases or the user; it was kept
+ *   editFailed           edit: the service refused the new databases, or did not finish dropping a
+ *                        removed one, or the rows failed after the drop; the attachment's rows did
+ *                        not change. The message leads with the data: which databases came back
+ *                        empty, or that none lost its data, or, when putting the server back failed
+ *                        too, that they may be gone and the attachment is marked broken (`failure`)
+ *   detachFailed         detach: the service did not finish dropping the databases or the user; it
+ *                        was kept, and marked broken when a database is gone or may be
  *   sessionCopyFailed    a launch: the service would not make the session's copies
+ * Each of these four says the cause in plain words; the database server's own line, scrubbed, is the
+ * error body's `detail` (ErrorResponse.ts).
  *   attachmentBroken     a launch: the attachment's user or databases could not be made (its
  *                        password will not open, the service refuses it); the attachment's failure
  *   sessionScopeNeedsSession  a launch with no session of a project with a session-scoped attachment
@@ -246,6 +252,10 @@ export const AttachPreviewSchema = v.object({
     }),
   ),
   notes: v.array(v.string()),
+  // whether the shared server was asked which databases it already holds: `skipped` when it is not
+  // running (a preview does not start it) or did not answer, so a leftover refusal
+  // (databaseNameLeftover) can still come from the attach, once the server runs. Always sent
+  leftoverCheck: v.optional(v.picklist(['done', 'skipped'])),
 });
 export type AttachPreview = v.InferOutput<typeof AttachPreviewSchema>;
 

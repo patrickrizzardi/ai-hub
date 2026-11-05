@@ -113,6 +113,33 @@ export const reservedOn = async (
     })
   ).map(({ name }) => name);
 
+// reservedOn, each name with the project that owns it, for a refusal to name.
+export const reservedOwnersOn = async (
+  instanceId: number,
+  except: number | null,
+): Promise<Array<{ name: string; project: string }>> => {
+  const rows = await ServiceDatabase.findAll({
+    where: {
+      instanceId,
+      ...(except === null ? {} : { attachmentId: { [Op.ne]: except } }),
+    },
+    attributes: ['name', 'attachmentId'],
+  });
+  const attachments = await ServiceAttachment.findAll({
+    where: { id: [...new Set(rows.map(({ attachmentId }) => attachmentId))] },
+    attributes: ['id', 'projectId'],
+  });
+  const projects = await Project.findAll({
+    where: { id: [...new Set(attachments.map(({ projectId }) => projectId))] },
+    attributes: ['id', 'name'],
+  });
+  const projectOf = (attachmentId: number): string => {
+    const projectId = attachments.find(({ id }) => id === attachmentId)?.projectId;
+    return projects.find(({ id }) => id === projectId)?.name ?? 'another project';
+  };
+  return rows.map(({ name, attachmentId }) => ({ name, project: projectOf(attachmentId) }));
+};
+
 // The passwords as the start's or a launch's redactor takes them.
 export const passwordEntries = (
   rows: ReadonlyArray<Loaded>,

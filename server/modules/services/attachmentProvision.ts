@@ -5,7 +5,7 @@ import { loadAll, passwordEntries, reasonOf, reservedOn } from './attachmentRows
 import type { AttachmentCtx, Loaded } from './attachmentRows';
 import { publishViews } from './attachmentViews';
 import type { AdminTarget } from './definition';
-import { ServicesError } from './errors';
+import { plainCause, ServicesError } from './errors';
 import { openServiceSecrets } from '../secrets/serviceSecrets';
 import type { StartedInstance } from './instances';
 
@@ -31,7 +31,7 @@ export const passwordOf = async (ctx: AttachmentCtx, loaded: Loaded): Promise<st
   const label = `${ctx.registry.get(attachment.service).label} ${attachment.version}`;
   const broken = (): ServicesError =>
     new ServicesError(
-      `The password of the ${label} attachment will not open with the hub's key; remove the attachment and attach again`,
+      `The password of the ${label} attachment will not open with the hub's key, so the hub cannot sign in as the project's user. Trying again will not help: remove the attachment, which drops its databases and their data, and attach again.`,
       'conflict',
       'attachmentBroken',
     );
@@ -131,7 +131,7 @@ export const provisionAttachment = async (
       const failure = scrub(
         error instanceof ServicesError
           ? error.message
-          : `${definition.label} refused the attachment's user or databases: ${reasonOf(error)}`,
+          : `${definition.label} ${attachment.version} would not make the attachment's user or databases: ${plainCause(error)} (${reasonOf(error)}). Each session start of the project tries again once, and the session does not run while it fails; removing the attachment drops its databases and their data.`,
       );
       console.error(
         `Service attachment ${attachment.id} (project ${attachment.projectId}, ${definition.label} ${attachment.version}) could not be provisioned: ${failure}`,
@@ -171,7 +171,7 @@ export const refuseBroken = async (
     const failure = await provisionAttachment(ctx, row.id, { admin, redact: () => undefined });
     if (failure !== null) {
       throw new ServicesError(
-        `The ${ctx.registry.get(row.service).label} ${row.version} attachment is not usable: ${failure}`,
+        `The ${ctx.registry.get(row.service).label} ${row.version} attachment is not usable, and trying it again for this session failed: ${failure}`,
         'conflict',
         'attachmentBroken',
       );
