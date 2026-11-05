@@ -37,7 +37,11 @@ export interface ReconcileDeps {
   // aborts when the module closes, which ends the retries and the reconcile with them
   closing: AbortSignal;
   withLock: <T>(id: number, work: () => Promise<T>) => Promise<T>;
-  transition: (row: ServiceInstance, event: InstanceEvent, fields?: TransitionFields) => Promise<void>;
+  transition: (
+    row: ServiceInstance,
+    event: InstanceEvent,
+    fields?: TransitionFields,
+  ) => Promise<void>;
   startIdle: (id: number) => Promise<void>;
   // the one door, for a row whose container must be waited for or set up again
   start: (id: number) => Promise<unknown>;

@@ -822,13 +822,18 @@ describe('stops, leases, the idle timer, wipe and reconcile', () => {
     expect([onlyContainer().status, fake.volumes.size]).toEqual(['running', 1]);
     lease.release();
     const wiped = await instances.wipe(instance.id).done;
-    expect([wiped.state, wiped.wipedAt !== null, (await instances.find(instance.id)).wipedAt]).toEqual(
-      ['stopped', true, wiped.wipedAt],
-    );
+    expect([
+      wiped.state,
+      wiped.wipedAt !== null,
+      (await instances.find(instance.id)).wipedAt,
+    ]).toEqual(['stopped', true, wiped.wipedAt]);
     expect([fake.containers.size, fake.volumes.size]).toEqual([0, 0]);
     // a second wipe, of a stopped instance, is safe and is the latest
     const again = await instances.wipe(instance.id).done;
-    expect([again.state, (again.wipedAt ?? '') >= (wiped.wipedAt ?? '')]).toEqual(['stopped', true]);
+    expect([again.state, (again.wipedAt ?? '') >= (wiped.wipedAt ?? '')]).toEqual([
+      'stopped',
+      true,
+    ]);
     // the next start makes a fresh container and volume, and the data is in use again
     const started = await instances.ensureRunning(instance.id);
     expect([started.state, started.wipedAt, (await instances.find(instance.id)).wipedAt]).toEqual([

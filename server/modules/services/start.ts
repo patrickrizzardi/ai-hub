@@ -69,7 +69,11 @@ export interface StartDeps {
   // read at each start, so a hook registered later runs on the next one
   hooks: ReadonlyArray<StartHook>;
   rowOf: (id: number) => Promise<ServiceInstance>;
-  transition: (row: ServiceInstance, event: InstanceEvent, fields?: TransitionFields) => Promise<void>;
+  transition: (
+    row: ServiceInstance,
+    event: InstanceEvent,
+    fields?: TransitionFields,
+  ) => Promise<void>;
   viewOf: (row: ServiceInstance) => ServiceInstanceView;
   startIdle: (id: number) => Promise<void>;
 }
