@@ -1,27 +1,26 @@
-import type { ReactElement, ReactNode } from 'react';
-import { useEffect, useRef, useState } from 'react';
+import type { ReactElement, RefObject } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 
 import type { AttachmentView } from '@shared/validation/ServiceAttachment';
 
 import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
 import { useNow } from '@/lib/clock';
+import { changeThenFocus } from '@/lib/focus';
 
-import { Hint, joinNotices } from '../../secrets/components/dialogParts';
-import { dayMonth, listNames, plural } from '../../secrets/logic/format';
+import { Hint } from '../../secrets/components/dialogParts';
+import { dayMonth, listNames } from '../../secrets/logic/format';
 import { useDetach, useEditAttachment } from '../api/attachments';
 import { useAllAttachments } from '../api/queries';
 import type { EditDraft } from '../logic/edit';
 import { carriersOf, emptyDraft, hasChanges, patchOf, placeRefusals } from '../logic/edit';
 import { instanceSummary } from '../logic/instances';
-import type { ServicesRefusal } from '../logic/refusals';
 import { isWholeRefusal, readRefusal } from '../logic/refusals';
 import { AttachmentFailure } from './AttachmentFailure';
-import { BlockedButton } from './BlockedButton';
 import { EditDatabases } from './EditDatabases';
 import { EditVariables } from './EditVariables';
 import { InstanceBadge } from './InstanceBadge';
-import { RefusalNotice } from './RefusalNotice';
+import { EditNotices, RemoveControl } from './EditFoot';
 import { fixedOnceAttached, ScopeFact } from './scopeCards';
 
 /*
@@ -66,163 +65,6 @@ const Facts = ({ attachment }: { readonly attachment: AttachmentView }): ReactEl
   );
 };
 
-const blockedReason = (attachment: AttachmentView): string => {
-  const names = attachment.sessionsUsing.map(({ name }) => name);
-  const many = names.length > 1;
-  return `${plural(names.length, `${attachment.projectName} session`)} ${many ? 'are' : 'is'} using it: ${listNames(names)}. Remove it when ${many ? 'they end' : 'it ends'}.`;
-};
-
-/** What Remove takes with it, for the confirm: the databases, the user and the variables. */
-const goneLine = (attachment: AttachmentView): ReactNode => {
-  const shared = attachment.isolation === 'shared-instance';
-  return (
-    <>
-      <b className="font-semibold">
-        Remove {attachment.label} {attachment.version} from {attachment.projectName}?
-      </b>{' '}
-      {attachment.databases.length === 0 ? (
-        <>It drops {attachment.user} and the instance’s data</>
-      ) : (
-        <>
-          It drops the {attachment.databases.length === 1 ? 'database' : 'databases'}{' '}
-          <span className="font-mono">{attachment.databases.join(', ')}</span> with their scratch
-          databases{shared ? ' and revokes the user’s access' : ''}
-        </>
-      )}
-      , the user <span className="font-mono">{attachment.user}</span> and the{' '}
-      {plural(attachment.env.length, 'variable')} it gives, every {attachment.projectName} session
-      loses them. This can’t be undone.
-    </>
-  );
-};
-
-/** The footer's left side: Remove, blocked with its reason, or the two-step confirm. */
-const RemoveControl = ({
-  attachment,
-  asking,
-  pending,
-  onAsk,
-  onKeep,
-  onRemove,
-}: {
-  readonly attachment: AttachmentView;
-  readonly asking: boolean;
-  readonly pending: boolean;
-  readonly onAsk: () => void;
-  readonly onKeep: () => void;
-  readonly onRemove: () => void;
-}): ReactElement => {
-  const keep = useRef<HTMLButtonElement>(null);
-  const remove = useRef<HTMLButtonElement>(null);
-  const wasAsking = useRef(false);
-  // each swap replaces the button that held focus: asking lands on Keep (never on the button that
-  // removes), keeping lands back on Remove
-  useEffect(() => {
-    if (asking) {
-      keep.current?.focus();
-    } else if (wasAsking.current) {
-      remove.current?.focus();
-    }
-    wasAsking.current = asking;
-  }, [asking]);
-  if (attachment.sessionsUsing.length > 0) {
-    return (
-      <span className="mr-auto flex">
-        <BlockedButton
-          name={`Remove ${attachment.label} ${attachment.version}`}
-          reason={blockedReason(attachment)}
-          size="md"
-        >
-          Remove
-        </BlockedButton>
-      </span>
-    );
-  }
-  if (!asking) {
-    return (
-      <Button ref={remove} variant="danger" className="mr-auto" onClick={onAsk}>
-        Remove
-      </Button>
-    );
-  }
-  return (
-    <span className="mr-auto flex max-w-full flex-wrap gap-2">
-      <Button
-        variant="danger-solid"
-        aria-disabled={pending}
-        onClick={() => {
-          if (!pending) {
-            onRemove();
-          }
-        }}
-      >
-        {pending ? 'Removing…' : `Remove ${attachment.label} ${attachment.version}`}
-      </Button>
-      <Button ref={keep} variant="ghost" disabled={pending} onClick={onKeep}>
-        Keep it
-      </Button>
-    </span>
-  );
-};
-
-/**
- * The notices under the buttons, each its own line: what Remove would take, what Save would drop,
- * what a save did drop, the hub's refusals, and why Remove is blocked. The Dialog leaves its notice
- * slot out when there is none.
- */
-const EditNotices = ({
-  attachment,
-  removing,
-  dropping,
-  dropped,
-  refusal,
-  removeRefusal,
-}: {
-  readonly attachment: AttachmentView;
-  readonly removing: boolean;
-  /** The databases Save is about to drop, once the owner asked; empty before. */
-  readonly dropping: ReadonlyArray<string>;
-  readonly dropped: ReadonlyArray<string> | null;
-  readonly refusal: ServicesRefusal | null;
-  readonly removeRefusal: ServicesRefusal | null;
-}): ReactElement | undefined => {
-  const where = `${attachment.label} ${attachment.version}`;
-  const sessions = attachment.sessionsUsing.length;
-  return joinNotices(
-    removing ? (
-      <p role="status" className="m-0 text-small leading-[1.45] text-warn">
-        {goneLine(attachment)}
-      </p>
-    ) : null,
-    dropping.length === 0 ? null : (
-      <p role="status" className="m-0 text-small leading-[1.45] text-warn">
-        <b className="font-semibold">
-          Saving drops {listNames(dropping)} on {where}.
-        </b>{' '}
-        Each goes with its scratch databases
-        {attachment.scope === 'session' ? ' and every session’s copy' : ''}, and nothing brings it
-        back. This can’t be undone.
-      </p>
-    ),
-    dropped === null ? null : (
-      <p role="status" className="m-0 text-small leading-[1.45] text-ok">
-        <b className="font-semibold">Saved.</b> Dropped {listNames(dropped)} on {where}.
-      </p>
-    ),
-    refusal === null ? null : <RefusalNotice refusal={refusal} />,
-    removeRefusal === null ? null : <RefusalNotice refusal={removeRefusal} />,
-    sessions === 0 ? null : (
-      <Hint>
-        <span className="text-warn">
-          Remove is blocked while a session is using it:{' '}
-          {plural(sessions, `${attachment.projectName} session`)} {sessions === 1 ? 'is' : 'are'}{' '}
-          running now.
-        </span>
-      </Hint>
-    ),
-  );
-};
-
 interface BodyProps {
   readonly attachment: AttachmentView;
   readonly draft: EditDraft;
@@ -262,26 +104,58 @@ export const EditAttachment = ({
       onClose();
     }
   }, [gone, onClose]);
-  return attachment === undefined ? null : <EditDialog attachment={attachment} onClose={onClose} />;
+  if (attachment !== undefined) {
+    return <EditDialog attachment={attachment} onClose={onClose} />;
+  }
+  if (gone) {
+    return null;
+  }
+  // the list is still on its way, or could not be read: the click opened something either way
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => (open ? undefined : onClose())}
+      title="Attachment"
+      footer={
+        <Button variant="ghost" onClick={onClose}>
+          Close
+        </Button>
+      }
+    >
+      {attachments.isError ? (
+        <p role="alert" className="m-0 text-ui text-crit">
+          The attachment could not be loaded: {attachments.error.message}
+        </p>
+      ) : (
+        <Hint>Loading the attachment…</Hint>
+      )}
+    </Dialog>
+  );
 };
 
-const EditDialog = ({
-  attachment,
-  onClose,
-}: {
-  readonly attachment: AttachmentView;
-  readonly onClose: () => void;
-}): ReactElement => {
+/**
+ * The edit's save: Save, or once a database is marked for removal, a first press that asks (focus
+ * moves to Cancel, which names the warning) and a new button that drops and saves.
+ */
+const useEditSave = (
+  attachment: AttachmentView,
+  onClose: () => void,
+  cancel: RefObject<HTMLButtonElement | null>,
+): {
+  readonly draft: EditDraft;
+  readonly setDraft: (draft: EditDraft) => void;
+  readonly confirmDrop: boolean;
+  readonly dropped: ReadonlyArray<string> | null;
+  readonly built: ReturnType<typeof patchOf>;
+  readonly ready: boolean;
+  readonly save: (busy: boolean) => void;
+  readonly edit: ReturnType<typeof useEditAttachment>;
+} => {
   const edit = useEditAttachment();
-  const detach = useDetach();
   const [draft, setDraftState] = useState<EditDraft>(emptyDraft);
   const [confirmDrop, setConfirmDrop] = useState(false);
-  const [removing, setRemoving] = useState(false);
   const [dropped, setDropped] = useState<ReadonlyArray<string> | null>(null);
   const built = patchOf(attachment, draft);
-  const refusal = readRefusal(edit.error);
-  const placed = placeRefusals(built, draft, refusal?.fields ?? new Map());
-  const busy = edit.isPending || detach.isPending;
   // a change to the draft starts the confirm and the last answer over
   const setDraft = (next: EditDraft): void => {
     edit.reset();
@@ -292,48 +166,91 @@ const EditDialog = ({
   const dropping = draft.removedDatabases;
   const carried = dropping.some((name) => carriersOf(attachment, draft, name).length > 0);
   const ready = hasChanges(attachment, draft) && !carried;
-  const save = (): void => {
+  const save = (busy: boolean): void => {
     if (!ready || busy) {
       return;
     }
     if (dropping.length > 0 && !confirmDrop) {
-      setConfirmDrop(true);
+      // the button that asked is replaced by the one that drops: focus goes to the safe choice
+      changeThenFocus(
+        () => setConfirmDrop(true),
+        () => cancel.current,
+      );
       return;
     }
     edit.mutate(
       { id: attachment.id, patch: built.patch },
       {
         onSuccess: (result) => {
-          setDraftState(emptyDraft);
-          setConfirmDrop(false);
           if (result.dropped.length === 0) {
             onClose();
-          } else {
-            setDropped(result.dropped);
+            return;
           }
+          // Save has nothing left to save and goes quiet: focus moves to Done
+          changeThenFocus(
+            () => {
+              setDraftState(emptyDraft);
+              setConfirmDrop(false);
+              setDropped(result.dropped);
+            },
+            () => cancel.current,
+          );
         },
         // a refusal asks again before the next drop, since what the hub knows may have changed
         onError: () => setConfirmDrop(false),
       },
     );
   };
+  return { draft, setDraft, confirmDrop, dropped, built, ready, save, edit };
+};
+
+const EditDialog = ({
+  attachment,
+  onClose,
+}: {
+  readonly attachment: AttachmentView;
+  readonly onClose: () => void;
+}): ReactElement => {
+  const cancel = useRef<HTMLButtonElement>(null);
+  const ids = { remove: useId(), drop: useId() };
+  const { draft, setDraft, confirmDrop, dropped, built, ready, save, edit } = useEditSave(
+    attachment,
+    onClose,
+    cancel,
+  );
+  const detach = useDetach();
+  const [removing, setRemoving] = useState(false);
+  const [discarding, setDiscarding] = useState(false);
+  const refusal = readRefusal(edit.error);
+  const placed = placeRefusals(built, draft, refusal?.fields ?? new Map());
+  const busy = edit.isPending || detach.isPending;
   const whole =
     refusal !== null && isWholeRefusal(refusal, (path) => FIELD_PATH.test(path)) ? refusal : null;
+  // a draft with changes asks once before Cancel or Escape throws it away
+  const close = (): void => {
+    if (hasChanges(attachment, draft) && !discarding && !busy) {
+      setDiscarding(true);
+      return;
+    }
+    onClose();
+  };
   const scopeText = attachment.scope === 'session' ? 'per session' : 'for the project';
   const madeText = attachment.failure === null ? 'databases made' : 'databases not made';
   return (
     <Dialog
       open
-      onOpenChange={(open) => (open ? undefined : onClose())}
+      onOpenChange={(open) => (open ? undefined : close())}
       title={`${attachment.label} ${attachment.version} in ${attachment.projectName}`}
       description={`Attached ${dayMonth(attachment.createdAt)} · ${scopeText} · ${madeText}`}
-      busy={busy}
+      busy={edit.isPending}
+      focusFirstField
       footer={
         <>
           <RemoveControl
             attachment={attachment}
             asking={removing}
             pending={detach.isPending}
+            warningId={ids.remove}
             onAsk={() => setRemoving(true)}
             onKeep={() => {
               detach.reset();
@@ -341,15 +258,35 @@ const EditDialog = ({
             }}
             onRemove={() => detach.mutate(attachment.id, { onSuccess: onClose })}
           />
-          <Button variant="ghost" disabled={busy} onClick={onClose}>
+          <Button
+            ref={cancel}
+            variant="ghost"
+            aria-disabled={edit.isPending}
+            aria-describedby={confirmDrop ? ids.drop : undefined}
+            onClick={() => {
+              if (!edit.isPending) {
+                close();
+              }
+            }}
+          >
             {dropped === null ? 'Cancel' : 'Done'}
           </Button>
           {confirmDrop ? (
-            <Button variant="danger-solid" aria-disabled={busy} onClick={save}>
-              {edit.isPending ? 'Saving…' : `Drop ${listNames(dropping)} and save`}
+            <Button
+              key="confirm-drop"
+              variant="danger-solid"
+              aria-disabled={busy}
+              onClick={() => save(busy)}
+            >
+              {edit.isPending ? 'Saving…' : `Drop ${listNames(draft.removedDatabases)} and save`}
             </Button>
           ) : (
-            <Button disabled={!ready} aria-disabled={busy} onClick={save}>
+            <Button
+              key="save"
+              disabled={!ready && !busy}
+              aria-disabled={busy}
+              onClick={() => save(busy)}
+            >
               {edit.isPending ? 'Saving…' : 'Save'}
             </Button>
           )}
@@ -358,9 +295,12 @@ const EditDialog = ({
       notice={
         <EditNotices
           attachment={attachment}
+          ids={ids}
           removing={removing}
-          dropping={confirmDrop ? dropping : []}
+          removePending={detach.isPending}
+          dropping={confirmDrop ? draft.removedDatabases : []}
           dropped={dropped}
+          discarding={discarding && hasChanges(attachment, draft)}
           refusal={whole}
           removeRefusal={readRefusal(detach.error)}
         />

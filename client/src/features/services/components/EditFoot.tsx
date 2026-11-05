@@ -1,0 +1,235 @@
+import type { ReactElement, ReactNode } from 'react';
+import { useEffect, useRef } from 'react';
+
+import type { AttachmentView } from '@shared/validation/ServiceAttachment';
+
+import { Button } from '@/components/ui/Button';
+
+import { Hint, joinNotices } from '../../secrets/components/dialogParts';
+import { listNames, plural } from '../../secrets/logic/format';
+import type { ServicesRefusal } from '../logic/refusals';
+import { BlockedButton } from './BlockedButton';
+import { RefusalNotice } from './RefusalNotice';
+
+/*
+ * The edit dialog's foot (docs/mockups/services/EditAttachment): Remove with its two-step confirm,
+ * and the notices under the buttons. Each confirm moves focus off the button that asked, onto the
+ * safe choice, and names its warning as that choice's description, so a second Enter or a double
+ * click never confirms what the first press only asked about.
+ */
+
+/** The ids the confirms' warnings carry, for the safe choice beside each to name. */
+export interface WarningIds {
+  readonly remove: string;
+  readonly drop: string;
+}
+
+const blockedReason = (attachment: AttachmentView): string => {
+  const names = attachment.sessionsUsing.map(({ name }) => name);
+  const many = names.length > 1;
+  return `${plural(names.length, `${attachment.projectName} session`)} ${many ? 'are' : 'is'} using it: ${listNames(names)}. Remove it when ${many ? 'they end' : 'it ends'}.`;
+};
+
+const mono = 'font-mono';
+
+/** Scratch databases, said so the owner knows which: the ones its tests make, `<name>_*`. */
+const scratchOf = (databases: ReadonlyArray<string>): ReactNode => (
+  <>
+    the scratch databases its tests make (
+    {databases.map((name, index) => (
+      <span key={name}>
+        {index === 0 ? '' : ', '}
+        <span className={mono}>{name}_*</span>
+      </span>
+    ))}
+    )
+  </>
+);
+
+/** What Remove takes with it, for the confirm: the databases, the user, the variables, the instance. */
+const goneLine = (attachment: AttachmentView): ReactNode => {
+  const own = attachment.isolation === 'instance-per-project';
+  const { databases } = attachment;
+  return (
+    <>
+      <b className="font-semibold">
+        Remove {attachment.label} {attachment.version} from {attachment.projectName}?
+      </b>{' '}
+      {databases.length === 0 ? (
+        'It removes'
+      ) : (
+        <>
+          It drops the {databases.length === 1 ? 'database' : 'databases'}{' '}
+          <span className={mono}>{databases.join(', ')}</span>, {scratchOf(databases)}
+          {attachment.scope === 'session' ? ' and every session’s copies' : ''}, and removes
+        </>
+      )}{' '}
+      the user <span className={mono}>{attachment.user}</span> and the{' '}
+      {plural(attachment.env.length, 'variable')} it gives.{' '}
+      {own
+        ? `${attachment.projectName}’s own ${attachment.label} instance goes too, with its container and volume. `
+        : ''}
+      Every {attachment.projectName} session loses them. This can’t be undone.
+    </>
+  );
+};
+
+/** The footer's left side: Remove, blocked with its reason, or the two-step confirm. */
+export const RemoveControl = ({
+  attachment,
+  asking,
+  pending,
+  warningId,
+  onAsk,
+  onKeep,
+  onRemove,
+}: {
+  readonly attachment: AttachmentView;
+  readonly asking: boolean;
+  readonly pending: boolean;
+  readonly warningId: string;
+  readonly onAsk: () => void;
+  readonly onKeep: () => void;
+  readonly onRemove: () => void;
+}): ReactElement => {
+  const keep = useRef<HTMLButtonElement>(null);
+  const remove = useRef<HTMLButtonElement>(null);
+  const wasAsking = useRef(false);
+  // each swap replaces the button that held focus: asking lands on Keep (never on the button that
+  // removes), keeping lands back on Remove
+  useEffect(() => {
+    if (asking) {
+      keep.current?.focus();
+    } else if (wasAsking.current) {
+      remove.current?.focus();
+    }
+    wasAsking.current = asking;
+  }, [asking]);
+  if (attachment.sessionsUsing.length > 0) {
+    return (
+      <span className="mr-auto flex">
+        <BlockedButton
+          name={`Remove ${attachment.label} ${attachment.version}`}
+          reason={blockedReason(attachment)}
+          size="md"
+        >
+          Remove
+        </BlockedButton>
+      </span>
+    );
+  }
+  if (!asking) {
+    return (
+      <Button ref={remove} variant="danger" className="mr-auto" onClick={onAsk}>
+        Remove
+      </Button>
+    );
+  }
+  return (
+    <span className="mr-auto flex max-w-full flex-wrap gap-2">
+      <Button
+        key="confirm-remove"
+        variant="danger-solid"
+        aria-disabled={pending}
+        onClick={() => {
+          if (!pending) {
+            onRemove();
+          }
+        }}
+      >
+        {pending ? 'Removing…' : `Remove ${attachment.label} ${attachment.version}`}
+      </Button>
+      <Button
+        ref={keep}
+        variant="ghost"
+        aria-disabled={pending}
+        aria-describedby={warningId}
+        onClick={() => {
+          if (!pending) {
+            onKeep();
+          }
+        }}
+      >
+        Keep it
+      </Button>
+    </span>
+  );
+};
+
+/** While a removal waits on a stopped instance: it is started first, which can take a while. */
+const startingLine = (attachment: AttachmentView): string | null =>
+  attachment.instance.state === 'running'
+    ? null
+    : `Starting ${attachment.label} ${attachment.version} to drop what the attachment made. This can take a minute. You can close this: the hub carries on, and the attachment leaves the list when it is gone.`;
+
+/**
+ * The notices under the buttons, each its own line: what Remove would take, what Save would drop,
+ * what a save did drop, a draft about to be discarded, the hub's refusals, and why Remove is
+ * blocked. The Dialog leaves its notice slot out when there is none.
+ */
+export const EditNotices = ({
+  attachment,
+  ids,
+  removing,
+  removePending,
+  dropping,
+  dropped,
+  discarding,
+  refusal,
+  removeRefusal,
+}: {
+  readonly attachment: AttachmentView;
+  readonly ids: WarningIds;
+  readonly removing: boolean;
+  readonly removePending: boolean;
+  /** The databases Save is about to drop, once the owner asked; empty before. */
+  readonly dropping: ReadonlyArray<string>;
+  readonly dropped: ReadonlyArray<string> | null;
+  /** The owner closed with changes: one more close discards them. */
+  readonly discarding: boolean;
+  readonly refusal: ServicesRefusal | null;
+  readonly removeRefusal: ServicesRefusal | null;
+}): ReactElement | undefined => {
+  const where = `${attachment.label} ${attachment.version}`;
+  const sessions = attachment.sessionsUsing.length;
+  const starting = removePending ? startingLine(attachment) : null;
+  return joinNotices(
+    removing ? (
+      <p id={ids.remove} className="m-0 text-small leading-[1.45] text-warn">
+        {goneLine(attachment)}
+      </p>
+    ) : null,
+    starting === null ? null : (
+      <p role="status" className="m-0 text-small leading-[1.45] text-dim">
+        {starting}
+      </p>
+    ),
+    dropping.length === 0 ? null : (
+      <p id={ids.drop} className="m-0 text-small leading-[1.45] text-warn">
+        <b className="font-semibold">
+          Saving drops {listNames(dropping)} on {where}.
+        </b>{' '}
+        Each goes with {scratchOf(dropping)}
+        {attachment.scope === 'session' ? ' and every session’s copy' : ''}, and nothing brings it
+        back. This can’t be undone.
+      </p>
+    ),
+    dropped === null ? null : (
+      <p role="status" className="m-0 text-small leading-[1.45] text-ok">
+        <b className="font-semibold">Saved.</b> Dropped {listNames(dropped)} on {where}.
+      </p>
+    ),
+    discarding ? (
+      <p role="status" className="m-0 text-small leading-[1.45] text-warn">
+        Your changes are not saved. Close again to discard them, or Save.
+      </p>
+    ) : null,
+    refusal === null ? null : <RefusalNotice refusal={refusal} />,
+    removeRefusal === null ? null : <RefusalNotice refusal={removeRefusal} />,
+    sessions === 0 ? null : (
+      <Hint>
+        <span className="text-warn">Remove is blocked. {blockedReason(attachment)}</span>
+      </Hint>
+    ),
+  );
+};
