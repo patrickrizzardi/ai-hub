@@ -10,6 +10,8 @@ export interface SelectOption {
   /** Must not be empty: Radix reserves the empty string for "no selection". */
   readonly value: string;
   readonly label: string;
+  /** A dim word after the label, in the menu and in the closed select ("default"). */
+  readonly note?: string;
 }
 
 interface SelectProps {
@@ -61,7 +63,12 @@ export const Select = ({
               value={option.value}
               className="flex cursor-pointer items-center justify-between gap-2.5 rounded-control px-2 py-[7px] text-row leading-none outline-none data-[highlighted]:bg-hover data-[state=checked]:text-acc"
             >
-              <RadixSelect.ItemText>{option.label}</RadixSelect.ItemText>
+              <RadixSelect.ItemText>
+                {option.label}
+                {option.note === undefined ? null : (
+                  <span className="ml-1.5 text-label text-dim">{option.note}</span>
+                )}
+              </RadixSelect.ItemText>
               <RadixSelect.ItemIndicator>
                 <Icon name="check" size={13} />
               </RadixSelect.ItemIndicator>

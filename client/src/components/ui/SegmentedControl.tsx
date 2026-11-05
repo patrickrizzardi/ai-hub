@@ -3,11 +3,17 @@ import { useRef, useState } from 'react';
 
 import { cx } from '@/lib/cx';
 
+import { Icon } from './Icon';
 import { Tooltip } from './Tooltip';
 
 export interface Segment<Value extends string> {
   readonly value: Value;
   readonly label: ReactNode;
+  /**
+   * A card's name, the line above its `label`: the chosen card draws a check mark after it, so the
+   * choice reads without its colour (the scope and account cards).
+   */
+  readonly title?: ReactNode;
   /** What the choice means, for one that could be read two ways (such as "Keep"). */
   readonly tip?: string;
 }
@@ -47,6 +53,20 @@ interface SegmentedControlProps<Value extends string> {
    */
   readonly activation?: 'automatic' | 'manual';
 }
+
+/** A card's name, with the check mark the chosen card draws after it. */
+export const CardTitle = ({
+  title,
+  on,
+}: {
+  readonly title: ReactNode;
+  readonly on: boolean;
+}): ReactElement => (
+  <span className="flex flex-wrap items-center gap-1.5 text-row leading-[1.3] font-medium">
+    {title}
+    {on ? <Icon name="check" size={13} strokeWidth={2.4} className="text-acc" /> : null}
+  </span>
+);
 
 /**
  * Pick one of a few: a row of segments where the chosen one has the raised fill. A radio group, so
@@ -162,6 +182,7 @@ export const SegmentedControl = <Value extends string>({
                   ),
             )}
           >
+            {segment.title === undefined ? null : <CardTitle title={segment.title} on={on} />}
             {segment.label}
           </button>
         );

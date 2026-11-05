@@ -29,7 +29,15 @@ interface DialogProps {
    * do nothing. For a request whose answer the dialog has to stay open for, such as a create.
    */
   readonly busy?: boolean;
+  /**
+   * A form: it opens with focus on its first field instead of on Close, so typing starts at once.
+   * A confirm leaves this off and opens on its safe default.
+   */
+  readonly focusFirstField?: boolean;
 }
+
+// the controls a form's first field can be
+const FIELD = 'input:not([type=hidden]):not([readonly]), textarea, select, [role=combobox]';
 
 /**
  * Where a dialog returns focus when what opened it is gone, or never held focus: a parent that
@@ -66,12 +74,14 @@ export const Dialog = ({
   size = 'default',
   actions,
   busy = false,
+  focusFirstField = false,
 }: DialogProps): ReactElement => {
   const large = size === 'large';
   // A dialog opened by state has no Radix trigger to hand focus back to, so what held focus when
   // it opened is remembered here.
   const opener = useRef<HTMLElement | null>(null);
   const parentOpener = useContext(FocusReturnContext);
+  const body = useRef<HTMLDivElement>(null);
   return (
     <RadixDialog.Root open={open} onOpenChange={onOpenChange}>
       <RadixDialog.Portal>
@@ -88,11 +98,16 @@ export const Dialog = ({
               event.preventDefault();
             }
           }}
-          onOpenAutoFocus={() => {
+          onOpenAutoFocus={(event) => {
             const active = document.activeElement;
             // the page body holds focus when the opener was removed as the dialog opened
             opener.current =
               active instanceof HTMLElement && active !== document.body ? active : null;
+            const field = focusFirstField ? body.current?.querySelector<HTMLElement>(FIELD) : null;
+            if (field !== null && field !== undefined) {
+              event.preventDefault();
+              field.focus();
+            }
           }}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
@@ -136,6 +151,7 @@ export const Dialog = ({
             </div>
           </div>
           <div
+            ref={body}
             className={
               large ? 'flex min-h-0 flex-1 flex-col' : 'grid gap-3 overflow-auto px-[18px] pb-3.5'
             }

@@ -90,11 +90,14 @@ export const refusalAlert = (error: ApiError | null): ReactElement | undefined =
 
 export const FieldError = ({
   message,
+  id,
 }: {
   readonly message: string | null;
+  /** For the input that names this message as its description (`aria-describedby`). */
+  readonly id?: string;
 }): ReactElement | null =>
   message === null ? null : (
-    <span role="alert" className="text-small leading-[1.4] text-crit">
+    <span id={id} role="alert" className="text-small leading-[1.4] text-crit">
       {message}
     </span>
   );

@@ -143,11 +143,18 @@ interface IconProps {
   readonly name: IconName;
   /** Pixel size; the mockup uses 15, 16 and 18. */
   readonly size?: number;
+  /** The line weight; the mockup draws a check mark heavier than the rest. */
+  readonly strokeWidth?: number;
   readonly className?: string;
 }
 
 /** Decorative: the control that holds it carries the accessible name. */
-export const Icon = ({ name, size = 18, className }: IconProps): ReactElement => (
+export const Icon = ({
+  name,
+  size = 18,
+  strokeWidth = 1.6,
+  className,
+}: IconProps): ReactElement => (
   <svg
     aria-hidden="true"
     viewBox="0 0 24 24"
@@ -155,7 +162,7 @@ export const Icon = ({ name, size = 18, className }: IconProps): ReactElement =>
     height={size}
     fill="none"
     stroke="currentColor"
-    strokeWidth={1.6}
+    strokeWidth={strokeWidth}
     strokeLinecap="round"
     strokeLinejoin="round"
     className={cx('flex-none', className)}
