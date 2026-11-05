@@ -91,6 +91,31 @@ describe('the service settings', () => {
       400,
     );
   });
+
+  // Medium tier. Bug caught: the version check not routed, not naming the registry, answering 500
+  // for a version outside the tag alphabet, or 200 for an unknown service.
+  test('a version check answers its status and registry, and refuses what is not a tag', async () => {
+    const checked = await h.api(owner, 'POST', '/api/v1/services/dragonfly/check-version', {
+      version: '1.38.0',
+    });
+    // the harness's checker reaches no registry: unverified
+    expect([checked.status, checked.json]).toEqual([
+      200,
+      { status: 'unverified', registry: 'GitHub Container Registry' },
+    ]);
+    const statuses = await Promise.all(
+      [
+        ['postgres', { version: 'evil.io/postgres:18' }],
+        ['postgres', { version: '18', extra: true }],
+        ['redis', { version: '7' }],
+      ].map(
+        async ([service, body]) =>
+          (await h.api(owner, 'POST', `/api/v1/services/${String(service)}/check-version`, body))
+            .status,
+      ),
+    );
+    expect(statuses).toEqual([400, 400, 404]);
+  });
 });
 
 describe('the service instances', () => {

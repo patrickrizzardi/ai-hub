@@ -269,4 +269,34 @@ describe('a settings update that adds an allowed version', () => {
     ).catch((error: unknown) => error as Error);
     expect([invalid instanceof Error, fake.seen.length]).toEqual([true, seenBefore]);
   });
+
+  /*
+   * High tier (a typed tag reaches a URL path). Bug caught: the dialog's check answering other than
+   * the update would (a tag the update refuses shown as there, one it saves unconfirmed shown as
+   * missing), not naming the registry, writing a setting, or a tag outside the alphabet reaching the
+   * network.
+   */
+  test('a version check answers what the update would, names the registry, and saves nothing', async () => {
+    const { checkVersion, findServiceSettings } = await settings();
+    const checker = createTagChecker({ timeoutMs: 50 });
+    const answers = await Promise.all(
+      ['18', '99', '17'].map(async (version) =>
+        checkVersion('postgres', { version }, catalog(), checker),
+      ),
+    );
+    expect(answers).toEqual([
+      { status: 'exists', registry: 'Fake Hub' },
+      { status: 'missing', registry: 'Fake Hub' },
+      { status: 'unverified', registry: 'Fake Hub' },
+    ]);
+    const seenBefore = fake.seen.length;
+    const invalid = await checkVersion(
+      'postgres',
+      { version: 'evil.io/postgres:18' },
+      catalog(),
+      checker,
+    ).catch((error: unknown) => error as Error);
+    expect([invalid instanceof Error, fake.seen.length]).toEqual([true, seenBefore]);
+    expect((await findServiceSettings('postgres', catalog())).allowedVersions.stored).toBeNull();
+  });
 });
