@@ -39,7 +39,9 @@ export const AttachmentFailure = ({
       )}
     >
       <b className="font-medium">
-        Its user or databases could not be made on {attachment.label} {attachment.version}:
+        {/* a service with no databases (Dragonfly) makes only a user */}
+        Its {attachment.databases.length === 0 ? 'user' : 'user or databases'} could not be made on{' '}
+        {attachment.label} {attachment.version}:
       </b>{' '}
       {attachment.failure} {nextOf(attachment)}
     </p>

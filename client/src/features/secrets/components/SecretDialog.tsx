@@ -230,9 +230,9 @@ export const AddSecretDialog = ({
                 { value: 'typed', label: 'Typed value' },
                 { value: 'service', label: 'From a service' },
               ]}
+              wide
               value={source}
               onValueChange={setSource}
-              className="w-fit max-sm:w-full"
             />
             <Hint>
               Typed is a value you paste. From a service follows an attachment, so it stays right

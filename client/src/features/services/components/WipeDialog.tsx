@@ -61,8 +61,13 @@ export const WipeDialog = ({
   const name = `${setting.label} ${instance.version}`;
   const owner = use.projects[0] ?? 'This project';
   const title = shared ? `Wipe the data in ${name}?` : `Wipe the data in ${owner}'s ${name}?`;
+  // who uses a shared one is said once the list is read: before, "no project" would be wrong
+  let usedBy = '';
+  if (shared && listState === 'ready') {
+    usedBy = ` · used by ${use.projects.length === 0 ? 'no project' : listNames(use.projects)}`;
+  }
   const description = shared
-    ? `Shared instance · used by ${use.projects.length === 0 ? 'no project' : listNames(use.projects)} · port ${instance.port}`
+    ? `Shared instance${usedBy} · port ${instance.port}`
     : `${owner}'s own instance · port ${instance.port}`;
   return (
     <Dialog
