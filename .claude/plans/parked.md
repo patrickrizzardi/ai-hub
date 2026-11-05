@@ -3030,23 +3030,6 @@ moveSession`); `dispatch_agent` cannot ask for a child to start in a worktree, s
   that names a moved folder, or the live conversion's run; (13) a session worktree's branch found
   "already in the hub repository" in a report; (14) the next change to that test row.
 
-## A secret flipped to plain is shown back to the session
-
-- **What** — `PATCH /api/v1/secrets/:id {plain: true}` with no new value decrypts the stored value
-  and returns it (`server/modules/secrets/store.ts` `setPlain`, `viewOf`; pinned by the flip test in
-  `server/test/secrets.test.ts`). Anyone holding the owner's session can read every project
-  variable back, one call each, leaving only a `made-plain` line in the change log. A GitHub or
-  Claude token cannot be flipped. Fix: refuse a flip to plain unless the same patch carries the
-  value, and make the Edit dialog ask for it when the choice changes to Plain.
-- **Why deferred** — The owner chose to keep the reveal as built (2026-11-04): re-entering a value
-  means a trip back to wherever it came from for every flip, and today the only session is the
-  owner's.
-- **Cost later** — A stolen or shared session reads every project secret in a few calls, where
-  before a stored value was write-only. The fix is one check in `setPlain`, a field in the Edit
-  dialog and the flip test's assertion.
-- **Trigger** — A second person can sign in to the hub or the hub is reachable beyond the owner's
-  own machine, or the next edit to `setPlain`, whichever comes first.
-
 ## Plain-or-secret variables: notes from the review of the first cut
 
 - **What** — (1) The Edit and import flips to Plain warn less than the Add dialog does: the Edit
