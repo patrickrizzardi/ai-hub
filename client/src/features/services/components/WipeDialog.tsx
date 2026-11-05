@@ -18,6 +18,42 @@ const howMany = (count: number): string => {
   return count === 1 ? 'the project that uses it' : `all ${count} projects that use it`;
 };
 
+/** The foot: the wipe on its way, its failure, or why Wipe waits for the list of projects. */
+const WipeNotice = ({
+  pending,
+  failure,
+  listState,
+}: {
+  readonly pending: boolean;
+  readonly failure: string | null;
+  readonly listState: 'ready' | 'loading' | 'failed';
+}): ReactElement | undefined => {
+  if (failure !== null) {
+    return (
+      <span role="alert" className="text-small leading-[1.4] text-crit">
+        {failure}
+      </span>
+    );
+  }
+  if (pending) {
+    return (
+      <span role="status" className="text-small leading-[1.4] text-dim">
+        Stopping it and deleting its data…
+      </span>
+    );
+  }
+  if (listState === 'ready') {
+    return undefined;
+  }
+  return (
+    <span role="status" className="text-small leading-[1.4] text-dim">
+      {listState === 'loading'
+        ? 'Reading which projects use it. Wipe waits until the list is here.'
+        : 'The projects that use it could not be read, so this cannot say whose data goes. Close and try again.'}
+    </span>
+  );
+};
+
 /**
  * The confirm before an instance's data goes: which projects lose which databases, what is kept,
  * and that it cannot be undone. The wipe stops the instance and deletes its volume; how it ends
@@ -27,14 +63,19 @@ export const WipeDialog = ({
   instance,
   setting,
   use,
+  listState,
   onClose,
 }: {
   readonly instance: ServiceInstanceView;
   readonly setting: ServiceSettingsView;
   readonly use: InstanceUse;
+  /** Whether the attachments, which say whose data goes, have been read. */
+  readonly listState: 'ready' | 'loading' | 'failed';
   readonly onClose: () => void;
 }): ReactElement => {
   const wipe = useInstanceAction();
+  // the confirm names whose data goes; until the list is read it cannot, so Wipe waits
+  const waits = wipe.isPending || listState !== 'ready';
   const shared = setting.isolation === 'shared-instance';
   const name = `${setting.label} ${instance.version}`;
   const owner = use.projects[0] ?? 'This project';
@@ -60,30 +101,36 @@ export const WipeDialog = ({
           </Button>
           <Button
             variant="danger"
-            aria-disabled={wipe.isPending}
+            aria-disabled={waits}
             onClick={() => {
-              if (!wipe.isPending) {
+              if (!waits) {
                 wipe.mutate({ id: instance.id, verb: 'wipe' }, { onSuccess: onClose });
               }
             }}
           >
-            Wipe {name}
+            {wipe.isPending ? 'Wiping…' : `Wipe ${name}`}
           </Button>
         </>
       }
       notice={
-        wipe.isError ? (
-          <span role="alert" className="text-small leading-[1.4] text-crit">
-            {describeFailure(wipe.error).message}
-          </span>
-        ) : undefined
+        <WipeNotice
+          pending={wipe.isPending}
+          failure={wipe.isError ? describeFailure(wipe.error).message : null}
+          listState={listState}
+        />
       }
     >
       <p className="m-0 text-ui leading-normal text-prose">
         {shared ? (
           <>
-            This deletes every database in the shared {name} instance, for{' '}
-            <b className="font-semibold text-fg">{howMany(use.attachments.length)}</b>:
+            This deletes every database in the shared {name} instance
+            {listState === 'ready' ? (
+              <>
+                , for <b className="font-semibold text-fg">{howMany(use.attachments.length)}</b>:
+              </>
+            ) : (
+              '.'
+            )}
           </>
         ) : (
           <>
@@ -121,10 +168,7 @@ export const WipeDialog = ({
           migrations fill them.
         </span>
       </div>
-      <div
-        role="status"
-        className="flex items-start gap-2.5 rounded-control bg-crit-wash px-3 py-2.5 text-ui leading-normal text-crit ring-1 ring-crit-edge ring-inset"
-      >
+      <div className="flex items-start gap-2.5 rounded-control bg-crit-wash px-3 py-2.5 text-ui leading-normal text-crit ring-1 ring-crit-edge ring-inset">
         <Icon name="warn" size={15} className="mt-0.5" />
         <span>
           <b className="font-semibold">This can&apos;t be undone.</b>{' '}

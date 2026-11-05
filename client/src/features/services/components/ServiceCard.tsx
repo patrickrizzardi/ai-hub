@@ -1,12 +1,15 @@
-import type { ReactElement } from 'react';
-import { useState } from 'react';
+import type { ReactElement, ReactNode } from 'react';
+import { useId, useRef, useState } from 'react';
+import { Link } from 'react-router';
 
 import type { ServiceInstanceView, ServiceSettingsView } from '@shared/validation/Services';
 
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { Switch } from '@/components/ui/Switch';
+import { useFocusFallback } from '@/lib/focus';
 
+import { useProjects } from '../../library/api/queries';
 import { refusalText } from '../../settings/logic/settingsText';
 import { useUpdateService } from '../api/queries';
 import { catalogText, imageName, isolationText } from '../logic/catalogText';
@@ -16,11 +19,42 @@ import { InstanceTable } from './InstanceTable';
 
 const mono = 'font-mono';
 
-const Refusal = ({ message }: { readonly message: string }): ReactElement => (
-  <span role="alert" className="text-small leading-[1.4] text-crit">
-    {message}
-  </span>
-);
+/** Each project the message names, linked to its Credentials tab, where its attachments are. */
+const linkProjects = (
+  message: string,
+  projects: ReadonlyArray<{ readonly id: number; readonly name: string }>,
+): ReactNode => {
+  const named = projects
+    .filter((project) => project.name !== '' && message.includes(project.name))
+    .sort((a, b) => b.name.length - a.name.length);
+  if (named.length === 0) {
+    return message;
+  }
+  const escaped = named.map((project) => project.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  return message.split(new RegExp(`(${escaped.join('|')})`)).map((part, index) => {
+    const project = named.find((one) => one.name === part);
+    return project === undefined ? (
+      part
+    ) : (
+      <Link
+        key={index}
+        to={`/projects/${project.id}/credentials`}
+        className="text-acc no-underline hover:text-acc-2"
+      >
+        {part}
+      </Link>
+    );
+  });
+};
+
+const Refusal = ({ message }: { readonly message: string }): ReactElement => {
+  const projects = useProjects();
+  return (
+    <span role="alert" className="text-small leading-[1.4] text-crit">
+      {linkProjects(message, projects.data ?? [])}
+    </span>
+  );
+};
 
 /**
  * One catalog service: its switch, its allowed versions with Add version, and its instances. The
@@ -35,6 +69,7 @@ export const ServiceCard = ({
   onAction,
   onWipe,
   busyId,
+  errorOf,
 }: {
   readonly setting: ServiceSettingsView;
   readonly instances: ReadonlyArray<ServiceInstanceView>;
@@ -42,9 +77,14 @@ export const ServiceCard = ({
   readonly onAction: (instance: ServiceInstanceView, verb: 'start' | 'stop') => void;
   readonly onWipe: (instance: ServiceInstanceView) => void;
   readonly busyId: number | null;
+  readonly errorOf: (instance: ServiceInstanceView) => string | null;
 }): ReactElement => {
   const update = useUpdateService();
   const [adding, setAdding] = useState(false);
+  const headingId = useId();
+  const addButton = useRef<HTMLButtonElement>(null);
+  // a removed version's chip goes when the hub answers: focus moves to Add version, not the page
+  const [removed, setRemoved] = useState<string | null>(null);
   const enabled = setting.enabled.value;
   const versions = setting.allowedVersions.value;
   const image = imageName(setting);
@@ -52,15 +92,19 @@ export const ServiceCard = ({
   const switchRefused = refused !== null && update.variables?.patch.enabled !== undefined;
   const count = instances.length;
   const examples = catalogText(setting).examples.slice(0, 2).join(' or ');
+  useFocusFallback(removed === null || versions.includes(removed), () => addButton.current);
   return (
     <article
-      aria-label={setting.label}
+      aria-labelledby={headingId}
       className="overflow-hidden rounded-control bg-panel ring-1 ring-line ring-inset"
     >
+      <h3 id={headingId} className="sr-only">
+        {setting.label}
+      </h3>
       <div className="px-1.5 pt-1.5 pb-1">
         <Switch
           checked={enabled}
-          disabled={update.isPending}
+          waiting={update.isPending}
           onCheckedChange={(next) => {
             update.mutate({ service: setting.service, patch: { enabled: next } });
           }}
@@ -74,7 +118,8 @@ export const ServiceCard = ({
           description={
             enabled ? (
               <>
-                Official <span className={mono}>{image}</span> image · {isolationText(setting)}
+                Official <span className={`${mono} [overflow-wrap:anywhere]`}>{image}</span> image ·{' '}
+                {isolationText(setting)}
               </>
             ) : (
               "Off: projects can't attach it, and it runs nothing."
@@ -96,9 +141,14 @@ export const ServiceCard = ({
                 <button
                   type="button"
                   aria-label={`Remove ${version}`}
-                  disabled={update.isPending}
-                  className="grid place-items-center border-0 bg-transparent p-0 text-dim hover:text-fg disabled:cursor-not-allowed"
+                  aria-disabled={update.isPending || undefined}
+                  // a 24px target (44px on a phone) around the 11px mark, without growing the chip
+                  className="-my-[7px] -mr-[7px] grid size-6 cursor-pointer place-items-center rounded-control border-0 bg-transparent p-0 text-dim hover:text-fg aria-disabled:cursor-not-allowed max-sm:-my-[17px] max-sm:-mr-[17px] max-sm:size-11"
                   onClick={() => {
+                    if (update.isPending) {
+                      return;
+                    }
+                    setRemoved(version);
                     update.mutate({
                       service: setting.service,
                       patch: { allowedVersions: versions.filter((held) => held !== version) },
@@ -112,6 +162,7 @@ export const ServiceCard = ({
           ))}
           {enabled ? (
             <Button
+              ref={addButton}
               variant="secondary"
               size="sm"
               className="max-sm:min-h-11"
@@ -129,9 +180,10 @@ export const ServiceCard = ({
         <span className="text-small leading-[1.4] text-dim">
           {enabled ? (
             <>
-              Tags of the official <span className={mono}>{setting.repository}</span> image only,
-              such as {examples}. New attachments get the newest, {versions[0]}, unless they pick
-              another.
+              Tags of the official{' '}
+              <span className={`${mono} [overflow-wrap:anywhere]`}>{setting.repository}</span> image
+              only, such as {examples}. New attachments get the newest, {versions[0]}, unless they
+              pick another.
             </>
           ) : (
             'Kept while it is off, and used again when you turn it on.'
@@ -147,6 +199,7 @@ export const ServiceCard = ({
           onAction={onAction}
           onWipe={onWipe}
           busyId={busyId}
+          errorOf={errorOf}
         />
       ) : null}
       {count === 0 && enabled ? (

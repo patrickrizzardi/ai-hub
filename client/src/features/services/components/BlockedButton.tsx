@@ -22,7 +22,8 @@ export const BlockedButton = ({
   readonly className?: string;
   readonly children: ReactNode;
 }): ReactElement => (
-  <Tooltip content={reason} align="start">
+  // below the row and flush with the button's start, so it covers nothing above it (the boards)
+  <Tooltip content={reason} side="bottom" align="start">
     <span
       role="button"
       tabIndex={0}

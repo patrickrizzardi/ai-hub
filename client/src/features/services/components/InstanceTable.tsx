@@ -37,7 +37,6 @@ const StateCell = ({ summary }: { readonly summary: InstanceSummary }): ReactEle
       <Badge
         tone={badge.tone}
         size="sm"
-        role="status"
         className="max-sm:order-2 max-sm:self-center max-sm:justify-self-end"
       >
         {badge.dot ? <span aria-hidden="true" className="size-1.5 rounded-round bg-ok" /> : null}
@@ -62,6 +61,102 @@ const StateCell = ({ summary }: { readonly summary: InstanceSummary }): ReactEle
   );
 };
 
+/** The row's Start or Stop and Wipe data, with what a phone cannot hover for and a failed press. */
+const RowActions = ({
+  instance,
+  summary,
+  name,
+  busy,
+  error,
+  onAction,
+  onWipe,
+}: {
+  readonly instance: ServiceInstanceView;
+  readonly summary: InstanceSummary;
+  readonly name: string;
+  readonly busy: boolean;
+  readonly error: string | null;
+  readonly onAction: (instance: ServiceInstanceView, verb: 'start' | 'stop') => void;
+  readonly onWipe: (instance: ServiceInstanceView) => void;
+}): ReactElement => {
+  const actionLabel = summary.action === 'start' ? 'Start' : 'Stop';
+  // the buttons keep focus while they wait (aria-disabled): a pressed Stop turns to Start
+  const actionWaits = !summary.actionEnabled || busy;
+  const wipeWaits = !summary.wipeEnabled || busy;
+  const cutsOff = instance.state === 'running' && instance.leases > 0;
+  return (
+    <>
+      <span
+        role="cell"
+        className="flex justify-end gap-1.5 max-sm:order-5 max-sm:col-span-2 max-sm:mt-1 max-sm:gap-2"
+      >
+        <Button
+          variant="secondary"
+          size="sm"
+          aria-label={`${actionLabel} ${name}`}
+          aria-disabled={actionWaits || undefined}
+          className={phoneButton}
+          onClick={() => {
+            if (!actionWaits) {
+              onAction(instance, summary.action);
+            }
+          }}
+        >
+          <Icon name={summary.action === 'start' ? 'play' : 'stop'} size={11} />
+          {actionLabel}
+        </Button>
+        {summary.wipeBlocked === null ? (
+          <Button
+            variant="danger"
+            size="sm"
+            aria-label={`Wipe data ${name}`}
+            aria-disabled={wipeWaits || undefined}
+            className={phoneButton}
+            onClick={() => {
+              if (!wipeWaits) {
+                onWipe(instance);
+              }
+            }}
+          >
+            Wipe data
+          </Button>
+        ) : (
+          <BlockedButton
+            name={`Wipe data ${name}`}
+            reason={summary.wipeBlocked}
+            className={phoneButton}
+          >
+            Wipe data
+          </BlockedButton>
+        )}
+      </span>
+      {/* what a phone cannot hover for: the blocked wipe's reason, and what Stop does now */}
+      {summary.wipeBlocked === null ? null : (
+        <span
+          role="cell"
+          className="col-span-2 text-small leading-[1.4] text-dim max-sm:order-6 sm:hidden"
+        >
+          {summary.wipeBlocked}
+        </span>
+      )}
+      {cutsOff || error !== null ? (
+        <span role="cell" className="col-span-full grid gap-1 max-sm:order-7 sm:justify-items-end">
+          {cutsOff ? (
+            <span className="text-small leading-[1.4] text-dim">
+              Stop cuts the agent off its database mid-turn; its next turn starts it again.
+            </span>
+          ) : null}
+          {error === null ? null : (
+            <span role="alert" className="text-small leading-[1.4] text-crit">
+              {error}
+            </span>
+          )}
+        </span>
+      ) : null}
+    </>
+  );
+};
+
 const InstanceRow = ({
   instance,
   use,
@@ -69,6 +164,7 @@ const InstanceRow = ({
   onAction,
   onWipe,
   busy,
+  error,
 }: {
   readonly instance: ServiceInstanceView;
   readonly use: InstanceUse;
@@ -76,6 +172,8 @@ const InstanceRow = ({
   readonly onAction: (instance: ServiceInstanceView, verb: 'start' | 'stop') => void;
   readonly onWipe: (instance: ServiceInstanceView) => void;
   readonly busy: boolean;
+  /** Why the last Start or Stop pressed on this row failed, shown on the row. */
+  readonly error: string | null;
 }): ReactElement => {
   const now = useNow();
   const summary = instanceSummary(instance, use.sessions, now);
@@ -83,7 +181,6 @@ const InstanceRow = ({
   const running = instance.state === 'running' || instance.state === 'starting';
   const memory = running ? memoryLabel(instance.memoryMb) : 'none';
   const failed = instance.state === 'failed' && instance.failure !== null;
-  const actionLabel = summary.action === 'start' ? 'Start' : 'Stop';
   const row = (
     <div
       role="row"
@@ -127,46 +224,15 @@ const InstanceRow = ({
       <span role="cell" className="font-mono text-meta max-sm:hidden">
         {running ? memoryLabel(instance.memoryMb) : <span className="text-dim">none</span>}
       </span>
-      <span
-        role="cell"
-        className="flex justify-end gap-1.5 max-sm:order-5 max-sm:col-span-2 max-sm:mt-1 max-sm:gap-2"
-      >
-        <Button
-          variant="secondary"
-          size="sm"
-          aria-label={`${actionLabel} ${name}`}
-          disabled={!summary.actionEnabled || busy}
-          className={phoneButton}
-          onClick={() => {
-            onAction(instance, summary.action);
-          }}
-        >
-          <Icon name={summary.action === 'start' ? 'play' : 'stop'} size={11} />
-          {actionLabel}
-        </Button>
-        {summary.wipeBlocked === null ? (
-          <Button
-            variant="danger"
-            size="sm"
-            aria-label={`Wipe data ${name}`}
-            disabled={!summary.wipeEnabled || busy}
-            className={phoneButton}
-            onClick={() => {
-              onWipe(instance);
-            }}
-          >
-            Wipe data
-          </Button>
-        ) : (
-          <BlockedButton
-            name={`Wipe data ${name}`}
-            reason={summary.wipeBlocked}
-            className={phoneButton}
-          >
-            Wipe data
-          </BlockedButton>
-        )}
-      </span>
+      <RowActions
+        instance={instance}
+        summary={summary}
+        name={name}
+        busy={busy}
+        error={error}
+        onAction={onAction}
+        onWipe={onWipe}
+      />
     </div>
   );
   if (!failed) {
@@ -180,12 +246,19 @@ const InstanceRow = ({
       className="border-b border-line shadow-[inset_2px_0_0_var(--color-crit)] last:border-b-0"
     >
       {row}
-      <div className="grid gap-2.5 px-4 pt-0.5 pb-3.5">
-        <CodeBlock code={instance.failure ?? ''} caption="Last lines from the container" />
-        <span className="text-small leading-[1.4] text-dim">
-          {projects}&apos;s sessions wait for it: no agent turn runs without its database. Start
-          tries again; Wipe data starts it empty if the data itself is the problem.
-        </span>
+      <div role="row" aria-label={`Why ${name} failed`}>
+        <div role="cell" className="grid gap-2.5 px-4 pt-0.5 pb-3.5">
+          <CodeBlock
+            code={instance.failure ?? ''}
+            caption="Last lines from the container"
+            copyLabel={`Copy ${name}’s last lines`}
+          />
+          <span className="text-small leading-[1.4] text-dim">
+            {projects}&apos;s sessions wait for it: no agent turn runs without its database. Start
+            tries again. If the data itself is the problem, Wipe data stops it and deletes its data,
+            and the next start makes the databases again, empty.
+          </span>
+        </div>
       </div>
     </div>
   );
@@ -204,6 +277,7 @@ export const InstanceTable = ({
   onAction,
   onWipe,
   busyId,
+  errorOf,
 }: {
   readonly label: string;
   readonly isolation: ServiceIsolation;
@@ -213,6 +287,8 @@ export const InstanceTable = ({
   readonly onWipe: (instance: ServiceInstanceView) => void;
   /** The instance whose action is on its way, so its buttons wait. */
   readonly busyId: number | null;
+  /** Why the last Start or Stop pressed on an instance failed, or null. */
+  readonly errorOf: (instance: ServiceInstanceView) => string | null;
 }): ReactElement => {
   const shared = isolation === 'shared-instance';
   return (
@@ -245,6 +321,7 @@ export const InstanceTable = ({
           onAction={onAction}
           onWipe={onWipe}
           busy={busyId === instance.id}
+          error={errorOf(instance)}
         />
       ))}
     </div>

@@ -39,25 +39,41 @@ const instanceUsages =
     };
   };
 
+/** The failed instance after the one the address points at, so the header's link walks them all. */
+const nextFailed = (
+  failed: ReadonlyArray<ServiceInstanceView>,
+  hash: string,
+): number | undefined => {
+  const at = failed.findIndex((instance) => `#service-instance-${instance.id}` === hash);
+  return (failed[at + 1] ?? failed[0])?.id;
+};
+
 const Header = ({
   instances,
 }: {
   readonly instances: ReadonlyArray<ServiceInstanceView>;
 }): ReactElement => {
   const counts = instanceCounts(instances);
-  const firstFailed = instances.find((instance) => instance.state === 'failed');
+  const failed = instances.filter((instance) => instance.state === 'failed');
+  const [hash, setHash] = useState(() => window.location.hash);
+  const target = nextFailed(failed, hash);
   return (
     <header className="flex flex-col gap-1.5 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between sm:gap-x-8 sm:gap-y-3">
       <div className="flex max-w-[640px] min-w-0 flex-col gap-1.5">
-        <h1 className="m-0 text-title font-semibold">Services</h1>
+        {/* where a dialog returns focus when what opened it is gone or cannot take it */}
+        <h1 data-focus-landing tabIndex={-1} className="m-0 text-title font-semibold outline-none">
+          Services
+        </h1>
         <p className="m-0 text-ui leading-normal text-dim">
           Databases and caches the hub runs for agents, so a project&apos;s tests and dev server
           have something to talk to. Each instance is a container on the hub&apos;s own Docker.
           Agents get connection details as environment variables and never touch Docker.
         </p>
       </div>
+      {/* the one announcement of instance states: the rows' badges stay quiet */}
       <div
         role="status"
+        aria-label="Instances"
         className="flex flex-wrap items-center gap-x-3.5 gap-y-2 text-label leading-none whitespace-nowrap text-dim max-sm:mt-1"
       >
         {counts.running === 0 ? null : (
@@ -66,13 +82,17 @@ const Header = ({
             {counts.running} running
           </span>
         )}
-        {firstFailed === undefined ? null : (
+        {target === undefined ? null : (
           <a
-            href={`#service-instance-${firstFailed.id}`}
-            className="flex items-center gap-2 text-crit no-underline hover:underline"
+            href={`#service-instance-${target}`}
+            onClick={() => {
+              setHash(`#service-instance-${target}`);
+            }}
+            className="flex items-center gap-2 text-crit no-underline hover:underline max-sm:min-h-11"
           >
             <span aria-hidden="true" className="size-[7px] rounded-round bg-crit" />
             {counts.failed} failed
+            {counts.failed > 1 ? <span className="sr-only">, go to the next</span> : null}
           </a>
         )}
         <span>
@@ -119,7 +139,15 @@ export const ServicesPage = (): ReactElement => {
     );
   }
   const all = instances.data;
-  const failure = action.isError ? describeFailure(action.error).message : null;
+  // a failed Start or Stop shows on the row that was pressed
+  const errorOf = (instance: ServiceInstanceView): string | null =>
+    action.isError && action.variables.id === instance.id
+      ? describeFailure(action.error).message
+      : null;
+  let listState: 'ready' | 'loading' | 'failed' = 'ready';
+  if (attachments.data === undefined) {
+    listState = attachments.isError ? 'failed' : 'loading';
+  }
   return (
     <div className="mx-auto flex w-full max-w-[1000px] flex-col gap-5 px-4 pt-5 pb-10 sm:gap-6 sm:px-8 sm:pt-7 sm:pb-16">
       <Header instances={all} />
@@ -148,11 +176,6 @@ export const ServicesPage = (): ReactElement => {
             Turn a service on to let projects attach it. Each card lists its instances.
           </span>
         </div>
-        {failure === null ? null : (
-          <span role="alert" className="text-small leading-[1.4] text-crit">
-            {failure}
-          </span>
-        )}
         {view.data.services.map((setting) => (
           <ServiceCard
             key={setting.service}
@@ -160,6 +183,7 @@ export const ServicesPage = (): ReactElement => {
             instances={all.filter((instance) => instance.service === setting.service)}
             usageOf={usageOf}
             busyId={action.isPending ? action.variables.id : null}
+            errorOf={errorOf}
             onAction={(instance, verb) => {
               action.mutate({ id: instance.id, verb });
             }}
@@ -179,6 +203,7 @@ export const ServicesPage = (): ReactElement => {
           instance={all.find((instance) => instance.id === wiping.instance.id) ?? wiping.instance}
           setting={wiping.setting}
           use={usageOf(wiping.instance)}
+          listState={listState}
           onClose={() => {
             setWiping(undefined);
           }}
