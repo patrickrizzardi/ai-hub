@@ -56,7 +56,7 @@ import { assertSees } from './visibility';
  *
  * An agent finishing a card that has an exit test (inProgress to needsReview or done) passes claims,
  * one { criterion, evidence } per done criterion, or is refused with 409 (checkedClaims); they are
- * kept on the card (tasks.claims, migration 80) for the board and a later verifier. A lead moving a
+ * kept on the card (tasks.claims, migration 81) for the board and a later verifier. A lead moving a
  * needsReview card on, and the owner, pass none.
  */
 

@@ -22,7 +22,7 @@ import type { MoveActor } from './permission';
  * citations and are trusted; the worker re-reads only the paths this lists as changed.
  *
  * Citation freshness: planning stamps each card it files with the commit the project's default
- * branch was on (tasks.baseCommit, migration 80; projectTip reads it, never throwing). On accept the
+ * branch was on (tasks.baseCommit, migration 81; projectTip reads it, never throwing). On accept the
  * cited paths are matched against the paths that differ between that commit and the branch's tip now,
  * in the project's hub repository (triggers.ts pathMatcher: a cited folder matches everything under
  * it). A card with no stamp, no project, a project whose repository the hub cannot read, or a git

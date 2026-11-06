@@ -4,7 +4,7 @@ import { newUser } from '../seeds';
 import type { Step } from '../step';
 
 /*
- * Migration 80 (tasks.baseCommit and tasks.claims), over a card from before it. Medium tier: a pure
+ * Migration 81 (tasks.baseCommit and tasks.claims), over a card from before it. Medium tier: a pure
  * add the hub alone writes, so what matters is that an old card reads as never stamped and never
  * finished with claims, and that the checks keep a short sha and a non-array out where the readers
  * expect a full sha and an array.

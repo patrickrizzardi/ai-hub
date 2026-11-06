@@ -30,10 +30,10 @@ export interface TaskAttributes {
   queueWhenReady: boolean;
   // the planning session that filed this card (migration 67), set by the hub only
   planSessionId: number | null;
-  // the commit the project's default branch was on when planning filed the card (migration 80),
+  // the commit the project's default branch was on when planning filed the card (migration 81),
   // set by the hub only
   baseCommit: string | null;
-  // what the worker claimed when it finished the card: one entry per done criterion (migration 80)
+  // what the worker claimed when it finished the card: one entry per done criterion (migration 81)
   claims: Array<Claim> | null;
   version: number;
   createdAt: Date;
