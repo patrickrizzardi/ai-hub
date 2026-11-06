@@ -51,13 +51,7 @@ import { ProjectRight } from './ProjectRight';
  * /credentials, /toolchains, /git and /editor.
  */
 export type ProjectSection =
-  | 'overview'
-  | 'plan'
-  | 'library'
-  | 'credentials'
-  | 'toolchains'
-  | 'git'
-  | 'editor';
+  'overview' | 'plan' | 'library' | 'credentials' | 'toolchains' | 'git' | 'editor';
 
 const sectionWords: ReadonlyArray<ProjectSection> = [
   'plan',
