@@ -12,6 +12,7 @@ import type { HubToolName } from '../../../../shared/validation/Claude';
 import type { LessonView } from '../../../../shared/validation/Lesson';
 import type { PlanSessionView, PlanStep } from '../../../../shared/validation/PlanSession';
 import type { AgentBoard, AgentTaskDetail, BoardFilter } from '../../board/agentReads';
+import type { AarOps } from './aarOps';
 import type { ExecutionOps } from './executionOps';
 import type { TodoChanges } from '../../board/todos';
 import type { ProjectServices, StartResult } from '../../services/projectTools';
@@ -448,7 +449,7 @@ export interface ServicesOps {
   }) => Promise<StartResult>;
 }
 
-export interface HubOps extends ExecutionOps {
+export interface HubOps extends ExecutionOps, AarOps {
   // starts the run and answers once the message is handed over, with the session it went to
   dispatch: (request: DispatchRequest) => Promise<{ sessionId: string }>;
   // the same, for a read-only consultant run in the caller's project, or in a scratch folder of its
@@ -601,6 +602,8 @@ export type OpsMadeElsewhere =
   | 'taskMove'
   | 'taskEscalate'
   | 'taskVerdict'
+  | 'aarRead'
+  | 'aarSubmit'
   | 'taskUpdate'
   | 'taskCreate'
   | 'lessonRecord'

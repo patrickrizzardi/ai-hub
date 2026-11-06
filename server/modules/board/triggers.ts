@@ -2,6 +2,7 @@ import { Op, QueryTypes } from 'sequelize';
 import { sequelize } from '../../database/models';
 import Project from '../../database/models/Project';
 import Task from '../../database/models/Task';
+import TaskEvent from '../../database/models/TaskEvent';
 import { GitError } from '../git/errors';
 import { EMPTY_TREE_SHA, isSha } from '../git/git';
 import type { ChangedPaths } from '../git/git';
@@ -9,7 +10,7 @@ import { repoGit } from '../git/repoGit';
 import { repoPath } from '../worktrees/paths';
 import { defaultTip } from '../worktrees/shared';
 import { BoardError } from './errors';
-import { spikeOf } from './spike';
+import { spikeOf, TIME_BOX_HIT_NOTE } from './spike';
 import { fireTrigger, inBoardTransaction, lockTask } from './write';
 import type { Write } from './write';
 
@@ -73,6 +74,8 @@ import type { Write } from './write';
  * card's own transaction; when the card is still inProgress and held by a session, that session is
  * woken (onTimeBoxHit, sessions/boardWake.ts) with "time box hit: apply the fallback: <fallback>".
  * A card that left inProgress gets nothing. The wake lands up to one pass late.
+ * A hit on a card still inProgress also writes a history line (spike.ts TIME_BOX_HIT_NOTE), whether or
+ * a session is woken, which the plan's after action review counts.
  */
 
 const SWEEP_INTERVAL_MS = 30_000;
@@ -366,7 +369,20 @@ const takeTimeBox = async (card: Waiting, now: Date): Promise<TimeBoxHit | null>
     const task = await lockTask(write, Number(card.id));
     if (task.timeBoxAt === null || task.timeBoxAt > now) return null;
     await task.update({ timeBoxAt: null }, { transaction: write.transaction });
-    if (task.status !== 'inProgress' || task.acceptedSessionId === null) return null;
+    if (task.status !== 'inProgress') return null;
+    // the hit is kept in the card's history, where the plan's after action review counts it
+    await TaskEvent.create(
+      {
+        taskId: task.id,
+        userId: task.userId,
+        fromStatus: 'inProgress',
+        toStatus: 'inProgress',
+        actorKind: 'hub',
+        note: `${TIME_BOX_HIT_NOTE}: the spike's time box ran out while it was inProgress`,
+      },
+      { transaction: write.transaction },
+    );
+    if (task.acceptedSessionId === null) return null;
     return {
       userId: task.userId,
       sessionId: task.acceptedSessionId,

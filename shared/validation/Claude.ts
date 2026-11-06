@@ -38,7 +38,7 @@ export const claudeTools = [
  * delete_agent, delete_rule, delete_runbook, delete_role;
  * server/modules/library/changes.ts), and work the task board
  * (read_board, read_task, accept_task, report_understanding, move_task, update_task, create_task,
- * watch, unwatch), verify finished cards (submit_verdict), record and review after action review lessons (record_lesson, review_lesson;
+ * watch, unwatch), verify finished cards (submit_verdict), review a finished plan (read_aar_pack, submit_aar), record and review after action review lessons (record_lesson, review_lesson;
  * server/modules/board/), and plan through the guided planning questions (plan_start, plan_answer,
  * plan_defer, plan_revisit, plan_abandon, plan_status; server/modules/planning/), and work in git and on GitHub
  * from a worktree of their own, with every commit, push, pull request, issue and CI read done by the
@@ -101,6 +101,7 @@ export const hubTools = [
   'mcp__hub__pr_merge',
   'mcp__hub__pr_read',
   'mcp__hub__pr_update',
+  'mcp__hub__read_aar_pack',
   'mcp__hub__read_agent',
   'mcp__hub__read_board',
   'mcp__hub__read_role',
@@ -115,6 +116,7 @@ export const hubTools = [
   'mcp__hub__services_start',
   'mcp__hub__services_status',
   'mcp__hub__stop_agent',
+  'mcp__hub__submit_aar',
   'mcp__hub__submit_verdict',
   'mcp__hub__unwatch',
   'mcp__hub__update_task',
@@ -180,6 +182,7 @@ export const attachedHubTools = [
   'mcp__hub__pr_merge',
   'mcp__hub__pr_read',
   'mcp__hub__pr_update',
+  'mcp__hub__read_aar_pack',
   'mcp__hub__read_agent',
   'mcp__hub__read_board',
   'mcp__hub__read_role',
@@ -192,6 +195,7 @@ export const attachedHubTools = [
   'mcp__hub__review_lesson',
   'mcp__hub__services_start',
   'mcp__hub__services_status',
+  'mcp__hub__submit_aar',
   'mcp__hub__unwatch',
   'mcp__hub__update_task',
   'mcp__hub__view_org',

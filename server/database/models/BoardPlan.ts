@@ -1,5 +1,6 @@
 import { DataTypes, Model } from 'sequelize';
 import { sequelize } from '.';
+import type { StoredAar } from '../../../shared/validation/Aar';
 import type {
   IntentSource,
   PlanLevel,
@@ -9,7 +10,7 @@ import type {
   TaskStatus,
 } from '../../../shared/validation/Board';
 
-// A plan row on the task board (migrations 52, 61 and 82; shared/validation/Board.ts).
+// A plan row on the task board (migrations 52, 61, 82 and 83; shared/validation/Board.ts).
 export interface BoardPlanAttributes {
   id: number;
   userId: number;
@@ -29,6 +30,10 @@ export interface BoardPlanAttributes {
   measures: Array<PlanMeasure>;
   // the plan's own allowed verifier agents (migration 82); null: the org's list applies
   verifierAgentIds: Array<number> | null;
+  // when the hub woke the leader with the after action review (migration 83), set by the hub only
+  aarStartedAt: Date | null;
+  // the leader's submitted review (migration 83; board/aar.ts)
+  aar: StoredAar | null;
   version: number;
   createdAt: Date;
   updatedAt: Date;
@@ -58,6 +63,8 @@ export default class BoardPlan
   declare readonly styleFields: Record<string, unknown> | null;
   declare readonly measures: Array<PlanMeasure>;
   declare readonly verifierAgentIds: Array<number> | null;
+  declare readonly aarStartedAt: Date | null;
+  declare readonly aar: StoredAar | null;
   declare readonly version: number;
   declare readonly createdAt: Date;
   declare readonly updatedAt: Date;
@@ -84,6 +91,8 @@ BoardPlan.init(
     styleFields: { type: DataTypes.JSONB, allowNull: true },
     measures: { type: DataTypes.JSONB, allowNull: false, defaultValue: [] },
     verifierAgentIds: { type: DataTypes.ARRAY(DataTypes.BIGINT), allowNull: true },
+    aarStartedAt: { type: DataTypes.DATE, allowNull: true },
+    aar: { type: DataTypes.JSONB, allowNull: true },
     version: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 1 },
     createdAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
     updatedAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },

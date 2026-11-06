@@ -6,6 +6,10 @@
  * A card whose notes hold no prediction line is not a spike.
  */
 
+// The start of the history line the hub writes when a spike's time box runs out (triggers.ts); the
+// after action review counts the cards carrying it (aar.ts).
+export const TIME_BOX_HIT_NOTE = 'Time box hit';
+
 export const predictedLine = (predicted: string): string =>
   `**Predicted answer**, written before it starts: ${predicted}`;
 

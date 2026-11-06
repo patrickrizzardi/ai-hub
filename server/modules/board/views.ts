@@ -55,6 +55,8 @@ export const pageOfPlan = (plan: BoardPlan): BoardPlanPageView => ({
   styleFields: plan.styleFields,
   measures: plan.measures,
   verifierAgentIds: plan.verifierAgentIds,
+  aar: plan.aar,
+  aarStartedAt: plan.aarStartedAt?.toISOString() ?? null,
 });
 
 type BlockedByActor = NonNullable<TaskView['blockedByActor']>;

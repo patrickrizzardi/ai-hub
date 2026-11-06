@@ -1,4 +1,5 @@
 import * as v from 'valibot';
+import { StoredAarSchema } from './Aar';
 import type { HubToolName } from './Claude';
 
 /*
@@ -647,6 +648,10 @@ export const BoardPlanPageViewSchema = v.object({
   measures: v.array(PlanMeasureSchema),
   // the plan's own allowed verifier agents; null: the org's list applies (GET /org/verifiers)
   verifierAgentIds: v.nullable(v.array(v.number())),
+  // the leader's after action review, once submitted (migration 83; server/modules/board/aar.ts)
+  aar: v.nullable(StoredAarSchema),
+  // when the hub woke the leader with the review; null before the plan's last card closes
+  aarStartedAt: v.nullable(v.string()),
 });
 
 export type BoardPlanPageView = v.InferOutput<typeof BoardPlanPageViewSchema>;

@@ -94,6 +94,18 @@ const CUSTOM: Record<(typeof hubTools)[number], Entry> = {
     label: 'Board Record Lesson',
     description: "Records a lesson from a plan's after action review, pending a lead's approval",
   },
+  mcp__hub__read_aar_pack: {
+    category: 'board',
+    label: 'Board Read AAR Pack',
+    description:
+      "Reads a plan's after action review pack and questions, to learn why some plans execute better than others; for the plan's leader or a lead of it",
+  },
+  mcp__hub__submit_aar: {
+    category: 'board',
+    label: 'Board Submit AAR',
+    description:
+      "Stores a finished plan's after action review, every cause quoted from the pack; for the plan's leader or a lead of it",
+  },
   mcp__hub__submit_verdict: {
     category: 'board',
     label: 'Board Submit Verdict',

@@ -5,6 +5,7 @@ import type {
   SdkMcpToolDefinition,
 } from '@anthropic-ai/claude-agent-sdk';
 import type { HubToolName } from '../../../../shared/validation/Claude';
+import { readAarPackTool, submitAarTool } from './aar';
 import { agentStatusTool } from './agentStatus';
 import { answerAgentTool, askAgentTool } from './askAgent';
 import { changeProjectTool } from './changeProject';
@@ -153,6 +154,7 @@ const registry: Record<HubToolName, ToolBuilder> = {
     asMember(planStartTool(ops, granted.includes('mcp__hub__plan_abandon'))),
   mcp__hub__plan_status: (ops, _limits, granted) =>
     asMember(planStatusTool(ops, granted.includes('mcp__hub__plan_abandon'))),
+  mcp__hub__read_aar_pack: (ops) => asMember(readAarPackTool(ops)),
   mcp__hub__read_agent: (ops) => asMember(readAgentTool(ops)),
   mcp__hub__read_board: (ops) => asMember(readBoardTool(ops)),
   mcp__hub__read_role: (ops) => asMember(readRoleTool(ops)),
@@ -165,6 +167,7 @@ const registry: Record<HubToolName, ToolBuilder> = {
   mcp__hub__review_lesson: (ops) => asMember(reviewLessonTool(ops)),
   mcp__hub__resume_agent: (ops) => asMember(resumeAgentTool(ops)),
   mcp__hub__stop_agent: (ops) => asMember(stopAgentTool(ops)),
+  mcp__hub__submit_aar: (ops) => asMember(submitAarTool(ops)),
   mcp__hub__submit_verdict: (ops) => asMember(submitVerdictTool(ops)),
   mcp__hub__unwatch: (ops) => asMember(unwatchTool(ops)),
   mcp__hub__update_task: (ops) => asMember(updateTaskTool(ops)),
@@ -281,6 +284,8 @@ export const hubToolsToMeasure = (granted: Array<HubToolName>, limits: HubToolLi
       taskUnderstanding: notForUse,
       taskEscalate: notForUse,
       taskVerdict: notForUse,
+      aarRead: notForUse,
+      aarSubmit: notForUse,
       lessonRecord: notForUse,
       lessonReview: notForUse,
       lessonsReviewable: notForUse,

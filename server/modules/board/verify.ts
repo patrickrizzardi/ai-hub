@@ -218,6 +218,9 @@ const verdictLine = (row: TaskVerification, names: Map<number, string>): string 
   return `- ${who}: ${row.verdict}${row.findings.length === 0 ? '' : `\n${row.findings.map((finding) => `  - ${finding}`).join('\n')}`}`;
 };
 
+// The start of the history line of an escalation; the after action review counts the cards carrying it.
+export const ESCALATED_NOTE = 'Escalated to the';
+
 export const LEADER_RULE = `After ${VERIFY_FAIL_LIMIT} failed verifications the card can no longer be sent back to the worker: fix it yourself if you know how and move it to done, otherwise escalate it (move_task with escalate). Don't experiment or trial-and-error your way to a fix.`;
 
 // Settles the card's latest round once every row has an answer (see the header).
@@ -382,7 +385,7 @@ export const escalateTask = async (
           to: 'blocked',
           actor,
           blockedBy: 'patrick',
-          note: `Escalated to the owner: ${text}`,
+          note: `${ESCALATED_NOTE} owner: ${text}`,
         });
       } else {
         await locked.update({ assignedAgentId: agentId }, { transaction: write.transaction });
@@ -390,7 +393,7 @@ export const escalateTask = async (
           to: 'blocked',
           actor,
           blockedBy: 'lead',
-          note: `Escalated to the lead of the agent now assigned: ${text}`,
+          note: `${ESCALATED_NOTE} lead of the agent now assigned: ${text}`,
         });
       }
       await applySideEffects(write, locked, 'blocked', gate);

@@ -288,6 +288,18 @@ export const planWakeMessage = (plan: { id: number; title: string; status: strin
     'unwatch stops these messages for the plan.',
   );
 
+// The plan's leader, when the plan's last card has closed: the after action review pack and its
+// questions (board/aar.ts, boardWake.ts). The leader answers with submit_aar and is not waited on.
+export const aarWakeMessage = (
+  plan: { id: number; title: string },
+  packWithQuestions: string,
+): string =>
+  hubBlock(
+    `Every card of plan #${plan.id} "${plan.title}", which your planning session made, is now done or cancelled, so its after action review begins. This message is from the hub, not from the user.`,
+    ...packWithQuestions.split('\n'),
+    'Answer with submit_aar. Afterwards record 0 to 3 lessons with record_lesson, each tied to a cause or sustain item you quoted; zero is fine.',
+  );
+
 // A run whose planning sessions held their commit on a plan, when the owner moves that plan into
 // done or cancelled (boardWake.ts, planning/lookups.ts heldPlanners).
 export const heldPlanWakeMessage = (

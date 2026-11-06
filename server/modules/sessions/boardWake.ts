@@ -1,6 +1,7 @@
 import { Op } from 'sequelize';
 import Agent from '../../database/models/Agent';
 import type Task from '../../database/models/Task';
+import { startAar } from '../board/aar';
 import { blockUnfinished } from '../board/moves';
 import { onPlanFinished } from '../board/plans';
 import { onTimeBoxHit } from '../board/triggers';
@@ -12,6 +13,7 @@ import type { BoardChange } from '../board/write';
 import { heldPlanners } from '../planning/lookups';
 import { sendHubMessage } from './dispatch';
 import {
+  aarWakeMessage,
   boardAnswerMessage,
   boardWakeMessage,
   endOfTaskMessage,
@@ -63,6 +65,12 @@ import { watchVerifiers } from './verifiers';
  * A spike's time box running out (board/triggers.ts onTimeBoxHit) wakes the session holding the
  * card with "time box hit: apply the fallback: <fallback>". The verifier launches and their
  * settles are sessions/verifiers.ts, registered here with the rest.
+ *
+ * The after action review (board/aar.ts): when a board write leaves a plan with every card done or
+ * cancelled, the session of the planning run that made the plan gets one message with the review's
+ * pack and questions, whoever closed the last card. Once per plan: the plan's aarStartedAt is claimed
+ * before the send, so a failed send is logged and not retried (the leader reads the pack with
+ * read_aar_pack).
  *
  * A restart forgets the asks, which costs at most one more ask per held card before the block,
  * never a loop: the next settle after that ask blocks. A column would survive that but needs a
@@ -277,6 +285,27 @@ const wakePlanWatchers = async (userId: number, plan: FinishedPlan): Promise<voi
   );
 };
 
+// Starts the review of each plan a write closed the last card of, once each.
+const wakeLeaders = async (userId: number, changes: ReadonlyArray<BoardChange>): Promise<void> => {
+  const plans = new Map<number, string>();
+  for (const change of changes) {
+    if (change.planId === null || change.kind !== 'moved') continue;
+    if (change.to === 'done' || change.to === 'cancelled') plans.set(change.planId, change.title);
+  }
+  await Promise.all(
+    [...plans.keys()].map(async (planId) => {
+      const started = await startAar(userId, planId);
+      if (started === null) return;
+      await sendHubMessage(
+        userId,
+        started.sessionId,
+        aarWakeMessage({ id: planId, title: started.title }, started.text),
+        null,
+      );
+    }),
+  );
+};
+
 let watching = false;
 
 // Registers both when the app is built (transport/app.ts); a second app in one process adds nothing.
@@ -287,6 +316,9 @@ export const watchTaskBoard = (): void => {
     const woken = wake(userId, changes);
     woken.catch(failed(`Waking the watchers of user ${userId} failed`));
     noteHolders(changes, woken);
+    wakeLeaders(userId, changes).catch(
+      failed(`Starting the after action review for user ${userId} failed`),
+    );
   });
   onPlanFinished((userId, plan) => {
     wakePlanWatchers(userId, plan).catch(failed(`Waking the watchers of plan ${plan.id} failed`));

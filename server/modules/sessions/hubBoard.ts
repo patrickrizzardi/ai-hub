@@ -10,6 +10,7 @@ import type { TaskView } from '../../../shared/validation/Board';
 import { LessonRecordSchema, LessonReviewSchema } from '../../../shared/validation/Lesson';
 import Session from '../../database/models/Session';
 import { readBoardAs, readTaskAs } from '../board/agentReads';
+import { readAarPack, submitAar } from '../board/aar';
 import { BoardError } from '../board/errors';
 import { groundingOf, recordUnderstanding } from '../board/execution';
 import { recordLesson, reviewableLessons, reviewLessonAsAgent } from '../board/lessons';
@@ -37,6 +38,9 @@ import { stillGranted } from './hubGrant';
  * accept_task gives it to the accepting session's dispatcher (its parent, the one session that can
  * address it), and dispatch_agent to an existing session gives it to the caller (watchHeld). It
  * never fails the call it follows: the accept or the dispatch stands, and a failure is logged.
+ *
+ * read_aar_pack and submit_aar (aarRead, aarSubmit) are a plan's after action review (board/aar.ts),
+ * attach-granted like the lesson tools.
  *
  * submit_verdict (taskVerdict) is no attach-granted tool: the agent's verifierLens grants it, and the
  * board refuses it from any session but the one launched to verify that card.
@@ -149,6 +153,8 @@ export const boardOps = (
   | 'taskMove'
   | 'taskEscalate'
   | 'taskVerdict'
+  | 'aarRead'
+  | 'aarSubmit'
   | 'taskUpdate'
   | 'taskCreate'
   | 'lessonRecord'
@@ -207,6 +213,12 @@ export const boardOps = (
       }
     },
 
+    aarRead: async (planId) =>
+      guarded(caller, 'mcp__hub__read_aar_pack', async () => readAarPack(userId, agentId, planId)),
+    aarSubmit: async ({ planId, answers }) =>
+      guarded(caller, 'mcp__hub__submit_aar', async () =>
+        submitAar(userId, agentId, planId, answers),
+      ),
     taskUpdate: async ({ id, version, fields, todos }) =>
       guarded(
         caller,
