@@ -1,5 +1,11 @@
 import * as v from 'valibot';
-import { PlanMeasureSchema, splitCitation, TriggerPathSchema } from '../validation/Board';
+import {
+  IntentReadingTextSchema,
+  IntentUnsureSchema,
+  PlanMeasureSchema,
+  splitCitation,
+  TriggerPathSchema,
+} from '../validation/Board';
 import { ShortText, StoredHardToUndoSchema, Text, UnknownsAnswerSchema } from './answers';
 
 /*
@@ -97,13 +103,16 @@ export const SituationAnswerSchema = v.strictObject({
 });
 export type SituationAnswer = v.InferOutput<typeof SituationAnswerSchema>;
 
-// O4: who does what and why, the end state, and the parent plan whose intent (and its parent's) is
-// carried word for word.
+// O4: who does what and why, the end state, the planner's reading of the owner's intent and what it
+// is unsure of (kept apart from the intent itself: boardPlans.intentReading), and the parent plan
+// whose intent (and its parent's) is carried word for word.
 export const MissionAnswerSchema = v.strictObject({
   who: Text,
   what: Text,
   why: Text,
   endState: Text,
+  reading: IntentReadingTextSchema,
+  unsure: IntentUnsureSchema,
   parentPlanId: v.optional(v.nullable(IdSchema)),
   carriedIntent: v.optional(list(Text, RAPID_CAPS.carriedIntents)),
 });
@@ -308,8 +317,13 @@ export const situationProblem = (answer: SituationAnswer): string | null => {
   return bad === -1 ? null : `Item ${bad + 1} needs exactly one of path, table or endpoint`;
 };
 
-// O4 before the parent is read: a parent needs the intent it carries, and carried intent a parent.
+// O4 before the parent is read: each unsure item is a question, and a parent needs the intent it
+// carries, and carried intent a parent.
 export const missionProblem = (answer: MissionAnswer): string | null => {
+  const statement = answer.unsure.findIndex((item) => !item.endsWith('?'));
+  if (statement !== -1) {
+    return `unsure item ${statement + 1} is not a question: write each as a question the owner could answer, ending in ?`;
+  }
   const parent = answer.parentPlanId ?? null;
   const carried = answer.carriedIntent ?? [];
   if (parent === null && carried.length > 0) {
@@ -635,6 +649,11 @@ export const commitProblem = (
   };
   const failed = (value: unknown): value is { key: string; why: string } =>
     typeof value === 'object' && value !== null && 'why' in value;
+  // an O4 answered before reading and unsure were asked has no answer that stands; its own `why`
+  // field is why it is not read through `shaped`, which takes any object with a `why` for a refusal
+  if (!v.safeParse(MissionAnswerSchema, answered['O4']).success) {
+    return { key: 'O4', why: 'O4 has no answer that stands' };
+  }
   let spikeKeys: Array<string> = [];
   if (spikesNeeded(answered)) {
     const spikes = shaped('O7', SpikesAnswerSchema);

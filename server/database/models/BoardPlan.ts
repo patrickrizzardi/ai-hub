@@ -2,6 +2,7 @@ import { DataTypes, Model } from 'sequelize';
 import { sequelize } from '.';
 import type { StoredAar } from '../../../shared/validation/Aar';
 import type {
+  IntentReading,
   IntentSource,
   PlanLevel,
   PlanMeasure,
@@ -10,7 +11,7 @@ import type {
   TaskStatus,
 } from '../../../shared/validation/Board';
 
-// A plan row on the task board (migrations 52, 61, 82 and 83; shared/validation/Board.ts).
+// A plan row on the task board (migrations 52, 61, 82, 83 and 84; shared/validation/Board.ts).
 export interface BoardPlanAttributes {
   id: number;
   userId: number;
@@ -30,6 +31,8 @@ export interface BoardPlanAttributes {
   measures: Array<PlanMeasure>;
   // the plan's own allowed verifier agents (migration 82); null: the org's list applies
   verifierAgentIds: Array<number> | null;
+  // the planner's reading of the intent (migration 84), written by the plan's commit only
+  intentReading: IntentReading | null;
   // when the hub woke the leader with the after action review (migration 83), set by the hub only
   aarStartedAt: Date | null;
   // the leader's submitted review (migration 83; board/aar.ts)
@@ -63,6 +66,7 @@ export default class BoardPlan
   declare readonly styleFields: Record<string, unknown> | null;
   declare readonly measures: Array<PlanMeasure>;
   declare readonly verifierAgentIds: Array<number> | null;
+  declare readonly intentReading: IntentReading | null;
   declare readonly aarStartedAt: Date | null;
   declare readonly aar: StoredAar | null;
   declare readonly version: number;
@@ -91,6 +95,7 @@ BoardPlan.init(
     styleFields: { type: DataTypes.JSONB, allowNull: true },
     measures: { type: DataTypes.JSONB, allowNull: false, defaultValue: [] },
     verifierAgentIds: { type: DataTypes.ARRAY(DataTypes.BIGINT), allowNull: true },
+    intentReading: { type: DataTypes.JSONB, allowNull: true },
     aarStartedAt: { type: DataTypes.DATE, allowNull: true },
     aar: { type: DataTypes.JSONB, allowNull: true },
     version: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 1 },

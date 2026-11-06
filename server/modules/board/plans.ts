@@ -9,6 +9,7 @@ import type {
   BoardPlanCreate,
   BoardPlanPageView,
   BoardPlanUpdate,
+  IntentReading,
   TaskStatus,
 } from '../../../shared/validation/Board';
 import { sequelize } from '../../database/models';
@@ -31,7 +32,9 @@ import { defined } from './write';
  * their style) are checked by the shared schemas before a write gets here.
  */
 
-export type PlanFields = Omit<BoardPlanUpdate, 'version'>;
+// What a plan write sets: the owner's editable fields, and the planner's reading of the intent, which
+// only the planning commit sets (BoardPlanUpdateSchema does not take it, so no request can).
+export type PlanFields = Omit<BoardPlanUpdate, 'version'> & { intentReading?: IntentReading };
 
 const assertProject = async (
   userId: number,

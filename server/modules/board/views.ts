@@ -55,6 +55,7 @@ export const pageOfPlan = (plan: BoardPlan): BoardPlanPageView => ({
   styleFields: plan.styleFields,
   measures: plan.measures,
   verifierAgentIds: plan.verifierAgentIds,
+  intentReading: plan.intentReading,
   aar: plan.aar,
   aarStartedAt: plan.aarStartedAt?.toISOString() ?? null,
 });

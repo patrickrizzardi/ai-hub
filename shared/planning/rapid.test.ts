@@ -225,7 +225,16 @@ describe('the commit', () => {
   const FIRED = 'Batch card writes';
   // R6 with one unknown, O2 with one fired entry, O7 spiking the unknown, O9 with C1 waiting on the
   // spike and taking the entry and C2 depending on C1, O10 checking both and O12 listing both
+  const MISSION = {
+    who: 'a',
+    what: 'b',
+    why: 'c',
+    endState: 'd',
+    reading: 'I read this as one thing.',
+    unsure: [],
+  };
   const standing = (changes: Record<string, unknown> = {}): Record<string, unknown> => ({
+    O4: MISSION,
     R6: { items: [{ question: 'Does it scale?', searched: [{ where: 'code', what: 'x' }] }] },
     O2: { marks: [{ entry: FIRED, mark: 'fired' }] },
     O6: { seams: [{ seam: 'schema', proven: 'a test' }], sharedState: 'none' },
@@ -255,9 +264,15 @@ describe('the commit', () => {
   // checked against answers that changed after it): a card with no done criterion, a dependency
   // on a card that is not there (dropped, so the card starts early), a spike nothing waits on, a
   // fired parked entry nobody takes on, an unknown with no spike, a card O12 never gave lenses to
-  // (it would be filed with no verifier decision).
+  // (it would be filed with no verifier decision); an O4 answered before the planner's reading was
+  // asked, which would commit a plan with no reading.
   test.each([
     ['answers that agree commit', standing(), null],
+    [
+      'an O4 with no reading refuses at O4',
+      standing({ O4: { who: 'a', what: 'b', why: 'c', endState: 'd' } }),
+      ['O4', 'O4 has no answer that stands'],
+    ],
     [
       'a card O10 gives no criterion refuses at O10',
       standing({ O10: { checks: [{ card: 'C1', checks: ['a'] }] } }),

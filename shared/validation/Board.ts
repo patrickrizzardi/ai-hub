@@ -22,7 +22,8 @@ import type { HubToolName } from './Claude';
  *   PATCH  /todos/:id                   TaskTodoView; TaskTodoUpdateSchema
  *   DELETE /todos/:id                   TaskTodoRemoved
  *   GET    /plans/:id                   BoardPlanPageView: the plan with its markdown body and
- *                                       its record fields (see "The plan record" below)
+ *                                       its record fields (see "The plan record" below), among
+ *                                       them intentReading, the planner's own reading of the intent
  *   POST   /plans                       BoardPlanPageView; BoardPlanCreateSchema
  *   PATCH  /plans/:id                   BoardPlanPageView; BoardPlanUpdateSchema (carries `version`)
  *   GET    /board/grants                BoardGrantView[]
@@ -388,6 +389,40 @@ export const PlanParagraphsSchema = v.strictObject({
 
 export type PlanParagraphs = v.InferOutput<typeof PlanParagraphsSchema>;
 
+// The limits on what the planner writes about the owner's intent (O4's reading and unsure), named so
+// the question, the tool description and the schema say the same numbers.
+export const INTENT_READING_CAPS = { reading: 1000, unsure: 3, unsureItem: 300 } as const;
+
+export const IntentReadingTextSchema = v.pipe(
+  v.string(),
+  v.trim(),
+  v.minLength(1, 'Required'),
+  v.maxLength(INTENT_READING_CAPS.reading),
+);
+
+export const IntentUnsureSchema = v.pipe(
+  v.array(
+    v.pipe(
+      v.string(),
+      v.trim(),
+      v.minLength(1, 'Required'),
+      v.maxLength(INTENT_READING_CAPS.unsureItem),
+    ),
+  ),
+  v.maxLength(INTENT_READING_CAPS.unsure),
+);
+
+// What boardPlans.intentReading holds (migration 84): the planner's own reading of the plan's
+// intent, never the owner's words (those are paragraphs.intent), the questions the owner could answer
+// to correct it (an empty list: nothing is unclear), and when the hub stored it (an ISO time).
+export const IntentReadingSchema = v.object({
+  reading: v.string(),
+  unsure: v.array(v.string()),
+  writtenAt: v.string(),
+});
+
+export type IntentReading = v.InferOutput<typeof IntentReadingSchema>;
+
 /*
  * A plan's markdown body rendered from its paragraphs: one "## Heading" section per paragraph that
  * holds text, in OPORD order, separated by a blank line. A paragraph that is missing or only
@@ -663,6 +698,9 @@ export const BoardPlanPageViewSchema = v.object({
   measures: v.array(PlanMeasureSchema),
   // the plan's own allowed verifier agents; null: the org's list applies (GET /org/verifiers)
   verifierAgentIds: v.nullable(v.array(v.number())),
+  // the planner's reading of the intent and what it is unsure of (migration 84), written at the
+  // plan's commit; null for a plan from before it. The owner's own words stay in paragraphs.intent.
+  intentReading: v.nullable(IntentReadingSchema),
   // the leader's after action review, once submitted (migration 83; server/modules/board/aar.ts)
   aar: v.nullable(StoredAarSchema),
   // when the hub woke the leader with the review; null before the plan's last card closes

@@ -67,7 +67,7 @@ import type { PlanContext } from './reads';
  *  - overlap (O1) and parked (O2): the answer covers exactly what the hub shows with the question,
  *    worked out again as the answer is checked.
  *  - mission (O4): a parent plan is one of the user's plans, not this one, and its intent and its
- *    parent's are carried word for word (whitespace may differ).
+ *    parent's are carried word for word (whitespace may differ), and each unsure item is a question.
  *  - spikes (O7) and cards (O9): each owner is the caller's agent or an agent it leads.
  *  - command (O12): every card of O9 is listed, and each lens is one the hub shows: carried by an
  *    allowed verifier agent (the plan's list, else the org's; board/verify.ts).
