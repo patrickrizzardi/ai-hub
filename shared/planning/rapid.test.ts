@@ -65,6 +65,23 @@ describe('O9 cards', () => {
       NO_CONTEXT,
       'both touch src/x',
     ],
+    // Bug caught: a recon citation (path:start-end) read as a different file, so two cards citing
+    // lines of one file passed unordered, or a backward range stored as a link a worker cannot read.
+    [
+      'two cards citing lines of one file with no order are refused',
+      [
+        card('A', { touches: [{ path: 'src/x.ts:1-10' }] }),
+        card('B', { touches: [{ path: 'src/x.ts:50-60' }] }),
+      ],
+      NO_CONTEXT,
+      'both touch src/x.ts',
+    ],
+    [
+      'a citation whose range runs backward is refused',
+      [card('A', { touches: [{ path: 'src/x.ts:30-12' }] })],
+      NO_CONTEXT,
+      'a line range runs from line 1 or later',
+    ],
     [
       'two cards on one file ordered through a third pass',
       [

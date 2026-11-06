@@ -43,6 +43,7 @@ import {
   unprovenSeams,
 } from '../../../shared/planning/rapid';
 import type { CheckKind, Question } from '../../../shared/planning/sequences';
+import { splitCitation } from '../../../shared/validation/Board';
 import { delegateReach } from '../org/reach';
 import { findOwnerQuote, missingText, sourceOf, squeezed } from './quotes';
 import { ancestorIntents, lensesFor, overlapFlags, parkedFor, pathsProblem } from './reads';
@@ -225,7 +226,9 @@ const checkCards = reading(CardsAnswerSchema, async (ctx, answer) => {
   });
   if (why !== null) return why;
   const paths = answer.cards.flatMap((card) =>
-    card.touches.flatMap((touch) => (touch.path === undefined ? [] : [touch.path])),
+    card.touches.flatMap((touch) =>
+      touch.path === undefined ? [] : [splitCitation(touch.path).path],
+    ),
   );
   return (await ownersProblem(ctx, answer.cards)) ?? pathsProblem(ctx, [...new Set(paths)]);
 });

@@ -730,10 +730,11 @@ describe('a rapid operational plan', () => {
     const cards = [
       card('C1', 'server/modules/planning', { waitsOn: ['S1'], fromParked: [LEDGER_ENTRY] }),
       card('C2', 'server/modules/board'),
-      card('C3', 'server/modules/board/plans.ts'),
+      // a recon citation: the path with the lines it was read at
+      card('C3', 'server/modules/board/plans.ts:10-30'),
     ];
     expect(await session.answer('O9', { cards })).toContain('both touch');
-    cards[2] = card('C3', 'server/modules/board/plans.ts', {
+    cards[2] = card('C3', 'server/modules/board/plans.ts:10-30', {
       dependsOn: [{ card: 'C2', reason: 'sameFiles', why: 'both edit plans.ts' }],
     });
     await session.answer('O9', { cards });
@@ -844,7 +845,7 @@ describe('a rapid operational plan', () => {
     expect(byTitle.get('Card C1')?.verifyLenses).toEqual(['security']);
     expect(byTitle.get('Card C2')?.verifyLenses).toEqual([]);
     expect(byTitle.get('Card C1')?.links).toEqual(['server/modules/planning']);
-    expect(byTitle.get('Card C3')?.links).toEqual(['server/modules/board/plans.ts']);
+    expect(byTitle.get('Card C3')?.links).toEqual(['server/modules/board/plans.ts:10-30']);
     // the cards that wait are the hub's to queue once what they wait on is done (board-moves.test.ts)
     expect(byTitle.get('Card C1')?.queueWhenReady).toBe(true);
     expect(byTitle.get('Card C2')?.queueWhenReady).toBe(false);

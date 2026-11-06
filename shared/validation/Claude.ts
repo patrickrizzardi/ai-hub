@@ -51,7 +51,8 @@ export const claudeTools = [
  * pr_merge, issue_read, issue_list, issue_comment, issue_create, pr_checks, ci_logs,
  * wait_for_checks, ci_rerun_failed; server/modules/worktrees/), and see and start the databases and
  * caches their project attaches (services_status, services_start; server/modules/services/
- * projectTools.ts). Each
+ * projectTools.ts), and read a project's code at one commit and get citations pinned to it (recon;
+ * server/modules/recon/). Each
  * is granted one of two ways (server/modules/org/reach.ts grantedHubTools): the ones in
  * attachedHubTools by naming them in the agent's own tool list, and every other one by the agent's
  * org chart lines alone, where a name in the tool list grants nothing. The agent's board settings
@@ -109,6 +110,7 @@ export const hubTools = [
   'mcp__hub__read_runbook',
   'mcp__hub__read_task',
   'mcp__hub__read_tools',
+  'mcp__hub__recon',
   'mcp__hub__record_lesson',
   'mcp__hub__report_understanding',
   'mcp__hub__resume_agent',
@@ -190,6 +192,7 @@ export const attachedHubTools = [
   'mcp__hub__read_runbook',
   'mcp__hub__read_task',
   'mcp__hub__read_tools',
+  'mcp__hub__recon',
   'mcp__hub__record_lesson',
   'mcp__hub__report_understanding',
   'mcp__hub__review_lesson',

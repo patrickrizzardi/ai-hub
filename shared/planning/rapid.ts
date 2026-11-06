@@ -1,5 +1,5 @@
 import * as v from 'valibot';
-import { PlanMeasureSchema, TriggerPathSchema } from '../validation/Board';
+import { PlanMeasureSchema, splitCitation, TriggerPathSchema } from '../validation/Board';
 import { ShortText, StoredHardToUndoSchema, Text, UnknownsAnswerSchema } from './answers';
 
 /*
@@ -420,8 +420,11 @@ export const pathsOverlap = (a: string, b: string): boolean => {
   return left === right || left.startsWith(`${right}/`) || right.startsWith(`${left}/`);
 };
 
+// The files a card touches, a line range on a citation dropped: cards sharing a file share it.
 const pathsOf = (card: CardPlan): Array<string> =>
-  card.touches.flatMap((touch) => (touch.path === undefined ? [] : [touch.path]));
+  card.touches.flatMap((touch) =>
+    touch.path === undefined ? [] : [splitCitation(touch.path).path],
+  );
 
 // The keys each card reaches by following its dependencies, itself left out unless it loops.
 const reachOf = (cards: ReadonlyArray<CardPlan>): Map<string, Set<string>> => {
@@ -478,6 +481,13 @@ const cardProblem = (
   }
   if (card.touches.some((touch) => given(touch, ['path', 'system']) !== 1)) {
     return `Each area card ${card.key} touches needs exactly one of path or system`;
+  }
+  const backwards = card.touches.find((touch) => {
+    const range = touch.path === undefined ? null : splitCitation(touch.path).range;
+    return range !== null && (range[0] < 1 || range[1] < range[0]);
+  });
+  if (backwards !== undefined) {
+    return `Card ${card.key} touches ${backwards.path ?? ''}: a line range runs from line 1 or later up to the same line or a later one, such as server/a.ts:12-30`;
   }
   const deps = (card.dependsOn ?? []).map((dep) => dep.card);
   const depTwice = duplicate(deps);

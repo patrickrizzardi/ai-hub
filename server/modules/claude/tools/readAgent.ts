@@ -1,6 +1,7 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import { failure, rolesLine, toolText } from './contract';
+import { failure, toolText } from './contract';
+import { rolesLine } from './libraryText';
 import type { HubOps, LibraryAgentEntry, LibraryListEntry, LibraryRef } from './contract';
 
 /*

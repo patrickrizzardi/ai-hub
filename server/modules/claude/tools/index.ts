@@ -36,6 +36,7 @@ import { listProjectsTool } from './listProjects';
 import { pauseAgentTool, resumeAgentTool } from './pauseAgent';
 import { readAgentTool } from './readAgent';
 import { readRoleTool } from './readRole';
+import { reconTool } from './recon';
 import { readRuleTool } from './readRule';
 import { readToolsTool } from './readTools';
 import { readRunbookTool } from './readRunbook';
@@ -155,6 +156,7 @@ const registry: Record<HubToolName, ToolBuilder> = {
   mcp__hub__plan_status: (ops, _limits, granted) =>
     asMember(planStatusTool(ops, granted.includes('mcp__hub__plan_abandon'))),
   mcp__hub__read_aar_pack: (ops) => asMember(readAarPackTool(ops)),
+  mcp__hub__recon: (ops) => asMember(reconTool(ops)),
   mcp__hub__read_agent: (ops) => asMember(readAgentTool(ops)),
   mcp__hub__read_board: (ops) => asMember(readBoardTool(ops)),
   mcp__hub__read_role: (ops) => asMember(readRoleTool(ops)),
@@ -286,6 +288,7 @@ export const hubToolsToMeasure = (granted: Array<HubToolName>, limits: HubToolLi
       taskVerdict: notForUse,
       aarRead: notForUse,
       aarSubmit: notForUse,
+      recon: notForUse,
       lessonRecord: notForUse,
       lessonReview: notForUse,
       lessonsReviewable: notForUse,

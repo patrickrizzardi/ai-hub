@@ -600,6 +600,7 @@ describe('which hub tools an agent is served', () => {
       'mcp__hub__read_runbook',
       'mcp__hub__read_task',
       'mcp__hub__read_tools',
+      'mcp__hub__recon',
       'mcp__hub__record_lesson',
       'mcp__hub__report_understanding',
       'mcp__hub__review_lesson',

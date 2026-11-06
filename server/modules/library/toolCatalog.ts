@@ -440,6 +440,12 @@ const CUSTOM: Record<(typeof hubTools)[number], Entry> = {
     label: 'GitHub CI Rerun Failed',
     description: 'Reruns the failed Actions jobs of the own pull request',
   },
+  mcp__hub__recon: {
+    category: 'git',
+    label: 'Recon',
+    description:
+      "Reads the project's code at its default branch's commit, by file, folder or search, and returns citations pinned to that commit; read-only",
+  },
   mcp__hub__services_status: {
     category: 'services',
     label: 'Services Status',

@@ -13,6 +13,7 @@ import type { LessonView } from '../../../../shared/validation/Lesson';
 import type { PlanSessionView, PlanStep } from '../../../../shared/validation/PlanSession';
 import type { AgentBoard, AgentTaskDetail, BoardFilter } from '../../board/agentReads';
 import type { AarOps } from './aarOps';
+import type { ReconOps } from './reconOps';
 import type { ExecutionOps } from './executionOps';
 import type { TodoChanges } from '../../board/todos';
 import type { ProjectServices, StartResult } from '../../services/projectTools';
@@ -449,7 +450,7 @@ export interface ServicesOps {
   }) => Promise<StartResult>;
 }
 
-export interface HubOps extends ExecutionOps, AarOps {
+export interface HubOps extends ExecutionOps, AarOps, ReconOps {
   // starts the run and answers once the message is handed over, with the session it went to
   dispatch: (request: DispatchRequest) => Promise<{ sessionId: string }>;
   // the same, for a read-only consultant run in the caller's project, or in a scratch folder of its
@@ -576,7 +577,7 @@ export interface HubOps extends ExecutionOps, AarOps {
 // (hubAgents.ts), pause and resume (pause.ts), stop (stop.ts), the org chart (hubOrg.ts), the library reads
 // roles and projects (hubLibrary.ts), the library change proposals (hubLibraryWrite.ts), the task
 // board (hubBoard.ts), guided planning (hubPlan.ts), the session's own project (hubProject.ts), its
-// git worktree and GitHub repository (hubGit.ts) and its project's services (hubServices.ts).
+// git worktree and GitHub repository (hubGit.ts), its project's services (hubServices.ts), its code (hubRecon.ts).
 export type OpsMadeElsewhere =
   | 'agents'
   | 'pause'
@@ -604,6 +605,7 @@ export type OpsMadeElsewhere =
   | 'taskVerdict'
   | 'aarRead'
   | 'aarSubmit'
+  | 'recon'
   | 'taskUpdate'
   | 'taskCreate'
   | 'lessonRecord'
@@ -643,23 +645,6 @@ export const signalOf = (extra: unknown): AbortSignal | undefined =>
   extra.signal instanceof AbortSignal
     ? extra.signal
     : undefined;
-
-// The roles an agent holds or an item carries, as the read tools show them.
-export const rolesLine = (roles: Array<LibraryRef>): string =>
-  `Roles: ${roles.length === 0 ? 'none' : roles.map(({ name, id }) => `${name} (roleId ${id})`).join(', ')}`;
-
-// The line a project rule or runbook is shown with whole (read_rule, read_runbook); a global item
-// has none.
-export const projectLines = (project: LibraryRef | null): Array<string> =>
-  project === null
-    ? []
-    : [
-        `Project: ${project.name} (projectId ${project.id}); it reaches every session in that project by itself and no other`,
-      ];
-
-// What a list row adds for a project rule or runbook; nothing for a global item.
-export const projectTag = (project: LibraryRef | null): string =>
-  project === null ? '' : `project ${project.name} (projectId ${project.id})`;
 
 // Text a sentence follows: it ends in one full stop. None is added after a full stop, ! or ? (with
 // any closing quote or bracket after it, as in `he said "stop."`), or after a colon, which opens
