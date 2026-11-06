@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import type { RunOptions, startTurn } from '../modules/claude/execute';
 import type { HubToolDefinition } from '../modules/claude/tools';
 import type { ToolText } from '../modules/claude/tools/contract';
-import { startHarness } from './harness';
+import { commitToBranch, startHarness } from './harness';
 import type { Harness } from './harness';
 
 /*
@@ -16,10 +16,14 @@ import type { Harness } from './harness';
  * stack up: see harness.ts.
  */
 
-const runs: Array<{ prompt: string; options: RunOptions }> = [];
+const runs: Array<{ sessionId: string; prompt: string; options: RunOptions }> = [];
 
 const stubRunner: typeof startTurn = (prompt, session, options, { emit }) => {
-  runs.push({ prompt: typeof prompt === 'string' ? prompt : (prompt.at(-1) ?? ''), options });
+  runs.push({
+    sessionId: session.id,
+    prompt: typeof prompt === 'string' ? prompt : (prompt.at(-1) ?? ''),
+    options,
+  });
   const tokens = { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 };
   const done = (async () => {
     await Bun.sleep(5);
@@ -65,6 +69,7 @@ const BOARD_TOOLS = [
   'mcp__hub__read_task',
   'mcp__hub__accept_task',
   'mcp__hub__move_task',
+  'mcp__hub__report_understanding',
   'mcp__hub__update_task',
   'mcp__hub__create_task',
   'mcp__hub__record_lesson',
@@ -91,6 +96,17 @@ const toolsOf =
     if (definition === undefined) throw new Error(`the run has no ${tool}`);
     return (await definition.handler(input, { signal: new AbortController().signal })) as ToolText;
   };
+
+const untilRun = async (
+  find: (run: (typeof runs)[number]) => boolean,
+): Promise<(typeof runs)[number]> => {
+  for (let waited = 0; waited < 5000; waited += 5) {
+    const found = runs.find(find);
+    if (found !== undefined) return found;
+    await Bun.sleep(5);
+  }
+  throw new Error('the run did not start');
+};
 
 interface World {
   user: number;
@@ -209,12 +225,28 @@ describe('the board tools', () => {
     await board.close();
   });
 
-  // Bug caught: finishing a card as the wrong actor, or the board and the history not showing it.
-  test('the worker finishes its card: the board counts it and the history names the worker', async () => {
+  // Bug caught: finishing a card as the wrong actor, or the board and the history not showing it;
+  // a card with an exit test finished with no claims (or an empty list), or claims that are not kept
+  // on the card for the board and a later verifier to read.
+  test('the worker finishes its card with claims: refused without them, kept with them', async () => {
     const id = await takeCard();
     await w.worker('accept_task', { id });
     await w.worker('update_task', { id, addSteps: ['do it'] });
-    expect(textOf(await w.worker('move_task', { id, to: 'done' }))).toContain('now done');
+    for (const attempt of [{}, { claims: [] }]) {
+      const refused = await w.worker('move_task', { id, to: 'done', ...attempt });
+      expect(refused.isError).toBe(true);
+      expect(textOf(refused)).toContain('needs claims');
+    }
+    expect(textOf(await w.worker('read_task', { id }))).toContain('Status: inProgress');
+    const claims = [
+      { criterion: 'it runs', evidence: 'bun run test: 12 pass, log at out/test.log' },
+    ];
+    expect(textOf(await w.worker('move_task', { id, to: 'done', claims }))).toContain('now done');
+    const { default: Task } = await import('../database/models/Task');
+    expect((await Task.findByPk(id))?.claims).toEqual(claims);
+    expect(textOf(await w.lead('read_task', { id }))).toContain(
+      'Claims:\n- it runs: bun run test: 12 pass, log at out/test.log',
+    );
     expect(textOf(await w.worker('read_board', {}))).toContain(
       'done or cancelled cards not listed',
     );
@@ -254,6 +286,162 @@ describe('the board tools', () => {
     const id = await takeCard();
     await w.worker('accept_task', { id });
     expect(textOf(await w.worker('move_task', { id, to: 'blocked' }))).toContain('needs a reason');
+  });
+});
+
+describe('executing a card', () => {
+  const filed = async (
+    fields: Partial<import('../database/models/Task').TaskAttributes>,
+  ): Promise<number> => {
+    const { default: Task } = await import('../database/models/Task');
+    const task = await Task.create({
+      userId: w.user,
+      title: 'Fan',
+      status: 'queued',
+      assignedAgentId: w.workerId,
+      ...fields,
+    });
+    return task.id;
+  };
+
+  // A project on the hub's layout, its default branch holding src/old.ts and docs/spec.md.
+  const repo = async (): Promise<{
+    id: number;
+    base: string;
+    land: (files: Record<string, string>) => Promise<void>;
+  }> => {
+    const { saveProject } = await import('../modules/projects/projects');
+    const { repoPath } = await import('../modules/worktrees/paths');
+    const { projectTip } = await import('../modules/board/execution');
+    const project = await saveProject(w.user, { name: 'Repo' });
+    const land = async (files: Record<string, string>): Promise<void> =>
+      commitToBranch(repoPath(project.id), 'main', files);
+    await land({ 'src/old.ts': 'old', 'docs/spec.md': 'spec' });
+    const base = await projectTip(w.user, project.id);
+    if (base === null) throw new Error('the project has no tip');
+    return { id: project.id, base, land };
+  };
+
+  // Bug caught: a worker handed a card without its plan's intent or its parent's, or one told to
+  // re-read a citation that did not change (or not told about one that did), so it re-reads
+  // everything or trusts a stale file.
+  test('accept hands the worker the card, the intents, and only the citations that changed', async () => {
+    const { default: BoardPlan } = await import('../database/models/BoardPlan');
+    const parent = await BoardPlan.create({
+      userId: w.user,
+      title: 'Quiet home',
+      paragraphs: { intent: 'A PC nobody hears' },
+    });
+    const plan = await BoardPlan.create({
+      userId: w.user,
+      title: 'Fans',
+      parentPlanId: parent.id,
+      paragraphs: { intent: 'Swap the case fans\nfor the quiet ones' },
+    });
+    const { id: projectId, base, land } = await repo();
+    const id = await filed({
+      projectId,
+      planId: plan.id,
+      baseCommit: base,
+      notes: 'Swap fan 3',
+      exitTest: 'the case is quiet',
+      links: ['src/old.ts:12-30', 'docs/spec.md', 'https://example.com/fans'],
+    });
+    await land({ 'src/old.ts': 'changed', 'README.md': 'unrelated' });
+    const text = textOf(await w.worker('accept_task', { id }));
+    expect(text).toContain('now inProgress');
+    expect(text).toContain('Swap fan 3');
+    expect(text).toContain('Done criteria (exit test):\nthe case is quiet');
+    expect(text).toContain('> Swap the case fans\n> for the quiet ones');
+    expect(text).toContain('> A PC nobody hears');
+    expect(text).toContain('These citations are trusted');
+    const reread = text.split('\n').find((line) => line.startsWith('Re-read these cited paths'));
+    expect(reread).toContain('src/old.ts');
+    expect(reread).not.toContain('docs/spec.md');
+    expect(reread).not.toContain('example.com');
+  });
+
+  // Bug caught: an accept refused or crashed because git could not compare (the stamp is a commit the
+  // repository does not hold), or a spike accepted without the time box and fallback it must apply.
+  test('a spike states its box, and a citation check that cannot run never refuses the accept', async () => {
+    const { predictedLine, timeBoxLine } = await import('../modules/board/spike');
+    const { id: projectId } = await repo();
+    const id = await filed({
+      projectId,
+      baseCommit: 'f'.repeat(40),
+      links: ['src/old.ts'],
+      exitTest: 'Is the cache safe?',
+      notes: [
+        '**Exit questions**:\n- Is the cache safe?',
+        predictedLine('It is safe'),
+        timeBoxLine(15, 'ship without the cache'),
+      ].join('\n'),
+    });
+    const text = textOf(await w.worker('accept_task', { id }));
+    expect(text).toContain('now inProgress');
+    expect(text).toContain('Citation freshness not checked');
+    expect(text).toContain('Time box: 15 minutes');
+    expect(text).toContain('apply the fallback: ship without the cache');
+    expect(text).toContain('Predicted answer, written before it started: It is safe');
+    const claims = [
+      { criterion: 'Is the cache safe?', evidence: 'No: test/cache.test.ts:40 races' },
+    ];
+    await w.worker('update_task', { id, addSteps: ['probe'] });
+    await w.worker('move_task', { id, to: 'needsReview', claims });
+    const read = textOf(await w.lead('read_task', { id }));
+    expect(read).toContain('Predicted (before the spike started): It is safe');
+    expect(read).toContain('Findings:\n- Is the cache safe?: No: test/cache.test.ts:40 races');
+  });
+
+  // Bug caught: report_understanding refused for a worker with nothing unclear, or messaging the
+  // dispatcher when nothing was unclear, or never reaching it when something was; the line missing
+  // from the card's history where the leader reads it; the call changing the card's status.
+  test('a restatement is logged on the card, and only unclear points message the dispatcher', async () => {
+    const { default: TaskEvent } = await import('../database/models/TaskEvent');
+    const out = textOf(
+      await w.lead('dispatch_agent', { agentId: w.workerId, projectId: w.project, text: 'fans' }),
+    );
+    const workerSession = /^sessionId: (\S+)$/m.exec(out)?.[1] ?? '';
+    const run = await untilRun((candidate) => candidate.sessionId === workerSession);
+    const worker = toolsOf(run.options);
+    const leadSession = runs.find((candidate) => candidate.prompt === 'lead run')?.sessionId;
+    const id = await filed({ title: 'Fan', exitTest: 'quiet' });
+    await worker('accept_task', { id });
+
+    const clear = textOf(
+      await worker('report_understanding', { id, restatement: 'Swap fan 3', unclear: [] }),
+    );
+    expect(clear).toContain('Nothing was unclear');
+    const asked = textOf(
+      await worker('report_understanding', {
+        id,
+        restatement: 'Swap fan 3 and fan 4',
+        unclear: ['Which fan model?', 'Is the warranty seal allowed to break?'],
+      }),
+    );
+    expect(asked).toContain('The session that dispatched you has the list');
+    const message = await untilRun(
+      (candidate) =>
+        candidate.sessionId === leadSession && candidate.prompt.includes('Which fan model?'),
+    );
+    expect(message.prompt).toContain('2. Is the warranty seal allowed to break?');
+    expect(message.prompt).toContain(`send to sessionId ${workerSession}`);
+    expect(
+      runs.some(
+        (candidate) =>
+          candidate.prompt.includes('restated the card') &&
+          !candidate.prompt.includes('Which fan model?'),
+      ),
+    ).toBe(false);
+
+    const notes = (await TaskEvent.findAll({ where: { taskId: id }, order: [['id', 'ASC']] })).map(
+      (event) => event.note,
+    );
+    expect(notes.slice(-2)).toEqual([
+      'Understood: Swap fan 3\nUnclear: nothing',
+      'Understood: Swap fan 3 and fan 4\nUnclear: 1. Which fan model? 2. Is the warranty seal allowed to break?',
+    ]);
+    expect(textOf(await worker('read_task', { id }))).toContain('Status: inProgress');
   });
 });
 

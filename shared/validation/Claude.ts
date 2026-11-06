@@ -37,8 +37,8 @@ export const claudeTools = [
  * for the org chart's seats and lines,
  * delete_agent, delete_rule, delete_runbook, delete_role;
  * server/modules/library/changes.ts), and work the task board
- * (read_board, read_task, accept_task, move_task, update_task, create_task, watch,
- * unwatch), record and review after action review lessons (record_lesson, review_lesson;
+ * (read_board, read_task, accept_task, report_understanding, move_task, update_task, create_task,
+ * watch, unwatch), record and review after action review lessons (record_lesson, review_lesson;
  * server/modules/board/), and plan through the guided planning questions (plan_start, plan_answer,
  * plan_defer, plan_revisit, plan_abandon, plan_status; server/modules/planning/), and work in git and on GitHub
  * from a worktree of their own, with every commit, push, pull request, issue and CI read done by the
@@ -108,6 +108,7 @@ export const hubTools = [
   'mcp__hub__read_task',
   'mcp__hub__read_tools',
   'mcp__hub__record_lesson',
+  'mcp__hub__report_understanding',
   'mcp__hub__resume_agent',
   'mcp__hub__review_lesson',
   'mcp__hub__services_start',
@@ -185,6 +186,7 @@ export const attachedHubTools = [
   'mcp__hub__read_task',
   'mcp__hub__read_tools',
   'mcp__hub__record_lesson',
+  'mcp__hub__report_understanding',
   'mcp__hub__review_lesson',
   'mcp__hub__services_start',
   'mcp__hub__services_status',

@@ -299,6 +299,23 @@ export const heldPlanWakeMessage = (
     `Call plan_status with planSessionId ${planSessionIds.length === 1 ? String(planSessionIds[0]) : 'each of them'} to commit; a commit that still waits on another plan stays held, and you are woken again when that one finishes.`,
   );
 
+// A worker's restatement of its card and the points it could not settle (report_understanding), to
+// the session that dispatched it. The worker keeps working and waits for no answer.
+export const understandingMessage = (report: {
+  id: number;
+  title: string;
+  sessionId: string;
+  restatement: string;
+  unclear: ReadonlyArray<string>;
+}): string =>
+  hubBlock(
+    `The agent you dispatched on card #${report.id} "${report.title}" (session ${report.sessionId}) restated the card and listed what it could not settle. It is working on it and does not wait for you. This message is from the hub, not from the user.`,
+    `Restated: ${report.restatement}`,
+    'Unclear:',
+    ...report.unclear.map((item, index) => `${index + 1}. ${item}`),
+    `To answer, send to sessionId ${report.sessionId} with dispatch_agent. To change the card itself, use update_task.`,
+  );
+
 export const endOfTaskMessage = (cards: ReadonlyArray<{ id: number; title: string }>): string =>
   hubBlock(
     `Your run ended while you still hold ${cards.map((card) => `card #${card.id} "${card.title}"`).join(', ')} in inProgress. This message is from the hub, not from the user.`,

@@ -199,12 +199,14 @@ interface WaitingFile extends Waiting {
 }
 
 // A project whose default branch a trigger reads: ready, and on the hub's layout.
-const readable = (project: { status: string; hubCheckout: boolean }): boolean =>
+export const readable = (project: { status: string; hubCheckout: boolean }): boolean =>
   project.status === 'ready' && project.hubCheckout;
 
 // The default branch's tip in the project's hub repository, or null when it has none.
-const tipOf = async (project: { id: number; githubUrl: string | null }): Promise<string | null> =>
-  defaultTip(project.id, project.githubUrl !== null);
+export const tipOf = async (project: {
+  id: number;
+  githubUrl: string | null;
+}): Promise<string | null> => defaultTip(project.id, project.githubUrl !== null);
 
 // Fires the card when it is still parked with this trigger unfired and `due` holds of it now.
 const fireIf = async (

@@ -31,6 +31,8 @@ import BoardPlan from '../../database/models/BoardPlan';
 import Session from '../../database/models/Session';
 import type Task from '../../database/models/Task';
 import { insertPlan, writePlan } from '../board/plans';
+import { projectTip } from '../board/execution';
+import { predictedLine, timeBoxLine } from '../board/spike';
 import { insertTask, linkPlannedTask } from '../board/tasks';
 import { applyTodoChanges } from '../board/todos';
 import type { FinishContext, SessionWrite } from './finish';
@@ -64,7 +66,9 @@ import { CARD_STEPS, clipped } from './steps';
  *    dependencies (each spike it waits on, each card it depends on), and its steps (a spike's:
  *    one answer line per exit question); cards that wait on nothing are queued together and the rest
  *    wait in the backlog, where the hub queues each once the last of its dependencies reaches the
- *    dependency gate (board/tasks.ts linkPlannedTask). It then writes the plan row: every paragraph
+ *    dependency gate (board/tasks.ts linkPlannedTask). Each card is stamped with the commit the
+ *    project's default branch is on (tasks.baseCommit, board/execution.ts), which accept_task
+ *    compares the card's cited paths against. It then writes the plan row: every paragraph
  *    rendered from the answers, the measures, the level, style, intent and links, and
  *    status queued. The session is committed.
  */
@@ -316,26 +320,38 @@ interface CardInput {
   dependsOn: ReadonlyArray<number>;
 }
 
-// Creates one card of the plan, with its dependencies and steps.
-const createCard = async (ctx: FinishContext, plan: BoardPlan, input: CardInput): Promise<Task> => {
+// Creates one card of the plan, with its dependencies and steps, stamped with `baseCommit`: the
+// commit the project's default branch was on as the plan committed (board/execution.ts), which
+// accept_task compares the card's cited paths against.
+const createCard = async (
+  ctx: FinishContext,
+  plan: BoardPlan,
+  input: CardInput,
+  baseCommit: string | null,
+): Promise<Task> => {
   const { write, caller } = ctx;
   const actor = { kind: 'agent', agentId: caller.agentId, sessionId: caller.sessionId } as const;
   const own = input.owner === caller.agentId;
-  const task = await insertTask(write, actor, {
-    title: clipped(input.title),
-    notes: [
-      input.notes,
-      '',
-      own
-        ? `**Owner**: agent #${input.owner}, the planner; unassigned, since only a lead assigns a card and only to an agent it leads: the owner or the planner's lead assigns it before it can be started`
-        : `**Owner**: agent #${input.owner}`,
-    ].join('\n'),
-    status: input.dependsOn.length === 0 ? 'queued' : 'backlog',
-    projectId: plan.projectId,
-    planId: plan.id,
-    assignedAgentId: own ? null : input.owner,
-    exitTest: input.exitTest,
-  });
+  const task = await insertTask(
+    write,
+    actor,
+    {
+      title: clipped(input.title),
+      notes: [
+        input.notes,
+        '',
+        own
+          ? `**Owner**: agent #${input.owner}, the planner; unassigned, since only a lead assigns a card and only to an agent it leads: the owner or the planner's lead assigns it before it can be started`
+          : `**Owner**: agent #${input.owner}`,
+      ].join('\n'),
+      status: input.dependsOn.length === 0 ? 'queued' : 'backlog',
+      projectId: plan.projectId,
+      planId: plan.id,
+      assignedAgentId: own ? null : input.owner,
+      exitTest: input.exitTest,
+    },
+    { baseCommit },
+  );
   if (input.dependsOn.length > 0) await linkPlannedTask(write, task, input.dependsOn);
   ctx.todos.push(...(await applyTodoChanges(write, task.id, { add: [...input.steps] })));
   return task;
@@ -347,8 +363,8 @@ const spikeInput = (plan: BoardPlan, spike: SpikePlan): CardInput => ({
     `Spike ${spike.key} of plan #${plan.id} "${plan.title}", covering ${spike.covers.unknown === undefined ? `the unproven seam "${spike.covers.seam ?? ''}"` : `unknown ${spike.covers.unknown}`}.`,
     '',
     `**Exit questions**:\n${bulleted(spike.exitQuestions, '')}`,
-    `**Predicted answer**, written before it starts: ${spike.predicted}`,
-    `**Time box**: ${spike.timeBoxMinutes} minutes. When it runs out, take the fallback: ${spike.fallback}`,
+    predictedLine(spike.predicted),
+    timeBoxLine(spike.timeBoxMinutes, spike.fallback),
     'Someone other than the spiker checks the evidence before the findings count. Kept spike code is reviewed like new code: put the tested snippet with its file and commit in the findings.',
   ].join('\n'),
   owner: spike.owner,
@@ -459,14 +475,21 @@ export const finishRapid = async (ctx: FinishContext): Promise<void> => {
   const { cards } = v.parse(CardsAnswerSchema, answered['O9']);
   const { checks } = v.parse(AcceptanceAnswerSchema, answered['O10']);
   const created: Created = { spikes: new Map(), cards: new Map(), unassigned: [] };
+  // read once for the whole commit; null (a project with no readable repository) stamps nothing
+  const baseCommit = await projectTip(caller.userId, plan.projectId);
   for (const spike of spikePlans) {
-    const task = await createCard(ctx, plan, spikeInput(plan, spike));
+    const task = await createCard(ctx, plan, spikeInput(plan, spike), baseCommit);
     created.spikes.set(spike.key, task.id);
     if (spike.owner === caller.agentId) created.unassigned.push(task.id);
   }
   for (const card of dependencyOrder(cards)) {
     const criteria = checks.find((entry) => entry.card === card.key)?.checks ?? [];
-    const task = await createCard(ctx, plan, cardInput(plan, card, { criteria, created }));
+    const task = await createCard(
+      ctx,
+      plan,
+      cardInput(plan, card, { criteria, created }),
+      baseCommit,
+    );
     created.cards.set(card.key, task.id);
     if (card.owner === caller.agentId) created.unassigned.push(task.id);
   }

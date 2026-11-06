@@ -16,6 +16,7 @@ import type PlanAnswer from '../../database/models/PlanAnswer';
 import type PlanSession from '../../database/models/PlanSession';
 import type { PlanSessionAttributes } from '../../database/models/PlanSession';
 import Session from '../../database/models/Session';
+import { projectTip } from '../board/execution';
 import { insertTask } from '../board/tasks';
 import { applyTodoChanges } from '../board/todos';
 import type { Write } from '../board/write';
@@ -103,7 +104,9 @@ const makeCard = async (ctx: FinishContext, answered: Answered, routed: Routed):
     projectId: run?.projectId ?? null,
   });
   const actor = { kind: 'agent', agentId: caller.agentId, sessionId: caller.sessionId } as const;
-  const task = await insertTask(write, actor, input);
+  const task = await insertTask(write, actor, input, {
+    baseCommit: await projectTip(caller.userId, input.projectId ?? null),
+  });
   ctx.todos.push(...(await applyTodoChanges(write, task.id, { add: CARD_STEPS })));
   await ctx.bump({ status: 'committed', taskId: task.id, routedTo: routed.route });
   ctx.outcomes.push({ kind: 'card', taskId: task.id });

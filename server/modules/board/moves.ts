@@ -1,4 +1,10 @@
-import type { BlockedBy, Decision, TaskStatus, TaskView } from '../../../shared/validation/Board';
+import type {
+  BlockedBy,
+  Claim,
+  Decision,
+  TaskStatus,
+  TaskView,
+} from '../../../shared/validation/Board';
 import Session from '../../database/models/Session';
 import TaskEvent from '../../database/models/TaskEvent';
 import Task from '../../database/models/Task';
@@ -47,6 +53,11 @@ import { assertSees } from './visibility';
  * of its own blocked card record the acting session on the card (acceptedSessionId); leaving
  * inProgress clears it (write.ts setStatus). Two sessions of one agent accepting at once queue on
  * the card's row lock, and the second finds it inProgress and is refused with 409.
+ *
+ * An agent finishing a card that has an exit test (inProgress to needsReview or done) passes claims,
+ * one { criterion, evidence } per done criterion, or is refused with 409 (checkedClaims); they are
+ * kept on the card (tasks.claims, migration 80) for the board and a later verifier. A lead moving a
+ * needsReview card on, and the owner, pass none.
  */
 
 export interface MoveRequest {
@@ -63,6 +74,10 @@ export interface MoveRequest {
   // refused unless this says why the card needs none; it then is the history line. Ignored on a
   // card with steps and on any actor but an agent.
   noSteps?: string | undefined;
+  // an agent's finishing move (inProgress to needsReview or done) of a card with an exit test is
+  // refused unless this holds at least one claim; the claims are then kept on the card. Ignored on
+  // a card with no exit test and on any actor but an agent.
+  claims?: Array<Claim> | undefined;
 }
 
 // The session that blocked the card on the owner and is still there to be answered, or null.
@@ -159,6 +174,29 @@ const checkedNoSteps = async (
   return reason;
 };
 
+// An agent finishing a card that has an exit test names, for each done criterion, where its proof
+// lives, or is refused. Answers the claims to keep, or undefined when the rule does not apply (not
+// an agent, not a finishing move out of inProgress, or a card with no exit test). A lead moving a
+// needsReview card on to done is not finishing it: the worker's claims are already on the card.
+const checkedClaims = async (
+  write: Write,
+  task: Task,
+  move: { actor: MoveActor; to: TaskStatus; claims: Array<Claim> | undefined },
+): Promise<Array<Claim> | undefined> => {
+  const { actor, to, claims } = move;
+  if (actor.kind !== 'agent' || task.status !== 'inProgress') return undefined;
+  if (to !== 'needsReview' && to !== 'done') return undefined;
+  if ((task.exitTest?.trim() ?? '') === '') return undefined;
+  if (claims === undefined || claims.length === 0) {
+    throw await taskConflict(
+      write,
+      task,
+      'This card has an exit test, so finishing it needs claims: one { criterion, evidence } for each done criterion, the evidence being where the proof lives (a test name, a file:line, a command and its output, a log path)',
+    );
+  }
+  return claims;
+};
+
 const performMove = async (
   userId: number,
   actor: MoveActor,
@@ -187,6 +225,11 @@ const performMove = async (
         actor,
         to: request.to,
         noSteps: request.noSteps,
+      });
+      const claims = await checkedClaims(write, task, {
+        actor,
+        to: request.to,
+        claims: request.claims,
       });
       const note = noStepsNote ?? checkedNote(request.to, reason, decision, answering);
       if (request.to === 'inProgress') {
@@ -220,6 +263,7 @@ const performMove = async (
           blockedBy: request.blockedBy,
           acceptedSessionId: accepting,
           answers: answered ?? undefined,
+          claims,
         }),
       });
       await applySideEffects(write, task, from, gate);

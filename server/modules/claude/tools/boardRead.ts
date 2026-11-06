@@ -2,7 +2,7 @@ import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { taskStatuses } from '../../../../shared/validation/Board';
 import type { AgentBoard, AgentTaskDetail } from '../../board/agentReads';
-import { cardHeader, cardLine, refText, statusLegend } from './boardText';
+import { cardHeader, cardLine, claimLines, refText, statusLegend } from './boardText';
 import { failure, toolText } from './contract';
 import type { HubOps } from './contract';
 
@@ -16,7 +16,7 @@ export const READ_BOARD_DESCRIPTION =
   'List the task board cards you can see, with their status, agent, plan, dependencies and version, and what each status shown means. You see the cards assigned to you or to agents you lead, the cards yours wait on, the cards you created and the cards in a status you hold a grant on; with boardScope all, every card. Filter by projectId (or "none" for cards with no project), planId or status. Without a status filter, done and cancelled cards are only counted. Read-only: it changes nothing.';
 
 export const READ_TASK_DESCRIPTION =
-  'Read one task board card whole: its fields, the cards it waits on with their statuses, its checklist with stepIds, its notes and its history. A card you cannot see (read_board says which) answers Card not found. Use the version it shows when you edit the notes with update_task. Read-only: it changes nothing.';
+  'Read one task board card whole: its fields, the cards it waits on with their statuses, its checklist with stepIds, the claims a worker finished it with (on a spike, its findings beside its prediction), its notes and its history. A card you cannot see (read_board says which) answers Card not found. Use the version it shows when you edit the notes with update_task. Read-only: it changes nothing.';
 
 const boardInput = {
   projectId: z
@@ -66,6 +66,7 @@ const detailText = ({ task, dependencies, todos, history }: AgentTaskDetail): st
       ? ['- none']
       : todos.map((todo) => `- [${todo.done ? 'x' : ' '}] ${todo.text} (stepId ${todo.id})`)),
     '',
+    ...claimLines(task),
     'History:',
     ...history.map(
       (event) =>

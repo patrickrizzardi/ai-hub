@@ -175,12 +175,14 @@ export const linkPlannedTask = async (
 // Creates a card inside the caller's write, after the checks of the file header, and answers the
 // row; the planning module (planning/) creates the cards a plan session makes this way, in the same
 // transaction as the session's own write. `filedBy` names the planning session that files the card
-// for the owner's approval (planning/sessions.ts fileApproval): no request body can set it.
+// for the owner's approval (planning/sessions.ts fileApproval); `baseCommit` is the commit the
+// project's default branch was on as planning filed the card (execution.ts projectTip): no request
+// body can set either.
 export const insertTask = async (
   write: Write,
   actor: MoveActor,
   input: TaskCreate,
-  filedBy?: { planSessionId: number },
+  filedBy?: { planSessionId?: number | undefined; baseCommit?: string | null | undefined },
 ): Promise<Task> => {
   const { userId } = write;
   await assertRefs(write, input);
@@ -200,6 +202,7 @@ export const insertTask = async (
         exitTest: input.exitTest,
         links: input.links,
         planSessionId: filedBy?.planSessionId,
+        baseCommit: filedBy?.baseCommit ?? undefined,
       }),
       userId,
       title: input.title,

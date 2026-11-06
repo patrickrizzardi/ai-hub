@@ -1,10 +1,16 @@
 import * as v from 'valibot';
-import { TaskCreateSchema, TaskFieldsSchema } from '../../../shared/validation/Board';
+import {
+  ClaimsSchema,
+  TaskCreateSchema,
+  TaskFieldsSchema,
+  UnderstandingSchema,
+} from '../../../shared/validation/Board';
 import type { TaskView } from '../../../shared/validation/Board';
 import { LessonRecordSchema, LessonReviewSchema } from '../../../shared/validation/Lesson';
 import Session from '../../database/models/Session';
 import { readBoardAs, readTaskAs } from '../board/agentReads';
 import { BoardError } from '../board/errors';
+import { groundingOf, recordUnderstanding } from '../board/execution';
 import { recordLesson, reviewableLessons, reviewLessonAsAgent } from '../board/lessons';
 import { acceptTask, moveTask } from '../board/moves';
 import { createTask, updateTaskAsAgent } from '../board/tasks';
@@ -12,6 +18,7 @@ import { applyDefaultWatch, heldCards, unwatchAs, watchAs } from '../board/watch
 import { HubToolError } from '../claude/tools/contract';
 import type { HubCaller, HubOps } from '../claude/tools/contract';
 import { issuesText } from '../library/errors';
+import { understandingMessage } from './hubMessage';
 import { stillGranted } from './hubGrant';
 
 /*
@@ -28,6 +35,10 @@ import { stillGranted } from './hubGrant';
  * accept_task gives it to the accepting session's dispatcher (its parent, the one session that can
  * address it), and dispatch_agent to an existing session gives it to the caller (watchHeld). It
  * never fails the call it follows: the accept or the dispatch stands, and a failure is logged.
+ *
+ * accept_task answers with the card's grounding (board/execution.ts), read once the accept has
+ * committed; report_understanding is made in hubOps.ts with the run's hub-message path
+ * (understandingOp).
  *
  * What the board refuses reaches the agent as the tool's error: a card it may not see as "Card not
  * found", a refused move or a stale notes edit as 409 text carrying the card's status and version,
@@ -89,6 +100,40 @@ const parentOf = async (userId: number, sessionId: string): Promise<string | nul
   (await Session.findOne({ attributes: ['parentSessionId'], where: { id: sessionId, userId } }))
     ?.parentSessionId ?? null;
 
+/*
+ * report_understanding. It is made with the hub-message path of the run (hubOps.ts), which this file
+ * cannot import from dispatch.ts. The worker's dispatcher (its parent session, the one session that
+ * can address it, as for the default watch) is told about the unclear points once the history line is
+ * written; the worker does not wait on it, and a dispatcher that cannot take the message is logged
+ * while the history line stands.
+ */
+export const understandingOp =
+  (
+    caller: Caller,
+    tell: (sessionId: string, text: string) => Promise<void>,
+  ): HubOps['taskUnderstanding'] =>
+  async ({ id, ...input }) =>
+    guarded(caller, 'mcp__hub__report_understanding', async () => {
+      const { userId, agentId, sessionId } = caller;
+      const understanding = v.parse(UnderstandingSchema, input);
+      const card = await recordUnderstanding(
+        userId,
+        { kind: 'agent', agentId, sessionId },
+        id,
+        understanding,
+      );
+      if (understanding.unclear.length === 0) return { ...card, told: 'nobody needed' as const };
+      const dispatcher = await parentOf(userId, sessionId);
+      if (dispatcher === null) return { ...card, told: 'no dispatcher' as const };
+      try {
+        await tell(dispatcher, understandingMessage({ ...card, sessionId, ...understanding }));
+        return { ...card, told: 'dispatcher' as const };
+      } catch (error) {
+        console.error(`Telling session ${dispatcher} what card ${id} left unclear failed`, error);
+        return { ...card, told: 'not delivered' as const };
+      }
+    });
+
 export const boardOps = (
   caller: Caller,
 ): Pick<
@@ -114,27 +159,35 @@ export const boardOps = (
     taskRead: async (id) =>
       guarded(caller, 'mcp__hub__read_task', async () => readTaskAs(userId, agentId, id)),
     taskAccept: async (id) =>
-      // The default watch is added between the accept's commit and the telling of its change, so
-      // the one telling reaches the dispatcher once, as it does a dispatcher that watched already.
-      guarded(caller, 'mcp__hub__accept_task', async () =>
-        acceptTask(userId, actor, id, async (accepted) =>
+      guarded(caller, 'mcp__hub__accept_task', async () => {
+        // The default watch is added between the accept's commit and the telling of its change, so
+        // the one telling reaches the dispatcher once, as it does a dispatcher that watched already.
+        const task = await acceptTask(userId, actor, id, async (accepted) =>
           defaultWatch(
             userId,
             async () => parentOf(userId, sessionId),
             async () => Promise.resolve([accepted]),
           ),
-        ),
-      ),
+        );
+        // The accept stands whatever the reading of its grounding does.
+        const grounding = await groundingOf(userId, task.id).catch((error: unknown) => {
+          console.error(`Reading the grounding of card ${task.id} failed`, error);
+          return `Card #${task.id} was accepted, but its grounding could not be read: call read_task for it.`;
+        });
+        return { task, grounding };
+      }),
     taskMove: async ({ id, ...request }) =>
       guarded(caller, 'mcp__hub__move_task', async () => {
-        const { to, reason, blockedBy, noSteps } = request;
+        const { to, reason, blockedBy, noSteps, claims } = request;
         return moveTask(userId, actor, id, {
           to,
           reason: reason ?? undefined,
           blockedBy: blockedBy ?? undefined,
           noSteps: noSteps ?? undefined,
+          claims: claims === undefined ? undefined : v.parse(ClaimsSchema, claims),
         });
       }),
+
     taskUpdate: async ({ id, version, fields, todos }) =>
       guarded(
         caller,

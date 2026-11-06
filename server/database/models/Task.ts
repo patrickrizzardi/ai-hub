@@ -1,8 +1,8 @@
 import { DataTypes, Model } from 'sequelize';
 import { sequelize } from '.';
-import type { BlockedBy, TaskStatus, TriggerKind } from '../../../shared/validation/Board';
+import type { BlockedBy, Claim, TaskStatus, TriggerKind } from '../../../shared/validation/Board';
 
-// A card on the task board (migrations 52, 54, 64 and 66; shared/validation/Board.ts).
+// A card on the task board (migrations 52, 54, 64, 66 and 80; shared/validation/Board.ts).
 export interface TaskAttributes {
   id: number;
   userId: number;
@@ -30,6 +30,11 @@ export interface TaskAttributes {
   queueWhenReady: boolean;
   // the planning session that filed this card (migration 67), set by the hub only
   planSessionId: number | null;
+  // the commit the project's default branch was on when planning filed the card (migration 80),
+  // set by the hub only
+  baseCommit: string | null;
+  // what the worker claimed when it finished the card: one entry per done criterion (migration 80)
+  claims: Array<Claim> | null;
   version: number;
   createdAt: Date;
   updatedAt: Date;
@@ -63,6 +68,8 @@ export default class Task
   declare readonly dependencyFlag: boolean;
   declare readonly queueWhenReady: boolean;
   declare readonly planSessionId: number | null;
+  declare readonly baseCommit: string | null;
+  declare readonly claims: Array<Claim> | null;
   declare readonly version: number;
   declare readonly createdAt: Date;
   declare readonly updatedAt: Date;
@@ -96,6 +103,8 @@ Task.init(
     dependencyFlag: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
     queueWhenReady: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
     planSessionId: { type: DataTypes.BIGINT, allowNull: true },
+    baseCommit: { type: DataTypes.TEXT, allowNull: true },
+    claims: { type: DataTypes.JSONB, allowNull: true },
     version: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 1 },
     createdAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
     updatedAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },

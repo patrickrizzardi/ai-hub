@@ -1,16 +1,19 @@
 import type { DiffMode } from '../../git/repoGit';
 import type {
   BlockedBy,
+  Claim,
   TaskCreate,
   TaskFields,
   TaskStatus,
   TaskTodoView,
   TaskView,
+  Understanding,
 } from '../../../../shared/validation/Board';
 import type { HubToolName } from '../../../../shared/validation/Claude';
 import type { LessonView } from '../../../../shared/validation/Lesson';
 import type { PlanSessionView, PlanStep } from '../../../../shared/validation/PlanSession';
 import type { AgentBoard, AgentTaskDetail, BoardFilter } from '../../board/agentReads';
+import type { UnderstandingTold } from '../../board/execution';
 import type { TodoChanges } from '../../board/todos';
 import type { ProjectServices, StartResult } from '../../services/projectTools';
 import type {
@@ -507,14 +510,19 @@ export interface HubOps {
   // a missing one. Every write acts as the caller's agent and session.
   boardRead: (filter: BoardFilter) => Promise<AgentBoard>;
   taskRead: (id: number) => Promise<AgentTaskDetail>;
-  taskAccept: (id: number) => Promise<TaskView>;
+  taskAccept: (id: number) => Promise<{ task: TaskView; grounding: string }>;
   taskMove: (request: {
     id: number;
     to: TaskStatus;
     reason?: string | undefined;
     blockedBy?: BlockedBy | undefined;
     noSteps?: string | undefined;
+    claims?: Array<Claim> | undefined;
   }) => Promise<TaskView>;
+  // logs a restatement on the card and tells the dispatcher what is unclear (hubBoard.ts)
+  taskUnderstanding: (
+    request: Understanding & { id: number },
+  ) => Promise<{ id: number; title: string; told: UnderstandingTold }>;
   taskUpdate: (request: {
     id: number;
     version?: number | undefined;

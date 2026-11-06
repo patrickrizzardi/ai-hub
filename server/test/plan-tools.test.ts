@@ -197,7 +197,7 @@ beforeAll(async () => {
   });
   user = await h.newUser();
   await h.newAccount(user);
-  project = await h.newProject(user, 'alpha');
+  project = (await h.newHubProject(user, 'alpha')).id;
   const { default: Project } = await import('../database/models/Project');
   const workspace = (await Project.findByPk(project))?.workspacePath ?? '';
   await mkdir(join(workspace, 'server/modules/board'), { recursive: true });
@@ -794,6 +794,12 @@ describe('a rapid operational plan', () => {
       (await TaskDependency.findAll({ where: { taskId: byTitle.get(title)?.id ?? 0 } })).map(
         (row) => row.dependsOnId,
       );
+    // every card is stamped with the commit the project's default branch was on as the plan
+    // committed, which accept_task compares its citations against (board/execution.ts)
+    const { projectTip } = await import('../modules/board/execution');
+    const tip = await projectTip(user, project);
+    expect(tip).not.toBeNull();
+    expect(made.map((task) => task.baseCommit)).toEqual(made.map(() => tip));
     expect(byTitle.get('Spike: Fifty cards in one write')?.status).toBe('queued');
     expect(byTitle.get('Card C2')?.status).toBe('queued');
     expect(byTitle.get('Card C1')?.status).toBe('backlog');

@@ -154,6 +154,7 @@ export const viewsOfTasks = async (
       acceptedSessionId: task.acceptedSessionId,
       exitTest: task.exitTest,
       links: task.links,
+      claims: task.claims,
       blockedBy: task.blockedBy,
       blockedReason: task.blockedReason,
       triggerKind: task.triggerKind,

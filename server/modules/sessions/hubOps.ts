@@ -24,6 +24,7 @@ import type { AddressedTarget, DelegateReach, DelegateTarget } from '../org/reac
 import { hubSettings } from '../settings/hubSettings';
 import { briefedSend, briefedStart } from './backBrief';
 import { consultProject } from './consultProject';
+import { understandingOp } from './hubBoard';
 import { consultMessage, questionMessage, wakeUpMessage } from './hubMessage';
 import { awaitTakeBack, setInbox } from './inbox';
 import type { TakeBackWaiter } from './inbox';
@@ -720,5 +721,6 @@ export const createHubOps = (ctx: HubContext): Omit<HubOps, OpsMadeElsewhere> =>
     ask: createAsk(ctx, caller),
     answer: createAnswer(caller),
     questions: async () => Promise.resolve(questionsFor(caller.sessionId).map(askedOf)),
+    taskUnderstanding: understandingOp(caller, async (to, text) => ctx.hubMessage(to, text, null)),
   };
 };

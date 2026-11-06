@@ -19,6 +19,7 @@ export const makeTask = (id: number, over: Partial<TaskView> = {}): TaskView => 
   acceptedSessionId: null,
   exitTest: null,
   links: [],
+  claims: null,
   blockedBy: null,
   blockedReason: null,
   triggerKind: null,

@@ -7,6 +7,7 @@ import TaskEvent from '../../database/models/TaskEvent';
 import { meetsGate } from '../../../shared/validation/Board';
 import type {
   BlockedBy,
+  Claim,
   Decision,
   DependencyGate,
   TaskStatus,
@@ -196,6 +197,8 @@ export interface StatusChange {
   answers?: Answer;
   // the parked card's trigger just fired
   fired?: boolean;
+  // what an agent claimed in finishing the card (moves.ts checkedClaims); kept on the card
+  claims?: Array<Claim>;
 }
 
 // Parking again starts the trigger afresh; a fired trigger keeps its mark on the backlog card.
@@ -242,6 +245,7 @@ export const setStatus = async (write: Write, task: Task, change: StatusChange):
       dependencyFlag: WORKING.includes(to) ? task.dependencyFlag : false,
       // a card someone moved has been decided about: the hub no longer queues it (migration 64)
       queueWhenReady: false,
+      ...(change.claims === undefined ? {} : { claims: change.claims }),
     },
     { transaction: write.transaction },
   );

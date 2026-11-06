@@ -6,27 +6,59 @@ import { failure, toolText } from './contract';
 import type { HubOps } from './contract';
 
 /*
- * accept_task and move_task: an agent's status changes on the task board. Whether a move is
- * allowed is the board's (board/permission.ts), read on every call; a refusal says why and shows
- * the card as it is. Granted by attaching each to the agent (shared/validation/Claude.ts
+ * accept_task, move_task and report_understanding: an agent's work on a task board card. Whether a
+ * move is allowed is the board's (board/permission.ts), read on every call; a refusal says why and
+ * shows the card as it is. accept_task answers with the worker's grounding (board/execution.ts
+ * groundingOf); a finishing move_task carries the claims (board/moves.ts checkedClaims);
+ * report_understanding logs the worker's restatement and unclear points (board/execution.ts
+ * recordUnderstanding). Granted by attaching each to the agent (shared/validation/Claude.ts
  * attachedHubTools).
  */
 
 export const ACCEPT_TASK_DESCRIPTION =
-  'Start a queued task board card assigned to you: it moves to inProgress and your session holds it. Refused when the card is not yours, not queued, already accepted, or a card it waits on has not reached the dependency gate. Before your task ends, set the card to needsReview, blocked or done with move_task.';
+  'Start a queued task board card assigned to you: it moves to inProgress and your session holds it. The result is your grounding, so you need not go looking: the card (title, notes, done criteria, links), the intent of its plan word for word with the intent of any parent plan it carries, which of its cited paths changed since the card was filed (the citations are trusted: re-read only those listed as changed), and for a spike its prediction, time box and fallback. When the citations cannot be checked (the card has no filing commit or project, the hub has no readable checkout, git failed) the result says so in one line and the accept stands. Refused when the card is not yours, not queued, already accepted, or a card it waits on has not reached the dependency gate. Right after it, call report_understanding if you have it; nothing refuses you for skipping it. Before your task ends, set the card to needsReview, blocked or done with move_task.';
 
 // Added to every refused accept: the worker must not do work the board did not hand it.
 const STOP_AFTER_REFUSAL =
   "Stop: don't do this card's work. Report this refusal to whoever dispatched you.";
 
-// Added to a successful accept: the worker's next steps on the board.
-const AFTER_ACCEPT =
-  'Next: break the card into steps with update_task addSteps, tick them as you go, and end with move_task to needsReview or done (or blocked with a reason); a card with no steps cannot finish without noSteps and a reason. Set a status before you end.';
+// Added to a successful accept: the worker's next steps on the board. The report_understanding step
+// is named only to an agent that holds the tool.
+const afterAccept = (reports: boolean): string =>
+  [
+    'Next:',
+    ...(reports
+      ? [
+          'call report_understanding first, with a one-line restatement of the card and the points you could not settle (an empty list if none); it returns at once, so keep working on your best reading and never wait for an answer. Then',
+        ]
+      : []),
+    'break the card into steps with update_task addSteps, tick them as you go, and end with move_task to needsReview or done (or blocked with a reason); a card with no steps cannot finish without noSteps and a reason, and a card with done criteria cannot finish without claims, one { criterion, evidence } for each. Set a status before you end.',
+  ].join(' ');
 
 export const MOVE_TASK_DESCRIPTION =
-  'Move a task board card to another status. You may move your own card out of inProgress to needsReview, blocked or done (done only from inProgress, needsReview or inReview; to drop work use cancelled), and a blocked card you blocked yourself back to inProgress; a card blocked on patrick leaves blocked only by the owner; a lead may move the cards of the agents it leads; a status you hold a grant on may be moved out of. Starting a queued card is accept_task, never this. Any move into inProgress is refused while a card it waits on is below the dependency gate. A move to blocked needs a reason and a blockedBy: "lead" by default, "patrick" only for a call no plan or fact can settle. blockedBy "patrick" asks him for an approve-or-reject decision, so the reason must be a proposal that Approve alone completes: "Order the quiet case fan, $34", not "which fan?". He answers Approve, or Reject with a note, and you are woken with it. Optional reason is kept in the card history. Moving your card from inProgress to needsReview or done needs at least one step on it, or noSteps with the reason it needs none.';
+  'Move a task board card to another status. You may move your own card out of inProgress to needsReview, blocked or done (done only from inProgress, needsReview or inReview; to drop work use cancelled), and a blocked card you blocked yourself back to inProgress; a card blocked on patrick leaves blocked only by the owner; a lead may move the cards of the agents it leads; a status you hold a grant on may be moved out of. Starting a queued card is accept_task, never this. Any move into inProgress is refused while a card it waits on is below the dependency gate. A move to blocked needs a reason and a blockedBy: "lead" by default, "patrick" only for a call no plan or fact can settle. blockedBy "patrick" asks him for an approve-or-reject decision, so the reason must be a proposal that Approve alone completes: "Order the quiet case fan, $34", not "which fan?". He answers Approve, or Reject with a note, and you are woken with it. Optional reason is kept in the card history. Moving your card from inProgress to needsReview or done needs at least one step on it, or noSteps with the reason it needs none. When the card has done criteria (an exit test, shown by the accept result and read_task), that move also needs claims: one { criterion, evidence } for each criterion, and it is refused without them. The claims are kept on the card, where the board and a later verifier read them; on a spike card they are your findings, one per exit question, kept beside its prediction. A lead moving a card on from needsReview passes none.';
+
+export const REPORT_UNDERSTANDING_DESCRIPTION =
+  "Tell your lead how you understood the card you just accepted and what you could not settle. It writes a one-line restatement and your unclear points into the card's history, where the leader reads them on the board, and, when there are unclear points, messages the session that dispatched you with the list (a session the owner started has no dispatcher, and the history line is then all there is). It returns at once: keep working on your best reading and do not wait, since any answer reaches you later as a message. Call it right after accept_task. Refused when the card is not assigned to you or is not inProgress. It changes no status and nothing refuses you for skipping it; it cannot change the card, which update_task does.";
 
 const acceptInput = { id: z.number().int().positive().describe('The card number') };
+
+const reportInput = {
+  id: z.number().int().positive().describe('The card number'),
+  restatement: z
+    .string()
+    .min(1)
+    .max(2000)
+    .describe(
+      'One line: the card in your own words, what you will deliver and how you will know it is done',
+    ),
+  unclear: z
+    .array(z.string().min(1).max(2000))
+    .max(20)
+    .describe(
+      'The points you could not settle, one per entry, each a question your lead could answer. Required: an empty list says nothing was unclear and messages nobody',
+    ),
+};
 
 const moveInput = {
   id: z.number().int().positive().describe('The card number'),
@@ -43,15 +75,41 @@ const moveInput = {
     .describe(
       'Only for finishing a card that has no steps: why it needs none. Kept as the history note',
     ),
+  claims: z
+    .array(
+      z.object({
+        criterion: z
+          .string()
+          .min(1)
+          .max(2000)
+          .describe('The done criterion, as the card gives it (on a spike, the exit question)'),
+        evidence: z
+          .string()
+          .min(1)
+          .max(2000)
+          .describe(
+            'Where the proof lives: a test name, a file:line, a command and its output, a log path (on a spike, your finding)',
+          ),
+      }),
+    )
+    .max(100)
+    .optional()
+    .describe(
+      'Only for finishing a card that has done criteria (an exit test), a move from inProgress to needsReview or done: one entry per criterion. Left out or empty, such a finish is refused. Replaces the claims of an earlier finish. Ignored on a card with no exit test and on any other move',
+    ),
 };
 
 const movedText = (task: TaskView, verb: string): string =>
   `Card #${task.id} ${verb}: now ${task.status}, version ${task.version}.`;
 
-export const acceptTaskTool = (ops: HubOps): ReturnType<typeof tool<typeof acceptInput>> =>
+export const acceptTaskTool = (
+  ops: HubOps,
+  reports: boolean,
+): ReturnType<typeof tool<typeof acceptInput>> =>
   tool('accept_task', ACCEPT_TASK_DESCRIPTION, acceptInput, async ({ id }) => {
     try {
-      return toolText(`${movedText(await ops.taskAccept(id), 'accepted')}\n${AFTER_ACCEPT}`);
+      const { task, grounding } = await ops.taskAccept(id);
+      return toolText(`${movedText(task, 'accepted')}\n\n${grounding}\n\n${afterAccept(reports)}`);
     } catch (error) {
       return failure('Accept refused', error, STOP_AFTER_REFUSAL);
     }
@@ -63,5 +121,24 @@ export const moveTaskTool = (ops: HubOps): ReturnType<typeof tool<typeof moveInp
       return toolText(movedText(await ops.taskMove(request), 'moved'));
     } catch (error) {
       return failure('Move refused', error);
+    }
+  });
+
+export const reportUnderstandingTool = (ops: HubOps): ReturnType<typeof tool<typeof reportInput>> =>
+  tool('report_understanding', REPORT_UNDERSTANDING_DESCRIPTION, reportInput, async (request) => {
+    try {
+      const { id, title, told } = await ops.taskUnderstanding(request);
+      const logged = `Logged on card #${id} "${title}".`;
+      const went = {
+        'nobody needed': 'Nothing was unclear, so nobody was messaged.',
+        dispatcher: 'The session that dispatched you has the list.',
+        'no dispatcher':
+          'No session dispatched you, so no one was messaged; the owner reads the history line.',
+        'not delivered':
+          'The session that dispatched you could not take the message; the history line stands.',
+      }[told];
+      return toolText(`${logged} ${went} Keep working: do not wait for an answer.`);
+    } catch (error) {
+      return failure('Report refused', error);
     }
   });

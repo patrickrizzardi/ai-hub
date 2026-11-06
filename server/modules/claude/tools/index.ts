@@ -9,7 +9,7 @@ import { agentStatusTool } from './agentStatus';
 import { answerAgentTool, askAgentTool } from './askAgent';
 import { changeProjectTool } from './changeProject';
 import { consultAgentTool } from './consultAgent';
-import { acceptTaskTool, moveTaskTool } from './boardMoves';
+import { acceptTaskTool, moveTaskTool, reportUnderstandingTool } from './boardMoves';
 import { readBoardTool, readTaskTool } from './boardRead';
 import { unwatchTool, watchTool } from './boardWatch';
 import { createTaskTool, updateTaskTool } from './boardWrite';
@@ -123,7 +123,8 @@ type ToolBuilder = (
 ) => HubToolDefinition;
 
 const registry: Record<HubToolName, ToolBuilder> = {
-  mcp__hub__accept_task: (ops) => asMember(acceptTaskTool(ops)),
+  mcp__hub__accept_task: (ops, _limits, granted) =>
+    asMember(acceptTaskTool(ops, granted.includes('mcp__hub__report_understanding'))),
   mcp__hub__agent_status: (ops) => asMember(agentStatusTool(ops)),
   mcp__hub__answer_agent: (ops) => asMember(answerAgentTool(ops)),
   mcp__hub__ask_agent: (ops, limits) => asMember(askAgentTool(ops, limits.waitMs)),
@@ -155,6 +156,7 @@ const registry: Record<HubToolName, ToolBuilder> = {
   mcp__hub__read_task: (ops) => asMember(readTaskTool(ops)),
   mcp__hub__read_tools: () => asMember(readToolsTool()),
   mcp__hub__record_lesson: (ops) => asMember(recordLessonTool(ops)),
+  mcp__hub__report_understanding: (ops) => asMember(reportUnderstandingTool(ops)),
   mcp__hub__review_lesson: (ops) => asMember(reviewLessonTool(ops)),
   mcp__hub__resume_agent: (ops) => asMember(resumeAgentTool(ops)),
   mcp__hub__stop_agent: (ops) => asMember(stopAgentTool(ops)),
@@ -270,6 +272,7 @@ export const hubToolsToMeasure = (granted: Array<HubToolName>, limits: HubToolLi
       taskMove: notForUse,
       taskUpdate: notForUse,
       taskCreate: notForUse,
+      taskUnderstanding: notForUse,
       lessonRecord: notForUse,
       lessonReview: notForUse,
       lessonsReviewable: notForUse,

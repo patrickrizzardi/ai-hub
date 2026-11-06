@@ -28,6 +28,7 @@ export const waitingCard = (over: Partial<TaskView> = {}): TaskView => ({
   acceptedSessionId: proposerSession,
   exitTest: null,
   links: ['quotes/quiet-fan.pdf', 'https://example.com/arctic-p12'],
+  claims: null,
   blockedBy: 'patrick',
   blockedReason: 'Order the quiet fan: $34, arriving Thursday.',
   triggerKind: null,

@@ -123,6 +123,29 @@ const LinksSchema = v.pipe(v.array(ShortTextSchema), v.maxLength(100));
 const DependsOnSchema = v.pipe(v.array(IdSchema), v.maxLength(200));
 
 /*
+ * One done criterion of a card's exit test and where its proof lives: what a worker passes to
+ * move_task when it finishes a card that has an exit test, and what the card keeps (tasks.claims,
+ * migration 80). For a spike, the criterion is an exit question and the evidence its finding.
+ */
+export const ClaimSchema = v.strictObject({
+  criterion: ShortTextSchema,
+  evidence: ShortTextSchema,
+});
+
+export const ClaimsSchema = v.pipe(v.array(ClaimSchema), v.maxLength(100));
+
+export type Claim = v.InferOutput<typeof ClaimSchema>;
+
+// What a worker passes to report_understanding: its one-line restatement of the card, and the
+// points it could not settle (empty when none).
+export const UnderstandingSchema = v.strictObject({
+  restatement: ShortTextSchema,
+  unclear: v.pipe(v.array(ShortTextSchema), v.maxLength(20)),
+});
+
+export type Understanding = v.InferOutput<typeof UnderstandingSchema>;
+
+/*
  * What a fileChange trigger watches: a path relative to the repository root, or a Bun.Glob pattern
  * (`*` stays inside one folder, `**` crosses folders). A path names a file or a folder, and a folder
  * matches everything under it. No leading slash, no backslash, no `.` or `..` segment.
@@ -522,6 +545,8 @@ export const TaskViewSchema = v.object({
   acceptedSessionId: v.nullable(v.string()),
   exitTest: v.nullable(v.string()),
   links: v.array(v.string()),
+  // what the worker claimed when it finished the card (migration 80); null until it did
+  claims: v.nullable(ClaimsSchema),
   blockedBy: v.nullable(v.picklist(blockedByValues)),
   blockedReason: v.nullable(v.string()),
   triggerKind: v.nullable(v.picklist(triggerKinds)),

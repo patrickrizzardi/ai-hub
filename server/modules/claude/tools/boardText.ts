@@ -1,4 +1,5 @@
 import type { TaskStatus, TaskView } from '../../../../shared/validation/Board';
+import { spikeOf } from '../../board/spike';
 
 /*
  * How the board's cards read to an agent (read_board, read_task and the board writes): the meaning
@@ -103,3 +104,19 @@ export const cardHeader = (task: TaskView): Array<string> => [
     ? ['A dependency fell back below the gate after this card was accepted.']
     : []),
 ];
+
+/*
+ * The claims a worker finished the card with, each criterion with where its proof lives, and a blank
+ * line after; nothing for a card with none. A spike's claims are its findings, shown under the
+ * prediction its notes recorded before it started.
+ */
+export const claimLines = (task: TaskView): Array<string> => {
+  const spike = spikeOf(task.notes);
+  if (task.claims === null || task.claims.length === 0) return [];
+  return [
+    ...(spike === null ? [] : [`Predicted (before the spike started): ${spike.predicted}`]),
+    spike === null ? 'Claims:' : 'Findings:',
+    ...task.claims.map((claim) => `- ${claim.criterion}: ${claim.evidence}`),
+    '',
+  ];
+};
