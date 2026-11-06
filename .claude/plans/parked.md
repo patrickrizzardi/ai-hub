@@ -3262,3 +3262,18 @@ createWorktree`, `hubGitLocal.ts` git_sync and `reconcile.ts`; a git_merge appro
 - **Trigger** — The next edit of `server/test/harness.ts`, or the next gate run that goes red on a
   1 s timeout of a test that passes alone: then `h.stop()` drains the background pushes (or waits for
   them to settle) and the seven near-limit tests lose setup until they take a third of the limit.
+
+## The test harness's HTTP port races under a full gate run
+
+- **What** — A full `bun run test` run has twice failed one endpoint test on a connection error that
+  passes on rerun: `freePort` EADDRINUSE/ECONNRESET during the execution-tool cut, and ECONNRESET in
+  `server/test/board-http.test.ts` during the AAR tool's gate. Neither run touched the harness. The
+  likely producer is `freePort` in `server/test/harness.ts` choosing a port that another file's
+  server takes, or closes, before this file binds it.
+- **Why deferred** — The fix is the harness's port handout (bind port 0 and read the bound port back,
+  rather than probe-then-bind). That changes every endpoint test's setup, and it isn't the AAR
+  change. Both failures passed on a clean rerun, and the gate went green.
+- **Cost later** — A red gate that looks like a bug in whatever endpoint lost the race, so a fixer
+  chases the wrong file. Each rerun costs a full suite.
+- **Trigger** — A third occurrence, or the next edit of `server/test/harness.ts`. Then the server
+  listens on port 0 and the harness reads its address, removing the probe-then-bind window.
