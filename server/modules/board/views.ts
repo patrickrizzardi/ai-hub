@@ -12,11 +12,13 @@ import type {
   TaskTodoView,
   TaskView,
 } from '../../../shared/validation/Board';
+import type { TaskVerificationView } from '../../../shared/validation/Verification';
 
 /*
  * The wire shapes of the board's rows (shared/validation/Board.ts): dates as ISO text, a card with
- * the ids it depends on, the name of its agent and, while blocked, who blocked it. One read of the dependency and agent tables
- * serves any number of cards, so the board's list costs a fixed number of queries.
+ * the ids it depends on, the name of its agent, while blocked who blocked it, and the verifier
+ * sessions of its latest round. One read of each table serves any number of cards, so the board's
+ * list costs a fixed number of queries.
  */
 
 export const viewOfTodo = (todo: TaskTodo): TaskTodoView => ({
@@ -102,6 +104,59 @@ const blockersOf = async (
   );
 };
 
+// The verifier sessions of each card's latest round, in launch order, in one read for all of them.
+const verificationsOf = async (
+  userId: number,
+  taskIds: ReadonlyArray<number>,
+  transaction: Transaction | undefined,
+): Promise<Map<number, Array<TaskVerificationView>>> => {
+  const rows = await sequelize.query<{
+    id: number;
+    taskId: number;
+    round: number;
+    agentId: number;
+    agentName: string | null;
+    lens: string;
+    verdict: TaskVerificationView['verdict'];
+    findings: Array<string>;
+    createdAt: Date;
+    decidedAt: Date | null;
+  }>(
+    `SELECT v."id", v."taskId", v."round", v."agentId", a."name" AS "agentName", v."lens",
+            v."verdict", v."findings", v."createdAt", v."decidedAt"
+       FROM "taskVerifications" v
+       LEFT JOIN "agents" a ON a."id" = v."agentId" AND a."userId" = v."userId"
+      WHERE v."userId" = :userId AND v."taskId" IN (:taskIds)
+        AND v."round" = (SELECT max(w."round") FROM "taskVerifications" w
+                          WHERE w."taskId" = v."taskId" AND w."userId" = v."userId")
+      ORDER BY v."taskId", v."id"`,
+    {
+      replacements: { userId, taskIds },
+      type: QueryTypes.SELECT,
+      ...(transaction === undefined ? {} : { transaction }),
+    },
+  );
+  const byTask = new Map<number, Array<TaskVerificationView>>();
+  for (const row of rows) {
+    const taskId = Number(row.taskId);
+    byTask.set(taskId, [
+      ...(byTask.get(taskId) ?? []),
+      {
+        id: Number(row.id),
+        round: row.round,
+        agentId: Number(row.agentId),
+        agentName: row.agentName,
+        lens: row.lens,
+        verdict: row.verdict,
+        findings: row.findings,
+        createdAt: new Date(row.createdAt).toISOString(),
+        decidedAt: row.decidedAt === null ? null : new Date(row.decidedAt).toISOString(),
+      },
+    ]);
+  }
+  return byTask;
+};
+
 // The cards as views, in the order given. `userId` scopes the reads of agents and dependencies.
 export const viewsOfTasks = async (
   userId: number,
@@ -109,7 +164,7 @@ export const viewsOfTasks = async (
   transaction?: Transaction,
 ): Promise<Array<TaskView>> => {
   if (tasks.length === 0) return [];
-  const [dependencies, agents, blockers] = await Promise.all([
+  const [dependencies, agents, blockers, verifications] = await Promise.all([
     TaskDependency.findAll({
       where: { userId, taskId: { [Op.in]: tasks.map((task) => task.id) } },
       order: [['dependsOnId', 'ASC']],
@@ -130,6 +185,11 @@ export const viewsOfTasks = async (
     blockersOf(
       userId,
       tasks.filter((task) => task.status === 'blocked').map((task) => task.id),
+      transaction,
+    ),
+    verificationsOf(
+      userId,
+      tasks.map((task) => task.id),
       transaction,
     ),
   ]);
@@ -161,6 +221,7 @@ export const viewsOfTasks = async (
       claims: task.claims,
       verifyLenses: task.verifyLenses,
       failedVerifications: task.failedVerifications,
+      verifications: verifications.get(task.id) ?? [],
       blockedBy: task.blockedBy,
       blockedReason: task.blockedReason,
       triggerKind: task.triggerKind,

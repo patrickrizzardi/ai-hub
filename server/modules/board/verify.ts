@@ -40,7 +40,9 @@ import type { Write } from './write';
  *
  * Verdicts. A verifier session calls submit_verdict once; only the session launched for that card
  * may (its id is on a row of the card), and a second verdict is refused. A session that settles
- * without one, or that could not be launched, is recorded as 'none'. Once every row of the card's
+ * without one, or that could not be launched, is recorded as 'none'. Every verdict recorded counts
+ * the card as changed, so its row (which carries its latest round's verdicts, views.ts) reaches the
+ * owner's clients even when the round is still waiting on another verifier. Once every row of the card's
  * latest round has an answer the round settles, as the hub, if the card is still in needsReview
  * (a leader who moved it meanwhile decided, and the round is then left as it is):
  *  - all pass: the card moves to done;
@@ -300,6 +302,7 @@ export const submitVerdict = async (
       { verdict: input.verdict, findings: input.findings, decidedAt: new Date() },
       { transaction: write.transaction },
     );
+    write.changed.add(task.id);
     const before = task.version;
     await settleRound(write, task, row.round);
     return {
@@ -327,6 +330,7 @@ export const endedWithoutVerdict = async (sessionId: string, why: string | null)
       { verdict: 'none', findings: why === null ? [] : [why], decidedAt: new Date() },
       { transaction: write.transaction },
     );
+    write.changed.add(task.id);
     await settleRound(write, task, row.round);
   });
 };

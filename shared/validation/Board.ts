@@ -1,5 +1,6 @@
 import * as v from 'valibot';
 import { StoredAarSchema } from './Aar';
+import { TaskVerificationViewSchema, verdicts } from './Verification';
 import type { HubToolName } from './Claude';
 
 /*
@@ -24,6 +25,8 @@ import type { HubToolName } from './Claude';
  *   GET    /plans/:id                   BoardPlanPageView: the plan with its markdown body and
  *                                       its record fields (see "The plan record" below), among
  *                                       them intentReading, the planner's own reading of the intent
+ *   GET    /plans/:id/planning          PlanPlanningView: what the plan's guided planning recorded:
+ *                                       its leader and its R5 hard-to-undo answer
  *   POST   /plans                       BoardPlanPageView; BoardPlanCreateSchema
  *   PATCH  /plans/:id                   BoardPlanPageView; BoardPlanUpdateSchema (carries `version`)
  *   GET    /board/grants                BoardGrantView[]
@@ -138,13 +141,9 @@ export const ClaimsSchema = v.pipe(v.array(ClaimSchema), v.maxLength(100));
 
 export type Claim = v.InferOutput<typeof ClaimSchema>;
 
-/*
- * A verifier's verdict on a finished card (server/modules/board/verify.ts): pass, or fail with what
- * it found. What a verifier session passes to submit_verdict.
- */
-export const verdicts = ['pass', 'fail'] as const;
-
-export type Verdict = (typeof verdicts)[number];
+// A verifier's verdict (Verification.ts), and what a verifier session passes to submit_verdict.
+export { verdicts } from './Verification';
+export type { Verdict } from './Verification';
 
 export const VerdictSchema = v.strictObject({
   verdict: v.picklist(verdicts),
@@ -629,6 +628,8 @@ export const TaskViewSchema = v.object({
   verifyLenses: v.array(v.string()),
   // how many verification rounds of the card failed (migration 82)
   failedVerifications: v.number(),
+  // the verifier sessions of the card's latest round, in launch order; empty when none ran
+  verifications: v.array(TaskVerificationViewSchema),
   blockedBy: v.nullable(v.picklist(blockedByValues)),
   blockedReason: v.nullable(v.string()),
   triggerKind: v.nullable(v.picklist(triggerKinds)),
