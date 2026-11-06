@@ -1,4 +1,6 @@
 import { startTriggerSweep } from './modules/board/triggers';
+import { stopEditorsOnSignals, sweepEditorScratch } from './modules/editor/editors';
+import { startEditorProxy } from './modules/editor/proxy';
 import { startCountWorker } from './modules/library/countWorker';
 import { failInterruptedClones } from './modules/projects/projects';
 import { sweepScratch } from './modules/projects/workspace';
@@ -44,8 +46,15 @@ await sweepToolchainStaging()
   .catch((error: unknown) => {
     console.error('Sweeping the toolchains staging folder failed', error);
   });
+// and the scratch of the editors the last hub process ran, whose processes ended with it
+// (modules/editor/editors.ts)
+await sweepEditorScratch();
 const app = await createApp();
 await app.listen();
+// the Editor's proxy, on a port and an origin of its own (modules/editor/proxy.ts), and every editor
+// stopped when the hub is told to stop
+await startEditorProxy();
+stopEditorsOnSignals();
 startCountWorker();
 // parked cards whose date has come or whose watched files changed on main (modules/board/triggers.ts)
 startTriggerSweep();

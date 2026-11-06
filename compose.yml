@@ -11,6 +11,9 @@ services:
       # from the network
       # HUB_HOST_PORT in a worktree's .env moves it, so two stacks can run side by side
       - '127.0.0.1:${HUB_HOST_PORT:-3200}:3200'
+      # the Editor's proxy (server/modules/editor/proxy.ts), the editor's own origin, never the
+      # hub's; loopback only for the same reason. EDITOR_HOST_PORT moves it like HUB_HOST_PORT
+      - '127.0.0.1:${EDITOR_HOST_PORT:-3300}:3300'
     volumes:
       - ./:/app
       # project workspaces, outside the hub's own tree (/app) on purpose
@@ -21,6 +24,9 @@ services:
       # the toolchains the hub downloads, verified and unpacked, one read-only folder per version
       # (server/modules/toolchains/paths.ts); the sandbox binds the ones a project uses read-only
       - toolchains_data:/toolchains
+      # what the Editor keeps between launches: each project's VS Code extensions, one folder per
+      # project, bound into that project's editors only (server/modules/editor/paths.ts)
+      - editor_data:/editor-data
       # the services daemon's API socket (services-host below; server/modules/services/daemon.ts).
       # Never bound into an agent's sandbox: whoever holds it controls every project's services
       - services_sock:/services-sock
@@ -93,6 +99,11 @@ services:
       # its reconcile pings the daemon before it marks any instance failed (how long:
       # RECONCILE_RETRY_MS in server/modules/services/reconcile.ts, PING_TIMEOUT_MS in daemon.ts)
       HUB_SERVICE_IDLE_MINUTES: '${HUB_SERVICE_IDLE_MINUTES:-}'
+      # the editor proxy's origin as the browser reaches it (server/modules/editor/editors.ts), the
+      # published port above; unset, the hub opens no editor
+      EDITOR_PUBLIC_ORIGIN: '${EDITOR_PUBLIC_ORIGIN:-http://localhost:${EDITOR_HOST_PORT:-3300}}'
+      # minutes an editor with no window open runs before the hub stops it; unset means 30
+      EDITOR_IDLE_MINUTES: '${EDITOR_IDLE_MINUTES:-}'
     # What bubblewrap needs to confine each agent process to its project
     # (server/modules/claude/confine.ts): seccomp.json is Docker's default profile plus the namespace
     # and mount syscalls, Docker's AppArmor profile blocks bwrap's mounts, and the default /proc
@@ -206,5 +217,6 @@ volumes:
   projects_data:
   worktrees_data:
   toolchains_data:
+  editor_data:
   services_sock:
   services_data:

@@ -6,9 +6,10 @@ import { removeTree } from './removeTree';
 // cspell:words bwrap userns
 
 /*
- * The bubblewrap recipe an agent's whole CLI is confined by (claude/confine.ts confinedSpawn).
- * Its namespaces and system folders (systemArgs) also start the one other sandbox, confine.ts
- * confinedGit's, which binds its own paths after them and gets no way out at all.
+ * The bubblewrap recipe an agent's whole CLI is confined by (claude/confine.ts confinedSpawn), and
+ * an editor's VS Code server too, unchanged (editor/launch.ts). Its namespaces and system folders
+ * (systemArgs) also start one more sandbox, confine.ts confinedGit's, which binds its own paths
+ * after them and gets no way out at all.
  *
  * Inside, the process sees:
  *  - its project directory, at the same path as outside: read-write, or read-only when asked, so
@@ -186,10 +187,11 @@ export const sandboxArgs = ({
   ...relayStart(network, cwd, command),
 ];
 
-// A fresh scratch directory under the hub's temp dir, with the home and tmp directories a sandbox
-// binds in. The caller removes it (dropScratch) when the process has exited.
-export const newScratch = (prefix: string): string => {
-  const scratch = mkdtempSync(join(tmpdir(), prefix));
+// A fresh scratch directory under `parent` (the hub's temp dir unless given; an editor's go in a
+// folder of their own, swept at the hub's start), with the home and tmp directories a sandbox binds
+// in. The caller removes it (dropScratch) when the process has exited.
+export const newScratch = (prefix: string, parent: string = tmpdir()): string => {
+  const scratch = mkdtempSync(join(parent, prefix));
   mkdirSync(join(scratch, 'home'));
   mkdirSync(join(scratch, 'tmp'));
   return scratch;

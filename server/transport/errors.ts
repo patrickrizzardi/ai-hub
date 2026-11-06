@@ -3,6 +3,7 @@ import type { InternalHttpStatusCode } from 'yinzerflow';
 import * as v from 'valibot';
 import type { ErrorResponseBody } from '../../shared/validation/ErrorResponse';
 import { BoardError } from '../modules/board/errors';
+import { EditorError } from '../modules/editor/errors';
 import { LibraryError } from '../modules/library/errors';
 import { GitError } from '../modules/git/errors';
 import { SecretsError } from '../modules/secrets/errors';
@@ -13,7 +14,7 @@ import { ToolchainsError } from '../modules/toolchains/errors';
 /*
  * What a failed request answers with, registered through the library's onError (app.ts). A handler
  * just throws; this decides the status and the body. Only messages written to be shown (ValiError
- * issues, LibraryError, BoardError, GitError, SecretsError, ServicesError, ToolchainsError) reach the client: anything else is logged by onError and
+ * issues, LibraryError, BoardError, GitError, SecretsError, ServicesError, ToolchainsError, EditorError) reach the client: anything else is logged by onError and
  * answered with a fixed text, so a stack trace, a SQL error or a file path never leaves the server.
  */
 
@@ -42,8 +43,9 @@ const secretsStatus: Record<SecretsError['kind'], InternalHttpStatusCode> = {
 // A clone that failed is answered as a bad request: the address or the token's reach is what the
 // caller can change. The library has no 502 or 503 in its status set. A user with no GitHub token
 // saved is a conflict with their own state, which they fix in Settings › Secrets.
-// A worktree's git (git/repoGit.ts) runs inside hub tools and an Inbox approval, never a route of
-// its own; should one reach a route, its refusal is a conflict with the repository's state.
+// A worktree's git (git/repoGit.ts) runs inside hub tools, an Inbox approval, and the owner's
+// commit and discard from the Editor (worktrees/ownerChanges.ts); a refusal that reaches a route is
+// a conflict with the repository's state.
 const gitStatus: Record<GitError['kind'], InternalHttpStatusCode> = {
   noToken: httpStatusCode.conflict,
   repoRefused: httpStatusCode.conflict,
@@ -63,6 +65,11 @@ const servicesStatus: Record<ServicesError['kind'], InternalHttpStatusCode> = {
 const toolchainsStatus: Record<ToolchainsError['kind'], InternalHttpStatusCode> = {
   notFound: httpStatusCode.notFound,
   invalid: httpStatusCode.badRequest,
+  conflict: httpStatusCode.conflict,
+};
+
+const editorStatus: Record<EditorError['kind'], InternalHttpStatusCode> = {
+  notFound: httpStatusCode.notFound,
   conflict: httpStatusCode.conflict,
 };
 
@@ -125,6 +132,9 @@ export const toErrorResponse = (error: unknown): ErrorResponse => {
       body: { error: error.message, code: error.code },
     };
   }
+  if (error instanceof EditorError) {
+    return { status: editorStatus[error.kind], body: { error: error.message } };
+  }
   return { status: httpStatusCode.internalServerError, body: { error: 'Something went wrong' } };
 };
 
@@ -136,4 +146,5 @@ export const isExpectedError = (error: unknown): boolean =>
   error instanceof GitError ||
   error instanceof SecretsError ||
   error instanceof ServicesError ||
-  error instanceof ToolchainsError;
+  error instanceof ToolchainsError ||
+  error instanceof EditorError;

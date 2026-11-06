@@ -3,7 +3,9 @@
 ## Agent sandbox: what the confinement leaves open
 
 - **What** — Every agent process now runs inside bubblewrap (`server/modules/claude/confine.ts`,
-  wired as the SDK's spawn hook in `execute.ts`): it sees its project's shared folder read-only,
+  wired as the SDK's spawn hook in `execute.ts`), and so does every editor's VS Code server, with
+  the same recipe, environment and egress, and so the same openings listed here
+  (`editor/launch.ts`): it sees its project's shared folder read-only,
   with the hub-owned repository it is checked out of read-only beside it once the project is on
   the hub's layout (`worktrees/shared.ts`; a launch there asking for read-write is refused), or a
   session with a git worktree sees that worktree read-write instead, with the same repository
@@ -271,7 +273,10 @@
   which its own tests pin.
 - **Cost later** — A hostile agent that wins the race deletes hub-owned files outside its worktree.
 - **Trigger** — The next change to `dropWorktree` or the worktree lifecycle, or any finding of a
-  file the hub deleted outside a worktree.
+  file the hub deleted outside a worktree. Fired by the Editor's server slice, which changed the
+  lifecycle: `removeWorktree` now stops an editor open on the worktree and waits for its process to
+  end before `dropWorktree` runs, so the editor (long-lived, the owner's terminal and extensions in
+  it) adds no window of its own. The agent half above is not built and stays as written.
 
 ## A glob rule touched by a subagent reaches only the subagent
 
@@ -295,8 +300,10 @@
   opened up or made public. Login is cheaper built once, against the real UI, than twice.
 - **Cost later** — A login endpoint, the cookie parser and signed sessions, and a CSRF posture
   (`sameSite: 'strict'`, a CORS origin allowlist, the websocket's `allowedOrigins`). Contained: every
-  route reads the user through `userIdOf(ctx)` and the socket calls the same `resolveUser`, so
-  swapping the stub is one function plus the endpoint. Live guards taken now: it fails closed (unset
+  route reads the user through `userIdOf(ctx)`, and the socket and the editor proxy
+  (`editor/proxy.ts`) call the same `resolveUser`, so swapping the stub is one function plus the
+  endpoint; the editor's origin then needs a sign-in of its own (the entry "Editor: one origin for
+  every project's editor, on the hub's host name"). Live guards taken now: it fails closed (unset
   env means every request is a 401, and nothing defaults it) and compose publishes the
   port on `127.0.0.1` only. Publishing on loopback keeps other machines out, and an agent's sandbox
   has a network of its own that cannot reach the port (`sandbox/egress.ts`); any other process in
@@ -339,7 +346,7 @@ not reach` line; (2) a slow `bun install` or `git clone` inside a session, fixed
   the network has IPv6, a public IPv6 gateway (the host) reachable through the proxy, which reading
   `/proc/net/ipv6_route` into the refused set closes; (4) a
   timeout that never fires holds a connection slot until the launch ends; (5) about 190 MB at 8
-  running sessions.
+  running sessions, and about 25 MB more per open editor, which runs the same relay.
 - **Trigger** — (1) the first real agent turn on a stack with this change: read the hub's log for
   refusals, check `api.anthropic.com` answered and the telemetry host was refused or allowed as the
   owner wants, and that WebFetch to a public page works; (2) a session install or clone the owner
@@ -729,7 +736,7 @@ not reach` line; (2) a slow `bun install` or `git clone` inside a session, fixed
 
 - **What** — The hub joins group 2000 (`compose.yml` `group_add`) to use the services daemon's
   socket (mode 0660, uid and gid 2000), and bubblewrap cannot shed a supplementary group, so every
-  sandboxed agent process runs with group 2000 too. Nothing reaches the socket today: its volume is
+  sandboxed agent process, and every editor's server (`editor/launch.ts`), runs with group 2000 too. Nothing reaches the socket today: its volume is
   mounted at `/services-sock`, which no sandbox binds.
 - **Why deferred** — No path from the sandbox reaches the socket, and shedding the group needs the
   hub to reach the daemon some other way (a separate process holding the group, passing a
@@ -3240,7 +3247,9 @@ createWorktree`, `hubGitLocal.ts` git_sync and `reconcile.ts`; a git_merge appro
   "what the org chart lets a dispatcher reach", 645 ms idle; `worktree-gate.test.ts` "an 'ask'
   project's gated tools wait for the owner" and "unpushed work is never thrown away", about 650 ms;
   `plan-tools.test.ts` "a rapid operational plan"; `worktree-reconcile.test.ts` "the sweep >
-  reconcileAll"), and about a dozen more now and then
+  reconcileAll"), and about a dozen more now and then (the Editor tab's flow test,
+  `client/src/features/editor/ProjectEditor.test.tsx`, takes 580 to 690 ms alone, most of it the
+  Projects page's first render, like the other Projects page flows at about 500 ms)
   (`board-watch.test.ts`, client `SessionsPage`, `LibraryPage` and Credentials tests, and
   `services-provision.test.ts` "an edit naming the agent's analytics", 479 ms in a full run, once in
   12). A timed-out test's file runs its `afterAll` (`harness.ts` `stop`, which closes Sequelize) while
@@ -3277,3 +3286,130 @@ createWorktree`, `hubGitLocal.ts` git_sync and `reconcile.ts`; a git_merge appro
   chases the wrong file. Each rerun costs a full suite.
 - **Trigger** — A third occurrence, or the next edit of `server/test/harness.ts`. Then the server
   listens on port 0 and the harness reads its address, removing the probe-then-bind window.
+
+## Editor: what no run has shown yet
+
+- **What** — The Editor's server side (`server/modules/editor/`, docs/editor.md) was run with the
+  real openvscode-server 1.109.5 through the hub's launcher and proxy by a scripted client only: the
+  workbench page, its 13 MB script and a font byte-identical to a direct fetch, the remote
+  protocol's first exchange over the proxied websocket, a foreign Origin refused, a stop leaving no
+  process or scratch. Not run: (1) a database query from the editor's terminal through a service
+  route (the spike saw the route's port accept, with no service behind it); (2) a project's
+  toolchains mounted into an editor launch (`launchLayout` builds them as for a writable agent
+  launch, and no editor test picks a toolchain); (3) saving the workbench's unsaved buffers from
+  outside its frame, which the close prompt needs, and how the hub bar talks to the workbench at
+  all; (4) the proxy under a rate limiter: it has none (the hub's YinzerFlow limiter never sees
+  it), and the workbench's burst on load and on reconnects was not measured against any limit;
+  (5) a real browser through the hub-built proxy, in part: the Editor tab in a headless Chromium
+  against an image with openvscode-server showed the workbench, TypeScript colours, an edit saved to
+  the worktree, the integrated terminal on `/bin/bash` (`pwd`, `ls`, `bun --version`), `git add` and
+  `git commit` refused in it, a hub-bar commit, the close prompt and an editor stop that leaves no
+  process; still not seen there: an Open VSX install, and the TypeScript server's diagnostics.
+- **Why deferred** — (1) needs a service attachment and a running instance in the stack; (2) needs a
+  toolchain installed (a vendor download) in a stack; (3) belongs to the hub bar and close-prompt
+  slices, which are not built; (4) a limit needs the burst measured first, and there is one user on
+  loopback; (5) the image has no browser, and the spike's browser run used a throwaway root
+  container.
+- **Cost later** — (1) a project whose database the editor's terminal cannot reach, found by the
+  owner; (2) an editor missing the project's Node or Python, found the same way; (3) unsaved edits
+  lost to a close (an idle stop needs every window closed for the idle timeout, so an open window
+  never loses them to it); (4) a runaway client is bounded only by the sign-in check and the window
+  cap; (5) an extension install that fails in a browser although every scripted check passes.
+- **Trigger** — (1) the first project with an attached service opened in the editor; (2) the first
+  project with a toolchain pick opened in the editor; (3) fired with the Editor tab's client slice
+  and is not closed by it: its close prompt counts files on disk only, so a buffer VS Code has not
+  saved is invisible to it and goes with the stop (switching sections or worktrees stops nothing,
+  which keeps the window and its buffers). It comes back on the first browser session that types, leaves the buffer
+  unsaved and closes the editor: whether the workbench keeps unsaved buffers across a stop (its own
+  backups in the editor origin's storage) decides whether the close prompt needs a way to ask the
+  workbench to save; (5) comes back on the first Open VSX install in a browser;
+  (4) real login, or the proxy published beyond loopback.
+
+## Editor: one origin for every project's editor, on the hub's host name
+
+- **What** — Every editor is served from the one `EDITOR_PUBLIC_ORIGIN` (default
+  `http://localhost:3300`), routed by a launch id in the path, as the build brief asked. Two things
+  follow. (1) Every project's editor shares that origin's browser storage: VS Code's web user
+  settings, keybindings and state live in the origin's IndexedDB and localStorage, so a project file
+  served as HTML, or a web extension, in one project's editor can write what another project's
+  workbench reads, and can request any path of the origin it learns a launch id for. (2) Cookies do
+  not separate by port: a page on `localhost:3300` can set a cookie for `localhost` that the browser
+  also sends to the hub's client and API on other ports of `localhost`, and, once login exists, the
+  hub's session cookie reaches the editor's host too (the proxy drops it before the editor, but a
+  cookie readable from script is readable from a project's page).
+- **Why deferred** — Found while building the brief's design, which named a path prefix on one
+  origin; a different design (an origin per project or per launch, for example
+  `http://<launchId>.editor.localhost:3300`, since browsers resolve `*.localhost` to loopback) is
+  Patrick's call, and it changes the URL the client slice frames and how an SSH-forwarded browser
+  reaches it. Today every project is the one owner's and there is no session cookie to take.
+- **Cost later** — A hostile dependency or extension in one project reaching the owner's other
+  projects' editors through browser storage; with real login, session fixation or a session cookie
+  readable from a project's page. The fix is a host per project or per launch (the proxy routes by
+  host), plus, with login, a session cookie on the hub's own host name, HttpOnly, never on the
+  editor's.
+- **Trigger** — Patrick's decision on the origin, real login (the entry "Auth is a stub"), or a
+  second user, whichever comes first. The Editor tab's client slice fired it and did not decide it:
+  the tab frames whatever `url` an open answers, so an origin per project or per launch changes the
+  server only (the proxy's routing and `frame-ancestors`), not the client.
+
+## Editor: webviews load from vscode-cdn.net
+
+- **What** — openvscode-server's `product.json` points webviews (Markdown preview, extension
+  webviews) at `https://<uuid>.vscode-cdn.net/...`, so the owner's browser fetches them from a
+  third party, and they fail offline. Left as the release ships it.
+- **Why deferred** — Serving the webview files from the hub needs another origin of its own and a
+  product setting the root-owned install does not take from the command line; the brief did not
+  choose, and no webview is in the tab's first slice.
+- **Cost later** — A third party sees when the owner opens a webview; a Markdown preview blank
+  offline. The fix is a webview origin on the proxy and an override of
+  `webviewContentExternalBaseUrlTemplate`.
+- **Trigger** — The owner asking for the editor offline or without third-party requests, or the
+  first webview feature the Editor tab relies on.
+
+## Editor: no worktree of the owner's own
+
+- **What** — Every worktree the hub has belongs to an agent's session (migration 71: a row is made
+  only by `worktree_create` or a dispatch for the calling session, `worktrees/lifecycle.ts
+createWorktree`; `sessionId` is null only once that session is deleted), and the reconcile pass
+  judges each by its session. The Editor's design starts from a worktree of the owner's: "yours ·
+  <branch>" in the picker and opened by default, "New worktree from <base>", and the Editor tab's
+  amber count of the files uncommitted in it, kept flagged after Keep for later. None of that is
+  built: the picker lists the agents' worktrees (running ones first, the first one opened), "New
+  worktree from <base>" shows disabled with "not built yet: the hub has no worktrees of yours", and
+  the tab counts the uncommitted files of the worktree the section has open. Keep for later leaves
+  the editor running and the files in git, so the count stays while that worktree stays picked on
+  this visit; after a reload the tab counts the first worktree's instead.
+- **Why deferred** — The brief stopped here: a worktree of the owner's needs a decision on what owns
+  it (a nullable session plus an owner kind, or a table of its own), how the reconcile pass treats
+  one with no session (today it would be judged abandoned once nothing runs in it), whether it is
+  pushed and merged by the owner or handed to an agent, and a migration, none of which the brief
+  allowed.
+- **Cost later** — The owner edits only inside agents' worktrees: an edit of their own has to ride on
+  an agent's branch, and nothing of theirs is flagged durably. Building it later adds a picker row,
+  a create route and the tab's count source; the section's code takes a row of the owner's as one
+  more `WorktreeRow` (`client/src/features/editor/logic/worktrees.ts`).
+- **Trigger** — Patrick's decision on the owner's worktree (the options are in the Editor client
+  slice's report), or the first time the owner needs to edit a project with no agent worktree open.
+
+## Editor tab: small gaps the client slice left
+
+- **What** — (1) A discard deletes untracked files by name, so a folder that held only those stays
+  behind empty, and a nested repository (an untracked folder with its own `.git`) is skipped by
+  `git clean` and stays listed; the answer's `discarded` names only what went. (2) Keep for later
+  shows no toast; the mockup's says the Editor tab keeps showing the files. (3) Escape or Close on
+  the discard's second ask goes back to the first ask; the mockup's Close there stays in the editor.
+  (4) The commit dialog (a message over the files) is not in the mockup, which leaves Commit… as a
+  toast. (5) Switching worktrees in the picker leaves the previous one's editor running until its
+  idle stop (30 minutes with no window), one VS Code server and sandbox per worktree visited. (6)
+  The open worktree's changes are read again every 10 seconds while the section shows: a git
+  status, a diff against HEAD and a read of each untracked file up to 256 KiB, unmeasured on a large
+  worktree.
+- **Why deferred** — None ships wrong: nothing is lost or committed unasked; (1) keeps the
+  discard to exactly the paths the owner saw, (5) keeps unsaved buffers alive while their fate is
+  unproven (the entry "Editor: what no run has shown yet").
+- **Cost later** — Empty folders in the explorer after a discard; one missing confirmation line;
+  memory held by idle editors for up to 30 minutes; a slow changes read on a worktree with thousands
+  of untracked files.
+- **Trigger** — (1) the owner asking for emptied folders to go; (2)/(3)/(4) the next visual review
+  of the Editor tab against the mockup; (5) a host short of memory with editors open, or the unsaved
+  buffers question answered; (6) a changes read over 1 s in the hub's log.

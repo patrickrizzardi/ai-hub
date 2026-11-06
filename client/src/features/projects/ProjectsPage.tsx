@@ -1,4 +1,4 @@
-import type { ReactElement } from 'react';
+import type { ReactElement, RefObject } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useNavigate, useParams } from 'react-router';
 
@@ -13,6 +13,8 @@ import { inBackground } from '@/lib/background';
 import { cx } from '@/lib/cx';
 import { describeFailure } from '@/lib/failure';
 
+import { ProjectEditor } from '../editor/ProjectEditor';
+import { useEditorWorktrees } from '../editor/useEditorWorktrees';
 import { DeleteDialog } from '../library/components/DeleteDialog';
 import {
   useAgents,
@@ -42,19 +44,26 @@ import { ProjectRight } from './ProjectRight';
 
 /**
  * A project's sections, the tabs along its header's foot: Overview at the project's own address,
- * Library, Credentials, Toolchains and Git at /projects/:id/library, /credentials, /toolchains
- * and /git.
+ * Library, Credentials, Toolchains, Git and Editor at /projects/:id/library, /credentials,
+ * /toolchains, /git and /editor.
  */
-export type ProjectSection = 'overview' | 'library' | 'credentials' | 'toolchains' | 'git';
+export type ProjectSection =
+  'overview' | 'library' | 'credentials' | 'toolchains' | 'git' | 'editor';
+
+const sectionWords: ReadonlyArray<ProjectSection> = [
+  'library',
+  'credentials',
+  'toolchains',
+  'git',
+  'editor',
+];
 
 /** The section an address names; null for a word that is not one. */
 const sectionOf = (word: string | undefined): ProjectSection | null => {
   if (word === undefined) {
     return 'overview';
   }
-  return word === 'library' || word === 'credentials' || word === 'toolchains' || word === 'git'
-    ? word
-    : null;
+  return sectionWords.find((section) => section === word) ?? null;
 };
 
 /** Where a project's section lives. */
@@ -201,8 +210,19 @@ const NoProject = ({
 
 const trigger = 'px-3 pt-3 pb-[11px]';
 
-/** The section tabs along the header's foot, each with its count. */
-const SectionTabs = ({ project }: { readonly project: Project }): ReactElement => {
+/**
+ * The section tabs along the header's foot, each with its count; the Editor's, in amber, is the
+ * files the editor's worktree holds uncommitted, flagged until they are committed or discarded.
+ */
+const SectionTabs = ({
+  project,
+  uncommitted,
+  overviewTab,
+}: {
+  readonly project: Project;
+  readonly uncommitted: number | null;
+  readonly overviewTab: RefObject<HTMLButtonElement | null>;
+}): ReactElement => {
   const library = libraryCount(useProjectLibrary(project.id));
   const picked = useProjectPicks(project.id).data?.picks.length ?? 0;
   const secrets = useSecrets();
@@ -213,7 +233,7 @@ const SectionTabs = ({ project }: { readonly project: Project }): ReactElement =
       : credentialsCount(project, secrets.data, accounts.data);
   return (
     <TabsList aria-label={`${project.name} sections`} className="gap-0.5 border-b-0 px-2.5">
-      <TabsTrigger value="overview" className={trigger}>
+      <TabsTrigger ref={overviewTab} value="overview" className={trigger}>
         Overview
       </TabsTrigger>
       <TabsTrigger
@@ -240,6 +260,13 @@ const SectionTabs = ({ project }: { readonly project: Project }): ReactElement =
       <TabsTrigger value="git" className={trigger}>
         Git
       </TabsTrigger>
+      <TabsTrigger
+        value="editor"
+        className={trigger}
+        {...(uncommitted === null || uncommitted === 0 ? {} : { count: uncommitted, warn: true })}
+      >
+        Editor
+      </TabsTrigger>
     </TabsList>
   );
 };
@@ -253,27 +280,44 @@ const kept = 'min-h-0 flex-1 data-[state=inactive]:hidden';
  * attach strip, then the section. Overview is the org flow (or the clone's state while there is no
  * workspace) beside the board; Library is the project's own rules and runbooks; Credentials what
  * it runs on and what its sessions are given; Toolchains the languages its agents can use; Git
- * which of its agents' git actions wait for the owner, and the worktrees the hub kept for them.
+ * which of its agents' git actions wait for the owner, and the worktrees the hub kept for them;
+ * Editor is VS Code on one of its worktrees, kept mounted once opened so a switch away and back
+ * finds it as it was.
  */
 const ProjectWorkspace = ({
   project,
   section,
   activity,
   fresh,
+  editorPick,
+  onEditorPick,
   onRemove,
 }: {
   readonly project: Project;
   readonly section: ProjectSection;
   readonly activity: ProjectActivity;
   readonly fresh: boolean;
+  /** The worktree picked in the Editor on this visit; undefined opens the first. */
+  readonly editorPick: number | undefined;
+  readonly onEditorPick: (worktreeId: number) => void;
   readonly onRemove: () => void;
 }): ReactElement => {
   const navigate = useNavigate();
   const [phoneView, setPhoneView] = useState<PhoneView>('org');
   // Talk to lead pressed on another section: the chat opens once the Overview shows
   const [leadWanted, setLeadWanted] = useState(false);
+  // the project whose Editor has been shown on this visit: its frame stays mounted from then on
+  const [editorSeen, setEditorSeen] = useState<number | null>(null);
   const centre = useRef<ProjectCentreApi>(null);
+  const overviewTab = useRef<HTMLButtonElement>(null);
   const library = useProjectLibrary(project.id);
+  const editing = section === 'editor';
+  const worktrees = useEditorWorktrees(project.id, editorPick, editing);
+  useEffect(() => {
+    if (editing) {
+      setEditorSeen(project.id);
+    }
+  }, [editing, project.id]);
   useEffect(() => {
     if (leadWanted && section === 'overview') {
       setLeadWanted(false);
@@ -293,7 +337,14 @@ const ProjectWorkspace = ({
           project={project}
           activity={activity}
           fresh={fresh}
-          sections={<SectionTabs project={project} />}
+          sections={
+            <SectionTabs
+              project={project}
+              uncommitted={worktrees.uncommitted}
+              overviewTab={overviewTab}
+            />
+          }
+          onOpenEditor={editing ? null : () => go('editor')}
           onTalkToLead={() => {
             setPhoneView('org');
             if (section === 'overview') {
@@ -344,6 +395,23 @@ const ProjectWorkspace = ({
         </TabsContent>
         <TabsContent value="git" className="flex min-h-0 flex-1 flex-col">
           <ProjectGit project={project} />
+        </TabsContent>
+        <TabsContent
+          value="editor"
+          {...(editing || editorSeen === project.id ? { forceMount: true } : {})}
+          className={`flex flex-col bg-region ${kept} max-[1040px]:h-[max(600px,100dvh)] max-[1040px]:flex-none`}
+        >
+          <ProjectEditor
+            key={project.id}
+            project={project}
+            worktrees={worktrees}
+            visible={editing}
+            onPick={onEditorPick}
+            onLeave={() => {
+              go('overview');
+              requestAnimationFrame(() => overviewTab.current?.focus());
+            }}
+          />
         </TabsContent>
       </Tabs>
     </Panel>
@@ -409,7 +477,7 @@ const RemoveProjectDialog = ({
 
 /**
  * The Projects page: every project down the left, and the one in the address (/projects/:projectId,
- * or /projects/:projectId/library, /credentials, /toolchains and /git for its other sections) filling the rest: its
+ * or /projects/:projectId/library, /credentials, /toolchains, /git and /editor for its other sections) filling the rest: its
  * header with the section tabs, then the section. /projects alone opens the first project in the
  * rail's order, and a section word that is not one opens the project's Overview. New project creates one and selects
  * it (its attach to the agents ticked runs on its own, `createProject.ts`); a GitHub project shows
@@ -426,6 +494,8 @@ export const ProjectsPage = (): ReactElement => {
   // projects created on this visit: once cloned and before anything runs they read Ready
   const [fresh, setFresh] = useState<ReadonlySet<number>>(new Set());
   const [removing, setRemoving] = useState<Project | null>(null);
+  // the worktree picked in each project's Editor on this visit
+  const [editorPicks, setEditorPicks] = useState<ReadonlyMap<number, number>>(new Map());
 
   const activity = useMemo(() => activityByProject(running.sessions), [running.sessions]);
   const activityOf = (id: number): ProjectActivity => activity.get(id) ?? quietProject;
@@ -491,6 +561,10 @@ export const ProjectsPage = (): ReactElement => {
             section={section ?? 'overview'}
             activity={activityOf(selected.id)}
             fresh={fresh.has(selected.id)}
+            editorPick={editorPicks.get(selected.id)}
+            onEditorPick={(worktreeId) =>
+              setEditorPicks(new Map([...editorPicks, [selected.id, worktreeId]]))
+            }
             onRemove={() => setRemoving(selected)}
           />
         )}

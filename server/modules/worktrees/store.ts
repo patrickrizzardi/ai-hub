@@ -80,6 +80,9 @@ export const holdForRemoval = (id: number): (() => void) => {
   };
 };
 
+// Whether a removal holds the worktree now; an editor does not open on one (editor/editors.ts).
+export const isBeingRemoved = (id: number): boolean => removing.has(id);
+
 // Where a session's turn works when it has a worktree: the worktree, and the repository the
 // sandbox mounts read-only beside it. Null when the session has no live worktree in the project it
 // is in now (a session moved to another project since works there), when the worktree is being

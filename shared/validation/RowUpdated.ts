@@ -7,6 +7,7 @@ import {
   TaskTodoViewSchema,
   TaskViewSchema,
 } from './Board';
+import { EditorViewSchema } from './Editor';
 import { LessonViewSchema } from './Lesson';
 import { LibraryChangeEntrySchema } from './LibraryChange';
 import { OrgChartViewSchema } from './Org';
@@ -157,6 +158,9 @@ export const RowUpdatedMessageSchema = v.variant('kind', [
     kind: v.literal('projectToolchains'),
     row: ProjectToolchainsViewSchema,
   }),
+  // a worktree's editor that became ready, failed, or was stopped (Editor.ts EditorView, the row
+  // GET /api/v1/projects/:id/editor/:worktreeId answers with), to its owner
+  v.object({ type: v.literal('rowUpdated'), kind: v.literal('editor'), row: EditorViewSchema }),
 ]);
 
 export type RowUpdatedMessage = v.InferOutput<typeof RowUpdatedMessageSchema>;

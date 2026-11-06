@@ -11,7 +11,8 @@ interface Changed {
 }
 
 /*
- * What repoGit.ts reads of a worktree beyond git's own answers: its files, for conflict markers;
+ * What repoGit.ts reads of a worktree beyond git's own answers: its files, for conflict markers and
+ * for the line counts of untracked ones;
  * a fingerprint of what removing it would lose; the commits a branch has that GitHub lacks; and
  * whether a branch name clashes with another as a folder of it.
  */
@@ -50,6 +51,33 @@ const readInside = async (
   } finally {
     await handle.close();
   }
+};
+
+// The most of an untracked file read to count its lines; a larger one is not counted.
+const LINE_COUNT_CAP = 256 * 1024;
+
+/*
+ * How many lines each file holds, read the same safe way: null for one that is not a regular file
+ * inside the worktree, is larger than LINE_COUNT_CAP, or holds a NUL (binary, as git judges it).
+ * A last line with no newline counts.
+ */
+export const linesIn = async (
+  path: string,
+  files: Array<string>,
+): Promise<Map<string, number | null>> => {
+  const root = await realpath(path);
+  const counts = new Map<string, number | null>();
+  for (const file of files) {
+    const bytes = await readInside(root, path, file, LINE_COUNT_CAP + 1);
+    if (bytes === null || bytes.length > LINE_COUNT_CAP || bytes.includes(0)) {
+      counts.set(file, null);
+      continue;
+    }
+    let lines = 0;
+    for (const byte of bytes) if (byte === 0x0a) lines += 1;
+    counts.set(file, bytes.length > 0 && bytes.at(-1) !== 0x0a ? lines + 1 : lines);
+  }
+  return counts;
 };
 
 export const markersIn = async (path: string, files: Array<string>): Promise<Array<string>> => {

@@ -118,3 +118,94 @@ export const WorktreeRemoveSchema = v.object({
   acknowledgeLostWork: v.optional(v.boolean(), false),
   lossToken: v.optional(v.string()),
 });
+
+/*
+ * The owner's own git in a live worktree, from the Editor's hub bar (server/modules/worktrees/
+ * ownerChanges.ts): what is changed and not committed, a commit of it, and throwing it away. The
+ * editor itself cannot write the repository (docs/editor.md), so these are the only way the owner
+ * commits or discards there. Each is the signed-in user's own live worktree only: another user's
+ * or a missing one answers 404; one that is removed, being removed, or whose folder is gone, 409.
+ *
+ * GET  /api/v1/worktrees/:id/changes  WorktreeChangesView: every changed path against HEAD, staged
+ *   or not, untracked files included and ignored ones left out, sorted by path.
+ * POST /api/v1/worktrees/:id/commit   { message, paths }  commits every change on the worktree's
+ *   branch as the owner (a deletion as one), answering WorktreeCommitResult. `paths` is the list the
+ *   owner saw, and must be exactly the paths changed now: refused 409, changing nothing, when one was
+ *   added or went since (git commits the whole index, so a commit of fewer would carry files the
+ *   owner never saw). A file whose contents changed since is committed as it is now. Pushing is the
+ *   agents' git tools' job, never this.
+ * POST /api/v1/worktrees/:id/discard  { token }  throws away every change the list named when it
+ *   answered `token`: tracked files go back to HEAD, untracked files are deleted, ignored files are
+ *   kept. Refused 409, changing nothing, when anything changed since (the worktree's agent may still
+ *   be writing): read the list again and ask with its token. Answers WorktreeDiscardResult.
+ * Both writes are refused 409 while a merge is in progress (the agent's git_sync finishes or aborts
+ * it) and run under the project's git lock, one at a time with the agents' own git.
+ *
+ * A file's status: M changed, A added to the index, D deleted, T changed type (a file became a
+ * link), U untracked (new, never committed), C conflicted by a merge.
+ */
+export const worktreeChangeStatuses = ['M', 'A', 'D', 'T', 'U', 'C'] as const;
+
+export type WorktreeChangeStatus = (typeof worktreeChangeStatuses)[number];
+
+export const WorktreeChangedFileSchema = v.object({
+  // relative to the worktree's top folder
+  path: v.string(),
+  status: v.picklist(worktreeChangeStatuses),
+  // lines added and removed against HEAD; null for a binary file, or an untracked one too large to
+  // count (over 256 KiB)
+  added: v.nullable(v.number()),
+  removed: v.nullable(v.number()),
+});
+
+export type WorktreeChangedFile = v.InferOutput<typeof WorktreeChangedFileSchema>;
+
+export const WorktreeChangesViewSchema = v.object({
+  worktreeId: v.number(),
+  branch: v.string(),
+  // a merge from git_sync is waiting to be committed or aborted: commit and discard are refused
+  merging: v.boolean(),
+  files: v.array(WorktreeChangedFileSchema),
+  // names exactly these changes, as the files are on disk now; a discard sends it back
+  token: v.string(),
+});
+
+export type WorktreeChangesView = v.InferOutput<typeof WorktreeChangesViewSchema>;
+
+// POST /api/v1/worktrees/:id/commit
+export const WorktreeCommitSchema = v.object({
+  message: v.pipe(
+    v.string('message must be text'),
+    v.trim(),
+    v.minLength(1, 'Write a commit message'),
+    v.maxLength(10_000, 'A commit message is at most 10,000 characters'),
+    v.check((text) => !text.includes('\0'), 'A commit message cannot hold a NUL character'),
+  ),
+  paths: v.pipe(
+    v.array(v.string('Each path must be text'), 'paths must be a list of the files to commit'),
+    v.minLength(1, 'Name at least one file to commit'),
+    v.maxLength(5_000, 'At most 5,000 files in one commit'),
+  ),
+});
+
+export const WorktreeCommitResultSchema = v.object({
+  // the new commit
+  sha: v.string(),
+  // the worktree's changes after it
+  changes: WorktreeChangesViewSchema,
+});
+
+export type WorktreeCommitResult = v.InferOutput<typeof WorktreeCommitResultSchema>;
+
+// POST /api/v1/worktrees/:id/discard
+export const WorktreeDiscardSchema = v.object({
+  token: v.pipe(v.string('token must be the one the changes list gave'), v.minLength(1)),
+});
+
+export const WorktreeDiscardResultSchema = v.object({
+  // the paths thrown away, as the list named them
+  discarded: v.array(v.string()),
+  changes: WorktreeChangesViewSchema,
+});
+
+export type WorktreeDiscardResult = v.InferOutput<typeof WorktreeDiscardResultSchema>;

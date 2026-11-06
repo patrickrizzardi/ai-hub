@@ -7,7 +7,11 @@ const IdSchema = v.pipe(
   v.safeInteger('Must be a positive whole number'),
 );
 
-// The `:id` of a route as a number. A malformed or missing id throws ValiError, which answers 400.
-export const idParam = (ctx: {
-  request: { params?: Record<string, string | undefined> | undefined };
-}): number => v.parse(IdSchema, ctx.request.params?.['id']);
+// The `:id` of a route (or the parameter `name` names) as a number. A malformed or missing id
+// throws ValiError, which answers 400.
+export const idParam = (
+  ctx: {
+    request: { params?: Record<string, string | undefined> | undefined };
+  },
+  name = 'id',
+): number => v.parse(IdSchema, ctx.request.params?.[name]);

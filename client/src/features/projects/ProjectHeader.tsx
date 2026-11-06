@@ -139,6 +139,28 @@ const Stats = ({ activity }: { readonly activity: ProjectActivity }): ReactEleme
   );
 };
 
+/** Open in Editor: the Editor section, once the workspace is there to open. */
+const OpenInEditor = ({
+  ready,
+  onOpen,
+}: {
+  readonly ready: boolean;
+  readonly onOpen: () => void;
+}): ReactElement =>
+  ready ? (
+    <Tooltip content="Open this project in the Editor tab: VS Code on one of its worktrees">
+      <Button variant="secondary" onClick={onOpen}>
+        Open in Editor
+      </Button>
+    </Tooltip>
+  ) : (
+    <NotYet tip="Available when the workspace is ready">
+      <Button variant="secondary" disabled>
+        Open in Editor
+      </Button>
+    </NotYet>
+  );
+
 interface ProjectHeaderProps {
   readonly project: Project;
   readonly activity: ProjectActivity;
@@ -146,6 +168,8 @@ interface ProjectHeaderProps {
   readonly fresh: boolean;
   /** Opens the lead chat under the org flow and puts the cursor in its message box. */
   readonly onTalkToLead: () => void;
+  /** Opens the Editor section; null while it shows, which hides Open in Editor. */
+  readonly onOpenEditor: (() => void) | null;
   /** The project's section tabs, along the header's foot. */
   readonly sections: ReactNode;
 }
@@ -160,6 +184,7 @@ export const ProjectHeader = ({
   activity,
   fresh,
   onTalkToLead,
+  onOpenEditor,
   sections,
 }: ProjectHeaderProps): ReactElement => {
   const ready = project.status === 'ready';
@@ -197,11 +222,7 @@ export const ProjectHeader = ({
             </em>
           </Link>
         </Tooltip>
-        <NotYet tip="The hub has no Editor yet, so a project cannot be opened in one.">
-          <Button variant="secondary" disabled>
-            Open in Editor
-          </Button>
-        </NotYet>
+        {onOpenEditor === null ? null : <OpenInEditor ready={ready} onOpen={onOpenEditor} />}
         <span aria-hidden="true" className="my-0! hidden h-0 basis-full max-[520px]:block" />
         {ready ? (
           <Tooltip content="Opens the chat with the project lead under the org flow. With no lead yet, your first message there starts one.">

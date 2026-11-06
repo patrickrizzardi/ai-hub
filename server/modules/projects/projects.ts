@@ -34,6 +34,7 @@ import { repoPath, reposRoot } from '../worktrees/paths';
 import { repoProjectFrom } from '../worktrees/project';
 import { syncShared } from '../worktrees/shared';
 import { removeProjectCaches } from '../toolchains/launch';
+import { removeProjectEditorData } from '../editor/editors';
 import { newWorkspacePath, projectsRoot, removeWorkspace } from './workspace';
 
 /*
@@ -384,8 +385,9 @@ const hasServices = async (projectId: number): Promise<boolean> =>
  * nothing dropped, while a session holds one (attachments.ts). The transaction refuses again if any
  * attachment or instance row is left, so none is lost to the cascade with its container still
  * running and its port handed out again. Once the row is gone, so are the project's toolchain caches
- * (toolchains/launch.ts removeProjectCaches); a failure there is logged, and the project stays
- * deleted.
+ * (toolchains/launch.ts removeProjectCaches) and its editors' extensions (editor/editors.ts
+ * removeProjectEditorData); a failure there is logged, and the project stays deleted. Its editors
+ * stopped already, each with its worktree's removal (worktrees/lifecycle.ts).
  */
 export const deleteProject = async (userId: number, id: number): Promise<void> => {
   const found = await findProject(userId, id);
@@ -424,6 +426,9 @@ export const deleteProject = async (userId: number, id: number): Promise<void> =
     });
     await removeProjectCaches(id).catch((error: unknown) => {
       console.error(`Removing the toolchain caches of deleted project ${id} failed`, error);
+    });
+    await removeProjectEditorData(id).catch((error: unknown) => {
+      console.error(`Removing the editor data of deleted project ${id} failed`, error);
     });
   });
 };

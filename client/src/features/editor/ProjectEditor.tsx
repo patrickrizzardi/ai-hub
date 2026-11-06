@@ -1,0 +1,337 @@
+import type { ReactElement } from 'react';
+import { useState } from 'react';
+
+import { Button } from '@/components/ui/Button';
+import { Spinner } from '@/components/ui/Spinner';
+import { Tooltip } from '@/components/ui/Tooltip';
+import { describeFailure } from '@/lib/failure';
+import { inBackground } from '@/lib/background';
+import type { EditorView } from '@shared/validation/Editor';
+
+import type { Project } from '../library/api/types';
+import { CentreNote } from '../projects/ProjectCentre';
+import { shortPlace } from '../projects/ProjectRail';
+import { useEditorView, useStopEditor, useWorktreeChanges } from './api/queries';
+import { ClosePrompt, CommitDialog } from './components/EditorDialogs';
+import { EditorDot, WorktreePicker } from './components/WorktreePicker';
+import type { WorktreeRow } from './logic/worktrees';
+import { agentsLine, baseOf, uncommittedLine } from './logic/worktrees';
+import type { EditorWorktrees } from './useEditorWorktrees';
+
+/*
+ * A project's Editor section (docs/editor.md, ui-standards "## Editor"): VS Code in the browser on
+ * one of the project's worktrees, framed from the hub's editor origin under the hub bar. The hub
+ * bar picks the worktree, says its branch, how many agents are working and what it holds
+ * uncommitted, and holds Commit… and Close editor: the editor's own repository access is
+ * read-only, so commits and discards go through the hub here.
+ *
+ * The section opens the worktree's editor while it shows (the open is idempotent), and keeps the
+ * frame while another section shows, so a switch back finds VS Code as it was. Close editor stops
+ * the editor, after asking what to do with any uncommitted files; Keep for later leaves it running
+ * and the files flagged on the Editor tab until they are committed or discarded.
+ */
+
+const IFRAME_SANDBOX =
+  'allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals';
+
+/** Where VS Code is, or why it is not there: the frame, or a note in its place. */
+const Frame = ({
+  project,
+  row,
+  view,
+  failure,
+  onRetry,
+}: {
+  readonly project: Project;
+  readonly row: WorktreeRow;
+  readonly view: EditorView | undefined;
+  readonly failure: unknown;
+  readonly onRetry: () => void;
+}): ReactElement => {
+  if (view === undefined && failure !== null) {
+    return (
+      <CentreNote
+        title="The editor did not open"
+        description={describeFailure(failure).message}
+        action={<Button onClick={onRetry}>Try again</Button>}
+      />
+    );
+  }
+  if (view === undefined || view.state === 'starting') {
+    return (
+      <CentreNote
+        mark={<Spinner size={14} label="Starting" />}
+        title="Starting VS Code"
+        description={`It opens here on ${row.worktree.branch} once its server answers, inside ${project.name}’s sandbox.`}
+      />
+    );
+  }
+  if (view.state === 'ready' && view.url !== null) {
+    return (
+      <iframe
+        key={view.url}
+        src={view.url}
+        title={`VS Code: ${project.name}, ${row.name}`}
+        sandbox={IFRAME_SANDBOX}
+        allow="clipboard-read; clipboard-write"
+        referrerPolicy="no-referrer"
+        className="block min-h-0 w-full flex-1 border-0 bg-bg"
+      />
+    );
+  }
+  const failed = view.state === 'failed';
+  return (
+    <CentreNote
+      title={failed ? 'VS Code did not start' : 'The editor stopped'}
+      description={
+        view.reason ??
+        (failed ? 'The hub gave no reason.' : 'Nothing has it open now; start it again to edit.')
+      }
+      action={<Button onClick={onRetry}>{failed ? 'Try again' : 'Start it again'}</Button>}
+    />
+  );
+};
+
+/** The strip across the top: the worktree, its branch, the agents, the uncommitted files, and the two buttons. */
+const HubBar = ({
+  rows,
+  row,
+  uncommitted,
+  onPick,
+  onCommit,
+  onClose,
+}: {
+  readonly rows: ReadonlyArray<WorktreeRow>;
+  readonly row: WorktreeRow;
+  readonly uncommitted: number;
+  readonly onPick: (worktreeId: number) => void;
+  readonly onCommit: () => void;
+  readonly onClose: () => void;
+}): ReactElement => {
+  const phoneButton = 'max-[760px]:order-5 max-[760px]:flex-1 max-[760px]:basis-0 max-[760px]:py-3';
+  const commit = (
+    <Button className={phoneButton} disabled={uncommitted === 0} onClick={onCommit}>
+      Commit…
+    </Button>
+  );
+  return (
+    <div className="flex flex-none flex-wrap items-center gap-x-3.5 gap-y-2 border-b border-line-solid bg-rail px-3.5 py-2 text-ui max-[760px]:gap-x-3 max-[760px]:px-3 max-[760px]:py-2.5">
+      <WorktreePicker rows={rows} open={row} base={baseOf(rows)} onPick={onPick} />
+      <Tooltip content="The branch this worktree is on">
+        <span
+          tabIndex={0}
+          className="font-mono text-label leading-normal text-dim max-[760px]:order-2"
+        >
+          ⎇ {row.worktree.branch}
+        </span>
+      </Tooltip>
+      <Tooltip content="Agents each have their own worktree, so nothing one does touches another’s.">
+        <span
+          tabIndex={0}
+          className="min-w-0 text-label leading-normal text-dim max-[760px]:order-4 max-[760px]:basis-full"
+        >
+          {agentsLine(rows, row)}
+        </span>
+      </Tooltip>
+      <Tooltip content="Everything changed in this worktree and not yet committed, whoever made it.">
+        <span
+          tabIndex={0}
+          role="status"
+          className="ml-auto text-label leading-normal text-dim max-[760px]:order-3 max-[760px]:flex-1 max-[760px]:text-right"
+        >
+          {uncommittedLine(uncommitted)}
+        </span>
+      </Tooltip>
+      {uncommitted === 0 ? (
+        commit
+      ) : (
+        <Tooltip content="Commits these files through the hub. The editor itself cannot write to git.">
+          {commit}
+        </Tooltip>
+      )}
+      <Tooltip
+        content={
+          uncommitted === 0
+            ? 'Close the editor and go back to the project overview'
+            : 'Asks what to do with the uncommitted files before it closes'
+        }
+      >
+        <Button variant="secondary" className={phoneButton} onClick={onClose}>
+          Close editor
+        </Button>
+      </Tooltip>
+    </div>
+  );
+};
+
+/** The amber band over an agent's worktree while its agent runs. */
+const RunningBand = ({ row }: { readonly row: WorktreeRow }): ReactElement => (
+  <Tooltip content="You opened an agent’s worktree, usually to review or fix its work. Edits here land on its branch while it is still running.">
+    <div
+      role="note"
+      tabIndex={0}
+      className="flex flex-none items-center gap-2 border-b border-line-solid bg-warn-soft px-3.5 py-[7px] text-label leading-[1.4] text-warn max-[760px]:items-start max-[760px]:px-3"
+    >
+      <EditorDot dot="wait" className="max-[760px]:mt-1.5" />
+      <span>
+        In {row.who ?? 'its agent'}’s worktree while it is still running · your edits land on its
+        branch
+      </span>
+    </div>
+  </Tooltip>
+);
+
+type Asking = null | 'close' | 'commit' | 'commitThenClose';
+
+/** The Editor section of one project, once it is ready and has a worktree to open. */
+const OpenEditor = ({
+  project,
+  rows,
+  row,
+  visible,
+  onPick,
+  onLeave,
+}: {
+  readonly project: Project;
+  readonly rows: ReadonlyArray<WorktreeRow>;
+  readonly row: WorktreeRow;
+  readonly visible: boolean;
+  readonly onPick: (worktreeId: number) => void;
+  readonly onLeave: () => void;
+}): ReactElement => {
+  const view = useEditorView(project.id, row.worktree.id, visible);
+  const changes = useWorktreeChanges(row.worktree.id, visible);
+  const stop = useStopEditor(project.id);
+  const [asking, setAsking] = useState<Asking>(null);
+  const files = changes.data?.files.length ?? 0;
+  const leave = (stopIt: boolean): void => {
+    setAsking(null);
+    if (stopIt) {
+      stop.mutate(row.worktree.id);
+    }
+    onLeave();
+  };
+  return (
+    <>
+      <HubBar
+        rows={rows}
+        row={row}
+        uncommitted={files}
+        onPick={onPick}
+        onCommit={() => setAsking('commit')}
+        onClose={() => {
+          if (files === 0) {
+            leave(true);
+          } else {
+            setAsking('close');
+          }
+        }}
+      />
+      {row.running ? <RunningBand row={row} /> : null}
+      <Frame
+        project={project}
+        row={row}
+        view={view.data}
+        failure={view.error}
+        onRetry={() => inBackground(view.refetch())}
+      />
+      {asking === 'close' && changes.data !== undefined ? (
+        <ClosePrompt
+          row={row}
+          changes={changes.data}
+          onStay={() => setAsking(null)}
+          onCommit={() => setAsking('commitThenClose')}
+          onKeep={() => leave(false)}
+          onDiscarded={() => leave(true)}
+        />
+      ) : null}
+      {(asking === 'commit' || asking === 'commitThenClose') && changes.data !== undefined ? (
+        <CommitDialog
+          row={row}
+          changes={changes.data}
+          onClose={() => setAsking(asking === 'commitThenClose' ? 'close' : null)}
+          onCommitted={() => {
+            if (asking === 'commitThenClose') {
+              leave(true);
+            } else {
+              setAsking(null);
+            }
+          }}
+        />
+      ) : null}
+    </>
+  );
+};
+
+/** The Editor section: the clone's state, no worktree yet, or the hub bar over VS Code. */
+export const ProjectEditor = ({
+  project,
+  worktrees,
+  visible,
+  onPick,
+  onLeave,
+}: {
+  readonly project: Project;
+  readonly worktrees: EditorWorktrees;
+  /** The section shows: the editor opens, and the changes are read again every few seconds. */
+  readonly visible: boolean;
+  readonly onPick: (worktreeId: number) => void;
+  /** Back to the project's Overview, the editor closed or kept. */
+  readonly onLeave: () => void;
+}): ReactElement => {
+  if (project.status === 'cloning') {
+    return (
+      <CentreNote
+        mark={<Spinner size={12} label="Cloning" />}
+        title={`Cloning ${shortPlace(project)}`}
+        description="The editor opens here when the clone finishes."
+      />
+    );
+  }
+  if (project.status === 'failed') {
+    return (
+      <CentreNote
+        title="The clone failed"
+        description={`There is no workspace to open in the editor. ${project.failure ?? 'The hub could not copy the repository.'} Check that the URL is right and that the hub can read it, then create the project again.`}
+      />
+    );
+  }
+  const { rows, open, failure } = worktrees;
+  if (failure !== null) {
+    return (
+      <CentreNote
+        title="The worktrees could not be loaded"
+        description={failure.message}
+        action={<Button onClick={failure.retry}>Try again</Button>}
+      />
+    );
+  }
+  if (rows === null) {
+    return (
+      <CentreNote
+        mark={<Spinner size={12} label="Loading" />}
+        title="Loading the worktrees"
+        description="The editor opens on one of them."
+      />
+    );
+  }
+  if (open === null) {
+    return (
+      <CentreNote
+        title="No worktree to open"
+        description={`Every agent works in a worktree of its own, and the editor opens one of them. None of ${project.name}’s agents has one right now; one appears here once an agent starts work on a branch.`}
+      />
+    );
+  }
+  return (
+    <OpenEditor
+      key={open.worktree.id}
+      project={project}
+      rows={rows}
+      row={open}
+      visible={visible}
+      onPick={onPick}
+      onLeave={onLeave}
+    />
+  );
+};

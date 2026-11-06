@@ -2,6 +2,7 @@ import type { YinzerFlow } from 'yinzerflow';
 import { registerAccountRoutes } from './accounts';
 import { registerAgentRoutes } from './agents';
 import { registerBoardRoutes } from './board';
+import { registerEditorRoutes } from './editor';
 import { registerHealthRoutes } from './health';
 import { registerLessonRoutes } from './lessons';
 import { registerLibraryChangeRoutes } from './libraryChanges';
@@ -44,5 +45,6 @@ export const registerRoutes = (app: YinzerFlow): void => {
     registerWorktreeRoutes(api);
     registerServiceRoutes(api);
     registerToolchainRoutes(api);
+    registerEditorRoutes(api);
   });
 };

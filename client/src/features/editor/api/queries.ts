@@ -1,0 +1,140 @@
+import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+
+import { inBackground } from '@/lib/background';
+import type { EditorView } from '@shared/validation/Editor';
+import type {
+  WorktreeChangesView,
+  WorktreeCommitResult,
+  WorktreeDiscardResult,
+  WorktreeView,
+} from '@shared/validation/Worktree';
+
+import { libraryKeys } from '../../library/api/cache';
+import type { ApiError } from '../../library/api/http';
+import { useRequest } from '../../library/api/http';
+import { editorKeys, openAnswer, swapChanges } from './cache';
+
+/*
+ * The Editor section's reads and writes (server/transport/http/editor.ts and worktrees.ts). An
+ * editor's later states (ready, failed, stopped) arrive as pushed rows (the library socket hands
+ * them to editor/api/cache.ts swapEditor); a commit or a discard answers the worktree's changes
+ * whole, swapped in with no refetch.
+ */
+
+/** How often the open worktree's changes are read again while the editor shows: files change in it
+ * as the owner types in VS Code and as its agent works, and nothing pushes that. */
+export const CHANGES_POLL_MS = 10_000;
+
+/** The user's live worktrees, every project's, newest first; pushed rows keep it current. */
+export const useLiveWorktrees = (): UseQueryResult<Array<WorktreeView>, ApiError> => {
+  const request = useRequest();
+  return useQuery({
+    queryKey: libraryKeys.liveWorktrees,
+    queryFn: async () => request('GET', '/worktrees'),
+  });
+};
+
+/**
+ * The worktree's editor, opened while `open` holds: the open is idempotent (an editor starting or
+ * ready answers as it is, a stopped one starts again), so it is this query's read too, and a
+ * reconnect's re-read re-opens nothing that runs. A stopped editor is stale at once, so showing
+ * the section again starts it again; a failed one waits for `refetch`, the owner's Try again.
+ */
+export const useEditorView = (
+  projectId: number,
+  worktreeId: number | null,
+  open: boolean,
+): UseQueryResult<EditorView, ApiError> => {
+  const request = useRequest();
+  const client = useQueryClient();
+  return useQuery({
+    queryKey: editorKeys.view(projectId, worktreeId ?? 0),
+    queryFn: async () => {
+      const sentAt = Date.now();
+      const row = await request<EditorView>('POST', `/projects/${projectId}/editor`, {
+        worktreeId,
+      });
+      return openAnswer(client, row, sentAt);
+    },
+    enabled: open && worktreeId !== null,
+    staleTime: (query) => (query.state.data?.state === 'stopped' ? 0 : Infinity),
+    refetchOnWindowFocus: false,
+    retry: false,
+  });
+};
+
+/** Stops the worktree's editor; one already gone (stopped while idle) counts as stopped. */
+export const useStopEditor = (
+  projectId: number,
+): UseMutationResult<EditorView, ApiError, number> => {
+  const request = useRequest();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (worktreeId) =>
+      request<EditorView>('DELETE', `/projects/${projectId}/editor/${worktreeId}`).catch(
+        (error: ApiError) => {
+          if (error.status !== 404) {
+            throw error;
+          }
+          return { projectId, worktreeId, state: 'stopped', reason: null, url: null } as const;
+        },
+      ),
+    onSuccess: (row) => {
+      client.setQueryData<EditorView>(editorKeys.view(row.projectId, row.worktreeId), row);
+    },
+  });
+};
+
+/** A worktree's uncommitted files, read again every CHANGES_POLL_MS while `live`. */
+export const useWorktreeChanges = (
+  worktreeId: number | null,
+  live: boolean,
+): UseQueryResult<WorktreeChangesView, ApiError> => {
+  const request = useRequest();
+  return useQuery({
+    queryKey: editorKeys.changes(worktreeId ?? 0),
+    queryFn: async () => request('GET', `/worktrees/${worktreeId}/changes`),
+    enabled: worktreeId !== null,
+    refetchInterval: live ? CHANGES_POLL_MS : false,
+  });
+};
+
+/** A refusal because the changes moved since the owner looked: the list is read again at once. */
+const reread =
+  (client: ReturnType<typeof useQueryClient>, worktreeId: number) =>
+  (error: ApiError): void => {
+    if (error.status === 409) {
+      inBackground(client.invalidateQueries({ queryKey: editorKeys.changes(worktreeId) }));
+    }
+  };
+
+/** Commits every change the owner saw, `paths` being that list; refused 409 if it moved. */
+export const useCommitChanges = (
+  worktreeId: number,
+): UseMutationResult<WorktreeCommitResult, ApiError, { message: string; paths: Array<string> }> => {
+  const request = useRequest();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (body) => request('POST', `/worktrees/${worktreeId}/commit`, body),
+    onSuccess: (result) => {
+      swapChanges(client, result.changes);
+    },
+    onError: reread(client, worktreeId),
+  });
+};
+
+/** Throws away exactly the changes `token` names; refused 409 if anything changed since. */
+export const useDiscardChanges = (
+  worktreeId: number,
+): UseMutationResult<WorktreeDiscardResult, ApiError, string> => {
+  const request = useRequest();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (token) => request('POST', `/worktrees/${worktreeId}/discard`, { token }),
+    onSuccess: (result) => {
+      swapChanges(client, result.changes);
+    },
+    onError: reread(client, worktreeId),
+  });
+};

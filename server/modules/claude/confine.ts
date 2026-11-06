@@ -111,9 +111,10 @@ const TOKEN_FD = 3;
  * Keeps the end of a stream: the pipe must be read or the process blocks once it fills. Every chunk
  * is scrubbed as it arrives, through a stream redactor that holds back a tail that may be the start
  * of a value, and the tail is taken from the scrubbed text: a value the STDERR_TAIL cut would split
- * is replaced whole before any cut is made, so no part of it reaches the log.
+ * is replaced whole before any cut is made, so no part of it reaches the log. An editor's launch keeps
+ * its server's output the same way (editor/launch.ts).
  */
-const tailOf = (stream: NodeJS.ReadableStream, redactor: Redactor): (() => string) => {
+export const tailOf = (stream: NodeJS.ReadableStream, redactor: Redactor): (() => string) => {
   const scrub = redactor.stream();
   let tail = '';
   stream.setEncoding('utf8');
@@ -136,7 +137,10 @@ const egressIn = (scratch: string, services: ReadonlyArray<ServiceRoute>): Egres
 };
 
 // PATH with `first` ahead of the given one, or the given one as it is when there is nothing to add.
-const pathWith = (first: ReadonlyArray<string>, given: string | undefined): string | undefined => {
+export const pathWith = (
+  first: ReadonlyArray<string>,
+  given: string | undefined,
+): string | undefined => {
   if (first.length === 0) return given;
   return [...first, ...(given ?? '').split(':').filter((dir) => dir !== '')].join(':');
 };

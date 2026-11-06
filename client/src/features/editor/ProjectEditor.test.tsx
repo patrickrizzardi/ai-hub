@@ -1,0 +1,105 @@
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, expect, test } from 'bun:test';
+
+import type { WorktreeChangesView, WorktreeView } from '@shared/validation/Worktree';
+
+import { fakeProjectsServer, ProjectsHarness } from '../projects/testServer';
+import { sessionEntry } from '../sessions/testServer';
+
+afterEach(cleanup);
+
+const stamp = '2026-11-06T12:00:00.000Z';
+const RUNNING = '55555555-5555-4555-8555-555555555555';
+const WAITING = '66666666-6666-4666-8666-666666666666';
+
+const worktree = (id: number, sessionId: string, branch: string): WorktreeView => ({
+  id,
+  projectId: 1,
+  sessionId,
+  branch,
+  baseBranch: 'dev',
+  path: `/worktrees/${id}`,
+  status: 'active',
+  attention: null,
+  prNumber: null,
+  createdAt: stamp,
+  updatedAt: stamp,
+  mergedAt: null,
+  removedAt: null,
+});
+
+const changes = (worktreeId: number, paths: ReadonlyArray<string>): WorktreeChangesView => ({
+  worktreeId,
+  branch: 'branch',
+  merging: false,
+  files: paths.map((path) => ({ path, status: 'M', added: 3, removed: 1 })),
+  token: `token-${worktreeId}`,
+});
+
+// Medium tier (the Editor tab's flow). Catches: the tab not opening the editor of the worktree it
+// shows, a frame that never takes the url the ready push carries, the amber band missing over a
+// running agent's worktree or shown over a waiting one, a switch that does not open the other
+// worktree's editor, and Keep for later stopping the editor or dropping the flag on the tab.
+test('the Editor opens a running agent’s worktree under the band, switches to a waiting one, and keeps its files for later', async () => {
+  const server = fakeProjectsServer({
+    secrets: {
+      sessions: [
+        sessionEntry(RUNNING, { agentId: 1, state: 'running' }),
+        sessionEntry(WAITING, {
+          agentId: 2,
+          state: 'idle',
+          asking: true,
+          parentSessionId: RUNNING,
+        }),
+      ],
+    },
+    worktrees: [worktree(7, WAITING, 'delete-flow-tests'), worktree(8, RUNNING, 'phase-3-delete')],
+    changes: {
+      7: changes(7, ['client/state/sessions.test.ts']),
+      8: changes(8, ['client/state/delete.ts', 'client/state/sessions.ts']),
+    },
+  });
+  const user = userEvent.setup({ delay: null });
+  render(<ProjectsHarness transport={server.transport} entry="/projects/1" />);
+  const tabs = await screen.findByRole('tablist', { name: 'ai-hub sections' });
+
+  await user.click(within(tabs).getByRole('tab', { name: /^Editor/ }));
+
+  const editor = screen.getByRole('tabpanel', { name: /^Editor/ });
+  expect((await within(editor).findByRole('note')).textContent).toContain(
+    'In executor’s worktree while it is still running',
+  );
+  expect(server.sent('POST', '/projects/1/editor')).toEqual([{ worktreeId: 8 }]);
+  await server.pushEditor({
+    projectId: 1,
+    worktreeId: 8,
+    state: 'ready',
+    reason: null,
+    url: 'http://editor.test/launch-8/',
+  });
+  expect(
+    within(editor)
+      .getByTitle(/^VS Code: ai-hub/)
+      .getAttribute('src'),
+  ).toBe('http://editor.test/launch-8/');
+
+  await user.click(within(editor).getByRole('button', { name: /^Worktree: executor/ }));
+  await user.click(within(editor).getByRole('option', { name: /recon · delete-flow-tests/ }));
+
+  await within(editor).findByText('1 file changed · not committed');
+  expect(server.sent('POST', '/projects/1/editor')).toEqual([{ worktreeId: 8 }, { worktreeId: 7 }]);
+  expect(within(editor).queryByRole('note')).toBeNull();
+
+  await user.click(within(editor).getByRole('button', { name: 'Close editor' }));
+  const prompt = await screen.findByRole('dialog', { name: '1 file changed, not committed' });
+  await user.click(within(prompt).getByRole('button', { name: 'Keep for later' }));
+
+  await waitFor(() =>
+    expect(within(tabs).getByRole('tab', { name: 'Overview' }).getAttribute('aria-selected')).toBe(
+      'true',
+    ),
+  );
+  expect(server.sent('DELETE', '/projects/1/editor/7')).toEqual([]);
+  expect(within(tabs).getByRole('tab', { name: /^Editor/ }).textContent).toBe('Editor1');
+});

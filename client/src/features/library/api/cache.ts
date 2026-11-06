@@ -2,6 +2,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import type { WorktreeView } from '@shared/validation/Worktree';
 
 import { applyBoardPush } from '../../board/api/cache';
+import { swapEditor } from '../../editor/api/cache';
 import { applyPushedEntry } from '../../inbox/api/cache';
 import type { Agent, AgentDetailView, Project, Role, RowUpdated, Rule, Runbook } from './types';
 
@@ -28,6 +29,8 @@ export const libraryKeys = {
   projects: ['library', 'projects'] as const,
   /** The worktrees the hub kept because they hold unsaved work (GET /worktrees?status=needsAttention). */
   keptWorktrees: ['library', 'keptWorktrees'] as const,
+  /** Every live worktree (GET /worktrees): the Editor section's worktree picker. */
+  liveWorktrees: ['library', 'liveWorktrees'] as const,
   /** One project's own rules or runbooks, read fresh (GET /rules?projectId=) before it is removed. */
   projectItems: (kind: 'rules' | 'runbooks', projectId: number) =>
     ['library', 'projectItems', kind, projectId] as const,
@@ -178,11 +181,17 @@ export const swapProject = (client: QueryClient, project: Project): void => {
 
 /**
  * A worktree the hub changed (the reconcile pass keeping one for the owner, or removing it): in the
- * kept list while it is needsAttention, out of it once it is anything else.
+ * kept list while it is needsAttention, and in the live list while it is active or needsAttention,
+ * out of each once it is anything else.
  */
-export const swapKeptWorktree = (client: QueryClient, worktree: WorktreeView): void => {
+export const swapWorktree = (client: QueryClient, worktree: WorktreeView): void => {
   client.setQueryData<Array<WorktreeView>>(libraryKeys.keptWorktrees, (list) =>
     worktree.status === 'needsAttention'
+      ? upsertLatestRow(list, worktree)
+      : removeRow(list, worktree.id),
+  );
+  client.setQueryData<Array<WorktreeView>>(libraryKeys.liveWorktrees, (list) =>
+    worktree.status === 'active' || worktree.status === 'needsAttention'
       ? upsertLatestRow(list, worktree)
       : removeRow(list, worktree.id),
   );
@@ -250,8 +259,12 @@ export const applyRowUpdated = async (client: QueryClient, message: RowUpdated):
       swapProject(client, message.row);
       break;
     case 'worktree':
-      // the Projects page's Git section lists the ones the hub kept for the owner
-      swapKeptWorktree(client, message.row);
+      // the Projects page's Git section lists the ones the hub kept, its Editor the live ones
+      swapWorktree(client, message.row);
+      break;
+    case 'editor':
+      // the Projects page's Editor section; its page holds this socket, so no socket of its own
+      swapEditor(client, message.row);
       break;
     case 'libraryChange':
       // the Inbox owns the requests agents propose; every socket hands them over so none misses one

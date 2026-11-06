@@ -1,0 +1,150 @@
+import type { SessionView } from '@/features/sessions/api/types';
+import type { WorktreeChangeStatus, WorktreeView } from '@shared/validation/Worktree';
+
+import { runState } from '../../org/running/sessionTrees';
+
+/*
+ * How the Editor section reads a project's worktrees: one picker row per live worktree, with whose
+ * it is and what its agent is doing, and the lines the hub bar shows about them. Every worktree
+ * the hub has today is an agent's (its session's); a worktree of the owner's own has no row in the
+ * hub, so it has none here either.
+ */
+
+export const plural = (count: number, one: string): string =>
+  `${count} ${one}${count === 1 ? '' : 's'}`;
+
+/** A row's mark in the picker: the green pulse of an agent working, the amber of one waiting. */
+export type RowDot = 'run' | 'wait' | null;
+
+export interface WorktreeRow {
+  readonly worktree: WorktreeView;
+  /** Whose worktree it is: its agent's name, or null when its session is gone or unknown. */
+  readonly who: string | null;
+  /** "builder · fix-login", as the picker and its button show it. */
+  readonly name: string;
+  /** "agent · working now": whose, and what its agent is doing. */
+  readonly sub: string;
+  readonly dot: RowDot;
+  /**
+   * A run of its session is open: the agent may write here at any moment, so the editor shows the
+   * amber band that the owner's edits land on its branch while it runs.
+   */
+  readonly running: boolean;
+  /** Its agent has not finished: running, or waiting on an answer. */
+  readonly live: boolean;
+}
+
+/** What an agent with a worktree is doing, in the picker's words. */
+const stateOf = (
+  session: SessionView | undefined,
+): Pick<WorktreeRow, 'dot' | 'running' | 'live'> & { readonly doing: string } => {
+  if (session === undefined) {
+    return { doing: 'its session is gone', dot: null, running: false, live: false };
+  }
+  if (session.state === 'running') {
+    return { doing: 'working now', dot: 'run', running: true, live: true };
+  }
+  if (session.state === 'waiting') {
+    return { doing: 'waiting on agents it dispatched', dot: 'run', running: true, live: true };
+  }
+  const state = runState(session, session.parentSessionId !== null);
+  const words: Record<typeof state, string> = {
+    run: 'working now',
+    need: 'waiting for you',
+    wait: 'waiting on its dispatcher',
+    idle: 'idle',
+    done: 'done',
+    fail: 'failed',
+    stall: 'stalled',
+    stop: 'stopped',
+  };
+  const waiting = state === 'need' || state === 'wait';
+  return { doing: words[state], dot: waiting ? 'wait' : null, running: false, live: waiting };
+};
+
+const order = (row: WorktreeRow): number => {
+  if (row.running) {
+    return 0;
+  }
+  return row.live ? 1 : 2;
+};
+
+/**
+ * The project's live worktrees as picker rows: agents running first, then those waiting, then the
+ * rest, each group newest first (the order GET /worktrees answers in).
+ */
+export const worktreeRows = (
+  projectId: number,
+  worktrees: ReadonlyArray<WorktreeView>,
+  sessions: ReadonlyArray<SessionView>,
+  agentName: (agentId: number) => string | null,
+): Array<WorktreeRow> =>
+  worktrees
+    .filter((worktree) => worktree.projectId === projectId)
+    .map((worktree): WorktreeRow => {
+      const session =
+        worktree.sessionId === null
+          ? undefined
+          : sessions.find((candidate) => candidate.id === worktree.sessionId);
+      const who =
+        session === undefined || session.agentId === null ? null : agentName(session.agentId);
+      const { doing, ...state } = stateOf(session);
+      return {
+        worktree,
+        who,
+        name: `${who ?? 'agent'} · ${worktree.branch}`,
+        sub: `agent · ${doing}`,
+        ...state,
+      };
+    })
+    .map((row, index) => ({ row, index }))
+    .sort((a, b) => order(a.row) - order(b.row) || a.index - b.index)
+    .map(({ row }) => row);
+
+/** The row the section opens on: the one picked on this visit while it is still live, else the first. */
+export const pickedRow = (
+  rows: ReadonlyArray<WorktreeRow>,
+  pickedId: number | undefined,
+): WorktreeRow | null => rows.find((row) => row.worktree.id === pickedId) ?? rows[0] ?? null;
+
+/** The hub bar's line about the agents: how many work in their worktrees, or this one's end. */
+export const agentsLine = (rows: ReadonlyArray<WorktreeRow>, open: WorktreeRow): string => {
+  if (!open.live) {
+    return open.who === null
+      ? 'Its session is gone. Nothing is running in this worktree.'
+      : `${open.who} finished here. Nothing is running in this worktree.`;
+  }
+  // an agent waiting on an answer is still at work in its worktree, as the picker's dot says
+  const working = rows.filter((row) => row.live).length;
+  if (working === 0) {
+    return 'No agent is working in a worktree right now';
+  }
+  return working === 1
+    ? '1 agent working in its own worktree'
+    : `${working} agents working in their own worktrees`;
+};
+
+/** The hub bar's count of what the open worktree holds uncommitted. */
+export const uncommittedLine = (count: number): string =>
+  count === 0 ? 'No uncommitted changes' : `${plural(count, 'file')} changed · not committed`;
+
+/** "builder’s worktree", or "this agent’s worktree" when its agent is not known. */
+export const worktreeOf = (row: WorktreeRow): string =>
+  row.who === null ? 'this agent’s worktree' : `${row.who}’s worktree`;
+
+/** The branch a new worktree would start from: the base the project's worktrees share. */
+export const baseOf = (rows: ReadonlyArray<WorktreeRow>): string =>
+  rows[0]?.worktree.baseBranch ?? 'the default branch';
+
+/** How a changed file's status letter is coloured: new, gone, in conflict, or changed. */
+export const statusTone = (
+  status: WorktreeChangeStatus,
+): 'new' | 'gone' | 'conflict' | 'changed' => {
+  if (status === 'U' || status === 'A') {
+    return 'new';
+  }
+  if (status === 'D') {
+    return 'gone';
+  }
+  return status === 'C' ? 'conflict' : 'changed';
+};

@@ -488,7 +488,7 @@ export const useSaveGitApprovals = (): UseMutationResult<
 
 /**
  * Every worktree the hub kept because it holds unsaved work, across projects; a "row updated"
- * push for one moves it in or out (`swapKeptWorktree`).
+ * push for one moves it in or out (`swapWorktree`).
  */
 export const useKeptWorktrees = (): UseQueryResult<Array<WorktreeView>, ApiError> => {
   const request = useRequest();

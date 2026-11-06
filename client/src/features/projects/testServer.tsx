@@ -6,9 +6,10 @@ import { MemoryRouter, Route, Routes } from 'react-router';
 
 import { TooltipProvider } from '@/components/ui/Tooltip';
 import type { TaskView } from '@shared/validation/Board';
+import type { EditorView } from '@shared/validation/Editor';
 import { DEFAULT_GIT_APPROVALS } from '@shared/validation/Project';
 import type { AttachmentView } from '@shared/validation/ServiceAttachment';
-import type { WorktreeView } from '@shared/validation/Worktree';
+import type { WorktreeChangesView, WorktreeView } from '@shared/validation/Worktree';
 
 import type { SocketLike, Transport } from '../library/api/http';
 import { TransportProvider } from '../library/api/http';
@@ -33,7 +34,11 @@ import { ProjectsPage } from './ProjectsPage';
  * secrets test hub's (features/secrets/testServer.tsx), over the same projects. A project's DELETE takes its own rules and runbooks with it, as the server's
  * cascade does, and pushes nothing for them. The Git section's PUT /projects/:id/git-approvals sets
  * the switches named and answers the full row, and GET /worktrees?status=needsAttention answers the
- * seeded kept worktrees.
+ * seeded kept worktrees. The Editor's routes: GET /worktrees answers the seeded live worktrees (the
+ * sessions they belong to are the secrets hub's, `secrets.sessions`), GET /worktrees/:id/changes
+ * the seeded changes (none by default);
+ * POST /projects/:id/editor answers a starting editor whose url names the worktree, and DELETE
+ * /projects/:id/editor/:worktreeId a stopped one. The editor's later states arrive by `pushEditor`.
  */
 
 type Library = ReturnType<typeof makeLibrary>;
@@ -47,6 +52,10 @@ export interface ProjectsSeed {
   readonly secrets?: SecretsSeed;
   /** The worktrees the hub kept for the owner (needsAttention), of any project. */
   readonly keptWorktrees?: ReadonlyArray<WorktreeView>;
+  /** The live worktrees (GET /worktrees), of any project. */
+  readonly worktrees?: ReadonlyArray<WorktreeView>;
+  /** Each worktree's uncommitted files, by worktree id. */
+  readonly changes?: Readonly<Record<number, WorktreeChangesView>>;
 }
 
 export interface ProjectsServer {
@@ -62,6 +71,8 @@ export interface ProjectsServer {
   readonly pushProject: (row: Project) => Promise<void>;
   /** Delivers a worktree's "row updated" frame to every open socket, as the reconcile pass does. */
   readonly pushWorktree: (row: WorktreeView) => Promise<void>;
+  /** Delivers an editor's "row updated" frame to every open socket, as its launch does. */
+  readonly pushEditor: (row: EditorView) => Promise<void>;
   /**
    * Holds the answer to the next `method path` request: the hub acts on it at once, but the answer
    * reaches the client only on `release`. `answered` resolves with the body it will carry.
@@ -124,9 +135,56 @@ export const fakeProjectsServer = (seed: ProjectsSeed = {}): ProjectsServer => {
     return index === -1 ? undefined : list.splice(index, 1)[0];
   };
 
+  // the Editor's routes: the live worktrees are the seeded ones, an open answers a starting editor,
+  // a stop a stopped one, and a worktree's changes are the seeded ones or none
+  const editorAnswer = (method: string, path: string, body: unknown): Response | undefined => {
+    if (method === 'GET' && path === '/worktrees') {
+      return json(seed.worktrees ?? []);
+    }
+    const editor = /^\/projects\/(\d+)\/editor(?:\/(\d+))?$/.exec(path);
+    if (editor !== null && method === 'POST') {
+      const { worktreeId } = body as { worktreeId: number };
+      const opened: EditorView = {
+        projectId: Number(editor[1]),
+        worktreeId,
+        state: 'starting',
+        reason: null,
+        url: `http://editor.test/launch-${worktreeId}/`,
+      };
+      return json(opened, 202);
+    }
+    if (editor !== null && method === 'DELETE') {
+      const stopped: EditorView = {
+        projectId: Number(editor[1]),
+        worktreeId: Number(editor[2]),
+        state: 'stopped',
+        reason: 'Stopped by the owner',
+        url: null,
+      };
+      return json(stopped);
+    }
+    const changed = /^\/worktrees\/(\d+)\/changes$/.exec(path);
+    if (method === 'GET' && changed !== null) {
+      const id = Number(changed[1]);
+      const none: WorktreeChangesView = {
+        worktreeId: id,
+        branch: 'branch',
+        merging: false,
+        files: [],
+        token: `token-${id}`,
+      };
+      return json(seed.changes?.[id] ?? none);
+    }
+    return undefined;
+  };
+
   const answer = (method: string, path: string, body: unknown): Response | undefined => {
     if (method === 'GET' && path === '/sessions') {
       return json([]);
+    }
+    const editing = editorAnswer(method, path, body);
+    if (editing !== undefined) {
+      return editing;
     }
     if (method === 'GET' && path === '/settings') {
       return json({
@@ -156,9 +214,6 @@ export const fakeProjectsServer = (seed: ProjectsSeed = {}): ProjectsServer => {
       };
       library.projects.push(created);
       return json(created, 201);
-    }
-    if (method === 'GET' && path === '/worktrees') {
-      return json(seed.keptWorktrees ?? []);
     }
     const approvals = /^\/projects\/(\d+)\/git-approvals$/.exec(path);
     if (method === 'PUT' && approvals !== null) {
@@ -200,6 +255,14 @@ export const fakeProjectsServer = (seed: ProjectsSeed = {}): ProjectsServer => {
         tasks: tasks.filter((task) => task.projectId === project),
         todos: [],
       });
+    }
+    if (
+      method === 'GET' &&
+      path === '/worktrees' &&
+      url.searchParams.get('status') === 'needsAttention'
+    ) {
+      requests.push({ method, path, body });
+      return json(seed.keptWorktrees ?? []);
     }
     const held = secrets.route(method, url, body);
     if (held !== undefined) {
@@ -303,6 +366,14 @@ export const fakeProjectsServer = (seed: ProjectsSeed = {}): ProjectsServer => {
     pushWorktree: async (row) =>
       act(async () => {
         const frame = JSON.stringify({ type: 'rowUpdated', kind: 'worktree', row });
+        for (const socket of sockets) {
+          socket.onmessage?.({ data: frame } as MessageEvent);
+        }
+        await settle();
+      }),
+    pushEditor: async (row) =>
+      act(async () => {
+        const frame = JSON.stringify({ type: 'rowUpdated', kind: 'editor', row });
         for (const socket of sockets) {
           socket.onmessage?.({ data: frame } as MessageEvent);
         }

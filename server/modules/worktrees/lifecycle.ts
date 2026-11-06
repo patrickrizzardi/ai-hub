@@ -22,6 +22,7 @@ import {
   unpublishedDefault,
 } from './project';
 import { heldCount, isBusy } from '../sessions/turns';
+import { editors } from '../editor/editors';
 import { holdForRemoval, liveWorktreeOf, publishWorktree } from './store';
 
 /*
@@ -58,8 +59,9 @@ import { holdForRemoval, liveWorktreeOf, publishWorktree } from './store';
  * it holds work the caller did not allow (nothing, unless an approval or the owner pinned exactly
  * the work they saw by its fingerprint, which must still match), when the fetch failed and the
  * worktree has an uncommitted change, a merge in progress or a commit beyond its base, or when the
- * caller asks it not to while the session has a run going. Then it writes the reason
- * (removalReason, the row still live), removes the folder, git's metadata and the local branch
+ * caller asks it not to while the session has a run going. Then it stops an editor open on the
+ * worktree (editor/editors.ts), so no editor process runs in the folder it deletes, writes the
+ * reason (removalReason, the row still live), removes the folder, git's metadata and the local branch
  * (git/repoGit.ts dropWorktree, each step a no-op once done), and marks the row with that final
  * status. A crash in between leaves a live row with its reason set, which the reconcile pass
  * finishes only if nothing would be lost by then.
@@ -422,6 +424,9 @@ export const removeWorktree = async (
     }
     const release = holdForRemoval(row.id);
     try {
+      // an editor open on it stops, its process gone, before anything is deleted; none opens from
+      // the hold on (editor/editors.ts)
+      await editors().stopWorktreeEditor(row.id, 'Its worktree was removed');
       const final = row.removalReason ?? reason;
       if (row.removalReason === null) await row.update({ removalReason: final });
       await repoGit.dropWorktree(repoPath(row.projectId), row.path, row.branch);

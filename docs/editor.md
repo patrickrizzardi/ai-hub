@@ -1,0 +1,210 @@
+# Editor
+
+<!-- cspell:words openvscode bwrap -->
+
+Reader: an engineer changing the Editor's server side (`server/modules/editor/`), the owner's git
+behind its hub bar (`server/modules/worktrees/ownerChanges.ts`), or the Editor tab
+(`client/src/features/editor/`).
+
+The Editor is VS Code in the browser (openvscode-server) on one of a project's worktrees, run
+inside that project's sandbox. The hub starts it on demand, serves it through a proxy of its own
+on an origin of its own, and stops it once no browser window has had it open for a while. The tab's
+design (the frame, the worktree picker, the hub bar, Commit and the close prompt) is in
+`docs/design/ui-standards.md`, "## Editor", and `docs/mockups/project-page.html` (`#editor`);
+what the client does is under "The tab" below. Placement and every flag below were proven by the
+spike in `.claude/spikes/editor-seam-findings.md`; decided: `git log --grep=editor`.
+
+## Where it runs
+
+One editor per worktree, started by `launch.ts` inside the same bubblewrap recipe an agent runs
+in (`sandbox/bwrap.ts sandboxArgs`, unchanged): its own user, PID and network namespaces, every
+capability dropped, `/usr` and `/etc` read-only, a per-launch HOME and `/tmp`, and the egress
+relay as its first process. It gets what an agent working in that worktree gets:
+
+- the worktree, read-write, as its folder;
+- the project's hub repository (`WORKTREES_ROOT/.repos/<projectId>.git`), read-only beside it;
+- the project's typed secrets and its services' variables in its environment, under the hub's
+  PATH and HOME, and the services on their sandbox ports;
+- public hosts over the egress proxy, which is how Open VSX's extension downloads arrive;
+- the project's toolchains, laid out as a writable launch's (`toolchains/launch.ts launchLayout`).
+
+And three paths of its own: the VS Code server's install (`/opt/openvscode-server`), read-only; the
+project's extensions folder (`EDITOR_DATA_ROOT/<projectId>/extensions`), read-write and kept
+between launches; and a folder in its scratch where it makes its socket.
+
+**The repository is read-only on purpose.** A worktree's index and HEAD live in the repository, so
+staging and committing fail in the kernel, and VS Code's Source Control view only shows state.
+Commits go through the hub's own git tools from the hub bar. A writable repository would let code
+in the editor rewrite every branch of the project, the agents' included, and its config and hooks.
+
+**The extensions folder is per project.** A folder shared by two projects would let code in one
+install an extension that then runs in the other. Only the `extensions` folder is bound in, never
+the project folder above it, so the editor cannot replace it with a link. A project's delete
+removes it.
+
+The server runs with these flags: `--socket-path`, `--server-base-path /<launchId>`,
+`--without-connection-token` (the socket is reachable only from the hub's process and the sandbox
+itself, and the proxy checks the caller first), `--default-folder <worktree>`, `--extensions-dir`,
+`--disable-workspace-trust` (the sandbox is the trust boundary; otherwise every worktree opens
+behind VS Code's trust modal), `--telemetry-level off`, and `--reconnection-grace-time 300`
+(VS Code's default keeps a closed window's extension host for 3 hours). `SHELL` is bash, which the
+integrated terminal opens; the image's login shell is sh. Everything else the server stores (its
+machine settings, extensions' global storage) is in the per-launch HOME and starts fresh each time.
+
+## How the browser reaches it
+
+The editor listens only on its unix socket. The hub's editor proxy (`proxy.ts`) is a second
+listener in the hub's process, on `EDITOR_PORT` (3300 inside the container, published on
+`127.0.0.1:${EDITOR_HOST_PORT:-3300}`), that pipes HTTP requests and websocket upgrades byte for
+byte to the editor whose launch id starts the path.
+
+**A listener of its own, not a hub route.** YinzerFlow sends a Buffer body base64-encoded, so
+fonts, images and extension downloads would arrive corrupt; it buffers every response whole; and it
+would make the hub terminate and re-open every websocket (measured by the spike).
+
+**An origin of its own, never the hub's.** The editor serves the project's files as they are: an
+`.html` file in the worktree comes back as `text/html` with its scripts, and web extensions run on
+the page's origin. On the hub's origin any project file or extension would run as the hub's page and
+call the hub's API as the owner. The browser loads the editor from `EDITOR_PUBLIC_ORIGIN`, in a
+frame only the hub client's pages may hold (below).
+
+Before anything reaches an editor, every request and upgrade passes, in order:
+
+1. for an upgrade that sends an Origin: it is the editor's own origin or one of the hub client's
+   (`WS_ALLOWED_ORIGINS`), else 403. No Origin is no browser, as on the hub's own websocket;
+2. `resolveUser` (`transport/hooks/auth.ts`), the same call every hub route makes; none is 401;
+3. the launch id names a ready editor of that user, else 404;
+4. the Cookie and Authorization headers are dropped, so nothing of the hub's sign-in reaches the
+   project's code;
+5. the connection to the editor's socket is pinned (`socket.ts`).
+
+**The socket connect is pinned.** The socket's folder is writable from inside the editor's
+sandbox, so the editor can replace the socket with a symlink, and a connect by path would follow it:
+in the spike it reached the services daemon, which holds every project's services and data. The
+proxy opens the path with `O_PATH | O_NOFOLLOW`, refuses anything `fstat` does not call a socket,
+and connects to `/proc/self/fd/<handle>`, on every connection. A check of the path followed by a
+connect to the path is no fix, since the file can be swapped between the two.
+
+Every response gets `Content-Security-Policy: frame-ancestors` naming the hub client's origins and
+`'self'` (the workbench frames its own web extension host page, and every ancestor in the chain
+must be allowed), beside the editor's own policy, on every response rather than only HTML, since an SVG or XML file is a document too. `Set-Cookie` from the editor is dropped.
+
+Each proxied websocket is one window of the editor, and an editor takes at most 16 at once (503
+past that). The hub's rate limiter does not apply to this listener, so the workbench's burst of
+about thirty requests on load never counts against the hub's API; what bounds it is the sign-in
+check before any work, the window cap, and the platform's header and request timeouts.
+
+## Lifecycle
+
+`editors.ts` keeps the running editors in process memory, at most one per worktree:
+
+- **starting**: an open registered it and its launch runs in the background; the url is known, the
+  proxy does not route to it yet. The launch is ready once the server answers its own page over the
+  socket, within 60 seconds.
+- **ready**: the proxy routes to it.
+- **failed**: the launch failed, or the server stopped on its own; kept with its reason until the
+  next open, which starts a fresh one.
+- **stopped**: final, pushed once, then forgotten.
+
+Idle stop reuses the services' keeper (`services/keeper.ts`) as it is: each proxied websocket holds
+a lease from its upgrade to its close, and when a ready editor has none the idle timer runs,
+`EDITOR_IDLE_MINUTES` (30 by default). It runs from the moment the editor is ready, so one nobody
+opens stops too.
+
+A worktree's removal (`worktrees/lifecycle.ts removeWorktree`) holds the worktree, then stops its
+editor and waits for its process to end before anything is deleted; no editor opens on a held
+worktree. A project's delete removes its worktrees that way, then its extensions folder.
+
+On SIGINT or SIGTERM the hub stops every editor. A hub that dies any other way takes its editors
+with it (`--die-with-parent`), and its next start removes their leftover scratch (sockets, HOME,
+`/tmp`) before it takes a request (`sweepEditorScratch`).
+
+## API
+
+`shared/validation/Editor.ts` has the routes and the `EditorView` shape. In short:
+`POST /api/v1/projects/:id/editor { worktreeId }` opens (202 starting, 200 already ready);
+`GET` and `DELETE /api/v1/projects/:id/editor/:worktreeId` read and stop. Every later change of
+state arrives as a `rowUpdated` of kind `editor` on the owner's socket. A worktree is named by its
+row's id, as `GET /api/v1/worktrees` lists it.
+
+The hub bar's git is three routes on the worktree (`shared/validation/Worktree.ts` has them and
+their shapes), each the owner's own live worktree only, run under the project's git lock beside the
+agents' git tools (`worktrees/ownerChanges.ts`):
+
+- `GET /api/v1/worktrees/:id/changes` lists every path changed against HEAD, untracked files
+  included and ignored ones not, each with its status (M, A, D, T, U untracked, C conflicted) and
+  lines added and removed, plus a `token` naming exactly that state of the files.
+- `POST /api/v1/worktrees/:id/commit { message, paths }` commits every change as the owner (their
+  name and address from the users row). `paths` is the list the owner saw and must be exactly what
+  is changed now, else 409: git commits the whole index, so a commit of fewer files would carry ones
+  the owner never saw (an agent's staged file). It never pushes.
+- `POST /api/v1/worktrees/:id/discard { token }` restores the tracked paths from HEAD and deletes
+  the untracked ones by name, only while the files are still what the token names, else 409 and
+  nothing is touched: the worktree's agent may still be writing. The git runs in the sandbox
+  (`claude/confine.ts confinedGit`) with only the worktree and its own metadata writable, so a
+  folder an agent swaps for a symlink mid-discard steers it at nothing outside them.
+
+Both writes refuse during a merge and while the worktree is removed or being removed, and answer
+the worktree's changes as they are afterwards.
+
+## The tab
+
+The Editor section is `client/src/features/editor/ProjectEditor.tsx`, the last of the project's
+sections (`/projects/:id/editor`, `features/projects/ProjectsPage.tsx`). What it reads:
+
+- the project's worktrees from `GET /api/v1/worktrees`, each named after its session's agent and
+  read as running (a run of its session is open, `state` running or waiting), waiting (asking, or a
+  back brief waiting) or finished, from `GET /api/v1/sessions` (`logic/worktrees.ts`). The rows wait
+  for the sessions and agents to load, then put running agents first; the section opens the one
+  picked on this visit, else the first. A running agent's worktree shows the amber band; nothing
+  locks it.
+- the open worktree's changes, read again every 10 seconds while the section shows (nothing pushes
+  file changes); the Editor tab's amber count is that worktree's uncommitted files, on every section.
+- the worktree's editor through the open route, which is idempotent, so the open is the section's
+  read: while the section shows, an editor with no row, or a stopped one, is opened; a failed one
+  waits for Try again. An open's `starting` answer that arrives after the launch's ready or failed
+  push is dropped (`api/cache.ts openAnswer`).
+
+The frame loads the editor's `url` with `sandbox="allow-scripts allow-same-origin allow-forms
+allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals"`, `allow="clipboard-read;
+clipboard-write"` and no referrer; with no top navigation, code in the editor cannot move the hub's
+page. Once shown, the section stays mounted while another section shows, so switching back finds
+VS Code as it was; another project unmounts it and its editor runs on until the idle stop.
+
+Close editor with no uncommitted files stops the editor and goes to Overview. With some, it asks:
+Commit… (the commit dialog, then the stop), Keep for later (back to Overview, the editor left
+running and the files counted on the tab until they are committed or discarded), or Discard…, whose
+second ask warns, over a running agent's worktree, that some files may be its work in progress.
+Leaving by another tab stops nothing.
+
+The editor's pushes ride the library socket the Projects page holds (`library/api/cache.ts
+applyRowUpdated`); its keys sit under the library's prefix, so the socket's re-read after a gap
+re-reads them.
+
+Not built: a worktree of the owner's own ("yours" in the picker, the tab's default, and "New
+worktree from <base>", shown disabled). The hub's worktrees each belong to an agent's session; see
+the entry "Editor: no worktree of the owner's own" in `.claude/plans/parked.md`.
+
+## Configuration
+
+| variable               | default                                               | what                                                                 |
+| ---------------------- | ----------------------------------------------------- | -------------------------------------------------------------------- |
+| `EDITOR_PUBLIC_ORIGIN` | compose: `http://localhost:${EDITOR_HOST_PORT:-3300}` | the proxy's origin as the browser reaches it; unset, no editor opens |
+| `EDITOR_PORT`          | 3300                                                  | the proxy's port inside the container                                |
+| `EDITOR_HOST_PORT`     | 3300                                                  | the published loopback port (compose), for side-by-side stacks       |
+| `EDITOR_IDLE_MINUTES`  | 30                                                    | minutes with no window before an editor stops                        |
+| `EDITOR_DATA_ROOT`     | `/editor-data` (the `editor_data` volume)             | per-project extensions                                               |
+| `EDITOR_SCRATCH_ROOT`  | `<tmpdir>/hub-editors`                                | per-launch scratch, swept at start                                   |
+| `OPENVSCODE_ROOT`      | `/opt/openvscode-server`                              | the server's install                                                 |
+
+## The image
+
+The Dockerfile downloads the openvscode-server release tarball (Linux x64), checks it against the
+pinned sha256, and unpacks it into `/opt/openvscode-server`, owned by root. The release publishes no
+checksum file; the pin is the asset digest GitHub's releases API lists. To move to a new release,
+change `OPENVSCODE_VERSION` and `OPENVSCODE_SHA256` together, with the digest read from
+`https://api.github.com/repos/gitpod-io/openvscode-server/releases`.
+
+## Not proven
+
+What no run has shown yet is in `.claude/plans/parked.md` under the entries that start "Editor".

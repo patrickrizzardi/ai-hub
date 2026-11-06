@@ -1,0 +1,43 @@
+import { tmpdir } from 'node:os';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
+
+/*
+ * Where the Editor's files live (docs/editor.md). Each is read on every call, so a test can point it
+ * at a scratch directory.
+ *
+ *  - OPENVSCODE_ROOT (default /opt/openvscode-server): the VS Code server the image unpacks
+ *    (Dockerfile), root-owned and bound into every editor's sandbox read-only;
+ *  - EDITOR_SCRATCH_ROOT (default <tmpdir>/hub-editors): one scratch directory per running editor
+ *    (its HOME, /tmp, egress sockets and its own socket), all removed when it stops and swept at the
+ *    hub's start (editors.ts sweepEditorScratch), since a crash leaves them behind;
+ *  - EDITOR_DATA_ROOT (default /editor-data, a volume in compose.yml): what an editor keeps between
+ *    launches, one folder per project, <root>/<projectId>/extensions. Only that project's editors
+ *    get it, so an extension one project's code installed never runs in another project. The
+ *    project folder itself is never bound in, only the extensions folder under it, so code in the
+ *    editor cannot replace that folder with a link.
+ */
+
+const absolute = (name: string, fallback: string): string => {
+  const path = resolve(Bun.env[name] ?? fallback);
+  if (!isAbsolute(path) || dirname(path) === path) {
+    throw new Error(`${name} must be an absolute path other than the filesystem root`);
+  }
+  return path;
+};
+
+export const editorServerRoot = (): string => absolute('OPENVSCODE_ROOT', '/opt/openvscode-server');
+
+export const editorScratchRoot = (): string =>
+  absolute('EDITOR_SCRATCH_ROOT', join(tmpdir(), 'hub-editors'));
+
+export const editorDataRoot = (): string => absolute('EDITOR_DATA_ROOT', '/editor-data');
+
+export const projectEditorData = (projectId: number): string => {
+  if (!Number.isSafeInteger(projectId) || projectId <= 0) {
+    throw new Error("An editor's data belongs to a project id");
+  }
+  return join(editorDataRoot(), String(projectId));
+};
+
+export const projectExtensions = (projectId: number): string =>
+  join(projectEditorData(projectId), 'extensions');
