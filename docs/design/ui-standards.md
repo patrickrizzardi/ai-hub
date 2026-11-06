@@ -85,6 +85,7 @@ Locked decisions for the hub's interface. A line lands here only after Patrick a
 - Right: a column as wide as the Sessions page agent pane, with three tabs. Activity is that agent pane scoped to the project: the dispatch tree pinned on top (search and filter chips, where a filter dims rows and keeps their ancestors), and the selected agent's stream below it with its own message box, Pause and Stop. Recent lists finished sessions. Library lists the rules and runbooks the project's agents can get, each marked Project or Global.
 - Clicking a node on the canvas, a Recent row or a dispatch card selects that agent in Activity; it never replaces the lead chat. The lead selected in Activity points to the docked chat instead of offering a second message box.
 - A project with nothing running shows an empty state; its "Talk to lead" starts a session, which becomes the lead.
+- Section tabs run along the header's foot: Overview, Library, Credentials, Toolchains, Git, then Editor (VS Code in the browser on this project; see Editor).
 
 ## Inbox and reviews
 
@@ -97,10 +98,13 @@ Locked decisions for the hub's interface. A line lands here only after Patrick a
 
 ## Editor
 
-- The Editor is VS Code in the browser (openvscode-server) on the project: extensions from Open VSX (oxc, Prettier, ESLint), the TypeScript server, the full project tree, git, and a terminal. It runs inside the project's sandbox and is reachable only through the hub's login.
-- Every agent works in its own git worktree, and so do you; nothing shares a working copy. The editor's hub bar has a worktree picker: yours by default, any agent's (with its status) to see or fix its work, or "New worktree from dev".
-- The hub bar also shows the branch and how many of your files are changed but not committed. Opening an agent's worktree while it is still running shows an amber warning that your edits land on its branch; that is the only time two of you touch one worktree.
-- Closing the editor with uncommitted changes asks: Commit, Keep for later, or Discard (which asks again). Nothing is committed or thrown away on its own; kept changes stay flagged everywhere until dealt with.
+- The Editor is a section of the project page: the last tab along the project header's foot, after Git. It is VS Code in the browser (openvscode-server) on that project: extensions from Open VSX (oxc, Prettier, ESLint), the TypeScript server, the full project tree, git, and a terminal. It runs inside the project's sandbox and is reachable only on loopback, through the hub's own sign-in check (resolveUser).
+- The project is the page's project, so the editor has no project picker; the explorer is titled with the project's name, and choosing another project in the projects list opens that project's editor. The tab takes the centre and the right column, with the hub bar on top and VS Code filling the rest.
+- Every agent works in its own git worktree, and so do you; nothing shares a working copy. The hub bar has a worktree picker: yours by default, any agent's (with its status) to see or fix its work, or "New worktree from <base branch>".
+- The hub bar also shows the branch, how many agents are working in their own worktrees, and how many files in the open worktree are changed but not committed. Every worktree opens editable. One whose agent is still running shows an amber warning that your edits land on its branch while it runs, since you and the agent may edit back and forth; one whose agent is waiting or done opens with no warning.
+- Git writes go through the hub bar: Commit… stages and commits through the hub's own git tools. The editor's repository access is read-only, so VS Code's Source Control view only shows state.
+- "Close editor" with uncommitted files asks: Commit, Keep for later, or Discard (which asks again; in an agent's running worktree that second ask also says some of the files may be the agent's work in progress). Nothing is committed or thrown away on its own; kept changes stay flagged everywhere until dealt with, and the Editor tab carries an amber count of the uncommitted files in your worktree.
+- Phone width: the hub bar stacks with the picker across the full width, VS Code fills the tab, and the explorer opens over the editor from the activity bar's Explorer icon instead of sitting beside it.
 
 ## Still open
 

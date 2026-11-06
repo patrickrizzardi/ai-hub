@@ -3075,6 +3075,622 @@
           grid-template-columns: minmax(0, 1fr);
         }
       }
+
+      /* ===== the project's sections: tabs along the header's foot, the Editor last ===== */
+      #pheadin {
+        display: contents;
+      }
+      .phead {
+        padding-bottom: 0;
+      }
+      .phead .stabs {
+        position: relative;
+        margin: 2px -16px -1px;
+        padding: 0 8px;
+        border-bottom: 0;
+        overflow-x: auto;
+        scrollbar-width: none;
+      }
+      .phead .stabs::-webkit-scrollbar {
+        display: none;
+      }
+      .phead .stabs button {
+        flex: none;
+        margin-bottom: 0;
+        padding: 12px 12px 11px;
+      }
+      .stabs button em.w {
+        color: var(--warn);
+        background: var(--warn-soft);
+      }
+      @media (max-width: 520px) {
+        .phead .stabs {
+          margin-inline: -12px;
+          padding-inline: 4px;
+        }
+        .phead .stabs button {
+          padding-inline: 10px;
+        }
+      }
+      /* the Editor section takes the centre and the right column: VS Code needs the width */
+      .app[data-sec='editor'] #psw,
+      .app[data-sec='editor'] #treebox,
+      .app[data-sec='editor'] .chatrow,
+      .app[data-sec='editor'] .rc {
+        display: none !important;
+      }
+      .app[data-sec='editor'] .pbody {
+        grid-template-columns: 248px minmax(0, 1fr);
+      }
+      @media (max-width: 1360px) {
+        .app[data-sec='editor'] .pbody {
+          grid-template-columns: 232px minmax(0, 1fr);
+        }
+      }
+      @media (max-width: 1040px) {
+        .app[data-sec='editor'] .pbody {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .edhost {
+          flex: none;
+          height: max(600px, 100dvh);
+        }
+      }
+
+      /* the hub bar: the worktree you are in, its branch, and what is uncommitted */
+      .edhost {
+        display: flex;
+        flex-direction: column;
+        flex: 1;
+        min-height: 0;
+        background: var(--region);
+      }
+      .ed-bar {
+        flex: none;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 14px;
+        align-items: center;
+        padding: 8px 14px;
+        background: var(--rail);
+        border-bottom: 1px solid var(--border-solid);
+        font-size: 13px;
+      }
+      .ed-pickw {
+        position: relative;
+      }
+      .ed-pick {
+        all: unset;
+        box-sizing: border-box;
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        width: 100%;
+        padding: 6px 10px;
+        border-radius: var(--r-sm);
+        background: var(--bg);
+        box-shadow: inset 0 0 0 1px var(--border);
+        cursor: pointer;
+        font: 13px/1.3 var(--f-body);
+        color: var(--text);
+      }
+      .ed-pick:hover {
+        box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+      }
+      .ed-pick:focus-visible {
+        outline: 1px solid var(--acc);
+        outline-offset: -1px;
+      }
+      .ed-pick .wtl {
+        color: var(--faint);
+        font-size: 12px;
+      }
+      .ed-pick b {
+        font: 500 12.5px/1.3 var(--f-mono);
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .ed-menu {
+        position: absolute;
+        left: 0;
+        top: calc(100% + 4px);
+        z-index: 15;
+        width: min(580px, calc(100vw - 24px));
+        padding: 4px;
+        background: var(--surface2);
+        border-radius: var(--r);
+        box-shadow:
+          0 16px 40px rgba(0, 0, 0, 0.6),
+          0 0 0 1px var(--border);
+      }
+      .ed-opt {
+        display: grid;
+        grid-template-columns: 16px minmax(0, 1fr) auto;
+        gap: 10px;
+        align-items: center;
+        padding: 8px;
+        border-radius: var(--r-sm);
+        font-size: 13.5px;
+        cursor: pointer;
+      }
+      .ed-opt:hover,
+      .ed-opt:focus-visible {
+        background: var(--hover);
+        outline: none;
+      }
+      .ed-opt .ck {
+        color: var(--acc);
+        font-size: 12px;
+      }
+      .ed-opt .nm {
+        font-family: var(--f-mono);
+        font-size: 12.5px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .ed-opt.on .nm {
+        color: var(--acc);
+      }
+      .ed-opt .st {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+        font-size: 12px;
+        color: var(--faint);
+        white-space: nowrap;
+      }
+      .ed-opt.create {
+        margin-top: 4px;
+        border-top: 1px solid var(--border);
+        border-radius: 0 0 var(--r-sm) var(--r-sm);
+      }
+      .ed-opt.create .ck {
+        color: var(--ok);
+      }
+      .ed-opt.create .nm {
+        font-family: var(--f-body);
+        font-size: 13.5px;
+      }
+      .ed-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--ok);
+        flex: none;
+        animation: pulse 2s ease-in-out infinite;
+      }
+      .ed-dot.w {
+        background: var(--warn);
+      }
+      .ed-br {
+        font: 12.5px var(--f-mono);
+        color: var(--dim);
+      }
+      .ed-line {
+        font-size: 12.5px;
+        color: var(--dim);
+        min-width: 0;
+      }
+      .ed-unc {
+        margin-left: auto;
+        font-size: 12.5px;
+        color: var(--dim);
+      }
+      .ed-warn {
+        flex: none;
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        padding: 7px 14px;
+        background: var(--warn-soft);
+        color: var(--warn);
+        font-size: 12.5px;
+        line-height: 1.4;
+        border-bottom: 1px solid var(--border-solid);
+      }
+
+      /* VS Code in the browser: activity bar, explorer, editor, terminal, status bar */
+      .vsc {
+        position: relative;
+        flex: 1;
+        display: grid;
+        grid-template-columns: 48px 250px minmax(0, 1fr);
+        grid-template-rows: minmax(0, 1fr) 24px;
+        min-height: 0;
+        background: #0d0f11;
+      }
+      .vsc[data-exp='0'] {
+        grid-template-columns: 48px minmax(0, 1fr);
+      }
+      .vsc[data-exp='0'] .vexp {
+        display: none;
+      }
+      .vact {
+        grid-row: 1;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 4px;
+        padding-top: 6px;
+        background: #0b0c0e;
+        border-right: 1px solid var(--border);
+      }
+      .vact .vab {
+        all: unset;
+        box-sizing: border-box;
+        width: 40px;
+        height: 40px;
+        display: grid;
+        place-items: center;
+        color: var(--faint);
+        position: relative;
+      }
+      .vact button.vab {
+        cursor: pointer;
+      }
+      .vact button.vab:hover {
+        color: var(--text);
+      }
+      .vact button.vab:focus-visible {
+        outline: 1px solid var(--acc);
+        outline-offset: -1px;
+      }
+      .vact .vab.on {
+        color: var(--text);
+        box-shadow: inset 2px 0 0 var(--acc);
+      }
+      .vact b {
+        position: absolute;
+        bottom: 6px;
+        right: 6px;
+        font: 600 9px/14px var(--f-body);
+        min-width: 14px;
+        height: 14px;
+        border-radius: 7px;
+        background: var(--acc);
+        color: var(--on-acc);
+        text-align: center;
+      }
+      .vexp {
+        border-right: 1px solid var(--border);
+        overflow: auto;
+        font-size: 13px;
+        padding-bottom: 8px;
+        min-width: 0;
+      }
+      .vh {
+        font: 500 11px/1 var(--f-body);
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: var(--faint);
+        padding: 12px 12px 8px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .vt {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+        height: 24px;
+        padding-right: 10px;
+        color: var(--dim);
+        white-space: nowrap;
+      }
+      .vt.on {
+        background: var(--hover);
+        color: var(--text);
+      }
+      .vi {
+        width: 10px;
+        color: var(--faint);
+        font-size: 10px;
+        flex: none;
+      }
+      .vn.mod {
+        color: #e2c08d;
+      }
+      .vn.new {
+        color: var(--ok);
+      }
+      .vm {
+        margin-left: auto;
+        font: 11px var(--f-mono);
+        color: #e2c08d;
+      }
+      .vm.u {
+        color: var(--ok);
+      }
+      .vmain {
+        display: grid;
+        grid-template-rows: 34px minmax(0, 1fr) 200px;
+        min-width: 0;
+        min-height: 0;
+      }
+      .vtabs {
+        display: flex;
+        background: #0b0c0e;
+        border-bottom: 1px solid var(--border);
+        overflow: hidden;
+      }
+      .vtabs span {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        padding: 0 14px;
+        font-size: 13px;
+        color: var(--dim);
+        border-right: 1px solid var(--border);
+        white-space: nowrap;
+      }
+      .vtabs span.on {
+        color: var(--text);
+        background: #0d0f11;
+        box-shadow: inset 0 1px 0 var(--acc);
+      }
+      .vtabs i {
+        font-style: normal;
+        font-size: 9px;
+        color: var(--dim);
+      }
+      .vcode {
+        overflow: auto;
+        padding: 8px 0;
+        font: 13px/1.6 var(--f-mono);
+      }
+      .vl {
+        display: grid;
+        grid-template-columns: 52px 1fr;
+      }
+      .vln {
+        color: var(--faint);
+        text-align: right;
+        padding-right: 18px;
+        user-select: none;
+      }
+      .vtx {
+        white-space: pre;
+      }
+      .vtx .k {
+        color: var(--acc);
+      }
+      .vtx .s {
+        color: #9fe6b8;
+      }
+      .vtx .c {
+        color: var(--faint);
+      }
+      .squig {
+        text-decoration: underline wavy var(--warn);
+        text-underline-offset: 3px;
+      }
+      .vterm {
+        border-top: 1px solid var(--border);
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+      }
+      .vtt {
+        display: flex;
+        gap: 18px;
+        padding: 6px 14px;
+        font: 500 11.5px/1 var(--f-body);
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        color: var(--faint);
+        white-space: nowrap;
+        overflow: hidden;
+      }
+      .vtt span.on {
+        color: var(--text);
+        box-shadow: inset 0 -1px 0 var(--acc);
+        padding-bottom: 4px;
+      }
+      .vtt .sbx {
+        margin-left: auto;
+        font-size: 11.5px;
+        text-transform: none;
+        letter-spacing: 0;
+        color: var(--dim);
+      }
+      .vterm pre {
+        margin: 0;
+        padding: 4px 14px;
+        overflow: auto;
+        flex: 1;
+        font: 12.5px/1.6 var(--f-mono);
+        color: var(--dim);
+      }
+      .vterm .pr {
+        color: var(--acc);
+      }
+      .vterm .tg {
+        color: var(--ok);
+      }
+      .vterm .cur {
+        display: inline-block;
+        width: 7px;
+        height: 1.1em;
+        background: var(--text);
+        vertical-align: -3px;
+        animation: edblink 1s steps(2) infinite;
+      }
+      @keyframes edblink {
+        50% {
+          opacity: 0;
+        }
+      }
+      .vstat {
+        grid-column: 1 / -1;
+        display: flex;
+        gap: 16px;
+        align-items: center;
+        padding: 0 12px;
+        font: 11.5px/1 var(--f-body);
+        background: #0b0c0e;
+        color: var(--dim);
+        border-top: 1px solid var(--border);
+        white-space: nowrap;
+        overflow: hidden;
+      }
+      .vstat .sp {
+        flex: 1;
+      }
+      .vstat .w {
+        color: var(--warn);
+      }
+
+      /* the close prompt: what to do with uncommitted files */
+      .ed-files {
+        display: grid;
+        gap: 1px;
+        border-radius: var(--r-sm);
+        background: var(--bg);
+        box-shadow: inset 0 0 0 1px var(--border);
+        padding: 4px 0;
+      }
+      .ed-file {
+        display: flex;
+        gap: 10px;
+        align-items: baseline;
+        padding: 5px 12px;
+        font: 12.5px/1.4 var(--f-mono);
+        min-width: 0;
+      }
+      .ed-file .sg {
+        color: #e2c08d;
+        flex: none;
+      }
+      .ed-file .sg.u {
+        color: var(--ok);
+      }
+      .ed-file .pth {
+        flex: 1;
+        min-width: 0;
+        overflow-wrap: anywhere;
+      }
+      .ed-file .ds {
+        color: var(--faint);
+        flex: none;
+      }
+      .ed-file .ds i {
+        font-style: normal;
+        color: var(--ok);
+      }
+      .ed-file .ds u {
+        text-decoration: none;
+        color: var(--crit);
+      }
+      .ed-note {
+        margin: 0;
+        font: 13px/1.45 var(--f-body);
+        color: var(--dim);
+      }
+      .ed-note.w {
+        color: var(--warn);
+      }
+      .ed-f .sp {
+        flex: 1;
+      }
+
+      /* phone: the hub bar stacks, the picker takes the width, and VS Code fills the rest */
+      @media (max-width: 760px) {
+        .ed-bar {
+          padding: 10px 12px;
+          gap: 8px 12px;
+        }
+        .ed-pickw {
+          order: 1;
+          flex: 1 1 100%;
+        }
+        .ed-br {
+          order: 2;
+        }
+        .ed-unc {
+          order: 3;
+          flex: 1;
+          text-align: right;
+        }
+        .ed-line {
+          order: 4;
+          flex: 1 1 100%;
+        }
+        .ed-bar .btn {
+          order: 5;
+          flex: 1 1 0;
+          padding-block: 12px;
+        }
+        .ed-warn {
+          padding-inline: 12px;
+          align-items: flex-start;
+        }
+        .ed-warn .ed-dot {
+          margin-top: 6px;
+        }
+        .ed-opt {
+          grid-template-columns: 16px minmax(0, 1fr);
+          gap: 2px 10px;
+        }
+        .ed-opt .st {
+          grid-column: 2;
+        }
+        .vsc,
+        .vsc[data-exp='0'] {
+          grid-template-columns: 40px minmax(0, 1fr);
+        }
+        .vact .vab {
+          width: 36px;
+        }
+        .vsc .vexp {
+          display: none;
+        }
+        .vsc[data-exp='1'] .vexp {
+          display: block;
+          position: absolute;
+          z-index: 5;
+          left: 40px;
+          top: 0;
+          bottom: 24px;
+          width: min(260px, calc(100% - 52px));
+          background: #0d0f11;
+        }
+        .vmain {
+          grid-template-rows: 34px minmax(0, 1fr) 132px;
+        }
+        .vtt .sbx,
+        .vstat .opt {
+          display: none;
+        }
+        .vtt {
+          gap: 14px;
+          padding-inline: 12px;
+        }
+      }
+      @media (max-width: 520px) {
+        .ed-f {
+          flex-wrap: wrap;
+        }
+        .ed-f .btn {
+          flex: 1 1 100%;
+          padding-block: 12px;
+        }
+        .ed-f .sp {
+          display: none;
+        }
+        .ed-f .b-go {
+          order: 1;
+        }
+        .ed-f .b-keep {
+          order: 2;
+        }
+        .ed-f .b-del {
+          order: 3;
+        }
+      }
     </style>
   </head>
   <body>
@@ -7593,7 +8209,6 @@ Routes follow the **tasks contract**. A save returns the full row, so the client
           ['hub', 'Hub'],
           ['inbox', 'Inbox'],
           ['session', 'Sessions'],
-          ['editor', 'Editor'],
           ['library', 'Library'],
           ['org', 'Org'],
           ['projects', 'Projects'],
@@ -7613,8 +8228,6 @@ Routes follow the **tasks contract**. A save returns the full row, so the client
             '<svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>',
           inbox:
             '<svg class="ic" viewBox="0 0 24 24"><path d="M3 13l3-8h12l3 8v6H3z"/><path d="M3 13h5l1 2h6l1-2h5"/></svg>',
-          editor:
-            '<svg class="ic" viewBox="0 0 24 24"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/></svg>',
           org: '<svg class="ic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="5" rx="1"/><rect x="3" y="16" width="6" height="5" rx="1"/><rect x="15" y="16" width="6" height="5" rx="1"/><path d="M12 8v4M6 16v-4h12v4"/></svg>',
           chat: '<svg class="ic" viewBox="0 0 24 24" style="width:15px;height:15px"><path d="M4 5h16v11H9l-5 4z"/></svg>',
         };
@@ -8954,6 +9567,7 @@ Routes follow the **tasks contract**. A save returns the full row, so the client
           rail: { q: '', chip: 'all', sort: { k: 'name', dir: 1 } },
           tab: 'board',
           pv: 'org',
+          sec: 'overview',
           run: { q: '', chip: 'all' },
           lib: {
             kind: 'rules',
@@ -9329,13 +9943,15 @@ Routes follow the **tasks contract**. A save returns the full row, so the client
             'Sessions<em>' +
             nodesOf(p.id).length +
             '</em></span>' +
-            '<button class="btn ghost" type="button" data-mock="Opens the Editor on ' +
-            esc(p.id) +
-            ' in your worktree." data-tip="' +
-            (ready ? 'Open the project in the Editor' : 'Available when the workspace is ready') +
-            '"' +
-            (ready ? '' : ' disabled') +
-            '>Open in Editor</button>' +
+            (UI.sec === 'editor'
+              ? ''
+              : '<button class="btn ghost" type="button" data-act="sec" data-v="editor" data-tip="' +
+                (ready
+                  ? 'Open this project in the Editor tab, in your worktree'
+                  : 'Available when the workspace is ready') +
+                '"' +
+                (ready ? '' : ' disabled') +
+                '>Open in Editor</button>') +
             '<button class="btn" type="button" data-act="lead" data-tip="' +
             esc(
               ready
@@ -9369,7 +9985,7 @@ Routes follow the **tasks contract**. A save returns the full row, so the client
           );
         }
         function renderHead() {
-          $('#phead').innerHTML = headHTML();
+          $('#pheadin').innerHTML = headHTML();
         }
 
         /* ---------- the centre: tree or empty state ---------- */
@@ -10621,12 +11237,14 @@ Routes follow the **tasks contract**. A save returns the full row, so the client
           $app.innerHTML =
             '<div class="app S-org" data-nav="unified" data-surface="flat" data-pv="' +
             UI.pv +
+            '" data-sec="' +
+            UI.sec +
             '">' +
             topbar() +
             '<div class="pbody"><aside class="rail os" id="rail" aria-label="Projects"></aside>' +
-            '<main class="pc" id="centre"><div class="phead" id="phead"></div>' +
+            '<main class="pc" id="centre"><div class="phead" id="phead"><div id="pheadin"></div><div class="ptabs stabs" id="stabs" role="tablist" aria-label="Project sections"></div></div>' +
             pswHTML() +
-            '<div id="treebox" class="treebox"></div><div class="chatrow"><section class="pane" id="pane" hidden aria-label="Lead chat"></section>' +
+            '<div id="treebox" class="treebox"></div><section class="edhost" id="edhost" aria-label="Editor" hidden></section><div class="chatrow"><section class="pane" id="pane" hidden aria-label="Lead chat"></section>' +
             '<aside class="actside os" id="actside" aria-label="Activity"><div class="ptabs acth"><span class="on">Activity<em id="actcount">0</em></span></div>' +
             '<div class="tabpane" id="actbody"></div></aside></div></main>' +
             '<aside class="rc os" id="right" aria-label="This project\'s board and library"><div class="ptabs" id="ptabs" role="tablist"></div>' +
@@ -10646,11 +11264,13 @@ Routes follow the **tasks contract**. A save returns the full row, so the client
           RS.anim = null;
           setPlaying(false);
           renderAll();
+          if (UI.sec === 'editor') renderEditor();
         }
         function renderAll() {
           renderHead();
           renderRail();
           renderTabs();
+          renderSecTabs();
           renderTabPane();
           renderPane();
           renderActSide();
@@ -10869,6 +11489,7 @@ Routes follow the **tasks contract**. A save returns the full row, so the client
                 renderHead();
                 renderBoard();
                 mountTree();
+                if (UI.sec === 'editor') renderEditor();
               }
             }, 3200);
         }
@@ -10937,6 +11558,964 @@ Routes follow the **tasks contract**. A save returns the full row, so the client
           }
         });
 
+        /* ================= the Editor section: VS Code in the browser, on this project ================= */
+        var ED_STATUS = {
+          run: 'working now',
+          wait: 'waiting for approval',
+          done: 'done, in review',
+        };
+        function ch(path, add, del, isNew) {
+          return { p: path, a: add, d: del, n: !!isNew };
+        }
+        /* per project: the base branch worktrees start from, your worktree, each agent's worktree, the tree and one open file */
+        var EDITOR = {
+          'ai-hub': {
+            base: 'dev',
+            mine: {
+              branch: 'patrick-ui',
+              age: '2h ago',
+              changed: [
+                ch('client/state/sessions.ts', 24, 3),
+                ch('client/pages/Session.tsx', 6, 1),
+              ],
+            },
+            agents: [
+              {
+                id: 'ex-delete',
+                ag: 'ex',
+                branch: 'phase-3-delete',
+                st: 'run',
+                changed: [
+                  ch('client/state/delete.ts', 41, 0, true),
+                  ch('client/state/delete.test.ts', 18, 0, true),
+                  ch('client/state/sessions.ts', 4, 0),
+                  ch('client/pages/Library.tsx', 5, 2),
+                ],
+              },
+              {
+                id: 'tw-delete',
+                ag: 'tw',
+                branch: 'delete-flow-tests',
+                st: 'wait',
+                changed: [ch('client/state/sessions.test.ts', 22, 0)],
+              },
+              { id: 'ex-create', ag: 'ex', branch: 'phase-3-create', st: 'done', changed: [] },
+            ],
+            tree: [
+              ['client', 0, 'dir'],
+              ['pages', 1, 'dir'],
+              ['Library.tsx', 2, 'f', 'client/pages/Library.tsx'],
+              ['Session.tsx', 2, 'f', 'client/pages/Session.tsx'],
+              ['state', 1, 'dir'],
+              ['delete.ts', 2, 'f', 'client/state/delete.ts', 'ex-delete'],
+              ['delete.test.ts', 2, 'f', 'client/state/delete.test.ts', 'ex-delete'],
+              ['sessions.ts', 2, 'f', 'client/state/sessions.ts'],
+              ['sessions.test.ts', 2, 'f', 'client/state/sessions.test.ts'],
+              ['server', 0, 'dirc'],
+              ['shared', 0, 'dirc'],
+              ['compose.yml', 0, 'f', 'compose.yml'],
+              ['package.json', 0, 'f', 'package.json'],
+            ],
+            file: 'client/state/sessions.ts',
+            code: [
+              "import { SessionEvent } from 'shared/validation/SessionEvent';",
+              '',
+              "// The client's view of every live session, built from socket events.",
+              'export function reduce(state, e) {',
+              '  switch (e.type) {',
+              "    case 'answer': {",
+              '      const turn = state.turns[e.sessionId];',
+              "      turn.blocks[e.block] = (turn.blocks[e.block] ?? '') + e.text;",
+              '      return { ...state };',
+              '    }',
+              "    case 'turnEnd': return closeTurn(state, e.sessionId);",
+              '    default: return state;',
+              '  }',
+              '}',
+            ],
+            warn: {
+              line: 6,
+              word: 'turn',
+              msg: 'oxc: this changes an object inside the state argument. Return a new object instead.',
+            },
+            term: {
+              cmd: 'bun test client/state',
+              out: [
+                'client/state/sessions.test.ts:',
+                '✓ appends answer deltas by block [4ms]',
+                '✓ closes the turn on turnEnd [1ms]',
+                '',
+                '✓  2 pass  0 fail',
+              ],
+            },
+          },
+          'billing-api': {
+            base: 'dev',
+            mine: {
+              branch: 'patrick-invoices',
+              age: '1d ago',
+              changed: [
+                ch('server/invoices/exportRows.ts', 12, 2),
+                ch('server/invoices/Invoice.ts', 3, 0),
+              ],
+            },
+            agents: [
+              {
+                id: 'ex-split',
+                ag: 'ex',
+                branch: 'invoice-split',
+                st: 'run',
+                changed: [
+                  ch('server/invoices/InvoiceService.ts', 64, 0, true),
+                  ch('server/invoices/exportRows.ts', 20, 6),
+                ],
+              },
+              {
+                id: 'mig-37',
+                ag: 'mig',
+                branch: 'invoice-lines-37',
+                st: 'run',
+                changed: [ch('server/migrations/037_invoice_lines.ts', 38, 0, true)],
+              },
+            ],
+            tree: [
+              ['server', 0, 'dir'],
+              ['invoices', 1, 'dir'],
+              ['Invoice.ts', 2, 'f', 'server/invoices/Invoice.ts'],
+              ['InvoiceService.ts', 2, 'f', 'server/invoices/InvoiceService.ts', 'ex-split'],
+              ['exportRows.ts', 2, 'f', 'server/invoices/exportRows.ts'],
+              ['exportRows.test.ts', 2, 'f', 'server/invoices/exportRows.test.ts'],
+              ['migrations', 1, 'dir'],
+              ['037_invoice_lines.ts', 2, 'f', 'server/migrations/037_invoice_lines.ts', 'mig-37'],
+              ['shared', 0, 'dirc'],
+              ['package.json', 0, 'f', 'package.json'],
+            ],
+            file: 'server/invoices/exportRows.ts',
+            code: [
+              "import { Invoice } from './Invoice';",
+              '',
+              '// The rows an export writes for one invoice, one per line item.',
+              'export function exportRows(invoice: Invoice): string[][] {',
+              '  return invoice.lines.map((line) => [',
+              '    invoice.number,',
+              '    line.description,',
+              '    String(line.quantity),',
+              '    (line.unitCents / 100).toFixed(2),',
+              '  ]);',
+              '}',
+            ],
+            warn: {
+              line: 0,
+              word: 'Invoice',
+              msg: 'oxc: Invoice is only used as a type. Import it with import type.',
+            },
+            term: {
+              cmd: 'bun test server/invoices',
+              out: [
+                'server/invoices/exportRows.test.ts:',
+                '✓ writes one row per line item [3ms]',
+                '✓ formats cents as a decimal amount [1ms]',
+                '',
+                '✓  2 pass  0 fail',
+              ],
+            },
+          },
+          'docs-site': {
+            base: 'main',
+            mine: {
+              branch: 'patrick-docs',
+              age: '3d ago',
+              changed: [ch('site/nav.ts', 3, 1)],
+            },
+            agents: [
+              {
+                id: 'doc-readme',
+                ag: 'doc',
+                branch: 'readme-refresh',
+                st: 'run',
+                changed: [ch('README.md', 48, 20), ch('site/nav.ts', 2, 0)],
+              },
+            ],
+            tree: [
+              ['site', 0, 'dir'],
+              ['nav.ts', 1, 'f', 'site/nav.ts'],
+              ['pages', 1, 'dirc'],
+              ['README.md', 0, 'f', 'README.md'],
+              ['package.json', 0, 'f', 'package.json'],
+            ],
+            file: 'site/nav.ts',
+            code: [
+              '// The sections of the docs sidebar, in the order they appear.',
+              'export const sections = [',
+              "  { title: 'Get started', path: '/start' },",
+              "  { title: 'Guides', path: '/guides' },",
+              "  { title: 'Reference', path: '/reference' },",
+              '];',
+              '',
+              'export function activeSection(path: string) {',
+              '  return sections.find((s) => path.startsWith(s.path));',
+              '}',
+            ],
+            warn: {
+              line: 7,
+              word: 'activeSection',
+              msg: 'oxc: an exported function needs a return type.',
+            },
+            term: {
+              cmd: 'bun run build',
+              out: ['bundling site/', '✓ 42 pages built in 1.2s', '✓ 0 broken links'],
+            },
+          },
+          infra: {
+            base: 'main',
+            mine: { branch: 'patrick-infra', age: '5d ago', changed: [] },
+            agents: [],
+            tree: [
+              ['scripts', 0, 'dir'],
+              ['deploy.ts', 1, 'f', 'scripts/deploy.ts'],
+              ['deploy.test.ts', 1, 'f', 'scripts/deploy.test.ts'],
+              ['terraform', 0, 'dirc'],
+              ['README.md', 0, 'f', 'README.md'],
+            ],
+            file: 'scripts/deploy.ts',
+            code: [
+              "const services = ['api', 'web', 'worker'];",
+              '',
+              '// Roll one service forward, then wait until its health check answers.',
+              'export async function deploy(service: string, tag: string) {',
+              '  await run(`kubectl set image deploy/${service} app=${tag}`);',
+              '  const ok = await waitForHealth(service, { timeoutMs: 120_000 });',
+              '  if (!ok) throw new Error(`${service} did not become healthy`);',
+              '}',
+            ],
+            warn: {
+              line: 0,
+              word: 'services',
+              msg: 'oxc: services is declared and never used.',
+            },
+            term: {
+              cmd: 'bun test scripts',
+              out: [
+                'scripts/deploy.test.ts:',
+                '✓ waits for health before returning [2ms]',
+                '✓ throws when the service never answers [1ms]',
+                '',
+                '✓  2 pass  0 fail',
+              ],
+            },
+          },
+          'mobile-app': {
+            base: 'main',
+            mine: {
+              branch: 'patrick-login',
+              age: '1d ago',
+              changed: [ch('src/login/useKeyboardHeight.ts', 14, 4)],
+            },
+            agents: [],
+            tree: [
+              ['src', 0, 'dir'],
+              ['login', 1, 'dir'],
+              ['LoginScreen.tsx', 2, 'f', 'src/login/LoginScreen.tsx'],
+              ['useKeyboardHeight.ts', 2, 'f', 'src/login/useKeyboardHeight.ts'],
+              ['app.json', 0, 'f', 'app.json'],
+              ['package.json', 0, 'f', 'package.json'],
+            ],
+            file: 'src/login/useKeyboardHeight.ts',
+            code: [
+              "import { useEffect, useState } from 'react';",
+              "import { Keyboard } from 'react-native';",
+              '',
+              '// The height the keyboard covers, so the login form can lift above it.',
+              'export function useKeyboardHeight(): number {',
+              '  const [height, setHeight] = useState(0);',
+              '  useEffect(() => {',
+              "    const show = Keyboard.addListener('keyboardDidShow', (e) => setHeight(e.endCoordinates.height));",
+              "    const hide = Keyboard.addListener('keyboardDidHide', () => setHeight(0));",
+              '    return () => { show.remove(); hide.remove(); };',
+              '  }, []);',
+              '  return height;',
+              '}',
+            ],
+            warn: null,
+            term: {
+              cmd: 'bun test src/login',
+              out: [
+                'src/login/useKeyboardHeight.test.ts:',
+                '✓ lifts by the keyboard height [2ms]',
+                '✓ drops back to zero when it hides [1ms]',
+                '',
+                '✓  2 pass  0 fail',
+              ],
+            },
+          },
+        };
+        /* a project made on this page has no history yet: one clean worktree and an empty tree */
+        function edOf(p) {
+          return (
+            EDITOR[p.id] ||
+            (EDITOR[p.id] = {
+              base: 'main',
+              mine: {
+                branch: 'patrick-' + p.id.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+                age: 'just now',
+                changed: [],
+              },
+              agents: [],
+              tree: [['README.md', 0, 'f', 'README.md']],
+              file: 'README.md',
+              code: ['# ' + p.id, ''],
+              warn: null,
+              term: { cmd: '', out: [] },
+            })
+          );
+        }
+        var EDS = {};
+        function edSt() {
+          return EDS[CUR] || (EDS[CUR] = { wt: 'mine', menu: false, exp: null, prompt: null });
+        }
+        function edWts(d) {
+          return [
+            {
+              id: 'mine',
+              ref: d.mine,
+              name: 'yours · ' + d.mine.branch,
+              sub: 'your worktree · branched from ' + d.base + ' ' + d.mine.age,
+              branch: d.mine.branch,
+              changed: d.mine.changed,
+              who: 'you',
+              st: '',
+              live: false,
+            },
+          ].concat(
+            d.agents.map(function (a) {
+              return {
+                id: a.id,
+                ref: a,
+                name: BASE[a.ag].slug + ' · ' + a.branch,
+                sub: 'agent · ' + ED_STATUS[a.st],
+                branch: a.branch,
+                changed: a.changed,
+                who: BASE[a.ag].slug,
+                st: a.st,
+                run: a.st === 'run',
+                live: a.st !== 'done',
+              };
+            }),
+          );
+        }
+        function edCur() {
+          var wts = edWts(edOf(proj())),
+            id = edSt().wt;
+          return (
+            wts.filter(function (w) {
+              return w.id === id;
+            })[0] || wts[0]
+          );
+        }
+        function edInWt(w) {
+          return w.id === 'mine'
+            ? 'in your worktree (' + w.branch + ')'
+            : 'in ' + w.who + '’s worktree';
+        }
+        /* a line of code to markup: comments, strings and keywords */
+        function edHl(l) {
+          var re =
+              /(\/\/.*$)|('(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`)|\b(import|export|from|function|const|let|return|switch|case|default|async|await|if|new|throw|type)\b/g,
+            out = '',
+            last = 0,
+            m;
+          while ((m = re.exec(l))) {
+            out += esc(l.slice(last, m.index));
+            out += '<span class="' + (m[1] ? 'c' : m[2] ? 's' : 'k') + '">' + esc(m[0]) + '</span>';
+            last = m.index + m[0].length;
+          }
+          return out + esc(l.slice(last));
+        }
+        function edBase(path) {
+          return path.split('/').pop();
+        }
+        function edFilesHTML(w) {
+          return (
+            '<div class="ed-files" role="list" aria-label="Files changed">' +
+            w.changed
+              .map(function (c) {
+                return (
+                  '<div class="ed-file" role="listitem"><span class="sg' +
+                  (c.n ? ' u' : '') +
+                  '">' +
+                  (c.n ? 'U' : 'M') +
+                  '</span><span class="pth">' +
+                  esc(c.p) +
+                  '</span><span class="ds"><i>+' +
+                  c.a +
+                  '</i>' +
+                  (c.d ? ' <u>−' + c.d + '</u>' : '') +
+                  '</span></div>'
+                );
+              })
+              .join('') +
+            '</div>'
+          );
+        }
+        function edHTML(p) {
+          var d = edOf(p),
+            st = edSt(),
+            wts = edWts(d),
+            w = edCur(),
+            n = w.changed.length,
+            phone = matchMedia('(max-width: 760px)').matches,
+            expOpen = phone ? st.exp === '1' : st.exp !== '0',
+            paths = w.changed.map(function (c) {
+              return c.p;
+            }),
+            working = d.agents.filter(function (a) {
+              return a.st !== 'done';
+            }).length,
+            line =
+              w.id !== 'mine' && !w.live
+                ? w.who + ' finished here. Nothing is running in this worktree.'
+                : working === 0
+                  ? 'No agent is working in a worktree right now'
+                  : working === 1
+                    ? '1 agent working in its own worktree'
+                    : working + ' agents working in their own worktrees',
+            others = w.changed
+              .filter(function (c) {
+                return c.p !== d.file;
+              })
+              .slice(0, 1),
+            warn = d.warn,
+            html;
+          html =
+            '<div class="ed-bar"><div class="ed-pickw"><button class="ed-pick" type="button" data-act="wtopen" id="wtpick" aria-haspopup="listbox" aria-expanded="' +
+            st.menu +
+            '" aria-label="Worktree: ' +
+            esc(w.name) +
+            '"' +
+            (st.menu
+              ? ''
+              : ' data-tip="Every agent works in its own worktree, and so do you. Switch here to see or edit an agent’s, or start a new one."') +
+            '><span class="wtl">Worktree</span><b>' +
+            esc(w.name) +
+            '</b><span class="dim" aria-hidden="true">▾</span></button>' +
+            (st.menu
+              ? '<div class="ed-menu" role="listbox" aria-label="Worktrees">' +
+                wts
+                  .map(function (x) {
+                    var on = x.id === w.id;
+                    return (
+                      '<div class="ed-opt' +
+                      (on ? ' on' : '') +
+                      '" role="option" tabindex="-1" aria-selected="' +
+                      on +
+                      '" data-act="wtsel" data-id="' +
+                      x.id +
+                      '"><span class="ck" aria-hidden="true">' +
+                      (on ? '✓' : '') +
+                      '</span><span class="nm">' +
+                      esc(x.name) +
+                      '</span><span class="st">' +
+                      (x.st === 'run'
+                        ? '<span class="ed-dot" aria-hidden="true"></span>'
+                        : x.st === 'wait'
+                          ? '<span class="ed-dot w" aria-hidden="true"></span>'
+                          : '') +
+                      esc(x.sub) +
+                      '</span></div>'
+                    );
+                  })
+                  .join('') +
+                '<div class="ed-opt create" role="option" tabindex="-1" aria-selected="false" data-act="wtnew"><span class="ck" aria-hidden="true">+</span><span class="nm">New worktree from ' +
+                esc(d.base) +
+                '</span><span class="st">your own, separate</span></div></div>'
+              : '') +
+            '</div><span class="ed-br" data-tip="The branch this worktree is on">⎇ ' +
+            esc(w.branch) +
+            '</span><span class="ed-line" data-tip="Agents each have their own worktree, so nothing they do touches yours.">' +
+            esc(line) +
+            '</span><span class="ed-unc" data-tip="' +
+            (w.id === 'mine'
+              ? 'Your edits stay on disk until you commit or discard them. Nothing is committed or thrown away on its own.'
+              : 'Everything changed in this worktree and not yet committed, whoever made it.') +
+            '">' +
+            (n ? plural(n, 'file') + ' changed · not committed' : 'No uncommitted changes') +
+            '</span><button class="btn" type="button" data-act="edcommit"' +
+            (n
+              ? ' data-tip="Commits these files through the hub. The editor itself cannot write to git."'
+              : ' disabled') +
+            '>Commit…</button><button class="btn ghost" type="button" data-act="edclose" data-tip="' +
+            (n
+              ? 'Asks what to do with the uncommitted files before it closes'
+              : 'Close the editor and go back to the project overview') +
+            '">Close editor</button></div>' +
+            (w.run
+              ? '<div class="ed-warn" role="note" data-tip="You opened an agent’s worktree, usually to review or fix its work. Edits here land on its branch while it is still running."><span class="ed-dot w" aria-hidden="true"></span><span>In ' +
+                esc(w.who) +
+                '’s worktree while it is still running · your edits land on its branch</span></div>'
+              : '') +
+            '<div class="vsc"' +
+            (st.exp === null ? '' : ' data-exp="' + st.exp + '"') +
+            '><div class="vact">' +
+            [
+              ['Explorer', 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4z'],
+              ['Search', 'M11 4a6 6 0 1 0 0 12 6 6 0 0 0 0-12zM20 20l-4.5-4.5'],
+              [
+                'Source Control',
+                'M6 3v12M18 9a3 3 0 1 0 0-.01M6 21a3 3 0 1 0 0-.01M18 12c0 4-6 4-12 6',
+              ],
+              ['Outline', 'M4 6h16M4 12h16M4 18h10'],
+            ]
+              .map(function (v, i) {
+                var svg =
+                    '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="' +
+                    v[1] +
+                    '"/></svg>',
+                  badge =
+                    i === 2 && n ? '<b aria-label="' + plural(n, 'change') + '">' + n + '</b>' : '';
+                return i === 0
+                  ? '<button class="vab on" type="button" data-act="edexp" aria-label="Explorer" aria-expanded="' +
+                      expOpen +
+                      '" data-tip="Show or hide the explorer">' +
+                      svg +
+                      '</button>'
+                  : '<span class="vab" role="img" aria-label="' +
+                      v[0] +
+                      '" data-tip="' +
+                      v[0] +
+                      '">' +
+                      svg +
+                      badge +
+                      '</span>';
+              })
+              .join('') +
+            '</div><div class="vexp"><div class="vh">Explorer · ' +
+            esc(p.id) +
+            '</div>' +
+            d.tree
+              .filter(function (t) {
+                return !t[4] || t[4] === w.id;
+              })
+              .map(function (t) {
+                var c = t[3]
+                  ? w.changed.filter(function (x) {
+                      return x.p === t[3];
+                    })[0]
+                  : null;
+                return (
+                  '<div class="vt' +
+                  (t[3] === d.file ? ' on' : '') +
+                  '" style="padding-left:' +
+                  (10 + t[1] * 14) +
+                  'px"><span class="vi" aria-hidden="true">' +
+                  (t[2] === 'dir' ? '▾' : t[2] === 'dirc' ? '▸' : '') +
+                  '</span><span class="vn' +
+                  (c ? (c.n ? ' new' : ' mod') : '') +
+                  '">' +
+                  esc(t[0]) +
+                  '</span>' +
+                  (c
+                    ? '<span class="vm' + (c.n ? ' u' : '') + '">' + (c.n ? 'U' : 'M') + '</span>'
+                    : '') +
+                  '</div>'
+                );
+              })
+              .join('') +
+            '</div><div class="vmain"><div class="vtabs"><span class="on">' +
+            esc(edBase(d.file)) +
+            (paths.indexOf(d.file) >= 0 ? '<i>●</i>' : '') +
+            '</span>' +
+            others
+              .map(function (c) {
+                return '<span>' + esc(edBase(c.p)) + '<i>●</i></span>';
+              })
+              .join('') +
+            '</div><div class="vcode">' +
+            d.code
+              .map(function (l, i) {
+                var h = edHl(l);
+                if (warn && warn.line === i)
+                  h = h.replace(
+                    esc(warn.word),
+                    '<span class="squig" data-tip="' +
+                      esc(warn.msg) +
+                      '">' +
+                      esc(warn.word) +
+                      '</span>',
+                  );
+                return (
+                  '<div class="vl"><span class="vln">' +
+                  (i + 1) +
+                  '</span><span class="vtx">' +
+                  h +
+                  '</span></div>'
+                );
+              })
+              .join('') +
+            '</div><div class="vterm"><div class="vtt"><span class="on">Terminal</span><span>Problems · ' +
+            (warn ? 1 : 0) +
+            '</span><span>Output</span>' +
+            '<span class="sbx" data-tip="The terminal runs inside the project sandbox, like the agents do: it sees this project, nothing else on the machine.">sandboxed · ' +
+            esc(p.id) +
+            ' only</span></div><pre><span class="pr">' +
+            esc(p.id) +
+            ' (sandbox) $</span> ' +
+            (d.term.cmd ? esc(d.term.cmd) + '\n' : '') +
+            d.term.out
+              .map(function (o) {
+                return o.charAt(0) === '✓' ? '<span class="tg">✓</span>' + esc(o.slice(1)) : esc(o);
+              })
+              .join('\n') +
+            (d.term.cmd ? '\n<span class="pr">' + esc(p.id) + ' (sandbox) $</span> ' : '') +
+            '<span class="cur"></span></pre></div></div><div class="vstat"><span>⎇ ' +
+            esc(w.branch) +
+            (n ? '*' : '') +
+            '</span><span>' +
+            plural(n, 'change') +
+            '</span>' +
+            '<span class="sp"></span><span class="opt">Prettier ✓</span>' +
+            (warn ? '<span class="w">oxc · 1 warning</span>' : '<span>oxc ✓</span>') +
+            '<span class="opt">TypeScript 5.6</span><span>Ln ' +
+            ((warn ? warn.line : 0) + 1) +
+            ', Col 13</span></div></div>';
+          return html;
+        }
+        function renderEditor() {
+          var host = $('#edhost'),
+            p = proj();
+          if (!host || !p) return;
+          if (p.clone === 'cloning' || p.clone === 'failed') {
+            host.innerHTML =
+              p.clone === 'cloning'
+                ? '<div class="empty"><h2><span class="spinr" aria-hidden="true"></span> Cloning ' +
+                  esc(p.repo) +
+                  '</h2><p>The editor opens here when the clone finishes.</p></div>'
+                : '<div class="empty"><h2>The clone failed</h2><p>There is no workspace to open in the editor. ' +
+                  CLONE_WHY +
+                  '</p></div>';
+            return;
+          }
+          host.innerHTML = edHTML(p);
+          /* a terminal shows its newest line */
+          var pre = host.querySelector('.vterm pre');
+          if (pre) pre.scrollTop = pre.scrollHeight;
+        }
+
+        /* ---------- the project's sections ---------- */
+        var SEC_MOCK = {
+          credentials:
+            'Opens the project’s Credentials section: what it runs on and what its sessions are given.',
+          toolchains: 'Opens the project’s Toolchains section: the languages its agents can use.',
+          git: 'Opens the project’s Git section: which git actions wait for you, and the worktrees the hub kept.',
+        };
+        function secOn(k) {
+          if (UI.sec === 'editor') return k === 'editor';
+          return k === 'library' ? UI.tab === 'lib' : k === 'overview' ? UI.tab !== 'lib' : false;
+        }
+        function renderSecTabs() {
+          var box = $('#stabs');
+          if (!box) return;
+          var held = document.activeElement,
+            key = held && held.closest && held.closest('#stabs') ? held.dataset.k : null,
+            changed = edOf(proj()).mine.changed.length,
+            lib = libOf(CUR, 'rules').length + libOf(CUR, 'runbooks').length;
+          box.innerHTML = [
+            ['overview', 'Overview'],
+            ['library', 'Library', lib],
+            ['credentials', 'Credentials'],
+            ['toolchains', 'Toolchains'],
+            ['git', 'Git'],
+            ['editor', 'Editor', changed],
+          ]
+            .map(function (t) {
+              var on = secOn(t[0]);
+              return (
+                '<button type="button" role="tab" aria-selected="' +
+                on +
+                '" data-k="' +
+                t[0] +
+                '"' +
+                (SEC_MOCK[t[0]]
+                  ? ' data-mock="' + esc(SEC_MOCK[t[0]]) + '"'
+                  : ' data-act="sec" data-v="' + t[0] + '"') +
+                ' class="' +
+                (on ? 'on' : '') +
+                '">' +
+                t[1] +
+                (t[2]
+                  ? '<em' +
+                    (t[0] === 'editor'
+                      ? ' class="w" data-tip="' +
+                        plural(t[2], 'file') +
+                        ' changed in your worktree and not committed"'
+                      : '') +
+                    '>' +
+                    t[2] +
+                    '</em>'
+                  : '') +
+                '</button>'
+              );
+            })
+            .join('');
+          var onb = box.querySelector('.on');
+          if (onb) {
+            if (onb.offsetLeft + onb.offsetWidth > box.clientWidth + box.scrollLeft)
+              box.scrollLeft = onb.offsetLeft + onb.offsetWidth - box.clientWidth + 8;
+            else if (onb.offsetLeft < box.scrollLeft)
+              box.scrollLeft = Math.max(0, onb.offsetLeft - 8);
+          }
+          if (key) {
+            var again = box.querySelector('[data-k="' + key + '"]');
+            if (again) again.focus();
+          }
+        }
+        function setSec(s) {
+          var was = UI.sec;
+          UI.sec = s;
+          $('.app').dataset.sec = s;
+          $('#edhost').hidden = s !== 'editor';
+          if (s === 'editor') renderEditor();
+          renderHead();
+          renderSecTabs();
+          if (was === 'editor' && s !== 'editor')
+            requestAnimationFrame(function () {
+              if (CV) CV.fit(0);
+              HubBoard.render();
+            });
+        }
+        function pickSec(v) {
+          if (v === 'editor') return setSec('editor');
+          setSec('overview');
+          if (v === 'library') return setPv('lib');
+          UI.tab = 'board';
+          setPv('org');
+          renderTabs();
+          renderSecTabs();
+          renderTabPane();
+        }
+
+        /* ---------- the editor's controls: worktree picker, close prompt ---------- */
+        function edFocus(sel) {
+          var el = $('#edhost ' + sel);
+          if (el) el.focus();
+        }
+        function edAct(act, a) {
+          var st = edSt(),
+            w = edCur();
+          if (act === 'wtopen') {
+            st.menu = !st.menu;
+            renderEditor();
+            edFocus(st.menu ? '.ed-opt.on' : '#wtpick');
+          } else if (act === 'wtsel') {
+            st.wt = a.dataset.id;
+            st.menu = false;
+            renderEditor();
+            renderSecTabs();
+            edFocus('#wtpick');
+          } else if (act === 'wtnew') {
+            st.menu = false;
+            renderEditor();
+            edFocus('#wtpick');
+            toast(
+              'Mockup: creates a worktree of your own from ' +
+                edOf(proj()).base +
+                ' and opens it here.',
+            );
+          } else if (act === 'edexp') {
+            var phone = matchMedia('(max-width: 760px)').matches;
+            st.exp = (phone ? st.exp === '1' : st.exp !== '0') ? '0' : '1';
+            renderEditor();
+            edFocus('.vab.on');
+          } else if (act === 'edcommit') {
+            toast(
+              'Mockup: asks for a commit message, commits ' +
+                plural(w.changed.length, 'file') +
+                ' on ' +
+                w.branch +
+                ', then keeps the editor open.',
+            );
+          } else if (act === 'edclose') {
+            if (w.changed.length) edPrompt('leave');
+            else edLeave();
+          }
+        }
+        function edLeave() {
+          var st = edSt();
+          st.wt = 'mine';
+          st.menu = false;
+          setSec('overview');
+          var t = $('#stabs [data-k="overview"]');
+          if (t) t.focus();
+        }
+        function edPromptHTML(kind) {
+          var w = edCur(),
+            n = w.changed.length,
+            files = edFilesHTML(w);
+          if (kind === 'discard')
+            return (
+              '<div class="dlgroot" id="edlg"><div class="dlg ed-dlg" role="alertdialog" aria-modal="true" aria-labelledby="ed-t">' +
+              '<div class="dlg-h"><div class="tt"><h2 id="ed-t">Discard ' +
+              plural(n, 'file') +
+              '?</h2><p>This throws away these changes ' +
+              edInWt(w) +
+              '. It cannot be undone.</p></div>' +
+              '<button class="dx" type="button" data-d="stay" aria-label="Stay in the editor"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>' +
+              '<div class="dlg-b">' +
+              files +
+              (w.run
+                ? '<p class="ed-note w">' +
+                  esc(w.who) +
+                  ' is still running in this worktree, so some of these changes may be its work in progress.</p>'
+                : '') +
+              '</div><div class="dlg-f ed-f"><span class="sp"></span><button class="btn ghost b-go" type="button" data-d="back">Back</button>' +
+              '<button class="btn stop b-del" type="button" data-d="discard-go">Discard ' +
+              plural(n, 'file') +
+              '</button></div></div></div>'
+            );
+          return (
+            '<div class="dlgroot" id="edlg"><div class="dlg ed-dlg" role="alertdialog" aria-modal="true" aria-labelledby="ed-t">' +
+            '<div class="dlg-h"><div class="tt"><h2 id="ed-t">' +
+            plural(n, 'file') +
+            ' changed, not committed</h2><p>' +
+            (w.id === 'mine'
+              ? 'Your edits are saved on disk in ' + esc(w.branch) + '.'
+              : 'These changes are saved on disk in ' +
+                esc(w.who) +
+                '’s worktree (' +
+                esc(w.branch) +
+                ').') +
+            ' Choose what happens to them; closing never commits or discards on its own.</p></div>' +
+            '<button class="dx" type="button" data-d="stay" aria-label="Stay in the editor"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>' +
+            '<div class="dlg-b">' +
+            files +
+            '</div><div class="dlg-f ed-f"><button class="btn stop b-del" type="button" data-d="discard" data-tip="Throws the changes away. Asks once more before it does.">Discard…</button><span class="sp"></span>' +
+            '<button class="btn ghost b-keep" type="button" data-d="keep" data-tip="Leave them uncommitted. The Editor tab and the project keep showing them as uncommitted until you deal with them.">Keep for later</button>' +
+            '<button class="btn b-go" type="button" data-d="commit">Commit…</button></div></div></div>'
+          );
+        }
+        function edPrompt(kind) {
+          var st = edSt(),
+            from = st.from || document.activeElement,
+            old = document.getElementById('edlg');
+          if (old) old.remove();
+          st.prompt = kind;
+          st.from = from;
+          document.body.insertAdjacentHTML('beforeend', edPromptHTML(kind));
+          var el = document.getElementById('edlg');
+          el.addEventListener('click', edDlgClick);
+          $app.inert = true;
+          document.documentElement.style.overflow = 'hidden';
+          el.querySelector('.b-go').focus();
+        }
+        function edPromptHide() {
+          var st = edSt(),
+            el = document.getElementById('edlg'),
+            back = st.from;
+          if (el) el.remove();
+          st.prompt = null;
+          st.from = null;
+          $app.inert = false;
+          document.documentElement.style.overflow = '';
+          return back;
+        }
+        function edStay() {
+          var back = edPromptHide();
+          if (back && back.focus && document.contains(back)) back.focus();
+        }
+        function edDlgClick(e) {
+          var t = e.target,
+            b = t.closest('[data-d]'),
+            w = edCur(),
+            n = w.changed.length,
+            name = w.id === 'mine' ? w.branch : w.who + '’s worktree';
+          if (t.id === 'edlg') return edStay();
+          if (!b) return;
+          var k = b.dataset.d;
+          if (k === 'stay') edStay();
+          else if (k === 'back') edPrompt('leave');
+          else if (k === 'discard') edPrompt('discard');
+          else if (k === 'commit')
+            toast(
+              'Mockup: asks for a commit message, commits ' +
+                plural(n, 'file') +
+                ' on ' +
+                w.branch +
+                ', then closes the editor.',
+            );
+          else if (k === 'keep') {
+            edPromptHide();
+            edLeave();
+            toast(
+              plural(n, 'file') +
+                ' stay uncommitted in ' +
+                name +
+                '. The Editor tab keeps showing them until you commit or discard them.',
+            );
+          } else if (k === 'discard-go') {
+            w.ref.changed = [];
+            edPromptHide();
+            edLeave();
+            toast('Discarded ' + plural(n, 'file') + ' in ' + name + '.');
+          }
+        }
+        document.addEventListener('keydown', function (e) {
+          var st = EDS[CUR];
+          if (!st) return;
+          if (st.prompt && e.key === 'Escape') {
+            e.preventDefault();
+            if (st.prompt === 'discard') edPrompt('leave');
+            else edStay();
+          }
+        });
+        $app.addEventListener('keydown', function (e) {
+          var st = EDS[CUR],
+            t = e.target;
+          if (!st || !st.menu || !t.closest) return;
+          if (e.key === 'Escape' || e.key === 'Tab') {
+            e.preventDefault();
+            st.menu = false;
+            renderEditor();
+            edFocus('#wtpick');
+            return;
+          }
+          var opt = t.closest('.ed-opt');
+          if (!opt) return;
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            opt.click();
+          } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            var all = Array.prototype.slice.call($app.querySelectorAll('.ed-opt')),
+              i = all.indexOf(opt) + (e.key === 'ArrowDown' ? 1 : -1);
+            all[(i + all.length) % all.length].focus();
+          }
+        });
+        document.addEventListener('click', function (e) {
+          var st = EDS[CUR];
+          if (st && st.menu && !e.target.closest('.ed-pickw')) {
+            st.menu = false;
+            renderEditor();
+          }
+        });
+        /* a link such as #editor+agent+menu opens the Editor in that state: +agent the running agent's worktree, +wait the waiting agent's, +menu the worktree menu, +close the close prompt, +discard its second ask, +explorer the explorer on a phone */
+        function applyHash() {
+          var parts = location.hash.replace('#', '').split(/[+-]/);
+          if (parts[0] !== 'editor') return;
+          var st = edSt(),
+            agents = edOf(proj()).agents;
+          function by(state) {
+            return agents.filter(function (a) {
+              return a.st === state;
+            })[0];
+          }
+          if (parts.indexOf('agent') >= 0 && by('run')) st.wt = by('run').id;
+          if (parts.indexOf('wait') >= 0 && by('wait')) st.wt = by('wait').id;
+          if (parts.indexOf('menu') >= 0) st.menu = true;
+          if (parts.indexOf('explorer') >= 0) st.exp = '1';
+          setSec('editor');
+          if (parts.indexOf('close') >= 0) edPrompt('leave');
+          if (parts.indexOf('discard') >= 0) edPrompt('discard');
+        }
+
         /* ---------- events ---------- */
         function onClick(e) {
           var t = e.target,
@@ -10960,9 +12539,12 @@ Routes follow the **tasks contract**. A save returns the full row, so the client
             if (act === 'tab') {
               UI.tab = a.dataset.v;
               renderTabs();
+              renderSecTabs();
               renderTabPane();
               return;
             }
+            if (act === 'sec') return pickSec(a.dataset.v);
+            if (act.slice(0, 2) === 'ed' || act.slice(0, 2) === 'wt') return edAct(act, a);
             if (act === 'kind') {
               UI.lib.kind = a.dataset.v;
               UI.lib.sub = 'all';
@@ -11152,6 +12734,7 @@ Routes follow the **tasks contract**. A save returns the full row, so the client
           if (v === 'board' || v === 'lib') {
             UI.tab = v;
             renderTabs();
+            renderSecTabs();
             renderTabPane();
           }
           requestAnimationFrame(function () {
@@ -11172,6 +12755,8 @@ Routes follow the **tasks contract**. A save returns the full row, so the client
           },
         });
         renderAll();
+        applyHash();
+        window.addEventListener('hashchange', applyHash);
       })();
     </script>
   </body>
