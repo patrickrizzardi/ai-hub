@@ -24,7 +24,12 @@ import {
   SpikesAnswerSchema,
   SupportAnswerSchema,
 } from '../../../shared/planning/rapid';
-import type { CardPlan, OverlapAnswer, SpikePlan } from '../../../shared/planning/rapid';
+import type {
+  CardPlan,
+  CommandAnswer,
+  OverlapAnswer,
+  SpikePlan,
+} from '../../../shared/planning/rapid';
 import type { Answered } from '../../../shared/planning/sequences';
 import type { PlanParagraphs } from '../../../shared/validation/Board';
 import BoardPlan from '../../database/models/BoardPlan';
@@ -307,7 +312,13 @@ const supportOf = (answered: Answered): string => {
 
 const commandSignalOf = (answered: Answered): string => {
   const command = v.parse(CommandAnswerSchema, answered['O12']);
-  return `**Reviewers**: ${command.reviewers.join(', ')}`;
+  return `**Verifiers**:\n${bulleted(
+    command.verify.map(
+      (entry) =>
+        `${entry.card}: ${entry.lenses.length === 0 ? 'its leader verifies it' : entry.lenses.join(', ')}`,
+    ),
+    'none',
+  )}`;
 };
 
 interface CardInput {
@@ -318,6 +329,10 @@ interface CardInput {
   exitTest: string;
   steps: ReadonlyArray<string>;
   dependsOn: ReadonlyArray<number>;
+  // the files and systems a card touches (O9), which accept_task checks for changes since filing
+  links: ReadonlyArray<string>;
+  // the verifier lenses a card needs (O12)
+  verifyLenses: ReadonlyArray<string>;
 }
 
 // Creates one card of the plan, with its dependencies and steps, stamped with `baseCommit`: the
@@ -349,8 +364,9 @@ const createCard = async (
       planId: plan.id,
       assignedAgentId: own ? null : input.owner,
       exitTest: input.exitTest,
+      links: [...input.links],
     },
-    { baseCommit },
+    { baseCommit, verifyLenses: input.verifyLenses },
   );
   if (input.dependsOn.length > 0) await linkPlannedTask(write, task, input.dependsOn);
   ctx.todos.push(...(await applyTodoChanges(write, task.id, { add: [...input.steps] })));
@@ -371,12 +387,18 @@ const spikeInput = (plan: BoardPlan, spike: SpikePlan): CardInput => ({
   exitTest: spike.exitQuestions.join('\n'),
   steps: spike.exitQuestions.map((question) => `Answer: ${question}`),
   dependsOn: [],
+  links: [],
+  verifyLenses: [],
 });
 
 const cardInput = (
   plan: BoardPlan,
   card: CardPlan,
-  { criteria, created }: { criteria: ReadonlyArray<string>; created: Created },
+  {
+    criteria,
+    created,
+    lenses,
+  }: { criteria: ReadonlyArray<string>; created: Created; lenses: ReadonlyArray<string> },
 ): CardInput => {
   const deps = card.dependsOn ?? [];
   const waits = card.waitsOn ?? [];
@@ -409,12 +431,18 @@ const cardInput = (
     owner: card.owner,
     exitTest: criteria.join('\n'),
     steps: CARD_STEPS,
+    links: card.touches.map((touch) => touch.path ?? touch.system ?? ''),
+    verifyLenses: lenses,
     dependsOn: [
       ...waits.map((key) => createdId(created.spikes, key, card.key)),
       ...deps.map((dep) => createdId(created.cards, dep.card, card.key)),
     ],
   };
 };
+
+// The verifier lenses O12 gave the card.
+const lensesOf = (verify: CommandAnswer['verify'], key: string): ReadonlyArray<string> =>
+  verify.find((entry) => entry.card === key)?.lenses ?? [];
 
 // The card made for a spike or card key; a key with none is a commit the checks should have
 // refused (shared/planning/rapid.ts commitProblem), and stops it rather than dropping the link.
@@ -474,6 +502,7 @@ export const finishRapid = async (ctx: FinishContext): Promise<void> => {
     : [];
   const { cards } = v.parse(CardsAnswerSchema, answered['O9']);
   const { checks } = v.parse(AcceptanceAnswerSchema, answered['O10']);
+  const { verify } = v.parse(CommandAnswerSchema, answered['O12']);
   const created: Created = { spikes: new Map(), cards: new Map(), unassigned: [] };
   // read once for the whole commit; null (a project with no readable repository) stamps nothing
   const baseCommit = await projectTip(caller.userId, plan.projectId);
@@ -487,7 +516,11 @@ export const finishRapid = async (ctx: FinishContext): Promise<void> => {
     const task = await createCard(
       ctx,
       plan,
-      cardInput(plan, card, { criteria, created }),
+      cardInput(plan, card, {
+        criteria,
+        created,
+        lenses: lensesOf(verify, card.key),
+      }),
       baseCommit,
     );
     created.cards.set(card.key, task.id);

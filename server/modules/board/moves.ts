@@ -12,6 +12,7 @@ import TaskTodo from '../../database/models/TaskTodo';
 import { hubSettings } from '../settings/hubSettings';
 import { BoardError } from './errors';
 import { assertMoveAllowed } from './permission';
+import { spikeOf } from './spike';
 import type { MoveActor, MoveVia } from './permission';
 import {
   applySideEffects,
@@ -24,6 +25,7 @@ import {
   unmetDependencies,
 } from './write';
 import type { Answer, Write } from './write';
+import { startRound, verifiersForFinish } from './verify';
 import { viewOfTask } from './views';
 import { assertSees } from './visibility';
 
@@ -56,8 +58,14 @@ import { assertSees } from './visibility';
  *
  * An agent finishing a card that has an exit test (inProgress to needsReview or done) passes claims,
  * one { criterion, evidence } per done criterion, or is refused with 409 (checkedClaims); they are
- * kept on the card (tasks.claims, migration 81) for the board and a later verifier. A lead moving a
+ * kept on the card (tasks.claims, migration 81) for the board and its verifiers. A lead moving a
  * needsReview card on, and the owner, pass none.
+ *
+ * Such a finish of a card with verifiers (verify.ts verifiersForFinish: lenses on the card and
+ * allowed agents carrying them) lands in needsReview whatever status it asked for, its history line
+ * gaining the verifiers' names, and starts a round of verifier sessions (verify.ts startRound),
+ * launched after the commit. The accept of a spike sets its time box deadline (tasks.timeBoxAt),
+ * which board/triggers.ts turns into a wake of the accepting session.
  */
 
 export interface MoveRequest {
@@ -197,6 +205,45 @@ const checkedClaims = async (
   return claims;
 };
 
+/*
+ * Where a finish lands and its history line once the card's verifiers are counted in (verify.ts),
+ * and the verifier round to start once the move is written; the move as asked, starting nothing,
+ * when the card has none or the move is no agent's finish with claims.
+ */
+const withVerifiers = async (
+  write: Write,
+  task: Task,
+  actor: MoveActor,
+  asked: { to: TaskStatus; note: string | null; claims: Array<Claim> | undefined },
+): Promise<{ to: TaskStatus; note: string | null; startRound: () => Promise<void> }> => {
+  const { claims } = asked;
+  const verifying = actor.kind === 'agent' ? await verifiersForFinish(write, task, claims) : null;
+  if (verifying === null || claims === undefined || actor.kind !== 'agent') {
+    return { to: asked.to, note: asked.note, startRound: async () => Promise.resolve() };
+  }
+  return {
+    to: 'needsReview',
+    note: asked.note === null ? verifying.note : `${asked.note}\n${verifying.note}`,
+    startRound: async () =>
+      startRound(write, task, {
+        verifiers: verifying.verifiers,
+        claims,
+        workerSessionId: actor.sessionId,
+      }),
+  };
+};
+
+// Accepting a spike starts its time box: tasks.timeBoxAt, which board/triggers.ts turns into a
+// wake of the accepting session when it comes.
+const startTimeBox = async (write: Write, task: Task, via: MoveVia): Promise<void> => {
+  const minutes = via === 'accept' ? spikeOf(task.notes)?.timeBoxMinutes : null;
+  if (minutes === undefined || minutes === null) return;
+  await task.update(
+    { timeBoxAt: new Date(Date.now() + minutes * 60_000) },
+    { transaction: write.transaction },
+  );
+};
+
 const performMove = async (
   userId: number,
   actor: MoveActor,
@@ -231,7 +278,11 @@ const performMove = async (
         to: request.to,
         claims: request.claims,
       });
-      const note = noStepsNote ?? checkedNote(request.to, reason, decision, answering);
+      const finish = await withVerifiers(write, task, actor, {
+        to: request.to,
+        note: noStepsNote ?? checkedNote(request.to, reason, decision, answering),
+        claims,
+      });
       if (request.to === 'inProgress') {
         const unmet = await unmetDependencies(write, task.id, gate);
         if (unmet.length > 0) {
@@ -255,10 +306,11 @@ const performMove = async (
           : undefined;
       const accepting =
         acceptedByAgent ?? (answered?.handedBack === true ? answered.sessionId : undefined);
+      await startTimeBox(write, task, request.via);
       await setStatus(write, task, {
-        to: request.to,
+        to: finish.to,
         actor,
-        note,
+        note: finish.note,
         ...defined({
           blockedBy: request.blockedBy,
           acceptedSessionId: accepting,
@@ -266,6 +318,7 @@ const performMove = async (
           claims,
         }),
       });
+      await finish.startRound();
       await applySideEffects(write, task, from, gate);
       return viewOfTask(userId, task, write.transaction);
     },

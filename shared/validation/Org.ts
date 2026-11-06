@@ -259,3 +259,23 @@ export interface OrgOwnerLineAttributes {
   createdAt: Date;
   updatedAt: Date;
 }
+
+/*
+ * The org's verifier setting (GET and PUT /org/verifiers, migration 82): the agents allowed to
+ * verify finished cards (server/modules/board/verify.ts). A plan may replace the list with its own
+ * (BoardPlan verifierAgentIds). Each agent verifies through its verifierLens; an allowed agent with
+ * no lens is never launched. An empty list means no verifiers: a card goes to its leader as before.
+ * The PUT body is the whole list and replaces it.
+ */
+export const OrgVerifiersPutSchema = v.strictObject({
+  verifierAgentIds: v.pipe(
+    v.array(v.pipe(v.number(), v.safeInteger(), v.minValue(1))),
+    v.maxLength(50),
+    v.check((ids) => new Set(ids).size === ids.length, 'An agent is listed twice'),
+  ),
+});
+
+export interface OrgVerifiersView {
+  verifierAgentIds: Array<number>;
+  updatedAt: string | null;
+}

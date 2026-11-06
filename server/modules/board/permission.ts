@@ -1,6 +1,7 @@
 import { Op } from 'sequelize';
 import BoardGrant from '../../database/models/BoardGrant';
 import TaskEvent from '../../database/models/TaskEvent';
+import { VERIFY_FAIL_LIMIT } from '../../../shared/validation/Board';
 import type { TaskStatus } from '../../../shared/validation/Board';
 import type Task from '../../database/models/Task';
 import { delegateReach } from '../org/reach';
@@ -25,8 +26,12 @@ import type { Write } from './write';
  *    it to any status but inProgress from queued.
  * A card blocked with blockedBy patrick waits on the owner: no agent rule moves it out of blocked,
  * the assignee's own unblock and a lead's move included.
- * An agent's move to done starts from inProgress, needsReview or inReview; done is finished work,
- * and dropping a card is cancelled.
+ * An agent's move to done starts from inProgress, needsReview or inReview, or, for a lead, from
+ * blocked when the card is blocked on its lead (a leader accepting or fixing a card its verifiers
+ * failed, board/verify.ts); done is finished work, and dropping a card is cancelled.
+ * A card that failed verification VERIFY_FAIL_LIMIT times is not sent back: no agent moves it from
+ * blocked to queued or inProgress. Its leader fixes it and moves it to done, or escalates it
+ * (verify.ts escalateTask).
  * Starting a queued card is accept_task alone, for every agent, so no lead or grant starts work on
  * another agent's behalf. A refused move answers 409 with the card as it is.
  *
@@ -77,6 +82,31 @@ const refusal = async (write: Write, task: Task, message: string): Promise<never
   throw await taskConflict(write, task, message);
 };
 
+// Whether an agent may move the card to done from where it is: finished work, or, for a lead, a card
+// blocked on its lead (a leader accepting or fixing a card its verifiers failed).
+const mayFinishFrom = (task: Task, leadsIt: boolean): boolean =>
+  DONE_FROM.includes(task.status) ||
+  (task.status === 'blocked' && task.blockedBy === 'lead' && leadsIt);
+
+// A card past the verification limit going from blocked back to the worker (verify.ts).
+const sentBackAfterLimit = (task: Task, to: TaskStatus): boolean =>
+  task.status === 'blocked' &&
+  (to === 'queued' || to === 'inProgress') &&
+  task.failedVerifications >= VERIFY_FAIL_LIMIT;
+
+// Why the agent may not accept the card, or null when it may: it must be the card's assignee and
+// the card queued.
+const acceptRefusal = (task: Task, agentId: number): string | null => {
+  const label = `card #${task.id}`;
+  if (task.assignedAgentId !== agentId) {
+    return `Only the agent ${label} is assigned to can accept it`;
+  }
+  if (task.status === 'queued') return null;
+  return task.status === 'inProgress'
+    ? `${label} is already accepted`
+    : `${label} is ${task.status}; only a queued card can be accepted`;
+};
+
 export const assertMoveAllowed = async (
   write: Write,
   actor: MoveActor,
@@ -89,21 +119,11 @@ export const assertMoveAllowed = async (
   const from = task.status;
   const label = `card #${task.id}`;
   if (via === 'accept') {
-    if (task.assignedAgentId !== agentId) {
-      return refusal(write, task, `Only the agent ${label} is assigned to can accept it`);
-    }
-    if (from !== 'queued') {
-      return refusal(
-        write,
-        task,
-        from === 'inProgress'
-          ? `${label} is already accepted`
-          : `${label} is ${from}; only a queued card can be accepted`,
-      );
-    }
-    return;
+    const refused = acceptRefusal(task, agentId);
+    return refused === null ? undefined : refusal(write, task, refused);
   }
-  if (to === 'done' && !DONE_FROM.includes(from)) {
+  const leadsIt = await isLead(write.userId, agentId, task);
+  if (to === 'done' && !mayFinishFrom(task, leadsIt)) {
     return refusal(
       write,
       task,
@@ -124,15 +144,32 @@ export const assertMoveAllowed = async (
       `${label} waits on Patrick; only the owner moves it out of blocked`,
     );
   }
+  if (sentBackAfterLimit(task, to)) {
+    return refusal(
+      write,
+      task,
+      `${label} failed verification ${task.failedVerifications} times, so it is not sent back to the worker: fix it yourself if you know how and move it to done, otherwise escalate it (move_task with escalate). Don't experiment or trial-and-error your way to a fix`,
+    );
+  }
   if (task.assignedAgentId === agentId) {
     if (from === 'inProgress' && FINISHING.includes(to)) return;
     if (from === 'blocked' && to === 'inProgress' && (await blockedItself(write, agentId, task))) {
       return;
     }
   }
-  if (await isLead(write.userId, agentId, task)) return;
+  if (leadsIt) return;
   if (await holdsGrant(write, agentId, from)) return;
   return refusal(write, task, `You cannot move ${label} from ${from} to ${to}`);
+};
+
+// A leader's own act on a card (an escalation, verify.ts): the agent must lead its assignee.
+export const assertLeads = async (write: Write, agentId: number, task: Task): Promise<void> => {
+  if (await isLead(write.userId, agentId, task)) return;
+  return refusal(
+    write,
+    task,
+    `Only a lead of the agent card #${task.id} is assigned to can do this`,
+  );
 };
 
 // Whether an agent that sees the card may change it: its assignee, its lead, its creator, or a

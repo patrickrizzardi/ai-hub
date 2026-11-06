@@ -38,7 +38,7 @@ export const claudeTools = [
  * delete_agent, delete_rule, delete_runbook, delete_role;
  * server/modules/library/changes.ts), and work the task board
  * (read_board, read_task, accept_task, report_understanding, move_task, update_task, create_task,
- * watch, unwatch), record and review after action review lessons (record_lesson, review_lesson;
+ * watch, unwatch), verify finished cards (submit_verdict), record and review after action review lessons (record_lesson, review_lesson;
  * server/modules/board/), and plan through the guided planning questions (plan_start, plan_answer,
  * plan_defer, plan_revisit, plan_abandon, plan_status; server/modules/planning/), and work in git and on GitHub
  * from a worktree of their own, with every commit, push, pull request, issue and CI read done by the
@@ -55,7 +55,8 @@ export const claudeTools = [
  * is granted one of two ways (server/modules/org/reach.ts grantedHubTools): the ones in
  * attachedHubTools by naming them in the agent's own tool list, and every other one by the agent's
  * org chart lines alone, where a name in the tool list grants nothing. The agent's board settings
- * also grant read_board, read_task and move_task, on top of its tool list (Board.ts boardHeldTools).
+ * also grant read_board, read_task and move_task, on top of its tool list (Board.ts boardHeldTools),
+ * and a verifierLens on the agent grants submit_verdict (Agent.ts).
  */
 export const hubTools = [
   'mcp__hub__accept_task',
@@ -114,6 +115,7 @@ export const hubTools = [
   'mcp__hub__services_start',
   'mcp__hub__services_status',
   'mcp__hub__stop_agent',
+  'mcp__hub__submit_verdict',
   'mcp__hub__unwatch',
   'mcp__hub__update_task',
   'mcp__hub__view_org',

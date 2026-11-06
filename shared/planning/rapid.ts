@@ -49,7 +49,7 @@ export const RAPID_CAPS = {
   cardLinks: 50,
   acceptanceChecks: 20,
   supportItems: 50,
-  reviewers: 10,
+  cardLenses: 10,
 } as const;
 
 // The longest a spike's time box may be: one week, in minutes.
@@ -234,9 +234,17 @@ export const SupportAnswerSchema = v.strictObject({
 });
 export type SupportAnswer = v.InferOutput<typeof SupportAnswerSchema>;
 
-// O12: who reviews.
+// O12: the verifier lenses each card of O9 needs, by its key; an empty list leaves the card to its
+// leader. The lenses offered are those of the verifier agents the plan or the org allows, which the
+// hub shows with the question.
 export const CommandAnswerSchema = v.strictObject({
-  reviewers: list(ShortText, RAPID_CAPS.reviewers),
+  verify: list(
+    v.strictObject({
+      card: KeySchema,
+      lenses: v.pipe(v.array(ShortText), v.maxLength(RAPID_CAPS.cardLenses)),
+    }),
+    RAPID_CAPS.cards,
+  ),
 });
 export type CommandAnswer = v.InferOutput<typeof CommandAnswerSchema>;
 
@@ -566,17 +574,43 @@ export const supportProblem = (answer: SupportAnswer): string | null => {
   return twice === null ? null : `Environment "${twice}" is named twice`;
 };
 
-// O12: at least one reviewer.
-export const commandProblem = (answer: CommandAnswer): string | null =>
-  answer.reviewers.length === 0 ? 'Name who reviews' : null;
+// O12: every card of O9 named once and none that is not a card, each lens one the hub offered and
+// none twice on a card.
+export const commandProblem = (
+  answer: CommandAnswer,
+  cardKeys: ReadonlyArray<string>,
+  offered: ReadonlyArray<string>,
+): string | null => {
+  const named = answer.verify.map((entry) => entry.card);
+  const twice = duplicate(named);
+  if (twice !== null) return `Card ${twice} is listed twice: put all its lenses in one entry`;
+  const extra = named.find((key) => !cardKeys.includes(key));
+  if (extra !== undefined) return `${extra} is not a card in O9`;
+  const missing = cardKeys.find((key) => !named.includes(key));
+  if (missing !== undefined) {
+    return `Card ${missing} is not listed: name it with the lenses it needs, or an empty list`;
+  }
+  for (const entry of answer.verify) {
+    const again = duplicate(entry.lenses);
+    if (again !== null) return `Card ${entry.card} names the lens ${again} twice`;
+    const unknown = entry.lenses.find((lens) => !offered.includes(lens));
+    if (unknown !== undefined) {
+      return offered.length === 0
+        ? `No verifier lens is offered (no allowed verifier carries one), so card ${entry.card} takes an empty list`
+        : `${unknown} is not an offered lens; pick from ${offered.join(', ')}`;
+    }
+  }
+  return null;
+};
 
 /*
  * The checks across answers, run again on the answers that stand as the plan commits (server
  * planning/rapid.ts finishRapid), since each was checked against the answers standing when it was
  * given: every unknown and unproven seam has a spike (O7, when it is asked), every dependency and
  * spike wait names a card or spike that exists, every spike blocks a card and every fired parked
- * entry is taken on and every hardToUndo names an R5 item (O9), and every card has a done criterion
- * (O10). Answers the question whose answer no longer fits and why, or null when the plan may
+ * entry is taken on and every hardToUndo names an R5 item (O9), every card has a done criterion
+ * (O10), and every card is listed in O12 (whose lenses were checked against the offer when it was
+ * given). Answers the question whose answer no longer fits and why, or null when the plan may
  * commit.
  */
 export const commitProblem = (
@@ -617,9 +651,12 @@ export const commitProblem = (
   if (cardsWhy !== null) return { key: 'O9', why: cardsWhy };
   const acceptance = shaped('O10', AcceptanceAnswerSchema);
   if (failed(acceptance)) return acceptance;
-  const acceptanceWhy = acceptanceProblem(
-    acceptance,
-    cards.cards.map((card) => card.key),
-  );
-  return acceptanceWhy === null ? null : { key: 'O10', why: acceptanceWhy };
+  const cardKeys = cards.cards.map((card) => card.key);
+  const acceptanceWhy = acceptanceProblem(acceptance, cardKeys);
+  if (acceptanceWhy !== null) return { key: 'O10', why: acceptanceWhy };
+  const command = shaped('O12', CommandAnswerSchema);
+  if (failed(command)) return command;
+  const offered = [...new Set(command.verify.flatMap((entry) => entry.lenses))];
+  const commandWhy = commandProblem(command, cardKeys, offered);
+  return commandWhy === null ? null : { key: 'O12', why: commandWhy };
 };

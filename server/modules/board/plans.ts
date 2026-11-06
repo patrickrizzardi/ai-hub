@@ -1,5 +1,6 @@
 import { QueryTypes } from 'sequelize';
 import type { Transaction } from 'sequelize';
+import Agent from '../../database/models/Agent';
 import BoardPlan from '../../database/models/BoardPlan';
 import type { BoardPlanAttributes } from '../../database/models/BoardPlan';
 import Project from '../../database/models/Project';
@@ -106,6 +107,17 @@ const assertIntentMessage = async (
   if (found.length === 0) throw new BoardError(`Message ${messageId} does not exist`, 'invalid');
 };
 
+// A plan's allowed verifier list names only the user's own agents.
+const assertAgents = async (
+  userId: number,
+  ids: ReadonlyArray<number> | null | undefined,
+  transaction: Transaction,
+): Promise<void> => {
+  if (ids === undefined || ids === null || ids.length === 0) return;
+  const found = await Agent.count({ where: { userId, id: [...ids] }, transaction });
+  if (found !== ids.length) throw new BoardError('A verifier agent does not exist', 'invalid');
+};
+
 const assertReferences = async (
   userId: number,
   planId: number | null,
@@ -117,6 +129,7 @@ const assertReferences = async (
   await assertLink(write, 'parentPlanId', input.parentPlanId);
   await assertLink(write, 'supersedesPlanId', input.supersedesPlanId);
   await assertIntentMessage(userId, input.intentMessageId, transaction);
+  await assertAgents(userId, input.verifierAgentIds, transaction);
 };
 
 /*

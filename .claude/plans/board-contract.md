@@ -136,8 +136,12 @@ one of these holds:
 - **Assignee:** inProgress → needsReview | blocked | done, and blocked → inProgress when it
   blocked itself.
 - **Done is finished work:** for an agent, a move to done starts from inProgress, needsReview or
-  inReview, whoever the mover is. Backlog, queued, blocked and parked cards are dropped with
-  cancelled. The owner is unaffected.
+  inReview, whoever the mover is, or, for a lead, from blocked when the card is blocked on its lead.
+  Backlog, queued, blocked and parked cards are otherwise dropped with cancelled. The owner is
+  unaffected.
+- **Verified cards:** a card whose verifiers failed it three times (failedVerifications) is not sent
+  back: no agent moves it from blocked to queued or inProgress. Its leader fixes it and moves it to
+  done, or escalates it with move_task escalate (server/modules/board/verify.ts).
 - **Lead:** an agent whose delegate reach includes the assignee may move that card between any two
   statuses except accept.
 - **Grant:** a boardGrants row for the card's current status allows moving it out.

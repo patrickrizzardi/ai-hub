@@ -7,13 +7,12 @@ import type {
   TaskStatus,
   TaskTodoView,
   TaskView,
-  Understanding,
 } from '../../../../shared/validation/Board';
 import type { HubToolName } from '../../../../shared/validation/Claude';
 import type { LessonView } from '../../../../shared/validation/Lesson';
 import type { PlanSessionView, PlanStep } from '../../../../shared/validation/PlanSession';
 import type { AgentBoard, AgentTaskDetail, BoardFilter } from '../../board/agentReads';
-import type { UnderstandingTold } from '../../board/execution';
+import type { ExecutionOps } from './executionOps';
 import type { TodoChanges } from '../../board/todos';
 import type { ProjectServices, StartResult } from '../../services/projectTools';
 import type {
@@ -449,7 +448,7 @@ export interface ServicesOps {
   }) => Promise<StartResult>;
 }
 
-export interface HubOps {
+export interface HubOps extends ExecutionOps {
   // starts the run and answers once the message is handed over, with the session it went to
   dispatch: (request: DispatchRequest) => Promise<{ sessionId: string }>;
   // the same, for a read-only consultant run in the caller's project, or in a scratch folder of its
@@ -519,10 +518,6 @@ export interface HubOps {
     noSteps?: string | undefined;
     claims?: Array<Claim> | undefined;
   }) => Promise<TaskView>;
-  // logs a restatement on the card and tells the dispatcher what is unclear (hubBoard.ts)
-  taskUnderstanding: (
-    request: Understanding & { id: number },
-  ) => Promise<{ id: number; title: string; told: UnderstandingTold }>;
   taskUpdate: (request: {
     id: number;
     version?: number | undefined;
@@ -604,6 +599,8 @@ export type OpsMadeElsewhere =
   | 'taskRead'
   | 'taskAccept'
   | 'taskMove'
+  | 'taskEscalate'
+  | 'taskVerdict'
   | 'taskUpdate'
   | 'taskCreate'
   | 'lessonRecord'

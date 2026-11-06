@@ -230,9 +230,13 @@ export const chainOfCommand = async (userId: number, agentId: number): Promise<C
 const agentGrantRowOf = async (
   userId: number,
   agentId: number,
-): Promise<{ attached: Array<HubToolName>; boardScope: BoardScope }> => {
-  const [row] = await sequelize.query<{ tools: Array<string>; boardScope: BoardScope }>(
-    `SELECT "tools", "boardScope" FROM "agents" WHERE "id" = :agentId AND "userId" = :userId`,
+): Promise<{ attached: Array<HubToolName>; boardScope: BoardScope; verifier: boolean }> => {
+  const [row] = await sequelize.query<{
+    tools: Array<string>;
+    boardScope: BoardScope;
+    verifierLens: string | null;
+  }>(
+    `SELECT "tools", "boardScope", "verifierLens" FROM "agents" WHERE "id" = :agentId AND "userId" = :userId`,
     { replacements: { userId, agentId }, type: QueryTypes.SELECT },
   );
   return {
@@ -240,6 +244,7 @@ const agentGrantRowOf = async (
       (name): name is HubToolName => isHubTool(name) && isAttachedHubTool(name),
     ),
     boardScope: row?.boardScope ?? 'reach',
+    verifier: (row?.verifierLens ?? null) !== null,
   };
 };
 
@@ -267,6 +272,8 @@ const boardGrantsOf = async (userId: number, agentId: number): Promise<Array<Tas
  * read_board, read_task and move_task for an agent with any boardGrants row, read_board and
  * read_task for boardScope 'all'. A board setting only adds: a tool the tool list names stays
  * granted whatever the settings say.
+ * Its verifierLens grants submit_verdict (board/verify.ts), which only a session launched to verify
+ * a card can use on that card.
  * Reach is still checked on every call (above, and the attach-granted tools' own check,
  * sessions/hubGrant.ts), so a grant fixed at a session's start never reaches past what the chart,
  * the agent's tool list and its board settings allow now.
@@ -305,7 +312,7 @@ export const grantedHubTools = async (
   userId: number,
   agentId: number,
 ): Promise<Array<HubToolName>> => {
-  const [{ seatId, lines }, { attached, boardScope }, grants] = await Promise.all([
+  const [{ seatId, lines }, { attached, boardScope, verifier }, grants] = await Promise.all([
     seatLinesOf(userId, agentId),
     agentGrantRowOf(userId, agentId),
     boardGrantsOf(userId, agentId),
@@ -314,6 +321,7 @@ export const grantedHubTools = async (
     ...(seatId === null ? [] : toolsGrantedByLines(lines, seatId)),
     ...attached,
     ...boardHeldTools({ boardScope, grants }).map(({ tool }) => tool),
+    ...(verifier ? (['mcp__hub__submit_verdict'] as const) : []),
   ]);
   return hubTools.filter((name) => granted.has(name));
 };

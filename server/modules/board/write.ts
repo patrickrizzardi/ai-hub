@@ -15,6 +15,7 @@ import type {
 import { publishRowUpdated } from '../library/rowUpdated';
 import { BoardError } from './errors';
 import type { MoveActor } from './permission';
+import type { VerificationRound } from './verify';
 import { viewOfTask, viewsOfTasks } from './views';
 
 /*
@@ -30,7 +31,8 @@ import { viewOfTask, viewsOfTasks } from './views';
  *
  * Every status change the write made, side effects included, and every card a dependency's drop
  * flagged, is also handed to the onBoardChanges listeners after the commit, in the order made
- * (sessions/boardWake.ts wakes the watchers with them). A write that rolled back hands over
+ * (sessions/boardWake.ts wakes the watchers with them), and so is every verifier round the write
+ * started (verify.ts, launched by sessions/verifiers.ts). A write that rolled back hands over
  * nothing, and a listener's failure fails no write.
  */
 
@@ -68,6 +70,8 @@ export interface Write {
   transaction: Transaction;
   changed: Set<number>;
   changes: Array<BoardChange>;
+  // the verifier rounds the write started (verify.ts startRound), launched after the commit
+  verifications: Array<VerificationRound>;
 }
 
 type ChangeListener = (userId: number, changes: ReadonlyArray<BoardChange>) => void;
@@ -76,6 +80,27 @@ const changeListeners = new Set<ChangeListener>();
 
 export const onBoardChanges = (listener: ChangeListener): void => {
   changeListeners.add(listener);
+};
+
+type RoundListener = (round: VerificationRound) => void;
+
+const roundListeners = new Set<RoundListener>();
+
+// sessions/verifiers.ts launches the sessions of each verifier round a write committed.
+export const onVerificationRound = (listener: RoundListener): void => {
+  roundListeners.add(listener);
+};
+
+const tellRounds = (rounds: ReadonlyArray<VerificationRound>): void => {
+  for (const round of rounds) {
+    for (const listener of roundListeners) {
+      try {
+        listener(round);
+      } catch (error) {
+        console.error(`A verifier round listener failed for card ${round.taskId}`, error);
+      }
+    }
+  }
 };
 
 const tellChanges = (userId: number, changes: ReadonlyArray<BoardChange>): void => {
@@ -99,14 +124,16 @@ export const inBoardTransaction = async <T>(
 ): Promise<T> => {
   const changed = new Set<number>();
   const changes: Array<BoardChange> = [];
+  const verifications: Array<VerificationRound> = [];
   const result = await sequelize.transaction(async (transaction) =>
-    work({ userId, transaction, changed, changes }),
+    work({ userId, transaction, changed, changes, verifications }),
   );
   // committed: nothing below may fail the caller, whose write is done
   await committed?.(result).catch((error: unknown) => {
     console.error(`A post-commit step of user ${userId}'s board write failed`, error);
   });
   tellChanges(userId, changes);
+  tellRounds(verifications);
   await publishTasks(userId, [...changed]).catch((error: unknown) => {
     console.error(`Publishing the cards user ${userId} changed failed`, error);
   });

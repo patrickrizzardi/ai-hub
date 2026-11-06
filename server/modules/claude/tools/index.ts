@@ -9,7 +9,12 @@ import { agentStatusTool } from './agentStatus';
 import { answerAgentTool, askAgentTool } from './askAgent';
 import { changeProjectTool } from './changeProject';
 import { consultAgentTool } from './consultAgent';
-import { acceptTaskTool, moveTaskTool, reportUnderstandingTool } from './boardMoves';
+import {
+  acceptTaskTool,
+  moveTaskTool,
+  reportUnderstandingTool,
+  submitVerdictTool,
+} from './boardMoves';
 import { readBoardTool, readTaskTool } from './boardRead';
 import { unwatchTool, watchTool } from './boardWatch';
 import { createTaskTool, updateTaskTool } from './boardWrite';
@@ -160,6 +165,7 @@ const registry: Record<HubToolName, ToolBuilder> = {
   mcp__hub__review_lesson: (ops) => asMember(reviewLessonTool(ops)),
   mcp__hub__resume_agent: (ops) => asMember(resumeAgentTool(ops)),
   mcp__hub__stop_agent: (ops) => asMember(stopAgentTool(ops)),
+  mcp__hub__submit_verdict: (ops) => asMember(submitVerdictTool(ops)),
   mcp__hub__unwatch: (ops) => asMember(unwatchTool(ops)),
   mcp__hub__update_task: (ops) => asMember(updateTaskTool(ops)),
   mcp__hub__view_org: (ops) => asMember(viewOrgTool(ops)),
@@ -273,6 +279,8 @@ export const hubToolsToMeasure = (granted: Array<HubToolName>, limits: HubToolLi
       taskUpdate: notForUse,
       taskCreate: notForUse,
       taskUnderstanding: notForUse,
+      taskEscalate: notForUse,
+      taskVerdict: notForUse,
       lessonRecord: notForUse,
       lessonReview: notForUse,
       lessonsReviewable: notForUse,

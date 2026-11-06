@@ -21,6 +21,7 @@ export default class Agent
   declare readonly toolsTokens: number | null;
   declare readonly defaultWatch: AgentAttributes['defaultWatch'];
   declare readonly boardScope: AgentAttributes['boardScope'];
+  declare readonly verifierLens: string | null;
   declare readonly createdAt: Date;
   declare readonly updatedAt: Date;
 }
@@ -90,6 +91,11 @@ Agent.init(
       type: DataTypes.STRING,
       allowNull: false,
       defaultValue: 'reach',
+    },
+    // what makes the agent a verifier (migration 82); the owner sets it
+    verifierLens: {
+      type: DataTypes.TEXT,
+      allowNull: true,
     },
     createdAt: {
       allowNull: false,

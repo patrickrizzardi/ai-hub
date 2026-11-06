@@ -54,6 +54,7 @@ export const pageOfPlan = (plan: BoardPlan): BoardPlanPageView => ({
   intentMessageId: plan.intentMessageId,
   styleFields: plan.styleFields,
   measures: plan.measures,
+  verifierAgentIds: plan.verifierAgentIds,
 });
 
 type BlockedByActor = NonNullable<TaskView['blockedByActor']>;
@@ -155,6 +156,8 @@ export const viewsOfTasks = async (
       exitTest: task.exitTest,
       links: task.links,
       claims: task.claims,
+      verifyLenses: task.verifyLenses,
+      failedVerifications: task.failedVerifications,
       blockedBy: task.blockedBy,
       blockedReason: task.blockedReason,
       triggerKind: task.triggerKind,

@@ -45,7 +45,7 @@ import {
 import type { CheckKind, Question } from '../../../shared/planning/sequences';
 import { delegateReach } from '../org/reach';
 import { findOwnerQuote, missingText, sourceOf, squeezed } from './quotes';
-import { ancestorIntents, overlapFlags, parkedFor, pathsProblem } from './reads';
+import { ancestorIntents, lensesFor, overlapFlags, parkedFor, pathsProblem } from './reads';
 import type { PlanContext } from './reads';
 
 /*
@@ -68,6 +68,8 @@ import type { PlanContext } from './reads';
  *  - mission (O4): a parent plan is one of the user's plans, not this one, and its intent and its
  *    parent's are carried word for word (whitespace may differ).
  *  - spikes (O7) and cards (O9): each owner is the caller's agent or an agent it leads.
+ *  - command (O12): every card of O9 is listed, and each lens is one the hub shows: carried by an
+ *    allowed verifier agent (the plan's list, else the org's; board/verify.ts).
  * Nothing here writes. Each check answers the answer to store, or why it is refused.
  */
 
@@ -238,6 +240,17 @@ const checkAcceptance = reading(AcceptanceAnswerSchema, async (ctx, answer) => {
   );
 });
 
+// O12 picks from the lenses the hub shows (reads.ts lensesFor), worked out again here.
+const checkCommand = reading(CommandAnswerSchema, async (ctx, answer) => {
+  const cards = standing(CardsAnswerSchema, ctx.answered['O9'])?.cards ?? [];
+  const offered = (await lensesFor(ctx)).map((entry) => entry.lens);
+  return commandProblem(
+    answer,
+    cards.map((card) => card.key),
+    offered,
+  );
+});
+
 const CHECKS: Record<CheckKind, (ctx: CheckContext, raw: unknown) => Promise<Checked>> = {
   shape: async (_ctx, raw) => Promise.resolve({ answer: raw }),
   objective: pure(ObjectiveAnswerSchema, objectiveProblem),
@@ -256,7 +269,7 @@ const CHECKS: Record<CheckKind, (ctx: CheckContext, raw: unknown) => Promise<Che
   cards: checkCards,
   acceptance: checkAcceptance,
   support: pure(SupportAnswerSchema, supportProblem),
-  command: pure(CommandAnswerSchema, commandProblem),
+  command: checkCommand,
 };
 
 // The question's shape, then its check.

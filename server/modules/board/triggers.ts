@@ -9,6 +9,7 @@ import { repoGit } from '../git/repoGit';
 import { repoPath } from '../worktrees/paths';
 import { defaultTip } from '../worktrees/shared';
 import { BoardError } from './errors';
+import { spikeOf } from './spike';
 import { fireTrigger, inBoardTransaction, lockTask } from './write';
 import type { Write } from './write';
 
@@ -66,6 +67,12 @@ import type { Write } from './write';
  * mid-pass) is logged without stopping the others. Nothing a pass meets throws out of the timer.
  * A pass never overlaps the one before it: the next is scheduled only when one has finished. A card
  * whose project was deleted, or is not ready or not converted, waits without a read.
+ *
+ * Spike time boxes ride the same pass. Accepting a spike sets tasks.timeBoxAt (moves.ts), so a
+ * restart loses no deadline. A pass takes every card whose deadline has come and clears it, in the
+ * card's own transaction; when the card is still inProgress and held by a session, that session is
+ * woken (onTimeBoxHit, sessions/boardWake.ts) with "time box hit: apply the fallback: <fallback>".
+ * A card that left inProgress gets nothing. The wake lands up to one pass late.
  */
 
 const SWEEP_INTERVAL_MS = 30_000;
@@ -337,8 +344,61 @@ const fireFiles = async (): Promise<void> => {
   }
 };
 
-// One pass: fires every due date trigger and every file trigger a landed commit matches.
+export interface TimeBoxHit {
+  userId: number;
+  sessionId: string;
+  taskId: number;
+  title: string;
+  fallback: string;
+}
+
+type TimeBoxListener = (hit: TimeBoxHit) => void;
+
+const timeBoxListeners = new Set<TimeBoxListener>();
+
+export const onTimeBoxHit = (listener: TimeBoxListener): void => {
+  timeBoxListeners.add(listener);
+};
+
+// Clears the card's deadline once it has come, answering the wake it is owed, if any.
+const takeTimeBox = async (card: Waiting, now: Date): Promise<TimeBoxHit | null> =>
+  inBoardTransaction(Number(card.userId), async (write) => {
+    const task = await lockTask(write, Number(card.id));
+    if (task.timeBoxAt === null || task.timeBoxAt > now) return null;
+    await task.update({ timeBoxAt: null }, { transaction: write.transaction });
+    if (task.status !== 'inProgress' || task.acceptedSessionId === null) return null;
+    return {
+      userId: task.userId,
+      sessionId: task.acceptedSessionId,
+      taskId: task.id,
+      title: task.title,
+      fallback: spikeOf(task.notes)?.fallback ?? 'the fallback the card names',
+    };
+  });
+
+const fireTimeBoxes = async (now: Date): Promise<void> => {
+  const due = await sequelize.query<Waiting>(
+    `SELECT "id", "userId" FROM "tasks" WHERE "timeBoxAt" <= :now ORDER BY "id"`,
+    { replacements: { now }, type: QueryTypes.SELECT },
+  );
+  for (const card of due) {
+    try {
+      const hit = await takeTimeBox(card, now);
+      if (hit !== null) for (const listener of timeBoxListeners) listener(hit);
+    } catch (error) {
+      console.error(`The time box of card ${card.id} failed`, error);
+    }
+  }
+};
+
+// One pass: fires every due date trigger and every file trigger a landed commit matches, and wakes
+// every spike whose time box ran out.
 export const runTriggerSweep = async (now: Date = new Date()): Promise<void> => {
+  try {
+    await fireTimeBoxes(now);
+  } catch (error) {
+    console.error('The time box sweep failed', error);
+  }
   try {
     await fireDates(now);
   } catch (error) {

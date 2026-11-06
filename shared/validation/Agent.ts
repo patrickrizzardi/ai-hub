@@ -41,9 +41,23 @@ export const AgentSchema = v.object({
   // files (LibraryChange.ts AgentChangeFieldsSchema) leave both out, so an agent cannot widen its own view.
   defaultWatch: v.picklist(watchKinds),
   boardScope: v.picklist(boardScopes),
+  // the verifier lens (migration 82): a short label such as "security" or "code" that makes the
+  // agent usable as a verifier of finished cards (server/modules/board/verify.ts); null for an agent
+  // that is no verifier. Set by the owner only, like the two above.
+  verifierLens: v.nullable(v.string()),
   createdAt: v.date(),
   updatedAt: v.date(),
 });
+
+// A verifier lens as the owner writes it: lowercase letters, digits and hyphens, 1 to 40, starting
+// with a letter or digit (the database's agents_verifierLens_check).
+export const VerifierLensSchema = v.pipe(
+  v.string(),
+  v.regex(
+    /^[a-z0-9][a-z0-9-]{0,39}$/,
+    'A verifier lens is 1 to 40 lowercase letters, digits or hyphens, such as "security"',
+  ),
+);
 
 // A set of tools stored as one canonical list (no duplicates, alphabetical), so the same set is
 // always the same value: the database compares it to decide whether the tool count is stale. The
@@ -93,6 +107,7 @@ const agentEntries = {
   excludedRunbookIds: v.optional(IdListSchema, []),
   defaultWatch: v.optional(v.picklist(watchKinds), 'task'),
   boardScope: v.optional(v.picklist(boardScopes), 'reach'),
+  verifierLens: v.optional(v.nullable(VerifierLensSchema), null),
 };
 
 // An update replaces the agent's whole set of roles, rules, runbooks, projects and exclusions, so
@@ -100,7 +115,7 @@ const agentEntries = {
 //
 // `description` is the one exception: left out it keeps the stored one (there is nothing to lose by
 // leaving a one-line summary alone), and null clears it. `defaultWatch` and `boardScope` are the
-// same: left out they keep the stored value. A library change request carries both (an agent may
+// same: left out they keep the stored value, and so is `verifierLens`, where null clears it. A library change request carries both (an agent may
 // propose widening its own boardScope, since nothing applies until the owner approves it).
 //
 // `boardGrants` is the agent's board edit access: the statuses whose cards it may move out of (its
@@ -112,6 +127,7 @@ const agentUpdateEntries = {
   description: v.optional(v.nullable(LibraryDescriptionSchema)),
   defaultWatch: v.optional(v.picklist(watchKinds)),
   boardScope: v.optional(v.picklist(boardScopes)),
+  verifierLens: v.optional(v.nullable(VerifierLensSchema)),
   boardGrants: v.optional(AgentBoardGrantsSchema),
   roleIds: IdListSchema,
   ruleIds: IdListSchema,
@@ -240,6 +256,7 @@ export type AgentCreationAttributes = Optional<
   | 'toolsTokens'
   | 'defaultWatch'
   | 'boardScope'
+  | 'verifierLens'
   | 'createdAt'
   | 'updatedAt'
 >;

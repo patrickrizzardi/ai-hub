@@ -2,7 +2,7 @@ import { DataTypes, Model } from 'sequelize';
 import { sequelize } from '.';
 import type { BlockedBy, Claim, TaskStatus, TriggerKind } from '../../../shared/validation/Board';
 
-// A card on the task board (migrations 52, 54, 64, 66 and 80; shared/validation/Board.ts).
+// A card on the task board (migrations 52, 54, 64, 66, 81 and 82; shared/validation/Board.ts).
 export interface TaskAttributes {
   id: number;
   userId: number;
@@ -35,6 +35,12 @@ export interface TaskAttributes {
   baseCommit: string | null;
   // what the worker claimed when it finished the card: one entry per done criterion (migration 81)
   claims: Array<Claim> | null;
+  // the verifier lenses planning picked for the card (O12, migration 82); empty: its leader verifies
+  verifyLenses: Array<string>;
+  // how many verification rounds of the card failed (migration 82), set by the hub only
+  failedVerifications: number;
+  // when an accepted spike's time box runs out (migration 82; board/triggers.ts), set by the hub only
+  timeBoxAt: Date | null;
   version: number;
   createdAt: Date;
   updatedAt: Date;
@@ -70,6 +76,9 @@ export default class Task
   declare readonly planSessionId: number | null;
   declare readonly baseCommit: string | null;
   declare readonly claims: Array<Claim> | null;
+  declare readonly verifyLenses: Array<string>;
+  declare readonly failedVerifications: number;
+  declare readonly timeBoxAt: Date | null;
   declare readonly version: number;
   declare readonly createdAt: Date;
   declare readonly updatedAt: Date;
@@ -105,6 +114,9 @@ Task.init(
     planSessionId: { type: DataTypes.BIGINT, allowNull: true },
     baseCommit: { type: DataTypes.TEXT, allowNull: true },
     claims: { type: DataTypes.JSONB, allowNull: true },
+    verifyLenses: { type: DataTypes.ARRAY(DataTypes.TEXT), allowNull: false, defaultValue: [] },
+    failedVerifications: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+    timeBoxAt: { type: DataTypes.DATE, allowNull: true },
     version: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 1 },
     createdAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
     updatedAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },

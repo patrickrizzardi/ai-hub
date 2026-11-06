@@ -125,7 +125,7 @@ const DependsOnSchema = v.pipe(v.array(IdSchema), v.maxLength(200));
 /*
  * One done criterion of a card's exit test and where its proof lives: what a worker passes to
  * move_task when it finishes a card that has an exit test, and what the card keeps (tasks.claims,
- * migration 80). For a spike, the criterion is an exit question and the evidence its finding.
+ * migration 81). For a spike, the criterion is an exit question and the evidence its finding.
  */
 export const ClaimSchema = v.strictObject({
   criterion: ShortTextSchema,
@@ -135,6 +135,30 @@ export const ClaimSchema = v.strictObject({
 export const ClaimsSchema = v.pipe(v.array(ClaimSchema), v.maxLength(100));
 
 export type Claim = v.InferOutput<typeof ClaimSchema>;
+
+/*
+ * A verifier's verdict on a finished card (server/modules/board/verify.ts): pass, or fail with what
+ * it found. What a verifier session passes to submit_verdict.
+ */
+export const verdicts = ['pass', 'fail'] as const;
+
+export type Verdict = (typeof verdicts)[number];
+
+export const VerdictSchema = v.strictObject({
+  verdict: v.picklist(verdicts),
+  findings: v.pipe(v.array(ShortTextSchema), v.maxLength(20)),
+});
+
+// After this many failed verifications of a card its leader may no longer send it back to the
+// worker: it fixes the card itself or escalates it (board/verify.ts).
+export const VERIFY_FAIL_LIMIT = 3;
+
+// An allowed list of verifier agents: the org's (PUT /org/verifiers) or a plan's own.
+export const VerifierAgentIdsSchema = v.pipe(
+  v.array(IdSchema),
+  v.maxLength(50),
+  v.check((ids) => new Set(ids).size === ids.length, 'An agent is listed twice'),
+);
 
 // What a worker passes to report_understanding: its one-line restatement of the card, and the
 // points it could not settle (empty when none).
@@ -384,6 +408,9 @@ const planRecordEntries = {
   intentMessageId: v.optional(v.nullable(IdSchema)),
   styleFields: v.optional(v.nullable(StyleFieldsSchema)),
   measures: v.optional(PlanMeasuresSchema),
+  // the plan's own allowed verifier agents, replacing the org's list for its cards; null goes back
+  // to the org's list, [] allows none
+  verifierAgentIds: v.optional(v.nullable(VerifierAgentIdsSchema)),
 };
 
 interface PlanRecordBody {
@@ -545,8 +572,12 @@ export const TaskViewSchema = v.object({
   acceptedSessionId: v.nullable(v.string()),
   exitTest: v.nullable(v.string()),
   links: v.array(v.string()),
-  // what the worker claimed when it finished the card (migration 80); null until it did
+  // what the worker claimed when it finished the card (migration 81); null until it did
   claims: v.nullable(ClaimsSchema),
+  // the verifier lenses planning picked for the card (migration 82); empty: its leader verifies
+  verifyLenses: v.array(v.string()),
+  // how many verification rounds of the card failed (migration 82)
+  failedVerifications: v.number(),
   blockedBy: v.nullable(v.picklist(blockedByValues)),
   blockedReason: v.nullable(v.string()),
   triggerKind: v.nullable(v.picklist(triggerKinds)),
@@ -614,6 +645,8 @@ export const BoardPlanPageViewSchema = v.object({
   intentMessageId: v.nullable(v.number()),
   styleFields: v.nullable(StyleFieldsSchema),
   measures: v.array(PlanMeasureSchema),
+  // the plan's own allowed verifier agents; null: the org's list applies (GET /org/verifiers)
+  verifierAgentIds: v.nullable(v.array(v.number())),
 });
 
 export type BoardPlanPageView = v.InferOutput<typeof BoardPlanPageViewSchema>;

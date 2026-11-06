@@ -182,7 +182,11 @@ export const insertTask = async (
   write: Write,
   actor: MoveActor,
   input: TaskCreate,
-  filedBy?: { planSessionId?: number | undefined; baseCommit?: string | null | undefined },
+  filedBy?: {
+    planSessionId?: number | undefined;
+    baseCommit?: string | null | undefined;
+    verifyLenses?: ReadonlyArray<string> | undefined;
+  },
 ): Promise<Task> => {
   const { userId } = write;
   await assertRefs(write, input);
@@ -203,6 +207,7 @@ export const insertTask = async (
         links: input.links,
         planSessionId: filedBy?.planSessionId,
         baseCommit: filedBy?.baseCommit ?? undefined,
+        verifyLenses: filedBy?.verifyLenses === undefined ? undefined : [...filedBy.verifyLenses],
       }),
       userId,
       title: input.title,

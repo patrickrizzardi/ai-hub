@@ -174,7 +174,10 @@ Each asks for a concrete output, and the tool checks something mechanical on eve
   reviewer grades their strength later.
 - **O11 Support**: tools, environments (throwaway databases only), and what is out of scope
   (parked). _Check:_ every environment named is a throwaway.
-- **O12 Reviewers**: who reviews. _Check:_ at least one.
+- **O12 Verifiers**: for each card, the verifier lenses it needs, picked from the lenses of the
+  verifier agents the plan or the org allows, which the hub shows with the question. _Check:_ every
+  card listed once, every lens on offer; an empty list leaves the card to its leader. The commit
+  writes each card's lenses and its O9 touches (its links).
 - **Commit**: every question answered or deferred, nothing the plan needs still open. Cards land on
   the board with their dependencies, the independent ones queued together, and each card gets the
   steps work, right, and fast (only with a measured need).
@@ -207,7 +210,8 @@ Each asks for a concrete output, and the tool checks something mechanical on eve
   ahead.
 - **Someone other than the spiker checks the evidence** before the findings count.
 - **Hard time box.** On expiry the work takes the fallback (fake it, author it, or park the question)
-  and moves on.
+  and moves on. Accepting a spike stores its deadline (tasks.timeBoxAt), and the hub wakes the
+  accepting session with the fallback when it comes, unless the card has left inProgress.
 - **Kept spike code is reused, and reviewed like new code.** The spike card's findings carry the
   tested snippet with its file and commit, and the task that builds on it links the spike card.
 
@@ -236,8 +240,15 @@ Each asks for a concrete output, and the tool checks something mechanical on eve
   approves).
 - **Done criteria are text.** O10 asks for each card's criteria as plain text, written to the card's
   exit test, which the card's leader and whoever fixes the card verify by reading and running them.
-  The hub runs nothing, gates no move to done and stores no checks; a reviewer grades the criteria
-  for strength later. Passing its own tests is a worker's claim, not proof: the leader checks.
+  The hub runs nothing and stores no checks; a reviewer grades the criteria for strength later.
+  Passing its own tests is a worker's claim, not proof: the leader checks, or the card's verifiers
+  do.
+- **Verifiers check claims.** A worker finishes a card with claims (criterion and evidence). When the
+  card has lenses (O12) and allowed verifier agents carry them, the finish lands in needsReview and
+  the hub launches one fresh session per verifier, which sees only the title, exit test and claims,
+  reads the project read-only and calls submit_verdict. All pass: done. Any fail: blocked on the
+  leader with the findings. After three failed rounds the leader fixes it or escalates it up the
+  chain, to the owner at the top (server/modules/board/verify.ts).
 - **Small cards.** Reliability falls as steps add up, so a card is sized to stay short.
 - **Stop and flag.** A worker can stop and flag a problem (blocked with a reason) instead of
   pushing through.

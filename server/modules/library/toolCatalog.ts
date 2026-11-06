@@ -94,6 +94,12 @@ const CUSTOM: Record<(typeof hubTools)[number], Entry> = {
     label: 'Board Record Lesson',
     description: "Records a lesson from a plan's after action review, pending a lead's approval",
   },
+  mcp__hub__submit_verdict: {
+    category: 'board',
+    label: 'Board Submit Verdict',
+    description:
+      "Records a verifier session's pass or fail on the card it was launched to check; granted by the agent's verifier lens",
+  },
   mcp__hub__report_understanding: {
     category: 'board',
     label: 'Board Report Understanding',

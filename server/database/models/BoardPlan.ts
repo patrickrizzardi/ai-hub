@@ -9,7 +9,7 @@ import type {
   TaskStatus,
 } from '../../../shared/validation/Board';
 
-// A plan row on the task board (migrations 52 and 61; shared/validation/Board.ts).
+// A plan row on the task board (migrations 52, 61 and 82; shared/validation/Board.ts).
 export interface BoardPlanAttributes {
   id: number;
   userId: number;
@@ -27,6 +27,8 @@ export interface BoardPlanAttributes {
   intentMessageId: number | null;
   styleFields: Record<string, unknown> | null;
   measures: Array<PlanMeasure>;
+  // the plan's own allowed verifier agents (migration 82); null: the org's list applies
+  verifierAgentIds: Array<number> | null;
   version: number;
   createdAt: Date;
   updatedAt: Date;
@@ -55,6 +57,7 @@ export default class BoardPlan
   declare readonly intentMessageId: number | null;
   declare readonly styleFields: Record<string, unknown> | null;
   declare readonly measures: Array<PlanMeasure>;
+  declare readonly verifierAgentIds: Array<number> | null;
   declare readonly version: number;
   declare readonly createdAt: Date;
   declare readonly updatedAt: Date;
@@ -80,6 +83,7 @@ BoardPlan.init(
     intentMessageId: { type: DataTypes.BIGINT, allowNull: true },
     styleFields: { type: DataTypes.JSONB, allowNull: true },
     measures: { type: DataTypes.JSONB, allowNull: false, defaultValue: [] },
+    verifierAgentIds: { type: DataTypes.ARRAY(DataTypes.BIGINT), allowNull: true },
     version: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 1 },
     createdAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
     updatedAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },

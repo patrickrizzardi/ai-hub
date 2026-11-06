@@ -4,6 +4,7 @@ import {
   TaskCreateSchema,
   TaskFieldsSchema,
   UnderstandingSchema,
+  VerdictSchema,
 } from '../../../shared/validation/Board';
 import type { TaskView } from '../../../shared/validation/Board';
 import { LessonRecordSchema, LessonReviewSchema } from '../../../shared/validation/Lesson';
@@ -14,6 +15,7 @@ import { groundingOf, recordUnderstanding } from '../board/execution';
 import { recordLesson, reviewableLessons, reviewLessonAsAgent } from '../board/lessons';
 import { acceptTask, moveTask } from '../board/moves';
 import { createTask, updateTaskAsAgent } from '../board/tasks';
+import { escalateTask, submitVerdict } from '../board/verify';
 import { applyDefaultWatch, heldCards, unwatchAs, watchAs } from '../board/watches';
 import { HubToolError } from '../claude/tools/contract';
 import type { HubCaller, HubOps } from '../claude/tools/contract';
@@ -35,6 +37,9 @@ import { stillGranted } from './hubGrant';
  * accept_task gives it to the accepting session's dispatcher (its parent, the one session that can
  * address it), and dispatch_agent to an existing session gives it to the caller (watchHeld). It
  * never fails the call it follows: the accept or the dispatch stands, and a failure is logged.
+ *
+ * submit_verdict (taskVerdict) is no attach-granted tool: the agent's verifierLens grants it, and the
+ * board refuses it from any session but the one launched to verify that card.
  *
  * accept_task answers with the card's grounding (board/execution.ts), read once the accept has
  * committed; report_understanding is made in hubOps.ts with the run's hub-message path
@@ -142,6 +147,8 @@ export const boardOps = (
   | 'taskRead'
   | 'taskAccept'
   | 'taskMove'
+  | 'taskEscalate'
+  | 'taskVerdict'
   | 'taskUpdate'
   | 'taskCreate'
   | 'lessonRecord'
@@ -187,6 +194,18 @@ export const boardOps = (
           claims: claims === undefined ? undefined : v.parse(ClaimsSchema, claims),
         });
       }),
+    // move_task with escalate: the same grant as a move
+    taskEscalate: async ({ id, reason }) =>
+      guarded(caller, 'mcp__hub__move_task', async () => escalateTask(userId, actor, id, reason)),
+    // granted by the agent's verifierLens, not by attaching, so no attach check: the verification
+    // row naming this session is what lets it answer (board/verify.ts)
+    taskVerdict: async ({ taskId, ...input }) => {
+      try {
+        return await submitVerdict(userId, sessionId, taskId, v.parse(VerdictSchema, input));
+      } catch (error) {
+        throw asToolError(error);
+      }
+    },
 
     taskUpdate: async ({ id, version, fields, todos }) =>
       guarded(

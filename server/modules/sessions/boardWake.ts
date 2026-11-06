@@ -3,6 +3,7 @@ import Agent from '../../database/models/Agent';
 import type Task from '../../database/models/Task';
 import { blockUnfinished } from '../board/moves';
 import { onPlanFinished } from '../board/plans';
+import { onTimeBoxHit } from '../board/triggers';
 import type { FinishedPlan } from '../board/plans';
 import { planWatchers, sightsOf, watchersOf } from '../board/watches';
 import type { Watcher } from '../board/watches';
@@ -20,6 +21,7 @@ import {
 import type { BoardWakeLine } from './hubMessage';
 import { noteWatchWake, onSettledHolding } from './reports';
 import type { SettledHow } from './reports';
+import { watchVerifiers } from './verifiers';
 
 /*
  * What the task board sends into sessions (.claude/plans/board-contract.md, "Watches and the
@@ -58,6 +60,10 @@ import type { SettledHow } from './reports';
  *
  * Which cards were asked about is process memory, keyed by session, each card with the time it
  * last changed status: a card that left inProgress and came back is a new tenure and asked afresh.
+ * A spike's time box running out (board/triggers.ts onTimeBoxHit) wakes the session holding the
+ * card with "time box hit: apply the fallback: <fallback>". The verifier launches and their
+ * settles are sessions/verifiers.ts, registered here with the rest.
+ *
  * A restart forgets the asks, which costs at most one more ask per held card before the block,
  * never a loop: the next settle after that ask blocks. A column would survive that but needs a
  * migration for what is one message.
@@ -286,4 +292,13 @@ export const watchTaskBoard = (): void => {
     wakePlanWatchers(userId, plan).catch(failed(`Waking the watchers of plan ${plan.id} failed`));
   });
   onSettledHolding(gate);
+  onTimeBoxHit(({ userId, sessionId, taskId, title, fallback }) => {
+    sendHubMessage(
+      userId,
+      sessionId,
+      `Card #${taskId} "${title}": time box hit: apply the fallback: ${fallback}`,
+      null,
+    ).catch(failed(`Waking session ${sessionId} for card ${taskId}'s time box failed`));
+  });
+  watchVerifiers();
 };

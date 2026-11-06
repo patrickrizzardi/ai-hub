@@ -188,6 +188,8 @@ export type DispatchInput = DispatchTarget & {
   mode?: SessionMode;
   // a new session only: its title, when it is not to be made from the first message (a consultant's)
   title?: string;
+  // a new session only: its id, minted by the caller (a verifier's, board/verify.ts); absent, here
+  newSessionId?: string;
   // a new session in a project only: the git worktree it starts in (see startSession)
   worktree?: ChildWorktree;
   // true sends the message without running the relevance picker (relevance.ts)
@@ -445,6 +447,7 @@ const startSession = async (
     parentSessionId,
     mode = 'work',
     title: givenTitle,
+    newSessionId,
     skipRelevance = false,
     interrupt = false,
     onSent,
@@ -456,7 +459,7 @@ const startSession = async (
   picker: RulePicker,
 ): Promise<string> => {
   const agent = await findAgent(userId, agentId);
-  const id = crypto.randomUUID();
+  const id = newSessionId ?? crypto.randomUUID();
   const noProject = projectId === null;
   if (worktree !== undefined && (noProject || mode === 'consult')) {
     throw new LibraryError(
@@ -678,6 +681,9 @@ let hubAttach: (sessionId: string) => Emit = () => () => undefined;
 export const setHubAttach = (attach: (sessionId: string) => Emit): void => {
   hubAttach = attach;
 };
+
+// The hub's own attach, for a session the hub starts itself (sessions/verifiers.ts).
+export const hubAttachOf = (sessionId: string): Emit => hubAttach(sessionId);
 
 /*
  * A hub message into the user's session, sent by another session or with null by the hub itself

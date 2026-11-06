@@ -11,11 +11,13 @@ import {
   updateLine,
   updateSeat,
 } from '../../modules/org/org';
+import { findOrgVerifiers, putOrgVerifiers } from '../../modules/org/verifiers';
 import type {
   OrgChartView,
   OrgLineView,
   OrgOwnerLineView,
   OrgSeatView,
+  OrgVerifiersView,
 } from '../../../shared/validation/Org';
 import type { AuthedContext } from '../hooks/auth';
 import { idParam } from './params';
@@ -32,9 +34,21 @@ import { idParam } from './params';
  * chart's rules refuse answers 409 with the reason to show; an unknown or
  * someone else's seat, line, owner line or agent answers 404, and a second owner line to one seat
  * answers 409.
+ *
+ * GET /org/verifiers answers the org's allowed verifier agents (modules/org/verifiers.ts); PUT takes
+ * the whole list, replaces it and answers the full setting. An id that is not one of the user's
+ * agents answers 404.
  */
 export const registerOrgRoutes = (api: RouteGroup): void => {
   api.get('/org', async (ctx: AuthedContext): Promise<OrgChartView> => findChart(ctx.state.userId));
+
+  api.get('/org/verifiers', async (ctx: AuthedContext): Promise<OrgVerifiersView> =>
+    findOrgVerifiers(ctx.state.userId),
+  );
+
+  api.put('/org/verifiers', async (ctx: AuthedContext): Promise<OrgVerifiersView> =>
+    putOrgVerifiers(ctx.state.userId, ctx.request.body),
+  );
 
   api.post('/org/seats', async (ctx: AuthedContext): Promise<OrgSeatView> => {
     const seat = await createSeat(ctx.state.userId, ctx.request.body);

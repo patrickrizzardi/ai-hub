@@ -31,6 +31,8 @@ export interface PlanAnswerView {
 export type PlanShown =
   | { kind: 'overlap'; flags: Array<{ planId: number; title: string; shared: Array<string> }> }
   | { kind: 'parked'; entries: Array<string> }
+  // the verifier lenses on offer (O12): each lens with the allowed agents that carry it
+  | { kind: 'lenses'; lenses: Array<{ lens: string; agents: Array<string> }> }
   | { kind: 'unavailable'; why: string };
 
 export interface PlanQuestionView {

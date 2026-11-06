@@ -47,6 +47,7 @@ const agent = (id: number, name: string, extra: Partial<Agent> = {}): Agent => (
   toolsTokens: 900,
   defaultWatch: 'task',
   boardScope: 'reach',
+  verifierLens: null,
   boardGrants: [],
   createdAt: stamp,
   updatedAt: stamp,

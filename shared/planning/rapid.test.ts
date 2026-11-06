@@ -207,7 +207,7 @@ describe('what O1 flags and O2 lists', () => {
 describe('the commit', () => {
   const FIRED = 'Batch card writes';
   // R6 with one unknown, O2 with one fired entry, O7 spiking the unknown, O9 with C1 waiting on the
-  // spike and taking the entry and C2 depending on C1, and O10 checking both
+  // spike and taking the entry and C2 depending on C1, O10 checking both and O12 listing both
   const standing = (changes: Record<string, unknown> = {}): Record<string, unknown> => ({
     R6: { items: [{ question: 'Does it scale?', searched: [{ where: 'code', what: 'x' }] }] },
     O2: { marks: [{ entry: FIRED, mark: 'fired' }] },
@@ -225,13 +225,20 @@ describe('the commit', () => {
         { card: 'C2', checks: ['b'] },
       ],
     },
+    O12: {
+      verify: [
+        { card: 'C1', lenses: ['security'] },
+        { card: 'C2', lenses: [] },
+      ],
+    },
     ...changes,
   });
 
   // High tier. Bug caught: a plan committed from answers that no longer agree with each other (one
   // checked against answers that changed after it): a card with no done criterion, a dependency
   // on a card that is not there (dropped, so the card starts early), a spike nothing waits on, a
-  // fired parked entry nobody takes on, an unknown with no spike.
+  // fired parked entry nobody takes on, an unknown with no spike, a card O12 never gave lenses to
+  // (it would be filed with no verifier decision).
   test.each([
     ['answers that agree commit', standing(), null],
     [
@@ -260,6 +267,11 @@ describe('the commit', () => {
       'a fired entry no card takes on refuses at O9',
       standing({ O9: { cards: [card('C1', { waitsOn: ['S1'] })] } }),
       ['O9', `"${FIRED}" joins the scope`],
+    ],
+    [
+      'a card O12 does not list refuses at O12',
+      standing({ O12: { verify: [{ card: 'C1', lenses: [] }] } }),
+      ['O12', 'Card C2 is not listed'],
     ],
     [
       'an unknown with no spike refuses at O7',

@@ -44,7 +44,7 @@ import { routeOf } from './route';
  *  - when: a branch condition on the answers given so far; a question whose condition is false is
  *    skipped, and is not needed to finish;
  *  - shows: what the hub works out and shows with the question (the similar open plans, the parked
- *    entries for the areas), which its answer must cover.
+ *    entries for the areas, the verifier lenses on offer), which its answer must cover or pick from.
  * There is no table for questions yet: they change with the code that checks them.
  */
 
@@ -80,7 +80,7 @@ export type CheckKind = (typeof checkKinds)[number];
 // row itself, created by O1; 'links' its parent and superseded plans).
 export type PlanWrite = OpordParagraph | 'route' | 'plan' | 'links' | 'measures' | 'cards';
 
-export type QuestionShows = 'overlap' | 'parked';
+export type QuestionShows = 'overlap' | 'parked' | 'lenses';
 
 // The answers given so far that stand (status answered), by question key.
 export type Answered = Readonly<Record<string, unknown>>;
@@ -341,15 +341,16 @@ export const questions: ReadonlyArray<Question> = [
   },
   {
     key: 'O12',
-    title: 'Reviewers',
+    title: 'Verifiers',
     sequence: 'rapid',
     order: 12,
-    writes: ['commandSignal'],
-    ask: 'Who reviews the work.',
-    shape: '{"reviewers": ["..."]}',
+    writes: ['commandSignal', 'cards'],
+    ask: "For each card of O9, the verifier lenses it needs: each lens is a verifier agent the plan or the org allows, which checks the worker's claims when the card is finished, before it can reach done. Pick only from the lenses shown with this question; give a card an empty list when its leader alone should verify it (every card takes an empty list when none are shown). Pick a lens where its check would catch a real mistake on that card (security for a card touching auth or input handling, code for logic), not on every card.",
+    shape: '{"verify": [{"card": "C1", "lenses": ["security"]}, {"card": "C2", "lenses": []}]}',
     schema: CommandAnswerSchema,
     check: 'command',
-    dependsOn: [],
+    dependsOn: ['O9'],
+    shows: 'lenses',
   },
 ];
 

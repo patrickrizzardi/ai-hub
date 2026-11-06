@@ -655,7 +655,9 @@ describe('a rapid operational plan', () => {
   // Bug caught: a rapid run that cannot reach a committed plan; the overlap calls not recorded in
   // the plan, or held up for a confirmation nobody gives; the plan row missing its paragraphs,
   // measures, intent or superseded plan; cards not created, created without their dependencies,
-  // spikes or done criteria, or all queued so a card starts before the card or spike it waits on.
+  // spikes or done criteria, or all queued so a card starts before the card or spike it waits on;
+  // O12 offering lenses no allowed verifier carries, or its picks and O9's touches not reaching the
+  // cards (verifyLenses, links), so verification and the accept's citation check have nothing to read.
   test('runs from the overlap check to committed cards', async () => {
     const session = await toRapid();
     const o1 = await planner('plan_status', { planSessionId: session.id });
@@ -747,7 +749,33 @@ describe('a rapid operational plan', () => {
       environments: [{ name: 'scratch db', createdBy: 'the harness', destroyedBy: 'its stop' }],
       outOfScope: ['the plan page'],
     });
-    const held = await session.answer('O12', { reviewers: ['the owner'] });
+    // a verifier the org allows (PUT /org/verifiers): O12 offers its lens and nothing else
+    const verifier = await h.newAgent(user, { name: 'Sec Checker', projectIds: [project] });
+    const { default: Agent } = await import('../database/models/Agent');
+    await Agent.update({ verifierLens: 'security' }, { where: { id: verifier } });
+    const allowed = await h.api(user, 'PUT', '/api/v1/org/verifiers', {
+      verifierAgentIds: [verifier],
+    });
+    expect(allowed.status).toBe(200);
+    expect(await planner('plan_status', { planSessionId: session.id })).toContain(
+      '- security: Sec Checker',
+    );
+    expect(
+      await session.answer('O12', {
+        verify: [
+          { card: 'C1', lenses: ['code'] },
+          { card: 'C2', lenses: [] },
+          { card: 'C3', lenses: [] },
+        ],
+      }),
+    ).toContain('code is not an offered lens');
+    const held = await session.answer('O12', {
+      verify: [
+        { card: 'C1', lenses: ['security'] },
+        { card: 'C2', lenses: [] },
+        { card: 'C3', lenses: [] },
+      ],
+    });
     expect(held).toContain(`the commit waits on plan #${firstPlan}`);
     const { default: BoardPlan } = await import('../database/models/BoardPlan');
     const finished = await h.api(user, 'PATCH', `/api/v1/plans/${firstPlan}`, {
@@ -778,7 +806,7 @@ describe('a rapid operational plan', () => {
     expect(plan?.measures).toHaveLength(2);
     expect(plan?.paragraphs?.intent).toBe(OWNER_WORDS);
     expect(plan?.body).toContain('## Command and signal');
-    expect(plan?.body).toContain('**Reviewers**: the owner');
+    expect(plan?.body).toContain('- C1: security');
     // the overlap calls are logged in the plan's situation
     expect(plan?.body).toContain(`plan #${seededPlan}: supersede (this plan takes it over)`);
     expect(plan?.body).toContain(`plan #${firstPlan}: finishFirst`);
@@ -812,6 +840,11 @@ describe('a rapid operational plan', () => {
     expect(byTitle.get('Card C1')?.exitTest).toBe('bun run test C1');
     expect(byTitle.get('Card C2')?.exitTest).toBe('bun run test C2\nthe board reads well');
     expect(byTitle.get('Card C2')?.assignedAgentId).toBeNull();
+    // O12's lenses and O9's touches are on the cards
+    expect(byTitle.get('Card C1')?.verifyLenses).toEqual(['security']);
+    expect(byTitle.get('Card C2')?.verifyLenses).toEqual([]);
+    expect(byTitle.get('Card C1')?.links).toEqual(['server/modules/planning']);
+    expect(byTitle.get('Card C3')?.links).toEqual(['server/modules/board/plans.ts']);
     // the cards that wait are the hub's to queue once what they wait on is done (board-moves.test.ts)
     expect(byTitle.get('Card C1')?.queueWhenReady).toBe(true);
     expect(byTitle.get('Card C2')?.queueWhenReady).toBe(false);

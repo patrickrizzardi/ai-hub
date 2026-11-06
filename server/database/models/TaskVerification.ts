@@ -1,0 +1,66 @@
+import { DataTypes, Model } from 'sequelize';
+import { sequelize } from '.';
+import type { Verdict } from '../../../shared/validation/Board';
+
+// One verifier session the hub launched for a card (migration 82; board/verify.ts). round counts
+// the card's finishes that started verification; verdict is null until the session submits one,
+// 'none' when it ended without one.
+export interface TaskVerificationAttributes {
+  id: number;
+  userId: number;
+  taskId: number;
+  round: number;
+  agentId: number;
+  lens: string;
+  sessionId: string;
+  verdict: Verdict | 'none' | null;
+  findings: Array<string>;
+  createdAt: Date;
+  decidedAt: Date | null;
+}
+
+export default class TaskVerification
+  extends Model<
+    TaskVerificationAttributes,
+    Pick<
+      TaskVerificationAttributes,
+      'userId' | 'taskId' | 'round' | 'agentId' | 'lens' | 'sessionId'
+    > &
+      Partial<TaskVerificationAttributes>
+  >
+  implements TaskVerificationAttributes
+{
+  declare readonly id: number;
+  declare readonly userId: number;
+  declare readonly taskId: number;
+  declare readonly round: number;
+  declare readonly agentId: number;
+  declare readonly lens: string;
+  declare readonly sessionId: string;
+  declare readonly verdict: Verdict | 'none' | null;
+  declare readonly findings: Array<string>;
+  declare readonly createdAt: Date;
+  declare readonly decidedAt: Date | null;
+}
+
+TaskVerification.init(
+  {
+    id: { type: DataTypes.BIGINT, autoIncrement: true, primaryKey: true },
+    userId: { type: DataTypes.BIGINT, allowNull: false },
+    taskId: { type: DataTypes.BIGINT, allowNull: false },
+    round: { type: DataTypes.INTEGER, allowNull: false },
+    agentId: { type: DataTypes.BIGINT, allowNull: false },
+    lens: { type: DataTypes.TEXT, allowNull: false },
+    sessionId: { type: DataTypes.UUID, allowNull: false },
+    verdict: { type: DataTypes.TEXT, allowNull: true },
+    findings: { type: DataTypes.ARRAY(DataTypes.TEXT), allowNull: false, defaultValue: [] },
+    createdAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
+    decidedAt: { type: DataTypes.DATE, allowNull: true },
+  },
+  {
+    modelName: 'TaskVerification', // Explicit modelName prevents minification issues in bundled code
+    tableName: 'taskVerifications',
+    timestamps: false,
+    sequelize,
+  },
+);

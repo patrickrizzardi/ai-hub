@@ -15,12 +15,14 @@ import type { Answered } from '../../../shared/planning/sequences';
 import BoardPlan from '../../database/models/BoardPlan';
 import Project from '../../database/models/Project';
 import Session from '../../database/models/Session';
+import { allowedVerifiers } from '../board/verify';
 import { launchCwd } from '../projects/launch';
 
 /*
  * What the planning checks and the questions' shown lists read outside the answer: the caller's
  * project and its workspace, the project's open plans that look like the new one (O1), the parked
- * ledger entries for R4's areas (O2) and a parent plan's and grandparent's intent (O4). Nothing here
+ * ledger entries for R4's areas (O2), a parent plan's and grandparent's intent (O4) and the verifier
+ * lenses on offer (O12). Nothing here
  * writes. Finding a quote in the owner's words is quotes.ts.
  */
 
@@ -146,6 +148,20 @@ export const parkedFor = async (
   }
   const text = await readFile(join(root, LEDGER_PATH), 'utf8').catch(() => '');
   return { entries: entriesFor(ledgerEntries(text), areas.output.areas) };
+};
+
+// The verifier lenses O12 offers: those of the agents the session's plan allows (its own list, else
+// the org's), each with the agents carrying it, by lens.
+export const lensesFor = async (
+  ctx: PlanContext,
+): Promise<Array<{ lens: string; agents: Array<string> }>> => {
+  const byLens = new Map<string, Array<string>>();
+  for (const verifier of await allowedVerifiers(ctx.userId, ctx.planId)) {
+    byLens.set(verifier.lens, [...(byLens.get(verifier.lens) ?? []), verifier.name]);
+  }
+  return [...byLens]
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .map(([lens, agents]) => ({ lens, agents }));
 };
 
 // The intents a child of `parentPlanId` carries: the parent's and the grandparent's intent

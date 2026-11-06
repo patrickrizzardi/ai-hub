@@ -1,0 +1,439 @@
+import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
+import type { RunOptions, startTurn, TurnPrompt } from '../modules/claude/execute';
+import type { HubToolDefinition } from '../modules/claude/tools';
+import type { ToolText } from '../modules/claude/tools/contract';
+import { predictedLine, timeBoxLine } from '../modules/board/spike';
+import { startHarness } from './harness';
+import type { Harness } from './harness';
+
+/*
+ * Verifiers and the spike time box (modules/board/verify.ts, sessions/verifiers.ts, the time box in
+ * board/triggers.ts): the real app, database, dispatch, turns and board wakes, with the agent runner
+ * replaced by a stub (harness.ts, as in board-watch.test.ts), each hub tool called through the
+ * handler its run was given. Medium tier: one integration test per contract of the flow, from a
+ * worker's finishing move through the verifier sessions the hub launches to where the card lands.
+ * The leader rule's refusal and the escalation's authority are High tier (permissions); they are
+ * covered by the one escalation test, which walks the chain to the owner.
+ */
+
+interface Run {
+  sessionId: string;
+  prompt: string;
+  options: RunOptions;
+  // what was sent into the running turn
+  sent: Array<string>;
+  finished: boolean;
+}
+
+const runs: Array<Run> = [];
+
+// A run stays open until release(name): one whose text starts `GATE <name>`, and every verifier's
+// first run, under `V:<its session id>`, so a test calls its tools before it settles.
+const gates = new Map<string, () => void>();
+const release = (name: string): void => {
+  gates.get(name)?.();
+};
+
+const VERIFYING = 'You are verifying card';
+
+const newestText = (prompt: TurnPrompt): string =>
+  typeof prompt === 'string' ? prompt : (prompt.at(-1) ?? '');
+
+const stubRunner: typeof startTurn = (prompt, session, options, { emit }) => {
+  const text = newestText(prompt);
+  const run: Run = { sessionId: session.id, prompt: text, options, sent: [], finished: false };
+  runs.push(run);
+  const ended = Promise.withResolvers<undefined>();
+  const gate =
+    /^GATE (\S+)/.exec(text)?.[1] ?? (text.startsWith(VERIFYING) ? `V:${session.id}` : undefined);
+  if (gate === undefined) ended.resolve(undefined);
+  else gates.set(gate, () => ended.resolve(undefined));
+  const done = (async () => {
+    await Bun.sleep(5);
+    await ended.promise;
+    run.finished = true;
+    emit({
+      type: 'turnEnd',
+      resultUuid: crypto.randomUUID(),
+      isError: false,
+      cancelled: false,
+      terminalReason: null,
+      undelivered: [],
+      durationMs: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      sessionId: session.id,
+    });
+    return {
+      blocks: [{ kind: 'answer' as const, text: `done: ${text.slice(0, 40)}` }],
+      resultUuid: crypto.randomUUID(),
+      isError: false,
+      failure: null,
+      cancelled: false,
+      terminalReason: null,
+      turnUsd: 0,
+      totalUsd: 0,
+      tokens: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 },
+      durationMs: 0,
+      stalled: false,
+      contextUsed: 10,
+      contextMax: 200_000,
+      undelivered: [],
+      systemPrompt: [],
+      contextNudgeTokens: 0,
+      contextNudged: false,
+    };
+  })();
+  return {
+    send: (message) => {
+      if (run.finished) return null;
+      run.sent.push(message);
+      return crypto.randomUUID();
+    },
+    cancel: () => {
+      ended.resolve(undefined);
+    },
+    done,
+  };
+};
+
+// Polls the stub's or the database's state, never a timer standing in for it.
+const until = async <T>(find: () => T | undefined | Promise<T | undefined>): Promise<T> => {
+  for (;;) {
+    const found = await find();
+    if (found !== undefined) return found;
+    await Bun.sleep(2);
+  }
+};
+
+type Call = (tool: string, input: Record<string, unknown>) => Promise<string>;
+
+const toolsOf =
+  (run: Run): Call =>
+  async (tool, input) => {
+    const definition = (run.options.hubTools?.tools ?? []).find(
+      (candidate: HubToolDefinition) => candidate.name === tool,
+    );
+    if (definition === undefined) throw new Error(`the run has no ${tool}`);
+    const result = (await definition.handler(input, {
+      signal: new AbortController().signal,
+    })) as ToolText;
+    return result.content.map((part) => part.text).join('\n');
+  };
+
+const BOARD_TOOLS = ['mcp__hub__read_task', 'mcp__hub__accept_task', 'mcp__hub__move_task'];
+
+let h: Harness;
+let Task: typeof import('../database/models/Task').default;
+let TaskVerification: typeof import('../database/models/TaskVerification').default;
+let triggers: typeof import('../modules/board/triggers');
+
+interface World {
+  user: number;
+  project: number;
+  bossId: number;
+  leadId: number;
+  workerId: number;
+  secId: number;
+  codeId: number;
+}
+
+let w: World;
+
+beforeAll(async () => {
+  h = await startHarness({
+    runner: stubRunner,
+    measureTokens: async (texts) => Promise.resolve(texts.map((text) => text.length)),
+    measureToolTokens: async (tools) => Promise.resolve(tools.length),
+    measureHubToolTokens: async () => Promise.resolve(1),
+  });
+  ({ default: Task } = await import('../database/models/Task'));
+  ({ default: TaskVerification } = await import('../database/models/TaskVerification'));
+  triggers = await import('../modules/board/triggers');
+  const { default: Agent } = await import('../database/models/Agent');
+  const user = await h.newUser();
+  await h.newAccount(user);
+  const project = await h.newProject(user, 'alpha');
+  const agent = async (name: string, lens: string | null = null): Promise<number> => {
+    const id = await h.newAgent(user, {
+      name,
+      tools: ['Read', ...BOARD_TOOLS],
+      projectIds: [project],
+    });
+    if (lens !== null) await Agent.update({ verifierLens: lens }, { where: { id } });
+    return id;
+  };
+  const [bossId, leadId, workerId] = [
+    await agent('Boss'),
+    await agent('Lead'),
+    await agent('Worker'),
+  ];
+  const [secId, codeId] = [await agent('Sec', 'security'), await agent('Code', 'code')];
+  const [bossSeat, leadSeat, workerSeat] = [
+    await h.newSeat(user, bossId),
+    await h.newSeat(user, leadId),
+    await h.newSeat(user, workerId),
+  ];
+  await h.newLine(user, bossSeat, leadSeat);
+  await h.newLine(user, leadSeat, workerSeat);
+  w = { user, project, bossId, leadId, workerId, secId, codeId };
+  const allowed = await h.api(user, 'PUT', '/api/v1/org/verifiers', {
+    verifierAgentIds: [secId, codeId],
+  });
+  expect(allowed.status).toBe(200);
+});
+
+// A run a test left open counts against the account's running sessions.
+afterEach(() => {
+  for (const open of gates.values()) open();
+  gates.clear();
+});
+
+afterAll(async () => {
+  for (const open of gates.values()) open();
+  // the settles and wakes those releases set off finish before the database closes
+  await until(() => (runs.every((run) => run.finished) ? true : undefined));
+  await ownerSocket?.close();
+  await h.stop();
+});
+
+let ownerSocket: ReturnType<Harness['connect']> | undefined;
+
+const startOwn = async (agentId: number, text: string): Promise<Run> => {
+  ownerSocket ??= h.connect(w.user);
+  await ownerSocket.opened;
+  ownerSocket.send({ type: 'send', agentId, projectId: w.project, text });
+  return until(() => runs.find((candidate) => candidate.prompt === text));
+};
+
+const runsOf = (sessionId: string): Array<Run> => runs.filter((run) => run.sessionId === sessionId);
+
+// Dispatches `agentId` from the run, under a gate, and answers its first run.
+const dispatchFrom = async (from: Run, agentId: number, gate: string): Promise<Run> => {
+  const id = /^sessionId: (\S+)$/m.exec(
+    await toolsOf(from)('dispatch_agent', {
+      agentId,
+      projectId: w.project,
+      text: `GATE ${gate} work`,
+    }),
+  )?.[1];
+  if (id === undefined) throw new Error('not dispatched');
+  return until(() => runsOf(id)[0]);
+};
+
+// A queued card for the worker with one step, an exit test and the given lenses, written in one
+// insert rather than through planning, which plan-tools.test.ts covers.
+const queuedCard = async (
+  title: string,
+  extra: { verifyLenses?: Array<string>; failedVerifications?: number; notes?: string } = {},
+): Promise<number> => {
+  const { id } = await Task.create({
+    userId: w.user,
+    title,
+    projectId: w.project,
+    assignedAgentId: w.workerId,
+    status: 'queued',
+    exitTest: 'bun run test passes',
+    ...extra,
+  });
+  const { default: TaskTodo } = await import('../database/models/TaskTodo');
+  await TaskTodo.create({ taskId: id, userId: w.user, text: 'step' });
+  return id;
+};
+
+const CLAIMS = [{ criterion: 'bun run test passes', evidence: 'server/test/x.test.ts: 3 pass' }];
+
+// A lead (started by the owner, or dispatched by `above`) and the worker it dispatched, the worker
+// holding the card and finishing it with claims.
+const finishedBy = async (
+  gate: string,
+  card: number,
+  above?: Run,
+): Promise<{ lead: Run; worker: Run }> => {
+  const lead =
+    above === undefined
+      ? await startOwn(w.leadId, `GATE ${gate}-l lead`)
+      : await dispatchFrom(above, w.leadId, `${gate}-l`);
+  const worker = await dispatchFrom(lead, w.workerId, `${gate}-w`);
+  const workerCall = toolsOf(worker);
+  await workerCall('accept_task', { id: card });
+  await until(() => (lead.sent.length > 0 ? true : undefined));
+  lead.sent.splice(0);
+  await workerCall('move_task', { id: card, to: 'done', claims: CLAIMS });
+  return { lead, worker };
+};
+
+// The verifier runs the hub launched for the card's latest round, once each has started.
+const verifierRuns = async (card: number, count: number): Promise<Array<Run>> => {
+  const rows = await until(async () => {
+    const found = await TaskVerification.findAll({
+      where: { taskId: card },
+      order: [['id', 'ASC']],
+    });
+    return found.length >= count ? found : undefined;
+  });
+  const latest = Math.max(...rows.map((row) => row.round));
+  return Promise.all(
+    rows
+      .filter((row) => row.round === latest)
+      .map(async (row) => until(() => runsOf(row.sessionId)[0])),
+  );
+};
+
+const cardOf = async (id: number): Promise<InstanceType<typeof Task>> =>
+  until(async () => (await Task.findByPk(id)) ?? undefined);
+
+describe('verification on finish', () => {
+  // Bug caught: a finish with verifiers going straight to done, the verifiers not launched, or seeing
+  // the worker's run instead of the card and its claims; all passing not moving the card to done.
+  test('every verifier passing moves the card to done', async () => {
+    const card = await queuedCard('All pass', { verifyLenses: ['security', 'code'] });
+    await finishedBy('ap', card);
+    expect((await cardOf(card)).status).toBe('needsReview');
+    const verifiers = await verifierRuns(card, 2);
+    expect(verifiers.map((run) => run.prompt.includes('server/test/x.test.ts: 3 pass'))).toEqual([
+      true,
+      true,
+    ]);
+    expect(verifiers.some((run) => run.prompt.includes('GATE'))).toBe(false);
+    for (const run of verifiers) {
+      expect(
+        await toolsOf(run)('submit_verdict', { taskId: card, verdict: 'pass', findings: [] }),
+      ).toContain('Verdict recorded');
+    }
+    const done = await cardOf(card);
+    expect(done.status).toBe('done');
+  });
+
+  // Bug caught: a failing verifier letting the card through, its findings not reaching the leader,
+  // or a verifier that ended without a verdict holding the round open forever.
+  test('a fail sends the card to its leader with every finding', async () => {
+    const card = await queuedCard('One fails', { verifyLenses: ['security', 'code'] });
+    const { lead } = await finishedBy('of', card);
+    const [first, second] = await verifierRuns(card, 2);
+    if (first === undefined || second === undefined) throw new Error('two verifiers');
+    await toolsOf(first)('submit_verdict', {
+      taskId: card,
+      verdict: 'fail',
+      findings: ['the test file does not exist'],
+    });
+    // the other ends its turn with no verdict
+    release(`V:${second.sessionId}`);
+    const blocked = await until(async () => {
+      const row = await Task.findByPk(card);
+      return row?.status === 'blocked' ? row : undefined;
+    });
+    expect(blocked.blockedBy).toBe('lead');
+    expect(blocked.failedVerifications).toBe(1);
+    const woke = await until(() => lead.sent.find((text) => text.includes('Verification failed')));
+    expect(woke).toContain('the test file does not exist');
+    expect(woke).toContain('ended without a verdict');
+  });
+
+  // Bug caught: a card with no lenses, or lenses no allowed agent carries, launching sessions or
+  // landing anywhere but its leader's needsReview.
+  test('no lenses, or none matching, leaves the card with its leader', async () => {
+    const plain = await queuedCard('No lenses');
+    const unmatched = await queuedCard('No match', { verifyLenses: ['perf'] });
+    for (const [gate, card] of [
+      ['nl', plain],
+      ['nm', unmatched],
+    ] as const) {
+      await finishedBy(gate, card);
+      expect((await cardOf(card)).status).toBe('done');
+      expect(await TaskVerification.count({ where: { taskId: card } })).toBe(0);
+    }
+  });
+
+  // Bug caught: any session holding the tool (a verifier agent's other session) able to settle a
+  // card it was not launched to check.
+  test('submit_verdict is refused from a session not launched for the card', async () => {
+    const card = await queuedCard('Guarded', { verifyLenses: ['security'] });
+    await finishedBy('gd', card);
+    await verifierRuns(card, 1);
+    const own = await startOwn(w.secId, 'GATE gd-own check something');
+    expect(
+      await toolsOf(own)('submit_verdict', { taskId: card, verdict: 'pass', findings: [] }),
+    ).toContain(`Only a verifier session the hub launched for card #${card}`);
+    expect((await cardOf(card)).status).toBe('needsReview');
+  });
+
+  // Bug caught: the third fail still letting the leader send the card back; an escalation not
+  // reaching the leader's own lead, or stopping short of the owner at the top of the chain.
+  test('the third fail stops send-back, and escalation climbs to patrick', async () => {
+    const card = await queuedCard('Third fail', {
+      verifyLenses: ['security'],
+      failedVerifications: 2,
+    });
+    const boss = await startOwn(w.bossId, 'GATE tf-b boss');
+    const { lead } = await finishedBy('tf', card, boss);
+    const [verifier] = await verifierRuns(card, 1);
+    if (verifier === undefined) throw new Error('one verifier');
+    await toolsOf(verifier)('submit_verdict', {
+      taskId: card,
+      verdict: 'fail',
+      findings: ['still broken'],
+    });
+    const blocked = await until(async () => {
+      const row = await Task.findByPk(card);
+      return row?.status === 'blocked' ? row : undefined;
+    });
+    expect(blocked.failedVerifications).toBe(3);
+    const leadCall = toolsOf(lead);
+    expect(await leadCall('move_task', { id: card, to: 'queued' })).toContain(
+      'not sent back to the worker',
+    );
+    expect(
+      await leadCall('move_task', {
+        id: card,
+        to: 'blocked',
+        escalate: true,
+        reason: 'I cannot fix the auth check',
+      }),
+    ).toContain('blocked on your lead');
+    const withLead = await cardOf(card);
+    expect([withLead.assignedAgentId, withLead.blockedBy]).toEqual([w.leadId, 'lead']);
+    await until(() => boss.sent.find((text) => text.includes('I cannot fix the auth check')));
+    expect(
+      await toolsOf(boss)('move_task', {
+        id: card,
+        to: 'blocked',
+        escalate: true,
+        reason: 'Drop the auth check from this card and file it anew',
+      }),
+    ).toContain('waits on patrick');
+    expect((await cardOf(card)).blockedBy).toBe('patrick');
+  });
+});
+
+describe('the spike time box', () => {
+  // Bug caught: no wake when the box runs out, a wake without the fallback, or a wake for a spike
+  // that already left inProgress; a deadline kept only in memory (it is read from tasks.timeBoxAt).
+  test('wakes the accepting session once the box runs out, and nobody once the card moved on', async () => {
+    const notes = `${predictedLine('yes')}\n${timeBoxLine(5, 'fake the data')}`;
+    const [ticking, left] = [
+      await queuedCard('Spike ticking', { notes }),
+      await queuedCard('Spike left', { notes }),
+    ];
+    const worker = await startOwn(w.workerId, 'GATE tb-w spikes');
+    const call = toolsOf(worker);
+    await call('accept_task', { id: ticking });
+    const deadline = (await cardOf(ticking)).timeBoxAt;
+    if (deadline === null) throw new Error('no deadline set on accept');
+    await triggers.runTriggerSweep(new Date(deadline.getTime() - 1));
+    expect(worker.sent.some((text) => text.includes('time box hit'))).toBe(false);
+    await triggers.runTriggerSweep(new Date(deadline.getTime() + 1));
+    expect(await until(() => worker.sent.find((text) => text.includes('time box hit')))).toContain(
+      'time box hit: apply the fallback: fake the data',
+    );
+    worker.sent.splice(0);
+    await call('accept_task', { id: left });
+    await call('move_task', { id: left, to: 'blocked', reason: 'waiting on data' });
+    const later = new Date(Date.now() + 10 * 60_000);
+    await triggers.runTriggerSweep(later);
+    expect((await cardOf(left)).timeBoxAt).toBeNull();
+    expect(worker.sent.some((text) => text.includes('time box hit'))).toBe(false);
+    // the worker holds nothing when its run is released, so the end-of-task gate stays out of it
+    await call('move_task', { id: ticking, to: 'blocked', reason: 'took the fallback' });
+  });
+});

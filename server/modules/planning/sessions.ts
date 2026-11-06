@@ -42,7 +42,7 @@ import { answeredIn, finishers } from './finish';
 import type { PlanCaller } from './finish';
 import { statesOf, WAIT_NAMES, WAITS } from './lookups';
 import { recordOverlap } from './rapid';
-import { overlapFlags, parkedFor } from './reads';
+import { lensesFor, overlapFlags, parkedFor } from './reads';
 import type { PlanContext } from './reads';
 
 /*
@@ -408,6 +408,7 @@ const shownFor = async (caller: PlanCaller, view: PlanSessionView): Promise<Plan
   const shows = view.current === null ? undefined : questionOf(view.current.key)?.shows;
   if (shows === undefined) return null;
   const ctx = contextOf(caller, view);
+  if (shows === 'lenses') return { kind: 'lenses', lenses: await lensesFor(ctx) };
   if (shows === 'overlap') {
     const flags = await overlapFlags(ctx);
     return {
