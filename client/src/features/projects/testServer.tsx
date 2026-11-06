@@ -5,7 +5,12 @@ import { useState } from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 
 import { TooltipProvider } from '@/components/ui/Tooltip';
-import type { TaskView } from '@shared/validation/Board';
+import type {
+  BoardPlanPageView,
+  BoardPlanView,
+  TaskTodoView,
+  TaskView,
+} from '@shared/validation/Board';
 import { DEFAULT_GIT_APPROVALS } from '@shared/validation/Project';
 import type { AttachmentView } from '@shared/validation/ServiceAttachment';
 import type { WorktreeView } from '@shared/validation/Worktree';
@@ -28,8 +33,10 @@ import { ProjectsPage } from './ProjectsPage';
  * stand-ins the test pushes "row updated" frames through. A test orders what the client receives by
  * holding an answer back (`holdNext`) or dropping a request as a lost connection does (`dropNext`).
  *
- * The Overview's board read is answered too: GET /board?project=<id> with the seeded cards of
- * that project. The Credentials section's secrets, accounts and PUT /projects/:id/account are the
+ * The Overview's board read is answered too: GET /board?project=<id> with the seeded cards, plans
+ * and steps of that project, and the Plan section's reads around it: GET /plans/:id (the seeded
+ * plan's page, no paragraphs), GET /plans/:id/planning (no planning recorded), GET
+ * /tasks/:id/history (none) and GET /org/verifiers (none). The Credentials section's secrets, accounts and PUT /projects/:id/account are the
  * secrets test hub's (features/secrets/testServer.tsx), over the same projects. A project's DELETE takes its own rules and runbooks with it, as the server's
  * cascade does, and pushes nothing for them. The Git section's PUT /projects/:id/git-approvals sets
  * the switches named and answers the full row, and GET /worktrees?status=needsAttention answers the
@@ -43,6 +50,10 @@ export interface ProjectsSeed {
   readonly library?: (library: Library) => void;
   /** The board's cards, of any project. */
   readonly tasks?: ReadonlyArray<TaskView>;
+  /** The board's plans, of any project. */
+  readonly plans?: ReadonlyArray<BoardPlanView>;
+  /** The cards' steps. */
+  readonly todos?: ReadonlyArray<TaskTodoView>;
   /** The accounts, secrets and change log the Credentials section reads. */
   readonly secrets?: SecretsSeed;
   /** The worktrees the hub kept for the owner (needsAttention), of any project. */
@@ -103,10 +114,47 @@ const settle = async (): Promise<void> =>
 
 const later = (stamp: string): string => new Date(Date.parse(stamp) + 1_000).toISOString();
 
+/**
+ * The Plan section's reads around the board: a seeded plan's page (no paragraphs) and planning (none
+ * recorded), a card's history (none) and the org's verifiers (none).
+ */
+const planRoutes = (
+  plans: ReadonlyArray<BoardPlanView>,
+  method: string,
+  path: string,
+): Response | undefined => {
+  const planPage = /^\/plans\/(\d+)(\/planning)?$/.exec(path);
+  const seededPlan = plans.find((plan) => plan.id === Number(planPage?.[1]));
+  if (method === 'GET' && planPage !== null && seededPlan !== undefined) {
+    const page: BoardPlanPageView = {
+      ...seededPlan,
+      body: '',
+      paragraphs: null,
+      intentSource: null,
+      intentMessageId: null,
+      styleFields: null,
+      measures: [],
+      verifierAgentIds: null,
+      intentReading: null,
+      aar: null,
+      aarStartedAt: null,
+    };
+    return json(planPage[2] === undefined ? page : { leader: null, hardToUndo: null });
+  }
+  if (method === 'GET' && /^\/tasks\/\d+\/history$/.test(path)) {
+    return json([]);
+  }
+  if (method === 'GET' && path === '/org/verifiers') {
+    return json({ verifierAgentIds: [], updatedAt: null });
+  }
+  return undefined;
+};
+
 export const fakeProjectsServer = (seed: ProjectsSeed = {}): ProjectsServer => {
   const library = makeLibrary();
   seed.library?.(library);
   const tasks = seed.tasks ?? [];
+  const plans = seed.plans ?? [];
   const base = fakeServer(library);
   const secrets = secretsHub(library, seed.secrets);
   const { requests } = base;
@@ -195,10 +243,11 @@ export const fakeProjectsServer = (seed: ProjectsSeed = {}): ProjectsServer => {
     if (method === 'GET' && path === '/board') {
       requests.push({ method, path: `${path}${url.search}`, body });
       const project = Number(url.searchParams.get('project'));
+      const theirs = tasks.filter((task) => task.projectId === project);
       return json({
-        plans: [],
-        tasks: tasks.filter((task) => task.projectId === project),
-        todos: [],
+        plans: plans.filter((plan) => plan.projectId === project),
+        tasks: theirs,
+        todos: (seed.todos ?? []).filter((todo) => theirs.some((task) => task.id === todo.taskId)),
       });
     }
     const held = secrets.route(method, url, body);
@@ -206,7 +255,7 @@ export const fakeProjectsServer = (seed: ProjectsSeed = {}): ProjectsServer => {
       requests.push({ method, path, body });
       return held;
     }
-    const mine = answer(method, path, body);
+    const mine = planRoutes(plans, method, path) ?? answer(method, path, body);
     if (mine === undefined) {
       return base.transport.fetch(input, init);
     }
