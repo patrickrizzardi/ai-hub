@@ -584,7 +584,8 @@ describe("the hub's own checks of what the conversion reads and commits", () => 
   // holds what a repository the hub made never does (a link to follow, a commondir or hooks at its
   // top, a fifo to block on, alternates borrowing objects from elsewhere).
   test.each<[string, (dir: string) => Promise<void>]>([
-    ['a link', async (dir) => symlink(h.outsideRoot, join(dir, 'objects', 'aa'))],
+    // 'link' is not a two-hex-digit name, so it never collides with a loose-object folder git made
+    ['a link', async (dir) => symlink(h.outsideRoot, join(dir, 'objects', 'link'))],
     ['a commondir at its top', async (dir) => writeFile(join(dir, 'commondir'), '..\n')],
     ['a hooks folder at its top', async (dir) => mkdir(join(dir, 'hooks'))],
     [
