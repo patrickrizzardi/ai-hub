@@ -34,9 +34,11 @@
   --color-surface: #111316;
   --color-surface-2: #171a1e; /* menus, dialogs, hovered rows */
   --color-hover: #1c2025; /* the raised fill of a selected item */
+  --color-surface-3: #1d2126; /* a track under a bar, a number chip (the Plan tab) */
   --color-line: rgb(255 255 255 / 0.07); /* hairline on any surface */
   --color-line-solid: #1f2328; /* the 1px divider between regions */
   --color-line-strong: rgb(255 255 255 / 0.14); /* a hairline that answers a hover */
+  --color-line-tree: rgb(255 255 255 / 0.1); /* the Plan tab's tree guides */
   --color-fg: #eceef0;
   --color-prose: #c3c8ce; /* an agent's thinking, a step below full strength */
   --color-dim: #8b9199;
@@ -138,6 +140,8 @@
   --animate-step-flash: step-flash 1s ease;
   --animate-saved: saved-fade 1.8s ease forwards;
   --animate-spinner: spinner 0.8s linear infinite;
+  /* the Plan tab: the box of the step a worker is on breathes a cyan ring */
+  --animate-plan-ring: plan-ring 1.4s ease-out infinite;
   /* an install's bar: the hub reports no progress, so a segment sweeps along it */
   --animate-sweep: sweep 1.6s ease-in-out infinite;
   --animate-caret: caret 1s steps(2) infinite;
@@ -177,6 +181,24 @@
     }
     100% {
       opacity: 0;
+    }
+  }
+
+  @keyframes plan-ring {
+    0% {
+      box-shadow:
+        inset 0 0 0 1.5px var(--color-acc),
+        0 0 0 0 rgb(79 209 255 / 0.45);
+    }
+    70% {
+      box-shadow:
+        inset 0 0 0 1.5px var(--color-acc),
+        0 0 0 6px rgb(79 209 255 / 0);
+    }
+    100% {
+      box-shadow:
+        inset 0 0 0 1.5px var(--color-acc),
+        0 0 0 0 rgb(79 209 255 / 0);
     }
   }
 

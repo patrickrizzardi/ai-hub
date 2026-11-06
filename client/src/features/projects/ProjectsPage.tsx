@@ -24,6 +24,9 @@ import {
 } from '../library/api/queries';
 import type { Project } from '../library/api/types';
 import { useLibrarySocket } from '../library/api/useLibrarySocket';
+import { useBoard } from '../board/api/queries';
+import { buildTree, liveCount } from '../plan/logic/tree';
+import { PlanTab } from '../plan/PlanTab';
 import { useAccounts, useSecrets } from '../secrets/api/queries';
 import { credentialsCount } from '../secrets/logic/summary';
 import { useProjectPicks } from '../toolchains/api/queries';
@@ -44,13 +47,20 @@ import { ProjectRight } from './ProjectRight';
 
 /**
  * A project's sections, the tabs along its header's foot: Overview at the project's own address,
- * Library, Credentials, Toolchains, Git and Editor at /projects/:id/library, /credentials,
- * /toolchains, /git and /editor.
+ * Plan, Library, Credentials, Toolchains, Git and Editor at /projects/:id/plan, /library,
+ * /credentials, /toolchains, /git and /editor.
  */
 export type ProjectSection =
-  'overview' | 'library' | 'credentials' | 'toolchains' | 'git' | 'editor';
+  | 'overview'
+  | 'plan'
+  | 'library'
+  | 'credentials'
+  | 'toolchains'
+  | 'git'
+  | 'editor';
 
 const sectionWords: ReadonlyArray<ProjectSection> = [
+  'plan',
   'library',
   'credentials',
   'toolchains',
@@ -225,6 +235,8 @@ const SectionTabs = ({
 }): ReactElement => {
   const library = libraryCount(useProjectLibrary(project.id));
   const picked = useProjectPicks(project.id).data?.picks.length ?? 0;
+  const board = useBoard({ kind: 'project', projectId: project.id });
+  const live = board.data === undefined ? 0 : liveCount(buildTree(board.data));
   const secrets = useSecrets();
   const accounts = useAccounts();
   const credentials =
@@ -235,6 +247,13 @@ const SectionTabs = ({
     <TabsList aria-label={`${project.name} sections`} className="gap-0.5 border-b-0 px-2.5">
       <TabsTrigger ref={overviewTab} value="overview" className={trigger}>
         Overview
+      </TabsTrigger>
+      <TabsTrigger
+        value="plan"
+        className={trigger}
+        {...(live === 0 ? {} : { count: `${live} live`, staged: true })}
+      >
+        Plan
       </TabsTrigger>
       <TabsTrigger
         value="library"
@@ -278,7 +297,7 @@ const kept = 'min-h-0 flex-1 data-[state=inactive]:hidden';
 /**
  * The open project, one region beside the rail: the header across it with the section tabs, the
  * attach strip, then the section. Overview is the org flow (or the clone's state while there is no
- * workspace) beside the board; Library is the project's own rules and runbooks; Credentials what
+ * workspace) beside the board; Plan the project's plans as a tree beside the picked item; Library is the project's own rules and runbooks; Credentials what
  * it runs on and what its sessions are given; Toolchains the languages its agents can use; Git
  * which of its agents' git actions wait for the owner, and the worktrees the hub kept for them;
  * Editor is VS Code on one of its worktrees, kept mounted once opened so a switch away and back
@@ -381,6 +400,9 @@ const ProjectWorkspace = ({
               <ProjectRight project={project} />
             </section>
           </div>
+        </TabsContent>
+        <TabsContent value="plan" className="flex min-h-0 flex-1 flex-col bg-region">
+          <PlanTab project={project} key={project.id} />
         </TabsContent>
         <TabsContent value="library" forceMount className={`flex flex-col bg-rail ${kept}`}>
           <div className="mx-auto flex min-h-0 w-full max-w-[900px] flex-1 flex-col py-2 max-[1040px]:min-h-[480px]">

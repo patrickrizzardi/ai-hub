@@ -639,6 +639,20 @@ const ONE_UNKNOWN = {
   ],
 };
 
+const MISSION = {
+  who: 'the planner',
+  what: 'builds the engine',
+  why: 'agents plan their own work',
+  endState: 'plans commit with cards',
+  reading:
+    'I read this as one engine that commits whole plans, with the owner approving nothing midway.',
+  unsure: [],
+};
+const UNSURE = [
+  'Should a plan with one card still be committed as a plan?',
+  'Does the owner approve each card, or only the plan?',
+];
+
 // Routes a session to the rapid questions: two areas and one unknown.
 const toRapid = async (as: Call = planner): Promise<Awaited<ReturnType<typeof start>>> => {
   const session = await start(as);
@@ -684,12 +698,16 @@ describe('a rapid operational plan', () => {
         { table: 'boardPlans', note: 'the plan rows' },
       ],
     });
-    await session.answer('O4', {
-      who: 'the planner',
-      what: 'builds the engine',
-      why: 'agents plan their own work',
-      endState: 'plans commit with cards',
-    });
+    // Bug caught: a reading or an unsure list over the schema's limits, or an unsure item that is a
+    // statement, stored on the plan instead of refused by name with the question asked again.
+    for (const [bad, field] of [
+      [{ ...MISSION, reading: 'x'.repeat(1001) }, 'reading'],
+      [{ ...MISSION, unsure: ['a?', 'b?', 'c?', 'd?'] }, 'unsure'],
+      [{ ...MISSION, unsure: ['The owner wants it fast'] }, 'is not a question'],
+    ] as const) {
+      expect(await session.answer('O4', bad)).toContain(field);
+    }
+    await session.answer('O4', { ...MISSION, unsure: UNSURE });
     await session.answer('O5', {
       measures: [
         { kind: 'effectiveness', text: 'a plan commits with its cards' },
@@ -806,6 +824,15 @@ describe('a rapid operational plan', () => {
     });
     expect(plan?.measures).toHaveLength(2);
     expect(plan?.paragraphs?.intent).toBe(OWNER_WORDS);
+    // the planner's reading is stored apart from the owner's words and comes back on the plan page
+    expect(plan?.intentReading).toEqual({
+      reading: MISSION.reading,
+      unsure: UNSURE,
+      writtenAt: expect.any(String),
+    });
+    const page = await h.api(user, 'GET', `/api/v1/plans/${planId}`);
+    expect(page.json.intentReading).toEqual(plan?.intentReading);
+    expect(page.json.paragraphs.intent).toBe(OWNER_WORDS);
     expect(plan?.body).toContain('## Command and signal');
     expect(plan?.body).toContain('- C1: security');
     // the overlap calls are logged in the plan's situation
@@ -850,6 +877,69 @@ describe('a rapid operational plan', () => {
     expect(byTitle.get('Card C1')?.queueWhenReady).toBe(true);
     expect(byTitle.get('Card C2')?.queueWhenReady).toBe(false);
     expect(await planner('plan_status', { planSessionId: session.id })).toContain('committed');
+  });
+});
+
+describe('a rapid plan whose reading is unsure of nothing', () => {
+  // Bug caught: an empty unsure list refused or stored as null, so the Plan page cannot tell "the
+  // planner is sure" from "no reading was written".
+  test('stores the reading with an empty unsure list', async () => {
+    const session = await start();
+    await session.answer('R1', KIND);
+    await session.answer('R2', PLAN_OBJECTIVE);
+    await session.answer('R3', { quote: OWNER_WORDS });
+    await session.answer('R4', TWO_AREAS);
+    await session.answer('R5', { none: true });
+    await session.answer('R6', { none: true, searched: [{ where: 'code', what: 'the engine' }] });
+    // a call on every plan the hub flags, however many other tests have left open plans
+    const flagged = [
+      ...(await planner('plan_status', { planSessionId: session.id })).matchAll(
+        /- planId (\d+) "/g,
+      ),
+    ].map((match) => ({ planId: Number(match[1]), call: 'none' }));
+    const filed = await session.answer('O1', { calls: flagged });
+    const planId = idIn(/Plan #(\d+) is created/, filed);
+    await session.answer('O2', { marks: [{ entry: LEDGER_ENTRY, mark: 'waiting' }] });
+    await session.answer('O3', { items: [{ table: 'boardPlans', note: 'the plan rows' }] });
+    await session.answer('O4', MISSION);
+    await session.answer('O5', {
+      measures: [
+        { kind: 'effectiveness', text: 'a plan commits' },
+        { kind: 'performance', text: 'within the budget' },
+      ],
+    });
+    await session.answer('O6', {
+      seams: [{ seam: 'board writes', proven: 'server/test/board-http.test.ts' }],
+      sharedState: 'none: the server owns every row',
+    });
+    await session.answer('O8', {
+      approaches: [{ name: 'One write' }],
+      pick: 'One write',
+      why: 'the board already takes it',
+    });
+    await session.answer('O9', {
+      cards: [
+        {
+          key: 'C1',
+          title: 'Card C1',
+          owner: plannerId,
+          outcome: 'C1 is built',
+          touches: [{ path: 'server/modules/board' }],
+        },
+      ],
+    });
+    await session.answer('O10', { checks: [{ card: 'C1', checks: ['bun run test C1'] }] });
+    await session.answer('O11', { tools: ['bun'], environments: [], outOfScope: [] });
+    await session.answer('O12', { verify: [{ card: 'C1', lenses: [] }] });
+    expect(await planner('plan_status', { planSessionId: session.id })).toContain(
+      'rapid operational questions, committed',
+    );
+    const page = await h.api(user, 'GET', `/api/v1/plans/${planId}`);
+    expect(page.json.intentReading).toEqual({
+      reading: MISSION.reading,
+      unsure: [],
+      writtenAt: expect.any(String),
+    });
   });
 });
 

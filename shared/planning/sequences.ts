@@ -78,7 +78,8 @@ export type CheckKind = (typeof checkKinds)[number];
 
 // What an answer feeds: an OPORD paragraph, the routing rule, or a field of the plan row ('plan' the
 // row itself, created by O1; 'links' its parent and superseded plans).
-export type PlanWrite = OpordParagraph | 'route' | 'plan' | 'links' | 'measures' | 'cards';
+export type PlanWrite =
+  OpordParagraph | 'route' | 'plan' | 'links' | 'measures' | 'cards' | 'intentReading';
 
 export type QuestionShows = 'overlap' | 'parked' | 'lenses';
 
@@ -240,10 +241,10 @@ export const questions: ReadonlyArray<Question> = [
     title: 'Mission',
     sequence: 'rapid',
     order: 4,
-    writes: ['mission', 'intent', 'links'],
-    ask: "Who does what, and why, and the end state when it is done. If this plan serves a parent plan, name it and carry its intent and its parent's intent word for word in carriedIntent, never a paraphrase.",
+    writes: ['mission', 'intent', 'links', 'intentReading'],
+    ask: "Who does what, and why, and the end state when it is done. If this plan serves a parent plan, name it and carry its intent and its parent's intent word for word in carriedIntent, never a paraphrase. Then, separately, your own reading of the owner's intent: reading (2 to 4 plain sentences) is how YOU read it, not the owner's words and not the intent said back in other words; say what you took it to mean and what you would build differently depending on the answer to what you are unsure of. unsure (0 to 3 items) are questions the owner could answer to correct your reading, each ending in ?; an empty list says nothing is unclear. The hub stores both on the plan, apart from the owner's words, so the owner can catch a misreading before cards are built on it.",
     shape:
-      '{"who": "...", "what": "...", "why": "...", "endState": "...", "parentPlanId": 7 or null, "carriedIntent": ["the parent\'s intent, exactly", "the grandparent\'s intent, exactly"]}',
+      '{"who": "...", "what": "...", "why": "...", "endState": "...", "reading": "2 to 4 sentences: how you read the intent", "unsure": ["a question the owner could answer", ...] or [], "parentPlanId": 7 or null, "carriedIntent": ["the parent\'s intent, exactly", "the grandparent\'s intent, exactly"]}',
     schema: MissionAnswerSchema,
     check: 'mission',
     dependsOn: [],

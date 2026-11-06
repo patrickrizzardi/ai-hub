@@ -74,7 +74,9 @@ import { CARD_STEPS, clipped } from './steps';
  *    dependency gate (board/tasks.ts linkPlannedTask). Each card is stamped with the commit the
  *    project's default branch is on (tasks.baseCommit, board/execution.ts), which accept_task
  *    compares the card's cited paths against. It then writes the plan row: every paragraph
- *    rendered from the answers, the measures, the level, style, intent and links, and
+ *    rendered from the answers, the measures, the level, style, intent and links, the planner's
+ *    own reading of the intent and what it is unsure of (O4's reading and unsure, stamped with the
+ *    commit's time as boardPlans.intentReading, this plan's own and never its parent's), and
  *    status queued. The session is committed.
  */
 
@@ -537,6 +539,8 @@ export const finishRapid = async (ctx: FinishContext): Promise<void> => {
   };
   const intent = intentOf(answered);
   const overlap = answered['O1'] as OverlapAnswer;
+  // the hub's clock, not the planner's: the reading is stamped as the plan commits
+  const writtenAt = new Date().toISOString();
   const { plan: written } = await writePlan(write.transaction, caller.userId, plan.id, {
     fields: {
       status: 'queued',
@@ -545,6 +549,7 @@ export const finishRapid = async (ctx: FinishContext): Promise<void> => {
       paragraphs: { ...paragraphs, intent: intent.quote ?? intent.proposal ?? paragraphs.intent },
       ...(await intentFieldsOf(caller.userId, intent, write.transaction)),
       measures: v.parse(MeasuresAnswerSchema, answered['O5']).measures,
+      intentReading: { reading: mission.reading, unsure: mission.unsure, writtenAt },
       parentPlanId: mission.parentPlanId ?? null,
       supersedesPlanId: overlap.calls.find((call) => call.call === 'supersede')?.planId ?? null,
     },

@@ -7,6 +7,7 @@ import {
   TaskTodoViewSchema,
   TaskViewSchema,
 } from '../../shared/validation/Board';
+import { PlanPlanningViewSchema } from '../../shared/validation/PlanPlanning';
 import { ErrorResponseSchema } from '../../shared/validation/ErrorResponse';
 import { RowUpdatedMessageSchema } from '../../shared/validation/RowUpdated';
 import { startHarness } from './harness';
@@ -40,6 +41,100 @@ interface Seed {
   ownerTodo: number;
   ownerPlan: number;
 }
+
+interface TreeSeed {
+  user: number;
+  projectId: number;
+  strategic: number;
+  child: number;
+  card: number;
+  leadId: number;
+}
+
+// A project's plan tree as the Plan page reads it, built for one user.
+const plantTree = async (user: number): Promise<TreeSeed> => {
+  const [{ default: Project }, { default: Session }, { default: PlanSession }] = await Promise.all([
+    import('../database/models/Project'),
+    import('../database/models/Session'),
+    import('../database/models/PlanSession'),
+  ]);
+  const [{ default: PlanAnswer }, { default: TaskVerification }] = await Promise.all([
+    import('../database/models/PlanAnswer'),
+    import('../database/models/TaskVerification'),
+  ]);
+  const [project, accountId, leadId, verifierId] = await Promise.all([
+    Project.create({ userId: user, name: 'tree', workspacePath: '/t' }),
+    h.newAccount(user),
+    makeAgent(user, 'Lead'),
+    makeAgent(user, 'Checker'),
+  ]);
+  const strategic = (
+    await h.api(user, 'POST', `${api}/plans`, {
+      title: 'big',
+      projectId: project.id,
+      level: 'strategic',
+      style: 'okr',
+    })
+  ).json.id as number;
+  const child = (
+    await h.api(user, 'POST', `${api}/plans`, {
+      title: 'small',
+      projectId: project.id,
+      parentPlanId: strategic,
+      level: 'operational',
+      style: 'rapid',
+    })
+  ).json.id as number;
+  const card = (
+    await h.api(user, 'POST', `${api}/tasks`, {
+      title: 'step one',
+      projectId: project.id,
+      planId: child,
+    })
+  ).json.id as number;
+  const sessionId = crypto.randomUUID();
+  await Promise.all([
+    h.api(user, 'POST', `${api}/tasks/${card}/todos`, { text: 'write it' }),
+    TaskVerification.bulkCreate([
+      {
+        userId: user,
+        taskId: card,
+        round: 1,
+        agentId: verifierId,
+        lens: 'tests',
+        sessionId: crypto.randomUUID(),
+        verdict: 'fail',
+        findings: ['no test'],
+      },
+      {
+        userId: user,
+        taskId: card,
+        round: 2,
+        agentId: verifierId,
+        lens: 'tests',
+        sessionId: crypto.randomUUID(),
+        verdict: 'pass',
+      },
+    ]),
+    Session.create({ id: sessionId, accountId, userId: user, agentId: leadId }),
+  ]);
+  const planning = await PlanSession.create({
+    userId: user,
+    sequence: 'rapid',
+    status: 'committed',
+    agentId: leadId,
+    sessionId,
+    planId: child,
+  });
+  await PlanAnswer.create({
+    planSessionId: planning.id,
+    userId: user,
+    questionKey: 'R5',
+    status: 'answered',
+    answer: { items: [{ what: 'drops a column', kind: 'data' }], taskId: card, approved: true },
+  });
+  return { user, projectId: project.id, strategic, child, card, leadId };
+};
 
 let seed: Seed;
 
@@ -209,6 +304,57 @@ describe('GET /board', () => {
   // Bug caught: a malformed project filter reaching the query instead of answering 400.
   test('a project filter that is not a number answers 400', async () => {
     expect((await h.api(seed.boardUser, 'GET', `${api}/board?project=abc`)).status).toBe(400);
+  });
+});
+
+describe("the Plan page's reads", () => {
+  // a strategic plan, its child plan, a card of the child with a step and two verification rounds,
+  // and the child's planning session with its leader and R5 answer; its own hook, so its seeding
+  // does not share the harness start's time
+  let tree: TreeSeed;
+  beforeAll(async () => {
+    tree = await plantTree(await h.newUser());
+  });
+
+  // Bug caught: the project's board losing the plan tree the Plan page draws (a child plan's parent
+  // link, a card's plan, its steps) or a card's verifier results, or answering an older round's.
+  test('a project board carries the plan tree with each card its latest verification round', async () => {
+    const board = v.parse(
+      BoardViewSchema,
+      (await h.api(tree.user, 'GET', `${api}/board?project=${tree.projectId}`)).json,
+    );
+    expect(board.plans.map((plan) => [plan.id, plan.parentPlanId, plan.level])).toEqual([
+      [tree.strategic, null, 'strategic'],
+      [tree.child, tree.strategic, 'operational'],
+    ]);
+    expect(board.tasks.map((task) => [task.id, task.planId])).toEqual([[tree.card, tree.child]]);
+    expect(board.todos.map((todo) => [todo.taskId, todo.text])).toEqual([[tree.card, 'write it']]);
+    expect(board.tasks[0]?.verifications).toMatchObject([
+      { round: 2, agentName: 'Checker', lens: 'tests', verdict: 'pass', findings: [] },
+    ]);
+    const strangers = (await h.api(seed.stranger, 'GET', `${api}/board?project=${tree.projectId}`))
+      .json;
+    expect(strangers).toEqual({ plans: [], tasks: [], todos: [] });
+  });
+
+  // Bug caught: the planning read missing the leader or the R5 items and their approval, failing on a
+  // plan made by hand, or answering a stranger.
+  test('a plan planning names its leader and R5 answer, nulls for a hand-made plan, 404 to a stranger', async () => {
+    const [child, strategic, stranger] = await Promise.all([
+      h.api(tree.user, 'GET', `${api}/plans/${tree.child}/planning`),
+      h.api(tree.user, 'GET', `${api}/plans/${tree.strategic}/planning`),
+      h.api(seed.stranger, 'GET', `${api}/plans/${tree.child}/planning`),
+    ]);
+    expect(v.parse(PlanPlanningViewSchema, child.json)).toEqual({
+      leader: { agentId: tree.leadId, name: 'Lead' },
+      hardToUndo: {
+        items: [{ what: 'drops a column', kind: 'data' }],
+        approved: true,
+        approvalTaskId: tree.card,
+      },
+    });
+    expect(strategic.json).toEqual({ leader: null, hardToUndo: null });
+    expect(stranger.status).toBe(404);
   });
 });
 

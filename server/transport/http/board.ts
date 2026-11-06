@@ -19,9 +19,11 @@ import type {
   TaskTodoView,
   TaskView,
 } from '../../../shared/validation/Board';
+import type { PlanPlanningView } from '../../../shared/validation/PlanPlanning';
 import { findGrants, replaceGrants } from '../../modules/board/grants';
 import { moveTask } from '../../modules/board/moves';
 import { createPlan, findPlan, updatePlan } from '../../modules/board/plans';
+import { findPlanPlanning } from '../../modules/board/planPlanning';
 import { findBoard, findHistory, findWaiting } from '../../modules/board/reads';
 import { createTask, updateTask } from '../../modules/board/tasks';
 import { addTodo, changeTodo, removeTodo } from '../../modules/board/todos';
@@ -99,6 +101,10 @@ export const registerBoardRoutes = (api: RouteGroup): void => {
 
   api.get('/plans/:id', async (ctx: AuthedContext): Promise<BoardPlanPageView> =>
     findPlan(ctx.state.userId, idParam(ctx)),
+  );
+
+  api.get('/plans/:id/planning', async (ctx: AuthedContext): Promise<PlanPlanningView> =>
+    findPlanPlanning(ctx.state.userId, idParam(ctx)),
   );
 
   api.post('/plans', async (ctx: AuthedContext): Promise<BoardPlanPageView> =>
