@@ -11,6 +11,7 @@ import type { Agent, AgentDetailView, ItemAgent, Project, Role, Rule, Runbook } 
 import type { HubToolName } from '@shared/validation/Claude';
 import { LibraryPage } from './LibraryPage';
 import { breakdownItems, promptOf, toolCatalog } from './testFixtures';
+import { DEFAULT_GIT_APPROVALS } from '@shared/validation/Project';
 
 /*
  * A small in-memory hub for the Library's flow tests: the network is mocked at the HTTP boundary
@@ -126,6 +127,7 @@ export const makeLibrary = (): {
       description: 'The hub itself',
       githubUrl: 'https://github.com/patrick/ai-hub',
       workspacePath: '/workspaces/ai-hub',
+      gitApprovals: { ...DEFAULT_GIT_APPROVALS },
       status: 'ready',
       failure: null,
       createdAt: stamp,

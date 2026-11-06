@@ -2,7 +2,7 @@ import { DataTypes, Model } from 'sequelize';
 import { sequelize } from '.';
 
 /*
- * The owner's switch for one catalog toolchain (migration 78); no row means off
+ * The owner's switch for one catalog toolchain (migration 80); no row means off
  * (modules/toolchains/settings.ts). updatedAt moves with every change to the toolchain's settings,
  * its allowed versions included.
  */

@@ -184,7 +184,7 @@ refused until it is removed.
 
 ## Settings, picks and install state
 
-Settings › Toolchains is global (`server/modules/toolchains/settings.ts`, migration 78). Each
+Settings › Toolchains is global (`server/modules/toolchains/settings.ts`, migration 80). Each
 catalog toolchain has a switch, off until the owner turns it on, and a list of the versions the owner
 allows, empty until the owner adds one: there is no default version. A toolchain that is off keeps
 its list, and its installs, for when it is turned on again. A version is added in its toolchain's

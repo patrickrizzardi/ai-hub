@@ -3,7 +3,7 @@ import * as v from 'valibot';
 /*
  * Toolchains: the programs an agent runs that the image does not ship (docs/toolchains.md,
  * server/modules/toolchains/). The catalog is code, one definition per toolchain; what the owner
- * sets is per toolchain, hub-wide (migration 78): a switch, off until the owner turns it on, and
+ * sets is per toolchain, hub-wide (migration 80): a switch, off until the owner turns it on, and
  * the versions the owner allows, none until the owner adds one. A project picks versions from that
  * list, several of one toolchain at once.
  *

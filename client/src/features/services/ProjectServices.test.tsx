@@ -7,6 +7,7 @@ import type { Project } from '../library/api/types';
 import { accountView } from '../secrets/testServer';
 import type { AttachmentsSeed } from './attachmentsHub';
 import { postgresAttachment } from './attachmentsHub';
+import { DEFAULT_GIT_APPROVALS } from '@shared/validation/Project';
 
 afterEach(cleanup);
 
@@ -17,6 +18,7 @@ const storefront: Project = {
   description: '',
   githubUrl: null,
   workspacePath: '/workspaces/storefront',
+  gitApprovals: { ...DEFAULT_GIT_APPROVALS },
   status: 'ready',
   failure: null,
   createdAt: '2026-10-01T09:00:00.000Z',

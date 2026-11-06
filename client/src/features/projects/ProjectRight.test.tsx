@@ -5,6 +5,7 @@ import { afterEach, expect, test } from 'bun:test';
 import type { Project, Rule, Runbook } from '../library/api/types';
 import { makeTask } from '../board/fixtures';
 import { fakeProjectsServer, ProjectsHarness } from './testServer';
+import { DEFAULT_GIT_APPROVALS } from '@shared/validation/Project';
 
 afterEach(cleanup);
 
@@ -18,6 +19,7 @@ const project = (id: number, name: string): Project => ({
   description: '',
   githubUrl: null,
   workspacePath: `/workspaces/${name}`,
+  gitApprovals: { ...DEFAULT_GIT_APPROVALS },
   status: 'ready',
   failure: null,
   createdAt: '2026-10-29T12:00:00.000Z',

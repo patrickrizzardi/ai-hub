@@ -114,6 +114,8 @@ export interface HubContext extends HubCaller {
           mode: SessionMode;
           // the session's title, when it is not to be made from the first message
           title?: string;
+          // the git worktree the new session starts in (dispatch.ts ChildWorktree)
+          worktree?: { branch: string; base?: string | undefined };
         }
       | {
           userId: number;
@@ -348,6 +350,7 @@ const resolveRequest = async (caller: OrgCaller, request: DispatchRequest): Prom
       parentSessionId: caller.sessionId,
       mode,
       ...(title === undefined ? {} : { title }),
+      ...(request.worktree === undefined ? {} : { worktree: request.worktree }),
     },
     text,
     seat,

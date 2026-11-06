@@ -1,6 +1,7 @@
-import type { ReactElement } from 'react';
-import { useState } from 'react';
+import type { FormEvent, ReactElement } from 'react';
+import { useId, useState } from 'react';
 import { Link } from 'react-router';
+import * as v from 'valibot';
 
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -10,17 +11,20 @@ import { SaveState } from '@/components/ui/SaveState';
 import type { Segment } from '@/components/ui/SegmentedControl';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { Spinner } from '@/components/ui/Spinner';
+import { TextInput } from '@/components/ui/TextInput';
 import { ZoneHeader } from '@/components/ui/ZoneHeader';
 import { useNow } from '@/lib/clock';
 import { describeFailure } from '@/lib/failure';
 import type { AccountView } from '@shared/validation/Account';
+import { ProjectGithubSchema } from '@shared/validation/Project';
 import type { SecretView } from '@shared/validation/Secret';
 
-import { useProjects } from '../library/api/queries';
+import { useAttachProjectGithub, useProjects } from '../library/api/queries';
 import { AttachDialog } from '../services/components/AttachDialog';
 import { ProjectServices } from '../services/components/ProjectServices';
 import type { Project } from '../library/api/types';
 import { useAccounts, useAssignProjectAccount, useSecrets } from '../secrets/api/queries';
+import { FieldError } from '../secrets/components/dialogParts';
 import { useServiceVariables } from '../services/api/attachments';
 import { OneProjectSecrets, ServiceVariablesFailed } from '../secrets/components/ProjectSecrets';
 import { RecentChanges } from '../secrets/components/RecentChanges';
@@ -177,8 +181,76 @@ const AccountChoice = ({
 };
 
 /**
+ * A local project's way onto GitHub: the owner names a repository and the hub attaches it (PUT
+ * /projects/:id/github). The address is checked with the schema the server parses it with before the
+ * round trip; the hub's refusal (histories that do not line up, GitHub out of reach) shows as it
+ * words it. The answered row replaces the project everywhere, so this section turns into the token
+ * card on success.
+ */
+const AttachGithub = ({ project }: { readonly project: Project }): ReactElement => {
+  const attach = useAttachProjectGithub();
+  const [url, setUrl] = useState('');
+  const [problem, setProblem] = useState<string | null>(null);
+  const id = useId();
+  const submit = (event: FormEvent): void => {
+    event.preventDefault();
+    const checked = v.safeParse(ProjectGithubSchema, { githubUrl: url.trim() });
+    if (!checked.success) {
+      setProblem(url.trim() === '' ? 'Enter the repository URL.' : checked.issues[0].message);
+      return;
+    }
+    setProblem(null);
+    attach.mutate(
+      { projectId: project.id, githubUrl: checked.output.githubUrl },
+      {
+        onError: (error) => {
+          setProblem(describeFailure(error).message);
+        },
+      },
+    );
+  };
+  return (
+    <form className="flex flex-col gap-2" onSubmit={submit} noValidate>
+      <p className="m-0 text-ui leading-normal text-dim">
+        Nothing else: a local project clones nothing, so it needs no GitHub token. To put{' '}
+        {project.name} on GitHub, attach a repository: an empty one gets the project’s branch on its
+        first approved push; one that already holds this project’s history is followed from then on.
+        The hub pushes nothing now, and an attached repository cannot be changed or removed later.
+      </p>
+      <label htmlFor={id} className="text-label font-medium text-dim">
+        GitHub repository
+      </label>
+      <div className="flex gap-2 max-sm:flex-col">
+        <TextInput
+          id={id}
+          type="url"
+          inputMode="url"
+          autoComplete="off"
+          spellCheck={false}
+          placeholder="https://github.com/owner/repo"
+          className="min-w-0 flex-1"
+          value={url}
+          aria-invalid={problem !== null}
+          aria-describedby={`${id}-error`}
+          onChange={(event) => {
+            setUrl(event.target.value);
+            setProblem(null);
+          }}
+        />
+        <Button type="submit" size="sm" disabled={attach.isPending}>
+          {attach.isPending ? 'Attaching…' : 'Attach repository'}
+        </Button>
+      </div>
+      <span id={`${id}-error`}>
+        <FieldError message={problem} />
+      </span>
+    </form>
+  );
+};
+
+/**
  * What else the hub draws on for this project: today, the GitHub token its clone and its git tools
- * use.
+ * use, or for a local project the form that attaches a GitHub repository.
  */
 const DrawnOn = ({
   project,
@@ -194,9 +266,7 @@ const DrawnOn = ({
         Also drawn on by this project
       </h3>
       {project.githubUrl === null ? (
-        <p className="m-0 text-ui leading-normal text-dim">
-          Nothing else: a local project clones nothing, so it needs no GitHub token.
-        </p>
+        <AttachGithub project={project} />
       ) : (
         <ul className="m-0 list-none overflow-hidden rounded-control bg-panel p-0 ring-1 ring-line ring-inset">
           <li className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 px-3.5 py-2.5 max-sm:grid-cols-[minmax(0,1fr)_auto]">
@@ -283,7 +353,7 @@ export const ProjectCredentials = ({ project }: { readonly project: Project }): 
             icon="console"
             title={`Given to ${project.name} sessions`}
             badge="Agents can read these"
-            description={`Environment variables set in every ${project.name} session. The agents there can read them, so use dev and test values only. Values are masked in transcripts and logs.`}
+            description={`Environment variables set in every ${project.name} session. The agents there can read them, so use dev and test values only. Secret values are masked in transcripts and logs; plain config is not.`}
           />
           <ProjectServices
             projectId={project.id}
@@ -321,7 +391,8 @@ export const ProjectCredentials = ({ project }: { readonly project: Project }): 
           ) : null}
           <OneProjectSecrets project={project} rows={rows} onOpen={setDialog} />
           <p className="m-0 text-small leading-[1.45] text-dim">
-            Click a row to rename it, change its expiry or delete it. All projects’ secrets are in{' '}
+            Click a row to rename it, change its expiry, make it plain config or a secret, or delete
+            it. All projects’ secrets are in{' '}
             <Link to="/settings/secrets" className={settingsLink}>
               Settings › Secrets
             </Link>

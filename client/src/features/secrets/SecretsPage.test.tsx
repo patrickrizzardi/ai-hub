@@ -5,6 +5,7 @@ import { afterEach, expect, test } from 'bun:test';
 
 import type { Project } from '../library/api/types';
 import { accountView, fakeSecretsServer, secretView, SecretsHarness } from './testServer';
+import { DEFAULT_GIT_APPROVALS } from '@shared/validation/Project';
 
 afterEach(cleanup);
 
@@ -15,6 +16,7 @@ const storefront: Project = {
   description: '',
   githubUrl: null,
   workspacePath: '/workspaces/storefront',
+  gitApprovals: { ...DEFAULT_GIT_APPROVALS },
   status: 'ready',
   failure: null,
   createdAt: '2026-10-01T09:00:00.000Z',
@@ -94,6 +96,7 @@ test('a secret is added and replaced without its value coming back, and a near e
       name: 'API test key',
       value: 'sk_test_first',
       expiresAt: null,
+      plain: false,
     },
   ]);
   expect(within(rowOf('API_TEST_KEY')).getByText('API test key')).toBeDefined();
@@ -487,4 +490,62 @@ test('the error page waits for every read to finish', async () => {
   expect(screen.queryByText('The secrets could not be loaded')).toBeNull();
   release();
   expect(await screen.findByText('The secrets could not be loaded')).toBeDefined();
+});
+
+// Bug: a variable flipped to plain still shows no value (the row ignores the view's value), one
+// flipped back to secret keeps showing the value it had, the flip is sent with fields that did not
+// change, the dialog never says when the flip takes effect, or the GitHub token offers a plain
+// choice the hub would refuse. Tier: Medium (the flip is a page flow; what the hub scrubs is
+// server-side).
+test('the owner flips a variable to plain and sees its value, then back to a secret and it is gone', async () => {
+  const user = userEvent.setup({ delay: null });
+  const server = fakeSecretsServer(
+    {
+      accounts: [accountView(1, 'Claude · Personal', { isDefault: true })],
+      secrets: [npmToken, gitToken],
+      values: { 31: 'npm_example_value' },
+    },
+    (library) => library.projects.push(storefront),
+  );
+  render(<SecretsHarness transport={server.transport} />);
+  await screen.findByRole('table', { name: 'Project secrets' });
+  expect(screen.queryByText('npm_example_value')).toBeNull();
+
+  await user.click(screen.getByRole('button', { name: 'Replace the GitHub token' }));
+  const git = await screen.findByRole('dialog', { name: 'GitHub token' });
+  expect(within(git).queryByRole('radiogroup', { name: 'Kind' })).toBeNull();
+  await user.click(within(git).getByRole('button', { name: 'Cancel' }));
+
+  await user.click(screen.getByRole('button', { name: 'Edit NPM_TOKEN' }));
+  let edit = await screen.findByRole('dialog', { name: 'NPM_TOKEN' });
+  expect(within(edit).getByRole('radio', { name: 'Secret' }).getAttribute('aria-checked')).toBe(
+    'true',
+  );
+  await user.click(within(edit).getByRole('radio', { name: 'Plain' }));
+  expect(
+    within(edit).getByText(
+      'Agents’ output stops hiding this value from the next turn, and it is shown on this page.',
+    ),
+  ).toBeDefined();
+  await user.click(within(edit).getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(server.sent('PATCH', '/secrets/31')).toEqual([{ plain: true }]);
+  const row = rowOf('NPM_TOKEN');
+  expect(within(row).getByText('npm_example_value')).toBeDefined();
+  expect(within(row).getByText('Plain')).toBeDefined();
+  expect(within(row).getByRole('button', { name: 'Copy NPM_TOKEN' })).toBeDefined();
+
+  await user.click(screen.getByRole('button', { name: 'Edit NPM_TOKEN' }));
+  edit = await screen.findByRole('dialog', { name: 'NPM_TOKEN' });
+  await user.click(within(edit).getByRole('radio', { name: 'Secret' }));
+  expect(
+    within(edit).getByText(
+      'Agents’ output starts hiding this value from the next turn, and it is no longer shown on this page.',
+    ),
+  ).toBeDefined();
+  await user.click(within(edit).getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(server.sent('PATCH', '/secrets/31')[1]).toEqual({ plain: false });
+  expect(screen.queryByText('npm_example_value')).toBeNull();
+  expect(within(rowOf('NPM_TOKEN')).queryByText('Plain')).toBeNull();
 });

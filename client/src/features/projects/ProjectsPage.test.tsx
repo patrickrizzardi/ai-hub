@@ -4,6 +4,7 @@ import { afterEach, expect, test } from 'bun:test';
 
 import type { Project } from '../library/api/types';
 import { fakeProjectsServer, ProjectsHarness } from './testServer';
+import { DEFAULT_GIT_APPROVALS } from '@shared/validation/Project';
 
 afterEach(cleanup);
 
@@ -177,6 +178,7 @@ test('removing a project says how many of its own rules and runbooks go with it,
         description: '',
         githubUrl: `https://github.com/patrick/${name}`,
         workspacePath: `/workspaces/${name}`,
+        gitApprovals: { ...DEFAULT_GIT_APPROVALS },
         status: 'failed',
         failure: 'Could not clone that repository.',
         createdAt: '2026-10-29T12:00:00.000Z',
@@ -225,4 +227,59 @@ test('removing a project says how many of its own rules and runbooks go with it,
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(server.sent('DELETE', '/projects/2')).toHaveLength(1);
   await waitFor(() => expect(server.sent('GET', '/rules').length).toBeGreaterThan(listReads));
+});
+
+const keptWorktree = {
+  id: 31,
+  projectId: 1,
+  sessionId: null,
+  branch: 'agent/half-done',
+  baseBranch: 'main',
+  path: '/worktrees/31',
+  status: 'needsAttention' as const,
+  attention: 'Its pull request was merged, but it still holds 2 uncommitted changes.',
+  prNumber: 14,
+  createdAt: '2026-11-01T09:00:00.000Z',
+  updatedAt: '2026-11-01T09:00:00.000Z',
+  mergedAt: null,
+  removedAt: null,
+};
+
+// Medium tier (the Git section's flow). Catches: a switch that does not show the project's stored
+// setting, a flip that sends more than the one switch (overwriting another flipped meanwhile) or is
+// not swapped in from the hub's answer, a kept worktree of the project missing from the list or
+// without what holds it and its pull request, and one the hub removes since still listed.
+test('the Git section flips one approval switch and lists the worktrees the hub kept', async () => {
+  const server = fakeProjectsServer({ keptWorktrees: [keptWorktree] });
+  const user = userEvent.setup();
+  render(<ProjectsHarness transport={server.transport} entry="/projects/1/git" />);
+
+  const push = await screen.findByRole('switch', { name: /^Ask before a push/ });
+  const merge = screen.getByRole('switch', { name: /^Ask before a merge into the base branch/ });
+  expect([push.getAttribute('aria-checked'), merge.getAttribute('aria-checked')]).toEqual([
+    'false',
+    'true',
+  ]);
+  await user.click(push);
+  await waitFor(() => {
+    expect(push.getAttribute('aria-checked')).toBe('true');
+  });
+  expect(server.sent('PUT', '/projects/1/git-approvals')).toEqual([{ push: true }]);
+  expect(document.activeElement).toBe(push);
+
+  const kept = await screen.findByRole('list', { name: 'Worktrees kept in ai-hub' });
+  expect(within(kept).getByText('agent/half-done')).toBeDefined();
+  expect(within(kept).getByText(/still holds 2 uncommitted changes/)).toBeDefined();
+  expect(within(kept).getByRole('link', { name: 'Pull request #14' }).getAttribute('href')).toBe(
+    'https://github.com/patrick/ai-hub/pull/14',
+  );
+
+  await server.pushWorktree({
+    ...keptWorktree,
+    status: 'removed',
+    attention: null,
+    removedAt: '2026-11-01T10:00:00.000Z',
+    updatedAt: '2026-11-01T10:00:00.000Z',
+  });
+  expect(await screen.findByText(/None\. A worktree the hub would have removed/)).toBeDefined();
 });

@@ -160,7 +160,7 @@
 
 - **What** — `deleteProject` (`server/modules/projects/projects.ts`) destroys the project row inside
   its transaction, and the project's picks go with it through `ON DELETE CASCADE` on
-  `projectToolchains.projectId` (migration `server/database/migrations/78-toolchains.ts`). Nothing
+  `projectToolchains.projectId` (migration `server/database/migrations/80-toolchains.ts`). Nothing
   pushes the toolchain rows those picks belonged to, so a Settings › Toolchains page that is already
   open keeps "used by <deleted project>" on each version the project picked, and keeps blocking
   "Turn off" and "Remove from list" on the strength of it. The hub's own answer is right; only the
@@ -2610,7 +2610,8 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
 
 ## Redaction catches only the secret values the hub holds
 
-- **What** — Every value the secrets store holds for a user is scrubbed by exact match from session
+- **What** — Every secret value the secrets store holds for a user (a project variable marked plain
+  is configuration, not a secret, and is left as written) is scrubbed by exact match from session
   transcripts, session events and the agent's stderr before they are stored or sent to the client
   (`server/modules/secrets/redact.ts`; its own limits are the entry below). A credential
   the hub does not hold (a token an agent finds in a file, a key pasted into chat) passes through.
@@ -2924,53 +2925,6 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
 - **Trigger** — The next change to `useSecretsSocket.ts`, `SessionAccountPicker.tsx`,
   `router.tsx` or `planLimits.tsx`.
 
-## The project's git approval switch and the needsAttention worktrees have no UI
-
-- **What** — `projects.gitApproval` ('ask' or 'auto', migration 69) is set only through
-  `PUT /api/v1/projects/:id`, and `GET /api/v1/worktrees` (needsAttention ones included) and the
-  `worktree` rowUpdated frame have no page that shows them; the frame is read by the client
-  (`stringTimeKinds` in `library/api/rowUpdated.ts`) and dropped by every cache. `gitApproval` is
-  optional in `shared/validation/Project.ts` only so client fixtures written before it type-check.
-- **Why deferred** — The UI was out of scope for the git tools; the owner decides git requests in
-  the Inbox today, where they show as kind `git`.
-- **Cost later** — The owner cannot turn a project to 'auto' without a request by hand, and a worktree
-  the hub kept because it holds unpushed work is visible only to the agent (worktree_status).
-- **Trigger** — The Projects page's next settings work, or the first needsAttention worktree the owner
-  asks about. Make `gitApproval` required in ProjectSchema in the same change. Fired by the owner's
-  ask below; built by the plan that follows the git-enforcement plan.
-
-## Git approvals per action, and an Inbox that shows the pull request
-
-The owner asked for this (2026-11-04) and chose to build it right after the git-enforcement plan
-(worktrees forced per agent, the shared folder read-only), not inside it. It takes over the entry
-above.
-
-- **What** — Checklist:
-  - [ ] Replace the all-or-nothing `projects.gitApproval` ('ask' | 'auto') with one toggle per
-        action, per project: push, open pull request, open issue, merge a pull request into the
-        base branch, remove a worktree that holds uncommitted or unpushed work.
-  - [ ] Defaults: push, pull request and issue run at once; a merge into the base branch waits
-        in the Inbox; a removal that would lose work keeps waiting (it destroys work).
-  - [ ] Migrate existing projects from `gitApproval`: 'ask' turns every toggle on, 'auto' turns
-        every toggle off; down migration restores the single switch.
-  - [ ] Projects page: a git approvals section showing each toggle, saved over REST, the full row
-        returned and swapped into the client's state.
-  - [ ] Projects page: list the worktrees the hub kept as needsAttention (the second half of the
-        entry above).
-  - [ ] Inbox git request: render the pull request or issue body as markdown, not as a raw text
-        diff.
-  - [ ] Inbox git request for a merge or an opened pull request: a link to the pull request on
-        GitHub, and its number.
-  - [ ] Update the git tools' descriptions (git_push, pr_create, pr_merge, issue_create,
-        worktree_remove) to say which actions wait for the owner, per project, in the same
-        commit as the toggles.
-- **Why deferred** — The owner sequenced it after git-enforcement, which changes the sandbox and
-  the shared folder that these tools act from; building the toggles first would describe a flow
-  the next plan changes.
-- **Cost later** — Until it lands, every push, pull request and issue on an 'ask' project waits for
-  the owner, and the Inbox shows a pull request's body as raw text with no link to it.
-- **Trigger** — The git-enforcement plan's close.
-
 ## The Git access card does not list the token permissions the git tools need
 
 - **What** — The GitHub token card (Settings › Secrets and the project's credentials) says nothing of
@@ -3018,8 +2972,8 @@ above.
   issues, so a search that has not indexed it yet with more than 300 issues opened in between (or
   the key edited out of the body) opens a second one. (2) Making or removing
   a worktree interrupts the session's step to restart it in the new folder (`dispatch.ts
-moveSession`); `dispatch_agent` cannot ask for a child to start in a worktree, so a child spends
-  one step creating its own. (3) The reconcile pass runs at the hub's start, every 5 minutes and
+moveSession`); a dispatched child can be started in one instead (`dispatch_agent`'s worktree
+  field, `sessions/childWorktree.ts`). (3) The reconcile pass runs at the hub's start, every 5 minutes and
   after each run of a session; not when a new session starts. (4) `git_commit` adds the trailers
   the agent passes; the hub does not read the project's rules for a trailer convention.
   (5) `change_project` refuses while the session has a live worktree (`sessions/hubProject.ts`), so
@@ -3027,20 +2981,20 @@ moveSession`); `dispatch_agent` cannot ask for a child to start in a worktree, s
   owner approves the removal. (6) Git LFS and submodules are not handled: LFS files stay pointers,
   submodules are not checked out, and a commit that would stage one is refused.
 - **Why deferred** — (1) moving the run out of the transaction needs a claimed-but-not-applied
-  state on requests; (2) the dispatch tool's launch would need a worktree step of its own; (3) a
+  state on requests; (2) a session that makes its own worktree mid-run has started already; (3) a
   new session has no worktree yet, so a pass then has nothing new to judge; (4) the trailer
   convention lives in prose rules the hub does not parse; (5) carrying a worktree into another
   project would leave it reachable from neither (worktree tools work in the session's own project
   only), and moving it without the work being safe would lose it; (6) no project uses LFS or
   submodules.
 - **Cost later** — (1) a held connection per running approval under many concurrent approvals, and
-  a duplicate issue on a rare retry; (2) one wasted step per dispatched child; (3) a worktree whose
+  a duplicate issue on a rare retry; (2) one interrupted step per worktree an agent makes itself; (3) a worktree whose
   trigger fired waits up to 5 minutes for its clean-up; (4) a commit missing a trailer the
   project's rules ask for when the agent forgets it; (5) a session stuck in its project until its
   worktree is safe to remove; (6) an LFS project's files committed as pointers, a submodule's
   content missing from the worktree.
-- **Trigger** — (1) the approval path's next change or a second hub process; (2) the first
-  dispatcher that wants its children in worktrees; (3) an owner report of a worktree clean-up that
+- **Trigger** — (1) the approval path's next change or a second hub process; (2) an owner report
+  of a step lost to the restart; (3) an owner report of a worktree clean-up that
   came late, or the next change to the reconcile schedule; (4) the first project rule that asks for
   a commit trailer; (5) the next change to `change_project`, or a session that must move with
   unpushed work; (6) the first project using LFS or submodules.
@@ -3200,21 +3154,84 @@ moveSession`); `dispatch_agent` cannot ask for a child to start in a worktree, s
   that names a moved folder, or the live conversion's run; (13) a session worktree's branch found
   "already in the hub repository" in a report; (14) the next change to that test row.
 
-## Plain config values imported as secrets are scrubbed from agent output
+## Plain-or-secret variables: notes from the review of the first cut
 
-- **What** — Every project variable is a secret, and the redactor (`server/modules/secrets/redact.ts`)
-  scrubs any value of `REDACT_MIN_LENGTH` (8) characters or more from what agents write. Thrively's
-  `DB_NAME` is `thrively`, so its GitHub URLs reach the owner as
-  `https://github.com/[secret: DB_NAME]-ai/[secret: DB_NAME]/pull/356`. Fix: a project variable is
-  either a secret (redacted, as now) or plain config (not redacted, its value shown on the Secrets
-  page), set per variable on the Secrets page and at .env import; a value that is part of the
-  project's GitHub URL or name is never redacted.
-- **Why deferred** — Found while planning git-enforcement (2026-11-04), which does not touch the
-  secrets store; it needs its own Secrets page and import change.
-- **Cost later** — Links and names in agent replies keep arriving scrubbed for any project whose
-  plain config values are 8 or more characters.
-- **Trigger** — A worker is put on it (the owner may start one alongside git-enforcement), or the
-  git-enforcement plan's close, whichever comes first.
+- **What** — (1) The Edit and import flips to Plain warn less than the Add dialog does: the Edit
+  dialog has only the dim hint (`SecretDialog.tsx`, `kindHint` in `dialogParts.tsx`) and no
+  `ReadableNotice`, it does not say the saved value is shown and copyable at once, and the import
+  row's Secret/Plain meanings live in tooltips only (`ImportDialog.tsx`); the import result says
+  "Replaced" without saying the variable also turned plain. (2) The words for the same behavior
+  differ: "hidden in agents' output", "masked in transcripts and logs". (3) A view built while
+  another request flips the variable reads `plain: true, value: null`, so the page says "cannot be
+  read, replace it" until the pushed row arrives (`plainValues.ts` re-queries
+  `plain: true`). (4) A flip to secret does not refresh `userRedactor.ts`'s cached set until the
+  next turn or a transcript read (the same gap a newly created secret has). (5) Migration 78's down
+  logs the flip lines it deletes but not how many plain variables it turned back into secrets, and
+  its step does not say the deletion is deliberate. (6) The `KindChoice` comment names a `compact`
+  prop that does not exist, and the Edit dialog's `footMessage` field list leaves out `plain`.
+  (7) No screenshots of the Secrets page or the import dialog at desktop and 400 px exist, and there
+  was no mockup; the visual-fidelity seat did not run.
+- **Why deferred** — None ships a wrong value or breaks the build; each is wording, a rare
+  race window or a missing log line, and the owner asked for the cut in one pass.
+- **Cost later** — An owner can flip a real credential to Plain with less warning than adding one
+  gives; a wrong "cannot be read" message shows for a moment; a rollback cannot say how many
+  variables it reverted; the narrow import pane may not fit the Kind control.
+- **Trigger** — The next edit to the Kind control in `SecretDialog.tsx` or `ImportDialog.tsx`,
+  `plainValues.ts`, or migration 78; (7) is the owner's first look at the page.
+
+## Attaching GitHub to a local project: what the first version leaves
+
+- **What** — (1) A project attached to an empty GitHub repository is half-published until its first
+  push: worktrees start from the hub's own default branch (`worktrees/project.ts
+unpublishedDefault`), its board file triggers wait (they read GitHub's default branch, which has
+  no commit yet), and `worktree_status` and `git_status` count as not on GitHub only the branch's
+  own commits, not the default branch's, which sit in the hub repository until the first push.
+  (2) After an attach whose GitHub default branch has another name than the hub's (`master` against
+  `main`), worktrees made before it keep `main` as their base, which GitHub lacks: their git_sync and
+  base diff are refused until they are removed. (3) The hub's own `refs/heads/<default>` stays in
+  the repository after an attach that fast-forwarded the shared folder; nothing reads it then.
+  (4) A local project holding only the hub's empty first commit, attached to a GitHub repository
+  made with a README, is refused as unrelated history, though nothing would be lost. (5) The
+  Credentials attach form has no client test (Low tier) and no approved mockup or screenshot pair.
+- **Why deferred** — (1) the window closes with the first approved push, which the attach's own
+  answer and the git tools' descriptions name; (2) and (4) need an owner decision (re-basing rows,
+  or adopting GitHub's history over an empty one) that the brief settled as refuse or leave; (3) a
+  stale ref costs nothing; (5) Low tier with no named bug.
+- **Cost later** — (1) a card that waits until the first push; (2) old worktrees that must be
+  removed and made again; (3) none until a tool reads local heads of a GitHub project; (4) the owner
+  makes an empty repository instead; (5) a regression of the form found by hand.
+- **Trigger** — (1) an owner report of a card or status read wrong before the first push; (2) the
+  first attach to a repository whose default branch is not the hub's; (3) a tool that lists a GitHub
+  project's local branches; (4) the owner asking to attach a README-only repository; (5) the next
+  change to `ProjectCredentials.tsx`'s attach form, or a mockup for it.
+
+## Attaching GitHub and dispatch worktrees: the code review's should-fix and minor findings
+
+- **What** — (1) Four paths read whether a project is on GitHub before they take the project lock, so an
+  attach that holds the lock can flip it under them: `gated.ts localMerge`, `lifecycle.ts
+createWorktree`, `hubGitLocal.ts` git_sync and `reconcile.ts`; a git_merge approved at the same
+  moment as an attach merges into the hub-local default branch and the agent is told "Merged". Fix:
+  re-read the project inside the lock. (2) A dispatch refused after `Worktree.create` (a leftover local
+  branch with commits not on GitHub) leaves a `removed` worktree row with a null session in `GET
+/worktrees?status=all` (`childWorktree.ts`, `lifecycle.ts abandonCreate`). (3) `childWorktree.ts`
+  quotes git's and GitHub's words with `shownText`, not the fenced text the git tools use. (4) The
+  GitHub address is split into owner and slug by hand in `hubGitLocal.ts` and `attach.ts` beside
+  `githubOf`, and the tool-side checks copy `refuseUnfit` without its `status` check. (5)
+  `dispatch_agent`'s `worktree.branch` and `base` have no stated name rule (`branchField` in `git.ts`
+  has one), its description leaves out the leftover-branch and base-in-an-empty-project refusals and
+  says "not on the hub's repository yet" of every project, and `git_attach_github`'s leaves out the
+  not-ready and no-default-branch refusals and the 300-character cap. (6) The stored address compares
+  case-sensitively. (7) The worktree note is appended to the dispatcher's own message text. (8)
+  `githubUrl` is optional on every git action and checked only at runtime; the `{ branch; base? }`
+  shape is declared three times.
+- **Why deferred** — The owner took the blocker alone; the rest ship nothing wrong a person sees in
+  the first use, except (1)'s narrow window of an approval at the same moment as an attach.
+- **Cost later** — (1) a "Merged" that did not reach GitHub; (2) a stray row in a list; (3) quoted
+  remote text reaching an agent unfenced; (4) three copies to edit; (5) an agent finds a rule by
+  refusal; (6) a re-attach with other casing refused as "another repository".
+- **Trigger** — (1) the next change to `gated.ts`, `lifecycle.ts createWorktree` or `reconcile.ts`;
+  (2) and (3) the next change to `childWorktree.ts`; (4) the next change to the address rule; (5) the
+  next change to either tool's description; (6) an owner report of a refused re-attach.
 
 ## Tests at half to two thirds of the 1 s limit fail under load, and tear the database down under their own tail
 

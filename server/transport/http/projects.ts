@@ -6,15 +6,25 @@ import {
   findProject,
   findProjectAgents,
   saveProject,
+  updateGitApprovals,
   updateProject,
 } from '../../modules/projects/projects';
+import { attachProjectGithub } from '../../modules/projects/attach';
 import type { AuthedContext } from '../hooks/auth';
 import { idParam } from './params';
 
 /*
  * /projects: the same shape as /rules (see rules.ts for how a handler is built). A POST without a
  * githubUrl creates an empty local workspace; with one it answers at once with the project
- * 'cloning', and the finished row arrives as a "row updated" websocket message. Attaching a project to an agent is not here: it is the agent's
+ * 'cloning', and the finished row arrives as a "row updated" websocket message. PUT
+ * /projects/:id/github { githubUrl } gives a project with no GitHub repository one
+ * (projects/attach.ts): the full row back, the same URL again answered as it is, and a refusal (a
+ * project already on another repository, histories that do not line up, GitHub not reachable) a
+ * 409 saying why. PUT /projects/:id/git-approvals { push?, prCreate?, issueCreate?, merge?,
+ * worktreeRemove? } sets which of its agents' gated git actions wait for the owner, each true
+ * (waits) or false (runs at once), the ones left out kept; the full row back, and a body naming
+ * none, or another key, a 400 (shared/validation/Project.ts GitApprovalsUpdateSchema). Attaching a
+ * project to an agent is not here: it is the agent's
  * projectIds (agents.ts), the same way an agent's rules and runbooks are.
  */
 export const registerProjectRoutes = (api: RouteGroup): void => {
@@ -38,6 +48,18 @@ export const registerProjectRoutes = (api: RouteGroup): void => {
 
   api.put('/projects/:id', async (ctx: AuthedContext) =>
     (await updateProject(ctx.state.userId, idParam(ctx), ctx.request.body)).get({ plain: true }),
+  );
+
+  api.put('/projects/:id/git-approvals', async (ctx: AuthedContext) =>
+    (await updateGitApprovals(ctx.state.userId, idParam(ctx), ctx.request.body)).get({
+      plain: true,
+    }),
+  );
+
+  api.put('/projects/:id/github', async (ctx: AuthedContext) =>
+    (await attachProjectGithub(ctx.state.userId, idParam(ctx), ctx.request.body)).get({
+      plain: true,
+    }),
   );
 
   api.delete('/projects/:id', async (ctx: AuthedContext) => {

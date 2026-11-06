@@ -8,7 +8,7 @@ import type { startTurn } from '../modules/claude/execute';
 import type { HubOps, ToolText } from '../modules/claude/tools/contract';
 import { git, startFakeGithub, startGitHost } from './fakeGithub';
 import type { FakeGithub, GitHost } from './fakeGithub';
-import { startHarness, TEST_GITHUB_TOKEN } from './harness';
+import { everyGitApproval, startHarness, TEST_GITHUB_TOKEN } from './harness';
 import type { Harness } from './harness';
 
 /*
@@ -122,7 +122,7 @@ const makeWorld = async (): Promise<World> => {
       name: NAME,
       githubUrl: `https://github.com/${SLUG}`,
       workspacePath,
-      gitApproval: 'ask',
+      gitApprovals: everyGitApproval(true),
     })
   ).id;
   const agent = await h.newAgent(user, { name: 'Coder', tools: [...TOOLS], projectIds: [project] });

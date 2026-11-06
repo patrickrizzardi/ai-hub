@@ -17,7 +17,9 @@ import type { PullSummary } from './github';
 import { assessLoss, HUB_IDENTITY, markAttention, removeWorktree } from './lifecycle';
 import { withProjectLock } from './lock';
 import { repoPath } from './paths';
-import { gitProjectOf, gitTokenOf, repoProjectOf } from './project';
+import { attachGithub } from '../projects/attach';
+import { fetchRepo } from './fetch';
+import { gitProjectOf, gitTokenOf, repoProjectOf, unpublishedDefault } from './project';
 import type { GitProject, RepoProject } from './project';
 import { pullOfWorktree } from './pull';
 import { refreshShared } from './shared';
@@ -31,9 +33,14 @@ import { publishWorktree } from './store';
  * holds uncommitted or unpushed work, and, in a project with no GitHub repository, merging a
  * worktree's branch into the default branch of the hub's own repository (localMerge, git_merge),
  * after which the project's shared folder is moved to the new tip (shared.ts). The GitHub actions
- * refuse a project with no GitHub repository, and the local merge one on GitHub. Each is described here as a request (requestFields), and run
- * here (runGitAction): by the tool at once when the project's switch is 'auto', or by the owner's
- * approval of the Inbox request (library/changes.ts, through gitChangeSpec in changeKinds.ts).
+ * refuse a project with no GitHub repository, and the local merge one on GitHub. Giving such a
+ * project a GitHub repository (attachGithub, projects/attach.ts) is one too, and waits for the
+ * owner whatever the project's switches, since it changes where the project's code goes
+ * (sessions/hubGitLocal.ts submits it straight to the Inbox); so does a push that first publishes
+ * the default branch to an empty repository (publishDefault). Each is described here as a request
+ * (requestFields), and run here (runGitAction): by the tool at once when the project's switch for
+ * that action is off (shared/validation/Project.ts waitsForOwner), or by the owner's approval of
+ * the Inbox request (library/changes.ts, through gitChangeSpec in changeKinds.ts).
  *
  * Running re-reads everything it acts on and refuses, with a reason the owner or the agent reads,
  * what no longer holds: the worktree no longer the requesting session's (rowOf), the branch moved
@@ -120,6 +127,48 @@ export const assertPushable = async (
   }
 };
 
+/*
+ * A push asked for while the project's GitHub repository was still empty (fields.base: the hub's
+ * own default branch, project.ts unpublishedDefault) publishes that branch first, as the
+ * repository's first branch, so GitHub makes it the default, and takes the attach's unpublished
+ * mark away. Under the project's lock, after a fetch, judged as every read judges it
+ * (worktrees/relation.ts): still empty, it is pushed (never forced: a branch made there meanwhile
+ * refuses it); GitHub's default branch holding the hub's whole history already (an earlier attempt
+ * of this request, or someone by hand), nothing more is needed; GitHub holding history unrelated to
+ * it, or gone separate ways from it, refuses the push with the judgement's words, pushing nothing.
+ */
+const publishDefault = async (
+  project: GitProject,
+  token: string,
+  branch: string,
+): Promise<string> => {
+  const repoDir = repoPath(project.id);
+  await fetchRepo(project, token);
+  const local = await repoGit.tipOf(repoDir, `refs/heads/${branch}`);
+  if (local === null) {
+    throw new WorktreeError(`The hub's branch ${branch} has no commit to publish.`);
+  }
+  const held = await unpublishedDefault(project);
+  if (held === null) return '';
+  if (held.refusal !== null) throw new WorktreeError(held.refusal);
+  if (held.branch !== branch) {
+    throw new WorktreeError(
+      `The project's default branch is now ${held.branch}, not ${branch} as asked, so nothing was pushed. Ask again.`,
+    );
+  }
+  const result = await repoGit.push(repoDir, { slug: project.slug, token, sha: local, branch });
+  if (result.state === 'rejected') {
+    throw new WorktreeError(
+      `GitHub refused to publish ${branch} (${result.reason}); nothing more was pushed.`,
+      result.reason,
+    );
+  }
+  await repoGit.clearUnpublished(repoDir);
+  // GitHub's default branch learned and the shared folder on it, as after any fetch
+  await fetchRepo(project, token);
+  return `Published ${branch} at ${short(local)} as the first branch of ${project.slug}. `;
+};
+
 const push = async (userId: number, fields: GitChangeFields): Promise<GitActionDone> => {
   const row = await liveRow(userId, fields);
   const project = await gitProjectOf(userId, row.projectId);
@@ -127,6 +176,7 @@ const push = async (userId: number, fields: GitChangeFields): Promise<GitActionD
   await assertPushable(token, project, row.branch);
   return withProjectLock(row.projectId, async () => {
     const head = await headStill(row, fields.commit);
+    const first = fields.base === null ? '' : await publishDefault(project, token, fields.base);
     const result = await repoGit.push(repoPath(row.projectId), {
       slug: project.slug,
       token,
@@ -146,9 +196,10 @@ const push = async (userId: number, fields: GitChangeFields): Promise<GitActionD
     return {
       targetId: row.id,
       text:
-        result.state === 'upToDate'
+        first +
+        (result.state === 'upToDate'
           ? `The branch ${row.branch} on GitHub already had commit ${short(head)}; nothing new was pushed.`
-          : `Pushed commit ${short(head)} to the branch ${row.branch} of ${project.slug}.`,
+          : `Pushed commit ${short(head)} to the branch ${row.branch} of ${project.slug}.`),
     };
   });
 };
@@ -339,8 +390,8 @@ const prMerge = async (userId: number, fields: GitChangeFields): Promise<GitActi
 /*
  * After a merge: the worktree goes when everything in it reached the pull request (its head is in
  * the pull request's history) and its session has no run going; removeWorktree fetches from GitHub
- * and checks again before it deletes. A session that is running (the agent's own merge, under the
- * 'auto' switch) keeps it until the run ends, when the reconcile pass removes it as merged. One
+ * and checks again before it deletes. A session that is running (the agent's own merge, with the
+ * project's merge switch off) keeps it until the run ends, when the reconcile pass removes it as merged. One
  * holding other work is kept and marked for the owner.
  */
 // What a merge landed in, in the clean-up's words: the pull request, or the default branch of a
@@ -518,6 +569,16 @@ const localMerge = async (userId: number, fields: GitChangeFields): Promise<GitA
   return { targetId: row.id, text: `${how}. ${await cleanUpMerged(row, merged.head, landed)}` };
 };
 
+// Gives a project with no GitHub repository the one asked for (projects/attach.ts), which refuses,
+// changing nothing, what does not line up; a retry once it is attached is answered as done.
+const attachGithubRun = async (userId: number, fields: GitChangeFields): Promise<GitActionDone> => {
+  if (fields.githubUrl === undefined) {
+    throw new Error('An attachGithub request names no repository');
+  }
+  const { project, text } = await attachGithub(userId, fields.projectId, fields.githubUrl);
+  return { targetId: project.id, text };
+};
+
 const RUNNERS: Record<
   GitAction,
   (userId: number, fields: GitChangeFields) => Promise<GitActionDone>
@@ -528,6 +589,7 @@ const RUNNERS: Record<
   issueCreate,
   worktreeRemove,
   localMerge,
+  attachGithub: attachGithubRun,
 };
 
 export const runGitAction = async (
@@ -569,6 +631,7 @@ export const requestFields = (
   key: input.key ?? crypto.randomUUID(),
   ...(input.sessionId === undefined ? {} : { sessionId: input.sessionId }),
   ...(input.lossToken === undefined ? {} : { lossToken: input.lossToken }),
+  ...(input.githubUrl === undefined ? {} : { githubUrl: input.githubUrl }),
 });
 
 const refusal = (message: string): LibraryError => new LibraryError(message, 'conflict');

@@ -388,6 +388,7 @@ describe('ownership', () => {
     expect((await h.api(userB, 'GET', path)).status).toBe(404);
     expect((await h.api(userB, 'GET', `${path}/agents`)).status).toBe(404);
     expect((await h.api(userB, 'PUT', path, { name: 'Taken' })).status).toBe(404);
+    expect((await h.api(userB, 'PUT', `${path}/git-approvals`, { merge: false })).status).toBe(404);
     expect((await h.api(userB, 'DELETE', path)).status).toBe(404);
     expect((await h.api(userB, 'GET', '/api/v1/projects')).json).toEqual([]);
 
@@ -408,7 +409,40 @@ describe('ownership', () => {
     // A's project is untouched
     const mine = await h.api(userA, 'GET', path);
     expect(mine.json.name).toBe('Mine');
+    expect(mine.json.gitApprovals.merge).toBe(true);
     expect(await exists(project.workspacePath)).toBe(true);
+  });
+});
+
+describe('git approvals', () => {
+  // Medium tier (an endpoint). Bug caught: a new project not on the defaults; a save that does not
+  // answer the full row (the client swaps the answer in), drops the switches it was not given, or
+  // takes a body that names none; a rename that resets the switches.
+  test('PUT /projects/:id/git-approvals sets the switches named and answers the full row', async () => {
+    const user = await h.newUser();
+    const project = await createProject(user, { name: 'Gate' });
+    const path = `/api/v1/projects/${project.id}`;
+    expect((await h.api(user, 'GET', path)).json.gitApprovals).toEqual({
+      push: false,
+      prCreate: false,
+      issueCreate: false,
+      merge: true,
+      worktreeRemove: true,
+    });
+    const saved = await h.api(user, 'PUT', `${path}/git-approvals`, { push: true, merge: false });
+    expect(saved.status).toBe(200);
+    expect(saved.json).toMatchObject({ id: project.id, name: 'Gate', status: 'ready' });
+    expect(saved.json.gitApprovals).toEqual({
+      push: true,
+      prCreate: false,
+      issueCreate: false,
+      merge: false,
+      worktreeRemove: true,
+    });
+    expect((await h.api(user, 'PUT', `${path}/git-approvals`, {})).status).toBe(400);
+    expect((await h.api(user, 'PUT', path, { name: 'Gate 2' })).json.gitApprovals).toEqual(
+      saved.json.gitApprovals,
+    );
   });
 });
 

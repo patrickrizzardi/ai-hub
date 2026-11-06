@@ -49,8 +49,14 @@ export class HubToolError extends Error {
 // approve: true approves the back brief of a session in brief mode (sessions/hubOps.ts); text may
 // then be empty. Without it, a message to a session in brief mode is an addendum to its task.
 // A new agent with projectId null has no project: it runs in a scratch folder (sessions/dispatch.ts).
+// A new agent with `worktree` starts in a git worktree of its own on that branch (dispatch.ts).
 export type DispatchRequest =
-  | { agentId: number; projectId: number | null; text: string }
+  | {
+      agentId: number;
+      projectId: number | null;
+      text: string;
+      worktree?: { branch: string; base?: string | undefined };
+    }
   | { sessionId: string; text: string; interrupt: boolean; approve: boolean };
 
 // A question for a new consultant of a definition, or a follow-up to one the caller asked before.
@@ -359,6 +365,7 @@ export interface GitOps {
   push: (input: { reason?: string | undefined }) => Promise<string>;
   sync: (input: { abort?: boolean | undefined }) => Promise<string>;
   merge: (input: { reason?: string | undefined }) => Promise<string>;
+  attachGithub: (input: { url: string; reason?: string | undefined }) => Promise<string>;
   prCreate: (input: {
     title: string;
     body: string;
@@ -408,6 +415,7 @@ export const gitOpNames = [
   'push',
   'sync',
   'merge',
+  'attachGithub',
   'prCreate',
   'prRead',
   'prComment',

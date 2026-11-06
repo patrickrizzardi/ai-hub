@@ -46,6 +46,8 @@ export const secretView = (id: number, over: Partial<SecretView> = {}): SecretVi
   projectId: 1,
   envName: `SECRET_${id}`,
   multiline: false,
+  plain: false,
+  value: null,
   status: 'saved',
   expiresAt: null,
   expiresInDays: null,
@@ -84,6 +86,11 @@ export interface SecretsSeed {
   readonly secrets?: ReadonlyArray<SecretView>;
   readonly events?: ReadonlyArray<SecretEventView>;
   readonly sessions?: ReadonlyArray<SessionView>;
+  /**
+   * What the hub holds sealed for a secret, by id. A view shows it only while the secret is plain,
+   * so a secret flipped to plain shows the value it had.
+   */
+  readonly values?: Readonly<Record<number, string>>;
   /** Variables an import is refused for, with the hub's reason. */
   readonly importRefusals?: Readonly<Record<string, string>>;
   /** The service attachments the hub holds, and the projects' names they are made under. */
@@ -122,6 +129,66 @@ const json = (body: unknown, status = 200): Response =>
 const daysTo = (iso: string | null): number | null =>
   iso === null ? null : Math.ceil((Date.parse(iso) - Date.now()) / 86_400_000);
 
+interface ImportItemBody {
+  readonly envName: string;
+  readonly value: string;
+  readonly policy: 'create' | 'replace';
+  readonly name?: string;
+  readonly plain?: boolean;
+}
+
+/**
+ * The values a hub holds sealed, by secret id: `present` gives a view the value only while its
+ * secret is plain, as the hub's views do.
+ */
+const sealedValues = (
+  secrets: ReadonlyArray<SecretView>,
+  held: Readonly<Record<number, string>> = {},
+): {
+  readonly seal: (id: number, value: string) => void;
+  readonly present: (secret: SecretView) => SecretView;
+} => {
+  const values = new Map<number, string>(
+    Object.entries(held).map(([id, value]) => [Number(id), value]),
+  );
+  for (const secret of secrets) {
+    if (secret.value !== null) {
+      values.set(secret.id, secret.value);
+    }
+  }
+  return {
+    seal: (id, value) => {
+      values.set(id, value);
+    },
+    present: (secret) => ({
+      ...secret,
+      value: secret.plain ? (values.get(secret.id) ?? null) : null,
+    }),
+  };
+};
+
+/** PUT /projects/:id/account: the project follows the default (null) or runs on one account. */
+const projectRoute = (
+  library: { projects: Array<Project> },
+  method: string,
+  path: string,
+  body: unknown,
+): Response | undefined => {
+  const match = /^\/projects\/(\d+)\/account$/.exec(path);
+  if (method !== 'PUT' || match === null) {
+    return undefined;
+  }
+  const { accountId } = body as { accountId: number | null };
+  const index = library.projects.findIndex((project) => project.id === Number(match[1]));
+  const held = library.projects[index];
+  if (held === undefined) {
+    return json({ error: 'No such project' }, 404);
+  }
+  const moved = { ...held, accountId, updatedAt: fresh() };
+  library.projects[index] = moved;
+  return json({ ...moved, userId: 1 });
+};
+
 /** The answers of the secrets and accounts routes, over `library`'s projects. */
 export const secretsHub = (
   library: { projects: Array<Project> },
@@ -137,6 +204,7 @@ export const secretsHub = (
   const failures: Array<{ method: string; path: string; status: number; body: unknown }> = [];
   let testResult: (typeof secretTestResults)[number] = 'accepted';
   let nextId = 5_000;
+  const { seal, present } = sealedValues(secrets, seed.values);
 
   /** An account as the hub answers it: its projects read from the projects list. */
   const viewOf = (account: AccountView): AccountView => ({
@@ -148,7 +216,7 @@ export const secretsHub = (
   });
   const every = (): Array<SecretView> => [
     ...accounts.flatMap((account) => (account.token === null ? [] : [account.token])),
-    ...secrets,
+    ...secrets.map(present),
   ];
   const tested = (token: SecretView): SecretView => ({ ...token, testResult, testedAt: fresh() });
 
@@ -270,6 +338,7 @@ export const secretsHub = (
       name?: string;
       value: string;
       expiresAt: string | null;
+      plain?: boolean;
     };
     nextId += 1;
     const created = secretView(nextId, {
@@ -278,21 +347,16 @@ export const secretsHub = (
       projectId: input.projectId ?? null,
       envName: input.envName ?? null,
       multiline: input.value.includes('\n'),
+      plain: input.plain ?? false,
       expiresAt: input.expiresAt,
       expiresInDays: daysTo(input.expiresAt),
       createdAt: fresh(),
       updatedAt: fresh(),
     });
     secrets.push(created);
-    return json(created, 201);
+    seal(created.id, input.value);
+    return json(present(created), 201);
   };
-
-  interface ImportItemBody {
-    readonly envName: string;
-    readonly value: string;
-    readonly policy: 'create' | 'replace';
-    readonly name?: string;
-  }
 
   /** One import item judged on its own, as the hub judges it. */
   const importOne = (projectId: number, item: ImportItemBody): SecretImportResult => {
@@ -308,9 +372,10 @@ export const secretsHub = (
       (secret) => secret.projectId === projectId && secret.envName === item.envName,
     );
     if (item.policy === 'replace' && held !== undefined) {
-      const replaced = { ...held, updatedAt: fresh() };
+      const replaced = { ...held, plain: item.plain ?? held.plain, updatedAt: fresh() };
       secrets = secrets.map((secret) => (secret.id === held.id ? replaced : secret));
-      return { envName: item.envName, status: 'replaced', secret: replaced };
+      seal(held.id, item.value);
+      return { envName: item.envName, status: 'replaced', secret: present(replaced) };
     }
     if (held !== undefined) {
       return { envName: item.envName, status: 'rejected', reason: 'This project already has it' };
@@ -320,17 +385,28 @@ export const secretsHub = (
       projectId,
       envName: item.envName,
       name: item.name ?? item.envName,
+      plain: item.plain ?? false,
       createdAt: fresh(),
       updatedAt: fresh(),
     });
     secrets.push(created);
-    return { envName: item.envName, status: 'created', secret: created };
+    seal(created.id, item.value);
+    return { envName: item.envName, status: 'created', secret: present(created) };
   };
 
   const patchSecret = (secret: SecretView, body: unknown): Response => {
-    const patch = body as { name?: string; value?: string; expiresAt?: string | null };
+    const patch = body as {
+      name?: string;
+      value?: string;
+      expiresAt?: string | null;
+      plain?: boolean;
+    };
+    if (patch.value !== undefined) {
+      seal(secret.id, patch.value);
+    }
     const next: SecretView = {
       ...secret,
+      ...(patch.plain === undefined ? {} : { plain: patch.plain }),
       ...(patch.name === undefined ? {} : { name: patch.name }),
       ...(patch.value === undefined
         ? {}
@@ -341,7 +417,7 @@ export const secretsHub = (
       updatedAt: fresh(),
     };
     secrets = secrets.map((held) => (held.id === secret.id ? next : held));
-    return json(next);
+    return json(present(next));
   };
 
   /** /secrets/:id and its /test. */
@@ -390,22 +466,6 @@ export const secretsHub = (
     return oneSecret(method, path, body);
   };
 
-  const projectRoute = (method: string, path: string, body: unknown): Response | undefined => {
-    const match = /^\/projects\/(\d+)\/account$/.exec(path);
-    if (method !== 'PUT' || match === null) {
-      return undefined;
-    }
-    const { accountId } = body as { accountId: number | null };
-    const index = library.projects.findIndex((project) => project.id === Number(match[1]));
-    const held = library.projects[index];
-    if (held === undefined) {
-      return json({ error: 'No such project' }, 404);
-    }
-    const moved = { ...held, accountId, updatedAt: fresh() };
-    library.projects[index] = moved;
-    return json({ ...moved, userId: 1 });
-  };
-
   return {
     requests,
     sent: (method, path) =>
@@ -433,7 +493,7 @@ export const secretsHub = (
       const answer =
         accountRoute(method, path, body) ??
         secretRoute(method, url, body) ??
-        projectRoute(method, path, body) ??
+        projectRoute(library, method, path, body) ??
         services.route(method, url, body) ??
         (method === 'GET' && path === '/sessions' ? json(sessions) : undefined);
       if (answer !== undefined) {

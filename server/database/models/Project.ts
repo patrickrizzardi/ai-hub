@@ -1,9 +1,10 @@
 import { DataTypes, Model } from 'sequelize';
 import { sequelize } from '.';
+import { DEFAULT_GIT_APPROVALS } from '../../../shared/validation/Project';
 import type {
+  GitApprovals,
   ProjectAttributes,
   ProjectCreationAttributes,
-  ProjectGitApproval,
 } from '../../../shared/validation/Project';
 
 export default class Project
@@ -19,7 +20,7 @@ export default class Project
   declare readonly workspacePath: string | null;
   declare readonly status: ProjectAttributes['status'];
   declare readonly failure: string | null;
-  declare readonly gitApproval: ProjectGitApproval;
+  declare readonly gitApprovals: GitApprovals;
   declare readonly hubCheckout: boolean;
   declare readonly createdAt: Date;
   declare readonly updatedAt: Date;
@@ -74,11 +75,12 @@ Project.init(
       type: DataTypes.TEXT,
       allowNull: true,
     },
-    // 'ask' or 'auto' (migration 71): whether gated git actions wait for the owner
-    gitApproval: {
-      type: DataTypes.TEXT,
+    // which gated git actions wait for the owner, one switch each (migration 79; the database
+    // checks the shape)
+    gitApprovals: {
+      type: DataTypes.JSONB,
       allowNull: false,
-      defaultValue: 'ask',
+      defaultValue: () => ({ ...DEFAULT_GIT_APPROVALS }),
     },
     // true once the shared folder is the hub's read-only checkout of its hub repository
     // (migration 74; modules/worktrees/shared.ts)

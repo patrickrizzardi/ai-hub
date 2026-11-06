@@ -2,7 +2,7 @@ import { DataTypes, Model } from 'sequelize';
 import { sequelize } from '.';
 
 /*
- * One version the owner allows for a toolchain (migration 78), in its definition's canonical form.
+ * One version the owner allows for a toolchain (migration 80), in its definition's canonical form.
  * verified: whether its vendor listed it when it was added, or an install has proved it since.
  */
 export interface ToolchainVersionAttributes {

@@ -22,7 +22,7 @@ import { parseEnvFile } from '../logic/envFile';
 import { dayMonth, plural } from '../logic/format';
 import type { ImportRow, ImportStatus } from '../logic/importRows';
 import { classifyImport, importCapProblem } from '../logic/importRows';
-import { Hint, refusalAlert } from './dialogParts';
+import { Hint, KindChoice, refusalAlert } from './dialogParts';
 
 /*
  * Import a .env file into one project. The text is pasted or read from a file here in the
@@ -49,13 +49,24 @@ interface Draft {
   readonly ticks: Readonly<Record<string, boolean>>;
   /** Friendly names the owner changed for new rows. */
   readonly names: Readonly<Record<string, string>>;
+  /**
+   * Kinds the owner chose, by variable. A row not in here has not been touched: a new one imports
+   * as a secret, and a replace keeps the kind the saved variable has.
+   */
+  readonly plain: Readonly<Record<string, boolean>>;
 }
+
+const emptyDraft: Draft = { ticks: {}, names: {}, plain: {} };
 
 const ticked = (row: ImportRow, draft: Draft): boolean =>
   row.importable && (draft.ticks[row.envName] ?? row.ticked);
 
 const nameOf = (row: ImportRow, draft: Draft): string =>
   draft.names[row.envName] ?? row.suggestedName;
+
+/** The kind a row shows: the owner's choice, else the saved variable's (replace), else a secret. */
+const plainOf = (row: ImportRow, draft: Draft, existing: SecretView | undefined): boolean =>
+  draft.plain[row.envName] ?? (row.status === 'replace' ? (existing?.plain ?? false) : false);
 
 /** What a row becomes: the secret it replaces, the name a new one takes, or why it is skipped. */
 const Becomes = ({
@@ -185,7 +196,7 @@ const PreviewTable = ({
                 {statusLook[row.status].text}
               </Badge>
             </span>
-            <span role="cell" className="min-w-0 max-sm:col-span-2 max-sm:col-start-2">
+            <span role="cell" className="grid min-w-0 gap-1.5 max-sm:col-span-2 max-sm:col-start-2">
               <Becomes
                 row={row}
                 draft={draft}
@@ -194,6 +205,15 @@ const PreviewTable = ({
                   onDraft({ ...draft, names: { ...draft.names, [row.envName]: name } })
                 }
               />
+              {row.importable && (row.status !== 'server' || isOn) ? (
+                <KindChoice
+                  name={`Kind of ${row.envName}`}
+                  plain={plainOf(row, draft, existing.get(row.envName))}
+                  onChange={(plain) =>
+                    onDraft({ ...draft, plain: { ...draft.plain, [row.envName]: plain } })
+                  }
+                />
+              ) : null}
             </span>
           </div>
         );
@@ -482,7 +502,7 @@ export const ImportDialog = ({
   const resultsHeading = useRef<HTMLHeadingElement>(null);
   const [projectId, setProjectId] = useState<number | null>(preset ?? projects[0]?.id ?? null);
   const [text, setText] = useState('');
-  const [draft, setDraft] = useState<Draft>({ ticks: {}, names: {} });
+  const [draft, setDraft] = useState<Draft>(emptyDraft);
   const [results, setResults] = useState<ReadonlyArray<SecretImportResult> | null>(null);
   const where = projects.find((candidate) => candidate.id === projectId)?.name ?? 'this project';
   const held = useMemo(
@@ -526,13 +546,14 @@ export const ImportDialog = ({
     if (rejected.size === 0) {
       // every value is saved: the page forgets them
       setText('');
-      setDraft({ ticks: {}, names: {} });
+      setDraft(emptyDraft);
       return;
     }
     // some were refused: the text stays, the saved rows are unticked and the refused ones stay
     // ticked, so they can be corrected and sent again
     setDraft((current) => ({
       names: current.names,
+      plain: current.plain,
       ticks: {
         ...current.ticks,
         ...Object.fromEntries(chosen.map((row) => [row.envName, rejected.has(row.envName)])),
@@ -544,16 +565,24 @@ export const ImportDialog = ({
     if (projectId === null || importer.isPending || capProblem !== null) {
       return;
     }
-    const items: Array<ImportItem> = chosen.map((row) =>
-      row.status === 'replace'
-        ? { envName: row.envName, value: row.value, policy: 'replace' }
+    // a replace sends its kind only if the owner touched it, so an untouched one keeps what is saved
+    const items: Array<ImportItem> = chosen.map((row) => {
+      const touched = draft.plain[row.envName];
+      return row.status === 'replace'
+        ? {
+            envName: row.envName,
+            value: row.value,
+            policy: 'replace',
+            ...(touched === undefined ? {} : { plain: touched }),
+          }
         : {
             envName: row.envName,
             value: row.value,
             policy: 'create',
             name: nameOf(row, draft).trim(),
-          },
-    );
+            plain: touched ?? false,
+          };
+    });
     importer.mutate({ projectId, items }, { onSuccess: onSent });
   };
 
@@ -598,7 +627,7 @@ export const ImportDialog = ({
           projectId={projectId}
           onProject={(id) => {
             setProjectId(id);
-            setDraft({ ticks: {}, names: {} });
+            setDraft(emptyDraft);
           }}
           locked={results !== null}
           done={done}

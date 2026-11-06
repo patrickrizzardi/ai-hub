@@ -1,6 +1,14 @@
 import { describe, expect, test } from 'bun:test';
 import * as v from 'valibot';
-import { GithubUrlSchema, ProjectInputSchema } from './Project';
+import type { GitAction } from './LibraryChange';
+import type { GitApprovalKey, GitApprovals } from './Project';
+import {
+  DEFAULT_GIT_APPROVALS,
+  GitApprovalsUpdateSchema,
+  GithubUrlSchema,
+  ProjectInputSchema,
+  waitsForOwner,
+} from './Project';
 
 // High tier (untrusted input). Bug caught: an address that is not a plain github.com repository
 // reaching `git clone` (a file:// or ext:: address reads local files or runs a command, a leading
@@ -52,5 +60,90 @@ describe('ProjectInputSchema', () => {
 
     const empty = v.safeParse(ProjectInputSchema, { name: 'x' });
     expect(empty.success && empty.output.githubUrl).toBeUndefined();
+  });
+});
+
+const every = (wait: boolean): GitApprovals => ({
+  push: wait,
+  prCreate: wait,
+  issueCreate: wait,
+  merge: wait,
+  worktreeRemove: wait,
+});
+
+// Only `key` on, or only `key` off: shows the action reads its own switch and no other.
+const only = (key: GitApprovalKey, wait: boolean): GitApprovals => ({
+  ...every(!wait),
+  [key]: wait,
+});
+
+// High tier (whether an agent's git action reaches GitHub or throws work away without the owner).
+// Bug caught: an action reading another action's switch (a merge running at once because pushes
+// do), a first publish of the default branch to an empty repository running at once under any
+// switches (the one push that lands on main without a pull request), git_merge of a local project
+// not following the merge switch, or an attach of a GitHub repository ever running at once.
+const gateCases: Array<
+  [name: string, action: GitAction, base: string | null, key: GitApprovalKey | 'always']
+> = [
+  ['git_push of a worktree branch', 'push', null, 'push'],
+  ['git_push that first publishes the default branch', 'push', 'main', 'always'],
+  ['pr_create', 'prCreate', 'main', 'prCreate'],
+  ['issue_create', 'issueCreate', null, 'issueCreate'],
+  ['pr_merge', 'prMerge', 'main', 'merge'],
+  ['git_merge into the local default branch', 'localMerge', 'main', 'merge'],
+  ['worktree_remove of a worktree holding unsaved work', 'worktreeRemove', null, 'worktreeRemove'],
+  ['git_attach_github', 'attachGithub', null, 'always'],
+];
+
+describe('waitsForOwner', () => {
+  test.each(gateCases)('%s', (_name, action, base, key) => {
+    const fields = { action, base };
+    if (key === 'always') {
+      expect([waitsForOwner(every(false), fields), waitsForOwner(every(true), fields)]).toEqual([
+        true,
+        true,
+      ]);
+      return;
+    }
+    expect([
+      waitsForOwner(only(key, true), fields),
+      waitsForOwner(only(key, false), fields),
+    ]).toEqual([true, false]);
+  });
+
+  // Bug caught: a new project whose pushes, pull requests or issues wait (the owner asked for them
+  // to run at once), or whose merges or work-losing removals run at once.
+  test("a new project's switches", () => {
+    expect(
+      gateCases
+        .filter(([, , , key]) => key !== 'always')
+        .map(([, action, base]) => [
+          action,
+          waitsForOwner(DEFAULT_GIT_APPROVALS, { action, base }),
+        ]),
+    ).toEqual([
+      ['push', false],
+      ['prCreate', false],
+      ['issueCreate', false],
+      ['prMerge', true],
+      ['localMerge', true],
+      ['worktreeRemove', true],
+    ]);
+  });
+});
+
+// High tier (untrusted input deciding the gate). Bug caught: a body that changes nothing taken as
+// a save, a misspelt switch silently ignored (the owner believes merges wait when they do not), or
+// a value other than a boolean stored where the gate reads one.
+describe('GitApprovalsUpdateSchema', () => {
+  test.each([
+    ['one switch', { merge: false }, true],
+    ['all five', every(true), true],
+    ['none', {}, false],
+    ['an unknown key', { merge: true, deploy: true }, false],
+    ['a string for a boolean', { push: 'true' }, false],
+    ['null', { push: null }, false],
+  ] as Array<[string, unknown, boolean]>)('%s', (_name, body, accepted) => {
+    expect(v.safeParse(GitApprovalsUpdateSchema, body).success).toBe(accepted);
   });
 });

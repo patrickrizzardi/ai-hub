@@ -96,6 +96,14 @@ test.each<[string, ReadonlyArray<SecretEventView>, ReadonlyArray<string>]>([
     ['You renamed Stripe key to Stripe test key in Storefront'],
   ],
   [
+    'a variable switched to plain config and back',
+    [event(2, { action: 'made-secret' }), event(1, { action: 'made-plain' })],
+    [
+      'You made STRIPE_TEST_KEY in Storefront a secret: agents’ output now hides it',
+      'You made STRIPE_TEST_KEY in Storefront plain config: agents’ output no longer hides it',
+    ],
+  ],
+  [
     'the GitHub token and an account token',
     [
       event(2, {

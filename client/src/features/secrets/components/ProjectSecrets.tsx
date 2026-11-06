@@ -5,6 +5,7 @@ import { Link } from 'react-router';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { CollapsibleGroupHeader } from '@/components/ui/CollapsibleGroupHeader';
+import { CopyButton } from '@/components/ui/CopyButton';
 import { FilterChip } from '@/components/ui/FilterChip';
 import { Icon } from '@/components/ui/Icon';
 import { SearchBox } from '@/components/ui/SearchBox';
@@ -25,10 +26,11 @@ import type { OpenDialog } from './SecretDialogs';
 
 /*
  * A table of project variables: variable, friendly name, last used, updated, expiry and Replace. A
- * click on a row (or its variable) opens it to rename it, change its expiry or delete it. A variable
- * that follows a service is listed beside them, read-only and tagged with its source; its Edit opens
- * the attachment that gives it. The Secrets page groups the table by project under folding
- * headers; a project's Credentials section shows its own rows alone.
+ * plain-config variable carries a Plain tag and its value under the name. A click on a row (or its
+ * variable) opens it to rename it, change its expiry, switch it between secret and plain, or
+ * delete it. A variable that follows a service is listed beside them, read-only and tagged with
+ * its source; its Edit opens the attachment that gives it. The Secrets page groups the table by
+ * project under folding headers; a project's Credentials section shows its own rows alone.
  */
 
 const columns =
@@ -70,6 +72,38 @@ const ExpiryCell = ({ secret }: { readonly secret: SecretView }): ReactElement =
   );
 };
 
+/**
+ * A plain variable's value under its name: the mono face, one line (a long or multi-line value is
+ * cut at the cell and whole in the tooltip), and a Copy beside it. A value the hub cannot open says
+ * so and points at Replace.
+ */
+const PlainValue = ({
+  secret,
+  envName,
+}: {
+  readonly secret: SecretView;
+  readonly envName: string;
+}): ReactElement =>
+  secret.value === null ? (
+    <span className="truncate text-meta text-dim">
+      The saved value cannot be read. Replace it to see it here.
+    </span>
+  ) : (
+    <span className="flex min-w-0 items-center gap-2">
+      <span className="truncate font-mono text-meta text-prose" title={secret.value}>
+        {secret.value}
+      </span>
+      {/* a Copy press is not a click on the row, which would open the edit dialog */}
+      <span
+        className="flex-none"
+        onClick={(event) => event.stopPropagation()}
+        onKeyDown={(event) => event.stopPropagation()}
+      >
+        <CopyButton look="text" text={secret.value} label={`Copy ${envName}`} />
+      </span>
+    </span>
+  );
+
 const SecretRow = ({
   secret,
   onOpen,
@@ -105,14 +139,22 @@ const SecretRow = ({
       </span>
       <span
         role="cell"
-        className="flex min-w-0 items-center gap-2 text-ui text-prose max-sm:col-start-1 max-sm:row-start-2"
+        className="grid min-w-0 gap-0.5 text-ui text-prose max-sm:col-start-1 max-sm:row-start-2"
       >
-        <span className="truncate">{secret.name}</span>
-        {secret.multiline ? (
-          <Badge size="sm" className="flex-none">
-            multi-line
-          </Badge>
-        ) : null}
+        <span className="flex min-w-0 items-center gap-2">
+          <span className="truncate">{secret.name}</span>
+          {secret.plain ? (
+            <Badge tone="teal" size="sm" className="flex-none">
+              Plain
+            </Badge>
+          ) : null}
+          {secret.multiline ? (
+            <Badge size="sm" className="flex-none">
+              multi-line
+            </Badge>
+          ) : null}
+        </span>
+        {secret.plain ? <PlainValue secret={secret} envName={envName} /> : null}
       </span>
       <span role="cell" className="font-mono text-meta text-dim max-sm:hidden">
         {lastUsedLabel(secret.lastUsedAt, now)}
@@ -424,8 +466,8 @@ export const ProjectSecretsTable = ({
         )}
       </div>
       <p className="m-0 text-small leading-[1.45] text-dim">
-        Click a row to rename it, change its expiry or delete it. A row that follows a service is
-        changed in its attachment: its Edit opens it.
+        Click a row to rename it, change its expiry, make it plain config or a secret, or delete it.
+        A row that follows a service is changed in its attachment: its Edit opens it.
       </p>
     </>
   );

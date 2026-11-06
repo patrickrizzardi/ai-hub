@@ -43,8 +43,10 @@ export const claudeTools = [
  * plan_defer, plan_revisit, plan_abandon, plan_status; server/modules/planning/), and work in git and on GitHub
  * from a worktree of their own, with every commit, push, pull request, issue and CI read done by the
  * hub with the owner's GitHub token, and in a project with no GitHub repository a merge into its
- * default branch in the hub's own repository (worktree_create, worktree_status, worktree_remove,
- * git_status, git_diff, git_log, git_commit, git_push, git_sync, git_merge, pr_create, pr_read,
+ * default branch in the hub's own repository, and a request to give such a project a GitHub
+ * repository (worktree_create, worktree_status, worktree_remove,
+ * git_status, git_diff, git_log, git_commit, git_push, git_sync, git_merge, git_attach_github,
+ * pr_create, pr_read,
  * pr_comment, pr_update,
  * pr_merge, issue_read, issue_list, issue_comment, issue_create, pr_checks, ci_logs,
  * wait_for_checks, ci_rerun_failed; server/modules/worktrees/), and see and start the databases and
@@ -70,6 +72,7 @@ export const hubTools = [
   'mcp__hub__delete_rule',
   'mcp__hub__delete_runbook',
   'mcp__hub__dispatch_agent',
+  'mcp__hub__git_attach_github',
   'mcp__hub__git_commit',
   'mcp__hub__git_diff',
   'mcp__hub__git_log',
@@ -148,6 +151,7 @@ export const attachedHubTools = [
   'mcp__hub__delete_role',
   'mcp__hub__delete_rule',
   'mcp__hub__delete_runbook',
+  'mcp__hub__git_attach_github',
   'mcp__hub__git_commit',
   'mcp__hub__git_diff',
   'mcp__hub__git_log',

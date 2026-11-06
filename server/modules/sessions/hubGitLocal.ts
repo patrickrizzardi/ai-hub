@@ -1,13 +1,20 @@
+import * as v from 'valibot';
+import { GithubUrlSchema } from '../../../shared/validation/Project';
 import { HubToolError } from '../claude/tools/contract';
 import type { GitOps } from '../claude/tools/contract';
 import { repoGit } from '../git/repoGit';
 import { fencedText } from '../worktrees/errors';
 import { assertPushable, requestFields } from '../worktrees/gated';
-import { assessLoss, createWorktree, removeWorktree } from '../worktrees/lifecycle';
+import {
+  assessLoss,
+  createWorktree,
+  removeWorktree,
+  worktreeReadyText,
+} from '../worktrees/lifecycle';
 import type { Loss } from '../worktrees/lifecycle';
 import { fetchProject, fetchRepo } from '../worktrees/fetch';
 import { withProjectLock } from '../worktrees/lock';
-import { branchRefOf, gitTokenOf } from '../worktrees/project';
+import { baseRefOf, gitTokenOf, unpublishedDefault } from '../worktrees/project';
 import type { RepoProject } from '../worktrees/project';
 import { pullOfWorktree } from '../worktrees/pull';
 import type Worktree from '../../database/models/Worktree';
@@ -34,7 +41,8 @@ export type LocalOps =
   | 'commit'
   | 'push'
   | 'sync'
-  | 'merge';
+  | 'merge'
+  | 'attachGithub';
 
 const commits = (count: number): string => `${count} ${count === 1 ? 'commit' : 'commits'}`;
 
@@ -64,6 +72,57 @@ const keptWhere = (project: RepoProject, row: Worktree): string =>
   project.github === null
     ? `not merged into ${row.baseBranch}`
     : 'not on GitHub (as of the last fetch)';
+
+/*
+ * git_attach_github: a request to give the session's project, which has no GitHub repository, the
+ * one the agent names. Checked here so a request the approval could only refuse is not filed, and
+ * always submitted to the owner's Inbox, whatever the project's approval switches, since it changes
+ * where the project's code goes; the approval does the attach (projects/attach.ts), checking all of
+ * it again.
+ */
+const attachOps = (ctx: GitContext): Pick<GitOps, 'attachGithub'> => {
+  const { sessionId, guarded, anyProjectOf, proposerReason, submitted } = ctx;
+  return {
+    attachGithub: async ({ url, reason }) =>
+      guarded('mcp__hub__git_attach_github', async () => {
+        const project = await anyProjectOf();
+        const parsed = v.safeParse(GithubUrlSchema, url.trim());
+        if (!parsed.success) {
+          throw new HubToolError(
+            'That is not a GitHub repository address the hub takes: give https://github.com/<owner>/<repo>, optionally ending in .git, with no user name, token, port, query, other path or other host.',
+          );
+        }
+        const githubUrl = parsed.output;
+        const slug = githubUrl.replace(/^https:\/\/github\.com\//, '');
+        if (project.github !== null) {
+          if (project.github.slug === slug) {
+            return `The project ${project.name} is on ${githubUrl} already; nothing to attach.`;
+          }
+          throw new HubToolError(
+            `The project ${project.name} is already on GitHub at https://github.com/${project.github.slug}. The hub does not move a project to another repository or take one away.`,
+          );
+        }
+        if (!project.hubCheckout) {
+          throw new HubToolError(
+            `The project ${project.name} has not been moved onto the hub's own repository yet, so no GitHub repository can be attached to it. The owner has to run the workspace conversion first.`,
+          );
+        }
+        const fields = requestFields(project, 'attachGithub', {
+          name: `Attach github.com/${slug} to ${project.name}`,
+          githubUrl,
+          sessionId,
+          detail: `Gives ${project.name}, which has no GitHub repository, the repository github.com/${slug}. The hub fetches it with the owner's GitHub token and compares GitHub's default branch with the project's own: if GitHub's repository is empty, nothing moves and the first approved git_push publishes the project's default branch there; if GitHub's default branch already holds every commit of the project's, the shared folder moves to it. Anything else (GitHub behind the project, the two gone separate ways, or no commit in common) is refused, changing nothing, and the request stays pending. It pushes nothing, merges nothing and rewrites no commit; existing worktrees keep their branches. Once attached, the project's work lands through git_push, pr_create and pr_merge, and git_merge is refused there; it cannot be moved to another repository or detached afterwards.`,
+        });
+        return submitted(
+          fields,
+          proposerReason(
+            reason,
+            `The agent asks to put ${project.name} on GitHub at github.com/${slug}.`,
+          ),
+        );
+      }),
+  };
+};
 
 // git_merge (a project with no GitHub repository); see the header.
 const mergeOps = (ctx: GitContext): Pick<GitOps, 'merge'> => {
@@ -128,21 +187,23 @@ export const localGitOps = (ctx: GitContext): Pick<GitOps, LocalOps> => {
   } = ctx;
   return {
     ...mergeOps(ctx),
+    ...attachOps(ctx),
     worktreeCreate: async ({ branch, base }) =>
       guarded('mcp__hub__worktree_create', async () => {
         const project = await anyProjectOf();
         const row = await createWorktree({ userId, sessionId, project, branch, base });
-        const lands =
-          project.github === null
-            ? `git_commit commits it and git_merge lands it on ${row.baseBranch}`
-            : 'the git tools commit and push it';
-        const text = `Your worktree on the branch ${row.branch} (from ${row.baseBranch}) is ready at ${row.path}, and from this message on you work in it: your files there, git status, diff and log read it, and ${lands}. Its dependencies are not installed: run the project's install (bun install, npm install or the like) before you build or test. Carry on with your task there.`;
-        moveSoon(text);
+        // a project kept on the hub's own default branch says why, with what the owner can do;
+        // read before the move is set going, which must not fire before this answer is returned
+        const held = await unpublishedDefault(project);
+        moveSoon(`${worktreeReadyText(project, row)} Carry on with your task there.`);
         const picked = startText(project, row);
         return [
           `Created your worktree on branch ${row.branch} from ${row.baseBranch}${picked}, at ${row.path}.`,
           'The hub now stops this step and starts your next one inside the worktree, with a message saying so; nothing you do in this step reaches the worktree, so end it now.',
           'The worktree has no installed dependencies: run the project install there before you build or test.',
+          ...(held?.refusal === undefined || held.refusal === null
+            ? []
+            : [`It starts from the hub's own ${held.branch}, not GitHub's: ${held.refusal}`]),
         ].join(' ');
       }),
 
@@ -154,7 +215,7 @@ export const localGitOps = (ctx: GitContext): Pick<GitOps, LocalOps> => {
         const base = await repoGit.aheadBehind(
           repoDir,
           row.path,
-          branchRefOf(project, row.baseBranch),
+          await baseRefOf(project, row.baseBranch),
         );
         const { github } = project;
         let pullText = 'Pull request: none recorded';
@@ -248,7 +309,7 @@ export const localGitOps = (ctx: GitContext): Pick<GitOps, LocalOps> => {
         const checked = paths.map(checkPath);
         const { text, truncated } = await repoGit.diff(repoDir, row.path, {
           mode,
-          baseRef: branchRefOf(project, row.baseBranch),
+          baseRef: await baseRefOf(project, row.baseBranch),
           paths: checked,
           cap: OUTPUT_CAP,
         });
@@ -343,13 +404,27 @@ export const localGitOps = (ctx: GitContext): Pick<GitOps, LocalOps> => {
         if ((await repoGit.remoteTip(repoDir, row.branch)) === head) {
           return `The branch ${row.branch} on GitHub is already at ${short(head)}: nothing to push.`;
         }
+        // a GitHub repository still empty gets the hub's own default branch first (gated.ts push);
+        // one that gained history unrelated to it, or gone separate ways from it, gets nothing
+        const held = await unpublishedDefault(project);
+        if (held?.refusal !== undefined && held.refusal !== null) {
+          throw new HubToolError(held.refusal);
+        }
+        const publish = held?.branch ?? null;
+        const published =
+          publish === null ? null : await repoGit.tipOf(repoDir, `refs/heads/${publish}`);
+        const first =
+          publish === null || published === null
+            ? ''
+            : ` First it publishes ${publish} (${commits(await repoGit.countNotIn(repoDir, published, []))}, up to ${short(published)}), the hub's own default branch, as the first branch of github.com/${project.slug}, which is empty, so ${publish} becomes its default branch; then it pushes the branch, its ${commits(count)} beyond ${publish}.`;
         const fields = requestFields(project, 'push', {
           name: `Push ${row.branch} to ${project.slug}`,
           worktreeId: row.id,
           branch: row.branch,
           commit: head,
+          ...(publish === null ? {} : { base: publish }),
           sessionId,
-          detail: `Pushes ${commits(count)}, up to ${short(head)}, to the branch ${row.branch} of github.com/${project.slug}. Never forced: GitHub refuses it if the branch there has commits this one lacks.`,
+          detail: `Pushes ${commits(count)}, up to ${short(head)}, to the branch ${row.branch} of github.com/${project.slug}.${first} Never forced: GitHub refuses it if the branch there has commits this one lacks.`,
         });
         return gated(
           project,
@@ -386,7 +461,7 @@ export const localGitOps = (ctx: GitContext): Pick<GitOps, LocalOps> => {
           await fetchRepo(project, token);
           const result = await repoGit.merge(repoDir, row.path, {
             base: row.baseBranch,
-            baseRef: branchRefOf(project, row.baseBranch),
+            baseRef: await baseRefOf(project, row.baseBranch),
             by,
           });
           const from = project.github === null ? '' : ' from GitHub';

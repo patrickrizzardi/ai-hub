@@ -1,6 +1,12 @@
+import { join } from 'node:path';
 import Project from '../../database/models/Project';
 import { GithubUrlSchema } from '../../../shared/validation/Project';
 import * as v from 'valibot';
+import { UNPUBLISHED_REF } from '../git/hubRepo';
+import { repoGit } from '../git/repoGit';
+import { hasPath } from '../git/repoGitRun';
+import { repoPath } from './paths';
+import { relateToGithub } from './relation';
 import { SecretsError } from '../secrets/errors';
 import { readSecret } from '../secrets/store';
 import { WorktreeError } from './errors';
@@ -22,7 +28,8 @@ export interface RepoProject {
   id: number;
   userId: number;
   name: string;
-  gitApproval: Project['gitApproval'];
+  // which gated git actions wait for the owner (gated.ts, shared/validation/Project.ts)
+  gitApprovals: Project['gitApprovals'];
   // owner/repo and owner on GitHub, or null for a project whose branches live in the hub only
   github: { slug: string; owner: string } | null;
   workspacePath: string | null;
@@ -55,7 +62,7 @@ export const repoProjectFrom = (project: Project): RepoProject => ({
   id: project.id,
   userId: project.userId,
   name: project.name,
-  gitApproval: project.gitApproval,
+  gitApprovals: project.gitApprovals,
   github: githubOf(project),
   workspacePath: project.workspacePath,
   hubCheckout: project.hubCheckout,
@@ -73,7 +80,7 @@ export const repoProjectOf = async (
 
 // What a GitHub-only tool says in a project with no GitHub repository.
 export const notOnGithub = (name: string): string =>
-  `The project ${name} has no GitHub repository: its branches live only in the hub's own repository, so nothing is pushed, and it has no pull requests, issues or checks. Land your worktree's work on the project's default branch with git_merge.`;
+  `The project ${name} has no GitHub repository: its branches live only in the hub's own repository, so nothing is pushed, and it has no pull requests, issues or checks. Land your worktree's work on the project's default branch with git_merge, or ask the owner to give the project a GitHub repository with git_attach_github.`;
 
 // The project as a GitHub tool needs it; refuses a project with no GitHub repository.
 export const asGithub = (project: RepoProject): GitProject => {
@@ -95,10 +102,50 @@ export const branchRefOf = (project: Pick<RepoProject, 'github'>, branch: string
 // The same for a project read by id alone (a worktree row's), or null when it is gone.
 export const branchRefsOfProject = async (
   projectId: number,
-): Promise<Pick<RepoProject, 'github'> | null> => {
+): Promise<Pick<RepoProject, 'id' | 'github'> | null> => {
   const project = await Project.findOne({ where: { id: projectId } });
-  return project === null ? null : { github: githubOf(project) };
+  return project === null ? null : { id: project.id, github: githubOf(project) };
 };
+
+/*
+ * A project given a GitHub repository that was empty (projects/attach.ts) keeps its work on the hub
+ * repository's own default branch until the push that publishes it there (gated.ts push), which
+ * takes away the attach's mark (git/hubRepo.ts UNPUBLISHED_REF). While the mark is there, GitHub's
+ * default branch as last fetched is judged against the hub's on every read (worktrees/relation.ts,
+ * the attach's own judgement): GitHub still empty answers the branch, with no refusal; a default
+ * branch that has gained the hub's whole history since (someone published it) answers null, and the
+ * project follows GitHub like any other; one that gained other history (a README made on GitHub,
+ * say) answers the branch with the refusal's words, so the shared folder and new worktrees stay on
+ * the hub's branch, and nothing is published. Null for every project without the mark.
+ */
+export const unpublishedDefault = async (
+  project: Pick<RepoProject, 'id' | 'github'>,
+): Promise<{ branch: string; refusal: string | null } | null> => {
+  if (project.github === null) return null;
+  const repoDir = repoPath(project.id);
+  if (!(await hasPath(join(repoDir, 'HEAD')))) return null;
+  if ((await repoGit.tipOf(repoDir, UNPUBLISHED_REF)) === null) return null;
+  const branch = await repoGit.localDefault(repoDir);
+  const localTip = branch === null ? null : await repoGit.tipOf(repoDir, `refs/heads/${branch}`);
+  if (branch === null || localTip === null) return null;
+  const relation = await relateToGithub(
+    repoDir,
+    { slug: project.github.slug, local: branch, localTip },
+    'attached',
+  );
+  if (relation.kind === 'follows') return null;
+  return { branch, refusal: relation.kind === 'refused' ? relation.text : null };
+};
+
+// The ref a worktree's base branch is read from: branchRefOf's, except the default branch of a
+// project that has not published it yet, which is the hub's own (unpublishedDefault).
+export const baseRefOf = async (
+  project: Pick<RepoProject, 'id' | 'github'>,
+  branch: string,
+): Promise<string> =>
+  (await unpublishedDefault(project))?.branch === branch
+    ? `refs/heads/${branch}`
+    : branchRefOf(project, branch);
 
 export const NO_GIT_TOKEN =
   'The owner has no GitHub token in Settings › Secrets, so the hub cannot reach GitHub for this. The owner has to add one.';

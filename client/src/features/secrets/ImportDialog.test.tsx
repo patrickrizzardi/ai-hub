@@ -4,6 +4,7 @@ import { afterEach, expect, test } from 'bun:test';
 
 import type { Project } from '../library/api/types';
 import { accountView, fakeSecretsServer, SecretsHarness, secretView } from './testServer';
+import { DEFAULT_GIT_APPROVALS } from '@shared/validation/Project';
 
 afterEach(cleanup);
 
@@ -14,6 +15,7 @@ const storefront: Project = {
   description: '',
   githubUrl: null,
   workspacePath: '/workspaces/storefront',
+  gitApprovals: { ...DEFAULT_GIT_APPROVALS },
   status: 'ready',
   failure: null,
   createdAt: '2026-10-01T09:00:00.000Z',
@@ -90,8 +92,9 @@ test('an import sorts each variable, sends only the ticked ones with their names
           value: 'sk_test_example',
           policy: 'create',
           name: 'Stripe sandbox',
+          plain: false,
         },
-        { envName: 'LOG_LEVEL', value: 'debug', policy: 'create', name: 'Log level' },
+        { envName: 'LOG_LEVEL', value: 'debug', policy: 'create', name: 'Log level', plain: false },
       ],
     },
   ]);
@@ -157,7 +160,9 @@ test('a refused row stays ticked with the text for a retry that sends only it, a
   await waitFor(() => expect(server.sent('POST', '/secrets/import')).toHaveLength(2));
   expect(server.sent('POST', '/secrets/import')[1]).toEqual({
     projectId: 2,
-    items: [{ envName: 'LOG_LEVEL', value: 'debug', policy: 'create', name: 'Log level' }],
+    items: [
+      { envName: 'LOG_LEVEL', value: 'debug', policy: 'create', name: 'Log level', plain: false },
+    ],
   });
 });
 
@@ -187,4 +192,52 @@ test('an import the hub refuses shows why as an alert and keeps the text', async
   expect(alert.textContent).toContain('The import was refused');
   expect(alert.textContent).toContain('The value is not allowed here');
   expect(within(dialog).getByLabelText<HTMLTextAreaElement>('The file').value).toBe('ONE=1');
+});
+
+// Bug: every row of an import goes out with one shared kind (or one guessed from its name or
+// value), so marking REGION plain makes LOG_LEVEL plain too or leaves REGION a secret; or an
+// untouched replace row sends plain: false and quietly turns a stored plain variable back into a
+// secret. Tier: Medium (the import's per-row kind, which decides what agents' output hides).
+test('an import with one row marked Plain sends plain for that row only, and an untouched replace row sends none', async () => {
+  const user = userEvent.setup({ delay: null });
+  const server = fakeSecretsServer(
+    {
+      accounts: [accountView(1, 'Claude · Personal', { isDefault: true })],
+      secrets: [secretView(31, { projectId: 2, envName: 'DB_NAME', plain: true, value: 'shop' })],
+    },
+    (library) => library.projects.push(storefront),
+  );
+  render(<SecretsHarness transport={server.transport} />);
+
+  await user.click(await screen.findByRole('button', { name: 'Add a secret to Storefront' }));
+  await user.click(screen.getByRole('button', { name: 'Import a .env instead' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Import a .env file' });
+  fireEvent.change(within(dialog).getByLabelText('The file'), {
+    target: { value: 'REGION=eu\nAPI_KEY=abc\nDB_NAME=shop2' },
+  });
+
+  // nothing is guessed: every new row starts as a secret, and a replace row shows what is saved
+  const kind = (envName: string, choice: 'Secret' | 'Plain'): HTMLElement =>
+    within(within(dialog).getByRole('radiogroup', { name: `Kind of ${envName}` })).getByRole(
+      'radio',
+      { name: choice },
+    );
+  expect(kind('REGION', 'Secret').getAttribute('aria-checked')).toBe('true');
+  expect(kind('API_KEY', 'Secret').getAttribute('aria-checked')).toBe('true');
+  expect(kind('DB_NAME', 'Plain').getAttribute('aria-checked')).toBe('true');
+
+  await user.click(kind('REGION', 'Plain'));
+  await user.click(within(dialog).getByRole('button', { name: 'Import 3 secrets' }));
+  await within(dialog).findByRole('table', { name: 'What the import did' });
+
+  expect(server.sent('POST', '/secrets/import')).toEqual([
+    {
+      projectId: 2,
+      items: [
+        { envName: 'REGION', value: 'eu', policy: 'create', name: 'Region', plain: true },
+        { envName: 'API_KEY', value: 'abc', policy: 'create', name: 'Api key', plain: false },
+        { envName: 'DB_NAME', value: 'shop2', policy: 'replace' },
+      ],
+    },
+  ]);
 });

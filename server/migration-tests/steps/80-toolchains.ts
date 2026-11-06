@@ -4,7 +4,7 @@ import { newUser } from '../seeds';
 import type { Step } from '../step';
 
 /*
- * Migration 78 (toolchainSettings, toolchainVersions, projectToolchains), over a user with a
+ * Migration 80 (toolchainSettings, toolchainVersions, projectToolchains), over a user with a
  * project. High tier (migration; a stored version becomes a folder name in the cache the sandbox
  * mounts, and a pick decides which installs a project's agents run). The up adds three tables and
  * changes nothing that exists, so it declares nothing.

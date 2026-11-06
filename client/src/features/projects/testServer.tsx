@@ -6,7 +6,9 @@ import { MemoryRouter, Route, Routes } from 'react-router';
 
 import { TooltipProvider } from '@/components/ui/Tooltip';
 import type { TaskView } from '@shared/validation/Board';
+import { DEFAULT_GIT_APPROVALS } from '@shared/validation/Project';
 import type { AttachmentView } from '@shared/validation/ServiceAttachment';
+import type { WorktreeView } from '@shared/validation/Worktree';
 
 import type { SocketLike, Transport } from '../library/api/http';
 import { TransportProvider } from '../library/api/http';
@@ -29,7 +31,9 @@ import { ProjectsPage } from './ProjectsPage';
  * The Overview's board read is answered too: GET /board?project=<id> with the seeded cards of
  * that project. The Credentials section's secrets, accounts and PUT /projects/:id/account are the
  * secrets test hub's (features/secrets/testServer.tsx), over the same projects. A project's DELETE takes its own rules and runbooks with it, as the server's
- * cascade does, and pushes nothing for them.
+ * cascade does, and pushes nothing for them. The Git section's PUT /projects/:id/git-approvals sets
+ * the switches named and answers the full row, and GET /worktrees?status=needsAttention answers the
+ * seeded kept worktrees.
  */
 
 type Library = ReturnType<typeof makeLibrary>;
@@ -41,6 +45,8 @@ export interface ProjectsSeed {
   readonly tasks?: ReadonlyArray<TaskView>;
   /** The accounts, secrets and change log the Credentials section reads. */
   readonly secrets?: SecretsSeed;
+  /** The worktrees the hub kept for the owner (needsAttention), of any project. */
+  readonly keptWorktrees?: ReadonlyArray<WorktreeView>;
 }
 
 export interface ProjectsServer {
@@ -54,6 +60,8 @@ export interface ProjectsServer {
   readonly finishClone: (id: number, status: 'ready' | 'failed', failure?: string) => Project;
   /** Delivers a project's "row updated" frame to every open socket, as the hub does. */
   readonly pushProject: (row: Project) => Promise<void>;
+  /** Delivers a worktree's "row updated" frame to every open socket, as the reconcile pass does. */
+  readonly pushWorktree: (row: WorktreeView) => Promise<void>;
   /**
    * Holds the answer to the next `method path` request: the hub acts on it at once, but the answer
    * reaches the client only on `release`. `answered` resolves with the body it will carry.
@@ -140,6 +148,7 @@ export const fakeProjectsServer = (seed: ProjectsSeed = {}): ProjectsServer => {
         description: input.description,
         githubUrl: input.githubUrl ?? null,
         workspacePath: `/workspaces/${input.name}`,
+        gitApprovals: { ...DEFAULT_GIT_APPROVALS },
         status: input.githubUrl === undefined ? 'ready' : 'cloning',
         failure: null,
         createdAt: stamp,
@@ -147,6 +156,25 @@ export const fakeProjectsServer = (seed: ProjectsSeed = {}): ProjectsServer => {
       };
       library.projects.push(created);
       return json(created, 201);
+    }
+    if (method === 'GET' && path === '/worktrees') {
+      return json(seed.keptWorktrees ?? []);
+    }
+    const approvals = /^\/projects\/(\d+)\/git-approvals$/.exec(path);
+    if (method === 'PUT' && approvals !== null) {
+      const index = library.projects.findIndex((project) => project.id === Number(approvals[1]));
+      const held = library.projects[index];
+      if (held === undefined) {
+        return json({ error: 'No such project' }, 404);
+      }
+      const saved: Project = {
+        ...held,
+        gitApprovals: { ...held.gitApprovals, ...(body as Partial<Project['gitApprovals']>) },
+        updatedAt: later(held.updatedAt),
+      };
+      library.projects[index] = saved;
+      // the hub answers the stored row whole, its owner included
+      return json({ ...saved, userId: 1 });
     }
     const one = /^\/projects\/(\d+)$/.exec(path);
     if (method === 'DELETE' && one !== null) {
@@ -267,6 +295,14 @@ export const fakeProjectsServer = (seed: ProjectsSeed = {}): ProjectsServer => {
           kind: 'project',
           row: { ...row, userId: 1 },
         });
+        for (const socket of sockets) {
+          socket.onmessage?.({ data: frame } as MessageEvent);
+        }
+        await settle();
+      }),
+    pushWorktree: async (row) =>
+      act(async () => {
+        const frame = JSON.stringify({ type: 'rowUpdated', kind: 'worktree', row });
         for (const socket of sockets) {
           socket.onmessage?.({ data: frame } as MessageEvent);
         }

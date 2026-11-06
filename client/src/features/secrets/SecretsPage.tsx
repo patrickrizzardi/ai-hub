@@ -143,7 +143,7 @@ const Page = ({
           icon="console"
           title="Given to project sessions"
           badge="Agents can read these"
-          description="Each one is an environment variable inside its project’s sessions, so the agents there can read it. Use dev and test values only. Values are masked in transcripts and logs."
+          description="Each one is an environment variable inside its project’s sessions, so the agents there can read it. Use dev and test values only. Secret values are masked in transcripts and logs; plain config is not."
           actions={
             <>
               <Button

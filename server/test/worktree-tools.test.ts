@@ -3,11 +3,12 @@ import { existsSync } from 'node:fs';
 import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { HubToolName } from '../../shared/validation/Claude';
+import { DEFAULT_GIT_APPROVALS } from '../../shared/validation/Project';
 import type { startTurn } from '../modules/claude/execute';
 import type { HubOps, ToolText } from '../modules/claude/tools/contract';
 import { basicAuth, git, startFakeGithub, startGitHost } from './fakeGithub';
 import type { FakeGithub, GitHost } from './fakeGithub';
-import { startHarness, TEST_GITHUB_TOKEN } from './harness';
+import { everyGitApproval, startHarness, TEST_GITHUB_TOKEN } from './harness';
 import type { Harness } from './harness';
 
 /*
@@ -237,13 +238,16 @@ const afterMove = async (): Promise<void> =>
     setTimeout(resolve, 0);
   });
 
-const setApproval = async (gitApproval: 'ask' | 'auto'): Promise<void> => {
-  const answer = await h.api(world.user, 'PUT', `/api/v1/projects/${world.project}`, {
-    name: world.name,
-    gitApproval,
-  });
+// 'ask' turns every git approval switch of the project on, 'auto' every one off.
+const setApproval = async (mode: 'ask' | 'auto'): Promise<void> => {
+  const answer = await h.api(
+    world.user,
+    'PUT',
+    `/api/v1/projects/${world.project}/git-approvals`,
+    everyGitApproval(mode === 'ask'),
+  );
   expect(answer.status).toBe(200);
-  expect(answer.json.gitApproval).toBe(gitApproval);
+  expect(answer.json.gitApprovals).toEqual(everyGitApproval(mode === 'ask'));
 };
 
 beforeAll(async () => {
@@ -475,6 +479,27 @@ describe('committing and pushing', () => {
         .slice(before)
         .every(({ authorization }) => authorization === basicAuth(TEST_GITHUB_TOKEN)),
     ).toBe(true);
+  });
+
+  // High tier (whether an agent's merge reaches GitHub without the owner). Bug caught: the tools
+  // reading one switch for every action, so a project with pushes running at once also merges at
+  // once, or the switches saved over REST not being the ones the tools read.
+  test("with a new project's switches a push runs at once and a merge waits for the owner", async () => {
+    const { session, sha } = await committed('agent/defaults', 'ask');
+    const saved = await h.api(
+      world.user,
+      'PUT',
+      `/api/v1/projects/${world.project}/git-approvals`,
+      DEFAULT_GIT_APPROVALS,
+    );
+    expect(saved.json.gitApprovals).toEqual(DEFAULT_GIT_APPROVALS);
+    expect((await session.call('mcp__hub__git_push')).text).toContain(
+      'Done at once: the owner lets pushes',
+    );
+    await openPull(session, { number: 8, branch: 'agent/defaults', sha });
+    const before = api.requests.length;
+    expect((await session.call('mcp__hub__pr_merge')).text).toContain('Submitted as git request');
+    expect(api.requests.slice(before).some(({ method }) => method === 'PUT')).toBe(false);
   });
 });
 
@@ -725,6 +750,16 @@ describe('the reconcile pass and removal', () => {
         text.includes("project's shared folder, which is read-only"),
       ),
     ).toBe(true);
+  });
+
+  // High tier. Bug caught: the removal switch gating a removal that loses nothing, so a clean,
+  // fully pushed worktree waits in the Inbox for an approval that protects no work.
+  test('worktree_remove of a clean, pushed worktree runs at once with the removal switch on', async () => {
+    const { session, path } = await pushed('agent/clean-remove');
+    await setApproval('ask');
+    const removed = await session.call('mcp__hub__worktree_remove');
+    expect(removed.text).toContain('Removed your worktree on branch agent/clean-remove');
+    expect(existsSync(path)).toBe(false);
   });
 
   // Bug caught: one user's worktrees listed for another.

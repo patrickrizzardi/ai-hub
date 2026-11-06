@@ -12,6 +12,8 @@ import { findAgent } from '../library/agents';
 import { LibraryError } from '../library/errors';
 import { resolveLaunchProject } from '../projects/launch';
 import { sessionPlace } from './sessionPlace';
+import { makeChildWorktree } from './childWorktree';
+import type { ChildWorktree } from './childWorktree';
 import { dropScratch, makeScratch, scratchPath } from '../projects/workspace';
 import { hubSettings } from '../settings/hubSettings';
 import { haikuPicker } from '../relevance/haikuPicker';
@@ -57,8 +59,9 @@ import type { Delivery, OnSent, StartTurn } from './turns';
  * attached to that agent or to no project. The row is read again each time a turn is prepared, so a
  * turn starts where the session was last moved to; while the session has a live git worktree in that
  * project, the turn runs in the worktree instead (sessionPlace.ts), and a worktree made or removed
- * mid-run moves the session at once (moveSession). The launch is checked again, so a project
- * detached from the agent since, or a deleted agent or project, refuses it. A message for a session whose turn is
+ * mid-run moves the session at once (moveSession). A new session in a project may be started in a
+ * worktree made for it before its first turn (DispatchInput.worktree, childWorktree.ts). The launch
+ * is checked again, so a project detached from the agent since, or a deleted agent or project, refuses it. A message for a session whose turn is
  * still running goes into that turn (turns.ts).
  *
  * A new session may also name no project (projectId null): it is stored with projectId null and
@@ -185,6 +188,8 @@ export type DispatchInput = DispatchTarget & {
   mode?: SessionMode;
   // a new session only: its title, when it is not to be made from the first message (a consultant's)
   title?: string;
+  // a new session in a project only: the git worktree it starts in (see startSession)
+  worktree?: ChildWorktree;
   // true sends the message without running the relevance picker (relevance.ts)
   skipRelevance?: boolean;
   // true stops the running turn and delivers the message at once (see the header)
@@ -436,7 +441,7 @@ const startSession = async (
     userId,
     agentId,
     projectId,
-    text,
+    text: given,
     parentSessionId,
     mode = 'work',
     title: givenTitle,
@@ -445,6 +450,7 @@ const startSession = async (
     onSent,
     fromSessionId,
     attach,
+    worktree,
   }: DispatchInput & { agentId: number; projectId: number | null },
   runner: Runner,
   picker: RulePicker,
@@ -452,14 +458,20 @@ const startSession = async (
   const agent = await findAgent(userId, agentId);
   const id = crypto.randomUUID();
   const noProject = projectId === null;
-  const { cwd, gitDir } = noProject
+  if (worktree !== undefined && (noProject || mode === 'consult')) {
+    throw new LibraryError(
+      'A worktree is made only for a new session in a project, never one with no project or a consultant.',
+      'conflict',
+    );
+  }
+  const launched = noProject
     ? { cwd: scratchPath(id), gitDir: undefined }
     : await resolveLaunchProject(userId, agent.id, projectId);
   const accountId = await accountForNewSession(userId, {
     parentSessionId: parentSessionId ?? null,
     projectId,
   });
-  const title = sessionTitle((await loadRedactor(userId)).text(givenTitle ?? text));
+  const title = sessionTitle((await loadRedactor(userId)).text(givenTitle ?? given));
   const consult = mode === 'consult';
   // what the agent is served and told now; every later message works both out again
   const { granted, lineContext, rows, items } = await readLibrary(
@@ -476,13 +488,6 @@ const startSession = async (
         runner,
         picker,
       );
-  const options = buildRunOptions(agent, cwd, title, {
-    hubTools,
-    lineContext,
-    mode,
-    rows,
-    gitDir,
-  });
   const rules = await loadRelevanceRules(agent, projectId);
   await Session.create({
     id,
@@ -498,6 +503,19 @@ const startSession = async (
     // the first prompt is built from the library as it stands, so that is what the agent has been told
     deliveredLibrary: toDelivered(items),
     mode,
+  });
+  const made =
+    worktree === undefined || projectId === null
+      ? null
+      : await makeChildWorktree({ userId, sessionId: id, projectId }, worktree);
+  const { cwd, gitDir } = made ?? launched;
+  const text = made === null ? given : `${given}\n\n${made.note}`;
+  const options = buildRunOptions(agent, cwd, title, {
+    hubTools,
+    lineContext,
+    mode,
+    rows,
+    gitDir,
   });
   // before any event of the new session, so a page following its dispatcher misses none of them
   if (parentSessionId !== undefined) followDispatched(userId, parentSessionId, id);

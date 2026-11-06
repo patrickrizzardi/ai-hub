@@ -3,6 +3,7 @@ import type { TaskView } from '@shared/validation/Board';
 import type { LessonView } from '@shared/validation/Lesson';
 import type {
   AgentChangeFields,
+  GitChangeFields,
   LibraryChangeDetail,
   LibraryChangeEntry,
   RunbookChangeFields,
@@ -115,6 +116,47 @@ export const runbookCreate = (over: Partial<LibraryChangeEntry> = {}): LibraryCh
   kind: 'runbook',
   base: null,
   proposed: runbookFields,
+  current: null,
+  stale: false,
+  impact: null,
+});
+
+/**
+ * A git request in project 1 (ai-hub, on GitHub as patrick/ai-hub in the Library's test server):
+ * `fields` names the action and what it carries.
+ */
+export const gitRequest = (
+  id: number,
+  fields: Partial<GitChangeFields> & Pick<GitChangeFields, 'action' | 'name'>,
+  over: Partial<LibraryChangeEntry> = {},
+): LibraryChangeDetail => ({
+  ...entryOf(id, {
+    kind: 'git',
+    operation: 'create',
+    targetId: null,
+    targetName: fields.name,
+    changedFields: ['name', 'action'],
+    ...over,
+  }),
+  kind: 'git',
+  base: null,
+  proposed: {
+    project: 'ai-hub',
+    projectId: 1,
+    worktreeId: 9,
+    branch: 'agent/cart',
+    commit: 'a'.repeat(40),
+    base: 'main',
+    title: null,
+    content: null,
+    method: null,
+    deleteBranch: null,
+    prNumber: null,
+    draft: null,
+    labels: [],
+    detail: 'Approving runs it.',
+    ...fields,
+  },
   current: null,
   stale: false,
   impact: null,

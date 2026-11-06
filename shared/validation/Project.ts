@@ -1,6 +1,7 @@
 import type { Optional } from '../utils/Optional';
 import * as v from 'valibot';
 import { LibraryNameSchema, OptionalDescriptionSchema } from './LibraryItem';
+import type { GitAction, GitChangeFields } from './LibraryChange';
 
 // Where a project's workspace is: 'cloning' while a clone from GitHub runs (it runs after the
 // request that created the project answers), then 'ready', or 'failed' with `failure` set. A
@@ -8,14 +9,99 @@ import { LibraryNameSchema, OptionalDescriptionSchema } from './LibraryItem';
 export const projectStatus = ['cloning', 'ready', 'failed'] as const;
 
 /*
- * Whether an agent's gated git actions in this project wait for the owner (migration 71;
- * server/modules/worktrees/gated.ts): 'ask', the default, records each push, pull request opened or
- * merged, issue opened and removal of a worktree holding unsaved work as an Inbox request that
- * runs only once the owner approves it; 'auto' runs them at once, as if approved.
+ * Which of an agent's gated git actions in this project wait for the owner (migration 79;
+ * server/modules/worktrees/gated.ts), one switch per action: true records the action as an Inbox
+ * request that runs only once the owner approves it, false runs it at once, as if approved.
+ *   push            git_push of the session's worktree branch (never the default branch: git_push
+ *                   refuses that one)
+ *   prCreate        pr_create
+ *   issueCreate     issue_create
+ *   merge           pr_merge, and git_merge into the default branch of a project with no GitHub
+ *                   repository
+ *   worktreeRemove  worktree_remove of a worktree holding uncommitted or unpushed work (a clean
+ *                   one is removed at once, whatever this says)
+ * Two actions wait whatever the switches say (gitWaitOf): a push that first publishes the
+ * project's default branch to an empty GitHub repository, and git_attach_github.
  */
-export const projectGitApprovals = ['ask', 'auto'] as const;
+export const gitApprovalKeys = [
+  'push',
+  'prCreate',
+  'issueCreate',
+  'merge',
+  'worktreeRemove',
+] as const;
 
-export type ProjectGitApproval = (typeof projectGitApprovals)[number];
+export type GitApprovalKey = (typeof gitApprovalKeys)[number];
+
+export const GitApprovalsSchema = v.strictObject({
+  push: v.boolean(),
+  prCreate: v.boolean(),
+  issueCreate: v.boolean(),
+  merge: v.boolean(),
+  worktreeRemove: v.boolean(),
+});
+
+export type GitApprovals = v.InferOutput<typeof GitApprovalsSchema>;
+
+// A new project's: pushes, pull requests and issues run at once; a merge into the base branch and
+// a removal that would throw work away wait for the owner. Migration 79's column default is this.
+export const DEFAULT_GIT_APPROVALS: GitApprovals = {
+  push: false,
+  prCreate: false,
+  issueCreate: false,
+  merge: true,
+  worktreeRemove: true,
+};
+
+/*
+ * PUT /api/v1/projects/:id/git-approvals: the switches to change, each true (waits for the owner)
+ * or false (runs at once). A switch left out keeps its stored value; a body naming none, or any
+ * other key, is refused.
+ */
+export const GitApprovalsUpdateSchema = v.pipe(
+  v.strictObject({
+    push: v.optional(v.boolean()),
+    prCreate: v.optional(v.boolean()),
+    issueCreate: v.optional(v.boolean()),
+    merge: v.optional(v.boolean()),
+    worktreeRemove: v.optional(v.boolean()),
+  }),
+  v.check(
+    (patch) => Object.keys(patch).length > 0,
+    `Name at least one of ${gitApprovalKeys.join(', ')}, each true or false`,
+  ),
+);
+
+/*
+ * What decides whether a git request waits for the owner: the project's switch for its action, or
+ * 'always' for the two that wait whatever the switches say. A push with `base` set publishes the
+ * project's default branch to an empty GitHub repository first (gated.ts publishDefault), the one
+ * way anything reaches a repository's default branch without a pull request; attaching a GitHub
+ * repository changes where the project's code goes.
+ */
+const WAIT_OF: Record<Exclude<GitAction, 'push'>, GitApprovalKey | 'always'> = {
+  prCreate: 'prCreate',
+  issueCreate: 'issueCreate',
+  prMerge: 'merge',
+  localMerge: 'merge',
+  worktreeRemove: 'worktreeRemove',
+  attachGithub: 'always',
+};
+
+export const gitWaitOf = (
+  fields: Pick<GitChangeFields, 'action' | 'base'>,
+): GitApprovalKey | 'always' => {
+  if (fields.action === 'push') return fields.base === null ? 'push' : 'always';
+  return WAIT_OF[fields.action];
+};
+
+export const waitsForOwner = (
+  approvals: GitApprovals,
+  fields: Pick<GitChangeFields, 'action' | 'base'>,
+): boolean => {
+  const key = gitWaitOf(fields);
+  return key === 'always' || approvals[key];
+};
 
 // A project lives at a GitHub URL, a local workspace path, or both (a local clone); the database
 // rejects one with neither. accountId is the Claude account it runs on: switchable, and set to
@@ -32,10 +118,7 @@ export const ProjectSchema = v.object({
   workspacePath: v.nullable(v.string()),
   status: v.picklist(projectStatus),
   failure: v.nullable(v.string()),
-  // every row has it; optional here only so a client fixture written before it still type-checks
-  // (.claude/plans/parked.md, "The project's git approval switch and the needsAttention worktrees
-  // have no UI")
-  gitApproval: v.optional(v.picklist(projectGitApprovals)),
+  gitApprovals: GitApprovalsSchema,
   // whether the workspace is the hub's read-only checkout of the project's hub repository
   // (migration 74; server/modules/worktrees/shared.ts); optional for the same reason
   hubCheckout: v.optional(v.boolean()),
@@ -54,7 +137,7 @@ export type ProjectCreationAttributes = Optional<
   | 'workspacePath'
   | 'status'
   | 'failure'
-  | 'gitApproval'
+  | 'gitApprovals'
   | 'hubCheckout'
   | 'createdAt'
   | 'updatedAt'
@@ -97,13 +180,19 @@ export const ProjectInputSchema = v.object({
   githubUrl: v.optional(GithubUrlSchema),
 });
 
-// A name, a description and the git approval switch are the only edits: where a project lives is
-// fixed when it is created. A description or a gitApproval left out keeps the stored one; '' clears
-// the description.
+/*
+ * The one change to where a project lives: a GitHub repository given to a project that has none
+ * (PUT /api/v1/projects/:id/github; server/modules/projects/attach.ts), checked with the same
+ * address rule a create takes. A project's address is never changed or taken away once set.
+ */
+export const ProjectGithubSchema = v.object({ githubUrl: GithubUrlSchema });
+
+// A name and a description are the only edits a project update makes; where it lives changes only
+// by the attach above, and its git approvals by their own route (GitApprovalsUpdateSchema). A
+// description left out keeps the stored one; '' clears it.
 export const ProjectUpdateSchema = v.object({
   name: LibraryNameSchema,
   description: v.optional(OptionalDescriptionSchema),
-  gitApproval: v.optional(v.picklist(projectGitApprovals, 'gitApproval must be ask or auto')),
 });
 
 export type ProjectInput = v.InferOutput<typeof ProjectInputSchema>;

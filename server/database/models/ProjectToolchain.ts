@@ -2,7 +2,7 @@ import { DataTypes, Model } from 'sequelize';
 import { sequelize } from '.';
 
 /*
- * A project's pick of one allowed toolchain version (migration 78). The database refuses a pick of
+ * A project's pick of one allowed toolchain version (migration 80). The database refuses a pick of
  * a version that is not on the toolchain's allowed list; the project's delete takes its picks.
  */
 export interface ProjectToolchainAttributes {

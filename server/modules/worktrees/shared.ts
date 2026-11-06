@@ -5,6 +5,7 @@ import { REMOTE_HEAD } from '../git/hubRepo';
 import { hasPath } from '../git/repoGitRun';
 import { isWorkspacePath } from '../projects/workspace';
 import { repoPath } from './paths';
+import { unpublishedDefault } from './project';
 import type { RepoProject } from './project';
 
 /*
@@ -16,7 +17,9 @@ import type { RepoProject } from './project';
  * status and diff, and can write nothing; writing takes a worktree (worktree_create).
  *
  * The default branch is GitHub's (refs/remotes/origin/HEAD, as last fetched) for a project on
- * GitHub, and the hub repository's own HEAD for one without. refreshShared moves the checkout to
+ * GitHub, and the hub repository's own HEAD for one without, or for a project given a GitHub
+ * repository that has not had the hub's default branch published to it yet (project.ts
+ * unpublishedDefault), whatever GitHub has gained meanwhile. refreshShared moves the checkout to
  * that branch's tip, or makes it when it is not there yet; it runs under the project's lock
  * (worktrees/lock.ts), after every fetch the hub makes of the project (fetch.ts fetchRepo), after a
  * merge into the default branch of a project with no GitHub repository (gated.ts), when a project is
@@ -71,7 +74,12 @@ export const syncShared = async (project: RepoProject): Promise<void> => {
   const { workspacePath } = project;
   if (!project.hubCheckout || workspacePath === null || !isWorkspacePath(workspacePath)) return;
   const repoDir = repoPath(project.id);
-  const tip = await defaultTip(project.id, project.github !== null);
+  // a project not published to GitHub yet stays on the hub's own default branch (project.ts)
+  const held = await unpublishedDefault(project);
+  const tip =
+    held === null
+      ? await defaultTip(project.id, project.github !== null)
+      : await repoGit.tipOf(repoDir, `refs/heads/${held.branch}`);
   if (tip === null) {
     await mkdir(workspacePath, { recursive: true });
     return;
