@@ -16,6 +16,7 @@ const WAITING = '66666666-6666-4666-8666-666666666666';
 const worktree = (id: number, sessionId: string, branch: string): WorktreeView => ({
   id,
   projectId: 1,
+  kind: 'agent',
   sessionId,
   branch,
   baseBranch: 'dev',
@@ -40,8 +41,9 @@ const changes = (worktreeId: number, paths: ReadonlyArray<string>): WorktreeChan
 // Medium tier (the Editor tab's flow). Catches: the tab not opening the editor of the worktree it
 // shows, a frame that never takes the url the ready push carries, the amber band missing over a
 // running agent's worktree or shown over a waiting one, a switch that does not open the other
-// worktree's editor, and Keep for later stopping the editor or dropping the flag on the tab.
-test('the Editor opens a running agent’s worktree under the band, switches to a waiting one, and keeps its files for later', async () => {
+// worktree's editor, Keep for later stopping the editor or dropping the flag on the tab, and "New
+// worktree from <base>" not asking the hub for one from the base it names, or not opening it.
+test('the Editor opens a running agent’s worktree under the band, switches to a waiting one, keeps its files for later, and makes a worktree of yours', async () => {
   const server = fakeProjectsServer({
     secrets: {
       sessions: [
@@ -102,4 +104,12 @@ test('the Editor opens a running agent’s worktree under the band, switches to 
   );
   expect(server.sent('DELETE', '/projects/1/editor/7')).toEqual([]);
   expect(within(tabs).getByRole('tab', { name: /^Editor/ }).textContent).toBe('Editor1');
+
+  await user.click(within(tabs).getByRole('tab', { name: /^Editor/ }));
+  await user.click(within(editor).getByRole('button', { name: /^Worktree: recon/ }));
+  await user.click(within(editor).getByRole('option', { name: /New worktree from dev/ }));
+
+  await within(editor).findByRole('button', { name: 'Worktree: yours · patrick-1' });
+  expect(server.sent('POST', '/projects/1/worktrees')).toEqual([{ base: 'dev' }]);
+  expect(server.sent('POST', '/projects/1/editor').at(-1)).toEqual({ worktreeId: 102 });
 });

@@ -158,7 +158,9 @@ opens stops too.
 
 A worktree's removal (`worktrees/lifecycle.ts removeWorktree`) holds the worktree, then stops its
 editor and waits for its process to end before anything is deleted; no editor opens on a held
-worktree. A project's delete removes its worktrees that way, then its extensions folder.
+worktree. It then judges what the worktree holds once more, so a file the editor saved on its way
+out refuses the removal like any unsaved work (the owner is asked again, with a new token), and the
+editor stays stopped until it is opened again. A project's delete removes its worktrees that way, then its extensions folder.
 
 On SIGINT or SIGTERM the hub stops every editor. A hub that dies any other way takes its editors
 with it (`--die-with-parent`), and its next start removes their leftover scratch (sockets, HOME,
@@ -171,6 +173,9 @@ with it (`--die-with-parent`), and its next start removes their leftover scratch
 `GET` and `DELETE /api/v1/projects/:id/editor/:worktreeId` read and stop. Every later change of
 state arrives as a `rowUpdated` of kind `editor` on the owner's socket. A worktree is named by its
 row's id, as `GET /api/v1/worktrees` lists it.
+
+`POST /api/v1/projects/:id/worktrees { base? }` makes a worktree of the owner's (201, its
+`WorktreeView`); `DELETE /api/v1/worktrees/:id` removes one of either kind.
 
 The hub bar's git is three routes on the worktree (`shared/validation/Worktree.ts` has them and
 their shapes), each the owner's own live worktree only, run under the project's git lock beside the
@@ -197,14 +202,16 @@ the worktree's changes as they are afterwards.
 The Editor section is `client/src/features/editor/ProjectEditor.tsx`, the last of the project's
 sections (`/projects/:id/editor`, `features/projects/ProjectsPage.tsx`). What it reads:
 
-- the project's worktrees from `GET /api/v1/worktrees`, each named after its session's agent and
-  read as running (a run of its session is open, `state` running or waiting), waiting (asking, or a
-  back brief waiting) or finished, from `GET /api/v1/sessions` (`logic/worktrees.ts`). The rows wait
-  for the sessions and agents to load, then put running agents first; the section opens the one
-  picked on this visit, else the first. A running agent's worktree shows the amber band; nothing
-  locks it.
+- the project's worktrees from `GET /api/v1/worktrees` (`logic/worktrees.ts`): the owner's own
+  first, as "yours · <branch>", newest first; then the agents', each named after its session's
+  agent and read as running (a run of its session is open, `state` running or waiting), waiting
+  (asking, or a back brief waiting) or finished, from `GET /api/v1/sessions`, running ones first.
+  The rows wait for the sessions and agents to load; the section opens the one picked on this
+  visit, else the first, which is the owner's own when there is one. A running agent's worktree
+  shows the amber band; nothing locks it.
 - the open worktree's changes, read again every 10 seconds while the section shows (nothing pushes
-  file changes); the Editor tab's amber count is that worktree's uncommitted files, on every section.
+  file changes); the Editor tab's amber count is that worktree's uncommitted files, on every section,
+  so after a reload it counts the owner's own worktree when there is one.
 - the worktree's editor through the open route, which is idempotent, so the open is the section's
   read: while the section shows, an editor with no row, or a stopped one, is opened; a failed one
   waits for Try again. An open's `starting` answer that arrives after the launch's ready or failed
@@ -226,9 +233,34 @@ The editor's pushes ride the library socket the Projects page holds (`library/ap
 applyRowUpdated`); its keys sit under the library's prefix, so the socket's re-read after a gap
 re-reads them.
 
-Not built: a worktree of the owner's own ("yours" in the picker, the tab's default, and "New
-worktree from <base>", shown disabled). The hub's worktrees each belong to an agent's session; see
-the entry "Editor: no worktree of the owner's own" in `.claude/plans/parked.md`.
+## The owner's own worktrees
+
+A worktree row of kind `owner` (migration 86) is the owner's: it has no session, ever. The picker's
+"New worktree from <base>" (or, in a project with no worktree, the section's "New worktree from the
+default branch") calls `POST /api/v1/projects/:id/worktrees`, which makes it the way an agent's is
+made (`worktrees/lifecycle.ts createOwnerWorktree`, under the project's lock, after a fetch) as a new
+branch at the base's tip: the base the picker names (the first row's), or the project's default
+branch. The hub names the branch after the owner's first name and the project
+(`patrick-shop-front`), adding `-2`, `-3` and on while that name is taken by a local branch, a branch
+on GitHub, or a live worktree. The section then opens it.
+
+- **Nothing judges it by a session.** The reconcile pass never removes it as merged, as deleted on
+  GitHub or as abandoned, at the hub's start or after; it only finishes a removal of it that a crash
+  cut short, or closes one whose folder went with nothing in it, as for any worktree.
+- **Only the owner removes it**, from the picker's "Remove this worktree…" (shown on one of the
+  owner's) or a project's delete, through the same removal as an agent's
+  (`DELETE /api/v1/worktrees/:id`): its editor stops first, and a worktree holding uncommitted
+  changes or commits kept nowhere else is refused with what it holds (`lost`) and a token, which the
+  second ask sends back.
+- **Nothing pushes it.** Commit… commits on its branch as for any worktree; in a project on GitHub
+  every such commit counts as unsaved, so removing it asks. Pushing it, opening a pull request from
+  it or merging it is not built (`.claude/plans/parked.md`, "Editor: the owner's worktree is never
+  pushed or merged").
+- **No agent reaches it.** An agent's tools find a worktree by their own session, which an owner
+  worktree never has; a git request naming one is refused (`worktrees/gated.ts`); and an agent's
+  `worktree_create` or dispatch on the branch an owner worktree has checked out is refused. Its
+  commits live in the project's hub repository, which every agent's sandbox mounts read-only, so an
+  agent can read them by branch name, as it can every other branch.
 
 ## Configuration
 

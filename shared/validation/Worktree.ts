@@ -1,12 +1,18 @@
 import * as v from 'valibot';
 
 /*
- * A session's git worktree (worktrees, migration 71; server/modules/worktrees/): a checkout of one
- * branch of a project's GitHub repository, in a folder of its own under WORKTREES_ROOT, where that
- * one session works while it is live. The hub creates it when the session's agent asks
- * (worktree_create), runs every commit, push and merge for it (the git_* and pr_* hub tools), and
- * removes it when its pull request is merged, when its session has been retired and idle long
- * enough, or when the agent or the owner removes it.
+ * A git worktree (worktrees, migrations 71 and 86; server/modules/worktrees/): a checkout of one
+ * branch of a project's repository, in a folder of its own under WORKTREES_ROOT. Two kinds:
+ *
+ *   agent  a session's: where that one session works while it is live. The hub creates it when the
+ *          session's agent asks (worktree_create, or a dispatch), runs every commit, push and merge
+ *          for it (the git_* and pr_* hub tools), and removes it when its pull request is merged,
+ *          when its session has been retired and idle long enough, or when the agent or the owner
+ *          removes it.
+ *   owner  the owner's own, made from the Editor (POST /api/v1/projects/:id/worktrees). It has no
+ *          session, so nothing a session does or stops doing removes it, and no agent's tool lists or
+ *          touches it. Only the owner commits in it (the Editor's hub bar) or removes it; nothing
+ *          pushes it.
  *
  * status:
  *   active          live: its folder is there and its session works in it
@@ -23,16 +29,29 @@ import * as v from 'valibot';
  * The last three are final: the folder and the local branch are gone and removedAt is set.
  *
  * GET /api/v1/worktrees?status=live|needsAttention|all   WorktreeView[], newest first, the
- *   signed-in user's only; status defaults to live (active and needsAttention together).
+ *   signed-in user's only, both kinds; status defaults to live (active and needsAttention together).
+ * POST /api/v1/projects/:id/worktrees  { base? }  makes a worktree of the owner's own in that
+ *   project, answering its WorktreeView, 201. Its branch is the hub's choice: the owner's name and
+ *   the project's, lowercased, joined by dashes (patrick-shop), with -2, -3 and on added while that
+ *   name is taken by any branch, local or on GitHub. It starts at the base's tip: on GitHub as last
+ *   fetched, or the hub repository's own default branch. `base` left out is the project's default
+ *   branch; a project with no GitHub repository, or one whose default branch is not published yet,
+ *   takes only that. A base that does not exist answers 409; another user's or a missing project
+ *   404; a project on GitHub when the owner has no GitHub token, 409.
  * DELETE /api/v1/worktrees/:id  { acknowledgeLostWork?, lossToken? }  the owner's removal of one
- *   live worktree, its folder and its local branch, answering the row as removed. One that holds
- *   work not on GitHub (uncommitted changes, unpushed commits, a merge in progress) is refused 409,
- *   saying what, with a lossToken naming exactly that work; it is removed only when the request
+ *   live worktree of either kind, its folder and its local branch, answering the row as removed,
+ *   its editor stopped first. One that holds work not on GitHub (uncommitted changes, unpushed
+ *   commits, a merge in progress; every commit of an owner worktree on GitHub counts, since nothing
+ *   pushes it; in a project with no GitHub repository, commits not merged into its base) is
+ *   refused 409, saying what (`lost`, in words), with a lossToken naming exactly that work; it is
+ *   removed only when the request
  *   sends acknowledgeLostWork true and that lossToken, and the work is still exactly that. One whose
  *   session has a run going is refused 409. Another user's or a missing one answers 404, a final
  *   one 409. The session's next run works in the project's shared folder, read-only; nothing
  *   wakes it.
- * A change the hub makes later (the reconcile pass marking one needsAttention or removing it)
+ * A change the hub makes later (the reconcile pass marking one needsAttention or removing it, which
+ * for an owner worktree is only finishing the owner's own removal cut short, or closing one whose
+ * folder went with nothing in it)
  * reaches the owner's clients as a rowUpdated message of kind worktree carrying the view (RowUpdated.ts).
  * Times are ISO text, as they arrive in JSON.
  */
@@ -62,10 +81,16 @@ export const worktreeRemovalReasons = [
 
 export type WorktreeRemovalReason = (typeof worktreeRemovalReasons)[number];
 
+export const worktreeKinds = ['agent', 'owner'] as const;
+
+export type WorktreeKind = (typeof worktreeKinds)[number];
+
 export const WorktreeViewSchema = v.object({
   id: v.number(),
   projectId: v.number(),
-  // null once the session is deleted
+  // an agent's session's, or the owner's own
+  kind: v.picklist(worktreeKinds),
+  // null for an owner worktree, and for an agent's once its session is deleted
   sessionId: v.nullable(v.string()),
   branch: v.string(),
   baseBranch: v.string(),
@@ -111,6 +136,17 @@ export const isBranchName = (name: string): boolean =>
 
 export const BRANCH_NAME_RULE =
   'not HEAD; letters, digits and . _ / - only, at most 200 characters, not starting with - or ending in . or /, with no "..", "//", no part starting with a dot and no part ending in .lock';
+
+// POST /api/v1/projects/:id/worktrees: the branch a worktree of the owner's starts from; left out,
+// the project's default branch.
+export const OwnerWorktreeCreateSchema = v.object({
+  base: v.optional(
+    v.pipe(
+      v.string('base must be a branch name'),
+      v.check(isBranchName, `base must be a branch name: ${BRANCH_NAME_RULE}`),
+    ),
+  ),
+});
 
 // DELETE /api/v1/worktrees/:id: left out, acknowledgeLostWork is false and unsaved work refuses it;
 // lossToken is the one the refusal gave.

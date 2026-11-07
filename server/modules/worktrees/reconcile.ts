@@ -43,7 +43,9 @@ import { pullOfWorktree } from './pull';
  *    GitHub repository its branch merged by git_merge ('merged'), its branch
  *    deleted on GitHub after the hub pushed it ('removed'), or its session retired or deleted and
  *    the session (or, with none, the worktree) idle longer than worktreeIdleDays ('abandoned'; 0
- *    turns this off). One that wants it gone is removed when everything in it is on GitHub
+ *    turns this off). Nothing of this step wants an owner worktree (kind owner) gone: it has no
+ *    session, no pull request and nothing the hub pushed, and only the owner removes it, so it only
+ *    ever goes back to active here. One that wants it gone is removed when everything in it is on GitHub
  *    (removeWorktree checks again under the lock, right before it deletes, and refuses while the
  *    session has a run going), and otherwise marked needsAttention, saying what it holds. One that
  *    nothing wants gone goes back to active. When GitHub could not be asked for the project in
@@ -109,6 +111,8 @@ const triggerOf = async (
   view: ProjectView,
   pass: UserPass,
 ): Promise<Trigger | 'unknown'> => {
+  // the owner's own worktree has no session and no pull request: nothing but the owner wants it gone
+  if (row.kind === 'owner') return null;
   if (view.inHub) {
     if (row.mergedAt !== null) {
       return { reason: 'merged', why: `git_merge landed it on ${row.baseBranch}`, safe: [] };

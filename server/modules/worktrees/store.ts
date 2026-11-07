@@ -20,6 +20,7 @@ const iso = (date: Date | null): string | null => date?.toISOString() ?? null;
 export const viewOf = (row: Worktree): WorktreeView => ({
   id: row.id,
   projectId: row.projectId,
+  kind: row.kind,
   sessionId: row.sessionId,
   branch: row.branch,
   baseBranch: row.baseBranch,

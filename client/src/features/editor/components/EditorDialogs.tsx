@@ -1,5 +1,5 @@
 import type { ReactElement, ReactNode } from 'react';
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
@@ -8,14 +8,15 @@ import { TextArea } from '@/components/ui/TextArea';
 import { describeFailure } from '@/lib/failure';
 import type { WorktreeChangesView } from '@shared/validation/Worktree';
 
-import { useCommitChanges, useDiscardChanges } from '../api/queries';
+import { lossOf, useCommitChanges, useDiscardChanges, useRemoveWorktree } from '../api/queries';
 import type { WorktreeRow } from '../logic/worktrees';
 import { plural, worktreeOf } from '../logic/worktrees';
 import { ChangedFiles } from './ChangedFiles';
 
 /*
  * The Editor's dialogs, each the project's Dialog atom: the close prompt (what to do with
- * uncommitted files before the editor closes), its second ask before a discard, and the commit.
+ * uncommitted files before the editor closes), its second ask before a discard, the commit, and
+ * the removal of a worktree of the owner's own.
  * Nothing is committed or thrown away on its own: each is a button the owner presses, and each
  * acts on exactly the files the dialog lists (the hub refuses, and the list is read again, when
  * they moved since).
@@ -54,7 +55,10 @@ export const ClosePrompt = ({
   const discard = useDiscardChanges(row.worktree.id);
   const forward = useRef<HTMLButtonElement>(null);
   const count = plural(changes.files.length, 'file');
-  const where = `${row.who ?? 'its agent'}’s worktree (${row.worktree.branch})`;
+  const { branch } = row.worktree;
+  const saved = row.mine
+    ? `Your edits are saved on disk in ${branch}.`
+    : `These changes are saved on disk in ${row.who ?? 'its agent'}’s worktree (${branch}).`;
   const leaving = stage === 'leave';
   // each ask opens on its way forward, as the first did, since the button pressed is gone
   useEffect(() => {
@@ -78,12 +82,13 @@ export const ClosePrompt = ({
       title={leaving ? `${count} changed, not committed` : `Discard ${count}?`}
       description={
         leaving
-          ? `These changes are saved on disk in ${where}. Choose what happens to them; closing never commits or discards on its own.`
+          ? `${saved} Choose what happens to them; closing never commits or discards on its own.`
           : `This throws away these changes in ${worktreeOf(row)}. It cannot be undone.`
       }
       footer={
         leaving ? (
-          <>
+          // keyed per ask, so each ask gets buttons of its own and none fades from the other's colours
+          <Fragment key="leave">
             <Button
               variant="danger"
               className={`${stacked} max-[520px]:order-3`}
@@ -102,9 +107,9 @@ export const ClosePrompt = ({
             <Button ref={forward} className={`${stacked} max-[520px]:order-1`} onClick={onCommit}>
               Commit…
             </Button>
-          </>
+          </Fragment>
         ) : (
-          <>
+          <Fragment key="discard">
             <Button
               ref={forward}
               variant="secondary"
@@ -128,7 +133,7 @@ export const ClosePrompt = ({
             >
               {discard.isPending ? 'Discarding…' : `Discard ${count}`}
             </Button>
-          </>
+          </Fragment>
         )
       }
       notice={discard.isError ? refusal(discard.error) : undefined}
@@ -217,6 +222,99 @@ export const CommitDialog = ({
           />
         )}
       </Field>
+    </Dialog>
+  );
+};
+
+/**
+ * Remove… on a worktree of the owner's own: its folder and its local branch go, its editor stopped
+ * first. The first ask removes it only if that loses nothing; one holding work kept nowhere else is
+ * refused with what it holds, and the second ask names that work and sends the hub's token back,
+ * so only exactly that work is thrown away (the hub refuses again if it changed meanwhile).
+ */
+export const RemoveDialog = ({
+  row,
+  onClose,
+  onRemoved,
+}: {
+  readonly row: WorktreeRow;
+  readonly onClose: () => void;
+  readonly onRemoved: () => void;
+}): ReactElement => {
+  const remove = useRemoveWorktree();
+  const [loss, setLoss] = useState<{ token: string; lost: string } | null>(null);
+  const forward = useRef<HTMLButtonElement>(null);
+  const { branch } = row.worktree;
+  useEffect(() => {
+    forward.current?.focus();
+  }, [loss]);
+  let label = loss === null ? 'Remove' : 'Remove and lose it';
+  if (remove.isPending) {
+    label = 'Removing…';
+  }
+  const send = (): void => {
+    if (remove.isPending) {
+      return;
+    }
+    remove.mutate(
+      { worktreeId: row.worktree.id, lossToken: loss?.token ?? null },
+      {
+        onSuccess: onRemoved,
+        onError: (error) => {
+          const found = lossOf(error);
+          if (found !== null) {
+            remove.reset();
+            setLoss(found);
+          }
+        },
+      },
+    );
+  };
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) {
+          onClose();
+        }
+      }}
+      busy={remove.isPending}
+      focusOn={() => forward.current}
+      title={loss === null ? `Remove your worktree on ${branch}?` : `Lose the work on ${branch}?`}
+      description={
+        loss === null
+          ? `Its folder and its local branch ${branch} go, and the editor on it stops.`
+          : `It holds ${loss.lost}.`
+      }
+      footer={
+        <>
+          <Button
+            ref={loss === null ? undefined : forward}
+            variant="secondary"
+            className={`${stacked} max-[520px]:order-1`}
+            onClick={onClose}
+            disabled={remove.isPending}
+          >
+            Cancel
+          </Button>
+          <Button
+            ref={loss === null ? forward : undefined}
+            variant="danger"
+            className={`${stacked} max-[520px]:order-2`}
+            aria-disabled={remove.isPending}
+            onClick={send}
+          >
+            {label}
+          </Button>
+        </>
+      }
+      notice={remove.isError ? refusal(remove.error) : undefined}
+    >
+      <p className="m-0 text-ui leading-[1.45] text-dim">
+        {loss === null
+          ? 'If it holds anything not kept elsewhere, the hub says what before anything goes.'
+          : 'Removing it throws that away for good. Nothing pushes your worktree, so to keep the work, cancel: the worktree stays until you remove it.'}
+      </p>
     </Dialog>
   );
 };

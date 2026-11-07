@@ -1,3 +1,4 @@
+import type { UseMutationResult } from '@tanstack/react-query';
 import type { ReactElement } from 'react';
 import { useState } from 'react';
 
@@ -7,12 +8,19 @@ import { Tooltip } from '@/components/ui/Tooltip';
 import { describeFailure } from '@/lib/failure';
 import { inBackground } from '@/lib/background';
 import type { EditorView } from '@shared/validation/Editor';
+import type { WorktreeView } from '@shared/validation/Worktree';
 
+import type { ApiError } from '../library/api/http';
 import type { Project } from '../library/api/types';
 import { CentreNote } from '../projects/ProjectCentre';
 import { shortPlace } from '../projects/ProjectRail';
-import { useEditorView, useStopEditor, useWorktreeChanges } from './api/queries';
-import { ClosePrompt, CommitDialog } from './components/EditorDialogs';
+import {
+  useCreateOwnerWorktree,
+  useEditorView,
+  useStopEditor,
+  useWorktreeChanges,
+} from './api/queries';
+import { ClosePrompt, CommitDialog, RemoveDialog } from './components/EditorDialogs';
 import { EditorDot, WorktreePicker } from './components/WorktreePicker';
 import type { WorktreeRow } from './logic/worktrees';
 import { agentsLine, baseOf, uncommittedLine } from './logic/worktrees';
@@ -26,10 +34,15 @@ import type { EditorWorktrees } from './useEditorWorktrees';
  * read-only, so commits and discards go through the hub here.
  *
  * The section opens the worktree's editor while it shows (the open is idempotent), and keeps the
- * frame while another section shows, so a switch back finds VS Code as it was. Close editor stops
- * the editor, after asking what to do with any uncommitted files; Keep for later leaves it running
- * and the files flagged on the Editor tab until they are committed or discarded.
+ * frame while another section shows, so a switch back finds VS Code as it was. It opens the owner's
+ * own worktree unless another was picked on this visit; "New worktree from <base>" makes one of the
+ * owner's and opens it, and the picker removes the open one when it is the owner's. Close editor
+ * stops the editor, after asking what to do with any uncommitted files; Keep for later leaves it
+ * running and the files flagged on the Editor tab until they are committed or discarded.
  */
+
+/** Making a worktree of the owner's: the base it starts from (null: the default branch). */
+type CreateOwn = UseMutationResult<WorktreeView, ApiError, string | null>;
 
 const IFRAME_SANDBOX =
   'allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals';
@@ -97,14 +110,20 @@ const HubBar = ({
   rows,
   row,
   uncommitted,
+  creating,
   onPick,
+  onNew,
+  onRemove,
   onCommit,
   onClose,
 }: {
   readonly rows: ReadonlyArray<WorktreeRow>;
   readonly row: WorktreeRow;
   readonly uncommitted: number;
+  readonly creating: boolean;
   readonly onPick: (worktreeId: number) => void;
+  readonly onNew: () => void;
+  readonly onRemove: () => void;
   readonly onCommit: () => void;
   readonly onClose: () => void;
 }): ReactElement => {
@@ -116,7 +135,15 @@ const HubBar = ({
   );
   return (
     <div className="flex flex-none flex-wrap items-center gap-x-3.5 gap-y-2 border-b border-line-solid bg-rail px-3.5 py-2 text-ui max-[760px]:gap-x-3 max-[760px]:px-3 max-[760px]:py-2.5">
-      <WorktreePicker rows={rows} open={row} base={baseOf(rows)} onPick={onPick} />
+      <WorktreePicker
+        rows={rows}
+        open={row}
+        base={baseOf(rows)}
+        creating={creating}
+        onPick={onPick}
+        onNew={onNew}
+        onRemove={onRemove}
+      />
       <Tooltip content="The branch this worktree is on">
         <span
           tabIndex={0}
@@ -133,7 +160,13 @@ const HubBar = ({
           {agentsLine(rows, row)}
         </span>
       </Tooltip>
-      <Tooltip content="Everything changed in this worktree and not yet committed, whoever made it.">
+      <Tooltip
+        content={
+          row.mine
+            ? 'Your edits stay on disk until you commit or discard them. Nothing is committed or thrown away on its own.'
+            : 'Everything changed in this worktree and not yet committed, whoever made it.'
+        }
+      >
         <span
           tabIndex={0}
           role="status"
@@ -181,7 +214,41 @@ const RunningBand = ({ row }: { readonly row: WorktreeRow }): ReactElement => (
   </Tooltip>
 );
 
-type Asking = null | 'close' | 'commit' | 'commitThenClose';
+/** A worktree of the owner's being made, or why it was not; nothing once it is made. */
+const CreateBand = ({
+  create,
+  base,
+}: {
+  readonly create: CreateOwn;
+  readonly base: string | null;
+}): ReactElement | null => {
+  if (create.isPending) {
+    return (
+      <div
+        role="status"
+        className="flex flex-none items-center gap-2 border-b border-line-solid bg-rail px-3.5 py-[7px] text-label leading-[1.4] text-dim max-[760px]:px-3"
+      >
+        <Spinner size={12} label="Making it" />
+        <span>Making a worktree of yours from {base ?? 'the default branch'}…</span>
+      </div>
+    );
+  }
+  if (!create.isError) {
+    return null;
+  }
+  return (
+    <div className="flex flex-none items-center gap-3 border-b border-line-solid bg-rail px-3.5 py-[7px] text-label leading-[1.4] max-[760px]:px-3">
+      <span role="alert" className="min-w-0 flex-1 text-crit">
+        Your worktree was not made: {describeFailure(create.error).message}
+      </span>
+      <Button variant="secondary" onClick={() => create.reset()}>
+        Dismiss
+      </Button>
+    </div>
+  );
+};
+
+type Asking = null | 'close' | 'commit' | 'commitThenClose' | 'remove';
 
 /** The Editor section of one project, once it is ready and has a worktree to open. */
 const OpenEditor = ({
@@ -189,6 +256,8 @@ const OpenEditor = ({
   rows,
   row,
   visible,
+  create,
+  onNew,
   onPick,
   onLeave,
 }: {
@@ -196,6 +265,8 @@ const OpenEditor = ({
   readonly rows: ReadonlyArray<WorktreeRow>;
   readonly row: WorktreeRow;
   readonly visible: boolean;
+  readonly create: CreateOwn;
+  readonly onNew: () => void;
   readonly onPick: (worktreeId: number) => void;
   readonly onLeave: () => void;
 }): ReactElement => {
@@ -217,7 +288,10 @@ const OpenEditor = ({
         rows={rows}
         row={row}
         uncommitted={files}
+        creating={create.isPending}
         onPick={onPick}
+        onNew={onNew}
+        onRemove={() => setAsking('remove')}
         onCommit={() => setAsking('commit')}
         onClose={() => {
           if (files === 0) {
@@ -227,6 +301,7 @@ const OpenEditor = ({
           }
         }}
       />
+      <CreateBand create={create} base={baseOf(rows)} />
       {row.running ? <RunningBand row={row} /> : null}
       <Frame
         project={project}
@@ -259,6 +334,9 @@ const OpenEditor = ({
           }}
         />
       ) : null}
+      {asking === 'remove' ? (
+        <RemoveDialog row={row} onClose={() => setAsking(null)} onRemoved={() => setAsking(null)} />
+      ) : null}
     </>
   );
 };
@@ -279,6 +357,10 @@ export const ProjectEditor = ({
   /** Back to the project's Overview, the editor closed or kept. */
   readonly onLeave: () => void;
 }): ReactElement => {
+  const create = useCreateOwnerWorktree(project.id);
+  const newWorktree = (base: string | null): void => {
+    create.mutate(base, { onSuccess: (row) => onPick(row.id) });
+  };
   if (project.status === 'cloning') {
     return (
       <CentreNote
@@ -319,7 +401,26 @@ export const ProjectEditor = ({
     return (
       <CentreNote
         title="No worktree to open"
-        description={`Every agent works in a worktree of its own, and the editor opens one of them. None of ${project.name}’s agents has one right now; one appears here once an agent starts work on a branch.`}
+        description={`Every agent works in a worktree of its own, and so do you; the editor opens one of them. ${project.name} has none right now: make one of your own from its default branch, or one appears here once an agent starts work on a branch.`}
+        action={
+          <>
+            <Button
+              aria-disabled={create.isPending}
+              onClick={() => {
+                if (!create.isPending) {
+                  newWorktree(null);
+                }
+              }}
+            >
+              {create.isPending ? 'Making your worktree…' : 'New worktree from the default branch'}
+            </Button>
+            {create.isError ? (
+              <span role="alert" className="basis-full text-small leading-[1.4] text-crit">
+                Your worktree was not made: {describeFailure(create.error).message}
+              </span>
+            ) : null}
+          </>
+        }
       />
     );
   }
@@ -330,6 +431,8 @@ export const ProjectEditor = ({
       rows={rows}
       row={open}
       visible={visible}
+      create={create}
+      onNew={() => newWorktree(baseOf(rows))}
       onPick={onPick}
       onLeave={onLeave}
     />

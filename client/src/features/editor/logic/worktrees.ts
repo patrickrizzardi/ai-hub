@@ -1,13 +1,13 @@
 import type { SessionView } from '@/features/sessions/api/types';
+import { formatAgo } from '@/lib/duration';
 import type { WorktreeChangeStatus, WorktreeView } from '@shared/validation/Worktree';
 
 import { runState } from '../../org/running/sessionTrees';
 
 /*
- * How the Editor section reads a project's worktrees: one picker row per live worktree, with whose
- * it is and what its agent is doing, and the lines the hub bar shows about them. Every worktree
- * the hub has today is an agent's (its session's); a worktree of the owner's own has no row in the
- * hub, so it has none here either.
+ * How the Editor section reads a project's worktrees: one picker row per live worktree, the owner's
+ * own first ("yours · <branch>"), then the agents', each with whose it is and what its agent is
+ * doing, and the lines the hub bar shows about them.
  */
 
 export const plural = (count: number, one: string): string =>
@@ -18,11 +18,13 @@ export type RowDot = 'run' | 'wait' | null;
 
 export interface WorktreeRow {
   readonly worktree: WorktreeView;
-  /** Whose worktree it is: its agent's name, or null when its session is gone or unknown. */
+  /** The owner's own worktree, made from the Editor, rather than an agent's. */
+  readonly mine: boolean;
+  /** Whose worktree it is: its agent's name, or null when it is the owner's or its session is gone or unknown. */
   readonly who: string | null;
-  /** "builder · fix-login", as the picker and its button show it. */
+  /** "builder · fix-login", or "yours · patrick-shop", as the picker and its button show it. */
   readonly name: string;
-  /** "agent · working now": whose, and what its agent is doing. */
+  /** "agent · working now", or "your worktree · branched from main 2h ago": whose, and what it is doing. */
   readonly sub: string;
   readonly dot: RowDot;
   /**
@@ -63,45 +65,79 @@ const stateOf = (
 };
 
 const order = (row: WorktreeRow): number => {
-  if (row.running) {
+  if (row.mine) {
     return 0;
   }
-  return row.live ? 1 : 2;
+  if (row.running) {
+    return 1;
+  }
+  return row.live ? 2 : 3;
 };
 
+const newestFirst = (a: WorktreeView, b: WorktreeView): number =>
+  b.createdAt.localeCompare(a.createdAt) || b.id - a.id;
+
+/** A worktree of the owner's own: no agent, nothing running in it. */
+const ownRow = (worktree: WorktreeView, now: number): WorktreeRow => ({
+  worktree,
+  mine: true,
+  who: null,
+  name: `yours · ${worktree.branch}`,
+  sub: `your worktree · branched from ${worktree.baseBranch} ${formatAgo(now - Date.parse(worktree.createdAt))}`,
+  dot: null,
+  running: false,
+  live: false,
+});
+
+const agentRow = (
+  worktree: WorktreeView,
+  sessions: ReadonlyArray<SessionView>,
+  agentName: (agentId: number) => string | null,
+): WorktreeRow => {
+  const session =
+    worktree.sessionId === null
+      ? undefined
+      : sessions.find((candidate) => candidate.id === worktree.sessionId);
+  const who = session === undefined || session.agentId === null ? null : agentName(session.agentId);
+  const { doing, ...state } = stateOf(session);
+  return {
+    worktree,
+    mine: false,
+    who,
+    name: `${who ?? 'agent'} · ${worktree.branch}`,
+    sub: `agent · ${doing}`,
+    ...state,
+  };
+};
+
+/** What the rows are read against: the agents' sessions, their names, and the time now. */
+export interface RowContext {
+  readonly sessions: ReadonlyArray<SessionView>;
+  readonly agentName: (agentId: number) => string | null;
+  /** Dates the owner's worktrees ("2h ago"). */
+  readonly now: number;
+}
+
 /**
- * The project's live worktrees as picker rows: agents running first, then those waiting, then the
- * rest, each group newest first (the order GET /worktrees answers in).
+ * The project's live worktrees as picker rows: the owner's own first, then agents running, then
+ * those waiting, then the rest, each group newest first.
  */
 export const worktreeRows = (
   projectId: number,
   worktrees: ReadonlyArray<WorktreeView>,
-  sessions: ReadonlyArray<SessionView>,
-  agentName: (agentId: number) => string | null,
+  { sessions, agentName, now }: RowContext,
 ): Array<WorktreeRow> =>
   worktrees
     .filter((worktree) => worktree.projectId === projectId)
-    .map((worktree): WorktreeRow => {
-      const session =
-        worktree.sessionId === null
-          ? undefined
-          : sessions.find((candidate) => candidate.id === worktree.sessionId);
-      const who =
-        session === undefined || session.agentId === null ? null : agentName(session.agentId);
-      const { doing, ...state } = stateOf(session);
-      return {
-        worktree,
-        who,
-        name: `${who ?? 'agent'} · ${worktree.branch}`,
-        sub: `agent · ${doing}`,
-        ...state,
-      };
-    })
-    .map((row, index) => ({ row, index }))
-    .sort((a, b) => order(a.row) - order(b.row) || a.index - b.index)
-    .map(({ row }) => row);
+    .map((worktree) =>
+      worktree.kind === 'owner' ? ownRow(worktree, now) : agentRow(worktree, sessions, agentName),
+    )
+    .sort((a, b) => order(a) - order(b) || newestFirst(a.worktree, b.worktree));
 
-/** The row the section opens on: the one picked on this visit while it is still live, else the first. */
+/**
+ * The row the section opens on: the one picked on this visit while it is still live, else the
+ * first, which is the owner's own when there is one.
+ */
 export const pickedRow = (
   rows: ReadonlyArray<WorktreeRow>,
   pickedId: number | undefined,
@@ -109,7 +145,7 @@ export const pickedRow = (
 
 /** The hub bar's line about the agents: how many work in their worktrees, or this one's end. */
 export const agentsLine = (rows: ReadonlyArray<WorktreeRow>, open: WorktreeRow): string => {
-  if (!open.live) {
+  if (!open.live && !open.mine) {
     return open.who === null
       ? 'Its session is gone. Nothing is running in this worktree.'
       : `${open.who} finished here. Nothing is running in this worktree.`;
@@ -128,13 +164,21 @@ export const agentsLine = (rows: ReadonlyArray<WorktreeRow>, open: WorktreeRow):
 export const uncommittedLine = (count: number): string =>
   count === 0 ? 'No uncommitted changes' : `${plural(count, 'file')} changed · not committed`;
 
-/** "builder’s worktree", or "this agent’s worktree" when its agent is not known. */
-export const worktreeOf = (row: WorktreeRow): string =>
-  row.who === null ? 'this agent’s worktree' : `${row.who}’s worktree`;
+/** "your worktree (patrick-shop)", "builder’s worktree", or "this agent’s worktree" when its agent is not known. */
+export const worktreeOf = (row: WorktreeRow): string => {
+  if (row.mine) {
+    return `your worktree (${row.worktree.branch})`;
+  }
+  return row.who === null ? 'this agent’s worktree' : `${row.who}’s worktree`;
+};
 
-/** The branch a new worktree would start from: the base the project's worktrees share. */
-export const baseOf = (rows: ReadonlyArray<WorktreeRow>): string =>
-  rows[0]?.worktree.baseBranch ?? 'the default branch';
+/**
+ * The branch a new worktree of the owner's starts from: the base of the first row (the owner's own
+ * when there is one), or null when the project has no worktree, which leaves it to the hub's
+ * default branch.
+ */
+export const baseOf = (rows: ReadonlyArray<WorktreeRow>): string | null =>
+  rows[0]?.worktree.baseBranch ?? null;
 
 /** How a changed file's status letter is coloured: new, gone, in conflict, or changed. */
 export const statusTone = (

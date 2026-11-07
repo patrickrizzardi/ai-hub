@@ -4,13 +4,19 @@ import type { SessionView } from '@/features/sessions/api/types';
 import type { WorktreeView } from '@shared/validation/Worktree';
 
 import { sessionEntry } from '../../sessions/testServer';
-import { worktreeRows } from './worktrees';
+import { pickedRow, worktreeRows } from './worktrees';
 
 const stamp = '2026-11-06T12:00:00.000Z';
+const NOW = Date.parse(stamp) + 2 * 3_600_000;
 
-const worktree = (id: number, sessionId: string | null): WorktreeView => ({
+const worktree = (
+  id: number,
+  sessionId: string | null,
+  kind: WorktreeView['kind'] = 'agent',
+): WorktreeView => ({
   id,
   projectId: 1,
+  kind,
   sessionId,
   branch: `branch-${id}`,
   baseBranch: 'dev',
@@ -51,7 +57,37 @@ test.each([
   const sessions: Array<SessionView> =
     session === null ? [] : [sessionEntry(SESSION, { agentId: 1, ...session })];
 
-  const [row] = worktreeRows(1, [worktree(5, SESSION)], sessions, () => 'executor');
+  const [row] = worktreeRows(1, [worktree(5, SESSION)], {
+    sessions,
+    agentName: () => 'executor',
+    now: NOW,
+  });
 
   expect(row).toMatchObject(expected);
+});
+
+// Medium tier (which worktree the Editor opens, and what the tab counts after a reload). Catches:
+// the owner's own worktree not listed first or not opened when nothing was picked, two of the
+// owner's out of newest-first order, a pick on this visit overridden by the owner's, or, with none
+// of the owner's, the running agent's no longer the one that opens.
+test('the owner’s worktrees come first, newest first, and the first of them opens unless another was picked', () => {
+  const sessions = [sessionEntry(SESSION, { agentId: 1, state: 'running' })];
+  const older = { ...worktree(3, null, 'owner'), createdAt: '2026-11-06T09:00:00.000Z' };
+  const agents = [worktree(1, null), worktree(2, SESSION)];
+  const ids = (rows: ReadonlyArray<{ worktree: WorktreeView }>): Array<number> =>
+    rows.map((row) => row.worktree.id);
+
+  const context = { sessions, agentName: () => 'executor', now: NOW };
+  const agentsOnly = worktreeRows(1, agents, context);
+  const withMine = worktreeRows(1, [...agents, older, worktree(4, null, 'owner')], context);
+
+  expect([ids(agentsOnly), pickedRow(agentsOnly, undefined)?.worktree.id]).toEqual([[2, 1], 2]);
+  expect(ids(withMine)).toEqual([4, 3, 2, 1]);
+  expect(pickedRow(withMine, undefined)).toMatchObject({
+    mine: true,
+    name: 'yours · branch-4',
+    sub: 'your worktree · branched from dev 2h ago',
+    running: false,
+  });
+  expect(pickedRow(withMine, 2)?.worktree.id).toBe(2);
 });

@@ -232,6 +232,7 @@ test('removing a project says how many of its own rules and runbooks go with it,
 const keptWorktree = {
   id: 31,
   projectId: 1,
+  kind: 'agent' as const,
   sessionId: null,
   branch: 'agent/half-done',
   baseBranch: 'main',

@@ -10,7 +10,7 @@ import type {
   WorktreeView,
 } from '@shared/validation/Worktree';
 
-import { libraryKeys } from '../../library/api/cache';
+import { libraryKeys, swapWorktree } from '../../library/api/cache';
 import type { ApiError } from '../../library/api/http';
 import { useRequest } from '../../library/api/http';
 import { editorKeys, openAnswer, swapChanges } from './cache';
@@ -19,7 +19,8 @@ import { editorKeys, openAnswer, swapChanges } from './cache';
  * The Editor section's reads and writes (server/transport/http/editor.ts and worktrees.ts). An
  * editor's later states (ready, failed, stopped) arrive as pushed rows (the library socket hands
  * them to editor/api/cache.ts swapEditor); a commit or a discard answers the worktree's changes
- * whole, swapped in with no refetch.
+ * whole, and a new worktree of the owner's or a removal answers its row, each swapped in with no
+ * refetch.
  */
 
 /** How often the open worktree's changes are read again while the editor shows: files change in it
@@ -98,6 +99,59 @@ export const useWorktreeChanges = (
     enabled: worktreeId !== null,
     refetchInterval: live ? CHANGES_POLL_MS : false,
   });
+};
+
+/**
+ * Makes a worktree of the owner's own in the project, from `base` (null: the project's default
+ * branch); the answered row joins the live list.
+ */
+export const useCreateOwnerWorktree = (
+  projectId: number,
+): UseMutationResult<WorktreeView, ApiError, string | null> => {
+  const request = useRequest();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (base) =>
+      request('POST', `/projects/${projectId}/worktrees`, base === null ? {} : { base }),
+    onSuccess: (row) => {
+      swapWorktree(client, row);
+    },
+  });
+};
+
+/**
+ * Removes a worktree, its folder and its local branch. `lossToken` null asks for a removal that
+ * loses nothing; one that holds unsaved work is refused 409 with the token (`lossOf`), and sending
+ * that token back removes it only while the work is still exactly that.
+ */
+export const useRemoveWorktree = (): UseMutationResult<
+  WorktreeView,
+  ApiError,
+  { worktreeId: number; lossToken: string | null }
+> => {
+  const request = useRequest();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ worktreeId, lossToken }) =>
+      request(
+        'DELETE',
+        `/worktrees/${worktreeId}`,
+        lossToken === null ? {} : { acknowledgeLostWork: true, lossToken },
+      ),
+    onSuccess: (row) => {
+      swapWorktree(client, row);
+    },
+  });
+};
+
+/** What a removal's refusal says the worktree holds, with the token to send back; null for any other refusal. */
+export const lossOf = (error: ApiError): { token: string; lost: string } | null => {
+  const body = error.body as { lossToken?: unknown; lost?: unknown } | undefined;
+  return error.status === 409 &&
+    typeof body?.lossToken === 'string' &&
+    typeof body.lost === 'string'
+    ? { token: body.lossToken, lost: body.lost }
+    : null;
 };
 
 /** A refusal because the changes moved since the owner looked: the list is read again at once. */

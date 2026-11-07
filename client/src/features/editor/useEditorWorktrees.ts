@@ -13,7 +13,7 @@ export interface EditorWorktrees {
   readonly rows: ReadonlyArray<WorktreeRow> | null;
   /** Why the worktrees could not be loaded, with its retry; null when they were. */
   readonly failure: { readonly message: string; readonly retry: () => void } | null;
-  /** The worktree the section shows: the one picked on this visit, else the first row. */
+  /** The worktree the section shows: the one picked on this visit, else the first row (the owner's own when there is one). */
   readonly open: WorktreeRow | null;
   /** How many files the open worktree holds uncommitted; null until read. */
   readonly uncommitted: number | null;
@@ -22,8 +22,9 @@ export interface EditorWorktrees {
 /**
  * The project's worktrees as the Editor section and its tab read them: the picker's rows, the one
  * open, and its uncommitted count, which the tab shows in amber whatever section is showing (kept
- * changes stay flagged until they are committed or discarded). `live` reads the count again every
- * few seconds, while the section shows.
+ * changes stay flagged until they are committed or discarded). With no pick on this visit the open
+ * one is the owner's own when there is one, so after a reload the tab counts that worktree's. `live` reads the
+ * count again every few seconds, while the section shows.
  */
 export const useEditorWorktrees = (
   projectId: number,
@@ -42,12 +43,11 @@ export const useEditorWorktrees = (
       return null;
     }
     const names = new Map((agents.data ?? []).map((agent) => [agent.id, agent.name]));
-    return worktreeRows(
-      projectId,
-      worktrees.data,
-      sessions.data ?? [],
-      (id) => names.get(id) ?? null,
-    );
+    return worktreeRows(projectId, worktrees.data, {
+      sessions: sessions.data ?? [],
+      agentName: (id) => names.get(id) ?? null,
+      now: Date.now(),
+    });
   }, [projectId, worktrees.data, sessions, agents]);
   const open = rows === null ? null : pickedRow(rows, pickedId);
   const changes = useWorktreeChanges(open?.worktree.id ?? null, live);

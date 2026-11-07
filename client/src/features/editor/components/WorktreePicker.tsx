@@ -24,28 +24,40 @@ export const EditorDot = ({
   />
 );
 
+// the mockup's .ed-opt: 8px around lines of 1.5, which each part keeps over its own type size's
+// leading of 1 (*:leading-normal)
 const option =
-  'grid cursor-pointer grid-cols-[16px_minmax(0,1fr)_auto] items-center gap-2.5 rounded-control p-2 text-row leading-normal outline-none hover:bg-hover focus-visible:bg-hover max-[760px]:grid-cols-[16px_minmax(0,1fr)] max-[760px]:gap-x-2.5 max-[760px]:gap-y-0.5';
+  'grid cursor-pointer grid-cols-[16px_minmax(0,1fr)_auto] items-center gap-2.5 rounded-control p-2 text-row leading-normal outline-none *:leading-normal hover:bg-hover focus-visible:bg-hover max-[760px]:grid-cols-[16px_minmax(0,1fr)] max-[760px]:gap-x-2.5 max-[760px]:gap-y-0.5';
 const optionStatus =
   'flex items-center gap-1.5 text-small whitespace-nowrap text-faint max-[760px]:col-start-2';
 
 /**
  * The hub bar's worktree picker: a button naming the open worktree, and under it a listbox of the
- * project's worktrees, each with whose it is and what its agent is doing, then "New worktree from
- * <base>". Arrow keys move through the options (wrapping), Enter or Space picks one, and Escape,
- * Tab or a click outside closes it, focus back on the button.
+ * project's worktrees, yours first, each with whose it is and what its agent is doing, then "New
+ * worktree from <base>", and, when the open one is yours, its removal. Arrow keys move through the
+ * options (wrapping), Enter or Space picks one, and Escape, Tab or a click outside closes it, focus
+ * back on the button.
  */
 export const WorktreePicker = ({
   rows,
   open: current,
   base,
+  creating,
   onPick,
+  onNew,
+  onRemove,
 }: {
   readonly rows: ReadonlyArray<WorktreeRow>;
   readonly open: WorktreeRow;
-  /** The branch "New worktree from" names. */
-  readonly base: string;
+  /** The branch "New worktree from" names; null names the project's default branch. */
+  readonly base: string | null;
+  /** A new worktree of yours is being made: "New worktree" waits for it. */
+  readonly creating: boolean;
   readonly onPick: (worktreeId: number) => void;
+  /** Makes a worktree of yours from `base`. */
+  readonly onNew: () => void;
+  /** Asks to remove the open worktree, which is yours. */
+  readonly onRemove: () => void;
 }): ReactElement => {
   const [expanded, setExpanded] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
@@ -124,7 +136,7 @@ export const WorktreePicker = ({
       {expanded ? (
         trigger
       ) : (
-        <Tooltip content="Every agent works in its own worktree. Switch here to see or edit an agent’s.">
+        <Tooltip content="Every agent works in its own worktree, and so do you. Switch here to see or edit an agent’s, or start a new one.">
           {trigger}
         </Tooltip>
       )}
@@ -169,18 +181,43 @@ export const WorktreePicker = ({
             role="option"
             tabIndex={-1}
             aria-selected={false}
-            aria-disabled="true"
+            aria-disabled={creating}
+            onClick={() => {
+              if (!creating) {
+                close();
+                onNew();
+              }
+            }}
             className={cx(
               option,
-              'mt-1 cursor-not-allowed rounded-t-none border-t border-line hover:bg-transparent',
+              'mt-1 rounded-t-none border-t border-line',
+              creating && 'cursor-progress',
             )}
           >
-            <span aria-hidden="true" className="text-small text-faint">
+            <span aria-hidden="true" className="text-small text-ok">
               +
             </span>
-            <span className="text-row text-dim">New worktree from {base}</span>
-            <span className={optionStatus}>not built yet: the hub has no worktrees of yours</span>
+            <span className="text-row">New worktree from {base ?? 'the default branch'}</span>
+            <span className={optionStatus}>{creating ? 'making it…' : 'your own, separate'}</span>
           </div>
+          {current.mine ? (
+            <div
+              role="option"
+              tabIndex={-1}
+              aria-selected={false}
+              onClick={() => {
+                close();
+                onRemove();
+              }}
+              className={option}
+            >
+              <span aria-hidden="true" className="text-small text-faint">
+                −
+              </span>
+              <span className="text-row">Remove this worktree…</span>
+              <span className={optionStatus}>yours: its folder and branch go</span>
+            </div>
+          ) : null}
         </div>
       ) : null}
     </div>

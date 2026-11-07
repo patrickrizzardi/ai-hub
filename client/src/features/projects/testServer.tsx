@@ -42,8 +42,9 @@ import { ProjectsPage } from './ProjectsPage';
  * cascade does, and pushes nothing for them. The Git section's PUT /projects/:id/git-approvals sets
  * the switches named and answers the full row, and GET /worktrees?status=needsAttention answers the
  * seeded kept worktrees. The Editor's routes: GET /worktrees answers the seeded live worktrees (the
- * sessions they belong to are the secrets hub's, `secrets.sessions`), GET /worktrees/:id/changes
- * the seeded changes (none by default);
+ * sessions they belong to are the secrets hub's, `secrets.sessions`) and any made since, POST
+ * /projects/:id/worktrees makes one of the owner's (patrick-<project id>, from the base sent or
+ * main) and answers it 201, GET /worktrees/:id/changes the seeded changes (none by default);
  * POST /projects/:id/editor answers a starting editor whose url names the worktree, and DELETE
  * /projects/:id/editor/:worktreeId a stopped one. The editor's later states arrive by `pushEditor`.
  */
@@ -183,11 +184,37 @@ export const fakeProjectsServer = (seed: ProjectsSeed = {}): ProjectsServer => {
     return index === -1 ? undefined : list.splice(index, 1)[0];
   };
 
-  // the Editor's routes: the live worktrees are the seeded ones, an open answers a starting editor,
-  // a stop a stopped one, and a worktree's changes are the seeded ones or none
+  // the Editor's routes: the live worktrees are the seeded ones and the owner's made since, an open
+  // answers a starting editor, a stop a stopped one, and a worktree's changes are the seeded ones or
+  // none
+  const liveWorktrees = [...(seed.worktrees ?? [])];
   const editorAnswer = (method: string, path: string, body: unknown): Response | undefined => {
     if (method === 'GET' && path === '/worktrees') {
-      return json(seed.worktrees ?? []);
+      return json(liveWorktrees);
+    }
+    const own = /^\/projects\/(\d+)\/worktrees$/.exec(path);
+    if (own !== null && method === 'POST') {
+      const { base: from } = body as { base?: string };
+      const stamp = new Date().toISOString();
+      const id = 100 + liveWorktrees.length;
+      const made: WorktreeView = {
+        id,
+        projectId: Number(own[1]),
+        kind: 'owner',
+        sessionId: null,
+        branch: `patrick-${own[1]}`,
+        baseBranch: from ?? 'main',
+        path: `/worktrees/${id}`,
+        status: 'active',
+        attention: null,
+        prNumber: null,
+        createdAt: stamp,
+        updatedAt: stamp,
+        mergedAt: null,
+        removedAt: null,
+      };
+      liveWorktrees.unshift(made);
+      return json(made, 201);
     }
     const editor = /^\/projects\/(\d+)\/editor(?:\/(\d+))?$/.exec(path);
     if (editor !== null && method === 'POST') {

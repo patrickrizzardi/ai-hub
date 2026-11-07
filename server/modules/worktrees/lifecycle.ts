@@ -1,10 +1,14 @@
 import { createHash } from 'node:crypto';
 import { mkdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { UniqueConstraintError } from 'sequelize';
+import { Op, UniqueConstraintError } from 'sequelize';
 import Worktree from '../../database/models/Worktree';
 import type { WorktreeRemovalReason } from '../../../shared/validation/Worktree';
-import { BRANCH_NAME_RULE, isBranchName } from '../../../shared/validation/Worktree';
+import {
+  BRANCH_NAME_RULE,
+  isBranchName,
+  liveWorktreeStatuses,
+} from '../../../shared/validation/Worktree';
 import { repoGit } from '../git/repoGit';
 import type { Identity } from '../git/repoGit';
 import { WorktreeError } from './errors';
@@ -28,23 +32,29 @@ import { holdForRemoval, liveWorktreeOf, publishWorktree } from './store';
 /*
  * A worktree from birth to removal (shared/validation/Worktree.ts has the statuses).
  *
- * createWorktree is the one way one is made: for the calling session only (one live worktree per
- * session, which the database holds too), in the session's own project. In a project on GitHub,
- * under the project's lock it makes the hub's repository if it is not there yet, fetches every
- * branch from GitHub (fetch.ts fetchRepo, which refreshes the shared folder too), and checks a new
- * local branch out at the base's tip on GitHub, or, when the branch already exists on GitHub, at
- * that branch's tip, so a session can pick up a branch another session pushed. The default branch
- * and a protected branch are refused: work reaches them through a pull request. A project given a
- * GitHub repository that was still empty (projects/attach.ts) starts its worktrees from the hub's
- * own default branch until the first push publishes it (project.ts unpublishedDefault). In a project with no
- * GitHub repository the hub's repository is where its branches live: the base is always its default
- * branch, a branch already there is checked out as it is (so a session picks up one an earlier
- * worktree or the conversion left), and a new one starts at the default branch's tip; its work
- * lands on the default branch through git_merge. Either way a name that clashes with an existing
- * branch as a folder of it or one of its folders (refClash), which git could not create, is
- * refused. The row is written before git touches the disk; a git failure cleans up what it made and
- * closes the row as removed, or, when the clean-up fails too, leaves the row with its removalReason
- * for the reconcile pass to finish. The caller gets the original error either way.
+ * createWorktree is the one way a session's is made: for the calling session only (one live
+ * worktree per session, which the database holds too), in the session's own project. In a project
+ * on GitHub, under the project's lock it makes the hub's repository if it is not there yet, fetches
+ * every branch from GitHub (fetch.ts fetchRepo, which refreshes the shared folder too), and checks
+ * a new local branch out at the base's tip on GitHub, or, when the branch already exists on GitHub,
+ * at that branch's tip, so a session can pick up a branch another session pushed. The default
+ * branch and a protected branch are refused: work reaches them through a pull request. A project
+ * given a GitHub repository that was still empty (projects/attach.ts) starts its worktrees from the
+ * hub's own default branch until the first push publishes it (project.ts unpublishedDefault). In a
+ * project with no GitHub repository the hub's repository is where its branches live: the base is
+ * always its default branch, a branch already there is checked out as it is (so a session picks up
+ * one an earlier worktree or the conversion left), and a new one starts at the default branch's
+ * tip; its work lands on the default branch through git_merge. Either way a name that clashes with
+ * an existing branch as a folder of it or one of its folders (refClash), which git could not
+ * create, is refused. The row is written before git touches the disk; a git failure cleans up what
+ * it made and closes the row as removed, or, when the clean-up fails too, leaves the row with its
+ * removalReason for the reconcile pass to finish. The caller gets the original error either way.
+ *
+ * createOwnerWorktree makes one of the owner's own (kind owner, no session) the same way, from the
+ * same base, under the same lock: the hub picks its branch (ownerBranchName, with -2, -3 and on
+ * while the name is taken by any branch, local or on GitHub, or a live worktree), and it always
+ * starts as a new branch at the base's tip. Nothing pushes it; its commits count as unsaved until
+ * the owner removes it.
  *
  * assessLoss says what removing a worktree would throw away: uncommitted changes, a merge in
  * progress, and commits on its HEAD (or, with the folder gone, on its local branch) that are on
@@ -59,12 +69,15 @@ import { holdForRemoval, liveWorktreeOf, publishWorktree } from './store';
  * it holds work the caller did not allow (nothing, unless an approval or the owner pinned exactly
  * the work they saw by its fingerprint, which must still match), when the fetch failed and the
  * worktree has an uncommitted change, a merge in progress or a commit beyond its base, or when the
- * caller asks it not to while the session has a run going. Then it stops an editor open on the
- * worktree (editor/editors.ts), so no editor process runs in the folder it deletes, writes the
- * reason (removalReason, the row still live), removes the folder, git's metadata and the local branch
- * (git/repoGit.ts dropWorktree, each step a no-op once done), and marks the row with that final
- * status. A crash in between leaves a live row with its reason set, which the reconcile pass
- * finishes only if nothing would be lost by then.
+ * caller asks it not to while the session has a run going. Then it holds the worktree and stops an
+ * editor open on it (editor/editors.ts), so no editor process runs in the folder it deletes, and
+ * judges the worktree again as the editor left it: a file the editor saved on its way out is work
+ * like any other, and refuses the removal (LossRefused) unless the approved fingerprint still
+ * matches, the editor staying stopped. Only then does it write the reason (removalReason, the row
+ * still live), remove the folder, git's metadata and the local branch (git/repoGit.ts
+ * dropWorktree, each step a no-op once done), and mark the row with that final status. A crash in
+ * between leaves a live row with its reason set, which the reconcile pass finishes only through
+ * this same removal, so only if nothing would be lost by then.
  */
 
 // What removing a worktree would throw away, and its words; lost is null when nothing.
@@ -142,10 +155,16 @@ export const assessLoss = async (row: Worktree, safe: Array<string> = []): Promi
   };
 };
 
+// Whether `path` is there. False only when it is not (ENOENT); any other failure to read it (a
+// mount gone bad, a permission) is thrown, so nothing that closes a row or deletes a branch on
+// "gone" (the reconcile pass, a project's delete) acts on a path it could not read.
 export const exists = async (path: string): Promise<boolean> =>
   stat(path).then(
     () => true,
-    () => false,
+    (error: unknown) => {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+      throw error;
+    },
   );
 
 // What a session is told once its new worktree is where it works: after worktree_create, or as
@@ -182,17 +201,17 @@ export interface CreateRequest {
   base: string | undefined;
 }
 
-// What a create starts from, worked out before the lock: the base, and for a project on GitHub
-// the token the fetch uses.
+// What a create starts from, worked out before the lock: the base, the project's default branch,
+// and for a project on GitHub the token the fetch uses.
 interface CreatePlan {
   base: string;
+  defaultBranch: string;
   token: string | null;
 }
 
 const planOnGithub = async (
   userId: number,
   project: RepoProject,
-  branch: string,
   givenBase: string | undefined,
 ): Promise<CreatePlan> => {
   const github = asGithub(project);
@@ -207,18 +226,7 @@ const planOnGithub = async (
       `The project's ${unpublished} is not on GitHub yet, so a worktree starts from ${unpublished}, the hub's own default branch, which the first git_push publishes to GitHub; leave base out or name ${unpublished}.`,
     );
   }
-  const base = givenBase ?? defaultBranch;
-  if (branch === defaultBranch || branch === base) {
-    throw new WorktreeError(
-      `The branch cannot be ${branch}: that is the ${branch === defaultBranch ? 'default' : 'base'} branch, which changes only through a pull request. Name a new branch for your work.`,
-    );
-  }
-  if (await isProtectedBranch(token, github.slug, branch)) {
-    throw new WorktreeError(
-      `The branch ${branch} is protected on GitHub, so it changes only through a pull request. Name a new branch for your work.`,
-    );
-  }
-  return { base, token };
+  return { base: givenBase ?? defaultBranch, defaultBranch, token };
 };
 
 const notConverted = (name: string): string =>
@@ -226,7 +234,6 @@ const notConverted = (name: string): string =>
 
 const planInHub = async (
   project: RepoProject,
-  branch: string,
   givenBase: string | undefined,
 ): Promise<CreatePlan> => {
   const repoDir = repoPath(project.id);
@@ -242,12 +249,66 @@ const planInHub = async (
       `In a project with no GitHub repository a worktree starts from the default branch ${base}, where git_merge lands its work; leave base out or name ${base}.`,
     );
   }
-  if (branch === base) {
+  return { base, defaultBranch: base, token: null };
+};
+
+const planOf = async (
+  userId: number,
+  project: RepoProject,
+  givenBase: string | undefined,
+): Promise<CreatePlan> =>
+  project.github === null
+    ? planInHub(project, givenBase)
+    : planOnGithub(userId, project, givenBase);
+
+// An agent's branch may not be one that changes only through a merge: the default branch, the
+// base, or (on GitHub) a protected one.
+const refuseMergeOnly = async (
+  project: RepoProject,
+  branch: string,
+  { base, defaultBranch, token }: CreatePlan,
+): Promise<void> => {
+  if (project.github === null) {
+    if (branch === base) {
+      throw new WorktreeError(
+        `The branch cannot be ${branch}: that is the default branch, which changes only through git_merge. Name a new branch for your work.`,
+      );
+    }
+    return;
+  }
+  if (branch === defaultBranch || branch === base) {
     throw new WorktreeError(
-      `The branch cannot be ${branch}: that is the default branch, which changes only through git_merge. Name a new branch for your work.`,
+      `The branch cannot be ${branch}: that is the ${branch === defaultBranch ? 'default' : 'base'} branch, which changes only through a pull request. Name a new branch for your work.`,
     );
   }
-  return { base, token: null };
+  if (token !== null && (await isProtectedBranch(token, project.github.slug, branch))) {
+    throw new WorktreeError(
+      `The branch ${branch} is protected on GitHub, so it changes only through a pull request. Name a new branch for your work.`,
+    );
+  }
+};
+
+// Under the project's lock: the hub's repository, made if it is not there yet and fetched, and the
+// base's tip, read after the fetch (a GitHub repository that got its first branch meanwhile is the
+// base).
+const baseUnderLock = async (
+  project: RepoProject,
+  { base, token }: CreatePlan,
+): Promise<{ repoDir: string; baseRef: string; baseTip: string }> => {
+  const repoDir = repoPath(project.id);
+  await mkdir(reposRoot(), { recursive: true });
+  await repoGit.ensureRepo(repoDir);
+  await fetchRepo(project, token);
+  const baseRef = await baseRefOf(project, base);
+  const baseTip = await repoGit.tipOf(repoDir, baseRef);
+  if (baseTip === null) {
+    throw new WorktreeError(
+      project.github === null
+        ? notConverted(project.name)
+        : `The base branch ${base} does not exist on GitHub.`,
+    );
+  }
+  return { repoDir, baseRef, baseTip };
 };
 
 export const createWorktree = async ({
@@ -268,23 +329,12 @@ export const createWorktree = async ({
     );
   }
   const inHub = project.github === null;
-  const { base, token } = inHub
-    ? await planInHub(project, branch, givenBase)
-    : await planOnGithub(userId, project, branch, givenBase);
-  const repoDir = repoPath(project.id);
+  const plan = await planOf(userId, project, givenBase);
+  await refuseMergeOnly(project, branch, plan);
+  const { base } = plan;
   const ownRef = branchRefOf(project, branch);
   return withProjectLock(project.id, async () => {
-    await mkdir(reposRoot(), { recursive: true });
-    await repoGit.ensureRepo(repoDir);
-    await fetchRepo(project, token);
-    // read after the fetch: a GitHub repository that got its first branch meanwhile is the base
-    const baseRef = await baseRefOf(project, base);
-    const baseTip = await repoGit.tipOf(repoDir, baseRef);
-    if (baseTip === null) {
-      throw new WorktreeError(
-        inHub ? notConverted(project.name) : `The base branch ${base} does not exist on GitHub.`,
-      );
-    }
+    const { repoDir, baseRef, baseTip } = await baseUnderLock(project, plan);
     // the branch where it is kept: on GitHub, or (with no GitHub repository) the hub's own
     const remoteTip = await repoGit.tipOf(repoDir, ownRef);
     const clash = await repoGit.refClash(repoDir, branch);
@@ -304,7 +354,7 @@ export const createWorktree = async ({
     }).catch((error: unknown) => {
       if (error instanceof UniqueConstraintError) {
         throw new WorktreeError(
-          `The branch ${branch} is already checked out in another session's worktree, or this session got one meanwhile. Pick another branch name.`,
+          `The branch ${branch} is already checked out in another session's worktree or a worktree of the owner's own in this project, or this session got one meanwhile. Pick another branch name.`,
         );
       }
       throw error;
@@ -335,6 +385,86 @@ export const createWorktree = async ({
       }
     } catch (error) {
       await abandonCreate(row, repoDir, { keepBranch: !ours });
+      throw error;
+    }
+    publishWorktree(row);
+    return row;
+  });
+};
+
+const LIVE = [...liveWorktreeStatuses];
+const MAX_OWNER_SUFFIX = 100;
+
+const slugOf = (text: string): string =>
+  text
+    .toLowerCase()
+    .replaceAll(/[^a-z0-9]+/g, '-')
+    .replaceAll(/^-+|-+$/g, '')
+    .slice(0, 40)
+    .replace(/-+$/, '');
+
+// The branch a worktree of the owner's is named after: the owner's first name and the project's
+// name, lowercased, joined by dashes ("Patrick" and "Shop": patrick-shop).
+export const ownerBranchName = (ownerName: string, projectName: string): string =>
+  `${slugOf(ownerName.trim().split(/\s+/)[0] ?? '') || 'owner'}-${slugOf(projectName) || 'project'}`;
+
+// Whether `name` is in use: a local branch, a branch on GitHub as last fetched, a branch git could
+// not hold beside it (refClash), or a live worktree's.
+const branchTaken = async (repoDir: string, projectId: number, name: string): Promise<boolean> =>
+  (await repoGit.tipOf(repoDir, `refs/heads/${name}`)) !== null ||
+  (await repoGit.tipOf(repoDir, `refs/remotes/origin/${name}`)) !== null ||
+  (await repoGit.refClash(repoDir, name)) !== null ||
+  (await Worktree.count({ where: { projectId, branch: name, status: { [Op.in]: LIVE } } })) > 0;
+
+export interface OwnerCreateRequest {
+  userId: number;
+  project: RepoProject;
+  // the owner's name, which the branch is named after
+  ownerName: string;
+  // left out: the project's default branch
+  base: string | undefined;
+}
+
+// A worktree of the owner's own (see the header). Answers the new row, pushed to the owner's
+// clients as well.
+export const createOwnerWorktree = async ({
+  userId,
+  project,
+  ownerName,
+  base: givenBase,
+}: OwnerCreateRequest): Promise<Worktree> => {
+  if (givenBase !== undefined && !isBranchName(givenBase)) {
+    throw branchRefusal('The base branch', givenBase);
+  }
+  const plan = await planOf(userId, project, givenBase);
+  const stem = ownerBranchName(ownerName, project.name);
+  return withProjectLock(project.id, async () => {
+    const { repoDir, baseRef, baseTip } = await baseUnderLock(project, plan);
+    let branch: string | null = null;
+    for (let suffix = 1; branch === null && suffix <= MAX_OWNER_SUFFIX; suffix += 1) {
+      const name = suffix === 1 ? stem : `${stem}-${suffix}`;
+      if (!(await branchTaken(repoDir, project.id, name))) branch = name;
+    }
+    if (branch === null) {
+      throw new WorktreeError(
+        `Every branch name from ${stem} to ${stem}-${MAX_OWNER_SUFFIX} is taken in this project. Remove some of your worktrees first.`,
+      );
+    }
+    const row = await Worktree.create({
+      userId,
+      projectId: project.id,
+      sessionId: null,
+      kind: 'owner',
+      branch,
+      baseBranch: plan.base,
+      path: newWorktreePath(),
+      startSha: baseTip,
+    });
+    try {
+      // a new branch, which nothing else held: a failure takes it away again
+      await repoGit.addWorktree(repoDir, row.path, branch, baseRef);
+    } catch (error) {
+      await abandonCreate(row, repoDir, { keepBranch: false });
       throw error;
     }
     publishWorktree(row);
@@ -381,6 +511,38 @@ export interface RemovalLimits {
  * when GitHub could not be asked and that matters, or when its session is running and that is
  * refused, including a run that started while the fetch was out.
  */
+// A removal refused for work the caller did not allow, with what that work is now.
+export class LossRefused extends WorktreeError {
+  readonly loss: Loss;
+
+  constructor(message: string, loss: Loss) {
+    super(message);
+    this.loss = loss;
+  }
+}
+
+// Refuses a removal of `row` that `loss` would make but `limits` do not allow; `fresh` is whether
+// GitHub was asked.
+const refuseLossNotAllowed = (
+  row: Worktree,
+  loss: Loss,
+  fresh: boolean,
+  limits: RemovalLimits,
+): void => {
+  if (!fresh && (loss.beyondBase > 0 || loss.changes > 0 || loss.merging)) {
+    throw new WorktreeError(
+      `GitHub could not be asked whether the work on ${row.branch} is there; it was not removed.`,
+    );
+  }
+  const approved = limits.approved !== undefined && limits.approved !== null;
+  if (loss.lost !== null && (!approved || loss.fingerprint !== limits.approved)) {
+    throw new LossRefused(
+      `The worktree on ${row.branch} holds ${loss.lost}${approved ? ', and has changed since that was approved' : ''}; it was not removed.`,
+      loss,
+    );
+  }
+};
+
 export const removeWorktree = async (
   row: Worktree,
   reason: WorktreeRemovalReason,
@@ -402,18 +564,8 @@ export const removeWorktree = async (
       throw new WorktreeError('Its session has a run going; it was not removed.');
     }
     const fresh = await fetchHeld(row.userId, row.projectId);
-    const loss = await assessLoss(row, limits.safe);
-    if (!fresh && (loss.beyondBase > 0 || loss.changes > 0 || loss.merging)) {
-      throw new WorktreeError(
-        `GitHub could not be asked whether the work on ${row.branch} is there; it was not removed.`,
-      );
-    }
-    const approved = limits.approved !== undefined && limits.approved !== null;
-    if (loss.lost !== null && (!approved || loss.fingerprint !== limits.approved)) {
-      throw new WorktreeError(
-        `The worktree on ${row.branch} holds ${loss.lost}${approved ? ', and has changed since that was approved' : ''}; it was not removed.`,
-      );
-    }
+    // a first look, so a removal refused now leaves an open editor running
+    refuseLossNotAllowed(row, await assessLoss(row, limits.safe), fresh, limits);
     // The fetch above can take minutes, and a turn may have begun starting meanwhile in this folder.
     // Nothing awaits between this check and the hold: a turn that began before it is caught here,
     // and one that begins after reads the hold (store.ts placeOf) and works in the project's folder.
@@ -427,6 +579,8 @@ export const removeWorktree = async (
       // an editor open on it stops, its process gone, before anything is deleted; none opens from
       // the hold on (editor/editors.ts)
       await editors().stopWorktreeEditor(row.id, 'Its worktree was removed');
+      // the last look, with no editor left to write: what it saved while it stopped counts
+      refuseLossNotAllowed(row, await assessLoss(row, limits.safe), fresh, limits);
       const final = row.removalReason ?? reason;
       if (row.removalReason === null) await row.update({ removalReason: final });
       await repoGit.dropWorktree(repoPath(row.projectId), row.path, row.branch);

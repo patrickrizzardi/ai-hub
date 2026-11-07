@@ -73,10 +73,11 @@ const LIVE: ReadonlyArray<string> = liveWorktreeStatuses;
 
 const GONE = 'The worktree this was asked for has been removed since.';
 
-// The worktree the request is about: the user's, the asking session's, in the request's project.
+// The worktree the request is about: the user's, an agent's (never the owner's own), the asking
+// session's, in the request's project.
 const rowOf = async (userId: number, fields: GitChangeFields): Promise<Worktree> => {
   if (fields.worktreeId === null) throw new Error(`A ${fields.action} request names no worktree`);
-  const row = await Worktree.findOne({ where: { id: fields.worktreeId, userId } });
+  const row = await Worktree.findOne({ where: { id: fields.worktreeId, userId, kind: 'agent' } });
   if (row === null) throw new WorktreeError(GONE);
   if (row.projectId !== fields.projectId) throw new Error(`Worktree ${row.id} changed project`);
   if (
@@ -653,7 +654,10 @@ export const gitChangeSpec = {
       throw refusal(shownText(error) ?? 'No such project');
     });
     if (fields.worktreeId !== null) {
-      const row = await Worktree.findOne({ where: { id: fields.worktreeId, userId } });
+      // an agent's git action never names the owner's own worktree
+      const row = await Worktree.findOne({
+        where: { id: fields.worktreeId, userId, kind: 'agent' },
+      });
       if (row === null) throw new LibraryError('No such worktree', 'notFound');
     }
   },

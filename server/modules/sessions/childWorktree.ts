@@ -13,8 +13,8 @@ export interface ChildWorktree {
 }
 
 /*
- * A new session asked to start in a git worktree: the worktree is made for it by the one way any is
- * made (worktrees/lifecycle.ts createWorktree, with its refusals and its project lock), once the
+ * A new session asked to start in a git worktree: the worktree is made for it by the one way a
+ * session's is made (worktrees/lifecycle.ts createWorktree, with its refusals and its project lock), once the
  * session's row exists, which the worktree row names, and before anything of the session is
  * published or run, so its first turn runs in the worktree, writable, with the repository mounted
  * read-only beside it, as every later turn does (sessionPlace.ts). A refusal deletes the row again

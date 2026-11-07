@@ -4,7 +4,8 @@ import { liveWorktreeStatuses, WorktreeRemoveSchema } from '../../../shared/vali
 import type { WorktreeView } from '../../../shared/validation/Worktree';
 import { LibraryError } from '../library/errors';
 import { WorktreeError } from './errors';
-import { assessLoss, removeWorktree } from './lifecycle';
+import { assessLoss, LossRefused, removeWorktree } from './lifecycle';
+import type { Loss } from './lifecycle';
 import { viewOf } from './store';
 
 /*
@@ -13,18 +14,23 @@ import { viewOf } from './store';
  * worktree holding work not on GitHub is refused with an UnsavedWork naming that work and a
  * lossToken (its fingerprint, lifecycle.ts Loss); the owner's acknowledgement must send that token
  * back, and removeWorktree, under the project's lock and after a fetch, removes it only while the
- * work is still exactly that. A worktree whose session has a run going is refused. Nothing wakes
- * the session: its next run starts in the project's shared folder, read-only.
+ * work is still exactly that, judged again once the worktree's editor has stopped. Work that
+ * changed meanwhile is refused the same way, with a new token; the editor stays stopped. A
+ * worktree whose session has a run going is refused. Nothing wakes the session: its next run starts
+ * in the project's shared folder, read-only.
  */
 
 const LIVE: ReadonlyArray<string> = liveWorktreeStatuses;
 
 export class UnsavedWork extends LibraryError {
   readonly lossToken: string;
+  // what it holds, in words (lifecycle.ts lossText)
+  readonly lost: string;
 
-  constructor(message: string, lossToken: string) {
+  constructor(message: string, lossToken: string, lost: string) {
     super(message, 'conflict');
     this.lossToken = lossToken;
+    this.lost = lost;
   }
 }
 
@@ -43,11 +49,14 @@ export const removeByOwner = async (
     throw new LibraryError(`Worktree ${id} was ${row.status} already.`, 'conflict');
   }
   const loss = await assessLoss(row);
-  if (loss.lost !== null && (!acknowledgeLostWork || lossToken !== loss.fingerprint)) {
-    throw new UnsavedWork(
-      `Worktree ${id} on ${row.branch} holds ${loss.lost}. Send acknowledgeLostWork: true with this lossToken to remove it anyway.`,
-      loss.fingerprint,
+  const unsaved = (held: Loss & { lost: string }): UnsavedWork =>
+    new UnsavedWork(
+      `Worktree ${id} on ${row.branch} holds ${held.lost}. Send acknowledgeLostWork: true with this lossToken to remove it anyway.`,
+      held.fingerprint,
+      held.lost,
     );
+  if (loss.lost !== null && (!acknowledgeLostWork || lossToken !== loss.fingerprint)) {
+    throw unsaved({ ...loss, lost: loss.lost });
   }
   try {
     const removed = await removeWorktree(row, 'removed', {
@@ -56,6 +65,11 @@ export const removeByOwner = async (
     });
     return viewOf(removed);
   } catch (error) {
+    // work that appeared since the owner looked (an editor's last save while it stopped) is asked
+    // about again, with its own token
+    if (error instanceof LossRefused && error.loss.lost !== null) {
+      throw unsaved({ ...error.loss, lost: error.loss.lost });
+    }
     if (error instanceof WorktreeError) throw new LibraryError(error.message, 'conflict');
     throw error;
   }

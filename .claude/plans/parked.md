@@ -3366,30 +3366,44 @@ createWorktree`, `hubGitLocal.ts` git_sync and `reconcile.ts`; a git_merge appro
 - **Trigger** — The owner asking for the editor offline or without third-party requests, or the
   first webview feature the Editor tab relies on.
 
-## Editor: no worktree of the owner's own
+## Editor: the owner's worktree is never pushed or merged
 
-- **What** — Every worktree the hub has belongs to an agent's session (migration 71: a row is made
-  only by `worktree_create` or a dispatch for the calling session, `worktrees/lifecycle.ts
-createWorktree`; `sessionId` is null only once that session is deleted), and the reconcile pass
-  judges each by its session. The Editor's design starts from a worktree of the owner's: "yours ·
-  <branch>" in the picker and opened by default, "New worktree from <base>", and the Editor tab's
-  amber count of the files uncommitted in it, kept flagged after Keep for later. None of that is
-  built: the picker lists the agents' worktrees (running ones first, the first one opened), "New
-  worktree from <base>" shows disabled with "not built yet: the hub has no worktrees of yours", and
-  the tab counts the uncommitted files of the worktree the section has open. Keep for later leaves
-  the editor running and the files in git, so the count stays while that worktree stays picked on
-  this visit; after a reload the tab counts the first worktree's instead.
-- **Why deferred** — The brief stopped here: a worktree of the owner's needs a decision on what owns
-  it (a nullable session plus an owner kind, or a table of its own), how the reconcile pass treats
-  one with no session (today it would be judged abandoned once nothing runs in it), whether it is
-  pushed and merged by the owner or handed to an agent, and a migration, none of which the brief
-  allowed.
-- **Cost later** — The owner edits only inside agents' worktrees: an edit of their own has to ride on
-  an agent's branch, and nothing of theirs is flagged durably. Building it later adds a picker row,
-  a create route and the tab's count source; the section's code takes a row of the owner's as one
-  more `WorktreeRow` (`client/src/features/editor/logic/worktrees.ts`).
-- **Trigger** — Patrick's decision on the owner's worktree (the options are in the Editor client
-  slice's report), or the first time the owner needs to edit a project with no agent worktree open.
+- **What** — A worktree of the owner's own (kind owner, migration 86; docs/editor.md, "## The
+  owner's own worktrees") is made, edited, committed in and removed from the Editor, and nothing
+  else: (1) nothing pushes its branch, opens a pull request from it or merges it into its base, so
+  its commits leave the hub only by hand, and in a project on GitHub every commit on it counts as
+  unsaved; (2) no Settings or clean-up page lists the owner's worktrees across projects, so one is
+  found and removed only from its project's Editor picker; (3) the Editor tab counts the uncommitted
+  files of the worktree the section has open, which after a reload is the owner's newest, so files
+  kept for later in an agent's worktree or in an older one of the owner's stop showing on the tab
+  until that worktree is picked again (the parked owner entry this replaces had the tab count the
+  first agent's instead); (4) a project's delete refused for an owner worktree holding commits says
+  "Push it, or remove those worktrees" (`projects/projects.ts clearWorktrees`), and only the removal
+  applies; (5) its commits sit in the project's hub repository, which every agent's sandbox mounts
+  read-only, so an agent can read them by branch name, as it can any branch; (6) a commit from the
+  hub bar stages the owner's files with `git add` before it commits (`git/repoGit.ts`, the owner's
+  commit), and when the commit then fails (a refused submodule entry is unstaged, any other failure
+  is not), the staged content stays in that worktree's index under
+  `.repos/<id>.git/worktrees/<uuid>/` and as objects in the repository, which the same read-only
+  mount lets an agent read: the owner's uncommitted files, never committed and never shown to an
+  agent otherwise.
+- **Why deferred** — The brief built the owner's worktree for editing and left landing its work to a
+  later feature: pushing needs a decision on who pushes (the owner's token through a hub route, or a
+  hand-off to an agent) and on the pull request flow, and a cross-project page needs a design. None
+  ships wrong: nothing is lost unasked, and the removal names what it would throw away. (6) waits
+  for the same answer as (5): a reset alone leaves the staged objects readable, so the fix that
+  closes it is a repository the agents do not mount.
+- **Cost later** — Until then the owner lands their own work by hand or through an agent's branch.
+  The push is one route over the agents' existing push (gated.ts) with the owner's approval implied;
+  (3) is a count summed over the owner's worktrees, one changes read each; (4) is one sentence;
+  (5) needs a repository per owner worktree or ref hiding, which the read-only mount cannot do;
+  (6) is a `git reset` of the staged paths on every failed commit (the objects stay until git's
+  garbage collection, so a full fix is a repository the agents do not mount), or the same separate
+  repository as (5). Until then an agent that goes looking can read files the owner had staged.
+- **Trigger** — The first time the owner wants to land a commit from their own worktree, or Patrick
+  asking for a pull request from it; (3) the owner losing track of kept files in a second worktree;
+  (5) an agent found reading an owner branch it was not pointed at; (6) the first failed commit from
+  the hub bar seen in a log, or any work on what an agent's sandbox mounts.
 
 ## Editor tab: small gaps the client slice left
 

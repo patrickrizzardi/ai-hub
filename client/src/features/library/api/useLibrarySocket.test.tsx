@@ -113,6 +113,7 @@ test('only a well-formed rowUpdated frame is read, with its dates left as string
   const worktree = {
     id: 3,
     projectId: 1,
+    kind: 'agent' as const,
     sessionId: null,
     branch: 'agent/cart',
     baseBranch: 'main',

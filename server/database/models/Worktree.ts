@@ -1,9 +1,14 @@
 import { DataTypes, Model } from 'sequelize';
 import { sequelize } from '.';
-import type { WorktreeRemovalReason, WorktreeStatus } from '../../../shared/validation/Worktree';
+import type {
+  WorktreeKind,
+  WorktreeRemovalReason,
+  WorktreeStatus,
+} from '../../../shared/validation/Worktree';
 
 /*
- * One git worktree the hub made for a session (migration 71). Only modules/worktrees writes it.
+ * One git worktree the hub made for a session (migration 71), or for the owner (kind 'owner',
+ * migration 86: never with a session). Only modules/worktrees writes it.
  * What a client sees is shared/validation/Worktree.ts WorktreeView; removalReason and pushedSha are
  * the hub's own bookkeeping: the final status a removal under way ends in, so a removal cut short by
  * a crash is finished the same way (worktrees/lifecycle.ts removeWorktree), and the last commit the hub pushed for the
@@ -14,6 +19,8 @@ export interface WorktreeAttributes {
   userId: number;
   projectId: number;
   sessionId: string | null;
+  // an agent's session's, or the owner's own (no session, ever)
+  kind: WorktreeKind;
   branch: string;
   baseBranch: string;
   path: string;
@@ -33,7 +40,8 @@ export interface WorktreeAttributes {
 export type WorktreeCreationAttributes = Pick<
   WorktreeAttributes,
   'userId' | 'projectId' | 'sessionId' | 'branch' | 'baseBranch' | 'path' | 'startSha'
->;
+> &
+  Partial<Pick<WorktreeAttributes, 'kind'>>;
 
 export default class Worktree
   extends Model<WorktreeAttributes, WorktreeCreationAttributes>
@@ -43,6 +51,7 @@ export default class Worktree
   declare readonly userId: number;
   declare readonly projectId: number;
   declare readonly sessionId: string | null;
+  declare readonly kind: WorktreeKind;
   declare readonly branch: string;
   declare readonly baseBranch: string;
   declare readonly path: string;
@@ -65,6 +74,7 @@ Worktree.init(
     // with userId, composite foreign keys to projects and sessions, so both are the user's
     projectId: { type: DataTypes.BIGINT, allowNull: false },
     sessionId: { type: DataTypes.UUID, allowNull: true },
+    kind: { type: DataTypes.TEXT, allowNull: false, defaultValue: 'agent' },
     branch: { type: DataTypes.TEXT, allowNull: false },
     baseBranch: { type: DataTypes.TEXT, allowNull: false },
     path: { type: DataTypes.TEXT, allowNull: false },
