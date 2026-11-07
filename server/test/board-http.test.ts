@@ -8,6 +8,7 @@ import {
   TaskViewSchema,
 } from '../../shared/validation/Board';
 import { PlanPlanningViewSchema } from '../../shared/validation/PlanPlanning';
+import { PlanReviewsViewSchema } from '../../shared/validation/PlanReview';
 import { ErrorResponseSchema } from '../../shared/validation/ErrorResponse';
 import { RowUpdatedMessageSchema } from '../../shared/validation/RowUpdated';
 import { startHarness } from './harness';
@@ -355,6 +356,121 @@ describe("the Plan page's reads", () => {
     });
     expect(strategic.json).toEqual({ leader: null, hardToUndo: null });
     expect(stranger.status).toBe(404);
+  });
+});
+
+describe('GET /board/reviews', () => {
+  // one user's plans in every review state, and a stranger's finished plan; seeded straight into
+  // the tables, since the review's own writes are board-aar.test.ts's
+  let user: number;
+  let stranger: number;
+  let plans: Record<'reviewed' | 'asked' | 'unasked' | 'lessonOnly', number>;
+  let unasked: { closedAt: Date };
+  beforeAll(async () => {
+    const [{ default: BoardPlan }, { default: Task }, { default: Lesson }, { default: LessonPlan }] =
+      await Promise.all([
+        import('../database/models/BoardPlan'),
+        import('../database/models/Task'),
+        import('../database/models/Lesson'),
+        import('../database/models/LessonPlan'),
+      ]);
+    [user, stranger] = await Promise.all([h.newUser(), h.newUser()]);
+    const agentId = await makeAgent(user, 'Leader');
+    const aar = {
+      kind: 'troubled' as const,
+      submittedAt: '2026-11-05T16:40:00.000Z',
+      submittedByAgentId: agentId,
+      answers: { supposed: 'a', happened: 'b', causes: [], sustain: [], improve: [] },
+    };
+    const made = await BoardPlan.bulkCreate(
+      [
+        { userId: user, title: 'reviewed', aar, aarStartedAt: new Date('2026-11-04T18:31:00Z') },
+        { userId: user, title: 'asked', aarStartedAt: new Date('2026-11-07T09:12:00Z') },
+        { userId: user, title: 'unasked' },
+        { userId: user, title: 'lesson only' },
+        { userId: user, title: 'open' },
+        { userId: user, title: 'no cards' },
+        { userId: stranger, title: 'strangers' },
+      ],
+      { returning: true },
+    );
+    const [reviewed, asked, unaskedPlan, lessonOnly, open, , strangers] = made.map(
+      (plan) => plan.id,
+    );
+    const closedAt = new Date('2026-10-30T12:00:00Z');
+    await Task.bulkCreate([
+      { userId: user, title: 'r', planId: reviewed, status: 'done' },
+      { userId: user, title: 'a1', planId: asked, status: 'done' },
+      { userId: user, title: 'a2', planId: asked, status: 'cancelled' },
+      {
+        userId: user,
+        title: 'u1',
+        planId: unaskedPlan,
+        status: 'done',
+        statusChangedAt: new Date('2026-10-29T12:00:00Z'),
+      },
+      { userId: user, title: 'u2', planId: unaskedPlan, status: 'done', statusChangedAt: closedAt },
+      { userId: user, title: 'l', planId: lessonOnly, status: 'inProgress' },
+      { userId: user, title: 'o', planId: open, status: 'queued' },
+      { userId: stranger, title: 's', planId: strangers, status: 'done' },
+    ]);
+    const lesson = await Lesson.create({
+      userId: user,
+      class: 'c',
+      cause: 'c',
+      appliesWhen: 'a',
+      changeTargetKind: 'rule',
+      changeTarget: 't',
+      endState: 'e',
+      writtenByAgentId: agentId,
+    });
+    await LessonPlan.create({ lessonId: lesson.id, planId: lessonOnly, userId: user, kind: 'from' });
+    plans = {
+      reviewed: reviewed ?? 0,
+      asked: asked ?? 0,
+      unasked: unaskedPlan ?? 0,
+      lessonOnly: lessonOnly ?? 0,
+    };
+    unasked = { closedAt };
+  });
+
+  // Bug caught: the list leaving out a finished plan, an answered or asked one, or a plan only a
+  // lesson links to; listing a plan with an open card and no lesson, or one with no cards; losing
+  // the review's kind, time or agent, or when the last card closed; answering another user's plans.
+  test("lists the owner's finished, reviewed and lesson-linked plans with their review state", async () => {
+    const [mine, strangers] = await Promise.all([
+      h.api(user, 'GET', `${api}/board/reviews`),
+      h.api(stranger, 'GET', `${api}/board/reviews`),
+    ]);
+    expect(mine.status).toBe(200);
+    const rows = v.parse(PlanReviewsViewSchema, mine.json);
+    expect(rows.map((row) => row.id)).toEqual([
+      plans.lessonOnly,
+      plans.unasked,
+      plans.asked,
+      plans.reviewed,
+    ]);
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    expect(byId.get(plans.reviewed)).toMatchObject({
+      finished: true,
+      aarStartedAt: '2026-11-04T18:31:00.000Z',
+      aar: { kind: 'troubled', submittedAt: '2026-11-05T16:40:00.000Z' },
+    });
+    expect(byId.get(plans.asked)).toMatchObject({
+      finished: true,
+      aarStartedAt: '2026-11-07T09:12:00.000Z',
+      aar: null,
+    });
+    expect(byId.get(plans.unasked)).toMatchObject({
+      finished: true,
+      closedAt: unasked.closedAt.toISOString(),
+      aarStartedAt: null,
+      aar: null,
+    });
+    expect(byId.get(plans.lessonOnly)).toMatchObject({ finished: false, closedAt: null, aar: null });
+    // the stranger sees only its own plan, never the user's
+    const theirs = v.parse(PlanReviewsViewSchema, strangers.json);
+    expect(theirs.map((row) => row.title)).toEqual(['strangers']);
   });
 });
 

@@ -228,7 +228,8 @@ const reviewsIn = (run: Run): Array<string> =>
 
 describe('the review begins when the last card closes', () => {
   // Bug caught: no wake when the last card closes, a wake while a card is still open, or a second
-  // wake when more cards close in the finished plan later (aarStartedAt claimed once).
+  // wake when more cards close in the finished plan later (aarStartedAt claimed once); the start
+  // never reaching the owner's open clients, so the Lessons page shows the plan as not reviewed.
   test('the leader is woken once, with the single question of a clean plan', async () => {
     const { plan, leader, cards } = await planWithCards('clean', ['Export', 'Docs']);
     const worker = toolsOf(await startOwn(w.workerId, 'GATE clean-w work'));
@@ -247,6 +248,12 @@ describe('the review begins when the last card closes', () => {
     expect(message).toContain('What went right, and why?');
     expect(message).not.toContain('What was supposed to happen?');
     expect(message).toContain('why some plans execute better than others');
+    // the claim was published before the wake went out
+    await ownerSocket?.next(
+      (frame: { kind?: string; row?: { id?: number } }) =>
+        frame.kind === 'boardPlan' && frame.row?.id === plan,
+      300,
+    );
     // another card closing in the finished plan starts nothing again
     const late = await queuedCard(plan, 'Late');
     await worker('accept_task', { id: late });

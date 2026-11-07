@@ -39,7 +39,8 @@ import { ESCALATED_NOTE } from './verify';
  * The leader (leaderOf) is the guided planning session that made the plan (planSessions.planId, its
  * latest with an agent and a session). The hub wakes that session once (startAar), when the plan's
  * last card is done or cancelled; boardPlans.aarStartedAt is the once, claimed by one conditional
- * update, so two cards closing together wake it once. A wake that could not be sent is logged and
+ * update, so two cards closing together wake it once, and the claim publishes the plan's row so the
+ * owner's open clients read the review as started. A wake that could not be sent is logged and
  * not retried: the leader (or a lead of it) reads the pack any time with readAarPack. A plan whose
  * cards no planning session filed has no leader here: nothing wakes, and nobody but the owner reads.
  *
@@ -333,6 +334,9 @@ export const startAar = async (
     { replacements: { planId, userId }, type: QueryTypes.SELECT },
   );
   if (claimed.length === 0) return null;
+  // the plan's row goes out as changed, so an open Lessons page reads the review as started; its
+  // version stays, since nothing the owner edits moved
+  publishPlan(userId, await findPlan(userId, planId));
   return { sessionId: leader.sessionId, title: pack.title, text: packWithQuestions(pack) };
 };
 
