@@ -12,11 +12,13 @@ import type { Harness } from './harness';
  * with a stand-in in place of openvscode-server (editorStandIn.ts; the third-party server, at its
  * network boundary, the unix socket), against a scratch database. Medium tier: the contract the
  * Editor tab is built on. Bug caught: any break between the routes, the registry, the launch in the
- * sandbox, the socket and the proxy (a url the proxy does not route, a socket the sandbox cannot
- * write, a websocket that does not carry a message, a stop that leaves the editor reachable).
+ * sandbox, the socket and the proxy (a url not on the worktree's own origin, a url the proxy does
+ * not route on that origin, a socket the sandbox cannot write, a websocket that does not carry a
+ * message, a stop that leaves the editor reachable).
  */
 
-const EDITOR_ORIGIN = 'http://editor.test';
+// the base every worktree's editor origin is made from; worktree 7's is http://w7.editor.test:3300
+const EDITOR_BASE = 'http://editor.test:3300';
 
 let h: Harness;
 let proxy: EditorProxy;
@@ -30,7 +32,7 @@ beforeAll(async () => {
   Bun.env['OPENVSCODE_ROOT'] = join(h.outsideRoot, 'openvscode');
   Bun.env['EDITOR_SCRATCH_ROOT'] = join(h.outsideRoot, 'editors');
   Bun.env['EDITOR_DATA_ROOT'] = join(h.outsideRoot, 'editor-data');
-  Bun.env['EDITOR_PUBLIC_ORIGIN'] = EDITOR_ORIGIN;
+  Bun.env['EDITOR_PUBLIC_ORIGIN'] = EDITOR_BASE;
   await makeStandInRoot(join(h.outsideRoot, 'openvscode'));
   const { startEditorProxy } = await import('../modules/editor/proxy');
   proxy = await startEditorProxy(0);
@@ -66,7 +68,7 @@ test('an editor opens on a worktree, answers through the proxy, and stops', asyn
   expect(opened.status).toBe(202);
   expect(opened.json).toMatchObject({ projectId, worktreeId, state: 'starting', reason: null });
   const url = new URL(String(opened.json.url));
-  expect(url.origin).toBe(EDITOR_ORIGIN);
+  expect(url.origin).toBe(`http://w${worktreeId}.editor.test:3300`);
 
   let status = await h.api(userId, 'GET', `${route}/${worktreeId}`);
   while (status.json.state === 'starting') {
@@ -76,13 +78,14 @@ test('an editor opens on a worktree, answers through the proxy, and stops', asyn
   expect(status.json).toMatchObject({ state: 'ready', url: url.href });
 
   const proxied = `127.0.0.1:${proxy.port}${url.pathname}`;
-  const signedIn = { 'x-test-user': String(userId) };
+  // the browser's request for the url: to the proxy's port, with the url's host in Host
+  const signedIn = { 'x-test-user': String(userId), host: url.host };
   const page = await fetch(`http://${proxied}`, { headers: signedIn });
   expect(page.status).toBe(200);
   expect(page.headers.get('content-security-policy')).toContain(`frame-ancestors ${TEST_ORIGIN}`);
   expect(((await page.json()) as { path: string }).path).toBe(url.pathname);
 
-  const window = openSocket(`ws://${proxied}`, { ...signedIn, origin: EDITOR_ORIGIN });
+  const window = openSocket(`ws://${proxied}`, { ...signedIn, origin: url.origin });
   await window.opened;
   window.send({ hello: 'editor' });
   expect(await window.next((message) => 'echo' in message, 500)).toEqual({
@@ -94,6 +97,19 @@ test('an editor opens on a worktree, answers through the proxy, and stops', asyn
   expect(stopped.json).toMatchObject({ state: 'stopped', url: null });
   expect((await h.api(userId, 'GET', `${route}/${worktreeId}`)).status).toBe(404);
   expect((await fetch(`http://${proxied}`, { headers: signedIn })).status).toBe(404);
+});
+
+// Medium tier. Bug caught: a base whose host cannot take a label (an IP address) turned into a
+// made-up origin the browser cannot reach, instead of a refusal that tells the owner what to set.
+test('an open is refused while the base is an IP address', async () => {
+  Bun.env['EDITOR_PUBLIC_ORIGIN'] = 'http://127.0.0.1:3300';
+  const refused = await h
+    .api(userId, 'POST', `/api/v1/projects/${projectId}/editor`, { worktreeId })
+    .finally(() => {
+      Bun.env['EDITOR_PUBLIC_ORIGIN'] = EDITOR_BASE;
+    });
+  expect(refused.status).toBe(409);
+  expect(String(refused.json.error)).toContain('http://editor.localhost:3300');
 });
 
 // The settings file of the running editor whose seed holds `name` (a stopped one's scratch may

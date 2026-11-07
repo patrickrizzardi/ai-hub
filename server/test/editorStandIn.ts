@@ -5,8 +5,8 @@ import { join } from 'node:path';
  * A stand-in for openvscode-server, the third-party process behind the editor proxy: it listens on
  * the unix socket and base path it is given, answers every request under the base path with JSON
  * naming the path and the request headers it received, and on a websocket sends the upgrade's
- * headers first and then echoes each JSON message back as { echo }. Anything outside the base path
- * is 404.
+ * headers first and then echoes each JSON message back as { echo }. Both answers carry a Set-Cookie,
+ * which the proxy must drop. Anything outside the base path is 404.
  *
  * serveStandIn runs it in the test's own process (modules/editor/proxy.test.ts). makeStandInRoot
  * lays it out as an install the editor's launch starts inside the real sandbox
@@ -24,7 +24,9 @@ export const serveStandIn = (socket: string, base: string): ReturnType<typeof Bu
         return new Response('not here', { status: 404 });
       }
       const headers = Object.fromEntries(request.headers);
-      if (server.upgrade(request, { data: { headers } })) return undefined;
+      if (server.upgrade(request, { data: { headers }, headers: { 'set-cookie': 'editor=1' } })) {
+        return undefined;
+      }
       return Response.json({ path, headers }, { headers: { 'set-cookie': 'editor=1' } });
     },
     websocket: {

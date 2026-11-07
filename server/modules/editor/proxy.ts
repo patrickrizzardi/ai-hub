@@ -4,7 +4,8 @@ import type { Duplex } from 'node:stream';
 import { resolveUser as hubResolveUser } from '../../transport/hooks/auth';
 import type { RequestHeaders } from '../../transport/hooks/auth';
 import { readAllowedOrigins } from '../../transport/ws/options';
-import { editorOrigin, editors, isLaunchId } from './editors';
+import { editors, isLaunchId, readEditorBase } from './editors';
+import type { Route } from './editors';
 import { tryConnectPinned } from './socket';
 
 /*
@@ -18,18 +19,22 @@ import { tryConnectPinned } from './socket';
  * .claude/spikes/editor-seam-findings.md, section 3). And why its own origin: the editor serves the
  * project's files as they are (an .html file comes back as text/html with its scripts), and web
  * extensions run on the page's origin, so on the hub's origin any project file or extension would
- * run as the hub's page and call the hub's API as the owner. The browser reaches it at
- * EDITOR_PUBLIC_ORIGIN, never the hub's address.
+ * run as the hub's page and call the hub's API as the owner. And each worktree's editor on an origin
+ * of its own (editors.ts): on one origin shared by every editor, a project's page or extension could
+ * read and write another project's editor's browser storage and script its pages. The browser
+ * reaches each at its worktree's host under EDITOR_PUBLIC_ORIGIN, never the hub's address.
  *
  * Every request and every upgrade, before anything reaches an editor:
  *  - the caller is the hub's signed-in user, through the same resolveUser every hub route calls
  *    (transport/hooks/auth.ts); none is 401, as requireUser answers;
- *  - an upgrade that sends an Origin must send the editor's own origin or one of the hub client's
- *    (WS_ALLOWED_ORIGINS, as the hub's own websocket reads them), else 403. An upgrade with no
- *    Origin is no browser, carries no one's cookies, and still has to be signed in (the hub's
- *    websocket has the same rule, transport/ws/options.ts);
- *  - the launch id must name a ready editor of that user, else 404, with nothing said about whether
- *    it exists;
+ *  - the launch id must name a ready editor of that user, and the Host header (lowercased, its port
+ *    included) must be exactly that editor's own host, else 404, with nothing said about whether it
+ *    exists: a launch id asked for on another worktree's host, the base's bare host, any other name
+ *    or no Host at all reaches nothing;
+ *  - an upgrade that sends an Origin must send that editor's own origin or one of the hub client's
+ *    (WS_ALLOWED_ORIGINS, as the hub's own websocket reads them), else 403; another worktree's
+ *    editor is a foreign page. An upgrade with no Origin is no browser, carries no one's cookies,
+ *    and still has to be signed in (the hub's websocket has the same rule, transport/ws/options.ts);
  *  - the Cookie and Authorization headers are dropped: nothing of the hub's sign-in reaches the
  *    editor, which runs the project's code;
  *  - the connection to the editor is the pinned one (socket.ts), which a symlink in the editor's
@@ -38,8 +43,10 @@ import { tryConnectPinned } from './socket';
  * and 'self' (the editor's own origin, which the workbench's extension host frame is framed by),
  * so only the hub's page and the editor's own pages can frame the editor. It goes on every
  * response, not only text/html: an SVG or XML file is a document a frame can load too. The
- * editor's own Content-Security-Policy is kept beside it (a browser enforces both). Set-Cookie is
- * dropped too: a cookie set from the editor's host would also reach the hub on the same host.
+ * editor's own Content-Security-Policy is kept beside it (a browser enforces both). Every
+ * Set-Cookie from the editor is dropped, on a response and on an upgrade's answer alike: nothing in
+ * the editor needs a cookie, and every editor's host sits under the same base, where a cookie set
+ * with a Domain reaches the other worktrees' editors, which the browser counts as the same site.
  *
  * A proxied websocket is one window of the editor: it holds the editor's lease from its upgrade to
  * its close (editors.ts windowOpened, which refuses past MAX_WINDOWS with 503), and a stopped editor
@@ -53,13 +60,11 @@ import { tryConnectPinned } from './socket';
 
 export interface ProxyDeps {
   resolveUser: (headers: RequestHeaders) => number | null;
-  // the socket of the ready editor this launch id names, when it is the user's
-  route: (launchId: string, userId: number) => string | null;
+  // the socket and origin of the ready editor this launch id names, when it is the user's
+  route: (launchId: string, userId: number) => Route | null;
   windowOpened: (launchId: string, close: () => void) => (() => void) | null;
   // the hub client's origins, lowercased: who may frame the editor, and open its websockets
   clientOrigins: ReadonlyArray<string>;
-  // the editor's own origin as the browser reaches it, or null when none is configured
-  ownOrigin: string | null;
 }
 
 // request headers that never go to the editor: the hub's sign-in, and hop-by-hop headers the
@@ -97,6 +102,10 @@ const headersOf = (message: IncomingMessage): RequestHeaders => {
   }
   return headers;
 };
+
+// The host part of an origin, port included when it is not the scheme's default, as a browser
+// sends it in Host.
+const hostOf = (origin: string): string => new URL(origin).host;
 
 // The launch id the path starts with, or null.
 const launchIdOf = (url: string | undefined): string | null => {
@@ -159,30 +168,74 @@ const refuseUpgrade = (client: Duplex, status: number, error: string): void => {
   );
 };
 
+// the most an upgrade's answer head may hold before the proxy gives up on it
+const MAX_ANSWER_HEAD = 64 * 1024;
+
+/*
+ * Reads the first head of the editor's answer to an upgrade (its status line and headers). When its
+ * status is 101 or a final one (2xx to 5xx), relays that head to the browser without its Set-Cookie
+ * lines and without any header folded onto the next line (obs-fold, so no Set-Cookie can ride on
+ * one), then calls `then` to pipe everything after it both ways unread. Only that first head is
+ * filtered, so any other first head ends both sides with nothing written to the browser: an
+ * interim 1xx other than 101 (a websocket upgrade never gets one, and a second head after it would
+ * reach the browser unfiltered), or a status line that is not `HTTP/1.x` and three digits. So does a
+ * head that does not end within MAX_ANSWER_HEAD; a connection that closes first ends both sides
+ * through the caller's close handlers.
+ */
+const relayAnswerHead = (upstream: Duplex, client: Duplex, then: () => void): void => {
+  let held = Buffer.alloc(0);
+  const endBoth = (): void => {
+    upstream.destroy();
+    client.destroy();
+  };
+  const onData = (chunk: Buffer): void => {
+    held = Buffer.concat([held, chunk]);
+    const end = held.indexOf('\r\n\r\n');
+    if (end < 0) {
+      if (held.length > MAX_ANSWER_HEAD) endBoth();
+      return;
+    }
+    upstream.pause();
+    upstream.off('data', onData);
+    const lines = held.subarray(0, end).toString('latin1').split('\r\n');
+    const status = Number(/^HTTP\/1\.[01] (\d{3})(?: |$)/.exec(lines[0] ?? '')?.[1] ?? 0);
+    if (status !== 101 && (status < 200 || status > 599)) {
+      endBoth();
+      return;
+    }
+    const kept = lines.filter(
+      (line, at) => at === 0 || (!/^[ \t]/.test(line) && !/^set-cookie\s*:/i.test(line)),
+    );
+    client.write(Buffer.from(`${kept.join('\r\n')}\r\n\r\n`, 'latin1'));
+    const rest = held.subarray(end + 4);
+    if (rest.length > 0) client.write(rest);
+    then();
+  };
+  upstream.on('data', onData);
+};
+
 export const createEditorProxy = (deps: ProxyDeps): Server => {
   const csp = frameAncestors(deps.clientOrigins);
-  const upgradeOrigins = new Set([
-    ...deps.clientOrigins,
-    ...(deps.ownOrigin === null ? [] : [deps.ownOrigin]),
-  ]);
+  const clientOrigins = new Set(deps.clientOrigins);
 
-  // The editor's socket for this request, or the refusal already answered (null).
+  // The editor this request reaches, or the refusal already answered (null).
   const target = (
     message: IncomingMessage,
     refuseWith: (status: number, error: string) => void,
-  ): { launchId: string; socket: string } | null => {
+  ): (Route & { launchId: string }) | null => {
     const userId = deps.resolveUser(headersOf(message));
     if (userId === null) {
       refuseWith(401, 'Not signed in');
       return null;
     }
     const launchId = launchIdOf(message.url);
-    const socket = launchId === null ? null : deps.route(launchId, userId);
-    if (launchId === null || socket === null) {
+    const found = launchId === null ? null : deps.route(launchId, userId);
+    const host = message.headers.host?.toLowerCase();
+    if (launchId === null || found === null || host !== hostOf(found.origin)) {
       refuseWith(404, 'Not found');
       return null;
     }
-    return { launchId, socket };
+    return { ...found, launchId };
   };
 
   const server = createServer((incoming, response) => {
@@ -226,15 +279,15 @@ export const createEditorProxy = (deps: ProxyDeps): Server => {
 
   server.on('upgrade', (incoming: IncomingMessage, client: Duplex, head: Buffer) => {
     client.on('error', () => undefined);
-    const origin = incoming.headers.origin?.toLowerCase();
-    if (origin !== undefined && !upgradeOrigins.has(origin)) {
-      refuseUpgrade(client, 403, 'This origin may not open the editor');
-      return;
-    }
     const found = target(incoming, (status, error) => {
       refuseUpgrade(client, status, error);
     });
     if (found === null) return;
+    const origin = incoming.headers.origin?.toLowerCase();
+    if (origin !== undefined && origin !== found.origin && !clientOrigins.has(origin)) {
+      refuseUpgrade(client, 403, 'This origin may not open the editor');
+      return;
+    }
     const done = deps.windowOpened(found.launchId, () => client.destroy());
     if (done === null) {
       refuseUpgrade(client, 503, 'The editor is not ready, or has too many windows open');
@@ -258,8 +311,10 @@ export const createEditorProxy = (deps: ProxyDeps): Server => {
       );
       upstream.write(`${incoming.method} ${incoming.url} HTTP/1.1\r\n${lines.join('')}\r\n`);
       if (head.length > 0) upstream.write(head);
-      upstream.pipe(client);
-      client.pipe(upstream);
+      relayAnswerHead(upstream, client, () => {
+        upstream.pipe(client);
+        client.pipe(upstream);
+      });
     });
   });
 
@@ -278,17 +333,14 @@ export interface EditorProxy {
 export const startEditorProxy = async (
   port = Number(Bun.env['EDITOR_PORT'] ?? 3300),
 ): Promise<EditorProxy> => {
-  const ownOrigin = editorOrigin();
-  if (ownOrigin === null) {
-    console.warn('EDITOR_PUBLIC_ORIGIN is not set: the hub will open no editor');
-  }
+  const base = readEditorBase();
+  if (typeof base === 'string') console.warn(base);
   const registry = editors();
   const server = createEditorProxy({
     resolveUser: hubResolveUser,
     route: registry.route,
     windowOpened: registry.windowOpened,
     clientOrigins: readAllowedOrigins(),
-    ownOrigin,
   });
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);

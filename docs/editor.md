@@ -8,10 +8,10 @@ behind its hub bar (`server/modules/worktrees/ownerChanges.ts`), or the Editor t
 
 The Editor is VS Code in the browser (openvscode-server) on one of a project's worktrees, run
 inside that project's sandbox. The hub starts it on demand, serves it through a proxy of its own
-on an origin of its own, and stops it once no browser window has had it open for a while. The tab's
-design (the frame, the worktree picker, the hub bar, Commit and the close prompt) is in
-`docs/design/ui-standards.md`, "## Editor", and `docs/mockups/project-page.html` (`#editor`);
-what the client does is under "The tab" below. Placement and every flag below were proven by the
+on an origin of that worktree's own, and stops it once no browser window has had it open for a
+while. The tab's design (the frame, the worktree picker, the hub bar, Commit and the close prompt)
+is in `docs/design/ui-standards.md`, "## Editor", and `docs/mockups/project-page.html`
+(`#editor`); what the client does is under "The tab" below. Placement and every flag below were proven by the
 spike in `.claude/spikes/editor-seam-findings.md`; decided: `git log --grep=editor`.
 
 ## Where it runs
@@ -62,8 +62,9 @@ The owner's VS Code settings belong to the user, not the project: one row per us
 (`settings.ts`).
 
 **Where VS Code keeps them.** openvscode-server's workbench keeps its User settings in the
-browser's own storage for the editor's origin, never on the server. What the server reads is its
-machine settings, `<user-data-dir>/Machine/settings.json`, which the workbench shows as the
+browser's own storage for the editor's origin, never on the server. Each worktree's editor has an
+origin of its own (below), so those stay in that browser for that worktree. What the server reads
+is its machine settings, `<user-data-dir>/Machine/settings.json`, which the workbench shows as the
 Settings editor's **Remote** tab and applies over the User tab. So that file is where the hub's
 settings live:
 
@@ -72,7 +73,8 @@ settings live:
   Chat panel, its title-bar button and Copilot's status item) with the user's row over them.
 - **The colour theme picker** writes to the Remote settings when they hold the theme, which they
   always do, so a theme picked in the editor is saved. A setting changed on the Settings editor's
-  User tab stays in that browser and is not saved; change it on the Remote tab.
+  User tab stays in that browser, for that worktree only, and is not saved; change it on the Remote
+  tab.
 - **Read back** every 60 seconds while the editor runs, and once more after its process ends and
   before its scratch is removed, on every stop (by the owner, idle, a worktree's removal, the hub's
   shutdown, or the server exiting on its own). A failed read-back is logged and stops nothing.
@@ -110,15 +112,32 @@ would make the hub terminate and re-open every websocket (measured by the spike)
 **An origin of its own, never the hub's.** The editor serves the project's files as they are: an
 `.html` file in the worktree comes back as `text/html` with its scripts, and web extensions run on
 the page's origin. On the hub's origin any project file or extension would run as the hub's page and
-call the hub's API as the owner. The browser loads the editor from `EDITOR_PUBLIC_ORIGIN`, in a
-frame only the hub client's pages may hold (below).
+call the hub's API as the owner.
 
-Before anything reaches an editor, every request and upgrade passes, in order:
+**An origin per worktree.** On one origin shared by every editor, a project's page or extension
+could read and write another project's editor's browser storage (VS Code's User settings and
+workbench state) and script its pages. So each worktree's editor has a host name of its own:
+`w<worktreeId>.` in front of the host of `EDITOR_PUBLIC_ORIGIN`, with the same scheme and port. With
+the default base, worktree 42's editor is at `http://w42.editor.localhost:3300/<launchId>/`. The
+name belongs to the worktree, not the launch: relaunching a worktree's editor lands on the origin it
+had, so what VS Code keeps in that browser for it is still there, and two worktrees are always two
+origins. Browsers resolve every name under `localhost` to loopback by themselves, with no DNS and no
+hosts entry, so an owner who reaches the hub through an SSH tunnel needs only port 3300 forwarded:
+every worktree's name arrives on it and the browser puts the name in the Host header. A base whose
+host cannot take a label in front (an IP address) is refused: no editor opens, and the open's error
+says what to set.
 
-1. for an upgrade that sends an Origin: it is the editor's own origin or one of the hub client's
-   (`WS_ALLOWED_ORIGINS`), else 403. No Origin is no browser, as on the hub's own websocket;
-2. `resolveUser` (`transport/hooks/auth.ts`), the same call every hub route makes; none is 401;
-3. the launch id names a ready editor of that user, else 404;
+The browser loads the editor in a frame only the hub client's pages may hold (below). Before
+anything reaches an editor, every request and upgrade passes, in order:
+
+1. `resolveUser` (`transport/hooks/auth.ts`), the same call every hub route makes; none is 401;
+2. the launch id names a ready editor of that user, and the Host header, lowercased with its port,
+   is exactly that editor's own host, else 404 with nothing said about either. A launch id asked
+   for on another worktree's host, on the base's bare host, under any other name, or with no Host
+   reaches nothing;
+3. for an upgrade that sends an Origin: it is that editor's own origin or one of the hub client's
+   (`WS_ALLOWED_ORIGINS`), else 403; another worktree's editor is a foreign page. No Origin is no
+   browser, as on the hub's own websocket;
 4. the Cookie and Authorization headers are dropped, so nothing of the hub's sign-in reaches the
    project's code;
 5. the connection to the editor's socket is pinned (`socket.ts`).
@@ -131,8 +150,12 @@ and connects to `/proc/self/fd/<handle>`, on every connection. A check of the pa
 connect to the path is no fix, since the file can be swapped between the two.
 
 Every response gets `Content-Security-Policy: frame-ancestors` naming the hub client's origins and
-`'self'` (the workbench frames its own web extension host page, and every ancestor in the chain
-must be allowed), beside the editor's own policy, on every response rather than only HTML, since an SVG or XML file is a document too. `Set-Cookie` from the editor is dropped.
+`'self'`, the worktree's own editor origin (the workbench frames its own web extension host page,
+and every ancestor in the chain must be allowed), beside the editor's own policy, on every response
+rather than only HTML, since an SVG or XML file is a document too. Every `Set-Cookie` from the
+editor is dropped, on responses and on the answer to a websocket upgrade alike: nothing in the
+editor needs a cookie, and every worktree's host sits under the same base, where a cookie set with a
+`Domain` would reach the other worktrees' editors, which the browser counts as the same site.
 
 Each proxied websocket is one window of the editor, and an editor takes at most 16 at once (503
 past that). The hub's rate limiter does not apply to this listener, so the workbench's burst of
@@ -264,15 +287,15 @@ on GitHub, or a live worktree. The section then opens it.
 
 ## Configuration
 
-| variable               | default                                               | what                                                                 |
-| ---------------------- | ----------------------------------------------------- | -------------------------------------------------------------------- |
-| `EDITOR_PUBLIC_ORIGIN` | compose: `http://localhost:${EDITOR_HOST_PORT:-3300}` | the proxy's origin as the browser reaches it; unset, no editor opens |
-| `EDITOR_PORT`          | 3300                                                  | the proxy's port inside the container                                |
-| `EDITOR_HOST_PORT`     | 3300                                                  | the published loopback port (compose), for side-by-side stacks       |
-| `EDITOR_IDLE_MINUTES`  | 30                                                    | minutes with no window before an editor stops                        |
-| `EDITOR_DATA_ROOT`     | `/editor-data` (the `editor_data` volume)             | per-project extensions                                               |
-| `EDITOR_SCRATCH_ROOT`  | `<tmpdir>/hub-editors`                                | per-launch scratch (HOME, /tmp, socket, user-data), swept at start   |
-| `OPENVSCODE_ROOT`      | `/opt/openvscode-server`                              | the server's install                                                 |
+| variable               | default                                                      | what                                                                                                                                                                                    |
+| ---------------------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `EDITOR_PUBLIC_ORIGIN` | compose: `http://editor.localhost:${EDITOR_HOST_PORT:-3300}` | the base of every editor's origin, the proxy as the browser reaches it; each worktree's editor is `w<id>.` in front of its host; must be a host name, not an IP; unset, no editor opens |
+| `EDITOR_PORT`          | 3300                                                         | the proxy's port inside the container                                                                                                                                                   |
+| `EDITOR_HOST_PORT`     | 3300                                                         | the published loopback port (compose), for side-by-side stacks                                                                                                                          |
+| `EDITOR_IDLE_MINUTES`  | 30                                                           | minutes with no window before an editor stops                                                                                                                                           |
+| `EDITOR_DATA_ROOT`     | `/editor-data` (the `editor_data` volume)                    | per-project extensions                                                                                                                                                                  |
+| `EDITOR_SCRATCH_ROOT`  | `<tmpdir>/hub-editors`                                       | per-launch scratch (HOME, /tmp, socket, user-data), swept at start                                                                                                                      |
+| `OPENVSCODE_ROOT`      | `/opt/openvscode-server`                                     | the server's install                                                                                                                                                                    |
 
 ## The image
 

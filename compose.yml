@@ -99,9 +99,11 @@ services:
       # its reconcile pings the daemon before it marks any instance failed (how long:
       # RECONCILE_RETRY_MS in server/modules/services/reconcile.ts, PING_TIMEOUT_MS in daemon.ts)
       HUB_SERVICE_IDLE_MINUTES: '${HUB_SERVICE_IDLE_MINUTES:-}'
-      # the editor proxy's origin as the browser reaches it (server/modules/editor/editors.ts), the
-      # published port above; unset, the hub opens no editor
-      EDITOR_PUBLIC_ORIGIN: '${EDITOR_PUBLIC_ORIGIN:-http://localhost:${EDITOR_HOST_PORT:-3300}}'
+      # the base of every editor's origin as the browser reaches the proxy, on the published port
+      # above (server/modules/editor/editors.ts): worktree 42's editor is at
+      # http://w42.editor.localhost:3300. Browsers resolve every name under localhost to loopback
+      # themselves. It must be a host name, not an IP address; unset, the hub opens no editor
+      EDITOR_PUBLIC_ORIGIN: '${EDITOR_PUBLIC_ORIGIN:-http://editor.localhost:${EDITOR_HOST_PORT:-3300}}'
       # minutes an editor with no window open runs before the hub stops it; unset means 30
       EDITOR_IDLE_MINUTES: '${EDITOR_IDLE_MINUTES:-}'
     # What bubblewrap needs to confine each agent process to its project

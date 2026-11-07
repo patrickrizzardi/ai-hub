@@ -44,8 +44,14 @@ import { editorScratchRoot, projectEditorData } from './paths';
  * no editor opens on a worktree a removal holds, so a removal never deletes a folder under a running
  * editor.
  *
- * The launch id is 128 random bits in hex: the editor's base path, the one thing the proxy routes
- * by. It is never logged or shown except inside the url handed to the owner.
+ * Each worktree's editor has an origin of its own, the same at every launch of that worktree
+ * (worktreeOrigin): `w<worktreeId>.` before the host of EDITOR_PUBLIC_ORIGIN. Two worktrees' editors
+ * are two origins, so the browser keeps their storage apart and neither page can script the other;
+ * a relaunch of one worktree lands on the origin it had, so its browser-kept VS Code state is still
+ * there. The launch id is 128 random bits in hex: the editor's base path, the unguessable part of
+ * its url. The proxy routes a request only when both agree: the launch id in the path names a ready
+ * editor whose origin's host is the request's Host. The launch id is never logged or shown except
+ * inside the url handed to the owner.
  */
 
 export const DEFAULT_IDLE_MINUTES = 30;
@@ -67,8 +73,9 @@ export interface EditorsOptions {
   idleMinutes: () => number;
   // the worktree's place, or an EditorError saying why there is none
   place: (userId: number, projectId: number, worktreeId: number) => Promise<Place>;
-  // the editor proxy's origin as a browser reaches it, or null when none is configured
-  origin: () => string | null;
+  // the origin of this worktree's editor as a browser reaches it; throws an EditorError when the hub
+  // has no usable EDITOR_PUBLIC_ORIGIN
+  origin: (worktreeId: number) => string;
   publish: (userId: number, view: EditorView) => void;
 }
 
@@ -77,14 +84,21 @@ export interface Editors {
   open: (userId: number, projectId: number, body: unknown) => Promise<EditorView>;
   statusOf: (userId: number, projectId: number, worktreeId: number) => EditorView;
   stop: (userId: number, projectId: number, worktreeId: number) => Promise<EditorView>;
-  // for the proxy: the socket of the ready editor this launch id names, when it is the user's
-  route: (launchId: string, userId: number) => string | null;
+  // for the proxy: the socket and origin of the ready editor this launch id names, when it is the
+  // user's
+  route: (launchId: string, userId: number) => Route | null;
   // for the proxy: a window opened on the launch; `close` ends it when the editor stops. Null when
   // the editor is not ready or already has MAX_WINDOWS; else the window's end, called once
   windowOpened: (launchId: string, close: () => void) => (() => void) | null;
   // the hub's own stops (a worktree's removal, shutdown); each settles once the process is gone
   stopWorktreeEditor: (worktreeId: number, reason: string) => Promise<void>;
   stopAll: (reason: string) => Promise<void>;
+}
+
+export interface Route {
+  socket: string;
+  // the editor's own origin (worktreeOrigin), lowercased: the only host it is served on
+  origin: string;
 }
 
 interface Editor {
@@ -95,6 +109,7 @@ interface Editor {
   worktreeId: number;
   state: EditorState;
   reason: string | null;
+  origin: string;
   url: string;
   abort: AbortController;
   // the background start, settled once its launch has given everything back or is running
@@ -265,13 +280,7 @@ export const createEditors = (options: EditorsOptions): Editors => {
       ) {
         return view(current);
       }
-      const origin = options.origin();
-      if (origin === null) {
-        throw new EditorError(
-          "The hub has no editor address configured (EDITOR_PUBLIC_ORIGIN), so it can't open an editor",
-          'conflict',
-        );
-      }
+      const origin = options.origin(worktreeId);
       const place = await options.place(userId, projectId, worktreeId);
       // a failed one of this worktree: nothing of it runs
       if (current !== undefined) forget(current);
@@ -285,6 +294,7 @@ export const createEditors = (options: EditorsOptions): Editors => {
         worktreeId,
         state: 'starting',
         reason: null,
+        origin,
         url: `${origin}/${launchId}/`,
         abort: new AbortController(),
         starting: Promise.resolve(),
@@ -315,8 +325,10 @@ export const createEditors = (options: EditorsOptions): Editors => {
     },
     route: (launchId, userId) => {
       const editor = byLaunch.get(launchId);
-      if (editor?.state !== 'ready' || editor.userId !== userId) return null;
-      return editor.running?.socket ?? null;
+      if (editor?.state !== 'ready' || editor.userId !== userId || editor.running === null) {
+        return null;
+      }
+      return { socket: editor.running.socket, origin: editor.origin };
     },
     windowOpened: (launchId, close) => {
       const editor = byLaunch.get(launchId);
@@ -383,16 +395,44 @@ const readIdleMinutes = (): number => {
   return Number.isSafeInteger(minutes) && minutes > 0 ? minutes : DEFAULT_IDLE_MINUTES;
 };
 
+const SET_IT =
+  'set it to a host name the browser resolves to the proxy, such as http://editor.localhost:3300';
+
 /*
- * EDITOR_PUBLIC_ORIGIN: the editor proxy's origin as the owner's browser reaches it (compose.yml
- * publishes the proxy's port on loopback and sets it), its scheme, host and port. Unset or not an
- * http(s) origin, the hub opens no editor.
+ * EDITOR_PUBLIC_ORIGIN: the base every editor's origin is made from (worktreeOrigin), the editor
+ * proxy's scheme, host and port as the owner's browser reaches it (compose.yml publishes the
+ * proxy's port on loopback and sets it). Browsers resolve every name under `localhost` to loopback
+ * by themselves, so the default base needs no DNS and no hosts entry, and a tunnel of the proxy's
+ * one port carries every worktree's origin. The base's host has to take a label in front, so an IP
+ * address is refused rather than guessed at: the answer is the base's URL, or why it cannot be
+ * used, in words for the owner.
  */
-export const editorOrigin = (): string | null => {
-  const given = Bun.env['EDITOR_PUBLIC_ORIGIN'] ?? '';
-  if (!URL.canParse(given)) return null;
-  const url = new URL(given);
-  return url.protocol === 'http:' || url.protocol === 'https:' ? url.origin.toLowerCase() : null;
+export const readEditorBase = (): URL | string => {
+  const given = (Bun.env['EDITOR_PUBLIC_ORIGIN'] ?? '').trim();
+  if (given === '') {
+    return `The hub has no editor address configured (EDITOR_PUBLIC_ORIGIN), so it can't open an editor; ${SET_IT}`;
+  }
+  const url = URL.canParse(given) ? new URL(given) : null;
+  if (url === null || (url.protocol !== 'http:' && url.protocol !== 'https:')) {
+    return `EDITOR_PUBLIC_ORIGIN is not an http or https address, so the hub can't open an editor; ${SET_IT}`;
+  }
+  // the URL parser writes every IPv4 address as four decimal numbers and every IPv6 one in brackets
+  if (url.hostname.startsWith('[') || /^[0-9.]+$/.test(url.hostname)) {
+    return `EDITOR_PUBLIC_ORIGIN names an IP address, which can't give each worktree's editor a host name of its own, so the hub can't open an editor; ${SET_IT}`;
+  }
+  return url;
+};
+
+// The origin of worktree `worktreeId`'s editor: the base's scheme, `w<worktreeId>.` and the base's
+// host and port (none when it is the scheme's default, as a browser's Host header leaves it).
+// Lowercase, as the URL parser leaves a host.
+const worktreeOrigin = (base: URL, worktreeId: number): string =>
+  `${base.protocol}//w${worktreeId}.${base.host}`;
+
+const originOfWorktree = (worktreeId: number): string => {
+  const base = readEditorBase();
+  if (typeof base === 'string') throw new EditorError(base, 'conflict');
+  return worktreeOrigin(base, worktreeId);
 };
 
 let instance: Editors | null = null;
@@ -404,7 +444,7 @@ export const editors = (): Editors => {
     clock: realClock,
     idleMinutes: readIdleMinutes,
     place: placeOfWorktree,
-    origin: editorOrigin,
+    origin: originOfWorktree,
     publish: (userId, row) => {
       publishRowUpdated(userId, { type: 'rowUpdated', kind: 'editor', row });
     },
