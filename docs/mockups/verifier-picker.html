@@ -1,0 +1,1625 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Verifier picker</title>
+    <meta
+      name="description"
+      content="Verifiers: the org's allowed list on the Org page, a plan's own list on the Plan tab, and the lens on the agent editor's Board tab."
+    />
+    <meta name="color-scheme" content="dark" />
+    <style>
+      :root {
+        --page: #070809;
+        --bg: #0a0b0d;
+        --rail: #0e1013;
+        --surface: #111316;
+        --surface2: #171a1e;
+        --surface3: #1d2126;
+        --hover: #1c2025;
+        --border: rgba(255, 255, 255, 0.07);
+        --border2: rgba(255, 255, 255, 0.12);
+        --border-solid: #1f2328;
+        --line: rgba(255, 255, 255, 0.1);
+        --text: #eceef0;
+        --prose: #c4c9cf;
+        --dim: #8b9199;
+        --faint: #5d636b;
+        --acc: #4fd1ff;
+        --acc2: #9fe6ff;
+        --acc-soft: rgba(79, 209, 255, 0.12);
+        --on-acc: #04131a;
+        --ok: #3ecf8e;
+        --ok-soft: rgba(62, 207, 142, 0.12);
+        --warn: #f5a524;
+        --warn-soft: rgba(245, 165, 36, 0.13);
+        --crit: #f2555a;
+        --crit-soft: rgba(242, 85, 90, 0.12);
+        --st-needs: #a77cf0;
+        --st-progress: #4fd1ff;
+        --r: 3px;
+        --r-chip: 2px;
+        --f-body: 'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif;
+        --f-mono: 'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+      }
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+      }
+      body {
+        background: var(--page);
+        color: var(--text);
+        font: 400 14px/1.5 var(--f-body);
+        -webkit-font-smoothing: antialiased;
+        overflow-x: hidden;
+      }
+      button,
+      input {
+        font: inherit;
+        color: inherit;
+      }
+      button {
+        background: none;
+        border: 0;
+        padding: 0;
+        cursor: pointer;
+        text-align: left;
+      }
+      h1,
+      h2,
+      h3,
+      h4,
+      p {
+        margin: 0;
+      }
+      ul {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      :focus-visible {
+        outline: 2px solid var(--acc);
+        outline-offset: 2px;
+      }
+      .mono {
+        font-family: var(--f-mono);
+      }
+      .i {
+        width: 13px;
+        height: 13px;
+        flex: none;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.8;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      [hidden] {
+        display: none !important;
+      }
+
+      /* the mockup's own state switch: not part of the app */
+      .states {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px 8px;
+        padding: 10px 16px;
+        background: #1a1406;
+        border-bottom: 1px solid color-mix(in srgb, var(--warn) 30%, transparent);
+        font-size: 12px;
+      }
+      .states b {
+        color: var(--warn);
+        font: 600 10.5px/1 var(--f-mono);
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        margin-right: 4px;
+      }
+      .states .grp {
+        color: var(--faint);
+        font: 500 11px/1 var(--f-mono);
+        margin-left: 6px;
+      }
+      .states button {
+        padding: 5px 9px;
+        border-radius: var(--r);
+        color: var(--dim);
+        box-shadow: inset 0 0 0 1px var(--border2);
+        white-space: nowrap;
+      }
+      .states button[aria-pressed='true'] {
+        color: var(--on-acc);
+        background: var(--warn);
+        box-shadow: none;
+      }
+      .where {
+        padding: 10px 16px;
+        font-size: 12.5px;
+        line-height: 1.5;
+        color: var(--dim);
+        background: #120f07;
+        border-bottom: 1px solid var(--border-solid);
+      }
+      .where b {
+        color: var(--text);
+        font-weight: 500;
+      }
+
+      /* top bar: the app's own */
+      .topbar {
+        display: flex;
+        align-items: stretch;
+        gap: 18px;
+        height: 48px;
+        padding: 0 12px 0 16px;
+        background: var(--surface);
+        border-bottom: 1px solid var(--border-solid);
+      }
+      .logo {
+        align-self: center;
+        display: flex;
+      }
+      .logo i {
+        width: 18px;
+        height: 18px;
+        border: 2px solid var(--acc);
+        border-radius: 50%;
+        display: inline-grid;
+        place-items: center;
+      }
+      .logo i::after {
+        content: '';
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--acc);
+      }
+      .nav {
+        display: flex;
+        gap: 2px;
+        margin-right: auto;
+        min-width: 0;
+      }
+      .nav a {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        padding: 0 14px;
+        font: 500 13px/1 var(--f-body);
+        color: var(--dim);
+        white-space: nowrap;
+      }
+      .nav a .i {
+        width: 15px;
+        height: 15px;
+      }
+      .nav a.on {
+        background: var(--hover);
+        color: var(--text);
+        box-shadow: inset 0 -2px 0 var(--acc);
+      }
+      .nav a.on .i {
+        color: var(--acc);
+      }
+      .av {
+        width: 20px;
+        height: 20px;
+        border-radius: 50%;
+        display: inline-grid;
+        place-items: center;
+        flex: none;
+        font: 600 8.5px/1 var(--f-mono);
+        background: var(--surface3);
+        color: var(--dim);
+        box-shadow: inset 0 0 0 1px var(--border2);
+      }
+      .av.pat {
+        background: var(--warn-soft);
+        color: var(--warn);
+        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 40%, transparent);
+      }
+      .me {
+        align-self: center;
+      }
+
+      /* atoms: chips, tags, buttons, segmented control */
+      .chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        font: 500 11px/1 var(--f-body);
+        padding: 4px 7px;
+        border-radius: var(--r-chip);
+        background: var(--surface2);
+        color: var(--dim);
+        white-space: nowrap;
+        flex: none;
+      }
+      .chip b {
+        font: 600 11px/1 var(--f-mono);
+        color: var(--text);
+      }
+      .tag {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        font: 500 10.5px/1 var(--f-mono);
+        padding: 3px 5px;
+        border-radius: var(--r-chip);
+        background: var(--surface2);
+        color: var(--acc2);
+        white-space: nowrap;
+        flex: none;
+      }
+      .tag.none {
+        color: var(--faint);
+        font-family: var(--f-body);
+      }
+      .st {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font: 500 11px/1 var(--f-body);
+        padding: 4px 7px 4px 6px;
+        border-radius: var(--r-chip);
+        color: var(--c);
+        background: color-mix(in srgb, var(--c) 13%, transparent);
+        white-space: nowrap;
+        flex: none;
+      }
+      .st::before {
+        content: '';
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--c);
+      }
+      .st.live {
+        --c: var(--ok);
+      }
+      .st.nolens {
+        --c: var(--warn);
+      }
+      .st.gone {
+        --c: var(--crit);
+      }
+      .st.out {
+        --c: var(--faint);
+      }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        font: 500 13px/1 var(--f-body);
+        padding: 9px 14px;
+        color: var(--on-acc);
+        background: var(--acc);
+        border-radius: var(--r);
+        white-space: nowrap;
+      }
+      .btn.ghost {
+        background: var(--surface2);
+        color: var(--text);
+        box-shadow: inset 0 0 0 1px var(--border);
+      }
+      .btn.sm {
+        padding: 7px 10px;
+        font-size: 12.5px;
+      }
+      .btn .i {
+        width: 14px;
+        height: 14px;
+      }
+      .link {
+        color: var(--acc);
+        font-size: 12.5px;
+        white-space: nowrap;
+      }
+      .iconbtn {
+        display: inline-grid;
+        place-items: center;
+        width: 28px;
+        height: 28px;
+        border-radius: var(--r);
+        color: var(--faint);
+      }
+      .iconbtn:hover {
+        background: var(--surface3);
+        color: var(--crit);
+      }
+      .seg {
+        display: inline-flex;
+        background: var(--surface);
+        border-radius: var(--r);
+        padding: 2px;
+        box-shadow: inset 0 0 0 1px var(--border);
+        max-width: 100%;
+        overflow-x: auto;
+        scrollbar-width: none;
+      }
+      .seg button {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 7px 11px;
+        border-radius: 2px;
+        color: var(--dim);
+        font: 500 12.5px/1 var(--f-body);
+        white-space: nowrap;
+      }
+      .seg button[aria-pressed='true'] {
+        background: var(--surface3);
+        color: var(--text);
+      }
+      .seg em {
+        font: normal 500 11px/1 var(--f-mono);
+        color: var(--faint);
+      }
+      .seg button[aria-pressed='true'] em {
+        color: var(--acc);
+      }
+      .box {
+        width: 14px;
+        height: 14px;
+        border-radius: 3px;
+        box-shadow: inset 0 0 0 1.5px var(--faint);
+        display: inline-grid;
+        place-items: center;
+        flex: none;
+        color: var(--on-acc);
+      }
+      .box .i {
+        width: 10px;
+        height: 10px;
+        stroke-width: 2.6;
+        visibility: hidden;
+      }
+      .box.on {
+        background: var(--acc);
+        box-shadow: none;
+      }
+      .box.on .i {
+        visibility: visible;
+      }
+
+      /* notices: the rule, a warning, an empty state */
+      .rule {
+        display: flex;
+        gap: 10px;
+        align-items: flex-start;
+        padding: 10px 12px;
+        border-radius: var(--r);
+        background: color-mix(in srgb, var(--st-needs) 9%, transparent);
+        box-shadow: inset 2px 0 0 var(--st-needs);
+        font-size: 13px;
+        line-height: 1.5;
+        color: var(--prose);
+      }
+      .rule .i {
+        color: var(--st-needs);
+        width: 15px;
+        height: 15px;
+        margin-top: 2px;
+      }
+      .rule b {
+        color: var(--text);
+        font-weight: 500;
+      }
+      .warnbox {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px 10px;
+        padding: 9px 11px;
+        border-radius: var(--r);
+        background: var(--warn-soft);
+        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 30%, transparent);
+        font-size: 12.5px;
+        line-height: 1.5;
+        color: var(--prose);
+      }
+      .warnbox::before {
+        content: '';
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--warn);
+        flex: none;
+      }
+      .warnbox span {
+        flex: 1;
+        min-width: 0;
+      }
+      .warnbox b {
+        color: var(--text);
+        font-weight: 500;
+      }
+      .empty {
+        display: grid;
+        justify-items: start;
+        gap: 10px;
+        padding: 26px 20px;
+        border-radius: var(--r);
+        background: var(--bg);
+        box-shadow: inset 0 0 0 1px var(--border);
+      }
+      .empty h3 {
+        font: 600 14px/1.3 var(--f-body);
+      }
+      .empty p {
+        max-width: 62ch;
+        font-size: 13px;
+        color: var(--dim);
+      }
+      .muted {
+        font-size: 12px;
+        color: var(--faint);
+        line-height: 1.5;
+      }
+      .explain {
+        max-width: 62ch;
+        font-size: 12.5px;
+        line-height: 1.55;
+        color: var(--prose);
+      }
+
+      /* org page */
+      .orghead {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px 12px;
+        padding: 9px 16px;
+        background: var(--rail);
+        border-bottom: 1px solid var(--border-solid);
+      }
+      .orghead h1 {
+        font: 600 18px/1.25 var(--f-body);
+        letter-spacing: -0.015em;
+      }
+      .orghead .note {
+        font-size: 12px;
+        color: var(--dim);
+      }
+      .sp {
+        flex: 1;
+      }
+      .vpage {
+        max-width: 940px;
+        padding: 18px 16px 64px;
+        display: grid;
+        gap: 16px;
+      }
+      .vintro h2 {
+        font: 600 15px/1.3 var(--f-body);
+        margin-bottom: 4px;
+      }
+      .vintro p {
+        font-size: 13px;
+        color: var(--dim);
+        max-width: 72ch;
+      }
+      .vlist {
+        border-radius: var(--r);
+        background: var(--surface);
+        box-shadow: inset 0 0 0 1px var(--border);
+        overflow: hidden;
+      }
+      .vrow {
+        display: grid;
+        grid-template-columns: minmax(0, 1.4fr) 150px minmax(0, 1.5fr) 32px;
+        align-items: center;
+        gap: 6px 14px;
+        padding: 9px 10px 9px 12px;
+        border-top: 1px solid var(--border);
+        font-size: 13px;
+      }
+      .vrow:first-child {
+        border-top: 0;
+      }
+      .vrow.head {
+        padding-top: 8px;
+        padding-bottom: 8px;
+        font: 500 11.5px/1.3 var(--f-body);
+        color: var(--faint);
+        background: var(--rail);
+      }
+      .who {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+      }
+      .who .n {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .who .n.gone {
+        color: var(--faint);
+        text-decoration: line-through;
+      }
+      .why {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px 10px;
+        min-width: 0;
+      }
+      .why small {
+        font-size: 12px;
+        color: var(--dim);
+      }
+      .vfoot {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px 14px;
+        padding: 10px 12px;
+        border-top: 1px solid var(--border);
+        background: var(--rail);
+      }
+      .vfoot .count {
+        font: 500 11.5px/1 var(--f-mono);
+        color: var(--faint);
+      }
+      .offer {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px 8px;
+        font-size: 12.5px;
+        color: var(--dim);
+      }
+
+      /* the add picker */
+      .picker {
+        border-radius: var(--r);
+        background: var(--surface2);
+        box-shadow:
+          inset 0 0 0 1px var(--border2),
+          0 12px 32px rgba(0, 0, 0, 0.45);
+        overflow: hidden;
+        max-width: 520px;
+      }
+      .picker .find {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 9px 12px;
+        border-bottom: 1px solid var(--border);
+        color: var(--faint);
+      }
+      .picker input {
+        flex: 1;
+        min-width: 0;
+        background: none;
+        border: 0;
+        outline: 0;
+        font-size: 13px;
+      }
+      .picker h4 {
+        padding: 9px 12px 4px;
+        font: 500 11px/1.3 var(--f-body);
+        color: var(--faint);
+      }
+      .prow {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        width: 100%;
+        padding: 8px 12px;
+        font-size: 13px;
+      }
+      .prow:hover {
+        background: var(--surface3);
+      }
+      .prow .n {
+        flex: 1;
+        min-width: 0;
+      }
+      .prow .soon {
+        font-size: 11.5px;
+        color: var(--warn);
+        white-space: nowrap;
+      }
+
+      /* project page and the plan's order */
+      .phead {
+        display: grid;
+        gap: 10px;
+        padding: 12px 16px 0;
+        background: var(--rail);
+        border-bottom: 1px solid var(--border-solid);
+      }
+      .phead .r1 {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px 12px;
+      }
+      .phead h1 {
+        font: 600 18px/1.25 var(--f-body);
+        letter-spacing: -0.015em;
+      }
+      .repo {
+        font: 12px/1.3 var(--f-mono);
+        color: var(--dim);
+      }
+      .ptabs {
+        display: flex;
+        gap: 2px;
+        margin: 0 -16px;
+        padding: 0 8px;
+        overflow-x: auto;
+        scrollbar-width: none;
+      }
+      .ptabs span {
+        padding: 12px 12px 11px;
+        font: 500 13px/1 var(--f-body);
+        color: var(--dim);
+        border-bottom: 2px solid transparent;
+        white-space: nowrap;
+        flex: none;
+      }
+      .ptabs span.on {
+        color: var(--text);
+        background: var(--hover);
+        border-color: var(--acc);
+      }
+      .pane {
+        max-width: 940px;
+        padding: 14px 16px 64px;
+        display: grid;
+        gap: 14px;
+      }
+      .crumb {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px 10px;
+        font-size: 12.5px;
+        color: var(--dim);
+      }
+      .lbl {
+        font: 500 10.5px/1 var(--f-mono);
+        color: var(--faint);
+      }
+      .crumb h2 {
+        font: 600 15px/1.3 var(--f-body);
+        color: var(--text);
+      }
+      .osec {
+        display: grid;
+        gap: 12px;
+        padding: 14px;
+        border-radius: var(--r);
+        background: var(--surface);
+        box-shadow: inset 0 0 0 1px var(--border);
+      }
+      .osec > header {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font: 500 10.5px/1.3 var(--f-mono);
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--dim);
+      }
+      .onum {
+        display: inline-grid;
+        place-items: center;
+        width: 18px;
+        height: 18px;
+        border-radius: var(--r-chip);
+        background: var(--surface3);
+        color: var(--acc);
+        font: 500 10.5px/1 var(--f-mono);
+        letter-spacing: 0;
+      }
+      .osub {
+        display: grid;
+        gap: 7px;
+      }
+      .osub h4 {
+        margin: 2px 0 0;
+        font: 500 11.5px/1.3 var(--f-body);
+        color: var(--faint);
+      }
+      .srcline {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px 12px;
+      }
+      .inh {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 5px;
+      }
+      .inh .tag b {
+        color: var(--text);
+        font-family: var(--f-body);
+        font-weight: 500;
+      }
+      .picks {
+        display: grid;
+        gap: 2px;
+      }
+      .pick {
+        display: grid;
+        grid-template-columns: 18px minmax(0, 1fr) auto;
+        align-items: center;
+        gap: 4px 10px;
+        padding: 8px 10px;
+        border-radius: var(--r);
+        background: var(--bg);
+        font-size: 13px;
+        cursor: pointer;
+      }
+      .pick:hover {
+        background: var(--surface2);
+      }
+      .pick .meta {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        gap: 6px;
+      }
+      .orows {
+        display: grid;
+        gap: 2px;
+      }
+      .orow {
+        display: grid;
+        grid-template-columns: 76px minmax(0, 1fr);
+        align-items: center;
+        gap: 4px 12px;
+        padding: 8px 10px;
+        border-radius: var(--r);
+        background: var(--bg);
+        font-size: 12.5px;
+      }
+      .orow .ct {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 5px 8px;
+        min-width: 0;
+      }
+      .orow .ct .t {
+        color: var(--dim);
+        margin-right: 4px;
+      }
+      .orow .lead {
+        font-size: 12px;
+        color: var(--faint);
+      }
+      .lens-ok b,
+      .lens-miss b {
+        font-family: var(--f-body);
+        font-weight: 500;
+      }
+      .lens-ok b {
+        color: var(--text);
+      }
+      .lens-miss {
+        color: var(--warn) !important;
+        background: var(--warn-soft) !important;
+      }
+
+      /* agent editor */
+      .shell {
+        display: grid;
+        grid-template-columns: 240px minmax(0, 1fr);
+        min-height: calc(100vh - 140px);
+      }
+      .alist {
+        background: var(--rail);
+        border-right: 1px solid var(--border-solid);
+        padding: 10px 8px;
+        display: grid;
+        align-content: start;
+        gap: 2px;
+      }
+      .alist h4 {
+        padding: 4px 8px 8px;
+        font: 500 11px/1.3 var(--f-body);
+        color: var(--faint);
+      }
+      .alist .a {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 7px 8px;
+        border-radius: var(--r);
+        font-size: 13px;
+        color: var(--dim);
+      }
+      .alist .a.on {
+        background: var(--hover);
+        color: var(--text);
+        box-shadow: inset 2px 0 0 var(--acc);
+      }
+      .alist .a .n {
+        flex: 1;
+        min-width: 0;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .editor {
+        min-width: 0;
+      }
+      .ehead {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px 12px;
+        padding: 14px 20px 10px;
+      }
+      .ehead h1 {
+        font: 600 18px/1.25 var(--f-body);
+      }
+      .ehead p {
+        font-size: 12.5px;
+        color: var(--dim);
+        flex-basis: 100%;
+      }
+      .etabs {
+        display: flex;
+        gap: 2px;
+        padding: 0 12px;
+        border-bottom: 1px solid var(--border-solid);
+        overflow-x: auto;
+        scrollbar-width: none;
+      }
+      .etabs span {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+        padding: 11px 10px 10px;
+        font: 500 13px/1 var(--f-body);
+        color: var(--dim);
+        border-bottom: 2px solid transparent;
+        white-space: nowrap;
+      }
+      .etabs span.on {
+        color: var(--text);
+        border-color: var(--acc);
+      }
+      .etabs .c {
+        font: 500 11px/1 var(--f-mono);
+        padding: 2px 6px;
+        background: var(--surface2);
+        border-radius: var(--r-chip);
+        color: var(--dim);
+      }
+      .ebody {
+        display: grid;
+        align-content: start;
+        gap: 26px;
+        padding: 20px;
+        max-width: 760px;
+      }
+      .field {
+        display: grid;
+        gap: 8px;
+      }
+      .field .lab {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 4px 10px;
+        font: 500 13px/1.3 var(--f-body);
+      }
+      .field .lab .aside {
+        font-size: 12px;
+        font-weight: 400;
+        color: var(--dim);
+      }
+      .field.ghosted {
+        opacity: 0.45;
+      }
+      .lensin {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+      }
+      .lensin input {
+        width: 280px;
+        max-width: 100%;
+        padding: 8px 10px;
+        font: 13px/1.2 var(--f-mono);
+        background: var(--bg);
+        border: 0;
+        border-radius: var(--r);
+        box-shadow: inset 0 0 0 1px var(--border2);
+        outline: 0;
+      }
+      .lensin input:focus {
+        box-shadow: inset 0 0 0 1px var(--acc);
+      }
+      .lensin input.bad {
+        box-shadow: inset 0 0 0 1px var(--crit);
+      }
+      .err {
+        font-size: 12.5px;
+        color: var(--crit);
+      }
+      .ticks {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 12px;
+        color: var(--dim);
+      }
+      .ticks b {
+        color: var(--prose);
+        font-weight: 500;
+      }
+      .onlists {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px 10px;
+        font-size: 12.5px;
+        color: var(--dim);
+      }
+      .savebar {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding-top: 4px;
+      }
+
+      @media (max-width: 720px) {
+        .nav a span {
+          display: none;
+        }
+        .nav a {
+          padding: 0 11px;
+        }
+        .nav {
+          gap: 0;
+        }
+        .topbar {
+          gap: 8px;
+        }
+        .orghead .note {
+          flex-basis: 100%;
+          order: 3;
+        }
+        .orghead .sp {
+          display: none;
+        }
+        .orghead .seg {
+          order: 4;
+        }
+        .vpage,
+        .pane {
+          padding: 14px 12px 48px;
+        }
+        .vrow {
+          grid-template-columns: auto minmax(0, 1fr) 40px;
+          grid-template-areas:
+            'who who rm'
+            'lens why rm';
+          padding: 11px 8px 11px 12px;
+          gap: 7px 10px;
+        }
+        .vrow.head {
+          display: none;
+        }
+        .vrow .who {
+          grid-area: who;
+        }
+        .vrow .lensc {
+          grid-area: lens;
+        }
+        .vrow .why {
+          grid-area: why;
+        }
+        .vrow .rm {
+          grid-area: rm;
+          align-self: start;
+        }
+        .vrow .iconbtn {
+          width: 40px;
+          height: 40px;
+        }
+        .picker {
+          max-width: none;
+        }
+        .prow {
+          min-height: 44px;
+        }
+        .pick {
+          grid-template-columns: 18px minmax(0, 1fr);
+          min-height: 44px;
+        }
+        .pick .meta {
+          grid-column: 2;
+          justify-content: flex-start;
+        }
+        .orow {
+          grid-template-columns: minmax(0, 1fr);
+          min-height: 44px;
+        }
+        .shell {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .alist {
+          display: none;
+        }
+        .ehead,
+        .ebody {
+          padding-left: 12px;
+          padding-right: 12px;
+        }
+        .lensin input {
+          width: 100%;
+        }
+        .btn.sm {
+          min-height: 40px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <symbol id="i-check" viewBox="0 0 16 16"><path d="M3.5 8.5 6.5 11.5 12.5 4.5" /></symbol>
+      <symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10" /></symbol>
+      <symbol id="i-x" viewBox="0 0 16 16"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" /></symbol>
+      <symbol id="i-up" viewBox="0 0 16 16">
+        <path d="M8 13.5V3" />
+        <path d="M4 7l4-4 4 4" />
+      </symbol>
+      <symbol id="i-find" viewBox="0 0 16 16">
+        <circle cx="7" cy="7" r="4.5" />
+        <path d="M10.5 10.5 14 14" />
+      </symbol>
+      <symbol id="i-hub" viewBox="0 0 16 16">
+        <rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1" />
+        <rect x="9" y="2.5" width="4.5" height="4.5" rx="1" />
+        <rect x="2.5" y="9" width="4.5" height="4.5" rx="1" />
+        <rect x="9" y="9" width="4.5" height="4.5" rx="1" />
+      </symbol>
+      <symbol id="i-inbox" viewBox="0 0 16 16">
+        <path d="M2.5 9.5h3l1 2h3l1-2h3" />
+        <path d="M4 3h8l1.5 6.5V13h-11V9.5Z" />
+      </symbol>
+      <symbol id="i-session" viewBox="0 0 16 16">
+        <rect x="2" y="3" width="12" height="10" rx="1.5" />
+        <path d="M5 7l2 1.5L5 10M8.5 10.5h2.5" />
+      </symbol>
+      <symbol id="i-lib" viewBox="0 0 16 16">
+        <path d="M3 2.5h3.5v11H3zM6.5 2.5H10v11H6.5zM10.5 3l2.6-.6 2 10.8-2.6.5z" />
+      </symbol>
+      <symbol id="i-org" viewBox="0 0 16 16">
+        <rect x="6" y="2" width="4" height="3" rx=".8" />
+        <rect x="2" y="11" width="4" height="3" rx=".8" />
+        <rect x="10" y="11" width="4" height="3" rx=".8" />
+        <path d="M8 5v3M4 11V8h8v3" />
+      </symbol>
+      <symbol id="i-proj" viewBox="0 0 16 16"><path d="M2 4.5V12.5h12V5.5H8L6.5 3.5H2Z" /></symbol>
+      <symbol id="i-usage" viewBox="0 0 16 16"><path d="M3 13V8M8 13V3M13 13V6" /></symbol>
+    </svg>
+
+    <div class="states" role="group" aria-label="Mockup states">
+      <b>State</b>
+      <span class="grp">Org page</span>
+      <button data-s="org">Org list</button>
+      <button data-s="org-add">Adding an agent</button>
+      <button data-s="org-empty">Org list empty</button>
+      <span class="grp">Plan tab</span>
+      <button data-s="plan-org">Plan uses the org's list</button>
+      <button data-s="plan-own">Plan's own list</button>
+      <button data-s="plan-none">No usable verifier</button>
+      <span class="grp">Agent editor</span>
+      <button data-s="lens">Setting a lens</button>
+      <button data-s="lens-bad">Lens refused</button>
+    </div>
+    <p class="where">
+      <b>Where it attaches.</b> The data lives in three places, so it shows in three: the org's
+      list is a fourth view, <b>Verifiers</b>, on the <b>Org</b> page (Design · Running · States),
+      because it is <span class="mono">GET/PUT /org/verifiers</span> and holds agents of the org; a
+      plan's own list sits in the existing <b>Verifiers</b> part of the plan's order on the
+      <b>Plan tab</b>, where the per-card lenses from planning already show; the lens is one field
+      on the agent editor's <b>Board tab</b>, beside default watch and read access, the other
+      owner-only fields it is stored with. No new top-level page.
+    </p>
+
+    <!-- ============ ORG PAGE: VERIFIERS VIEW ============ -->
+    <section data-screen="org">
+      <header class="topbar">
+        <div class="logo" title="Hub"><i></i></div>
+        <nav class="nav" aria-label="Hub">
+          <a><svg class="i" aria-hidden="true"><use href="#i-hub" /></svg><span>Hub</span></a
+          ><a><svg class="i" aria-hidden="true"><use href="#i-inbox" /></svg><span>Inbox</span></a
+          ><a><svg class="i" aria-hidden="true"><use href="#i-session" /></svg><span>Sessions</span></a
+          ><a><svg class="i" aria-hidden="true"><use href="#i-lib" /></svg><span>Library</span></a
+          ><a class="on" aria-current="page"
+            ><svg class="i" aria-hidden="true"><use href="#i-org" /></svg><span>Org</span></a
+          ><a><svg class="i" aria-hidden="true"><use href="#i-proj" /></svg><span>Projects</span></a
+          ><a><svg class="i" aria-hidden="true"><use href="#i-usage" /></svg><span>Usage</span></a>
+        </nav>
+        <span class="av pat me">PR</span>
+      </header>
+      <div class="orghead">
+        <h1>Org chart</h1>
+        <span class="chip" data-when="full"><b>5</b> allowed</span>
+        <span class="chip" data-when="full"><b>3</b> live</span>
+        <span class="chip" data-when="empty"><b>0</b> allowed</span>
+        <span class="note">Who may check a finished card before it reaches done</span>
+        <span class="sp"></span>
+        <div class="seg" role="group" aria-label="Org chart views">
+          <button aria-pressed="false">Design</button
+          ><button aria-pressed="false">Running</button
+          ><button aria-pressed="false">States</button
+          ><button aria-pressed="true">Verifiers</button>
+        </div>
+      </div>
+
+      <div class="vpage">
+        <div class="vintro">
+          <h2>Verifiers</h2>
+          <p>
+            When a card finishes, every agent here whose lens the card asks for checks the
+            worker's claims, one fresh session each. All pass: the card moves to done. Any fail:
+            it goes back to the worker's leader with the findings. Plans use this list unless they
+            set their own.
+          </p>
+        </div>
+
+        <p class="rule">
+          <svg class="i" aria-hidden="true"><use href="#i-up" /></svg>
+          <span
+            ><b>Three failed verifications and the card stops going back to its worker:</b> its
+            leader fixes it or escalates it, one lead at a time, until it lands in your Inbox.</span
+          >
+        </p>
+
+        <!-- the list -->
+        <div class="vlist" data-when="full">
+          <div class="vrow head">
+            <span>Agent</span><span>Lens</span><span>Status</span><span></span>
+          </div>
+          <div class="vrow">
+            <span class="who"><span class="av">CR</span><span class="n">Code reviewer</span></span>
+            <span class="lensc"><span class="tag">code</span></span>
+            <span class="why"><span class="st live">Live</span></span>
+            <span class="rm"
+              ><button class="iconbtn" title="Remove Code reviewer" aria-label="Remove Code reviewer">
+                <svg class="i" aria-hidden="true"><use href="#i-x" /></svg></button
+            ></span>
+          </div>
+          <div class="vrow">
+            <span class="who"><span class="av">MC</span><span class="n">Migration checker</span></span>
+            <span class="lensc"><span class="tag">migration</span></span>
+            <span class="why"><span class="st live">Live</span></span>
+            <span class="rm"
+              ><button class="iconbtn" title="Remove Migration checker" aria-label="Remove Migration checker">
+                <svg class="i" aria-hidden="true"><use href="#i-x" /></svg></button
+            ></span>
+          </div>
+          <div class="vrow">
+            <span class="who"><span class="av">SR</span><span class="n">Security reviewer</span></span>
+            <span class="lensc"><span class="tag">security</span></span>
+            <span class="why"><span class="st live">Live</span></span>
+            <span class="rm"
+              ><button class="iconbtn" title="Remove Security reviewer" aria-label="Remove Security reviewer">
+                <svg class="i" aria-hidden="true"><use href="#i-x" /></svg></button
+            ></span>
+          </div>
+          <div class="vrow">
+            <span class="who"><span class="av">DA</span><span class="n">Docs auditor</span></span>
+            <span class="lensc"><span class="tag none">no lens</span></span>
+            <span class="why"
+              ><span class="st nolens">Never runs</span><small>Allowed, but with no lens it is never launched.</small
+              ><button class="link" data-go="lens">Set a lens</button></span
+            >
+            <span class="rm"
+              ><button class="iconbtn" title="Remove Docs auditor" aria-label="Remove Docs auditor">
+                <svg class="i" aria-hidden="true"><use href="#i-x" /></svg></button
+            ></span>
+          </div>
+          <div class="vrow">
+            <span class="who"><span class="av">#57</span><span class="n gone">Agent #57</span></span>
+            <span class="lensc"><span class="tag none">—</span></span>
+            <span class="why"
+              ><span class="st gone">Deleted</span><small>Dropped from the list on the next change.</small></span
+            >
+            <span class="rm"
+              ><button class="iconbtn" title="Remove agent #57" aria-label="Remove agent #57">
+                <svg class="i" aria-hidden="true"><use href="#i-x" /></svg></button
+            ></span>
+          </div>
+          <div class="vfoot">
+            <button class="btn sm" data-go="org-add">
+              <svg class="i" aria-hidden="true"><use href="#i-plus" /></svg>Add agent
+            </button>
+            <span class="count">5 of 50</span>
+            <span class="sp"></span>
+            <span class="muted">Each change saves the whole list at once.</span>
+          </div>
+        </div>
+
+        <!-- the add picker, under the list while open -->
+        <div class="picker" data-when="add">
+          <div class="find">
+            <svg class="i" aria-hidden="true"><use href="#i-find" /></svg
+            ><input placeholder="Find an agent" aria-label="Find an agent" />
+            <button class="iconbtn" aria-label="Close" data-go="org">
+              <svg class="i" aria-hidden="true"><use href="#i-x" /></svg>
+            </button>
+          </div>
+          <h4>With a lens</h4>
+          <button class="prow">
+            <span class="av">PA</span><span class="n">Plan adherence</span
+            ><span class="tag">plan-adherence</span>
+          </button>
+          <button class="prow">
+            <span class="av">PF</span><span class="n">Perf checker</span><span class="tag">perf</span>
+          </button>
+          <button class="prow">
+            <span class="av">SR</span><span class="n">Second security pass</span
+            ><span class="tag">security</span>
+          </button>
+          <h4>No lens yet</h4>
+          <button class="prow">
+            <span class="av">LD</span><span class="n">Lead developer</span
+            ><span class="soon">Won't run until it has a lens</span>
+          </button>
+          <button class="prow">
+            <span class="av">CS</span><span class="n">Chief of staff</span
+            ><span class="soon">Won't run until it has a lens</span>
+          </button>
+          <p class="muted" style="padding: 8px 12px 11px">
+            Two agents with the same lens both check a card that asks for it.
+          </p>
+        </div>
+
+        <!-- empty -->
+        <div class="empty" data-when="empty">
+          <h3>No verifiers allowed</h3>
+          <p>
+            Planning offers no lenses, so every card finishes the way it always has: its leader
+            checks it alone. Add an agent that has a lens to have finished cards checked
+            independently.
+          </p>
+          <button class="btn sm" data-go="org-add">
+            <svg class="i" aria-hidden="true"><use href="#i-plus" /></svg>Add agent
+          </button>
+        </div>
+
+        <div class="offer" data-when="full">
+          <span>Lenses planning can pick from:</span>
+          <span class="tag">code</span><span class="tag">migration</span
+          ><span class="tag">security</span>
+        </div>
+        <p class="muted">
+          Cards keep the lenses they were planned with. Who checks them is read from the list when
+          each card finishes, so a change here applies to cards already on the board.
+        </p>
+      </div>
+    </section>
+
+    <!-- ============ PLAN TAB: THE PLAN'S VERIFIERS ============ -->
+    <section data-screen="plan">
+      <header class="topbar">
+        <div class="logo" title="Hub"><i></i></div>
+        <nav class="nav" aria-label="Hub">
+          <a><svg class="i" aria-hidden="true"><use href="#i-hub" /></svg><span>Hub</span></a
+          ><a><svg class="i" aria-hidden="true"><use href="#i-inbox" /></svg><span>Inbox</span></a
+          ><a><svg class="i" aria-hidden="true"><use href="#i-session" /></svg><span>Sessions</span></a
+          ><a><svg class="i" aria-hidden="true"><use href="#i-lib" /></svg><span>Library</span></a
+          ><a><svg class="i" aria-hidden="true"><use href="#i-org" /></svg><span>Org</span></a
+          ><a class="on" aria-current="page"
+            ><svg class="i" aria-hidden="true"><use href="#i-proj" /></svg><span>Projects</span></a
+          ><a><svg class="i" aria-hidden="true"><use href="#i-usage" /></svg><span>Usage</span></a>
+        </nav>
+        <span class="av pat me">PR</span>
+      </header>
+      <div class="phead">
+        <div class="r1">
+          <h1>ai-hub</h1>
+          <span class="repo">~/development/ai-hub · main</span>
+        </div>
+        <div class="ptabs">
+          <span>Overview</span><span>Board</span><span class="on">Plan</span><span>Sessions</span
+          ><span>Editor</span><span>Settings</span>
+        </div>
+      </div>
+
+      <div class="pane">
+        <div class="crumb">
+          <span class="lbl">P-21</span>
+          <h2>Export a project's board as CSV</h2>
+          <span class="chip"><b>4</b> cards</span>
+        </div>
+
+        <div class="osec">
+          <header><span class="onum">4</span>Verifiers</header>
+
+          <div class="osub">
+            <h4>Who may verify this plan's cards</h4>
+            <div class="srcline">
+              <div class="seg" role="group" aria-label="Verifier list">
+                <button data-go="plan-org" data-on="plan-org">Org's list</button
+                ><button data-go="plan-own" data-on="plan-own plan-none">
+                  This plan's own <em data-when="own">2</em><em data-when="none">0</em>
+                </button>
+              </div>
+              <button class="link" data-when="org-src">Edit the org's list</button>
+            </div>
+
+            <!-- inherit -->
+            <div data-when="org-src" class="osub">
+              <p class="explain">
+                Uses the org's list as it stands when each card finishes, so a change on the Org
+                page reaches this plan too.
+              </p>
+              <div class="inh">
+                <span class="tag"><b>Code reviewer</b> · code</span
+                ><span class="tag"><b>Migration checker</b> · migration</span
+                ><span class="tag"><b>Security reviewer</b> · security</span>
+              </div>
+            </div>
+
+            <!-- own list -->
+            <div data-when="own-src" class="osub">
+              <p class="explain">
+                Replaces the org's list for this plan's cards only. Org agents come first; any
+                agent with a lens can be ticked.
+              </p>
+              <div class="picks">
+                <label class="pick"
+                  ><span class="box" data-tick="own"><svg class="i"><use href="#i-check" /></svg></span
+                  ><span>Code reviewer</span
+                  ><span class="meta"><span class="tag">code</span><span class="chip">org</span></span></label
+                >
+                <label class="pick"
+                  ><span class="box"><svg class="i"><use href="#i-check" /></svg></span
+                  ><span>Migration checker</span
+                  ><span class="meta"><span class="tag">migration</span><span class="chip">org</span></span></label
+                >
+                <label class="pick"
+                  ><span class="box" data-tick="own"><svg class="i"><use href="#i-check" /></svg></span
+                  ><span>Security reviewer</span
+                  ><span class="meta"><span class="tag">security</span><span class="chip">org</span></span></label
+                >
+                <label class="pick"
+                  ><span class="box"><svg class="i"><use href="#i-check" /></svg></span
+                  ><span>Perf checker</span
+                  ><span class="meta"
+                    ><span class="tag">perf</span
+                    ><span class="st out">Not in ai-hub: it would fail to start</span></span
+                  ></label
+                >
+              </div>
+              <div class="srcline">
+                <button class="btn ghost sm" data-go="plan-org" data-when="own">Go back to the org's list</button>
+                <span class="muted">Ticking none allows no verifiers on this plan.</span>
+              </div>
+            </div>
+
+            <!-- the plain consequence when nothing usable is left -->
+            <div class="warnbox" data-when="none">
+              <span
+                ><b>No allowed agent carries security or code,</b> the lenses these cards were
+                planned with. When #412, #413 and #414 finish, nobody but their leader checks
+                them.</span
+              >
+              <button class="btn ghost sm" data-go="plan-org">Use the org's list</button>
+            </div>
+          </div>
+
+          <div class="osub">
+            <h4 data-when="org-src">Verifiers on each card, from the org's list</h4>
+            <h4 data-when="own-src">Verifiers on each card, from the plan's own list</h4>
+            <ul class="orows">
+              <li class="orow">
+                <span class="lbl">#412</span>
+                <span class="ct"
+                  ><span class="t">Export endpoint</span>
+                  <span class="tag lens-ok" data-when="usable"><b>Security reviewer</b> · security</span
+                  ><span class="tag lens-ok" data-when="usable"><b>Code reviewer</b> · code</span
+                  ><span class="tag lens-miss" data-when="none"><b>no allowed agent</b> · security</span
+                  ><span class="tag lens-miss" data-when="none"><b>no allowed agent</b> · code</span>
+                </span>
+              </li>
+              <li class="orow">
+                <span class="lbl">#413</span>
+                <span class="ct"
+                  ><span class="t">CSV formatter</span>
+                  <span class="tag lens-ok" data-when="usable"><b>Code reviewer</b> · code</span
+                  ><span class="tag lens-miss" data-when="none"><b>no allowed agent</b> · code</span>
+                </span>
+              </li>
+              <li class="orow">
+                <span class="lbl">#414</span>
+                <span class="ct"
+                  ><span class="t">Download button</span>
+                  <span class="tag lens-ok" data-when="usable"><b>Code reviewer</b> · code</span
+                  ><span class="tag lens-miss" data-when="none"><b>no allowed agent</b> · code</span>
+                </span>
+              </li>
+              <li class="orow">
+                <span class="lbl">#415</span>
+                <span class="ct"
+                  ><span class="t">Docs for the export</span>
+                  <span class="lead">No verifier lens: its leader verifies it</span></span
+                >
+              </li>
+            </ul>
+          </div>
+
+          <p class="rule">
+            <svg class="i" aria-hidden="true"><use href="#i-up" /></svg>
+            <span
+              ><b>Three failed verifications and the card stops going back to its worker:</b> its
+              leader fixes it or escalates it, one lead at a time, until it lands in your
+              Inbox.</span
+            >
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ AGENT EDITOR: BOARD TAB, VERIFIER LENS ============ -->
+    <section data-screen="lens">
+      <header class="topbar">
+        <div class="logo" title="Hub"><i></i></div>
+        <nav class="nav" aria-label="Hub">
+          <a><svg class="i" aria-hidden="true"><use href="#i-hub" /></svg><span>Hub</span></a
+          ><a><svg class="i" aria-hidden="true"><use href="#i-inbox" /></svg><span>Inbox</span></a
+          ><a><svg class="i" aria-hidden="true"><use href="#i-session" /></svg><span>Sessions</span></a
+          ><a class="on" aria-current="page"
+            ><svg class="i" aria-hidden="true"><use href="#i-lib" /></svg><span>Library</span></a
+          ><a><svg class="i" aria-hidden="true"><use href="#i-org" /></svg><span>Org</span></a
+          ><a><svg class="i" aria-hidden="true"><use href="#i-proj" /></svg><span>Projects</span></a
+          ><a><svg class="i" aria-hidden="true"><use href="#i-usage" /></svg><span>Usage</span></a>
+        </nav>
+        <span class="av pat me">PR</span>
+      </header>
+      <div class="shell">
+        <aside class="alist">
+          <h4>Agents</h4>
+          <span class="a"><span class="av">CS</span><span class="n">Chief of staff</span></span>
+          <span class="a"><span class="av">CR</span><span class="n">Code reviewer</span><span class="tag">code</span></span>
+          <span class="a on"><span class="av">DA</span><span class="n">Docs auditor</span></span>
+          <span class="a"><span class="av">LD</span><span class="n">Lead developer</span></span>
+          <span class="a"><span class="av">MC</span><span class="n">Migration checker</span><span class="tag">migration</span></span>
+          <span class="a"><span class="av">SR</span><span class="n">Security reviewer</span><span class="tag">security</span></span>
+        </aside>
+        <main class="editor">
+          <div class="ehead">
+            <h1>Docs auditor</h1>
+            <span class="sp"></span>
+            <span class="chip" style="color: var(--warn)">Unsaved</span>
+            <p>Grades docs against the code they describe.</p>
+          </div>
+          <div class="etabs">
+            <span>Identity</span><span>Tools <span class="c">14</span></span
+            ><span>Rules <span class="c">12</span></span><span>Runbooks <span class="c">0</span></span
+            ><span>Projects <span class="c">3</span></span><span class="on">Board <span class="c">0</span></span>
+          </div>
+          <div class="ebody">
+            <section class="field ghosted">
+              <div class="lab">
+                <span>Default watch</span
+                ><span class="aside">what it hears about after it hands off a card</span>
+              </div>
+              <div class="seg"><button aria-pressed="true" class="mono">task</button><button aria-pressed="false" class="mono">plan</button></div>
+            </section>
+            <section class="field ghosted">
+              <div class="lab">
+                <span>Read access</span><span class="aside">which cards it can see</span>
+              </div>
+              <div class="seg"><button aria-pressed="true" class="mono">reach</button><button aria-pressed="false" class="mono">all</button></div>
+            </section>
+
+            <section class="field">
+              <div class="lab">
+                <span>Verifier lens</span
+                ><span class="aside">what it checks when it verifies a finished card</span>
+              </div>
+              <div class="lensin">
+                <input
+                  data-when="lens-ok"
+                  value="docs"
+                  aria-label="Verifier lens"
+                  spellcheck="false"
+                />
+                <input
+                  data-when="lens-bad"
+                  class="bad"
+                  value="Docs Review"
+                  aria-label="Verifier lens"
+                  aria-invalid="true"
+                  spellcheck="false"
+                />
+                <button class="link">Clear</button>
+              </div>
+              <p class="err" data-when="lens-bad">
+                A verifier lens is 1 to 40 lowercase letters, digits or hyphens, such as
+                "security"
+              </p>
+              <p class="explain">
+                One short word, such as <span class="mono">security</span> or
+                <span class="mono">code</span>. Planning picks lenses for each card, and every
+                allowed agent with that lens checks the card when it finishes. Empty: it is no
+                verifier.
+              </p>
+              <p class="ticks">
+                <svg class="i" aria-hidden="true" viewBox="0 0 16 16"><path d="M3.5 8.5 6.5 11.5 12.5 4.5" /></svg>
+                <span
+                  >Grants <b>Board Submit Verdict</b>, usable only in a session the hub launched to
+                  verify a card.</span
+                >
+              </p>
+              <div class="onlists">
+                <span>Allowed on:</span><span class="st live">Org list</span
+                ><span class="chip">P-9 own list</span>
+                <button class="link" data-go="org">Open the org's list</button>
+              </div>
+            </section>
+
+            <div class="savebar">
+              <button class="btn sm" data-when="lens-ok">Save</button>
+              <button class="btn sm" data-when="lens-bad" disabled style="opacity: 0.45; cursor: not-allowed">Save</button>
+              <button class="btn ghost sm">Discard</button>
+            </div>
+          </div>
+        </main>
+      </div>
+    </section>
+
+    <script>
+      // The mockup's state switch. Each state picks a screen and which data-when blocks show.
+      const states = {
+        org: { screen: 'org', on: ['full'] },
+        'org-add': { screen: 'org', on: ['full', 'add'] },
+        'org-empty': { screen: 'org', on: ['empty'] },
+        'plan-org': { screen: 'plan', on: ['org-src', 'usable'] },
+        'plan-own': { screen: 'plan', on: ['own-src', 'own', 'usable'] },
+        'plan-none': { screen: 'plan', on: ['own-src', 'none'] },
+        lens: { screen: 'lens', on: ['lens-ok'] },
+        'lens-bad': { screen: 'lens', on: ['lens-bad'] },
+      };
+      const show = (name) => {
+        const state = states[name] ?? states.org;
+        document.querySelectorAll('[data-screen]').forEach((el) => {
+          el.hidden = el.dataset.screen !== state.screen;
+        });
+        document.querySelectorAll('[data-when]').forEach((el) => {
+          el.hidden = !state.on.includes(el.dataset.when);
+        });
+        document.querySelectorAll('.states button').forEach((b) => {
+          b.setAttribute('aria-pressed', String(b.dataset.s === name));
+        });
+        document.querySelectorAll('[data-on]').forEach((b) => {
+          b.setAttribute('aria-pressed', String(b.dataset.on.split(' ').includes(name)));
+        });
+        document.querySelectorAll('[data-tick]').forEach((b) => {
+          b.classList.toggle('on', name === 'plan-own');
+        });
+        if (location.hash.slice(1) !== name) history.replaceState(null, '', '#' + name);
+      };
+      document.addEventListener('click', (event) => {
+        const target = event.target.closest('[data-s], [data-go]');
+        if (target) show(target.dataset.s ?? target.dataset.go);
+      });
+      show(location.hash.slice(1) || 'org');
+    </script>
+  </body>
+</html>
