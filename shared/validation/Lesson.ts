@@ -44,6 +44,20 @@ export type LessonReviewerKind = (typeof lessonReviewerKinds)[number];
 // How many lessons one plan's review records as pending; the next ones are stored as parked.
 export const LESSONS_PER_PLAN = 3;
 
+// The statuses a lesson in each status may move to, by who moves it; a status not listed moves
+// nowhere. The server refuses any other move, and the owner's pages offer exactly these.
+export const AGENT_MOVES: Partial<Record<LessonStatus, ReadonlyArray<LessonStatus>>> = {
+  pending: ['approved', 'archived'],
+  parked: ['approved', 'archived'],
+};
+
+export const OWNER_MOVES: Partial<Record<LessonStatus, ReadonlyArray<LessonStatus>>> = {
+  pending: ['approved', 'archived'],
+  parked: ['approved', 'archived'],
+  approved: ['archived', 'applied'],
+  archived: ['approved'],
+};
+
 const IdSchema = v.pipe(v.number(), v.safeInteger(), v.minValue(1));
 const LessonTextSchema = v.pipe(
   v.string(),

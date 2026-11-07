@@ -394,9 +394,22 @@ describe('GET /board/reviews', () => {
       ],
       { returning: true },
     );
-    const [reviewed, asked, unaskedPlan, lessonOnly, open, , strangers] = made.map(
-      (plan) => plan.id,
-    );
+    const idAt = (index: number): number => {
+      const id = made[index]?.id;
+      if (id === undefined) throw new Error(`no seeded plan ${index}`);
+      return id;
+    };
+    const [reviewed, asked, unaskedPlan, lessonOnly, open, strangers] = [0, 1, 2, 3, 4, 6].map(idAt);
+    if (
+      reviewed === undefined ||
+      asked === undefined ||
+      unaskedPlan === undefined ||
+      lessonOnly === undefined ||
+      open === undefined ||
+      strangers === undefined
+    ) {
+      throw new Error('six seeded plans');
+    }
     const closedAt = new Date('2026-10-30T12:00:00Z');
     await Task.bulkCreate([
       { userId: user, title: 'r', planId: reviewed, status: 'done' },
@@ -426,10 +439,10 @@ describe('GET /board/reviews', () => {
     });
     await LessonPlan.create({ lessonId: lesson.id, planId: lessonOnly, userId: user, kind: 'from' });
     plans = {
-      reviewed: reviewed ?? 0,
-      asked: asked ?? 0,
-      unasked: unaskedPlan ?? 0,
-      lessonOnly: lessonOnly ?? 0,
+      reviewed,
+      asked,
+      unasked: unaskedPlan,
+      lessonOnly,
     };
     unasked = { closedAt };
   });

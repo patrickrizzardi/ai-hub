@@ -65,6 +65,13 @@ const paths = {
     </>
   ),
   send: <path d="M4 12l16-7-6 15-2.5-6z" />,
+  // an open book: the lessons after action reviews wrote
+  lessons: (
+    <>
+      <path d="M3.75 5.25c3-1.2 5.7-1.2 8.25.75 2.55-1.95 5.25-1.95 8.25-.75v13.5c-3-1.2-5.7-1.2-8.25.75-2.55-1.95-5.25-1.95-8.25-.75Z" />
+      <path d="M12 6v13.5" />
+    </>
+  ),
   board: (
     <>
       <path d="M4 4h16v16H4z" />

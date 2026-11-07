@@ -6,7 +6,7 @@ import Lesson from '../../database/models/Lesson';
 import type { LessonAttributes } from '../../database/models/Lesson';
 import LessonPlan from '../../database/models/LessonPlan';
 import Session from '../../database/models/Session';
-import { LESSONS_PER_PLAN } from '../../../shared/validation/Lesson';
+import { AGENT_MOVES, LESSONS_PER_PLAN, OWNER_MOVES } from '../../../shared/validation/Lesson';
 import type {
   LessonRecord,
   LessonReview,
@@ -43,19 +43,6 @@ export interface LessonWriter {
 }
 
 type Reviewer = { kind: 'owner' } | { kind: 'agent'; agentId: number };
-
-// The statuses each status may move to, by who moves it.
-const AGENT_MOVES: Partial<Record<LessonStatus, ReadonlyArray<LessonStatus>>> = {
-  pending: ['approved', 'archived'],
-  parked: ['approved', 'archived'],
-};
-
-const OWNER_MOVES: Partial<Record<LessonStatus, ReadonlyArray<LessonStatus>>> = {
-  pending: ['approved', 'archived'],
-  parked: ['approved', 'archived'],
-  approved: ['archived', 'applied'],
-  archived: ['approved'],
-};
 
 const PARKED_REASON = `Its plan already had ${LESSONS_PER_PLAN} lessons, so this one was stored as parked`;
 

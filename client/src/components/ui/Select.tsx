@@ -1,5 +1,5 @@
 import * as RadixSelect from '@radix-ui/react-select';
-import type { KeyboardEvent, PointerEvent, ReactElement } from 'react';
+import type { KeyboardEvent, PointerEvent, ReactElement, ReactNode } from 'react';
 
 import { cx } from '@/lib/cx';
 
@@ -30,6 +30,13 @@ interface SelectProps {
    */
   readonly busy?: boolean;
   readonly className?: string;
+  /**
+   * `field` fills its form row; `compact` is a page header's filter, as wide as its words, with a
+   * dim word naming what it picks before the bold choice ("Project All").
+   */
+  readonly look?: 'field' | 'compact';
+  /** The dim word before the choice in the compact look. */
+  readonly lead?: ReactNode;
 }
 
 /** A pick-one menu for a short, fixed list. For a long or growing one, use Combobox. */
@@ -39,14 +46,20 @@ export const Select = ({
   onValueChange,
   placeholder = 'Select',
   busy = false,
+  look = 'field',
+  lead,
   className,
   ...rest
 }: SelectProps): ReactElement => (
   <RadixSelect.Root {...(value === undefined ? {} : { value })} onValueChange={onValueChange}>
     <RadixSelect.Trigger
       className={cx(
-        fieldSurface,
-        'flex w-full items-center justify-between gap-2 border-0 px-3 py-[9px] text-left text-body leading-normal',
+        look === 'field'
+          ? cx(
+              fieldSurface,
+              'flex w-full items-center justify-between gap-2 border-0 px-3 py-[9px] text-left text-body leading-normal',
+            )
+          : 'inline-flex items-center gap-[7px] rounded-control border-0 bg-surface px-2.5 py-[7px] text-label leading-none whitespace-nowrap text-dim ring-1 ring-line ring-inset hover:bg-hover focus-visible:ring-acc-edge',
         'disabled:opacity-40 aria-disabled:cursor-not-allowed data-[placeholder]:text-faint',
         className,
       )}
@@ -64,16 +77,26 @@ export const Select = ({
           }
         : {})}
     >
-      <RadixSelect.Value placeholder={placeholder} />
+      {lead === undefined ? null : <span>{lead}</span>}
+      {look === 'compact' ? (
+        <span className="font-medium text-fg">
+          <RadixSelect.Value placeholder={placeholder} />
+        </span>
+      ) : (
+        <RadixSelect.Value placeholder={placeholder} />
+      )}
       <RadixSelect.Icon className="text-dim">
-        <Icon name="chevron" size={16} className="rotate-90" />
+        <Icon name="chevron" size={look === 'compact' ? 13 : 16} className="rotate-90" />
       </RadixSelect.Icon>
     </RadixSelect.Trigger>
     <RadixSelect.Portal>
       <RadixSelect.Content
         position="popper"
         sideOffset={4}
-        className="z-30 w-[var(--radix-select-trigger-width)] rounded-control bg-surface-2 p-1 ring-1 ring-line"
+        className={cx(
+          'z-30 rounded-control bg-surface-2 p-1 ring-1 ring-line',
+          look === 'field' ? 'w-[var(--radix-select-trigger-width)]' : 'min-w-[var(--radix-select-trigger-width)]',
+        )}
       >
         <RadixSelect.Viewport>
           {options.map((option) => (

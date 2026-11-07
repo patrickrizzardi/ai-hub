@@ -2270,16 +2270,16 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
 - **Trigger** — The first agent given write access to anything outside its own worktree or
   scratch database, or the execution tool's design reaching destructive steps.
 
-## Lessons have no page and no use beyond being stored
+## Nothing decides how an approved lesson changes later work
 
-- **What** — After action review lessons are saved as database rows (pending, approved, acted on,
-  archived), but there is no page to sort, act on or archive them, and nothing decides how an
-  approved lesson changes later work beyond being shown to planners.
-- **Why deferred** — The owner's call: store lessons now so none are lost, and design the review
-  page and how lessons get used once real lessons exist to design against.
-- **Cost later** — Lessons pile up unread; the stored rows lose nothing while they wait.
-- **Trigger** — The first lessons written by real after action reviews, or the owner wanting to
-  review them.
+- **What** — The Lessons tab (`client/src/features/lessons`) lets the owner sort, approve, archive and
+  mark lessons applied, but nothing decides how an approved lesson changes later work beyond being
+  shown to planners: no step makes the change a lesson names, and nothing checks its end state.
+- **Why deferred** — The owner's call: design how lessons get used once real lessons exist to design
+  against.
+- **Cost later** — Approved lessons wait on the owner to make each change by hand.
+- **Trigger** — The first lessons written by real after action reviews, or the owner wanting
+  approved lessons to act on later plans.
 
 ## Lesson write gaps from the foundation review
 
@@ -2299,8 +2299,7 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
   input refuses null although `shared/validation/Lesson.ts` accepts it; `instanceSessionId` doesn't
   say it is a UUID; record_lesson doesn't say the writer is never told the review's outcome (no path
   notifies it); "never deleted" in the tool, `Lesson.ts` and the migration header overclaims (the
-  user delete cascades); `board/lessons.ts` and `transport/http/lessons.ts` point at status moves "in
-  Lesson.ts", which holds only a prose copy of `AGENT_MOVES`/`OWNER_MOVES`; "3 is the default"
+  user delete cascades); "3 is the default"
   implies a setting; the reason field doesn't say approving clears a parked reason; whitespace-only
   text is refused unsaid.
 - **Why deferred** — Wording and one null-handling mismatch; graded should-fix, no blocker.

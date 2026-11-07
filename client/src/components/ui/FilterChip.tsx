@@ -11,6 +11,11 @@ interface FilterChipProps extends Omit<ComponentProps<'button'>, 'onChange'> {
   readonly count?: number;
   /** What the filter means, for a chip whose label could be read two ways. */
   readonly tip?: string;
+  /**
+   * A chip on its own surface with a hairline, for a filter row that sits on the page's ground with
+   * no bar under it (the Lessons page's statuses); its count lights with it.
+   */
+  readonly framed?: boolean;
 }
 
 /** A toggle in a list's filter row. On is the raised fill; filters are not selection, so no cyan edge. */
@@ -19,6 +24,7 @@ export const FilterChip = ({
   onPressedChange,
   count,
   tip,
+  framed = false,
   className,
   children,
   ...rest
@@ -29,15 +35,34 @@ export const FilterChip = ({
       aria-pressed={pressed}
       onClick={() => onPressedChange(!pressed)}
       className={cx(
-        'rounded-control px-[9px] py-[5px] text-label leading-none font-medium whitespace-nowrap',
-        pressed ? 'bg-hover text-fg' : 'bg-transparent text-dim hover:bg-surface-2 hover:text-fg',
+        'rounded-control text-label leading-none font-medium whitespace-nowrap',
+        framed
+          ? cx(
+              'inline-flex items-center gap-1.5 px-[9px] py-1.5 ring-1 ring-inset',
+              pressed
+                ? 'bg-hover text-fg ring-line-strong'
+                : 'bg-surface text-dim ring-line hover:bg-surface-2 hover:text-fg',
+            )
+          : cx(
+              'px-[9px] py-[5px]',
+              pressed
+                ? 'bg-hover text-fg'
+                : 'bg-transparent text-dim hover:bg-surface-2 hover:text-fg',
+            ),
         className,
       )}
       {...rest}
     >
       {children}
       {count === undefined ? null : (
-        <em className="ml-[5px] font-mono text-micro text-faint not-italic">{count}</em>
+        <em
+          className={cx(
+            'font-mono text-micro not-italic',
+            framed ? (pressed ? 'text-fg' : 'text-faint') : 'ml-[5px] text-faint',
+          )}
+        >
+          {count}
+        </em>
       )}
     </button>
   );

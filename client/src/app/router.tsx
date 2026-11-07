@@ -4,6 +4,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { BoardPage } from '@/features/board/BoardPage';
 import { HubPage } from '@/features/hub/HubPage';
 import { InboxPage } from '@/features/inbox/InboxPage';
+import { LessonsPage } from '@/features/lessons/LessonsPage';
 import { LibraryPage } from '@/features/library/LibraryPage';
 import { OrgPage } from '@/features/org/OrgPage';
 import { ProjectsPage } from '@/features/projects/ProjectsPage';
@@ -25,6 +26,7 @@ export const router = createBrowserRouter([
       { path: 'hub', element: <HubPage /> },
       { path: 'board', element: <BoardPage /> },
       { path: 'inbox', element: <InboxPage /> },
+      { path: 'lessons', element: <LessonsPage /> },
       { path: 'sessions', element: <SessionsPage /> },
       { path: 'library', element: <LibraryPage /> },
       { path: 'org', element: <OrgPage /> },

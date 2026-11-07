@@ -5,6 +5,7 @@ import { inBackground } from '@/lib/background';
 import { readRowUpdated } from '../../library/api/rowUpdated';
 import { useReconnectingSocket } from '../../library/api/useReconnectingSocket';
 import { libraryKeys } from '../../library/api/cache';
+import { lessonsKeys, onBoardPush } from '../../lessons/api/cache';
 import { orgKeys } from '../../org/api/cache';
 import { applyPushedEntry, inboxKeys } from './cache';
 import { applyLesson } from './lessonCache';
@@ -16,7 +17,9 @@ import { applyPushedTask } from './waitingCache';
  * goes into the list, a `lesson` rowUpdated (one recorded or reviewed) goes into the open or decided
  * lessons, a `task` rowUpdated adds the card to the waiting cards or takes it off as it
  * enters or leaves blocked on the owner, and every open that follows a gap re-reads the Inbox over
- * GET, so a push missed while the socket was down never leaves it stale. The `orgChart` an approved
+ * GET, so a push missed while the socket was down never leaves it stale. The Lessons page rides the
+ * same socket: lessons reach its list through applyLesson, and a plan's row or a card of a plan
+ * reads its plans' review state again (features/lessons/api/cache.ts onBoardPush). The `orgChart` an approved
  * org chart change pushes comes in here too, since it comes from the Inbox: the chart is swapped in
  * whole, and open agent details read again, since their granted hub tools follow the lines.
  */
@@ -33,6 +36,10 @@ export const useInboxSocket = (): void => {
       }
       if (message?.kind === 'task') {
         applyPushedTask(client, message.row);
+        onBoardPush(client, { kind: 'task', row: message.row });
+      }
+      if (message?.kind === 'boardPlan') {
+        onBoardPush(client, { kind: 'boardPlan' });
       }
       if (message?.kind === 'orgChart') {
         client.setQueryData(orgKeys.chart, message.row);
@@ -42,6 +49,7 @@ export const useInboxSocket = (): void => {
     onOpen: (afterGap) => {
       if (afterGap) {
         inBackground(client.invalidateQueries({ queryKey: inboxKeys.all }));
+        inBackground(client.invalidateQueries({ queryKey: lessonsKeys.all }));
       }
     },
   });
