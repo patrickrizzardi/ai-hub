@@ -37,7 +37,7 @@ import { idParam } from './params';
  *
  * GET /org/verifiers answers the org's allowed verifier agents (modules/org/verifiers.ts); PUT takes
  * the whole list, replaces it and answers the full setting. An id that is not one of the user's
- * agents answers 404.
+ * agents answers 404; GET leaves such ids out, so the list it answers can be sent back unchanged.
  */
 export const registerOrgRoutes = (api: RouteGroup): void => {
   api.get('/org', async (ctx: AuthedContext): Promise<OrgChartView> => findChart(ctx.state.userId));

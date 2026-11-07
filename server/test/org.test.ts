@@ -369,3 +369,74 @@ describe('the org chart over REST', () => {
     expect(chart.ownerLines).toMatchObject([{ id: ownerLineId, seatId: seatA }]);
   });
 });
+
+describe('verifier lists and deleted agents', () => {
+  // Medium tier. Bug: an agent's delete left its id on the org's list and a plan's own list, so the
+  // client's save of the list it was given (PUT /org/verifiers, PATCH /plans/:id) was refused.
+  test("an agent's delete takes it off both lists, and both save back unchanged", async () => {
+    const user = await h.newUser();
+    const [gone = 0, kept = 0] = await newAgents(user, ['Gone', 'Kept']);
+    expect(
+      (await h.api(user, 'PUT', '/api/v1/org/verifiers', { verifierAgentIds: [gone, kept] }))
+        .status,
+    ).toBe(200);
+    const created = await h.api(user, 'POST', '/api/v1/plans', {
+      title: 'Lists',
+      verifierAgentIds: [gone, kept],
+    });
+    expect(created.status).toBe(200);
+    const planId = created.json.id as number;
+
+    expect((await h.api(user, 'DELETE', `/api/v1/agents/${gone}`)).status).toBe(204);
+
+    // stored without it, not only read without it
+    const { default: OrgSettings } = await import('../database/models/OrgSettings');
+    const { default: BoardPlan } = await import('../database/models/BoardPlan');
+    expect((await OrgSettings.findByPk(user))?.verifierAgentIds).toEqual([kept]);
+    expect((await BoardPlan.findByPk(planId))?.verifierAgentIds).toEqual([kept]);
+
+    const org = (await h.api(user, 'GET', '/api/v1/org/verifiers')).json;
+    expect(org.verifierAgentIds).toEqual([kept]);
+    const page = (await h.api(user, 'GET', `/api/v1/plans/${planId}`)).json;
+    expect([page.verifierAgentIds, page.version]).toEqual([[kept], created.json.version + 1]);
+
+    const putBack = await h.api(user, 'PUT', '/api/v1/org/verifiers', {
+      verifierAgentIds: org.verifierAgentIds,
+    });
+    const patchBack = await h.api(user, 'PATCH', `/api/v1/plans/${planId}`, {
+      version: page.version,
+      verifierAgentIds: page.verifierAgentIds,
+    });
+    expect([putBack.status, patchBack.status]).toEqual([200, 200]);
+  });
+
+  // Medium tier, cross-user. Bug: a list stored before the delete fix, holding an id that is not the
+  // owner's agent (here another user's), is answered as it is stored, or filtered by whether the
+  // agent exists rather than whose it is, so the id reaches the client and its save is refused.
+  test("a stored list answers only the owner's agents", async () => {
+    const [owner, stranger] = [await h.newUser(), await h.newUser()];
+    const [mine = 0] = await newAgents(owner, ['Mine']);
+    const [theirs = 0] = await newAgents(stranger, ['Theirs']);
+    const { default: OrgSettings } = await import('../database/models/OrgSettings');
+    await OrgSettings.upsert({ userId: owner, verifierAgentIds: [theirs, mine] });
+    const created = await h.api(owner, 'POST', '/api/v1/plans', { title: 'Stale' });
+    const { default: BoardPlan } = await import('../database/models/BoardPlan');
+    await BoardPlan.update(
+      { verifierAgentIds: [mine, theirs] },
+      { where: { id: created.json.id as number } },
+    );
+
+    const org = (await h.api(owner, 'GET', '/api/v1/org/verifiers')).json;
+    const page = (await h.api(owner, 'GET', `/api/v1/plans/${created.json.id}`)).json;
+    expect([org.verifierAgentIds, page.verifierAgentIds]).toEqual([[mine], [mine]]);
+    const putBack = await h.api(owner, 'PUT', '/api/v1/org/verifiers', {
+      verifierAgentIds: org.verifierAgentIds,
+    });
+    expect(putBack.status).toBe(200);
+    // another user's agent is still refused on a save
+    const refused = await h.api(owner, 'PUT', '/api/v1/org/verifiers', {
+      verifierAgentIds: [theirs],
+    });
+    expect(refused.status).toBe(404);
+  });
+});

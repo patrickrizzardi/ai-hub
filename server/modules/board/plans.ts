@@ -1,4 +1,4 @@
-import { QueryTypes } from 'sequelize';
+import { Op, QueryTypes } from 'sequelize';
 import type { Transaction } from 'sequelize';
 import Agent from '../../database/models/Agent';
 import BoardPlan from '../../database/models/BoardPlan';
@@ -14,6 +14,7 @@ import type {
 } from '../../../shared/validation/Board';
 import { sequelize } from '../../database/models';
 import { publishRowUpdated } from '../library/rowUpdated';
+import { ownAgentIds } from '../org/verifiers';
 import { BoardError } from './errors';
 import { pageOfPlan, viewOfPlan } from './views';
 import { defined } from './write';
@@ -30,7 +31,19 @@ import { defined } from './write';
  *
  * The shapes and the pairings inside one body (a quoted intent with its message, style fields with
  * their style) are checked by the shared schemas before a write gets here.
+ *
+ * An agent's delete takes its id off every plan's own verifier list (dropPlanVerifier). A plan
+ * written before that may still hold the ids of agents deleted since, so a page leaves out every
+ * id that is not one of the user's agents now, and a client can send the list back unchanged.
  */
+
+// The plan's page, its own verifier list holding only the user's agents as they are now.
+const pageOf = async (plan: BoardPlan, transaction?: Transaction): Promise<BoardPlanPageView> => {
+  const page = pageOfPlan(plan);
+  return page.verifierAgentIds === null
+    ? page
+    : { ...page, verifierAgentIds: await ownAgentIds(plan.userId, page.verifierAgentIds, transaction) };
+};
 
 // What a plan write sets: the owner's editable fields, and the planner's reading of the intent, which
 // only the planning commit sets (BoardPlanUpdateSchema does not take it, so no request can).
@@ -193,7 +206,7 @@ export const createPlan = async (
     insertPlan(transaction, userId, input),
   );
   publishPlan(userId, plan);
-  return pageOfPlan(plan);
+  return pageOf(plan);
 };
 
 /*
@@ -240,7 +253,11 @@ export const writePlan = async (
   });
   if (locked === null) throw new BoardError('Plan not found', 'notFound');
   if (version !== undefined && locked.version !== version) {
-    throw new BoardError('This plan changed since you loaded it', 'conflict', pageOfPlan(locked));
+    throw new BoardError(
+      'This plan changed since you loaded it',
+      'conflict',
+      await pageOf(locked, transaction),
+    );
   }
   await assertReferences(userId, id, fields, transaction);
   const from = locked.status;
@@ -291,11 +308,42 @@ export const updatePlan = async (
   );
   publishPlan(userId, plan);
   tellFinished(userId, plan, from);
-  return pageOfPlan(plan);
+  return pageOf(plan);
 };
 
 export const findPlan = async (userId: number, id: number): Promise<BoardPlanPageView> => {
   const plan = await BoardPlan.findOne({ where: { id, userId } });
   if (plan === null) throw new BoardError('Plan not found', 'notFound');
-  return pageOfPlan(plan);
+  return pageOf(plan);
+};
+
+/*
+ * Takes a deleted agent's id off every one of the user's plans that lists it, inside the delete's
+ * transaction: each such plan's version moves, and its row is published once the delete commits,
+ * so a client showing the plan reads its page again.
+ */
+export const dropPlanVerifier = async (
+  userId: number,
+  agentId: number,
+  transaction: Transaction,
+): Promise<void> => {
+  const plans = await BoardPlan.findAll({
+    where: { userId, verifierAgentIds: { [Op.contains]: [agentId] } },
+    order: [['id', 'ASC']],
+    lock: transaction.LOCK.UPDATE,
+    transaction,
+  });
+  for (const plan of plans) {
+    await plan.update(
+      {
+        verifierAgentIds: (plan.verifierAgentIds ?? []).filter((id) => id !== agentId),
+        version: plan.version + 1,
+      },
+      { transaction },
+    );
+  }
+  if (plans.length === 0) return;
+  transaction.afterCommit(() => {
+    for (const plan of plans) publishPlan(userId, plan);
+  });
 };

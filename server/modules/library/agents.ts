@@ -29,7 +29,9 @@ import {
   sortedByName,
 } from './agentLibrary';
 import type { ItemKind } from './agentLibrary';
+import { dropPlanVerifier } from '../board/plans';
 import { holdChartLock } from '../org/org';
+import { dropOrgVerifier } from '../org/verifiers';
 import { LibraryError } from './errors';
 import { assertNotProjectItems } from './projectItems';
 import { within } from './transaction';
@@ -344,7 +346,9 @@ export const updateAgent = async (
  * Pass a transaction to delete as part of it (an approved delete request, changes.ts). Under the
  * user's chart lock, as a seat's delete is (org/org.ts): the agent's seat and lines go with it
  * through their keys, and a line PATCH that holds a line's row lock while it needs a key-share lock
- * on the seat would otherwise take those locks in the other order and deadlock.
+ * on the seat would otherwise take those locks in the other order and deadlock. Its id leaves the
+ * org's verifier list and every plan's own list in the same transaction, since nothing in the
+ * database ties those lists to the agents table.
  */
 export const deleteAgent = async (
   userId: number,
@@ -353,7 +357,12 @@ export const deleteAgent = async (
 ): Promise<void> => {
   const removed = await within(outer, async (transaction) => {
     await holdChartLock(userId, transaction);
-    return Agent.destroy({ where: { id, userId }, transaction });
+    const count = await Agent.destroy({ where: { id, userId }, transaction });
+    if (count > 0) {
+      await dropOrgVerifier(userId, id, transaction);
+      await dropPlanVerifier(userId, id, transaction);
+    }
+    return count;
   });
   if (removed === 0) throw new LibraryError('No such agent', 'notFound');
 };
