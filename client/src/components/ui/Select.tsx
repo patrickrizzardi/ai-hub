@@ -95,7 +95,9 @@ export const Select = ({
         sideOffset={4}
         className={cx(
           'z-30 rounded-control bg-surface-2 p-1 ring-1 ring-line',
-          look === 'field' ? 'w-[var(--radix-select-trigger-width)]' : 'min-w-[var(--radix-select-trigger-width)]',
+          look === 'field'
+            ? 'w-[var(--radix-select-trigger-width)]'
+            : 'min-w-[var(--radix-select-trigger-width)]',
         )}
       >
         <RadixSelect.Viewport>

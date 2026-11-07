@@ -48,7 +48,13 @@ const Evidence = ({
   </div>
 );
 
-const Item = ({ what, children }: { readonly what: ReactNode; readonly children: ReactNode }) => (
+const Item = ({
+  what,
+  children,
+}: {
+  readonly what: ReactNode;
+  readonly children: ReactNode;
+}): ReactElement => (
   <div className="grid gap-[7px]">
     <p className="m-0 text-body leading-normal text-fg">{what}</p>
     {children}
@@ -149,7 +155,8 @@ const CleanReview = ({ answers }: { readonly answers: CleanAnswers }): ReactElem
         key={`${right.source}${right.quote}`}
         what={
           <>
-            <b className="font-medium">{right.what}</b> <span className="text-dim">{right.why}</span>
+            <b className="font-medium">{right.what}</b>{' '}
+            <span className="text-dim">{right.why}</span>
           </>
         }
       >
@@ -234,6 +241,93 @@ interface PlanReviewProps {
   readonly onBack: () => void;
 }
 
+/** The plan's title and state, who was asked and who answered, and its Plan tab. */
+const ReviewHeader = ({
+  plan,
+  projectName,
+  agents,
+}: {
+  readonly plan: PlanReviewRow;
+  readonly projectName: string | null;
+  readonly agents: ReadonlyArray<Agent> | undefined;
+}): ReactElement => {
+  const state = reviewStateOf(plan);
+  const { aar } = plan;
+  const leader =
+    aar === null
+      ? null
+      : (agents?.find((agent) => agent.id === aar.submittedByAgentId)?.name ?? 'a deleted agent');
+  return (
+    <header className="grid gap-2">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <h1 className="m-0 text-title font-semibold tracking-[-0.015em] text-fg">
+          <PlanNumber id={plan.id} className="mr-2 font-medium" />
+          {plan.title}
+        </h1>
+        <ReviewPill state={state} />
+      </div>
+      <div className="flex flex-wrap gap-x-4 gap-y-1 text-label leading-normal text-dim [&_b]:font-medium [&_b]:text-fg">
+        <span>{projectName ?? 'no project'}</span>
+        {plan.aarStartedAt === null ? null : (
+          <span>
+            Asked <b>{dayTime(plan.aarStartedAt)}</b>
+          </span>
+        )}
+        {aar === null ? null : (
+          <span>
+            Answered by <b>{leader}</b> on <b>{dayTime(aar.submittedAt)}</b>
+          </span>
+        )}
+        {state === 'none' ? (
+          <span>{plan.finished ? 'Every card done or cancelled' : 'Cards still open'}</span>
+        ) : null}
+        {plan.projectId === null ? null : (
+          <Link
+            to={`/projects/${plan.projectId}/plan?item=plan-${plan.id}`}
+            className="inline-flex items-center gap-[5px] whitespace-nowrap text-acc no-underline hover:text-acc-2"
+          >
+            Open in the Plan tab
+            <Icon name="external" size={13} strokeWidth={1.8} />
+          </Link>
+        )}
+      </div>
+      {aar === null ? null : <KindLine kind={aar.kind} />}
+    </header>
+  );
+};
+
+/** What a plan with no answers yet says: asked and waiting, or never asked. */
+const Unanswered = ({ plan }: { readonly plan: PlanReviewRow }): ReactElement | null => {
+  const state = reviewStateOf(plan);
+  if (state === 'waiting' && plan.aarStartedAt !== null) {
+    return (
+      <WaitBox>
+        <p className="m-0">
+          Every card is done or cancelled, so the hub sent the plan&apos;s leader the records and
+          the questions on {shortDate(plan.aarStartedAt)} at {clockTime(plan.aarStartedAt)}. The
+          answers show here once the leader submits them, with the quote behind each cause.
+        </p>
+        <p className="m-0 text-label text-dim">
+          The hub asks once. If the leader never answers, the review stays waiting; nothing asks
+          again.
+        </p>
+      </WaitBox>
+    );
+  }
+  if (state !== 'none') {
+    return null;
+  }
+  return (
+    <WaitBox>
+      <p className="m-0">
+        {plan.finished
+          ? 'No review was asked for. The hub asks the planning session that made a plan, and this plan has none (its cards were filed by hand or by an agent outside a planning session), or it closed before reviews existed.'
+          : "No review yet. The hub asks the plan's leader for one once its last card is done or cancelled."}
+      </p>
+    </WaitBox>
+  );
+};
+
 export const PlanReview = ({
   plan,
   projectName,
@@ -241,95 +335,32 @@ export const PlanReview = ({
   agents,
   planTitle,
   onBack,
-}: PlanReviewProps): ReactElement => {
-  const state = reviewStateOf(plan);
-  const leader =
-    plan.aar === null
-      ? null
-      : (agents?.find((agent) => agent.id === plan.aar?.submittedByAgentId)?.name ??
-        'a deleted agent');
-  return (
-    <section
-      aria-label={`Plan #${plan.id} review`}
-      className="grid max-w-[920px] content-start gap-[22px] px-8 pt-[22px] pb-12 max-[720px]:gap-[18px] max-[720px]:px-3.5 max-[720px]:pt-3 max-[720px]:pb-10"
+}: PlanReviewProps): ReactElement => (
+  <section
+    aria-label={`Plan #${plan.id} review`}
+    className="grid max-w-[920px] content-start gap-[22px] px-8 pt-[22px] pb-12 max-[720px]:gap-[18px] max-[720px]:px-3.5 max-[720px]:pt-3 max-[720px]:pb-10"
+  >
+    <button
+      type="button"
+      onClick={onBack}
+      className="hidden min-h-10 w-fit cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-ui text-dim max-[720px]:inline-flex"
     >
-      <button
-        type="button"
-        onClick={onBack}
-        className="hidden min-h-10 w-fit cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-ui text-dim max-[720px]:inline-flex"
-      >
-        <Glyph name="back" />
-        Finished plans
-      </button>
-      <header className="grid gap-2">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <h1 className="m-0 text-title font-semibold tracking-[-0.015em] text-fg">
-            <PlanNumber id={plan.id} className="mr-2 font-medium" />
-            {plan.title}
-          </h1>
-          <ReviewPill state={state} />
-        </div>
-        <div className="flex flex-wrap gap-x-4 gap-y-1 text-label leading-normal text-dim [&_b]:font-medium [&_b]:text-fg">
-          <span>{projectName ?? 'no project'}</span>
-          {plan.aarStartedAt === null ? null : (
-            <span>
-              Asked <b>{dayTime(plan.aarStartedAt)}</b>
-            </span>
-          )}
-          {plan.aar === null ? null : (
-            <span>
-              Answered by <b>{leader}</b> on <b>{dayTime(plan.aar.submittedAt)}</b>
-            </span>
-          )}
-          {state === 'none' ? (
-            <span>{plan.finished ? 'Every card done or cancelled' : 'Cards still open'}</span>
-          ) : null}
-          {plan.projectId === null ? null : (
-            <Link
-              to={`/projects/${plan.projectId}/plan?item=plan-${plan.id}`}
-              className="inline-flex items-center gap-[5px] whitespace-nowrap text-acc no-underline hover:text-acc-2"
-            >
-              Open in the Plan tab
-              <Icon name="external" size={13} strokeWidth={1.8} />
-            </Link>
-          )}
-        </div>
-        {plan.aar === null ? null : <KindLine kind={plan.aar.kind} />}
-      </header>
-      {state === 'waiting' && plan.aarStartedAt !== null ? (
-        <WaitBox>
-          <p className="m-0">
-            Every card is done or cancelled, so the hub sent the plan&apos;s leader the records and
-            the questions on {shortDate(plan.aarStartedAt)} at {clockTime(plan.aarStartedAt)}. The
-            answers show here once the leader submits them, with the quote behind each cause.
-          </p>
-          <p className="m-0 text-label text-dim">
-            The hub asks once. If the leader never answers, the review stays waiting; nothing asks
-            again.
-          </p>
-        </WaitBox>
-      ) : null}
-      {state === 'none' ? (
-        <WaitBox>
-          <p className="m-0">
-            {plan.finished
-              ? 'No review was asked for. The hub asks the planning session that made a plan, and this plan has none (its cards were filed by hand or by an agent outside a planning session), or it closed before reviews existed.'
-              : "No review yet. The hub asks the plan's leader for one once its last card is done or cancelled."}
-          </p>
-        </WaitBox>
-      ) : null}
-      {plan.aar === null ? null : <Answers plan={plan} />}
-      {plan.aar === null && lessons.length === 0 ? null : (
-        <>
-          <hr className="m-0 border-0 border-t border-line" />
-          <LessonsPart lessons={lessons} agents={agents} planTitle={planTitle} />
-        </>
-      )}
-      {plan.projectId === null && state !== 'none' ? (
-        <p className="m-0 text-label text-dim">
-          This plan has no project, so it has no Plan tab to open.
-        </p>
-      ) : null}
-    </section>
-  );
-};
+      <Glyph name="back" />
+      Finished plans
+    </button>
+    <ReviewHeader plan={plan} projectName={projectName} agents={agents} />
+    <Unanswered plan={plan} />
+    {plan.aar === null ? null : <Answers plan={plan} />}
+    {plan.aar === null && lessons.length === 0 ? null : (
+      <>
+        <hr className="m-0 border-0 border-t border-line" />
+        <LessonsPart lessons={lessons} agents={agents} planTitle={planTitle} />
+      </>
+    )}
+    {plan.projectId === null && reviewStateOf(plan) !== 'none' ? (
+      <p className="m-0 text-label text-dim">
+        This plan has no project, so it has no Plan tab to open.
+      </p>
+    ) : null}
+  </section>
+);

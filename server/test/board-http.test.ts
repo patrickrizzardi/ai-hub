@@ -367,13 +367,17 @@ describe('GET /board/reviews', () => {
   let plans: Record<'reviewed' | 'asked' | 'unasked' | 'lessonOnly', number>;
   let unasked: { closedAt: Date };
   beforeAll(async () => {
-    const [{ default: BoardPlan }, { default: Task }, { default: Lesson }, { default: LessonPlan }] =
-      await Promise.all([
-        import('../database/models/BoardPlan'),
-        import('../database/models/Task'),
-        import('../database/models/Lesson'),
-        import('../database/models/LessonPlan'),
-      ]);
+    const [
+      { default: BoardPlan },
+      { default: Task },
+      { default: Lesson },
+      { default: LessonPlan },
+    ] = await Promise.all([
+      import('../database/models/BoardPlan'),
+      import('../database/models/Task'),
+      import('../database/models/Lesson'),
+      import('../database/models/LessonPlan'),
+    ]);
     [user, stranger] = await Promise.all([h.newUser(), h.newUser()]);
     const agentId = await makeAgent(user, 'Leader');
     const aar = {
@@ -399,7 +403,9 @@ describe('GET /board/reviews', () => {
       if (id === undefined) throw new Error(`no seeded plan ${index}`);
       return id;
     };
-    const [reviewed, asked, unaskedPlan, lessonOnly, open, strangers] = [0, 1, 2, 3, 4, 6].map(idAt);
+    const [reviewed, asked, unaskedPlan, lessonOnly, open, strangers] = [0, 1, 2, 3, 4, 6].map(
+      idAt,
+    );
     if (
       reviewed === undefined ||
       asked === undefined ||
@@ -437,7 +443,12 @@ describe('GET /board/reviews', () => {
       endState: 'e',
       writtenByAgentId: agentId,
     });
-    await LessonPlan.create({ lessonId: lesson.id, planId: lessonOnly, userId: user, kind: 'from' });
+    await LessonPlan.create({
+      lessonId: lesson.id,
+      planId: lessonOnly,
+      userId: user,
+      kind: 'from',
+    });
     plans = {
       reviewed,
       asked,
@@ -480,7 +491,11 @@ describe('GET /board/reviews', () => {
       aarStartedAt: null,
       aar: null,
     });
-    expect(byId.get(plans.lessonOnly)).toMatchObject({ finished: false, closedAt: null, aar: null });
+    expect(byId.get(plans.lessonOnly)).toMatchObject({
+      finished: false,
+      closedAt: null,
+      aar: null,
+    });
     // the stranger sees only its own plan, never the user's
     const theirs = v.parse(PlanReviewsViewSchema, strangers.json);
     expect(theirs.map((row) => row.title)).toEqual(['strangers']);

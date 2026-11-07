@@ -58,7 +58,8 @@ export const FilterChip = ({
         <em
           className={cx(
             'font-mono text-micro not-italic',
-            framed ? (pressed ? 'text-fg' : 'text-faint') : 'ml-[5px] text-faint',
+            framed && pressed ? 'text-fg' : 'text-faint',
+            !framed && 'ml-[5px]',
           )}
         >
           {count}

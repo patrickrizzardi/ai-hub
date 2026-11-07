@@ -96,8 +96,7 @@ export const PlanList = ({
         })}
       </div>
     );
-  const empty =
-    groups.inProgress.length + groups.reviewed.length + groups.notReviewed.length === 0;
+  const empty = groups.inProgress.length + groups.reviewed.length + groups.notReviewed.length === 0;
   return (
     <nav
       aria-label="Finished plans"

@@ -61,7 +61,11 @@ export const fakeLessonsServer = (
     }
     const asked = body as { version: number; status: LessonStatus; reason?: string };
     const allowed = OWNER_MOVES[held.status] ?? [];
-    if (refuseNext.delete(id) || asked.version !== held.version || !allowed.includes(asked.status)) {
+    if (
+      refuseNext.delete(id) ||
+      asked.version !== held.version ||
+      !allowed.includes(asked.status)
+    ) {
       return json({ error: 'This lesson changed since you loaded it', current: held }, 409);
     }
     const moved: LessonView = {

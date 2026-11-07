@@ -156,7 +156,9 @@ test('reading a plan review, approving a lesson, and the count following every m
   expect(within(all).getByRole('group', { name: 'Planning question' })).toBeTruthy();
   expect(within(all).getByRole('group', { name: 'Rule' })).toBeTruthy();
   await user.click(
-    within(all).getByRole('button', { name: 'An exit test names an error status but not its body' }),
+    within(all).getByRole('button', {
+      name: 'An exit test names an error status but not its body',
+    }),
   );
   expect(screen.getByRole('region', { name: 'Plan #212 review' })).toBeTruthy();
 });

@@ -89,10 +89,7 @@ test('lessons group by what they change, filtered by status and by their plan pr
     lesson(4, { changeTargetKind: 'rule', fromPlanId: 2 }),
   ];
   const kinds = (status: Parameters<typeof groupByTarget>[1]): Array<[string, Array<number>]> =>
-    groupByTarget(lessons, status).map((group) => [
-      group.kind,
-      group.lessons.map((one) => one.id),
-    ]);
+    groupByTarget(lessons, status).map((group) => [group.kind, group.lessons.map((one) => one.id)]);
   expect(kinds('all')).toEqual([
     ['planQuestion', [2, 3]],
     ['rule', [4]],
@@ -103,4 +100,3 @@ test('lessons group by what they change, filtered by status and by their plan pr
   const plans = [plan(1), plan(2, { projectId: 7 })];
   expect(lessonsInProject(lessons, plans, 7).map((one) => one.id)).toEqual([4]);
 });
-
