@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react';
 import { useState } from 'react';
+import { useSearchParams } from 'react-router';
 
 import { Button } from '@/components/ui/Button';
 import { EditorFrame } from '@/components/ui/EditorFrame';
@@ -29,6 +30,8 @@ import {
   descriptionBody,
   draftFromAgent,
   isDraftDirty,
+  lensBody,
+  lensProblem,
   isItemTicked,
   rebaseEdit,
   setMembers,
@@ -46,6 +49,9 @@ import { RoleItemsTab } from './RoleItemsTab';
 import { ToolsTab } from './ToolsTab';
 
 type Tab = 'identity' | 'tools' | 'rules' | 'runbooks' | 'projects' | 'board';
+
+/** The tab an address opens on: ?tab=board from a link that sets a lens, else Identity. */
+const tabFromAddress = (tab: string | null): Tab => (tab === 'board' ? 'board' : 'identity');
 
 const dispatchTool = 'mcp__hub__dispatch_agent';
 
@@ -216,6 +222,46 @@ const ToolsTabTrigger = ({
     <TabsTrigger value="tools">Tools</TabsTrigger>
   );
 
+/** The editor's foot while there is something to save or a save failed: the note and the buttons. */
+const saveBar = ({
+  dirty,
+  canSave,
+  pending,
+  error,
+  onDiscard,
+  onSave,
+}: {
+  readonly dirty: boolean;
+  /** Dirty, and nothing in the draft the server would refuse (a lens the schema rejects). */
+  readonly canSave: boolean;
+  readonly pending: boolean;
+  readonly error: string | null;
+  readonly onDiscard: () => void;
+  readonly onSave: () => void;
+}): { footNote?: ReactElement | string; footActions?: ReactElement } =>
+  dirty || error !== null
+    ? {
+        footNote:
+          error === null ? (
+            'Unsaved changes'
+          ) : (
+            <span role="alert" className="text-crit">
+              {error}
+            </span>
+          ),
+        footActions: (
+          <>
+            <Button variant="secondary" disabled={pending} onClick={onDiscard}>
+              Discard
+            </Button>
+            <Button disabled={pending || !canSave} onClick={onSave}>
+              {pending ? 'Saving…' : 'Save'}
+            </Button>
+          </>
+        ),
+      }
+    : {};
+
 const LoadedAgentEditor = ({
   agent,
   draft: storedEdit,
@@ -224,7 +270,9 @@ const LoadedAgentEditor = ({
   onNewItem,
   onDeleted,
 }: AgentEditorProps & { readonly agent: AgentDetailView }): ReactElement => {
-  const [tab, setTab] = useState<Tab>('identity');
+  // a link that sets a lens (the Org page's Verifiers view) opens on the Board tab
+  const [params] = useSearchParams();
+  const [tab, setTab] = useState<Tab>(() => tabFromAddress(params.get('tab')));
   const tools = useTools();
   const projects = useProjects();
   const { roles } = useRoleOptions();
@@ -252,6 +300,9 @@ const LoadedAgentEditor = ({
   });
   const dropped = edit?.dropped ?? [];
   const dirty = isDraftDirty(draft, agent);
+  // the schema's own message, shown under the field, and the reason Save is held
+  const lensError = lensProblem(draft.verifierLens);
+  const canSave = dirty && lensError === null;
   const keep = (next: AgentDraft, droppedNow: ReadonlyArray<string>): void =>
     onDraftChange(
       isDraftDirty(next, agent) || droppedNow.length > 0
@@ -297,6 +348,7 @@ const LoadedAgentEditor = ({
             ...agent.tools.filter(isLineGrantedHubTool),
           ],
           description: descriptionBody(draft.description),
+          verifierLens: lensBody(draft.verifierLens),
           roleIds: draft.roleIds.filter((id) => knownRoles.has(id)),
         },
       },
@@ -341,31 +393,14 @@ const LoadedAgentEditor = ({
             </TabsTrigger>
           </TabsList>
         }
-        {...(dirty || save.isError
-          ? {
-              footNote: save.isError ? (
-                <span role="alert" className="text-crit">
-                  {save.error.message}
-                </span>
-              ) : (
-                'Unsaved changes'
-              ),
-              footActions: (
-                <>
-                  <Button
-                    variant="secondary"
-                    disabled={save.isPending}
-                    onClick={() => onDraftChange(null)}
-                  >
-                    Discard
-                  </Button>
-                  <Button disabled={save.isPending || !dirty} onClick={onSave}>
-                    {save.isPending ? 'Saving…' : 'Save'}
-                  </Button>
-                </>
-              ),
-            }
-          : {})}
+        {...saveBar({
+          dirty,
+          canSave,
+          pending: save.isPending,
+          error: save.isError ? save.error.message : null,
+          onDiscard: () => onDraftChange(null),
+          onSave,
+        })}
       >
         {dropped.length === 0 ? null : (
           <InlineNotice
@@ -450,7 +485,9 @@ const LoadedAgentEditor = ({
         </TabsContent>
         <TabsContent value="board" className={tabContent}>
           <BoardTab
+            agentId={agent.id}
             draft={draft}
+            lensError={lensError}
             dispatchOn={dispatchOn}
             onDraftChange={change}
             onOpenTools={() => setTab('tools')}

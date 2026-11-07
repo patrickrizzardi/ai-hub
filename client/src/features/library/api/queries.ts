@@ -5,6 +5,8 @@ import { useCallback } from 'react';
 import type { GitApprovals } from '@shared/validation/Project';
 import type { WorktreeView } from '@shared/validation/Worktree';
 
+import { orgKeys } from '../../org/api/cache';
+
 import {
   applyBulkSaved,
   dropAgent,
@@ -262,7 +264,8 @@ export const useCreateAgent = (): UseMutationResult<Agent, ApiError> => {
 };
 
 /**
- * Deletes an agent (the delete answers with no body): its row leaves the list and every count.
+ * Deletes an agent (the delete answers with no body): its row leaves the list and every count, and
+ * the org's verifier list, which the server took it off, is read again.
  * `onDeleted` runs first, before any cache is touched, and whether or not the caller is still on
  * screen: the page must move off the agent before its detail is dropped, or the open editor
  * re-reads a row that is gone and replaces itself (and the callbacks of `mutate` with it).
@@ -277,6 +280,7 @@ export const useDeleteAgent = (
     onSuccess: async (_nothing, id) => {
       onDeleted();
       await dropAgent(client, id);
+      await client.invalidateQueries({ queryKey: orgKeys.verifiers });
     },
   });
 };

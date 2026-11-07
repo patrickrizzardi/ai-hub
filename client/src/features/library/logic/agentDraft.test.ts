@@ -20,6 +20,7 @@ const draft = (ruleIds: Array<number>, excludedRuleIds: Array<number>): AgentDra
   defaultWatch: 'task',
   boardScope: 'reach',
   boardGrants: [],
+  verifierLens: '',
 });
 
 // Bug: unticking a role-linked rule detaches it instead of excluding it (the role brings it straight back), or leaves it both attached and excluded, which the server refuses. Tier: High (reducer behind every agent save).

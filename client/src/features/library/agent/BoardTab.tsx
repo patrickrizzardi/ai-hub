@@ -1,13 +1,17 @@
 import type { ReactElement } from 'react';
+import { Link } from 'react-router';
 
 import { Button } from '@/components/ui/Button';
 import { Checkbox } from '@/components/ui/Checkbox';
 import { Field } from '@/components/ui/Field';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
+import { TextInput } from '@/components/ui/TextInput';
 import { statusColour, statusLabels } from '@/lib/cards';
 import type { TaskStatus } from '@shared/validation/Board';
 import { boardScopes, taskStatuses, watchKinds } from '@shared/validation/Board';
 
+import { useOrgVerifiers } from '../../org/api/queries';
+import { VerifierState } from '../../org/verifiers/VerifiersView';
 import type { AgentDraft } from '../logic/agentDraft';
 import { setMember } from '../logic/agentDraft';
 import { scopeText, statusPurpose, watchText } from '../logic/boardAccess';
@@ -37,17 +41,118 @@ const TicksLine = ({ children }: { readonly children: ReactElement }): ReactElem
 );
 
 /**
- * The agent's task board settings: what it watches after a handoff, which cards it can read, and
- * which statuses it may move and edit anyone's cards in. The tools these settings hold are ticked
- * and locked on the Tools tab.
+ * The verifier lens: the one word that makes the agent a verifier of finished cards, checked
+ * against the shared schema as it is typed (its message shown, and Save held, while it is refused),
+ * and whether the org's list allows it.
+ */
+const LensField = ({
+  agentId,
+  lens,
+  error,
+  onLensChange,
+}: {
+  readonly agentId: number;
+  readonly lens: string;
+  readonly error: string | null;
+  readonly onLensChange: (lens: string) => void;
+}): ReactElement => {
+  const org = useOrgVerifiers();
+  const onOrg = org.data?.verifierAgentIds.includes(agentId) ?? false;
+  return (
+    <Field label="Verifier lens" aside={aside('what it checks when it verifies a finished card')}>
+      {(id) => (
+        <div className="grid gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="w-[280px] max-w-full max-[720px]:w-full">
+              <TextInput
+                id={id}
+                value={lens}
+                spellCheck={false}
+                autoComplete="off"
+                aria-invalid={error === null ? undefined : true}
+                aria-describedby={error === null ? undefined : `${id}-error`}
+                onChange={(event) => onLensChange(event.target.value)}
+                className="px-2.5! py-2! font-mono text-ui! leading-[1.2]!"
+              />
+            </span>
+            {lens === '' ? null : (
+              <button
+                type="button"
+                onClick={() => onLensChange('')}
+                className="cursor-pointer border-0 bg-transparent p-0 text-label text-acc"
+              >
+                Clear
+              </button>
+            )}
+          </div>
+          {error === null ? null : (
+            <p id={`${id}-error`} className="m-0 text-label text-crit">
+              {error}
+            </p>
+          )}
+          <p className="m-0 max-w-[62ch] text-label leading-normal text-[color:var(--color-prose)]">
+            One short word, such as <span className="font-mono">security</span> or{' '}
+            <span className="font-mono">code</span>. Planning picks lenses for each card, and every
+            allowed agent with that lens checks the card when it finishes. Empty: it is no verifier.
+          </p>
+          {lens.trim() === '' ? null : (
+            <p className="m-0 flex items-center gap-2 text-small leading-normal text-dim [&_b]:font-medium [&_b]:text-[color:var(--color-prose)]">
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 16 16"
+                width={13}
+                height={13}
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={1.8}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="flex-none"
+              >
+                <path d="M3.5 8.5 6.5 11.5 12.5 4.5" />
+              </svg>
+              <span>
+                Grants <b>Board Submit Verdict</b>, usable only in a session the hub launched to
+                verify a card.
+              </span>
+            </p>
+          )}
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-label text-dim">
+            {onOrg ? (
+              <>
+                <span>Allowed on:</span>
+                <VerifierState tone="ok">Org list</VerifierState>
+              </>
+            ) : (
+              <span>Not on the org&apos;s list.</span>
+            )}
+            <Link to="/org?view=verifiers" className="whitespace-nowrap text-acc">
+              Open the org&apos;s list
+            </Link>
+          </div>
+        </div>
+      )}
+    </Field>
+  );
+};
+
+/**
+ * The agent's task board settings: what it watches after a handoff, which cards it can read, the
+ * verifier lens, and which statuses it may move and edit anyone's cards in. The tools these
+ * settings hold are ticked and locked on the Tools tab.
  */
 export const BoardTab = ({
+  agentId,
   draft,
+  lensError,
   dispatchOn,
   onDraftChange,
   onOpenTools,
 }: {
+  readonly agentId: number;
   readonly draft: AgentDraft;
+  /** Why the lens the draft holds is refused, or null when it is fine or empty. */
+  readonly lensError: string | null;
   /** Whether the draft has Org Dispatch, the only way a card is handed off. */
   readonly dispatchOn: boolean;
   readonly onDraftChange: (draft: AgentDraft) => void;
@@ -113,6 +218,13 @@ export const BoardTab = ({
           </div>
         )}
       </Field>
+
+      <LensField
+        agentId={agentId}
+        lens={draft.verifierLens}
+        error={lensError}
+        onLensChange={(verifierLens) => onDraftChange({ ...draft, verifierLens })}
+      />
 
       <Field label="Edit access" aside={aside("move and edit anyone's cards in these statuses")}>
         {() => (

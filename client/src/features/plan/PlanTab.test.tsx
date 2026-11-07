@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test } from 'bun:test';
 
@@ -58,4 +58,44 @@ test('opening the Plan tab and picking a step writes its chain to the trail and 
       level: 2,
     }).textContent,
   ).toBe('Save the measures');
+});
+
+// Bug: switching a plan to its own verifier list starts it empty (the plan silently loses the org's
+// verifiers), a tick sends a partial list or a stale version, an agent outside the plan's project
+// is offered without saying it would fail to start, or a card left with no allowed agent for its
+// lens finishes unchecked without the pane saying so. Tier: Medium (the Plan tab's one write, PATCH
+// /plans/:id verifierAgentIds, through its user flow).
+test("a plan's own verifier list starts from the org's, saves each tick, and says when a card goes unchecked", async () => {
+  const server = fakeProjectsServer({
+    library: (library) => {
+      // executor checks code in the project; planner checks security but is not in the project
+      const lenses: Record<number, Partial<(typeof library.agents)[number]>> = {
+        1: { verifierLens: 'code' },
+        3: { verifierLens: 'security', projectIds: [] },
+      };
+      library.agents = library.agents.map((agent) => ({ ...agent, ...lenses[agent.id] }));
+    },
+    orgVerifierIds: [1],
+    plans: [makePlan(1, { title: 'Export' })],
+    tasks: [makeTask(10, { planId: 1, title: 'Endpoint', verifyLenses: ['security'] })],
+  });
+  const user = userEvent.setup();
+  render(<ProjectsHarness transport={server.transport} entry="/projects/1/plan?item=plan-1" />);
+
+  const pane = await screen.findByRole('complementary', { name: 'The picked item' });
+  await user.click(await within(pane).findByRole('radio', { name: /This plan's own/ }));
+  const consequence = await within(pane).findByRole('status');
+  expect(consequence.textContent).toContain('No allowed agent carries security');
+  expect(consequence.textContent).toContain('When #10 finishes, nobody but its leader checks it.');
+
+  const planner = within(pane).getByRole('checkbox', { name: 'planner' });
+  expect(planner.closest('label')?.textContent).toContain('Not in ai-hub: it would fail to start');
+  await user.click(planner);
+  await waitFor(() => expect(within(pane).queryByText(/No allowed agent carries/)).toBeNull());
+
+  const patches = server.requests.filter((request) => request.method === 'PATCH');
+  expect(patches.map((request) => request.body)).toEqual([
+    { version: 1, verifierAgentIds: [1] },
+    { version: 2, verifierAgentIds: [1, 3] },
+  ]);
 });

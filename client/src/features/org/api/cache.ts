@@ -4,8 +4,14 @@ import { removeRow, upsertRow } from '@/features/library/api/cache';
 
 import type { OrgChart, OrgLine, OrgOwnerLine, OrgSeat } from './types';
 
-/** The one key the chart is cached under; a seat or line write swaps its row into this. */
-export const orgKeys = { chart: ['org', 'chart'] as const };
+/**
+ * The chart's key, which a seat or line write swaps its row into, and the org's verifier list's,
+ * which a PUT of the list replaces.
+ */
+export const orgKeys = {
+  chart: ['org', 'chart'] as const,
+  verifiers: ['org', 'verifiers'] as const,
+};
 
 /*
  * Own writes: a write answers with the full row and it goes straight into the cached chart, with

@@ -1129,8 +1129,8 @@
       <button data-s="lens-bad">Lens refused</button>
     </div>
     <p class="where">
-      <b>Where it attaches.</b> The data lives in three places, so it shows in three: the org's
-      list is a fourth view, <b>Verifiers</b>, on the <b>Org</b> page (Design · Running · States),
+      <b>Where it attaches.</b> The data lives in three places, so it shows in three: the org's list
+      is a fourth view, <b>Verifiers</b>, on the <b>Org</b> page (Design · Running · States),
       because it is <span class="mono">GET/PUT /org/verifiers</span> and holds agents of the org; a
       plan's own list sits in the existing <b>Verifiers</b> part of the plan's order on the
       <b>Plan tab</b>, where the per-card lenses from planning already show; the lens is one field
@@ -1143,14 +1143,22 @@
       <header class="topbar">
         <div class="logo" title="Hub"><i></i></div>
         <nav class="nav" aria-label="Hub">
-          <a><svg class="i" aria-hidden="true"><use href="#i-hub" /></svg><span>Hub</span></a
-          ><a><svg class="i" aria-hidden="true"><use href="#i-inbox" /></svg><span>Inbox</span></a
-          ><a><svg class="i" aria-hidden="true"><use href="#i-session" /></svg><span>Sessions</span></a
-          ><a><svg class="i" aria-hidden="true"><use href="#i-lib" /></svg><span>Library</span></a
+          <a
+            ><svg class="i" aria-hidden="true"><use href="#i-hub" /></svg><span>Hub</span></a
+          ><a
+            ><svg class="i" aria-hidden="true"><use href="#i-inbox" /></svg><span>Inbox</span></a
+          ><a
+            ><svg class="i" aria-hidden="true"><use href="#i-session" /></svg
+            ><span>Sessions</span></a
+          ><a
+            ><svg class="i" aria-hidden="true"><use href="#i-lib" /></svg><span>Library</span></a
           ><a class="on" aria-current="page"
             ><svg class="i" aria-hidden="true"><use href="#i-org" /></svg><span>Org</span></a
-          ><a><svg class="i" aria-hidden="true"><use href="#i-proj" /></svg><span>Projects</span></a
-          ><a><svg class="i" aria-hidden="true"><use href="#i-usage" /></svg><span>Usage</span></a>
+          ><a
+            ><svg class="i" aria-hidden="true"><use href="#i-proj" /></svg><span>Projects</span></a
+          ><a
+            ><svg class="i" aria-hidden="true"><use href="#i-usage" /></svg><span>Usage</span></a
+          >
         </nav>
         <span class="av pat me">PR</span>
       </header>
@@ -1162,8 +1170,7 @@
         <span class="note">Who may check a finished card before it reaches done</span>
         <span class="sp"></span>
         <div class="seg" role="group" aria-label="Org chart views">
-          <button aria-pressed="false">Design</button
-          ><button aria-pressed="false">Running</button
+          <button aria-pressed="false">Design</button><button aria-pressed="false">Running</button
           ><button aria-pressed="false">States</button
           ><button aria-pressed="true">Verifiers</button>
         </div>
@@ -1173,10 +1180,9 @@
         <div class="vintro">
           <h2>Verifiers</h2>
           <p>
-            When a card finishes, every agent here whose lens the card asks for checks the
-            worker's claims, one fresh session each. All pass: the card moves to done. Any fail:
-            it goes back to the worker's leader with the findings. Plans use this list unless they
-            set their own.
+            When a card finishes, every agent here whose lens the card asks for checks the worker's
+            claims, one fresh session each. All pass: the card moves to done. Any fail: it goes back
+            to the worker's leader with the findings. Plans use this list unless they set their own.
           </p>
         </div>
 
@@ -1198,25 +1204,41 @@
             <span class="lensc"><span class="tag">code</span></span>
             <span class="why"><span class="st live">Live</span></span>
             <span class="rm"
-              ><button class="iconbtn" title="Remove Code reviewer" aria-label="Remove Code reviewer">
+              ><button
+                class="iconbtn"
+                title="Remove Code reviewer"
+                aria-label="Remove Code reviewer"
+              >
                 <svg class="i" aria-hidden="true"><use href="#i-x" /></svg></button
             ></span>
           </div>
           <div class="vrow">
-            <span class="who"><span class="av">MC</span><span class="n">Migration checker</span></span>
+            <span class="who"
+              ><span class="av">MC</span><span class="n">Migration checker</span></span
+            >
             <span class="lensc"><span class="tag">migration</span></span>
             <span class="why"><span class="st live">Live</span></span>
             <span class="rm"
-              ><button class="iconbtn" title="Remove Migration checker" aria-label="Remove Migration checker">
+              ><button
+                class="iconbtn"
+                title="Remove Migration checker"
+                aria-label="Remove Migration checker"
+              >
                 <svg class="i" aria-hidden="true"><use href="#i-x" /></svg></button
             ></span>
           </div>
           <div class="vrow">
-            <span class="who"><span class="av">SR</span><span class="n">Security reviewer</span></span>
+            <span class="who"
+              ><span class="av">SR</span><span class="n">Security reviewer</span></span
+            >
             <span class="lensc"><span class="tag">security</span></span>
             <span class="why"><span class="st live">Live</span></span>
             <span class="rm"
-              ><button class="iconbtn" title="Remove Security reviewer" aria-label="Remove Security reviewer">
+              ><button
+                class="iconbtn"
+                title="Remove Security reviewer"
+                aria-label="Remove Security reviewer"
+              >
                 <svg class="i" aria-hidden="true"><use href="#i-x" /></svg></button
             ></span>
           </div>
@@ -1224,7 +1246,8 @@
             <span class="who"><span class="av">DA</span><span class="n">Docs auditor</span></span>
             <span class="lensc"><span class="tag none">no lens</span></span>
             <span class="why"
-              ><span class="st nolens">Never runs</span><small>Allowed, but with no lens it is never launched.</small
+              ><span class="st nolens">Never runs</span
+              ><small>Allowed, but with no lens it is never launched.</small
               ><button class="link" data-go="lens">Set a lens</button></span
             >
             <span class="rm"
@@ -1233,10 +1256,13 @@
             ></span>
           </div>
           <div class="vrow">
-            <span class="who"><span class="av">#57</span><span class="n gone">Agent #57</span></span>
+            <span class="who"
+              ><span class="av">#57</span><span class="n gone">Agent #57</span></span
+            >
             <span class="lensc"><span class="tag none">—</span></span>
             <span class="why"
-              ><span class="st gone">Deleted</span><small>Dropped from the list on the next change.</small></span
+              ><span class="st gone">Deleted</span
+              ><small>Dropped from the list on the next change.</small></span
             >
             <span class="rm"
               ><button class="iconbtn" title="Remove agent #57" aria-label="Remove agent #57">
@@ -1268,7 +1294,8 @@
             ><span class="tag">plan-adherence</span>
           </button>
           <button class="prow">
-            <span class="av">PF</span><span class="n">Perf checker</span><span class="tag">perf</span>
+            <span class="av">PF</span><span class="n">Perf checker</span
+            ><span class="tag">perf</span>
           </button>
           <button class="prow">
             <span class="av">SR</span><span class="n">Second security pass</span
@@ -1318,14 +1345,22 @@
       <header class="topbar">
         <div class="logo" title="Hub"><i></i></div>
         <nav class="nav" aria-label="Hub">
-          <a><svg class="i" aria-hidden="true"><use href="#i-hub" /></svg><span>Hub</span></a
-          ><a><svg class="i" aria-hidden="true"><use href="#i-inbox" /></svg><span>Inbox</span></a
-          ><a><svg class="i" aria-hidden="true"><use href="#i-session" /></svg><span>Sessions</span></a
-          ><a><svg class="i" aria-hidden="true"><use href="#i-lib" /></svg><span>Library</span></a
-          ><a><svg class="i" aria-hidden="true"><use href="#i-org" /></svg><span>Org</span></a
+          <a
+            ><svg class="i" aria-hidden="true"><use href="#i-hub" /></svg><span>Hub</span></a
+          ><a
+            ><svg class="i" aria-hidden="true"><use href="#i-inbox" /></svg><span>Inbox</span></a
+          ><a
+            ><svg class="i" aria-hidden="true"><use href="#i-session" /></svg
+            ><span>Sessions</span></a
+          ><a
+            ><svg class="i" aria-hidden="true"><use href="#i-lib" /></svg><span>Library</span></a
+          ><a
+            ><svg class="i" aria-hidden="true"><use href="#i-org" /></svg><span>Org</span></a
           ><a class="on" aria-current="page"
             ><svg class="i" aria-hidden="true"><use href="#i-proj" /></svg><span>Projects</span></a
-          ><a><svg class="i" aria-hidden="true"><use href="#i-usage" /></svg><span>Usage</span></a>
+          ><a
+            ><svg class="i" aria-hidden="true"><use href="#i-usage" /></svg><span>Usage</span></a
+          >
         </nav>
         <span class="av pat me">PR</span>
       </header>
@@ -1378,27 +1413,37 @@
             <!-- own list -->
             <div data-when="own-src" class="osub">
               <p class="explain">
-                Replaces the org's list for this plan's cards only. Org agents come first; any
-                agent with a lens can be ticked.
+                Replaces the org's list for this plan's cards only. Org agents come first; any agent
+                with a lens can be ticked.
               </p>
               <div class="picks">
                 <label class="pick"
-                  ><span class="box" data-tick="own"><svg class="i"><use href="#i-check" /></svg></span
+                  ><span class="box" data-tick="own"
+                    ><svg class="i"><use href="#i-check" /></svg></span
                   ><span>Code reviewer</span
-                  ><span class="meta"><span class="tag">code</span><span class="chip">org</span></span></label
+                  ><span class="meta"
+                    ><span class="tag">code</span><span class="chip">org</span></span
+                  ></label
                 >
                 <label class="pick"
-                  ><span class="box"><svg class="i"><use href="#i-check" /></svg></span
+                  ><span class="box"
+                    ><svg class="i"><use href="#i-check" /></svg></span
                   ><span>Migration checker</span
-                  ><span class="meta"><span class="tag">migration</span><span class="chip">org</span></span></label
+                  ><span class="meta"
+                    ><span class="tag">migration</span><span class="chip">org</span></span
+                  ></label
                 >
                 <label class="pick"
-                  ><span class="box" data-tick="own"><svg class="i"><use href="#i-check" /></svg></span
+                  ><span class="box" data-tick="own"
+                    ><svg class="i"><use href="#i-check" /></svg></span
                   ><span>Security reviewer</span
-                  ><span class="meta"><span class="tag">security</span><span class="chip">org</span></span></label
+                  ><span class="meta"
+                    ><span class="tag">security</span><span class="chip">org</span></span
+                  ></label
                 >
                 <label class="pick"
-                  ><span class="box"><svg class="i"><use href="#i-check" /></svg></span
+                  ><span class="box"
+                    ><svg class="i"><use href="#i-check" /></svg></span
                   ><span>Perf checker</span
                   ><span class="meta"
                     ><span class="tag">perf</span
@@ -1407,7 +1452,9 @@
                 >
               </div>
               <div class="srcline">
-                <button class="btn ghost sm" data-go="plan-org" data-when="own">Go back to the org's list</button>
+                <button class="btn ghost sm" data-go="plan-org" data-when="own">
+                  Go back to the org's list
+                </button>
                 <span class="muted">Ticking none allows no verifiers on this plan.</span>
               </div>
             </div>
@@ -1431,10 +1478,14 @@
                 <span class="lbl">#412</span>
                 <span class="ct"
                   ><span class="t">Export endpoint</span>
-                  <span class="tag lens-ok" data-when="usable"><b>Security reviewer</b> · security</span
+                  <span class="tag lens-ok" data-when="usable"
+                    ><b>Security reviewer</b> · security</span
                   ><span class="tag lens-ok" data-when="usable"><b>Code reviewer</b> · code</span
-                  ><span class="tag lens-miss" data-when="none"><b>no allowed agent</b> · security</span
-                  ><span class="tag lens-miss" data-when="none"><b>no allowed agent</b> · code</span>
+                  ><span class="tag lens-miss" data-when="none"
+                    ><b>no allowed agent</b> · security</span
+                  ><span class="tag lens-miss" data-when="none"
+                    ><b>no allowed agent</b> · code</span
+                  >
                 </span>
               </li>
               <li class="orow">
@@ -1442,7 +1493,9 @@
                 <span class="ct"
                   ><span class="t">CSV formatter</span>
                   <span class="tag lens-ok" data-when="usable"><b>Code reviewer</b> · code</span
-                  ><span class="tag lens-miss" data-when="none"><b>no allowed agent</b> · code</span>
+                  ><span class="tag lens-miss" data-when="none"
+                    ><b>no allowed agent</b> · code</span
+                  >
                 </span>
               </li>
               <li class="orow">
@@ -1450,7 +1503,9 @@
                 <span class="ct"
                   ><span class="t">Download button</span>
                   <span class="tag lens-ok" data-when="usable"><b>Code reviewer</b> · code</span
-                  ><span class="tag lens-miss" data-when="none"><b>no allowed agent</b> · code</span>
+                  ><span class="tag lens-miss" data-when="none"
+                    ><b>no allowed agent</b> · code</span
+                  >
                 </span>
               </li>
               <li class="orow">
@@ -1480,14 +1535,22 @@
       <header class="topbar">
         <div class="logo" title="Hub"><i></i></div>
         <nav class="nav" aria-label="Hub">
-          <a><svg class="i" aria-hidden="true"><use href="#i-hub" /></svg><span>Hub</span></a
-          ><a><svg class="i" aria-hidden="true"><use href="#i-inbox" /></svg><span>Inbox</span></a
-          ><a><svg class="i" aria-hidden="true"><use href="#i-session" /></svg><span>Sessions</span></a
+          <a
+            ><svg class="i" aria-hidden="true"><use href="#i-hub" /></svg><span>Hub</span></a
+          ><a
+            ><svg class="i" aria-hidden="true"><use href="#i-inbox" /></svg><span>Inbox</span></a
+          ><a
+            ><svg class="i" aria-hidden="true"><use href="#i-session" /></svg
+            ><span>Sessions</span></a
           ><a class="on" aria-current="page"
             ><svg class="i" aria-hidden="true"><use href="#i-lib" /></svg><span>Library</span></a
-          ><a><svg class="i" aria-hidden="true"><use href="#i-org" /></svg><span>Org</span></a
-          ><a><svg class="i" aria-hidden="true"><use href="#i-proj" /></svg><span>Projects</span></a
-          ><a><svg class="i" aria-hidden="true"><use href="#i-usage" /></svg><span>Usage</span></a>
+          ><a
+            ><svg class="i" aria-hidden="true"><use href="#i-org" /></svg><span>Org</span></a
+          ><a
+            ><svg class="i" aria-hidden="true"><use href="#i-proj" /></svg><span>Projects</span></a
+          ><a
+            ><svg class="i" aria-hidden="true"><use href="#i-usage" /></svg><span>Usage</span></a
+          >
         </nav>
         <span class="av pat me">PR</span>
       </header>
@@ -1495,11 +1558,20 @@
         <aside class="alist">
           <h4>Agents</h4>
           <span class="a"><span class="av">CS</span><span class="n">Chief of staff</span></span>
-          <span class="a"><span class="av">CR</span><span class="n">Code reviewer</span><span class="tag">code</span></span>
+          <span class="a"
+            ><span class="av">CR</span><span class="n">Code reviewer</span
+            ><span class="tag">code</span></span
+          >
           <span class="a on"><span class="av">DA</span><span class="n">Docs auditor</span></span>
           <span class="a"><span class="av">LD</span><span class="n">Lead developer</span></span>
-          <span class="a"><span class="av">MC</span><span class="n">Migration checker</span><span class="tag">migration</span></span>
-          <span class="a"><span class="av">SR</span><span class="n">Security reviewer</span><span class="tag">security</span></span>
+          <span class="a"
+            ><span class="av">MC</span><span class="n">Migration checker</span
+            ><span class="tag">migration</span></span
+          >
+          <span class="a"
+            ><span class="av">SR</span><span class="n">Security reviewer</span
+            ><span class="tag">security</span></span
+          >
         </aside>
         <main class="editor">
           <div class="ehead">
@@ -1510,8 +1582,10 @@
           </div>
           <div class="etabs">
             <span>Identity</span><span>Tools <span class="c">14</span></span
-            ><span>Rules <span class="c">12</span></span><span>Runbooks <span class="c">0</span></span
-            ><span>Projects <span class="c">3</span></span><span class="on">Board <span class="c">0</span></span>
+            ><span>Rules <span class="c">12</span></span
+            ><span>Runbooks <span class="c">0</span></span
+            ><span>Projects <span class="c">3</span></span
+            ><span class="on">Board <span class="c">0</span></span>
           </div>
           <div class="ebody">
             <section class="field ghosted">
@@ -1519,13 +1593,19 @@
                 <span>Default watch</span
                 ><span class="aside">what it hears about after it hands off a card</span>
               </div>
-              <div class="seg"><button aria-pressed="true" class="mono">task</button><button aria-pressed="false" class="mono">plan</button></div>
+              <div class="seg">
+                <button aria-pressed="true" class="mono">task</button
+                ><button aria-pressed="false" class="mono">plan</button>
+              </div>
             </section>
             <section class="field ghosted">
               <div class="lab">
                 <span>Read access</span><span class="aside">which cards it can see</span>
               </div>
-              <div class="seg"><button aria-pressed="true" class="mono">reach</button><button aria-pressed="false" class="mono">all</button></div>
+              <div class="seg">
+                <button aria-pressed="true" class="mono">reach</button
+                ><button aria-pressed="false" class="mono">all</button>
+              </div>
             </section>
 
             <section class="field">
@@ -1551,8 +1631,7 @@
                 <button class="link">Clear</button>
               </div>
               <p class="err" data-when="lens-bad">
-                A verifier lens is 1 to 40 lowercase letters, digits or hyphens, such as
-                "security"
+                A verifier lens is 1 to 40 lowercase letters, digits or hyphens, such as "security"
               </p>
               <p class="explain">
                 One short word, such as <span class="mono">security</span> or
@@ -1561,7 +1640,9 @@
                 verifier.
               </p>
               <p class="ticks">
-                <svg class="i" aria-hidden="true" viewBox="0 0 16 16"><path d="M3.5 8.5 6.5 11.5 12.5 4.5" /></svg>
+                <svg class="i" aria-hidden="true" viewBox="0 0 16 16">
+                  <path d="M3.5 8.5 6.5 11.5 12.5 4.5" />
+                </svg>
                 <span
                   >Grants <b>Board Submit Verdict</b>, usable only in a session the hub launched to
                   verify a card.</span
@@ -1576,7 +1657,14 @@
 
             <div class="savebar">
               <button class="btn sm" data-when="lens-ok">Save</button>
-              <button class="btn sm" data-when="lens-bad" disabled style="opacity: 0.45; cursor: not-allowed">Save</button>
+              <button
+                class="btn sm"
+                data-when="lens-bad"
+                disabled
+                style="opacity: 0.45; cursor: not-allowed"
+              >
+                Save
+              </button>
               <button class="btn ghost sm">Discard</button>
             </div>
           </div>

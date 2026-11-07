@@ -8,12 +8,10 @@ import { isWaiting } from '@/lib/cards';
 import { cx } from '@/lib/cx';
 
 import { AgentMark, StatusPill } from '../../board/components/Atoms';
-import { useAgents } from '../../library/api/queries';
-import { useOrgVerifiers } from '../api/queries';
 import { levelWord, rigorWord, shortDate, styleWord } from '../logic/labels';
 import type { PlanNode, PlanTree, Progress, TreeNode } from '../logic/tree';
 import { cardsUnder, isVerifying, planLabel, progressOf } from '../logic/tree';
-import { Glyph, Go as GoLink, LiveDot, Mark, Muted, Prog, Spin, Tag } from './Atoms';
+import { Glyph, Go as GoLink, LiveDot, Mark, Muted, Prog, Spin } from './Atoms';
 import type { Go } from './PaneParts';
 
 /* The parts of a plan's order (PlanPane.tsx): each shows what the plan's records hold and nothing
@@ -323,77 +321,6 @@ export const Risks = ({
         ))}
       </ul>
     </>
-  );
-};
-
-/** Which allowed verifier agents check each of the plan's own cards, by the lenses it asks for. */
-export const Verifiers = ({
-  tree,
-  node,
-  page,
-  onGo,
-}: {
-  readonly tree: PlanTree;
-  readonly node: PlanNode;
-  readonly page: BoardPlanPageView;
-  readonly onGo: Go;
-}): ReactElement | null => {
-  const agents = useAgents();
-  const org = useOrgVerifiers();
-  const cards = node.children.flatMap((child) => {
-    const card = tree.nodes.get(child);
-    return card?.kind === 'card' ? [card.card] : [];
-  });
-  if (cards.length === 0) {
-    return null;
-  }
-  const allowed = new Set(page.verifierAgentIds ?? org.data?.verifierAgentIds ?? []);
-  const verifiers = (agents.data ?? []).filter((agent) => allowed.has(agent.id));
-  return (
-    <Sub
-      title={
-        page.verifierAgentIds === null
-          ? "Verifiers on each card, from the org's list"
-          : "Verifiers on each card, from the plan's own list"
-      }
-    >
-      <ul className="m-0 grid list-none gap-0.5 p-0">
-        {cards.map((card) => (
-          <li key={card.id}>
-            <button
-              type="button"
-              onClick={() => onGo(`card-${card.id}`)}
-              className="grid w-full cursor-pointer grid-cols-[76px_minmax(0,1fr)] items-center gap-x-3 gap-y-1 rounded-control border-0 bg-bg px-2.5 py-2 text-left text-label hover:bg-surface-2 max-[720px]:min-h-11 max-[720px]:grid-cols-[minmax(0,1fr)]"
-            >
-              <span className="font-mono text-[10.5px] leading-none font-medium text-faint">
-                #{card.id}
-              </span>
-              <span className="flex min-w-0 flex-wrap gap-[5px]">
-                {card.verifyLenses.length === 0 ? (
-                  <span className="text-small text-faint">
-                    No verifier lens: its leader verifies it
-                  </span>
-                ) : (
-                  card.verifyLenses.map((lens) => {
-                    const names = verifiers
-                      .filter((agent) => agent.verifierLens === lens)
-                      .map((agent) => agent.name);
-                    return (
-                      <Tag key={lens}>
-                        <span className="text-fg">
-                          {names.length === 0 ? 'no allowed agent' : names.join(', ')}
-                        </span>{' '}
-                        · {lens}
-                      </Tag>
-                    );
-                  })
-                )}
-              </span>
-            </button>
-          </li>
-        ))}
-      </ul>
-    </Sub>
   );
 };
 

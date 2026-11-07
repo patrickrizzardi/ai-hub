@@ -9,18 +9,10 @@ import { planKind, runsCardsAsPhases } from '../logic/labels';
 import type { PlanNode, PlanTree } from '../logic/tree';
 import { cardsUnder, chainOf, planLabel, progressOf } from '../logic/tree';
 import { Muted, Section, Tag } from './Atoms';
-import {
-  ExecutionRow,
-  Intent,
-  Paragraph,
-  PlanFacts,
-  PlanMeta,
-  Review,
-  Risks,
-  Verifiers,
-} from './OrderParts';
+import { ExecutionRow, Intent, Paragraph, PlanFacts, PlanMeta, Review, Risks } from './OrderParts';
 import type { Go } from './PaneParts';
 import { PaneHead, WhereItSits } from './PaneParts';
+import { Verifiers } from './VerifiersPart';
 
 /*
  * A picked plan's whole order, top to bottom, under a sticky index that jumps to a section and

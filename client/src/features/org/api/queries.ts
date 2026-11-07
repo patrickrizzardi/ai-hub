@@ -1,5 +1,6 @@
 import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { OrgVerifiersView } from '@shared/validation/Org';
 
 import { libraryKeys } from '@/features/library/api/cache';
 import { ApiError, useRequest } from '@/features/library/api/http';
@@ -173,6 +174,36 @@ export const useDeleteLine = (): UseMutationResult<undefined, ApiError, number> 
     onSuccess: async (_nothing, id) => {
       dropLine(client, id);
       await refreshLineContext(client);
+    },
+  });
+};
+
+/** The org's allowed verifier agents (GET /org/verifiers): the list a plan with none of its own uses. */
+export const useOrgVerifiers = (): UseQueryResult<OrgVerifiersView, ApiError> => {
+  const request = useRequest();
+  return useQuery({
+    queryKey: orgKeys.verifiers,
+    queryFn: async () => request('GET', '/org/verifiers'),
+    refetchOnReconnect: true,
+  });
+};
+
+/**
+ * Replaces the org's whole verifier list (PUT /org/verifiers); the answer is the stored setting and
+ * goes straight into the cache. An id that is not one of the owner's agents answers 404.
+ */
+export const usePutOrgVerifiers = (): UseMutationResult<
+  OrgVerifiersView,
+  ApiError,
+  ReadonlyArray<number>
+> => {
+  const request = useRequest();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (ids) =>
+      request<OrgVerifiersView>('PUT', '/org/verifiers', { verifierAgentIds: ids }),
+    onSuccess: (view) => {
+      client.setQueryData(orgKeys.verifiers, view);
     },
   });
 };

@@ -1,5 +1,7 @@
 import type { boardScopes, TaskStatus, watchKinds } from '@shared/validation/Board';
+import { VerifierLensSchema } from '@shared/validation/Agent';
 import { claudeEffort, claudeModel } from '@shared/validation/Claude';
+import * as v from 'valibot';
 
 import type { Agent } from '../api/types';
 
@@ -29,6 +31,8 @@ export interface AgentDraft {
   readonly boardScope: Scope;
   /** The statuses whose cards, anyone's, the agent may move and edit. */
   readonly boardGrants: ReadonlyArray<TaskStatus>;
+  /** What the verifier lens box holds; an empty or blank one is saved as null (`lensBody`). */
+  readonly verifierLens: string;
 }
 
 export const draftFromAgent = (agent: Agent): AgentDraft => ({
@@ -47,6 +51,7 @@ export const draftFromAgent = (agent: Agent): AgentDraft => ({
   defaultWatch: agent.defaultWatch,
   boardScope: agent.boardScope,
   boardGrants: agent.boardGrants,
+  verifierLens: agent.verifierLens ?? '',
 });
 
 /**
@@ -69,11 +74,25 @@ export const newAgentDraft = (): AgentDraft => ({
   defaultWatch: 'task',
   boardScope: 'reach',
   boardGrants: [],
+  verifierLens: '',
 });
 
 /** The description as the save sends it: trimmed, and null for none. */
 export const descriptionBody = (description: string): string | null =>
   description.trim() === '' ? null : description.trim();
+
+/** The verifier lens as the save sends it: trimmed, and null for no lens. */
+export const lensBody = (lens: string): string | null => (lens.trim() === '' ? null : lens.trim());
+
+/** Why the server would refuse the lens the box holds, in the shared schema's words; null if not. */
+export const lensProblem = (lens: string): string | null => {
+  const body = lensBody(lens);
+  if (body === null) {
+    return null;
+  }
+  const check = v.safeParse(VerifierLensSchema, body);
+  return check.success ? null : check.issues[0].message;
+};
 
 const sameSet = <Value>(a: ReadonlyArray<Value>, b: ReadonlyArray<Value>): boolean =>
   a.length === b.length && a.every((value) => b.includes(value));
@@ -93,7 +112,8 @@ const isSameDraft = (a: AgentDraft, b: AgentDraft): boolean =>
   sameSet(a.excludedRunbookIds, b.excludedRunbookIds) &&
   a.defaultWatch === b.defaultWatch &&
   a.boardScope === b.boardScope &&
-  sameSet(a.boardGrants, b.boardGrants);
+  sameSet(a.boardGrants, b.boardGrants) &&
+  lensBody(a.verifierLens) === lensBody(b.verifierLens);
 
 /** True when a new agent's draft differs from the blank one. */
 export const isNewAgentDirty = (draft: AgentDraft): boolean => !isSameDraft(draft, newAgentDraft());
@@ -181,6 +201,12 @@ export const rebaseEdit = (edit: AgentEdit, agent: Agent): AgentEdit => {
     ),
     boardScope: scalar('boardScope', 'read access', edit.draft.boardScope, saved.boardScope),
     boardGrants: mergeList(edit.base.boardGrants, edit.draft.boardGrants, saved.boardGrants),
+    verifierLens: scalar(
+      'verifierLens',
+      'verifier lens',
+      edit.draft.verifierLens,
+      saved.verifierLens,
+    ),
   };
   // an item cannot be both attached by hand and excluded: the saved agent's side stays
   const settle = (

@@ -195,17 +195,30 @@ export const LiveDot = (): ReactElement => (
   <span aria-hidden="true" className="size-1.5 animate-pulse-dot rounded-round bg-acc" />
 );
 
+const tagTones = {
+  dim: 'bg-surface-2 text-dim',
+  // a verifier lens, and an agent checking a card through one
+  lens: 'bg-surface-2 text-acc-2',
+  // an agent with no lens: words, not a value
+  none: 'bg-surface-2 font-sans text-faint',
+  // a lens no allowed agent carries
+  warn: 'bg-warn-soft text-warn',
+} as const;
+
 /** A mono tag: a measure's kind, a tool, a verifier lens. */
 export const Tag = ({
   children,
+  tone = 'dim',
   className,
 }: {
   readonly children: ReactNode;
+  readonly tone?: keyof typeof tagTones;
   readonly className?: string;
 }): ReactElement => (
   <span
     className={cx(
-      'inline-flex flex-none items-center gap-1 rounded-chip bg-surface-2 px-[5px] py-[3px] font-mono text-[10.5px] leading-none font-medium whitespace-nowrap text-dim',
+      'inline-flex flex-none items-center gap-1 rounded-chip px-[5px] py-[3px] font-mono text-[10.5px] leading-none font-medium whitespace-nowrap',
+      tagTones[tone],
       className,
     )}
   >

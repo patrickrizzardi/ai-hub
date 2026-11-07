@@ -42,7 +42,10 @@ const pageOf = async (plan: BoardPlan, transaction?: Transaction): Promise<Board
   const page = pageOfPlan(plan);
   return page.verifierAgentIds === null
     ? page
-    : { ...page, verifierAgentIds: await ownAgentIds(plan.userId, page.verifierAgentIds, transaction) };
+    : {
+        ...page,
+        verifierAgentIds: await ownAgentIds(plan.userId, page.verifierAgentIds, transaction),
+      };
 };
 
 // What a plan write sets: the owner's editable fields, and the planner's reading of the intent, which

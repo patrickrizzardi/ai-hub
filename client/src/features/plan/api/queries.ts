@@ -1,23 +1,23 @@
-import type { UseQueryResult } from '@tanstack/react-query';
-import { useQueries, useQuery } from '@tanstack/react-query';
-import type { BoardPlanPageView } from '@shared/validation/Board';
-import type { OrgVerifiersView } from '@shared/validation/Org';
+import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query';
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { BoardPlanPageView, BoardPlanView } from '@shared/validation/Board';
 import type { PlanPlanningView } from '@shared/validation/PlanPlanning';
 
+import { applyBoardPush } from '../../board/api/cache';
 import type { ApiError } from '../../library/api/http';
 import { useRequest } from '../../library/api/http';
 
 /*
  * The Plan tab's reads beyond the board itself (features/board/api, which the tab shares): the
- * picked plan's page and planning record, its ancestors' pages for the intent carried down, and the
- * org's verifier list. All are read when a plan is picked; a plan's light row on the board is kept
- * live by the board's socket, and its page is read again when that row's version moves.
+ * picked plan's page and planning record, and its ancestors' pages for the intent carried down
+ * (the org's verifier list is the Org page's, features/org/api). All are read when a plan is picked;
+ * a plan's light row on the board is kept live by the board's socket, and its page is read again
+ * when that row's version moves. The tab's one write is a plan's own verifier list.
  */
 
 export const planKeys = {
   page: (id: number, version: number) => ['plan', 'page', id, version] as const,
   planning: (id: number) => ['plan', 'planning', id] as const,
-  verifiers: ['org', 'verifiers'] as const,
 };
 
 /** A plan's page (GET /plans/:id), keyed by the version its board row holds. */
@@ -59,11 +59,45 @@ export const usePlanPlanning = (
   });
 };
 
-/** The org's allowed verifier agents, the list a plan with no list of its own uses. */
-export const useOrgVerifiers = (): UseQueryResult<OrgVerifiersView, ApiError> => {
+// The light row the board holds, cut from a page.
+const rowOf = (page: BoardPlanPageView): BoardPlanView => ({
+  id: page.id,
+  userId: page.userId,
+  projectId: page.projectId,
+  title: page.title,
+  status: page.status,
+  level: page.level,
+  style: page.style,
+  rigor: page.rigor,
+  parentPlanId: page.parentPlanId,
+  supersedesPlanId: page.supersedesPlanId,
+  version: page.version,
+  createdAt: page.createdAt,
+  updatedAt: page.updatedAt,
+});
+
+/**
+ * Sets a plan's own verifier list (PATCH /plans/:id): a list replaces the org's for the plan's
+ * cards, null goes back to the org's. The answer is the whole page, cached under its new version,
+ * and the board's row takes that version, so the tab shows it with no refetch. A plan changed since
+ * it was read answers 409.
+ */
+export const usePlanVerifiers = (): UseMutationResult<
+  BoardPlanPageView,
+  ApiError,
+  { readonly page: BoardPlanPageView; readonly ids: ReadonlyArray<number> | null }
+> => {
   const request = useRequest();
-  return useQuery({
-    queryKey: planKeys.verifiers,
-    queryFn: async () => request('GET', '/org/verifiers'),
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ page, ids }) =>
+      request<BoardPlanPageView>('PATCH', `/plans/${page.id}`, {
+        version: page.version,
+        verifierAgentIds: ids,
+      }),
+    onSuccess: (page) => {
+      client.setQueryData(planKeys.page(page.id, page.version), page);
+      applyBoardPush(client, { kind: 'boardPlan', row: rowOf(page) });
+    },
   });
 };

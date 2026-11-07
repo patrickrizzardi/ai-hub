@@ -68,6 +68,8 @@ export interface ProjectsSeed {
   readonly worktrees?: ReadonlyArray<WorktreeView>;
   /** Each worktree's uncommitted files, by worktree id. */
   readonly changes?: Readonly<Record<number, WorktreeChangesView>>;
+  /** The org's allowed verifier agents (GET /org/verifiers); none when left out. */
+  readonly orgVerifierIds?: ReadonlyArray<number>;
 }
 
 export interface ProjectsServer {
@@ -126,27 +128,55 @@ const settle = async (): Promise<void> =>
 
 const later = (stamp: string): string => new Date(Date.parse(stamp) + 1_000).toISOString();
 
+/** What the Plan section can change of a seeded plan: its own verifier list, and the version. */
+interface PlanEdits {
+  readonly orgVerifierIds: ReadonlyArray<number>;
+  readonly edits: Map<number, { version: number; verifierAgentIds: Array<number> | null }>;
+}
+
+/** A PATCH of a plan's own verifier list: 409 when its version is stale, else stored and bumped. */
+const patchPlan = (state: PlanEdits, plan: BoardPlanView, body: unknown): Response | undefined => {
+  const { version, verifierAgentIds } = body as {
+    version: number;
+    verifierAgentIds: Array<number> | null;
+  };
+  if (version !== (state.edits.get(plan.id)?.version ?? plan.version)) {
+    return json({ error: 'This plan changed since you loaded it' }, 409);
+  }
+  state.edits.set(plan.id, { version: version + 1, verifierAgentIds });
+  return undefined;
+};
+
 /**
  * The Plan section's reads around the board: a seeded plan's page (no paragraphs) and planning (none
- * recorded), a card's history (none) and the org's verifiers (none).
+ * recorded), a card's history (none) and the org's verifiers (the seeded ones). A PATCH of a plan's
+ * verifierAgentIds is checked against its version (409 when stale), bumps it and answers the page.
  */
 const planRoutes = (
   plans: ReadonlyArray<BoardPlanView>,
-  method: string,
-  path: string,
+  state: PlanEdits,
+  { method, path, body }: { method: string; path: string; body: unknown },
 ): Response | undefined => {
   const planPage = /^\/plans\/(\d+)(\/planning)?$/.exec(path);
   const seededPlan = plans.find((plan) => plan.id === Number(planPage?.[1]));
-  if (method === 'GET' && planPage !== null && seededPlan !== undefined) {
+  if (method === 'PATCH' && planPage !== null && seededPlan !== undefined) {
+    const refused = patchPlan(state, seededPlan, body);
+    if (refused !== undefined) {
+      return refused;
+    }
+  }
+  if ((method === 'GET' || method === 'PATCH') && planPage !== null && seededPlan !== undefined) {
+    const now = state.edits.get(seededPlan.id);
     const page: BoardPlanPageView = {
       ...seededPlan,
+      version: now?.version ?? seededPlan.version,
       body: '',
       paragraphs: null,
       intentSource: null,
       intentMessageId: null,
       styleFields: null,
       measures: [],
-      verifierAgentIds: null,
+      verifierAgentIds: now?.verifierAgentIds ?? null,
       intentReading: null,
       aar: null,
       aarStartedAt: null,
@@ -157,7 +187,7 @@ const planRoutes = (
     return json([]);
   }
   if (method === 'GET' && path === '/org/verifiers') {
-    return json({ verifierAgentIds: [], updatedAt: null });
+    return json({ verifierAgentIds: state.orgVerifierIds, updatedAt: null });
   }
   return undefined;
 };
@@ -167,6 +197,7 @@ export const fakeProjectsServer = (seed: ProjectsSeed = {}): ProjectsServer => {
   seed.library?.(library);
   const tasks = seed.tasks ?? [];
   const plans = seed.plans ?? [];
+  const planEdits: PlanEdits = { orgVerifierIds: seed.orgVerifierIds ?? [], edits: new Map() };
   const base = fakeServer(library);
   const secrets = secretsHub(library, seed.secrets);
   const { requests } = base;
@@ -345,7 +376,7 @@ export const fakeProjectsServer = (seed: ProjectsSeed = {}): ProjectsServer => {
       requests.push({ method, path, body });
       return held;
     }
-    const mine = planRoutes(plans, method, path) ?? answer(method, path, body);
+    const mine = planRoutes(plans, planEdits, { method, path, body }) ?? answer(method, path, body);
     if (mine === undefined) {
       return base.transport.fetch(input, init);
     }

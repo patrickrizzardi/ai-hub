@@ -60,6 +60,8 @@ test('editing and saving an agent sends the whole body and shows the saved row',
     defaultWatch: 'task',
     boardScope: 'reach',
     boardGrants: [],
+    // no lens in the box is sent as null, which the server reads as no lens
+    verifierLens: null,
   });
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Save' })).toBeNull());
 });
@@ -141,6 +143,29 @@ test('board settings are edited on the Board tab and saved with the agent', asyn
   expect(screen.getByRole('checkbox', { name: 'In review' }).getAttribute('aria-checked')).toBe(
     'true',
   );
+});
+
+// Bug: a verifier lens the server refuses is sent instead of being held with the shared schema's
+// message, or the lens is left out of the draft so Save drops it. Tier: Medium (user flow).
+test('a verifier lens the schema refuses holds Save with its message; a fixed one saves', async () => {
+  const user = userEvent.setup();
+  const server = fakeServer();
+  render(
+    <LibraryHarness transport={server.transport} entry="/library?section=agents&id=2&tab=board" />,
+  );
+
+  const lens = await screen.findByRole('textbox', { name: 'Verifier lens' });
+  // pasted, not typed: one input event each keeps the test well inside its second
+  await user.click(lens);
+  await user.paste('Docs Review');
+  expect(screen.getByText(/A verifier lens is 1 to 40 lowercase letters/)).toBeDefined();
+  expect(screen.getByRole('button', { name: 'Save' }).hasAttribute('disabled')).toBe(true);
+  await user.clear(lens);
+  await user.paste('docs');
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+
+  await waitFor(() => expect(lastRequest(server.requests, 'PUT', '/agents/2')).toBeDefined());
+  expect(lastRequest(server.requests, 'PUT', '/agents/2')).toMatchObject({ verifierLens: 'docs' });
 });
 
 // Bug: after giving an agent a role and saving, its Rules tab keeps the old grouping and the role's rules never show as "Via <role>". Tier: Medium (user flow).
