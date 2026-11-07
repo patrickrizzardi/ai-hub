@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { EditorProxy } from '../modules/editor/proxy';
 import { makeStandInRoot } from './editorStandIn';
@@ -94,4 +94,99 @@ test('an editor opens on a worktree, answers through the proxy, and stops', asyn
   expect(stopped.json).toMatchObject({ state: 'stopped', url: null });
   expect((await h.api(userId, 'GET', `${route}/${worktreeId}`)).status).toBe(404);
   expect((await fetch(`http://${proxied}`, { headers: signedIn })).status).toBe(404);
+});
+
+// The settings file of the running editor whose seed holds `name` (a stopped one's scratch may
+// still be on its way out).
+const settingsFileWith = async (name: string): Promise<string> => {
+  const root = join(h.outsideRoot, 'editors');
+  for (const scratch of await readdir(root)) {
+    const path = join(root, scratch, 'user-data', 'Machine', 'settings.json');
+    const text = await readFile(path, 'utf8').catch(() => '');
+    if (text.includes(name)) return path;
+  }
+  throw new Error(`no editor's settings hold ${name}`);
+};
+
+const untilReady = async (route: string): Promise<void> => {
+  let status = await h.api(userId, 'GET', `${route}/${worktreeId}`);
+  while (status.json.state === 'starting') {
+    await Bun.sleep(10);
+    status = await h.api(userId, 'GET', `${route}/${worktreeId}`);
+  }
+  expect(status.json.state).toBe('ready');
+};
+
+// High tier (the read-back crosses from the sandbox into the user's other projects). Bug caught:
+// a launch that does not write the user's settings where the server reads them, a stop that removes
+// the scratch before the last read-back (the owner's last change lost), and a planted setting or a
+// removed one handled wrongly on the way to the row.
+test("an editor starts with the user's settings and saves its changes when it stops", async () => {
+  const { default: EditorSettings } = await import('../database/models/EditorSettings');
+  const { HUB_DEFAULTS } = await import('../modules/editor/settings');
+  await EditorSettings.create({ userId, settings: { 'editor.fontSize': 16, 'editor.tabSize': 2 } });
+  const route = `/api/v1/projects/${projectId}/editor`;
+  expect((await h.api(userId, 'POST', route, { worktreeId })).status).toBe(202);
+  await untilReady(route);
+
+  const file = await settingsFileWith('editor.tabSize');
+  expect(JSON.parse(await readFile(file, 'utf8'))).toEqual({
+    ...HUB_DEFAULTS,
+    'editor.fontSize': 16,
+    'editor.tabSize': 2,
+  });
+  await writeFile(
+    file,
+    `{
+      // as VS Code leaves it after the owner picks a theme and drops the tab size
+      "workbench.colorTheme": "Default Light Modern",
+      "chat.disableAIFeatures": true,
+      "editor.fontSize": 16,
+      "terminal.integrated.profiles.linux": { "x": { "path": "/bin/sh" } },
+      "terminal.integrated.defaultProfile.linux": "x",
+    }`,
+  );
+
+  expect((await h.api(userId, 'DELETE', `${route}/${worktreeId}`)).json.state).toBe('stopped');
+  expect((await EditorSettings.findByPk(userId))?.settings).toEqual({
+    'editor.fontSize': 16,
+    'workbench.colorTheme': 'Default Light Modern',
+  });
+});
+
+// High tier. Bug caught: a save that reads the row and writes it back whole without a lock, so of
+// two editors saving at once only the later one's change survives.
+test("two editors' saves at once both reach the row", async () => {
+  const { default: EditorSettings } = await import('../database/models/EditorSettings');
+  const { saveDelta } = await import('../modules/editor/settings');
+  const { sequelize } = await import('../database/models');
+  const other = await h.newUser();
+  await EditorSettings.create({ userId: other, settings: { 'editor.wordWrap': 'on' } });
+  // both saves start while another transaction holds the row, and it lets go only once both wait
+  // on it: unlocked, each would have read the row by then and write back its own copy
+  let saves: Promise<unknown> = Promise.resolve();
+  await sequelize.transaction(async (holder) => {
+    await EditorSettings.findByPk(other, { transaction: holder, lock: holder.LOCK.UPDATE });
+    saves = Promise.all([
+      saveDelta(other, { set: { 'editor.fontSize': 18 }, removed: [] }),
+      saveDelta(other, { set: { 'editor.tabSize': 4 }, removed: [] }),
+    ]);
+    // pg_stat_activity is read once per transaction unless its snapshot is cleared
+    const waiting = async (): Promise<number> => {
+      await sequelize.query('SELECT pg_stat_clear_snapshot()', { transaction: holder });
+      const [rows] = await sequelize.query(
+        `SELECT count(*)::int AS "n" FROM pg_stat_activity
+          WHERE "datname" = current_database() AND "wait_event_type" = 'Lock'`,
+        { transaction: holder },
+      );
+      return (rows as Array<{ n: number }>)[0]?.n ?? 0;
+    };
+    while ((await waiting()) < 2) await Bun.sleep(5);
+  });
+  await saves;
+  expect((await EditorSettings.findByPk(other))?.settings).toEqual({
+    'editor.wordWrap': 'on',
+    'editor.fontSize': 18,
+    'editor.tabSize': 4,
+  });
 });

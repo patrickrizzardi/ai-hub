@@ -8,7 +8,8 @@ import { dirname, isAbsolute, join, resolve } from 'node:path';
  *  - OPENVSCODE_ROOT (default /opt/openvscode-server): the VS Code server the image unpacks
  *    (Dockerfile), root-owned and bound into every editor's sandbox read-only;
  *  - EDITOR_SCRATCH_ROOT (default <tmpdir>/hub-editors): one scratch directory per running editor
- *    (its HOME, /tmp, egress sockets and its own socket), all removed when it stops and swept at the
+ *    (its HOME, /tmp, egress sockets, its own socket and its user-data folder, settings.ts), all
+ *    removed when it stops and swept at the
  *    hub's start (editors.ts sweepEditorScratch), since a crash leaves them behind;
  *  - EDITOR_DATA_ROOT (default /editor-data, a volume in compose.yml): what an editor keeps between
  *    launches, one folder per project, <root>/<projectId>/extensions. Only that project's editors

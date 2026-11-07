@@ -23,6 +23,8 @@ import {
 } from '../toolchains/launch';
 import type { LaunchToolchains } from '../toolchains/launch';
 import { editorScratchRoot, editorServerRoot, projectExtensions } from './paths';
+import { machineDir, seedSettings, userDataDir } from './settings';
+import type { SettingsSync } from './settings';
 import { tryConnectPinned } from './socket';
 
 // cspell:words bwrap openvscode
@@ -41,13 +43,18 @@ import { tryConnectPinned } from './socket';
  * variables in its environment, under the hub's PATH and HOME; the services on their sandbox ports
  * and public hosts over the egress proxy (sandbox/egress.ts), where Open VSX's extension downloads
  * go; and the project's toolchains (toolchains/launch.ts, a writable launch's layout, with its
- * persistent caches). On top of that it gets three paths of its own:
+ * persistent caches). On top of that it gets four paths of its own:
  *  - the VS Code server's install (paths.ts editorServerRoot), read-only;
  *  - the project's extensions folder (paths.ts projectExtensions), read-write and kept between
  *    launches, never another project's;
- *  - a folder of its scratch for its socket, read-write, since the server makes the socket file.
- * HOME and /tmp are the launch's own and go with it, so whatever else the server stores (its
- * machine settings, an extension's global storage) starts fresh at every launch.
+ *  - a folder of its scratch for its socket, read-write, since the server makes the socket file;
+ *  - a folder of its scratch as its --user-data-dir, read-write, with its Machine folder bound
+ *    again on top, so that folder is a mount point inside the sandbox and only the settings file in
+ *    it can be swapped (settings.ts reads that file back without following a link). The hub writes
+ *    the user's settings there before the server starts, reads them back while it runs and once
+ *    more after it exits, before the scratch goes (settings.ts).
+ * HOME, /tmp and the rest of the user-data folder are the launch's own and go with it, so whatever
+ * else the server stores (an extension's global storage, its logs) starts fresh at every launch.
  *
  * The server runs with no connection token: its socket is reachable only from the hub's process and
  * from inside its own sandbox, and the proxy checks the caller before it forwards anything. It runs
@@ -169,6 +176,7 @@ const serverArgs = (
   launch: EditorLaunch,
   socket: string,
   extensions: string,
+  userData: string,
 ): { command: string; args: Array<string> } => {
   const root = editorServerRoot();
   return {
@@ -184,6 +192,8 @@ const serverArgs = (
       launch.worktree.path,
       '--extensions-dir',
       extensions,
+      '--user-data-dir',
+      userData,
       '--disable-workspace-trust',
       '--telemetry-level',
       'off',
@@ -241,6 +251,7 @@ interface Taken {
   access: ProjectAccess | null;
   scratch: string | null;
   egress: Egress | null;
+  settings: SettingsSync | null;
   given: boolean;
 }
 
@@ -260,14 +271,15 @@ const ensureScratchRoot = (): string => {
 
 /*
  * Everything the sandbox needs, made before it starts: the launch's scratch (HOME with its toolchain
- * folders, /tmp, the socket folder), the egress sockets, the project's extensions folder, and the
- * bwrap arguments and environment. What it makes is recorded in `taken` as it goes.
+ * folders, /tmp, the socket folder, the user-data folder with the user's settings), the egress
+ * sockets, the project's extensions folder, and the bwrap arguments and environment. What it makes
+ * is recorded in `taken` as it goes.
  */
-const prepare = (
+const prepare = async (
   launch: EditorLaunch,
   access: ProjectAccess,
   taken: Taken,
-): { socket: string; argv: Array<string>; env: Record<string, string | undefined> } => {
+): Promise<{ socket: string; argv: Array<string>; env: Record<string, string | undefined> }> => {
   const home = access.env['HOME'];
   if (home === undefined) throw new Error("The hub's HOME is not set");
   const layout = launchLayout(access.toolchains, home);
@@ -282,16 +294,19 @@ const prepare = (
   mkdirSync(netDir);
   const egress = openEgress(netDir, access.routes);
   taken.egress = egress;
+  taken.settings = await seedSettings(launch.userId, scratch);
   const extensions = projectExtensions(launch.projectId);
   // isolation is by bind, not by secrecy: 0700 keeps the hub's user the only reader outside
   mkdirSync(extensions, { recursive: true, mode: 0o700 });
   const socket = join(socketDir, 'editor.sock');
-  const { command, args } = serverArgs(launch, socket, extensions);
+  const { command, args } = serverArgs(launch, socket, extensions, userDataDir(scratch));
   const binds = [
     { path: editorServerRoot(), readOnly: true },
     { path: launch.worktree.gitDir, readOnly: true },
     { path: extensions, readOnly: false },
     { path: socketDir, readOnly: false },
+    { path: userDataDir(scratch), readOnly: false },
+    { path: machineDir(scratch), readOnly: false },
     ...layout.binds,
   ];
   const sandbox = sandboxArgs({
@@ -317,12 +332,13 @@ interface Started {
   stop: () => Promise<void>;
 }
 
-// Starts bwrap with the prepared sandbox; `onEnd` runs once the process has exited.
+// Starts bwrap with the prepared sandbox; `onEnd` runs once the process has exited, and `ended`
+// settles after it.
 const start = (
   launch: EditorLaunch,
   { argv, env }: { argv: Array<string>; env: Record<string, string | undefined> },
   redactor: Redactor,
-  onEnd: () => void,
+  onEnd: () => Promise<void>,
 ): Started => {
   // by its absolute path: env's PATH holds folders the project can write (bwrap.ts bwrapBinary);
   // descriptor 3 is where the relay hands an agent its token (sandbox/relay.ts), and an editor,
@@ -360,8 +376,8 @@ const start = (
     );
     exit.resolve(how);
   });
-  const ended = exit.promise.then((ending) => {
-    onEnd();
+  const ended = exit.promise.then(async (ending) => {
+    await onEnd();
     return ending;
   });
   let stopping: Promise<void> | null = null;
@@ -417,17 +433,20 @@ const failure = (error: unknown, redactor: Redactor | undefined): EditorLaunchFa
 };
 
 export const launchEditor = async (launch: EditorLaunch): Promise<RunningEditor> => {
-  const taken: Taken = { access: null, scratch: null, egress: null, given: false };
+  const taken: Taken = { access: null, scratch: null, egress: null, settings: null, given: false };
   let server: Started | null = null;
   try {
     launch.signal.throwIfAborted();
     const access = await projectAccess(launch);
     taken.access = access;
-    const prepared = prepare(launch, access, taken);
-    server = start(launch, prepared, access.redactor, () => {
+    const prepared = await prepare(launch, access, taken);
+    server = start(launch, prepared, access.redactor, async () => {
+      // the settings' last read back, before giveBack removes the scratch they are in
+      await taken.settings?.finish();
       giveBack(taken);
     });
     await untilReady(launch, prepared.socket, server);
+    taken.settings?.startTimer();
     return { socket: prepared.socket, ended: server.ended, stop: server.stop };
   } catch (error) {
     // nothing of a failed launch runs on: its process is stopped, and what it took given back

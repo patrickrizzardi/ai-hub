@@ -28,9 +28,11 @@ relay as its first process. It gets what an agent working in that worktree gets:
 - public hosts over the egress proxy, which is how Open VSX's extension downloads arrive;
 - the project's toolchains, laid out as a writable launch's (`toolchains/launch.ts launchLayout`).
 
-And three paths of its own: the VS Code server's install (`/opt/openvscode-server`), read-only; the
+And four paths of its own: the VS Code server's install (`/opt/openvscode-server`), read-only; the
 project's extensions folder (`EDITOR_DATA_ROOT/<projectId>/extensions`), read-write and kept
-between launches; and a folder in its scratch where it makes its socket.
+between launches; a folder in its scratch where it makes its socket; and a folder in its scratch as
+its user-data folder (`<scratch>/user-data`), with its `Machine` folder bound again on top, which
+holds the owner's settings (below).
 
 **The repository is read-only on purpose.** A worktree's index and HEAD live in the repository, so
 staging and committing fail in the kernel, and VS Code's Source Control view only shows state.
@@ -48,8 +50,51 @@ itself, and the proxy checks the caller first), `--default-folder <worktree>`, `
 `--disable-workspace-trust` (the sandbox is the trust boundary; otherwise every worktree opens
 behind VS Code's trust modal), `--telemetry-level off`, and `--reconnection-grace-time 300`
 (VS Code's default keeps a closed window's extension host for 3 hours). `SHELL` is bash, which the
-integrated terminal opens; the image's login shell is sh. Everything else the server stores (its
-machine settings, extensions' global storage) is in the per-launch HOME and starts fresh each time.
+integrated terminal opens; the image's login shell is sh. `--user-data-dir <scratch>/user-data`
+puts the server's settings file where the hub writes it. Everything else the server stores
+(extensions' global storage, its logs and history) is in the per-launch scratch and starts fresh
+each time.
+
+## Settings
+
+The owner's VS Code settings belong to the user, not the project: one row per user
+(`editorSettings`, migration 85), applied to every editor that user opens, in every project
+(`settings.ts`).
+
+**Where VS Code keeps them.** openvscode-server's workbench keeps its User settings in the
+browser's own storage for the editor's origin, never on the server. What the server reads is its
+machine settings, `<user-data-dir>/Machine/settings.json`, which the workbench shows as the
+Settings editor's **Remote** tab and applies over the User tab. So that file is where the hub's
+settings live:
+
+- **At launch**, before the sandbox starts, the hub writes the file: the hub's defaults
+  (`HUB_DEFAULTS`: the Dark Modern colour theme, and `chat.disableAIFeatures` on, which hides the
+  Chat panel, its title-bar button and Copilot's status item) with the user's row over them.
+- **The colour theme picker** writes to the Remote settings when they hold the theme, which they
+  always do, so a theme picked in the editor is saved. A setting changed on the Settings editor's
+  User tab stays in that browser and is not saved; change it on the Remote tab.
+- **Read back** every 60 seconds while the editor runs, and once more after its process ends and
+  before its scratch is removed, on every stop (by the owner, idle, a worktree's removal, the hub's
+  shutdown, or the server exiting on its own). A failed read-back is logged and stops nothing.
+
+**What is kept.** The sandbox writes that file, and the row is written into the user's editors of
+every other project, so only an allowlist passes: appearance and editing preferences (colour, icon
+and product icon themes, preferred light and dark themes, zoom, editor font, size, ligatures,
+weight and line height, tab size, spaces, word wrap, minimap, whitespace, line numbers, bracket
+colours, cursor, smooth scrolling, auto save and its delay, trimming and final newlines, terminal
+font and size, compact folders, and the chat switch), each only as a boolean, a finite number or a
+string of at most 200 characters, at most 60 of them. Nothing that names a path, a program, its
+arguments, a shell, a terminal profile, a task, an environment, a URL or a proxy is on it, and
+arrays and objects are dropped. The file is opened without following a symlink, must be a regular
+file of at most 256 KB, and is parsed as JSONC; one that is missing, refused or does not parse
+changes nothing. Its `Machine` folder and the user-data folder are mount points inside the
+sandbox, so only the file itself can be swapped.
+
+**Two editors at once.** Each running editor keeps the settings it last wrote or saved, and a
+read-back saves only what changed against them (names set, names removed) onto the row, in one
+transaction that locks it; the row is never replaced whole. A value equal to the hub's default is
+not stored. A running editor does not see another editor's later changes until it is next
+launched.
 
 ## How the browser reaches it
 
@@ -194,7 +239,7 @@ the entry "Editor: no worktree of the owner's own" in `.claude/plans/parked.md`.
 | `EDITOR_HOST_PORT`     | 3300                                                  | the published loopback port (compose), for side-by-side stacks       |
 | `EDITOR_IDLE_MINUTES`  | 30                                                    | minutes with no window before an editor stops                        |
 | `EDITOR_DATA_ROOT`     | `/editor-data` (the `editor_data` volume)             | per-project extensions                                               |
-| `EDITOR_SCRATCH_ROOT`  | `<tmpdir>/hub-editors`                                | per-launch scratch, swept at start                                   |
+| `EDITOR_SCRATCH_ROOT`  | `<tmpdir>/hub-editors`                                | per-launch scratch (HOME, /tmp, socket, user-data), swept at start   |
 | `OPENVSCODE_ROOT`      | `/opt/openvscode-server`                              | the server's install                                                 |
 
 ## The image

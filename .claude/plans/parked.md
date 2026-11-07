@@ -3413,3 +3413,52 @@ createWorktree`; `sessionId` is null only once that session is deleted), and the
 - **Trigger** — (1) the owner asking for emptied folders to go; (2)/(3)/(4) the next visual review
   of the Editor tab against the mockup; (5) a host short of memory with editors open, or the unsaved
   buffers question answered; (6) a changes read over 1 s in the hub's log.
+
+## Editor settings: what the hub does not keep
+
+- **What** — The hub keeps each user's Editor settings through the server's machine settings file
+  (docs/editor.md, "## Settings"; `server/modules/editor/settings.ts`). Not kept: (1) settings
+  changed on the Settings editor's User tab: openvscode-server 1.109.5's workbench stores them in
+  the browser's own storage for the editor's origin (shown by a run: a theme picked with no machine
+  settings landed in the browser, and only its local history copy on the server), so they stay in
+  that browser, shared by every project's editor there (the entry "Editor: one origin for every
+  project's editor, on the hub's host name"); only the Remote tab and the colour theme picker reach
+  the hub; (2) anything off the allowlist: extensions' settings, language blocks such as
+  `[typescript]`, keybindings and snippets; (3) a user has no way to reset the stored row except by
+  changing each setting back to the default in the editor. Not run live: the last read-back on an
+  idle stop, a worktree's removal, the hub's shutdown and a server that exits on its own. They share
+  one path with the owner's stop (the launch's process end, `launch.ts` onEnd), which was run.
+- **Why deferred** — (1) no server flag of this build was found that moves User settings to the
+  server, and making the Remote tab the Settings editor's default would mean changing the
+  workbench the root-owned install ships; (2) each name added widens what one project's code can
+  write into the user's other projects' editors, so every addition needs its own look; keybindings
+  can bind a key to a command with arguments, which runs code; (3) no Settings page in the hub was
+  asked for.
+- **Cost later** — (1) a font size changed on the User tab is lost to another browser and is
+  shadowed by the Remote tab where both set it, which reads as "my setting did nothing"; (2)
+  extension and language settings set again in every project; (3) a row cleared only by hand in the
+  database.
+- **Trigger** — (1) the owner reporting a setting that did not stick, or a release of
+  openvscode-server with a user-data-on-server option; (2) the owner asking for a setting or a
+  keybinding to carry across projects; (3) the owner asking to reset the Editor's settings; the
+  idle and removal read-backs come back on the first idle stop or worktree removal looked at in the
+  hub's log after a settings change.
+
+## Editor settings: one project's sandbox can set the owner's allowlisted settings everywhere
+
+- **What** — The sandbox writes the machine settings file, so code in one project (an extension, the
+  terminal, an agent) can set any allowlisted value in the owner's row, or delete every stored key by
+  writing `{}`; the next editor of any project starts with it. Nothing on the allowlist runs code.
+  Two effects found by the security read (a run for the filter, none for the marketplace): (1)
+  `workbench.colorTheme` set to a theme name only an attacker has published makes VS Code offer to
+  install it from Open VSX in the next editor, a click of the owner's away; (2)
+  `chat.disableAIFeatures: false` brings the chat panel and its Copilot sign-in offer back; (3) a
+  number has no range (`window.zoomLevel: -1e308` passes the filter).
+- **Why deferred** — Closing it means telling a project's own change from a hostile one, which the
+  hub cannot do while the sandbox is the owner's editor; the alternatives (a read-only machine file,
+  or confirming each change in the hub) remove the theme picker's write-back, the point of the row.
+  Nothing here reaches code execution or another host file without the owner's click.
+- **Cost later** — A hostile project can make the owner's other editors ugly, unusable by zoom, or
+  offer a marketplace install; a wiped row is rebuilt by hand.
+- **Trigger** — A second user or untrusted code in a project's sandbox (an agent working a repository
+  the owner does not trust); a range check on the numbers is a few lines whenever one is wanted.
