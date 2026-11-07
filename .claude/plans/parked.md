@@ -302,8 +302,9 @@
   (`sameSite: 'strict'`, a CORS origin allowlist, the websocket's `allowedOrigins`). Contained: every
   route reads the user through `userIdOf(ctx)`, and the socket and the editor proxy
   (`editor/proxy.ts`) call the same `resolveUser`, so swapping the stub is one function plus the
-  endpoint; the editor's origin then needs a sign-in of its own (the entry "Editor: one origin for
-  every project's editor, on the hub's host name"). Live guards taken now: it fails closed (unset
+  endpoint; the editors' origins then need a sign-in of their own and the session cookie kept off
+  them (the entry "Editor: the hub's session cookie and the editors' shared cookie scope"). Live
+  guards taken now: it fails closed (unset
   env means every request is a 401, and nothing defaults it) and compose publishes the
   port on `127.0.0.1` only. Publishing on loopback keeps other machines out, and an agent's sandbox
   has a network of its own that cannot reach the port (`sandbox/egress.ts`); any other process in
@@ -3325,32 +3326,46 @@ createWorktree`, `hubGitLocal.ts` git_sync and `reconcile.ts`; a git_merge appro
   workbench to save; (5) comes back on the first Open VSX install in a browser;
   (4) real login, or the proxy published beyond loopback.
 
-## Editor: one origin for every project's editor, on the hub's host name
+## Editor: the hub's session cookie and the editors' shared cookie scope
 
-- **What** — Every editor is served from the one `EDITOR_PUBLIC_ORIGIN` (default
-  `http://localhost:3300`), routed by a launch id in the path, as the build brief asked. Two things
-  follow. (1) Every project's editor shares that origin's browser storage: VS Code's web user
-  settings, keybindings and state live in the origin's IndexedDB and localStorage, so a project file
-  served as HTML, or a web extension, in one project's editor can write what another project's
-  workbench reads, and can request any path of the origin it learns a launch id for. (2) Cookies do
-  not separate by port: a page on `localhost:3300` can set a cookie for `localhost` that the browser
-  also sends to the hub's client and API on other ports of `localhost`, and, once login exists, the
-  hub's session cookie reaches the editor's host too (the proxy drops it before the editor, but a
-  cookie readable from script is readable from a project's page).
-- **Why deferred** — Found while building the brief's design, which named a path prefix on one
-  origin; a different design (an origin per project or per launch, for example
-  `http://<launchId>.editor.localhost:3300`, since browsers resolve `*.localhost` to loopback) is
-  Patrick's call, and it changes the URL the client slice frames and how an SSH-forwarded browser
-  reaches it. Today every project is the one owner's and there is no session cookie to take.
-- **Cost later** — A hostile dependency or extension in one project reaching the owner's other
-  projects' editors through browser storage; with real login, session fixation or a session cookie
-  readable from a project's page. The fix is a host per project or per launch (the proxy routes by
-  host), plus, with login, a session cookie on the hub's own host name, HttpOnly, never on the
-  editor's.
-- **Trigger** — Patrick's decision on the origin, real login (the entry "Auth is a stub"), or a
-  second user, whichever comes first. The Editor tab's client slice fired it and did not decide it:
-  the tab frames whatever `url` an open answers, so an origin per project or per launch changes the
-  server only (the proxy's routing and `frame-ancestors`), not the client.
+- **What** — Each worktree's editor has a host of its own under one base
+  (`w<worktreeId>.editor.localhost` by default, docs/editor.md "## How the browser reaches it"), and
+  the proxy drops every Set-Cookie from the editor and the Cookie header on the way in. What it
+  cannot reach: (1) a script on one worktree's editor page can still write a cookie with
+  `Domain=editor.localhost` through `document.cookie`, which a script on any other worktree's editor
+  page can read, since the browser counts every host under the base as one site (read from the
+  cookie rules, not run in a browser); (2) once login
+  exists, the hub's session cookie has to stay off every editor host: set host-only on the hub's
+  own host name (no `Domain`), HttpOnly, on a host that is not under the editors' base.
+- **Why deferred** — (1) is browser-side: no proxy header stops a page writing a cookie for its own
+  parent domain, and the proxy forwards no cookie to the editor and drops every one it sets, so the
+  editor's server never sees such a cookie and has none of its own to lose; closing it fully needs each worktree under a base of
+  its own registrable domain, which needs a real domain on the public suffix list. (2) there is no
+  login and no session cookie yet (the entry "Auth is a stub").
+- **Cost later** — (1) two projects' editor pages can pass data to each other through a cookie if
+  code in both is hostile; nothing of the hub's or VS Code's rides on it. (2) a session cookie set
+  with a `Domain` covering the editors would be readable by every project's page.
+- **Trigger** — (1) an extension or workbench feature that keeps state in cookies, or the hub
+  served beyond loopback on a domain of its own; (2) real login (the entry "Auth is a stub").
+
+Two more things the security read found in the proxy, neither reachable without a launch id and the
+right host name, and neither run in a browser:
+
+- **Candidate for (1)** — A base of `http://localhost:3300` (editors at `w<id>.localhost`) may leave
+  each worktree its own registrable domain, since `localhost` is not on the public suffix list and a
+  browser then treats the last label as the suffix; `Domain=localhost` cookies are refused outright.
+  Worth a run in Chromium and Firefox before the default base changes; it would also take the
+  editors off the shared site that (1) describes.
+- **The editor's own headers are forwarded as it sends them** — `Access-Control-Allow-Origin` with
+  credentials, `Clear-Site-Data`, `Link` and `Refresh` pass through, and the real server reflects a
+  request's Origin on `/vscode-remote-resource` when its webview matcher accepts it. Stripping CORS
+  would break webviews that fetch resources from the editor's origin, so it waits for a run that
+  shows which headers the workbench needs. Another origin can read a file this way only with the
+  target's launch id, which only the owner's browser holds. Trigger: a second user, or code the
+  owner does not trust in a project's sandbox.
+- **An upgrade answers 403 for a launch that exists and 404 for one that does not**, because the
+  Origin check runs after routing (it needs the launch's origin). Browsers do not show an upgrade's
+  status to a script. Trigger: real login, when the 401 and the 403 should be one answer.
 
 ## Editor: webviews load from vscode-cdn.net
 
@@ -3421,9 +3436,9 @@ createWorktree`; `sessionId` is null only once that session is deleted), and the
   changed on the Settings editor's User tab: openvscode-server 1.109.5's workbench stores them in
   the browser's own storage for the editor's origin (shown by a run: a theme picked with no machine
   settings landed in the browser, and only its local history copy on the server), so they stay in
-  that browser, shared by every project's editor there (the entry "Editor: one origin for every
-  project's editor, on the hub's host name"); only the Remote tab and the colour theme picker reach
-  the hub; (2) anything off the allowlist: extensions' settings, language blocks such as
+  that browser for that worktree's editor alone (each worktree's editor has an origin of its own,
+  kept across its launches); only the Remote tab and the colour theme picker reach the hub; (2)
+  anything off the allowlist: extensions' settings, language blocks such as
   `[typescript]`, keybindings and snippets; (3) a user has no way to reset the stored row except by
   changing each setting back to the default in the editor. Not run live: the last read-back on an
   idle stop, a worktree's removal, the hub's shutdown and a server that exits on its own. They share
