@@ -20,6 +20,12 @@ export interface Transport {
   readonly fetch: (input: string, init?: RequestInit) => Promise<Response>;
   /** Opens the user's socket; null where there is none to open (a test that does not need one). */
   readonly openSocket: ((url: string) => SocketLike) | null;
+  /**
+   * Called when an answer or a socket suggests the sign-in has ended: a 401 from any route outside
+   * /auth, a socket the hub closed with 1008, or a socket that never opened. The sign-in gate
+   * (features/auth/AuthGate.tsx) sets it to re-ask the hub who is signed in; unset, nothing is asked.
+   */
+  readonly onSessionLost?: () => void;
 }
 
 const browserTransport: Transport = {
@@ -85,18 +91,30 @@ export type Request = <Body>(
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   path: string,
   body?: unknown,
+  /** `signal` aborts the request, which then rejects with the signal's reason. */
+  options?: { readonly signal?: AbortSignal },
 ) => Promise<Body>;
 
 /** A JSON request against the API; a non-2xx answer throws an ApiError carrying its message. */
 export const makeRequest =
   (transport: Transport): Request =>
-  async <Body,>(method: string, path: string, body?: unknown): Promise<Body> => {
+  async <Body,>(
+    method: string,
+    path: string,
+    body?: unknown,
+    options?: { readonly signal?: AbortSignal },
+  ): Promise<Body> => {
     const response = await transport.fetch(`${apiBase}${path}`, {
       method,
       headers: body === undefined ? {} : { 'content-type': 'application/json' },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      ...(options?.signal === undefined ? {} : { signal: options.signal }),
     });
     if (!response.ok) {
+      // a 401 from /auth is an answer about the attempt itself (a wrong password, nobody signed in)
+      if (response.status === 401 && !path.startsWith('/auth/')) {
+        transport.onSessionLost?.();
+      }
       throw await readError(response);
     }
     if (response.status === 204) {

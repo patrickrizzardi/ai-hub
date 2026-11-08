@@ -7,8 +7,9 @@ services:
     build:
       context: .
     ports:
-      # loopback only: the auth stub below trusts every caller, so the port must not be reachable
-      # from the network
+      # loopback only: the hub serves plain http, where a session cookie can be read and replayed
+      # on the network, and anyone who reaches the port can sign up, while users have no roles yet
+      # (.claude/plans/parked.md, "Any signed-in user may change the hub's settings")
       # HUB_HOST_PORT in a worktree's .env moves it, so two stacks can run side by side
       - '127.0.0.1:${HUB_HOST_PORT:-3200}:3200'
       # the Editor's proxy (server/modules/editor/proxy.ts), the editor's own origin, never the
@@ -38,6 +39,10 @@ services:
       - default
       - services
     working_dir: /app
+    # A fresh database needs `bun run migrate` in this service before the hub starts. It then has no
+    # users: whoever signs up first (POST /api/v1/auth/signup) gets an ordinary user and its default
+    # Claude account, whose token they add in Settings › Secrets. Every route but sign-up, sign-in
+    # and health answers 401 without a session (server/transport/http/auth.ts).
     command: bun start
     # GET /api/v1/health answers 200 only while the hub is up and its database answers; it needs no
     # sign-in. start_period covers the database connection and the first start.
@@ -67,10 +72,10 @@ services:
       POSTGRES_PASSWORD: '${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in the root .env}'
       DRAGONFLY_URL: 'redis://:${DRAGONFLY_PASSWORD:?set DRAGONFLY_PASSWORD in the root .env}@dragonfly:6379'
       SECRETS_ENCRYPTION_KEY: '${SECRETS_ENCRYPTION_KEY:?set SECRETS_ENCRYPTION_KEY in the root .env}'
-      AUTH_STUB_USER_ID: '${AUTH_STUB_USER_ID:?set AUTH_STUB_USER_ID in the root .env}' # the user every request acts as, until real login exists (see .claude/plans/parked.md)
-      # the origins a browser may open the hub's websockets from (server/transport/ws/options.ts);
-      # unset the hub refuses every browser, so the Library would never get a pushed update. The
-      # default is this stack's own client, whichever host name the browser used
+      # the origins a browser may open the hub's websockets from and send writes from
+      # (server/transport/ws/options.ts, server/transport/hooks/origin.ts); unset, the hub refuses
+      # every browser's socket and every browser's write, sign-in included. The default is this
+      # stack's own client, whichever host name the browser used
       WS_ALLOWED_ORIGINS: '${WS_ALLOWED_ORIGINS:-http://localhost:${CLIENT_HOST_PORT:-5173},http://127.0.0.1:${CLIENT_HOST_PORT:-5173}}'
       # `off` stops the hub asking a model which relevance rules a message needs (no call, no usage
       # row); unset leaves it on (server/modules/sessions/relevance.ts)
@@ -125,8 +130,8 @@ services:
     build:
       context: .
     ports:
-      # loopback only: the dev server serves the source tree and the auth stub behind /api trusts
-      # every caller
+      # loopback only: the dev server serves the source tree, and the hub's session cookie crosses
+      # it in plain http
       # CLIENT_HOST_PORT in a worktree's .env moves it, so two stacks can run side by side
       - '127.0.0.1:${CLIENT_HOST_PORT:-5173}:5173'
     volumes:

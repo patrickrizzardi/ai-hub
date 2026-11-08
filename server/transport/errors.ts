@@ -2,6 +2,7 @@ import { httpStatusCode } from 'yinzerflow';
 import type { InternalHttpStatusCode } from 'yinzerflow';
 import * as v from 'valibot';
 import type { ErrorResponseBody } from '../../shared/validation/ErrorResponse';
+import { AuthError } from '../modules/auth/errors';
 import { BoardError } from '../modules/board/errors';
 import { EditorError } from '../modules/editor/errors';
 import { LibraryError } from '../modules/library/errors';
@@ -14,7 +15,7 @@ import { ToolchainsError } from '../modules/toolchains/errors';
 /*
  * What a failed request answers with, registered through the library's onError (app.ts). A handler
  * just throws; this decides the status and the body. Only messages written to be shown (ValiError
- * issues, LibraryError, BoardError, GitError, SecretsError, ServicesError, ToolchainsError, EditorError) reach the client: anything else is logged by onError and
+ * issues, AuthError, LibraryError, BoardError, GitError, SecretsError, ServicesError, ToolchainsError, EditorError) reach the client: anything else is logged by onError and
  * answered with a fixed text, so a stack trace, a SQL error or a file path never leaves the server.
  */
 
@@ -68,6 +69,14 @@ const toolchainsStatus: Record<ToolchainsError['kind'], InternalHttpStatusCode> 
   conflict: httpStatusCode.conflict,
 };
 
+// A sign-in refused is a 401 whatever the reason, so sign-in never says whether the email has an
+// account. Sign-up does say: a taken email is a 409, since sign-up is open and whoever signs up with
+// an address that has an account needs to be told to sign in instead.
+const authStatus: Record<AuthError['kind'], InternalHttpStatusCode> = {
+  invalidCredentials: httpStatusCode.unauthorized,
+  conflict: httpStatusCode.conflict,
+};
+
 const editorStatus: Record<EditorError['kind'], InternalHttpStatusCode> = {
   notFound: httpStatusCode.notFound,
   conflict: httpStatusCode.conflict,
@@ -86,6 +95,9 @@ export const toErrorResponse = (error: unknown): ErrorResponse => {
         })),
       },
     };
+  }
+  if (error instanceof AuthError) {
+    return { status: authStatus[error.kind], body: { error: error.message } };
   }
   if (error instanceof LibraryError) {
     return { status: libraryStatus[error.kind], body: { error: error.message } };
@@ -141,6 +153,7 @@ export const toErrorResponse = (error: unknown): ErrorResponse => {
 // True for the errors toErrorResponse answers with something specific; the rest are bugs to log.
 export const isExpectedError = (error: unknown): boolean =>
   error instanceof v.ValiError ||
+  error instanceof AuthError ||
   error instanceof LibraryError ||
   error instanceof BoardError ||
   error instanceof GitError ||

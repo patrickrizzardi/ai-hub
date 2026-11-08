@@ -45,7 +45,9 @@ import { ProjectsPage } from './ProjectsPage';
  * sessions they belong to are the secrets hub's, `secrets.sessions`) and any made since, POST
  * /projects/:id/worktrees makes one of the owner's (patrick-<project id>, from the base sent or
  * main) and answers it 201, GET /worktrees/:id/changes the seeded changes (none by default);
- * POST /projects/:id/editor answers a starting editor whose url names the worktree, and DELETE
+ * POST /projects/:id/editor answers a starting editor whose url names the worktree, POST
+ * /projects/:id/editor/:worktreeId/ticket that url with a new `?ticket=ticket-<worktreeId>-<n>`
+ * each time (n counts the tickets this server has minted), and DELETE
  * /projects/:id/editor/:worktreeId a stopped one. The editor's later states arrive by `pushEditor`.
  */
 
@@ -219,6 +221,8 @@ export const fakeProjectsServer = (seed: ProjectsSeed = {}): ProjectsServer => {
   // answers a starting editor, a stop a stopped one, and a worktree's changes are the seeded ones or
   // none
   const liveWorktrees = [...(seed.worktrees ?? [])];
+  // tickets minted so far, so each one the fake answers is new
+  let tickets = 0;
   const editorAnswer = (method: string, path: string, body: unknown): Response | undefined => {
     if (method === 'GET' && path === '/worktrees') {
       return json(liveWorktrees);
@@ -246,6 +250,14 @@ export const fakeProjectsServer = (seed: ProjectsSeed = {}): ProjectsServer => {
       };
       liveWorktrees.unshift(made);
       return json(made, 201);
+    }
+    const ticket = /^\/projects\/\d+\/editor\/(\d+)\/ticket$/.exec(path);
+    if (ticket !== null && method === 'POST') {
+      tickets += 1;
+      return json(
+        { url: `http://editor.test/launch-${ticket[1]}/?ticket=ticket-${ticket[1]}-${tickets}` },
+        201,
+      );
     }
     const editor = /^\/projects\/(\d+)\/editor(?:\/(\d+))?$/.exec(path);
     if (editor !== null && method === 'POST') {

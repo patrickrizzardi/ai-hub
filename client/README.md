@@ -23,7 +23,8 @@ src/
   main.tsx            entry: providers, then the router
   app/                what wraps every page
     Providers.tsx       TanStack Query client and the shared tooltip delay
-    router.tsx          the route table
+    router.tsx          the route table: /signin and /signup outside the shell, every other page
+                        behind the sign-in gate (features/auth)
     AppShell.tsx        top bar over the work area; pages render in its <Outlet />; holds the plan
                         meters' and the Inbox's sockets, so their numbers are live on every page
     TopBar.tsx          logo mark, section nav (a section can carry a count), meter slot, chat icon, avatar
@@ -114,3 +115,17 @@ is folded by `features/sessions/logic/live.ts` and dropped once the transcript h
 `Providers` holds a TanStack Query client. The transport rules in
 `.claude/rules/transport-and-state.md` apply: REST for reads and writes, the websocket for live
 events, and a reload over GET on page load and after every reconnect.
+
+## Signing in
+
+`features/auth` asks the hub who is signed in (`GET /api/v1/auth/me`, one query). `RequireSignIn`
+renders the app shell only for a signed-in user, so no shell socket or query runs signed out, and
+sends a signed-out visit to `/signin`, which returns it where it was headed (a sign-out returns
+nowhere: the next sign-in lands on the front page). The session is the hub's HttpOnly cookie; the
+client never holds a token. The hub renews the session as the app uses it, up to 90 days after
+sign-in. Under the gate, a 401 from any request outside `/auth` and a socket the hub closes with
+1008 (or that never opens) ask the hub again, through the transport's `onSessionLost`; a 401 answer
+unmounts the shell, sockets included, and lands on sign-in. If the hub does not answer who is
+signed in within 10 seconds, the gate shows "Cannot reach the hub" with a Try again. Whenever the
+answer names someone new (a sign-in, up or out, a session that ended, or another user), the gate
+empties the query cache, all but that answer, and the mutation cache.

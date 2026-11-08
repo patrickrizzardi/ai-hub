@@ -129,7 +129,7 @@ const refusals = async (db: Db): Promise<void> => {
 };
 
 const step: Step = {
-  // token held '' on every row (seed.ts) and nothing read it; agents then ran on the environment's token
+  // token held '' on every row (the seed script of the time wrote it) and nothing read it; agents then ran on the environment's token
   declares: {
     columns: { 'accounts.token': 'nothing reads it; tokens move to the sealed secrets table' },
   },

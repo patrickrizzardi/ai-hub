@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 import { Outlet } from 'react-router';
 
+import { useSignedInUser } from '../features/auth/AuthGate';
 import { useOpenLessons, usePendingCount } from '../features/inbox/api/queries';
 import { useInboxSocket } from '../features/inbox/api/useInboxSocket';
 import { useSecretsSocket } from '../features/secrets/api/useSecretsSocket';
@@ -10,7 +11,7 @@ import { PlanMeters, usePlanLimitsSocket } from './planLimits';
 import { TopBar } from './TopBar';
 
 /**
- * The frame every page sits in: the top bar, with the plan meters, the Inbox's count of what waits
+ * The frame every page sits in, for a signed-in user only (features/auth/AuthGate.tsx): the top bar, with the plan meters, the Inbox's count of what waits
  * and the Lessons count of approved lessons, over one work area. It holds the sockets that keep those live, and the ones that keep the
  * secrets and accounts, the services and the toolchains live on every page that shows them. The 1px gap between
  * them is the hairline; the page behind shows through it. `@container` lets the bar tighten as the window
@@ -22,12 +23,17 @@ export const AppShell = (): ReactElement => {
   useSecretsSocket();
   useServicesSocket();
   useToolchainsSocket();
+  const user = useSignedInUser();
   const waiting = usePendingCount();
   // the approved lessons: an agent's lead approved them and the owner makes the change
   const lessons = useOpenLessons().data?.length ?? 0;
   return (
     <div className="@container grid h-full grid-cols-[minmax(0,1fr)] grid-rows-[52px_minmax(0,1fr)] gap-px bg-line-solid">
-      <TopBar meters={<PlanMeters />} counts={{ '/inbox': waiting, '/lessons': lessons }} />
+      <TopBar
+        meters={<PlanMeters />}
+        counts={{ '/inbox': waiting, '/lessons': lessons }}
+        userName={user.name}
+      />
       <main className="min-h-0 overflow-auto bg-region">
         <Outlet />
       </main>

@@ -84,6 +84,13 @@ export interface Editors {
   open: (userId: number, projectId: number, body: unknown) => Promise<EditorView>;
   statusOf: (userId: number, projectId: number, worktreeId: number) => EditorView;
   stop: (userId: number, projectId: number, worktreeId: number) => Promise<EditorView>;
+  // the launch id and url of the user's ready editor of this worktree, for a sign-in ticket
+  // (signIn.ts); an EditorError when it has none, or it is not ready
+  readyLaunch: (
+    userId: number,
+    projectId: number,
+    worktreeId: number,
+  ) => { launchId: string; url: string };
   // for the proxy: the socket and origin of the ready editor this launch id names, when it is the
   // user's
   route: (launchId: string, userId: number) => Route | null;
@@ -318,6 +325,13 @@ export const createEditors = (options: EditorsOptions): Editors => {
   return {
     open,
     statusOf: (userId, projectId, worktreeId) => view(ownEditor(userId, projectId, worktreeId)),
+    readyLaunch: (userId, projectId, worktreeId) => {
+      const editor = ownEditor(userId, projectId, worktreeId);
+      if (editor.state !== 'ready') {
+        throw new EditorError('That editor is not ready', 'conflict');
+      }
+      return { launchId: editor.launchId, url: editor.url };
+    },
     stop: async (userId, projectId, worktreeId) => {
       const editor = ownEditor(userId, projectId, worktreeId);
       await withLock(worktreeId, async () => halt(editor, 'Stopped by its owner'));

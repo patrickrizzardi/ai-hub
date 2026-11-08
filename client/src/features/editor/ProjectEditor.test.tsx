@@ -39,9 +39,9 @@ const changes = (worktreeId: number, paths: ReadonlyArray<string>): WorktreeChan
 });
 
 // Medium tier (the Editor tab's flow). Catches: the tab not opening the editor of the worktree it
-// shows, a frame that never takes the url the ready push carries, the amber band missing over a
-// running agent's worktree or shown over a waiting one, a switch that does not open the other
-// worktree's editor, Keep for later stopping the editor or dropping the flag on the tab, and "New
+// shows, a frame that never takes the url the ready push carries or loads it without its sign-in
+// ticket, a frame mounted again that reuses a spent ticket or never asks again after a refusal, the amber band missing over a running agent's worktree or shown over a waiting one, a
+// switch that does not open the other worktree's editor, Keep for later stopping the editor or dropping the flag on the tab, and "New
 // worktree from <base>" not asking the hub for one from the base it names, or not opening it.
 test('the Editor opens a running agent’s worktree under the band, switches to a waiting one, keeps its files for later, and makes a worktree of yours', async () => {
   const server = fakeProjectsServer({
@@ -80,11 +80,25 @@ test('the Editor opens a running agent’s worktree under the band, switches to 
     reason: null,
     url: 'http://editor.test/launch-8/',
   });
-  expect(
-    within(editor)
-      .getByTitle(/^VS Code: ai-hub/)
-      .getAttribute('src'),
-  ).toBe('http://editor.test/launch-8/');
+  expect((await within(editor).findByTitle(/^VS Code: ai-hub/)).getAttribute('src')).toBe(
+    'http://editor.test/launch-8/?ticket=ticket-8-1',
+  );
+
+  // the frame mounted again (away to another worktree and back) asks for a new ticket, never
+  // reusing the spent one, and a refused ticket offers Try again, which asks once more
+  const ticketRoute = '/projects/1/editor/8/ticket';
+  server.failNext('POST', ticketRoute, 409, { error: 'That editor is not ready' });
+  await user.click(within(editor).getByRole('button', { name: /^Worktree: executor/ }));
+  await user.click(within(editor).getByRole('option', { name: /recon · delete-flow-tests/ }));
+  await within(editor).findByText('1 file changed · not committed');
+  await user.click(within(editor).getByRole('button', { name: /^Worktree: recon/ }));
+  await user.click(within(editor).getByRole('option', { name: /executor · phase-3-delete/ }));
+  await within(editor).findByText('The editor did not open');
+  await user.click(within(editor).getByRole('button', { name: 'Try again' }));
+  expect((await within(editor).findByTitle(/^VS Code: ai-hub/)).getAttribute('src')).toBe(
+    'http://editor.test/launch-8/?ticket=ticket-8-2',
+  );
+  expect(server.sent('POST', ticketRoute)).toHaveLength(3);
 
   await user.click(within(editor).getByRole('button', { name: /^Worktree: executor/ }));
   await user.click(within(editor).getByRole('option', { name: /recon · delete-flow-tests/ }));

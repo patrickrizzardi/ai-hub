@@ -17,11 +17,15 @@ import { TooltipProvider } from '@/components/ui/Tooltip';
 import { AppShell } from '@/app/AppShell';
 
 import type { SocketLike, Transport } from '../library/api/http';
+import { SignedInAs } from '../auth/AuthGate';
 import { TransportProvider } from '../library/api/http';
 import { fakeServer } from '../library/testServer';
 import { sessionEntry } from '../sessions/testServer';
 import { InboxPage } from './InboxPage';
 import { proposerSession } from './testCards';
+
+// the signed-in user the shell's avatar names
+const owner = { id: 1, name: 'Grace Hopper', email: 'grace@example.com' };
 
 /*
  * A small in-memory hub for the Inbox's flow test: the network is mocked at the HTTP boundary (the
@@ -541,7 +545,13 @@ export const InboxHarness = ({ transport }: { readonly transport: Transport }): 
         <TransportProvider transport={transport}>
           <MemoryRouter initialEntries={['/inbox']}>
             <Routes>
-              <Route element={<AppShell />}>
+              <Route
+                element={
+                  <SignedInAs user={owner}>
+                    <AppShell />
+                  </SignedInAs>
+                }
+              >
                 <Route path="/inbox" element={<InboxPage />} />
               </Route>
             </Routes>

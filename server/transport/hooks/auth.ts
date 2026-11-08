@@ -1,42 +1,73 @@
 import { httpStatusCode } from 'yinzerflow';
 import type { Context, HandlerCallback, HandlerCallbackGenerics } from 'yinzerflow';
+import { findLiveSession, findSession, renewSession } from '../../modules/auth/sessions';
+import type { SignInSession } from '../../modules/auth/sessions';
+import { log } from '../log';
+import { SESSION_COOKIE, sessionCookieOptions, sessionTokenOf } from '../sessionCookie';
 
 /*
- * Who is calling. A STAND-IN for login (see .claude/plans/parked.md, "Auth is a stub"): it does not
- * check anything about the caller, it answers with the one user the process was told to act as.
+ * Who is calling: the unexpired sign-in session the request's hub_session cookie holds
+ * (sessionCookie.ts, modules/auth/sessions.ts), or nobody. Sign-up and sign-in make the session
+ * (transport/http/auth.ts).
  *
- * It fails closed: with AUTH_STUB_USER_ID unset or not a positive integer, resolveUser returns null
- * and every protected request is a 401. Nothing defaults it: only an environment that sets it (a
- * developer's local .env) acts as that user, so a deploy that forgets to build real login serves
- * 401s instead of an open door.
+ * requireUser runs for every HTTP request and websocket upgrade of the app, and stores the user and
+ * the session in the request's state; a websocket route reads them from there
+ * (transport/ws/register.ts) rather than looking the session up twice, and keeps the session so the
+ * connection is closed when that session ends. The editor proxy never sees the hub_session cookie
+ * (each editor is on a host of its own); it signs a browser in with an editor session bound to a hub
+ * session, and asks liveSessionById whether that hub session is still live
+ * (modules/editor/signIn.ts). Both read sessions through this module, which is the seam the test
+ * harness replaces (test/signInStandIn.ts).
  *
- * Both transports call resolveUser with the request's headers (lowercased names), requireUser for
- * HTTP and the websocket's upgrade (transport/ws), so they can never disagree about who someone
- * is; replacing the stub with real sessions means changing this one function. The stub reads no
- * header yet.
+ * requireUser also renews the session when it is due (renewSession) and sets the cookie again with
+ * the session's new end, so the browser keeps it as long as the hub honours it. A websocket upgrade
+ * renews nothing: the library's 101 answer carries none of the response's cookies, so a renewal
+ * there would move the row's end and leave the browser's cookie to expire first. The editor proxy
+ * renews nothing either; the app's own requests do. A renewal that fails is logged and the request
+ * goes on with the session as found, which is still valid: the next request tries again.
  */
 
-const parsed = Number(Bun.env['AUTH_STUB_USER_ID']);
-const stubUserId = Number.isInteger(parsed) && parsed > 0 ? parsed : null;
+type RequestHeaders = Record<string, string | undefined>;
 
-export type RequestHeaders = Record<string, string | undefined>;
+// The hub session with this id while it is live, else null.
+export const liveSessionById = async (id: number): Promise<SignInSession | null> =>
+  findLiveSession(id);
 
-export const resolveUser = (_headers: RequestHeaders): number | null => stubUserId;
-
-// The context of a request that passed requireUser: `ctx.state.userId` is the signed-in user.
-// requireUser is a global hook (hooks/index.ts) that runs for every route not named in
-// publicRoutes, so a handler of a protected route types its ctx as this and reads the id directly.
+// The context of a request that passed requireUser: `ctx.state.userId` is the signed-in user and
+// `ctx.state.session` the session the cookie holds. requireUser is a global hook (hooks/index.ts)
+// that runs for every route not named in publicRoutes, so a handler of a protected route types its
+// ctx as this and reads them directly.
 export interface Authed extends HandlerCallbackGenerics {
-  state: { userId: number };
+  state: { userId: number; session: SignInSession };
 }
 export type AuthedContext = Context<Authed>;
 
-export const requireUser: HandlerCallback = (ctx) => {
-  const userId = resolveUser(ctx.request.headers);
-  if (userId !== null) {
-    ctx.state['userId'] = userId;
-    return undefined;
+const isUpgrade = (headers: RequestHeaders): boolean =>
+  headers['upgrade']?.toLowerCase() === 'websocket';
+
+const renewOrKeep = async (session: SignInSession): Promise<SignInSession | null> => {
+  try {
+    return await renewSession(session);
+  } catch (error) {
+    log.warn('session renewal failed; the request goes on with the session as found', error);
+    return null;
   }
-  ctx.response.setStatusCode(httpStatusCode.unauthorized);
-  return { error: 'Not signed in' };
+};
+
+export const requireUser: HandlerCallback = async (ctx) => {
+  const { headers } = ctx.request;
+  const token = sessionTokenOf(headers['cookie']);
+  const found = token === null ? null : await findSession(token);
+  if (token === null || found === null) {
+    ctx.response.setStatusCode(httpStatusCode.unauthorized);
+    return { error: 'Not signed in' };
+  }
+  const renewed = isUpgrade(headers) ? null : await renewOrKeep(found);
+  if (renewed !== null) {
+    const left = Math.round((renewed.expiresAt.getTime() - Date.now()) / 1000);
+    ctx.cookies.set(SESSION_COOKIE, token, sessionCookieOptions(headers['host'], left));
+  }
+  ctx.state['userId'] = found.userId;
+  ctx.state['session'] = renewed ?? found;
+  return undefined;
 };

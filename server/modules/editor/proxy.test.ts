@@ -5,16 +5,19 @@ import type { Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { serveStandIn } from '../../test/editorStandIn';
+import { fakeClock } from '../../test/fakeClock';
 import { createEditorProxy } from './proxy';
+import { createEditorSignIn, HUB_SESSION_CACHE_MS } from './signIn';
 
 /*
  * Who the editor proxy (proxy.ts) lets through, over real HTTP and real upgrades, to stand-in
- * editors on real unix sockets (the editor itself is a third-party process). The sign-in check is
- * the proxy's own call to resolveUser, given here as one that reads `x-test-user`, as the test
- * harness's does; which editors exist, and on which worktree's origin, is a table. High tier
+ * editors on real unix sockets (the editor itself is a third-party process). The sign-in is the real
+ * one (signIn.ts) with a fake clock, each editor's cookie got through its ticket in beforeAll, and
+ * hub sessions a table here (their lookup against the database is server/test/editor-signin.test.ts);
+ * which editors exist, and on which worktree's origin, is a table. High tier
  * (sign-in, and the boundary between one project's editor and another's in the owner's browser).
- * Bugs caught: an unsigned request or upgrade reaching an editor; a launch id that is not the
- * caller's ready editor reaching one; a launch id answered on a host other than its own worktree's
+ * Bugs caught: an unsigned request or upgrade reaching an editor; a cookie of one launch reaching
+ * another launch, the caller's or not; a launch id answered on a host other than its own worktree's
  * (another worktree's, the bare base, a made-up or zero-padded label, another port, none), which
  * would put two projects' editors on one origin again; a host matched with its case kept; a foreign
  * page or another worktree's editor opening an editor's websocket; the hub's Cookie or Authorization
@@ -32,6 +35,23 @@ const OURS_TOO = 'd'.repeat(32);
 const INTERIM = 'e'.repeat(32);
 const OWNER = 1;
 const OTHER = 2;
+// each user's hub session id is their user id; a lookup of OWNER's fails while lookupFails is set
+let lookupFails = false;
+const clock = fakeClock();
+const signIn = createEditorSignIn({
+  clock,
+  liveSession: async (id) => {
+    if (lookupFails) throw new Error('the session lookup failed');
+    return Promise.resolve({
+      id,
+      userId: id,
+      createdAt: new Date(0),
+      expiresAt: new Date(8.64e15),
+    });
+  },
+});
+// the hub_editor cookie of each editor, as its owner's browser holds it after the ticket
+const cookies: Record<string, string> = {};
 const CLIENT = 'http://hub.test';
 // the owner's editors on worktrees 1 and 2, the other user's on worktree 3, under the base
 // http://editor.test:3300
@@ -73,10 +93,7 @@ beforeAll(async () => {
   editors[INTERIM] = { userId: OWNER, socket: join(dir, 'interim.sock'), origin: ORIGIN };
   await new Promise<void>((ready) => interim.listen(join(dir, 'interim.sock'), ready));
   proxy = createEditorProxy({
-    resolveUser: (headers) => {
-      const id = Number(headers['x-test-user']);
-      return Number.isInteger(id) && id > 0 ? id : null;
-    },
+    signIn,
     route: (launchId, userId) => {
       const editor = editors[launchId];
       return editor?.userId === userId ? { socket: editor.socket, origin: editor.origin } : null;
@@ -92,6 +109,14 @@ beforeAll(async () => {
   await new Promise<void>((ready) => proxy.listen(0, '127.0.0.1', ready));
   const bound = proxy.address();
   address = `127.0.0.1:${typeof bound === 'object' && bound !== null ? bound.port : 0}`;
+  for (const [launchId, editor] of Object.entries(editors)) {
+    const ticket = signIn.mint({ userId: editor.userId, launchId, hubSessionId: editor.userId });
+    const traded = await fetch(`http://${address}/${launchId}/?ticket=${ticket}`, {
+      headers: { host: new URL(editor.origin).host },
+      redirect: 'manual',
+    });
+    cookies[launchId] = (traded.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
+  }
 });
 
 afterAll(async () => {
@@ -102,8 +127,9 @@ afterAll(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-const signedIn = (userId: number | null): Record<string, string> =>
-  userId === null ? {} : { 'x-test-user': String(userId) };
+// The cookie header of the editor `launchId`'s owner, none for null.
+const signedIn = (launchId: string | null): Record<string, string> =>
+  launchId === null ? {} : { cookie: cookies[launchId] ?? '' };
 
 // A raw request for `path` with exactly these headers, as an upgrade when `upgrade` is set; the
 // answer's first head, status line and headers, as text, or whatever arrived before the proxy ended
@@ -169,31 +195,43 @@ const upgradeHeaders = async (headers: Record<string, string>): Promise<Record<s
 };
 
 describe('HTTP', () => {
-  test.each<[string, string, number | null, string | null, number]>([
+  test.each<[string, string, string | null, string | null, number]>([
     ['not signed in', OURS, null, HOST, 401],
-    ['a launch id nobody has', UNKNOWN, OWNER, HOST, 404],
-    ["another user's editor, on its own host", THEIRS, OWNER, THEIR_HOST, 404],
-    ["the editor on another worktree's host", OURS, OWNER, SECOND_HOST, 404],
-    ['the editor on the bare base host', OURS, OWNER, 'editor.test:3300', 404],
-    ['the editor on an unknown label', OURS, OWNER, 'x1.editor.test:3300', 404],
-    ['the editor on its label with a leading zero', OURS, OWNER, 'w01.editor.test:3300', 404],
-    ['the editor on its host with another port', OURS, OWNER, 'w1.editor.test:3301', 404],
-    ['the editor with no Host', OURS, OWNER, null, 404],
-    ['the editor on its own host in capitals', OURS, OWNER, HOST.toUpperCase(), 200],
-  ])('%s', async (_, launchId, userId, host, status) => {
+    ["a launch id nobody has, with another launch's cookie", UNKNOWN, OURS, HOST, 401],
+    ["another user's editor, with the caller's cookie", THEIRS, OURS, THEIR_HOST, 401],
+    ["the caller's other editor, with this one's cookie", OURS_TOO, OURS, SECOND_HOST, 401],
+    ["the editor on another worktree's host", OURS, OURS, SECOND_HOST, 404],
+    ['the editor on the bare base host', OURS, OURS, 'editor.test:3300', 404],
+    ['the editor on an unknown label', OURS, OURS, 'x1.editor.test:3300', 404],
+    ['the editor on its label with a leading zero', OURS, OURS, 'w01.editor.test:3300', 404],
+    ['the editor on its host with another port', OURS, OURS, 'w1.editor.test:3301', 404],
+    ['the editor with no Host', OURS, OURS, null, 404],
+    ['the editor on its own host in capitals', OURS, OURS, HOST.toUpperCase(), 200],
+  ])('%s', async (_, launchId, cookieOf, host, status) => {
     const head = await answerHead(`/${launchId}/`, {
-      ...signedIn(userId),
+      ...signedIn(cookieOf),
       ...(host === null ? {} : { host }),
     });
     expect(statusOf(head)).toBe(status);
   });
 
+  // High tier (sign-in). Bug caught: a failed session lookup answered as signed in or as a
+  // hanging request, or one that takes the listener down so the next request goes unanswered.
+  test('a session lookup that fails is 500, and the next request is still served', async () => {
+    // past the cached read, so the next request looks the hub session up
+    clock.advance(HUB_SESSION_CACHE_MS);
+    lookupFails = true;
+    const failed = await answerHead(`/${OURS}/`, { ...signedIn(OURS), host: HOST });
+    lookupFails = false;
+    expect(statusOf(failed)).toBe(500);
+    expect(statusOf(await answerHead(`/${OURS}/`, { ...signedIn(OURS), host: HOST }))).toBe(200);
+  });
+
   test("the owner's request arrives without the hub's sign-in, and only the hub may frame it", async () => {
     const response = await fetch(`http://${address}/${OURS}/page`, {
       headers: {
-        ...signedIn(OWNER),
         host: HOST,
-        cookie: 'hub_session=secret',
+        cookie: `${cookies[OURS]}; hub_session=secret`,
         authorization: 'Bearer hub',
       },
     });
@@ -210,16 +248,16 @@ describe('HTTP', () => {
 });
 
 describe('websocket upgrade', () => {
-  test.each<[string, string, number | null, string, string, number]>([
+  test.each<[string, string, string | null, string, string, number]>([
     ['not signed in', OURS, null, HOST, ORIGIN, 401],
-    ['to a launch id nobody has', UNKNOWN, OWNER, HOST, ORIGIN, 404],
-    ["to another user's editor", THEIRS, OWNER, THEIR_HOST, `http://${THEIR_HOST}`, 404],
-    ["on another worktree's host", OURS, OWNER, SECOND_HOST, `http://${SECOND_HOST}`, 404],
-    ['from a foreign page', OURS, OWNER, HOST, 'http://evil.test', 403],
-    ["from another worktree's editor", OURS, OWNER, HOST, `http://${SECOND_HOST}`, 403],
-    ['from the bare base', OURS, OWNER, HOST, 'http://editor.test:3300', 403],
-  ])('%s is refused', async (_, launchId, userId, host, origin, status) => {
-    const head = await answerHead(`/${launchId}/`, { ...signedIn(userId), host, origin }, true);
+    ["to a launch id nobody has, with another launch's cookie", UNKNOWN, OURS, HOST, ORIGIN, 401],
+    ["to another user's editor", THEIRS, OURS, THEIR_HOST, `http://${THEIR_HOST}`, 401],
+    ["on another worktree's host", OURS, OURS, SECOND_HOST, `http://${SECOND_HOST}`, 404],
+    ['from a foreign page', OURS, OURS, HOST, 'http://evil.test', 403],
+    ["from another worktree's editor", OURS, OURS, HOST, `http://${SECOND_HOST}`, 403],
+    ['from the bare base', OURS, OURS, HOST, 'http://editor.test:3300', 403],
+  ])('%s is refused', async (_, launchId, cookieOf, host, origin, status) => {
+    const head = await answerHead(`/${launchId}/`, { ...signedIn(cookieOf), host, origin }, true);
     expect(statusOf(head)).toBe(status);
     expect(windows).toBe(0);
   });
@@ -229,10 +267,9 @@ describe('websocket upgrade', () => {
     ["the hub client's", CLIENT],
   ])("an upgrade from %s arrives without the hub's sign-in", async (_, origin) => {
     const seen = await upgradeHeaders({
-      ...signedIn(OWNER),
       host: HOST,
       origin,
-      cookie: 'hub_session=secret',
+      cookie: `${cookies[OURS]}; hub_session=secret`,
       authorization: 'Bearer hub',
     });
     expect(seen['origin']).toBe(origin);
@@ -243,7 +280,7 @@ describe('websocket upgrade', () => {
   test("the editor's answer to an upgrade reaches the browser without its Set-Cookie", async () => {
     const head = await answerHead(
       `/${OURS}/`,
-      { ...signedIn(OWNER), host: HOST, origin: ORIGIN },
+      { ...signedIn(OURS), host: HOST, origin: ORIGIN },
       true,
     );
     expect(statusOf(head)).toBe(101);
@@ -256,7 +293,7 @@ describe('websocket upgrade', () => {
   test("an upgrade answered with an interim 100 first ends with nothing of the editor's sent on", async () => {
     const received = await answerHead(
       `/${INTERIM}/`,
-      { ...signedIn(OWNER), host: HOST, origin: ORIGIN },
+      { ...signedIn(INTERIM), host: HOST, origin: ORIGIN },
       true,
     );
     expect(received).toBe('');

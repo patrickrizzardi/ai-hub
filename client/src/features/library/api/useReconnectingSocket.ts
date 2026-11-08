@@ -11,6 +11,8 @@ const retryCap = 30_000;
  * the cap rather than reconnecting, and re-reading the page, every second.
  */
 const stableOpen = 30_000;
+/** The close code the hub ends a socket with when its sign-in session is over (RFC 6455 policy). */
+const sessionEnded = 1008;
 
 const socketUrl = (): string => {
   const { protocol, host } = globalThis.location;
@@ -39,13 +41,17 @@ const closed: SocketConnection = { send: (): boolean => false };
  * The user's socket, kept open: a drop is retried with a doubling delay up to 30 s, which starts
  * again from 1 s only once a socket has stayed open for 30 s, so a socket closed right after it
  * opens backs off as one that never opened does. Each open
- * reports whether it follows a gap. The latest handlers are always the ones called, so a page can
+ * reports whether it follows a gap. A close that may mean the sign-in ended calls the transport's
+ * onSessionLost, and the gate unmounts the socket when nobody is signed in, so a signed-out browser
+ * never keeps retrying. The latest handlers are always the ones called, so a page can
  * pass fresh closures every render without reopening the socket.
  */
 export const useReconnectingSocket = (handlers: SocketHandlers): SocketConnection => {
-  const { openSocket } = useTransport();
+  const { openSocket, onSessionLost } = useTransport();
   const latest = useRef(handlers);
   latest.current = handlers;
+  const latestSessionLost = useRef(onSessionLost);
+  latestSessionLost.current = onSessionLost;
   const open = useRef<SocketConnection>(closed);
 
   useEffect(() => {
@@ -81,10 +87,16 @@ export const useReconnectingSocket = (handlers: SocketHandlers): SocketConnectio
         latest.current.onOpen(gap);
       };
       attempt.onmessage = (event): void => latest.current.onFrame(event.data);
-      attempt.onclose = (): void => {
+      attempt.onclose = (event): void => {
         // a socket the effect already closed says so late, after its replacement may have opened
         if (stopped) {
           return;
+        }
+        // 1008 is the hub ending a signed-out session's socket; a socket that never opened may be
+        // an upgrade refused with 401, which a browser cannot tell from a network failure. Either
+        // way the hub is asked who is signed in, and a signed-out answer unmounts every socket.
+        if (event.code === sessionEnded || openedAt === null) {
+          latestSessionLost.current?.();
         }
         open.current = closed;
         missedPushes = true;

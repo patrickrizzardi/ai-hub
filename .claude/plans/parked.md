@@ -292,34 +292,6 @@
 - **Trigger** — The first hub agent given the `Agent` tool, or a hook input type that carries an
   agent id for the main thread.
 
-## Auth is a stub
-
-- **What** — `server/transport/hooks/auth.ts` has no login: `resolveUser()` returns the user id in
-  `AUTH_STUB_USER_ID` without checking anything about the caller. Every `/api` route trusts it.
-- **Why deferred** — The owner is the only user for a long time; other users arrive only if the hub is
-  opened up or made public. Login is cheaper built once, against the real UI, than twice.
-- **Cost later** — A login endpoint, the cookie parser and signed sessions, and a CSRF posture
-  (`sameSite: 'strict'`, a CORS origin allowlist, the websocket's `allowedOrigins`). Contained: every
-  route reads the user through `userIdOf(ctx)`, and the socket and the editor proxy
-  (`editor/proxy.ts`) call the same `resolveUser`, so swapping the stub is one function plus the
-  endpoint; the editors' origins then need a sign-in of their own and the session cookie kept off
-  them (the entry "Editor: the hub's session cookie and the editors' shared cookie scope"). Live
-  guards taken now: it fails closed (unset
-  env means every request is a 401, and nothing defaults it) and compose publishes the
-  port on `127.0.0.1` only. Publishing on loopback keeps other machines out, and an agent's sandbox
-  has a network of its own that cannot reach the port (`sandbox/egress.ts`); any other process in
-  the hub's container still can, and so could a process that escapes a service container (the
-  entry "An escaped service container can call the hub's API as the owner"). Anyone who can reach the port
-  acts as that user, with the owner's OAuth token and the agents' Bash tool, and, through the git
-  tools and the Inbox approvals, GitHub write access with the owner's GitHub token (pushes, pull
-  requests and merges, issues, CI reruns), so neither guard may be loosened first. A shared MySQL
-  server's collision refusals name the project that owns the colliding database
-  (`modules/services/attachmentPlan.ts collides`), which with a second user would tell one user
-  another's project and database names (the entry "Shared MySQL's log lines and refusals name other
-  projects' databases").
-- **Trigger** — A second user, any deploy beyond the local compose stack, publishing the port beyond
-  loopback, or the first browser client that needs to sign in.
-
 ## Sandbox egress: what the build has not run
 
 - **What** — The egress proxy (`server/modules/sandbox/egress.ts`) is proven by tests through the
@@ -579,18 +551,17 @@ not reach` line; (2) a slow `bun install` or `git clone` inside a session, fixed
 - **Trigger** — Any change to the picker's instructions, its model id (`PICKER_MODEL`) or the index
   format, or an SDK or CLI version bump.
 
-## Nothing runs the migrations or the seed when a stack starts
+## Nothing runs the migrations when a stack starts
 
-- **What** — `bun run seed` (`database/seed.ts`) creates the `users` row and the `accounts` row for
-  `AUTH_STUB_USER_ID`, safe to repeat, and fails closed without a usable id. Nothing runs
-  `bun run migrate` or `bun run seed` when compose starts: a fresh database still needs both by
-  hand before the hub answers anything but the health route. (The seeded account has no token; the
-  owner adds it in Settings › Secrets, and until then every turn is refused with that instruction.)
-- **Why deferred** — The owner runs the two commands once per new database. Running them at every
-  start would work (the migrations take an advisory lock, the seed is idempotent) but changes how
-  the hub starts, which is the owner's call.
-- **Cost later** — Every new deploy or throwaway test stack needs the two commands, and a deploy
-  that forgets them serves 401s or foreign-key errors with the health route still green.
+- **What** — Nothing runs `bun run migrate` when compose starts: a fresh database needs it by hand,
+  and until then the hub does not start (its boot reads the tables). After it the database has no
+  users; whoever signs up first (`POST /api/v1/auth/signup`) gets a user and its default Claude
+  account, with no token until they add one in Settings › Secrets.
+- **Why deferred** — The owner runs the command once per new database. Running it at every start
+  would work (the migrations take an advisory lock) but changes how the hub starts, which is the
+  owner's call.
+- **Cost later** — Every new deploy or throwaway test stack needs the command, and a deploy that
+  forgets it never starts.
 - **Trigger** — The first deploy to a new database.
 
 ## A glob rule is not triggered by a write made through Bash
@@ -688,12 +659,18 @@ not reach` line; (2) a slow `bun install` or `git clone` inside a session, fixed
   nudges and the stall watchdog. The services routes (`server/transport/http/services.ts`) are the
   same: any signed-in user may switch a service on or off, change its allowed versions and the idle
   timeout, and start, stop or wipe any instance, a wipe deleting that instance's data.
-- **Why deferred** — The hub has one user, its owner (see "Auth is a stub"), so the caller and the
-  owner are the same person; a role model does not exist to check against.
-- **Cost later** — With a second user, that user can raise the width limit (more agents on the
-  owner's subscription at once) or switch the stall watchdog off for everyone. The fix is one check
-  in the route (an owner or admin role on the user) and a 403; the module needs no change.
-- **Trigger** — A second user, the auth stub being replaced, or roles being added.
+- **Why deferred** — Sign-in is real now (`server/transport/http/auth.ts`), but signing up is open
+  and users have no roles (the owner's scope for the login work: email, password and name only), so
+  there is no owner or admin to check against. Only what reaches the hub's port can sign up: compose
+  publishes it on loopback, so that is this machine's processes, the hub container's, and a process
+  that escapes a service container onto the `services` network (which the daemon's own rule drops,
+  docs/services.md); an agent's sandbox cannot reach it.
+- **Cost later** — Anyone who signs up can raise the width limit (more agents on the owner's
+  subscription at once), switch the stall watchdog off for everyone, or wipe any service instance's
+  data. The fix is one check in the route (an owner or admin role on the user) and a 403; the
+  module needs no change.
+- **Trigger** — Roles being added, the port published beyond loopback, or a second person given
+  access to the hub.
 
 ## Reconcile runs once, at the hub's start, so two daemon states after it go unseen
 
@@ -716,22 +693,6 @@ not reach` line; (2) a slow `bun install` or `git clone` inside a session, fixed
   the restart dropped what they made), and a `stopping` row is stopped, not adopted.
 - **Trigger** — The first periodic reconcile or daemon-reconnect handling built in the services
   module.
-
-## An escaped service container can call the hub's API as the owner
-
-- **What** — The `services` compose network joins the hub (`server`) and `services-host`, so a
-  process that escapes a service container and the rootless daemon around it can reach
-  `server:3200` and call any `/api` route, which the auth stub answers as the owner (see "Auth is a
-  stub"): the owner's GitHub and Claude tokens act for it through the git tools and the agents. The
-  daemon's own rule drops new connections from the container bridge to the hub (docs/services.md),
-  so the reach needs the escape first.
-- **Why deferred** — The guards that compose can express are fragile here: an `internal` network
-  stops the daemon pulling images, and a listener bound away from the services network moves the
-  health check and the client's proxy too. The fix that holds is real authentication, which the
-  existing entry already owns.
-- **Cost later** — One escape from a database image gives the owner's whole account. The fix is the
-  login of "Auth is a stub", after which a request from the services network carries no session.
-- **Trigger** — Real auth, or any deploy beyond the local stack.
 
 ## Every agent process belongs to the services socket's group
 
@@ -790,14 +751,15 @@ not reach` line; (2) a slow `bun install` or `git clone` inside a session, fixed
   answers do not: `services_status` and `services_start` (`server/modules/services/projectTools.ts`)
   replace every other project's user and database names in a failed shared instance's log lines
   with "[another project]".
-- **Why deferred** — The hub has one owner (see "Auth is a stub"): every project and every database
-  named is that owner's own, so nothing crosses a trust boundary yet, and what a refusal may say
-  about another user's project is a decision for the multi-user work.
+- **Why deferred** — Sign-in is real now, but the hub serves one owner on loopback (see "Any
+  signed-in user may change the hub's settings"): every project and every database named is that
+  owner's own, so nothing crosses a trust boundary yet, and what a refusal may say about another
+  user's project is a decision for the multi-user work.
 - **Cost later** — Once a second user shares the MySQL server, a refusal or a log line would tell
   one user the names of another's databases and projects. The fix is a refusal that says only
   "another project's database" for a project of another user, and log lines that name ids, not
   names.
-- **Trigger** — The real-auth work of "Auth is a stub", or a second user on one hub.
+- **Trigger** — A second user on one hub.
 
 ## A lease that expires mid-turn leaves the sandbox's routes up
 
@@ -881,7 +843,7 @@ editOnServer`), detaching from a shared instance (`attachments.ts`), and the att
   listing), or to write an edit's rows before its provision, which changes its all-or-nothing order.
 - **Cost later** — After that crash, one project's agent can read and write a database another
   project attaches later under the stale pattern.
-- **Trigger** — A second user on one hub (see "Auth is a stub"), any observed hub crash during an
+- **Trigger** — A second user on one hub, any observed hub crash during an
   edit, or the next change to how an attach checks names on the server (`attachmentPlan.ts
 refuseOnServer`).
 
@@ -2820,8 +2782,8 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
 
 ## The secrets change log names no one, and a refused Test says no more than "refused"
 
-- **What** — `SecretEventView` (`shared/validation/Secret.ts`) has no actor, and the hub has no
-  route that names the signed-in user, so every line of the change log reads "You …" with a person
+- **What** — `SecretEventView` (`shared/validation/Secret.ts`) has no actor (the signed-in user's
+  own name is at `GET /api/v1/auth/me`), so every line of the change log reads "You …" with a person
   mark instead of the mockup's "Patrick …" with initials. A token Test answers only
   `testResult: 'refused'`, so the card says "Refused: Claude did not accept the token" where the
   mockup shows the service's own reason ("GitHub says the token is revoked").
@@ -2829,7 +2791,7 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
   server to keep what the check was told, which is a contract change for the server round.
 - **Cost later** — With a second user the log cannot say who changed what without an `actorId`
   column (a migration and a backfill to the owner); a refused token's cause takes a manual check.
-- **Trigger** — A second user (the "Auth is a stub" entry's trigger), or the server adding a test
+- **Trigger** — A second user, or the server adding a test
   reason or an actor to the secrets views.
 
 ## Shared atoms' contrast: field edges, faint text and the unticked Checkbox
@@ -3323,48 +3285,96 @@ createWorktree`, `hubGitLocal.ts` git_sync and `reconcile.ts`; a git_merge appro
   unsaved and closes the editor: whether the workbench keeps unsaved buffers across a stop (its own
   backups in the editor origin's storage) decides whether the close prompt needs a way to ask the
   workbench to save; (5) comes back on the first Open VSX install in a browser;
-  (4) real login, or the proxy published beyond loopback.
+  (4) the proxy published beyond loopback.
 
-## Editor: the hub's session cookie and the editors' shared cookie scope
+## Editor: the editors share one cookie scope
 
 - **What** — Each worktree's editor has a host of its own under one base
   (`w<worktreeId>.editor.localhost` by default, docs/editor.md "## How the browser reaches it"), and
   the proxy drops every Set-Cookie from the editor and the Cookie header on the way in. What it
-  cannot reach: (1) a script on one worktree's editor page can still write a cookie with
+  cannot reach: a script on one worktree's editor page can still write a cookie with
   `Domain=editor.localhost` through `document.cookie`, which a script on any other worktree's editor
   page can read, since the browser counts every host under the base as one site (read from the
-  cookie rules, not run in a browser); (2) once login
-  exists, the hub's session cookie has to stay off every editor host: set host-only on the hub's
-  own host name (no `Domain`), HttpOnly, on a host that is not under the editors' base.
-- **Why deferred** — (1) is browser-side: no proxy header stops a page writing a cookie for its own
+  cookie rules, not run in a browser). The proxy's own `hub_editor` cookie is HttpOnly and
+  host-only, so no page script reads it.
+- **Why deferred** — It is browser-side: no proxy header stops a page writing a cookie for its own
   parent domain, and the proxy forwards no cookie to the editor and drops every one it sets, so the
-  editor's server never sees such a cookie and has none of its own to lose; closing it fully needs each worktree under a base of
-  its own registrable domain, which needs a real domain on the public suffix list. (2) there is no
-  login and no session cookie yet (the entry "Auth is a stub").
-- **Cost later** — (1) two projects' editor pages can pass data to each other through a cookie if
-  code in both is hostile; nothing of the hub's or VS Code's rides on it. (2) a session cookie set
-  with a `Domain` covering the editors would be readable by every project's page.
-- **Trigger** — (1) an extension or workbench feature that keeps state in cookies, or the hub
-  served beyond loopback on a domain of its own; (2) real login (the entry "Auth is a stub").
+  editor's server never sees such a cookie and has none of its own to lose; closing it fully needs
+  each worktree under a base of its own registrable domain, which needs a real domain on the public
+  suffix list.
+- **Cost later** — Two projects' editor pages can pass data to each other through a cookie if code
+  in both is hostile; nothing of the hub's or VS Code's rides on it.
+- **Trigger** — An extension or workbench feature that keeps state in cookies, or the hub served
+  beyond loopback on a domain of its own.
 
 Two more things the security read found in the proxy, neither reachable without a launch id and the
 right host name, and neither run in a browser:
 
-- **Candidate for (1)** — A base of `http://localhost:3300` (editors at `w<id>.localhost`) may leave
-  each worktree its own registrable domain, since `localhost` is not on the public suffix list and a
-  browser then treats the last label as the suffix; `Domain=localhost` cookies are refused outright.
-  Worth a run in Chromium and Firefox before the default base changes; it would also take the
-  editors off the shared site that (1) describes.
+- **Candidate for the above** — A base of `http://localhost:3300` (editors at `w<id>.localhost`)
+  may leave each worktree its own registrable domain, since `localhost` is not on the public suffix
+  list and a browser then treats the last label as the suffix; `Domain=localhost` cookies are
+  refused outright. Worth a run in Chromium and Firefox before the default base changes.
 - **The editor's own headers are forwarded as it sends them** — `Access-Control-Allow-Origin` with
   credentials, `Clear-Site-Data`, `Link` and `Refresh` pass through, and the real server reflects a
   request's Origin on `/vscode-remote-resource` when its webview matcher accepts it. Stripping CORS
   would break webviews that fetch resources from the editor's origin, so it waits for a run that
   shows which headers the workbench needs. Another origin can read a file this way only with the
-  target's launch id, which only the owner's browser holds. Trigger: a second user, or code the
-  owner does not trust in a project's sandbox.
-- **An upgrade answers 403 for a launch that exists and 404 for one that does not**, because the
-  Origin check runs after routing (it needs the launch's origin). Browsers do not show an upgrade's
-  status to a script. Trigger: real login, when the 401 and the 403 should be one answer.
+  target's launch id, which only the owner's browser holds, and the `hub_editor` cookie is
+  Partitioned to the hub as top-level site. Trigger: a second user, or code the owner does not
+  trust in a project's sandbox.
+
+## Editor sign-in: review notes left open
+
+- **What** — From the review of the editor's ticket sign-in (`server/modules/editor/signIn.ts`,
+  `proxy.ts`): (a) a proxied HTTP request that passed its check keeps streaming after a sign-out;
+  `endHubSession` closes only websockets. (b) When the 1024 global ceiling sheds, ties between the
+  heaviest users go against the earliest signer, so someone holding about 1024 accounts, each with
+  an editor, could push out another user's newest editor session. (c) Dead editor sessions count
+  toward both caps: each frame load redeems a new ticket and the browser's cookie replaces the old
+  session, which stays held; "oldest" is the oldest made, not the least recently used. (d) The
+  `ended` map is pruned only in `startSession`, so a hub that signs users out but never starts an
+  editor session keeps one small entry per sign-out. (e) The upgrade's `end` guard covers only the
+  wait for the session read; once `windowOpened` takes the editor's lease, only the client's
+  `close` releases it, and whether Bun emits only `end` after that point (a half-closed browser
+  socket) is unconfirmed. (f) Concurrent uncached hub-session reads are not coalesced: an editor's
+  load sends about 30 reads at the moment its cached read lapses. (g) `authenticate` does not
+  check the editor session is still held after its read, so one request is honoured after a cap
+  shed drops it.
+- **Why deferred** — None ships wrong for the one owner on loopback: each needs either a second
+  user who is hostile (b), a sign-out mid-download (a), or volumes a single browser does not reach
+  (c, d, f). Each fix adds state or bookkeeping to the sign-in path (per-request tracking for (a),
+  last-use ordering for (c), a promise map for (f), a test rig that half-closes a live socket under
+  Bun for (e)) that nothing yet needs.
+- **Cost later** — (a) a file or an extension download still running for seconds after a
+  sign-out; (b) a crafted multi-account flood signs one user out of their editor; (c) a long-lived
+  editor tab reloaded often holds up to 64 dead sessions and can lose a live one to the cap; (d)
+  a few bytes per sign-out until the next editor sign-in; (e) a window lease held until the
+  editor stops, so a half-closed socket could keep an editor from idling out; (f) a burst of about
+  30 indexed lookups every few seconds of activity; (g) one request after a shed.
+- **Trigger** — A second user on the hub, or the hub served beyond loopback (a, b, g); an editor
+  stopped by the owner because it never idled out, or any change to how the proxy closes sockets
+  (e); sign-in lookups showing in the database's slow log or its connection count (f); the next
+  change to the editor session store (c, d).
+
+## Editor: Safari cannot sign in to an editor
+
+- **What** — The Editor does not open in WebKit (Safari): its frame shows the proxy's 401. The
+  editor signs in with a `hub_editor` cookie set inside the hub page's frame
+  (`server/modules/editor/signIn.ts`), and WebKit keeps no cookie a cross-site frame sets, whatever
+  its attributes; over plain http it also refuses `Secure`, which `SameSite=None` needs (measured:
+  `.claude/spikes/editor-cookie-findings.md`). Chromium and Firefox work end to end.
+- **Why deferred** — No cookie attribute fixes it. The one design found that would is serving the
+  hub on the editors' site (the hub at `editor.localhost`, editors under it), which makes the frame
+  first-party but puts every project's editor page on the hub's own site, where the browser sends
+  the hub's SameSite=Strict `hub_session` with their requests to the hub; that trades a browser for
+  a weaker boundary, which is Patrick's call. The other way out, a sign-in token in the editor's
+  URL path instead of a cookie, needs the token in VS Code's server base path, which is fixed per
+  launch.
+- **Cost later** — The owner cannot use the Editor from Safari or any WebKit browser, and the frame
+  says only "Not signed in". Changing the hub's host later moves every stored hub sign-in and every
+  editor origin's browser storage (VS Code's User settings) with it.
+- **Trigger** — The owner using the hub from Safari or an iPad, or any change to the hub's or the
+  editors' host names (`EDITOR_PUBLIC_ORIGIN`, the client's host).
 
 ## Editor: webviews load from vscode-cdn.net
 
@@ -3490,3 +3500,39 @@ right host name, and neither run in a browser:
   offer a marketplace install; a wiped row is rebuilt by hand.
 - **Trigger** — A second user or untrusted code in a project's sandbox (an agent working a repository
   the owner does not trust); a range check on the numbers is a few lines whenever one is wanted.
+
+## Sign-in: what the login work left
+
+- **What** — (1) A session that ends under an open page unmounts the app and loses an open unsaved
+  edit; nothing signs in again in place. Sessions slide (`server/modules/auth/sessions.ts`), so only
+  a sign-out from another browser, a deleted user or the 90-day cap can still cause it. (2) The
+  auth links' dashed underline contrast and the focused-invalid ring, both as the approved mockup
+  (`docs/mockups/login.html`) and the shared `TextInput` draw them. (3) The `SignedInAs` fixture is
+  copied into three test harnesses (`client/src/features/{board,inbox,lessons}/testServer.tsx`).
+  (4) A proxy failure shows "The server answered 502" (`library/api/http.tsx readError`). (5) A
+  field's error stays until the next submit, even once the field is fixed.
+  (6) A previous user's mutation still in flight when the signed-in user changes can write into the
+  next user's cache: the gate empties the caches, but the request's answer arrives after and its
+  `onSuccess` writes anyway (`client/src/features/inbox/api/cache.ts swapChange` does an
+  unconditional `setQueryData`), and no query key carries the user.
+- **Why deferred** — (1) needs a design (a sign-in over the page that keeps its drafts, or drafts
+  kept across a reload), and sliding sessions leave it rare; (2) changing them departs from the
+  approved design and every form that uses `TextInput`, which is a design round, not a fix; (3)
+  moving the fixture into one shared helper makes three feature harnesses depend on the auth
+  feature's test code, a coupling between features the copies avoid while the fixture is two
+  lines; (4) the message is `readError`'s fallback for every route, and better copy per status
+  (502, 503, 504) is a wording decision for every page at once, not the login's; (5) clearing an
+  error on edit means each form tracks which field changed since the answer, and the approved
+  mockup shows errors only after a submit, so it is a design change; (6) the fix is query keys
+  that carry the user id, or one QueryClient per signed-in user, which touches every feature's
+  cache code, and the window is one request's latency at the moment of a user switch on one
+  browser.
+- **Cost later** — (1) a lost draft each time; (2) a contrast fix touches every form at once; (3)
+  three copies edited when the fixture changes; (4) a message that means nothing to the owner; (5)
+  a fixed field still reads as wrong until the next submit; (6) one row of the last user's shown
+  to the next until its query refetches, and the later fix grows with every feature's cache code.
+- **Trigger** — (1) the owner losing an edit to a sign-out, or multi-device use; (2) the next
+  design pass on the shared inputs or an accessibility audit; (3) the fixture's next change; (4)
+  the next change to `readError`; (5) the owner asking, or the next change to the auth forms; (6)
+  a second person signing in on a browser the owner uses, or the next change to how query keys
+  are built.

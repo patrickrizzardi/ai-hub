@@ -2,7 +2,7 @@ import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { inBackground } from '@/lib/background';
-import type { EditorView } from '@shared/validation/Editor';
+import type { EditorTicketView, EditorView } from '@shared/validation/Editor';
 import type {
   WorktreeChangesView,
   WorktreeCommitResult,
@@ -61,6 +61,37 @@ export const useEditorView = (
     enabled: open && worktreeId !== null,
     staleTime: (query) => (query.state.data?.state === 'stopped' ? 0 : Infinity),
     refetchOnWindowFocus: false,
+    retry: false,
+  });
+};
+
+/**
+ * The url the ready editor's frame loads: its `url` with a one-time sign-in ticket, which the
+ * editor's host trades for a cookie of its own and drops from the address. A ticket is good once,
+ * so the url is asked for once per launch (`launchUrl`) while the frame is mounted, never again on
+ * focus or a reconnect, and forgotten when the frame goes: a frame shown again gets a fresh one.
+ * Its key sits outside the library's prefix, so the library socket's re-read after a gap does not
+ * reload the frame.
+ */
+export const useEditorFrameUrl = (
+  projectId: number,
+  worktreeId: number,
+  launchUrl: string,
+): UseQueryResult<string, ApiError> => {
+  const request = useRequest();
+  return useQuery({
+    queryKey: editorKeys.frameUrl(launchUrl),
+    queryFn: async () =>
+      (
+        await request<EditorTicketView>(
+          'POST',
+          `/projects/${projectId}/editor/${worktreeId}/ticket`,
+        )
+      ).url,
+    staleTime: Infinity,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
     retry: false,
   });
 };

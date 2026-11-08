@@ -16,6 +16,7 @@ import { CentreNote } from '../projects/ProjectCentre';
 import { shortPlace } from '../projects/ProjectRail';
 import {
   useCreateOwnerWorktree,
+  useEditorFrameUrl,
   useEditorView,
   useStopEditor,
   useWorktreeChanges,
@@ -46,6 +47,48 @@ type CreateOwn = UseMutationResult<WorktreeView, ApiError, string | null>;
 
 const IFRAME_SANDBOX =
   'allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals';
+
+/**
+ * The ready editor's frame. It loads the url the ticket route answers, which signs this browser in
+ * to the editor's own host once (docs/editor.md, "Signing in to an editor"); until that answers it
+ * shows the starting note, and a refusal shows why with Try again.
+ */
+const ReadyFrame = ({
+  project,
+  row,
+  launchUrl,
+}: {
+  readonly project: Project;
+  readonly row: WorktreeRow;
+  readonly launchUrl: string;
+}): ReactElement => {
+  const frameUrl = useEditorFrameUrl(project.id, row.worktree.id, launchUrl);
+  if (frameUrl.data === undefined) {
+    return frameUrl.error === null ? (
+      <CentreNote
+        mark={<Spinner size={14} label="Starting" />}
+        title="Starting VS Code"
+        description={`It opens here on ${row.worktree.branch} once its server answers, inside ${project.name}’s sandbox.`}
+      />
+    ) : (
+      <CentreNote
+        title="The editor did not open"
+        description={describeFailure(frameUrl.error).message}
+        action={<Button onClick={() => inBackground(frameUrl.refetch())}>Try again</Button>}
+      />
+    );
+  }
+  return (
+    <iframe
+      src={frameUrl.data}
+      title={`VS Code: ${project.name}, ${row.name}`}
+      sandbox={IFRAME_SANDBOX}
+      allow="clipboard-read; clipboard-write"
+      referrerPolicy="no-referrer"
+      className="block min-h-0 w-full flex-1 border-0 bg-bg"
+    />
+  );
+};
 
 /** Where VS Code is, or why it is not there: the frame, or a note in its place. */
 const Frame = ({
@@ -80,17 +123,7 @@ const Frame = ({
     );
   }
   if (view.state === 'ready' && view.url !== null) {
-    return (
-      <iframe
-        key={view.url}
-        src={view.url}
-        title={`VS Code: ${project.name}, ${row.name}`}
-        sandbox={IFRAME_SANDBOX}
-        allow="clipboard-read; clipboard-write"
-        referrerPolicy="no-referrer"
-        className="block min-h-0 w-full flex-1 border-0 bg-bg"
-      />
-    );
+    return <ReadyFrame key={view.url} project={project} row={row} launchUrl={view.url} />;
   }
   const failed = view.state === 'failed';
   return (

@@ -13,9 +13,13 @@ import { TooltipProvider } from '@/components/ui/Tooltip';
 
 import { makePlan } from '../board/fixtures';
 import type { SocketLike, Transport } from '../library/api/http';
+import { SignedInAs } from '../auth/AuthGate';
 import { TransportProvider } from '../library/api/http';
 import { fakeServer } from '../library/testServer';
 import { LessonsPage } from './LessonsPage';
+
+// the signed-in user the shell's avatar names
+const owner = { id: 1, name: 'Grace Hopper', email: 'grace@example.com' };
 
 /*
  * A small in-memory hub for the Lessons page's flow test: the network is mocked at the HTTP
@@ -190,7 +194,13 @@ export const LessonsHarness = ({
         <TransportProvider transport={transport}>
           <MemoryRouter initialEntries={[entry]}>
             <Routes>
-              <Route element={<AppShell />}>
+              <Route
+                element={
+                  <SignedInAs user={owner}>
+                    <AppShell />
+                  </SignedInAs>
+                }
+              >
                 <Route path="/lessons" element={<LessonsPage />} />
               </Route>
             </Routes>

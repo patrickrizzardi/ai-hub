@@ -1,6 +1,8 @@
 import type { YinzerFlow } from 'yinzerflow';
 import { registerAccountRoutes } from './accounts';
 import { registerAgentRoutes } from './agents';
+import { registerAuthRoutes } from './auth';
+import type { AuthRouteOptions } from './auth';
 import { registerBoardRoutes } from './board';
 import { registerEditorRoutes } from './editor';
 import { registerHealthRoutes } from './health';
@@ -22,10 +24,12 @@ import { registerToolRoutes } from './tools';
 import { registerWorktreeRoutes } from './worktrees';
 
 // Every resource mounts under one group so the API shares a prefix. Authentication is not the
-// group's job: requireUser is a global hook (hooks/index.ts) that covers every route.
-export const registerRoutes = (app: YinzerFlow): void => {
+// group's job: requireUser is a global hook (hooks/index.ts) that covers every route but the ones
+// it names as public.
+export const registerRoutes = (app: YinzerFlow, auth: AuthRouteOptions): void => {
   app.group('/api/v1', (api) => {
     registerHealthRoutes(api);
+    registerAuthRoutes(api, auth);
     registerRuleRoutes(api);
     registerRunbookRoutes(api);
     registerRoleRoutes(api);

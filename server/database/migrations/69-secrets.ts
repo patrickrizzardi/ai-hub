@@ -28,7 +28,7 @@ import { sequelize } from '../models';
  * on for a user with several, oldest first); `isDefault`, true for each user's oldest account and
  * held to at most one per user by a partial unique index; `secretId`, its token, null for every
  * existing row (no account has a stored token). `token` goes: nothing read it, and every row held
- * '' (seed.ts), since agents then ran on the hub environment's CLAUDE_CODE_OAUTH_TOKEN (they now run
+ * '' (the seed script of the time wrote it), since agents then ran on the hub environment's CLAUDE_CODE_OAUTH_TOKEN (they now run
  * on the account's token stored here, read for each turn). The up refuses, with the count and
  * changing nothing, while any account holds a non-empty token, since dropping the column would
  * lose it unseen. The token's key carries userId, so an account can only point at its own user's

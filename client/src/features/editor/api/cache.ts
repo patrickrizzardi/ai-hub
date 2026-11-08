@@ -4,9 +4,9 @@ import type { EditorView } from '@shared/validation/Editor';
 import type { WorktreeChangesView } from '@shared/validation/Worktree';
 
 /**
- * Every key the Editor section caches under; one place, so a swap and a fetch never disagree. They
- * sit under the library's prefix because the library socket carries the editor's pushes
- * (library/api/cache.ts applyRowUpdated), so its re-read after a gap re-reads these too.
+ * Every key the Editor section caches under; one place, so a swap and a fetch never disagree. All
+ * but `frameUrl` sit under the library's prefix because the library socket carries the editor's
+ * pushes (library/api/cache.ts applyRowUpdated), so its re-read after a gap re-reads these too.
  */
 export const editorKeys = {
   all: ['library', 'editor'] as const,
@@ -15,6 +15,11 @@ export const editorKeys = {
     ['library', 'editor', 'view', projectId, worktreeId] as const,
   /** One worktree's uncommitted files (GET /worktrees/:id/changes). */
   changes: (worktreeId: number) => ['library', 'editor', 'changes', worktreeId] as const,
+  /**
+   * The ticketed url one launch's frame loads (POST .../ticket). Outside the library's prefix on
+   * purpose: a ticket is good once, and a re-read would reload the frame.
+   */
+  frameUrl: (launchUrl: string) => ['editorFrame', launchUrl] as const,
 };
 
 /** When the last push for each editor landed, to judge an open's answer that crossed it. */

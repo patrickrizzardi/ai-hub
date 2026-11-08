@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/Badge';
 import type { IconName } from '@/components/ui/Icon';
 import { Icon } from '@/components/ui/Icon';
 import { IconButton } from '@/components/ui/IconButton';
+import { LogoMark } from '@/components/ui/LogoMark';
 import { cx } from '@/lib/cx';
 
 export interface NavSection {
@@ -33,6 +34,8 @@ interface TopBarProps {
   /** How many items wait in a section, by its `to`: shown as a count beside its name. */
   readonly counts?: Readonly<Record<string, number>>;
   readonly chatOpen?: boolean;
+  /** The signed-in user's name: the avatar shows its initials and is named by it. */
+  readonly userName?: string;
   readonly onChatClick?: () => void;
 }
 
@@ -46,13 +49,10 @@ export const TopBar = ({
   counts = {},
   chatOpen = false,
   onChatClick,
+  userName,
 }: TopBarProps): ReactElement => (
   <header className="flex items-stretch gap-[18px] bg-rail pr-3 pl-4">
-    <span role="img" aria-label="Hub" className="flex items-center">
-      <span className="grid size-[18px] place-items-center rounded-round border-2 border-acc">
-        <span className="size-1.5 rounded-round bg-acc" />
-      </span>
-    </span>
+    <LogoMark />
     <nav aria-label="Sections" className="mr-auto flex min-w-0 gap-0.5 overflow-x-auto">
       {navSections.map((section) => {
         const count = counts[section.to] ?? 0;
@@ -104,7 +104,7 @@ export const TopBar = ({
       </IconButton>
     </div>
     <div className="flex items-center">
-      <Avatar />
+      <Avatar {...(userName === undefined ? {} : { name: userName })} />
     </div>
   </header>
 );

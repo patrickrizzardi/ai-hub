@@ -1,5 +1,6 @@
 import type { YinzerFlow } from 'yinzerflow';
 import { requireUser } from './auth';
+import { refuseForeignOrigin } from './origin';
 
 /*
  * The hooks that run on every request, in the order they run. The library's own order is:
@@ -12,18 +13,27 @@ import { requireUser } from './auth';
  * on a made-up path as on a real one, so the answers do not map the routes, and every refusal is
  * throttled. A beforeRouting hook runs ahead of the limiter, so one that answers is never
  * throttled; that stage is for hooks that must run before routing.
+ *
+ * The cross-site check (origin.ts) runs first and on every path, the public ones included: sign-up
+ * and sign-in set the session cookie, so a foreign page must not be able to post to them either.
  */
 
-// Routes that answer without a signed-in user, matched by the library's routesToExclude: only the
-// health check, which a container healthcheck calls with no credentials. Everything not listed is
-// protected, including routes added later, so a new route can only be public by being named here.
+// Routes that answer without a signed-in user, matched by the library's routesToExclude: the health
+// check, which a container healthcheck calls with no credentials, and sign-up and sign-in, which
+// are how a caller gets a session. Everything not listed is protected, sign-out and /auth/me
+// included, and so are routes added later: a new route can only be public by being named here.
 //
 // The library matches hooks and routes against one canonical path: the query string is ignored and
 // a traversal such as '/public/../secret' or '/public/..%2fsecret' is answered 400 before any hook,
 // so an exact path or a trailing wildcard ('/public/*') both hold (verified against 0.10.0, see
 // `git log --grep=yinzerflow`).
-export const publicRoutes: Array<string> = ['/api/v1/health'];
+export const publicRoutes: Array<string> = [
+  '/api/v1/health',
+  '/api/v1/auth/signup',
+  '/api/v1/auth/login',
+];
 
-export const registerHooks = (app: YinzerFlow): void => {
+export const registerHooks = (app: YinzerFlow, allowedOrigins: ReadonlyArray<string>): void => {
+  app.beforeAll([refuseForeignOrigin(allowedOrigins)]);
   app.beforeAll([requireUser], { routesToExclude: publicRoutes });
 };

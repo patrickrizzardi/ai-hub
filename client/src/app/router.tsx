@@ -1,6 +1,8 @@
 import { createBrowserRouter, Navigate } from 'react-router';
 
 import { EmptyState } from '@/components/ui/EmptyState';
+import { AccountPage } from '@/features/auth/AccountPage';
+import { withSignIn } from '@/features/auth/routes';
 import { BoardPage } from '@/features/board/BoardPage';
 import { HubPage } from '@/features/hub/HubPage';
 import { InboxPage } from '@/features/inbox/InboxPage';
@@ -18,8 +20,8 @@ import { ShowcasePage } from '@/features/dev/ShowcasePage';
 
 import { AppShell } from './AppShell';
 
-export const router = createBrowserRouter([
-  {
+export const router = createBrowserRouter(
+  withSignIn({
     element: <AppShell />,
     children: [
       { index: true, element: <Navigate to="/hub" replace /> },
@@ -43,6 +45,7 @@ export const router = createBrowserRouter([
           { path: 'secrets', element: <SecretsPage /> },
           { path: 'services', element: <ServicesPage /> },
           { path: 'toolchains', element: <ToolchainsPage /> },
+          { path: 'account', element: <AccountPage /> },
         ],
       },
       // the atom showcase exists only under `vite dev`; a production build leaves it out
@@ -52,5 +55,5 @@ export const router = createBrowserRouter([
         element: <EmptyState title="Page not found" description="Nothing lives at this address." />,
       },
     ],
-  },
-]);
+  }),
+);

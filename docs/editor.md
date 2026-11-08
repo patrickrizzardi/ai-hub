@@ -127,17 +127,22 @@ every worktree's name arrives on it and the browser puts the name in the Host he
 host cannot take a label in front (an IP address) is refused: no editor opens, and the open's error
 says what to set.
 
-The browser loads the editor in a frame only the hub client's pages may hold (below). Before
-anything reaches an editor, every request and upgrade passes, in order:
+The browser loads the editor in a frame only the hub client's pages may hold (below), signed in
+by a cookie of the editor's own host (next section). Before anything reaches an editor, every
+request and upgrade passes, in order:
 
-1. `resolveUser` (`transport/hooks/auth.ts`), the same call every hub route makes; none is 401;
+1. the `hub_editor` cookie holds an editor session for the launch id in the path, and the hub
+   session it was made from is live; else 401, and a session lookup that fails is 500. The
+   `hub_session` cookie counts for nothing here (the browser never sends it to an editor's host:
+   it is host-only on the hub's own host);
 2. the launch id names a ready editor of that user, and the Host header, lowercased with its port,
    is exactly that editor's own host, else 404 with nothing said about either. A launch id asked
    for on another worktree's host, on the base's bare host, under any other name, or with no Host
    reaches nothing;
 3. for an upgrade that sends an Origin: it is that editor's own origin or one of the hub client's
    (`WS_ALLOWED_ORIGINS`), else 403; another worktree's editor is a foreign page. No Origin is no
-   browser, as on the hub's own websocket;
+   browser, as on the hub's own websocket. The 404 and the 403 come only after the cookie check,
+   which only the owner's browser passes, so a page guessing launch ids gets 401 for each;
 4. the Cookie and Authorization headers are dropped, so nothing of the hub's sign-in reaches the
    project's code;
 5. the connection to the editor's socket is pinned (`socket.ts`).
@@ -155,7 +160,52 @@ and every ancestor in the chain must be allowed), beside the editor's own policy
 rather than only HTML, since an SVG or XML file is a document too. Every `Set-Cookie` from the
 editor is dropped, on responses and on the answer to a websocket upgrade alike: nothing in the
 editor needs a cookie, and every worktree's host sits under the same base, where a cookie set with a
-`Domain` would reach the other worktrees' editors, which the browser counts as the same site.
+`Domain` would reach the other worktrees' editors, which the browser counts as the same site. The
+only cookie the proxy sets is its own `hub_editor`.
+
+## Signing in to an editor
+
+The hub's `hub_session` cookie never reaches an editor's host, so the editor has a sign-in of its
+own, a one-time ticket traded for a cookie of that host (`signIn.ts`):
+
+1. When the editor is ready, the tab asks `POST /api/v1/projects/:id/editor/:worktreeId/ticket`
+   (signed in as every hub route is) and gets the editor's url with `?ticket=<ticket>`. The ticket
+   is 32 random bytes, base64url, held in the hub's memory for 30 seconds, good once, and bound to
+   the user, that launch and the sign-in session that asked.
+2. The frame loads that url. The proxy takes the ticket out of its store whatever happens next, and
+   accepts it only unexpired, for the launch in the path, while that sign-in session is live, on
+   the editor's own host (else 401, or 404 on another host, and no session is made). It then opens
+   an editor session (another 32-byte token, of which the hub keeps only the SHA-256) bound to the
+   same three, and answers 302 to the same url without the ticket (`Cache-Control: no-store`,
+   `Referrer-Policy: no-referrer`), with the cookie
+   `hub_editor=<token>; Path=/<launchId>/; HttpOnly; SameSite=None; Secure; Partitioned` and no
+   `Domain`. The ticket ends up in no address bar, history entry or Referer.
+3. Every later request and websocket upgrade on that path is signed in by the cookie alone. The
+   proxy reads the sign-in session behind it by id at most once every 5 seconds per session, since
+   the workbench sends about thirty requests on load. A reload of the frame needs no new ticket; a
+   frame mounted again (another project and back, a page reload) asks for one.
+
+Why those attributes: the hub's page and an editor are two sites, and a cookie set inside a
+cross-site frame is kept only as `SameSite=None`, which needs `Secure`. Chromium and Firefox accept
+`Secure` over plain http on a `*.localhost` host; `Partitioned` holds the cookie to the hub as the
+top-level site. WebKit (Safari) keeps no cookie a cross-site frame sets, whatever its attributes, so
+the Editor does not open there: its frame shows the proxy's 401. Measured per browser in
+`.claude/spikes/editor-cookie-findings.md`.
+
+**When the sign-in ends.** A sign-out (`POST /api/v1/auth/logout`) drops that session's tickets and
+editor sessions and closes its editor websockets at once, beside the hub's own. Any other end (the
+session expiring, its user deleted) fails the cookie at the next request once the 5-second read runs
+out, and a sweep every 60 seconds closes the open editor websockets of any session found ended.
+A read of the sign-in session that began before its end and finishes after it counts as ended: it
+caches nothing, and the request it served starts no editor session and opens no window. A browser
+that goes while its request's session is read gets nothing answered or taken: no editor session,
+no window, no hold on the editor's idle stop.
+
+Everything is in the hub's process memory, the process that runs both the routes and the proxy; a
+restart ends every editor with it, and the owner's next visit mints a new ticket. A user holds at
+most 64 editor sessions (a 65th drops their oldest) and the hub at most 1024 (the oldest of the
+user holding the most goes first); cached session reads go once 5 seconds old or past the
+session's end.
 
 Each proxied websocket is one window of the editor, and an editor takes at most 16 at once (503
 past that). The hub's rate limiter does not apply to this listener, so the workbench's burst of
@@ -193,7 +243,9 @@ with it (`--die-with-parent`), and its next start removes their leftover scratch
 
 `shared/validation/Editor.ts` has the routes and the `EditorView` shape. In short:
 `POST /api/v1/projects/:id/editor { worktreeId }` opens (202 starting, 200 already ready);
-`GET` and `DELETE /api/v1/projects/:id/editor/:worktreeId` read and stop. Every later change of
+`GET` and `DELETE /api/v1/projects/:id/editor/:worktreeId` read and stop;
+`POST /api/v1/projects/:id/editor/:worktreeId/ticket` mints the frame's sign-in ticket (201
+`{ url }`, 404 with no editor, 409 while it is not ready). Every later change of
 state arrives as a `rowUpdated` of kind `editor` on the owner's socket. A worktree is named by its
 row's id, as `GET /api/v1/worktrees` lists it.
 
@@ -240,7 +292,8 @@ sections (`/projects/:id/editor`, `features/projects/ProjectsPage.tsx`). What it
   waits for Try again. An open's `starting` answer that arrives after the launch's ready or failed
   push is dropped (`api/cache.ts openAnswer`).
 
-The frame loads the editor's `url` with `sandbox="allow-scripts allow-same-origin allow-forms
+The frame loads the editor's `url` with a fresh sign-in ticket (above), asked once per launch while
+the frame is mounted and never on a re-read, with `sandbox="allow-scripts allow-same-origin allow-forms
 allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals"`, `allow="clipboard-read;
 clipboard-write"` and no referrer; with no top navigation, code in the editor cannot move the hub's
 page. Once shown, the section stays mounted while another section shows, so switching back finds

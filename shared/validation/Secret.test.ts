@@ -125,7 +125,6 @@ describe('EnvNameSchema', () => {
     ['DB_POOL_MIN', true],
     ['DRAGONFLY_PASSWORD', true],
     ['DRAGONFLY_URL', true],
-    ['AUTH_STUB_USER_ID', true],
     ['GITHUB_TOKEN', true],
     ['WS_ALLOWED_ORIGINS', true],
     ['RELEVANCE_PICKER', true],

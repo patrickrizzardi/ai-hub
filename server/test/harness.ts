@@ -15,6 +15,7 @@ import type { RulePicker } from '../modules/relevance/picker';
 import type { GitApprovalKey } from '../../shared/validation/Project';
 import { isScratchName } from './template-database';
 import { seedAgentLibrary, seedRole, seedRule, seedRunbook } from './seeds';
+import { standInForSignIn } from './signInStandIn';
 
 /*
  * The test target for the HTTP layer: everything a test of an endpoint needs, built once so the
@@ -34,8 +35,9 @@ import { seedAgentLibrary, seedRole, seedRule, seedRunbook } from './seeds';
  *    real HTTP layer, hooks, error mapping and rate-limiter wiring. The rate limiter keeps its
  *    counters in the compose Dragonfly, so that service must be up too;
  *  - a scratch PROJECTS_ROOT, and a fixture directory standing in for github.com;
- *  - two things replaced, both ours and both seams a test cannot reach any other way: the sign-in
- *    stub and where the hub's git (modules/git/repoGit.ts) finds github.com (see below).
+ *  - two things replaced, both ours and both seams a test cannot reach any other way: who is
+ *    signed in, unless the file asks for the real sign-in, and where the hub's git
+ *    (modules/git/repoGit.ts) finds github.com (see below).
  *
  * Run it where the compose network is: `docker compose run --rm server bun run test` (a single file:
  * `bun test <file>`, which loads the same preload). A file
@@ -43,14 +45,14 @@ import { seedAgentLibrary, seedRole, seedRule, seedRunbook } from './seeds';
  * package.json test script) and a run of a single file both give; two harness files in one
  * non-isolated process would share the first file's database connection.
  *
- * The sign-in seam: the real resolveUser (hooks/auth.ts) answers with the one user the process was
- * told to act as, so a test with two users cannot be written against it. The harness swaps the whole
- * module for a resolveUser that reads the user from an `x-test-user` header, and a requireUser
- * that calls it; with no header both refuse, as the real ones do with nothing configured. HTTP and
- * the websocket upgrade both call resolveUser, so `api` and `connect` act as the user they name.
- * hooks/auth.ts itself is untouched, and production keeps failing closed. This replaces the
- * stand-in for login, which is the thing that will be replaced by real sessions, so no hub
- * behavior goes untested by it.
+ * The sign-in seam: a real sign-in costs a bcrypt hash per user, so by default hooks/auth.ts is
+ * swapped for a requireUser that reads the user from an `x-test-user` header (none refuses, as no
+ * session does), so `api` and `connect` act as the user they name, on a session that never expires
+ * and that the editor sign-in's liveSessionById finds live (signInStandIn.ts). With `realAuth: true` nothing is swapped and a file sends the
+ * real hub_session cookie (auth.test.ts). The app hashes at `bcryptCost` (4 unless given;
+ * production's 12 costs about 0.25 s a hash), limits sign-up and sign-in to `authAttemptsPerMinute`
+ * (a million unless given), and keeps its rate counters under a key prefix of this file's own, so
+ * no two files or runs share a budget.
  *
  * The image registries, in every file that uses the harness (startHarness and startScratchDatabase):
  * a settings update that adds an allowed version looks its tag up on Docker Hub or GitHub's
@@ -354,6 +356,10 @@ export interface HarnessOptions {
   // the address of a local git server (http) the worktree git fetches from and pushes to instead of
   // github.com; left out, the fixture directory
   gitRemote?: string;
+  // the real hooks/auth.ts instead of the x-test-user stand-in (see the header)
+  realAuth?: boolean;
+  bcryptCost?: number;
+  authAttemptsPerMinute?: number;
 }
 
 export const freePort = async (): Promise<number> => {
@@ -561,26 +567,7 @@ export const startHarness = async (options: HarnessOptions = {}): Promise<Harnes
   Bun.env['SECRETS_ENCRYPTION_KEY'] = TEST_SECRETS_KEY;
   Bun.env['WS_ALLOWED_ORIGINS'] = TEST_ORIGIN;
 
-  const resolveUser = (headers: Record<string, string | undefined>): number | null => {
-    const userId = Number(headers['x-test-user']);
-    return Number.isInteger(userId) && userId > 0 ? userId : null;
-  };
-  await mock.module('../transport/hooks/auth', () => ({
-    resolveUser,
-    requireUser: (ctx: {
-      request: { headers: Record<string, string | undefined> };
-      response: { setStatusCode: (code: 401) => void };
-      state: Record<string, unknown>;
-    }): { error: string } | undefined => {
-      const userId = resolveUser(ctx.request.headers);
-      if (userId !== null) {
-        ctx.state['userId'] = userId;
-        return undefined;
-      }
-      ctx.response.setStatusCode(401);
-      return { error: 'Not signed in' };
-    },
-  }));
+  if (options.realAuth !== true) await standInForSignIn();
 
   await replaceSeams(options, fixtureRoot);
 
@@ -590,7 +577,11 @@ export const startHarness = async (options: HarnessOptions = {}): Promise<Harnes
   const { createAccount } = await import('../modules/secrets/accounts');
   const { createSecret } = await import('../modules/secrets/store');
   const { createApp } = await import('../transport/app');
-  const app = await createApp();
+  const app = await createApp({
+    bcryptCost: options.bcryptCost ?? 4,
+    authAttemptsPerMinute: options.authAttemptsPerMinute ?? 1_000_000,
+    rateLimitKeyPrefix: `hub:test:${crypto.randomUUID()}:`,
+  });
   await app.listen();
   const baseUrl = `http://127.0.0.1:${port}`;
 

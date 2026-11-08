@@ -25,6 +25,12 @@ import * as v from 'valibot';
  *   editor origin configured.
  * GET    /api/v1/projects/:id/editor/:worktreeId  the worktree's EditorView, 404 when it has none
  *   (never opened, or stopped).
+ * POST   /api/v1/projects/:id/editor/:worktreeId/ticket  201 EditorTicketView: the url to load the
+ *   ready editor's frame with, carrying a one-time sign-in ticket. The ticket is good once, for 30
+ *   seconds, for that editor only, and only while the sign-in session that asked for it lasts; the
+ *   editor's host trades it for a cookie of its own and redirects to `url` without it, so a reload
+ *   of the frame needs no new ticket. 404 when the worktree has no editor of the user's, 409 while
+ *   it is not ready.
  * DELETE /api/v1/projects/:id/editor/:worktreeId  stops it, answering its EditorView as stopped;
  *   404 when it has none.
  * Every change after the response that caused it (starting to ready or failed, an idle stop, a stop
@@ -50,6 +56,14 @@ export const EditorViewSchema = v.object({
 });
 
 export type EditorView = v.InferOutput<typeof EditorViewSchema>;
+
+// POST /api/v1/projects/:id/editor/:worktreeId/ticket
+export const EditorTicketViewSchema = v.object({
+  // the editor's url with `?ticket=<one-time ticket>`; load it once, in the frame
+  url: v.string(),
+});
+
+export type EditorTicketView = v.InferOutput<typeof EditorTicketViewSchema>;
 
 // POST /api/v1/projects/:id/editor
 export const EditorOpenSchema = v.object({

@@ -4,7 +4,6 @@ import { NavLink, Outlet } from 'react-router';
 import { Badge } from '@/components/ui/Badge';
 import type { IconName } from '@/components/ui/Icon';
 import { Icon } from '@/components/ui/Icon';
-import { Tooltip } from '@/components/ui/Tooltip';
 import { cx } from '@/lib/cx';
 import { hubChoiceNames, hubSettingNames } from '@shared/validation/HubSettings';
 
@@ -127,7 +126,7 @@ const ToolchainsCount = (): ReactElement | null => {
 };
 
 /**
- * Settings: a sidebar of its pages (Limits, Secrets, Services, Toolchains, and Account, which is not built yet) beside the
+ * Settings: a sidebar of its pages (Limits, Secrets, Services, Toolchains and Account) beside the
  * page in the address. The sidebar shows only inside Settings; on a phone it stacks above the page.
  */
 export const SettingsLayout = (): ReactElement => (
@@ -181,21 +180,12 @@ export const SettingsLayout = (): ReactElement => (
           />
         </li>
         <li>
-          <Tooltip content="Coming later: your own sign-in to this hub.">
-            <span
-              role="link"
-              aria-disabled="true"
-              tabIndex={0}
-              className={cx(itemLook, placeLook(false), 'cursor-not-allowed opacity-60')}
-            >
-              <ItemBody
-                icon="user"
-                label="Account"
-                hint="Your sign-in to this hub"
-                active={false}
-              />
-            </span>
-          </Tooltip>
+          <SideItem
+            to="/settings/account"
+            icon="user"
+            label="Account"
+            hint="Your sign-in to this hub"
+          />
         </li>
       </ul>
     </nav>

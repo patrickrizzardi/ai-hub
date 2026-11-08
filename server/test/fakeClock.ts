@@ -8,13 +8,14 @@ export type FakeClock = Clock & {
 };
 
 /*
- * A clock whose timers run only when the test moves it forward, each at its own time: the clock
+ * A clock, at `start` ms since the epoch (0 unless given), whose timers run only when the test
+ * moves it forward, each at its own time: the clock
  * reads a timer's own moment while it runs, and a timer one sets that falls due in the same move
  * runs too. `lateFirst` runs the due timers latest first, standing for timers delivered out of
  * order after the event loop stalled.
  */
-export const fakeClock = (): FakeClock => {
-  let now = 0;
+export const fakeClock = (start = 0): FakeClock => {
+  let now = start;
   const timers = new Map<number, { at: number; ms: number; run: () => void }>();
   const waiting: Array<{ ms: number; resolve: () => void }> = [];
   let next = 1;

@@ -27,6 +27,7 @@ import type { SessionView } from '../../shared/validation/Session';
 import { TranscriptSchema } from '../../shared/validation/Transcript';
 import { freePort, openSocket, startHarness, TEST_ORIGIN, upgradeStatus } from './harness';
 import type { Harness, SocketClient } from './harness';
+import { standInSession } from './signInStandIn';
 
 /*
  * Sessions over the websocket (/api/v1/ws) and REST (/api/v1/sessions), through the real app and a
@@ -365,10 +366,11 @@ describe('opening the session socket', () => {
     await client.close();
   });
 
-  // High tier (authentication). Bug caught: a websocket route open to anyone on an app without the
-  // requireUser hook (a hook removed, or a route made public), because the helper stopped
-  // authenticating on its own. A bare app has no hook, so only the helper can refuse here.
-  test('a route registered through the helper refuses a caller with no user without the hook', async () => {
+  // High tier (authentication). Bug caught: a websocket route open to anyone on an app where no hook
+  // signed the caller in (requireUser removed, or the route made public), because the helper stopped
+  // refusing on its own. This app's one hook stores a user as requireUser does but never refuses, so
+  // only the helper can refuse here.
+  test('a route registered through the helper refuses a caller no hook signed in', async () => {
     const { registerWsRoute } = await import('../transport/ws/register');
     const port = await freePort();
     const app = new YinzerFlow({
@@ -376,6 +378,16 @@ describe('opening the session socket', () => {
       host: '127.0.0.1',
       websocket: { allowedOrigins: [TEST_ORIGIN] },
     });
+    app.beforeAll([
+      (ctx) => {
+        const user = ctx.request.headers['x-test-user'];
+        if (user !== undefined) {
+          ctx.state['userId'] = Number(user);
+          ctx.state['session'] = standInSession(Number(user));
+        }
+        return undefined;
+      },
+    ]);
     registerWsRoute(app, {
       path: '/probe',
       allowedOrigins: [TEST_ORIGIN],

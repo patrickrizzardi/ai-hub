@@ -1,11 +1,11 @@
 import { createServer, request } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import type { Duplex } from 'node:stream';
-import { resolveUser as hubResolveUser } from '../../transport/hooks/auth';
-import type { RequestHeaders } from '../../transport/hooks/auth';
 import { readAllowedOrigins } from '../../transport/ws/options';
 import { editors, isLaunchId, readEditorBase } from './editors';
 import type { Route } from './editors';
+import { editorCookie, editorSignIn, editorTokenOf } from './signIn';
+import type { EditorCaller, EditorSignIn } from './signIn';
 import { tryConnectPinned } from './socket';
 
 /*
@@ -24,17 +24,29 @@ import { tryConnectPinned } from './socket';
  * read and write another project's editor's browser storage and script its pages. The browser
  * reaches each at its worktree's host under EDITOR_PUBLIC_ORIGIN, never the hub's address.
  *
- * Every request and every upgrade, before anything reaches an editor:
- *  - the caller is the hub's signed-in user, through the same resolveUser every hub route calls
- *    (transport/hooks/auth.ts); none is 401, as requireUser answers;
+ * Signing in (signIn.ts has the whole flow): the browser never sends the hub's hub_session cookie
+ * here, since it is host-only on the hub's own host and every editor has a host of its own. The
+ * client loads an editor's url once with a one-time ticket the hub minted, `/<launchId>/?ticket=`;
+ * a GET of exactly that path on the editor's own host redeems it, opens an editor session, sets it
+ * as the hub_editor cookie on `Path=/<launchId>/` of that host and answers 302 to the same url
+ * without the ticket (no-store, no referrer), so the ticket stays in no address bar, history entry
+ * or Referer. A ticket that is unknown, used, expired, for another launch or of a hub session that
+ * has ended is 401 and opens nothing; a good one on the wrong host is 404 and opens nothing either.
+ *
+ * Every other request and every upgrade, before anything reaches an editor:
+ *  - the hub_editor cookie must hold an editor session for the launch id in the path whose hub
+ *    session is live, else 401 (a ticket is never taken here, and the hub_session cookie counts for
+ *    nothing); a session lookup that fails is 500;
  *  - the launch id must name a ready editor of that user, and the Host header (lowercased, its port
  *    included) must be exactly that editor's own host, else 404, with nothing said about whether it
  *    exists: a launch id asked for on another worktree's host, the base's bare host, any other name
  *    or no Host at all reaches nothing;
  *  - an upgrade that sends an Origin must send that editor's own origin or one of the hub client's
  *    (WS_ALLOWED_ORIGINS, as the hub's own websocket reads them), else 403; another worktree's
- *    editor is a foreign page. An upgrade with no Origin is no browser, carries no one's cookies,
- *    and still has to be signed in (the hub's websocket has the same rule, transport/ws/options.ts);
+ *    editor is a foreign page. An upgrade with no Origin is no browser, and still has to be signed
+ *    in (the hub's websocket has the same rule, transport/ws/options.ts). Every answer that tells
+ *    these apart comes after the cookie check, which only the owner's browser passes, so a page
+ *    that guesses at launch ids learns nothing: it gets 401 for each;
  *  - the Cookie and Authorization headers are dropped: nothing of the hub's sign-in reaches the
  *    editor, which runs the project's code;
  *  - the connection to the editor is the pinned one (socket.ts), which a symlink in the editor's
@@ -47,10 +59,12 @@ import { tryConnectPinned } from './socket';
  * Set-Cookie from the editor is dropped, on a response and on an upgrade's answer alike: nothing in
  * the editor needs a cookie, and every editor's host sits under the same base, where a cookie set
  * with a Domain reaches the other worktrees' editors, which the browser counts as the same site.
+ * The one cookie this listener sets is its own hub_editor, on the ticket's redirect.
  *
  * A proxied websocket is one window of the editor: it holds the editor's lease from its upgrade to
- * its close (editors.ts windowOpened, which refuses past MAX_WINDOWS with 503), and a stopped editor
- * closes its windows.
+ * its close (editors.ts windowOpened, which refuses past MAX_WINDOWS with 503), a stopped editor
+ * closes its windows, and so does the end of the hub session it was signed in with
+ * (signIn.ts windowOpened).
  *
  * Limits: the hub's rate limiter (YinzerFlow's, in Dragonfly) does not apply here, so the
  * workbench's burst of requests on load (about thirty) never counts against the hub's API. What
@@ -59,7 +73,7 @@ import { tryConnectPinned } from './socket';
  */
 
 export interface ProxyDeps {
-  resolveUser: (headers: RequestHeaders) => number | null;
+  signIn: EditorSignIn;
   // the socket and origin of the ready editor this launch id names, when it is the user's
   route: (launchId: string, userId: number) => Route | null;
   windowOpened: (launchId: string, close: () => void) => (() => void) | null;
@@ -93,15 +107,6 @@ const DROPPED_RESPONSE = new Set([
   'transfer-encoding',
   'trailer',
 ]);
-
-// The request's headers as resolveUser reads them: lowercased names, one value each.
-const headersOf = (message: IncomingMessage): RequestHeaders => {
-  const headers: RequestHeaders = {};
-  for (const [name, value] of Object.entries(message.headers)) {
-    headers[name] = Array.isArray(value) ? value.join(', ') : value;
-  }
-  return headers;
-};
 
 // The host part of an origin, port included when it is not the scheme's default, as a browser
 // sends it in Host.
@@ -152,6 +157,7 @@ const refuse = (response: ServerResponse, status: number, error: string): void =
 
 const STATUS_TEXT: Record<number, string> = {
   401: 'Unauthorized',
+  500: 'Internal Server Error',
   403: 'Forbidden',
   404: 'Not Found',
   502: 'Bad Gateway',
@@ -218,30 +224,131 @@ export const createEditorProxy = (deps: ProxyDeps): Server => {
   const csp = frameAncestors(deps.clientOrigins);
   const clientOrigins = new Set(deps.clientOrigins);
 
-  // The editor this request reaches, or the refusal already answered (null).
-  const target = (
+  // The ready editor of the caller's this launch id names, on this request's Host, or null.
+  const routeFor = (
+    message: IncomingMessage,
+    launchId: string,
+    caller: EditorCaller,
+  ): Route | null => {
+    const found = deps.route(launchId, caller.userId);
+    const host = message.headers.host?.toLowerCase();
+    return found !== null && host === hostOf(found.origin) ? found : null;
+  };
+
+  // A sign-in step's answer, or undefined when it threw (a hub session that could not be read).
+  const orFailed = async <T>(step: Promise<T>): Promise<T | undefined> =>
+    step.catch((error: unknown) => {
+      console.error('The editor proxy could not look the session up', error);
+      return undefined;
+    });
+
+  // The editor this request reaches and who is calling, or the refusal already answered (null).
+  const target = async (
     message: IncomingMessage,
     refuseWith: (status: number, error: string) => void,
-  ): (Route & { launchId: string }) | null => {
-    const userId = deps.resolveUser(headersOf(message));
-    if (userId === null) {
-      refuseWith(401, 'Not signed in');
-      return null;
-    }
+    gone: () => boolean,
+  ): Promise<(Route & { launchId: string; caller: EditorCaller }) | null> => {
     const launchId = launchIdOf(message.url);
-    const found = launchId === null ? null : deps.route(launchId, userId);
-    const host = message.headers.host?.toLowerCase();
-    if (launchId === null || found === null || host !== hostOf(found.origin)) {
+    if (launchId === null) {
       refuseWith(404, 'Not found');
       return null;
     }
-    return { ...found, launchId };
+    const caller = await orFailed(
+      deps.signIn.authenticate(editorTokenOf(message.headers.cookie), launchId),
+    );
+    // the browser went while the session was read: nothing is answered or taken for it
+    if (gone()) return null;
+    if (caller === undefined) {
+      refuseWith(500, 'Something went wrong');
+      return null;
+    }
+    if (caller === null) {
+      refuseWith(401, 'Not signed in');
+      return null;
+    }
+    const found = routeFor(message, launchId, caller);
+    if (found === null) {
+      refuseWith(404, 'Not found');
+      return null;
+    }
+    return { ...found, launchId, caller };
   };
 
-  const server = createServer((incoming, response) => {
-    const found = target(incoming, (status, error) => {
-      refuse(response, status, error);
+  // The ticket a GET of exactly /<launchId>/ carries, with the launch id and the url to send the
+  // browser on to without it; null for any other request.
+  const ticketOf = (
+    message: IncomingMessage,
+  ): { ticket: string; launchId: string; then: string } | null => {
+    const launchId = launchIdOf(message.url);
+    if (message.method !== 'GET' || launchId === null) return null;
+    const url = new URL(message.url ?? '/', 'http://editor.invalid');
+    const ticket = url.searchParams.get('ticket');
+    if (ticket === null || url.pathname !== `/${launchId}/`) return null;
+    url.searchParams.delete('ticket');
+    return { ticket, launchId, then: `${url.pathname}${url.search}` };
+  };
+
+  // Trades a ticket for an editor session: its cookie and a redirect to the url without the
+  // ticket, or the refusal.
+  const redeem = async (
+    message: IncomingMessage,
+    response: ServerResponse,
+    { ticket, launchId, then }: { ticket: string; launchId: string; then: string },
+    gone: () => boolean,
+  ): Promise<void> => {
+    const caller = await orFailed(deps.signIn.redeem(ticket, launchId));
+    if (gone()) return;
+    if (caller === undefined) {
+      refuse(response, 500, 'Something went wrong');
+      return;
+    }
+    if (caller === null) {
+      refuse(response, 401, 'Not signed in');
+      return;
+    }
+    if (routeFor(message, launchId, caller) === null) {
+      refuse(response, 404, 'Not found');
+      return;
+    }
+    const token = deps.signIn.startSession(caller);
+    // the hub session ended while it was read
+    if (token === null) {
+      refuse(response, 401, 'Not signed in');
+      return;
+    }
+    response.writeHead(302, {
+      location: then,
+      'set-cookie': editorCookie(token, launchId),
+      'cache-control': 'no-store',
+      'referrer-policy': 'no-referrer',
+      'content-security-policy': csp,
+      'content-length': 0,
     });
+    response.end();
+  };
+
+  // Every step below awaits a session read first; a browser that goes meanwhile (`gone`, set by the
+  // connection's close, which is registered before any await) gets nothing answered and nothing
+  // taken for it: no editor session, no connection to the editor, no window.
+  const serve = async (incoming: IncomingMessage, response: ServerResponse): Promise<void> => {
+    let closed = false;
+    response.on('close', () => {
+      closed = true;
+    });
+    const gone = (): boolean => closed;
+    const ticket = ticketOf(incoming);
+    if (ticket !== null) {
+      incoming.resume();
+      await redeem(incoming, response, ticket, gone);
+      return;
+    }
+    const found = await target(
+      incoming,
+      (status, error) => {
+        refuse(response, status, error);
+      },
+      gone,
+    );
     if (found === null) {
       incoming.resume();
       return;
@@ -275,24 +382,55 @@ export const createEditorProxy = (deps: ProxyDeps): Server => {
       pinned.destroy();
     });
     incoming.pipe(upstream);
-  });
+  };
 
-  server.on('upgrade', (incoming: IncomingMessage, client: Duplex, head: Buffer) => {
+  const upgrade = async (
+    incoming: IncomingMessage,
+    client: Duplex,
+    head: Buffer,
+  ): Promise<void> => {
     client.on('error', () => undefined);
-    const found = target(incoming, (status, error) => {
-      refuseUpgrade(client, status, error);
-    });
-    if (found === null) return;
+    // a browser that goes before the upgrade is answered: Bun's socket says so with 'end' (it
+    // emits no 'close' while the upgrade is pending), Node's with 'close'
+    const browser = { gone: false };
+    const markGone = (): void => {
+      browser.gone = true;
+    };
+    client.once('end', markGone);
+    client.once('close', markGone);
+    const found = await target(
+      incoming,
+      (status, error) => {
+        refuseUpgrade(client, status, error);
+      },
+      () => browser.gone,
+    );
+    if (found === null) {
+      // a browser that went is let go of; Bun leaves its side half open otherwise
+      if (browser.gone) client.destroy();
+      return;
+    }
     const origin = incoming.headers.origin?.toLowerCase();
     if (origin !== undefined && origin !== found.origin && !clientOrigins.has(origin)) {
       refuseUpgrade(client, 403, 'This origin may not open the editor');
       return;
     }
-    const done = deps.windowOpened(found.launchId, () => client.destroy());
-    if (done === null) {
+    const editorDone = deps.windowOpened(found.launchId, () => client.destroy());
+    if (editorDone === null) {
       refuseUpgrade(client, 503, 'The editor is not ready, or has too many windows open');
       return;
     }
+    const signInDone = deps.signIn.windowOpened(found.caller, () => client.destroy());
+    // the hub session ended while it was read
+    if (signInDone === null) {
+      editorDone();
+      refuseUpgrade(client, 401, 'Not signed in');
+      return;
+    }
+    const done = (): void => {
+      editorDone();
+      signInDone();
+    };
     const upstream = tryConnectPinned(found.socket);
     if (upstream === null) {
       done();
@@ -316,6 +454,21 @@ export const createEditorProxy = (deps: ProxyDeps): Server => {
         client.pipe(upstream);
       });
     });
+  };
+
+  // target and redeem answer a failed session lookup themselves; anything else that throws ends the connection
+  // rather than leaving it hanging.
+  const server = createServer((incoming, response) => {
+    serve(incoming, response).catch((error: unknown) => {
+      console.error('The editor proxy failed a request', error);
+      response.destroy();
+    });
+  });
+  server.on('upgrade', (incoming: IncomingMessage, client: Duplex, head: Buffer) => {
+    upgrade(incoming, client, head).catch((error: unknown) => {
+      console.error('The editor proxy failed an upgrade', error);
+      client.destroy();
+    });
   });
 
   return server;
@@ -328,7 +481,8 @@ export interface EditorProxy {
 
 /*
  * Starts the hub's editor proxy on EDITOR_PORT (default 3300; 0 picks a free port), on every
- * address inside the container, which compose publishes on the host's loopback only.
+ * address inside the container, which compose publishes on the host's loopback only, with the
+ * sign-in's sweep of ended hub sessions every SWEEP_MS until it closes.
  */
 export const startEditorProxy = async (
   port = Number(Bun.env['EDITOR_PORT'] ?? 3300),
@@ -336,8 +490,9 @@ export const startEditorProxy = async (
   const base = readEditorBase();
   if (typeof base === 'string') console.warn(base);
   const registry = editors();
+  const signIn = editorSignIn();
   const server = createEditorProxy({
-    resolveUser: hubResolveUser,
+    signIn,
     route: registry.route,
     windowOpened: registry.windowOpened,
     clientOrigins: readAllowedOrigins(),
@@ -349,11 +504,13 @@ export const startEditorProxy = async (
       resolve();
     });
   });
+  const stopSweeping = signIn.startSweeping();
   const address = server.address();
   return {
     port: typeof address === 'object' && address !== null ? address.port : port,
     close: async () =>
       new Promise((resolve) => {
+        stopSweeping();
         server.close(() => {
           resolve();
         });

@@ -25,6 +25,15 @@ Locked decisions for the hub's interface. A line lands here only after Patrick a
 - Quick chat: the chat icon opens a chat over the right side of any page. The Sessions page stays the full view, and a quick chat can move there.
 - Quick chat uses the same transcript as the session centre pane: your bubbles, the agent's narration and final answer, dispatch cards. With no agent pane beside it, its own tool calls show inline as collapsed rows you can open.
 
+## Sign-in and account
+
+- Approved design: `docs/mockups/login.html`. Sign in and Create account are one centred card with no top bar: the mark, the title, the fields, one full-width button, and a footer linking the other page.
+- Every page but these two needs a signed-in user; a signed-out visit goes to sign in and returns where it was headed after. A session that ends while the app is open lands on sign in the same way.
+- The cursor starts in the first field: Email on sign in, Name on create. While the hub answers, the fields are held and the button says what is happening ("Signing in…").
+- A wrong email or password gets one red banner that names neither field; the email stays, the password is cleared and takes the cursor. Too many attempts shows in the same banner.
+- Create account shows every error at once, each under its own field, and the password's error takes the place of its hint. An email that already has an account says so under Email, with a "Sign in" link.
+- Settings › Account shows your name and email, read-only, and a small Sign out button; signing out lands on sign in. The top bar's avatar shows your initials and is named by your name.
+
 ## Hub page
 
 - An overview of everything that matters, on one screen with no scrolling.
@@ -98,7 +107,7 @@ Locked decisions for the hub's interface. A line lands here only after Patrick a
 
 ## Editor
 
-- The Editor is a section of the project page: the last tab along the project header's foot, after Git. It is VS Code in the browser (openvscode-server) on that project: extensions from Open VSX (oxc, Prettier, ESLint), the TypeScript server, the full project tree, git, and a terminal. It runs inside the project's sandbox and is reachable only on loopback, through the hub's own sign-in check (resolveUser).
+- The Editor is a section of the project page: the last tab along the project header's foot, after Git. It is VS Code in the browser (openvscode-server) on that project: extensions from Open VSX (oxc, Prettier, ESLint), the TypeScript server, the full project tree, git, and a terminal. It runs inside the project's sandbox and is reachable only on loopback, signed in with a one-time ticket the editor's host trades for a cookie of its own (`docs/editor.md`, "Signing in to an editor").
 - The project is the page's project, so the editor has no project picker; the explorer is titled with the project's name, and choosing another project in the projects list opens that project's editor. The tab takes the centre and the right column, with the hub bar on top and VS Code filling the rest.
 - Every agent works in its own git worktree, and so do you; nothing shares a working copy. The hub bar has a worktree picker: yours by default, any agent's (with its status) to see or fix its work, or "New worktree from <base branch>", which makes one of yours and opens it; with one of yours open, the picker also removes it, asking first when it holds work kept nowhere else.
 - The hub bar also shows the branch, how many agents are working in their own worktrees, and how many files in the open worktree are changed but not committed. Every worktree opens editable. One whose agent is still running shows an amber warning that your edits land on its branch while it runs, since you and the agent may edit back and forth; one whose agent is waiting or done opens with no warning.

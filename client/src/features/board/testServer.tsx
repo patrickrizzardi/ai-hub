@@ -17,10 +17,14 @@ import { AppShell } from '@/app/AppShell';
 import { TooltipProvider } from '@/components/ui/Tooltip';
 
 import type { SocketLike, Transport } from '../library/api/http';
+import { SignedInAs } from '../auth/AuthGate';
 import { TransportProvider } from '../library/api/http';
 import { fakeServer } from '../library/testServer';
 import { BoardPage } from './BoardPage';
 import { makeTask } from './fixtures';
+
+// the signed-in user the shell's avatar names
+const owner = { id: 1, name: 'Grace Hopper', email: 'grace@example.com' };
 
 /*
  * A small in-memory hub for the board's flow tests. The network is mocked at the HTTP boundary:
@@ -356,7 +360,13 @@ export const BoardHarness = ({
         <TransportProvider transport={transport}>
           <MemoryRouter initialEntries={[path]}>
             <Routes>
-              <Route element={<AppShell />}>
+              <Route
+                element={
+                  <SignedInAs user={owner}>
+                    <AppShell />
+                  </SignedInAs>
+                }
+              >
                 <Route path="*" element={element} />
               </Route>
             </Routes>

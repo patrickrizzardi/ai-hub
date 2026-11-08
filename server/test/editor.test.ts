@@ -13,8 +13,9 @@ import type { Harness } from './harness';
  * network boundary, the unix socket), against a scratch database. Medium tier: the contract the
  * Editor tab is built on. Bug caught: any break between the routes, the registry, the launch in the
  * sandbox, the socket and the proxy (a url not on the worktree's own origin, a url the proxy does
- * not route on that origin, a socket the sandbox cannot write, a websocket that does not carry a
- * message, a stop that leaves the editor reachable).
+ * not route on that origin, a ticket the proxy does not trade for its cookie, a socket the sandbox
+ * cannot write, a websocket that does not carry a message, a sign-out that leaves the editor's
+ * window open or its cookie good, a stop that leaves the editor reachable).
  */
 
 // the base every worktree's editor origin is made from; worktree 7's is http://w7.editor.test:3300
@@ -62,7 +63,7 @@ afterAll(async () => {
   await h.stop();
 });
 
-test('an editor opens on a worktree, answers through the proxy, and stops', async () => {
+test('an editor opens on a worktree, signs the browser in with a ticket, answers through the proxy, ends with the sign-out, and stops', async () => {
   const route = `/api/v1/projects/${projectId}/editor`;
   const opened = await h.api(userId, 'POST', route, { worktreeId });
   expect(opened.status).toBe(202);
@@ -78,8 +79,19 @@ test('an editor opens on a worktree, answers through the proxy, and stops', asyn
   expect(status.json).toMatchObject({ state: 'ready', url: url.href });
 
   const proxied = `127.0.0.1:${proxy.port}${url.pathname}`;
+  const ticketed = await h.api(userId, 'POST', `${route}/${worktreeId}/ticket`);
+  expect(ticketed.status).toBe(201);
+  const frameUrl = new URL(String(ticketed.json.url));
+  expect(`${frameUrl.origin}${frameUrl.pathname}`).toBe(url.href);
   // the browser's request for the url: to the proxy's port, with the url's host in Host
-  const signedIn = { 'x-test-user': String(userId), host: url.host };
+  const traded = await fetch(`http://${proxied}${frameUrl.search}`, {
+    headers: { host: url.host },
+    redirect: 'manual',
+  });
+  expect(traded.status).toBe(302);
+  expect(traded.headers.get('location')).toBe(url.pathname);
+  const cookie = (traded.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
+  const signedIn = { cookie, host: url.host };
   const page = await fetch(`http://${proxied}`, { headers: signedIn });
   expect(page.status).toBe(200);
   expect(page.headers.get('content-security-policy')).toContain(`frame-ancestors ${TEST_ORIGIN}`);
@@ -91,12 +103,17 @@ test('an editor opens on a worktree, answers through the proxy, and stops', asyn
   expect(await window.next((message) => 'echo' in message, 500)).toEqual({
     echo: { hello: 'editor' },
   });
-  await window.close();
+  const closed = new Promise((resolve) => {
+    window.socket.addEventListener('close', resolve);
+  });
+  expect((await h.api(userId, 'POST', '/api/v1/auth/logout')).status).toBe(204);
+  await closed;
+  expect((await fetch(`http://${proxied}`, { headers: signedIn })).status).toBe(401);
 
   const stopped = await h.api(userId, 'DELETE', `${route}/${worktreeId}`);
   expect(stopped.json).toMatchObject({ state: 'stopped', url: null });
   expect((await h.api(userId, 'GET', `${route}/${worktreeId}`)).status).toBe(404);
-  expect((await fetch(`http://${proxied}`, { headers: signedIn })).status).toBe(404);
+  expect((await h.api(userId, 'POST', `${route}/${worktreeId}/ticket`)).status).toBe(404);
 });
 
 // Medium tier. Bug caught: a base whose host cannot take a label (an IP address) turned into a
