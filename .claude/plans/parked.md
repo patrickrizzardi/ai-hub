@@ -3538,3 +3538,92 @@ right host name, and neither run in a browser:
   the next change to `readError`; (5) the owner asking, or the next change to the auth forms; (6)
   a second person signing in on a browser the owner uses, or the next change to how query keys
   are built.
+
+## Chat images: the media listener's three openings
+
+- **What** — (1) The media listener (`server/modules/images/media.ts`) counts requests per user
+  only after the sign-in check, so requests with no cookie, or a wrong one, are not limited at all.
+  (2) An image is served `Cache-Control: private, max-age=31536000, immutable`, so a browser keeps
+  it for a year after its user signs out. (3) `main.ts` drops the `close` that
+  `startMediaListener` returns, as it drops the editor proxy's, so a shutdown does not close the
+  listener before the process exits.
+- **Why deferred** — (1) the listener is not published: only the compose network and the client's
+  dev proxy reach it, the same reach as the API, and an unsigned request costs one session lookup;
+  (2) a private cache on the owner's own browser is the point of the immutable header (a session
+  reloads every image it holds), and `Clear-Site-Data` on sign-out is a change to the auth flow;
+  (3) the hub has no graceful shutdown for any listener: the process exits and the sockets go with
+  it.
+- **Cost later** — (1) a pre-auth limiter keyed by address, a few lines; (2) `Clear-Site-Data:
+"cache"` on logout, plus a check that it reaches the images' origin; (3) a shutdown handler that
+  closes the app, the editor proxy and this listener together.
+- **Trigger** — (1) the listener published on any port, or a deployment where something other
+  than the dev proxy fronts it; (2) a shared or public computer in use, or the next change to
+  sign-out; (3) the hub getting a graceful shutdown, or a test that needs main.ts's listeners
+  closed.
+
+## Chat images: four code shortcuts
+
+- **What** — (1) The uuid regex is written twice (`server/modules/images/store.ts` `UUID`,
+  `server/modules/sessions/transcript.ts` `UUID_PATTERN`). (2) The client casts the upload and
+  image answers (`client/src/features/sessions/api/uploads.ts` `uploadOf`, `imageOf`) instead of
+  parsing them with the valibot schemas in `shared/validation/SessionImage.ts`. (3) The gallery's
+  order jumps on a refetch: `withImage` (`client/src/features/sessions/api/images.ts`) appends an
+  image an event brings, while the server lists by `createdAt`. (4) An upload that failed is not
+  discarded when its composer unmounts (`client/src/features/sessions/useAttachments.ts`).
+- **Why deferred** — (1) a shared helper is a third module both import for one line; (2) a
+  schema mismatch shows as a refused chip today, not as wrong data; (3) the jump is between two
+  correct orders after a reconnect; (4) the server's sweep deletes an unfinished upload a day
+  after it began, and the user's cap (16) is what an abandoned one costs meanwhile.
+- **Cost later** — (1) two patterns to change together; (2) a silent field mismatch if the
+  server's answer changes; (3) a gallery image that moves once; (4) up to 16 slots held a day.
+- **Trigger** — (1) a third uuid check, or the next change to either file; (2) the next change to
+  the upload answers; (3) the owner noticing the jump, or the next change to `withImage`; (4) a
+  user hitting the 16-upload cap.
+
+## Chat images: migration 88's edges
+
+- **What** — (1) Migration 88's down drops the three tables with every image in them, with no
+  refusal like 86's for data that would be lost (the same as 87, and said in its header). (2)
+  `imageUploads.imageId` is not tied to the same session and user as the upload (a plain foreign
+  key to `sessionImages.id`, not a composite one). (3) No migration sets a `lock_timeout`.
+- **Why deferred** — (1) a down on a live hub is a recovery tool the owner runs on purpose, and
+  the rehearsal reports the rows a down would lose; (2) only `store.ts finish` writes it, inside
+  the transaction that made the image from that same upload; (3) the hub's migrations run on a
+  stopped hub's database, where nothing holds a lock.
+- **Cost later** — (1) a refusal like 86's in the down; (2) a composite key and a unique
+  `(id, sessionId, userId)` on `sessionImages`, one migration; (3) a `SET lock_timeout` in
+  migrate.ts.
+- **Trigger** — (1) a down run on a database whose images matter; (2) a second writer of
+  `imageId`; (3) migrations run against a live hub.
+
+## Chat images: tests not written
+
+- **What** — (1) No end-to-end test of share_image → imageAdded → socket → the transcript's
+  `_meta` join (each step is tested apart). (2) No unit tests of the client's live, rows and
+  transcript image handling. (3) `viewer.test` does not tell the agents filter apart from the
+  sender and minute grouping. (4) The 10 MB + 1 boundary is checked at the announcement only. (5)
+  `imageLayout.test` restates the implementation's constants. (6) The CORP header and an agent
+  image's DELETE 409 are not asserted.
+- **Why deferred** — the round fixed blockers and the decided ride-alongs; each is a test gap on a
+  path already covered piecewise or by review, with no shipped bug behind it.
+- **Cost later** — (1) one integration test through the hub tools; (2) a few pure-function tests;
+  (3)-(6) a line or two each.
+- **Trigger** — a bug found on any of these paths, or the next change to the file each names.
+
+## Chat images: accessibility notes from the review
+
+- **What** — Fourteen notes from the accessibility review of the chat-images client: no live-region
+  announcements for stepping through the viewer or for a chip's state; focus not placed after a
+  chip is removed, after the grid and the lightbox swap, or after Jump to message; the unseen ring
+  on the Images button is color alone; `text-faint` at 3.1:1 on small text; single-key F and G
+  shortcuts; a 22 px remove button; an unnamed Retry; the Images button's accessible name not
+  matching its visible "Images N"; filter names that run together ("All12"); a flood of section
+  landmarks; unnamed thumbnail-strip items; and disabled previous and next buttons losing
+  arrow-key focus.
+- **Why deferred** — the round took blockers only; none of these stops a keyboard or screen-reader
+  user from attaching, sending or viewing an image, and several (contrast, single-key shortcuts)
+  are design-system decisions across pages.
+- **Cost later** — a pass over the viewer, the chips and the Images button: labels, focus moves,
+  one live region, a target size and a contrast token.
+- **Trigger** — the next change to the image viewer or the composer's chips, or an accessibility
+  audit of the sessions page.
