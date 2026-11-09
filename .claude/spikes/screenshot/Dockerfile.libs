@@ -1,0 +1,14 @@
+# Throwaway: the hub image plus the Debian packages chrome-headless-shell links against.
+# Build: docker build -f Dockerfile.libs -t ai-hub-spike-shot:1 .
+FROM ai-hub:latest
+USER root
+RUN dpkg-query -W -f='${Package}\n' | sort > /tmp/before.txt \
+  && apt-get update \
+  && apt-get install -y --no-install-recommends \
+       libglib2.0-0t64 libnspr4 libnss3 libatk1.0-0t64 libatk-bridge2.0-0t64 libdbus-1-3 \
+       libx11-6 libxcomposite1 libxdamage1 libxext6 libxfixes3 libxrandr2 libgbm1 libxcb1 \
+       libxkbcommon0 libasound2t64 libatspi2.0-0t64 \
+  && dpkg-query -W -f='${Package}\n' | sort > /tmp/after.txt \
+  && comm -13 /tmp/before.txt /tmp/after.txt > /usr/share/spike-added-packages.txt \
+  && rm -rf /var/lib/apt/lists/* /tmp/before.txt /tmp/after.txt
+USER bun
