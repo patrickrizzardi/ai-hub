@@ -4010,3 +4010,158 @@ https://example.com` was not tried. The prompt says so (`definitions/playwright.
   zip is only ever a pinned Chrome for Testing or font archive.
 - **Trigger** — The next edit to `zip.ts`, or a toolchain definition that takes a zip the hub does not
   pin.
+
+## The LAN front door trusts a proxy by name, and the media listener has no per-address limit
+
+- **What** — (1) `server/transport/clientAddress.ts` trusts `X-Forwarded-For` from whatever address
+  the name `caddy` (`HUB_TRUSTED_PROXY_HOST`, `compose.yml`) resolves to, looked up again every 10 s.
+  Any container that gets that name on the `edge` network is believed about every client's address.
+  A fixed address for `caddy` on `edge` would pin it. (2) The media listener
+  (`server/modules/images/media.ts`, port 3201, reached through Caddy's `/api/v1/media`) is outside
+  the app's rate limiter. It checks the sign-in cookie first and counts per signed-in user
+  (`PUTS_PER_MINUTE`, `GETS_PER_MINUTE`), so a caller who is not signed in is refused with 401 but
+  never counted by address.
+- **Why deferred** — (1) Only `caddy` and the hub sit on `edge` today, and a fixed address means
+  declaring the network's subnet in `compose.yml`. (2) A request
+  with no live sign-in is answered before any image work; a limit by address would need the
+  trusted-proxy key from (1) shared with a second listener. Not verified: whether the sign-in check
+  costs a database read per request, which sets how much unlimited 401s cost.
+- **Cost later** — (1) A container added to `edge` by mistake could pick any client's rate-limit
+  budget, which un-throttles sign-in guessing. The fix is an `ipv4_address` for `caddy` and the hub
+  trusting that address. (2) Unsigned traffic to port 3201 is unbounded, through Caddy from the LAN.
+  The fix is a per-address counter in `media.ts` keyed by `rateLimitKey`.
+- **Trigger** — (1) Any other service joining the `edge` network. (2) The first sign-up by a second
+  person, or a 401 flood seen in the media listener's log.
+
+## Caddy front door: small code and wording notes
+
+- **What** — (a) `server/transport/clientAddress.test.ts` moves the clock but always calls
+  `refresh()` itself, so nothing tests that `keyOf` starts a re-lookup once the last one is
+  `LOOKUP_EVERY_MS` old, that a lookup past `LOOKUP_TIMEOUT_MS` keeps the last answer, or that
+  concurrent callers share one lookup (`pending`). (b) The unset-host guard sits in `refresh`
+  (line 106), not in `keyOf` (line 114): with `HUB_TRUSTED_PROXY_HOST` unset, `lookedUpAt` never
+  moves, so every request calls `refresh()` and gets nothing from it. (c) The header of
+  `server/modules/images/media.ts` says the client's dev server is the only thing that forwards
+  `/api/v1/media` to the listener; Caddy does too (`docker/caddy/Caddyfile`). No other stale line
+  in that file was found. (d) `compose.yml` disagrees with itself over `HUB_DOMAIN` and
+  `EDITOR_DOMAIN`, not with `docs/lan.md`: the `caddy` service defaults them to `hub.redact.digital`
+  and `edit.redact.digital` (lines 187 and 188), so it serves those names with nothing set, but the
+  hub adds the hub origin to `WS_ALLOWED_ORIGINS` only when `HUB_DOMAIN` is set (line 95, `:+`) and
+  moves the editors only when `EDITOR_DOMAIN` is set (line 133). With nothing set, Caddy answers
+  and the hub refuses every write from that page. `docs/lan.md` step 3 already says to set both.
+- **Why deferred** — None changes behaviour a user meets once `.env` is set as the doc says; (a) is
+  a test of untested but simple code, (b) is one wasted call, and (d) wants a decision between
+  defaulting the hub side too and having Caddy default to nothing.
+- **Cost later** — (a) A change to the re-lookup passes the suite and is seen as every LAN client
+  sharing Caddy's budget. (b) and (c) mislead a reader. (d) A fresh clone with the `lan` profile
+  and no `.env` lines serves a page that cannot write.
+- **Trigger** — The next edit of `clientAddress.ts` (a and b), `media.ts` (c), or the `caddy`
+  service or `HUB_DOMAIN` lines in `compose.yml` (d).
+
+## Migration 89's minor notes
+
+- **What** — In `server/database/migrations/89-service-database-users.ts`: (1) The index
+  `serviceDatabases_attachment_user_key` (one bare `hub_p<n>` database per attachment) is no longer
+  needed if both databases are on one instance, since `serviceDatabases_instance_dbUser_key`
+  (`instanceId`, `dbUser`) already refuses two rows with the same user there. Not verified: that a
+  row's `instanceId` always equals its attachment's. (2) The order the up takes its locks is not
+  written down: `serviceDatabases` (explicit), `serviceAttachments` (the new unique key), then
+  `secrets` (the foreign key). What order a project delete takes them in was not checked. (3) The
+  header says the `secrets` lock blocks writes "for the moment the existing rows are checked". The
+  code takes no explicit lock there: adding the foreign key takes it, and a lock taken inside the
+  migration's transaction lasts until commit. (4) Nothing in the schema requires a row on the bare
+  `hub_p<n>` user to hold the attachment's own secret; `serviceDatabases_secret_fkey` only requires
+  some `service` secret of the same user and project.
+- **Why deferred** — An applied migration is not edited, so fixing (1) or (4) is a new migration,
+  and none of the four gives a wrong result today: the tables are one row per attachment,
+  database and secret.
+- **Cost later** — (1) A dead index written on every database insert. (2) A later migration
+  that locks the same tables in the other order can deadlock a deploy. (3) A reader trusts the
+  header and holds the wrong picture of what is blocked. (4) A code path that wrote a bare user a
+  different project secret would pass the constraints.
+- **Trigger** — The next migration that touches `serviceDatabases`, `serviceAttachments` or
+  `secrets`: it drops the index, adds the constraint for (4) if wanted, and states its lock order
+  in its own header.
+
+## The scrubbers of another account's names: a gap in one display, and the same code twice
+
+- **What** — (1) An account whose attach fails reads its own database user as `[another account]`
+  in the failed attach's text. Not verified, and a suspected cause: the text is scrubbed while the
+  attachment row that would mark the user as the account's own may not be written yet
+  (`instanceAccess.ts startTextsFor`, `scrubberForViewer`). (2) `instanceAccess.ts` and
+  `projectTools.ts` each carry their own copy of the regex escape (`escaped`) and the longest-first
+  sort of names (`toSorted((a, b) => b.length - a.length)`), and the two have already drifted: the
+  end-of-name boundary is `(?![A-Za-z0-9_])` in one and `(?![A-Za-z0-9])` in the other.
+- **Why deferred** — (1) The wrong word is shown to the account that caused the failure and
+  names nothing of anyone else's. (2) A shared helper is a refactor of two security-facing
+  scrubbers with no change to what they do.
+- **Cost later** — (1) A confusing failure message. (2) A fix to the escape or the matching made
+  in one copy and missed in the other, which leaks a name through the one left behind.
+- **Trigger** — The next edit to either scrubber, or a third place that scrubs names.
+
+## Per-database users made before their row is written, and provisioning on every launch
+
+- **What** — (1) The edit that adds a database makes its user on the server before its row exists.
+  A crash between the two leaves a user nothing names. `attachmentProvision.ts` provisions from the
+  rows, never from what the server holds, so it never finds that user. An attach takes back such a
+  user for its own project, but whether an edit's orphan is ever reused was not verified. (2)
+  `ensureServed` (`attachmentProvision.ts`) provisions every attachment of a project at every launch
+  and every `services_start`, and each database costs its own admin calls. (A related entry covers
+  the launch-time sweep of session copies: "Every launch of a session-scoped project lists its
+  server's databases".)
+- **Why deferred** — (1) A crash inside that window has not been seen, and the leftover is a user
+  with a password nobody holds. (2) Provisioning twice leaves the same state, and the attachment
+  counts are small; nothing has measured the cost.
+- **Cost later** — (1) Stray users on a server, and a later database of the same name meeting a user
+  that already exists. (2) Every turn of a project with many databases starts later by the
+  provisioning time. The fix is a pass that lists the server's `hub_p<n>_d<id>` users against the
+  rows, and provisioning only what a row says changed.
+- **Trigger** — (1) Any hub crash seen during an edit, or a user on a server that no row names.
+  (2) A launch measured over 500 ms in provisioning, or a project with more than 20 databases.
+
+## Service tests: gaps and noise left by the ownership rewrite
+
+- **What** — (1) The test that removing a database through one attachment leaves another
+  attachment's databases on the same instance alone was lost when the tests were rewritten, and
+  was not put back. Not verified here: which file held it. (2) After the access tests, closed
+  connections write noise to the log. Not verified: which test or connection. (3) That a Postgres
+  database moved twice reaches the same end state is proven against the test double and not against
+  a real instance that ran the unreleased partial build of migration 89.
+- **Why deferred** — (1) The review that found it parked it, and no regression has been seen. (2) Noise only. (3) Only an instance that ran the partial build can show it,
+  and `scripts/services-smoke.ts` (which needs the services daemon) is the place for a
+  real-server run.
+- **Cost later** — (1) A change to the drop rule (`definition.ts databasesToDrop`) that reaches a
+  sibling attachment's database passes the suite. (2) Real errors hide among it. (3) A database
+  left half-moved by the partial build stays so, found by its owner losing access.
+- **Trigger** — (1) The next edit to `databasesToDrop` or to a detach or removal path. (2) The next
+  time a log is read to find a failure. (3) Running `bun run migrate` on the database that ran the
+  partial build, which is the moment to run the smoke on it first.
+
+## Another account's database names are scrubbed from the "anyone" text only when a row lists them
+
+- **What** — `server/modules/services/instanceAccess.ts scrubberForViewer` replaces another
+  account's database names only when a `serviceDatabases` row lists them (line 131); users are
+  replaced by pattern (`replaceProjectUsers`). The text anyone may read (a failed start's, for
+  `userId` null) is scrubbed the same way. No current path leaves a database on a shared server
+  with no row: a failed deprovision keeps its rows, and a project delete refuses while rows
+  remain. The comment at lines 105 to 107 ("every project's names are replaced") overstates this.
+- **Why deferred** — Not exploitable now, and a pattern for every database name needs a naming
+  rule the databases do not have: an agent chooses them.
+- **Cost later** — A path that drops a row while the database remains would show that database's
+  name to anyone in a failed start's text. The fix is to scrub every database name the
+  "anyone" text sees, by pattern, and to correct the comment.
+- **Trigger** — Any new path that can drop a `serviceDatabases` row while the database still exists
+  on the server.
+
+## The hub, services and toolchain settings are global, not per account
+
+- **What** — `HubSettings`, `ServicesSettings` and `ToolchainSetting` (`server/database/models`)
+  carry no `userId`: a change on those settings pages changes it for every account. (Who may
+  change them is a separate entry: "Any signed-in user may change the hub's settings".)
+- **Why deferred** — Every account on the hub is Patrick's today, so one value serves all.
+- **Cost later** — Per-account values need a `userId` column on each table, a migration that gives
+  the existing row to Patrick's account, and each reader choosing the caller's row; the settings the
+  hub reads outside a request (the stall watchdog, the idle timeout) need a rule for whose value
+  applies. The longer the tables are global, the more readers assume one row.
+- **Trigger** — The first time a second real person, not Patrick, is given an account that can
+  reach those settings pages.
