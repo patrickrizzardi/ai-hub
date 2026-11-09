@@ -3806,3 +3806,78 @@ https://example.com` was not tried. The prompt says so (`definitions/playwright.
   no way to fix it from the prompt; one spike run to find the flags, and a prompt line.
 - **Trigger** — The first request to screenshot or test a page that needs the internet, or a project
   whose dev server proxies to an external API.
+
+## Playwright toolchain, share_image always-on: tests the review found missing
+
+- **What** — (1) `zip.ts` refusals with no row in `install.test.ts`: an encrypted entry, a method
+  other than stored or deflate, zip64, a split archive, a file that is not a zip, a damaged central
+  directory, the unpack time limit, a short entry (fewer bytes than its header), a name with a
+  backslash, a NUL, a `.` or an empty segment, and the `member` filter skipping entries. (2) A
+  malformed pinned sha256 on the browser zip (a row with the wrong digit count) is caught by the
+  installer's length check but has no test. (3) The always-on `share_image` grant has no negative
+  for another user's or a deleted agent (the `exists` guard in `org/reach.ts`) and none for a
+  consult run, which gets no hub tools. (4) The tool catalog expectation in `library-roles.test.ts`
+  is built from `alwaysOnHubTools`, the list the code under test reads, so it cannot fail on a wrong
+  list.
+- **Why deferred** — The review graded none a blocker: each refusal is a short branch with the same
+  shape as a row that exists, and writing a dozen more zip rows past the High-tier cap of about 8
+  needs the written justification the testing rules ask for, which this round did not have room for.
+- **Cost later** — A zip refusal that stops refusing (an encrypted entry written out as garbage, a
+  zip64 archive read as a short one) installs a broken or hostile tree with the checksum passing; a
+  grant guard that stops holding gives a deleted agent's session the tool. One afternoon of rows.
+- **Trigger** — The next edit to `server/modules/toolchains/zip.ts`, the next change to the grants
+  in `org/reach.ts` `grantedHubTools`, or the next added toolchain definition that takes a zip.
+
+## Playwright toolchain: code notes from the review
+
+- **What** — (1) `registry.ts` checks a definition's bin folders and programs stay inside the
+  install but not the paths of its `files` or an archive's `into`; `install.ts` `writeInstallFiles`
+  checks `files` itself and throws a plain `Error`, and `into` is joined unchecked. One
+  shared "path stays inside the install" helper (with `checkBinDir`) would serve all four. (2) In
+  `zip.ts` a timer abort and a CRC failure can be labelled as each other when they race. (3) No cap
+  on a zip's entry count; only the declared byte total is capped. (4) A zip file mode with no read
+  bit is kept as given and not refused. (5) A pin written in the new form (`algorithm` and `digest`)
+  cannot be read by an older hub, so a rollback reads every install made since as not installed by
+  the hub (`notHubInstall`). (6) Stale text: `errors.ts` line 14 still says checksumMismatch is a
+  sha256, and `contextBreakdown.ts` line 407's note says hub tools come from org lines or
+  attaching, where `share_image` now comes to every agent.
+- **Why deferred** — Every definition is code in this repository, reviewed with the archive's pin,
+  so none of these is reachable from a download; the older reader requires `sha256` in a pin, which
+  only a rollback meets; the rest are wording and hardening with no user-visible
+  effect today.
+- **Cost later** — A definition with a bad `files` or `into` path fails at its first install, not at
+  the hub's start; a rollback needs the owner to remove and reinstall each toolchain version.
+- **Trigger** — The next toolchain definition added (it should arrive with the shared path check),
+  the next edit to `zip.ts`, `errors.ts` or `contextBreakdown.ts`, or the first planned hub rollback
+  across this change.
+
+## Playwright toolchain, share_image: documentation notes from the review
+
+- **What** — `docs/toolchains.md`: the sentence about the catalog's order (about lines 38 to 40)
+  lists four toolchains and not Playwright; the version-lookup list (about lines 166 to 173) has no
+  Playwright entry; a length claim about what a download is held to (about line 209) does not say
+  that Playwright's pins list a length; the "What the agent is told" note (about lines 436 to 441)
+  describes the old block; the `LD_` pointer in the image section does not name which file owns the
+  list (`shared/validation/Secret.ts`). The `share_image` description names no "your session has no
+  working directory" refusal, which `sessions/hubImages.ts` can return, and
+  `.claude/rules/tool-descriptions.md` asks for every refusal the agent can get.
+- **Why deferred** — Each is a wording gap that no reader acts wrongly on today; the review found
+  no claim that is false.
+- **Cost later** — An engineer adding a toolchain follows an incomplete lookup list; an agent meets
+  the no-working-directory refusal without the description naming it.
+- **Trigger** — The next edit to `docs/toolchains.md` or to `claude/tools/shareImage.ts`.
+
+## npm's sha512 for playwright-core proves integrity, not authenticity
+
+- **What** — The Playwright definition reads the registry's `dist.integrity` at install time from
+  the same host as the tarball, so it proves the download is what npm serves, not who published it.
+  The registry's ECDSA signatures and the package's provenance attestation, both listed beside
+  `integrity`, are not checked (the same stand Node's and Rust's OpenPGP signatures have).
+- **Why deferred** — Checking them needs the registry's public keys and a signature verifier in the
+  hub, one more moving trust anchor; the other toolchains stop at integrity as well, and the
+  browser zip's pin is ours.
+- **Cost later** — A compromised registry could serve a hostile playwright-core with a matching
+  digest to a hub installing it for the first time; an installed version is unaffected. Pinning the
+  tarball's sha512 in `RELEASES` beside the zip's sha256 closes it for one row of data.
+- **Trigger** — The next Playwright version row added (pin the core's sha512 in the row then), or
+  any change that gives the hub a way to verify npm signatures.

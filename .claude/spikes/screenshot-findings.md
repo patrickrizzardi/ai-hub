@@ -128,7 +128,7 @@ libatspi2.0-0t64 libgbm1`.
 
 ## 3. Sandbox
 
-Commands (from `.claude/spikes/screenshot/dr.sh`): `bun sandbox-run.ts --cwd /worktrees/spike/proj
+Commands (a one-off container with the server service's `security_opt`): `bun sandbox-run.ts --cwd /worktrees/spike/proj
 --ro <chromium folder> --ro <playwright-core folder> -- '<command>'`.
 
 | run                                                          | result                                                                      |
@@ -281,15 +281,14 @@ Page: `.claude/spikes/screenshot/mockup/` (index.html, style.css, `Pacifico.woff
 `hero.png` image, generic sans/mono/serif text, a 1,600 px tall block). Output in
 `.claude/spikes/screenshot/out/`.
 
-- `out/desktop.png`: 1440 x 2208 full page via `shot.mjs`. The Pacifico web font renders in the
+- `out/playwright-toolchain-desktop.png`: 1440 x 2208 full page (byte-identical to the spike script's
+  and the CLI's). The Pacifico web font renders in the
   heading (from the page folder, over `file://`), the checker/gradient `<img>` renders with its radius
   and shadow, the cards show sans, monospace and serif text, and the `fi ffl ü é ñ — “quotes” € ✓`
   line renders. Rendering looked correct. A viewer would take the card text to be Arial/Courier/Times
   look-alikes (Liberation).
-- `out/phone.png`: 400 x 2618 full page. The heading wraps to two lines, cards stack, text is
+- `out/playwright-toolchain-phone.png`: 400 x 2618 full page. The heading wraps to two lines, cards stack, text is
   readable.
-- `out/cli-desktop.png`, `out/cli-phone.png`: the same pages from the `playwright screenshot` CLI,
-  same byte sizes as the script's (90,488 and 71,978).
 - `out/nofont.png`: the same page with no fonts config. **The web-font heading and image render; every
   generic-font text is blank** (cards, body line, tall-block caption). No tofu boxes. See section 7.
 - The very first test (before `hero.png` existed) showed a broken-image icon: that was my missing
@@ -369,14 +368,11 @@ Page: `.claude/spikes/screenshot/mockup/` (index.html, style.css, `Pacifico.woff
 All in `.claude/spikes/screenshot/`, none of them product code:
 
 - `Dockerfile.libs`, `Dockerfile.libs-nogallium`: the throwaway images (variants A and B)
-- `dr.sh`: the one-off container runner (server `security_opt`)
 - `sandbox-run.ts`, `unzip.ts`, `shot.mjs`: the sandbox harness, the zip extractor and the Playwright
   script; removed once the feature landed (`git show 1c03671:.claude/spikes/screenshot/<name>`),
   the extractor superseded by `server/modules/toolchains/zip.ts`
-- `mkpng.py`: makes the mockup's `hero.png`
 - `mockup/`: the test page (HTML, CSS, `Pacifico.woff2`, `hero.png`)
-- `out/`: `desktop.png`, `phone.png`, `nofont.png`, `cli-desktop.png`, `cli-phone.png` (plus
-  `shm.png`, identical to `desktop.png`)
+- `out/`: `nofont.png`, and the three `playwright-toolchain-*.png` of section 8
 
 ## 8. The built toolchain: loopback dev server, and the end-to-end run
 
