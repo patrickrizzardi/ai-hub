@@ -1,0 +1,30 @@
+-- version
+Setting _INKSCAPE_GC=disable as a workaround for broken libgc
+Unable to init server: Could not connect: Connection refused
+Inkscape 1.4.4 (dcaf3e7, 2026-05-05)
+[t] 64ms exit 0
+-- export png width 800
+Setting _INKSCAPE_GC=disable as a workaround for broken libgc
+Unable to init server: Could not connect: Connection refused
+(ld-linux-x86-64.so.2:32): glibmm-WARNING **: 16:57:25.230: Failed to wrap object of type 'PangoFT2FontMap'. Hint: this error is commonly caused by failing to call a library init() function.
+(ld-linux-x86-64.so.2:32): glibmm-WARNING **: 16:57:25.433: Failed to wrap object of type 'GtkRecentManager'. Hint: this error is commonly caused by failing to call a library init() function.
+[t] 338ms exit 0
+-- export with a font that is not installed
+Setting _INKSCAPE_GC=disable as a workaround for broken libgc
+Unable to init server: Could not connect: Connection refused
+(ld-linux-x86-64.so.2:47): glibmm-WARNING **: 16:57:25.538: Failed to wrap object of type 'PangoFT2FontMap'. Hint: this error is commonly caused by failing to call a library init() function.
+(ld-linux-x86-64.so.2:47): glibmm-WARNING **: 16:57:25.681: Failed to wrap object of type 'GtkRecentManager'. Hint: this error is commonly caused by failing to call a library init() function.
+[t] 220ms exit 0
+-- config written under HOME?
+/home/bun/.config/inkscape
+/home/bun/.config/inkscape/ui
+/home/bun/.config/inkscape/templates
+/home/bun/.config/inkscape/keys
+total 52
+drwxr-xr-x 2 bun bun   120 Nov  9 16:57 .
+drwxrwxr-x 9 bun bun   320 Nov  9 16:57 ..
+-rw-r--r-- 1 bun bun 25062 Nov  9 16:57 out-800.png
+-rw-r--r-- 1 bun bun 12327 Nov  9 16:57 out-missing-font.png
+-rw-r--r-- 1 bun bun   393 Nov  9 16:57 t.svg
+-rw-r--r-- 1 bun bun   392 Nov  9 16:57 t2.svg
+[sandbox-run] exit 0 in 681ms

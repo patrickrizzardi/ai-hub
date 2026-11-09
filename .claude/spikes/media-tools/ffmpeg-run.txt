@@ -1,0 +1,79 @@
+=========== gpl
+ffmpeg version n9.0.2-48-gd4070a14ce-20261109 Copyright (c) 2000-2026 the FFmpeg developers
+-- codecs
+ V....D libaom-av1           libaom AV1 (codec av1)
+ V..... libsvtav1            SVT-AV1(Scalable Video Technology for AV1) encoder (codec av1)
+ V....D libx264              libx264 H.264 / AVC / MPEG-4 AVC / MPEG-4 part 10 (codec h264)
+ V....D libx264rgb           libx264 H.264 / AVC / MPEG-4 AVC / MPEG-4 part 10 RGB (codec h264)
+ V....D libopenh264          OpenH264 H.264 / AVC / MPEG-4 AVC / MPEG-4 part 10 (codec h264)
+ V....D libx265              libx265 H.265 / HEVC (codec hevc)
+ V....D libjxl               libjxl JPEG XL (codec jpegxl)
+ V....D libjxl_anim          libjxl JPEG XL animated (codec jpegxl_anim)
+ V....D libvpx               libvpx VP8 (codec vp8)
+ V....D libvpx-vp9           libvpx VP9 (codec vp9)
+ V....D libwebp_anim         libwebp WebP image (codec webp)
+ V....D libwebp              libwebp WebP image (codec webp)
+ A....D aac                  AAC (Advanced Audio Coding)
+ A....D libmp3lame           libmp3lame MP3 (MPEG audio layer 3) (codec mp3)
+ A....D libopus              libopus Opus (codec opus)
+566
+-- generate 3s testsrc clip (mpeg4 lavfi source)
+[t] 118ms exit 0
+-- transcode to H.264
+[t] 105ms exit 0
+-- frame grab
+[t] 45ms exit 0
+-- vp9 + av1 + webp
+[t] 111ms exit 0
+[t] 133ms exit 0
+total 296
+drwxr-xr-x 2 bun bun    140 Nov  9 16:41 .
+drwxrwxr-x 4 bun bun    100 Nov  9 16:41 ..
+-rw-r--r-- 1 bun bun  29845 Nov  9 16:41 frame.png
+-rw-r--r-- 1 bun bun  11197 Nov  9 16:41 out-av1.mp4
+-rw-r--r-- 1 bun bun  54000 Nov  9 16:41 out-h264.mp4
+-rw-r--r-- 1 bun bun  14821 Nov  9 16:41 out-vp9.webm
+-rw-r--r-- 1 bun bun 180948 Nov  9 16:41 src.mp4
+stream|codec_name=h264|width=640|height=360|duration=3.000000
+stream|codec_name=aac|duration=3.000000
+stream|codec_name=vp9
+stream|codec_name=av1
+[sandbox-run] exit 0 in 636ms
+=========== lgpl
+ffmpeg version n9.0.2-48-gd4070a14ce-20261109 Copyright (c) 2000-2026 the FFmpeg developers
+-- codecs
+ V....D libaom-av1           libaom AV1 (codec av1)
+ V..... libsvtav1            SVT-AV1(Scalable Video Technology for AV1) encoder (codec av1)
+ V....D libopenh264          OpenH264 H.264 / AVC / MPEG-4 AVC / MPEG-4 part 10 (codec h264)
+ V....D libjxl               libjxl JPEG XL (codec jpegxl)
+ V....D libjxl_anim          libjxl JPEG XL animated (codec jpegxl_anim)
+ V....D libvpx               libvpx VP8 (codec vp8)
+ V....D libvpx-vp9           libvpx VP9 (codec vp9)
+ V....D libwebp_anim         libwebp WebP image (codec webp)
+ V....D libwebp              libwebp WebP image (codec webp)
+ A....D aac                  AAC (Advanced Audio Coding)
+ A....D libmp3lame           libmp3lame MP3 (MPEG audio layer 3) (codec mp3)
+ A....D libopus              libopus Opus (codec opus)
+556
+-- generate 3s testsrc clip (mpeg4 lavfi source)
+[t] 68ms exit 0
+-- transcode to H.264
+[t] 66ms exit 0
+-- frame grab
+[t] 34ms exit 0
+-- vp9 + av1 + webp
+[t] 60ms exit 0
+[t] 71ms exit 0
+total 384
+drwxr-xr-x 2 bun bun    140 Nov  9 16:41 .
+drwxrwxr-x 4 bun bun    100 Nov  9 16:41 ..
+-rw-r--r-- 1 bun bun  32445 Nov  9 16:41 frame.png
+-rw-r--r-- 1 bun bun  11197 Nov  9 16:41 out-av1.mp4
+-rw-r--r-- 1 bun bun 146403 Nov  9 16:41 out-h264.mp4
+-rw-r--r-- 1 bun bun  14821 Nov  9 16:41 out-vp9.webm
+-rw-r--r-- 1 bun bun 180948 Nov  9 16:41 src.mp4
+stream|codec_name=h264|width=640|height=360|duration=3.000000
+stream|codec_name=aac|duration=3.000000
+stream|codec_name=vp9
+stream|codec_name=av1
+[sandbox-run] exit 0 in 404ms

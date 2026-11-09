@@ -1,0 +1,46 @@
+Version: ImageMagick 7.1.1-43 Q16 x86_64 22550 https://imagemagick.org
+  Policy: Path
+    rights: None 
+    pattern: @*
+  Policy: Coder
+    rights: None 
+    pattern: URL
+  Policy: Coder
+    rights: None 
+    pattern: HTTPS
+  Policy: Coder
+    rights: None 
+    pattern: HTTP
+### svg
+magick: delegate failed `'rsvg-convert' --dpi-x %x --dpi-y %y -o '%o' '%i'' @ error/delegate.c/InvokeDelegate/1938.
+magick: unable to open file '/tmp/magick-_ZU0ChsH-LQLkQtqD9XFCnFXUqKY9Mfi': No such file or directory @ error/constitute.c/ReadImage/791.
+[t] 10ms
+### svg <image href=/etc/hostname>
+magick: delegate failed `'rsvg-convert' --dpi-x %x --dpi-y %y -o '%o' '%i'' @ error/delegate.c/InvokeDelegate/1938.
+magick: unable to open file '/tmp/magick-175l8DCkGogUehxBrhrK2mSUTIHbwcFY': No such file or directory @ error/constitute.c/ReadImage/791.
+[t] 10ms
+### msl: script writes a file
+magick: no encode delegate for this image format `MSL' @ warning/constitute.c/WriteImage/1409.
+magick: no encode delegate for this image format `MSL' @ error/constitute.c/WriteImage/1418.
+[t] 12ms
+### label:@file
+magick: attempt to perform an operation not allowed by the security policy `@/etc/hostname' @ error/string.c/FileToString/989.
+[t] 22ms
+### url fetch (https:)
+magick: attempt to perform an operation not allowed by the security policy `HTTPS' @ error/constitute.c/IsCoderAuthorized/454.
+[t] 11ms
+### resize / composite / annotate
+[t] 46ms
+[t] 25ms
+[t] 38ms
+[t] 37ms
+evil.msl
+evil.svg
+in.png
+msl-wrote-this.png
+out-annotate.png
+out-composite.png
+out-resize.png
+red.png
+t.svg
+[sandbox-run] exit 0 in 282ms

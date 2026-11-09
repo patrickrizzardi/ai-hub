@@ -1,0 +1,24 @@
+-- version
+Inkscape 1.4 (e7c3feb100, 2024-10-09)
+[t] 66ms exit 0
+-- export png width 800
+** (inkscape:26): WARNING **: 16:55:57.009: Failed to wrap object of type 'PangoFT2FontMap'. Hint: this error is commonly caused by failing to call a library init() function.
+** (inkscape:26): WARNING **: 16:55:57.124: Failed to wrap object of type 'GtkRecentManager'. Hint: this error is commonly caused by failing to call a library init() function.
+[t] 209ms exit 0
+-- export with a font that is not installed
+** (inkscape:39): WARNING **: 16:55:57.225: Failed to wrap object of type 'PangoFT2FontMap'. Hint: this error is commonly caused by failing to call a library init() function.
+** (inkscape:39): WARNING **: 16:55:57.368: Failed to wrap object of type 'GtkRecentManager'. Hint: this error is commonly caused by failing to call a library init() function.
+[t] 232ms exit 0
+-- config written under HOME?
+/home/bun/.config/inkscape
+/home/bun/.config/inkscape/ui
+/home/bun/.config/inkscape/templates
+/home/bun/.config/inkscape/keys
+total 52
+drwxr-xr-x 2 bun bun   120 Nov  9 16:55 .
+drwxrwxr-x 8 bun bun   300 Nov  9 16:55 ..
+-rw-r--r-- 1 bun bun 25062 Nov  9 16:55 out-800.png
+-rw-r--r-- 1 bun bun 12327 Nov  9 16:55 out-missing-font.png
+-rw-r--r-- 1 bun bun   393 Nov  9 16:55 t.svg
+-rw-r--r-- 1 bun bun   392 Nov  9 16:55 t2.svg
+[sandbox-run] exit 0 in 552ms

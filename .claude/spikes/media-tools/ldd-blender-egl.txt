@@ -1,0 +1,22 @@
+== blender
+== blender libs (all .so under lib/ and 5.2/python)
+      8 PyMaterialXCore.cpython-313-x86_64-linux-gnu.so => not found
+      7 PyMaterialXFormat.cpython-313-x86_64-linux-gnu.so => not found
+      6 PyMaterialXGenShader.cpython-313-x86_64-linux-gnu.so => not found
+      3 libOpenGL.so.0 => not found
+      2 libze_loader.so.1 => not found
+      2 libncursesw.so.6 => not found
+      2 PyMaterialXRender.cpython-313-x86_64-linux-gnu.so => not found
+      1 libpanelw.so.6 => not found
+      1 libcuda.so.1 => not found
+      1 libamdhip64.so.7 => not found
+      1 PyMaterialXGenGlsl.cpython-313-x86_64-linux-gnu.so => not found
+== ffmpeg gpl
+== ffmpeg lgpl
+== imagemagick
+libfontconfig.so.1 => not found
+libfreetype.so.6 => not found
+libfribidi.so.0 => not found
+libharfbuzz.so.0 => not found
+      2 libfontconfig.so.1 => not found
+      5 libfreetype.so.6 => not found

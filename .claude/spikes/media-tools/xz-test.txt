@@ -1,0 +1,20 @@
+=========== ai-hub:latest
+no xz binary
+-- tar -xJf (needs xz)
+tar: Error is not recoverable: exiting now
+[t] 2ms tar -xJf /dl/ffmpeg-n9.0.2-48-gd4070a14ce-linux64-lgpl-9.0.tar.xz
+-- tar -xf on a .xz (auto-detect)
+tar: Error is not recoverable: exiting now
+[t] 2ms tar -xf /dl/ffmpeg-n9.0.2-48-gd4070a14ce-linux64-lgpl-9.0.tar.xz
+=========== ai-hub-spike-media:unpack
+/usr/bin/xz
+-- tar -xJf (needs xz)
+[t] 1467ms tar -xJf /dl/ffmpeg-n9.0.2-48-gd4070a14ce-linux64-lgpl-9.0.tar.xz
+-- tar -xf on a .xz (auto-detect)
+[t] 1170ms tar -xf /dl/ffmpeg-n9.0.2-48-gd4070a14ce-linux64-lgpl-9.0.tar.xz
+-- xz -dc | tar -x (the stream form)
+[t] 14474ms blender xz|tar
+1198	/tmp/c
+LICENSE.txt
+bin
+doc

@@ -1,0 +1,13 @@
+fonts-dejavu-core 2292
+fonts-dejavu-mono 1281
+image bytes, growth over ai-hub:latest (and over the Chromium layer where the image is built on it)
+chrome 1477314073  +313767 kB over base  +0 kB over chrome-layer
+blender-base 1463601703  +300055 kB over base  +-13712 kB over chrome-layer
+blender-chrome 1484326375  +320779 kB over base  +7012 kB over chrome-layer
+blender-egl 1486025723  +322479 kB over base  +8711 kB over chrome-layer
+im-base 1191799908  +28253 kB over base  +-285514 kB over chrome-layer
+im-chrome 1493018339  +329471 kB over base  +15704 kB over chrome-layer
+unpack 1167677355  +4130 kB over base  +-309636 kB over chrome-layer
+fonts 1169888838  +6342 kB over base  +-307425 kB over chrome-layer
+inkscape-apt 2001033249  +837486 kB over base  +523719 kB over chrome-layer
+base 1163546434 chrome 1477314073

@@ -1,0 +1,22 @@
+################ ai-hub:latest
+== blender:  Installed: (none)  Candidate: 4.3.2+dfsg-2 
+327 packages; ; 
+== inkscape:  Installed: (none)  Candidate: 1.4-6 
+154 packages; ; 
+== imagemagick:  Installed: (none)  Candidate: 8:7.1.1.43+dfsg1-1+deb13u14 
+40 packages; ; 
+== ffmpeg:  Installed: (none)  Candidate: 7:7.1.5-0+deb13u1 
+191 packages; ; 
+== imagemagick-7.q16 / libmagickcore:   Candidate: 8:7.1.1.43+dfsg1-1+deb13u14
+== imagemagick policy.xml in Debian: Version: 8:7.1.1.43+dfsg1-1+deb13u14
+################ ai-hub-spike-media:chrome
+== blender:  Installed: (none)  Candidate: 4.3.2+dfsg-2 
+287 packages; ; 
+== inkscape:  Installed: (none)  Candidate: 1.4-6 
+131 packages; ; 
+== imagemagick:  Installed: (none)  Candidate: 8:7.1.1.43+dfsg1-1+deb13u14 
+32 packages; ; 
+== ffmpeg:  Installed: (none)  Candidate: 7:7.1.5-0+deb13u1 
+153 packages; ; 
+== imagemagick-7.q16 / libmagickcore:   Candidate: 8:7.1.1.43+dfsg1-1+deb13u14
+== imagemagick policy.xml in Debian: Version: 8:7.1.1.43+dfsg1-1+deb13u14

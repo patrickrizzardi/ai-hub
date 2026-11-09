@@ -1,0 +1,13 @@
+# Throwaway: a base image plus the Debian packages one tool needs. Records what apt added.
+#   docker build -f Dockerfile.extra --build-arg BASE=ai-hub-spike-media:chrome --build-arg PKGS="libgl1 ..." -t <tag> .
+ARG BASE
+FROM ${BASE}
+ARG PKGS
+USER root
+RUN dpkg-query -W -f='${Package} ${Installed-Size}\n' | sort > /tmp/before.txt \
+  && apt-get update \
+  && apt-get install -y --no-install-recommends ${PKGS} \
+  && dpkg-query -W -f='${Package} ${Installed-Size}\n' | sort > /tmp/after.txt \
+  && comm -13 /tmp/before.txt /tmp/after.txt > /usr/share/spike-extra-packages.txt \
+  && rm -rf /var/lib/apt/lists/* /tmp/before.txt /tmp/after.txt
+USER bun

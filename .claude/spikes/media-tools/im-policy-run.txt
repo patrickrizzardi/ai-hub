@@ -1,0 +1,104 @@
+magick: UnableToOpenConfigureFile `colors.xml' @ warning/configure.c/GetConfigureOptions/722.
+==================== vendor policy
+### svg (plain, with font-family)
+[t] 41ms
+### svg <image href=/etc/hostname>
+magick: no decode delegate for this image format `/etc/hostname' @ error/constitute.c/ReadImageInternal/739.
+[t] 16ms
+### msvg: coder explicitly
+[t] 29ms
+### msl: script writes a file
+magick: no encode delegate for this image format `MSL' @ warning/constitute.c/WriteImage/1473.
+magick: no encode delegate for this image format `MSL' @ error/constitute.c/WriteImage/1482.
+[t] 13ms
+### mvg with label:@/etc/hostname
+magick: no decode delegate for this image format `evil.mvg' @ error/constitute.c/ReadImageInternal/739.
+[t] 12ms
+### label:@file
+[t] 22ms
+### @list.txt
+magick: no decode delegate for this image format `hello' @ error/constitute.c/ReadImageInternal/739.
+[t] 22ms
+### url fetch (https:)
+magick: no decode delegate for this image format `/tmp/magick--8ph-8UnCY2r6BwU7X0QIKORiMpXYAou.dat' @ error/constitute.c/ReadImageInternal/739.
+[t] 191ms
+### ephemeral:
+[t] 14ms
+### raster task still works (resize png)
+[t] 11ms
+### label render still works
+[t] 18ms
+### xc/gradient still work
+[t] 20ms
+eph.png
+evil.msl
+evil.mvg
+evil.svg
+grad.png
+label.png
+lbl.png
+list.txt
+msl-wrote-this.png
+msvg.png
+ok.png
+policy
+red.png
+svg.png
+t.svg
+==================== ours first on MAGICK_CONFIGURE_PATH
+
+Path: /out/proj/im2/policy/policy.xml
+  Policy: Resource
+    name: time
+    value: 120
+  Policy: Resource
+    name: disk
+    value: 2GiB
+  Policy: Resource
+    name: map
+    value: 2GiB
+  Policy: Resource
+### svg (plain, with font-family)
+magick: attempt to perform an operation not authorized by the security policy `SVG' @ error/constitute.c/IsCoderAuthorized/456.
+[t] 20ms
+### svg <image href=/etc/hostname>
+magick: attempt to perform an operation not authorized by the security policy `SVG' @ error/constitute.c/IsCoderAuthorized/456.
+[t] 14ms
+### msvg: coder explicitly
+magick: attempt to perform an operation not authorized by the security policy `MSVG' @ error/constitute.c/IsCoderAuthorized/456.
+[t] 14ms
+### msl: script writes a file
+magick: attempt to perform an operation not authorized by the security policy `MSL' @ error/constitute.c/IsCoderAuthorized/456.
+[t] 13ms
+### mvg with label:@/etc/hostname
+magick: no decode delegate for this image format `evil.mvg' @ error/constitute.c/ReadImageInternal/739.
+[t] 14ms
+### label:@file
+magick: attempt to perform an operation not authorized by the security policy `@/etc/hostname' @ error/string.c/FileToString/984.
+[t] 21ms
+### @list.txt
+magick: attempt to perform an operation not authorized by the security policy `TXT' @ error/constitute.c/IsCoderAuthorized/456.
+[t] 12ms
+### url fetch (https:)
+magick: attempt to perform an operation not authorized by the security policy `HTTPS' @ error/constitute.c/IsCoderAuthorized/456.
+[t] 12ms
+### ephemeral:
+[t] 12ms
+### raster task still works (resize png)
+[t] 11ms
+### label render still works
+[t] 17ms
+### xc/gradient still work
+[t] 10ms
+eph.png
+evil.msl
+evil.mvg
+evil.svg
+grad.png
+lbl.png
+list.txt
+ok.png
+policy
+red.png
+t.svg
+[sandbox-run] exit 0 in 686ms

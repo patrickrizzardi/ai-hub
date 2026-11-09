@@ -1,0 +1,7 @@
+blender: 287 packages, 860 MB instalblender: 287 packages, 0 MB installed
+bash: line 8: bc: command not found
+inkscape: 131 packages, 0 MB installed
+bash: line 8: bc: command not found
+imagemagick: 32 packages, 0 MB installed
+bash: line 8: bc: command not found
+ffmpeg: 153 packages, 0 MB installed

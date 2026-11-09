@@ -1,0 +1,57 @@
+-- version
+Blender 5.2.3 LTS (hash e13b728c6880 built 2026-10-22 01:35:05)
+Blender 5.2.3 LTS
+	build date: 2026-10-22
+	build time: 01:35:05
+	build commit date: 2026-10-21
+	build commit time: 09:21
+	build hash: e13b728c6880
+	build branch: blender-v5.2-release
+	build platform: Linux
+	build type: Release
+	build c flags:  -Wall -Werror=implicit-function-declaration -Wstrict-prototypes -Werror=return-type -Werror=vla -Wmissing-prototypes -Wno-char-subscripts -Wno-unknown-pragmas -Wpointer-arith -Wunused-parameter -Wwrite-strings -Wlogical-op -Wundef -Winit-self -Wmissing-include-dirs -Wno-div-by-zero -Wtype-limits -Wformat-signedness -Wrestrict -Wno-stringop-overread -Wno-stringop-overflow -Wnonnull -Wabsolute-value -Wuninitialized -Wredundant-decls -Wshadow -Wimplicit-fallthrough=5 -Wno-error=unused-but-set-variable  -march=x86-64-v2 -std=gnu11 -pipe -fPIC -funsigned-char -fno-strict-aliasing -ffp-contract=off  
+	build c++ flags:  -Wuninitialized -Wredundant-decls -Wall -Wno-invalid-offsetof -Wno-sign-compare -Wlogical-op -Winit-self -Wmissing-include-dirs -Wno-div-by-zero -Wtype-limits -Werror=return-type -Wno-char-subscripts -Wno-unknown-pragmas -Wpointer-arith -Wunused-parameter -Wwrite-strings -Wundef -Wcomma-subscript -Wformat-signedness -Wrestrict -Wno-suggest-override -Wuninitialized -Wno-stringop-overread -Wno-stringop-overflow -Wimplicit-fallthrough=5 -Wundef -Wmissing-declarations  -march=x86-64-v2 -pipe -fPIC -funsigned-char -fno-strict-aliasing -ffp-contract=off  
+	build link flags: 
+	build system: CMake
+[t] 93ms exit 0
+-- engines
+Blender 5.2.3 LTS (hash e13b728c6880 built 2026-10-22 01:35:05)
+Blender Engine Listing:
+	BLENDER_EEVEE
+	BLENDER_WORKBENCH
+	CYCLES
+-- python
+py 3.13.13 numpy 2.3.4
+Blender 5.2.3 LTS (hash e13b728c6880 built 2026-10-22 01:35:05)
+
+Blender quit
+[t] 2467ms exit 0
+-- cycles cpu 320x240, 8 samples, 4 threads
+00:02.394  render           | Saved: '/out/proj/blender/cycles.png'
+blender 5.2.3 LTS python 3.13.13 engine CYCLES
+wrote /out/proj/blender/cycles.png
+Blender 5.2.3 LTS (hash e13b728c6880 built 2026-10-22 01:35:05)
+
+Blender quit
+[t] 2649ms exit 0
+-- eevee (llvmpipe?)
+Couldn't open libEGL.so.1: libEGL.so.1: cannot open shared object file: No such file or directory
+Aborted (core dumped)
+[t] 2266ms exit 134
+total 52
+drwxr-xr-x 2 bun bun    80 Nov  9 16:43 .
+drwxrwxr-x 5 bun bun   140 Nov  9 16:43 ..
+-rw-r--r-- 1 bun bun 47461 Nov  9 16:43 cycles.png
+-rw-r--r-- 1 bun bun   662 Nov  9 16:43 render.py
+-- where blender wrote config
+/home/bun
+/home/bun/.bun
+/home/bun/.bun/install
+/home/bun/.bun/install/cache
+/home/bun/.bun/install/cache/@t@
+/home/bun/.cache
+/home/bun/.cache/thumbnails
+/home/bun/.cache/thumbnails/large
+/home/bun/.cache/thumbnails/fail
+/home/bun/.cache/thumbnails/fail/blender
+[sandbox-run] exit 0 in 9734ms

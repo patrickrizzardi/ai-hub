@@ -1,0 +1,46 @@
+== libgl1
+libgl1
+  Depends: libc6
+  Depends: libglvnd0
+  Depends: libglx0
+== libglx0
+libglx0
+  Depends: libc6
+  Depends: libglvnd0
+  Depends: libx11-6
+  Depends: libglx-mesa0
+== libglx-mesa0
+libglx-mesa0
+  Depends: libc6
+  Depends: libdrm2
+  Depends: libexpat1
+  Depends: libx11-6
+  Depends: libx11-xcb1
+  Depends: libxcb-dri3-0
+  Depends: libxcb-glx0
+  Depends: libxcb-present0
+  Depends: libxcb-shm0
+  Depends: libxcb-xfixes0
+  Depends: libxcb1
+== libegl1
+libegl1
+  Depends: libc6
+  Depends: libglvnd0
+  Depends: libegl-mesa0
+== libegl-mesa0
+libegl-mesa0
+  Depends: libc6
+  Depends: libdrm2
+  Depends: libexpat1
+  Depends: libgbm1
+  Depends: libgcc-s1
+  Depends: libwayland-client0
+  Depends: libwayland-server0
+  Depends: libx11-xcb1
+  Depends: libxcb-dri3-0
+  Depends: libxcb-present0
+  Depends: libxcb-randr0
+== simulate: libgl1 libglx0 only
+libdrm-common libdrm2 libdrm-amdgpu1 libpciaccess0 libdrm-intel1 libedit2 libelf1t64 libwayland-server0 libxml2 libz3-4 libllvm19 libsensors-config libsensors5 libxau6 libxdmcp6 libxcb1 libx11-data libx11-6 libx11-xcb1 libxcb-dri3-0 libxcb-present0 libxcb-randr0 libxcb-sync1 libxcb-xfixes0 libxshmfence1 mesa-libgallium libgbm1 libglvnd0 libxcb-glx0 libxcb-shm0 libxext6 libxxf86vm1 libvulkan1 libgl1-mesa-dri libglx-mesa0 libglx0 libgl1 
+== simulate: libgl1 + libglvnd0 + libglx0 + libegl1 (dpkg-only route)
+libdrm-common libdrm2 libdrm-amdgpu1 libpciaccess0 libdrm-intel1 libedit2 libelf1t64 libwayland-server0 libxml2 libz3-4 libllvm19 libsensors-config libsensors5 libxau6 libxdmcp6 libxcb1 libx11-data libx11-6 libx11-xcb1 libxcb-dri3-0 libxcb-present0 libxcb-randr0 libxcb-sync1 libxcb-xfixes0 libxshmfence1 mesa-libgallium libgbm1 libvulkan1 libgl1-mesa-dri libglvnd0 libxcb-glx0 libxcb-shm0 libxext6 libxxf86vm1 libglx-mesa0 libglx0 

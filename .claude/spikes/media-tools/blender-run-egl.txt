@@ -1,0 +1,65 @@
+-- version
+Blender 5.2.3 LTS (hash e13b728c6880 built 2026-10-22 01:35:05)
+Blender 5.2.3 LTS
+	build date: 2026-10-22
+	build time: 01:35:05
+	build commit date: 2026-10-21
+	build commit time: 09:21
+	build hash: e13b728c6880
+	build branch: blender-v5.2-release
+	build platform: Linux
+	build type: Release
+	build c flags:  -Wall -Werror=implicit-function-declaration -Wstrict-prototypes -Werror=return-type -Werror=vla -Wmissing-prototypes -Wno-char-subscripts -Wno-unknown-pragmas -Wpointer-arith -Wunused
+	build c++ flags:  -Wuninitialized -Wredundant-decls -Wall -Wno-invalid-offsetof -Wno-sign-compare -Wlogical-op -Winit-self -Wmissing-include-dirs -Wno-div-by-zero -Wtype-limits -Werror=return-type -W
+	build link flags: 
+	build system: CMake
+[t] 122ms exit 0
+-- engines
+Blender 5.2.3 LTS (hash e13b728c6880 built 2026-10-22 01:35:05)
+Blender Engine Listing:
+	BLENDER_EEVEE
+	BLENDER_WORKBENCH
+	CYCLES
+-- python
+py 3.13.13 numpy 2.3.4
+Blender 5.2.3 LTS (hash e13b728c6880 built 2026-10-22 01:35:05)
+
+Blender quit
+[t] 2615ms exit 0
+-- cycles cpu 320x240, 8 samples, 4 threads
+00:02.307  render           | Saved: '/out/proj/blender/cycles.png'
+blender 5.2.3 LTS python 3.13.13 engine CYCLES
+wrote /out/proj/blender/cycles.png
+Blender 5.2.3 LTS (hash e13b728c6880 built 2026-10-22 01:35:05)
+
+Blender quit
+[t] 2478ms exit 0
+-- eevee (llvmpipe?)
+EGL Error (0x3009): EGL_BAD_MATCH: Arguments are inconsistent (for example, a valid context requires buffers not supplied by a valid surface).
+EGL Error (0x3009): EGL_BAD_MATCH: Arguments are inconsistent (for example, a valid context requires buffers not supplied by a valid surface).
+EGL Error (0x3009): EGL_BAD_MATCH: Arguments are inconsistent (for example, a valid context requires buffers not supplied by a valid surface).
+00:25.204  render           | Saved: '/out/proj/blender/eevee.png'
+blender 5.2.3 LTS python 3.13.13 engine BLENDER_EEVEE
+wrote /out/proj/blender/eevee.png
+Blender 5.2.3 LTS (hash e13b728c6880 built 2026-10-22 01:35:05)
+
+Blender quit
+[t] 25574ms exit 0
+total 100
+drwxr-xr-x 2 bun bun   100 Nov  9 16:44 .
+drwxrwxr-x 5 bun bun   140 Nov  9 16:43 ..
+-rw-r--r-- 1 bun bun 47461 Nov  9 16:44 cycles.png
+-rw-r--r-- 1 bun bun 46552 Nov  9 16:45 eevee.png
+-rw-r--r-- 1 bun bun   662 Nov  9 16:44 render.py
+-- where blender wrote config
+/home/bun
+/home/bun/.bun
+/home/bun/.bun/install
+/home/bun/.bun/install/cache
+/home/bun/.bun/install/cache/@t@
+/home/bun/.cache
+/home/bun/.cache/mesa_shader_cache
+/home/bun/.cache/mesa_shader_cache_db
+/home/bun/.cache/mesa_shader_cache_db/part8
+/home/bun/.cache/mesa_shader_cache_db/part29
+[sandbox-run] exit 0 in 32850ms
