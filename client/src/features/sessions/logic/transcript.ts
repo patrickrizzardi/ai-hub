@@ -1,3 +1,5 @@
+import type { SessionImage } from '@shared/validation/SessionImage';
+
 import { assertNever } from '@/lib/assertNever';
 
 import type { Sender, SessionTreeEntry, TranscriptEntry } from '../api/types';
@@ -33,10 +35,21 @@ export type Part =
   | { kind: 'tool'; key: string; call: ToolCall }
   /** A dispatch call's card; `call` is shown as a plain tool row while that session is unknown. */
   | { kind: 'dispatch'; key: string; childId: string; call?: ToolCall }
-  | { kind: 'notice'; key: string; tone: 'warn' | 'info'; text: string };
+  | { kind: 'notice'; key: string; tone: 'warn' | 'info'; text: string }
+  /** Images the agent shared, one after another in its turn, drawn as one set. */
+  | { kind: 'images'; key: string; images: ReadonlyArray<SessionImage> };
 
 export type Entry =
-  | { kind: 'user'; key: string; text: string; who: string; whoTip: string; undelivered: boolean }
+  | {
+      kind: 'user';
+      key: string;
+      text: string;
+      /** The images it carries, above its words; empty for a message with none. */
+      images: ReadonlyArray<SessionImage>;
+      who: string;
+      whoTip: string;
+      undelivered: boolean;
+    }
   | {
       kind: 'agent';
       key: string;
@@ -53,8 +66,16 @@ interface Atom {
   readonly ms: number | null;
   readonly anchor?: number | undefined;
   readonly body:
-    | { kind: 'user'; text: string; who: string; whoTip: string; undelivered: boolean }
+    | {
+        kind: 'user';
+        text: string;
+        images: ReadonlyArray<SessionImage>;
+        who: string;
+        whoTip: string;
+        undelivered: boolean;
+      }
     | { kind: 'say'; text: string; cut: CutState | null }
+    | { kind: 'image'; image: SessionImage }
     | { kind: 'tool'; call: ToolCall }
     | { kind: 'stats'; durationMs: number; tokens: number; finalText: string }
     | { kind: 'thinking'; text: string; seconds?: number }
@@ -112,6 +133,15 @@ const storedAtom = (
   if (entry.type === 'toolResult') {
     return null;
   }
+  if (entry.type === 'image') {
+    const shared = Date.parse(entry.image.createdAt);
+    return {
+      key: `m${entry.index}`,
+      index: entry.index,
+      ms: Number.isNaN(shared) ? null : shared,
+      body: { kind: 'image', image: entry.image },
+    };
+  }
   const ms = Date.parse(entry.type === 'toolUse' ? entry.startedAt : entry.timestamp);
   const base = { key: `m${entry.index}`, index: entry.index, ms: Number.isNaN(ms) ? null : ms };
   if (entry.type === 'toolUse') {
@@ -129,6 +159,7 @@ const storedAtom = (
     body: {
       kind: 'user',
       text: entry.text,
+      images: entry.images ?? [],
       ...senderOf(entry, senderName),
       undelivered: false,
     },
@@ -147,6 +178,7 @@ const liveAtoms = (live: LiveSession, senderName: (sessionId: string) => string)
             body: {
               kind: 'user',
               text: item.text,
+              images: item.images ?? [],
               ...senderOf({ from: item.from, interrupted: false }, senderName),
               undelivered: item.undelivered === true,
             },
@@ -177,6 +209,8 @@ const liveAtoms = (live: LiveSession, senderName: (sessionId: string) => string)
         ];
       case 'tool':
         return [{ ...base, ms: item.call.startedAt, body: { kind: 'tool', call: item.call } }];
+      case 'image':
+        return [{ ...base, body: { kind: 'image', image: item.image } }];
       case 'stats':
         return [
           {
@@ -278,6 +312,8 @@ const partOf = (atom: Atom, linked: Set<string>): Part | null => {
       };
     case 'notice':
       return { kind: 'notice', key, tone: body.tone, text: body.text };
+    case 'image':
+      return { kind: 'images', key, images: [body.image] };
     case 'tool': {
       const childId = body.call.result?.childSessionId;
       // a session continued by a later dispatch is named again: it keeps its first call's card,
@@ -335,6 +371,7 @@ export const assembleTranscript = ({
         kind: 'user',
         key: atom.key,
         text: atom.body.text,
+        images: atom.body.images,
         who: atom.body.who,
         whoTip: atom.body.whoTip,
         undelivered: atom.body.undelivered,
@@ -353,20 +390,27 @@ export const assembleTranscript = ({
       continue;
     }
     const last = entries.at(-1);
-    if (last?.kind === 'agent') {
+    const lastPart = last?.kind === 'agent' ? last.parts.at(-1) : undefined;
+    if (last?.kind === 'agent' && lastPart?.kind === 'images' && part.kind === 'images') {
+      // images shared one after another are one set
+      const set: Part = { ...lastPart, images: [...lastPart.images, ...part.images] };
+      entries[entries.length - 1] = { ...last, parts: [...last.parts.slice(0, -1), set] };
+    } else if (last?.kind === 'agent') {
       entries[entries.length - 1] = { ...last, parts: [...last.parts, part] };
     } else {
       entries.push({ kind: 'agent', key: `turn-${atom.key}`, parts: [part] });
     }
   }
 
-  // the last block of an agent's turn is its answer (a notice after it does not change that); a
-  // turn still writing has not finished it
+  // the last block of an agent's turn is its answer (a notice or images after it do not change
+  // that); a turn still writing has not finished it
   return entries.map((entry, position) => {
     if (entry.kind !== 'agent') {
       return entry;
     }
-    const last = [...entry.parts].reverse().find((part) => part.kind !== 'notice');
+    const last = [...entry.parts]
+      .reverse()
+      .find((part) => part.kind !== 'notice' && part.kind !== 'images');
     if (last?.kind !== 'interim') {
       return entry;
     }

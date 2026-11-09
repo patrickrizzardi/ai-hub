@@ -1,8 +1,13 @@
+import type { SessionImage } from '@shared/validation/SessionImage';
+
 import { assertNever } from '@/lib/assertNever';
 
-import type { Sender, SessionEvent } from '../api/types';
-import type { ToolCall, ToolOutcome } from './tools';
+import type { SessionEvent } from '../api/types';
+import type { CutState, LiveContext, LiveItem, QueuedItem } from './liveItems';
+import type { ToolOutcome } from './tools';
 import { parseStart } from './tools';
+
+export type { CutState, LiveContext, LiveItem, QueuedItem } from './liveItems';
 
 /*
  * What a session streams over the socket, folded into what the page shows between two reloads of
@@ -12,89 +17,6 @@ import { parseStart } from './tools';
  * the transcript holds it (`settle`): the stored copy then stands in for the live one, so neither
  * shows twice. Pure: the socket and the page's sends feed it actions, it never reads a clock.
  */
-
-export interface LiveContext {
-  readonly used: number;
-  readonly max: number;
-  readonly percent: number;
-}
-
-/** Streamed text of a turn that did not finish: stopped by a cancel or error, or discarded by an interrupt. */
-export type CutState = 'stopped' | 'discarded';
-
-export type LiveItem =
-  | {
-      kind: 'user';
-      key: string;
-      turn: number;
-      text: string;
-      at: number;
-      /** The id the server gave the message in its `sent` ack; absent until the ack arrives. */
-      id?: string;
-      /** Who sent it, for a message this page did not send (another agent, the hub); absent for yours. */
-      from?: Sender;
-      /** The turn ended in an error, which stores nothing: the message never reached the agent. */
-      undelivered?: boolean;
-      anchor?: number;
-    }
-  | {
-      kind: 'thinking';
-      key: string;
-      turn: number;
-      block: number;
-      text: string;
-      startedAt: number;
-      endedAt: number;
-    }
-  | {
-      kind: 'answer';
-      key: string;
-      turn: number;
-      block: number;
-      text: string;
-      at: number;
-      cut: CutState | null;
-      /** The transcript length when the turn was settled: the item sits before message `anchor`. */
-      anchor?: number;
-    }
-  | {
-      kind: 'notice';
-      key: string;
-      turn: number;
-      tone: 'warn' | 'info';
-      text: string;
-      /** Not in the transcript, so it outlives `settle`. */
-      keep: boolean;
-      at: number;
-      anchor?: number;
-    }
-  /** A tool call; its result is folded in by id when it arrives. */
-  | { kind: 'tool'; key: string; turn: number; call: ToolCall }
-  /** What a finished turn took, for the foot of its final answer; the transcript does not hold it. */
-  | {
-      kind: 'stats';
-      key: string;
-      turn: number;
-      durationMs: number;
-      tokens: number;
-      /** The text of the turn's last answer block: the footer belongs to the answer with this text. */
-      finalText: string;
-      anchor?: number;
-    };
-
-/** A message you sent into a running turn, not yet handed to the agent. */
-export interface QueuedItem {
-  readonly key: string;
-  readonly text: string;
-  readonly at: number;
-  /**
-   * The id the server gave the message in its `sent` ack, which the `messageDelivered` that hands
-   * it over carries. Absent until the ack arrives.
-   */
-  readonly id?: string;
-  /** Force send was pressed for it: the interrupt that delivers it is on its way. */
-  readonly interrupting: boolean;
-}
 
 export interface LiveSession {
   /** Turns ended so far (a turnEnd or an error each ends one). */
@@ -160,7 +82,16 @@ export type LiveAction =
    * The user sent `text`; `busy` is whether the agent was already working on something. `order` is
    * the store's next counter value: replies come back in send order, and this is that order.
    */
-  | { type: 'sent'; sessionId: string; text: string; busy: boolean; at: number; order: number }
+  | {
+      type: 'sent';
+      sessionId: string;
+      text: string;
+      /** The images the message carries; absent for one with none. */
+      images?: ReadonlyArray<SessionImage>;
+      busy: boolean;
+      at: number;
+      order: number;
+    }
   /** The server accepted the oldest send still awaiting its ack and named the message `id`. */
   | { type: 'acked'; sessionId: string; id: string }
   /**
@@ -435,7 +366,15 @@ const messageDelivered = (
   if (held !== undefined) {
     return withItem(
       { ...running(s, at), queued: s.queued.filter((item) => item !== held) },
-      (key, turn) => ({ kind: 'user', key, turn, text: held.text, at, id: event.id }),
+      (key, turn) => ({
+        kind: 'user',
+        key,
+        turn,
+        text: held.text,
+        ...(held.images === undefined ? {} : { images: held.images }),
+        at,
+        id: event.id,
+      }),
     );
   }
   const { text, from } = event;
@@ -456,7 +395,11 @@ const messageDelivered = (
 
 const nudgeLabels = { run: 'Run-time nudge', context: 'Context nudge' } as const;
 
-const onEvent = (s: LiveSession, event: SessionEvent, at: number): LiveSession => {
+const onTurnEvent = (
+  s: LiveSession,
+  event: Exclude<SessionEvent, { type: 'imageAdded' }>,
+  at: number,
+): LiveSession => {
   switch (event.type) {
     case 'thinking':
       return {
@@ -543,6 +486,16 @@ const onEvent = (s: LiveSession, event: SessionEvent, at: number): LiveSession =
   }
 };
 
+const onEvent = (s: LiveSession, event: SessionEvent, at: number): LiveSession => {
+  if (event.type === 'imageAdded') {
+    // a user's images already show on their message; only an agent's is a new part of the turn
+    return event.image.source === 'agent'
+      ? withItem(s, (key, turn) => ({ kind: 'image', key, turn, image: event.image }))
+      : s;
+  }
+  return onTurnEvent(s, event, at);
+};
+
 /** What `settle` keeps of an ended turn: text and notices the transcript will never hold. */
 const survivesSettle = (item: LiveItem): boolean =>
   (item.kind === 'answer' && item.cut !== null) ||
@@ -564,6 +517,7 @@ const reduceOne = (s: LiveSession, action: LiveAction): LiveSession => {
       // a message that finds no turn running starts one, so it is shown as sent at once: no
       // `messageDelivered` ever comes for it, and its ack only stamps the id
       const opens = !(action.busy || s.open);
+      const images = action.images === undefined ? {} : { images: action.images };
       const awaiting = [
         ...s.awaiting,
         {
@@ -580,6 +534,7 @@ const reduceOne = (s: LiveSession, action: LiveAction): LiveSession => {
               key,
               turn,
               text: action.text,
+              ...images,
               at: action.at,
             })),
             awaiting,
@@ -590,7 +545,13 @@ const reduceOne = (s: LiveSession, action: LiveAction): LiveSession => {
             awaiting,
             queued: [
               ...s.queued,
-              { key: `live-${s.seq}`, text: action.text, at: action.at, interrupting: false },
+              {
+                key: `live-${s.seq}`,
+                text: action.text,
+                ...images,
+                at: action.at,
+                interrupting: false,
+              },
             ],
           };
     }
@@ -698,6 +659,7 @@ const refusedSend = (state: LiveState, message: string, at: number): LiveState =
           key,
           turn,
           text: waiting.text,
+          ...(waiting.images === undefined ? {} : { images: waiting.images }),
           at: waiting.at,
           undelivered: true,
         }));

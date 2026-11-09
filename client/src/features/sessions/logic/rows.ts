@@ -1,5 +1,8 @@
+import type { SessionImage } from '@shared/validation/SessionImage';
+
 import { assertNever } from '@/lib/assertNever';
 
+import { setHeight } from './imageLayout';
 import type { Entry, Part } from './transcript';
 import type { ToolCall } from './tools';
 
@@ -80,7 +83,11 @@ const sameCall = (a: ToolCall, b: ToolCall): boolean => {
 const sameCallOrNone = (a: ToolCall | undefined, b: ToolCall | undefined): boolean =>
   a === undefined || b === undefined ? a === b : sameCall(a, b);
 
-type Narration = Exclude<Part, { kind: 'final' | 'tool' | 'dispatch' }>;
+type Narration = Exclude<Part, { kind: 'final' | 'tool' | 'dispatch' | 'images' }>;
+
+/** The same images, in the same order: an image never changes once stored. */
+const sameImages = (a: ReadonlyArray<SessionImage>, b: ReadonlyArray<SessionImage>): boolean =>
+  a.length === b.length && a.every((image, position) => image.id === b[position]?.id);
 
 /** Rows of words: the same kind, saying the same thing. */
 const sameWords = (a: Narration, b: Part): boolean => {
@@ -116,6 +123,8 @@ const samePart = (a: Part, b: Part): boolean => {
       return b.kind === 'tool' && sameCall(a.call, b.call);
     case 'dispatch':
       return b.kind === 'dispatch' && a.childId === b.childId && sameCallOrNone(a.call, b.call);
+    case 'images':
+      return b.kind === 'images' && sameImages(a.images, b.images);
     case 'interim':
     case 'cut':
     case 'thinking':
@@ -141,6 +150,7 @@ export const sameRow = (a: Row, b: Row): boolean => {
   if (a.kind === 'user' && b.kind === 'user') {
     return (
       a.entry.text === b.entry.text &&
+      sameImages(a.entry.images, b.entry.images) &&
       a.entry.who === b.entry.who &&
       a.entry.whoTip === b.entry.whoTip &&
       a.entry.undelivered === b.entry.undelivered
@@ -178,7 +188,8 @@ export const estimateRow = (row: Row, compact: boolean): number => {
     return gap + 16;
   }
   if (row.kind === 'user') {
-    return gap + (compact ? 28 : 60 + 22 * linesOf(row.entry.text, 70));
+    const images = row.entry.images.length === 0 || compact ? 0 : setHeight(row.entry.images) + 10;
+    return gap + (compact ? 28 : 60 + images + 22 * linesOf(row.entry.text, 70));
   }
   const { part } = row;
   switch (part.kind) {
@@ -196,6 +207,9 @@ export const estimateRow = (row: Row, compact: boolean): number => {
       return gap + 28;
     case 'thinking':
       return gap + 48;
+    case 'images':
+      // the set and the caption under it
+      return gap + setHeight(part.images) + 22;
     default:
       return assertNever(part);
   }
