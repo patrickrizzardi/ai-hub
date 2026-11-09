@@ -245,7 +245,9 @@ export const runUpload = async (run: UploadRun): Promise<void> => {
   }
   let { received } = begun;
   let resumes = 0;
-  for (;;) {
+  // read through a call: the checks below follow awaits, after which the signal may have changed
+  const stopped = (): boolean => signal.aborted;
+  while (!stopped()) {
     const chunk = nextChunk(received, file.size);
     // every byte is there but no image came back: the chunk that finished it was lost on its way
     let outcome: ChunkOutcome =
@@ -254,11 +256,11 @@ export const runUpload = async (run: UploadRun): Promise<void> => {
       // the connection broke or the server failed: resume from what it holds, a few times
       resumes += 1;
       outcome = await recover(run, begun.id, resumes);
-    } else if (outcome.kind === 'broken' && !signal.aborted) {
+    } else if (outcome.kind === 'broken' && !stopped()) {
       emit(brokeAt(received, file.size));
       return;
     }
-    if (signal.aborted) {
+    if (stopped()) {
       return;
     }
     if (outcome.kind === 'image' || outcome.kind === 'refused') {

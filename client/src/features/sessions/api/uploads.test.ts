@@ -18,8 +18,17 @@ const fakeHub = ({
   drop = [],
   heldAlready = 0,
   refuse = null,
+  refuseStatus = 400,
+  refuseLast = null,
+  chunkStatus = null,
 }: {
   readonly drop?: ReadonlyArray<number>;
+  /** The status a refused POST answers with. */
+  readonly refuseStatus?: number;
+  /** The chunk that completes the upload is refused with this sentence, as a failed decode is. */
+  readonly refuseLast?: string | null;
+  /** Every PUT answers this status, with an error. */
+  readonly chunkStatus?: number | null;
   /** Bytes the server holds before the first PUT, though the client thinks it holds none. */
   readonly heldAlready?: number;
   readonly refuse?: string | null;
@@ -48,7 +57,7 @@ const fakeHub = ({
       const method = init?.method ?? 'GET';
       if (method === 'POST') {
         if (refuse !== null) {
-          return json({ error: refuse }, 400);
+          return json({ error: refuse }, refuseStatus);
         }
         size = (JSON.parse(String(init?.body)) as { bytes: number }).bytes;
         // the server already holds bytes the client never heard about: the first PUT is a 409
@@ -64,6 +73,12 @@ const fakeHub = ({
       const chunk = new Uint8Array(await (init?.body as Blob).arrayBuffer());
       if (offset !== bytes.length) {
         return json(upload(), 409);
+      }
+      if (chunkStatus !== null) {
+        return json({ error: 'That chunk is too large.' }, chunkStatus);
+      }
+      if (refuseLast !== null && offset + chunk.length === size) {
+        return json({ error: refuseLast }, 400);
       }
       const next = new Uint8Array(bytes.length + chunk.length);
       next.set(bytes);
@@ -192,4 +207,64 @@ test('a refusal ends the upload with the hub’s sentence', async () => {
   expect(await run(hub, fileOf(10))).toEqual([
     { type: 'refused', reason: 'Only PNG, JPEG, GIF and WebP images can be attached.' },
   ]);
+});
+
+// Bug: the hub refuses the image on its last chunk (its bytes do not decode), and the chip stays
+// "uploading" or turns retryable, so Send waits forever for an image that will never come. Tier: High
+// (untrusted input; the send gate).
+test('a refusal on the last chunk ends the upload as refused', async () => {
+  const hub = fakeHub({ refuseLast: 'This image could not be read.' });
+  const events = await run(hub, fileOf(UPLOAD_CHUNK_BYTES + 10));
+  expect(events.at(-1)).toEqual({ type: 'refused', reason: 'This image could not be read.' });
+});
+
+// Bug: a chunk the hub turns away as too large (413) is retried forever or offered for Retry, though
+// sending it again can never work. Tier: High (untrusted input).
+test('a 413 refuses the upload', async () => {
+  const hub = fakeHub({ chunkStatus: 413 });
+  const events = await run(hub, fileOf(10));
+  expect(events.at(-1)).toEqual({ type: 'refused', reason: 'That chunk is too large.' });
+});
+
+// Bug: an upload refused because the sign-in ended leaves the page signed in as far as it knows, so
+// every later request fails the same way. Tier: High (authn).
+test('a 401 tells the page its sign-in has ended', async () => {
+  const hub = fakeHub({ refuse: 'Sign in again.', refuseStatus: 401 });
+  let lost = 0;
+  const events: Array<UploadEvent> = [];
+  await runUpload({
+    transport: { ...hub.transport, onSessionLost: () => (lost += 1) },
+    sessionId: 's',
+    file: fileOf(10),
+    uploadId: null,
+    emit: (event) => events.push(event),
+    signal: new AbortController().signal,
+    pause: async () => undefined,
+  });
+  expect(lost).toBe(1);
+  expect(events).toEqual([{ type: 'refused', reason: 'Sign in again.' }]);
+});
+
+// Bug: removing an image mid-upload reports it broken (or throws) after it is gone, or keeps sending its
+// chunks. Tier: High (state machine; the remove path).
+test('an abort stops the upload without a word', async () => {
+  const hub = fakeHub({});
+  const controller = new AbortController();
+  const events: Array<UploadEvent> = [];
+  await runUpload({
+    transport: hub.transport,
+    sessionId: 's',
+    file: fileOf(UPLOAD_CHUNK_BYTES * 3),
+    uploadId: null,
+    emit: (event) => {
+      events.push(event);
+      if (event.type === 'chunk') {
+        controller.abort();
+      }
+    },
+    signal: controller.signal,
+    pause: async () => undefined,
+  });
+  expect(events.map((event) => event.type)).toEqual(['started', 'chunk']);
+  expect(hub.offsets).toEqual([0]);
 });

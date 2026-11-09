@@ -51,6 +51,18 @@ test.each<{ name: string; from: UploadPhase; event: UploadEvent; to: UploadPhase
     to: failed,
   },
   {
+    name: 'an upload the server refuses mid-way is refused, not left uploading',
+    from: uploading,
+    event: { type: 'refused', reason: 'This image could not be read.' },
+    to: { kind: 'refused', reason: 'This image could not be read.' },
+  },
+  {
+    name: 'an upload refused before it started is refused',
+    from: { kind: 'queued' },
+    event: { type: 'refused', reason: 'no' },
+    to: { kind: 'refused', reason: 'no' },
+  },
+  {
     name: 'an upload that never started fails with nothing to resume',
     from: { kind: 'queued' },
     event: { type: 'broke', message: 'x' },
