@@ -24,7 +24,8 @@ services:
       # hub's; loopback only for the same reason. EDITOR_HOST_PORT moves it like HUB_HOST_PORT
       - '127.0.0.1:${EDITOR_HOST_PORT:-3300}:3300'
     # the media listener (server/modules/images/media.ts), the bytes of chat images: reached only by
-    # the client service's dev server, which forwards /api/v1/media to it, so it is not published
+    # the client service's dev server and Caddy, which forward /api/v1/media to it, so it is not
+    # published
     expose:
       - '3201'
     volumes:
@@ -164,7 +165,8 @@ services:
   # (`docker compose --profile lan up -d`), so a plain `up`, a worktree's stack and the tests never
   # start it and need no token. It is the one thing published beyond loopback: port 443 on
   # LAN_BIND_IP, loopback when unset, so a fresh clone exposes nothing even with the profile on.
-  # It serves the hub client built by `client-build` and forwards /api to the hub and every
+  # It serves the hub client built by `client-build` and forwards /api to the hub, /api/v1/media to
+  # the hub's media listener, and every
   # *.EDITOR_DOMAIN name to the editor proxy, all over https with a Let's Encrypt certificate it
   # gets through Cloudflare's DNS (docker/caddy/Caddyfile, docker/caddy/Dockerfile).
   caddy:
@@ -208,7 +210,7 @@ services:
       - caddy_config:/config
     read_only: true
     tmpfs:
-      - /tmp
+      - /tmp # noexec: Caddy runs nothing from its scratch directory, so nothing placed there can run
     # no capability at all: it binds an unprivileged port, its binary carries no file capability
     # (docker/caddy/Dockerfile), and every file it reads is its own, world-readable, or the token's
     # group's

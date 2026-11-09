@@ -10,7 +10,8 @@ loopback only. One compose service, `caddy`, is published on the LAN: port 443 o
 (10.1.4.4 here). It serves https on two names:
 
 - `hub.redact.digital` (`HUB_DOMAIN`): the hub client, built into `client/dist` by the
-  `client-build` service, and `/api` (REST and websockets) forwarded to the hub;
+  `client-build` service, `/api` (REST and websockets) forwarded to the hub, and `/api/v1/media`
+  (chat image bytes) forwarded to the hub's media listener;
 - `*.edit.redact.digital` (`EDITOR_DOMAIN`): every editor, forwarded to the editor proxy. A
   wildcard, because each worktree's editor is its own origin, `w<worktreeId>.edit.redact.digital`
   (docs/editor.md, "How the browser reaches it"); the bare `edit.redact.digital` is never used.

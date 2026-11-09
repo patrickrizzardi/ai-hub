@@ -1,6 +1,7 @@
 # The hub's TLS front door on the LAN (compose.yml `caddy`, docs/lan.md). Two sites:
 #
-#   HUB_DOMAIN        the hub client (the built single-page app) and the hub's API and websockets
+#   HUB_DOMAIN        the hub client (the built single-page app) and the hub's API, websockets
+#                     and chat-image bytes
 #   *.EDITOR_DOMAIN   the editors: worktree 42's is w42.EDITOR_DOMAIN, each its own origin
 #                     (docs/editor.md, "How the browser reaches it"); the bare name serves nothing
 #
@@ -63,6 +64,12 @@
 
 {$HUB_DOMAIN} {
 	import common
+
+	# the bytes of chat images go to the hub's media listener, a second port of the server
+	# (server/modules/images/media.ts); listed before /api/* so it is the one that matches
+	handle /api/v1/media/* {
+		reverse_proxy server:3201
+	}
 
 	handle /api/* {
 		reverse_proxy server:3200
