@@ -1669,9 +1669,9 @@
                   <svg class="i chev"><use href="#i-chev" /></svg>
                 </button>
                 <p class="hintline">
-                  Starts a new session of <b>chief-of-staff</b> with no project; it picks the project
-                  for each agent it dispatches. When more than one agent has no lead, the list holds
-                  each of them.
+                  Starts a new session of <b>chief-of-staff</b> with no project; it picks the
+                  project for each agent it dispatches. When more than one agent has no lead, the
+                  list holds each of them.
                 </p>
               </div>
 
@@ -1681,16 +1681,12 @@
                   <button type="button" role="radio" class="srow" aria-checked="false">
                     <span class="rd"></span><span class="st">Lessons store and record_lesson</span
                     ><span class="sa">2h</span>
-                    <span class="sm"
-                      ><span class="dot"></span>planner-hub · ai-hub</span
-                    >
+                    <span class="sm"><span class="dot"></span>planner-hub · ai-hub</span>
                   </button>
                   <button type="button" role="radio" class="srow on" aria-checked="true">
                     <span class="rd"></span><span class="st">Weekly planning</span
                     ><span class="sa">1d</span>
-                    <span class="sm"
-                      ><span class="dot run"></span>chief-of-staff · No project</span
-                    >
+                    <span class="sm"><span class="dot run"></span>chief-of-staff · No project</span>
                   </button>
                   <button type="button" role="radio" class="srow" aria-checked="false">
                     <span class="rd"></span><span class="st">Board column drag follow-ups</span
@@ -1709,8 +1705,9 @@
                   </button>
                 </div>
                 <p class="hintline">
-                  Your five most recent, newest first. The message goes in as your next message there;
-                  a running or paused session shows it queued, as it does any message you send.
+                  Your five most recent, newest first. The message goes in as your next message
+                  there; a running or paused session shows it queued, as it does any message you
+                  send.
                 </p>
               </div>
 
@@ -1746,8 +1743,7 @@ Applies when: A card's exit test names an HTTP error status.
 Change (planning question): Does each error status in the exit test name the body it answers with?
 Done when: The planning questions carry it, and the next plan's exit tests name error bodies.
 Cost: One failed verifier round, about 40 min.
-From plan: #212 Lessons store and record_lesson</textarea
-                >
+From plan: #212 Lessons store and record_lesson</textarea>
               </label>
 
               <div class="foot">
@@ -2312,7 +2308,9 @@ From plan: #212 Lessons store and record_lesson</textarea
         <button class="lrow" data-open="troubled">
           <span class="pill l-approved">Approved</span>
           <span class="c"
-            >Spike the schema before the migration<span class="tag sent" title="Sent to chief-of-staff in Weekly planning, 6 Nov"
+            >Spike the schema before the migration<span
+              class="tag sent"
+              title="Sent to chief-of-staff in Weekly planning, 6 Nov"
               >Sent</span
             ></span
           >
@@ -2401,36 +2399,36 @@ From plan: #212 Lessons store and record_lesson</textarea
           Approve now reads <b>Approve…</b>: it opens the Send to panel instead of moving at once.
         </li>
         <li>
-          <b>The loop:</b> an agent records a lesson → you approve it and send it to an agent →
-          the agent makes the change, or proposes one, and reports back with evidence that the
-          end state holds → you read the report and mark the lesson applied. Archive with a reason
-          stays the way to put a lesson aside.
+          <b>The loop:</b> an agent records a lesson → you approve it and send it to an agent → the
+          agent makes the change, or proposes one, and reports back with evidence that the end state
+          holds → you read the report and mark the lesson applied. Archive with a reason stays the
+          way to put a lesson aside.
         </li>
         <li>
-          <b>Send to panel:</b> opens in place under the lesson's fields, on desktop and phone
-          alike (no modal), and the lesson's own buttons step aside while it is open, as they do
-          for Archive. Three destinations: <b>Top agent</b> (preselected): a new session of the
-          agent at the top of the org chart, the seat with no delegate line in
-          (<code>shared/utils/orgChart.ts</code>, level 1), with no project; when several seats
-          have no lead the card lists each of them, the one with your owner line first.
-          <b>A session</b>: your five most recent sessions, by title, agent and project, as the
-          Sessions list shows them; the message goes in as your next message there. <b>New
-          session</b>: agent, then project, the project list being the agent's attached projects
-          plus No project, as the Sessions start panel builds it. The message is prefilled from
-          the lesson (class, cause, applies when, change kind and target, done when, cost, the
-          plan it came from) under a fixed opening line, and you can edit it before sending.
+          <b>Send to panel:</b> opens in place under the lesson's fields, on desktop and phone alike
+          (no modal), and the lesson's own buttons step aside while it is open, as they do for
+          Archive. Three destinations: <b>Top agent</b> (preselected): a new session of the agent at
+          the top of the org chart, the seat with no delegate line in
+          (<code>shared/utils/orgChart.ts</code>, level 1), with no project; when several seats have
+          no lead the card lists each of them, the one with your owner line first. <b>A session</b>:
+          your five most recent sessions, by title, agent and project, as the Sessions list shows
+          them; the message goes in as your next message there. <b>New session</b>: agent, then
+          project, the project list being the agent's attached projects plus No project, as the
+          Sessions start panel builds it. The message is prefilled from the lesson (class, cause,
+          applies when, change kind and target, done when, cost, the plan it came from) under a
+          fixed opening line, and you can edit it before sending.
         </li>
         <li>
-          <b>Why a picker with a default, not an automatic pick:</b> the hub cannot tell which
-          agent owns a rule, a runbook or a check, and a wrong guess sends work to an agent that
-          then has to hand it on. The top agent is the safe default, since it can dispatch anyone
-          under it; picking a session or a new one is a click away.
+          <b>Why a picker with a default, not an automatic pick:</b> the hub cannot tell which agent
+          owns a rule, a runbook or a check, and a wrong guess sends work to an agent that then has
+          to hand it on. The top agent is the safe default, since it can dispatch anyone under it;
+          picking a session or a new one is a click away.
         </li>
         <li>
           <b>Why Approve only:</b> some changes you make by hand (a line in a rule, a tweak to an
-          agent). Approve only approves without sending; the lesson then shows <b>Send to an
-          agent</b> beside Mark applied, so it can still be sent later. An approved lesson's panel
-          has Send and Cancel only.
+          agent). Approve only approves without sending; the lesson then shows
+          <b>Send to an agent</b> beside Mark applied, so it can still be sent later. An approved
+          lesson's panel has Send and Cancel only.
         </li>
         <li>
           <b>Why the agent cannot mark it applied:</b> applied means the end state was checked, and
@@ -2440,11 +2438,11 @@ From plan: #212 Lessons store and record_lesson</textarea
           applied from the lesson after reading the report; nothing marks it automatically.
         </li>
         <li>
-          <b>After sending:</b> the lesson shows a quiet line, "Sent to &lt;agent&gt; in
-          &lt;session title&gt;, &lt;time&gt;", linking to that session, above its buttons (Mark
-          applied leads), and its row under All lessons carries a small <b>Sent</b> chip. The tab
-          badge still counts it: an approved lesson waits on you until it is applied. Sending
-          again, to the same or another agent, is not offered; the line names one session.
+          <b>After sending:</b> the lesson shows a quiet line, "Sent to &lt;agent&gt; in &lt;session
+          title&gt;, &lt;time&gt;", linking to that session, above its buttons (Mark applied leads),
+          and its row under All lessons carries a small <b>Sent</b> chip. The tab badge still counts
+          it: an approved lesson waits on you until it is applied. Sending again, to the same or
+          another agent, is not offered; the line names one session.
         </li>
         <li>
           <b>Nothing to send to:</b> with no agent in the org chart, no session, and no agent
@@ -2523,7 +2521,9 @@ From plan: #212 Lessons store and record_lesson</textarea
         send.querySelector('[data-approve-only]').hidden = approved;
         send.querySelector('[data-hint-pending]').hidden = approved;
         send.querySelector('[data-hint-approved]').hidden = !approved;
-        send.querySelector('[data-send-label]').textContent = approved ? 'Send' : 'Approve and send';
+        send.querySelector('[data-send-label]').textContent = approved
+          ? 'Send'
+          : 'Approve and send';
         setSendMode(mode);
         send.hidden = false;
       };

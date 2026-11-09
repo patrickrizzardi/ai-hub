@@ -58,6 +58,18 @@ export const LessonPill = ({ status }: { readonly status: LessonStatus }): React
   <Pill look={lessonLooks[status]} />
 );
 
+/** The chip a lesson sent to an agent carries in a list: "Sent", in the approved pill's blue. */
+export const SentChip = ({ className }: { readonly className?: string }): ReactElement => (
+  <span
+    className={cx(
+      'inline-flex flex-none items-center rounded-chip bg-[color-mix(in_srgb,var(--color-st-queued)_13%,transparent)] px-[5px] py-[3px] font-mono text-[10.5px] leading-none font-medium whitespace-nowrap text-st-queued',
+      className,
+    )}
+  >
+    Sent
+  </span>
+);
+
 /** The small caps heading over a group of rows, with its count. */
 export const GroupHead = ({
   count,

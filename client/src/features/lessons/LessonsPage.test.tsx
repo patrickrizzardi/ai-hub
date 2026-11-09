@@ -1,10 +1,11 @@
 import type { LessonView } from '@shared/validation/Lesson';
+import type { OrgSeatView } from '@shared/validation/Org';
 import type { PlanReviewRow } from '@shared/validation/PlanReview';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test } from 'bun:test';
 
-import { fakeLessonsServer, LessonsHarness, pageOf } from './testServer';
+import { fakeLessonsServer, LessonsHarness, pageOf, sessionRow } from './testServer';
 
 afterEach(cleanup);
 
@@ -25,6 +26,8 @@ const lesson = (id: number, over: Partial<LessonView>): LessonView => ({
   writtenByAgentId: 3,
   reviewedByKind: null,
   reviewedByAgentId: null,
+  dispatchedSessionId: null,
+  dispatchedAt: null,
   fromPlanId: 212,
   appliedPlanIds: [],
   version: 1,
@@ -129,13 +132,16 @@ test('reading a plan review, approving a lesson, and the count following every m
     within(card)
       .getAllByRole('button')
       .map((button) => button.textContent);
-  expect(buttons(pending)).toEqual(['Archive…', 'Approve']);
-  expect(buttons(approved)).toEqual(['Archive…', 'Mark applied']);
+  expect(buttons(pending)).toEqual(['Archive…', 'Approve…']);
+  expect(buttons(approved)).toEqual(['Archive…', 'Mark applied', 'Send to an agent']);
 
-  await user.click(within(pending).getByRole('button', { name: 'Approve' }));
+  // Approve… opens the Send to panel; Approve only approves without sending
+  await user.click(within(pending).getByRole('button', { name: 'Approve…' }));
+  const panel = within(pending).getByRole('form', { name: 'Send to an agent' });
+  await user.click(within(panel).getByRole('button', { name: 'Approve only' }));
   expect(server.patched('/lessons/1')).toEqual({ status: 'approved', version: 1 });
   expect(await within(nav).findByRole('link', { name: 'Lessons, 2 waiting' })).toBeTruthy();
-  expect(buttons(pending)).toEqual(['Archive…', 'Mark applied']);
+  expect(buttons(pending)).toEqual(['Archive…', 'Mark applied', 'Send to an agent']);
 
   // an agent's move elsewhere arrives on the socket
   const held = server.lessons.get(2);
@@ -161,4 +167,124 @@ test('reading a plan review, approving a lesson, and the count following every m
     }),
   );
   expect(screen.getByRole('region', { name: 'Plan #212 review' })).toBeTruthy();
+});
+
+// Medium tier (the send flow), the network mocked at the HTTP boundary. Catches: the panel not
+// preselecting the agent at the top of the org chart (the one with the owner's line first), so a
+// lesson goes to a led agent; the message not prefilled from the lesson, or the owner's edit not
+// what is sent; a send not carrying the version read or the target picked; the lesson not showing
+// where it went; sending an approved lesson changing the tab's count; the Sent chip missing from
+// All lessons.
+test('approving and sending a lesson to the top agent, and sending an approved one to a session', async () => {
+  const seat = (id: number, agentId: number): OrgSeatView => ({
+    id,
+    agentId,
+    maxRunning: null,
+    x: null,
+    y: null,
+    createdAt: '2026-10-01T00:00:00.000Z',
+    updatedAt: '2026-10-01T00:00:00.000Z',
+  });
+  const weekly = sessionRow(1, { title: 'Weekly planning', agentId: 2, projectId: null });
+  const server = fakeLessonsServer(
+    plans,
+    [troubled],
+    [
+      lesson(1, { class: 'An exit test names an error status but not its body', cost: '40 min' }),
+      lesson(2, {
+        class: 'Spike the schema before the migration',
+        changeTargetKind: 'runbook',
+        status: 'approved',
+        reviewedByKind: 'owner',
+        version: 2,
+        createdAt: '2026-11-05T16:42:00.000Z',
+      }),
+    ],
+    {
+      sessions: [weekly],
+      org: {
+        // executor (agent 1) and planner (agent 3) lead no one's line in; recon (2) is led by
+        // executor; the owner's line goes to planner, so planner is the top agent offered first
+        seats: [seat(11, 1), seat(12, 2), seat(13, 3)],
+        lines: [
+          {
+            id: 21,
+            fromSeatId: 11,
+            toSeatId: 12,
+            kind: 'delegate',
+            backBrief: false,
+            closingChecklist: true,
+            createdAt: '2026-10-01T00:00:00.000Z',
+            updatedAt: '2026-10-01T00:00:00.000Z',
+          },
+        ],
+        ownerLines: [
+          {
+            id: 31,
+            seatId: 13,
+            createdAt: '2026-10-01T00:00:00.000Z',
+            updatedAt: '2026-10-01T00:00:00.000Z',
+          },
+        ],
+        ownerName: 'Grace Hopper',
+      },
+    },
+  );
+  const user = userEvent.setup();
+  render(<LessonsHarness transport={server.transport} />);
+  const nav = screen.getByRole('navigation', { name: 'Sections' });
+  expect(await within(nav).findByRole('link', { name: 'Lessons, 1 waiting' })).toBeTruthy();
+
+  const review = await screen.findByRole('region', { name: 'Plan #212 review' });
+  const pending = await within(review).findByRole('article', {
+    name: 'An exit test names an error status but not its body',
+  });
+  await user.click(within(pending).getByRole('button', { name: 'Approve…' }));
+  const panel = within(pending).getByRole('form', { name: 'Send to an agent' });
+  expect(within(panel).getByRole('radio', { name: 'Top agent' }).getAttribute('aria-checked')).toBe(
+    'true',
+  );
+  expect(await within(panel).findByRole('button', { name: 'Top agent: planner' })).toBeTruthy();
+  const message = within(panel).getByRole('textbox', { name: 'Message' });
+  expect((message as HTMLTextAreaElement).value).toStartWith(
+    'Lesson approved from the after action review of #212 Lessons store.',
+  );
+  expect((message as HTMLTextAreaElement).value).toContain('Cost: 40 min');
+  await user.type(message, ' Go.');
+  await user.click(within(panel).getByRole('button', { name: 'Approve and send' }));
+
+  const sent = server.posted('/lessons/1/send') as { message: string };
+  expect(sent).toMatchObject({ version: 1, target: { agentId: 3, projectId: null } });
+  expect(sent.message).toEndWith('From plan: #212 Lessons store Go.');
+  expect(await within(pending).findByText(/Sent to/)).toBeTruthy();
+  expect(
+    await within(pending).findByRole('link', {
+      name: 'Lesson: An exit test names an error status but not its body',
+    }),
+  ).toBeTruthy();
+  expect(await within(nav).findByRole('link', { name: 'Lessons, 2 waiting' })).toBeTruthy();
+
+  // an approved lesson only sends, here into an existing session, and still counts as waiting
+  const approved = within(review).getByRole('article', {
+    name: 'Spike the schema before the migration',
+  });
+  await user.click(within(approved).getByRole('button', { name: 'Send to an agent' }));
+  const again = within(approved).getByRole('form', { name: 'Send to an agent' });
+  expect(within(again).queryByRole('button', { name: 'Approve only' })).toBeNull();
+  await user.click(within(again).getByRole('radio', { name: 'A session' }));
+  await user.click(within(again).getByRole('radio', { name: /Weekly planning/ }));
+  await user.click(within(again).getByRole('button', { name: 'Send' }));
+  expect(server.posted('/lessons/2/send')).toMatchObject({
+    version: 2,
+    target: { sessionId: weekly.id },
+  });
+  expect(await within(approved).findByRole('link', { name: 'Weekly planning' })).toBeTruthy();
+  expect(within(approved).getByText(/Sent to/).textContent).toContain('recon');
+  expect(within(nav).getByRole('link', { name: 'Lessons, 2 waiting' })).toBeTruthy();
+
+  await user.click(screen.getByRole('tab', { name: /All lessons/ }));
+  const all = screen.getByRole('region', { name: 'All lessons' });
+  expect(
+    within(all).getByRole('button', { name: 'Spike the schema before the migration' }).textContent,
+  ).toContain('Sent');
 });

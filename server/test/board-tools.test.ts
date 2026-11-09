@@ -568,14 +568,22 @@ describe('lessons', () => {
     expect(again.status).toBe(409);
     expect(again.json.current).toMatchObject({ id, dispatchedSessionId: run.sessionId });
 
-    const stale = await send(staleId, { version: 2, target: { agentId, projectId: null }, message });
+    const stale = await send(staleId, {
+      version: 2,
+      target: { agentId, projectId: null },
+      message,
+    });
     expect(stale.status).toBe(409);
     expect(stale.json.current).toMatchObject({ id: staleId, version: 1, dispatchedAt: null });
 
     const stranger = await h.newUser();
     const { default: Session } = await import('../database/models/Session');
     const theirSession = crypto.randomUUID();
-    await Session.create({ id: theirSession, accountId: await h.newAccount(stranger), userId: stranger });
+    await Session.create({
+      id: theirSession,
+      accountId: await h.newAccount(stranger),
+      userId: stranger,
+    });
     const theirAgent = await h.newAgent(stranger, { name: 'Theirs' });
     const theirs = await h.api(stranger, 'POST', `${lessonUrl(id)}/send`, {
       version: 3,

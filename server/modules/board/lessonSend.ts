@@ -77,21 +77,18 @@ export const sendLesson = async (
   sending.add(key);
   try {
     const { view, approvedNow } = await readyToSend(userId, id, send.version);
-    let sessionId: string;
-    try {
-      sessionId = await dispatch({
-        userId,
-        ...('sessionId' in send.target
-          ? { sessionId: send.target.sessionId }
-          : {
-              agentId: send.target.agentId,
-              projectId: send.target.projectId,
-              title: `Lesson: ${view.class}`,
-            }),
-        text: send.message,
-        attach: hubAttachOf,
-      });
-    } catch (error) {
+    const sessionId = await dispatch({
+      userId,
+      ...('sessionId' in send.target
+        ? { sessionId: send.target.sessionId }
+        : {
+            agentId: send.target.agentId,
+            projectId: send.target.projectId,
+            title: `Lesson: ${view.class}`,
+          }),
+      text: send.message,
+      attach: hubAttachOf,
+    }).catch(async (error: unknown) => {
       const reason = sentence(reasonOf(error));
       throw new BoardError(
         approvedNow
@@ -100,7 +97,7 @@ export const sendLesson = async (
         'conflict',
         await findLesson(userId, id),
       );
-    }
+    });
     return await recordSent(userId, id, sessionId);
   } finally {
     sending.delete(key);

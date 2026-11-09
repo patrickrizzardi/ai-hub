@@ -2,7 +2,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { BoardPlanPageView } from '@shared/validation/Board';
 import type { LessonStatus, LessonView } from '@shared/validation/Lesson';
 import { OWNER_MOVES } from '@shared/validation/Lesson';
+import type { OrgChartView } from '@shared/validation/Org';
 import type { PlanReviewRow } from '@shared/validation/PlanReview';
+import type { SessionView } from '@shared/validation/Session';
 import { act } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { useState } from 'react';
@@ -23,9 +25,10 @@ const owner = { id: 1, name: 'Grace Hopper', email: 'grace@example.com' };
 
 /*
  * A small in-memory hub for the Lessons page's flow test: the network is mocked at the HTTP
- * boundary (the injected fetch answers GET /board/reviews, GET /plans/:id and the lesson routes as
- * server/transport/http/board.ts and lessons.ts do, and hands the agents and projects to the
- * Library's test server), and the sockets are stand-ins the test pushes frames through. The page is
+ * boundary (the injected fetch answers GET /board/reviews, GET /plans/:id, GET /org, GET /sessions
+ * and the lesson routes as server/transport/http/board.ts, org.ts, sessions.ts and lessons.ts do,
+ * and hands the agents and projects to the Library's test server), and the sockets are stand-ins
+ * the test pushes frames through. A send to a new session makes the session and lists it. The page is
  * rendered in the app shell, which owns the socket and the top bar's counts.
  */
 
@@ -34,6 +37,8 @@ export interface LessonsServer {
   readonly lessons: Map<number, LessonView>;
   /** The body of the last PATCH to `path`. */
   readonly patched: (path: string) => unknown;
+  /** The body of the last POST to `path`. */
+  readonly posted: (path: string) => unknown;
   /** The next PATCH of this lesson is refused with a 409 carrying it, as a stale version is. */
   readonly refuseNext: Set<number>;
   /** Delivers one server frame to every open socket, as the hub pushes to the user's sockets. */
@@ -43,14 +48,53 @@ export interface LessonsServer {
 const json = (body: unknown, status = 200): Response =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
+/** A session the user started, as GET /sessions lists it, idle, last run at `lastRunAt`. */
+export const sessionRow = (
+  n: number,
+  over: Partial<SessionView> & Pick<SessionView, 'title' | 'agentId' | 'projectId'>,
+): SessionView => ({
+  id: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`,
+  parentSessionId: null,
+  contextTokens: null,
+  contextWindow: null,
+  mode: 'work',
+  createdAt: '2026-11-01T09:00:00.000Z',
+  updatedAt: '2026-11-01T09:00:00.000Z',
+  state: 'idle',
+  lastOutcome: null,
+  lastRunAt: null,
+  runCount: 1,
+  asking: false,
+  pause: 'none',
+  handedTo: null,
+  noProject: over.projectId === null,
+  retired: false,
+  pinnedAccountId: null,
+  accountId: 1,
+  accountName: 'Claude',
+  accountSource: 'default',
+  ...over,
+});
+
+/** The user's sessions and org chart; neither, unless a test gives them. */
+export interface LessonsWorld {
+  readonly sessions?: ReadonlyArray<SessionView>;
+  readonly org?: OrgChartView;
+}
+
+const emptyChart: OrgChartView = { seats: [], lines: [], ownerLines: [], ownerName: owner.name };
+
 export const fakeLessonsServer = (
   plans: ReadonlyArray<PlanReviewRow>,
   pages: ReadonlyArray<BoardPlanPageView>,
   initial: ReadonlyArray<LessonView>,
+  world: LessonsWorld = {},
 ): LessonsServer => {
+  const sessions = [...(world.sessions ?? [])];
   const library = fakeServer();
   const lessons = new Map(initial.map((lesson) => [lesson.id, lesson]));
   const patches: Array<{ path: string; body: unknown }> = [];
+  const posts: Array<{ path: string; body: unknown }> = [];
   const refuseNext = new Set<number>();
   const sockets: Array<SocketLike> = [];
 
@@ -84,6 +128,66 @@ export const fakeLessonsServer = (
     return json(moved);
   };
 
+  /** A new session of `target`'s agent, titled after the lesson, as the hub's send makes one. */
+  const newSession = (
+    held: LessonView,
+    target: { agentId: number; projectId: number | null },
+  ): string => {
+    const made = sessionRow(900 + sessions.length, {
+      title: `Lesson: ${held.class}`,
+      agentId: target.agentId,
+      projectId: target.projectId,
+    });
+    sessions.push(made);
+    return made.id;
+  };
+
+  /** POST /lessons/:id/send as server/modules/board/lessonSend.ts answers it, when the send works. */
+  const sendLesson = (id: number, body: unknown): Response => {
+    const held = lessons.get(id);
+    if (held === undefined) {
+      return json({ error: 'Lesson not found' }, 404);
+    }
+    const asked = body as {
+      version: number;
+      target: { sessionId: string } | { agentId: number; projectId: number | null };
+    };
+    if (asked.version !== held.version) {
+      return json({ error: 'This lesson changed since you loaded it', current: held }, 409);
+    }
+    if (held.dispatchedAt !== null) {
+      return json({ error: `Lesson ${id} was sent to an agent already`, current: held }, 409);
+    }
+    const sessionId =
+      'sessionId' in asked.target ? asked.target.sessionId : newSession(held, asked.target);
+    const approved = held.status !== 'approved';
+    const sent: LessonView = {
+      ...held,
+      status: 'approved',
+      ...(approved ? { statusReason: null, reviewedByKind: 'owner', reviewedByAgentId: null } : {}),
+      dispatchedSessionId: sessionId,
+      dispatchedAt: '2026-11-06T10:14:00.000Z',
+      version: held.version + (approved ? 2 : 1),
+    };
+    lessons.set(id, sent);
+    return json(sent);
+  };
+
+  /** PATCH /lessons/:id and POST /lessons/:id/send, recorded; undefined for any other write. */
+  const lessonWrite = (path: string, method: string, body: unknown): Response | undefined => {
+    const one = /^\/lessons\/(\d+)$/.exec(path);
+    if (one?.[1] !== undefined && method === 'PATCH') {
+      patches.push({ path, body });
+      return patch(Number(one[1]), body);
+    }
+    const sending = /^\/lessons\/(\d+)\/send$/.exec(path);
+    if (sending?.[1] !== undefined && method === 'POST') {
+      posts.push({ path, body });
+      return sendLesson(Number(sending[1]), body);
+    }
+    return undefined;
+  };
+
   const answer = (input: string, init?: RequestInit): Response | undefined => {
     const url = new URL(input, 'http://localhost');
     const path = url.pathname.replace(/^\/api\/v1/, '');
@@ -105,10 +209,15 @@ export const fakeLessonsServer = (
           .sort(newestFirst),
       );
     }
-    const one = /^\/lessons\/(\d+)$/.exec(path);
-    if (one?.[1] !== undefined && method === 'PATCH') {
-      patches.push({ path, body });
-      return patch(Number(one[1]), body);
+    const write = method === 'GET' ? undefined : lessonWrite(path, method, body);
+    if (write !== undefined) {
+      return write;
+    }
+    if (path === '/org') {
+      return json(world.org ?? emptyChart);
+    }
+    if (path === '/sessions') {
+      return json(sessions);
     }
     // the shell's other reads: nothing waits in the Inbox
     if (path === '/library-changes' || path === '/board/waiting') {
@@ -143,6 +252,7 @@ export const fakeLessonsServer = (
     lessons,
     refuseNext,
     patched: (path) => patches.filter((one) => one.path === path).at(-1)?.body,
+    posted: (path) => posts.filter((one) => one.path === path).at(-1)?.body,
     push: async (frame) =>
       act(async () => {
         for (const socket of sockets) {

@@ -1,16 +1,18 @@
 import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { LessonView } from '@shared/validation/Lesson';
+import type { LessonSend, LessonView } from '@shared/validation/Lesson';
 import type { PlanReviewRow } from '@shared/validation/PlanReview';
 
 import { lessonConflict } from '../../inbox/api/queries';
 import { applyLesson } from '../../inbox/api/lessonCache';
 import type { ApiError } from '../../library/api/http';
 import { useRequest } from '../../library/api/http';
+import { sessionKeys } from '../../sessions/api/cache';
+import { inBackground } from '@/lib/background';
 import type { OwnerMove } from '../logic/review';
 import { lessonsKeys } from './cache';
 
-/* The Lessons page's reads and its one write. Paths follow server/transport/http/lessons.ts and board.ts. */
+/* The Lessons page's reads and its two writes. Paths follow server/transport/http/lessons.ts and board.ts. */
 
 /** Every lesson, newest first; pushes keep it current (applyLesson, from the Inbox's socket). */
 export const useAllLessons = (): UseQueryResult<Array<LessonView>, ApiError> => {
@@ -53,6 +55,42 @@ export const useMoveLesson = (): UseMutationResult<LessonView, ApiError, LessonM
         ...(reason === undefined ? {} : { reason }),
       }),
     onSuccess: (lesson) => applyLesson(client, lesson),
+    onError: (error) => {
+      const current = lessonConflict(error);
+      if (current !== null) {
+        applyLesson(client, current);
+      }
+    },
+  });
+};
+
+export interface LessonSending {
+  readonly lesson: LessonView;
+  readonly target: LessonSend['target'];
+  readonly message: string;
+}
+
+/**
+ * Sends a lesson to an agent as the owner (POST /lessons/:id/send), approving it first when it is
+ * not approved, at the version the owner read. The answer is the lesson whole, sent, laid over every
+ * list; the session list is read again for the session it went to, whose own push may come after.
+ * A 409 lays the `current` it carries, which for a send that failed after its approval is the
+ * lesson approved and not sent; the error carries what happened.
+ */
+export const useSendLesson = (): UseMutationResult<LessonView, ApiError, LessonSending> => {
+  const request = useRequest();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ lesson, target, message }) =>
+      request<LessonView>('POST', `/lessons/${lesson.id}/send`, {
+        version: lesson.version,
+        target,
+        message,
+      }),
+    onSuccess: (lesson) => {
+      applyLesson(client, lesson);
+      inBackground(client.invalidateQueries({ queryKey: sessionKeys.every }));
+    },
     onError: (error) => {
       const current = lessonConflict(error);
       if (current !== null) {

@@ -6,11 +6,12 @@ import { FilterChip } from '@/components/ui/FilterChip';
 import { targetWord } from '../../inbox/logic/lessons';
 import { shortDate } from '../../plan/logic/labels';
 import { groupByTarget, statusCounts } from '../logic/review';
-import { GroupHead, LessonPill, PlanNumber } from './Atoms';
+import { GroupHead, LessonPill, PlanNumber, SentChip } from './Atoms';
 
 /*
  * Every lesson across plans (docs/mockups/lessons-page.html `.all`), filtered by status and grouped
- * by what each one changes. A row opens its plan's review.
+ * by what each one changes. A lesson sent to an agent carries a Sent chip. A row opens its plan's
+ * review.
  */
 
 // the order the mockup's filter row lists them: waiting on a lead, then on the owner, then finished
@@ -90,6 +91,7 @@ export const AllLessons = ({
                 </span>
                 <span className="leading-[1.35] font-medium text-fg max-[720px]:col-start-1 max-[720px]:row-start-1">
                   {lesson.class}
+                  {lesson.dispatchedAt === null ? null : <SentChip className="ml-2 align-[1px]" />}
                 </span>
                 <span className="min-w-0 text-label leading-[1.4] text-dim max-[720px]:col-span-full">
                   {lesson.changeTarget}
