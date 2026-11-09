@@ -695,12 +695,16 @@ describe('a conversation over the session socket', () => {
     expect(second?.session.resume).toBe(true);
     expect(second?.prompt).toBe('and again');
     expect([first?.session.userId, second?.session.userId]).toEqual([u.user, u.user]);
-    expect(second?.options).toEqual(first?.options);
+    // the hub tools are built fresh for each run, closures and all: their names are what repeats
+    expect({ ...second?.options, hubTools: second?.options.hubTools?.names }).toEqual({
+      ...first?.options,
+      hubTools: first?.options.hubTools?.names,
+    });
     // an agent with no runbooks is sent its definition and no runbooks section
     expect(first?.options).toMatchObject({
       model: 'haiku',
       effort: 'low',
-      tools: ['Read'],
+      tools: ['Read', 'mcp__hub__share_image'],
       systemPrompt: 'You are Helper.',
       title: 'hello',
       context: [],
@@ -1003,6 +1007,7 @@ describe("an agent's runbooks and rules in its system prompt", () => {
     const b = await get();
     expect(b.items.map((item) => item.kind)).toEqual([
       'tools',
+      'hubTools',
       'cli',
       'hub',
       'agent',

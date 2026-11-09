@@ -304,8 +304,9 @@ export const unzip = async (options: UnzipOptions): Promise<void> => {
         const start = await dataStart(options, handle, entry);
         if (entry.compressed === 0) {
           // only an empty file stored as such has no data; deflate always writes a few bytes
-          if (!entry.stored || entry.size !== 0)
-            {throw refused(options, `${entry.path} has no data`);}
+          if (!entry.stored || entry.size !== 0) {
+            throw refused(options, `${entry.path} has no data`);
+          }
           await writeFile(target, '', { flag: 'wx', mode: 0o600 });
         } else {
           await pipeline(

@@ -406,6 +406,9 @@ describe('the rules and runbooks an agent gets', () => {
     const bare = await agent(user, 'Bare');
     const listed = async (id: number): Promise<Json> =>
       ((await h.api(user, 'GET', '/api/v1/agents')).json as Array<Json>).find((r) => r.id === id);
+    // every agent has hub tools now (share_image), so its Tools item has a stored count to measure
+    const { measureAgent } = await import('../modules/library/tokenCounts');
+    await measureAgent(worker);
     const measured = await getAgent(user, worker);
     expect(measured.contextBreakdown.complete).toBe(true);
     expect(await listed(worker)).toMatchObject({
@@ -873,12 +876,14 @@ describe('the tool catalog', () => {
   // in two groups, or a tool with no label or a label another tool already has.
   test('lists every tool the hub offers exactly once', async () => {
     const user = await h.newUser();
-    const { claudeTools, hubTools } = await import('../../shared/validation/Claude');
+    const { alwaysOnHubTools, claudeTools, hubTools } = await import('../../shared/validation/Claude');
     const res = await h.api(user, 'GET', '/api/v1/tools');
     expect(res.status).toBe(200);
     const groups = res.json.groups as Array<Json>;
     const names = groups.flatMap((group) => group.tools.map((tool: Json) => tool.name as string));
-    expect([...names].sort()).toEqual([...claudeTools, ...hubTools].sort());
+    // every tool but the always-on ones, which every agent has and no one picks
+    const offered = hubTools.filter((name) => !(alwaysOnHubTools as ReadonlyArray<string>).includes(name));
+    expect([...names].sort()).toEqual([...claudeTools, ...offered].sort());
     expect(groups.every((group) => group.tools.length > 0 && group.label !== '')).toBe(true);
     // two tools sharing a label would be indistinguishable rows in the picker
     const labels = groups.flatMap((group) => group.tools.map((tool: Json) => tool.label));
