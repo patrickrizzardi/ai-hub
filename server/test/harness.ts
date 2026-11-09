@@ -576,8 +576,8 @@ export const startHarness = async (options: HarnessOptions = {}): Promise<Harnes
   const { sequelize } = await import('../database/models');
   assertScratch(sequelize);
   const { default: User } = await import('../database/models/User');
-  const { createAccount } = await import('../modules/secrets/accounts');
-  const { createSecret } = await import('../modules/secrets/store');
+  const { default: Account } = await import('../database/models/Account');
+  const { createSecret, insertSecret } = await import('../modules/secrets/store');
   const { createApp } = await import('../transport/app');
   const app = await createApp({
     bcryptCost: options.bcryptCost ?? 4,
@@ -616,13 +616,22 @@ export const startHarness = async (options: HarnessOptions = {}): Promise<Harnes
     await runGit(directory, ['commit', '--quiet', '-m', 'fixture']);
   };
 
+  // The rows createAccount writes for an account with a token (the account, its token sealed as a
+  // model secret, the user's first account its default), written with inserts: its lock, events and
+  // pushes are the subject of the accounts' own tests, and cost each world about ten queries.
   const newAccount: Harness['newAccount'] = async (userId) =>
-    (
-      await createAccount(userId, {
-        name: `Claude ${crypto.randomUUID()}`,
-        token: TEST_CLAUDE_TOKEN,
-      })
-    ).id;
+    sequelize.transaction(async (transaction) => {
+      const name = `Claude ${crypto.randomUUID()}`;
+      const [secret, others] = await Promise.all([
+        insertSecret(transaction, { userId, kind: 'model', name, value: TEST_CLAUDE_TOKEN }),
+        Account.count({ where: { userId }, transaction }),
+      ]);
+      const account = await Account.create(
+        { userId, name, isDefault: others === 0, weeklyReset: new Date(), secretId: secret.id },
+        { transaction },
+      );
+      return account.id;
+    });
 
   const newGitToken: Harness['newGitToken'] = async (userId) =>
     (await createSecret(userId, { kind: 'git', value: TEST_GITHUB_TOKEN })).id;

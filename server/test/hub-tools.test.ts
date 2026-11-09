@@ -284,22 +284,38 @@ const setUp = async (): Promise<World> => {
 const extraAgent = async (w: World, name: string, tools: Array<string>): Promise<number> =>
   h.newAgent(w.user, { name, tools, projectIds: [w.alpha, w.beta] });
 
-// One socket per user, opened by the test's first start and closed after the test: a session started
-// over a socket outlives it, and a handshake and close for each start are not what a start is about.
+// The owner's socket of a test that reads what the hub pushes to the owner, closed after the test.
 // Not kept for the file: the hub refuses a socket past its per-address limit (429).
 const ownerSockets = new Map<number, SocketClient>();
 
-// Starts a session of the agent over the socket with this text and returns its first run.
+// Opens the user's owner socket for the test; startOwn then starts sessions over it.
+const ownerSocket = async (user: number): Promise<SocketClient> => {
+  const socket = ownerSockets.get(user) ?? h.connect(user);
+  ownerSockets.set(user, socket);
+  await socket.opened;
+  return socket;
+};
+
+/*
+ * Starts a session of the agent as the owner's own, with this text, and returns its first run: over
+ * the user's owner socket when the test opened one (ownerSocket), else by the dispatch a socket's
+ * send makes, its events published to the session's channel as for a run the hub starts itself. A
+ * test that reads no push opens no owner socket, so the hub reads no pushed row for a client that is
+ * not there.
+ */
 const startOwn = async (
   user: number,
   agentId: number,
   projectId: number,
   text: string,
 ): Promise<Run> => {
-  const socket = ownerSockets.get(user) ?? h.connect(user);
-  ownerSockets.set(user, socket);
-  await socket.opened;
-  socket.send({ type: 'send', agentId, projectId, text });
+  const socket = ownerSockets.get(user);
+  if (socket === undefined) {
+    const { dispatch, hubAttachOf } = await import('../modules/sessions/dispatch');
+    await dispatch({ userId: user, agentId, projectId, text, attach: hubAttachOf });
+  } else {
+    socket.send({ type: 'send', agentId, projectId, text });
+  }
   return until(() => runs.find((candidate) => candidate.prompt === text));
 };
 
@@ -906,12 +922,11 @@ describe('which hub tools an agent is served', () => {
         (await Project.findByPk(id))?.workspacePath ?? '';
       const [alphaDir, betaDir] = [await folder(w.alpha), await folder(w.beta)];
 
+      const socket = await ownerSocket(w.user);
       const first = await startOwn(w.user, mover, w.alpha, 'work in alpha');
       expect(first.options.cwd).toBe(alphaDir);
       const { sessionId } = first;
       const call = toolsOf(first);
-      const socket = ownerSockets.get(w.user);
-      if (socket === undefined) throw new Error('no socket');
       const next = async (text: string): Promise<Run> => {
         socket.send({ type: 'send', sessionId, text });
         return until(() => runs.find((candidate) => candidate.prompt === text));

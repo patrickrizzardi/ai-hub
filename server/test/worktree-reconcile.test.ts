@@ -1,4 +1,13 @@
-import { afterAll, beforeAll, describe, expect, setSystemTime, spyOn, test } from 'bun:test';
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  setSystemTime,
+  spyOn,
+  test,
+} from 'bun:test';
 import { existsSync } from 'node:fs';
 import { mkdir, utimes, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -76,6 +85,18 @@ afterAll(async () => {
   await h.stop();
   await host.stop();
   await api.stop();
+});
+
+// The worktrees a test left live are marked removed once it ends, folders kept: reconcileAll judges
+// every live row in the database, so without this a later test's pass also reconciles every
+// earlier test's worktrees (about 190 gits by the sweep test).
+afterEach(async () => {
+  const { default: Worktree } = await import('../database/models/Worktree');
+  const { liveWorktreeStatuses } = await import('../../shared/validation/Worktree');
+  await Worktree.update(
+    { status: 'removed', removedAt: new Date(), attention: null },
+    { where: { status: [...liveWorktreeStatuses] } },
+  );
 });
 
 // keeps the console quiet where the sweep logs what it removes

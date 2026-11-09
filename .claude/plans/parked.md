@@ -1988,10 +1988,30 @@ turn'`). Edits to a definition, ALWAYS rules and runbook lines now reach a runni
   websocket refused" in a red run is not a leak of its own: a test body that outlives its timeout
   keeps running, and when it opens a socket after the file's afterAll stopped the harness, the
   refusal is unhandled (reproduced with a 60 ms timeout); it goes away with the timeout.
+  A third pass (branch fix-slow-tests) measured the three tests that failed every red gate at load
+  about 7. The sweep test (`worktree-reconcile.test.ts`) spent 300 ms reconciling every earlier
+  test's live worktree (188 gits), since reconcileAll judges the whole database: each test's live
+  rows are now retired after it, 450 to 160 ms in its file. Every hub git ran a second git first
+  (checkRepo's config listing, 62 of pr_merge's 125 spawns): checkRepo now skips bytes it already
+  found safe, pr_merge 500 to 430 ms alone. pushView and pushAgents read whole rows for an owner with
+  no client connected; they now read nothing then, and the hub-tools tests start a session without
+  an owner socket unless they read pushes (each start 54 to 30 queries; the org-chart test 380 to
+  320 ms alone). Still over 300 ms alone, by producer: the org-chart test (`hub-tools.test.ts`
+  "reaches only what its own delegate lines point at") is about 330 ms of CPU, most of it Sequelize
+  over about 400 queries of real dispatches, tool calls and a handover, plus 100 ms for its first
+  two worlds in a cold process; lineContextBlocks reads delegateReach and delegatorReach three times
+  each per build, and a liveness push recomputes the agent's prompt totals. The Editor flow test
+  (`ProjectEditor.test.tsx`, 500 ms alone, 290 ms when a second copy runs in the same process) is a
+  Projects page render, 200 ms of it first-run cost in a fresh process that a generic warm-up render
+  does not remove. The worktree tool tests (pr_merge, git_push, git_sync, worktree_remove, about 430
+  to 460 ms alone) are a fresh project, a held dispatch, the hub's create, commit and push, and the
+  fake host's http-backend fetches (about 30 ms each). Under four `yes` burners a full run still
+  failed the Editor test and two worktree-tools tests.
 - **Why deferred** — The rest is not setup done by production writes that can become an insert: it
   is render cost or the contract itself, and a faster suite there means a lighter page test
   harness (a client test that renders less, or a shared rendered page per file), which changes what
-  those tests prove.
+  those tests prove, or fewer queries per session start (one read of each line per lineContext
+  build, liveness pushes that do not recompute prompt totals), a change to production's start path.
 - **Cost later** — Every branch's landing gate can still go red at random on a very busy host
   (load 30 and up), which invites reruns until green, the habit the testing rule forbids, or an
   override per landing.
@@ -3308,7 +3328,11 @@ createWorktree`, `hubGitLocal.ts` git_sync and `reconcile.ts`; a git_merge appro
   (`pushView` in `sessions.ts`, `pushAgents` in `agentStatus.ts`, the wake-ups in `agents.ts`,
   `org/reach.ts`, `dispatch.ts`, `projects/launch.ts`). No services, hub-tool or turn test of the
   Services work is among them; its `status shows only the calling session's project` test was one
-  (556 ms in a full run) and now takes under 200 ms.
+  (556 ms in a full run) and now takes under 200 ms. Since branch fix-slow-tests, `pushView` and
+  `pushAgents` read nothing for an owner with no client connected, and the hub-tools tests open an
+  owner socket only where they read pushes, so the message is logged about 11 times a run instead
+  of 32 (files with an owner socket open still log it); the sweep test takes about 160 ms in its
+  file; the org-chart test about 320 ms alone (see "Main's suite runs near the 1 s limit").
 - **Why deferred** — Both halves are other features' tests (about ten files) and the harness: slowing
   the suite down to see them is not a Services change, and the idle gate is green. Draining the
   pushes before `h.stop()` needs a registry of in-flight background work that nothing keeps, and
