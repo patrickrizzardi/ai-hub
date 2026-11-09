@@ -25,8 +25,12 @@ import { ToolchainsError } from './errors';
  *    --keep-old-files)
  *  - an entry made on a Unix system that is a symlink or any other kind than a file or a folder
  *    is refused: a zip holds files and folders only
+ *  - a file whose mode gives its owner no read bit is refused: it would install as a file nothing
+ *    can read
  *  - the entries' declared sizes may not add up to more than the cap, which is the one tar's
- *    unpack has (install.ts UnpackLimits: `ratio` times the download, at least `floorBytes`)
+ *    unpack has (unpack.ts UnpackLimits: `ratio` times the download, at least `floorBytes`). The
+ *    entries themselves are at most 65,534: the end record counts them in 16 bits, and zip64, which
+ *    would count more, is refused
  * Then each file is inflated into a file that did not exist (`wx`, so nothing is written through
  * anything), counting what comes out: a file longer or shorter than its header said, or whose
  * CRC-32 differs, refuses the install, as does a run past `ms`. A file keeps the mode the archive
@@ -166,11 +170,16 @@ const entryOf = (options: UnzipOptions, raw: Raw): Entry | null => {
   if (kind !== 0 && folder !== (kind === KIND_FOLDER)) {
     throw refused(options, `${name} says it is a ${folder ? 'folder' : 'file'} twice, differently`);
   }
+  // oxlint-disable-next-line no-bitwise -- a mode is a bit field
+  const mode = unix & 0o7777 || 0o644;
+  // oxlint-disable-next-line no-bitwise -- a mode is a bit field
+  if (!folder && (mode & 0o400) === 0) {
+    throw refused(options, `${name} has a mode its owner cannot read`);
+  }
   return {
     path,
     folder,
-    // oxlint-disable-next-line no-bitwise -- a mode is a bit field
-    mode: unix & 0o7777 || 0o644,
+    mode,
     stored: method === 0,
     crc: raw.crc,
     compressed: raw.compressed,
@@ -319,6 +328,9 @@ export const unzip = async (options: UnzipOptions): Promise<void> => {
         }
         await chmod(target, entry.mode);
       } catch (error) {
+        // a refusal already made (a CRC-32 that did not match) is the answer, even if the time
+        // limit passed as it was being thrown
+        if (error instanceof ToolchainsError) throw error;
         if (signal.aborted) {
           throw refused(options, `it took longer than ${options.ms / 1000} s to unpack`);
         }

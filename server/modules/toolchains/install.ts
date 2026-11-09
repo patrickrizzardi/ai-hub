@@ -1,30 +1,26 @@
-import { spawn } from 'node:child_process';
 import {
   chmodSync,
-  createReadStream,
   existsSync,
   mkdirSync,
   readdirSync,
   readFileSync,
   renameSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { mkdtemp, open, readdir } from 'node:fs/promises';
-import { dirname, isAbsolute, join, normalize } from 'node:path';
-import { Transform } from 'node:stream';
-import type { TransformCallback } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
-import { createGunzip } from 'node:zlib';
+import { dirname, join, normalize, relative } from 'node:path';
 import * as v from 'valibot';
-import { HEX_DIGITS } from './definition';
-import type { Archive, InstallFile, ToolchainDefinition } from './definition';
-import { ToolchainsError } from './errors';
+import { HEX_DIGITS, staysInside } from './definition';
+import type { Archive, InstallFile, ProgramAlias, ToolchainDefinition } from './definition';
+import { noDiskSpace, ToolchainsError } from './errors';
 import { installPath, pinPath, stagingPath, toolchainPath, toolchainsRoot } from './paths';
-import { checkTree, forceRemove, freezeTree, mergeInto } from './tree';
+import { checkTree, forceRemove, freezeTree, mergeInto, STRICT_TREE } from './tree';
+import { UNPACK_LIMITS, UNPACKERS } from './unpack';
+import type { UnpackLimits } from './unpack';
 import { discard, vendorFetch, vendorGet } from './vendor';
-import { unzip } from './zip';
 
-// cspell:words gunzip pycache rustc
+// cspell:words pycache rustc unsquashfs
 
 /*
  * Installing one version of a toolchain into the cache (docs/toolchains.md, "Installing"), and
@@ -36,13 +32,17 @@ import { unzip } from './zip';
  *  1. The definition names the release's archives and the digest (sha256 or sha512) each must
  *     have; a vendor with no checksum for one refuses the install before anything is downloaded.
  *  2. A fresh staging folder under <root>/.staging, on the same volume as the installs, and in its
- *     tree the files the definition writes itself (a launcher, a configuration file).
- *  3. Each archive is streamed to a file there while it is hashed; nothing reads it as an archive
- *     until its hash matches, and its length the listed length (where there is one) and the
- *     answer's own Content-Length. A longer answer is cut off at MAX_ARCHIVE_BYTES.
- *  4. A .tar.gz is unpacked by the image's GNU tar (gzip only, decompressed here), a .zip by the
- *     hub's own reader (zip.ts), into a fresh, empty folder of its own, with the flags below. A
- *     non-zero exit, a run past UNPACK_LIMITS' time, or more unpacked bytes than its cap allows
+ *     tree the files and program aliases the definition makes itself (a launcher, a configuration
+ *     file, Inkscape's `inkscape` link to its AppRun).
+ *  3. Each archive is streamed to a file there while it is hashed, from its url or, when that does
+ *     not answer 200, the first of its mirrors that does; nothing reads it as an archive until its
+ *     hash matches, and its length the listed length (where there is one) and the answer's own
+ *     Content-Length. A longer answer is cut off at MAX_ARCHIVE_BYTES.
+ *  4. A .tar.gz is unpacked by the image's GNU tar (the gzip decompressed here), a .tar.xz by the
+ *     same tar behind the image's `xz -dc`, a .zip by the hub's own reader (zip.ts), and an
+ *     AppImage by the image's `unsquashfs` at the squashfs behind its ELF runtime, which is never
+ *     run (appimage.ts); each into a fresh, empty folder of its own, with the flags below for tar.
+ *     A non-zero exit, a run past UNPACK_LIMITS' time, or more unpacked bytes than its cap allows
  *     refuses the install.
  *  5. tree.ts checks that folder alone and refuses what an install may not hold; then the archive's
  *     drop paths are deleted and the folder is merged into the staging folder's tree, which
@@ -69,52 +69,6 @@ export const MAX_ARCHIVE_BYTES = 1024 * 1024 * 1024;
 const METADATA_TIMEOUT_MS = 30_000;
 
 const DOWNLOAD_TIMEOUT_MS = 10 * 60_000;
-
-/*
- * --same-permissions keeps the archive's modes, so the walk sees a setuid, setgid or
- * world-writable bit the archive asked for and refuses it (without it tar would strip them
- * silently and the archive would pass). --keep-old-files makes a member that names an existing file
- * fail the install instead of replacing it: a duplicate member in one archive (two of a release's
- * archives writing the same file are refused by the merge, tree.ts mergeInto).
- * --delay-directory-restore sets a folder's mode only after its contents are written, so a
- * read-only folder in the archive cannot stop them.
- */
-const TAR_FLAGS = [
-  '--no-same-owner',
-  '--same-permissions',
-  '--keep-old-files',
-  '--delay-directory-restore',
-];
-
-/*
- * How far one archive's unpack may go before tar is stopped and the install refused. tar reads the
- * archive from the gunzip in this process, which counts every byte it hands over, so the count
- * bounds what tar can write. The four real toolchains' files come to 3.0 to 3.6 times their
- * download (Go 1.27.3, Node 26.13.0, Python 3.13.18 and Rust 1.99.1, installed through this code;
- * tar's headers add a little more), and the slowest unpack, Rust's 397 MB combined installer, took
- * 8.2 s (findings §6). A gzip bomb unpacks to about a thousand times its size.
- *  - ms: how long one archive's unpack may run, about 15 times that slowest one
- *  - ratio: the most an archive may unpack to, as a multiple of its download's length
- *  - floorBytes: the cap is never lower than this, so a small archive's tar headers and padding
- *    (10 KiB at the least) are not held against it
- */
-export interface UnpackLimits {
-  ms: number;
-  ratio: number;
-  floorBytes: number;
-}
-
-export const UNPACK_LIMITS: UnpackLimits = {
-  ms: 2 * 60_000,
-  ratio: 10,
-  floorBytes: 64 * 1024 * 1024,
-};
-
-// what of tar's error output is kept, enough for the five lines a refusal quotes
-const MAX_TAR_STDERR = 16 * 1024;
-
-// how a write to tar's input fails once tar has closed it
-const INPUT_CLOSED = new Set(['EPIPE', 'ERR_STREAM_PREMATURE_CLOSE']);
 
 /*
  * An archive as the pin records it. A pin written before sha512 archives existed has `sha256`
@@ -190,18 +144,8 @@ const checkVersion = (definition: ToolchainDefinition, version: string): void =>
 const unverifiable = (message: string): ToolchainsError =>
   new ToolchainsError(message, 'conflict', 'unverifiable');
 
-const NO_SPACE = /No space left on device/i;
-
 const isNoSpace = (error: unknown): boolean =>
   (error as NodeJS.ErrnoException | null)?.code === 'ENOSPC';
-
-// A full volume, said as the owner can act on it.
-const noDiskSpace = (label: string): ToolchainsError =>
-  new ToolchainsError(
-    `The toolchains volume ran out of space while installing ${label}; remove files of versions no project uses, or give the volume more room`,
-    'conflict',
-    'noDiskSpace',
-  );
 
 // The pin in an install's folder, or null when there is no folder; ToolchainsError notHubInstall
 // when the folder exists with no pin the hub wrote for this name and version.
@@ -224,50 +168,73 @@ const readPin = (path: string, name: string, version: string): Pin | null => {
   return pin;
 };
 
+/*
+ * The first of the archive's addresses (its url, then its mirrors in order) that answers 200 with a
+ * body, with the address it was. A mirror is tried when an address does not answer at all, answers
+ * another status, or sends the hub off the definition's origins; when none serves it, the first
+ * address's failure is the one thrown, since that is the vendor's own. Nothing is read from the
+ * body here, and a failure after the answer has started is not retried on another address: the
+ * digest check below does not care which address served the file, only what it served.
+ */
+const firstAnswer = async (
+  definition: ToolchainDefinition,
+  archive: Archive,
+): Promise<{ answer: Response; body: ReadableStream<Uint8Array>; url: string }> => {
+  let first: ToolchainsError | null = null;
+  for (const url of [archive.url, ...(archive.mirrors ?? [])]) {
+    try {
+      const answer = await vendorFetch(definition.label, definition.origins, url, {
+        signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
+      });
+      if (answer.status === 200 && answer.body !== null) return { answer, body: answer.body, url };
+      await discard(answer);
+      first ??= new ToolchainsError(
+        `${definition.label}'s vendor answered ${answer.status} for ${url}`,
+        answer.status === 404 ? 'notFound' : 'conflict',
+        'vendorFailed',
+      );
+    } catch (error) {
+      if (!(error instanceof ToolchainsError)) throw error;
+      first ??= error;
+    }
+  }
+  throw first ?? new Error('an archive with no address');
+};
+
 // Streams the archive to `file` while hashing it, and throws unless it is exactly what the vendor
-// published.
+// published. Answers its length and the address it came from.
 const download = async (
   definition: ToolchainDefinition,
   archive: Archive,
   file: string,
-): Promise<number> => {
-  const answer = await vendorFetch(definition.label, definition.origins, archive.url, {
-    signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
-  });
-  if (answer.status !== 200 || answer.body === null) {
-    await discard(answer);
-    throw new ToolchainsError(
-      `${definition.label}'s vendor answered ${answer.status} for ${archive.url}`,
-      answer.status === 404 ? 'notFound' : 'conflict',
-      'vendorFailed',
-    );
-  }
+): Promise<{ bytes: number; url: string }> => {
+  const { answer, body, url } = await firstAnswer(definition, archive);
   const declaredHeader = answer.headers.get('content-length');
   const declared = declaredHeader === null ? null : Number(declaredHeader);
   const cap = archive.bytes ?? MAX_ARCHIVE_BYTES;
   if (declared !== null && declared > cap) {
     await discard(answer);
-    throw unverifiable(`${archive.url} is ${declared} bytes; ${cap} at most was expected`);
+    throw unverifiable(`${url} is ${declared} bytes; ${cap} at most was expected`);
   }
   const { algorithm, hex } = archive.checksum;
   const hasher = new Bun.CryptoHasher(algorithm);
   const sink = await open(file, 'wx', 0o600);
   let bytes = 0;
   try {
-    for await (const chunk of answer.body) {
+    for await (const chunk of body) {
       bytes += chunk.byteLength;
       if (bytes > cap) {
-        throw unverifiable(`${archive.url} ran past ${cap} bytes; the download was stopped`);
+        throw unverifiable(`${url} ran past ${cap} bytes; the download was stopped`);
       }
       hasher.update(chunk);
       await sink.write(chunk);
     }
   } catch (error) {
-    await answer.body.cancel().catch(() => undefined);
+    await body.cancel().catch(() => undefined);
     if (error instanceof ToolchainsError) throw error;
     if (isNoSpace(error)) throw noDiskSpace(definition.label);
     throw new ToolchainsError(
-      `${definition.label}'s download of ${archive.url} failed: ${error instanceof Error ? error.message : String(error)}`,
+      `${definition.label}'s download of ${url} failed: ${error instanceof Error ? error.message : String(error)}`,
       'conflict',
       'vendorFailed',
     );
@@ -275,129 +242,20 @@ const download = async (
     await sink.close();
   }
   if (declared !== null && bytes !== declared) {
-    throw unverifiable(`${archive.url} ended at ${bytes} of the ${declared} bytes it declared`);
+    throw unverifiable(`${url} ended at ${bytes} of the ${declared} bytes it declared`);
   }
   if (archive.bytes !== null && bytes !== archive.bytes) {
-    throw unverifiable(
-      `${archive.url} is ${bytes} bytes; ${definition.vendor} lists ${archive.bytes}`,
-    );
+    throw unverifiable(`${url} is ${bytes} bytes; ${definition.vendor} lists ${archive.bytes}`);
   }
   const digest = hasher.digest('hex');
   if (digest !== hex) {
     throw new ToolchainsError(
-      `${archive.url} does not match ${definition.vendor}'s checksum (${algorithm} ${digest}, expected ${hex})`,
+      `${url} does not match ${definition.vendor}'s checksum (${algorithm} ${digest}, expected ${hex})`,
       'conflict',
       'checksumMismatch',
     );
   }
-  return bytes;
-};
-
-/*
- * Unpacks the downloaded archive at `file`, `bytes` long, into the empty folder `into`. The archive
- * is decompressed here and fed to tar's input through a count; tar is killed, and the install
- * refused (ToolchainsError archiveRefused), when the count passes the archive's cap or the run
- * passes `limits.ms`. Returns only once tar has exited, so nothing is still writing when the
- * caller checks the folder or deletes the staging folder.
- */
-const unpack = async ({
-  archive,
-  file,
-  bytes,
-  into,
-  label,
-  limits,
-}: {
-  archive: Archive;
-  file: string;
-  bytes: number;
-  into: string;
-  label: string;
-  limits: UnpackLimits;
-}): Promise<void> => {
-  const cap = Math.max(bytes * limits.ratio, limits.floorBytes);
-  const tar = spawn(
-    'tar',
-    [
-      '-xf',
-      '-',
-      '-C',
-      into,
-      `--strip-components=${archive.strip}`,
-      ...TAR_FLAGS,
-      ...(archive.member === null ? [] : ['--', archive.member]),
-    ],
-    { stdio: ['pipe', 'ignore', 'pipe'] },
-  );
-  const exited = new Promise<number | null>((resolve) => {
-    tar.once('close', resolve);
-  });
-  let stderr = '';
-  // a tar that could not start says why here; a ChildProcess with no 'error' listener would throw
-  tar.once('error', (error) => {
-    stderr += error.message;
-  });
-  tar.stderr.setEncoding('utf8');
-  tar.stderr.on('data', (chunk: string) => {
-    if (stderr.length < MAX_TAR_STDERR) stderr += chunk;
-  });
-
-  const feeding = new AbortController();
-  // why the hub stopped tar, once it has
-  const halted: { why: string | null } = { why: null };
-  const stop = (why: string): void => {
-    if (halted.why !== null) return;
-    halted.why = why;
-    feeding.abort();
-    tar.kill('SIGKILL');
-  };
-  const timer = setTimeout(() => {
-    stop(`took longer than ${limits.ms / 1000} s to unpack`);
-  }, limits.ms);
-  let unpacked = 0;
-  const count = new Transform({
-    transform: (chunk: Buffer, _encoding: BufferEncoding, done: TransformCallback): void => {
-      unpacked += chunk.byteLength;
-      if (unpacked > cap) {
-        stop(`unpacks to more than ${cap} bytes, ${limits.ratio} times its download`);
-        done(new Error('the unpack cap was passed'));
-        return;
-      }
-      done(null, chunk);
-    },
-  });
-  const fed = await pipeline(createReadStream(file), createGunzip(), count, tar.stdin, {
-    signal: feeding.signal,
-  }).then(
-    () => null,
-    (error: unknown) => (error instanceof Error ? error : new Error(String(error))),
-  );
-  // tar closes its input when it exits, and under load that can reach the feed before the last
-  // write is acknowledged; any other failure means tar was handed an incomplete archive, and
-  // whatever it would make of the rest is not the vendor's
-  const inputClosed = fed !== null && INPUT_CLOSED.has((fed as NodeJS.ErrnoException).code ?? '');
-  if (fed !== null && !inputClosed) tar.kill('SIGKILL');
-  const exitCode = await exited;
-  clearTimeout(timer);
-
-  if (halted.why !== null) {
-    throw new ToolchainsError(
-      `${label}'s archive ${archive.url} ${halted.why}; tar was stopped`,
-      'conflict',
-      'archiveRefused',
-    );
-  }
-  // a clean exit after tar closed its input: it read the archive to its end
-  if (exitCode !== 0 || (fed !== null && !inputClosed)) {
-    if (NO_SPACE.test(stderr)) throw noDiskSpace(label);
-    // tar's own words when it has any; else why its input failed (not gzip, say)
-    const said = stderr.trim().split('\n').slice(0, 5).join('; ') || fed?.message;
-    throw new ToolchainsError(
-      `${label}'s archive ${archive.url} was refused by tar: ${said ?? `exit ${exitCode}`}`,
-      'conflict',
-      'archiveRefused',
-    );
-  }
+  return { bytes, url };
 };
 
 /*
@@ -421,71 +279,87 @@ const addArchive = async ({
   limits: UnpackLimits;
 }): Promise<Pin['archives'][number]> => {
   const file = join(stage, `archive-${index}.${archive.kind}`);
-  const bytes = await download(definition, archive, file);
+  const { bytes, url } = await download(definition, archive, file);
+  // from here on the archive is the address that served it, which is the one a refusal names
+  const served: Archive = { ...archive, url };
   const part = join(stage, `part-${index}`);
   // the archive's files go in `into` of its own folder, so an archive can only ever land in the
   // folder the definition named, and merges with the others like any other
   const folder = join(part, archive.into);
   mkdirSync(folder, { recursive: true, mode: 0o755 });
-  const unpackInto = archive.kind === 'zip' ? unpackZip : unpack;
-  await unpackInto({ archive, file, bytes, into: folder, label: definition.label, limits });
+  const unpackInto = UNPACKERS[archive.kind];
+  await unpackInto({ archive: served, file, bytes, into: folder, label: definition.label, limits });
   await forceRemove(file);
-  // checked before the drop paths are deleted, so deleting one cannot follow a link out
-  checkTree(part, definition.label);
+  // checked before the drop paths are deleted, so deleting one cannot follow a link out; a symlink
+  // the definition drops is not judged, since it is deleted before anything reads it
+  checkTree(part, definition.label, {
+    hardLinks: archive.kind === 'appimage',
+    dropped: new Set(archive.drop.map((path) => normalize(path))),
+  });
   for (const path of archive.drop) await forceRemove(join(part, path));
   mergeInto(part, tree, definition.label);
   await forceRemove(part);
   return {
-    url: archive.url,
+    url,
     algorithm: archive.checksum.algorithm,
     digest: archive.checksum.hex,
     bytes,
   };
 };
 
-// A zip, unpacked by the hub's own reader under the same limits tar's unpack has.
-const unpackZip = async ({
-  archive,
-  file,
-  bytes,
-  into,
-  label,
-  limits,
-}: {
-  archive: Archive;
-  file: string;
-  bytes: number;
-  into: string;
-  label: string;
-  limits: UnpackLimits;
-}): Promise<void> =>
-  unzip({
-    file,
-    into,
-    url: archive.url,
-    label,
-    strip: archive.strip,
-    member: archive.member,
-    capBytes: Math.max(bytes * limits.ratio, limits.floorBytes),
-    ms: limits.ms,
-  });
+/*
+ * A path a definition names below the install's root: inside it, and not the root itself. A path
+ * that is not is a mistake in the definition, not in a download, so it throws a plain Error (the
+ * install fails as `installFailed`, details in the hub's log).
+ */
+const belowRoot = (what: string, path: string): string => {
+  const normal = normalize(path);
+  if (!staysInside(path) || path === '' || normal === '.') {
+    throw new Error(`The definition ${what} ${path}, which is not inside the install`);
+  }
+  return normal;
+};
 
 /*
- * Writes the files a definition makes itself into the tree, before any archive is merged in, so an
- * archive that brings one of the paths is refused by the merge. A path that is absolute or leaves
- * the install is a mistake in the definition, not in a download.
+ * Checks what a definition says about where its archives' files go, before anything is downloaded:
+ * each archive's `into` and `drop` stay inside the install (the root itself is a fine `into`, and
+ * a path to drop is below it), and an appimage unpacks whole (strip 0, no member).
  */
-const writeInstallFiles = (tree: string, files: ReadonlyArray<InstallFile>): void => {
-  for (const { path, content, executable } of files) {
-    const normal = normalize(path);
-    if (isAbsolute(path) || normal === '..' || normal.startsWith('../') || path === '') {
-      throw new Error(`The definition writes ${path}, which is not inside the install`);
+const checkArchives = (archives: ReadonlyArray<Archive>): void => {
+  for (const { into, drop, kind, strip, member } of archives) {
+    if (!staysInside(into)) {
+      throw new Error(`The definition unpacks into ${into}, which is not inside the install`);
     }
-    const at = join(tree, normal);
+    for (const path of drop) belowRoot('drops', path);
+    if (kind === 'appimage' && (strip !== 0 || member !== null)) {
+      throw new Error('The definition strips or selects inside an AppImage, which unpacks whole');
+    }
+  }
+};
+
+/*
+ * Writes the files and the program aliases a definition makes itself into the tree, before any
+ * archive is merged in, so an archive that brings one of the paths is refused by the merge. An
+ * alias is a symlink written relative to its own folder, so it holds wherever the install is
+ * mounted; it may point at a file the archive brings later.
+ */
+const writeInstallFiles = (
+  tree: string,
+  files: ReadonlyArray<InstallFile>,
+  aliases: ReadonlyArray<ProgramAlias>,
+): void => {
+  for (const { path, content, executable } of files) {
+    const at = join(tree, belowRoot('writes', path));
     mkdirSync(dirname(at), { recursive: true, mode: 0o755 });
     const mode = executable ? 0o755 : 0o644;
     writeFileSync(at, content, { flag: 'wx', mode });
     chmodSync(at, mode);
+  }
+  for (const { path, target } of aliases) {
+    const at = join(tree, belowRoot('links', path));
+    const to = belowRoot('links to', target);
+    mkdirSync(dirname(at), { recursive: true, mode: 0o755 });
+    symlinkSync(relative(dirname(at), join(tree, to)), at);
   }
 };
 
@@ -542,12 +416,13 @@ export const createInstaller = ({
         throw unverifiable(`${url} has no ${algorithm} from ${definition.vendor}`);
       }
     }
+    checkArchives(archives);
     mkdirSync(stagingPath(root), { recursive: true, mode: 0o755 });
     const stage = await mkdtemp(join(stagingPath(root), `${definition.name}-${version}-`));
     try {
       const tree = join(stage, 'tree');
       mkdirSync(tree, { mode: 0o755 });
-      writeInstallFiles(tree, definition.files?.(version) ?? []);
+      writeInstallFiles(tree, definition.files?.(version) ?? [], definition.aliases ?? []);
       const pinned: Pin['archives'] = [];
       for (const [index, archive] of archives.entries()) {
         pinned.push(
@@ -555,7 +430,10 @@ export const createInstaller = ({
         );
       }
       // again as a whole: a link that led nowhere in its own archive can lead out beside another's
-      checkTree(tree, definition.label);
+      checkTree(tree, definition.label, {
+        ...STRICT_TREE,
+        hardLinks: archives.some(({ kind }) => kind === 'appimage'),
+      });
       const diskBytes = freezeTree(tree);
       const pin: Pin = {
         name: definition.name,

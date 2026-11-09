@@ -1,16 +1,17 @@
 # Toolchains
 
-<!-- cspell:words cgo cpython GOCACHE GOFLAGS GOPATH GOTOOLCHAIN libatomic libc modcacherw pycache rustc venv zstd chromium fontconfig libgbm libllvm mesa gallium liberationfonts dejavu libz -->
+<!-- cspell:words cgo cpython GOCACHE GOFLAGS GOPATH GOTOOLCHAIN libatomic libc modcacherw pycache rustc venv zstd chromium fontconfig libgbm libllvm mesa gallium liberationfonts dejavu libz BtbN ffprobe ffplay fribidi harfbuzz libaom libx shentsize shnum shoff Xvid libopenh EEVEE llvmpipe libegl libgl libice libsm squashfs unsquashfs AppRun AppImage appimage nluug dotsrc rwth freedif halifax magick MSVG MVG EPHEMERAL cdn -->
 
 Reader: an engineer building or changing the Toolchains feature (the sandbox's mounts and the
 settings and project screens are built on what is here), and the one who maintains it later.
 
 A toolchain is a program an agent runs that the image does not ship: Node, Python, Go and Rust
-first, then Playwright, a browser kit. The hub downloads the vendor's official release, checks it against the vendor's checksum,
-unpacks it into a cache volume and keeps it there, read-only, one folder per version. Unlike a
-service there is nothing to start or provision; a toolchain is a sibling of Services, not a kind
-of service. A sixth toolchain is one definition file and one registry line. Linux x86_64 with glibc
-is the only platform, since it is the hub's image's.
+first, then Playwright, a browser kit, then ffmpeg, Blender and Inkscape. The hub downloads the
+vendor's official release, checks it against the vendor's checksum (or a digest the definition pins
+when the vendor publishes none we can use), unpacks it into a cache volume and keeps it there,
+read-only, one folder per version. Unlike a service there is nothing to start or provision; a
+toolchain is a sibling of Services, not a kind of service. A ninth toolchain is one definition file
+and one registry line. Linux x86_64 with glibc is the only platform, since it is the hub's image's.
 
 Evidence for the choices below is in `.claude/spikes/toolchains-findings.md`. Decided:
 `git log --grep=toolchains-installer`.
@@ -21,36 +22,52 @@ The image carries what the toolchains need from the system and cannot bring them
 `libatomic1` (official Node does not start without `libatomic.so.1`), and `gcc` with `libc6-dev`,
 the C linker and glibc's development files that a Rust build on the gnu target links with, as cgo,
 node-gyp and Python C extensions. They add about 304 MB. The image's GNU tar unpacks the
-`.tar.gz` archives; it has gzip and no xz or zstd, so every tarball the catalog takes is a
-`.tar.gz`. The one other kind, `.zip`, the hub unpacks itself (`zip.ts`, below), so the image has
-no `unzip`.
+`.tar.gz` archives, with the hub decompressing the gzip itself, and the `.tar.xz` ones (Blender's
+and ffmpeg's) behind `xz -dc`, from `xz-utils`. A `.zip` the hub unpacks itself (`zip.ts`, below),
+so the image has no `unzip`, and an AppImage (Inkscape's) is unpacked by `unsquashfs`, from
+`squashfs-tools`, at the squashfs behind its ELF runtime (`appimage.ts`, below); together the two
+packages add 4.1 MB.
 
 Playwright's browser needs 17 more packages, 46 with what they depend on, installed in a second apt
 layer of the Dockerfile with `--no-install-recommends` (about 314 MB: `libgbm1` depends on
 `mesa-libgallium`, which brings `libllvm19`, 127 MB, and `libz3-4`, 27 MB). They are in the image and
 not in the toolchain's folder because the dynamic loader finds them in the image: a launch may not
-set `LD_LIBRARY_PATH` (the `LD_` names are the confinement's, `definition.ts` `mayLaunchSet`), and
-`dpkg --force-depends` or stubs leave apt reporting broken packages for every later layer. A
-sandbox that never picks Playwright carries them unused.
+set `LD_LIBRARY_PATH` (the `LD_` names are the confinement's, `shared/validation/Secret.ts`
+`isReservedEnvName`, which `definition.ts` `mayLaunchSet` applies), and `dpkg --force-depends` or
+stubs leave apt reporting broken packages for every later layer. A sandbox that never picks
+Playwright carries them unused.
+
+A third apt layer carries what the media toolchains and ImageMagick need: `xz-utils` and
+`squashfs-tools` (above); `libgl1`, `libice6` and `libsm6`, which Blender's binary links and the
+Playwright layer lacks, and `libegl1` (it brings `libegl-mesa0`, Mesa's EGL driver), without which
+EEVEE aborts with `Couldn't open libEGL.so.1` (Cycles needs neither); and Debian's `imagemagick`,
+with its `policy.xml` replaced by the hub's (below). ffmpeg and Inkscape need no library from the
+image. Blender's libraries share Mesa with the Playwright layer, so the whole layer adds 63.5 MB in
+50 packages (1,477,308,982 bytes before, 1,540,781,711 after, measured with `docker image inspect`).
 
 ## The catalog
 
 The catalog is code: a registry (`server/modules/toolchains/registry.ts`) of definitions, one file
-per toolchain in `definitions/`, listed in the order the Settings page will list them: Node,
-Python, Go, Rust. A definition (`definition.ts`) declares:
+per toolchain in `definitions/`, listed in the order the Settings page lists them: Node, Python,
+Go, Rust, Playwright, ffmpeg, Blender, Inkscape. A definition (`definition.ts`) declares:
 
 - its catalog key (lowercase; also its folder name in the cache), its label, and its vendor as the
   owner reads it;
 - the origins the hub may reach for it, every redirect target included, as bare `https://` origins;
 - the one canonical form of its versions, which is also the version's folder name;
-- where a version is looked up and how to read the answer (below);
+- where a version is looked up and how to read the answer (below); a definition that installs only
+  versions it pins itself also says which it carries (`carried`), and any other reads as not found
+  without a request;
 - the archives one version is made of, each with the digest it must have (the vendor's sha256, npm's
-  sha512, or one the definition pins), its kind (`tar.gz` or `zip`), its listed length where there
-  is one, how many leading folders are stripped, the folder of the install it unpacks into, and,
-  for an archive only part of which is the toolchain, the one folder to unpack and the
-  bookkeeping files to drop after;
+  sha512, or one the definition pins), its kind (`tar.gz`, `tar.xz`, `zip` or `appimage`), its
+  listed length where there is one, other addresses (`mirrors`) that serve the same file, how many
+  leading folders are stripped, the folder of the install it unpacks into, and, for an archive only
+  part of which is the toolchain, the one folder to unpack and the paths to drop after (a Rust
+  component's `manifest.in`; ffmpeg's `bin/ffplay`; Inkscape's two absolute symlinks and its own
+  `fonts.conf`);
 - optionally, files the hub writes into the install from the definition's own text, before any
-  archive (Playwright's launcher and `fonts.conf`);
+  archive (Playwright's launcher and `fonts.conf`; Inkscape's `fonts.conf`), and program aliases,
+  symlinks it makes there the same way (Inkscape's `bin/inkscape` to `AppRun`);
 - the install's folders that go on PATH, and the variables a launch sets, as a pure function of the
   install's path and a cache folder the launch provides for that toolchain alone, with the bin
   folders in that cache that go on PATH;
@@ -60,7 +77,9 @@ Python, Go, Rust. A definition (`definition.ts`) declares:
 
 The registry checks each definition as it is listed, so a malformed one fails the hub's start: a
 name in the catalog's grammar, at least one origin and every one a bare HTTPS origin (scheme, host,
-optional port, nothing else), bin folders and main programs inside the install, and a launch
+optional port, nothing else), bin folders, main programs, files and program aliases inside the
+install (`definition.ts` `staysInside`; an archive's `into` and `drop` are known only once a release
+is read, so the installer checks them with the same function before it downloads), and a launch
 environment that sets no variable the hub's confinement owns, none another definition sets, and only
 absolute PATH folders. HTTPS is enforced there, once; the fetch follows a definition's origins
 exactly. The variables a definition may not set are the ones a project secret may not
@@ -70,17 +89,23 @@ commands, with one exception: `NODE_USE_ENV_PROXY`, which loads no code. The env
 by calling it once with stand-in paths, and a launch drops any such variable again whatever paths it
 is called with.
 
-| toolchain  | vendor                                                                                 | version form                                                | origins                                                                                                                                         | archives and checksums                                                                                              |
-| ---------- | -------------------------------------------------------------------------------------- | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| Node.js    | nodejs.org                                                                             | `26.13.0`                                                   | nodejs.org                                                                                                                                      | `node-v<version>-linux-x64.tar.gz`, its line in the release's `SHASUMS256.txt`                                      |
-| Python     | python-build-standalone, Astral's relocatable CPython builds on GitHub, not python.org | `3.13.18+20261026`: the CPython version and the release tag | api.github.com, github.com, release-assets.githubusercontent.com                                                                                | `cpython-<python>+<tag>-x86_64-unknown-linux-gnu-install_only.tar.gz`, its line in the release's `SHA256SUMS`       |
-| Go         | go.dev                                                                                 | `1.27.3` (also `1.20`, `1.28rc1`), without `go`             | go.dev, dl.google.com                                                                                                                           | `go<version>.linux-amd64.tar.gz`, its sha256 and length in go.dev's every-release JSON                              |
-| Rust       | static.rust-lang.org                                                                   | `1.99.1`, a numbered stable release                         | static.rust-lang.org                                                                                                                            | three components, `rustc`, `cargo` and `rust-std` for `x86_64-unknown-linux-gnu`, each with its `.sha256` beside it |
-| Playwright | npm, Chrome for Testing and the fonts' GitHub releases                                 | `1.65.0`, a playwright-core version the hub has a row for   | registry.npmjs.org, cdn.playwright.dev, storage.googleapis.com, github.com, objects.githubusercontent.com, release-assets.githubusercontent.com | four archives, one kit (below): npm's sha512, and sha256s the definition pins                                       |
+| toolchain  | vendor                                                                                 | version form                                                  | origins                                                                                                                                         | archives and checksums                                                                                              |
+| ---------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Node.js    | nodejs.org                                                                             | `26.13.0`                                                     | nodejs.org                                                                                                                                      | `node-v<version>-linux-x64.tar.gz`, its line in the release's `SHASUMS256.txt`                                      |
+| Python     | python-build-standalone, Astral's relocatable CPython builds on GitHub, not python.org | `3.13.18+20261026`: the CPython version and the release tag   | api.github.com, github.com, release-assets.githubusercontent.com                                                                                | `cpython-<python>+<tag>-x86_64-unknown-linux-gnu-install_only.tar.gz`, its line in the release's `SHA256SUMS`       |
+| Go         | go.dev                                                                                 | `1.27.3` (also `1.20`, `1.28rc1`), without `go`               | go.dev, dl.google.com                                                                                                                           | `go<version>.linux-amd64.tar.gz`, its sha256 and length in go.dev's every-release JSON                              |
+| Rust       | static.rust-lang.org                                                                   | `1.99.1`, a numbered stable release                           | static.rust-lang.org                                                                                                                            | three components, `rustc`, `cargo` and `rust-std` for `x86_64-unknown-linux-gnu`, each with its `.sha256` beside it |
+| Playwright | npm, Chrome for Testing and the fonts' GitHub releases                                 | `1.65.0`, a playwright-core version the hub has a row for     | registry.npmjs.org, cdn.playwright.dev, storage.googleapis.com, github.com, objects.githubusercontent.com, release-assets.githubusercontent.com | four archives, one kit (below): npm's sha512, and sha256s the definition pins                                       |
+| ffmpeg     | BtbN's FFmpeg-Builds on GitHub                                                         | `9.0.2+2026-11-09-12-42`: ffmpeg's version and the build hour | api.github.com, github.com, release-assets.githubusercontent.com                                                                                | `ffmpeg-n<version>-<n>-g<hash>-linux64-lgpl-<series>.tar.xz`, its line in the release's `checksums.sha256`          |
+| Blender    | blender.org, from four of its download mirrors                                         | `5.2.3`, a version the hub has a row for                      | ftp.nluug.nl, mirrors.dotsrc.org, ftp.halifax.rwth-aachen.de, mirror.freedif.org                                                                | `blender-<version>-linux-x64.tar.xz`, its sha256 pinned in the row                                                  |
+| Inkscape   | inkscape.org                                                                           | `1.4.4`, a version the hub has a row for                      | inkscape.org, media.inkscape.org, github.com, objects.githubusercontent.com, release-assets.githubusercontent.com                               | the AppImage, its sha256 pinned in the row, and the fonts of Playwright's kit                                       |
 
-Every checksum but Playwright's browser and fonts comes from the vendor's own host (Go's from go.dev,
-for an archive on dl.google.com), so it proves the download is what the vendor serves, not who made
-it. Node's and Rust's OpenPGP signatures are not checked; python-build-standalone publishes none.
+Every checksum but Playwright's browser and fonts, Blender's and Inkscape's comes from the vendor's
+own host (Go's from go.dev, for an archive on dl.google.com), so it proves the download is what the
+vendor serves, not who made it. Node's and Rust's OpenPGP signatures are not checked;
+python-build-standalone and BtbN publish none. Blender's and Inkscape's are pinned in the
+definition (below), so they prove the download is the file that was compared when the row was
+added.
 
 What a launch gets from each, from the findings' measured runs:
 
@@ -99,6 +124,12 @@ What a launch gets from each, from the findings' measured runs:
 - **Playwright:** `bin` on PATH, holding `playwright`; `PLAYWRIGHT_BROWSERS_PATH` and
   `FONTCONFIG_FILE` pointing into the newest install, and `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1`, since
   the install is read-only. It keeps nothing in its cache. Main program: `playwright`.
+- **ffmpeg:** `bin` on PATH, holding `ffmpeg` and `ffprobe`. No variables, nothing in its cache.
+  Main programs: `ffmpeg` and `ffprobe`.
+- **Blender:** the install's root on PATH, where `blender` is. No variables, nothing in its cache.
+  Main program: `blender`.
+- **Inkscape:** `bin` on PATH, holding `inkscape`, a link to the install's `AppRun`. No variables
+  (`AppRun` sets its own), nothing in its cache. Main program: `inkscape`.
 
 ## Playwright
 
@@ -130,11 +161,10 @@ refused (`versionNotFound`).
   as the Dockerfile's OpenVSCode server is. The `chromium` and `revision` fields come from the
   core's `browsers.json` (`chromium-headless-shell`'s `browserVersion` and `revision`).
 - **The fonts** are Liberation Sans, Serif and Mono and DejaVu Sans, from their projects' GitHub
-  releases, with a sha256 and length pinned in `FONTS`. The image has no fonts, and with none
-  Chromium draws generic families as blanks. The Debian packages the fonts are also in are packed with
-  xz, which the image's tar cannot read. `fonts.conf` finds them relative to itself, aliases
-  sans-serif, serif and monospace to them, and keeps Chromium's font cache in `/tmp`. No emoji and no
-  CJK.
+  releases, with a sha256 and length pinned in `FONTS` (`definitions/fonts.ts`, shared with
+  Inkscape). The image has no fonts of its own, and with none Chromium draws generic families as
+  blanks. `fonts.conf` finds them relative to itself, aliases sans-serif, serif and monospace to
+  them, and keeps Chromium's font cache in `/tmp`. No emoji and no CJK.
 - **The launcher**, `bin/playwright`, runs the CLI under the image's Bun with the browser and fonts
   of its own folder, so `playwright-<version>` runs its own version's browser when a project picks
   several. `playwright` is playwright-core's CLI (`screenshot`, `pdf`, `open`); it has no `test`
@@ -157,6 +187,150 @@ and take its sha256 and length. Add a row to `RELEASES`. Check that the zip's to
 `chrome-headless-shell-linux64`, that `ldd` on `chrome-headless-shell` reports no library the image
 lacks (if it does, the Dockerfile's apt layer gets the package), and install it through the hub once.
 
+## ffmpeg
+
+BtbN's FFmpeg-Builds, the static builds ffmpeg.org's download page points at (ffmpeg.org publishes no
+binaries): `ffmpeg` and `ffprobe` in `bin/`, nothing else of use in a sandbox (`ffplay`, a third of
+the folder, is dropped). The catalog takes the **LGPL** build of each numbered series
+(`ffmpeg-n9.0.2-48-gd4070a14ce-linux64-lgpl-9.0.tar.xz`), which has no libx264, libx265 or Xvid
+(GPL) and encodes H.264 through OpenH264, VP8/VP9, AV1 (libaom, SVT-AV1), AAC, Opus and MP3. It
+links nothing from the image. 135.7 MB to download, 299 MB on disk, installed through the hub in
+3.4 s on 2026-11-09.
+
+A version is the ffmpeg version and the hour BtbN built it, joined by `+`: `9.0.2+2026-11-09-12-42`
+(tag `autobuild-2026-11-09-12-42`). It is looked up and installed from GitHub's API, the release of
+its tag, which lists every series that hour built; the install reads the release once for the file's
+exact name and length, and the checksum from the release's `checksums.sha256`, so it proves the file
+is what BtbN published, not who made it. GitHub keeps only the newest releases (37 on 2026-11-09, the
+oldest from 2024-12-31): an older tag can be gone while its install stays in the cache. The repository
+moved from `BtbN/FFmpeg-Builds` to `FFmpeg-Builds/FFmpeg-Builds` (the old address redirects, and the
+definition names the new one).
+
+**Adding a version.** None to write: any `<ffmpeg version>+<hour>` a release lists installs. Add it in
+Settings, with the number and hour from `https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases`
+(the lookup says `notFound` for a number the hour's release has no LGPL build of). A new numbered
+series (n9.1) is picked up with no change; a build with another layout needs the definition read
+again.
+
+## Blender
+
+The official Linux x64 release (`blender-5.2.3-linux-x64.tar.xz`), run headless in a sandbox:
+`blender -b`, Cycles on the CPU, EEVEE through Mesa's software OpenGL, no GPU, no network. 385 MB
+to download, 1.26 GB on disk, installed through the hub in 38 s on 2026-11-09 (the 15 s of it that
+`xz` took). Cycles rendered a 640x360 cube at 16 samples in 3.6 s; EEVEE took 38.6 s for the first
+render of a small scene (shaders compiling on llvmpipe, 36 s of it) and 7 s for the next with Mesa's
+shader cache kept, which is why `MESA_SHADER_CACHE_DIR` is set into the project's cache for this
+toolchain. Its libraries are the image's third apt layer (`libgl1`, `libice6`, `libsm6`, and
+`libegl1` for EEVEE).
+
+download.blender.org, Blender's own host, answers the hub's `fetch` with a Cloudflare challenge
+(403, `cf-mitigated: challenge`), the archive, its `.sha256` and the folder listing alike. The
+definition therefore downloads from four mirrors blender.org lists (`ftp.nluug.nl`,
+`mirrors.dotsrc.org`, `ftp.halifax.rwth-aachen.de`, `mirror.freedif.org`), in that order, the first
+that answers 200 serving the file. A mirror is a volunteer's host, not the vendor, so the archive's
+sha256 is **pinned in `RELEASES` per version**, never read from a mirror at install time: the digest
+is what decides whether a mirror served Blender's file, and a mirror serving other bytes is a
+`checksumMismatch`, not a reason to try the next.
+
+**Adding a version.** For each of the four mirrors, download `<mirror>/Blender<major.minor>/blender-<version>.sha256`
+and take its `blender-<version>-linux-x64.tar.xz` line; the four must agree, and each mirror's
+`Content-Length` for the archive must be the same. Add a row to `RELEASES` with the sha256 and the
+length, say in the commit which mirrors were compared, check `ldd` on the new `blender` for a library
+the image lacks, and install it through the hub once. A version with no row looks up as not found
+without a request, and one that reaches an install is refused (`versionNotFound`).
+
+## Inkscape
+
+The official Linux AppImage (type 2: an ELF runtime with a squashfs behind it), unpacked, never run
+to be opened. `--appimage-extract` would execute the vendor's runtime on the hub, outside any sandbox,
+on a file the hub has just downloaded, with the checksum the only thing between a changed download
+and code running as the hub's user. So `appimage.ts` reads the squashfs's offset out of the ELF header
+(`e_shoff + e_shentsize * e_shnum`), checks the squashfs magic there, adds up the file sizes `unsquashfs
+-ll` lists against the unpack cap, and unpacks with `unsquashfs -o <offset>`, which executes nothing
+in the image. 120 MB to download, 456 MB on disk (3.8 times the download), 50 to 71 s through the hub
+on 2026-11-09, almost all of it the download. That is past the 60 seconds a launch waits for
+installs (`INSTALL_WAIT_MS`), so a project's first turn after picking it can be told that Inkscape
+is still installing; the install carries on and is there from the next turn.
+
+```
+/toolchains/inkscape/<version>/
+  AppRun  usr/  lib/  lib64/        the AppImage's tree, as it unpacks
+  etc/fonts/fonts.conf              ours, in place of the AppImage's (below)
+  fonts/liberation/  fonts/dejavu/  the same pinned fonts as Playwright's
+  bin/inkscape                      a link to ../AppRun: the program alias
+```
+
+What the install changes against the AppImage, each found by running it:
+
+- **Three paths are dropped.** `lib64/ld-linux-x86-64.so.2` and `usr/lib/python3.8/sitecustomize.py`
+  are symlinks the builder left to its own `/lib` and `/etc`, dangling on any other machine and used
+  by nothing (`AppRun` starts the bundled loader itself). The tree check refuses an absolute symlink,
+  except one the definition names in `drop`, which is deleted before anything reads it; any other
+  absolute symlink in the AppImage still refuses the install, naming it. The third path is the
+  AppImage's `etc/fonts/fonts.conf`.
+- **Fonts are ours.** Without fonts Inkscape draws text as nothing and exits 0, and the image has none
+  its fontconfig would read. `AppRun` sets `FONTCONFIG_FILE` to `etc/fonts/fonts.conf` of its own
+  folder on every run, so no variable can point at ours; the file at that path is ours instead, with the
+  pinned Liberation and DejaVu fonts' folders in it by absolute path. Not relative: the AppImage's
+  fontconfig (Ubuntu 20.04's 2.13) ignores `prefix="relative"` and reads the path from its working
+  directory, which finds no font and draws no text. An install is always mounted at its own path, so
+  the absolute path holds in the sandbox.
+- **`inkscape` is an alias.** `AppRun` runs the program named by the name it was started as
+  (`usr/bin/<name>`, else `usr/bin/inkscape`), so the definition's `aliases` make `bin/inkscape`, a
+  relative link to `AppRun`; the versioned names (`inkscape-1.4.4`) fall back to `usr/bin/inkscape`.
+- **Hard links are allowed here, and only here.** The squashfs holds 35 files with a second name, mostly
+  under `usr/lib/python3.9/distutils`, and `unsquashfs` makes them as hard links. For an `appimage`
+  archive `checkTree` allows a file with several names when every one of them is a name the walk
+  found inside the tree (`nlink` equals the names seen), so a file with a name anywhere else is still
+  refused, and a `.tar.gz`, `.tar.xz` or `.zip` with any hard link is refused as before. The freeze
+  and the disk total count such a file once.
+- **A setuid bit never arrives.** `unsquashfs`, run as the hub's user, cannot chown and drops it; run
+  as root it would keep it, and the tree check refuses it.
+
+inkscape.org publishes the checksum only as free text in an HTML page (`sha256sum: ...`, `sha256: ...`
+on older ones), which the hub does not scrape, so a row pins the AppImage's sha256 and length. The
+address is the permanent gallery item, `inkscape.org/gallery/item/<id>/Inkscape-<version>.AppImage`,
+which redirects to `media.inkscape.org`; the file at `media.inkscape.org/dl/resources/file/Inkscape-<version>.AppImage`
+is its mirror, tried when inkscape.org answers anything but 200 (it answered 502 for the first 20
+minutes of the spike and again on 2026-11-09, when the mirror served the install; the name is reused
+for the newest release only, so older versions have the gallery address alone). The lookup is a HEAD
+of the gallery address, which reads `unverified` while inkscape.org is down.
+
+**Adding a version.** Find the release on `https://inkscape.org/release/inkscape-<version>/gnulinux/appimage/dl/`,
+which links the gallery item. Download the AppImage and take its sha256 and length; compare the sha256
+with the one the page prints. Add a row to `RELEASES` with the gallery path, the media path where the
+file is there, the sha256 and the length. Install it through the hub once and render text (the
+prompt's SVG to PNG command on an SVG with text): an AppImage that adds another absolute symlink is
+refused naming it, to be added to `DROPPED` with a reason, and a fontconfig that now reads relative
+paths is a reason to read `fonts.ts` again. A version with no row looks up as not found without a
+request.
+
+## ImageMagick
+
+Not a toolchain: Debian's own `imagemagick` (7.1.1-43, `+deb13u14`), installed in the image's third
+apt layer with `--no-install-recommends` (fonts-dejavu-core comes with it, so `-font
+DejaVu-Sans` works and a bare `-annotate` with no `-font` fails with `unable to read font`), like git and
+curl: it is on every agent's PATH as `magick`, with no pick and no install, and the Settings page lists it
+under "Built into the image". Updates are Debian's security updates, through the image's rebuilds. The
+spike chose it over the vendor's AppImage, which needs fontconfig, freetype, fribidi and harfbuzz from
+the image anyway, plus unpacking and a policy overlay, to buy one point release.
+
+The image ships its own `policy.xml` (`docker/imagemagick-policy.xml`, copied over
+`/etc/ImageMagick-7/policy.xml`), because the shipped ones are not enough: the vendor's let
+`label:@/etc/hostname` read a file, `msl:` write one, an `https:` URL be fetched and SVG go through
+its internal renderer, and Debian's blocks `@file` and URLs but still ran an MSL script and a pipe
+write and had no size limit (the last two run, with Debian's policy, in
+`.claude/spikes/media-tools/out/im-policy-debian-default.txt`). Ours refuses every coder, then
+allows the raster formats (PNG, JPEG, GIF, WebP, TIFF, BMP, ICO, PNM, HEIC, AVIF) and the `xc:`,
+`gradient:`, `canvas:`, `plasma:`, `pattern:`, `label:` and `caption:` generators, then refuses MSL,
+MVG, MSVG, SVG, URL, HTTP, HTTPS, FTP, TEXT, EPHEMERAL and a few more by name again, after the allowed
+list, since ImageMagick applies the last policy that matches. It also refuses delegates and filters,
+the `@file`, stdin, pipe and `/etc`, `/proc`, `/sys` paths, and limits time (120 s), memory (1 GiB),
+map (2 GiB), disk (2 GiB), area (64 MP), width and height (16 KP). Proof, run in the production
+sandbox recipe (`.claude/spikes/media-tools/im-policy-proof.sh`, output in
+`.claude/spikes/media-tools/out/im-policy-ours.txt`): 17 attacks refused, a resize, composite,
+annotate, label, format conversion and identify working. An agent that needs SVG uses Inkscape.
+
 ## Versions and the lookup
 
 A version the owner adds is looked up at its vendor before it is saved
@@ -171,6 +345,16 @@ seconds:
   (`/repos/astral-sh/python-build-standalone/releases/tags/<tag>`, 1.78 MB with 991 assets); found
   when the release has the version's linux x86_64 `install_only` archive. A tag GitHub does not
   have (404) is not found. Unauthenticated, the API allows 60 calls an hour from the hub's address.
+- **Playwright:** npm's `playwright-core/<version>` document; found when it names a version the
+  definition has a row for, so one the registry has and no row names is not found.
+- **ffmpeg:** GitHub's API, the release of the version's tag
+  (`/repos/FFmpeg-Builds/FFmpeg-Builds/releases/tags/autobuild-<hour>`); found when it lists an LGPL
+  linux64 static build of the version's ffmpeg number. A tag GitHub does not have (404) is not found.
+  The same 60 calls an hour.
+- **Blender and Inkscape:** a version the definition has a row for (`VersionSource.carried`) is
+  asked of its vendor with a HEAD (the archive on the first Blender mirror, the gallery address on
+  inkscape.org): 200 is found. Any other version is not found without a request, since the vendor
+  may well list it and the install would refuse it.
 
 The answer is `found`, `notFound` (the vendor answered and does not list it), or `unverified`: no
 answer within the deadline, a 403 or a 429 (how GitHub says the hour's calls are spent), a 5xx, a
@@ -202,19 +386,32 @@ the hub executes no downloaded file, a version probe included. An install, in or
    of the wrong length for its kind (64 hex digits for sha256, 128 for sha512), refuses the install
    before anything is downloaded.
 2. A fresh staging folder under `/toolchains/.staging/`, on the same volume as the installs, and in
-   its tree the files the definition writes itself, if it has any.
-3. Each archive is streamed to a file there while it is hashed. Nothing reads it as an archive
-   until its digest matches, its length is the listed length (Go and Playwright's pins list one),
+   its tree the files and program aliases the definition makes itself, if it has any. Every path a
+   definition names (an archive's `into` and `drop`, a file, an alias and its target) must stay
+   inside the install, checked with the same function (`definition.ts` `staysInside`): the registry
+   checks the files and aliases at the hub's start, and the installer the archives' paths before it
+   downloads anything.
+3. Each archive is streamed to a file there while it is hashed, from its `url` or, when that does not
+   answer 200 (or at all), the first of its `mirrors` that does (Blender's four; Inkscape's
+   `media.inkscape.org`). A failure after an answer has started is not retried on another address,
+   and the pin records the address that served the file. Nothing reads it as an archive
+   until its digest matches, its length is the listed length (Go's, ffmpeg's release listing and the
+   pins of Playwright, Blender and Inkscape list one),
    and it is as long as its own Content-Length said. A download is cut off past 1 GiB, or past the
    listed length, and has 10 minutes.
-4. A `.tar.gz` is unpacked by the image's tar, a `.zip` by the hub (below), into the archive's own
+4. A `.tar.gz` is unpacked by the image's tar and a `.tar.xz` by the same tar behind `xz -dc`, a
+   `.zip` by the hub (below) and an AppImage by `unsquashfs` at its squashfs (Inkscape, above), into the archive's own
    fresh, empty folder in staging (inside it, the folder the archive is `into`), with
    `--no-same-owner`, `--same-permissions` (the archive's modes are kept, so the check below sees a
    setuid, setgid or world-writable bit the archive asked for; without it tar strips them
    silently), `--keep-old-files` (a duplicate member fails the install instead of replacing a file)
-   and `--delay-directory-restore`. The hub decompresses the archive itself and feeds tar through a
-   count: an unpack that runs past 2 minutes, or past 10 times the archive's download (64 MiB at
-   the least; the real toolchains unpack to 3 to 3.6 times), is stopped and the install refused.
+   and `--delay-directory-restore`. The hub decompresses a gzip itself, or reads `xz -dc`'s output
+   (`--memlimit-decompress=512MiB`), and feeds tar through a count: an unpack that runs past 2
+   minutes, or past 10 times the archive's download (64 MiB at the least; the real toolchains unpack
+   to 3 to 3.6 times), is stopped, tar and xz killed, and the install refused. An xz stream that is
+   damaged or cut off is refused by xz's exit code, since tar may call a short archive clean. An
+   AppImage's listing is summed against the same cap before `unsquashfs` writes a byte, and its
+   run has the same 2 minutes (`unpack.ts`).
    Within one run, tar refuses a member that climbs out with `..`, a hard link to a file outside,
    and a write through a symlink that same run made; any non-zero exit refuses the install. tar
    does not guard a symlink an earlier run left, which is why no archive is ever unpacked where
@@ -235,8 +432,11 @@ the hub executes no downloaded file, a version probe included. An install, in or
    world-writable mode; a file with more than one name (a hard link); a folder the hub cannot
    read; or a symlink that is absolute, loops, or leads outside the folder when followed as the
    kernel follows it, through every symlink on the way. A symlink inside it to something it does
-   not hold is allowed. Then a Rust component's `manifest.in`, which every component has, is
-   dropped, and the folder is merged into the install's tree: a folder both hold is merged, and
+   not hold is allowed. Two exceptions, both from the definition and the kind: an `appimage` tree may
+   hold a file with several names when all of them are inside it, and a symlink the archive's `drop`
+   names is not judged (it is deleted next). Then the archive's `drop` paths (a Rust component's
+   `manifest.in`, which every component has; ffmpeg's `bin/ffplay`; Inkscape's three) are dropped,
+   and the folder is merged into the install's tree: a folder both hold is merged, and
    any other path an earlier archive (or a file the definition wrote) already brought refuses the
    install, so nothing is ever
    written through a symlink. Once every archive is in, the whole tree is walked again by the same
@@ -436,9 +636,12 @@ The system prompt gets a `toolchains` block for a launch whose project picks any
 prompt; `server/modules/claude/platformPrompt.ts` `launchBlocks`), worked out from the same layout
 the sandbox is built from: each mounted toolchain's versions, what the plain names run, the versioned
 names, where its cache is and whether it is kept (a toolchain with no cache says nothing of one), and
-the definition's note, which for Playwright is its usage: the two full-page screenshot commands (1440
-and 400 wide), how to show the owner a screenshot with `share_image`, and how to run end-to-end
-tests (above); each missing version
+the definition's note, which is its usage: for Playwright the two full-page screenshot commands
+(1440 and 400 wide) and how to run end-to-end tests (above); for ffmpeg a transcode, a frame grab and
+a probe; for Blender a headless render of a `.blend` and of the default cube; for Inkscape SVG to PNG
+at a width and to PDF; each with how to show the owner the result with `share_image`. The
+commands in each note were run verbatim through the real installer and a sandbox built from the
+launch's own layout (`.claude/spikes/media-tools-findings.md` section 8). Each missing version
 and why, in plain words; and the owner's word on git: use the hub's git tools rather than git in the
 shell, since the shell's git can only read the repository the hub owns. A project with no picks gets
 no block. The agent's context breakdown is worked out per agent, not per launch, so it does not count

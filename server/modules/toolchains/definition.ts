@@ -1,3 +1,7 @@
+import { isAbsolute, normalize } from 'node:path';
+
+// cspell:words unsquashfs
+
 import { isReservedEnvName } from '../../../shared/validation/Secret';
 import { ToolchainsError } from './errors';
 import type { VendorGet } from './vendor';
@@ -27,7 +31,23 @@ export interface VersionSource {
   url: (version: string) => string;
   method: 'GET' | 'HEAD';
   listed: (body: unknown) => Iterable<string>;
+  // for a definition that installs only versions it pins itself (Blender's and Inkscape's rows):
+  // whether it carries the version. Any other is `notFound` without asking the vendor, since the
+  // vendor may well list it and the install would still refuse it. Leave it out when the vendor's
+  // own answer decides.
+  carried?: (version: string) => boolean;
 }
+
+/*
+ * Whether `path` stays inside the folder it is relative to: not absolute, and not climbing out
+ * through `..`. The root itself (`''`, `.`) is inside; a caller that needs a path below the root
+ * says so itself. The one lexical check every path a definition names goes through (registry.ts for
+ * the bin folders, programs, files and aliases; install.ts for each archive's `into` and `drop`).
+ */
+export const staysInside = (path: string): boolean => {
+  const normal = normalize(path);
+  return !isAbsolute(path) && normal !== '..' && !normal.startsWith('../');
+};
 
 /*
  * A digest a download must have: `hex` is the lowercase hex of the `algorithm`'s digest (64 digits
@@ -51,21 +71,33 @@ export const sha256 = (hex: string): Checksum => ({ algorithm: 'sha256', hex });
  *  - url: on one of the definition's origins
  *  - checksum: the digest of exactly this file, from the vendor or pinned by the definition
  *  - bytes: the listed length, when there is one; a download of any other length is refused
- *  - kind: how it is packed. 'tar.gz' is unpacked by the image's GNU tar, 'zip' by the hub's own
- *    reader (zip.ts), which stores and deflates only and refuses symlinks, a path outside the
- *    folder, and any size or CRC the entry's header does not tell the truth about
+ *  - mirrors: other addresses that serve the same file, tried in order when `url` does not answer
+ *    200 (or does not answer at all). They are on the definition's origins like `url`, and
+ *    nothing about the checksum changes: the digest is the file's, whoever serves it, which is what
+ *    makes a volunteer mirror safe to list (Blender's)
+ *  - kind: how it is packed. 'tar.gz' and 'tar.xz' are unpacked by the image's GNU tar, the hub
+ *    decompressing the gzip itself and the image's `xz` the xz; 'zip' by the hub's own reader
+ *    (zip.ts), which stores and deflates only and refuses symlinks, a path outside the folder,
+ *    and any size or CRC the entry's header does not tell the truth about; 'appimage' is a type-2
+ *    AppImage, of which only the squashfs behind the ELF runtime is unpacked (appimage.ts), by the
+ *    image's `unsquashfs`, and the runtime is never run. An appimage has no leading folder to strip
+ *    and unpacks whole: strip 0 and no member
  *  - strip: the leading path components dropped from every member (the archive's top folder)
  *  - member: the one folder of the archive to unpack, as it is named in the archive, or null for
  *    all of it (a Rust component unpacks only its component folder, leaving out its install.sh)
  *  - into: the folder of the install, relative to it, the archive's files go in ('' for the
  *    install's root); made for this archive, so it must not exist yet
  *  - drop: paths, relative to the install, deleted once this archive is unpacked (a Rust
- *    component's manifest.in, which every component has, so the next would collide with it)
+ *    component's manifest.in, which every component has, so the next would collide with it). A
+ *    symlink named here is exempt from the tree check's refusal of an absolute link, since it is
+ *    deleted before anything reads it (Inkscape's two dangling links into its builder's /etc and
+ *    /lib)
  */
-export type ArchiveKind = 'tar.gz' | 'zip';
+export type ArchiveKind = 'tar.gz' | 'tar.xz' | 'zip' | 'appimage';
 
 export interface Archive {
   url: string;
+  mirrors?: ReadonlyArray<string>;
   checksum: Checksum;
   bytes: number | null;
   kind: ArchiveKind;
@@ -85,6 +117,19 @@ export interface InstallFile {
   path: string;
   content: string;
   executable: boolean;
+}
+
+/*
+ * A program name the hub makes in the install, a symlink at `path` to `target` (both relative to the
+ * install, the link written relative to its own folder, so the install can be mounted anywhere):
+ * for a vendor whose program is not a file of that name. Inkscape's AppImage runs as `AppRun`, which
+ * reads the program it was asked for from the name it was started by, so `bin/inkscape` linking to
+ * `AppRun` is what makes `inkscape` run Inkscape. Made before any archive, like an install file:
+ * an archive that brings the same path refuses the install.
+ */
+export interface ProgramAlias {
+  path: string;
+  target: string;
 }
 
 /*
@@ -129,6 +174,9 @@ export interface ToolchainDefinition {
   // the files the hub writes into the install beside the archives' (a launcher, a configuration
   // file); a definition with none leaves it out
   files?: (version: string) => ReadonlyArray<InstallFile>;
+  // the program names the hub makes beside them (Inkscape's `inkscape`, a link to its AppRun); a
+  // definition with none leaves it out
+  aliases?: ReadonlyArray<ProgramAlias>;
   // the install's folders that go first on PATH, relative to the install
   binDirs: ReadonlyArray<string>;
   // the main programs, which get a versioned name when a project picks several versions

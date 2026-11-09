@@ -2,6 +2,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:tes
 import { startFakeVendor } from '../../test/fakeVendor';
 import type { FakeVendor, Route } from '../../test/fakeVendor';
 import type { ToolchainDefinition } from './definition';
+import { createBlenderDefinition } from './definitions/blender';
+import { createFfmpegDefinition } from './definitions/ffmpeg';
 import { createGoDefinition } from './definitions/go';
 import { createNodeDefinition } from './definitions/node';
 import { createPythonDefinition } from './definitions/python';
@@ -14,8 +16,8 @@ import type { VersionState } from './versions';
  * answering in each vendor's real list format. Medium tier: a wrong answer either refuses a good
  * version the owner adds or lets one through that fails at its first install.
  *
- * Three tests, by the brief that asked for each: one realistic list per definition (four formats,
- * each answering found and not found), the answers that must be unverified (GitHub's rate limit
+ * Three tests, by the brief that asked for each: one realistic list per definition (six formats,
+ * each answering found and not found; Blender's is a pinned row, answered without asking), the answers that must be unverified (GitHub's rate limit
  * among them) and never kept, and how long answers are kept, since one GitHub call an hour too many
  * locks the Python lookup out.
  */
@@ -45,6 +47,9 @@ const nodeOf = (): ToolchainDefinition => createNodeDefinition({ dist: `${vendor
 
 const RELEASE = '/repos/astral-sh/python-build-standalone/releases/tags/20260101';
 
+const FFMPEG_RELEASE =
+  '/repos/FFmpeg-Builds/FFmpeg-Builds/releases/tags/autobuild-2026-11-09-12-42';
+
 const asset = (python: string, platform: string): object => ({
   name: `cpython-${python}+20260101-${platform}-install_only.tar.gz`,
   digest: `sha256:${'0'.repeat(64)}`,
@@ -55,8 +60,11 @@ describe("each vendor's list", () => {
    * Bug caught, one per row (Medium): a vendor's list misread, so a version it has is refused or
    * one it lacks for linux x86_64 is let through (Go's entries for other platforms, Node's `files`,
    * Rust's per-version manifest, a Python release's assets for other platforms or versions); a
-   * missing Python release tag answered as anything but not found; or one GitHub call per Python
-   * version instead of one per release tag.
+   * missing Python release tag answered as anything but not found; one GitHub call per Python
+   * version instead of one per release tag; an ffmpeg release's GPL, shared, arm64 or master
+   * builds offered as versions; or a version Blender's pinned rows do not carry answered `found`
+   * because a mirror has the file (the install would then refuse a version the owner was told
+   * exists), or asked about at all.
    */
   test.each<
     [
@@ -156,6 +164,45 @@ describe("each vendor's list", () => {
       ['3.13.9+20260101', '3.12.12+20260101'],
       ['3.11.1+20260101', '3.10.0+20260101', '3.13.9+20250101'],
       { [RELEASE]: 1, '/repos/astral-sh/python-build-standalone/releases/tags/20250101': 1 },
+    ],
+    [
+      "an ffmpeg release's LGPL static builds, from GitHub's API",
+      () =>
+        createFfmpegDefinition({ api: vendor.origin, site: vendor.origin, assets: vendor.origin }),
+      {
+        [FFMPEG_RELEASE]: () =>
+          Response.json({
+            tag_name: 'autobuild-2026-11-09-12-42',
+            assets: [
+              { name: 'ffmpeg-n9.0.2-48-gd4070a14ce-linux64-lgpl-9.0.tar.xz' },
+              { name: 'ffmpeg-n8.1.3-34-ga35157abb9-linux64-lgpl-8.1.tar.xz' },
+              { name: 'ffmpeg-n9.0.2-48-gd4070a14ce-linux64-gpl-9.0.tar.xz' },
+              { name: 'ffmpeg-n9.0.2-48-gd4070a14ce-linux64-lgpl-shared-9.0.tar.xz' },
+              { name: 'ffmpeg-n9.0.2-48-gd4070a14ce-linuxarm64-lgpl-9.0.tar.xz' },
+              { name: 'ffmpeg-N-128718-gb2b543c079-linux64-lgpl.tar.xz' },
+              { name: 'checksums.sha256' },
+            ],
+          }),
+      },
+      ['9.0.2+2026-11-09-12-42', '8.1.3+2026-11-09-12-42'],
+      ['9.1.0+2026-11-09-12-42', '9.0.2+2026-11-08-12-35'],
+      { [FFMPEG_RELEASE]: 1, [`${FFMPEG_RELEASE.replace('11-09-12-42', '11-08-12-35')}`]: 1 },
+    ],
+    [
+      "Blender's pinned rows, with a mirror that has more",
+      () =>
+        createBlenderDefinition({
+          mirrors: [`${vendor.origin}/blender`],
+          releases: { '5.2.3': { sha256: 'a'.repeat(64), bytes: 1 } },
+        }),
+      { '/blender/Blender5.2/blender-5.2.3-linux-x64.tar.xz': () => new Response(null) },
+      ['5.2.3'],
+      ['5.2.2', '4.5.1'],
+      {
+        '/blender/Blender5.2/blender-5.2.3-linux-x64.tar.xz': 1,
+        '/blender/Blender5.2/blender-5.2.2-linux-x64.tar.xz': 0,
+        '/blender/Blender4.5/blender-4.5.1-linux-x64.tar.xz': 0,
+      },
     ],
   ])('%s', async (_name, definitionOf, routes, found, notFound, calls) => {
     for (const [path, route] of Object.entries(routes)) vendor.routes.set(path, route);

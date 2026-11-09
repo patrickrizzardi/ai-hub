@@ -12,6 +12,8 @@ import { rm } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 import { ToolchainsError } from './errors';
 
+// cspell:words unsquashfs
+
 /*
  * The check every unpacked tree passes before it becomes an install (install.ts), the merge of a
  * release's archives into one tree, the freeze that makes it read-only, and the removal the
@@ -29,11 +31,17 @@ import { ToolchainsError } from './errors';
  *  - a setuid or setgid bit, or a world-writable mode, on anything but a symlink
  *  - a file with more than one name (a hard link): its other name could be outside the tree, and
  *    the freeze would change that file's mode too; tar unpacks every real toolchain's files as
- *    separate files
+ *    separate files. The one exception is a squashfs's tree (`hardLinks`): unsquashfs makes its
+ *    hard links itself, between two files it just wrote into the empty folder, and a squashfs
+ *    holds a second name only for an inode inside it (Inkscape's AppImage has 35 of them, under
+ *    python's distutils). The allowance is exact, not a pass: every name a file has must be a name
+ *    this walk found inside the tree, so a file with a name anywhere else (nlink above the names
+ *    seen) is still refused
  *  - a folder the hub cannot list
  *  - a symlink that is absolute, or that leads outside the tree when followed the way the kernel
  *    follows it, through every symlink on the way (`a -> .` then `b -> a/..` leaves, though
- *    `b`'s own text stays inside), or that loops
+ *    `b`'s own text stays inside), or that loops; except a symlink the definition names in
+ *    `dropped`, which install.ts deletes right after the check, before anything reads it
  * A symlink to something the tree does not hold, inside it, is allowed: once the tree is read-only
  * nothing can be created there. That is also why the merged install is checked once more as a
  * whole: a symlink that pointed at nothing in its own archive's folder can lead out once another
@@ -137,19 +145,35 @@ const entriesOrNull = (path: string): Array<string> | null => {
   }
 };
 
+export interface TreeRules {
+  // a file may have more than one name when every one of them is in the tree (a squashfs's)
+  hardLinks: boolean;
+  // symlinks, by path relative to the root, that the caller deletes before anything reads them
+  dropped: ReadonlySet<string>;
+}
+
+export const STRICT_TREE: TreeRules = { hardLinks: false, dropped: new Set() };
+
 /*
  * Refuses the tree at `root` (ToolchainsError archiveRefused, naming up to five entries) when it
  * holds anything the rules above refuse. It changes nothing on disk: freezeTree does that, once the
  * whole install has passed.
  */
-export const checkTree = (root: string, label: string): void => {
+export const checkTree = (
+  root: string,
+  label: string,
+  { hardLinks, dropped }: TreeRules = STRICT_TREE,
+): void => {
   const refused: Array<string> = [];
+  // the names found for each file that has more than one: "<device>:<inode>" to its paths
+  const names = new Map<string, { nlink: number; paths: Array<string> }>();
   const visit = (path: string): void => {
     const name = relative(root, path) || '.';
     const stats = lstatSync(path);
     if (stats.isSymbolicLink()) {
       const target = readlinkSync(path);
       const from = relative(root, path).split(sep).slice(0, -1);
+      if (dropped.has(name)) return;
       if (follow(root, from, target, { count: 0 }).leads === 'outside') {
         refused.push(`${name} is a symlink that leads outside the install (-> ${target})`);
       }
@@ -164,10 +188,25 @@ export const checkTree = (root: string, label: string): void => {
     } else if (!stats.isFile()) {
       refused.push(`${name} is ${kindOf(stats)}`);
     } else if (stats.nlink > 1) {
-      refused.push(`${name} is a hard link (one file with ${stats.nlink} names)`);
+      if (!hardLinks) {
+        refused.push(`${name} is a hard link (one file with ${stats.nlink} names)`);
+        return;
+      }
+      const key = `${stats.dev}:${stats.ino}`;
+      const found = names.get(key) ?? { nlink: stats.nlink, paths: [] };
+      found.paths.push(name);
+      names.set(key, found);
     }
   };
   visit(root);
+  // a name this walk did not find is a name somewhere else
+  for (const { nlink, paths } of names.values()) {
+    if (paths.length < nlink) {
+      refused.push(
+        `${paths[0] ?? '.'} is a hard link with a name outside the install (${nlink} names, ${paths.length} inside)`,
+      );
+    }
+  }
   if (refused.length > 0) throw refusal(`${label}'s archive was`, refused);
 };
 
@@ -216,9 +255,14 @@ export const mergeInto = (from: string, into: string, label: string): void => {
  */
 export const freezeTree = (root: string): number => {
   let diskBytes = 0;
+  // a file with several names takes its blocks once, as `du` counts it
+  const counted = new Set<string>();
   const visit = (path: string): void => {
     const stats = lstatSync(path);
-    diskBytes += stats.blocks * 512;
+    const key = `${stats.dev}:${stats.ino}`;
+    const again = stats.isFile() && stats.nlink > 1 && counted.has(key);
+    if (!again) diskBytes += stats.blocks * 512;
+    if (stats.isFile() && stats.nlink > 1) counted.add(key);
     if (stats.isSymbolicLink()) return;
     if (stats.isDirectory()) {
       for (const entry of readdirSync(path)) visit(join(path, entry));

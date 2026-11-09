@@ -13,7 +13,7 @@ import { dirname, join } from 'node:path';
 import { crc32, deflateRawSync } from 'node:zlib';
 import type { Server } from 'bun';
 
-// cspell:words mkfifo ustar
+// cspell:words mkfifo ustar mksquashfs noappend shentsize shnum shoff xattrs xzball
 
 /*
  * A stand-in for a toolchain vendor that the toolchains tests run the hub's own fetch against: a
@@ -114,6 +114,56 @@ const setModes = (tar: Uint8Array, modes: ReadonlyMap<string, number>): void => 
   }
 };
 
+// Writes `entries` under `root/top` (or `root` when `top` is empty), noting in `modes` the header
+// modes a tar must carry for the folders that ask for one.
+const fillTree = (
+  root: string,
+  top: string,
+  entries: Record<string, Entry>,
+  modes: Map<string, number>,
+): void => {
+  mkdirSync(join(root, top), { recursive: true });
+  for (const [path, entry] of Object.entries(entries)) {
+    const at = join(root, top, path);
+    mkdirSync(dirname(at), { recursive: true });
+    if (entry === 'fifo') {
+      const made = Bun.spawnSync(['mkfifo', at]);
+      if (made.exitCode !== 0) throw new Error(`mkfifo failed: ${made.stderr.toString()}`);
+    } else if (typeof entry === 'string') writeFileSync(at, entry);
+    else if ('link' in entry) symlinkSync(entry.link, at);
+    else if ('hardLink' in entry) linkSync(join(root, top, entry.hardLink), at);
+    else if ('folder' in entry) {
+      mkdirSync(at, { recursive: true });
+      modes.set(`${top}/${path}/`, entry.folder);
+    } else {
+      writeFileSync(at, entry.text);
+      chmodSync(at, entry.mode);
+    }
+  }
+};
+
+const tarBytes = (
+  top: string,
+  entries: Record<string, Entry>,
+  rename: Record<string, string>,
+): Uint8Array<ArrayBuffer> => {
+  const work = mkdtempSync(join(tmpdir(), 'toolchain-fixture-'));
+  try {
+    const source = join(work, 'source');
+    const modes = new Map<string, number>();
+    fillTree(source, top, entries, modes);
+    const transforms = Object.entries(rename).map(([from, to]) => `--transform=s,^${from}$,${to},`);
+    const out = join(work, 'out.tar');
+    const made = Bun.spawnSync(['tar', '-cPf', out, '-C', source, ...transforms, top]);
+    if (made.exitCode !== 0) throw new Error(`tar failed: ${made.stderr.toString()}`);
+    const tar = new Uint8Array(readFileSync(out));
+    setModes(tar, modes);
+    return tar;
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+};
+
 /*
  * A .tar.gz of `entries` under the folder `top`, made with the system tar. `rename` maps a member's
  * name in the archive to another (tar --transform, absolute names kept), for a member tar would
@@ -123,36 +173,81 @@ export const tarball = (
   top: string,
   entries: Record<string, Entry>,
   rename: Record<string, string> = {},
+): Uint8Array => Bun.gzipSync(tarBytes(top, entries, rename));
+
+// The same archive packed with xz (the system's `xz`, as the installer's is), the way Blender's and
+// ffmpeg's .tar.xz are.
+export const xzball = (
+  top: string,
+  entries: Record<string, Entry>,
+  rename: Record<string, string> = {},
+): Uint8Array => {
+  const packed = Bun.spawnSync(['xz', '-c'], {
+    stdin: Buffer.from(tarBytes(top, entries, rename)),
+  });
+  if (packed.exitCode !== 0) throw new Error(`xz failed: ${packed.stderr.toString()}`);
+  return new Uint8Array(packed.stdout);
+};
+
+/*
+ * A type-2 AppImage of `entries` (paths under the filesystem's root; there is no top folder): a
+ * 4 KiB stand-in for the ELF runtime, then a squashfs made by the system's mksquashfs from a folder
+ * filled as a tarball's is. The stand-in carries what the installer reads of the real one: the ELF
+ * magic, 64-bit little-endian, the "AI" 0x02 marker, and a section header table that ends exactly
+ * where the squashfs starts (`e_shoff + e_shentsize * e_shnum`). It runs nothing. `fault` damages
+ * one thing:
+ *  - 'not-elf': the file starts with other bytes
+ *  - 'not-type-2': the marker says type 1
+ *  - 'offset-past-end': the header table ends beyond the file
+ *  - 'offset-elsewhere': the header table ends 8 bytes into the squashfs, where its magic is not
+ * and `patch` swaps one byte string of the same length for another inside the squashfs, whose
+ * metadata is then written uncompressed (-noI) so the string is there to find: a directory entry
+ * renamed `..`, which mksquashfs itself would never write.
+ */
+export type AppImageFault = 'not-elf' | 'not-type-2' | 'offset-past-end' | 'offset-elsewhere';
+
+const RUNTIME_BYTES = 4096;
+
+export const appImage = (
+  entries: Record<string, Entry>,
+  { fault, patch }: { fault?: AppImageFault; patch?: [from: string, to: string] } = {},
 ): Uint8Array => {
   const work = mkdtempSync(join(tmpdir(), 'toolchain-fixture-'));
   try {
     const source = join(work, 'source');
-    mkdirSync(join(source, top), { recursive: true });
-    const modes = new Map<string, number>();
-    for (const [path, entry] of Object.entries(entries)) {
-      const at = join(source, top, path);
-      mkdirSync(dirname(at), { recursive: true });
-      if (entry === 'fifo') {
-        const made = Bun.spawnSync(['mkfifo', at]);
-        if (made.exitCode !== 0) throw new Error(`mkfifo failed: ${made.stderr.toString()}`);
-      } else if (typeof entry === 'string') writeFileSync(at, entry);
-      else if ('link' in entry) symlinkSync(entry.link, at);
-      else if ('hardLink' in entry) linkSync(join(source, top, entry.hardLink), at);
-      else if ('folder' in entry) {
-        mkdirSync(at, { recursive: true });
-        modes.set(`${top}/${path}/`, entry.folder);
-      } else {
-        writeFileSync(at, entry.text);
-        chmodSync(at, entry.mode);
+    fillTree(source, '', entries, new Map());
+    const out = join(work, 'out.squashfs');
+    const made = Bun.spawnSync([
+      'mksquashfs',
+      source,
+      out,
+      '-noappend',
+      '-quiet',
+      '-no-progress',
+      '-no-xattrs',
+      ...(patch === undefined ? [] : ['-noI', '-noD', '-noF', '-noX']),
+    ]);
+    if (made.exitCode !== 0) throw new Error(`mksquashfs failed: ${made.stderr.toString()}`);
+    let squashfs = Buffer.from(readFileSync(out));
+    if (patch !== undefined) {
+      const [from, to] = patch;
+      if (from.length !== to.length || squashfs.indexOf(from) !== squashfs.lastIndexOf(from)) {
+        throw new Error(`${from} is not one place of the same length as ${to} in the squashfs`);
       }
+      squashfs = Buffer.from(squashfs.toString('latin1').replace(from, to), 'latin1');
     }
-    const transforms = Object.entries(rename).map(([from, to]) => `--transform=s,^${from}$,${to},`);
-    const out = join(work, 'out.tar');
-    const made = Bun.spawnSync(['tar', '-cPf', out, '-C', source, ...transforms, top]);
-    if (made.exitCode !== 0) throw new Error(`tar failed: ${made.stderr.toString()}`);
-    const tar = new Uint8Array(readFileSync(out));
-    setModes(tar, modes);
-    return Bun.gzipSync(tar);
+    const runtime = Buffer.alloc(RUNTIME_BYTES);
+    runtime.set([0x7f, 0x45, 0x4c, 0x46, 2, 1], 0);
+    runtime.set([0x41, 0x49, fault === 'not-type-2' ? 1 : 2], 8);
+    // the table ends at RUNTIME_BYTES, where the squashfs starts, or elsewhere for a fault
+    let ends = RUNTIME_BYTES;
+    if (fault === 'offset-past-end') ends = 2 ** 30;
+    else if (fault === 'offset-elsewhere') ends = RUNTIME_BYTES + 8;
+    runtime.writeBigUInt64LE(BigInt(ends - 64), 0x28);
+    runtime.writeUInt16LE(64, 0x3a);
+    runtime.writeUInt16LE(1, 0x3c);
+    if (fault === 'not-elf') runtime.write('#!/bin/sh\n', 0);
+    return Buffer.concat([runtime, squashfs]);
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
@@ -175,6 +270,8 @@ export type ZipItem =
       size?: number;
       crc?: number;
       encrypted?: boolean;
+      // the compression method the headers claim, whatever the data is
+      method?: number;
     }
   | { link: string };
 
@@ -192,6 +289,8 @@ interface ZipEntrySpec {
   // what the headers say the file's length is
   size: number;
   flags: number;
+  // the compression method the central directory claims, when it is not the real one
+  method: number | null;
   // the Unix mode, file type included
   mode: number;
 }
@@ -204,6 +303,7 @@ interface ZipOptions {
   size?: number;
   crc?: number;
   encrypted?: boolean;
+  method?: number;
 }
 
 const optionsOf = (item: ZipItem): ZipOptions => {
@@ -226,6 +326,7 @@ const specOf = (name: string, item: ZipItem): ZipEntrySpec => {
     crc: options.crc ?? crc32(data),
     size: options.size ?? data.length,
     flags: options.encrypted === true ? 1 : 0,
+    method: options.method ?? null,
     mode,
   };
 };
@@ -258,7 +359,7 @@ const centralEntry = (
   entry.writeUInt16LE(MADE_BY_UNIX, 4);
   entry.writeUInt16LE(20, 6);
   entry.writeUInt16LE(spec.flags, 8);
-  entry.writeUInt16LE(spec.stored ? 0 : 8, 10);
+  entry.writeUInt16LE(spec.method ?? (spec.stored ? 0 : 8), 10);
   entry.writeUInt16LE(ZIP_DATE, 14);
   entry.writeUInt32LE(spec.crc, 16);
   entry.writeUInt32LE(packedLength, 20);

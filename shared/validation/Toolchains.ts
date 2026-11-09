@@ -1,5 +1,7 @@
 import * as v from 'valibot';
 
+// cspell:words unsquashfs
+
 /*
  * Toolchains: the programs an agent runs that the image does not ship (docs/toolchains.md,
  * server/modules/toolchains/). The catalog is code, one definition per toolchain; what the owner
@@ -68,12 +70,14 @@ export type ToolchainInstallState = (typeof toolchainInstallStates)[number];
 /*
  * Why an install failed, as ToolchainVersionView.failure.code:
  *   versionNotFound   the vendor has no such release (a version saved unverified that does not exist)
- *   checksumMismatch  a download's sha256 is not the vendor's; nothing was unpacked
+ *   checksumMismatch  a download's digest (sha256, or sha512 for npm's) is not the vendor's or the
+ *                     definition's pin; nothing was unpacked
  *   unverifiable      the vendor publishes no checksum for it, or its length is not what the vendor
  *                     or the download itself declared
  *   hostRefused       the vendor sent the download to a host the definition does not list
  *   vendorFailed      the vendor did not answer, answered an error, or the download broke off
- *   archiveRefused    tar refused the archive, or it holds something an install may not
+ *   archiveRefused    tar, xz, unsquashfs or the zip reader refused the archive, or it holds
+ *                     something an install may not
  *   notHubInstall     a folder at the install's path that the hub did not install; remove its files
  *   noDiskSpace       the cache volume ran out of space
  *   installFailed     anything else; the hub's log has the details

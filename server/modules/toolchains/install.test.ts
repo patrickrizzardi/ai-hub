@@ -2,29 +2,45 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } fr
 import {
   chmodSync,
   existsSync,
+  linkSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import { redirectTo, sha256Of, startFakeVendor, tarball, zipball } from '../../test/fakeVendor';
-import type { Entry, FakeVendor, ZipItem } from '../../test/fakeVendor';
-import type { ToolchainDefinition } from './definition';
+import {
+  appImage,
+  redirectTo,
+  sha256Of,
+  startFakeVendor,
+  tarball,
+  xzball,
+  zipball,
+} from '../../test/fakeVendor';
+import type { AppImageFault, Entry, FakeVendor, ZipItem } from '../../test/fakeVendor';
+import type { Archive, ToolchainDefinition } from './definition';
+import { createBlenderDefinition } from './definitions/blender';
+import { createFfmpegDefinition } from './definitions/ffmpeg';
 import { createGoDefinition } from './definitions/go';
+import { createInkscapeDefinition } from './definitions/inkscape';
 import { createNodeDefinition } from './definitions/node';
 import { createPlaywrightDefinition } from './definitions/playwright';
 import { createPythonDefinition } from './definitions/python';
 import { createRustDefinition } from './definitions/rust';
 import { ToolchainsError } from './errors';
 import type { ToolchainsErrorCode } from './errors';
-import { createInstaller, UNPACK_LIMITS } from './install';
-import type { UnpackLimits } from './install';
-import { installPath, stagingPath } from './paths';
-import { forceRemove } from './tree';
+import { createInstaller } from './install';
+import type { Installed } from './install';
+import { installPath, stagingPath, toolchainsRoot } from './paths';
+import { checkTree, forceRemove, STRICT_TREE } from './tree';
+import { UNPACK_LIMITS } from './unpack';
+import type { UnpackLimits } from './unpack';
 
 /*
  * Installing a toolchain (install.ts, tree.ts) against fake vendors at the network boundary: real
@@ -40,6 +56,21 @@ import { forceRemove } from './tree';
  * tar refusal, or a separate unpack limit), one row per way a release's archives may combine into
  * something none of them is alone (each a separate step: the per-archive check, the merge, the
  * check of the whole), shared downloads, the startup sweep and a removal.
+ *
+ * The media toolchains (ffmpeg, Blender, Inkscape) add more than eight rows, each a boundary the
+ * installer must hold that no earlier row reaches, by the brief that asked for them (a `.tar.xz`
+ * and an AppImage are two new archive kinds that unpack through two new child processes, a mirror
+ * list is a new way for the bytes to arrive, a hard link and a dropped absolute symlink are two new
+ * exceptions to the tree check, and a program alias is a new thing the hub writes): one good
+ * install per kind of release (a tar.xz with mirrors, an ffmpeg release read from a GitHub-shaped
+ * listing, an AppImage with fonts and an alias); three ways mirrors can serve (the first down, the
+ * first serving other bytes, none); three ways a .tar.xz can be hostile or broken (a damaged
+ * stream, a bomb, a stalled unpack); one row per way an AppImage can be hostile (the squashfs's own
+ * `..` name, an absolute symlink not named for dropping, a fifo, a file that is not an AppImage,
+ * not type 2, a header table ending outside the file or where no squashfs is, a bomb, a stalled
+ * unpack), a setuid file's bit never reaching an install, the alias path an archive may not bring,
+ * the hard link rule in tree.ts at its edge (a name outside the tree), and two mistakes in a
+ * definition's own paths.
  */
 
 let vendor: FakeVendor;
@@ -722,8 +753,8 @@ describe('a Playwright release that cannot be verified', () => {
    * Bug caught, one per row (High): the kit installed, or even downloaded, although one of its
    * pieces cannot be shown to be what its vendor published: the npm tarball when the registry's
    * sha512 is not its (or lists none, or one of the wrong length), the browser zip when the
-   * definition's pinned sha256 or length is not its (Google publishes no checksum for it, so the pin is
-   * all there is), or a version the definition holds no pin for, which the registry would still
+   * definition's pinned sha256 (or one of the wrong digit count) or length is not its (Google
+   * publishes no checksum for it, so the pin is all there is), or a version the definition holds no pin for, which the registry would still
    * serve; and any of them leaving a folder at the install's path or in staging.
    */
   test.each<[string, () => ToolchainDefinition, string, string, ToolchainsErrorCode]>([
@@ -754,6 +785,13 @@ describe('a Playwright release that cannot be verified', () => {
       '1.65.0',
       'does not match',
       'checksumMismatch',
+    ],
+    [
+      'a pinned browser sha256 of the wrong length',
+      () => servePlaywright({ release: { shellSha256: 'f'.repeat(63) } }),
+      '1.65.0',
+      'has no sha256 from',
+      'unverifiable',
     ],
     [
       "a pinned browser length that is not the zip's",
@@ -851,6 +889,478 @@ describe('a hostile zip', () => {
     expect(error.message).toContain(says);
     expect(error.message).not.toContain(root);
     expect(existsSync(installPath(root, 'playwright', '1.65.0'))).toBe(false);
+    expect(stagingEntries()).toEqual([]);
+  });
+});
+
+/*
+ * The media toolchains. Fixtures are the real layouts in miniature: Blender's `.tar.xz` has one
+ * top folder and its program at the root; ffmpeg's is named for a build and holds `bin/`; Inkscape's
+ * AppImage is a squashfs (made by the system's mksquashfs behind a stand-in ELF runtime) with
+ * AppRun at its root, two absolute symlinks the builder left, a fonts.conf of its own and a file
+ * with two names.
+ */
+// 1 MiB of zeros, which compresses to a few hundred bytes
+const zeros = '\0'.repeat(1024 * 1024);
+
+const BLENDER_TOP = 'blender-5.2.3-linux-x64';
+const BLENDER_PATH = '/blender/Blender5.2/blender-5.2.3-linux-x64.tar.xz';
+
+const blenderArchive = (extra: Record<string, Entry> = {}): Uint8Array =>
+  xzball(BLENDER_TOP, {
+    blender: { mode: 0o755, text: '#!blender' },
+    '5.2/scripts/startup/bl_app.py': 'py',
+    'license/GPL.txt': 'gpl',
+    ...extra,
+  });
+
+// Blender pinned to what `archive` is (its sha256 and length), unless `digest` says otherwise; its
+// two mirrors are the two fake vendors.
+const blenderOf = (archive: Uint8Array, digest = sha256Of(archive)): ToolchainDefinition =>
+  createBlenderDefinition({
+    mirrors: [`${vendor.origin}/blender`, `${mirror.origin}/blender`],
+    releases: { '5.2.3': { sha256: digest, bytes: archive.length } },
+  });
+
+// The same definition with `change` applied to every archive its release names.
+const withArchive = (
+  definition: ToolchainDefinition,
+  change: Partial<Archive>,
+): ToolchainDefinition => ({
+  ...definition,
+  release: async (version, get) =>
+    (await definition.release(version, get)).map((archive) => ({ ...archive, ...change })),
+});
+
+describe('a Blender .tar.xz', () => {
+  // Bug caught (High): an xz archive read as gzip, its top folder kept, or its program not at the
+  // root where binDirs `.` puts it on PATH; a pin that names the address that did not serve it; an
+  // install left writable; or the first mirror asked when the vendor's order was the definition's.
+  test('installs through the first mirror that serves it', async () => {
+    vendor.routes.set(BLENDER_PATH, () => new Response(blenderArchive()));
+    const installed = await createInstaller({ root }).install(blenderOf(blenderArchive()), '5.2.3');
+
+    expect(lstatSync(join(installed.path, 'blender')).mode & 0o777).toBe(0o555);
+    expect(readFileSync(join(installed.path, '5.2/scripts/startup/bl_app.py'), 'utf8')).toBe('py');
+    expect(existsSync(join(installed.path, BLENDER_TOP))).toBe(false);
+    expect(installed.pin.archives[0]?.url).toBe(`${vendor.origin}${BLENDER_PATH}`);
+    expect(mirror.seen).toEqual([]);
+    expect(stagingEntries()).toEqual([]);
+  });
+
+  // Bug caught, one per row (High): a mirror that is down, or has not the file, failing an install
+  // another mirror could serve; a mirror that serves other bytes than the pin taking the install
+  // (or the next mirror being asked instead of refusing, which would let a hostile first mirror
+  // choose); no mirror serving it reported as anything but the vendor not answering.
+  test.each<[string, boolean, boolean, ToolchainsErrorCode | null]>([
+    ['the first mirror has not the file', false, true, null],
+    ['the first mirror serves other bytes', true, true, 'checksumMismatch'],
+    ['no mirror has the file', false, false, 'vendorFailed'],
+  ])('%s', async (_name, firstServes, secondServes, code) => {
+    const good = blenderArchive();
+    // the same length as the pin, other bytes
+    const other = Uint8Array.from(good);
+    other[other.length - 1] = (other[other.length - 1] ?? 0) ^ 0xff;
+    if (firstServes) vendor.routes.set(BLENDER_PATH, () => new Response(other));
+    if (secondServes) mirror.routes.set(BLENDER_PATH, () => new Response(good));
+    const attempt = createInstaller({ root }).install(blenderOf(good), '5.2.3');
+
+    if (code === null) {
+      expect((await attempt).pin.archives[0]?.url).toBe(`${mirror.origin}${BLENDER_PATH}`);
+      expect(vendor.seen).toEqual([`GET ${BLENDER_PATH}`]);
+    } else {
+      const error = await refusal(attempt);
+      expect(error.code).toBe(code);
+      expect(existsSync(installPath(root, 'blender', '5.2.3'))).toBe(false);
+      // a refused digest does not move on to the next mirror
+      if (code === 'checksumMismatch') expect(mirror.seen).toEqual([]);
+    }
+    expect(stagingEntries()).toEqual([]);
+  });
+
+  // Bug caught, one per row (High): an xz stream that is damaged, cut off, or not xz at all
+  // installing whatever tar made of what reached it (a short tar can end cleanly), or leaving xz
+  // running; a bomb or a stalled unpack that only the gzip path stops; and the rule tar.gz archives
+  // are held to (a hard link) not applying because the bytes came through xz.
+  test.each<[string, () => Uint8Array, UnpackLimits | null, string]>([
+    ['a stream cut off', () => blenderArchive().subarray(0, 120), null, 'was refused by xz'],
+    [
+      'bytes that are not xz',
+      () => tarball(BLENDER_TOP, { blender: 'x' }),
+      null,
+      'was refused by xz',
+    ],
+    [
+      'a bomb',
+      () => blenderArchive({ 'lib/zeros': zeros }),
+      { ...UNPACK_LIMITS, floorBytes: 0 },
+      'bytes, 10 times its download; tar was stopped',
+    ],
+    [
+      'an unpack that runs past its time',
+      () => blenderArchive(),
+      { ...UNPACK_LIMITS, ms: 1 },
+      'took longer than 0.001 s to unpack; tar was stopped',
+    ],
+    [
+      'a hard link',
+      () => blenderArchive({ 'lib/twin': { hardLink: 'blender' } }),
+      null,
+      'lib/twin is a hard link (one file with 2 names)',
+    ],
+  ])('%s refuses and leaves nothing', async (_name, archiveOf, unpackLimits, says) => {
+    const archive = archiveOf();
+    vendor.routes.set(BLENDER_PATH, () => new Response(archive));
+    const error = await refusal(
+      createInstaller({ root, ...(unpackLimits === null ? {} : { unpackLimits }) }).install(
+        blenderOf(archive),
+        '5.2.3',
+      ),
+    );
+
+    expect(error.code).toBe('archiveRefused');
+    expect(error.message).toContain(says);
+    expect(existsSync(installPath(root, 'blender', '5.2.3'))).toBe(false);
+    expect(stagingEntries()).toEqual([]);
+  });
+});
+
+// ffmpeg: a release read from a GitHub-shaped listing, one archive named for its build.
+const FFMPEG_HOUR = '2026-11-09-12-42';
+const FFMPEG_FILE = 'ffmpeg-n9.0.2-48-gd4070a14ce-linux64-lgpl-9.0.tar.xz';
+const FFMPEG_RELEASE = '/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-09-12-42';
+
+const ffmpegOf = (): ToolchainDefinition =>
+  createFfmpegDefinition({ api: vendor.origin, site: vendor.origin, assets: mirror.origin });
+
+describe('an ffmpeg release', () => {
+  const build = (): Uint8Array =>
+    xzball(FFMPEG_FILE.replace('.tar.xz', ''), {
+      'bin/ffmpeg': { mode: 0o755, text: '#!ffmpeg' },
+      'bin/ffprobe': { mode: 0o755, text: '#!ffprobe' },
+      'bin/ffplay': { mode: 0o755, text: '#!ffplay' },
+      'LICENSE.txt': 'lgpl',
+    });
+
+  const serve = (archive: Uint8Array): void => {
+    const asset = (name: string, size = 1): object => ({ name, size });
+    vendor.routes.set(
+      `/repos/FFmpeg-Builds/FFmpeg-Builds/releases/tags/autobuild-${FFMPEG_HOUR}`,
+      () =>
+        Response.json({
+          tag_name: `autobuild-${FFMPEG_HOUR}`,
+          assets: [
+            asset('checksums.sha256'),
+            asset('ffmpeg-n8.1.3-34-ga35157abb9-linux64-lgpl-8.1.tar.xz'),
+            asset(FFMPEG_FILE, archive.length),
+            asset('ffmpeg-n9.0.2-48-gd4070a14ce-linux64-gpl-9.0.tar.xz'),
+            asset('ffmpeg-n9.0.2-48-gd4070a14ce-linux64-lgpl-shared-9.0.tar.xz'),
+            asset('ffmpeg-N-128718-gb2b543c079-linux64-lgpl.tar.xz'),
+          ],
+        }),
+    );
+    vendor.routes.set(
+      `${FFMPEG_RELEASE}/checksums.sha256`,
+      () =>
+        new Response(
+          [
+            `${'1'.repeat(64)}  ffmpeg-n8.1.3-34-ga35157abb9-linux64-lgpl-8.1.tar.xz`,
+            `${sha256Of(archive)}  ${FFMPEG_FILE}`,
+            `${'2'.repeat(64)}  ffmpeg-n9.0.2-48-gd4070a14ce-linuxarm64-lgpl-9.0.tar.xz`,
+          ].join('\n'),
+        ),
+    );
+    vendor.routes.set(`${FFMPEG_RELEASE}/${FFMPEG_FILE}`, redirectTo(`${mirror.origin}/asset`));
+    mirror.routes.set('/asset', () => new Response(archive));
+  };
+
+  // Bug caught (High): the wrong build of a release taken (another series, the GPL or shared
+  // build, the arm64 sums line, the master build with no ffmpeg number), so a sandbox gets a
+  // different ffmpeg than the version says or an install that cannot be verified; ffplay left in
+  // (143 MB of every install); or a pin that does not record the digest of the file it installed.
+  test('installs the LGPL build of the series asked for, checked against its own sums line', async () => {
+    const archive = build();
+    serve(archive);
+    const installed = await createInstaller({ root }).install(ffmpegOf(), `9.0.2+${FFMPEG_HOUR}`);
+
+    expect(existsSync(join(installed.path, 'bin/ffmpeg'))).toBe(true);
+    expect(existsSync(join(installed.path, 'bin/ffprobe'))).toBe(true);
+    expect(existsSync(join(installed.path, 'bin/ffplay'))).toBe(false);
+    expect(installed.pin.archives[0]).toMatchObject({
+      url: `${vendor.origin}${FFMPEG_RELEASE}/${FFMPEG_FILE}`,
+      digest: sha256Of(archive),
+    });
+    expect(stagingEntries()).toEqual([]);
+  });
+
+  // Bug caught (High): a version the release has no build of (another series, a release GitHub
+  // pruned) installed as a neighbouring one, or failing as a download error instead of not found.
+  test('a version the release has no build of is not found', async () => {
+    serve(build());
+    const error = await refusal(
+      createInstaller({ root }).install(ffmpegOf(), `9.1.0+${FFMPEG_HOUR}`),
+    );
+
+    expect(error.code).toBe('versionNotFound');
+    expect(vendor.hits(`${FFMPEG_RELEASE}/${FFMPEG_FILE}`)).toBe(0);
+    expect(stagingEntries()).toEqual([]);
+  });
+});
+
+// Inkscape: an AppImage and its alias, with the builder's absolute links and fonts.conf dropped.
+const INKSCAPE_PATH = '/gallery/item/7/Inkscape-9.9.9.AppImage';
+
+const inkscapeFiles: Record<string, Entry> = {
+  AppRun: { mode: 0o755, text: '#!/bin/sh\n' },
+  'usr/bin/inkscape': { mode: 0o755, text: '#!inkscape' },
+  'etc/fonts/fonts.conf': "<!-- the builder's -->",
+  'lib64/ld-linux-x86-64.so.2': { link: '/lib/x86_64-linux-gnu/ld-2.31.so' },
+  'usr/lib/python3.8/sitecustomize.py': { link: '/etc/python3.8/sitecustomize.py' },
+  'usr/lib/python3.9/distutils/a.py': 'py',
+  'usr/lib/python3.9/distutils/b.py': { hardLink: 'usr/lib/python3.9/distutils/a.py' },
+};
+
+// Inkscape pinned to what `image` is; fonts are left to Playwright's row.
+const inkscapeOf = (image: Uint8Array): ToolchainDefinition => {
+  vendor.routes.set(INKSCAPE_PATH, redirectTo(`${mirror.origin}/dl/Inkscape-9.9.9.AppImage`));
+  mirror.routes.set('/dl/Inkscape-9.9.9.AppImage', () => new Response(image));
+  return createInkscapeDefinition({
+    hosts: {
+      site: vendor.origin,
+      media: mirror.origin,
+      github: vendor.origin,
+      files: mirror.origin,
+      assets: mirror.origin,
+    },
+    releases: {
+      '9.9.9': {
+        path: INKSCAPE_PATH,
+        mediaPath: '/dl/Inkscape-9.9.9.AppImage',
+        sha256: sha256Of(image),
+        bytes: image.length,
+      },
+    },
+    fonts: [],
+  });
+};
+
+describe('an Inkscape AppImage', () => {
+  // Bug caught (High): the squashfs not unpacked at the ELF-computed offset, or the AppImage run
+  // to open it; the two absolute symlinks the builder left refusing the whole install (or being
+  // kept); the 35 hard links a squashfs holds refused, or kept as copies that double the disk
+  // total; the vendor's fonts.conf left in place of ours, so the fonts the install brings are never
+  // read, or ours naming the fonts by a path relative to it, which the AppImage's old fontconfig
+  // ignores (text drawn as nothing, exit 0; found by the end-to-end run, not by any fixture); the
+  // `inkscape` alias missing, absolute (so it breaks when the install is mounted
+  // elsewhere), or not resolving to AppRun.
+  test("unpacks whole, keeps its hard links, drops the builder's links, and gets its alias", async () => {
+    const installed = await createInstaller({ root }).install(
+      inkscapeOf(appImage(inkscapeFiles)),
+      '9.9.9',
+    );
+    const at = (path: string): string => join(installed.path, path);
+
+    expect(lstatSync(at('AppRun')).mode & 0o777).toBe(0o555);
+    expect(lstatSync(at('lib64/ld-linux-x86-64.so.2'), { throwIfNoEntry: false })).toBeUndefined();
+    expect(
+      lstatSync(at('usr/lib/python3.8/sitecustomize.py'), { throwIfNoEntry: false }),
+    ).toBeUndefined();
+    // ours, not the builder's
+    expect(readFileSync(at('etc/fonts/fonts.conf'), 'utf8')).toContain(
+      `<dir>${installPath(toolchainsRoot(), 'inkscape', '9.9.9')}/fonts/liberation</dir>`,
+    );
+    expect(readlinkSync(at('bin/inkscape'))).toBe('../AppRun');
+    expect(readFileSync(at('bin/inkscape'), 'utf8')).toBe('#!/bin/sh\n');
+    expect(statSync(at('usr/lib/python3.9/distutils/a.py')).nlink).toBe(2);
+    expect(statSync(at('usr/lib/python3.9/distutils/a.py')).ino).toBe(
+      statSync(at('usr/lib/python3.9/distutils/b.py')).ino,
+    );
+    expect(stagingEntries()).toEqual([]);
+  });
+
+  // Bug caught, one per row (High): a squashfs that says what no checksum catches when the vendor
+  // is the one who changed it (the pin proves integrity, not authenticity), or a file the hub
+  // misreads: a directory entry spelled `..` written outside the folder, an absolute symlink the
+  // definition did not name for dropping, a fifo, a file that is not an AppImage, one that is not
+  // type 2, a header table that ends outside the file or at no squashfs (the offset is the one
+  // thing read from untrusted bytes before unsquashfs runs), a bomb under a small download, and an
+  // unpack that stalls. Each leaves nothing at the install's path or in staging.
+  const bombFiles: Record<string, Entry> = { AppRun: 'x', 'lib/zeros': zeros };
+  test.each<
+    [
+      string,
+      Record<string, Entry>,
+      { fault?: AppImageFault; patch?: [string, string] },
+      UnpackLimits | null,
+      string,
+    ]
+  >([
+    [
+      'a directory entry spelled ..',
+      { AppRun: 'x', 'd/Qq': 'pwned' },
+      { patch: ['Qq', '..'] },
+      null,
+      'invalid characters in name',
+    ],
+    [
+      'an absolute symlink the definition does not drop',
+      { AppRun: 'x', 'lib/abs': { link: '/etc/passwd' } },
+      {},
+      null,
+      'lib/abs is a symlink that leads outside',
+    ],
+    ['a fifo', { AppRun: 'x', 'lib/pipe': 'fifo' }, {}, null, 'lib/pipe is a fifo'],
+    [
+      'a file that is not an AppImage',
+      { AppRun: 'x' },
+      { fault: 'not-elf' },
+      null,
+      'no ELF header',
+    ],
+    [
+      'an AppImage of type 1',
+      { AppRun: 'x' },
+      { fault: 'not-type-2' },
+      null,
+      'not a type-2 AppImage',
+    ],
+    [
+      'a header table that ends outside the file',
+      { AppRun: 'x' },
+      { fault: 'offset-past-end' },
+      null,
+      'ends outside the file',
+    ],
+    [
+      'a header table that ends where no squashfs is',
+      { AppRun: 'x' },
+      { fault: 'offset-elsewhere' },
+      null,
+      'no squashfs follows its ELF runtime',
+    ],
+    ['a bomb', bombFiles, {}, { ...UNPACK_LIMITS, floorBytes: 0 }, 'unpacks to more than'],
+    [
+      'an unpack that runs past its time',
+      { AppRun: 'x' },
+      {},
+      { ...UNPACK_LIMITS, ms: 1 },
+      'took longer than 0.001 s to unpack; unsquashfs was stopped',
+    ],
+  ])('%s refuses and leaves nothing', async (_name, entries, options, unpackLimits, says) => {
+    const error = await refusal(
+      createInstaller({ root, ...(unpackLimits === null ? {} : { unpackLimits }) }).install(
+        inkscapeOf(appImage(entries, options)),
+        '9.9.9',
+      ),
+    );
+
+    expect(error.code).toBe('archiveRefused');
+    expect(error.message).toContain(says);
+    expect(error.message).not.toContain(root);
+    expect(existsSync(installPath(root, 'inkscape', '9.9.9'))).toBe(false);
+    expect(stagingEntries()).toEqual([]);
+  });
+
+  // Bug caught (High): a setuid bit in a squashfs reaching an install. unsquashfs, run as the
+  // hub's user, drops the bit when it cannot chown; as root it would keep it, and the tree check
+  // refuses it. Either way no setuid file is in an install.
+  test('a setuid file never arrives with its bit', async () => {
+    const outcome = await createInstaller({ root })
+      .install(
+        inkscapeOf(appImage({ AppRun: 'x', 'bin/su': { mode: 0o4755, text: 'x' } })),
+        '9.9.9',
+      )
+      .then(
+        (installed) => installed,
+        (error: unknown) => error,
+      );
+
+    if (outcome instanceof ToolchainsError) {
+      expect(outcome.message).toContain('bin/su has a setuid or setgid bit');
+    } else {
+      expect((outcome as Installed).path).toContain('inkscape');
+      expect(statSync(join((outcome as Installed).path, 'bin/su')).mode & 0o6000).toBe(0);
+    }
+  });
+
+  // Bug caught (High): an AppImage that brings the path of the alias the hub made (`bin/inkscape`)
+  // replacing it, so what `inkscape` runs is the archive's choice and not the definition's.
+  test("an archive that brings the alias's path refuses", async () => {
+    const error = await refusal(
+      createInstaller({ root }).install(
+        inkscapeOf(appImage({ AppRun: 'x', 'bin/inkscape': { mode: 0o755, text: 'planted' } })),
+        '9.9.9',
+      ),
+    );
+
+    expect(error.code).toBe('archiveRefused');
+    expect(error.message).toContain('bin/inkscape is in more than one of them');
+    expect(existsSync(installPath(root, 'inkscape', '9.9.9'))).toBe(false);
+  });
+});
+
+describe('the hard link rule', () => {
+  // Bug caught, one per row (High): tree.ts letting a squashfs's hard links through by dropping the
+  // rule altogether, so a file with a name outside the tree (the freeze would chmod that file
+  // wherever it is) passes; or still refusing the links a squashfs holds between its own files.
+  test.each<[string, boolean, boolean, string | null]>([
+    ['both names inside, allowed', true, true, null],
+    ['both names inside, not allowed', false, true, 'a.txt is a hard link (one file with 2 names)'],
+    [
+      'a name outside, allowed',
+      true,
+      false,
+      'a.txt is a hard link with a name outside the install (2 names, 1 inside)',
+    ],
+  ])('%s', (_name, allowed, bothInside, says) => {
+    const work = mkdtempSync(join(root, 'links-'));
+    const tree = join(work, 'tree');
+    mkdirSync(tree);
+    writeFileSync(join(tree, 'a.txt'), 'x');
+    linkSync(join(tree, 'a.txt'), bothInside ? join(tree, 'b.txt') : join(work, 'outside.txt'));
+    const check = (): void => {
+      checkTree(tree, 'X', { ...STRICT_TREE, hardLinks: allowed });
+    };
+
+    if (says === null) expect(check).not.toThrow();
+    else expect(check).toThrow(says);
+  });
+});
+
+describe('a definition that names a path outside its install', () => {
+  // Bug caught, one per row (High): an archive unpacked into a folder outside the install, a drop
+  // that deletes outside it, or an AppImage told to strip or select inside a squashfs it unpacks
+  // whole, found at the first install instead of silently honoured.
+  test.each<[string, () => ToolchainDefinition, Partial<Archive>, string]>([
+    [
+      'an unpack folder outside',
+      () => blenderOf(blenderArchive()),
+      { into: '../escape' },
+      'unpacks into ../escape, which is not inside the install',
+    ],
+    [
+      'a drop outside',
+      () => blenderOf(blenderArchive()),
+      { drop: ['../../x'] },
+      'drops ../../x, which is not inside the install',
+    ],
+    [
+      'an AppImage that strips',
+      () => inkscapeOf(appImage(inkscapeFiles)),
+      { strip: 1 },
+      'strips or selects inside an AppImage',
+    ],
+  ])('%s fails before anything is downloaded', async (_name, definitionOf, change, says) => {
+    const definition = withArchive(definitionOf(), change);
+    const error = await createInstaller({ root })
+      .install(definition, definition.name === 'blender' ? '5.2.3' : '9.9.9')
+      .then(
+        () => null,
+        (thrown: unknown) => thrown,
+      );
+
+    expect(String((error as Error | null)?.message)).toContain(says);
+    expect(vendor.seen).toEqual([]);
     expect(stagingEntries()).toEqual([]);
   });
 });

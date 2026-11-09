@@ -9,7 +9,8 @@ import { cappedText, discard, vendorFetch } from './vendor';
  *
  *  - found: the vendor lists it for linux x86_64
  *  - notFound: the vendor answered and does not list it (a 404 for its address, or a list without
- *    it)
+ *    it), or the definition pins its own versions and does not carry this one (Blender's,
+ *    Inkscape's: definition.ts VersionSource.carried), which it answers without asking
  *  - unverified: the vendor could not be asked (no answer within 5 seconds, a 403 or 429, which is
  *    how GitHub's API says its 60 calls an hour are spent, a 5xx, a redirect to a host the
  *    definition does not list, an answer that is not JSON or is over 8 MB); the version is still
@@ -136,6 +137,8 @@ export const createVersionChecker = ({
           'versionInvalid',
         );
       }
+      // a definition that pins its own versions answers for the others without asking
+      if (definition.versionSource.carried?.(version) === false) return 'notFound';
       const key = `${definition.name} ${version}`;
       if (foundVersions.get(key) !== undefined) return 'found';
       const listed = await listing(definition, version);

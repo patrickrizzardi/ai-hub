@@ -1,7 +1,10 @@
 import { isAbsolute, normalize } from 'node:path';
-import { mayLaunchSet } from './definition';
+import { mayLaunchSet, staysInside } from './definition';
 import type { ToolchainDefinition } from './definition';
+import { blender } from './definitions/blender';
+import { ffmpeg } from './definitions/ffmpeg';
 import { go } from './definitions/go';
+import { inkscape } from './definitions/inkscape';
 import { node } from './definitions/node';
 import { playwright } from './definitions/playwright';
 import { python } from './definitions/python';
@@ -10,12 +13,13 @@ import { ToolchainsError } from './errors';
 
 /*
  * The catalog: every toolchain the hub can install, in the order the Settings page lists them. A
- * sixth toolchain is a file in definitions/ and one line in `catalog`.
+ * ninth toolchain is a file in definitions/ and one line in `catalog`.
  *
  * createRegistry checks each definition as it is listed, so a malformed one fails the hub's start,
  * not its first install or launch: a name in the catalog's grammar, origins that are bare HTTPS
- * origins (scheme, host and an optional port, nothing else), binDirs and versioned programs that
- * stay inside the install, and a launch environment that sets no variable the hub's confinement
+ * origins (scheme, host and an optional port, nothing else), binDirs, versioned programs, files
+ * and program aliases that stay inside the install (an archive's `into` and `drop` are known only
+ * once a release is read, so install.ts checks those before it downloads), and a launch environment that sets no variable the hub's confinement
  * owns (definition.ts mayLaunchSet), none that another definition sets, and only absolute PATH
  * folders. The environment is checked by calling it once with stand-in paths: every definition's
  * names are fixed, and the launch drops a forbidden one whatever paths it is called with.
@@ -23,7 +27,16 @@ import { ToolchainsError } from './errors';
  * exactly, and only a test passes it others.
  */
 
-const catalog: ReadonlyArray<ToolchainDefinition> = [node, python, go, rust, playwright];
+const catalog: ReadonlyArray<ToolchainDefinition> = [
+  node,
+  python,
+  go,
+  rust,
+  playwright,
+  ffmpeg,
+  blender,
+  inkscape,
+];
 
 export const TOOLCHAIN_NAME = /^[a-z][a-z0-9-]{0,31}$/;
 
@@ -44,9 +57,15 @@ const checkOrigin = (name: string, origin: string): void => {
 };
 
 const checkBinDir = (name: string, dir: string): void => {
-  const normal = normalize(dir);
-  if (isAbsolute(dir) || normal === '..' || normal.startsWith('../') || dir === '') {
+  if (!staysInside(dir) || dir === '') {
     throw new Error(`Toolchain "${name}" bin folder ${dir} is not inside its install`);
+  }
+};
+
+// A file or link the definition makes: inside the install, and below its root.
+const checkMade = (name: string, what: string, path: string): void => {
+  if (!staysInside(path) || path === '' || normalize(path) === '.') {
+    throw new Error(`Toolchain "${name}" ${what} ${path} is not inside its install`);
   }
 };
 
@@ -94,6 +113,14 @@ export const createRegistry = (definitions: ReadonlyArray<ToolchainDefinition>):
     }
     for (const origin of definition.origins) checkOrigin(definition.name, origin);
     for (const dir of definition.binDirs) checkBinDir(definition.name, dir);
+    // its files are the same for every version; a stand-in version reads their paths
+    for (const { path } of definition.files?.('0') ?? []) {
+      checkMade(definition.name, 'file', path);
+    }
+    for (const { path, target } of definition.aliases ?? []) {
+      checkMade(definition.name, 'program alias', path);
+      checkMade(definition.name, 'program alias target', target);
+    }
     checkLaunch(definition, setBy);
     byName.set(definition.name, definition);
   }

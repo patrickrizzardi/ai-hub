@@ -2,6 +2,8 @@ import { join } from 'node:path';
 import { fieldsOf, sha256 } from '../definition';
 import type { Archive, InstallFile, ToolchainDefinition } from '../definition';
 import { ToolchainsError } from '../errors';
+import { fontArchives, FONTS, fontsConf } from './fonts';
+import type { Font } from './fonts';
 
 // cspell:words chromium fontconfig liberationfonts dejavu googleapis githubusercontent alikes
 
@@ -31,8 +33,8 @@ import { ToolchainsError } from '../errors';
  *
  * playwright-core is checked against the sha512 `dist.integrity` the npm registry lists for the
  * version (the vendor's own digest, read at install time, as Node's SHASUMS256.txt is). The fonts
- * come from their projects' GitHub releases, with a sha256 and length pinned here as well: the
- * Debian packages the fonts are also in are packed with xz, which the image's tar cannot read.
+ * (fonts.ts, shared with Inkscape) come from their projects' GitHub releases, with a sha256 and
+ * length pinned there, so the kit's folder is self-contained.
  *
  * The browser needs shared libraries the image has to carry (the Dockerfile's second apt layer).
  * In a launch the kit's CLI runs under the image's Bun, so no Node is needed.
@@ -56,18 +58,6 @@ export const RELEASES: Readonly<Record<string, Release>> = {
   },
 };
 
-// The fonts every version of the kit has, each as the project publishes it.
-export interface Font {
-  // the address under the project's host; the archive's checksum and length
-  path: (hosts: Hosts) => string;
-  sha256: string;
-  bytes: number;
-  kind: Archive['kind'];
-  strip: number;
-  member: string | null;
-  into: string;
-}
-
 export interface Hosts {
   // https://registry.npmjs.org
   npm: string;
@@ -82,46 +72,6 @@ export interface Hosts {
   // https://release-assets.githubusercontent.com
   assets: string;
 }
-
-const FONTS: ReadonlyArray<Font> = [
-  {
-    // Liberation Sans, Serif and Mono 2.1.5: metric-compatible with Arial, Times New Roman and
-    // Courier New, the fonts Chrome's own package list names
-    path: ({ github }) =>
-      `${github}/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz`,
-    sha256: '7191c669bf38899f73a2094ed00f7b800553364f90e2637010a69c0e268f25d0',
-    bytes: 2_385_008,
-    kind: 'tar.gz',
-    strip: 1,
-    member: null,
-    into: 'fonts/liberation',
-  },
-  {
-    // DejaVu Sans 2.37, the usual fallback for the symbols and scripts Liberation lacks (a check
-    // mark, arrows, Greek and Cyrillic in bold)
-    path: ({ github }) =>
-      `${github}/dejavu-fonts/dejavu-fonts/releases/download/version_2_37/dejavu-sans-ttf-2.37.zip`,
-    sha256: '5c6e497a2f36552cb5ffb112c413a6af39c0f3c47653662b90b4fa6499822fd7',
-    bytes: 417_746,
-    kind: 'zip',
-    strip: 2,
-    member: 'dejavu-sans-ttf-2.37/ttf',
-    into: 'fonts/dejavu',
-  },
-];
-
-const FONTS_CONF = `<?xml version="1.0"?>
-<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
-<fontconfig>
-  <!-- relative to this file, so it holds wherever the install is mounted -->
-  <dir prefix="relative">liberation</dir>
-  <dir prefix="relative">dejavu</dir>
-  <cachedir>/tmp/fontconfig-cache</cachedir>
-  <alias><family>sans-serif</family><prefer><family>Liberation Sans</family><family>DejaVu Sans</family></prefer></alias>
-  <alias><family>serif</family><prefer><family>Liberation Serif</family><family>DejaVu Sans</family></prefer></alias>
-  <alias><family>monospace</family><prefer><family>Liberation Mono</family><family>DejaVu Sans</family></prefer></alias>
-</fontconfig>
-`;
 
 const LAUNCHER = `#!/bin/sh
 # Playwright's CLI under Bun, with its browser and fonts from the folder this file is in.
@@ -205,21 +155,12 @@ export const createPlaywrightDefinition = ({
         into: `browsers/chromium_headless_shell-${row.revision}`,
         drop: [],
       },
-      ...fonts.map((font): Archive => ({
-        url: font.path(hosts),
-        checksum: sha256(font.sha256),
-        bytes: font.bytes,
-        kind: font.kind,
-        strip: font.strip,
-        member: font.member,
-        into: font.into,
-        drop: [],
-      })),
+      ...fontArchives(hosts, fonts),
     ];
   },
   files: (): ReadonlyArray<InstallFile> => [
     { path: 'bin/playwright', content: LAUNCHER, executable: true },
-    { path: 'fonts/fonts.conf', content: FONTS_CONF, executable: false },
+    { path: 'fonts/fonts.conf', content: fontsConf(''), executable: false },
   ],
   binDirs: ['bin'],
   versionedPrograms: [{ name: 'playwright', path: 'bin/playwright' }],

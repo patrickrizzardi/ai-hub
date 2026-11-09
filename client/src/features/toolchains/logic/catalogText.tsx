@@ -2,6 +2,8 @@ import type { ReactNode } from 'react';
 
 import type { ToolchainView } from '@shared/validation/Toolchains';
 
+// cspell:words EEVEE ffprobe magick
+
 /*
  * The words the Toolchains screens say about each catalog toolchain beyond what its row carries:
  * the name as the page says it, a line under its switch, where its releases are listed and a few
@@ -80,6 +82,33 @@ const texts: Partial<Record<string, CatalogText>> = {
     examples: ['1.65.0'],
     releasesUrl: 'https://github.com/microsoft/playwright/releases',
   },
+  ffmpeg: {
+    name: 'ffmpeg',
+    on: 'ffmpeg and ffprobe for video and audio: transcoding, frame grabs and probing. A static LGPL build from BtbN, so H.264 is OpenH264 and there is no x264.',
+    off: offLine,
+    lookup: 'BtbN’s releases on GitHub',
+    vendor: 'BtbN’s FFmpeg-Builds',
+    examples: ['9.0.2+2026-11-09-12-42'],
+    releasesUrl: 'https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases',
+  },
+  blender: {
+    name: 'Blender',
+    on: 'Blender, the official release, run headless for renders: Cycles on the CPU, and EEVEE in software. No GPU. About 1.2 GB on disk.',
+    off: offLine,
+    lookup: 'the Blender versions the hub has checksums for',
+    vendor: 'the hub’s Blender list',
+    examples: ['5.2.3'],
+    releasesUrl: 'https://www.blender.org/download/',
+  },
+  inkscape: {
+    name: 'Inkscape',
+    on: 'Inkscape, the official AppImage unpacked without running it, for converting and editing SVG from the command line, with fonts so text draws.',
+    off: offLine,
+    lookup: 'the Inkscape versions the hub has checksums for',
+    vendor: 'the hub’s Inkscape list',
+    examples: ['1.4.4'],
+    releasesUrl: 'https://inkscape.org/release/',
+  },
 };
 
 export const catalogText = (toolchain: ToolchainView): CatalogText =>
@@ -93,9 +122,10 @@ export const catalogText = (toolchain: ToolchainView): CatalogText =>
   };
 
 /**
- * What ships with the image, which is not in the catalog and cannot change: Bun, git and curl.
- * The hub does not report their versions, so these are typed here: what `bun`, `git` and `curl`
- * print in the image built from the Dockerfile (`oven/bun:1.4.4` and the packages that base brings).
+ * What ships with the image, which is not in the catalog and cannot change: Bun, git, curl and
+ * ImageMagick. The hub does not report their versions, so these are typed here: what `bun`, `git`,
+ * `curl` and `magick` print in the image built from the Dockerfile (`oven/bun:1.4.4` and the
+ * packages that base and the Dockerfile's apt layers bring).
  */
 export const imageTools: ReadonlyArray<{
   readonly name: string;
@@ -112,4 +142,11 @@ export const imageTools: ReadonlyArray<{
       'In the shell, git is read-only in practice, because the hub owns the repository. Commits, branches, pushes, pull requests and CI all go through the hub’s git tools.',
   },
   { name: 'curl', version: '8.14.1', line: 'Ships with the image, so it’s always on' },
+  {
+    name: 'ImageMagick',
+    version: '7.1.1-43',
+    line: 'Ships with the image, so it’s always on. Agents run it as magick, to resize, crop, composite and annotate pictures.',
+    extra:
+      'Its policy allows raster images only (PNG, JPEG, GIF, WebP, TIFF, BMP and a few more): no SVG, no scripts, no downloads, and no reading a file named inside a label. SVG goes through the Inkscape toolchain.',
+  },
 ];
