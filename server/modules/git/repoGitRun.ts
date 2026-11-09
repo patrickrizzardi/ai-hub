@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { lstat, readdir, rm } from 'node:fs/promises';
+import { lstat, readdir, readFile, rm } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { GitError } from './errors';
 import { baseEnv, configEnv, isSha, run, scrub } from './git';
@@ -257,6 +257,23 @@ const listKeys = async (repoDir: string, file: string): Promise<GitResult> =>
   });
 
 /*
+ * The config files checkRepo has found safe, by the sha256 of their bytes. git lists the same keys
+ * for the same bytes (includes are off, so nothing outside the file counts), so a check of a config
+ * whose bytes are already known safe skips the git that lists them: every hub git ran two processes
+ * before. A file counts as known only when its bytes were the same before and after the listing, so
+ * a file that changed under the listing is listed again next time. Bounded: past the cap the set is
+ * emptied and each file is listed once more.
+ */
+const safeConfigs = new Set<string>();
+const SAFE_CONFIGS_CAP = 1024;
+
+const digestOf = async (file: string): Promise<string | null> =>
+  readFile(file).then(
+    (bytes) => new Bun.CryptoHasher('sha256').update(bytes).digest('hex'),
+    () => null,
+  );
+
+/*
  * The repository's own layout and config, checked before anything runs in it: no alternates or
  * commondir at its root, and only SAFE_KEYS in its config, listed with includes off, so an include
  * is a key like any other. A worktree's config.worktree is read by git only under
@@ -271,6 +288,8 @@ export const checkRepo = async (repoDir: string): Promise<void> => {
     if (await hasPath(join(repoDir, pointer))) refused(`${pointer} is there`);
   }
   const file = join(repoDir, 'config');
+  const before = await digestOf(file);
+  if (before !== null && safeConfigs.has(before)) return;
   const result = await listKeys(repoDir, file);
   if (!result.ok) refused(`its config could not be read: ${result.stderr.trim()}`);
   const unsafe = result.stdout
@@ -278,6 +297,9 @@ export const checkRepo = async (repoDir: string): Promise<void> => {
     .split('\0')
     .filter((key) => key !== '' && !SAFE_KEYS.has(key.toLowerCase()));
   if (unsafe.length > 0) refused(`${file} sets ${unsafe.join(', ')}`);
+  if (before === null || (await digestOf(file)) !== before) return;
+  if (safeConfigs.size >= SAFE_CONFIGS_CAP) safeConfigs.clear();
+  safeConfigs.add(before);
 };
 
 // The .lock files under `dir` (recursively when `deep`), with their change times.
