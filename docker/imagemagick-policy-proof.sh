@@ -1,3 +1,4 @@
+# cspell:words magick msvg
 # Runs `magick` against ImageMagick's attacks and its ordinary work, from the folder it starts in.
 # Every attack row says WHY it did not run, so a row that would read the same with the policy deleted
 # cannot pass for proof of it:

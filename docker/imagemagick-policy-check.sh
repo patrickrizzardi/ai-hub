@@ -1,4 +1,5 @@
 #!/bin/sh
+# cspell:words magick
 # Run by the Dockerfile right after docker/imagemagick-policy.xml is copied into place: fails the
 # image build when that policy is not in force, so an image whose `magick` would run an MSL script,
 # take a pipe or draw a canvas past the size limit is never built.

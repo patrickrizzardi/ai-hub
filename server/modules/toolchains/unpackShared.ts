@@ -1,6 +1,8 @@
 import type { ChildProcess } from 'node:child_process';
 import { ToolchainsError } from './errors';
 
+// cspell:words unsquashfs
+
 /*
  * What the archive unpackers share (unpack.ts for tar and xz, appimage.ts for unsquashfs): watching
  * a child process, quoting its words, and the refusal an archive earns. A full volume is

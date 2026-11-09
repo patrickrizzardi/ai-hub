@@ -13,7 +13,7 @@ import { dirname, join } from 'node:path';
 import { crc32, deflateRawSync } from 'node:zlib';
 import type { Server } from 'bun';
 
-// cspell:words mkfifo ustar mksquashfs noappend shentsize shnum shoff xattrs xzball
+// cspell:words mkfifo ustar mksquashfs noappend shentsize shnum shoff xattrs xzball hsqs unsquashfs
 
 /*
  * A stand-in for a toolchain vendor that the toolchains tests run the hub's own fetch against: a
