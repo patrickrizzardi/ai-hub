@@ -62,7 +62,8 @@ describe("each vendor's list", () => {
    * Rust's per-version manifest, a Python release's assets for other platforms or versions); a
    * missing Python release tag answered as anything but not found; one GitHub call per Python
    * version instead of one per release tag; an ffmpeg release's GPL, shared, arm64 or master
-   * builds offered as versions; or a version Blender's pinned rows do not carry answered `found`
+   * builds offered as versions (each listed before the real build), a GPL-only series offered as
+   * installable, or a two-part tag (n10.0) or a tag's own build (n11.0) not offered; or a version Blender's pinned rows do not carry answered `found`
    * because a mirror has the file (the install would then refuse a version the owner was told
    * exists), or asked about at all.
    */
@@ -166,26 +167,38 @@ describe("each vendor's list", () => {
       { [RELEASE]: 1, '/repos/astral-sh/python-build-standalone/releases/tags/20250101': 1 },
     ],
     [
-      "an ffmpeg release's LGPL static builds, from GitHub's API",
+      "an ffmpeg release's LGPL static builds (and no GPL one), from GitHub's API",
       () =>
         createFfmpegDefinition({ api: vendor.origin, site: vendor.origin, assets: vendor.origin }),
       {
         [FFMPEG_RELEASE]: () =>
           Response.json({
             tag_name: 'autobuild-2026-11-09-12-42',
+            // the decoys first, then the real builds: a series' first release has two parts
+            // (n10.0), and a build of a tag itself has no commit suffix (n11.0)
             assets: [
-              { name: 'ffmpeg-n9.0.2-48-gd4070a14ce-linux64-lgpl-9.0.tar.xz' },
-              { name: 'ffmpeg-n8.1.3-34-ga35157abb9-linux64-lgpl-8.1.tar.xz' },
+              { name: 'checksums.sha256' },
               { name: 'ffmpeg-n9.0.2-48-gd4070a14ce-linux64-gpl-9.0.tar.xz' },
+              { name: 'ffmpeg-n9.0.2-48-gd4070a14ce-linux64-gpl-shared-9.0.tar.xz' },
               { name: 'ffmpeg-n9.0.2-48-gd4070a14ce-linux64-lgpl-shared-9.0.tar.xz' },
               { name: 'ffmpeg-n9.0.2-48-gd4070a14ce-linuxarm64-lgpl-9.0.tar.xz' },
               { name: 'ffmpeg-N-128718-gb2b543c079-linux64-lgpl.tar.xz' },
-              { name: 'checksums.sha256' },
+              { name: 'ffmpeg-n12.0-3-gabcdef0123-linux64-gpl-12.0.tar.xz' },
+              { name: 'ffmpeg-n9.0.2-48-gd4070a14ce-linux64-lgpl-9.0.tar.xz' },
+              { name: 'ffmpeg-n8.1.3-34-ga35157abb9-linux64-lgpl-8.1.tar.xz' },
+              { name: 'ffmpeg-n10.0-12-gabcdef0123-linux64-lgpl-10.0.tar.xz' },
+              { name: 'ffmpeg-n11.0-linux64-lgpl-11.0.tar.xz' },
             ],
           }),
       },
-      ['9.0.2+2026-11-09-12-42', '8.1.3+2026-11-09-12-42'],
-      ['9.1.0+2026-11-09-12-42', '9.0.2+2026-11-08-12-35'],
+      [
+        '9.0.2+2026-11-09-12-42',
+        '8.1.3+2026-11-09-12-42',
+        '10.0+2026-11-09-12-42',
+        '11.0+2026-11-09-12-42',
+      ],
+      // 12.0 is listed as a GPL build only: not a version this definition installs
+      ['9.1.0+2026-11-09-12-42', '12.0+2026-11-09-12-42', '9.0.2+2026-11-08-12-35'],
       { [FFMPEG_RELEASE]: 1, [`${FFMPEG_RELEASE.replace('11-09-12-42', '11-08-12-35')}`]: 1 },
     ],
     [

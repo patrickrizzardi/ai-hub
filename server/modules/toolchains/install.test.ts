@@ -37,7 +37,7 @@ import { ToolchainsError } from './errors';
 import type { ToolchainsErrorCode } from './errors';
 import { createInstaller } from './install';
 import type { Installed } from './install';
-import { installPath, stagingPath, toolchainsRoot } from './paths';
+import { installPath, stagingPath } from './paths';
 import { checkTree, forceRemove, STRICT_TREE } from './tree';
 import { UNPACK_LIMITS } from './unpack';
 import type { UnpackLimits } from './unpack';
@@ -67,8 +67,8 @@ import type { UnpackLimits } from './unpack';
  * first serving other bytes, none); three ways a .tar.xz can be hostile or broken (a damaged
  * stream, a bomb, a stalled unpack); one row per way an AppImage can be hostile (the squashfs's own
  * `..` name, an absolute symlink not named for dropping, a fifo, a file that is not an AppImage,
- * not type 2, a header table ending outside the file or where no squashfs is, a bomb, a stalled
- * unpack), a setuid file's bit never reaching an install, the alias path an archive may not bring,
+ * not type 2, a header table ending outside the file or where no squashfs is, a squashfs that
+ * cannot be listed or cannot be unpacked, a bomb, a stalled unpack), a setuid file's bit never reaching an install, the alias path an archive may not bring,
  * the hard link rule in tree.ts at its edge (a name outside the tree), and two mistakes in a
  * definition's own paths.
  */
@@ -1042,7 +1042,13 @@ describe('an ffmpeg release', () => {
       'LICENSE.txt': 'lgpl',
     });
 
-  const serve = (archive: Uint8Array): void => {
+  // The release as GitHub lists it: every decoy of the real build's name BEFORE it, in the order a
+  // careless `find` would take the first of. `lgpl: false` lists the GPL builds only; `sums: false`
+  // leaves the real build's line out of checksums.sha256.
+  const serve = (
+    archive: Uint8Array,
+    { lgpl = true, sums = true }: { lgpl?: boolean; sums?: boolean } = {},
+  ): void => {
     const asset = (name: string, size = 1): object => ({ name, size });
     vendor.routes.set(
       `/repos/FFmpeg-Builds/FFmpeg-Builds/releases/tags/autobuild-${FFMPEG_HOUR}`,
@@ -1051,11 +1057,13 @@ describe('an ffmpeg release', () => {
           tag_name: `autobuild-${FFMPEG_HOUR}`,
           assets: [
             asset('checksums.sha256'),
-            asset('ffmpeg-n8.1.3-34-ga35157abb9-linux64-lgpl-8.1.tar.xz'),
-            asset(FFMPEG_FILE, archive.length),
             asset('ffmpeg-n9.0.2-48-gd4070a14ce-linux64-gpl-9.0.tar.xz'),
+            asset('ffmpeg-n9.0.2-48-gd4070a14ce-linux64-gpl-shared-9.0.tar.xz'),
             asset('ffmpeg-n9.0.2-48-gd4070a14ce-linux64-lgpl-shared-9.0.tar.xz'),
+            asset('ffmpeg-n9.0.2-48-gd4070a14ce-linuxarm64-lgpl-9.0.tar.xz'),
             asset('ffmpeg-N-128718-gb2b543c079-linux64-lgpl.tar.xz'),
+            asset('ffmpeg-n8.1.3-34-ga35157abb9-linux64-lgpl-8.1.tar.xz'),
+            ...(lgpl ? [asset(FFMPEG_FILE, archive.length)] : []),
           ],
         }),
     );
@@ -1065,7 +1073,8 @@ describe('an ffmpeg release', () => {
         new Response(
           [
             `${'1'.repeat(64)}  ffmpeg-n8.1.3-34-ga35157abb9-linux64-lgpl-8.1.tar.xz`,
-            `${sha256Of(archive)}  ${FFMPEG_FILE}`,
+            `${'3'.repeat(64)}  ffmpeg-n9.0.2-48-gd4070a14ce-linux64-gpl-9.0.tar.xz`,
+            ...(sums ? [`${sha256Of(archive)}  ${FFMPEG_FILE}`] : []),
             `${'2'.repeat(64)}  ffmpeg-n9.0.2-48-gd4070a14ce-linuxarm64-lgpl-9.0.tar.xz`,
           ].join('\n'),
         ),
@@ -1075,7 +1084,8 @@ describe('an ffmpeg release', () => {
   };
 
   // Bug caught (High): the wrong build of a release taken (another series, the GPL or shared
-  // build, the arm64 sums line, the master build with no ffmpeg number), so a sandbox gets a
+  // build, the arm64 sums line, the master build with no ffmpeg number; each listed before the real
+  // one), so a sandbox gets a
   // different ffmpeg than the version says or an install that cannot be verified; ffplay left in
   // (143 MB of every install); or a pin that does not record the digest of the file it installed.
   test('installs the LGPL build of the series asked for, checked against its own sums line', async () => {
@@ -1090,6 +1100,34 @@ describe('an ffmpeg release', () => {
       url: `${vendor.origin}${FFMPEG_RELEASE}/${FFMPEG_FILE}`,
       digest: sha256Of(archive),
     });
+    expect(stagingEntries()).toEqual([]);
+  });
+
+  // Bug caught, one per row (High, the licence): a release that lists only the GPL build of the
+  // version asked for (the first asset a loose match would take) installed as the LGPL build, so
+  // the hub ships GPL code it told the owner was LGPL; or the real build's sums line missing and the
+  // install going ahead on another file's line, or unverified.
+  test.each<[string, { lgpl?: boolean; sums?: boolean }, ToolchainsErrorCode, string]>([
+    ['a release with only the GPL build', { lgpl: false }, 'versionNotFound', 'has no LGPL'],
+    [
+      'a build with no line in checksums.sha256',
+      { sums: false },
+      'unverifiable',
+      'publishes no sha256',
+    ],
+  ])('%s refuses before downloading anything', async (_name, listing, code, says) => {
+    serve(build(), listing);
+    const error = await refusal(
+      createInstaller({ root }).install(ffmpegOf(), `9.0.2+${FFMPEG_HOUR}`),
+    );
+
+    expect(error.code).toBe(code);
+    expect(error.message).toContain(says);
+    expect(vendor.hits(`${FFMPEG_RELEASE}/${FFMPEG_FILE}`)).toBe(0);
+    expect(
+      vendor.hits(`${FFMPEG_RELEASE}/ffmpeg-n9.0.2-48-gd4070a14ce-linux64-gpl-9.0.tar.xz`),
+    ).toBe(0);
+    expect(existsSync(installPath(root, 'ffmpeg', `9.0.2+${FFMPEG_HOUR}`))).toBe(false);
     expect(stagingEntries()).toEqual([]);
   });
 
@@ -1167,7 +1205,7 @@ describe('an Inkscape AppImage', () => {
     ).toBeUndefined();
     // ours, not the builder's
     expect(readFileSync(at('etc/fonts/fonts.conf'), 'utf8')).toContain(
-      `<dir>${installPath(toolchainsRoot(), 'inkscape', '9.9.9')}/fonts/liberation</dir>`,
+      `<dir>${installed.path}/fonts/liberation</dir>`,
     );
     expect(readlinkSync(at('bin/inkscape'))).toBe('../AppRun');
     expect(readFileSync(at('bin/inkscape'), 'utf8')).toBe('#!/bin/sh\n');
@@ -1183,7 +1221,8 @@ describe('an Inkscape AppImage', () => {
   // misreads: a directory entry spelled `..` written outside the folder, an absolute symlink the
   // definition did not name for dropping, a fifo, a file that is not an AppImage, one that is not
   // type 2, a header table that ends outside the file or at no squashfs (the offset is the one
-  // thing read from untrusted bytes before unsquashfs runs), a bomb under a small download, and an
+  // thing read from untrusted bytes before unsquashfs runs), a squashfs it can neither list nor
+  // unpack (either exit of unsquashfs), a bomb under a small download, and an
   // unpack that stalls. Each leaves nothing at the install's path or in staging.
   const bombFiles: Record<string, Entry> = { AppRun: 'x', 'lib/zeros': zeros };
   test.each<
@@ -1238,6 +1277,20 @@ describe('an Inkscape AppImage', () => {
       null,
       'no squashfs follows its ELF runtime',
     ],
+    [
+      'a squashfs that unsquashfs cannot list',
+      { AppRun: 'x' },
+      { fault: 'garbage' },
+      null,
+      'unsquashfs could not read it',
+    ],
+    [
+      'a squashfs that lists and cannot be unpacked',
+      { AppRun: 'x', 'lib/data': 'x'.repeat(300_000) },
+      { fault: 'corrupt-data' },
+      null,
+      'unsquashfs failed',
+    ],
     ['a bomb', bombFiles, {}, { ...UNPACK_LIMITS, floorBytes: 0 }, 'unpacks to more than'],
     [
       'an unpack that runs past its time',
@@ -1280,6 +1333,33 @@ describe('an Inkscape AppImage', () => {
     } else {
       expect((outcome as Installed).path).toContain('inkscape');
       expect(statSync(join((outcome as Installed).path, 'bin/su')).mode & 0o6000).toBe(0);
+    }
+  });
+
+  // Bug caught (High): a full volume under unsquashfs reported as a refused archive, so the owner
+  // is told the vendor's file is bad and not that the cache volume is full (the tar path says the
+  // latter). A full volume cannot be made here, so a stand-in `unsquashfs` first on PATH lists
+  // through the real one and fails the unpack the way a full disk does.
+  test('a full volume under unsquashfs is noDiskSpace, not a refused archive', async () => {
+    const real = Bun.which('unsquashfs') ?? '/usr/bin/unsquashfs';
+    const bin = mkdtempSync(join(root, 'stub-'));
+    writeFileSync(
+      join(bin, 'unsquashfs'),
+      `#!/bin/sh\nif [ "$1" = "-ll" ]; then exec ${real} "$@"; fi\necho "write_file: failed to write /x, because No space left on device" >&2\nexit 1\n`,
+      { mode: 0o755 },
+    );
+    const path = process.env['PATH'];
+    process.env['PATH'] = `${bin}:${path ?? ''}`;
+    try {
+      const error = await refusal(
+        createInstaller({ root }).install(inkscapeOf(appImage({ AppRun: 'x' })), '9.9.9'),
+      );
+
+      expect(error.code).toBe('noDiskSpace');
+      expect(existsSync(installPath(root, 'inkscape', '9.9.9'))).toBe(false);
+      expect(stagingEntries()).toEqual([]);
+    } finally {
+      process.env['PATH'] = path;
     }
   });
 
@@ -1328,7 +1408,8 @@ describe('the hard link rule', () => {
 });
 
 describe('a definition that names a path outside its install', () => {
-  // Bug caught, one per row (High): an archive unpacked into a folder outside the install, a drop
+  // Bug caught, one per row (Low: a mistake in this repository's own definition, which the brief
+  // that asked for the check names, and which fails the first install loudly): an archive unpacked into a folder outside the install, a drop
   // that deletes outside it, or an AppImage told to strip or select inside a squashfs it unpacks
   // whole, found at the first install instead of silently honoured.
   test.each<[string, () => ToolchainDefinition, Partial<Archive>, string]>([

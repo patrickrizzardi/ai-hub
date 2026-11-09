@@ -200,13 +200,22 @@ export const xzball = (
  *  - 'not-type-2': the marker says type 1
  *  - 'offset-past-end': the header table ends beyond the file
  *  - 'offset-elsewhere': the header table ends 8 bytes into the squashfs, where its magic is not
+ *  - 'garbage': the squashfs magic, then bytes that are no filesystem (unsquashfs cannot read it)
+ *  - 'corrupt-data': a real filesystem whose first data block is damaged, so it lists but cannot
+ *    be unpacked
  * and `patch` swaps one byte string of the same length for another inside the squashfs, whose
  * metadata is then written uncompressed (-noI) so the string is there to find: a directory entry
  * renamed `..`, which mksquashfs itself would never write.
  */
-export type AppImageFault = 'not-elf' | 'not-type-2' | 'offset-past-end' | 'offset-elsewhere';
+export type AppImageFault =
+  'not-elf' | 'not-type-2' | 'offset-past-end' | 'offset-elsewhere' | 'garbage' | 'corrupt-data';
+
+// the squashfs superblock is 96 bytes; the first data block follows it
+const SUPERBLOCK_BYTES = 96;
 
 const RUNTIME_BYTES = 4096;
+
+const SECTION_ENTRIES = 3;
 
 export const appImage = (
   entries: Record<string, Entry>,
@@ -236,6 +245,12 @@ export const appImage = (
       }
       squashfs = Buffer.from(squashfs.toString('latin1').replace(from, to), 'latin1');
     }
+    if (fault === 'garbage') {
+      squashfs = Buffer.concat([Buffer.from('hsqs'), Buffer.alloc(200, 0xa5)]);
+    }
+    if (fault === 'corrupt-data') {
+      squashfs.fill(0xff, SUPERBLOCK_BYTES + 2, SUPERBLOCK_BYTES + 12);
+    }
     const runtime = Buffer.alloc(RUNTIME_BYTES);
     runtime.set([0x7f, 0x45, 0x4c, 0x46, 2, 1], 0);
     runtime.set([0x41, 0x49, fault === 'not-type-2' ? 1 : 2], 8);
@@ -243,9 +258,12 @@ export const appImage = (
     let ends = RUNTIME_BYTES;
     if (fault === 'offset-past-end') ends = 2 ** 30;
     else if (fault === 'offset-elsewhere') ends = RUNTIME_BYTES + 8;
-    runtime.writeBigUInt64LE(BigInt(ends - 64), 0x28);
+    // e_shoff, e_shentsize and e_shnum: the table's start, one entry's size and the entry count, so
+    // the squashfs starts at e_shoff + e_shentsize * e_shnum (a count of 1 would hide a formula
+    // that left the count out)
+    runtime.writeBigUInt64LE(BigInt(ends - 64 * SECTION_ENTRIES), 0x28);
     runtime.writeUInt16LE(64, 0x3a);
-    runtime.writeUInt16LE(1, 0x3c);
+    runtime.writeUInt16LE(SECTION_ENTRIES, 0x3c);
     if (fault === 'not-elf') runtime.write('#!/bin/sh\n', 0);
     return Buffer.concat([runtime, squashfs]);
   } finally {
