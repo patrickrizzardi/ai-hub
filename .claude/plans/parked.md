@@ -3841,7 +3841,7 @@ https://example.com` was not tried. The prompt says so (`definitions/playwright.
 
 ## Playwright toolchain, share_image: documentation notes from the review
 
-- **What** — The `share_image` description (`claude/tools/shareImage.ts`) names no "your session has
+- **What** — The `share_image` description (`server/modules/claude/tools/shareImage.ts`) names no "your session has
   no working directory" refusal, which `sessions/hubImages.ts` can return, and
   `.claude/rules/tool-descriptions.md` asks for every refusal the agent can get. (The five
   `docs/toolchains.md` wording gaps of this entry were fixed with the media toolchains, whose edit of
@@ -3849,7 +3849,7 @@ https://example.com` was not tried. The prompt says so (`definitions/playwright.
 - **Why deferred** — A wording gap that no reader acts wrongly on today; the review found no claim
   that is false.
 - **Cost later** — An agent meets the no-working-directory refusal without the description naming it.
-- **Trigger** — The next edit to `claude/tools/shareImage.ts`.
+- **Trigger** — The next edit to `server/modules/claude/tools/shareImage.ts`.
 
 ## npm's sha512 for playwright-core proves integrity, not authenticity
 

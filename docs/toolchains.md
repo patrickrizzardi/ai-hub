@@ -13,8 +13,10 @@ read-only, one folder per version. Unlike a service there is nothing to start or
 toolchain is a sibling of Services, not a kind of service. A ninth toolchain is one definition file
 and one registry line. Linux x86_64 with glibc is the only platform, since it is the hub's image's.
 
-Evidence for the choices below is in `.claude/spikes/toolchains-findings.md`. Decided:
-`git log --grep=toolchains-installer`.
+Evidence for the choices below is in `.claude/spikes/toolchains-findings.md` and, for Playwright
+and the media toolchains, `.claude/spikes/screenshot-findings.md` and
+`.claude/spikes/media-tools-findings.md`. Decided: `git log --grep=toolchains-installer`, and for
+ffmpeg, Blender, Inkscape and the installer kinds they added, `git log --grep="ffmpeg, Blender"`.
 
 ## The image
 
@@ -43,7 +45,7 @@ Playwright layer lacks, and `libegl1` (it brings `libegl-mesa0`, Mesa's EGL driv
 EEVEE aborts with `Couldn't open libEGL.so.1` (Cycles needs neither); and Debian's `imagemagick`,
 with its `policy.xml` replaced by the hub's (below). ffmpeg and Inkscape need no library from the
 image. Blender's libraries share Mesa with the Playwright layer, so the whole layer adds 63.5 MB in
-50 packages (1,477,308,982 bytes before, 1,540,781,711 after, measured with `docker image inspect`).
+50 packages.
 
 ## The catalog
 
@@ -126,8 +128,8 @@ What a launch gets from each, from the findings' measured runs:
   the install is read-only. It keeps nothing in its cache. Main program: `playwright`.
 - **ffmpeg:** `bin` on PATH, holding `ffmpeg` and `ffprobe`. No variables, nothing in its cache.
   Main programs: `ffmpeg` and `ffprobe`.
-- **Blender:** the install's root on PATH, where `blender` is. No variables, nothing in its cache.
-  Main program: `blender`.
+- **Blender:** the install's root on PATH, where `blender` is. `MESA_SHADER_CACHE_DIR` in the cache,
+  which holds Mesa's compiled-shader cache (EEVEE's). Main program: `blender`.
 - **Inkscape:** `bin` on PATH, holding `inkscape`, a link to the install's `AppRun`. No variables
   (`AppRun` sets its own), nothing in its cache. Main program: `inkscape`.
 
@@ -194,33 +196,31 @@ binaries): `ffmpeg` and `ffprobe` in `bin/`, nothing else of use in a sandbox (`
 the folder, is dropped). The catalog takes the **LGPL** build of each numbered series
 (`ffmpeg-n9.0.2-48-gd4070a14ce-linux64-lgpl-9.0.tar.xz`), which has no libx264, libx265 or Xvid
 (GPL) and encodes H.264 through OpenH264, VP8/VP9, AV1 (libaom, SVT-AV1), AAC, Opus and MP3. It
-links nothing from the image. 135.7 MB to download, 299 MB on disk, installed through the hub in
-3.4 s on 2026-11-09.
+links nothing from the image. 136 MB to download, 299 MB on disk.
 
 A version is the ffmpeg version and the hour BtbN built it, joined by `+`: `9.0.2+2026-11-09-12-42`
-(tag `autobuild-2026-11-09-12-42`). It is looked up and installed from GitHub's API, the release of
-its tag, which lists every series that hour built; the install reads the release once for the file's
-exact name and length, and the checksum from the release's `checksums.sha256`, so it proves the file
-is what BtbN published, not who made it. GitHub keeps only the newest releases (37 on 2026-11-09, the
-oldest from 2024-12-31): an older tag can be gone while its install stays in the cache. The repository
-moved from `BtbN/FFmpeg-Builds` to `FFmpeg-Builds/FFmpeg-Builds` (the old address redirects, and the
-definition names the new one).
+(tag `autobuild-2026-11-09-12-42`). The ffmpeg part has two or three numbers (`10.0`, a series' first
+release, or `9.0.2`). It is looked up and installed from GitHub's API, the release of its tag, which
+lists every series that hour built: the install reads the release once for the file's exact name and
+length, and the checksum from the release's `checksums.sha256`, so it proves the file is what BtbN
+published, not who made it. GitHub keeps only the newest releases, so an older tag can be gone from
+the vendor while its install stays in the cache. The repository lives at
+`FFmpeg-Builds/FFmpeg-Builds` (`BtbN/FFmpeg-Builds` redirects to it).
 
-**Adding a version.** None to write: any `<ffmpeg version>+<hour>` a release lists installs. Add it in
-Settings, with the number and hour from `https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases`
-(the lookup says `notFound` for a number the hour's release has no LGPL build of). A new numbered
-series (n9.1) is picked up with no change; a build with another layout needs the definition read
-again.
+**Adding a version.** Nothing to write: any `<ffmpeg version>+<hour>` a release lists installs. Add it
+in Settings, with the number and hour from `https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases`
+(the lookup says `notFound` for a number the hour's release has no LGPL build of, a GPL-only series
+included). A new numbered series is picked up with no change; a build with another layout needs the
+definition read again.
 
 ## Blender
 
 The official Linux x64 release (`blender-5.2.3-linux-x64.tar.xz`), run headless in a sandbox:
-`blender -b`, Cycles on the CPU, EEVEE through Mesa's software OpenGL, no GPU, no network. 385 MB
-to download, 1.26 GB on disk, installed through the hub in 38 s on 2026-11-09 (the 15 s of it that
-`xz` took). Cycles rendered a 640x360 cube at 16 samples in 3.6 s; EEVEE took 38.6 s for the first
-render of a small scene (shaders compiling on llvmpipe, 36 s of it) and 7 s for the next with Mesa's
-shader cache kept, which is why `MESA_SHADER_CACHE_DIR` is set into the project's cache for this
-toolchain. Its libraries are the image's third apt layer (`libgl1`, `libice6`, `libsm6`, and
+`blender -b`, Cycles on the CPU, EEVEE through Mesa's software OpenGL, no GPU, no network. 385 MB to
+download, 1.26 GB on disk. EEVEE compiles its shaders on the first render of a scene (36 to 39 s for
+a small one, against 7 s with Mesa's shader cache kept), so the definition sets
+`MESA_SHADER_CACHE_DIR` into the project's cache for this toolchain, which is the only thing its
+cache holds. Its libraries are the image's third apt layer (`libgl1`, `libice6`, `libsm6`, and
 `libegl1` for EEVEE).
 
 download.blender.org, Blender's own host, answers the hub's `fetch` with a Cloudflare challenge
@@ -232,25 +232,26 @@ sha256 is **pinned in `RELEASES` per version**, never read from a mirror at inst
 is what decides whether a mirror served Blender's file, and a mirror serving other bytes is a
 `checksumMismatch`, not a reason to try the next.
 
-**Adding a version.** For each of the four mirrors, download `<mirror>/Blender<major.minor>/blender-<version>.sha256`
-and take its `blender-<version>-linux-x64.tar.xz` line; the four must agree, and each mirror's
-`Content-Length` for the archive must be the same. Add a row to `RELEASES` with the sha256 and the
-length, say in the commit which mirrors were compared, check `ldd` on the new `blender` for a library
-the image lacks, and install it through the hub once. A version with no row looks up as not found
-without a request, and one that reaches an install is refused (`versionNotFound`).
+**Adding a version.** For each of the four mirrors, download
+`<mirror>/Blender<major.minor>/blender-<version>.sha256` and take its
+`blender-<version>-linux-x64.tar.xz` line; the four must agree, and each mirror's `Content-Length`
+for the archive must be the same. Add a row to `RELEASES` with the sha256 and the length, say in the
+commit which mirrors were compared, check `ldd` on the new `blender` for a library the image lacks,
+and install it through the hub once. A version with no row looks up as not found without a request,
+and one that reaches an install is refused (`versionNotFound`).
 
 ## Inkscape
 
-The official Linux AppImage (type 2: an ELF runtime with a squashfs behind it), unpacked, never run
-to be opened. `--appimage-extract` would execute the vendor's runtime on the hub, outside any sandbox,
-on a file the hub has just downloaded, with the checksum the only thing between a changed download
-and code running as the hub's user. So `appimage.ts` reads the squashfs's offset out of the ELF header
-(`e_shoff + e_shentsize * e_shnum`), checks the squashfs magic there, adds up the file sizes `unsquashfs
--ll` lists against the unpack cap, and unpacks with `unsquashfs -o <offset>`, which executes nothing
-in the image. 120 MB to download, 456 MB on disk (3.8 times the download), 50 to 71 s through the hub
-on 2026-11-09, almost all of it the download. That is past the 60 seconds a launch waits for
-installs (`INSTALL_WAIT_MS`), so a project's first turn after picking it can be told that Inkscape
-is still installing; the install carries on and is there from the next turn.
+The official Linux AppImage (type 2: an ELF runtime with a squashfs behind it), unpacked and never
+run. `--appimage-extract` would execute the vendor's runtime on the hub, outside any sandbox, on a
+file the hub has just downloaded, with the checksum the only thing between a changed download and
+code running as the hub's user. So `appimage.ts` reads the squashfs's offset out of the ELF header
+(`e_shoff + e_shentsize * e_shnum`), checks the squashfs magic there, adds up the file sizes
+`unsquashfs -ll` lists against the unpack cap, and unpacks with `unsquashfs -o <offset>`, which
+executes nothing in the image. 120 MB to download, 456 MB on disk. The install takes about a minute,
+almost all of it the download, which is past the 60 seconds a launch waits for installs
+(`INSTALL_WAIT_MS`): a project's first turn after picking it can be told that Inkscape is still
+installing, and it is there from the next turn.
 
 ```
 /toolchains/inkscape/<version>/
@@ -260,7 +261,7 @@ is still installing; the install carries on and is there from the next turn.
   bin/inkscape                      a link to ../AppRun: the program alias
 ```
 
-What the install changes against the AppImage, each found by running it:
+What the install does that a plain unpack does not:
 
 - **Three paths are dropped.** `lib64/ld-linux-x86-64.so.2` and `usr/lib/python3.8/sitecustomize.py`
   are symlinks the builder left to its own `/lib` and `/etc`, dangling on any other machine and used
@@ -273,8 +274,9 @@ What the install changes against the AppImage, each found by running it:
   folder on every run, so no variable can point at ours; the file at that path is ours instead, with the
   pinned Liberation and DejaVu fonts' folders in it by absolute path. Not relative: the AppImage's
   fontconfig (Ubuntu 20.04's 2.13) ignores `prefix="relative"` and reads the path from its working
-  directory, which finds no font and draws no text. An install is always mounted at its own path, so
-  the absolute path holds in the sandbox.
+  directory, which finds no font and draws no text. The installer passes the install's own path to
+  the definition's `files`, and an install is always mounted at its own path, so it holds in the
+  sandbox.
 - **`inkscape` is an alias.** `AppRun` runs the program named by the name it was started as
   (`usr/bin/<name>`, else `usr/bin/inkscape`), so the definition's `aliases` make `bin/inkscape`, a
   relative link to `AppRun`; the versioned names (`inkscape-1.4.4`) fall back to `usr/bin/inkscape`.
@@ -286,53 +288,56 @@ What the install changes against the AppImage, each found by running it:
   and the disk total count such a file once.
 - **A setuid bit never arrives.** `unsquashfs`, run as the hub's user, cannot chown and drops it; run
   as root it would keep it, and the tree check refuses it.
+- **A full volume is `noDiskSpace`,** as for tar, and `unsquashfs`'s own words, which name the
+  staging folder, are shown with it replaced by `<staging>`.
 
 inkscape.org publishes the checksum only as free text in an HTML page (`sha256sum: ...`, `sha256: ...`
 on older ones), which the hub does not scrape, so a row pins the AppImage's sha256 and length. The
 address is the permanent gallery item, `inkscape.org/gallery/item/<id>/Inkscape-<version>.AppImage`,
-which redirects to `media.inkscape.org`; the file at `media.inkscape.org/dl/resources/file/Inkscape-<version>.AppImage`
-is its mirror, tried when inkscape.org answers anything but 200 (it answered 502 for the first 20
-minutes of the spike and again on 2026-11-09, when the mirror served the install; the name is reused
-for the newest release only, so older versions have the gallery address alone). The lookup is a HEAD
-of the gallery address, which reads `unverified` while inkscape.org is down.
+which redirects to `media.inkscape.org`; the file at
+`media.inkscape.org/dl/resources/file/Inkscape-<version>.AppImage` is its mirror, tried when
+inkscape.org answers anything but 200 (it answers 502 at times; the name is reused for the newest
+release only, so older versions have the gallery address alone). The lookup is a HEAD of the gallery
+address, which reads `unverified` while inkscape.org is down.
 
-**Adding a version.** Find the release on `https://inkscape.org/release/inkscape-<version>/gnulinux/appimage/dl/`,
-which links the gallery item. Download the AppImage and take its sha256 and length; compare the sha256
-with the one the page prints. Add a row to `RELEASES` with the gallery path, the media path where the
-file is there, the sha256 and the length. Install it through the hub once and render text (the
-prompt's SVG to PNG command on an SVG with text): an AppImage that adds another absolute symlink is
-refused naming it, to be added to `DROPPED` with a reason, and a fontconfig that now reads relative
-paths is a reason to read `fonts.ts` again. A version with no row looks up as not found without a
-request.
+**Adding a version.** Find the release on
+`https://inkscape.org/release/inkscape-<version>/gnulinux/appimage/dl/`, which links the gallery
+item. Download the AppImage and take its sha256 and length; compare the sha256 with the one the page
+prints. Add a row to `RELEASES` with the gallery path, the media path where the file is there, the
+sha256 and the length. Install it through the hub once and render text (the prompt's SVG to PNG
+command on an SVG with text): an AppImage that adds another absolute symlink is refused naming it, to
+be added to `DROPPED` with a reason, and a fontconfig that now reads relative paths is a reason to
+read `fonts.ts` again. A version with no row looks up as not found without a request.
 
 ## ImageMagick
 
 Not a toolchain: Debian's own `imagemagick` (7.1.1-43, `+deb13u14`), installed in the image's third
-apt layer with `--no-install-recommends` (fonts-dejavu-core comes with it, so `-font
-DejaVu-Sans` works and a bare `-annotate` with no `-font` fails with `unable to read font`), like git and
-curl: it is on every agent's PATH as `magick`, with no pick and no install, and the Settings page lists it
-under "Built into the image". Updates are Debian's security updates, through the image's rebuilds. The
-spike chose it over the vendor's AppImage, which needs fontconfig, freetype, fribidi and harfbuzz from
-the image anyway, plus unpacking and a policy overlay, to buy one point release.
+apt layer with `--no-install-recommends`, like git and curl. It is on every agent's PATH as `magick`,
+with no pick and no install, and the Settings page lists it under "Built into the image". Updates are
+Debian's security updates, through the image's rebuilds. `fonts-dejavu-core` comes with it, so `-font
+DejaVu-Sans` works; a bare `-annotate` with no `-font` fails with `unable to read font`.
 
 The image ships its own `policy.xml` (`docker/imagemagick-policy.xml`, copied over
-`/etc/ImageMagick-7/policy.xml`), because the shipped ones are not enough: the vendor's let
-`label:@/etc/hostname` read a file, `msl:` write one, an `https:` URL be fetched and SVG go through
-its internal renderer, and Debian's blocks `@file` and URLs but still ran an MSL script and a pipe
-write and had no size limit (the last two run, with Debian's policy, in
-`.claude/spikes/media-tools/out/im-policy-debian-default.txt`). Ours refuses every coder, then
-allows the raster formats (PNG, JPEG, GIF, WebP, TIFF, BMP, ICO, PNM, HEIC, AVIF) and the `xc:`,
+`/etc/ImageMagick-7/policy.xml`), because the packaged one is not enough: it blocks `@file` and URLs
+but runs an MSL script and a pipe write and has no size limit. Ours refuses every coder, then allows
+the raster formats (PNG, JPEG, GIF, WebP, TIFF, BMP, ICO, PNM, HEIC, AVIF) and the `xc:`,
 `gradient:`, `canvas:`, `plasma:`, `pattern:`, `label:` and `caption:` generators, then refuses MSL,
 MVG, MSVG, SVG, URL, HTTP, HTTPS, FTP, TEXT, EPHEMERAL and a few more by name again, after the allowed
 list, since ImageMagick applies the last policy that matches. It also refuses delegates and filters,
 the `@file`, stdin, pipe and `/etc`, `/proc`, `/sys` paths, and limits time (120 s), memory (1 GiB),
-map (2 GiB), disk (2 GiB), area (64 MP), width and height (16 KP). Proof, run in the production
-sandbox recipe (`.claude/spikes/media-tools/im-policy-proof.sh`, output in
-`.claude/spikes/media-tools/out/im-policy-ours.txt`): 13 attacks blocked by the policy (and 5 more,
-http:, ftp:, url:, a `.mvg` file and an `/etc` file read as an image, blocked only because this build
-has no such coder, which proves nothing about the policy), and a resize, composite, annotate, label,
-format conversion and identify working. The image build checks four of the attacks
-(`docker/imagemagick-policy-check.sh`) and fails without them. An agent that needs SVG uses Inkscape.
+map (2 GiB), disk (2 GiB), area (64 MP), width and height (16 KP). An agent that needs SVG uses
+Inkscape.
+
+Two checks hold it. The image build runs `docker/imagemagick-policy-check.sh`, which fails the build
+unless four attacks are blocked (msl:, a pipe write and a 20,000 px canvas, which the packaged policy
+lets through, and label:@file), so an image without the policy, or with a widened one, is never built.
+The wider battery, `.claude/spikes/media-tools/im-policy-proof.sh`, is run by hand in a sandbox on a
+rebuilt image: each attack row says whether the policy blocked it (13 rows) or it was blocked only
+because this build has no such coder (http:, ftp:, url:, a `.mvg` file, an `/etc` file read as an
+image: 5 rows, which prove nothing about the policy), and the ordinary work (resize, composite,
+annotate, label, format conversion, identify) must still work. Its output with ours and with the
+packaged policy is in `.claude/spikes/media-tools/out/`. Decided, with the evidence:
+`git log -i --grep=imagemagick`.
 
 ## Versions and the lookup
 
