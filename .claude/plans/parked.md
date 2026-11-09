@@ -1,5 +1,66 @@
 # Parked
 
+## checkRepo's digest cache hashes other bytes than git lists, and reads the config unbounded
+
+- **What** — Two gaps in the safe-config cache of `checkRepo` (`server/modules/git/repoGitRun.ts`).
+  (A) The digest comes from the hub's own reads of the config (before and after the listing),
+  while git lists the file in a read of its own in between, so a writer alternating unsafe, safe,
+  unsafe bytes can get an unsafe file's digest kept as safe, for every repository with those bytes
+  until the hub restarts. The fix is to hash and list the same bytes (hand them to git on stdin
+  with `git config --file -`, or list a copy only the hub can write) and drop the second read.
+  (B) `digestOf` reads with no size limit, no regular-file check and no timeout, so a config that
+  is a FIFO, or a symlink to `/dev/zero`, hangs the check or exhausts the hub's memory. The fix is
+  an lstat that refuses anything but a regular file, and a byte limit on the read.
+- **Why deferred** — Neither is reachable today: an agent gets the repository bound read-only
+  (`server/modules/claude/confine.ts` 259), `sandboxed()` makes only the worktree's own git folder
+  writable, and `checkTree` walks a conversion's scratch repository before the hub runs git in it.
+  The cache removes 62 of pr_merge's 125 git spawns; reverting the commit that added it (debf3ac)
+  is the other way out.
+- **Cost later** — Once anything untrusted can write a repository's config, (A) lets git run on a config
+  holding keys outside SAFE_KEYS, which the check exists to refuse, and (B) lets it stall
+  every git of that project or take the hub down. Fixing both is about an hour: stdin on the
+  listing spawn, an lstat and a capped read.
+- **Trigger** — Any change that lets an agent or another untrusted process write a repository's
+  own config (a change to the sandbox's binds or to `sandboxed()`), or the next edit to `checkRepo`.
+
+## The push audience check can leave a fresh page stale, and reads oddly at its edges
+
+- **What** — Four notes on the "no client, no read" check of pushed rows
+  (`server/modules/library/rowUpdated.ts` `hasListener`, used by `pushView` in
+  `server/modules/sessions/sessions.ts` and `pushAgents` in `server/modules/library/agentStatus.ts`).
+  (1) A socket's first open reports `afterGap=false`, so a change that commits in the few
+  milliseconds around a fresh page's first open is skipped and stays stale until the next change to that row or a reload; the fix is
+  to check for a listener after the read, or to re-read on a first open. (2) The module's default
+  audience is `() => false` while no publisher was ever set, but `() => true` for a publisher set
+  without one, and the comment above `setRowUpdatePublisher` reads as if the second were the only
+  default. (3) `hasListener` swallows an error from the audience silently; it should log it. (4)
+  The doc comment above `pushing` in `sessions.ts` has a 163-character line.
+- **Why deferred** — The review graded the change clear: (1) needs a page load and a write landing
+  in the same few milliseconds, and the row heals on its next change; (2) to (4) are wording and a
+  log line, none of them a wrong value.
+- **Cost later** — An owner who opens a page as an agent saves can see one row a step behind until
+  it changes again or the page reloads; a broken audience function fails quietly, every push then
+  read as if someone listened. Each fix is minutes; (1) is the only one with a design choice.
+- **Trigger** — The first report of a stale row right after a page load, or the next edit to
+  `rowUpdated.ts`.
+
+## Three things the suite speed pass left untested
+
+- **What** — (1) The `afterEach` in `server/test/worktree-reconcile.test.ts` marks every live
+  worktree row removed after each test, so the sweep test no longer shows that live rows it did not
+  make survive the pass, and a test that leaks a live row goes unseen. (2) Nothing tests that
+  `pushView` and `pushAgents` read nothing when the owner has no client connected. (3) Nothing tests
+  that `checkRepo`'s cache is keyed on the config's bytes and not its path: a test that checks a
+  repository safe, then plants an unsafe key in the same repository's config and expects a refusal.
+- **Why deferred** — The round's review graded the tests clear; each is a new test, and (1) needs a
+  live row of another test's kind kept on purpose rather than the old leftovers, which made the
+  sweep pass reconcile 188 gits.
+- **Cost later** — A change that keys the cache on the path, or that drops the listener check, or a
+  sweep that deletes a live folder outside its own test's rows, passes the suite. Each test is
+  under an hour.
+- **Trigger** — The next edit to `worktree-reconcile.test.ts`, to the push functions' tests, or to
+  `checkRepo`.
+
 ## Agent sandbox: what the confinement leaves open
 
 - **What** — Every agent process now runs inside bubblewrap (`server/modules/claude/confine.ts`,
