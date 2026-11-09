@@ -3,12 +3,19 @@ import { sequelize } from '../../database/models';
 import ServiceInstance from '../../database/models/ServiceInstance';
 import type { Transaction } from 'sequelize';
 import type { ServiceInstanceView } from '../../../shared/validation/Services';
-import { publishHubRowUpdated } from '../library/rowUpdated';
 import { idleMinutesSpec } from '../../../shared/validation/Services';
 import { adminTargetOf, containerName, volumeName } from './containers';
 import type { Daemon } from './daemon';
 import type { AdminTarget } from './definition';
 import { ServicesError } from './errors';
+import {
+  instanceNotFound,
+  publishInstance,
+  publishInstanceRemoved,
+  refuseWipe,
+  viewersOf,
+  visibleInstanceIds,
+} from './instanceAccess';
 import { createKeeper, LEASE_TTL_MS, realClock } from './keeper';
 import { createReconcile, RECONCILE_RETRY_MS } from './reconcile';
 import type { Clock, HeldLeases, Lease } from './keeper';
@@ -23,7 +30,13 @@ import type { InstanceEvent, TransitionFields } from './state';
  * Service instances (docs/services.md, "Instances, leases and the one door"): one container each in
  * the services daemon, with its data in a named volume of its own (containers.ts). Everything that
  * runs, stops or removes one goes through the functions here; every state change goes through the
- * state machine (state.ts) and reaches every client as a serviceInstance rowUpdated.
+ * state machine (state.ts) and reaches the clients of every account that sees the instance as a
+ * serviceInstance rowUpdated (instanceAccess.ts publishInstance).
+ *
+ * The functions here act on an instance by id and check no caller: the hub's own work (an attach,
+ * a launch, the idle timer) calls them with ids it took from rows it owns. A user's request goes
+ * through instanceAccess.ts first (refuseUnseen, and refuseWipe for a wipe), and lists with
+ * listFor, which reads only the instances that user sees.
  *
  * ensureRunning is the one door: a running instance returns at once; a stopped or failed one is
  * started (start.ts), and the call waits for its image (pulled when the daemon lacks it, within the
@@ -99,13 +112,16 @@ export interface Instances {
   // the instance for the request, made (with its port) when there is none; refused for a service
   // switched off or a version not allowed
   findOrCreate: (request: InstanceRequest) => Promise<ServiceInstanceView>;
-  list: () => Promise<Array<ServiceInstanceView>>;
+  // the instances `userId` sees (instanceAccess.ts), oldest first
+  listFor: (userId: number) => Promise<Array<ServiceInstanceView>>;
   find: (id: number) => Promise<ServiceInstanceView>;
   ensureRunning: (id: number) => Promise<ServiceInstanceView>;
   start: (id: number) => Action;
   stop: (id: number) => Action;
-  // stops it and deletes its container and its data; refused while a lease holds it
-  wipe: (id: number) => Action;
+  // stops it and deletes its container and its data; refused while a lease holds it, and when
+  // `wipeBy` is given, while a project of another account than that user attaches it (refuseWipe),
+  // both judged under the instance's lock
+  wipe: (id: number, wipeBy?: number) => Action;
   /*
    * Deletes the instance for good, under its lock: refused while a lease holds it; then its
    * container and its data go, then, in one transaction, whatever `alongside` deletes (the
@@ -130,12 +146,9 @@ export interface Instances {
   close: () => void;
 }
 
-const notFound = (id: number): ServicesError =>
-  new ServicesError(`No service instance ${id}`, 'notFound');
-
 const rowOf = async (id: number): Promise<ServiceInstance> => {
   const row = await ServiceInstance.findByPk(id);
-  if (row === null) throw notFound(id);
+  if (row === null) throw instanceNotFound(id);
   return row;
 };
 
@@ -252,7 +265,7 @@ export const createInstances = (options: InstancesOptions): Instances => {
 
   const publish = (row: ServiceInstance): ServiceInstanceView => {
     const view = viewOf(row);
-    publishHubRowUpdated({ type: 'rowUpdated', kind: 'serviceInstance', row: view });
+    publishInstance(view);
     return view;
   };
 
@@ -400,8 +413,9 @@ export const createInstances = (options: InstancesOptions): Instances => {
     return viewOf(await allocate({ ...request, service: definition.name }, portRange));
   };
 
-  const wipe = (id: number): Action =>
+  const wipe = (id: number, wipeBy?: number): Action =>
     action(id, async (began) => {
+      if (wipeBy !== undefined) await refuseWipe(wipeBy, id);
       if (keeper.count(id) > 0) {
         throw new ServicesError(
           'A running session holds this instance; wipe it once the session has ended',
@@ -420,12 +434,14 @@ export const createInstances = (options: InstancesOptions): Instances => {
         );
       }
       await stopLocked(id, () => undefined, true);
+      // read before the rows that say who sees it go
+      const viewers = await viewersOf(id);
       await sequelize.transaction(async (transaction) => {
         await alongside(transaction);
         await ServiceInstance.destroy({ where: { id }, transaction });
       });
       keeper.cancelIdle(id);
-      publishHubRowUpdated({ type: 'rowUpdated', kind: 'serviceInstanceRemoved', row: { id } });
+      publishInstanceRemoved(id, viewers);
     });
 
   const adminTarget: Instances['adminTarget'] = async (id) => {
@@ -453,7 +469,13 @@ export const createInstances = (options: InstancesOptions): Instances => {
 
   return {
     findOrCreate,
-    list: async () => (await ServiceInstance.findAll({ order: [['id', 'ASC']] })).map(viewOf),
+    listFor: async (userId) => {
+      const ids = await visibleInstanceIds(userId);
+      if (ids.length === 0) return [];
+      return (await ServiceInstance.findAll({ where: { id: ids }, order: [['id', 'ASC']] })).map(
+        viewOf,
+      );
+    },
     find,
     ensureRunning: async (id) => start(id).done,
     start,

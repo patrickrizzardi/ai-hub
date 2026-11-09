@@ -11,10 +11,10 @@ import type { ServiceIsolation } from '../../../shared/validation/Services';
  *
  * The instance's admin password is generated when its container is created and lives only in that
  * container's environment, which only the hub can read (the daemon's socket is the hub's alone);
- * a wipe makes a new container and a new password with the new volume. A project's own user and
- * password are not the instance's: the caller (the attachments, docs/services.md) passes them to
- * provision on every start, so a wiped volume comes back with the project's user and empty
- * databases.
+ * a wipe makes a new container and a new password with the new volume. A project's users and
+ * passwords (one per database) are not the instance's: the caller (the attachments,
+ * docs/services.md) passes each to provision on every start, so a wiped volume comes back with the
+ * project's users and empty databases.
  */
 
 // Where the hub reaches a running instance, and as whom.
@@ -27,11 +27,14 @@ export interface AdminTarget {
 }
 
 /*
- * A project's user on an instance and the databases it owns. Names are checked by the definition
- * (namePattern) before any statement uses them.
- *  - user: the project's own name on the instance, unique to it there and never made from a
- *    database name (the attachments derive it from the project id), since provision brings an
- *    existing user's password up to date: two projects that reached one name would share a user.
+ * One user on an instance and the databases it owns: an attachment's first database with the
+ * attachment's own user, each other database with a user of its own (names.ts), or a Dragonfly
+ * attachment's one user with none. Names are checked by the definition (namePattern) before any
+ * statement uses them.
+ *  - user: unique to it on the instance and never made from a database name (the attachments
+ *    derive it from the project id and the database row's id), since provision brings an existing
+ *    user's password up to date: two databases or projects that reached one name would share a
+ *    user.
  *  - reserved: the databases other grants own on the same instance (only a shared-instance service
  *    has any; the attachments pass the rest none). Provision refuses a database that collides with
  *    one (namesCollide in definitions/mysql.ts), and deprovision never drops one, nor a scratch
@@ -42,7 +45,17 @@ export interface AdminTarget {
  *    back to life with the new password and reaches a name another project attaches later. The
  *    revoke comes last so a provision that fails midway leaves the orphan its old grants, and its
  *    data stays the project's to take back. A shared-instance service honours it; on an instance of
- *    the project's own there is no other project to reach.
+ *    the project's own there is no other project to reach. On a shared server it also revokes,
+ *    on the names this user now owns, the grants of the project's other users (a crash's stray
+ *    per-database user, whose password nobody holds).
+ *  - takeOver: what another user of the same attachment (`from`, the attachment's own user) holds
+ *    of `databases` moves to this user: each of those names and every database extending one with
+ *    `_` whose most specific owner among `databases` and `keep` is one of `databases`
+ *    (databasesToDrop's rule). On Postgres the database's ownership and every object in it move;
+ *    on MySQL `from`'s grants on those names are revoked (this user's own are made above). Nothing
+ *    happens when `from` holds none of them, so the attachments pass it on every provision of a
+ *    database that is not the first, which is how a database that once shared the attachment's
+ *    user (before databases had their own) comes to its own, and stays there.
  */
 export interface ProjectGrant {
   user: string;
@@ -50,6 +63,18 @@ export interface ProjectGrant {
   databases: ReadonlyArray<string>;
   reserved: ReadonlyArray<string>;
   startOver?: boolean;
+  takeOver?: { from: string; databases: ReadonlyArray<string>; keep: ReadonlyArray<string> };
+}
+
+/*
+ * What a shared server's detach drops: every database of the attachment (with its scratch databases
+ * and session copies, by databasesToDrop's rule; none of `reserved`, nor one that extends one of
+ * them) and every user of the attachment.
+ */
+export interface Deprovision {
+  users: ReadonlyArray<string>;
+  databases: ReadonlyArray<string>;
+  reserved: ReadonlyArray<string>;
 }
 
 /*
@@ -145,6 +170,10 @@ export interface ServerSnapshot {
  */
 export interface Reversal {
   user: string;
+  // with dropUser: the user that what this user took over (ProjectGrant takeOver) goes back to
+  // before it is dropped (Postgres's ownership; MySQL's grants are given back as `regrant` of that
+  // user's own attempt)
+  returnTo?: string;
   databases: ReadonlyArray<string>;
   revoke: ReadonlyArray<ServerGrant>;
   regrant: ReadonlyArray<ServerGrant>;
@@ -200,14 +229,14 @@ export interface ServiceDefinition {
   // creates the project's user and databases, or brings them up to date; safe to call any number of
   // times, and called on every start
   provision: (admin: AdminTarget, grant: ProjectGrant) => Promise<ProvisionReport>;
-  // a shared server's: drops the project's databases, its scratch databases and its user, by
-  // databasesToDrop's rule; missing ones are skipped, and so is any database another grant owns
-  // (`reserved`). A detach from an instance of the project's own removes the instance whole, so
-  // those services have none.
-  deprovision?: (admin: AdminTarget, grant: Omit<ProjectGrant, 'password'>) => Promise<void>;
+  // a shared server's: drops the attachment's databases, their scratch databases and every one of
+  // its users (Deprovision); missing ones are skipped. A detach from an instance of the project's
+  // own removes the instance whole, so those services have none.
+  deprovision?: (admin: AdminTarget, grant: Deprovision) => Promise<void>;
   // what the server holds that an attempt could change (ServerSnapshot); reads only
   snapshot: (admin: AdminTarget, user: string) => Promise<ServerSnapshot>;
-  // takes back exactly what a failed attempt made (Reversal)
+  // takes back exactly what a failed attempt made (Reversal); also how a removed database's user
+  // goes (a Reversal with no databases and dropUser set)
   revert: (admin: AdminTarget, reversal: Reversal) => Promise<void>;
   exposedValues: (
     address: { host: string; port: number; version: string },

@@ -839,9 +839,11 @@ describe('what a shared server’s answer may name', () => {
     expect(started.error).toBe(true);
     expect(started.text).toContain('alpha_data_t2 is ours');
     expect(started.text).toContain("Access denied for user '[this project's user]'");
-    expect(started.text).toContain("Access denied for user '[another project]'@'[address]'");
-    expect(started.text).toContain('Unknown database [another project] on [services host]:[port]');
-    expect(started.text).toContain('scratch [another project]_t1 dropped');
+    // Beta is another account's: the instance's lines name its user and databases, scratch copies
+    // whole, as another account's before the tool's own scrub runs (instanceAccess.ts viewFor)
+    expect(started.text).toContain("Access denied for user '[another account]'@'[address]'");
+    expect(started.text).toContain('Unknown database [another account] on [services host]:[port]');
+    expect(started.text).toContain('scratch [another account] dropped');
     expect(
       absent(started.text, [`hub_p${beta}`, 'beta_data', '172.18.0.5', 'services-host', `${port}`]),
     ).toEqual([]);

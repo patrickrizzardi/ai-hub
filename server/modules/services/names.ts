@@ -11,7 +11,11 @@ import type { Refusal } from './settings';
  * The names an attachment is made with (docs/services.md, "Attachments, databases and
  * credentials"), as pure functions so each rule is tested on its own:
  *  - userOf: the project's user on every instance it attaches, from its id and nothing else, so two
- *    projects never reach one user (migration 76 checks the same shape);
+ *    projects never reach one user (migration 76 checks the same shape): an attachment's own user,
+ *    which its first database uses;
+ *  - databaseUserOf: the user of every other database of an attachment, from the project's id and
+ *    the database row's id, so each database has a user of its own that reaches it alone
+ *    (migration 89 checks the same shape); ownUserOf tells either shape of one project's;
  *  - slugOf: a project name as a default database name (`ai-hub` -> `ai_hub`);
  *  - sessionDatabase: a session-scoped attachment's copy of a database for one session, the name
  *    plus `_s` and 12 hex characters of the session id's SHA-256, the same for every launch of that
@@ -20,6 +24,13 @@ import type { Refusal } from './settings';
  */
 
 export const userOf = (projectId: number): string => `hub_p${projectId}`;
+
+export const databaseUserOf = (projectId: number, databaseId: number): string =>
+  `hub_p${projectId}_d${databaseId}`;
+
+// Whether a server's user is one of this project's: its own, or one of its databases'.
+export const ownUserOf = (projectId: number, user: string): boolean =>
+  new RegExp(`^hub_p${projectId}(?:_d\\d+)?$`).test(user);
 
 export const SESSION_TAG_LENGTH = 12;
 

@@ -149,8 +149,8 @@ interface Scrubbed {
  * The scrub of an answer's free text (see the header): the user's redactor first, then the names
  * `others` hold (another project's database names and users on a shared server), longest first,
  * whole words only (a name followed by `_` and more, a scratch database or a session copy, is
- * caught; one inside a longer name is not), then user names `hub_p<id>` (this project's own, any
- * other as another project's), IPv4 addresses, the services host and this project's instances'
+ * caught; one inside a longer name is not), then user names `hub_p<id>` and `hub_p<id>_d<n>`
+ * (this project's own, any other as another project's), IPv4 addresses, the services host and this project's instances'
  * published ports.
  */
 const scrubberFor = (
@@ -167,8 +167,11 @@ const scrubberFor = (
   return (text) => {
     let out = redact(text);
     if (named !== null) out = out.replaceAll(named, ANOTHER_PROJECT);
-    out = out.replaceAll(/\bhub_p(\d+)\b/g, (_whole, id: string) =>
-      Number(id) === projectId ? "[this project's user]" : ANOTHER_PROJECT,
+    // a project's users: its attachment's own, `hub_p<id>`, and each database's, `hub_p<id>_d<n>`
+    out = out.replaceAll(
+      /(?<![A-Za-z0-9_])hub_p(\d+)(?:_d\d+)?(?![A-Za-z0-9_])/g,
+      (_whole, id: string) =>
+        Number(id) === projectId ? "[this project's user]" : ANOTHER_PROJECT,
     );
     out = out.replaceAll(/\b(?:\d{1,3}\.){3}\d{1,3}\b(?::\d+)?/g, '[address]');
     out = out.replaceAll(hosted, '[services host]');
@@ -228,6 +231,7 @@ export const createProjectTools = (
       .filter(({ attachment }) => attachment.projectId !== projectId)
       .flatMap(({ attachment, databases }) => [
         attachment.dbUser,
+        ...databases.map(({ dbUser }) => dbUser),
         ...databases.map(({ name }) => name).filter((name) => !own.has(name)),
       ]);
   };

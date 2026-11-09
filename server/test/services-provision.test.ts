@@ -154,6 +154,118 @@ describe('Postgres provisioning', () => {
   });
 });
 
+// Runs `work` as `user` connected to `database` on the compose Postgres.
+const asUser = async <T>(
+  user: { user: string; password: string },
+  database: string,
+  work: (sql: SQL) => Promise<T>,
+): Promise<T> => {
+  const { host, port } = admin();
+  const sql = new SQL({
+    adapter: 'postgres',
+    hostname: host,
+    port,
+    username: user.user,
+    password: user.password,
+    database,
+    max: 1,
+    connectionTimeout: 5,
+  });
+  try {
+    return await work(sql);
+  } finally {
+    await sql.close();
+  }
+};
+
+describe('Postgres: a role per database', () => {
+  // High tier (authz between databases). Bug caught: a database's role that can connect to a
+  // sibling database of its attachment, or to another attachment's database on the server (CONNECT
+  // left to PUBLIC, or one role owning both); a role made a superuser, or able to create roles,
+  // replicate or bypass row security (an admin of the engine); CREATEDB dropped, which the hub keeps
+  // so a test suite can make its scratch databases.
+  test('each role reaches its own database and no other, and is no admin', async () => {
+    const grants: Array<ProjectGrant> = [0, 1, 2].map(() => {
+      const user = scratchName();
+      return { user, password: generatePassword(), databases: [user], reserved: [] };
+    });
+    await Promise.all(grants.map(async (grant) => postgres.provision(admin(), grant)));
+    const [own, sibling, other] = grants as [ProjectGrant, ProjectGrant, ProjectGrant];
+    const reached = await Promise.all([
+      loginWorks(own, own.user),
+      loginWorks(own, sibling.user),
+      loginWorks(own, other.user),
+      loginWorks(sibling, sibling.user),
+      loginWorks(sibling, own.user),
+    ]);
+    expect(reached).toEqual([true, false, false, true, false]);
+    const rights = await withAdmin(async (client) =>
+      client.query(
+        `SELECT rolsuper, rolcreaterole, rolreplication, rolbypassrls, rolcreatedb
+           FROM pg_roles WHERE rolname = ANY($1) ORDER BY rolname`,
+        [[own.user, sibling.user]],
+      ),
+    );
+    expect(rights.rows).toEqual(
+      [0, 1].map(() => ({
+        rolsuper: false,
+        rolcreaterole: false,
+        rolreplication: false,
+        rolbypassrls: false,
+        rolcreatedb: true,
+      })),
+    );
+  });
+
+  // High tier (a migrated database's data). Bug caught: a database that once shared the
+  // attachment's role not moved to its own role with every object in it (its new role signs in and
+  // cannot read its own table), the move also handing over an unrelated database of the old role
+  // (REASSIGN OWNED reaches every database a role owns), or a second provision that fails or moves
+  // anything back.
+  test('takeOver moves a database and its tables to its own role, and nothing else', async () => {
+    const old: ProjectGrant = {
+      user: scratchName(),
+      password: generatePassword(),
+      databases: [],
+      reserved: [],
+    };
+    const database = old.user;
+    const unrelated = scratchName();
+    await postgres.provision(admin(), { ...old, databases: [database, unrelated] });
+    await asUser(old, database, async (sql) => sql`CREATE TABLE kept (n int)`);
+    const own: ProjectGrant = {
+      user: scratchName(),
+      password: generatePassword(),
+      databases: [database],
+      reserved: [],
+      takeOver: { from: old.user, databases: [database], keep: [] },
+    };
+    await postgres.provision(admin(), own);
+    expect(await postgres.provision(admin(), own)).toEqual({
+      userCreated: false,
+      databasesCreated: [],
+    });
+    const owners = await withAdmin(async (client) =>
+      client.query<{ datname: string; owner: string }>(
+        `SELECT d.datname, r.rolname AS owner FROM pg_database d JOIN pg_roles r ON r.oid = d.datdba
+          WHERE d.datname = ANY($1)`,
+        [[database, unrelated]],
+      ),
+    );
+    expect(Object.fromEntries(owners.rows.map((row) => [row.datname, row.owner]))).toEqual({
+      [database]: own.user,
+      [unrelated]: old.user,
+    });
+    const table = await asUser(own, database, async (sql) => {
+      await sql`INSERT INTO kept VALUES (1)`;
+      const rows: Array<{ owner: string }> =
+        await sql`SELECT tableowner AS owner FROM pg_tables WHERE tablename = 'kept'`;
+      return [...rows];
+    });
+    expect(table).toEqual([{ owner: own.user }]);
+  });
+});
+
 describe("Postgres's drop of some of an attachment's databases", () => {
   /*
    * High tier (data loss). What dropDatabases chooses, read from the real catalog (pg_database and

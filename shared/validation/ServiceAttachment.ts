@@ -23,7 +23,8 @@ import { serviceIsolations, ServiceInstanceViewSchema, ServiceVersionSchema } fr
  *        that come from services, for the Secrets page to list read-only beside typed secrets
  * Every change to an attachment reaches the owner's clients as a rowUpdated of kind
  * serviceAttachment, a removal as serviceAttachmentRemoved, and a removed instance (the last
- * attachment of a per-project service detached) as serviceInstanceRemoved to every client.
+ * attachment of a per-project service detached) as serviceInstanceRemoved to the clients of every
+ * account that could see it (Services.ts says who sees an instance).
  */
 
 export const attachmentScopes = ['project', 'session'] as const;
@@ -81,6 +82,8 @@ export type EnvValueKind = (typeof envValueKinds)[number];
  *   versionNotFound      settings: a version added to the allowed list has no tag on the image's
  *                        registry; the message names the tag and the registry, and `issues` the
  *                        version's place in the list
+ *   instanceShared       wipe: a project of another account attaches the instance, and a wipe
+ *                        would delete its databases too
  */
 export const servicesErrorCodes = [
   'serviceDisabled',
@@ -108,6 +111,7 @@ export const servicesErrorCodes = [
   'databaseFixed',
   'databaseCarried',
   'versionNotFound',
+  'instanceShared',
 ] as const;
 export type ServicesErrorCode = (typeof servicesErrorCodes)[number];
 

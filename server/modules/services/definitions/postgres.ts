@@ -9,17 +9,30 @@ import {
   databasesToDrop,
   passwordLiteral,
 } from '../definition';
-import type { AdminTarget, DropGrant, Reversal, ServiceDefinition } from '../definition';
+import type {
+  AdminTarget,
+  DropGrant,
+  ProjectGrant,
+  Reversal,
+  ServiceDefinition,
+} from '../definition';
 
-// cspell:words SASLprep
+// cspell:words NOBYPASSRLS NOCREATEROLE NOREPLICATION NOSUPERUSER SASLprep
 
 /*
- * Postgres, one container per project (instance-per-project): no project can see another's
- * databases, so a project's role may create databases, which test suites do for a scratch database
- * per file. The official image's `postgres` superuser is the admin.
+ * Postgres, one container per project (instance-per-project). The official image's `postgres`
+ * superuser is the admin. Each database an attachment names has a role of its own (the first the
+ * attachment's, definition.ts ProjectGrant) that owns it, and CONNECT and TEMPORARY are taken from
+ * PUBLIC on each, so a database's role cannot connect to a sibling database of the same attachment.
+ * A role is never a superuser and cannot create roles, replicate or bypass row security; it keeps
+ * CREATEDB, the one way Postgres has to let a test suite make a scratch database per file. A
+ * database a role makes that way gets Postgres's default ACL, CONNECT for PUBLIC, so another role
+ * of the same project's instance can connect to it, though not read its tables, which its maker
+ * owns.
  *
- * A project's databases are owned by its role, and CONNECT and TEMPORARY are taken from PUBLIC on
- * each, so a second role on the same instance (none today) would not get in by default.
+ * takeOver moves a database from the attachment's role to its own: REASSIGN OWNED, run inside each
+ * database of the family, moves every object there, and also every database the old role owns (a
+ * shared object), so a last pass sets each database it owned before to the role it belongs to.
  *
  * The project's password never reaches the server: CREATE ROLE and ALTER ROLE send a SCRAM-SHA-256
  * verifier computed here (scramVerifier), which the server stores as it is. And the server is
@@ -129,6 +142,73 @@ const revertChoice = async (sql: SQL, reversal: Reversal): Promise<Array<string>
   return [...new Set(reversal.databases)].filter((name) => owned.has(name));
 };
 
+// A project role's rights, set on every provision so a role that existed is brought to them too.
+const ROLE_RIGHTS = 'LOGIN CREATEDB NOSUPERUSER NOCREATEROLE NOREPLICATION NOBYPASSRLS';
+
+/*
+ * Drops a role. One that still owns a database its agent made under a name no attachment names
+ * (2BP01, dependent objects) is kept with its data, but can no longer sign in.
+ */
+const dropRole = async (sql: SQL, role: string): Promise<void> => {
+  try {
+    await sql.unsafe(`DROP ROLE IF EXISTS ${quoted(role)}`);
+  } catch (error) {
+    if (codeOf(error) !== '2BP01') throw error;
+    await sql.unsafe(`ALTER ROLE ${quoted(role)} NOLOGIN PASSWORD NULL`);
+  }
+};
+
+// Runs `work` connected to one database as the admin (REASSIGN OWNED reaches only the current one).
+const inDatabase = async (
+  admin: AdminTarget,
+  database: string,
+  work: (sql: SQL) => Promise<void>,
+): Promise<void> => {
+  const sql = new SQL({
+    adapter: 'postgres',
+    hostname: admin.host,
+    port: admin.port,
+    username: admin.user,
+    password: admin.password,
+    database,
+    max: 1,
+    connectionTimeout: 10,
+  });
+  try {
+    await sql.unsafe(`SET lock_timeout = '${ADMIN_LOCK_WAIT_SECONDS}s'`);
+    await sql.unsafe(`SET statement_timeout = '${ADMIN_WORK_MS / 1000}s'`);
+    await work(sql);
+  } finally {
+    await sql.close({ timeout: 0 });
+  }
+};
+
+// definition.ts ProjectGrant takeOver, on Postgres (see the header); within the caller's deadline.
+const takeOver = async (
+  sql: SQL,
+  admin: AdminTarget,
+  user: string,
+  move: NonNullable<ProjectGrant['takeOver']>,
+): Promise<void> => {
+  checkNames(postgres, [move.from, ...move.databases, ...move.keep]);
+  const owned = (
+    await sql<Array<{ datname: string }>>`
+      SELECT d.datname FROM pg_database d JOIN pg_roles r ON r.oid = d.datdba
+       WHERE r.rolname = ${move.from}`
+  ).map(({ datname }) => datname);
+  const moving = databasesToDrop({ ...move, reserved: [] }, owned);
+  if (moving.length === 0) return;
+  for (const database of moving) {
+    await inDatabase(admin, database, async (inside) => {
+      await inside.unsafe(`REASSIGN OWNED BY ${quoted(move.from)} TO ${quoted(user)}`);
+    });
+  }
+  for (const database of owned) {
+    const owner = moving.includes(database) ? user : move.from;
+    await sql.unsafe(`ALTER DATABASE ${quoted(database)} OWNER TO ${quoted(owner)}`);
+  }
+};
+
 export const postgres: ServiceDefinition = {
   name: 'postgres',
   label: 'Postgres',
@@ -184,7 +264,7 @@ export const postgres: ServiceDefinition = {
       let userCreated = false;
       if (role === undefined) {
         try {
-          await sql.unsafe(`CREATE ROLE "${grant.user}" LOGIN CREATEDB PASSWORD ${password}`);
+          await sql.unsafe(`CREATE ROLE "${grant.user}" ${ROLE_RIGHTS} PASSWORD ${password}`);
           userCreated = true;
         } catch (error) {
           // 42710 duplicate_object: another provision created it since the check
@@ -193,8 +273,9 @@ export const postgres: ServiceDefinition = {
       }
       // brings the password and the rights up to date on a role that existed
       if (!userCreated) {
-        await sql.unsafe(`ALTER ROLE "${grant.user}" LOGIN CREATEDB PASSWORD ${password}`);
+        await sql.unsafe(`ALTER ROLE "${grant.user}" ${ROLE_RIGHTS} PASSWORD ${password}`);
       }
+      if (grant.takeOver !== undefined) await takeOver(sql, admin, grant.user, grant.takeOver);
       const databasesCreated: Array<string> = [];
       for (const database of grant.databases) {
         const [found] = await sql<
@@ -259,7 +340,20 @@ export const postgres: ServiceDefinition = {
       for (const database of await revertChoice(sql, reversal)) {
         await sql.unsafe(`DROP DATABASE IF EXISTS ${quoted(database)} WITH (FORCE)`);
       }
-      if (reversal.dropUser) await sql.unsafe(`DROP ROLE IF EXISTS "${reversal.user}"`);
+      if (reversal.dropUser && reversal.returnTo !== undefined) {
+        // what the role took over goes back before it is dropped
+        const owned = (
+          await sql<Array<{ datname: string }>>`
+            SELECT d.datname FROM pg_database d JOIN pg_roles r ON r.oid = d.datdba
+             WHERE r.rolname = ${reversal.user}`
+        ).map(({ datname }) => datname);
+        await takeOver(sql, admin, reversal.returnTo, {
+          from: reversal.user,
+          databases: owned,
+          keep: [],
+        });
+      }
+      if (reversal.dropUser) await dropRole(sql, reversal.user);
     });
   },
 

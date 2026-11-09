@@ -660,9 +660,12 @@ not reach` line; (2) a slow `bun install` or `git clone` inside a session, fixed
 
 - **What** — `PATCH /api/v1/settings` (`server/transport/http/settings.ts`) lets any signed-in user
   change the settings every agent and every user runs under: the width limit, the tool timeout, the
-  nudges and the stall watchdog. The services routes (`server/transport/http/services.ts`) are the
-  same: any signed-in user may switch a service on or off, change its allowed versions and the idle
-  timeout, and start, stop or wipe any instance, a wipe deleting that instance's data.
+  nudges and the stall watchdog. The services settings routes (`server/transport/http/services.ts`)
+  are the same: any signed-in user may switch a service on or off, change its allowed versions and
+  the idle timeout. (Instances are not: an account starts, stops and wipes only the instances its
+  projects own or attach, docs/services.md "Who sees an instance".) With no owner, a shared
+  instance nothing attaches is nobody's, so a leftover database on it (a deleted project's) can only
+  be cleared by attaching a project there and wiping, which another account's attachment refuses.
 - **Why deferred** — Sign-in is real now (`server/transport/http/auth.ts`), but signing up is open
   and users have no roles (the owner's scope for the login work: email, password and name only), so
   there is no owner or admin to check against. The hub's own port is published on loopback, but with
@@ -671,9 +674,11 @@ not reach` line; (2) a slow `bun install` or `git clone` inside a session, fixed
   until he makes it, this stays open to every device on the home network. An agent's sandbox cannot
   reach either address (private addresses are outside its egress).
 - **Cost later** — Anyone who signs up can raise the width limit (more agents on the owner's
-  subscription at once), switch the stall watchdog off for everyone, or wipe any service instance's
-  data. The fix is one check in the route (an owner or admin role on the user) and a 403; the
-  module needs no change.
+  subscription at once), switch the stall watchdog off for everyone, or switch a service off (which
+  the guards refuse while a project attaches it). A leftover name on a shared server stays refused
+  for every account until an owner can wipe. The fix is one check in the route (an owner or admin
+  role on the user) and a 403, plus an owner's wipe of an instance nothing attaches; the modules
+  need no other change.
 - **Trigger** — Patrick's decision on closing sign-up or adding roles, the hub reachable from beyond
   the home network, or a second person given access to the hub. (The port published beyond loopback
   fired with the LAN front door and was re-parked on that decision.)
@@ -747,25 +752,26 @@ not reach` line; (2) a slow `bun install` or `git clone` inside a session, fixed
 - **Trigger** — A measured launch where the sweep takes more than 500 ms, or a project with more
   than 200 session copies on one server.
 
-## Shared MySQL's log lines and refusals name other projects' databases
+## A shared MySQL's refusals still name other accounts' databases and projects
 
-- **What** — On the shared MySQL server, a few texts name what belongs to another project of the
-  same user: the start hook's log line for a broken attachment (its project id and service), the
-  attach preview's and the attach's refusal of a colliding or leftover database (the other database's
-  name, and for a collision the name of the project that owns it), the settings guards' refusals
-  (the projects attaching a service). All stay within one owner's hub today. The hub tools'
-  answers do not: `services_status` and `services_start` (`server/modules/services/projectTools.ts`)
-  replace every other project's user and database names in a failed shared instance's log lines
-  with "[another project]".
-- **Why deferred** — Sign-in is real now, but the hub serves one owner on loopback (see "Any
-  signed-in user may change the hub's settings"): every project and every database named is that
-  owner's own, so nothing crosses a trust boundary yet, and what a refusal may say about another
-  user's project is a decision for the multi-user work.
-- **Cost later** — Once a second user shares the MySQL server, a refusal or a log line would tell
-  one user the names of another's databases and projects. The fix is a refusal that says only
-  "another project's database" for a project of another user, and log lines that name ids, not
-  names.
-- **Trigger** — A second user on one hub.
+- **What** — With accounts sharing the MySQL server, the instance's log lines (Settings ›
+  Services, the pushes, an attachment's view) read `[another account]` for another account's users
+  and databases, and an attach refusal calls another account's project "another account's project"
+  (`server/modules/services/instanceAccess.ts viewFor`, `attachmentRows.ts reservedOwnersOn`). What
+  still names another account's things: the collision and leftover refusals name the other database
+  (`attachmentPlan.ts overlapOf`, `leftoverRefusals`), and the settings guards' refusals name every
+  project that attaches a service or a version, any account's (`settings.ts`). The start hook's log
+  line names a project id, in the hub's log only.
+- **Why deferred** — The collision refusal is how a user learns which name to avoid: hiding the
+  other name leaves "pick another name" with nothing to go on, and the name itself was typed by the
+  asker or is a prefix of it. The settings guards run in routes any account may call today, whose
+  fix belongs with roles (see "Any signed-in user may change the hub's settings"), and the settings
+  routes carry no caller to judge by.
+- **Cost later** — One account learns another account's database names that overlap its own, and,
+  by switching a service off, the names of the projects that attach it. The fix is a refusal that
+  says "a database of another account" with only the conflicting part named, and a settings guard
+  that counts other accounts' projects instead of naming them, once the routes pass the caller.
+- **Trigger** — Roles being added, or a third account on one hub.
 
 ## A lease that expires mid-turn leaves the sandbox's routes up
 

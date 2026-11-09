@@ -14,10 +14,12 @@ import { Select } from '@/components/ui/Select';
 import { TextInput } from '@/components/ui/TextInput';
 import { changeThenFocus, namedIn } from '@/lib/focus';
 
+import { Banner } from '../../inbox/components/DetailParts';
 import { FieldError, Hint } from '../../secrets/components/dialogParts';
 import { listNames } from '../../secrets/logic/format';
 import { useAttach } from '../api/attachments';
 import { useServiceInstances, useServicesView } from '../api/queries';
+import { TESTING_ONLY } from '../logic/catalogText';
 import { atField, isWholeRefusal, previewRefusal, readRefusal } from '../logic/refusals';
 import type { ServicesRefusal } from '../logic/refusals';
 import { carriesLabel } from '../logic/variables';
@@ -557,7 +559,7 @@ export const AttachDialog = ({
       open
       onOpenChange={(open) => (open ? undefined : onClose())}
       title={`Attach a service to ${projectName}`}
-      description="The hub makes the user and the databases, and hands the agents the connection details."
+      description="The hub makes the databases, each with a user of its own, and hands the agents the connection details."
       focusFirstField
       footer={
         <>
@@ -588,6 +590,9 @@ export const AttachDialog = ({
         ) : null
       }
     >
+      <Banner tone="warn" role="note">
+        <b>{TESTING_ONLY.lead}</b> {TESTING_ONLY.rest}
+      </Banner>
       {current === null || setting === undefined ? (
         <NoServices
           loading={view.data === undefined}

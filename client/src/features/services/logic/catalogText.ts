@@ -66,3 +66,12 @@ export const isolationText = (setting: ServiceSettingsView): string => {
     ? "one container per project, so no project can see another's databases"
     : `${speaks} · one container per project`;
 };
+
+/**
+ * The warning the Services page and the attach dialog show at their top, always: what the hub runs
+ * is for tests, and a wipe, an upgrade or a lost volume erases what it holds.
+ */
+export const TESTING_ONLY = {
+  lead: 'Services are for testing only.',
+  rest: 'Do not keep production data in them: a wipe, an upgrade or a lost volume erases it.',
+} as const;

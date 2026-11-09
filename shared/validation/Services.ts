@@ -28,18 +28,27 @@ import * as v from 'valibot';
  * POST  /api/v1/services/:service/check-version  VersionCheckInput; answers the VersionCheck, and
  *                                        changes nothing (the Add version dialog asks as the owner
  *                                        types)
- * GET   /api/v1/service-instances        ServiceInstanceView[], every instance, oldest first
+ * Instances are shared between accounts (one MySQL container serves every project that attaches
+ * its version), but an account sees and acts on an instance only when one of its projects attaches
+ * it or it is the instance of one of its projects (projectId). An instance it may not see answers
+ * exactly as one that does not exist (404), and its pushes never reach that account's clients.
+ *
+ * GET   /api/v1/service-instances        ServiceInstanceView[], the instances the caller sees,
+ *                                        oldest first
  * POST  /api/v1/service-instances/:id/start|stop|wipe
  *   answers the instance as it is once the action has begun (start: starting, or running when it
  *   already was; stop and wipe: stopping, stopped when it already was, or failed for a failed
  *   instance, which keeps its failure until it has stopped), and the end (running, failed, stopped)
  *   arrives as a rowUpdated message of kind serviceInstance. Each is safe to send twice. A start of
  *   a disabled service or of a version no longer allowed answers 409; a wipe while a session holds
- *   a lease on the instance answers 409; the daemon not answering, or not in time, answers 409; an
- *   unknown instance answers 404.
+ *   a lease on the instance answers 409; a wipe of an instance a project of another account
+ *   attaches answers 409 `instanceShared` (a stop is allowed: the next session start brings it
+ *   back); the daemon not answering, or not in time, answers 409; an unknown instance, or one the
+ *   caller may not see, answers 404.
  * A settings change reaches every client as a rowUpdated of kind serviceSettings (one service) or
- * services (the idle timeout), and every instance change as one of kind serviceInstance. Services
- * are the hub's, not a user's, so these go to every signed-in client.
+ * services (the idle timeout): the settings are the hub's, not a user's. An instance change reaches
+ * the clients of each account that sees the instance as one of kind serviceInstance, its `failure`
+ * with other accounts' user and database names replaced.
  */
 
 export const serviceStates = ['stopped', 'starting', 'running', 'stopping', 'failed'] as const;

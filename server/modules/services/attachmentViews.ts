@@ -13,6 +13,7 @@ import { publishRowUpdated } from '../library/rowUpdated';
 import { holdersFor, sessionOf } from './attachmentRows';
 import type { AttachmentCtx, Loaded } from './attachmentRows';
 import type { ServiceDefinition } from './definition';
+import { viewFor } from './instanceAccess';
 import type { Instances } from './instances';
 import type { Registry } from './registry';
 
@@ -76,9 +77,15 @@ const sessionTitles = async (ids: ReadonlyArray<string>): Promise<Map<string, st
 
 const entryViews = (definition: ServiceDefinition, loaded: Loaded): Array<EnvEntryView> => {
   const { attachment, databases, entries } = loaded;
-  const at = { version: attachment.version, user: attachment.dbUser, scope: attachment.scope };
   return entries.map((entry) => {
-    const database = databases.find((row) => row.id === entry.databaseId)?.name ?? null;
+    const row = databases.find((found) => found.id === entry.databaseId);
+    const database = row?.name ?? null;
+    // a variable naming a database carries that database's own user
+    const at = {
+      version: attachment.version,
+      user: row?.dbUser ?? attachment.dbUser,
+      scope: attachment.scope,
+    };
     return {
       id: entry.id,
       envName: entry.envName,
@@ -116,10 +123,17 @@ export const viewsOf = async (
     ]),
   );
   const titles = await sessionTitles([...new Set([...holding.values()].flat())]);
-  return rows.map((loaded) => {
+  // each instance as the attachment's owner may see it (another account's names scrubbed)
+  const seen = await Promise.all(
+    rows.map(async ({ attachment }) => {
+      const found = views.get(attachment.instanceId);
+      return found === undefined ? undefined : viewFor(attachment.userId, found);
+    }),
+  );
+  return rows.map((loaded, index) => {
     const { attachment, databases } = loaded;
     const definition = registry.get(attachment.service);
-    const instance = views.get(attachment.instanceId);
+    const instance = seen[index];
     if (instance === undefined) throw new Error(`Attachment ${attachment.id} has no instance`);
     return {
       id: attachment.id,

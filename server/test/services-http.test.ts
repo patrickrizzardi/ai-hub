@@ -7,7 +7,8 @@ import type { Harness, SocketClient } from './harness';
 /*
  * The services' routes (transport/http/services.ts) through the real HTTP layer, a real database,
  * and the real daemon client against a fake Engine API on a unix socket (fakeDaemon.ts). Medium
- * tier: one flow per route group, and the pushes every signed-in client gets.
+ * tier: one flow per route group, and the pushes every signed-in client gets. The instance routes
+ * are services-access.test.ts's.
  */
 
 let h: Harness;
@@ -115,56 +116,5 @@ describe('the service settings', () => {
       ),
     );
     expect(statuses).toEqual([400, 400, 404]);
-  });
-});
-
-describe('the service instances', () => {
-  // Medium tier. Bug caught: a start that blocks the request on the health check or answers
-  // something other than the row it began; the end of a start never pushed; a start, stop or wipe
-  // that is not safe twice; a wipe under a lease not refused 409, or refused after removing
-  // something; the daemon refusing a call answered 500 "Something went wrong" instead of 409 with
-  // what it said; an unknown instance not 404.
-  test('start, stop and wipe answer at once, and the end arrives as a push', async () => {
-    await h.api(owner, 'PATCH', '/api/v1/services/mysql', { enabled: true });
-    const { serviceInstances } = await import('../modules/services/services');
-    const made = await serviceInstances().findOrCreate({
-      service: 'mysql',
-      version: '9.7',
-      projectId: null,
-    });
-    const listed = await h.api(owner, 'GET', '/api/v1/service-instances');
-    expect(listed.json).toEqual([made]);
-    const started = await h.api(owner, 'POST', `/api/v1/service-instances/${made.id}/start`);
-    expect([started.status, started.json.state]).toEqual([202, 'starting']);
-    const running = await watcher.next(
-      (m) => m.type === 'rowUpdated' && m.kind === 'serviceInstance' && m.row.state === 'running',
-    );
-    expect(running.row).toMatchObject({ id: made.id, port: made.port, failure: null });
-    const again = await h.api(owner, 'POST', `/api/v1/service-instances/${made.id}/start`);
-    expect([again.status, again.json.state]).toEqual([202, 'running']);
-    const lease = serviceInstances().acquireLease(made.id, 'session-x');
-    expect((await h.api(owner, 'POST', `/api/v1/service-instances/${made.id}/wipe`)).status).toBe(
-      409,
-    );
-    expect([[...fake.containers.values()][0]?.status, fake.volumes.size]).toEqual(['running', 1]);
-    lease.release();
-    fake.behaviour.fail = { path: /\/json$/, status: 500, message: 'the daemon broke' };
-    const refused = await h.api(owner, 'POST', `/api/v1/service-instances/${made.id}/start`);
-    fake.behaviour.fail = null;
-    expect([refused.status, refused.json.error]).toEqual([
-      409,
-      'GET /containers/' + [...fake.containers.keys()].join('') + '/json: the daemon broke',
-    ]);
-    const stopping = await h.api(owner, 'POST', `/api/v1/service-instances/${made.id}/stop`);
-    expect([stopping.status, stopping.json.state]).toEqual([202, 'stopping']);
-    await watcher.next(
-      (m) => m.type === 'rowUpdated' && m.kind === 'serviceInstance' && m.row.state === 'stopped',
-    );
-    const wiped = await h.api(owner, 'POST', `/api/v1/service-instances/${made.id}/wipe`);
-    expect([wiped.status, wiped.json.state]).toEqual([202, 'stopped']);
-    // the removal goes on after the answer; nothing about the row changes, so nothing is pushed
-    for (let i = 0; i < 100 && fake.volumes.size > 0; i += 1) await Bun.sleep(2);
-    expect([fake.containers.size, fake.volumes.size]).toEqual([0, 0]);
-    expect((await h.api(owner, 'POST', '/api/v1/service-instances/999999/start')).status).toBe(404);
   });
 });

@@ -1,7 +1,13 @@
 import { DataTypes, Model } from 'sequelize';
 import { sequelize } from '.';
 
-// One database a service attachment names (migration 76, ServiceAttachment.ts).
+/*
+ * One database a service attachment names (migrations 76 and 89, ServiceAttachment.ts), with its
+ * own user and password on the server. The first database (lowest position) uses the attachment's
+ * user and secret; every other has `hub_p<projectId>_d<id>` (modules/services/names.ts
+ * databaseUserOf) and a secret of its own. secretId is null only on a row whose password is not
+ * sealed yet (one migration 89 filled): the next provisioning seals one.
+ */
 export interface ServiceDatabaseAttributes {
   id: number;
   attachmentId: number;
@@ -9,10 +15,12 @@ export interface ServiceDatabaseAttributes {
   name: string;
   // 0 is the default database, the one the variables carry unless an entry names another
   position: number;
+  dbUser: string;
+  secretId: number | null;
 }
 
 export default class ServiceDatabase
-  extends Model<ServiceDatabaseAttributes, Omit<ServiceDatabaseAttributes, 'id'>>
+  extends Model<ServiceDatabaseAttributes, ServiceDatabaseAttributes>
   implements ServiceDatabaseAttributes
 {
   declare readonly id: number;
@@ -20,15 +28,20 @@ export default class ServiceDatabase
   declare readonly instanceId: number;
   declare readonly name: string;
   declare readonly position: number;
+  declare readonly dbUser: string;
+  declare readonly secretId: number | null;
 }
 
 ServiceDatabase.init(
   {
-    id: { type: DataTypes.BIGINT, autoIncrement: true, primaryKey: true },
+    // given on insert: the database's user is named after it, before the row exists (names.ts)
+    id: { type: DataTypes.BIGINT, primaryKey: true },
     attachmentId: { type: DataTypes.BIGINT, allowNull: false },
     instanceId: { type: DataTypes.BIGINT, allowNull: false },
     name: { type: DataTypes.TEXT, allowNull: false },
     position: { type: DataTypes.INTEGER, allowNull: false },
+    dbUser: { type: DataTypes.TEXT, allowNull: false },
+    secretId: { type: DataTypes.BIGINT, allowNull: true },
   },
   {
     modelName: 'ServiceDatabase', // Explicit modelName prevents minification issues in bundled code

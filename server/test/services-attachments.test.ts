@@ -184,7 +184,7 @@ describe('attaching', () => {
     );
     expect([(failed as { code?: string }).code, failed.message]).toEqual([
       'provisionFailed',
-      "MySQL 9.7 would not make the project's user or databases: the server refused the statement. Nothing was attached.",
+      "MySQL 9.7 would not make the project's users or databases: the server refused the statement. Nothing was attached.",
     ]);
     expect((failed as { detail?: string }).detail).toContain('[secret: MySQL 9.7 password]');
     expect([

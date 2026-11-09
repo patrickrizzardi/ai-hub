@@ -9,7 +9,8 @@ import type {
  * A project's attachment to one service version, its databases and its environment variables
  * (migration 76, modules/services/attachments.ts). Only the services module writes these. dbUser is
  * `hub_p<projectId>` (the database checks it); secretId is the sealed password, kind `service`,
- * which never leaves the server.
+ * which never leaves the server. Both are the first database's credentials, or the only ones of a
+ * service with no databases; every other database has its own (ServiceDatabase.ts).
  */
 export interface ServiceAttachmentAttributes {
   id: number;

@@ -42,6 +42,7 @@ let m: {
   Attachment: typeof import('../database/models/ServiceAttachment').default;
   Database: typeof import('../database/models/ServiceDatabase').default;
   Entry: typeof import('../database/models/ServiceEnvEntry').default;
+  Secret: typeof import('../database/models/Secret').default;
 };
 let user = 0;
 let shop = 0;
@@ -163,6 +164,7 @@ beforeAll(async () => {
     Attachment: (await import('../database/models/ServiceAttachment')).default,
     Database: (await import('../database/models/ServiceDatabase')).default,
     Entry: (await import('../database/models/ServiceEnvEntry')).default,
+    Secret: (await import('../database/models/Secret')).default,
   };
 });
 
@@ -170,6 +172,10 @@ afterAll(async () => {
   await fake.stop();
   await db.stop();
 });
+
+// The user of one of an attachment's databases (each database has its own).
+const databaseUser = async (attachmentId: number, name: string): Promise<string> =>
+  (await m.Database.findOne({ where: { attachmentId, name } }))?.dbUser ?? '';
 
 describe("removing an attachment's database: refusals", () => {
   // a world of its own per refusal, so a row that changes something fails alone, by its name
@@ -257,19 +263,32 @@ describe("removing an attachment's database", () => {
     const { w, view, server, extra } = await shopWorld();
     const blogView = (await w.attachments.list(user, blog))[0];
     // another attachment owns a name extending shop2 (a row the collision rule would now refuse)
+    const { reserveDatabaseIds } = await import('../modules/services/attachmentRows');
+    const [rowId = 0] = await reserveDatabaseIds(1);
     await m.Database.create({
+      id: rowId,
       attachmentId: blogView?.id ?? 0,
       instanceId: view.instance.id,
       name: 'shop2_test',
       position: 1,
+      dbUser: `hub_p${blog}_d${rowId}`,
     });
     // a session copy its agent dropped, whose grant MySQL keeps
-    server.grants.set('shop2_s99999999999a', new Set([`hub_p${shop}`]));
+    server.grants.set('shop2_s99999999999a', new Set([await databaseUser(view.id, 'shop2')]));
     const entriesBefore = await m.Entry.count({ where: { attachmentId: view.id } });
+    const removedRow = await m.Database.findOne({
+      where: { attachmentId: view.id, name: 'shop2' },
+    });
     const result = await w.attachments.update(user, view.id, {
       remove: [extra],
       removeDatabases: ['shop2'],
     });
+    // its own user and its own sealed password went with it (a live user nobody can name, or a
+    // secret left behind, would outlive the database)
+    expect([
+      server.users.has(removedRow?.dbUser ?? ''),
+      await m.Secret.count({ where: { id: removedRow?.secretId ?? 0 } }),
+    ]).toEqual([false, 0]);
     expect([result.databases, [...result.dropped].sort()]).toEqual([
       ['shop', 'shop3'],
       ['shop2', 'shop2_s0123456789ab'],
@@ -279,7 +298,7 @@ describe("removing an attachment's database", () => {
       [...(server.grants.get('shop2') ?? [])],
       [...(server.grants.get('shop2_s99999999999a') ?? [])],
       [...(server.grants.get('shop3') ?? [])],
-    ]).toEqual([[], [], [`hub_p${shop}`]]);
+    ]).toEqual([[], [], [await databaseUser(view.id, 'shop3')]]);
     expect(await m.Entry.count({ where: { attachmentId: view.id } })).toBe(entriesBefore - 1);
     expect(
       result.env.flatMap(({ isDefault, database }) =>
@@ -325,7 +344,14 @@ describe("removing an attachment's database", () => {
     const w = world();
     const view = await w.attachments.attach(user, shop, { service: 'postgres', databases });
     const server = w.servers.at(view.instance.port);
-    ownedBy(server, view.user, 'shop_t1', 'shop_test_t1');
+    // each scratch database is made by the user of the database it belongs to (the longest name it
+    // extends): each database has a role of its own
+    for (const scratch of ['shop_t1', 'shop_test_t1']) {
+      const owner = [...databases]
+        .filter((name) => scratch.startsWith(`${name}_`))
+        .toSorted((a, b) => b.length - a.length)[0];
+      ownedBy(server, await databaseUser(view.id, owner ?? ''), scratch);
+    }
     const result = await w.attachments.update(user, view.id, patch);
     expect([[...result.dropped].sort(), projectDatabases(server)]).toEqual([dropped, left]);
   });
@@ -403,7 +429,9 @@ describe("removing an attachment's database", () => {
       expect(after.rows).toEqual(before.rows);
       // shop3 is back (empty) and granted; its scratch database is what the drop did not reach
       expect(server.databases.has('shop3')).toBe(true);
-      expect([...(server.grants.get('shop3') ?? [])]).toEqual([`hub_p${shop}`]);
+      expect([...(server.grants.get('shop3') ?? [])]).toEqual([
+        await databaseUser(view.id, 'shop3'),
+      ]);
       expect((await m.Attachment.findByPk(view.id))?.failure).toBeNull();
     },
   );
@@ -449,6 +477,95 @@ describe("removing an attachment's database", () => {
       server.databases.has('shop2'),
       (await m.Attachment.findByPk(view.id))?.failure,
     ]).toEqual([true, null]);
+  });
+});
+
+describe("each database's own user and password", () => {
+  beforeEach(reset);
+
+  afterEach(() => {
+    for (const instances of made.splice(0)) instances.close();
+  });
+
+  // High tier (authz between databases; a retried write). Bug caught: two databases of one
+  // attachment sharing a user or a password, a database's user granted a sibling database, a
+  // password the hub never sealed; a launch's url for the second database carrying the first's
+  // user or password, or a password left out of the redactor; a start that provisions again making
+  // a new user or rotating a sealed password, so the variables a running agent holds stop working.
+  test('an attach seals one per database, a launch hands each out, and a restart keeps them', async () => {
+    const { w, view, server } = await shopWorld();
+    const rows = await m.Database.findAll({
+      where: { attachmentId: view.id },
+      order: [['position', 'ASC']],
+    });
+    const users = rows.map(({ dbUser }) => dbUser);
+    expect(users).toEqual([
+      view.user,
+      `hub_p${shop}_d${rows[1]?.id ?? 0}`,
+      `hub_p${shop}_d${rows[2]?.id ?? 0}`,
+    ]);
+    expect([
+      new Set(rows.map(({ secretId }) => secretId)).size,
+      rows[0]?.secretId === (await m.Attachment.findByPk(view.id))?.secretId,
+      rows.map(({ name }) => [...(server.grants.get(name) ?? [])]),
+    ]).toEqual([3, true, users.map((one) => [one])]);
+    const passwords = users.map((one) => server.users.get(one) ?? '');
+    expect(new Set(passwords).size).toBe(3);
+    const launch = await w.runtime.projectRuntimeEnv(shop, { consumer: 'hub', sessionId: null });
+    launch.release();
+    expect([
+      launch.env['DB_USER'],
+      launch.env['DB_PASSWORD'],
+      launch.env['SHOP2_URL']?.includes(`${users[1] ?? ''}:${passwords[1] ?? ''}@`),
+      passwords.every((one) => launch.secretsForRedaction.some(({ value }) => value === one)),
+    ]).toEqual([users[0], passwords[0], true, true]);
+    const sealed = rows.map(({ secretId }) => secretId);
+    await w.instances.stop(view.instance.id).done;
+    await w.instances.ensureRunning(view.instance.id);
+    const after = await m.Database.findAll({
+      where: { attachmentId: view.id },
+      order: [['position', 'ASC']],
+    });
+    expect([
+      after.map(({ secretId }) => secretId),
+      users.map((one) => server.users.get(one)),
+      [...server.users.keys()].filter((one) => one.startsWith(`hub_p${shop}`)).length,
+    ]).toEqual([sealed, passwords, 3]);
+  });
+
+  // High tier (migration 89's rows on a server that keeps running). Bug caught: a database whose
+  // password was never sealed handed to a launch with no user on the server behind it; its user
+  // made with a password the hub then seals differently; the database left with the attachment's
+  // own user (still reachable from the first database's credentials) instead of moved to its own.
+  test('a database with no sealed password gets one, its user and its database at the next launch', async () => {
+    const w = world();
+    const view = await w.attachments.attach(user, shop, {
+      service: 'mysql',
+      databases: ['shop', 'reports'],
+    });
+    const server = w.servers.at(view.instance.port);
+    const row = await m.Database.findOne({
+      where: { attachmentId: view.id, name: 'reports' },
+    });
+    // as migration 89 leaves it: the attachment's user granted it, its own user not made yet
+    const { sequelize } = await import('../database/models');
+    await sequelize.query(`UPDATE "serviceDatabases" SET "secretId" = NULL WHERE "id" = :id`, {
+      replacements: { id: row?.id ?? 0 },
+    });
+    await m.Secret.destroy({ where: { id: row?.secretId ?? 0 } });
+    server.users.delete(row?.dbUser ?? '');
+    server.grants.set('reports', new Set([view.user]));
+    const launch = await w.runtime.projectRuntimeEnv(shop, { consumer: 'hub', sessionId: null });
+    launch.release();
+    const sealed = await m.Database.findByPk(row?.id ?? 0);
+    const opened = await (
+      await import('../modules/secrets/serviceSecrets')
+    ).openServiceSecrets(user, [sealed?.secretId ?? 0]);
+    expect([
+      sealed?.secretId === null,
+      server.users.get(row?.dbUser ?? ''),
+      [...(server.grants.get('reports') ?? [])],
+    ]).toEqual([false, opened.get(sealed?.secretId ?? 0), [row?.dbUser ?? '']]);
   });
 });
 
@@ -510,7 +627,9 @@ describe('a failed edit takes back only what it made', () => {
       refused.code,
       server.databases.has(kept),
       server.databases.has(`${kept}_t1`),
-      granteesOn(server, kept),
+      // Postgres: still owned by the attachment's own role, the takeover given back; MySQL: its
+      // grant given back
+      service === 'postgres' ? [server.owners.get(kept)] : granteesOn(server, kept),
       (await w.attachments.list(user, shop))[0]?.databases,
     ]).toEqual(['editFailed', true, true, [view.user], ['app', 'gone']]);
     expect(refused.message).toStartWith(

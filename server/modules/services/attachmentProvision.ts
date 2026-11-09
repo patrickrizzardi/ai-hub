@@ -1,13 +1,17 @@
+import { Op } from 'sequelize';
+import { sequelize } from '../../database/models';
 import ServiceAttachment from '../../database/models/ServiceAttachment';
+import ServiceDatabase from '../../database/models/ServiceDatabase';
 import type { AttachmentFailureKind } from '../../../shared/validation/ServiceAttachment';
 import type { RedactionEntry } from '../secrets/redact';
 import { createRedactor } from '../secrets/redact';
-import { loadAll, passwordEntries, reasonOf, reservedOn } from './attachmentRows';
+import { credentialsOf, loadAll, passwordEntries, reasonOf, reservedOn } from './attachmentRows';
 import type { AttachmentCtx, Loaded } from './attachmentRows';
 import { publishViews } from './attachmentViews';
 import type { AdminTarget, ServiceDefinition } from './definition';
 import { plainCause, removalEffect, ServicesError } from './errors';
-import { openServiceSecrets } from '../secrets/serviceSecrets';
+import { insertServiceSecret, openServiceSecrets } from '../secrets/serviceSecrets';
+import { generatePassword } from './definition';
 import type { StartedInstance } from './instances';
 
 /*
@@ -20,6 +24,11 @@ import type { StartedInstance } from './instances';
  * project's broken attachment never stops a shared server for the rest, and detaching it (which
  * needs the server running) still works. A launch of the broken attachment's project tries it once
  * more and fails with its reason (attachmentBroken); other projects' launches are unaffected.
+ *
+ * Every database has a user and a password of its own (attachmentRows.ts credentialsOf), each
+ * provisioned to reach that database alone; a database whose password was never sealed (a row
+ * migration 89 filled) gets one sealed before its user is made, and keeps it from then on, so
+ * provisioning twice leaves the same users, grants and passwords.
  *
  * Each runs under the attachment's lock (attachmentRows.ts AttachmentCtx), which a detach holds
  * from its drop on the server to its rows' delete, and reads its row again once it holds it: a
@@ -63,23 +72,71 @@ export const cureOf = (
     : `The next session start tries once more. The other way out: ${effect}.`;
 };
 
-// One attachment's password; throws attachmentBroken, naming it, when it will not open.
-export const passwordOf = async (ctx: AttachmentCtx, loaded: Loaded): Promise<string> => {
+/*
+ * Seals a password for each of the attachment's databases that has none (a row migration 89
+ * filled), in one transaction, and reloads `loaded.databases`. The rows are read again under a row
+ * lock, so of two callers at once (a start hook and a launch), or a caller holding rows read before
+ * another sealed them, the second finds them sealed and seals nothing: both use the same password.
+ */
+const sealMissing = async (loaded: Loaded, label: string): Promise<void> => {
+  const { attachment } = loaded;
+  if (loaded.databases.every(({ secretId }) => secretId !== null)) return;
+  await sequelize.transaction(async (transaction) => {
+    const unsealed = await ServiceDatabase.findAll({
+      where: { attachmentId: attachment.id, secretId: { [Op.is]: null } },
+      lock: transaction.LOCK.UPDATE,
+      transaction,
+    });
+    for (const row of unsealed) {
+      const secret = await insertServiceSecret(transaction, {
+        userId: attachment.userId,
+        projectId: attachment.projectId,
+        name: `${label} password (database ${row.id})`,
+        value: generatePassword(),
+      });
+      await ServiceDatabase.update({ secretId: secret.id }, { where: { id: row.id }, transaction });
+    }
+  });
+  loaded.databases.splice(
+    0,
+    loaded.databases.length,
+    ...(await ServiceDatabase.findAll({
+      where: { attachmentId: attachment.id },
+      order: [['position', 'ASC']],
+    })),
+  );
+};
+
+/*
+ * Every password of one attachment, by its user: the attachment's own and each database's, sealing
+ * any database's that is not yet (sealMissing). Throws attachmentBroken, naming the attachment, when
+ * one will not open.
+ */
+export const passwordsOf = async (
+  ctx: AttachmentCtx,
+  loaded: Loaded,
+): Promise<Map<string, string>> => {
   const { attachment } = loaded;
   const definition = ctx.registry.get(attachment.service);
   const label = `${definition.label} ${attachment.version}`;
   const broken = (): ServicesError =>
     new ServicesError(
-      `The password of the ${label} attachment will not open with the hub's key, so the hub cannot sign in as the project's user. ${cureOf(definition, 'password', 'launch')}`,
+      `A password of the ${label} attachment will not open with the hub's key, so the hub cannot sign in as the project's user. ${cureOf(definition, 'password', 'launch')}`,
       'conflict',
       'attachmentBroken',
     );
+  await sealMissing(loaded, label);
   try {
-    const found = (await openServiceSecrets(attachment.userId, [attachment.secretId])).get(
-      attachment.secretId,
-    );
-    if (found === undefined) throw broken();
-    return found;
+    const credentials = credentialsOf(loaded);
+    const ids = credentials.flatMap(({ secretId }) => (secretId === null ? [] : [secretId]));
+    const found = await openServiceSecrets(attachment.userId, ids);
+    const out = new Map<string, string>();
+    for (const { user, secretId } of credentials) {
+      const value = secretId === null ? undefined : found.get(secretId);
+      if (value === undefined) throw broken();
+      out.set(user, value);
+    }
+    return out;
   } catch (error) {
     if (error instanceof ServicesError) throw error;
     throw broken();
@@ -170,29 +227,26 @@ export const provisionAttachment = async (
     const loaded = await reload(attachmentId);
     if (loaded === null) return null;
     if (loaded === 'unreadable') return { kind: 'provision', cause: UNREADABLE_CAUSE };
-    const { attachment, databases } = loaded;
+    const { attachment } = loaded;
     const definition = ctx.registry.get(attachment.service);
-    let password: string | null = null;
+    let passwords: Map<string, string> | null = null;
     try {
-      password = await passwordOf(ctx, loaded);
-      redact(passwordEntries([loaded], new Map([[attachment.secretId, password]]), ctx.registry));
-      const own = databases.map(({ name }) => name);
-      await definition.provision(admin, {
-        user: attachment.dbUser,
-        password,
-        databases: attachment.scope === 'project' ? own : [],
-        reserved: await reservedOn(attachment.instanceId, attachment.id),
-      });
+      passwords = await passwordsOf(ctx, loaded);
+      redact(passwordEntries([loaded], passwords, ctx.registry));
+      await provisionUsers(definition, admin, loaded, passwords);
       await recordFailure(ctx, loaded, null);
       return null;
     } catch (error) {
       const scrub = createRedactor([
         { label: 'admin password', value: admin.password },
-        ...(password === null ? [] : [{ label: `${definition.label} password`, value: password }]),
+        ...[...(passwords?.values() ?? [])].map((value) => ({
+          label: `${definition.label} password`,
+          value,
+        })),
       ]).text;
-      // no password: it would not open (passwordOf), which no retry cures
+      // no passwords: one would not open (passwordsOf), which no retry cures
       const failure: AttachmentFailure =
-        password === null
+        passwords === null
           ? { kind: 'password', cause: PASSWORD_CAUSE }
           : { kind: 'provision', cause: `${plainCause(error)}.` };
       // the server's own line (an address, a port, a user name) stays in the log, scrubbed of the
@@ -204,6 +258,48 @@ export const provisionAttachment = async (
       return failure;
     }
   });
+
+/*
+ * Provisions each of the attachment's users on its running server: the first database's (the
+ * attachment's own user), then each other database's, each granted its one database (none for a
+ * session-scoped attachment, whose databases are made per session). Each database other than the
+ * first is also taken from the attachment's own user wherever that user still holds it (definition.ts
+ * ProjectGrant takeOver), a no-op once it has moved. `passwords` is passwordsOf's. Answers the
+ * databases it created.
+ */
+export const provisionUsers = async (
+  definition: ServiceDefinition,
+  admin: AdminTarget,
+  loaded: Loaded,
+  passwords: ReadonlyMap<string, string>,
+): Promise<Array<string>> => {
+  const { attachment, databases } = loaded;
+  const created: Array<string> = [];
+  const reserved = await reservedOn(attachment.instanceId, attachment.id);
+  const names = databases.map(({ name }) => name);
+  for (const { user, database } of credentialsOf(loaded)) {
+    const password = passwords.get(user);
+    if (password === undefined) throw new Error(`No password for ${user}`);
+    const own = database === null ? [] : [database.name];
+    const report = await definition.provision(admin, {
+      user,
+      password,
+      databases: attachment.scope === 'project' ? own : [],
+      reserved,
+      ...(database === null || user === attachment.dbUser
+        ? {}
+        : {
+            takeOver: {
+              from: attachment.dbUser,
+              databases: own,
+              keep: names.filter((name) => name !== database.name),
+            },
+          }),
+    });
+    created.push(...report.databasesCreated);
+  }
+  return created;
+};
 
 // The start hook: every attachment of the starting instance made again, each on its own.
 export const provisionOnStart = async (
@@ -218,19 +314,31 @@ export const provisionOnStart = async (
 };
 
 /*
- * For a launch, once the instances run: each of these attachments whose last provisioning failed
- * is tried once more, and one that fails again fails the launch with its reason.
+ * For a launch, once the instances run: each of these attachments whose last provisioning failed,
+ * or that has a database whose own user was never made (no sealed password: a row migration 89
+ * filled, on an instance that has not started since), is provisioned once more, and one that fails
+ * fails the launch with its reason, so no launch hands out credentials of a user the server lacks.
  */
 export const refuseBroken = async (
   ctx: AttachmentCtx,
   rows: ReadonlyArray<Loaded>,
 ): Promise<void> => {
+  const ids = rows.map(({ attachment }) => attachment.id);
   const fresh = await ServiceAttachment.findAll({
-    where: { id: rows.map(({ attachment }) => attachment.id) },
+    where: { id: ids },
     attributes: ['id', 'failure', 'instanceId', 'service', 'version'],
   });
+  // a database with no sealed password has never had its own user made (migration 89's rows)
+  const unsealed = new Set(
+    (
+      await ServiceDatabase.findAll({
+        where: { attachmentId: ids, secretId: { [Op.is]: null } },
+        attributes: ['attachmentId'],
+      })
+    ).map(({ attachmentId }) => attachmentId),
+  );
   for (const row of fresh) {
-    if (row.failure === null) continue;
+    if (row.failure === null && !unsealed.has(row.id)) continue;
     const definition = ctx.registry.get(row.service);
     const admin = await ctx.instances.adminTarget(row.instanceId);
     const failure = await provisionAttachment(ctx, row.id, { admin, redact: () => undefined });

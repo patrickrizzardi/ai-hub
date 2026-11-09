@@ -113,10 +113,15 @@ export const reservedOn = async (
     })
   ).map(({ name }) => name);
 
-// reservedOn, each name with the project that owns it, for a refusal to name.
+/*
+ * reservedOn, each name with the project that owns it, for a refusal to name: the project's name
+ * when it is `viewer`'s, and "another account's project" when it is not, so a refusal never names
+ * another account's project (instanceAccess.ts).
+ */
 export const reservedOwnersOn = async (
   instanceId: number,
   except: number | null,
+  viewer: number,
 ): Promise<Array<{ name: string; project: string }>> => {
   const rows = await ServiceDatabase.findAll({
     where: {
@@ -131,26 +136,130 @@ export const reservedOwnersOn = async (
   });
   const projects = await Project.findAll({
     where: { id: [...new Set(attachments.map(({ projectId }) => projectId))] },
-    attributes: ['id', 'name'],
+    attributes: ['id', 'name', 'userId'],
   });
   const projectOf = (attachmentId: number): string => {
     const projectId = attachments.find(({ id }) => id === attachmentId)?.projectId;
-    return projects.find(({ id }) => id === projectId)?.name ?? 'another project';
+    const project = projects.find(({ id }) => id === projectId);
+    if (project === undefined) return 'another project';
+    return project.userId === viewer ? project.name : "another account's project";
   };
   return rows.map(({ name, attachmentId }) => ({ name, project: projectOf(attachmentId) }));
 };
 
-// The passwords as the start's or a launch's redactor takes them.
+/*
+ * One user of an attachment on its server, with its sealed password: one per database (the first
+ * uses the attachment's own user and secret, every other its own, names.ts databaseUserOf), or the
+ * attachment's one user for a service with no databases (Dragonfly). secretId is null only for a
+ * database whose password is not sealed yet (migration 89's rows; attachmentProvision.ts
+ * passwordsOf seals it).
+ */
+export interface Credential {
+  user: string;
+  secretId: number | null;
+  database: ServiceDatabase | null;
+}
+
+export const credentialsOf = ({ attachment, databases }: Loaded): Array<Credential> =>
+  databases.length === 0
+    ? [{ user: attachment.dbUser, secretId: attachment.secretId, database: null }]
+    : databases.map((row) => ({ user: row.dbUser, secretId: row.secretId, database: row }));
+
+// The passwords (user -> password) as the start's or a launch's redactor takes them.
 export const passwordEntries = (
   rows: ReadonlyArray<Loaded>,
-  found: ReadonlyMap<number, string>,
+  found: ReadonlyMap<string, string>,
   registry: Registry,
 ): Array<RedactionEntry> =>
-  rows.flatMap(({ attachment }) => {
-    const value = found.get(attachment.secretId);
+  rows.flatMap((loaded) => {
+    const { attachment } = loaded;
     const label = `${registry.find(attachment.service)?.label ?? attachment.service} ${attachment.version} password`;
-    return value === undefined ? [] : [{ label, value }];
+    return credentialsOf(loaded).flatMap(({ user, database }) => {
+      const value = found.get(user);
+      if (value === undefined) return [];
+      return [{ label: database === null ? label : `${label} (${database.name})`, value }];
+    });
   });
+
+// Ids for new serviceDatabases rows, taken before the rows exist so each database's user can be
+// named after its row (names.ts databaseUserOf) when the server is provisioned first.
+export const reserveDatabaseIds = async (count: number): Promise<Array<number>> => {
+  const ids: Array<number> = [];
+  for (let index = 0; index < count; index += 1) {
+    const [row] = await sequelize.query<{ id: number }>(
+      `SELECT nextval(pg_get_serial_sequence('"serviceDatabases"', 'id'))::int AS "id"`,
+      { type: QueryTypes.SELECT },
+    );
+    if (row === undefined) throw new Error('The databases sequence gave no id');
+    ids.push(row.id);
+  }
+  return ids;
+};
+
+// A new database's row as an attach or an edit writes it: its reserved id, its user and password.
+export interface NewDatabase {
+  id: number;
+  name: string;
+  user: string;
+  password: string;
+}
+
+/*
+ * Seals each new database's password and writes its row, in the caller's transaction; `first`, when
+ * set, is the attachment's own secret, which the first database (the attachment's user) uses.
+ */
+export const writeDatabases = async (
+  transaction: Transaction,
+  {
+    userId,
+    projectId,
+    attachmentId,
+    instanceId,
+    label,
+    databases,
+    positionFrom,
+    first,
+  }: {
+    userId: number;
+    projectId: number;
+    attachmentId: number;
+    instanceId: number;
+    label: string;
+    databases: ReadonlyArray<NewDatabase>;
+    positionFrom: number;
+    first: number | null;
+  },
+): Promise<Array<ServiceDatabase>> => {
+  const rows: Array<ServiceDatabase> = [];
+  for (const [index, database] of databases.entries()) {
+    const secretId =
+      index === 0 && first !== null
+        ? first
+        : (
+            await insertServiceSecret(transaction, {
+              userId,
+              projectId,
+              name: `${label} password (database ${database.id})`,
+              value: database.password,
+            })
+          ).id;
+    rows.push(
+      await ServiceDatabase.create(
+        {
+          id: database.id,
+          attachmentId,
+          instanceId,
+          name: database.name,
+          position: positionFrom + index,
+          dbUser: database.user,
+          secretId,
+        },
+        { transaction },
+      ),
+    );
+  }
+  return rows;
+};
 
 /*
  * The project's variable names held elsewhere, for envNameRefusal: its typed secrets' (with their
@@ -339,10 +448,13 @@ export interface NewAttachment {
   definition: ServiceDefinition;
   version: string;
   scope: AttachmentScope;
+  // the attachment's own user and password: the first database's, or the only ones of a service
+  // with no databases
   user: string;
-  databases: ReadonlyArray<string>;
-  env: ReadonlyArray<{ carries: EnvValueKind; envName: string }>;
   password: string;
+  // each with its reserved id, user and password, the first with the attachment's
+  databases: ReadonlyArray<NewDatabase>;
+  env: ReadonlyArray<{ carries: EnvValueKind; envName: string }>;
 }
 
 /*
@@ -371,10 +483,11 @@ export const writeRows = async (fields: NewAttachment, registry: Registry): Prom
       );
       if (reserved === undefined) throw new Error('The attachments sequence gave no id');
       const { id } = reserved;
+      const label = `${definition.label} ${version}`;
       const secret = await insertServiceSecret(transaction, {
         userId,
         projectId: project.id,
-        name: `${definition.label} ${version} password (attachment ${id})`,
+        name: `${label} password (attachment ${id})`,
         value: fields.password,
       });
       await ServiceAttachment.create(
@@ -392,15 +505,16 @@ export const writeRows = async (fields: NewAttachment, registry: Registry): Prom
         },
         { transaction },
       );
-      const databases = await ServiceDatabase.bulkCreate(
-        fields.databases.map((name, position) => ({
-          attachmentId: id,
-          instanceId,
-          name,
-          position,
-        })),
-        { transaction, returning: true },
-      );
+      const databases = await writeDatabases(transaction, {
+        userId,
+        projectId: project.id,
+        attachmentId: id,
+        instanceId,
+        label,
+        databases: fields.databases,
+        positionFrom: 0,
+        first: secret.id,
+      });
       const first = databases[0]?.id ?? null;
       await ServiceEnvEntry.bulkCreate(
         fields.env.map(({ carries, envName }) => ({
@@ -419,11 +533,23 @@ export const writeRows = async (fields: NewAttachment, registry: Registry): Prom
     }),
   );
 
-// Deletes an attachment's rows (its databases and variables by cascade) and its secret.
+// Deletes an attachment's rows (its databases and variables by cascade) and its secrets: its own
+// and each database's.
 export const deleteRows = async (
   transaction: Transaction,
   attachment: ServiceAttachment,
 ): Promise<void> => {
+  const own = await ServiceDatabase.findAll({
+    where: { attachmentId: attachment.id },
+    attributes: ['secretId'],
+    transaction,
+  });
   await ServiceAttachment.destroy({ where: { id: attachment.id }, transaction });
-  await deleteServiceSecret(transaction, attachment.userId, attachment.secretId);
+  const secrets = new Set([
+    attachment.secretId,
+    ...own.flatMap(({ secretId }) => (secretId === null ? [] : [secretId])),
+  ]);
+  for (const secretId of secrets) {
+    await deleteServiceSecret(transaction, attachment.userId, secretId);
+  }
 };

@@ -17,6 +17,9 @@ import type {
  * so does `analytics_t1` beside it. The second read also says which databases the server lost
  * since the first (a drop that reached them before it failed), so an answer can name them.
  *
+ * An attempt that makes several users (an attach, an edit adding databases: each database has its
+ * own) reads the server once per user (beginAttempts) and takes back each user's part.
+ *
  * The record is decided by name, but only over what the attempt asked for: `databases` are the
  * names it would own if it succeeded (an attach: every name; an edit: the ones it adds), so a
  * database the project's agent makes under another name in the meantime, or one of the
@@ -30,6 +33,9 @@ export interface AttemptScope {
   // whether a user the attempt created is its to drop (an attach's; an edit's user is the
   // attachment's, whatever the server held)
   dropsUser: boolean;
+  // a user whose databases this user takes over (definition.ts takeOver): what it took goes back
+  // to it when this user is dropped
+  returnTo?: string;
 }
 
 export interface AttemptChange {
@@ -73,6 +79,7 @@ export const reversalOf = (scope: AttemptScope, change: AttemptChange): Reversal
   const dropUser = scope.dropsUser && change.userCreated;
   return {
     user: scope.user,
+    ...(dropUser && scope.returnTo !== undefined ? { returnTo: scope.returnTo } : {}),
     databases: change.databases,
     revoke: dropUser ? [] : change.grantsAdded,
     regrant: change.grantsRevoked,
@@ -103,5 +110,34 @@ export const beginAttempt = async (
       await definition.revert(admin, reversalOf(scope, outcome.change));
       return outcome;
     },
+  };
+};
+
+// What several users' attempt (beginAttempts) answers: the databases the server lost since it was
+// first read.
+export interface Attempts {
+  compare: () => Promise<{ gone: Array<string> }>;
+  // compare, then take back each user's part, in the order given; throws when any fails
+  undo: () => Promise<{ gone: Array<string> }>;
+}
+
+// beginAttempt for several users at once (one per database), each read before anything changes.
+export const beginAttempts = async (
+  definition: ServiceDefinition,
+  admin: AdminTarget,
+  scopes: ReadonlyArray<AttemptScope>,
+): Promise<Attempts> => {
+  const attempts: Array<Attempt> = [];
+  for (const scope of scopes) attempts.push(await beginAttempt(definition, admin, scope));
+  const goneOf = async (
+    run: (attempt: Attempt) => Promise<AttemptOutcome>,
+  ): Promise<{ gone: Array<string> }> => {
+    const gone = new Set<string>();
+    for (const attempt of attempts) for (const name of (await run(attempt)).gone) gone.add(name);
+    return { gone: [...gone] };
+  };
+  return {
+    compare: async () => goneOf(async (attempt) => attempt.compare()),
+    undo: async () => goneOf(async (attempt) => attempt.undo()),
   };
 };

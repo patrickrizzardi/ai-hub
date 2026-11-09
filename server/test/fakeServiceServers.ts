@@ -1,5 +1,5 @@
 import { checkNames, databasesToDrop } from '../modules/services/definition';
-import type { AdminTarget, ProjectGrant, ServiceDefinition } from '../modules/services/definition';
+import type { AdminTarget, Deprovision, ServiceDefinition } from '../modules/services/definition';
 import { dragonfly } from '../modules/services/definitions/dragonfly';
 import { mysql } from '../modules/services/definitions/mysql';
 import { postgres } from '../modules/services/definitions/postgres';
@@ -133,6 +133,20 @@ export const createFakeServers = (): FakeServers => {
         server.grants.set(name, new Set([...(server.grants.get(name) ?? []), grant.user]));
       }
       refuse();
+      // what the attachment's own user holds of this user's databases moves to it (takeOver):
+      // Postgres's ownership, MySQL's grants
+      if (grant.takeOver !== undefined) {
+        const family = { ...grant.takeOver, reserved: [] };
+        const { from } = grant.takeOver;
+        for (const [name, owner] of server.owners) {
+          if (owner === from && databasesToDrop(family, [name]).length > 0) {
+            server.owners.set(name, grant.user);
+          }
+        }
+        for (const [name, users] of server.grants) {
+          if (users.has(from) && databasesToDrop(family, [name]).length > 0) users.delete(from);
+        }
+      }
       // an orphan's other grants go once the new ones are in place
       if (!userCreated && grant.startOver === true) {
         for (const [name, users] of server.grants) {
@@ -147,7 +161,7 @@ export const createFakeServers = (): FakeServers => {
     ...(definition.deprovision === undefined
       ? {}
       : {
-          deprovision: async (admin: AdminTarget, grant: Omit<ProjectGrant, 'password'>) => {
+          deprovision: async (admin: AdminTarget, grant: Deprovision) => {
             const before = beforeDeprovision.run;
             beforeDeprovision.run = null;
             if (before !== null) await before();
@@ -157,8 +171,10 @@ export const createFakeServers = (): FakeServers => {
               server.databases.delete(name);
               server.grants.delete(name);
             }
-            server.users.delete(grant.user);
-            for (const users of server.grants.values()) users.delete(grant.user);
+            for (const user of grant.users) {
+              server.users.delete(user);
+              for (const users of server.grants.values()) users.delete(user);
+            }
             return Promise.resolve();
           },
         }),
@@ -214,6 +230,12 @@ export const createFakeServers = (): FakeServers => {
         server.owners.delete(name);
       }
       if (reversal.dropUser) {
+        // what it took over goes back first (Postgres's ownership)
+        if (reversal.returnTo !== undefined) {
+          for (const [name, owner] of server.owners) {
+            if (owner === reversal.user) server.owners.set(name, reversal.returnTo);
+          }
+        }
         server.users.delete(reversal.user);
         for (const users of server.grants.values()) users.delete(reversal.user);
       }

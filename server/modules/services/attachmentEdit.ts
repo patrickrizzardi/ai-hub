@@ -9,7 +9,13 @@ import type { AttachmentPatch } from '../../../shared/validation/ServiceAttachme
 import { lockProjectEnv } from '../secrets/projectEnvNames';
 import { refuseLeased } from './attachmentLeases';
 import { databaseRefusals, refuseOnServer } from './attachmentPlan';
-import { failureColumns, failureOf, passwordOf, storeFailure } from './attachmentProvision';
+import {
+  failureColumns,
+  failureOf,
+  passwordsOf,
+  provisionUsers,
+  storeFailure,
+} from './attachmentProvision';
 import type { AttachmentFailure } from './attachmentProvision';
 import {
   alsoGoneOf,
@@ -21,17 +27,22 @@ import {
   ownAttachment,
   ownProject,
   reasonOf,
+  reserveDatabaseIds,
   reservedOn,
   reservedOwnersOn,
-  scrubberOf,
   takenNames,
   throwRefusals,
   WORK_HOLDER,
+  writeDatabases,
 } from './attachmentRows';
-import type { AttachmentCtx, FieldRefusal, Loaded } from './attachmentRows';
+import type { AttachmentCtx, FieldRefusal, Loaded, NewDatabase } from './attachmentRows';
+import { createRedactor } from '../secrets/redact';
+import { deleteServiceSecret } from '../secrets/serviceSecrets';
+import { generatePassword } from './definition';
+import { databaseUserOf } from './names';
 import type { ServiceDefinition } from './definition';
 import { plainCause, removalEffect, ServicesError } from './errors';
-import { beginAttempt } from './madeByAttempt';
+import { beginAttempts } from './madeByAttempt';
 
 /*
  * PATCH /service-attachments/:id (ServiceAttachment.ts AttachmentPatch): rename variables, add or
@@ -43,7 +54,8 @@ import { beginAttempt } from './madeByAttempt';
  * its idle timer cannot stop it under the statements), the instance's lock and then the
  * attachment's, under the project's lock the caller holds, and writes the rows inside them. The
  * order is the server first, then the rows, so a row never names a database the server lost:
- * new databases are made, removed ones dropped (with their scratch databases and session copies,
+ * new databases are made, each with its own new user and password (sealed with the rows), removed
+ * ones dropped with their own users (with their scratch databases and session copies,
  * never another attachment's nor one the attachment keeps), then the rows are written. When the
  * provision, the drop or the rows fail, the server is put back as the rows still have it: the
  * attachment's databases provisioned again once a drop began, and the added databases this edit
@@ -225,7 +237,10 @@ const judge = async (
         definition,
         { version: attachment.version, scope: attachment.scope, path: 'addDatabases' },
         added,
-        { own, reserved: await reservedOwnersOn(attachment.instanceId, attachment.id) },
+        {
+          own,
+          reserved: await reservedOwnersOn(attachment.instanceId, attachment.id, attachment.userId),
+        },
       ),
       ...envRefusals(names, taken, project.name).filter(({ path }) => path !== ''),
       ...extraRefusals(definition, patch, [...own, ...added]),
@@ -331,10 +346,11 @@ const removalFailed = (
 const editOnServer = async (
   ctx: AttachmentCtx,
   loaded: Loaded,
-  { added, removed }: { added: ReadonlyArray<string>; removed: ReadonlyArray<string> },
+  { adding, removed }: { adding: ReadonlyArray<NewDatabase>; removed: ReadonlyArray<string> },
   write: (failure: { restore: AttachmentFailure | null } | null) => Promise<void>,
 ): Promise<Array<string>> => {
   const { attachment, databases } = loaded;
+  const added = adding.map(({ name }) => name);
   const definition = ctx.registry.get(attachment.service);
   const label = `${definition.label} ${attachment.version}`;
   const lease = ctx.instances.holdLeases(
@@ -344,29 +360,44 @@ const editOnServer = async (
   try {
     return await ctx.withInstance(attachment.instanceId, async () => {
       await ctx.instances.ensureRunning(attachment.instanceId);
-      const password = await passwordOf(ctx, loaded);
+      const passwords = await passwordsOf(ctx, loaded);
       const admin = await ctx.instances.adminTarget(attachment.instanceId);
-      const scrub = scrubberOf(admin, password);
+      const scrub = createRedactor([
+        { label: 'admin password', value: admin.password },
+        ...[...passwords.values(), ...adding.map(({ password }) => password)].map((value) => ({
+          label: `${label} password`,
+          value,
+        })),
+      ]).text;
       if (added.length > 0) {
         await refuseOnServer(definition, admin, attachment.instanceId, {
           list: added,
           path: 'addDatabases',
           except: attachment.id,
           user: attachment.dbUser,
+          viewer: attachment.userId,
         });
       }
       const reserved = await reservedOn(attachment.instanceId, attachment.id);
       const own = databases.map(({ name }) => name);
-      const user = attachment.dbUser;
       // a session-scoped attachment's databases are made per session, at its launch
       const made = (list: ReadonlyArray<string>): ReadonlyArray<string> =>
         attachment.scope === 'project' ? list : [];
       return ctx.withAttachment(attachment.id, async () => {
-        const attempt = await beginAttempt(definition, admin, {
-          user,
-          databases: made(added),
-          dropsUser: false,
-        }).catch((error: unknown) => {
+        /*
+         * Each added database's user is new, so a failure drops it with what it made, and gives
+         * back to the attachment's own user what it took over (an agent's own database the patch
+         * names); the attachment's own user, read last, gets back any grant the takeover revoked.
+         */
+        const attempt = await beginAttempts(definition, admin, [
+          ...adding.map(({ user, name }) => ({
+            user,
+            databases: made([name]),
+            dropsUser: true,
+            returnTo: attachment.dbUser,
+          })),
+          { user: attachment.dbUser, databases: [], dropsUser: false },
+        ]).catch((error: unknown) => {
           throw new ServicesError(
             `Nothing changed: ${label} could not be read before the edit (${plainCause(error)}).`,
             'conflict',
@@ -380,13 +411,8 @@ const editOnServer = async (
           const back: PutBack = { remade: [], gone: null, failed: null };
           if (dropBegan) {
             try {
-              const report = await definition.provision(admin, {
-                user,
-                password,
-                databases: made(own),
-                reserved,
-              });
-              back.remade = report.databasesCreated.filter((name) => own.includes(name));
+              const created = await provisionUsers(definition, admin, loaded, passwords);
+              back.remade = created.filter((name) => own.includes(name));
             } catch (error) {
               back.failed = error;
             }
@@ -408,31 +434,57 @@ const editOnServer = async (
         // or clear it: one the instance's start recorded during this edit is never written over
         let restore: { restore: AttachmentFailure | null } | null = null;
         try {
-          if (added.length > 0) {
+          if (adding.length > 0) {
             try {
-              await definition.provision(admin, {
-                user,
-                password,
-                databases: made([...own, ...added]),
-                reserved,
-              });
+              // a name the attachment's own user already holds (its agent made it) moves to the
+              // database's new user, as a migrated database does (definition.ts takeOver)
+              for (const database of adding) {
+                await definition.provision(admin, {
+                  user: database.user,
+                  password: database.password,
+                  databases: made([database.name]),
+                  reserved,
+                  takeOver: {
+                    from: attachment.dbUser,
+                    databases: [database.name],
+                    keep: [...own, ...added].filter((name) => name !== database.name),
+                  },
+                });
+              }
             } catch (error) {
               provisionError = error;
               throw error;
             }
           }
-          let dropped: Array<string> = [];
+          const dropped: Array<string> = [];
           if (removed.length > 0) {
             const now = await ServiceAttachment.findByPk(attachment.id);
             restore = { restore: now === null ? null : failureOf(now) };
             await storeUnpublished(attachment.id, UNFINISHED);
             try {
-              dropped = await definition.dropDatabases(admin, {
-                user,
-                databases: removed,
-                keep: [...own.filter((name) => !removed.includes(name)), ...added],
-                reserved,
-              });
+              const keep = [...own.filter((name) => !removed.includes(name)), ...added];
+              // each removed database with its own user, which goes once its databases have
+              for (const name of removed) {
+                const row = databases.find((database) => database.name === name);
+                const dbUser = row?.dbUser ?? attachment.dbUser;
+                dropped.push(
+                  ...(await definition.dropDatabases(admin, {
+                    user: dbUser,
+                    databases: [name],
+                    keep: [...keep, ...removed.filter((other) => other !== name)],
+                    reserved,
+                  })),
+                );
+                if (dbUser !== attachment.dbUser) {
+                  await definition.revert(admin, {
+                    user: dbUser,
+                    databases: [],
+                    revoke: [],
+                    regrant: [],
+                    dropUser: true,
+                  });
+                }
+              }
             } catch (error) {
               dropError = error;
               throw error;
@@ -497,7 +549,14 @@ const writeEdit = async (
     project,
     patch,
     judged,
-  }: { loaded: Loaded; project: Project; patch: AttachmentPatch; judged: Judged },
+    adding,
+  }: {
+    loaded: Loaded;
+    project: Project;
+    patch: AttachmentPatch;
+    judged: Judged;
+    adding: ReadonlyArray<NewDatabase>;
+  },
   failure: { restore: AttachmentFailure | null } | null,
 ): Promise<void> =>
   guarded(async () =>
@@ -507,19 +566,20 @@ const writeEdit = async (
       await lockProjectEnv(transaction, attachment.projectId);
       const again = await takenNames(attachment.projectId, id, ctx.registry, transaction);
       throwRefusals(envRefusals(judged.changed, again, project.name));
-      const added = patch.addDatabases ?? [];
       const removed = new Set(patch.removeDatabases ?? []);
       // after the highest position, so a gap a removal left is never taken twice
       const next = Math.max(-1, ...databases.map(({ position }) => position)) + 1;
-      const made = await ServiceDatabase.bulkCreate(
-        added.map((name, index) => ({
-          attachmentId: id,
-          instanceId: attachment.instanceId,
-          name,
-          position: next + index,
-        })),
-        { transaction, returning: true },
-      );
+      const definition = ctx.registry.get(attachment.service);
+      const made = await writeDatabases(transaction, {
+        userId: attachment.userId,
+        projectId: attachment.projectId,
+        attachmentId: id,
+        instanceId: attachment.instanceId,
+        label: `${definition.label} ${attachment.version}`,
+        databases: adding,
+        positionFrom: next,
+        first: null,
+      });
       const all = [...databases.filter(({ name }) => !removed.has(name)), ...made];
       const dbId = (name: string | undefined): number | null =>
         all.find((row) => row.name === (name ?? all[0]?.name))?.id ?? null;
@@ -539,6 +599,12 @@ const writeEdit = async (
           );
         }
         await ServiceDatabase.destroy({ where: { id: ids, attachmentId: id }, transaction });
+        // each removed database's own password goes with it (the first's is the attachment's)
+        for (const row of databases.filter(({ name }) => removed.has(name))) {
+          if (row.secretId !== null && row.secretId !== attachment.secretId) {
+            await deleteServiceSecret(transaction, attachment.userId, row.secretId);
+          }
+        }
       }
       // two steps, so names swapped between two entries never meet the unique key
       const renames = patch.rename ?? [];
@@ -592,12 +658,22 @@ export const updateAttachment = async (
     if (removed.length > 0) {
       await refuseLeased(ctx, [loaded.attachment], 'Remove the database');
     }
+    // each added database's own user and password, named after an id reserved before the server
+    // makes it (names.ts databaseUserOf)
+    const adding: Array<NewDatabase> = (await reserveDatabaseIds(added.length)).map(
+      (dbId, index) => ({
+        id: dbId,
+        name: added[index] ?? '',
+        user: databaseUserOf(found.projectId, dbId),
+        password: generatePassword(),
+      }),
+    );
     const write = async (failure: { restore: AttachmentFailure | null } | null): Promise<void> =>
-      writeEdit(ctx, { loaded, project, patch, judged }, failure);
+      writeEdit(ctx, { loaded, project, patch, judged, adding }, failure);
     if (added.length === 0 && removed.length === 0) {
       await write(null);
       return [];
     }
-    return editOnServer(ctx, loaded, { added, removed }, write);
+    return editOnServer(ctx, loaded, { adding, removed }, write);
   });
 };

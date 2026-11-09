@@ -159,7 +159,7 @@ export const leftoverRefusals = (
                   left,
                   `a database the ${definition.label} server holds that no project attaches (a deleted project's, most likely)`,
                 )
-          } "${left}" stays on the server: only Wipe data on this shared ${definition.label} instance clears it, and that removes every project's databases on it.`,
+          } "${left}" stays on the server: only Wipe data on this shared ${definition.label} instance clears it, which removes every project's databases on it and is refused while another account's project attaches it.`,
         },
       },
     ];
@@ -168,7 +168,8 @@ export const leftoverRefusals = (
 
 /*
  * Of the databases on a shared server that no attachment owns, those the new attachment will own
- * (one of its names, or a scratch database of one) whose only grantee is `user`, the project's own:
+ * (one of its names, or a scratch database of one) whose only grantees are `user`, the project's own,
+ * or the project's per-database users (`<user>_d<n>`):
  * what a crash between an attach's provision and its rows left behind (with any scratch database
  * the project's agents made). Its own data, so the project's next attach takes them back instead of
  * being refused for good. Anything else stays a leftover: a database with no grantee or any other,
@@ -196,11 +197,13 @@ export const adoptableOf = async (
       names.some((wanted) => name === wanted || name.startsWith(`${wanted}_`)),
   );
   if (definition.granteesOf === undefined || candidates.length === 0) return new Set();
+  const ownDatabaseUser = new RegExp(`^${user}_d\\d+$`);
   const grantees = await definition.granteesOf(admin, candidates);
   return new Set(
     candidates.filter((name) => {
       const who = grantees.get(name) ?? [];
-      return who.length > 0 && who.every((one) => one === user);
+      // the attachment's own user, or one of its databases' (names.ts databaseUserOf)
+      return who.length > 0 && who.every((one) => one === user || ownDatabaseUser.test(one));
     }),
   );
 };
@@ -212,10 +215,17 @@ export const refuseOnServer = async (
   definition: ServiceDefinition,
   admin: AdminTarget,
   instanceId: number,
-  names: { list: ReadonlyArray<string>; path: string; except: number | null; user: string },
+  names: {
+    list: ReadonlyArray<string>;
+    path: string;
+    except: number | null;
+    user: string;
+    // the account asking, whose own projects a refusal names
+    viewer: number;
+  },
 ): Promise<void> => {
   if (definition.isolation !== 'shared-instance') return;
-  const reserved = await reservedOwnersOn(instanceId, names.except);
+  const reserved = await reservedOwnersOn(instanceId, names.except, names.viewer);
   throwRefusals(
     databaseRefusals(
       definition,
@@ -272,7 +282,8 @@ export const planAttach = async (
     };
   }
   const instance = await instanceRowFor(definition, version, project.id);
-  const reserved = instance === null ? [] : await reservedOwnersOn(instance.id, null);
+  const reserved =
+    instance === null ? [] : await reservedOwnersOn(instance.id, null, project.userId);
   const taken = await takenNames(project.id, null, registry);
   return {
     definition,

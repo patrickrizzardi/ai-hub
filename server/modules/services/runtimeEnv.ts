@@ -2,11 +2,19 @@ import ServiceAttachment from '../../database/models/ServiceAttachment';
 import Session from '../../database/models/Session';
 import { ENV_NAME_PATTERN, isReservedEnvName } from '../../../shared/validation/Secret';
 import type { ServiceRoute } from '../sandbox/egress';
+import { createRedactor } from '../secrets/redact';
 import type { RedactionEntry } from '../secrets/redact';
 import type { Attachments, Loaded, RuntimeEnvOptions } from './attachments';
 import { holderOf, reservedOn } from './attachments';
-import { passwordOf, refuseBroken } from './attachmentProvision';
-import { holdersFor, loadAll, reasonOf, scrubberOf, sessionOf } from './attachmentRows';
+import { passwordsOf, refuseBroken } from './attachmentProvision';
+import {
+  credentialsOf,
+  holdersFor,
+  loadAll,
+  reasonOf,
+  scrubberOf,
+  sessionOf,
+} from './attachmentRows';
 import { publishViews } from './attachmentViews';
 import { untilAborted } from './containers';
 import type { ServiceDefinition } from './definition';
@@ -31,8 +39,11 @@ import { allocateSandboxPorts, checkRoute } from './sandboxPorts';
  *            and one route per instance from that port to the services host and its published
  *            port, each checked against the services host and the instance port range
  *   hub      the services host and the published port; no routes
- * Every password is in secretsForRedaction, labelled with its variable, and so is every other value
- * that holds one (a URL), under its own variable, so it is scrubbed whole. A variable whose name is
+ * Each database has its own user and password (attachmentRows.ts credentialsOf): a variable that
+ * names a database (a url, a database name) carries that database's user and password, and the
+ * others (host, port, user, password) the first database's, the attachment's own. Every password of
+ * the attachment is in secretsForRedaction, the one the password variable carries labelled with it,
+ * and so is every other value that holds one (a URL), under its own variable, so it is scrubbed whole. A variable whose name is
  * reserved now (a name a later reserved list took, shared/validation/Secret.ts) is left out and
  * logged, as the typed secrets' are. The leases are beaten from the moment they are taken until
  * release (keeper.ts hold), so a start that takes minutes keeps them; release is the caller's, when
@@ -79,21 +90,30 @@ export const databasesFor = (loaded: Loaded, sessionId: string | null): Map<numb
  * holds the password (a URL) whole under its own variable.
  */
 const variablesOf = (
-  { attachment, entries }: Loaded,
+  loaded: Loaded,
   definition: ServiceDefinition,
   {
     address,
     names,
-    password,
+    passwords,
   }: {
     address: { host: string; port: number; version: string };
     names: Map<number, string>;
-    password: string;
+    passwords: ReadonlyMap<string, string>;
   },
 ): { env: Record<string, string>; redaction: Array<RedactionEntry> } => {
+  const { attachment, entries, databases } = loaded;
   const env: Record<string, string> = {};
   const redaction: Array<RedactionEntry> = [];
   const first = [...names.values()][0] ?? '';
+  const userOfDatabase = (databaseId: number | null): string =>
+    databases.find(({ id }) => id === databaseId)?.dbUser ?? attachment.dbUser;
+  const passwordOfUser = (user: string): string => {
+    const found = passwords.get(user);
+    if (found === undefined) throw new Error(`No password for ${user}`);
+    return found;
+  };
+  const password = passwordOfUser(attachment.dbUser);
   for (const entry of entries) {
     if (!ENV_NAME_PATTERN.test(entry.envName) || isReservedEnvName(entry.envName)) {
       console.error(
@@ -102,14 +122,12 @@ const variablesOf = (
       continue;
     }
     const database = entry.databaseId === null ? first : (names.get(entry.databaseId) ?? first);
-    const values = definition.exposedValues(address, {
-      user: attachment.dbUser,
-      password,
-      database,
-    });
+    const user = userOfDatabase(entry.databaseId);
+    const own = passwordOfUser(user);
+    const values = definition.exposedValues(address, { user, password: own, database });
     const value = String(values[entry.carries]);
     env[entry.envName] = value;
-    if (entry.carries !== 'password' && value.includes(password)) {
+    if (entry.carries !== 'password' && value.includes(own)) {
       redaction.push({ label: entry.envName, value });
     }
   }
@@ -117,6 +135,13 @@ const variablesOf = (
     entries.find(({ carries }) => carries === 'password')?.envName ??
     `${definition.label} ${attachment.version} password`;
   redaction.push({ label, value: password });
+  for (const { user, database } of credentialsOf(loaded)) {
+    if (user === attachment.dbUser) continue;
+    redaction.push({
+      label: `${definition.label} ${attachment.version} password (${database?.name ?? user})`,
+      value: passwordOfUser(user),
+    });
+  }
   return { env, redaction };
 };
 
@@ -134,13 +159,15 @@ export const createRuntimeEnv = (attachments: Attachments): RuntimeEnvs => {
   const publish = async (rows: ReadonlyArray<Loaded>): Promise<void> => publishViews(ctx, rows);
 
   // Makes a session-scoped attachment's session databases on its (started) instance.
+  // Makes each database's copy for this session, by and for that database's own user.
   const provisionSession = async (
     loaded: Loaded,
-    names: ReadonlyArray<string>,
-    password: string,
+    copies: ReadonlyMap<number, string>,
+    passwords: ReadonlyMap<string, string>,
   ): Promise<void> => {
     const { attachment } = loaded;
     const definition = registry.get(attachment.service);
+    const names = [...copies.values()];
     for (const name of names) {
       if (!definition.namePattern.test(name)) {
         throw new ServicesError(
@@ -151,19 +178,24 @@ export const createRuntimeEnv = (attachments: Attachments): RuntimeEnvs => {
     }
     const admin = await instances.adminTarget(attachment.instanceId);
     const others = await reservedOn(attachment.instanceId, attachment.id);
+    const scrub = scrubberOf(admin, null);
     try {
-      await definition.provision(admin, {
-        user: attachment.dbUser,
-        password,
-        databases: names,
-        reserved: others,
-      });
+      for (const { user, database } of credentialsOf(loaded)) {
+        const copy = database === null ? undefined : copies.get(database.id);
+        const password = passwords.get(user);
+        if (copy === undefined || password === undefined) continue;
+        await definition.provision(admin, { user, password, databases: [copy], reserved: others });
+      }
     } catch (error) {
       throw new ServicesError(
         `${definition.label} ${attachment.version} would not make this session's copies of its databases: ${plainCause(error)}. The turn did not start; the next one tries again.`,
         'conflict',
         'sessionCopyFailed',
-        { detail: scrubberOf(admin, password)(reasonOf(error)) },
+        {
+          detail: createRedactor(
+            [...passwords.values()].map((value) => ({ label: 'password', value })),
+          ).text(scrub(reasonOf(error))),
+        },
       );
     }
   };
@@ -205,29 +237,29 @@ export const createRuntimeEnv = (attachments: Attachments): RuntimeEnvs => {
         try {
           if ((await instances.find(attachment.instanceId)).state !== 'running') continue;
           const admin = await instances.adminTarget(attachment.instanceId);
-          // a copy its agent dropped itself leaves only its grants, which go too
-          const onServer = [
-            ...(await definition.listDatabases(admin)),
-            ...((await definition.grantedTo?.(admin, attachment.dbUser)) ?? []),
-          ];
+          const listed = await definition.listDatabases(admin);
           const live = await liveTags(projectId, attachment.instanceId);
-          const dead = [
-            ...new Set(
-              onServer.filter((name) =>
-                databases.some(({ name: base }) => {
+          const reserved = await reservedOn(attachment.instanceId, attachment.id);
+          // each database's copies, with the user that made them and holds their grants
+          for (const { name: base, dbUser } of databases) {
+            // a copy its agent dropped itself leaves only its grants, which go too
+            const onServer = [...listed, ...((await definition.grantedTo?.(admin, dbUser)) ?? [])];
+            const dead = [
+              ...new Set(
+                onServer.filter((name) => {
                   const tag = name.slice(base.length + 2);
                   return name.startsWith(`${base}_s`) && SESSION_TAG.test(tag) && !live.has(tag);
                 }),
               ),
-            ),
-          ];
-          if (dead.length === 0) continue;
-          await definition.dropDatabases(admin, {
-            user: attachment.dbUser,
-            databases: dead,
-            keep: databases.map(({ name }) => name),
-            reserved: await reservedOn(attachment.instanceId, attachment.id),
-          });
+            ];
+            if (dead.length === 0) continue;
+            await definition.dropDatabases(admin, {
+              user: dbUser,
+              databases: dead,
+              keep: databases.map(({ name }) => name),
+              reserved,
+            });
+          }
         } catch (error) {
           console.error(
             `Dropping ended sessions' databases on ${definition.label} ${attachment.version} failed: ${reasonOf(error)}`,
@@ -318,10 +350,10 @@ export const createRuntimeEnv = (attachments: Attachments): RuntimeEnvs => {
         const definition = registry.get(attachment.service);
         const instance = started[index];
         if (instance === undefined) throw new Error(`No instance started for ${attachment.id}`);
-        const password = await passwordOf(ctx, loaded);
+        const passwords = await passwordsOf(ctx, loaded);
         const names = databasesFor(loaded, sessionId);
         if (attachment.scope === 'session') {
-          await untilAborted(stop, provisionSession(loaded, [...names.values()], password));
+          await untilAborted(stop, provisionSession(loaded, names, passwords));
         }
         const sandboxPort = ports.get(attachment.instanceId);
         if (consumer === 'sandbox' && sandboxPort !== undefined) {
@@ -336,7 +368,7 @@ export const createRuntimeEnv = (attachments: Attachments): RuntimeEnvs => {
           consumer === 'sandbox'
             ? { host: SANDBOX_HOST, port: sandboxPort ?? 0, version: attachment.version }
             : { host: instances.host, port: instance.port, version: attachment.version };
-        const resolved = variablesOf(loaded, definition, { address, names, password });
+        const resolved = variablesOf(loaded, definition, { address, names, passwords });
         Object.assign(env, resolved.env);
         secretsForRedaction.push(...resolved.redaction);
         notes.set(attachment.id, definition.notes(attachment.version));

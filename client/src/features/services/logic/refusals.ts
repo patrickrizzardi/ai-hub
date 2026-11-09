@@ -62,6 +62,8 @@ export const nextSteps: Record<ServicesErrorCode, NextStep> = {
   databaseFixed: none,
   databaseCarried: none,
   versionNotFound: none,
+  // a wipe of an instance another account attaches: the message says what to do instead
+  instanceShared: none,
 };
 
 /** The text as a sentence: a message the hub ends with no full stop gets one before the next step. */

@@ -11,9 +11,11 @@ import {
 import type { AdminTarget, DropGrant, ServiceDefinition } from '../definition';
 
 /*
- * MySQL, one container per version shared by every project (shared-instance): each project gets a
- * user whose grants cover only its own databases and its scratch databases named `<database>_*`,
- * which a test suite may create for itself. The official image's root is the admin.
+ * MySQL, one container per version shared by every project (shared-instance): each database an
+ * attachment names gets a user of its own (the first the attachment's, definition.ts ProjectGrant)
+ * whose grants cover only that database and its scratch databases named `<database>_*`, which a
+ * test suite may create for itself: database-level ALL, never GRANT OPTION, never a global
+ * privilege. The official image's root is the admin.
  *
  * Projects share the server, so their names must not overlap. A scratch grant `shop\_%` would also
  * cover another project's `shop_test`, so the attachments refuse a database name that collides with
@@ -234,6 +236,35 @@ export const mysql: ServiceDefinition = {
           );
         }
       }
+      /*
+       * An attach takes back an orphan only when every grantee of it is the project's own
+       * (attachmentPlan.ts adoptableOf), so any other user granted these names now is a stray
+       * per-database user a crash left, whose password nobody holds: its grants on them go.
+       */
+      if (grant.startOver === true && wanted.size > 0) {
+        for (const pattern of wanted) {
+          const strays = await sql<Array<{ user: string }>>`
+            SELECT User AS user FROM mysql.db
+             WHERE Host = '%' AND User <> ${grant.user} AND Db = ${pattern}`;
+          for (const { user } of strays) {
+            checkNames(mysql, [user]);
+            await sql.unsafe(
+              `REVOKE ALL PRIVILEGES ON \`${pattern.replaceAll('`', '``')}\`.* FROM '${user}'@'%'`,
+            );
+          }
+        }
+      }
+      if (grant.takeOver !== undefined) {
+        const { from } = grant.takeOver;
+        checkNames(mysql, [from]);
+        const family = { ...grant.takeOver, reserved: [] };
+        for (const { db, name } of await grantsOf(sql, from)) {
+          if (name === null || databasesToDrop(family, [name]).length === 0) continue;
+          await sql.unsafe(
+            `REVOKE ALL PRIVILEGES ON \`${db.replaceAll('`', '``')}\`.* FROM '${from}'@'%'`,
+          );
+        }
+      }
       return { userCreated: found === undefined, databasesCreated };
     });
   },
@@ -278,10 +309,10 @@ export const mysql: ServiceDefinition = {
   },
 
   deprovision: async (admin, grant) => {
-    checkNames(mysql, [grant.user, ...grant.databases]);
+    checkNames(mysql, [...grant.users, ...grant.databases]);
     await withAdmin(admin, async (sql) => {
       await dropOwn(sql, { ...grant, keep: [] });
-      await sql.unsafe(`DROP USER IF EXISTS '${grant.user}'@'%'`);
+      for (const user of grant.users) await sql.unsafe(`DROP USER IF EXISTS '${user}'@'%'`);
     });
   },
 

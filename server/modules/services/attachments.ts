@@ -11,13 +11,14 @@ import type {
   DetachResult,
   ServiceVariableView,
 } from '../../../shared/validation/ServiceAttachment';
-import { publishHubRowUpdated, publishRowUpdated } from '../library/rowUpdated';
+import { publishRowUpdated } from '../library/rowUpdated';
 import { updateAttachment } from './attachmentEdit';
 import { adoptableOf, leftoverRefusals, planAttach, refuseOnServer } from './attachmentPlan';
 import type { Plan } from './attachmentPlan';
 import { provisionOnStart, storeFailure } from './attachmentProvision';
 import {
   alsoGoneOf,
+  credentialsOf,
   deleteRows,
   fail,
   guarded,
@@ -26,21 +27,25 @@ import {
   ownAttachment,
   ownProject,
   reasonOf,
+  reserveDatabaseIds,
   reservedOn,
   scrubberOf,
   throwRefusals,
   WORK_HOLDER,
   writeRows,
 } from './attachmentRows';
-import type { AttachmentCtx, FieldRefusal, Loaded } from './attachmentRows';
+import type { AttachmentCtx, FieldRefusal, Loaded, NewDatabase } from './attachmentRows';
+import { createRedactor } from '../secrets/redact';
+import { databaseUserOf } from './names';
 import { refuseLeased } from './attachmentLeases';
 import { previewOf, publishViews, variableViews, viewsOf } from './attachmentViews';
 import { generatePassword } from './definition';
 import type { AdminTarget } from './definition';
 import { namesOf, plainCause, sentenceOf, ServicesError } from './errors';
-import { beginAttempt } from './madeByAttempt';
+import { beginAttempt, beginAttempts } from './madeByAttempt';
 import type { Attempt } from './madeByAttempt';
 import { ServiceStartError } from './startError';
+import { publishInstanceLeft } from './instanceAccess';
 import { createLocks } from './instances';
 import type { Instances } from './instances';
 import type { Registry } from './registry';
@@ -50,9 +55,10 @@ import type { Refusal } from './settings';
  * Service attachments (docs/services.md, "Attachments, databases and credentials"; migration 76;
  * shared/validation/ServiceAttachment.ts for every route and shape). An attachment is a project's
  * use of one service version: the instance it runs on (the project's own for an
- * instance-per-project service, the version's shared one for MySQL), the project's user there
- * (`hub_p<project id>`, names.ts userOf), a generated password sealed as a secret of kind
- * `service`, the databases it names, and the environment variables its sessions get.
+ * instance-per-project service, the version's shared one for MySQL), the databases it names, each
+ * with a user and a generated password of its own sealed as a secret of kind `service` (the first
+ * database's are the attachment's own, `hub_p<project id>`, names.ts userOf; every other's
+ * `hub_p<project id>_d<id>`, databaseUserOf), and the environment variables its sessions get.
  *
  * Attaching: the service must be on and the version allowed; every name is checked
  * (attachmentPlan.ts: the service's pattern, another attachment's database on the same shared
@@ -79,7 +85,7 @@ import type { Refusal } from './settings';
  * Detaching is refused while a session of the project holds a lease on the instance (any holder,
  * for a per-project instance). Otherwise a per-project instance is removed whole (its container,
  * its data, its row), since its data was the attachment's; on a shared instance the attachment's
- * databases, their scratch and session copies and its user are dropped, never another
+ * databases, their scratch and session copies and its users are dropped, never another
  * attachment's (`reserved`). Then its rows and its secret go, in one transaction. A project's
  * delete detaches every attachment first and removes every instance of its own nothing attaches,
  * all refused if any is leased.
@@ -155,8 +161,13 @@ const removeUnused = async (ctx: AttachmentCtx, instanceId: number): Promise<voi
       );
     });
 
-// Provisions a planned attach on its (locked, leased, running) instance and writes its rows;
-// returns its id.
+/*
+ * Provisions a planned attach on its (locked, leased, running) instance and writes its rows;
+ * returns its id. Every database gets its own user and password, the first the attachment's own
+ * (`hub_p<project>`), each other `hub_p<project>_d<id>` on an id reserved now, so the server is
+ * provisioned before the rows that name the users exist; a service with no databases gets the
+ * attachment's user alone.
+ */
 const provisionAndWrite = async (
   ctx: AttachmentCtx,
   {
@@ -169,58 +180,86 @@ const provisionAndWrite = async (
   const { definition, version } = p;
   await ctx.instances.ensureRunning(instanceId);
   const password = generatePassword();
+  const ids = await reserveDatabaseIds(p.databases.length);
+  const databases: Array<NewDatabase> = p.databases.map((name, index) => {
+    const id = ids[index];
+    if (id === undefined) throw new Error('A reserved database id is missing');
+    return index === 0
+      ? { id, name, user: p.user, password }
+      : { id, name, user: databaseUserOf(project.id, id), password: generatePassword() };
+  });
+  const users =
+    databases.length === 0
+      ? [{ user: p.user, password, names: [] as Array<string> }]
+      : databases.map(({ user, password: own, name }) => ({ user, password: own, names: [name] }));
   const admin = await ctx.instances.adminTarget(instanceId);
-  const scrub = scrubberOf(admin, password, `${definition.label} ${version} password`);
+  const scrub = createRedactor([
+    { label: 'admin password', value: admin.password },
+    ...users.map(({ password: value }) => ({
+      label: `${definition.label} ${version} password`,
+      value,
+    })),
+  ]).text;
   await refuseOnServer(definition, admin, instanceId, {
     list: p.databases,
     path: 'databases',
     except: null,
     user: p.user,
+    viewer: userId,
   });
   const reserved = await reservedOn(instanceId, null);
   const failed = (error: unknown): ServicesError =>
     new ServicesError(
-      `${definition.label} ${version} would not make the project's user or databases: ${plainCause(error)}. Nothing was attached.`,
+      `${definition.label} ${version} would not make the project's users or databases: ${plainCause(error)}. Nothing was attached.`,
       'conflict',
       'provisionFailed',
       { detail: scrub(reasonOf(error)) },
     );
   /*
-   * The server read before anything is made (madeByAttempt.ts), so a failed attempt takes back what
-   * it made and nothing else: never the project's own data an earlier crash left (an orphan
-   * refuseOnServer let it take back, or a per-project instance's databases under other names), nor
-   * the user that orphan belongs to, nor its grants, which the MySQL provision revokes only once
-   * the new ones are in place and the undo gives back.
+   * The server read before anything is made, once per user (madeByAttempt.ts), so a failed attempt
+   * takes back what it made and nothing else: never the project's own data an earlier crash left
+   * (an orphan refuseOnServer let it take back, or a per-project instance's databases under other
+   * names), nor the user that orphan belongs to, nor its grants, which the MySQL provision revokes
+   * only once the new ones are in place and the undo gives back.
    */
-  const attempt = await beginAttempt(definition, admin, {
-    user: p.user,
-    databases: p.scope === 'project' ? p.databases : [],
-    dropsUser: true,
-  }).catch((error: unknown) => {
+  const attempt = await beginAttempts(
+    definition,
+    admin,
+    users.map(({ user, names }) => ({
+      user,
+      databases: p.scope === 'project' ? names : [],
+      dropsUser: true,
+    })),
+  ).catch((error: unknown) => {
     throw failed(error);
   });
   const undo = async (): Promise<void> => {
     await attempt.undo().catch((error: unknown) => {
       console.error(
-        `Taking back a failed attach's user and databases on ${definition.label} ${version} failed: ${scrub(reasonOf(error))}`,
+        `Taking back a failed attach's users and databases on ${definition.label} ${version} failed: ${scrub(reasonOf(error))}`,
       );
     });
   };
   try {
-    // no attachment owns the user yet: an orphan's other grants are revoked once these are made
-    await definition.provision(admin, {
-      user: p.user,
-      password,
-      databases: p.scope === 'project' ? p.databases : [],
-      reserved,
-      startOver: true,
-    });
+    // no attachment owns these users yet: an orphan's other grants are revoked once these are made
+    for (const { user, password: own, names } of users) {
+      await definition.provision(admin, {
+        user,
+        password: own,
+        databases: p.scope === 'project' ? names : [],
+        reserved,
+        startOver: true,
+      });
+    }
   } catch (error) {
     await undo();
     throw failed(error);
   }
   try {
-    return await writeRows({ ...p, userId, project, instanceId, password }, ctx.registry);
+    return await writeRows(
+      { ...p, userId, project, instanceId, password, databases },
+      ctx.registry,
+    );
   } catch (error) {
     await undo();
     throw error;
@@ -416,6 +455,7 @@ const detachShared = async (
   ctx: AttachmentCtx,
   attachment: ServiceAttachment,
   databases: Array<string>,
+  users: Array<string>,
 ): Promise<void> => {
   const definition = ctx.registry.get(attachment.service);
   const lease = ctx.instances.holdLeases(
@@ -440,7 +480,7 @@ const detachShared = async (
             databases: [],
             dropsUser: false,
           });
-          await deprovision(admin, { user: attachment.dbUser, databases, reserved });
+          await deprovision(admin, { users, databases, reserved });
         } catch (error) {
           throw await detachFailed(ctx, { attachment, databases, admin, attempt }, error);
         }
@@ -454,7 +494,7 @@ const detachShared = async (
   }
   const instance = await ctx.instances.find(attachment.instanceId).catch(() => null);
   if (instance !== null) {
-    publishHubRowUpdated({ type: 'rowUpdated', kind: 'serviceInstance', row: instance });
+    publishInstanceLeft(instance, attachment.userId);
   }
 };
 
@@ -478,7 +518,12 @@ const detachLocked = async (
       ),
     );
   } else {
-    await detachShared(ctx, attachment, databases);
+    await detachShared(
+      ctx,
+      attachment,
+      databases,
+      loaded === undefined ? [attachment.dbUser] : credentialsOf(loaded).map(({ user }) => user),
+    );
   }
   publishRowUpdated(attachment.userId, {
     type: 'rowUpdated',

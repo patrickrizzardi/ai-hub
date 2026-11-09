@@ -17,6 +17,7 @@ import type {
   DetachResult,
   ServiceVariableView,
 } from '../../../shared/validation/ServiceAttachment';
+import { refuseUnseen, viewFor } from '../../modules/services/instanceAccess';
 import { serviceAttachments, serviceInstances } from '../../modules/services/services';
 import {
   checkVersion,
@@ -30,10 +31,12 @@ import { idParam } from './params';
 
 /*
  * /services and /service-instances (shared/validation/Services.ts has every route and answer): the
- * catalog's settings, the idle timeout, and the instances with their start, stop and wipe. A start,
- * stop or wipe answers 202 with the instance once the action has begun; how it ends arrives as a
- * serviceInstance rowUpdated on every client's socket. Errors from the services module map in
- * transport/errors.ts.
+ * catalog's settings, the idle timeout, and the instances with their start, stop and wipe. The
+ * instances are the ones the caller sees (modules/services/instanceAccess.ts): another account's
+ * answers 404 like one that does not exist, and a wipe of one a project of another account attaches
+ * is refused. A start, stop or wipe answers 202 with the instance once the action has begun; how it
+ * ends arrives as a serviceInstance rowUpdated on the socket of each account that sees it. Errors
+ * from the services module map in transport/errors.ts.
  *
  * A project's attachments, /projects/:id/service-attachments and /service-attachments/:id, and the
  * variables they give, /secrets/service-variables (shared/validation/ServiceAttachment.ts has every
@@ -41,8 +44,8 @@ import { idParam } from './params';
  * exist. Attach and edit answer once the service has made what they ask, so they can take as long as
  * an instance's start.
  *
- * Any signed-in user may change them; the hub has one owner today (.claude/plans/parked.md, "Any
- * signed-in user may change the hub's settings").
+ * Any signed-in user may change the catalog's settings and the idle timeout; the hub has no owner
+ * or admin role yet (.claude/plans/parked.md, "Any signed-in user may change the hub's settings").
  */
 
 const ServiceParamSchema = v.pipe(v.string(), v.regex(SERVICE_NAME, 'Not a service'));
@@ -118,9 +121,11 @@ export const registerServiceRoutes = (api: RouteGroup): void => {
     },
   );
 
-  api.get('/service-instances', async (_ctx: AuthedContext): Promise<Array<ServiceInstanceView>> =>
-    serviceInstances().list(),
-  );
+  api.get('/service-instances', async (ctx: AuthedContext): Promise<Array<ServiceInstanceView>> => {
+    const { userId } = ctx.state;
+    const views = await serviceInstances().listFor(userId);
+    return Promise.all(views.map(async (view) => viewFor(userId, view)));
+  });
 
   for (const verb of ['start', 'stop', 'wipe'] as const) {
     api.post(
@@ -128,7 +133,9 @@ export const registerServiceRoutes = (api: RouteGroup): void => {
       async (ctx: AuthedContext): Promise<ServiceInstanceView> => {
         const instances = serviceInstances();
         const id = idParam(ctx);
-        const { begun, done } = instances[verb](id);
+        const { userId } = ctx.state;
+        await refuseUnseen(userId, id);
+        const { begun, done } = verb === 'wipe' ? instances.wipe(id, userId) : instances[verb](id);
         // how it ends reaches the clients as a rowUpdated; a failure after the action began is on
         // the row and logged here, and a refusal before it began is this request's answer
         let began = false;
@@ -143,7 +150,7 @@ export const registerServiceRoutes = (api: RouteGroup): void => {
         });
         const view = await begun;
         ctx.response.setStatusCode(httpStatusCode.accepted);
-        return view;
+        return viewFor(userId, view);
       },
     );
   }
