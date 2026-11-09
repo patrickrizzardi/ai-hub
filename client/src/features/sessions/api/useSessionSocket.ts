@@ -45,7 +45,7 @@ type Frame =
   | { kind: 'event'; event: SessionEvent }
   | { kind: 'flow'; message: FlowMessage }
   | { kind: 'sent'; sessionId: string; id: string }
-  | { kind: 'refused'; message: string }
+  | { kind: 'refused'; message: string; freed: ReadonlyArray<string> }
   | { kind: 'other'; data: unknown };
 
 const parseJson = (text: string): unknown => {
@@ -86,19 +86,30 @@ const readFrame = (data: unknown): Frame => {
   }
   // an `error` frame has no sessionId: the server refused a message the client sent
   if (type === 'error' && typeof (parsed as { message?: unknown }).message === 'string') {
-    return { kind: 'refused', message: (parsed as { message: string }).message };
+    const { freedImageIds } = parsed as { freedImageIds?: unknown };
+    return {
+      kind: 'refused',
+      message: (parsed as { message: string }).message,
+      // only images the hub says it gave back are free to send again (Socket.ts)
+      freed: Array.isArray(freedImageIds)
+        ? freedImageIds.filter((id): id is string => typeof id === 'string')
+        : [],
+    };
   }
   return { kind: 'other', data };
 };
 
-/** The send a refusal belongs to: its session, and the images it was taking. */
+/** The send a refusal belongs to: its session, and those of its images the hub gave back. */
 export interface RefusedSend {
   readonly sessionId: string;
   readonly images: ReadonlyArray<SessionImage>;
 }
 
 /** The send the next refusal belongs to: the oldest awaiting a reply, in any session. */
-const refusedSendOf = (store: LiveStore | undefined): RefusedSend | null => {
+const refusedSendOf = (
+  store: LiveStore | undefined,
+  freed: ReadonlyArray<string>,
+): RefusedSend | null => {
   const state = store?.get();
   const oldest = state === undefined ? null : oldestAwaiting(state);
   const held = oldest === null ? undefined : state?.[oldest.id];
@@ -109,7 +120,7 @@ const refusedSendOf = (store: LiveStore | undefined): RefusedSend | null => {
   const queued = held.queued.find((item) => item.key === key);
   const shown = held.items.find((item) => item.kind === 'user' && item.key === key);
   const images = queued?.images ?? (shown?.kind === 'user' ? shown.images : undefined) ?? [];
-  return { sessionId: oldest.id, images };
+  return { sessionId: oldest.id, images: images.filter((image) => freed.includes(image.id)) };
 };
 
 /** What a send that starts a session needs: who runs it, where, and its first message. */
@@ -147,7 +158,7 @@ interface SessionSocketOptions {
   readonly follow: ReadonlyArray<string>;
   /**
    * The server refused a message the page sent; `message` is written to be shown. `send` names the
-   * session of the refused send and the images it carried, which were never sent.
+   * session of the refused send and the images the hub gave back, which are free to send again.
    */
   readonly onRefused?: ((message: string, send: RefusedSend | null) => void) | undefined;
   /** A hub message went from one session to another (the org chart animates it on its line). */
@@ -201,7 +212,7 @@ export const useSessionSocket = ({
         start.onStarted(frame.sessionId, frame.id);
       }
     } else if (start === null) {
-      const send = refusedSendOf(store);
+      const send = refusedSendOf(store, frame.freed);
       store?.dispatch({ type: 'refused', message: frame.message, at: Date.now() });
       onRefused?.(frame.message, send);
     } else {

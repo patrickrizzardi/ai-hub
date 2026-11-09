@@ -73,16 +73,15 @@ export const Conversation = ({
   const attach = (files: ReadonlyArray<File>): void =>
     setOverflow(attachments.add(session.id, files));
 
-  // a send the hub refused never took its images: they go back in their session's box
-  const restored = useRef(0);
-  const { returned } = actions;
+  // images a refused send gave back go into this session's box, once: taking them forgets them
+  const waiting = actions.returned(session.id);
+  const { takeReturned } = actions;
   const { restore } = attachments;
   useEffect(() => {
-    if (returned !== null && returned.seq > restored.current) {
-      restored.current = returned.seq;
-      restore(returned.sessionId, returned.images);
+    if (waiting.length > 0) {
+      restore(session.id, takeReturned(session.id));
     }
-  }, [returned, restore]);
+  }, [waiting, session.id, takeReturned, restore]);
 
   const images = useSessionImages(session.id);
   const [seen, markSeen] = useSeenImages(session.id);

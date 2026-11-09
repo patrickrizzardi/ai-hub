@@ -56,14 +56,15 @@ export interface SessionActions {
    */
   readonly startSession: (input: StartInput, onStarted: (sessionId: string) => void) => void;
   /**
-   * Images a refused send was carrying, handed back so the box can hold them again; null until a
-   * refusal hands some back. `seq` tells two hand-backs apart.
+   * Images refused sends gave back to a session, waiting for its box; empty when none wait. Read
+   * them with `takeReturned`, which hands them over once.
    */
-  readonly returned: {
-    readonly sessionId: string;
-    readonly images: ReadonlyArray<SessionImage>;
-    readonly seq: number;
-  } | null;
+  readonly returned: (sessionId: string) => ReadonlyArray<SessionImage>;
+  /**
+   * Hands over the images waiting for a session's box and forgets them, so a box that mounts again
+   * never gets them twice.
+   */
+  readonly takeReturned: (sessionId: string) => ReadonlyArray<SessionImage>;
 }
 
 interface SessionActionsInput {
@@ -102,14 +103,21 @@ export const useSessionActions = ({
     start !== null && start.owner === draftId
       ? { pending: start.pending, problem: start.problem }
       : idleStart;
-  const [returned, setReturned] = useState<SessionActions['returned']>(null);
+  // images refused sends gave back, by session, until a box takes them; the page's owner holds them
+  // so a box mounting again cannot replay them, and the tick re-renders the box that should
+  const returned = useRef<Readonly<Record<string, ReadonlyArray<SessionImage>>>>({});
+  const [, setReturnedTick] = useState(0);
   const socket = useSessionSocket({
     store,
     follow,
     onRefused: (message, send) => {
       setProblem(message);
       if (send !== null && send.images.length > 0) {
-        setReturned((last) => ({ ...send, seq: (last?.seq ?? 0) + 1 }));
+        returned.current = {
+          ...returned.current,
+          [send.sessionId]: [...(returned.current[send.sessionId] ?? []), ...send.images],
+        };
+        setReturnedTick((tick) => tick + 1);
       }
     },
   });
@@ -123,7 +131,14 @@ export const useSessionActions = ({
 
   return {
     problem,
-    returned,
+    returned: (sessionId) => returned.current[sessionId] ?? [],
+    takeReturned: (sessionId) => {
+      const images = returned.current[sessionId] ?? [];
+      returned.current = Object.fromEntries(
+        Object.entries(returned.current).filter(([id]) => id !== sessionId),
+      );
+      return images;
+    },
     busy,
     starting,
     send: (sessionId, text, images = []) => {

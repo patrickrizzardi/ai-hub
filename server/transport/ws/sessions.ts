@@ -5,6 +5,7 @@ import type { ClientMessage, ServerMessage } from '../../../shared/validation/So
 import type { SessionEvent } from '../../../shared/validation/SessionEvent';
 import { TurnError } from '../../modules/claude/runError';
 import { ImageError } from '../../modules/images/errors';
+import { freedImagesOf } from '../../modules/images/send';
 import { LibraryError } from '../../modules/library/errors';
 import { cancelTurn, dispatch } from '../../modules/sessions/dispatch';
 import type { Sent } from '../../modules/sessions/dispatch';
@@ -75,7 +76,12 @@ const publicMessage = (error: unknown): string => {
 };
 
 const fail = (ws: WsSocket, error: unknown): void => {
-  reply(ws, { type: 'error', message: publicMessage(error) });
+  const freedImageIds = freedImagesOf(error);
+  reply(ws, {
+    type: 'error',
+    message: publicMessage(error),
+    ...(freedImageIds === undefined ? {} : { freedImageIds: [...freedImageIds] }),
+  });
 };
 
 // The frame's JSON, or undefined for text that is not JSON, which the schema then refuses as an

@@ -93,6 +93,13 @@ export const claimImages = async (
   };
 };
 
+// The images a failed send gave back, by the error it failed with: the refusal frame names them
+// (transport/ws/sessions.ts), so the client puts back only images that are free to send again.
+const freedBy = new WeakMap<object, ReadonlyArray<string>>();
+
+export const freedImagesOf = (error: unknown): ReadonlyArray<string> | undefined =>
+  typeof error === 'object' && error !== null ? freedBy.get(error) : undefined;
+
 // Gives back the images a claim took, for a send that failed before its message was handed over.
 export const releaseClaim = async (sessionId: string, claimId: string): Promise<void> => {
   await sequelize.query(
@@ -215,7 +222,15 @@ export const handOverWithImages = async (
       linkImages(sessionId, id, claim.images, added);
     });
   } catch (error) {
-    if (!state.handed && claim.images.length > 0) await releaseClaim(sessionId, claim.id);
+    if (!state.handed && claim.images.length > 0) {
+      await releaseClaim(sessionId, claim.id);
+      if (typeof error === 'object' && error !== null) {
+        freedBy.set(
+          error,
+          claim.images.map(({ imageId }) => imageId),
+        );
+      }
+    }
     throw error;
   }
 };

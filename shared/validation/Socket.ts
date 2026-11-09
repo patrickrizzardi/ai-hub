@@ -194,6 +194,11 @@ export type SentMessage = v.InferOutput<typeof SentMessageSchema>;
  * pong        the answer to ping
  * error       a client message was refused; `message` is safe to show a user. A turn's own
  *             failure is a session event of type error instead, which carries the sessionId.
+ *             `freedImageIds`, on the refusal of a send whose images the hub had taken and then
+ *             gave back because the message was never handed over: those images, unsent and free
+ *             to go with another message. Absent when the send took no images, or when it failed
+ *             after its message was handed over (its images went with it) or before they were
+ *             taken; a client puts back only the images named here.
  * rowUpdated  a library row (agent, rule, runbook, role), a project or a session changed on the
  *             server after the response that saved it, carrying the fresh row (RowUpdated.ts; a
  *             session's is its tree entry, state and costs included). Sent to every connection of
@@ -208,4 +213,4 @@ export type ServerMessage =
   | SentMessage
   | { type: 'subscribed'; sessionIds: Array<string> }
   | { type: 'pong' }
-  | { type: 'error'; message: string };
+  | { type: 'error'; message: string; freedImageIds?: Array<string> };

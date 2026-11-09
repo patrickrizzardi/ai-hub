@@ -126,3 +126,62 @@ test('the header opens every image of the session; a tile opens the lightbox, wh
   await user.click(screen.getByRole('button', { name: 'Jump to message' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 });
+
+/** Renders the root session, attaches one PNG, waits for it to finish, and sends it with the hub's reply held. */
+const sendOneImage = async (): Promise<{
+  user: ReturnType<typeof userEvent.setup>;
+  server: ReturnType<typeof fakeSessionsServer>;
+}> => {
+  const user = userEvent.setup();
+  const server = fakeSessionsServer();
+  const { container } = render(
+    <SessionsHarness transport={server.transport} entry={`/sessions?id=${rootId}`} />,
+  );
+  await server.socket.open();
+  await screen.findByRole('button', { name: 'Attach images' });
+  const picker = container.querySelector<HTMLInputElement>('input[type=file]');
+  if (picker === null) {
+    throw new Error('no file picker');
+  }
+  await user.upload(picker, new File([new Uint8Array(2_000)], 'board.png', { type: 'image/png' }));
+  await screen.findByText('2 KB · ready');
+  server.socket.mute = true;
+  await user.click(screen.getByRole('button', { name: 'Send' }));
+  expect(screen.queryByRole('list', { name: 'Images to send' })).toBeNull();
+  return { user, server };
+};
+const sentImageId = '77777777-7777-4777-8777-000000000001';
+
+// Bug: the images a refused send gave back are put back in the box again every time the conversation
+// mounts (after the New session panel, say), so an image the user removed or resent comes back, and a
+// resent one is refused and returns forever. Tier: Medium (the refused-send flow across a remount).
+test('a refused send’s images come back to the box once, and not again when the conversation mounts again', async () => {
+  const { user, server } = await sendOneImage();
+  await server.socket.push({
+    type: 'error',
+    message: 'The session could not take the message.',
+    freedImageIds: [sentImageId],
+  });
+  const chips = await screen.findByRole('list', { name: 'Images to send' });
+  await user.click(within(chips).getByRole('button', { name: 'Remove board.png' }));
+  expect(screen.queryByRole('list', { name: 'Images to send' })).toBeNull();
+
+  await user.click(screen.getByRole('button', { name: 'New session' }));
+  await user.click(
+    within(screen.getByRole('listbox', { name: 'Sessions' })).getByRole('option', {
+      name: /Wire session sockets/,
+    }),
+  );
+  await screen.findByRole('button', { name: 'Attach images' });
+  expect(screen.queryByRole('list', { name: 'Images to send' })).toBeNull();
+});
+
+// Bug: a refusal that comes after the message was handed over (its images went with it) puts them
+// back in the box, where sending them again is refused, since the hub never gave them back. Tier: Medium
+// (the refused-send flow).
+test('a refusal that names no freed images puts nothing back', async () => {
+  const { server } = await sendOneImage();
+  await server.socket.push({ type: 'error', message: 'The turn failed to start.' });
+  expect(await screen.findAllByText('The turn failed to start.')).not.toHaveLength(0);
+  expect(screen.queryByRole('list', { name: 'Images to send' })).toBeNull();
+});
