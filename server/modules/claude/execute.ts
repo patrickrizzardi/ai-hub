@@ -482,6 +482,7 @@ const spawn = async (
         redactor: access.redactor,
         services: access.routes,
         toolchains: access.toolchains,
+        sessionId: session.id,
         ...(gitDir === undefined ? {} : { gitDir }),
       }),
     },
@@ -560,7 +561,6 @@ export const startTurn = (
   const system = composeSystemPrompt(options.systemPrompt, context);
   // what the SDK receives: the composed text replaces the agent's raw prompt
   const sdkOptions = { ...agentOptions, systemPrompt: system.text };
-  // a pushed message's images take the uuid it was stamped with (images/send.ts)
   const stamped = pushStamper(session.id, (image) => {
     emit({ type: 'imageAdded', image });
   });

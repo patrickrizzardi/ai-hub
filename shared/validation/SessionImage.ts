@@ -70,7 +70,8 @@ export const SessionImageSchema = v.object({
   bytes: v.number(),
   width: v.number(),
   height: v.number(),
-  // where the agent saved it, relative to its working directory; null for a user's image
+  // where the agent saved it: relative to its working directory, or absolute in its sandbox /tmp
+  // or HOME; null for a user's image
   path: v.nullable(v.string()),
   // the transcript message it rides in; null while a user's image waits to be sent
   messageId: v.nullable(v.pipe(v.string(), v.uuid())),

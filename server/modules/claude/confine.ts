@@ -12,6 +12,8 @@ import { bwrapBinary, dropScratch, newScratch, sandboxArgs, systemArgs } from '.
 import { checkServiceRoutes, openEgress } from '../sandbox/egress';
 import type { Egress, ServiceRoute } from '../sandbox/egress';
 import { isRepoPath, isWorktreePath } from '../worktrees/paths';
+import { forgetRunScratch, noteRunScratch } from './runScratch';
+import type { RunScratch } from './runScratch';
 import { NO_REDACTION } from '../secrets/redact';
 import type { Redactor } from '../secrets/redact';
 import { launchLayout, makeLaunchHome, NO_TOOLCHAINS } from '../toolchains/launch';
@@ -79,7 +81,9 @@ import type { LaunchToolchains } from '../toolchains/launch';
  *
  * HOME and /tmp are two directories of a per-launch scratch directory under the hub's temp dir,
  * removed when the process exits, read-only folders the agent left in it included (bwrap.ts
- * dropScratch); the egress sockets are a third (net), closed and removed with it. The toolchains'
+ * dropScratch); the egress sockets are a third (net), closed and removed with it. While the process
+ * runs, the hub notes where the two are for its session (runScratch.ts), so share_image can read an
+ * image the agent saved in its /tmp or HOME. The toolchains'
  * versioned names and a read-only launch's caches are folders the hub makes in HOME before the
  * start (HOME/.toolchains), so they go with it. HOME keeps its path inside: the SDK's transcript mirror matches
  * the CLI's transcript paths against the hub's own `$HOME/.claude`, so a different path inside
@@ -166,6 +170,8 @@ export interface Confinement {
   gitDir?: string;
   services?: ReadonlyArray<ServiceRoute>;
   toolchains?: LaunchToolchains;
+  // the session the agent runs for: its scratch is noted for the run's life (runScratch.ts)
+  sessionId?: string;
 }
 
 // Refuses a launch whose folder is not a place an agent may run, as the header says.
@@ -202,6 +208,7 @@ export const confinedSpawn =
       gitDir,
       services = [],
       toolchains = NO_TOOLCHAINS,
+      sessionId,
     }: Confinement,
   ): ((options: SpawnOptions) => SpawnedProcess) =>
   ({ command, args, env, signal }) => {
@@ -240,6 +247,11 @@ export const confinedSpawn =
     }
     // the egress sockets, served in the hub's own network namespace and bound into the sandbox
     const egress = egressIn(scratch, services);
+    const noted: RunScratch = {
+      tmp: join(scratch, 'tmp'),
+      home: { inside: home, outside: join(scratch, 'home') },
+    };
+    if (sessionId !== undefined) noteRunScratch(sessionId, noted);
     const binds = [
       ...(configDir === undefined ? [] : [{ path: configDir, readOnly: false }]),
       { path: command, readOnly: true },
@@ -272,6 +284,7 @@ export const confinedSpawn =
     const stderr = tailOf(child.stderr, redactor);
     // runs in an event handler, where a throw would take the hub down
     const cleanup = (): void => {
+      if (sessionId !== undefined) forgetRunScratch(sessionId, noted);
       egress.close();
       dropScratch(scratch);
     };
