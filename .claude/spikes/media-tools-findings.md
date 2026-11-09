@@ -16,8 +16,7 @@ ffmpeg n9.0.2-48-gd4070a14ce from BtbN's `autobuild-2026-11-09-12-42` (GPL and L
 Sickle's 7.0.2 static for comparison).
 
 Every sandbox run used the production recipe: `sandboxArgs` from `server/modules/sandbox/bwrap.ts`
-with a real `openEgress` proxy and relay, called by `sandbox-run.ts` (the earlier spike's runner,
-unchanged; `confinedSpawn` itself is not called because it needs the Claude CLI and a token). It
+with a real `openEgress` proxy and relay, called by a runner script (deleted with the spike's files, `git show c4144c8`; `confinedSpawn` itself is not called because it needs the Claude CLI and a token). It
 gives a fresh scratch HOME at `/home/bun`, its own `/tmp`, the project folder read-write, and the
 tool's folder `--ro-bind`ed at its own path (`/toolchains/<name>/<version>`) and put on PATH. A
 write into the tool's folder failed with `Read-only file system` (checked on ffmpeg).
@@ -107,7 +106,7 @@ The installer today decompresses gzip in the hub (`createGunzip`), counts the by
 stdin (`install.ts`). The image has `tar` 1.35 and `gzip`, no `xz`, `unzip`, `bzip2`, `zstd` or `unsquashfs`.
 
 - **`.tar.xz` (Blender, both ffmpeg builds):** `tar -xJf` in the bare image fails at once (`xz: Cannot
-exec`, `tar: Error is not recoverable`; `xz-test.txt`). With `xz-utils` installed (image +4.1 MB
+exec`, `tar: Error is not recoverable`). With `xz-utils` installed (image +4.1 MB
   together with `squashfs-tools`; xz-utils alone is 1,424 KiB installed): ffmpeg LGPL 1.2 to 1.5 s,
   **Blender 14.5 s** as `xz -dc | tar -x` (13.1 s on the host), single-threaded, under load. Node's `zlib`
   and Bun have no xz, so a child process is the way: `xz -dc` in front of tar, with the byte count
@@ -121,11 +120,11 @@ exec`, `tar: Error is not recoverable`; `xz-test.txt`). With `xz-utils` installe
     file the hub just downloaded; the checksum is the only thing between a changed download and
     code running as the hub's user. Do not use it.
   - Read the squashfs offset from the ELF header (`e_shoff + e_shentsize * e_shnum`, 944,632 for both
-    files; `appimage-offset.py` checks the `hsqs` magic there) and run `unsquashfs -o <offset> -d
+    files; a check of the `hsqs` magic there) and run `unsquashfs -o <offset> -d
     <dir> <file>`: 54 ms and 307 ms. It executes nothing from the image. It needs `squashfs-tools`
     (Debian 13 has 4.6.1 with zstd; installed size 494 KiB + `liblzo2-2` 173 KiB), which is not in the
     image. A `.sig`/hash check still comes first.
-- **What `checkTree` says about each tree** (`check-trees.txt`; the installer's own function):
+- **What `checkTree` says about each tree** (the installer's own function, run over each unpacked tree):
   Blender, both ffmpeg builds and ImageMagick **pass**. **Inkscape is refused**: 70 files have more than
   one name (hard links in the squashfs, mostly under `usr/lib/python3.9/distutils/`), and two symlinks are
   absolute (`lib64/ld-linux-x86-64.so.2 -> /lib/x86_64-linux-gnu/ld-2.31.so`,
@@ -138,8 +137,7 @@ exec`, `tar: Error is not recoverable`; `xz-test.txt`). With `xz-utils` installe
 
 ## 3. Libraries and image growth
 
-`ldd` on each main binary, in the bare image and in the image with the Chromium layer
-(`ldd-base.txt`, `ldd-chrome.txt`, `ldd-blender-egl.txt`).
+`ldd` on each main binary, in the bare image and in the image with the Chromium layer.
 
 | tool                                                | missing on the bare `ai-hub:latest`                                                                                                                   | still missing with the Chromium layer                                               | Debian packages that provide the rest                                                                                                                                                        |
 | --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -148,7 +146,7 @@ exec`, `tar: Error is not recoverable`; `xz-test.txt`). With `xz-utils` installe
 | ImageMagick `usr/bin/magick` and `libMagickCore`    | `libX11.so.6`, `libfontconfig.so.1`, `libfreetype.so.6`, `libfribidi.so.0`, `libharfbuzz.so.0`                                                        | **`libfontconfig.so.1`, `libfreetype.so.6`, `libfribidi.so.0`, `libharfbuzz.so.0`** | `libfontconfig1`, `libfreetype6`, `libfribidi0`, `libharfbuzz0b` (+ `libpng16-16t64`, `libgraphite2-3`, `fontconfig-config`) and fonts                                                       |
 | Inkscape AppImage                                   | none: `AppRun` starts the bundled `ld-linux-x86-64.so.2` with the bundled `lib/x86_64-linux-gnu` and `usr/lib` (Ubuntu 20.04, glibc 2.31, Python 3.8) | none                                                                                | **fonts only**: `fonts-dejavu-core` (+ `fonts-dejavu-mono` pulled in)                                                                                                                        |
 
-Measured image growth (`docker image inspect .Size`, bytes; `sizes.sh`, `build-extras.txt`):
+Measured image growth (`docker image inspect .Size`, bytes):
 
 | image                                                                 | bytes         | over `ai-hub:latest` | over the Chromium layer |
 | --------------------------------------------------------------------- | ------------- | -------------------- | ----------------------- |
@@ -166,22 +164,21 @@ Measured image growth (`docker image inspect .Size`, bytes; `sizes.sh`, `build-e
 - **Why Blender costs 300 MB on the bare image:** `libgl1` depends on `libglx0`, which depends on
   `libglx-mesa0`, which pulls `mesa-libgallium`, `libllvm19` (126.7 MB), `libz3-4` (27.1 MB). That is the
   Chromium layer's dependency chain too (`libgbm1` to `mesa-libgallium`), so with the layer in place
-  the same libraries are shared and the cost falls to the 13 small packages (`gl-deps.txt`). The Chromium
+  the same libraries are shared and the cost falls to the 13 small packages. The Chromium
   work's variant B (`libgbm1` forced in without Mesa, +38 MB) would, by inference (not run), take the layer's
   Mesa away from Blender again: `libGL.so.1` would then drag in Mesa and LLVM on its own. Decide the two together.
 - Blender's other `not found` entries in `ldd` are not needed for headless runs: the `PyMaterialX*`
   modules find each other through their own paths, `libOpenGL`, `libze_loader`, `libcuda`,
   `libamdhip64` are GPU backends it loads on demand, `libncursesw` and `libpanelw` belong to Python's `curses`.
-- Debian's own packages for comparison (`apt-versions.txt`, `apt-sizes.txt`; simulated installs
+- Debian's own packages for comparison (simulated installs
   with `--no-install-recommends`): blender 4.3.2 (287 packages, 860 MB installed, with the Chromium layer),
   inkscape 1.4-6 (131, 330 MB), imagemagick 7.1.1.43+deb13u14 (32, 30 MB), ffmpeg 7.1.5 (153, 220 MB).
 
 ## 4. Runs in the sandbox, read-only and headless
 
-Wall times are one run each on the loaded host. Output PNGs were opened and looked at; samples are in
-`media-tools/samples/`.
+Wall times are one run each on the loaded host. Output PNGs were opened and looked at; the samples were deleted with the spike's files (`git show c4144c8`).
 
-### Blender 5.2.3 (`blender-task.sh`, `blender-home-task.sh`)
+### Blender 5.2.3
 
 Image `blender-egl` (Chromium layer + `libgl1`... + `libegl1`/`libegl-mesa0`); folder `/toolchains/blender/5.2.3` read-only, `blender` on PATH.
 
@@ -201,7 +198,7 @@ Image `blender-egl` (Chromium layer + `libgl1`... + `libegl1`/`libegl-mesa0`); f
 - `render.py` shows the 5.x engine ids: `BLENDER_EEVEE`, `BLENDER_WORKBENCH`, `CYCLES` (`-E help`).
 - Blender needs no network, so the sandbox's missing DNS does not matter to it.
 
-### Inkscape 1.4.4 AppImage (`ink-task.sh`, `run-ink.sh`)
+### Inkscape 1.4.4 AppImage
 
 Folder `/toolchains/inkscape/1.4.4` read-only; `inkscape` is a symlink to its `AppRun` placed on
 PATH (the symlink is what a definition would have to provide: `AppRun` takes its program name from
@@ -222,7 +219,7 @@ PATH (the symlink is what a definition would have to provide: `AppRun` takes its
 - It runs the bundled glibc 2.31 through `AppRun`'s `exec lib/x86_64-linux-gnu/ld-linux-x86-64.so.2 ...`.
   `AppRun` needs `/bin/sh` and `readlink`, both present in the sandbox.
 
-### ImageMagick 7.1.2-35 AppImage (`im-task.sh`, `im-policy-task.sh`, `im-apt-task.sh`)
+### ImageMagick 7.1.2-35 AppImage
 
 Folder `/toolchains/imagemagick/7.1.2-35` (the unpacked `usr/` tree); `usr/bin` on PATH. No `AppRun`:
 `usr/bin/magick` has `RUNPATH $ORIGIN/../lib`, so it finds its libraries, and `MAGICK_CONFIGURE_PATH`
@@ -236,8 +233,8 @@ There are no loadable coder modules (`lib/ImageMagick-7.1.2/` holds only `config
 | `magick -version`                                                                                                                 | `ImageMagick 7.1.2-35 Q16-HDRI x86_64`, 15 ms; delegates `bzlib djvu fontconfig freetype heic jbig jng jp2 jpeg lcms lqr lzma openexr png raqm tiff webp x xml zlib` (no `rsvg`, no ghostscript) |
 | make a gradient, resize to 200 px wide, composite a 120 px badge `southeast`, annotate `Hello, hub` with `-font DejaVu-Sans-Bold` | all work, 17 to 61 ms each (`imagemagick-annotate.png`); `magick -list font` found DejaVu through fontconfig                                                                                     |
 
-Security, SVG and policy (`im-policy-run.txt`, same battery under the vendor's policy and under
-`im-policy.xml`, a 30-line policy of ours placed first on `MAGICK_CONFIGURE_PATH`):
+Security, SVG and policy (the same battery under the vendor's policy and under
+a 30-line policy of ours placed first on `MAGICK_CONFIGURE_PATH`):
 
 | input                                      | vendor policy (the only active rule is `Undefined rights=none`; the examples in the file are comments) | our `policy.xml`                                       |
 | ------------------------------------------ | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------ |
@@ -260,13 +257,13 @@ Security, SVG and policy (`im-policy-run.txt`, same battery under the vendor's p
   Either the installer writes an overlay file into the install before it is frozen (replace `usr/etc/ImageMagick-7/policy.xml`),
   or the hub binds a hub-owned folder read-only. The overlay is simpler and keeps the policy inside the verified tree's version folder.
   With Debian's package it is a `COPY` onto `/etc/ImageMagick-7/policy.xml` in the Dockerfile.
-- **Debian's ImageMagick 7.1.1-43** (`im-apt-run.txt`): Debian's active policy denies `@*`, `URL`, `HTTP`, `HTTPS`, and `Undefined`; it
+- **Debian's ImageMagick 7.1.1-43:** Debian's active policy denies `@*`, `URL`, `HTTP`, `HTTPS`, and `Undefined`; it
   blocked `label:@file` and the URL fetch, but the **MSL script still wrote its file**; SVG goes through the
   `rsvg-convert` delegate, which is not installed under `--no-install-recommends` (`delegate failed`), so SVG is refused by accident rather than by policy. resize, composite and
   annotate all worked. So Debian's default is better than the vendor's and still not enough.
 - If the vendor AppImage is used, agents and the definition's `launchNote` must say: use Inkscape for SVG, not `magick`.
 
-### ffmpeg n9.0.2 (`ffmpeg-task.sh`, `run-ffmpeg.sh`, `ffmpeg-run.txt`)
+### ffmpeg n9.0.2
 
 Folder `/toolchains/ffmpeg-<gpl|lgpl>/9.0.2` read-only, `bin` on PATH, image `ai-hub-spike-media:chrome` (no
 library needed, so any image works).
@@ -371,7 +368,7 @@ definition's variables and PATH), running every backticked command of the prompt
 - **Timing against a launch's wait:** Inkscape's 50 to 71 s is past `INSTALL_WAIT_MS` (60 s) on this
   host, almost all of it the 120 MB download, so a first turn can report it still installing.
 
-ImageMagick (the battery in `.claude/spikes/media-tools/im-policy-proof.sh`), in the production
+ImageMagick (the battery in `docker/imagemagick-policy-proof.sh`), in the production
 sandbox recipe on the built image with `docker/imagemagick-policy.xml`
 (`out/im-policy-ours.txt`): 13 attacks BLOCKED-BY-POLICY with nothing written (and 5, http:, ftp:, url:, a `.mvg` file and an
 `/etc` file read as an image, BLOCKED-NOT-POLICY: no coder, which they would hit with the policy deleted), `ephemeral:` leaving its
@@ -389,26 +386,17 @@ Image size, `docker image inspect .Size`: 1,477,308,982 B for the Playwright bra
 packages (xz-utils, squashfs-tools, libgl1, libice6, libsm6, libegl1 with libegl-mesa0, and
 Debian's imagemagick with its libraries and fonts-dejavu-core).
 
-The throwaway runner (`e2e.ts`) and the spike's `sandbox-run.ts` and `check-trees.ts` are not kept:
-they failed the sealed validate lane's type-aware lint (`git show c4144c8` has the last two). The
+The throwaway runner (`e2e.ts`) is not kept, and the spike's own scripts, outputs and samples are
+deleted (`git show c4144c8` has them): the scripts failed the sealed validate lane's type-aware lint,
+and per repo practice a spike keeps its findings and the output they cite. The
 installs and the sandbox ran in the worktree's own compose service on its own volume, removed at the
 end with the images.
 
 ## Spike files
 
-All in `.claude/spikes/media-tools/`, none of them product code. Throwaway tags `ai-hub-spike-media:*`.
-
-- Runners: `sandbox-run.ts` (removed; see section 8), `sb.sh` (the one-off container with the
-  server's `security_opt`), `run-blender.sh`, `run-ink.sh`, `run-ink-apt.sh`, `run-im.sh`, `run-ffmpeg.sh`,
-  `run-bun.sh`, `run-check-trees.sh`.
-- Tasks run inside the sandbox: `blender-task.sh`, `blender-home-task.sh`, `ink-task.sh`, `im-task.sh`,
-  `im-policy-task.sh`, `im-apt-task.sh`, `ffmpeg-task.sh`; `im-policy.xml` is our policy.
-- Images: `Dockerfile.chrome` (the Chromium layer), `Dockerfile.extra` (one tool's packages), `build-extras.sh`, `sizes.sh`.
-- Probes: `unpack-host.sh`, `xz-test.sh`, `im-extract.sh`, `ink-extract.sh`, `appimage-offset.py`,
-  `check-trees.ts` (removed), `ldd-all.sh`, `apt-versions.sh`, `apt-sizes.sh`, `gl-deps.sh`, `deb-im-policy.sh`,
-  `blender-probe.ts`, `jvs.sh`, `ink-fetch-*.sh`, `ink-download.sh`.
-- Outputs: `*-run*.txt`, `ldd-*.txt`, `check-trees.txt`, `build-extras.txt`, `sizes.txt`, `apt-*.txt`,
-  `xz-test.txt`, `blender-probe.txt`, and `samples/*.png`.
+Deleted after the build (`git show c4144c8` has every script, output and sample). Kept: this file and
+`out/`, the end-to-end runs and the ImageMagick proof section 8 cites. The proof battery itself is
+`docker/imagemagick-policy-proof.sh`.
 
 ## Cleanup
 

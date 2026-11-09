@@ -1,8 +1,0 @@
-PASS /toolchains/blender/5.2.3 (30 ms)
-PASS /toolchains/ffmpeg-gpl/9.0.2 (0 ms)
-PASS /toolchains/ffmpeg-lgpl/9.0.2 (0 ms)
-PASS /toolchains/imagemagick-offset/7.1.2-35 (3 ms)
-REFUSED /toolchains/inkscape/1.4.4: /toolchains/inkscape/1.4.4's archive was refused: usr/lib/python3.9/distutils/versionpredicate.py is a hard link (one file with 2 names); usr/lib/python3.9/distutils/unixccompiler.py is a hard link (one file with 2 names); usr/lib/python3.9/distutils/text_file.py is a hard link (one file with 2 names); usr/lib/python3.9/distutils/log.py is a hard link (one file with 2 names); usr/lib/python3.9/distutils/filelist.py is a hard link (one file with 2 names) and 67 more
-  absolute symlinks: 2
-    /usr/lib/python3.8/sitecustomize.py -> /etc/python3.8/sitecustomize.py
-    /lib64/ld-linux-x86-64.so.2 -> /lib/x86_64-linux-gnu/ld-2.31.so

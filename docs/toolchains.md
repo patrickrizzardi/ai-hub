@@ -331,7 +331,7 @@ Inkscape.
 Two checks hold it. The image build runs `docker/imagemagick-policy-check.sh`, which fails the build
 unless four attacks are blocked (msl:, a pipe write and a 20,000 px canvas, which the packaged policy
 lets through, and label:@file), so an image without the policy, or with a widened one, is never built.
-The wider battery, `.claude/spikes/media-tools/im-policy-proof.sh`, is run by hand in a sandbox on a
+The wider battery, `docker/imagemagick-policy-proof.sh`, is run by hand in a sandbox on a
 rebuilt image: each attack row says whether the policy blocked it (13 rows) or it was blocked only
 because this build has no such coder (http:, ftp:, url:, a `.mvg` file, an `/etc` file read as an
 image: 5 rows, which prove nothing about the policy), and the ordinary work (resize, composite,

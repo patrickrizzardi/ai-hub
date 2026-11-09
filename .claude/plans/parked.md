@@ -3873,7 +3873,7 @@ https://example.com` was not tried. The prompt says so (`definitions/playwright.
   drawing past a size limit. The image build fails unless four of those are blocked
   (`docker/imagemagick-policy-check.sh`: msl:, a pipe write and a 20,000 px canvas, which Debian's
   own policy lets through, and label:@file, which it blocks too). The rest of the battery
-  (`.claude/spikes/media-tools/im-policy-proof.sh`, 13 rows blocked by the policy and 5 more that
+  (`docker/imagemagick-policy-proof.sh`, 13 rows blocked by the policy and 5 more that
   read blocked for want of a coder, output in `.claude/spikes/media-tools/out/`) runs only when
   someone runs it; nothing in `bun run test` or the sealed checks does, since they need the image's
   `magick`.
@@ -3885,4 +3885,4 @@ https://example.com` was not tried. The prompt says so (`definitions/playwright.
   minute.
 - **Trigger** — Any rebuild of the image (a Debian package update arrives with it), and the next edit
   to `docker/imagemagick-policy.xml` or `docker/imagemagick-policy-check.sh`: run
-  `im-policy-proof.sh` in a sandbox and read every row, then compare with Debian's own policy.
+  `docker/imagemagick-policy-proof.sh` in a sandbox and read every row, then compare with Debian's own policy.
