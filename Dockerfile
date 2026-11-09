@@ -1,6 +1,6 @@
 FROM oven/bun:1.4.4
 
-# cspell:words libc libgbm libllvm libz mesa gallium libnspr libnss libatk libdbus libxcomposite libxdamage libxext libxfixes libx libxrandr libxcb libasound libatspi libxkbcommon
+# cspell:words libc libgbm libllvm libz mesa gallium libnspr libnss libatk libdbus libxcomposite libxdamage libxext libxfixes libx libxrandr libxcb libasound libatspi libxkbcommon libgl libsm libegl unsquashfs EEVEE
 
 # libatomic1, gcc and libc6-dev are for the toolchains the hub installs (docs/toolchains.md), which
 # run inside the sandbox on the image's own libraries: official Node will not start without
@@ -25,6 +25,24 @@ RUN apt-get update \
     libx11-6 libxcomposite1 libxdamage1 libxext6 libxfixes3 libxrandr2 libgbm1 libxcb1 \
     libxkbcommon0 libasound2t64 libatspi2.0-0t64 \
   && rm -rf /var/lib/apt/lists/*
+
+# What the media toolchains and ImageMagick need from the image (docs/toolchains.md, "ffmpeg,
+# Blender, Inkscape and ImageMagick"):
+#  - xz-utils: the hub unpacks Blender's and ffmpeg's .tar.xz with `xz -dc` in front of tar;
+#  - squashfs-tools: `unsquashfs` unpacks Inkscape's AppImage at its ELF-computed offset, so the
+#    hub never runs the vendor's AppImage runtime;
+#  - libgl1, libice6, libsm6: the libraries Blender's main binary links that the layer above lacks;
+#    libegl1 is EEVEE's (it brings libegl-mesa0, Mesa's EGL driver): without it EEVEE aborts with
+#    "Couldn't open libEGL.so.1" (Cycles does not need it);
+#  - imagemagick: Debian's own package, an image tool like git and curl, not a toolchain. Its
+#    policy.xml replaces the packaged one (docker/imagemagick-policy.xml says what it refuses).
+# Blender's libraries share Mesa with the layer above, so they add little
+# (.claude/spikes/media-tools-findings.md section 3).
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends \
+    xz-utils squashfs-tools libgl1 libice6 libsm6 libegl1 imagemagick \
+  && rm -rf /var/lib/apt/lists/*
+COPY docker/imagemagick-policy.xml /etc/ImageMagick-7/policy.xml
 
 # Where project workspaces live (PROJECTS_ROOT, modules/projects/workspace.ts), where sessions'
 # git worktrees and the hub-owned repositories live (WORKTREES_ROOT, modules/worktrees/paths.ts),

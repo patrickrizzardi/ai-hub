@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  ImageMagick's policy in the hub's image, for the agent that runs `magick` in its sandbox.
+  Agents resize, crop, composite and annotate raster images with it, and nothing else: the policy
+  refuses every format but the raster ones below, every external program, and every way a file name
+  becomes a read of another file, a script, or a download.
+
+  ImageMagick applies the LAST policy that matches, so the order below is the meaning: limits, then
+  everything refused, then the formats allowed, then the dangerous names refused again after the
+  allowed list, so widening the allowed list can never switch one back on.
+-->
+<!-- cspell:words magick MSVG -->
+<policymap>
+  <!-- limits: a decompression bomb or a runaway convert stops here, not at the sandbox's walls -->
+  <policy domain="resource" name="time" value="120"/>
+  <policy domain="resource" name="memory" value="1GiB"/>
+  <policy domain="resource" name="map" value="2GiB"/>
+  <policy domain="resource" name="disk" value="2GiB"/>
+  <policy domain="resource" name="area" value="64MP"/>
+  <policy domain="resource" name="width" value="16KP"/>
+  <policy domain="resource" name="height" value="16KP"/>
+  <policy domain="resource" name="list-length" value="64"/>
+  <policy domain="resource" name="thread" value="4"/>
+
+  <!-- no external programs (delegates), no filter modules -->
+  <policy domain="delegate" rights="none" pattern="*"/>
+  <policy domain="filter" rights="none" pattern="*"/>
+
+  <!-- file names: no stdin or stdout, no `@file` indirection (`label:@/etc/hostname` reads the
+       file), no pipes, nothing under the system folders, no path that climbs -->
+  <policy domain="path" rights="none" pattern="-"/>
+  <policy domain="path" rights="none" pattern="@*"/>
+  <policy domain="path" rights="none" pattern="|*"/>
+  <policy domain="path" rights="none" pattern="/etc/*"/>
+  <policy domain="path" rights="none" pattern="/proc/*"/>
+  <policy domain="path" rights="none" pattern="/sys/*"/>
+  <policy domain="path" rights="none" pattern="*../*"/>
+
+  <!-- formats: none, then the raster ones an agent works with. SVG goes through Inkscape -->
+  <policy domain="coder" rights="none" pattern="*"/>
+  <policy domain="coder" rights="read|write" pattern="{PNG,PNG8,PNG24,PNG32,PNG48,PNG64,JPEG,JPG,GIF,WEBP,TIFF,TIF,BMP,ICO,PNM,PPM,PGM,PBM,HEIC,AVIF}"/>
+  <policy domain="coder" rights="read" pattern="{XC,GRADIENT,CANVAS,PLASMA,PATTERN,LABEL,CAPTION}"/>
+
+  <!-- refused again, last, by name: scripts that write files (MSL), drawing and vector formats
+       that fetch and render other files (MVG, MSVG, SVG), network fetches (URL, HTTP, HTTPS,
+       FTP), a file read as text (TEXT), a file read and deleted (EPHEMERAL), and the pipe and
+       temporary-file coders -->
+  <policy domain="coder" rights="none" pattern="{MSL,MVG,MSVG,SVG,URL,HTTP,HTTPS,FTP,TEXT,EPHEMERAL,PIPE,FD,INLINE,TXT,SCRIPT,SHOW,WIN,X,XPM,PS,EPS,PDF,XPS}"/>
+</policymap>
