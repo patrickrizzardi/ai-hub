@@ -21,7 +21,7 @@ export const ImagesButton = ({
     <button
       type="button"
       aria-label={`All ${count} ${count === 1 ? 'image' : 'images'} in this session${unseen ? ', some not opened yet' : ''}`}
-      onClick={() => viewer?.openGrid()}
+      onClick={(event) => viewer?.openGrid(event.currentTarget)}
       className={cx(
         'inline-flex items-center gap-1.5 rounded-control border-0 bg-surface-2 px-2.5 py-[7px] text-label leading-none font-medium whitespace-nowrap text-fg ring-1 ring-inset hover:bg-hover',
         unseen ? 'ring-acc-edge' : 'ring-line',

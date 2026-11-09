@@ -29,10 +29,10 @@ import { groupImages, keyAction, viewerStep, withImage } from '../logic/viewer';
  */
 
 export interface ImageViewerApi {
-  /** Opens the lightbox at `image`. */
-  readonly open: (image: SessionImage) => void;
-  /** Opens the grid of every image. */
-  readonly openGrid: () => void;
+  /** Opens the lightbox at `image`; `from` is the control that opened it, which gets focus back. */
+  readonly open: (image: SessionImage, from?: HTMLElement) => void;
+  /** Opens the grid of every image; `from` as for `open`. */
+  readonly openGrid: (from?: HTMLElement) => void;
 }
 
 const ViewerContext = createContext<ImageViewerApi | null>(null);
@@ -289,10 +289,11 @@ const ImageView = ({
             : 'border-t border-line',
         )}
       >
-        <span className="min-w-0 flex-1 truncate font-mono text-small leading-[1.3] text-dim @max-[600px]:order-first @max-[600px]:basis-full">
-          {image.path ?? image.name}{' '}
-          <span className="text-faint">
-            · {image.width} × {image.height} · {formatBytes(image.bytes)}
+        {/* a long name gives way; its size always shows whole */}
+        <span className="flex min-w-0 flex-1 font-mono text-small leading-[1.3] whitespace-nowrap text-dim @max-[600px]:order-first @max-[600px]:basis-full">
+          <span className="min-w-0 truncate">{image.path ?? image.name}</span>
+          <span className="flex-none text-faint">
+            &nbsp;· {image.width} × {image.height} · {formatBytes(image.bytes)}
           </span>
         </span>
         <button
@@ -499,16 +500,29 @@ export const ImageViewerProvider = ({
   const [openTick, setOpenTick] = useState(0);
   // the viewer closed to show a message: focus stays where the jump puts it
   const jumping = useRef(false);
+  // what opened the viewer, which focus returns to when it closes: there is no Radix trigger
+  const opener = useRef<HTMLElement | null>(null);
+  const shown = useRef(false);
+  shown.current = state !== null;
+  const noteOpener = useCallback((from: HTMLElement | undefined): void => {
+    if (!shown.current) {
+      opener.current = from ?? null;
+    }
+  }, []);
   const api = useMemo<ImageViewerApi>(
     () => ({
-      open: (image): void => {
+      open: (image, from): void => {
+        noteOpener(from);
         setExtra((held) => (held.some((one) => one.id === image.id) ? held : [...held, image]));
         pendingOpen.current = image.id;
         setOpenTick((tick) => tick + 1);
       },
-      openGrid: (): void => act({ type: 'grid' }),
+      openGrid: (from): void => {
+        noteOpener(from);
+        act({ type: 'grid' });
+      },
     }),
-    [act],
+    [act, noteOpener],
   );
   useEffect(() => {
     const id = pendingOpen.current;
@@ -585,6 +599,10 @@ export const ImageViewerProvider = ({
   }, [view, wake]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+    // a key wakes full screen's hidden controls, as the pointer does
+    if (view === 'full') {
+      wake();
+    }
     if (event.key === 'Escape' || event.altKey || event.ctrlKey || event.metaKey) {
       return;
     }
@@ -626,9 +644,14 @@ export const ImageViewerProvider = ({
               closeRef.current?.focus({ preventScroll: true });
             }}
             onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              const back = opener.current;
+              opener.current = null;
+              // a jump leaves focus where it landed; otherwise back to the tile or button
               if (jumping.current) {
                 jumping.current = false;
-                event.preventDefault();
+              } else if (back?.isConnected === true) {
+                back.focus({ preventScroll: true });
               }
             }}
             onEscapeKeyDown={(event) => {
@@ -638,6 +661,7 @@ export const ImageViewerProvider = ({
             }}
             onKeyDown={onKeyDown}
             onMouseMove={view === 'full' ? wake : undefined}
+            onFocus={view === 'full' ? wake : undefined}
             className={cx(
               '@container fixed inset-0 z-30 outline-none',
               view === 'full' ? 'grid bg-black' : '',

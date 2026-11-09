@@ -57,7 +57,12 @@ export const QueuedMessage = ({
   fill = false,
   attachments,
 }: QueuedMessageProps): ReactElement => (
-  <div className={cx('grid gap-1 justify-self-end', fill ? 'w-full' : 'max-w-[80%]')}>
+  <div
+    className={cx(
+      'grid gap-1 justify-self-end',
+      fill ? 'w-full' : 'max-w-[80%] max-sm:max-w-[88%]',
+    )}
+  >
     <span className="text-right text-small leading-none font-medium text-dim">You · queued</span>
     <div
       className={cx(

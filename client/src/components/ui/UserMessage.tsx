@@ -44,7 +44,12 @@ export const UserMessage = ({
     </span>
   );
   return (
-    <div className={cx('grid gap-1 justify-self-end', fill ? 'w-full' : 'max-w-[80%]')}>
+    <div
+      className={cx(
+        'grid gap-1 justify-self-end',
+        fill ? 'w-full' : 'max-w-[80%] max-sm:max-w-[88%]',
+      )}
+    >
       {whoTip === undefined ? label : <Tooltip content={whoTip}>{label}</Tooltip>}
       <div
         className={cx(

@@ -5,7 +5,7 @@ import type { SessionImage } from '@shared/validation/SessionImage';
 import { cx } from '@/lib/cx';
 
 import { imageUrl } from '../api/uploads';
-import { aspectOf, setLayout, setWidth, singleHeight } from '../logic/imageLayout';
+import { aspectOf, setLayout, setWidth, singleHeight, tileGap } from '../logic/imageLayout';
 import { useImageViewer } from './ImageViewer';
 
 /** The last part of a path: what an image is called in a label. */
@@ -39,12 +39,13 @@ const Tile = ({
               aspectRatio: `${image.width} / ${image.height}`,
               width: `min(100%, ${setWidth}px, ${Math.round(singleHeight * ratio)}px)`,
             }
-          : { flex: `${ratio.toFixed(3)} 1 0`, aspectRatio: `${image.width} / ${image.height}` }
+          : // the row sets the height; the widths share it out by shape, so none is cropped
+            { flex: `${ratio.toFixed(4)} 1 0`, height: '100%' }
       }
       aria-label={
         more > 0 ? `Open ${baseName(image.name)} and ${more} more` : `Open ${baseName(image.name)}`
       }
-      onClick={() => viewer?.open(image)}
+      onClick={(event) => viewer?.open(image, event.currentTarget)}
     >
       <img
         src={imageUrl(image.id)}
@@ -84,12 +85,26 @@ export const ImageSet = ({
   return (
     <div
       className={cx(
-        'grid w-full max-w-[420px] gap-1',
+        '@container grid w-full max-w-[420px] gap-1',
         align === 'end' ? 'justify-self-end' : 'justify-self-start',
       )}
     >
       {rows.map((row, rowAt) => (
-        <div key={row[0]?.id ?? rowAt} className="flex gap-1">
+        <div
+          key={row[0]?.id ?? rowAt}
+          className="flex gap-1"
+          // a row is as tall as its images are at one shared height across the set's width: set
+          // here, since a flex row of aspect-ratio items does not reliably grow to hold them
+          style={
+            images.length === 1
+              ? undefined
+              : {
+                  height: `calc((100cqw - ${tileGap * (row.length - 1)}px) / ${row
+                    .reduce((sum, image) => sum + aspectOf(image), 0)
+                    .toFixed(4)})`,
+                }
+          }
+        >
           {row.map((image, at) => (
             <Tile
               key={image.id}
