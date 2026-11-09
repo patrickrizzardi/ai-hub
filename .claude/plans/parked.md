@@ -3886,3 +3886,54 @@ https://example.com` was not tried. The prompt says so (`definitions/playwright.
 - **Trigger** — Any rebuild of the image (a Debian package update arrives with it), and the next edit
   to `docker/imagemagick-policy.xml` or `docker/imagemagick-policy-check.sh`: run
   `docker/imagemagick-policy-proof.sh` in a sandbox and read every row, then compare with Debian's own policy.
+
+## Blender's and Inkscape's version lookup reads "unverified" whenever the vendor's host is down
+
+- **What** — A pinned-row definition looks a carried version up with a HEAD of its archive
+  (`versionSource` in `definitions/blender.ts`, on the first mirror, and `definitions/inkscape.ts`,
+  on inkscape.org, which answers 502 for minutes at a time). A refusal or a 5xx reads `unverified`, so
+  Settings shows a warning on a version the hub has pinned and can install. The install does not
+  depend on the lookup: it has mirrors (Blender's four, Inkscape's `media.inkscape.org`).
+- **Why deferred** — For a carried version the answer is already known (the row is the proof the
+  version exists), so the HEAD only says whether the vendor is reachable now; dropping it, or trying
+  the mirrors in turn, changes `versions.ts`'s contract for every definition, which the review did
+  not grade a blocker.
+- **Cost later** — An owner adding Inkscape 1.4.4 while inkscape.org is down sees "couldn't check"
+  on a version that installs fine. Fix: `carried` true answers `found` without a request, or the
+  lookup follows `Archive.mirrors`.
+- **Trigger** — The next edit to `versions.ts` or `VersionSource`, a third pinned-row definition, or
+  the first report of an owner stopped by the warning.
+
+## The media toolchains' installer tests: spots known to be thin
+
+- **What** — (1) `install.test.ts` "a setuid file never arrives with its bit" takes either of two
+  outcomes (refused, or installed without the bit), so the refusal branch is never run: unsquashfs as
+  the hub's user always drops the bit. (2) The time-limit rows (`ms: 1` for tar and unsquashfs, `ms: 0`
+  for zip) depend on a timer firing before a child process finishes: they hold because spawning
+  takes longer than a millisecond, not by construction. (3) `xz --memlimit-decompress=512MiB` has no
+  row (no xz stream that needs more than the limit is built). (4) The unsquashfs refusal rows assert
+  unsquashfs's own words ("invalid characters in name", "unsquashfs could not read it"), which a
+  squashfs-tools update can reword. (5) Mirror failover is tested with a 404 on the first mirror
+  only, not a 5xx, a connection that does not answer, or a redirect off the origins.
+- **Why deferred** — Each needs either a fixture the tools cannot make (a setuid file kept by
+  unsquashfs needs root; a 600 MB xz dictionary), a clock the installer does not take, or more rows
+  past the High-tier cap for the same branch; the review graded none a blocker.
+- **Cost later** — (1) the refusal path could rot unseen; (2) a faster spawn makes a time-limit row
+  flaky; (3) a bad memlimit flag ships untested; (4) a package update turns a row red for wording;
+  (5) a failover bug that only shows on a hung mirror reaches an install.
+- **Trigger** — The next edit to `unpack.ts`, `appimage.ts` or `firstAnswer` in `install.ts`, a
+  squashfs-tools or xz-utils update that turns a row red, or the first install that fails on a hung
+  mirror.
+
+## `zip.ts` refusals that still have no row
+
+- **What** — After `zip.test.ts` (14 rows): a name that is not UTF-8; a central directory outside the
+  file; an entry that says it is a folder and a file at once; a local header not where the directory
+  says; a deflate entry with no data; an entry that is not valid deflate; two entries colliding on
+  the disk (a file and a folder of one name).
+- **Why deferred** — Each is a short branch of the same shape as a row that exists, and rows past the
+  High-tier cap of about 8 need a written justification that `zip.test.ts` already spends on the 14.
+- **Cost later** — A refusal that stops refusing installs a broken tree whose checksum passed; a
+  zip is only ever a pinned Chrome for Testing or font archive.
+- **Trigger** — The next edit to `zip.ts`, or a toolchain definition that takes a zip the hub does not
+  pin.
