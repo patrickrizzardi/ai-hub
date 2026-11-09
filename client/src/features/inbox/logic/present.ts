@@ -23,7 +23,7 @@ export const kindWord = (kind: LibraryChangeKind): string => (kind === 'org' ? '
 
 /**
  * One line for a list row: the item and what the request touches ("agent Doc Reviewer: description,
- * tools, definition"), for a create the new item, for a delete "delete agent Doc Reviewer", for an
+ * tools, definition"), for a create "new agent: Doc Reviewer", for a delete "delete agent: Doc Reviewer", for an
  * org chart change how many edits it carries ("org chart: 4 changes", one changedFields entry each).
  */
 export const changeSummary = (entry: LibraryChangeEntry): string => {
@@ -32,10 +32,10 @@ export const changeSummary = (entry: LibraryChangeEntry): string => {
     return `org chart: ${count} ${count === 1 ? 'change' : 'changes'}`;
   }
   if (entry.operation === 'delete') {
-    return `delete ${entry.kind} ${entry.targetName}`;
+    return `delete ${entry.kind}: ${entry.targetName}`;
   }
   return entry.operation === 'create'
-    ? `new ${entry.kind} ${entry.targetName}`
+    ? `new ${entry.kind}: ${entry.targetName}`
     : `${entry.kind} ${entry.targetName}: ${entry.changedFields.map((field) => fieldWords[field] ?? field).join(', ')}`;
 };
 

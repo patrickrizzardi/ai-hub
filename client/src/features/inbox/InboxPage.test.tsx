@@ -54,7 +54,7 @@ test('the owner reads a change, approves one, is refused on another and rejects 
 
   // the hub refuses an approval (the name is taken now): its message shows, the request stays
   // waiting, and the request is read again so the page shows what the hub holds
-  await user.click(within(waiting).getByRole('option', { name: /new runbook Close out a plan/ }));
+  await user.click(within(waiting).getByRole('option', { name: /new runbook: Close out a plan/ }));
   const refusal = 'You already have another runbook named Close out a plan. It stays pending.';
   server.refuse.set(2, refusal);
   const readsBefore = server.reads('/library-changes/2');
@@ -96,7 +96,7 @@ test('a stale change cannot be approved, and a change an agent proposes meanwhil
   await server.push({ type: 'rowUpdated', kind: 'libraryChange', row: entryOfDetail(arrived) });
   expect(
     await within(screen.getByRole('listbox', { name: 'Waiting on you' })).findByRole('option', {
-      name: /new runbook Close out a plan/,
+      name: /new runbook: Close out a plan/,
     }),
   ).toBeDefined();
   expect(screen.getByRole('link', { name: 'Inbox, 2 waiting' })).toBeDefined();
@@ -155,13 +155,13 @@ test('a delete shows what it takes away, and approving it is a Delete', async ()
   render(<InboxHarness transport={server.transport} />);
   const waiting = await screen.findByRole('listbox', { name: 'Waiting on you' });
 
-  await user.click(within(waiting).getByRole('option', { name: /delete role writers/ }));
+  await user.click(within(waiting).getByRole('option', { name: /delete role: writers/ }));
   const detail = screen.getByRole('region', { name: 'Selected item' });
   const doc = await within(detail).findByRole('region', { name: 'Doc Reviewer' });
   expect(within(doc).getByText('− rules: Write plainly')).toBeDefined();
 
   await user.click(
-    within(waiting).getByRole('option', { name: /delete agent Release Notes Writer/ }),
+    within(waiting).getByRole('option', { name: /delete agent: Release Notes Writer/ }),
   );
   expect(await within(detail).findByText(/is in a live session right now/)).toBeDefined();
   expect(within(detail).queryByRole('button', { name: 'Approve' })).toBeNull();
