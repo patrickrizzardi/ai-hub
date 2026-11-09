@@ -6,7 +6,7 @@ import type {
   LessonStatus,
 } from '../../../shared/validation/Lesson';
 
-// One lesson from an after action review (migration 62; shared/validation/Lesson.ts).
+// One lesson from an after action review (migrations 62 and 89; shared/validation/Lesson.ts).
 export interface LessonAttributes {
   id: number;
   userId: number;
@@ -24,6 +24,8 @@ export interface LessonAttributes {
   writtenByAgentId: number | null;
   reviewedByKind: LessonReviewerKind | null;
   reviewedByAgentId: number | null;
+  dispatchedSessionId: string | null;
+  dispatchedAt: Date | null;
   version: number;
   createdAt: Date;
   updatedAt: Date;
@@ -55,6 +57,8 @@ export default class Lesson
   declare readonly writtenByAgentId: number | null;
   declare readonly reviewedByKind: LessonReviewerKind | null;
   declare readonly reviewedByAgentId: number | null;
+  declare readonly dispatchedSessionId: string | null;
+  declare readonly dispatchedAt: Date | null;
   declare readonly version: number;
   declare readonly createdAt: Date;
   declare readonly updatedAt: Date;
@@ -79,6 +83,9 @@ Lesson.init(
     writtenByAgentId: { type: DataTypes.BIGINT, allowNull: true },
     reviewedByKind: { type: DataTypes.TEXT, allowNull: true },
     reviewedByAgentId: { type: DataTypes.BIGINT, allowNull: true },
+    // where the owner sent it (migration 89); the session's delete nulls the id and keeps the time
+    dispatchedSessionId: { type: DataTypes.UUID, allowNull: true },
+    dispatchedAt: { type: DataTypes.DATE, allowNull: true },
     version: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 1 },
     createdAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
     updatedAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },

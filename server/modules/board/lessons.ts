@@ -34,6 +34,10 @@ import { assertSees } from './visibility';
  * version and records who reviewed it. A move the lesson's status cannot take is a 409 with the
  * current lesson, and so is a stale version.
  *
+ * send (lessonSend.ts drives it): readyToSend approves the lesson by the owner's move unless it is
+ * approved already, refusing one sent before; recordSent stores the session it went to and when,
+ * once, under the lesson's lock.
+ *
  * Every write publishes the lesson as a rowUpdated `lesson` once its transaction has committed.
  * Nothing here deletes a lesson.
  */
@@ -79,6 +83,8 @@ const viewsOf = async (
       writtenByAgentId: lesson.writtenByAgentId,
       reviewedByKind: lesson.reviewedByKind,
       reviewedByAgentId: lesson.reviewedByAgentId,
+      dispatchedSessionId: lesson.dispatchedSessionId,
+      dispatchedAt: lesson.dispatchedAt?.toISOString() ?? null,
       fromPlanId: from.planId,
       appliedPlanIds: own.filter((link) => link.kind === 'applied').map((link) => link.planId),
       version: lesson.version,
@@ -228,6 +234,62 @@ export const updateLesson = async (
   id: number,
   update: LessonUpdate,
 ): Promise<LessonView> => moveLesson(userId, id, { kind: 'owner' }, update);
+
+const sentAlready = (id: number): string => `Lesson ${id} was sent to an agent already`;
+
+/*
+ * The lesson the owner is about to send, approved: a stale version or a lesson sent before is a 409
+ * with the current lesson; an approved one is returned as it is, and any other is moved to approved
+ * by the owner's moves (an applied one cannot be, which is the same 409 a PATCH gets). `approvedNow`
+ * says whether this call approved it.
+ */
+export const readyToSend = async (
+  userId: number,
+  id: number,
+  version: number,
+): Promise<{ view: LessonView; approvedNow: boolean }> => {
+  const lesson = await Lesson.findOne({ where: { id, userId } });
+  if (lesson === null) throw new BoardError('Lesson not found', 'notFound');
+  if (lesson.version !== version) {
+    throw new BoardError(
+      'This lesson changed since you loaded it',
+      'conflict',
+      await viewOf(userId, lesson),
+    );
+  }
+  if (lesson.dispatchedAt !== null) {
+    throw new BoardError(sentAlready(id), 'conflict', await viewOf(userId, lesson));
+  }
+  if (lesson.status === 'approved') return { view: await viewOf(userId, lesson), approvedNow: false };
+  const view = await moveLesson(userId, id, { kind: 'owner' }, { status: 'approved', version });
+  return { view, approvedNow: true };
+};
+
+// Stores where the lesson was sent and when, once; a lesson sent meanwhile is a 409 with it.
+export const recordSent = async (
+  userId: number,
+  id: number,
+  sessionId: string,
+): Promise<LessonView> => {
+  const view = await sequelize.transaction(async (transaction) => {
+    const lesson = await Lesson.findOne({
+      where: { id, userId },
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    });
+    if (lesson === null) throw new BoardError('Lesson not found', 'notFound');
+    if (lesson.dispatchedAt !== null) {
+      throw new BoardError(sentAlready(id), 'conflict', await viewOf(userId, lesson, transaction));
+    }
+    await lesson.update(
+      { dispatchedSessionId: sessionId, dispatchedAt: new Date(), version: lesson.version + 1 },
+      { transaction },
+    );
+    return viewOf(userId, lesson, transaction);
+  });
+  publish(userId, view);
+  return view;
+};
 
 // The pending and parked lessons written by the agents this agent leads, oldest first.
 export const reviewableLessons = async (

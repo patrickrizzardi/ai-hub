@@ -5,7 +5,9 @@ import { IMAGES_PER_MESSAGE } from './SessionImage';
 
 const SessionIdSchema = v.pipe(v.string(), v.uuid());
 const IdSchema = v.pipe(v.number(), v.safeInteger(), v.minValue(1));
-const MessageTextSchema = v.pipe(v.string(), v.trim(), v.maxLength(100_000));
+// The text of one message to a session, as the chat sends it; a lesson sent to an agent
+// (Lesson.ts LessonSendSchema) is held to the same limit.
+export const MessageTextSchema = v.pipe(v.string(), v.trim(), v.maxLength(100_000));
 
 /*
  * The most session ids one subscribe may carry. A client following more sends several subscribes

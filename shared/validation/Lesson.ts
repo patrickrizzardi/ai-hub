@@ -1,28 +1,44 @@
 import * as v from 'valibot';
+import { MessageTextSchema } from './Socket';
 
 /*
- * Lessons (migration 62; server/modules/board/lessons.ts): what an after action review learned, one
- * row per lesson, owned by the signed-in user. A lesson is a class of problem with its cause, when it
- * applies, a change target (a planning question, rule, runbook, agent, tool or check) and an end
- * state that shows the change was made, plus optionally its cost and the card and session it came
- * from. It links to exactly one `from` plan, the plan whose review wrote it, and to any number of
- * `applied` plans. A lesson is never deleted: an archived one stays readable with its reason.
+ * Lessons (migrations 62 and 89; server/modules/board/lessons.ts): what an after action review
+ * learned, one row per lesson, owned by the signed-in user. A lesson is a class of problem with its
+ * cause, when it applies, a change target (a planning question, rule, runbook, agent, tool or check)
+ * and an end state that shows the change was made, plus optionally its cost and the card and session
+ * it came from. It links to exactly one `from` plan, the plan whose review wrote it, and to any
+ * number of `applied` plans. A lesson is never deleted: an archived one stays readable with its
+ * reason.
  *
  * Statuses: an agent's record_lesson writes a lesson as pending, or as parked when its `from` plan
  * already has three lessons. A lead of the writing agent (review_lesson) approves or archives a
  * pending or parked one. The owner may approve a pending, parked or archived one, archive a
  * pending, parked or approved one, and mark an approved one applied once its change is made and
- * its end state checked. Archiving needs a reason. Every review records who made it.
+ * its end state checked. Archiving needs a reason. Every review records who made it. Nothing marks
+ * a lesson applied but the owner.
+ *
+ * Sending: the owner may send a lesson to an agent once (modules/board/lessonSend.ts): to one of
+ * their sessions as their next message there, or as the first message of a new session of one of
+ * their agents, in a project attached to it or in none. Sending approves a pending, parked or
+ * archived lesson first, by the owner's move, then hands the message over as the chat does, then
+ * stores where it went (`dispatchedSessionId`, `dispatchedAt`). The approval commits before the
+ * message is handed over, so a send that fails there leaves the lesson approved and not sent, and
+ * the 409 says so and carries it; it can be sent again. A deleted session nulls
+ * `dispatchedSessionId` and keeps `dispatchedAt`: the lesson still reads as sent.
  *
  * Routes, under /api/v1, for the owner only:
  *   GET    /lessons?status=<status>&plan=<id>   LessonView[], newest first; `plan` matches a lesson
  *                                               linked to that plan either way
  *   GET    /lessons/:id                         LessonView
  *   PATCH  /lessons/:id                         LessonView; LessonUpdateSchema (carries `version`)
- * Another user's lesson answers 404 like a missing one. A stale version, or a status the lesson
- * cannot move to from where it is, answers 409 with `{ error, current }`, `current` the fresh
- * lesson. Socket: rowUpdated kind `lesson` (LessonView) for every lesson written or reviewed, by an
- * agent or the owner (RowUpdated.ts).
+ *   POST   /lessons/:id/send                    LessonView, sent; LessonSendSchema (carries
+ *                                               `version`)
+ * Another user's lesson answers 404 like a missing one, and so does a send to another user's
+ * session or agent. A stale version, a status the lesson cannot move to from where it is, a lesson
+ * already sent (or being sent) or applied, and a send that failed after its approval, answer 409
+ * with `{ error, current }`, `current` the fresh lesson. Socket: rowUpdated kind `lesson`
+ * (LessonView) for every lesson written, reviewed or sent, by an agent or the owner
+ * (RowUpdated.ts).
  */
 
 export const lessonStatuses = ['pending', 'approved', 'parked', 'applied', 'archived'] as const;
@@ -112,6 +128,20 @@ export const LessonUpdateSchema = v.pipe(
 
 export type LessonUpdate = v.InferOutput<typeof LessonUpdateSchema>;
 
+// Where the owner sends a lesson: one of their sessions, or a new session of one of their agents in
+// a project attached to it (null: no project). The message is the owner's own text, trimmed, as
+// the chat takes it (Socket.ts).
+export const LessonSendSchema = v.strictObject({
+  version: IdSchema,
+  target: v.union([
+    v.strictObject({ sessionId: v.pipe(v.string(), v.uuid('A session id')) }),
+    v.strictObject({ agentId: IdSchema, projectId: v.nullable(IdSchema) }),
+  ]),
+  message: v.pipe(MessageTextSchema, v.minLength(1, 'Required')),
+});
+
+export type LessonSend = v.InferOutput<typeof LessonSendSchema>;
+
 export const LessonQuerySchema = v.object({
   status: v.optional(v.picklist(lessonStatuses)),
   plan: v.optional(
@@ -144,6 +174,10 @@ export const LessonViewSchema = v.object({
   // who reviewed it last; null while pending or parked
   reviewedByKind: v.nullable(v.picklist(lessonReviewerKinds)),
   reviewedByAgentId: v.nullable(v.number()),
+  // the session the owner sent it to; null when never sent, and once that session is deleted
+  dispatchedSessionId: v.nullable(v.string()),
+  // when it was sent; null when never sent, kept when the session is deleted
+  dispatchedAt: v.nullable(v.string()),
   fromPlanId: v.number(),
   appliedPlanIds: v.array(v.number()),
   version: v.number(),

@@ -536,6 +536,63 @@ describe('lessons', () => {
       version: 1,
     });
   });
+
+  // Medium tier (the send route through HTTP), with its High-tier authorization negatives. Bug
+  // caught: a send that does not approve a pending lesson, does not reach the agent as a new
+  // session's first message, or is not stored on the lesson; a second send of one lesson handed
+  // over again; a stale version sent anyway; another user's session taking the owner's message, or
+  // a refused target still approving the lesson.
+  test('the owner sends a pending lesson to a new session once, and nowhere not theirs', async () => {
+    const plan = await newPlan('Sent');
+    const [id, staleId] = [
+      idOf(textOf(await w.worker('record_lesson', lesson(plan, 1)))),
+      idOf(textOf(await w.worker('record_lesson', lesson(plan, 2)))),
+    ];
+    const agentId = w.workerId;
+    const send = (lessonId: number, body: Record<string, unknown>) =>
+      h.api(w.user, 'POST', `${lessonUrl(lessonId)}/send`, body);
+    const message = `Lesson approved ${crypto.randomUUID()}`;
+
+    const sent = await send(id, {
+      version: 1,
+      target: { agentId, projectId: w.project },
+      message,
+    });
+    expect(sent.status).toBe(200);
+    expect(sent.json).toMatchObject({ status: 'approved', reviewedByKind: 'owner', version: 3 });
+    const run = await untilRun((one) => one.prompt === message);
+    expect(sent.json.dispatchedSessionId).toBe(run.sessionId);
+    expect(typeof sent.json.dispatchedAt).toBe('string');
+
+    const again = await send(id, { version: 3, target: { sessionId: run.sessionId }, message });
+    expect(again.status).toBe(409);
+    expect(again.json.current).toMatchObject({ id, dispatchedSessionId: run.sessionId });
+
+    const stale = await send(staleId, { version: 2, target: { agentId, projectId: null }, message });
+    expect(stale.status).toBe(409);
+    expect(stale.json.current).toMatchObject({ id: staleId, version: 1, dispatchedAt: null });
+
+    const stranger = await h.newUser();
+    const { default: Session } = await import('../database/models/Session');
+    const theirSession = crypto.randomUUID();
+    await Session.create({ id: theirSession, accountId: await h.newAccount(stranger), userId: stranger });
+    const theirAgent = await h.newAgent(stranger, { name: 'Theirs' });
+    const theirs = await h.api(stranger, 'POST', `${lessonUrl(id)}/send`, {
+      version: 3,
+      target: { agentId: theirAgent, projectId: null },
+      message,
+    });
+    expect(theirs.status).toBe(404);
+    for (const target of [{ sessionId: theirSession }, { agentId: theirAgent, projectId: null }]) {
+      const refused = await send(staleId, { version: 1, target, message });
+      expect(refused.status).toBe(404);
+    }
+    expect((await h.api(w.user, 'GET', lessonUrl(staleId))).json).toMatchObject({
+      status: 'pending',
+      version: 1,
+      dispatchedAt: null,
+    });
+  });
 });
 
 describe('the retired create_plan tool', () => {
