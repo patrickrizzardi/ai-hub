@@ -18,6 +18,7 @@ import type { Clock } from './keeper';
 import { imageOf } from './registry';
 import type { Registry } from './registry';
 import { allowedVersionsOf, refuseStart } from './settings';
+import { startTextsFor } from './instanceAccess';
 import { ServiceStartError } from './startError';
 import { isSettled } from './state';
 import type { InstanceEvent, TransitionFields } from './state';
@@ -136,12 +137,23 @@ export const createStart = (
       failure: [reason, ...lines].join('\n'),
       startedAt: null,
     });
-    throw new ServiceStartError(
-      `${definition.label} ${row.version} did not start: ${reason}`,
-      lines,
-      true,
-      row.id,
-    );
+    // never the raw lines: each reader's text, and anyone else's (startError.ts); when the rows
+    // that say who reads it cannot be read, no line leaves at all
+    const raw = {
+      message: `${definition.label} ${row.version} did not start: ${reason}`,
+      logLines: lines,
+    };
+    const { anyone, texts } = await startTextsFor(row.id, raw).catch((scrubError: unknown) => {
+      console.error(
+        `Scrubbing service instance ${row.id}'s failed start for its readers failed`,
+        scrubError,
+      );
+      return {
+        anyone: { message: `${definition.label} ${row.version} did not start.`, logLines: [] },
+        texts: new Map(),
+      };
+    });
+    throw new ServiceStartError(anyone, { texts });
   };
 
   // Marks a start that came up running, with the start time of the container its hooks ran on; a

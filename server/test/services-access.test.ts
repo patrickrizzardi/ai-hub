@@ -334,17 +334,23 @@ describe('who sees and acts on an instance', () => {
     expect((await h.api(other, 'DELETE', `/api/v1/service-attachments/${third.id}`)).status).toBe(
       200,
     );
-    // the pushes of one instance go in order, so the first removal's check has run by now
-    await watcher.next(removed(later));
+    // the pushes of one instance go in order, so the first removal's check has run by the time
+    // the second's arrives: every removal push from the first detach up to that one counts, so a
+    // wrong one the first detach sent late is caught too
+    const told = await watcher.next(removed(first));
+    const upTo = watcher.received.indexOf(told);
     expect([
-      watcher.received.slice(first, later).some(removed(first)),
+      watcher.received.slice(first, upTo + 1).filter(removed(first)).length,
+      upTo >= later,
       await listed(other),
-    ]).toEqual([false, expect.not.arrayContaining([id])]);
+    ]).toEqual([1, true, expect.not.arrayContaining([id])]);
   });
 
   // High tier (another account's names in a failed start). Bug caught: a shared MySQL whose start
   // fails with log lines naming another account's user and database, sent whole to an account that
-  // attaches there (the attach's error body) or launches a session there (the turn's failure).
+  // attaches there (the attach's error body), launches a session there (the turn's failure), or
+  // deletes a project that attaches it (the delete's error body, which no service call site
+  // scrubbed: the error itself must never carry the raw lines).
   test("a failed start's lines reach an account scrubbed of another account's names", async () => {
     const mine = await attachTo(owner, 'Lyra', {
       service: 'mysql',
@@ -355,6 +361,12 @@ describe('who sees and acts on an instance', () => {
       service: 'mysql',
       version: '8.1',
       databases: ['vega'],
+    });
+    // a project of the other account it will delete while the start fails
+    const leaving = await attachTo(other, 'Rigel', {
+      service: 'mysql',
+      version: '8.1',
+      databases: ['rigel'],
     });
     const id = mine.instance.id;
     const { serviceInstances, serviceRuntime } = await import('../modules/services/services');
@@ -384,9 +396,12 @@ describe('who sees and acts on an instance', () => {
         (error: unknown) =>
           `${error instanceof Error ? error.message : String(error)}\n${((error as { logLines?: Array<string> }).logLines ?? []).join('\n')}`,
       );
+    // a project's delete starts the shared server to drop its databases, and fails with it
+    const deleted = await h.api(other, 'DELETE', `/api/v1/projects/${leaving.projectId}`);
     fake.behaviour.fail = null;
     fake.behaviour.logs = [];
     const body = JSON.stringify(attached.json);
+    const gone = JSON.stringify(deleted.json);
     expect([
       attached.status,
       body.includes(mine.user),
@@ -395,7 +410,11 @@ describe('who sees and acts on an instance', () => {
       launched.includes(mine.user),
       launched.includes('lyra'),
       launched.includes('[another account]'),
-    ]).toEqual([409, false, false, true, false, false, true]);
+      deleted.status,
+      gone.includes(mine.user),
+      gone.includes('lyra'),
+      gone.includes('[another account]'),
+    ]).toEqual([409, false, false, true, false, false, true, 409, false, false, true]);
     expect(theirs.instance.id).toBe(id);
   });
 });

@@ -528,9 +528,7 @@ describe('names and passwords', () => {
     );
     await expect(
       mysql.provision(unreachable, { ...grant('p_12', 'shop'), reserved: ['shop_test'] }),
-    ).rejects.toThrow(
-      'MySQL database "shop" overlaps "shop_test", which another project uses on this server',
-    );
+    ).rejects.toThrow('MySQL database "shop" overlaps another project\'s database on this server');
   });
 });
 

@@ -577,6 +577,37 @@ describe("each database's own user and password", () => {
     ]).toEqual([false, opened.get(sealed?.secretId ?? 0), [row?.dbUser ?? '']]);
   });
 
+  // High tier (the convergent step, pinned). Every password sealed, no failure recorded, and the
+  // server wrong anyway: a database owned (Postgres) or granted (MySQL) by the attachment's own user
+  // instead of its own. Bug caught: a launch that provisions only what is unsealed or marked failed,
+  // handing out a database's credentials while another of the project's users still holds it and
+  // its own cannot reach it.
+  test.each(['postgres', 'mysql'] as const)(
+    "a launch makes a sealed, unfailed database its own user's again: %s",
+    async (service) => {
+      const w = world();
+      const view = await w.attachments.attach(user, shop, {
+        service,
+        databases: ['main', 'reports'],
+      });
+      const server = w.servers.at(view.instance.port);
+      const own = await databaseUser(view.id, 'reports');
+      const before = await m.Database.findOne({
+        where: { attachmentId: view.id, name: 'reports' },
+      });
+      server.owners.set('reports', view.user);
+      server.grants.set('reports', new Set([view.user]));
+      const launch = await w.runtime.projectRuntimeEnv(shop, { consumer: 'hub', sessionId: null });
+      launch.release();
+      const after = await m.Database.findOne({ where: { attachmentId: view.id, name: 'reports' } });
+      expect([
+        before?.secretId !== null && after?.secretId === before?.secretId,
+        (await m.Attachment.findByPk(view.id))?.failure,
+        service === 'postgres' ? server.owners.get('reports') : granteesOn(server, 'reports'),
+      ]).toEqual([true, null, service === 'postgres' ? own : [own]]);
+    },
+  );
+
   // High tier (convergence after a partial failure). Bug caught: a launch whose provisioning stopped
   // at a later database (the service refused that one's user) leaving the earlier ones half moved,
   // and a retry that decides from what was sealed or recorded, finds nothing to do and keeps them on

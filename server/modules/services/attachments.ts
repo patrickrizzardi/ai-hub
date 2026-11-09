@@ -44,7 +44,7 @@ import { namesOf, plainCause, sentenceOf, ServicesError } from './errors';
 import { beginAttempt, beginAttempts } from './madeByAttempt';
 import type { Attempt } from './madeByAttempt';
 import { ServiceStartError } from './startError';
-import { asViewer, publishInstance, publishInstanceLeft } from './instanceAccess';
+import { publishInstance, publishInstanceLeft } from './instanceAccess';
 import { createLocks } from './instances';
 import type { Instances } from './instances';
 import type { Registry } from './registry';
@@ -307,12 +307,7 @@ const attachWith = async (
     if (!(error instanceof ServiceStartError)) throw error;
     // whether the failed instance is still there to look at, or went with this attach
     const kept = (await ServiceInstance.count({ where: { id: instance.id } })) > 0;
-    throw new ServiceStartError(
-      `${sentenceOf(error.message)} Nothing was attached.`,
-      error.logLines,
-      kept,
-      instance.id,
-    );
+    throw error.withMessage((message) => `${sentenceOf(message)} Nothing was attached.`, kept);
   }
 };
 
@@ -586,21 +581,17 @@ export const createAttachments = ({ instances, registry }: AttachmentsOptions): 
     },
     listAll: async (userId) => viewsOf(ctx, await loadAll({ userId })),
     preview: async (userId, projectId, input) => previewWith(ctx, { userId, projectId, input }),
-    // a failed start's text reaches the caller scrubbed of other accounts' names (asViewer)
-    attach: async (userId, projectId, input) =>
-      asViewer(userId, async () => attachWith(ctx, { userId, projectId, input })),
-    update: async (userId, id, input) =>
-      asViewer(userId, async () => {
-        const dropped = await updateAttachment(ctx, { userId, id, input });
-        return { ...(await oneView(ctx, id)), dropped };
-      }),
-    detach: async (userId, id) =>
-      asViewer(userId, async () => {
-        const found = await ownAttachment(userId, id);
-        return ctx.withProject(found.projectId, async () =>
-          detachLocked(ctx, await ownAttachment(userId, id)),
-        );
-      }),
+    attach: async (userId, projectId, input) => attachWith(ctx, { userId, projectId, input }),
+    update: async (userId, id, input) => {
+      const dropped = await updateAttachment(ctx, { userId, id, input });
+      return { ...(await oneView(ctx, id)), dropped };
+    },
+    detach: async (userId, id) => {
+      const found = await ownAttachment(userId, id);
+      return ctx.withProject(found.projectId, async () =>
+        detachLocked(ctx, await ownAttachment(userId, id)),
+      );
+    },
     removeProjectAttachments: async (projectId) => removeProject(ctx, projectId),
     serviceVariables: async (userId, projectId) =>
       variableViews(

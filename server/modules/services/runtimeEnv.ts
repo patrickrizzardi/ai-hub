@@ -16,7 +16,6 @@ import {
 } from './attachmentRows';
 import { publishViews } from './attachmentViews';
 import { untilAborted } from './containers';
-import { startErrorFor } from './instanceAccess';
 import { ServiceStartError } from './startError';
 import type { ServiceDefinition } from './definition';
 import { plainCause, ServicesError } from './errors';
@@ -194,6 +193,8 @@ export const createRuntimeEnv = (attachments: Attachments): RuntimeEnvs => {
         await definition.provision(admin, { user, password, databases: [copy], reserved: others });
       }
     } catch (error) {
+      // a password that is missing is the attachment's own failure (attachmentBroken), not the copy's
+      if (error instanceof ServicesError) throw error;
       throw new ServicesError(
         `${definition.label} ${attachment.version} would not make this session's copies of its databases: ${plainCause(error)}. The turn did not start; the next one tries again.`,
         'conflict',
@@ -381,11 +382,9 @@ export const createRuntimeEnv = (attachments: Attachments): RuntimeEnvs => {
       return { env, secretsForRedaction, routes, notes, release: held.release };
     } catch (error) {
       held.release();
-      // a shared instance's failed start can name other accounts' users and databases
+      // the project's owner reads the failed start with its own names kept (startError.ts)
       const owner = rows[0]?.attachment.userId;
-      if (error instanceof ServiceStartError && owner !== undefined) {
-        throw await startErrorFor(owner, error);
-      }
+      if (error instanceof ServiceStartError && owner !== undefined) throw error.forReader(owner);
       throw error;
     }
   };

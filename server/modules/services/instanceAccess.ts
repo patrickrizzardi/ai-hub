@@ -7,7 +7,7 @@ import type { ServiceInstanceView } from '../../../shared/validation/Services';
 import { publishRowUpdated } from '../library/rowUpdated';
 import { ServicesError } from './errors';
 import { replaceProjectUsers } from './names';
-import { ServiceStartError } from './startError';
+import type { StartText } from './startError';
 
 /*
  * Who sees and acts on a service instance (docs/services.md, "Who sees an instance"). Instances are
@@ -103,10 +103,11 @@ const escaped = (text: string): string => text.replaceAll(/[$()*+.?[\\\]^{|}]/g,
  * scratch database or a session copy) and each project user (`hub_p<project>`, with a `_d<id>`
  * suffix or not, names.ts replaceProjectUsers) of a project that is not the account's replaced by
  * "[another account]". The one scrub of another account's names: every path that shows a user
- * something a shared instance said goes through it.
+ * something a shared instance said goes through it. A null `userId` is nobody: every project's
+ * names are replaced (the text anyone may read).
  */
 export const scrubberForViewer = async (
-  userId: number,
+  userId: number | null,
   instanceId: number,
 ): Promise<(text: string) => string> => {
   const [instance, attachments] = await Promise.all([
@@ -119,7 +120,7 @@ export const scrubberForViewer = async (
   const own = new Set(
     attachments.filter((row) => row.userId === userId).map(({ projectId }) => projectId),
   );
-  if (instance?.projectId !== null && instance?.projectId !== undefined) {
+  if (userId !== null && instance?.projectId !== null && instance?.projectId !== undefined) {
     own.add(instance.projectId);
   }
   const others = attachments.filter((row) => row.userId !== userId).map(({ id }) => id);
@@ -154,26 +155,22 @@ export const viewFor = async (
 };
 
 /*
- * A failed start (ServiceStartError) as `userId` may read it: its message and the container's log
- * lines scrubbed (scrubberForViewer). A shared MySQL's lines can name any project on it.
+ * A failed start's text (StartText) as each account that sees the instance may read it, and as
+ * anyone else may (every project's names replaced): what a ServiceStartError carries, made when the
+ * start fails, while the rows that say who sees the instance are there.
  */
-export const startErrorFor = async (
-  userId: number,
-  error: ServiceStartError,
-): Promise<ServiceStartError> => {
-  if (error.instanceId === null) return error;
-  const scrub = await scrubberForViewer(userId, error.instanceId);
-  return error.withText(scrub(error.message), error.logLines.map(scrub));
-};
-
-// Runs `work`, and a failed start it throws reaches `userId` scrubbed (startErrorFor).
-export const asViewer = async <T>(userId: number, work: () => Promise<T>): Promise<T> => {
-  try {
-    return await work();
-  } catch (error) {
-    if (error instanceof ServiceStartError) throw await startErrorFor(userId, error);
-    throw error;
-  }
+export const startTextsFor = async (
+  instanceId: number,
+  text: StartText,
+): Promise<{ anyone: StartText; texts: Map<number, StartText> }> => {
+  const scrubbed = async (userId: number | null): Promise<StartText> => {
+    const scrub = await scrubberForViewer(userId, instanceId);
+    return { message: scrub(text.message), logLines: text.logLines.map(scrub) };
+  };
+  const viewers = await viewersOf(instanceId);
+  const texts = new Map<number, StartText>();
+  for (const viewer of viewers) texts.set(viewer, await scrubbed(viewer));
+  return { anyone: await scrubbed(null), texts };
 };
 
 // The pushes of each instance, one after another, so a client never gets an older state last.

@@ -102,9 +102,11 @@ for this: it is read from the attachments and the projects each time.
   (`serviceInstanceRemoved`). The instance's `failure` (the container's last log lines) is scrubbed
   for each account of every other account's database names (and the names that extend them) and
   database users, which read `[another account]`, in the list, the pushes, and the instance an
-  attachment's view carries, and so are a failed start's message and log lines when they reach an
-  account through an attach, an edit, a removal or a launch (`instanceAccess.ts
-scrubberForViewer`, the one scrub of another account's names). A refusal that names another
+  attachment's view carries (`instanceAccess.ts scrubberForViewer`, the one scrub of another
+  account's names). A failed start never carries its raw lines: the start that fails makes the text
+  each account that sees the instance may read, and the text anyone else may (every project's
+  names replaced), and the error answer of any route (`transport/errors.ts`) and a launch hand the
+  requesting account its own (`startError.ts`). A refusal that names another
   attachment's database on a shared server
   calls its project "another account's project" when it is not the caller's.
 - A shared instance nothing attaches is no account's: nobody sees it, and it stops on its idle

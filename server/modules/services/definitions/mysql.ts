@@ -224,7 +224,7 @@ export const mysql: ServiceDefinition = {
       const other = grant.reserved.find((name) => namesCollide(database, name));
       if (other !== undefined) {
         throw new Error(
-          `MySQL database "${database}" overlaps "${other}", which another project uses on this server`,
+          `MySQL database "${database}" overlaps another project's database on this server`,
         );
       }
     }
