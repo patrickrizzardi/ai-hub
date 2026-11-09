@@ -12,7 +12,10 @@ import * as v from 'valibot';
  * POST   /sessions/:id/uploads              body CreateUpload -> 201 { upload: Upload }, received 0.
  *                                           400 with a sentence to show for a type not taken or a
  *                                           size over the limit.
- * GET    /uploads/:uploadId                 -> { upload: Upload }: where to resume.
+ * GET    /uploads/:uploadId                 -> { upload: Upload }: where to resume. Once the upload
+ *                                           has become an image, { image: SessionImage } instead,
+ *                                           so a client whose answer to the last chunk was lost
+ *                                           still gets the image.
  * PUT    /media/uploads/:uploadId/chunk?offset=N
  *                                           body: the chunk's bytes, as UPLOAD_CHUNK_ENCODING says
  *                                           -> { upload: Upload } while bytes are still missing, or
