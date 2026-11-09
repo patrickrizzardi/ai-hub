@@ -129,14 +129,14 @@ const LessonRow = ({
   const agents = useAgents().data;
   return (
     <ListItem
-      title={
-        <span className="flex items-center gap-2">
+      title={<span className="truncate text-row font-semibold">{lesson.class}</span>}
+      trailing={<Ago iso={lesson.createdAt} short />}
+      meta={
+        <span className="flex items-center gap-2 text-ui leading-[1.35] text-prose">
           <KindTag kind="lesson" />
-          <span className="truncate text-row font-semibold">{lessonWriter(lesson, agents)}</span>
+          <span className="truncate">{lessonWriter(lesson, agents)}</span>
         </span>
       }
-      trailing={<Ago iso={lesson.createdAt} short />}
-      meta={<span className="text-ui leading-[1.35] text-prose">{lesson.class}</span>}
       footer={<LessonStatus lesson={lesson} />}
       selected={selected}
       onSelect={onSelect}
@@ -211,15 +211,13 @@ export const ChangeList = ({
     return item.kind === 'change' ? (
       <ListItem
         key={`change-${item.id}`}
-        title={
-          <span className="flex items-center gap-2">
-            <KindTag kind="change" />
-            <span className="truncate text-row font-semibold">{proposerName(item.entry)}</span>
-          </span>
-        }
+        title={<span className="truncate text-row font-semibold">{changeSummary(item.entry)}</span>}
         trailing={<Ago iso={item.entry.createdAt} short />}
         meta={
-          <span className="text-ui leading-[1.35] text-prose">{changeSummary(item.entry)}</span>
+          <span className="flex items-center gap-2 text-ui leading-[1.35] text-prose">
+            <KindTag kind="change" />
+            <span className="truncate">{proposerName(item.entry)}</span>
+          </span>
         }
         footer={<RowStatus entry={item.entry} stale={staleIds.has(item.id)} />}
         selected={isSelected(item, selected)}
@@ -228,14 +226,14 @@ export const ChangeList = ({
     ) : (
       <ListItem
         key={`approval-${item.id}`}
-        title={
-          <span className="flex items-center gap-2">
+        title={<span className="truncate text-row font-semibold">{item.asked.title}</span>}
+        trailing={<Ago iso={item.asked.statusChangedAt} short />}
+        meta={
+          <span className="flex items-center gap-2 text-ui leading-[1.35] text-prose">
             <KindTag kind="approval" />
-            <span className="truncate text-row font-semibold">{askerName(item.asked)}</span>
+            <span className="truncate">{askerName(item.asked)}</span>
           </span>
         }
-        trailing={<Ago iso={item.asked.statusChangedAt} short />}
-        meta={<span className="text-ui leading-[1.35] text-prose">{item.asked.title}</span>}
         footer={<CardStatus asked={item.asked} answered={item.answered} />}
         selected={isSelected(item, selected)}
         onSelect={() => onSelect({ kind: 'approval', id: item.id })}

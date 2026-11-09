@@ -22,7 +22,7 @@ test('the owner rejects a waiting card with a note while a library change stays 
 
   // the card shows the agent's question; rejecting asks why and sends the owner's note
   await user.click(
-    within(waiting).getByRole('option', { name: /Chief of Staff.*Replace the GPU fan/ }),
+    within(waiting).getByRole('option', { name: /Replace the GPU fan.*Chief of Staff/ }),
   );
   const detail = screen.getByRole('region', { name: 'Selected item' });
   expect(await within(detail).findByText(/Order the quiet fan/)).toBeDefined();
