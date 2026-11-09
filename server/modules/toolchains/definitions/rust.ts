@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { checksumIn } from '../definition';
+import { checksumIn, sha256 } from '../definition';
 import type { Archive, ToolchainDefinition } from '../definition';
 
 // cspell:words libc rustc rustup
@@ -60,10 +60,14 @@ export const createRustDefinition = ({
         const url = `${dist}/${file}`;
         return {
           url,
-          sha256: checksumIn(await get.text(`${url}.sha256`), file, `Rust ${version}'s ${file}`),
+          checksum: sha256(
+            checksumIn(await get.text(`${url}.sha256`), file, `Rust ${version}'s ${file}`),
+          ),
           bytes: null,
+          kind: 'tar.gz',
           strip: 2,
           member: `${top}/${folder}`,
+          into: '',
           drop: ['manifest.in'],
         };
       }),

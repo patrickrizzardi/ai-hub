@@ -6,15 +6,17 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import { redirectTo, sha256Of, startFakeVendor, tarball } from '../../test/fakeVendor';
-import type { Entry, FakeVendor } from '../../test/fakeVendor';
+import { redirectTo, sha256Of, startFakeVendor, tarball, zipball } from '../../test/fakeVendor';
+import type { Entry, FakeVendor, ZipItem } from '../../test/fakeVendor';
 import type { ToolchainDefinition } from './definition';
 import { createGoDefinition } from './definitions/go';
 import { createNodeDefinition } from './definitions/node';
+import { createPlaywrightDefinition } from './definitions/playwright';
 import { createPythonDefinition } from './definitions/python';
 import { createRustDefinition } from './definitions/rust';
 import { ToolchainsError } from './errors';
@@ -250,7 +252,10 @@ describe('a good install', () => {
     const again = createInstaller({ root }).installed(definition, version);
     expect(again?.pin).toEqual(installed.pin);
     expect(installed.pin.archives.length).toBe(definition.name === 'rust' ? 3 : 1);
-    for (const archive of installed.pin.archives) expect(archive.sha256).toMatch(/^[0-9a-f]{64}$/);
+    for (const archive of installed.pin.archives) {
+      expect(archive.algorithm).toBe('sha256');
+      expect(archive.digest).toMatch(/^[0-9a-f]{64}$/);
+    }
     // at least one block per file the row lists
     expect(installed.pin.diskBytes).toBeGreaterThanOrEqual(present.length * 512);
     expect(stagingEntries()).toEqual([]);
@@ -550,4 +555,302 @@ test('removing a version deletes that version only', async () => {
   expect(existsSync(join(kept.path, 'bin/node'))).toBe(true);
   expect(stagingEntries()).toEqual([]);
   expect(await installer.remove(nodeOf(), '1.2.3')).toBe(false);
+});
+
+/*
+ * Playwright, the kit of three downloads (a sha512-verified npm tarball, a zip pinned by sha256,
+ * two font archives) that installs as one tree. The fixtures are the real layout in miniature:
+ * the zip's top folder is chrome-headless-shell-linux64, the fonts are a tarball and a zip with a
+ * member folder. `release` overrides what the definition's row pins, to make a pin lie.
+ */
+const SHELL_TOP = 'chrome-headless-shell-linux64';
+
+const goodShell: Array<[string, ZipItem]> = [
+  [`${SHELL_TOP}/`, ''],
+  [`${SHELL_TOP}/chrome-headless-shell`, { text: '#!shell', mode: 0o755 }],
+  [`${SHELL_TOP}/icudtl.dat`, 'icu'],
+];
+
+const sha512Integrity = (bytes: Uint8Array): string =>
+  `sha512-${Buffer.from(new Bun.CryptoHasher('sha512').update(bytes).digest()).toString('base64')}`;
+
+const servePlaywright = ({
+  shell = zipball(goodShell),
+  integrity,
+  release = {},
+}: {
+  shell?: Uint8Array;
+  // what the registry lists: left out, the tarball's real one; null, none
+  integrity?: string | null;
+  release?: Partial<{ shellSha256: string; shellBytes: number }>;
+} = {}): ToolchainDefinition => {
+  const core = tarball('package', {
+    'cli.js': '#!/usr/bin/env node',
+    'index.mjs': 'export {}',
+    'browsers.json': '{}',
+  });
+  const liberation = tarball('liberation-fonts-ttf-2.1.5', {
+    'LiberationSans-Regular.ttf': 'sans',
+    LICENSE: 'ofl',
+  });
+  const dejavu = zipball([
+    ['dejavu-sans-ttf-2.37/ttf/', ''],
+    ['dejavu-sans-ttf-2.37/ttf/DejaVuSans.ttf', 'dejavu'],
+    ['dejavu-sans-ttf-2.37/README.md', 'not wanted'],
+  ]);
+  vendor.routes.set('/playwright-core/1.65.0', () =>
+    Response.json({
+      version: '1.65.0',
+      dist: integrity === null ? {} : { integrity: integrity ?? sha512Integrity(core) },
+    }),
+  );
+  vendor.routes.set('/playwright-core/-/playwright-core-1.65.0.tgz', () => new Response(core));
+  vendor.routes.set(
+    '/builds/cft/158.0.0.0/linux64/chrome-headless-shell-linux64.zip',
+    redirectTo(`${mirror.origin}/cft/shell.zip`),
+  );
+  mirror.routes.set('/cft/shell.zip', () => new Response(shell));
+  vendor.routes.set('/fonts/liberation.tgz', redirectTo(`${mirror.origin}/fonts/liberation.tgz`));
+  mirror.routes.set('/fonts/liberation.tgz', () => new Response(liberation));
+  vendor.routes.set('/fonts/dejavu.zip', redirectTo(`${mirror.origin}/fonts/dejavu.zip`));
+  mirror.routes.set('/fonts/dejavu.zip', () => new Response(dejavu));
+  return createPlaywrightDefinition({
+    hosts: {
+      npm: vendor.origin,
+      cdn: vendor.origin,
+      github: vendor.origin,
+      storage: mirror.origin,
+      files: mirror.origin,
+      assets: mirror.origin,
+    },
+    releases: {
+      '1.65.0': {
+        chromium: '158.0.0.0',
+        revision: '1254',
+        shellSha256: sha256Of(shell),
+        shellBytes: shell.length,
+        ...release,
+      },
+    },
+    fonts: [
+      {
+        path: ({ github }) => `${github}/fonts/liberation.tgz`,
+        sha256: sha256Of(liberation),
+        bytes: liberation.length,
+        kind: 'tar.gz',
+        strip: 1,
+        member: null,
+        into: 'fonts/liberation',
+      },
+      {
+        path: ({ github }) => `${github}/fonts/dejavu.zip`,
+        sha256: sha256Of(dejavu),
+        bytes: dejavu.length,
+        kind: 'zip',
+        strip: 2,
+        member: 'dejavu-sans-ttf-2.37/ttf',
+        into: 'fonts/dejavu',
+      },
+    ],
+  });
+};
+
+// Bug caught (High): the kit assembled wrong, so every sandbox that picks Playwright gets a
+// browser Playwright cannot find (it looks for chromium_headless_shell-<revision>/chrome-headless-shell-linux64
+// under PLAYWRIGHT_BROWSERS_PATH), fonts fonts.conf does not reach, a launcher that is not
+// executable, a zip member outside the font folder unpacked, or a pin that does not say which
+// digest each archive matched (sha512 for npm's tarball, sha256 for the others).
+test('Playwright installs as one tree: core, browser where Playwright looks, fonts, launcher', async () => {
+  const definition = servePlaywright();
+  const installed = await createInstaller({ root }).install(definition, '1.65.0');
+  const at = (path: string): string => join(installed.path, path);
+  const browser = `browsers/chromium_headless_shell-1254/${SHELL_TOP}`;
+
+  for (const path of [
+    'core/cli.js',
+    'core/index.mjs',
+    `${browser}/chrome-headless-shell`,
+    `${browser}/icudtl.dat`,
+    'fonts/liberation/LiberationSans-Regular.ttf',
+    'fonts/dejavu/DejaVuSans.ttf',
+    'fonts/fonts.conf',
+    'bin/playwright',
+  ]) {
+    expect(existsSync(at(path))).toBe(true);
+  }
+  for (const path of ['fonts/dejavu/README.md', 'core/package']) {
+    expect(existsSync(at(path))).toBe(false);
+  }
+  // executable, and read-only like the rest of the tree
+  for (const path of ['bin/playwright', `${browser}/chrome-headless-shell`]) {
+    expect(lstatSync(at(path)).mode & 0o777).toBe(0o555);
+  }
+  expect(readFileSync(at('bin/playwright'), 'utf8')).toContain('core/cli.js');
+  expect(installed.pin.archives.map(({ algorithm }) => algorithm)).toEqual([
+    'sha512',
+    'sha256',
+    'sha256',
+    'sha256',
+  ]);
+  expect(installed.pin.archives[0]?.digest).toMatch(/^[0-9a-f]{128}$/);
+  expect(stagingEntries()).toEqual([]);
+});
+
+// Bug caught (High): a pin written before sha512 existed (`sha256` where the new one has
+// `algorithm` and `digest`) no longer read, so every install already in the cache fails as
+// notHubInstall and every project that picks one stops launching with it.
+test('an install whose pin was written before sha512 archives is still an install', async () => {
+  serveNode('1.2.3', nodeArchive('1.2.3', {}));
+  const installer = createInstaller({ root });
+  const installed = await installer.install(nodeOf(), '1.2.3');
+  const [archive] = installed.pin.archives;
+  const legacy = {
+    ...installed.pin,
+    archives: [{ url: archive?.url, sha256: archive?.digest, bytes: archive?.bytes }],
+  };
+  chmodSync(installed.path, 0o755);
+  chmodSync(join(installed.path, '.install.json'), 0o644);
+  writeFileSync(join(installed.path, '.install.json'), JSON.stringify(legacy));
+
+  expect(createInstaller({ root }).installed(nodeOf(), '1.2.3')?.pin.archives).toEqual(
+    installed.pin.archives,
+  );
+});
+
+describe('a Playwright release that cannot be verified', () => {
+  /*
+   * Bug caught, one per row (High): the kit installed, or even downloaded, although one of its
+   * pieces cannot be shown to be what its vendor published: the npm tarball when the registry's
+   * sha512 is not its (or lists none, or one of the wrong length), the browser zip when the
+   * definition's pinned sha256 or length is not its (Google publishes no checksum for it, so the pin is
+   * all there is), or a version the definition holds no pin for, which the registry would still
+   * serve; and any of them leaving a folder at the install's path or in staging.
+   */
+  test.each<[string, () => ToolchainDefinition, string, string, ToolchainsErrorCode]>([
+    [
+      "a registry sha512 that is not the tarball's",
+      () => servePlaywright({ integrity: sha512Integrity(new TextEncoder().encode('other')) }),
+      '1.65.0',
+      'does not match',
+      'checksumMismatch',
+    ],
+    [
+      'a registry that lists no sha512',
+      () => servePlaywright({ integrity: null }),
+      '1.65.0',
+      'publishes no sha512',
+      'unverifiable',
+    ],
+    [
+      'a registry sha512 of the wrong length',
+      () => servePlaywright({ integrity: 'sha512-AAAA' }),
+      '1.65.0',
+      'publishes no sha512',
+      'unverifiable',
+    ],
+    [
+      "a pinned browser sha256 that is not the zip's",
+      () => servePlaywright({ release: { shellSha256: 'f'.repeat(64) } }),
+      '1.65.0',
+      'does not match',
+      'checksumMismatch',
+    ],
+    [
+      "a pinned browser length that is not the zip's",
+      () => servePlaywright({ release: { shellBytes: zipball(goodShell).length + 1 } }),
+      '1.65.0',
+      'lists',
+      'unverifiable',
+    ],
+    [
+      'a version the definition holds no pin for',
+      () => servePlaywright(),
+      '1.64.0',
+      'carries no Playwright 1.64.0',
+      'versionNotFound',
+    ],
+  ])('%s refuses and leaves nothing', async (_name, definitionOf, version, says, code) => {
+    const definition = definitionOf();
+    const error = await refusal(createInstaller({ root }).install(definition, version));
+
+    expect(error.code).toBe(code);
+    expect(error.message).toContain(says);
+    expect(existsSync(installPath(root, 'playwright', version))).toBe(false);
+    expect(stagingEntries()).toEqual([]);
+    if (says === 'publishes no sha512' || code === 'versionNotFound') {
+      expect(vendor.hits('/playwright-core/-/playwright-core-1.65.0.tgz')).toBe(0);
+    }
+  });
+});
+
+describe('a hostile zip', () => {
+  /*
+   * Bug caught, one per row (High): the hub's own zip reader (zip.ts), which has no tar behind it,
+   * installing what a zip can say that no checksum catches when the zip is a vendor's to change
+   * (the pin proves integrity, not authenticity): a name that climbs out of the folder or is
+   * absolute, a symlink (a zip holds files only), a setuid file (the mode is kept so the tree walk
+   * can see it), a path twice (the second silently replacing the first), a file longer than its
+   * header says (a bomb under a small declared size), a file whose CRC-32 is not its header's, and
+   * a zip that unpacks to more than its cap. Each leaves nothing at the install's path or in
+   * staging.
+   */
+  const big = '\0'.repeat(1024 * 1024);
+  // a row's last cell is its unpack limits, null for the real ones (bun passes a row's missing cells a done callback)
+  test.each<[string, Array<[string, ZipItem]>, string, UnpackLimits | null]>([
+    [
+      'a name that climbs out with ..',
+      [[`${SHELL_TOP}/../../escape`, 'x']],
+      'is not a path inside the install',
+      null,
+    ],
+    ['an absolute name', [['/etc/cron.d/x', 'x']], 'is not a path inside the install', null],
+    ['a symlink', [[`${SHELL_TOP}/link`, { link: '/etc/passwd' }]], 'a zip holds files only', null],
+    [
+      'a setuid file',
+      [[`${SHELL_TOP}/su`, { text: 'x', mode: 0o4755 }]],
+      'su has a setuid or setgid bit',
+      null,
+    ],
+    [
+      'a path twice',
+      [
+        [`${SHELL_TOP}/a`, 'x'],
+        [`${SHELL_TOP}/a`, 'y'],
+      ],
+      'is in the archive more than once',
+      null,
+    ],
+    [
+      'a file longer than its header says',
+      [[`${SHELL_TOP}/long`, { text: 'abcdef', size: 3 }]],
+      'is longer than the 3 bytes it declares',
+      null,
+    ],
+    [
+      'a file whose CRC-32 is not its header',
+      [[`${SHELL_TOP}/bad`, { text: 'abcdef', crc: 1 }]],
+      'does not match its CRC-32',
+      null,
+    ],
+    [
+      'a zip past its byte cap',
+      [[`${SHELL_TOP}/zeros`, big]],
+      'unpacks to more than',
+      { ...UNPACK_LIMITS, floorBytes: 0 },
+    ],
+  ])('%s refuses and leaves nothing', async (_name, items, says, unpackLimits) => {
+    const definition = servePlaywright({ shell: zipball(items) });
+    const error = await refusal(
+      createInstaller({ root, ...(unpackLimits === null ? {} : { unpackLimits }) }).install(
+        definition,
+        '1.65.0',
+      ),
+    );
+
+    expect(error.code).toBe('archiveRefused');
+    expect(error.message).toContain(says);
+    expect(error.message).not.toContain(root);
+    expect(existsSync(installPath(root, 'playwright', '1.65.0'))).toBe(false);
+    expect(stagingEntries()).toEqual([]);
+  });
 });

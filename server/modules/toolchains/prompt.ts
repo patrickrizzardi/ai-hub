@@ -42,7 +42,7 @@ const toolchainLine = (
       ? "it is kept between this project's sessions, and every writable session of the project shares it"
       : 'this session works read-only, so it starts empty on every turn and is not kept';
   const cacheLine =
-    cache === undefined
+    cache === undefined || definition.cacheHolds === null
       ? ''
       : ` Its cache, ${cache.path}, holds ${definition.cacheHolds}; ${kept}.`;
   return `- **${definition.label} ${listed(numbers)}**: ${plain}${byName}.${cacheLine} ${definition.launchNote}`;

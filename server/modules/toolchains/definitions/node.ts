@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { checksumIn, fieldsOf } from '../definition';
+import { checksumIn, fieldsOf, sha256 } from '../definition';
 import type { ToolchainDefinition } from '../definition';
 
 /*
@@ -53,10 +53,12 @@ export const createNodeDefinition = ({
     return [
       {
         url: `${folder}/${file}`,
-        sha256: checksumIn(sums, file, `Node.js ${version}'s SHASUMS256.txt`),
+        checksum: sha256(checksumIn(sums, file, `Node.js ${version}'s SHASUMS256.txt`)),
         bytes: null,
+        kind: 'tar.gz',
         strip: 1,
         member: null,
+        into: '',
         drop: [],
       },
     ];

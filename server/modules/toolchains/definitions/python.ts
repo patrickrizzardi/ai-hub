@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { checksumIn, fieldsOf } from '../definition';
+import { checksumIn, fieldsOf, sha256 } from '../definition';
 import type { ToolchainDefinition } from '../definition';
 
 /*
@@ -78,10 +78,12 @@ export const createPythonDefinition = ({
       return [
         {
           url: `${folder}/${encodeURIComponent(file)}`,
-          sha256: checksumIn(sums, file, `python-build-standalone ${tag}'s SHA256SUMS`),
+          checksum: sha256(checksumIn(sums, file, `python-build-standalone ${tag}'s SHA256SUMS`)),
           bytes: null,
+          kind: 'tar.gz',
           strip: 1,
           member: null,
+          into: '',
           drop: [],
         },
       ];

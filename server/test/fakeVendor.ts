@@ -10,6 +10,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { crc32, deflateRawSync } from 'node:zlib';
 import type { Server } from 'bun';
 
 // cspell:words mkfifo ustar
@@ -21,7 +22,7 @@ import type { Server } from 'bun';
  * a definition pointed at it with the definition file's factory (createNodeDefinition and the rest).
  *
  * Archives are built in the test with the system tar (`tarball` below), from a folder the test
- * fills; nothing is downloaded from a real vendor.
+ * fills, or written byte by byte for a zip (`zipball`); nothing is downloaded from a real vendor.
  */
 
 export type Route = (request: Request) => Response | Promise<Response>;
@@ -155,4 +156,143 @@ export const tarball = (
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
+};
+
+/*
+ * What goes in a fixture zip, by full name in the archive (a name ending in `/` is a folder):
+ *  - a string is a file with that text, deflated, mode 0644
+ *  - { text, mode, stored, size, crc, encrypted } a file with those settings; `size` and `crc` are
+ *    what the headers claim (the real ones when left out), so a test can make a header lie
+ *  - { link } a symlink with that target text, which a zip holds as a file of the target's bytes
+ *    marked with a Unix symlink mode
+ */
+export type ZipItem =
+  | string
+  | {
+      text: string;
+      mode?: number;
+      stored?: boolean;
+      size?: number;
+      crc?: number;
+      encrypted?: boolean;
+    }
+  | { link: string };
+
+// 1980-01-01, the earliest date a zip can hold: (year - 1980) * 512 + month * 32 + day
+const ZIP_DATE = 33;
+
+// Unix made it (3), by version 2.0 of the format
+const MADE_BY_UNIX = 3 * 256 + 20;
+
+interface ZipEntrySpec {
+  name: string;
+  data: Uint8Array;
+  stored: boolean;
+  crc: number;
+  // what the headers say the file's length is
+  size: number;
+  flags: number;
+  // the Unix mode, file type included
+  mode: number;
+}
+
+interface ZipOptions {
+  text: string;
+  link: boolean;
+  mode?: number;
+  stored?: boolean;
+  size?: number;
+  crc?: number;
+  encrypted?: boolean;
+}
+
+const optionsOf = (item: ZipItem): ZipOptions => {
+  if (typeof item === 'string') return { text: item, link: false };
+  if ('link' in item) return { text: item.link, link: true };
+  return { ...item, link: false };
+};
+
+const specOf = (name: string, item: ZipItem): ZipEntrySpec => {
+  const folder = name.endsWith('/');
+  const options = optionsOf(item);
+  const data = new TextEncoder().encode(folder ? '' : options.text);
+  let mode = 0o100_000 + (options.mode ?? 0o644);
+  if (folder) mode = 0o040_755;
+  else if (options.link) mode = 0o120_777;
+  return {
+    name,
+    data,
+    stored: folder || options.stored === true,
+    crc: options.crc ?? crc32(data),
+    size: options.size ?? data.length,
+    flags: options.encrypted === true ? 1 : 0,
+    mode,
+  };
+};
+
+// A file's local header and name, then its (stored or raw-deflated) data.
+const localEntry = (spec: ZipEntrySpec, packed: Uint8Array): Array<Uint8Array> => {
+  const name = new TextEncoder().encode(spec.name);
+  const header = Buffer.alloc(30);
+  header.writeUInt32LE(0x04_03_4b_50, 0);
+  header.writeUInt16LE(20, 4);
+  header.writeUInt16LE(spec.flags, 6);
+  header.writeUInt16LE(spec.stored ? 0 : 8, 8);
+  header.writeUInt16LE(ZIP_DATE, 12);
+  header.writeUInt32LE(spec.crc, 14);
+  header.writeUInt32LE(packed.length, 18);
+  header.writeUInt32LE(spec.size, 22);
+  header.writeUInt16LE(name.length, 26);
+  return [header, name, packed];
+};
+
+// The central directory's record for the file whose local header is at `offset`.
+const centralEntry = (
+  spec: ZipEntrySpec,
+  packedLength: number,
+  offset: number,
+): Array<Uint8Array> => {
+  const name = new TextEncoder().encode(spec.name);
+  const entry = Buffer.alloc(46);
+  entry.writeUInt32LE(0x02_01_4b_50, 0);
+  entry.writeUInt16LE(MADE_BY_UNIX, 4);
+  entry.writeUInt16LE(20, 6);
+  entry.writeUInt16LE(spec.flags, 8);
+  entry.writeUInt16LE(spec.stored ? 0 : 8, 10);
+  entry.writeUInt16LE(ZIP_DATE, 14);
+  entry.writeUInt32LE(spec.crc, 16);
+  entry.writeUInt32LE(packedLength, 20);
+  entry.writeUInt32LE(spec.size, 24);
+  entry.writeUInt16LE(name.length, 28);
+  // the mode is the high half of the external attributes
+  entry.writeUInt32LE(spec.mode * 65_536, 38);
+  entry.writeUInt32LE(offset, 42);
+  return [entry, name];
+};
+
+/*
+ * A .zip of `items`, in the order given (a name may appear twice), written byte by byte: stored or
+ * raw-deflated data, a local header for each, the central directory, then the end record. Every
+ * entry is marked as made on Unix so its mode travels in the high half of the external attributes.
+ */
+export const zipball = (items: ReadonlyArray<[string, ZipItem]>): Uint8Array => {
+  const locals: Array<Uint8Array> = [];
+  const central: Array<Uint8Array> = [];
+  let offset = 0;
+  for (const [name, item] of items) {
+    const spec = specOf(name, item);
+    const packed = spec.stored ? spec.data : deflateRawSync(spec.data);
+    const local = localEntry(spec, packed);
+    central.push(...centralEntry(spec, packed.length, offset));
+    locals.push(...local);
+    offset += local.reduce((sum, part) => sum + part.length, 0);
+  }
+  const length = central.reduce((sum, part) => sum + part.length, 0);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06_05_4b_50, 0);
+  end.writeUInt16LE(items.length, 8);
+  end.writeUInt16LE(items.length, 10);
+  end.writeUInt32LE(length, 12);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...locals, ...central, end]);
 };

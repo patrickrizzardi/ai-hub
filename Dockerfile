@@ -1,6 +1,6 @@
 FROM oven/bun:1.4.4
 
-# cspell:words libc
+# cspell:words libc libgbm libllvm libz mesa gallium libnspr libnss libatk libdbus libxcomposite libxdamage libxext libxfixes libx libxrandr libxcb libasound libatspi libxkbcommon
 
 # libatomic1, gcc and libc6-dev are for the toolchains the hub installs (docs/toolchains.md), which
 # run inside the sandbox on the image's own libraries: official Node will not start without
@@ -10,6 +10,20 @@ FROM oven/bun:1.4.4
 RUN apt-get update \
   && apt-get install -y --no-install-recommends bubblewrap ca-certificates curl git \
     libatomic1 gcc libc6-dev \
+  && rm -rf /var/lib/apt/lists/*
+
+# The shared libraries the Playwright toolchain's chromium-headless-shell links against
+# (docs/toolchains.md, "Playwright"): 17 packages, 46 with what they depend on, about +314 MB, of
+# which libgbm1's hard dependency on mesa-libgallium brings libllvm19 (127 MB) and libz3-4 (27 MB).
+# They are in the image, not in the toolchain's folder, because the loader finds a program's
+# libraries in the image and a launch may not set LD_LIBRARY_PATH. Installed whole, with no
+# --force-depends and no stubs, so apt stays consistent for every later layer
+# (.claude/spikes/screenshot-findings.md section 2, variant A).
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends \
+    libglib2.0-0t64 libnspr4 libnss3 libatk1.0-0t64 libatk-bridge2.0-0t64 libdbus-1-3 \
+    libx11-6 libxcomposite1 libxdamage1 libxext6 libxfixes3 libxrandr2 libgbm1 libxcb1 \
+    libxkbcommon0 libasound2t64 libatspi2.0-0t64 \
   && rm -rf /var/lib/apt/lists/*
 
 # Where project workspaces live (PROJECTS_ROOT, modules/projects/workspace.ts), where sessions'

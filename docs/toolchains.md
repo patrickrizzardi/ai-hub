@@ -1,15 +1,15 @@
 # Toolchains
 
-<!-- cspell:words cgo cpython GOCACHE GOFLAGS GOPATH GOTOOLCHAIN libatomic libc modcacherw pycache rustc venv zstd -->
+<!-- cspell:words cgo cpython GOCACHE GOFLAGS GOPATH GOTOOLCHAIN libatomic libc modcacherw pycache rustc venv zstd chromium fontconfig libgbm libllvm mesa gallium liberationfonts dejavu libz -->
 
 Reader: an engineer building or changing the Toolchains feature (the sandbox's mounts and the
 settings and project screens are built on what is here), and the one who maintains it later.
 
 A toolchain is a program an agent runs that the image does not ship: Node, Python, Go and Rust
-first. The hub downloads the vendor's official release, checks it against the vendor's checksum,
+first, then Playwright, a browser kit. The hub downloads the vendor's official release, checks it against the vendor's checksum,
 unpacks it into a cache volume and keeps it there, read-only, one folder per version. Unlike a
 service there is nothing to start or provision; a toolchain is a sibling of Services, not a kind
-of service. A fifth toolchain is one definition file and one registry line. Linux x86_64 with glibc
+of service. A sixth toolchain is one definition file and one registry line. Linux x86_64 with glibc
 is the only platform, since it is the hub's image's.
 
 Evidence for the choices below is in `.claude/spikes/toolchains-findings.md`. Decided:
@@ -20,8 +20,18 @@ Evidence for the choices below is in `.claude/spikes/toolchains-findings.md`. De
 The image carries what the toolchains need from the system and cannot bring themselves:
 `libatomic1` (official Node does not start without `libatomic.so.1`), and `gcc` with `libc6-dev`,
 the C linker and glibc's development files that a Rust build on the gnu target links with, as cgo,
-node-gyp and Python C extensions do. They add about 304 MB. The image's GNU tar unpacks every
-archive; it has gzip and no xz or zstd, so every archive the catalog takes is a `.tar.gz`.
+node-gyp and Python C extensions. They add about 304 MB. The image's GNU tar unpacks the
+`.tar.gz` archives; it has gzip and no xz or zstd, so every tarball the catalog takes is a
+`.tar.gz`. The one other kind, `.zip`, the hub unpacks itself (`zip.ts`, below), so the image has
+no `unzip`.
+
+Playwright's browser needs 17 more packages, 46 with what they depend on, installed in a second apt
+layer of the Dockerfile with `--no-install-recommends` (about 314 MB: `libgbm1` depends on
+`mesa-libgallium`, which brings `libllvm19`, 127 MB, and `libz3-4`, 27 MB). They are in the image and
+not in the toolchain's folder because the dynamic loader finds them in the image: a launch may not
+set `LD_LIBRARY_PATH` (the `LD_` names are the confinement's, `definition.ts` `mayLaunchSet`), and
+`dpkg --force-depends` or stubs leave apt reporting broken packages for every later layer. A
+sandbox that never picks Playwright carries them unused.
 
 ## The catalog
 
@@ -34,14 +44,19 @@ Python, Go, Rust. A definition (`definition.ts`) declares:
 - the origins the hub may reach for it, every redirect target included, as bare `https://` origins;
 - the one canonical form of its versions, which is also the version's folder name;
 - where a version is looked up and how to read the answer (below);
-- the archives one version is made of, each with the vendor's sha256 for it, its listed length
-  where the vendor lists one, how many leading folders tar strips, and, for an archive only part of
-  which is the toolchain, the one folder to unpack and the bookkeeping files to drop after;
+- the archives one version is made of, each with the digest it must have (the vendor's sha256, npm's
+  sha512, or one the definition pins), its kind (`tar.gz` or `zip`), its listed length where there
+  is one, how many leading folders are stripped, the folder of the install it unpacks into, and,
+  for an archive only part of which is the toolchain, the one folder to unpack and the
+  bookkeeping files to drop after;
+- optionally, files the hub writes into the install from the definition's own text, before any
+  archive (Playwright's launcher and `fonts.conf`);
 - the install's folders that go on PATH, and the variables a launch sets, as a pure function of the
   install's path and a cache folder the launch provides for that toolchain alone, with the bin
   folders in that cache that go on PATH;
 - its main programs, which get a versioned name when a project picks more than one version (below),
-  and two sentences the agent is told: what its cache holds, and anything else about running it.
+  and what the agent is told: what its cache holds (none, for a toolchain that keeps nothing
+  there), and anything else about running it.
 
 The registry checks each definition as it is listed, so a malformed one fails the hub's start: a
 name in the catalog's grammar, at least one origin and every one a bare HTTPS origin (scheme, host,
@@ -55,16 +70,17 @@ commands, with one exception: `NODE_USE_ENV_PROXY`, which loads no code. The env
 by calling it once with stand-in paths, and a launch drops any such variable again whatever paths it
 is called with.
 
-| toolchain | vendor                                                                                 | version form                                                | origins                                                          | archives and checksums                                                                                              |
-| --------- | -------------------------------------------------------------------------------------- | ----------------------------------------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| Node.js   | nodejs.org                                                                             | `26.13.0`                                                   | nodejs.org                                                       | `node-v<version>-linux-x64.tar.gz`, its line in the release's `SHASUMS256.txt`                                      |
-| Python    | python-build-standalone, Astral's relocatable CPython builds on GitHub, not python.org | `3.13.18+20261026`: the CPython version and the release tag | api.github.com, github.com, release-assets.githubusercontent.com | `cpython-<python>+<tag>-x86_64-unknown-linux-gnu-install_only.tar.gz`, its line in the release's `SHA256SUMS`       |
-| Go        | go.dev                                                                                 | `1.27.3` (also `1.20`, `1.28rc1`), without `go`             | go.dev, dl.google.com                                            | `go<version>.linux-amd64.tar.gz`, its sha256 and length in go.dev's every-release JSON                              |
-| Rust      | static.rust-lang.org                                                                   | `1.99.1`, a numbered stable release                         | static.rust-lang.org                                             | three components, `rustc`, `cargo` and `rust-std` for `x86_64-unknown-linux-gnu`, each with its `.sha256` beside it |
+| toolchain  | vendor                                                                                 | version form                                                | origins                                                                                                                                         | archives and checksums                                                                                              |
+| ---------- | -------------------------------------------------------------------------------------- | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Node.js    | nodejs.org                                                                             | `26.13.0`                                                   | nodejs.org                                                                                                                                      | `node-v<version>-linux-x64.tar.gz`, its line in the release's `SHASUMS256.txt`                                      |
+| Python     | python-build-standalone, Astral's relocatable CPython builds on GitHub, not python.org | `3.13.18+20261026`: the CPython version and the release tag | api.github.com, github.com, release-assets.githubusercontent.com                                                                                | `cpython-<python>+<tag>-x86_64-unknown-linux-gnu-install_only.tar.gz`, its line in the release's `SHA256SUMS`       |
+| Go         | go.dev                                                                                 | `1.27.3` (also `1.20`, `1.28rc1`), without `go`             | go.dev, dl.google.com                                                                                                                           | `go<version>.linux-amd64.tar.gz`, its sha256 and length in go.dev's every-release JSON                              |
+| Rust       | static.rust-lang.org                                                                   | `1.99.1`, a numbered stable release                         | static.rust-lang.org                                                                                                                            | three components, `rustc`, `cargo` and `rust-std` for `x86_64-unknown-linux-gnu`, each with its `.sha256` beside it |
+| Playwright | npm, Chrome for Testing and the fonts' GitHub releases                                 | `1.65.0`, a playwright-core version the hub has a row for   | registry.npmjs.org, cdn.playwright.dev, storage.googleapis.com, github.com, objects.githubusercontent.com, release-assets.githubusercontent.com | four archives, one kit (below): npm's sha512, and sha256s the definition pins                                       |
 
-Every checksum comes from the vendor's own host (Go's from go.dev, for an archive on dl.google.com),
-so it proves the download is what the vendor serves, not who made it. Node's and Rust's OpenPGP
-signatures are not checked; python-build-standalone publishes none.
+Every checksum but Playwright's browser and fonts comes from the vendor's own host (Go's from go.dev,
+for an archive on dl.google.com), so it proves the download is what the vendor serves, not who made
+it. Node's and Rust's OpenPGP signatures are not checked; python-build-standalone publishes none.
 
 What a launch gets from each, from the findings' measured runs:
 
@@ -80,6 +96,66 @@ What a launch gets from each, from the findings' measured runs:
   newer Go does not make Go download one. Main program: `go`.
 - **Rust:** `bin` on PATH; `CARGO_HOME` in the cache, with its `bin` on PATH. `target/` is the
   project's. Main programs: `rustc` and `cargo`.
+- **Playwright:** `bin` on PATH, holding `playwright`; `PLAYWRIGHT_BROWSERS_PATH` and
+  `FONTCONFIG_FILE` pointing into the newest install, and `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1`, since
+  the install is read-only. It keeps nothing in its cache. Main program: `playwright`.
+
+## Playwright
+
+Playwright is the project's browser automation: end-to-end tests and screenshots alike. A project
+that picks it gets the whole kit, as one install of one version, never a part of it:
+
+```
+/toolchains/playwright/<version>/
+  core/                                     playwright-core (the CLI cli.js, and the library)
+  browsers/chromium_headless_shell-<rev>/
+    chrome-headless-shell-linux64/          the browser, in the layout Playwright looks for
+  fonts/liberation/  fonts/dejavu/          Liberation 2.1.5 and DejaVu Sans 2.37
+  fonts/fonts.conf                          what FONTCONFIG_FILE points at
+  bin/playwright                            the launcher
+```
+
+A version is a playwright-core version. It is installable when `RELEASES` in
+`definitions/playwright.ts` has a row for it, which is also the whole list the catalog offers: a
+version npm has and no row names looks up as not found, and one that reaches an install is
+refused (`versionNotFound`).
+
+- **playwright-core** comes from the npm registry and is checked against the sha512 `dist.integrity`
+  the registry lists for the version, read when the install starts; a missing one, or one that is not
+  a sha512, refuses the install before anything is downloaded.
+- **chromium-headless-shell** is the zip Chrome for Testing publishes, downloaded through Playwright's
+  own address, `cdn.playwright.dev/builds/cft/<browserVersion>/linux64/…`, which redirects to Chrome
+  for Testing's bucket. Google publishes no sha256 for it (an md5 and a CRC-32 only), so the row pins
+  the sha256 and length of the zip as computed from the download: integrity on the first download,
+  as the Dockerfile's OpenVSCode server is. The `chromium` and `revision` fields come from the
+  core's `browsers.json` (`chromium-headless-shell`'s `browserVersion` and `revision`).
+- **The fonts** are Liberation Sans, Serif and Mono and DejaVu Sans, from their projects' GitHub
+  releases, with a sha256 and length pinned in `FONTS`. The image has no fonts, and with none
+  Chromium draws generic families as blanks. The Debian packages the fonts are also in are packed with
+  xz, which the image's tar cannot read. `fonts.conf` finds them relative to itself, aliases
+  sans-serif, serif and monospace to them, and keeps Chromium's font cache in `/tmp`. No emoji and no
+  CJK.
+- **The launcher**, `bin/playwright`, runs the CLI under the image's Bun with the browser and fonts
+  of its own folder, so `playwright-<version>` runs its own version's browser when a project picks
+  several. `playwright` is playwright-core's CLI (`screenshot`, `pdf`, `open`); it has no `test`
+  command.
+- **The test runner** `@playwright/test` is not in the kit. The agent installs the same version into
+  its project (`bun add -d @playwright/test@<version>`, which works through the egress proxy) and runs
+  `bun node_modules/@playwright/test/cli.js test`; it finds the kit's browser by itself. A
+  script can also import the kit's library by path, with nothing installed. Both ran in a sandbox
+  of the production recipe, against a file and against a dev server the agent started on
+  `127.0.0.1` (`.claude/spikes/screenshot-findings.md`).
+
+Chromium's own sandbox cannot start inside the agent's (the user namespace it needs is disabled), so
+Playwright runs it with `--no-sandbox`, which it passes by default. The browser then has the rights of
+the agent's own shell in the same sandbox, and no more.
+
+**Adding a version.** Download the new core's tarball and read `browsers.json` in it for
+`chromium-headless-shell`'s `browserVersion` and `revision`. Download
+`https://cdn.playwright.dev/builds/cft/<browserVersion>/linux64/chrome-headless-shell-linux64.zip`
+and take its sha256 and length. Add a row to `RELEASES`. Check that the zip's top folder is still
+`chrome-headless-shell-linux64`, that `ldd` on `chrome-headless-shell` reports no library the image
+lacks (if it does, the Dockerfile's apt layer gets the package), and install it through the hub once.
 
 ## Versions and the lookup
 
@@ -120,16 +196,19 @@ the same cache, so a dialog that checks as the owner types costs the vendor no m
 outside the sandbox: run unconfined, a toolchain writes into the cache (Python's `__pycache__`), so
 the hub executes no downloaded file, a version probe included. An install, in order:
 
-1. The definition names the version's archives and the vendor's sha256 for each, read from the
+1. The definition names the version's archives and the digest each must have, read from the
    vendor (`vendor.ts`: GET only, the definition's origins only, bodies capped at 8 MB, 30
-   seconds). A vendor that publishes no checksum for an archive refuses the install before anything
-   is downloaded.
-2. A fresh staging folder under `/toolchains/.staging/`, on the same volume as the installs.
+   seconds) or pinned by the definition. A vendor that publishes no checksum for an archive, or one
+   of the wrong length for its kind (64 hex digits for sha256, 128 for sha512), refuses the install
+   before anything is downloaded.
+2. A fresh staging folder under `/toolchains/.staging/`, on the same volume as the installs, and in
+   its tree the files the definition writes itself, if it has any.
 3. Each archive is streamed to a file there while it is hashed. Nothing reads it as an archive
-   until its sha256 matches the vendor's, its length is the vendor's listed length (Go lists one),
+   until its digest matches, its length is the listed length (Go and Playwright's pins list one),
    and it is as long as its own Content-Length said. A download is cut off past 1 GiB, or past the
-   vendor's listed length, and has 10 minutes.
-4. The image's tar unpacks it into a fresh, empty folder of its own in staging, with
+   listed length, and has 10 minutes.
+4. A `.tar.gz` is unpacked by the image's tar, a `.zip` by the hub (below), into the archive's own
+   fresh, empty folder in staging (inside it, the folder the archive is `into`), with
    `--no-same-owner`, `--same-permissions` (the archive's modes are kept, so the check below sees a
    setuid, setgid or world-writable bit the archive asked for; without it tar strips them
    silently), `--keep-old-files` (a duplicate member fails the install instead of replacing a file)
@@ -141,6 +220,16 @@ the hub executes no downloaded file, a version probe included. An install, in or
    does not guard a symlink an earlier run left, which is why no archive is ever unpacked where
    another has been. A Rust component unpacks only its component folder, so its `install.sh` never
    lands.
+
+   The zip reader (`server/modules/toolchains/zip.ts`) reads the central directory and checks
+   every entry before it writes a byte: no zip64, no encryption, no method but stored or deflate; a
+   name that is absolute or has a `..`, `.` or empty folder is refused, and so is one that two
+   entries share; an entry made on Unix that is a symlink or anything but a file or a folder is
+   refused; and the sizes the headers declare may not add up to more than the cap tar's unpack has.
+   Each file is then inflated into a file that did not exist, and a file longer or shorter than its
+   header says, or with another CRC-32, refuses the install, as does a run past 2 minutes. It
+   keeps a file's mode and the tree check below refuses a setuid, setgid or world-writable one.
+
 5. That folder is walked on its own (`tree.ts`) and the install is refused for anything that is
    not a file, a folder or a symlink (a fifo, a socket, a device); a setuid, setgid or
    world-writable mode; a file with more than one name (a hard link); a folder the hub cannot
@@ -148,7 +237,8 @@ the hub executes no downloaded file, a version probe included. An install, in or
    kernel follows it, through every symlink on the way. A symlink inside it to something it does
    not hold is allowed. Then a Rust component's `manifest.in`, which every component has, is
    dropped, and the folder is merged into the install's tree: a folder both hold is merged, and
-   any other path an earlier archive already brought refuses the install, so nothing is ever
+   any other path an earlier archive (or a file the definition wrote) already brought refuses the
+   install, so nothing is ever
    written through a symlink. Once every archive is in, the whole tree is walked again by the same
    rules (a symlink that led nowhere in its own archive can lead out beside another), and
    everything below its root is made read-only.
@@ -158,7 +248,7 @@ the hub executes no downloaded file, a version probe included. An install, in or
 
 Any refusal or failure deletes the staging folder, so an install that did not finish leaves nothing
 at its path and nothing in staging. Each refusal has its code (`server/modules/toolchains/errors.ts`):
-a sha256 other than the vendor's is `checksumMismatch`; no checksum published, or a length other than
+a digest other than the one expected is `checksumMismatch`; no checksum published, or a length other than
 the vendor lists or the download declared, is `unverifiable`; a full volume, wherever the write that
 found it was (the download, tar, the pin), is `noDiskSpace`. A crash midway leaves only a staging folder:
 `sweepToolchainStaging()` deletes everything in `/toolchains/.staging/`, read-only folders
@@ -176,7 +266,8 @@ once and another version's folder is never touched. What was built against it br
 its interpreter to the absolute path.
 
 The pin records, for each archive, the address it was downloaded from (before any redirect), the
-sha256 it matched and its length, with the toolchain's name, the version, when it was installed,
+digest it matched with the algorithm (sha256 or sha512) and its length (a pin written before sha512
+archives existed, with `sha256` in place of the two, reads the same), with the toolchain's name, the version, when it was installed,
 and the unpacked tree's size on disk (`diskBytes`: every entry's blocks, as `du` counts them,
 measured by the walk in step 5), which the settings page sums without walking the cache. A folder at
 an install's path with no pin naming that toolchain and version is not taken for an install; it is
@@ -344,7 +435,10 @@ The system prompt gets a `toolchains` block for a launch whose project picks any
 (`server/modules/toolchains/prompt.ts`, after the hub's fixed blocks and before the agent's own
 prompt; `server/modules/claude/platformPrompt.ts` `launchBlocks`), worked out from the same layout
 the sandbox is built from: each mounted toolchain's versions, what the plain names run, the versioned
-names, where its cache is and whether it is kept, and the definition's note; each missing version
+names, where its cache is and whether it is kept (a toolchain with no cache says nothing of one), and
+the definition's note, which for Playwright is its usage: the two full-page screenshot commands (1440
+and 400 wide), how to show the owner a screenshot with `share_image`, and how to run end-to-end
+tests (above); each missing version
 and why, in plain words; and the owner's word on git: use the hub's git tools rather than git in the
 shell, since the shell's git can only read the repository the hub owns. A project with no picks gets
 no block. The agent's context breakdown is worked out per agent, not per launch, so it does not count

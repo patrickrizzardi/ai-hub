@@ -30,24 +30,61 @@ export interface VersionSource {
 }
 
 /*
+ * A digest a download must have: `hex` is the lowercase hex of the `algorithm`'s digest (64 digits
+ * for sha256, 128 for sha512). sha256 is what Node, Go, Rust and Python publish; npm's registry
+ * publishes sha512 (dist.integrity); a vendor that publishes neither is verified against a digest
+ * the definition pins itself.
+ */
+export type ChecksumAlgorithm = 'sha256' | 'sha512';
+
+export interface Checksum {
+  algorithm: ChecksumAlgorithm;
+  hex: string;
+}
+
+export const HEX_DIGITS: Record<ChecksumAlgorithm, number> = { sha256: 64, sha512: 128 };
+
+export const sha256 = (hex: string): Checksum => ({ algorithm: 'sha256', hex });
+
+/*
  * One archive of a release, as the vendor publishes it.
  *  - url: on one of the definition's origins
- *  - sha256: the vendor's checksum for exactly this file, 64 lowercase hex digits
- *  - bytes: the vendor's listed length, when it lists one; a download of any other length is
- *    refused
- *  - strip: the leading path components tar drops from every member (the archive's top folder)
+ *  - checksum: the digest of exactly this file, from the vendor or pinned by the definition
+ *  - bytes: the listed length, when there is one; a download of any other length is refused
+ *  - kind: how it is packed. 'tar.gz' is unpacked by the image's GNU tar, 'zip' by the hub's own
+ *    reader (zip.ts), which stores and deflates only and refuses symlinks, a path outside the
+ *    folder, and any size or CRC the entry's header does not tell the truth about
+ *  - strip: the leading path components dropped from every member (the archive's top folder)
  *  - member: the one folder of the archive to unpack, as it is named in the archive, or null for
  *    all of it (a Rust component unpacks only its component folder, leaving out its install.sh)
+ *  - into: the folder of the install, relative to it, the archive's files go in ('' for the
+ *    install's root); made for this archive, so it must not exist yet
  *  - drop: paths, relative to the install, deleted once this archive is unpacked (a Rust
  *    component's manifest.in, which every component has, so the next would collide with it)
  */
+export type ArchiveKind = 'tar.gz' | 'zip';
+
 export interface Archive {
   url: string;
-  sha256: string;
+  checksum: Checksum;
   bytes: number | null;
+  kind: ArchiveKind;
   strip: number;
   member: string | null;
+  into: string;
   drop: ReadonlyArray<string>;
+}
+
+/*
+ * A file the hub writes into the install itself, from the definition's own text: a launcher script,
+ * a configuration file. Written before any archive is unpacked, so an archive that brings the same
+ * path refuses the install (tree.ts mergeInto). `path` is relative to the install; `executable`
+ * gives it mode 0755, else 0644.
+ */
+export interface InstallFile {
+  path: string;
+  content: string;
+  executable: boolean;
 }
 
 /*
@@ -86,16 +123,20 @@ export interface ToolchainDefinition {
   // the form beside it
   versionPattern: RegExp;
   versionSource: VersionSource;
-  // the archives that make up one version, each with the vendor's checksum for it. Throws
+  // the archives that make up one version, each with the checksum it must have. Throws
   // ToolchainsError unverifiable when the vendor publishes no checksum for an archive
   release: (version: string, get: VendorGet) => Promise<ReadonlyArray<Archive>>;
+  // the files the hub writes into the install beside the archives' (a launcher, a configuration
+  // file); a definition with none leaves it out
+  files?: (version: string) => ReadonlyArray<InstallFile>;
   // the install's folders that go first on PATH, relative to the install
   binDirs: ReadonlyArray<string>;
   // the main programs, which get a versioned name when a project picks several versions
   versionedPrograms: ReadonlyArray<VersionedProgram>;
   environment: (paths: { install: string; cache: string }) => ToolchainEnvironment;
-  // what the cache folder holds, as the agent is told it (prompt.ts)
-  cacheHolds: string;
+  // what the cache folder holds, as the agent is told it (prompt.ts); null for a toolchain that
+  // keeps nothing there, which is then not mentioned
+  cacheHolds: string | null;
   // anything else the agent should know about running it, one or two sentences
   launchNote: string;
 }

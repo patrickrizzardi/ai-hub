@@ -71,6 +71,15 @@ const texts: Partial<Record<string, CatalogText>> = {
     examples: ['1.82.0', '1.81.0', '1.75.0'],
     releasesUrl: 'https://github.com/rust-lang/rust/blob/master/RELEASES.md',
   },
+  playwright: {
+    name: 'Playwright',
+    on: 'Browser automation for end-to-end tests and screenshots: Playwright and a headless Chromium, with fonts, installed together as one.',
+    off: offLine,
+    lookup: 'npm, among the Playwright versions the hub has checksums for',
+    vendor: 'the hub’s Playwright list',
+    examples: ['1.65.0'],
+    releasesUrl: 'https://github.com/microsoft/playwright/releases',
+  },
 };
 
 export const catalogText = (toolchain: ToolchainView): CatalogText =>

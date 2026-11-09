@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { fieldsOf } from '../definition';
+import { fieldsOf, sha256 } from '../definition';
 import type { Archive, ToolchainDefinition } from '../definition';
 import { ToolchainsError } from '../errors';
 
@@ -90,10 +90,12 @@ export const createGoDefinition = ({
       return [
         {
           url: `${site}/dl/${encodeURIComponent(found.file.filename)}`,
-          sha256: found.file.sha256,
+          checksum: sha256(found.file.sha256),
           bytes: found.file.size,
+          kind: 'tar.gz',
           strip: 1,
           member: null,
+          into: '',
           drop: [],
         },
       ];

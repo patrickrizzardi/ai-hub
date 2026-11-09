@@ -3,13 +3,14 @@ import { mayLaunchSet } from './definition';
 import type { ToolchainDefinition } from './definition';
 import { go } from './definitions/go';
 import { node } from './definitions/node';
+import { playwright } from './definitions/playwright';
 import { python } from './definitions/python';
 import { rust } from './definitions/rust';
 import { ToolchainsError } from './errors';
 
 /*
  * The catalog: every toolchain the hub can install, in the order the Settings page lists them. A
- * fifth toolchain is a file in definitions/ and one line in `catalog`.
+ * sixth toolchain is a file in definitions/ and one line in `catalog`.
  *
  * createRegistry checks each definition as it is listed, so a malformed one fails the hub's start,
  * not its first install or launch: a name in the catalog's grammar, origins that are bare HTTPS
@@ -22,7 +23,7 @@ import { ToolchainsError } from './errors';
  * exactly, and only a test passes it others.
  */
 
-const catalog: ReadonlyArray<ToolchainDefinition> = [node, python, go, rust];
+const catalog: ReadonlyArray<ToolchainDefinition> = [node, python, go, rust, playwright];
 
 export const TOOLCHAIN_NAME = /^[a-z][a-z0-9-]{0,31}$/;
 

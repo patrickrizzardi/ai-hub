@@ -10,17 +10,19 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { mkdtemp, open, readdir } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, isAbsolute, join, normalize } from 'node:path';
 import { Transform } from 'node:stream';
 import type { TransformCallback } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { createGunzip } from 'node:zlib';
 import * as v from 'valibot';
-import type { Archive, ToolchainDefinition } from './definition';
+import { HEX_DIGITS } from './definition';
+import type { Archive, InstallFile, ToolchainDefinition } from './definition';
 import { ToolchainsError } from './errors';
 import { installPath, pinPath, stagingPath, toolchainPath, toolchainsRoot } from './paths';
 import { checkTree, forceRemove, freezeTree, mergeInto } from './tree';
 import { discard, vendorFetch, vendorGet } from './vendor';
+import { unzip } from './zip';
 
 // cspell:words gunzip pycache rustc
 
@@ -31,20 +33,22 @@ import { discard, vendorFetch, vendorGet } from './vendor';
  * executes a downloaded file.
  *
  * An install, in order:
- *  1. The definition names the release's archives and the vendor's sha256 for each; a vendor with
- *     no checksum for one refuses the install before anything is downloaded.
- *  2. A fresh staging folder under <root>/.staging, on the same volume as the installs.
+ *  1. The definition names the release's archives and the digest (sha256 or sha512) each must
+ *     have; a vendor with no checksum for one refuses the install before anything is downloaded.
+ *  2. A fresh staging folder under <root>/.staging, on the same volume as the installs, and in its
+ *     tree the files the definition writes itself (a launcher, a configuration file).
  *  3. Each archive is streamed to a file there while it is hashed; nothing reads it as an archive
- *     until its hash matches the vendor's, and its length the vendor's listed length (where the
- *     vendor lists one) and the answer's own Content-Length. A longer answer is cut off at
- *     MAX_ARCHIVE_BYTES.
- *  4. The image's GNU tar unpacks it (gzip only, decompressed here) into a fresh, empty folder of
- *     its own, with the flags below. A non-zero exit, a run past UNPACK_LIMITS' time, or more
- *     unpacked bytes than its cap allows refuses the install.
+ *     until its hash matches, and its length the listed length (where there is one) and the
+ *     answer's own Content-Length. A longer answer is cut off at MAX_ARCHIVE_BYTES.
+ *  4. A .tar.gz is unpacked by the image's GNU tar (gzip only, decompressed here), a .zip by the
+ *     hub's own reader (zip.ts), into a fresh, empty folder of its own, with the flags below. A
+ *     non-zero exit, a run past UNPACK_LIMITS' time, or more unpacked bytes than its cap allows
+ *     refuses the install.
  *  5. tree.ts checks that folder alone and refuses what an install may not hold; then the archive's
  *     drop paths are deleted and the folder is merged into the staging folder's tree, which
- *     refuses a path an earlier archive already brought. A link one archive brings therefore never
- *     has another archive written through it (tree.ts says why tar alone does not ensure that).
+ *     refuses a path an earlier archive (or a file the definition wrote) already brought. A link
+ *     one archive brings therefore never has another archive written through it (tree.ts says why
+ *     tar alone does not ensure that).
  *  6. Once every archive is in, the whole tree is checked again, then made read-only, and its size
  *     on disk measured.
  *  7. The pin, .install.json, is written into the tree: what was verified, from where, when, and
@@ -112,12 +116,33 @@ const MAX_TAR_STDERR = 16 * 1024;
 // how a write to tar's input fails once tar has closed it
 const INPUT_CLOSED = new Set(['EPIPE', 'ERR_STREAM_PREMATURE_CLOSE']);
 
-const SHA256 = /^[0-9a-f]{64}$/;
+/*
+ * An archive as the pin records it. A pin written before sha512 archives existed has `sha256`
+ * where this has `algorithm` and `digest`; it is read as the same thing, so installs already in the
+ * cache stay installed.
+ */
+const PinArchiveSchema = v.union([
+  v.object({
+    url: v.string(),
+    algorithm: v.picklist(['sha256', 'sha512']),
+    digest: v.string(),
+    bytes: v.number(),
+  }),
+  v.pipe(
+    v.object({ url: v.string(), sha256: v.string(), bytes: v.number() }),
+    v.transform(({ url, sha256, bytes }) => ({
+      url,
+      algorithm: 'sha256' as const,
+      digest: sha256,
+      bytes,
+    })),
+  ),
+]);
 
 const PinSchema = v.object({
   name: v.string(),
   version: v.string(),
-  archives: v.array(v.object({ url: v.string(), sha256: v.string(), bytes: v.number() })),
+  archives: v.array(PinArchiveSchema),
   installedAt: v.string(),
   // the unpacked tree's size on disk, in bytes, as the walk measured it before the pin was written
   diskBytes: v.number(),
@@ -125,7 +150,7 @@ const PinSchema = v.object({
 
 /*
  * What an install was verified from, written into it as .install.json: for each archive the address
- * it was downloaded from (redirects not included), the sha256 it matched and its length, and the
+ * it was downloaded from (redirects not included), the digest it matched and its length, and the
  * unpacked tree's size on disk, which the settings page sums without walking the cache. A later
  * look compares these, not the files: the files are read-only, and the pin is the record of what
  * was checked before they were unpacked.
@@ -224,7 +249,8 @@ const download = async (
     await discard(answer);
     throw unverifiable(`${archive.url} is ${declared} bytes; ${cap} at most was expected`);
   }
-  const hasher = new Bun.CryptoHasher('sha256');
+  const { algorithm, hex } = archive.checksum;
+  const hasher = new Bun.CryptoHasher(algorithm);
   const sink = await open(file, 'wx', 0o600);
   let bytes = 0;
   try {
@@ -256,10 +282,10 @@ const download = async (
       `${archive.url} is ${bytes} bytes; ${definition.vendor} lists ${archive.bytes}`,
     );
   }
-  const sha256 = hasher.digest('hex');
-  if (sha256 !== archive.sha256) {
+  const digest = hasher.digest('hex');
+  if (digest !== hex) {
     throw new ToolchainsError(
-      `${archive.url} does not match ${definition.vendor}'s checksum (sha256 ${sha256}, expected ${archive.sha256})`,
+      `${archive.url} does not match ${definition.vendor}'s checksum (${algorithm} ${digest}, expected ${hex})`,
       'conflict',
       'checksumMismatch',
     );
@@ -394,18 +420,73 @@ const addArchive = async ({
   tree: string;
   limits: UnpackLimits;
 }): Promise<Pin['archives'][number]> => {
-  const file = join(stage, `archive-${index}.tar.gz`);
+  const file = join(stage, `archive-${index}.${archive.kind}`);
   const bytes = await download(definition, archive, file);
   const part = join(stage, `part-${index}`);
-  mkdirSync(part, { mode: 0o755 });
-  await unpack({ archive, file, bytes, into: part, label: definition.label, limits });
+  // the archive's files go in `into` of its own folder, so an archive can only ever land in the
+  // folder the definition named, and merges with the others like any other
+  const folder = join(part, archive.into);
+  mkdirSync(folder, { recursive: true, mode: 0o755 });
+  const unpackInto = archive.kind === 'zip' ? unpackZip : unpack;
+  await unpackInto({ archive, file, bytes, into: folder, label: definition.label, limits });
   await forceRemove(file);
   // checked before the drop paths are deleted, so deleting one cannot follow a link out
   checkTree(part, definition.label);
   for (const path of archive.drop) await forceRemove(join(part, path));
   mergeInto(part, tree, definition.label);
   await forceRemove(part);
-  return { url: archive.url, sha256: archive.sha256, bytes };
+  return {
+    url: archive.url,
+    algorithm: archive.checksum.algorithm,
+    digest: archive.checksum.hex,
+    bytes,
+  };
+};
+
+// A zip, unpacked by the hub's own reader under the same limits tar's unpack has.
+const unpackZip = async ({
+  archive,
+  file,
+  bytes,
+  into,
+  label,
+  limits,
+}: {
+  archive: Archive;
+  file: string;
+  bytes: number;
+  into: string;
+  label: string;
+  limits: UnpackLimits;
+}): Promise<void> =>
+  unzip({
+    file,
+    into,
+    url: archive.url,
+    label,
+    strip: archive.strip,
+    member: archive.member,
+    capBytes: Math.max(bytes * limits.ratio, limits.floorBytes),
+    ms: limits.ms,
+  });
+
+/*
+ * Writes the files a definition makes itself into the tree, before any archive is merged in, so an
+ * archive that brings one of the paths is refused by the merge. A path that is absolute or leaves
+ * the install is a mistake in the definition, not in a download.
+ */
+const writeInstallFiles = (tree: string, files: ReadonlyArray<InstallFile>): void => {
+  for (const { path, content, executable } of files) {
+    const normal = normalize(path);
+    if (isAbsolute(path) || normal === '..' || normal.startsWith('../') || path === '') {
+      throw new Error(`The definition writes ${path}, which is not inside the install`);
+    }
+    const at = join(tree, normal);
+    mkdirSync(dirname(at), { recursive: true, mode: 0o755 });
+    const mode = executable ? 0o755 : 0o644;
+    writeFileSync(at, content, { flag: 'wx', mode });
+    chmodSync(at, mode);
+  }
 };
 
 export const createInstaller = ({
@@ -455,9 +536,10 @@ export const createInstaller = ({
       version,
       vendorGet(definition.label, definition.origins, METADATA_TIMEOUT_MS),
     );
-    for (const archive of archives) {
-      if (!SHA256.test(archive.sha256)) {
-        throw unverifiable(`${archive.url} has no sha256 from ${definition.vendor}`);
+    for (const { url, checksum } of archives) {
+      const { algorithm, hex } = checksum;
+      if (hex.length !== HEX_DIGITS[algorithm] || !/^[0-9a-f]+$/.test(hex)) {
+        throw unverifiable(`${url} has no ${algorithm} from ${definition.vendor}`);
       }
     }
     mkdirSync(stagingPath(root), { recursive: true, mode: 0o755 });
@@ -465,6 +547,7 @@ export const createInstaller = ({
     try {
       const tree = join(stage, 'tree');
       mkdirSync(tree, { mode: 0o755 });
+      writeInstallFiles(tree, definition.files?.(version) ?? []);
       const pinned: Pin['archives'] = [];
       for (const [index, archive] of archives.entries()) {
         pinned.push(
