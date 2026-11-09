@@ -29,8 +29,8 @@ import { putChunk, readImage } from './store';
  * A PUT's body is read only up to UPLOAD_CHUNK_BYTES: a Content-Length over it, or a body that runs
  * past it, is 413 and the connection is closed. An image goes out with the type found in its bytes
  * when it was stored (decode.ts), never one a request named, with nosniff, a Content-Security-Policy
- * of default-src 'none' (an image opened as a page runs nothing) and a private cache header that
- * never expires: an image never changes once stored.
+ * of default-src 'none' (an image opened as a page runs nothing) and a private cache header of one
+ * year, immutable: an image never changes once stored.
  *
  * Limits: the framework's rate limiter is not in this path. One message's images are up to 8 x 10 MB
  * in 512 KB chunks, 160 PUTs, and a session's transcript loads every image it holds, so each user
@@ -134,6 +134,8 @@ const tooLarge = (response: ServerResponse): void => {
 
 interface Deps {
   clientOrigins: ReadonlyArray<string>;
+  // each user's requests a minute, PUTS_PER_MINUTE and GETS_PER_MINUTE unless given
+  perMinute?: { puts: number; gets: number };
 }
 
 const putChunkRoute = async (
@@ -184,9 +186,12 @@ const getImageRoute = async (
   response.end(image.data);
 };
 
-export const createMediaListener = ({ clientOrigins }: Deps): Server => {
-  const puts = createLimiter(PUTS_PER_MINUTE);
-  const gets = createLimiter(GETS_PER_MINUTE);
+export const createMediaListener = ({
+  clientOrigins,
+  perMinute = { puts: PUTS_PER_MINUTE, gets: GETS_PER_MINUTE },
+}: Deps): Server => {
+  const puts = createLimiter(perMinute.puts);
+  const gets = createLimiter(perMinute.gets);
   const handle = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
     const url = new URL(request.url ?? '/', 'http://media');
     const rest = url.pathname.startsWith(PREFIX) ? url.pathname.slice(PREFIX.length) : null;

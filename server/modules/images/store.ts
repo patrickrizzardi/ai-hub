@@ -23,19 +23,21 @@ import { ImageError } from './errors';
  * (putChunk), each at the offset the upload has reached, so a client that lost a chunk asks where
  * the upload is (findUpload) and sends from there. Each chunk is a row of its own; the one that
  * completes the upload joins them in SQL (string_agg, in offset order), and the joined bytes must
- * then decode as an image of the type announced (decode.ts). That chunk's answer is the image, the
- * chunks are deleted and the upload names its image from then on: asked where it is, or sent any
- * chunk again, it answers the image, so a client that lost the last answer still gets it. A
- * refused image takes its upload with it.
+ * then decode as an image of the type announced (decode.ts), outside the transaction that locks the
+ * upload. That chunk's answer is the image, the chunks are deleted and the upload names its image
+ * from then on: asked where it is, or sent any chunk again, it answers the image, so a client that
+ * lost the last answer still gets it. A refused image takes its upload with it. A user has at most
+ * UPLOADS_PER_USER uploads unfinished at once.
  *
- * Bytes are never appended to a growing value in place (one row rewritten per chunk: measured
- * 775 ms and a 109 MB table for one 10 MB image, against 47 ms here), and no query here reads
- * `data` but the two that need it (readImage, imageBlocks in send.ts): a listing names its columns.
+ * Bytes are never appended to a growing value in place, which rewrites the whole row per chunk
+ * (`git log --grep=chunked`), and no query here reads `data` but those that need it (readImage,
+ * claimImages in send.ts, finish): a listing names its columns.
  *
  * A user's finished image waits, with messageId null, for a message to take it (send.ts); until
- * then the owner may delete it, and the gallery (listImages) leaves it out. An upload, finished or
- * not, and an image no message took, are swept a day after they began (sweepAbandoned, run by the
- * hub at start and every hour, main.ts).
+ * then the owner may delete it, which deletes the upload that named it, and the gallery
+ * (listImages) leaves it out. An upload is swept a day after it began, finished or not (a finished
+ * one's image stays), and an image no message took a day after it finished (sweepAbandoned, run by
+ * the hub at start and every hour, main.ts).
  */
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -45,8 +47,27 @@ export const isUuid = (id: string): boolean => UUID.test(id);
 // How long an unfinished upload, or an image no message took, is kept.
 export const ABANDONED_AFTER_MS = 24 * 60 * 60 * 1000;
 
-export const IMAGE_COLUMNS = `"id", "sessionId", "source", "name", "mime", "bytes", "width",
-  "height", "path", "messageId", "createdAt"`;
+const IMAGE_COLUMN_NAMES = [
+  'id',
+  'sessionId',
+  'source',
+  'name',
+  'mime',
+  'bytes',
+  'width',
+  'height',
+  'path',
+  'messageId',
+  'createdAt',
+];
+
+// The columns an image's view is made of (toImage), never `data`; with `table`, each qualified.
+export const imageColumns = (table?: string): string =>
+  IMAGE_COLUMN_NAMES.map((name) =>
+    table === undefined ? `"${name}"` : `"${table}"."${name}"`,
+  ).join(', ');
+
+export const IMAGE_COLUMNS = imageColumns();
 
 export interface ImageRow {
   id: string;
@@ -122,7 +143,14 @@ const imageOfUpload = async (imageId: string, transaction?: Transaction): Promis
   return toImage(row);
 };
 
-// Starts an upload into the caller's own session; nothing has arrived yet.
+// How many unfinished uploads one user may have at once.
+export const UPLOADS_PER_USER = 16;
+
+/*
+ * Starts an upload into the caller's own session; nothing has arrived yet. A user has at most
+ * UPLOADS_PER_USER unfinished at once, counted with the user's row locked so two starts cannot
+ * both take the last place.
+ */
 export const createUpload = async (
   userId: number,
   sessionId: string,
@@ -133,29 +161,48 @@ export const createUpload = async (
   if (!parsed.success) throw new ImageError(refusalOf(parsed.issues), 'invalid');
   const { name, mime, bytes } = parsed.output;
   const id = crypto.randomUUID();
-  await sequelize.query(
-    `INSERT INTO "imageUploads" ("id", "sessionId", "userId", "name", "mime", "bytes")
-     VALUES ($1, $2, $3, $4, $5, $6)`,
-    { bind: [id, session.id, userId, name, mime, bytes] },
-  );
+  await sequelize.transaction(async (transaction) => {
+    await sequelize.query(`SELECT 1 FROM "users" WHERE "id" = $1 FOR UPDATE`, {
+      bind: [userId],
+      transaction,
+    });
+    const [open] = await select<{ n: number }>(
+      `SELECT count(*)::int AS "n" FROM "imageUploads" WHERE "userId" = $1 AND "imageId" IS NULL`,
+      [userId],
+      transaction,
+    );
+    if ((open?.n ?? 0) >= UPLOADS_PER_USER) {
+      throw new ImageError(
+        `You have ${UPLOADS_PER_USER} images still uploading. Let them finish, or remove some, before adding more.`,
+        'conflict',
+      );
+    }
+    await sequelize.query(
+      `INSERT INTO "imageUploads" ("id", "sessionId", "userId", "name", "mime", "bytes")
+       VALUES ($1, $2, $3, $4, $5, $6)`,
+      { bind: [id, session.id, userId, name, mime, bytes], transaction },
+    );
+  });
   return { id, received: 0, bytes };
 };
 
-// Where the caller's upload is: how many bytes have arrived, or the image it became.
+// Where the caller's upload is: how many bytes have arrived, or the image it became. One whose
+// bytes have all arrived and whose finish was cut off is finished here, so a resume gets its image.
 export const findUpload = async (
   userId: number,
   uploadId: string,
 ): Promise<{ upload: Upload } | { image: SessionImage }> => {
   if (!isUuid(uploadId)) throw noUpload();
   const [row] = await select<UploadRow>(
-    `SELECT "id", "received", "bytes", "imageId" FROM "imageUploads"
-     WHERE "id" = $1 AND "userId" = $2`,
+    `SELECT "id", "sessionId", "userId", "name", "mime", "received", "bytes", "imageId"
+     FROM "imageUploads" WHERE "id" = $1 AND "userId" = $2`,
     [uploadId, userId],
   );
   if (row === undefined) throw noUpload();
-  return row.imageId === null
-    ? { upload: toUpload(row) }
-    : { image: await imageOfUpload(row.imageId) };
+  if (row.imageId !== null) return { image: await imageOfUpload(row.imageId) };
+  // oxlint-disable-next-line typescript/no-use-before-define -- defined below, called at run time
+  if (row.received === row.bytes) return { image: await finish(row) };
+  return { upload: toUpload(row) };
 };
 
 // Abandons the caller's unfinished upload and what has arrived of it. A finished one is its image
@@ -179,71 +226,89 @@ export type ChunkOutcome =
   | { kind: 'image'; image: SessionImage }
   | { kind: 'behind'; upload: Upload };
 
-// The finished upload's bytes as one image row, once they decode as the type announced.
-const finish = async (
-  upload: UploadRow,
-  transaction: Transaction,
-): Promise<SessionImage | ImageError> => {
+const deleteUploadRow = async (uploadId: string, transaction: Transaction): Promise<void> => {
+  await sequelize.query(`DELETE FROM "imageUploads" WHERE "id" = $1`, {
+    bind: [uploadId],
+    transaction,
+  });
+};
+
+/*
+ * Makes the upload whose bytes have all arrived into its image: joins the chunks and decodes them
+ * with no lock held (a decode takes up to a few hundred ms, decode.ts), then, with the upload's row
+ * locked again, stores the image, or deletes the upload when the bytes are refused. An upload that
+ * another request finished meanwhile answers its image; one deleted meanwhile is notFound.
+ */
+const finish = async (upload: UploadRow): Promise<SessionImage> => {
   const [joined] = await select<{ data: Buffer | null }>(
     `SELECT string_agg("data", ''::bytea ORDER BY "offset") AS "data"
      FROM "imageUploadChunks" WHERE "uploadId" = $1`,
     [upload.id],
-    transaction,
   );
   const data = joined?.data ?? null;
-  // the chunks were counted into `received` as they came, so this is the hub's own bug if it fails
-  if (data === null || data.length !== upload.bytes) {
-    throw new Error(`Upload ${upload.id} joined ${data?.length ?? 0} of ${upload.bytes} bytes`);
-  }
-  const inspected = await inspectImage(data).catch((error: unknown) => {
-    if (error instanceof ImageError) return error;
-    throw error;
-  });
-  if (inspected instanceof ImageError) {
-    await sequelize.query(`DELETE FROM "imageUploads" WHERE "id" = $1`, {
-      bind: [upload.id],
-      transaction,
-    });
-    return inspected;
-  }
-  if (inspected.mime !== upload.mime) {
-    await sequelize.query(`DELETE FROM "imageUploads" WHERE "id" = $1`, {
-      bind: [upload.id],
-      transaction,
-    });
-    return new ImageError(
-      `This file is not the ${upload.mime.slice('image/'.length).toUpperCase()} image its type says it is.`,
-      'invalid',
-    );
-  }
-  const [row] = await select<ImageRow>(
-    `INSERT INTO "sessionImages"
-       ("id", "sessionId", "userId", "source", "name", "mime", "bytes", "width", "height", "data")
-     VALUES ($1, $2, $3, 'user', $4, $5, $6, $7, $8, $9)
-     RETURNING ${IMAGE_COLUMNS}`,
-    [
-      crypto.randomUUID(),
-      upload.sessionId,
-      upload.userId,
-      upload.name,
-      inspected.mime,
-      upload.bytes,
-      inspected.width,
-      inspected.height,
-      data,
-    ],
-    transaction,
+  const inspected =
+    data === null || data.length !== upload.bytes
+      ? null
+      : await inspectImage(data).catch((error: unknown) => {
+          if (error instanceof ImageError) return error;
+          throw error;
+        });
+  const outcome = await sequelize.transaction(
+    async (transaction): Promise<SessionImage | ImageError> => {
+      const [now] = await select<UploadRow>(
+        `SELECT "id", "imageId" FROM "imageUploads" WHERE "id" = $1 FOR UPDATE`,
+        [upload.id],
+        transaction,
+      );
+      if (now === undefined) throw noUpload();
+      if (now.imageId !== null) return imageOfUpload(now.imageId, transaction);
+      // the chunks were counted into `received` as they came, so this is the hub's own bug
+      if (data === null || inspected === null) {
+        throw new Error(`Upload ${upload.id} joined ${data?.length ?? 0} of ${upload.bytes} bytes`);
+      }
+      if (inspected instanceof ImageError) {
+        await deleteUploadRow(upload.id, transaction);
+        return inspected;
+      }
+      if (inspected.mime !== upload.mime) {
+        await deleteUploadRow(upload.id, transaction);
+        return new ImageError(
+          `This file is not the ${upload.mime.slice('image/'.length).toUpperCase()} image its type says it is.`,
+          'invalid',
+        );
+      }
+      const [row] = await select<ImageRow>(
+        `INSERT INTO "sessionImages"
+           ("id", "sessionId", "userId", "source", "name", "mime", "bytes", "width", "height", "data")
+         VALUES ($1, $2, $3, 'user', $4, $5, $6, $7, $8, $9)
+         RETURNING ${IMAGE_COLUMNS}`,
+        [
+          crypto.randomUUID(),
+          upload.sessionId,
+          upload.userId,
+          upload.name,
+          inspected.mime,
+          upload.bytes,
+          inspected.width,
+          inspected.height,
+          data,
+        ],
+        transaction,
+      );
+      if (row === undefined) throw new Error(`Upload ${upload.id}'s image was not stored`);
+      await sequelize.query(`DELETE FROM "imageUploadChunks" WHERE "uploadId" = $1`, {
+        bind: [upload.id],
+        transaction,
+      });
+      await sequelize.query(`UPDATE "imageUploads" SET "imageId" = $2 WHERE "id" = $1`, {
+        bind: [upload.id, row.id],
+        transaction,
+      });
+      return toImage(row);
+    },
   );
-  if (row === undefined) throw new Error(`Upload ${upload.id}'s image was not stored`);
-  await sequelize.query(`DELETE FROM "imageUploadChunks" WHERE "uploadId" = $1`, {
-    bind: [upload.id],
-    transaction,
-  });
-  await sequelize.query(
-    `UPDATE "imageUploads" SET "received" = "bytes", "imageId" = $2 WHERE "id" = $1`,
-    { bind: [upload.id, row.id], transaction },
-  );
-  return toImage(row);
+  if (outcome instanceof ImageError) throw outcome;
+  return outcome;
 };
 
 /*
@@ -251,8 +316,10 @@ const finish = async (
  * one transaction with the upload's row locked, so two chunks for one upload are taken one after
  * the other and a second copy of a chunk finds the upload moved on (behind). A chunk is 1 byte to
  * UPLOAD_CHUNK_BYTES and may not run past the size announced. The chunk that completes the upload
- * finishes it (see the header); a refused image is an ImageError (invalid), its upload deleted. A
- * chunk for a finished upload stores nothing and answers its image.
+ * finishes it after that transaction (finish); a refused image is an ImageError (invalid), its
+ * upload deleted. A chunk for an upload whose bytes have all arrived stores nothing and finishes
+ * it, or answers the image it became: a client that lost the last answer, or whose finish was cut
+ * off, gets the image by sending any chunk again.
  */
 export const putChunk = async (
   userId: number,
@@ -261,8 +328,8 @@ export const putChunk = async (
   chunk: Uint8Array,
 ): Promise<ChunkOutcome> => {
   if (!isUuid(uploadId)) throw noUpload();
-  const outcome = await sequelize.transaction(
-    async (transaction): Promise<ChunkOutcome | ImageError> => {
+  const stored = await sequelize.transaction(
+    async (transaction): Promise<ChunkOutcome | ImageError | UploadRow> => {
       const [upload] = await select<UploadRow>(
         `SELECT "id", "sessionId", "userId", "name", "mime", "bytes", "received", "imageId"
          FROM "imageUploads" WHERE "id" = $1 AND "userId" = $2 FOR UPDATE`,
@@ -273,6 +340,7 @@ export const putChunk = async (
       if (upload.imageId !== null) {
         return { kind: 'image', image: await imageOfUpload(upload.imageId, transaction) };
       }
+      if (upload.received === upload.bytes) return upload;
       if (offset !== upload.received) return { kind: 'behind', upload: toUpload(upload) };
       if (chunk.length === 0 || chunk.length > UPLOAD_CHUNK_BYTES) {
         return new ImageError('A chunk is 1 byte to 512 KB.', 'invalid');
@@ -285,19 +353,19 @@ export const putChunk = async (
         { bind: [upload.id, offset, Buffer.from(chunk)], transaction },
       );
       const received = offset + chunk.length;
+      await sequelize.query(`UPDATE "imageUploads" SET "received" = $2 WHERE "id" = $1`, {
+        bind: [upload.id, received],
+        transaction,
+      });
       if (received < upload.bytes) {
-        await sequelize.query(`UPDATE "imageUploads" SET "received" = $2 WHERE "id" = $1`, {
-          bind: [upload.id, received],
-          transaction,
-        });
         return { kind: 'upload', upload: { id: upload.id, received, bytes: upload.bytes } };
       }
-      const finished = await finish(upload, transaction);
-      return finished instanceof ImageError ? finished : { kind: 'image', image: finished };
+      return { ...upload, received };
     },
   );
-  if (outcome instanceof ImageError) throw outcome;
-  return outcome;
+  if (stored instanceof ImageError) throw stored;
+  if ('kind' in stored) return stored;
+  return { kind: 'image', image: await finish(stored) };
 };
 
 // Every image of the caller's session that is in its chat, oldest first: the agent's, and the

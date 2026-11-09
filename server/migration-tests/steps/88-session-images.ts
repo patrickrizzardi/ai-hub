@@ -30,8 +30,10 @@ const step: Step = {
 
   // Bug caught: images made at migrate time, an image filed in a session under another user, a
   // size that is not its bytes' length, an SVG or other type stored, a user's image with a path or
-  // an agent's without one, a chunk over 512 KiB, received past the size, an upload finished while
-  // bytes are missing, or a session's or upload's delete that leaves its images or chunks.
+  // an agent's without one, a position without a message or a message without a position (or a
+  // negative one), a chunk over 512 KiB, received past the size, an upload finished while bytes are
+  // missing, an image's delete that leaves the upload naming it, or a session's or upload's delete
+  // that leaves its images or chunks.
   afterUp: async (db) => {
     expect(await db.count('SELECT count(*)::int AS "n" FROM "sessionImages"')).toBe(0);
     const { owner, other, session } = fixture;
@@ -72,6 +74,30 @@ const step: Step = {
           image?.['id'],
         ]),
       ).toBe('imageUploads_finished_check');
+      const position = `UPDATE "sessionImages" SET "messageId" = $2, "position" = $3 WHERE "id" = $1`;
+      expect(await q.refusal(position, [image?.['id'], null, 0])).toBe(
+        'sessionImages_position_check',
+      );
+      expect(await q.refusal(position, [image?.['id'], crypto.randomUUID(), null])).toBe(
+        'sessionImages_position_check',
+      );
+      expect(await q.refusal(position, [image?.['id'], crypto.randomUUID(), -1])).toBe(
+        'sessionImages_position_check',
+      );
+      // a finished upload goes with the image it names
+      const finished = crypto.randomUUID();
+      await q.rows(UPLOAD, [finished, session, owner, 2]);
+      await q.rows(`UPDATE "imageUploads" SET "received" = 2, "imageId" = $2 WHERE "id" = $1`, [
+        finished,
+        image?.['id'],
+      ]);
+      await q.rows(`DELETE FROM "sessionImages" WHERE "id" = $1`, [image?.['id']]);
+      expect(
+        await q.count('SELECT count(*)::int AS "n" FROM "imageUploads" WHERE "id" = $1', [
+          finished,
+        ]),
+      ).toBe(0);
+      await q.rows(IMAGE, [session, owner, 'user', 'image/png', 2, null, two]);
       await q.rows(`DELETE FROM "sessions" WHERE "id" = $1`, [session]);
       expect(await q.count('SELECT count(*)::int AS "n" FROM "sessionImages"')).toBe(0);
       expect(await q.count('SELECT count(*)::int AS "n" FROM "imageUploads"')).toBe(0);

@@ -11,7 +11,7 @@ import { sequelize } from '../models';
  * sessions, so an image can never sit in one user's session as another's. `source` is user or
  * agent; an agent's image has the `path` it was shared from, a user's has none. `messageId` is the
  * uuid of the transcript message a user's image rides in, null until a message takes it;
- * `position` its place among that message's images. `bytes` is the length of `data`, checked.
+ * `position` its place among that message's images from 0, null exactly when messageId is. `bytes` is the length of `data`, checked.
  * PNG, JPEG, GIF and WebP only, at most 10 MiB.
  *
  * imageUploads: a user's image on its way up: the size and type it was announced with, and how
@@ -19,9 +19,10 @@ import { sequelize } from '../models';
  * (at most 512 KiB each), until the last one arrives and the chunks are joined into an image; the
  * chunks are then deleted and the upload names its image (`imageId`), so a client that lost the
  * last answer still learns what its upload became. An upload is swept a day after it started,
- * finished or not, and goes with its image.
+ * finished or not; the sweep leaves a finished upload's image.
  *
- * Deleting a session deletes its images and uploads, and an upload's delete takes its chunks.
+ * Deleting a session deletes its images and uploads, deleting an image deletes the upload that
+ * names it, and an upload's delete takes its chunks.
  *
  * Only adds: three tables. The down drops them, and every image with them.
  */
@@ -61,7 +62,10 @@ export const up = async (transaction: Transaction): Promise<void> => {
          "bytes" BETWEEN 1 AND ${MAX_BYTES} AND octet_length("data") = "bytes"
        ),
        CONSTRAINT "sessionImages_size_check" CHECK ("width" > 0 AND "height" > 0),
-       CONSTRAINT "sessionImages_name_check" CHECK (char_length("name") BETWEEN 1 AND 255)
+       CONSTRAINT "sessionImages_name_check" CHECK (char_length("name") BETWEEN 1 AND 255),
+       CONSTRAINT "sessionImages_position_check" CHECK (
+         ("messageId" IS NULL AND "position" IS NULL) OR ("messageId" IS NOT NULL AND "position" IS NOT NULL AND "position" >= 0)
+       )
      )`,
   );
   // the gallery's list, oldest first, and the transcript's join by message

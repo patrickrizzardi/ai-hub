@@ -74,9 +74,9 @@ import { ownedSession } from './sessions';
  * the same as the jsonb column took, and 400 ms without), and MATERIALIZED keeps the CTE computed
  * once for both its readers. Only the tool calls, results and thinking blocks of a row's content
  * are taken apart into rows of their own (`blocks`), filtered before they are split and without the
- * payload beside each: an image block is megabytes of base64, and copying it through the CTEs cost
- * about 25 ms per MB on every page (5 images of 2 MB: 270 ms before, 106 ms now, under load; the
- * rest is the parse, which no query can skip; `git log --grep=chat-images`). The `index` is an
+ * payload beside each: an image block is megabytes of base64, and copying it through the CTEs was
+ * most of a page's time for a session with images; what is left is the parse, which no query can
+ * skip (`git log --grep=jsonb_path_query_array`). The `index` is an
  * entry's place among the messages, thinking, tool blocks and shared images, counted in SQL too, so
  * a page is the rows after an index with no scan in the application. Entries are only ever
  * appended, so an index never moves while this numbering stands; a change to what is counted
