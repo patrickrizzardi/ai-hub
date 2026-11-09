@@ -197,7 +197,8 @@ export const SessionStream = ({
       <div
         className={cx(
           'mx-auto grid w-full max-w-[820px] grid-cols-[minmax(0,1fr)] content-start',
-          compact ? 'px-3 pt-2 pb-4' : 'px-6 pt-5 pb-7',
+          // a phone's chat keeps the mockup's 12px gutters
+          compact ? 'px-3 pt-2 pb-4' : 'px-6 pt-5 pb-7 max-sm:px-3',
         )}
       >
         {transcript.isPending ? (

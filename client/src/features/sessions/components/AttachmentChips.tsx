@@ -76,7 +76,12 @@ export const AttachmentChips = ({
   readonly onRemove: (key: string) => void;
   readonly onRetry: (key: string) => void;
 }): ReactElement => (
-  <ul aria-label="Images to send" className="m-0 flex list-none flex-wrap gap-2 px-3 pt-2.5 pb-0">
+  <ul
+    aria-label="Images to send"
+    // on a phone the chips stack full width: the tray holds two and a half and scrolls the rest, so
+    // eight of them never push Send off the screen
+    className="m-0 flex list-none flex-wrap gap-2 px-3 pt-2.5 pb-0 @max-[620px]:max-h-[148px] @max-[620px]:overflow-y-auto @max-[620px]:pb-1"
+  >
     {attachments.map((attachment) => {
       const wrong = attachment.phase.kind === 'refused' || attachment.phase.kind === 'failed';
       return (
