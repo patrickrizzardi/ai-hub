@@ -1,0 +1,1875 @@
+<title>Chat Images</title>
+<meta name="claude:viewport-fit-sides" content="cover" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link
+  rel="stylesheet"
+  href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap"
+/>
+<style>
+  /* Layout: the Sessions conversation as built (header, stream in a 760px column, composer), then
+     each image state in its own frame, then the same states at 400px. Colours and type are the
+     app's own tokens (client/src/styles/index.css). The app is dark only, so this page is too. */
+  :root {
+    color-scheme: dark;
+    --bg: #0a0b0d;
+    --region: #0c0d0f;
+    --rail: #0e1013;
+    --surface: #111316;
+    --surface-2: #171a1e;
+    --hover: #1c2025;
+    --surface-3: #1d2126;
+    --line: rgb(255 255 255 / 0.07);
+    --line-solid: #1f2328;
+    --line-strong: rgb(255 255 255 / 0.14);
+    --fg: #eceef0;
+    --prose: #c3c8ce;
+    --dim: #8b9199;
+    --faint: #5d636b;
+    --acc: #4fd1ff;
+    --acc-2: #9fe6ff;
+    --acc-soft: rgb(79 209 255 / 0.12);
+    --acc-edge: rgb(79 209 255 / 0.45);
+    --acc-tint: rgb(79 209 255 / 0.09);
+    --acc-hair: rgb(79 209 255 / 0.16);
+    --acc-dash: rgb(79 209 255 / 0.35);
+    --on-acc: #04131a;
+    --ok: #3ecf8e;
+    --ok-soft: rgb(62 207 142 / 0.1);
+    --warn: #f5a524;
+    --crit: #f2555a;
+    --crit-soft: rgb(242 85 90 / 0.12);
+    --crit-edge: rgb(242 85 90 / 0.35);
+    --scrim: rgb(0 0 0 / 0.72);
+    --black: #000;
+    --r: 3px;
+    --chip: 2px;
+    --f-body: 'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif;
+    --f-mono: 'Geist Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+  }
+  * {
+    box-sizing: border-box;
+  }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--fg);
+    font: 400 14px/1.5 var(--f-body);
+    padding-block: 24px 64px;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+  }
+  .wrap {
+    max-width: 1180px;
+    margin: 0 auto;
+    display: grid;
+    gap: 36px;
+  }
+  h1 {
+    font: 600 20px/1.2 var(--f-body);
+    margin: 0 0 8px;
+    letter-spacing: -0.01em;
+    text-wrap: balance;
+  }
+  h2 {
+    font: 500 12px/1 var(--f-mono);
+    color: var(--dim);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    margin: 0;
+  }
+  .lede,
+  .note {
+    color: var(--dim);
+    margin: 0;
+    max-width: 72ch;
+  }
+  .note {
+    font-size: 13px;
+  }
+  .note b,
+  .lede b {
+    color: var(--fg);
+    font-weight: 500;
+  }
+  section.part {
+    display: grid;
+    gap: 12px;
+    min-width: 0;
+  }
+  .frame {
+    border: 1px solid var(--line-solid);
+    border-radius: var(--r);
+    background: var(--region);
+    overflow: hidden;
+    min-width: 0;
+    container-type: inline-size;
+    position: relative;
+  }
+  .pair {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr));
+    gap: 16px;
+    align-items: start;
+  }
+  .phones {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 20px;
+    align-items: start;
+  }
+  .phone {
+    width: 400px;
+    max-width: 100%;
+    display: grid;
+    gap: 8px;
+  }
+  .phone .frame {
+    border-radius: 14px;
+  }
+  .cap {
+    font: 11px/1.3 var(--f-mono);
+    color: var(--faint);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  /* ---------- controls ---------- */
+  button {
+    font: inherit;
+    color: inherit;
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border: 0;
+    border-radius: var(--r);
+    background: var(--surface-2);
+    box-shadow: inset 0 0 0 1px var(--line);
+    color: var(--fg);
+    font: 500 12.5px/1 var(--f-body);
+    padding: 7px 10px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .btn:hover {
+    background: var(--hover);
+  }
+  .btn.primary {
+    background: var(--acc);
+    color: var(--on-acc);
+    box-shadow: none;
+  }
+  .btn.ghost {
+    background: transparent;
+    box-shadow: none;
+    color: var(--dim);
+  }
+  .btn.ghost:hover {
+    background: var(--surface-2);
+    color: var(--fg);
+  }
+  .btn.icon {
+    padding: 0;
+    width: 30px;
+    height: 30px;
+    justify-content: center;
+  }
+  .btn .n {
+    font-family: var(--f-mono);
+    color: var(--acc);
+  }
+  button:focus-visible,
+  textarea:focus-visible,
+  .im:focus-visible,
+  a:focus-visible {
+    outline: 2px solid var(--acc);
+    outline-offset: 1px;
+  }
+  svg.i {
+    width: 16px;
+    height: 16px;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border-radius: var(--chip);
+    padding: 5px 9px;
+    font: 500 12px/1 var(--f-body);
+    background: var(--surface-2);
+    color: var(--dim);
+    white-space: nowrap;
+  }
+  .badge.acc {
+    background: var(--acc-soft);
+    color: var(--acc);
+  }
+  .badge.ok {
+    background: var(--ok-soft);
+    color: var(--ok);
+  }
+  .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+
+  /* ---------- session header ---------- */
+  .sh-title {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 16px 10px;
+  }
+  .sh-title b {
+    font: 600 18px/1.25 var(--f-body);
+    min-width: 0;
+  }
+  .sh-title span {
+    font: 12px/1 var(--f-mono);
+    color: var(--dim);
+    flex: none;
+  }
+  .sh-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 0 16px 12px;
+    border-bottom: 1px solid var(--line);
+  }
+  .sh-right {
+    margin-left: auto;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+  }
+  .imgs-btn.new {
+    box-shadow: inset 0 0 0 1px var(--acc-edge);
+  }
+
+  /* ---------- stream ---------- */
+  .stream {
+    max-width: 760px;
+    margin: 0 auto;
+    padding: 18px 16px 8px;
+    display: grid;
+    gap: 22px;
+  }
+  .earlier {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--faint);
+    font-size: 12px;
+  }
+  .earlier::before,
+  .earlier::after {
+    content: '';
+    height: 1px;
+    flex: 1;
+    background: var(--line);
+  }
+  .msg {
+    display: grid;
+    gap: 6px;
+    min-width: 0;
+    border-radius: var(--r);
+    transition: box-shadow 0.4s;
+  }
+  .msg.flash {
+    box-shadow: 0 0 0 6px var(--acc-soft);
+  }
+  .you {
+    justify-self: end;
+    max-width: 80%;
+  }
+  .who {
+    font: 500 12px/1 var(--f-body);
+    color: var(--dim);
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+  .you .who {
+    justify-content: end;
+  }
+  .who time {
+    font: 11px/1 var(--f-mono);
+    color: var(--faint);
+  }
+  .bubble {
+    border-radius: var(--r);
+    padding: 10px 14px;
+    background: var(--acc-tint);
+    box-shadow: inset 0 0 0 1px var(--acc-hair);
+    display: grid;
+    gap: 10px;
+    min-width: 0;
+  }
+  .bubble p,
+  .answer p,
+  .interim {
+    margin: 0;
+  }
+  .agent-name {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font: 600 12px/1 var(--f-body);
+  }
+  .ring {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    border: 1.5px solid var(--acc);
+    display: grid;
+    place-items: center;
+    flex: none;
+  }
+  .ring::after {
+    content: '';
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--acc);
+  }
+  .indent {
+    padding-left: 24px;
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+  }
+  .interim {
+    display: flex;
+    gap: 8px;
+    color: var(--dim);
+    font-size: 13px;
+    line-height: 1.5;
+  }
+  .interim::before {
+    content: '↳';
+    color: var(--faint);
+  }
+  .tool {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 8px;
+    margin-left: -8px;
+    border-radius: var(--r);
+    font-size: 13px;
+    min-width: 0;
+  }
+  .tool:hover {
+    background: var(--surface-2);
+  }
+  .tool .i {
+    color: var(--faint);
+  }
+  .tool b {
+    font-weight: 600;
+    flex: none;
+  }
+  .tool span {
+    font: 12.5px/1.3 var(--f-mono);
+    color: var(--dim);
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .tool em {
+    font: normal 12px/1 var(--f-mono);
+    color: var(--faint);
+    flex: none;
+  }
+  .answer {
+    font-size: 14.5px;
+    line-height: 1.65;
+    display: grid;
+    gap: 10px;
+    min-width: 0;
+  }
+  .final {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 14px;
+    font: 12px/1 var(--f-mono);
+    color: var(--faint);
+  }
+  .final .okk {
+    color: var(--ok);
+    font-family: var(--f-body);
+  }
+  code {
+    font: 12.5px/1 var(--f-mono);
+    background: var(--surface-2);
+    padding: 2px 5px;
+    border-radius: var(--chip);
+  }
+
+  /* ---------- inline images: a justified set, aspect kept, no crop ---------- */
+  .set {
+    display: grid;
+    gap: 4px;
+    width: 100%;
+    max-width: 420px;
+  }
+  .you .set {
+    justify-self: end;
+  }
+  .set-row {
+    display: flex;
+    gap: 4px;
+  }
+  .im {
+    display: block;
+    position: relative;
+    padding: 0;
+    border: 0;
+    background: var(--surface);
+    border-radius: var(--r);
+    overflow: hidden;
+    cursor: zoom-in;
+    min-width: 0;
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .im img {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+  .im::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: inset 0 0 0 1px var(--line-strong);
+    opacity: 0;
+    transition: opacity 0.15s;
+  }
+  .im:hover::after {
+    opacity: 1;
+  }
+  .set.one .im {
+    max-height: 360px;
+    max-width: 100%;
+  }
+  .more {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    background: rgb(10 11 13 / 0.62);
+    font: 600 18px/1 var(--f-mono);
+    color: var(--fg);
+  }
+  .set-cap {
+    font: 11.5px/1.3 var(--f-mono);
+    color: var(--faint);
+    overflow-wrap: anywhere;
+  }
+
+  /* ---------- composer ---------- */
+  .composer {
+    max-width: 760px;
+    margin: 0 auto;
+    padding: 6px 16px 16px;
+    display: grid;
+    gap: 8px;
+  }
+  .box {
+    position: relative;
+    border-radius: var(--r);
+    background: var(--surface);
+    box-shadow: inset 0 0 0 1px var(--line);
+    display: grid;
+  }
+  .box:focus-within {
+    box-shadow: inset 0 0 0 1px var(--acc-edge);
+  }
+  .grip {
+    height: 10px;
+    display: grid;
+    place-items: center;
+    background: var(--bg);
+    border-radius: var(--r) var(--r) 0 0;
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .grip::after {
+    content: '';
+    width: 32px;
+    height: 3px;
+    border-radius: 2px;
+    background: var(--line-solid);
+  }
+  .pending {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 10px 12px 0;
+  }
+  .pchip {
+    position: relative;
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr);
+    gap: 2px 9px;
+    align-items: center;
+    width: 210px;
+    max-width: 100%;
+    padding: 6px 28px 6px 6px;
+    border-radius: var(--r);
+    background: var(--surface-2);
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .pchip img {
+    grid-row: span 2;
+    width: 44px;
+    height: 44px;
+    object-fit: cover;
+    border-radius: var(--chip);
+    display: block;
+  }
+  .pchip .nm {
+    font: 500 12px/1.2 var(--f-body);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    align-self: end;
+  }
+  .pchip .st {
+    font: 11px/1.2 var(--f-mono);
+    color: var(--faint);
+    align-self: start;
+    display: grid;
+    gap: 4px;
+  }
+  .bar {
+    height: 3px;
+    border-radius: 2px;
+    background: var(--surface-3);
+    overflow: hidden;
+  }
+  .bar i {
+    display: block;
+    height: 100%;
+    background: var(--acc);
+    border-radius: inherit;
+    transition: width 0.25s;
+  }
+  .pchip.err {
+    box-shadow: inset 0 0 0 1px var(--crit-edge);
+    background: var(--crit-soft);
+  }
+  .pchip.err .st {
+    color: var(--crit);
+  }
+  .pchip .x {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--chip);
+    background: transparent;
+    color: var(--dim);
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+  }
+  .pchip .x:hover {
+    background: var(--hover);
+    color: var(--fg);
+  }
+  .pchip .x .i {
+    width: 14px;
+    height: 14px;
+  }
+  textarea {
+    display: block;
+    width: 100%;
+    min-height: 52px;
+    resize: none;
+    border: 0;
+    background: transparent;
+    color: var(--fg);
+    font: 14px/1.5 var(--f-body);
+    padding: 10px 12px;
+    outline: none;
+  }
+  textarea::placeholder {
+    color: var(--faint);
+  }
+  .drop {
+    position: absolute;
+    inset: 0;
+    border-radius: var(--r);
+    border: 1.5px dashed var(--acc);
+    background: rgb(12 13 15 / 0.9);
+    display: none;
+    place-items: center;
+    align-content: center;
+    gap: 4px;
+    text-align: center;
+    padding: 8px;
+    z-index: 2;
+  }
+  .drop b {
+    color: var(--acc);
+    font-weight: 600;
+    font-size: 13.5px;
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+  .drop span {
+    color: var(--dim);
+    font-size: 12px;
+  }
+  .composer.drag .drop {
+    display: grid;
+  }
+  .composer.drag .box {
+    min-height: 140px;
+  }
+  .ctl {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .ctl .chips {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+  }
+  .hint {
+    font-size: 12px;
+    color: var(--faint);
+    white-space: nowrap;
+  }
+  kbd {
+    font: 11px/1 var(--f-mono);
+    padding: 2px 4px;
+    border-radius: var(--chip);
+    background: var(--surface-2);
+    box-shadow: inset 0 0 0 1px var(--line);
+    color: var(--dim);
+  }
+  @container (max-width: 620px) {
+    .hint {
+      display: none;
+    }
+    .sh-title b {
+      font-size: 16px;
+    }
+    .imgs-btn .lbl {
+      display: none;
+    }
+    .stream {
+      padding-inline: 12px;
+    }
+    .composer {
+      padding-inline: 12px;
+    }
+    .you {
+      max-width: 88%;
+    }
+    .indent {
+      padding-left: 0;
+    }
+    .pchip {
+      width: 100%;
+    }
+  }
+
+  /* ---------- viewer (lightbox, full screen) ---------- */
+  .host {
+    container-type: inline-size;
+  }
+  .scrim {
+    background: var(--scrim);
+    display: grid;
+    place-items: center;
+    padding: 28px;
+    height: 100%;
+  }
+  .vw {
+    width: 100%;
+    max-width: 1100px;
+    height: 100%;
+    max-height: 820px;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    background: var(--surface);
+    border-radius: var(--r);
+    box-shadow:
+      inset 0 0 0 1px var(--line),
+      0 24px 60px rgb(0 0 0 / 0.5);
+    overflow: hidden;
+  }
+  .vw-top,
+  .vw-foot {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 10px 9px 14px;
+    min-width: 0;
+  }
+  .vw-top {
+    border-bottom: 1px solid var(--line);
+  }
+  .vw-foot {
+    border-top: 1px solid var(--line);
+    flex-wrap: wrap;
+  }
+  .vw-meta {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    flex: 1;
+  }
+  .vw-meta b {
+    font: 600 12.5px/1 var(--f-body);
+    white-space: nowrap;
+  }
+  .youtag {
+    font: 500 11px/1 var(--f-body);
+    padding: 3px 6px;
+    border-radius: var(--chip);
+    background: var(--acc-tint);
+    box-shadow: inset 0 0 0 1px var(--acc-hair);
+    color: var(--fg);
+  }
+  .count {
+    font: 500 12px/1 var(--f-mono);
+    color: var(--dim);
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .vw-meta time {
+    font: 11.5px/1 var(--f-mono);
+    color: var(--faint);
+    white-space: nowrap;
+  }
+  .vw-acts {
+    display: flex;
+    gap: 2px;
+    flex: none;
+  }
+  .vw-stage {
+    position: relative;
+    display: grid;
+    place-items: center;
+    padding: 16px 64px;
+    background: var(--bg);
+    min-height: 0;
+  }
+  .vw-stage img {
+    max-width: 100%;
+    max-height: 100%;
+    width: auto;
+    height: auto;
+    object-fit: contain;
+    display: block;
+    border-radius: var(--chip);
+    box-shadow: 0 0 0 1px var(--line);
+    min-height: 0;
+  }
+  .nav {
+    position: absolute;
+    top: 50%;
+    translate: 0 -50%;
+    width: 40px;
+    height: 40px;
+    border-radius: var(--r);
+    border: 0;
+    background: var(--surface-2);
+    box-shadow: inset 0 0 0 1px var(--line-strong);
+    color: var(--fg);
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+  }
+  .nav:hover {
+    background: var(--hover);
+  }
+  .nav:disabled {
+    opacity: 0.3;
+    cursor: default;
+  }
+  .nav.prev {
+    left: 12px;
+  }
+  .nav.next {
+    right: 12px;
+  }
+  .nav .i {
+    width: 20px;
+    height: 20px;
+  }
+  .fname {
+    font: 12px/1.3 var(--f-mono);
+    color: var(--dim);
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .fname span {
+    color: var(--faint);
+  }
+  .jump {
+    color: var(--acc);
+    background: transparent;
+    border: 0;
+    padding: 4px 2px;
+    font: 500 12.5px/1 var(--f-body);
+    cursor: pointer;
+    display: inline-flex;
+    gap: 5px;
+    align-items: center;
+    white-space: nowrap;
+    text-decoration: underline;
+    text-decoration-color: var(--acc-dash);
+    text-underline-offset: 3px;
+  }
+  .jump .i {
+    width: 14px;
+    height: 14px;
+  }
+  .strip {
+    display: flex;
+    gap: 4px;
+    padding: 8px 10px;
+    border-top: 1px solid var(--line);
+    overflow-x: auto;
+    background: var(--surface);
+  }
+  .strip button {
+    flex: none;
+    width: 52px;
+    height: 36px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--chip);
+    overflow: hidden;
+    opacity: 0.5;
+    cursor: pointer;
+    box-shadow: inset 0 0 0 1px var(--line);
+    background: var(--bg);
+  }
+  .strip button[aria-current='true'] {
+    opacity: 1;
+    outline: 2px solid var(--acc);
+    outline-offset: -2px;
+  }
+  .strip img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  .vw.has-strip {
+    grid-template-rows: auto minmax(0, 1fr) auto auto;
+  }
+
+  /* full screen: black ground, the image as large as it goes, chrome floats over it */
+  .vw.full {
+    max-width: none;
+    max-height: none;
+    border-radius: 0;
+    background: var(--black);
+    box-shadow: none;
+    grid-template-rows: minmax(0, 1fr);
+    position: relative;
+  }
+  .vw.full .vw-stage {
+    background: var(--black);
+    padding: 0;
+  }
+  .vw.full .vw-stage img {
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .vw.full .vw-top,
+  .vw.full .vw-foot {
+    position: absolute;
+    left: 0;
+    right: 0;
+    border: 0;
+    z-index: 2;
+    padding: 12px 14px;
+    transition: opacity 0.25s;
+  }
+  .vw.full .vw-top {
+    top: 0;
+    background: linear-gradient(rgb(0 0 0 / 0.75), rgb(0 0 0 / 0));
+    padding-top: max(12px, env(safe-area-inset-top, 0px));
+  }
+  .vw.full .vw-foot {
+    bottom: 0;
+    background: linear-gradient(rgb(0 0 0 / 0), rgb(0 0 0 / 0.75));
+    padding-bottom: max(12px, env(safe-area-inset-bottom, 0px));
+  }
+  .vw.full .nav {
+    background: rgb(23 26 30 / 0.7);
+    z-index: 2;
+    transition: opacity 0.25s;
+  }
+  .vw.full.idle .vw-top,
+  .vw.full.idle .vw-foot,
+  .vw.full.idle .nav {
+    opacity: 0;
+  }
+  .vw.full .strip {
+    display: none;
+  }
+
+  /* phone: the lightbox goes edge to edge and the arrows drop into the foot, under the thumb */
+  @container (max-width: 600px) {
+    .scrim {
+      padding: 0;
+    }
+    .vw {
+      max-height: none;
+      border-radius: 0;
+    }
+    .vw-stage {
+      padding: 8px;
+    }
+    .vw .nav {
+      display: none;
+    }
+    .vw-acts .wide {
+      display: none;
+    }
+    .vw-meta time {
+      display: none;
+    }
+    .foot-nav {
+      display: flex !important;
+    }
+    .vw-foot {
+      gap: 8px;
+    }
+    .fname {
+      flex-basis: 100%;
+      order: -1;
+    }
+    .strip {
+      display: none;
+    }
+    .vw.has-strip {
+      grid-template-rows: auto minmax(0, 1fr) auto;
+    }
+  }
+  .foot-nav {
+    display: none;
+    gap: 6px;
+    margin-left: auto;
+  }
+  .foot-nav .btn {
+    width: 44px;
+    height: 36px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  /* ---------- gallery grid ---------- */
+  .gal {
+    width: 100%;
+    max-width: 1100px;
+    height: 100%;
+    max-height: 820px;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    background: var(--surface);
+    border-radius: var(--r);
+    box-shadow:
+      inset 0 0 0 1px var(--line),
+      0 24px 60px rgb(0 0 0 / 0.5);
+    overflow: hidden;
+  }
+  .gal-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 10px 12px 16px;
+    border-bottom: 1px solid var(--line);
+  }
+  .gal-head h3 {
+    margin: 0;
+    font: 600 15px/1.2 var(--f-body);
+    display: flex;
+    gap: 8px;
+    align-items: baseline;
+  }
+  .gal-head h3 span {
+    font: 12px/1 var(--f-mono);
+    color: var(--faint);
+  }
+  .seg {
+    display: inline-flex;
+    padding: 2px;
+    border-radius: var(--r);
+    background: var(--bg);
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .seg button {
+    border: 0;
+    background: transparent;
+    color: var(--dim);
+    font: 500 12px/1 var(--f-body);
+    padding: 6px 10px;
+    border-radius: var(--chip);
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .seg button[aria-pressed='true'] {
+    background: var(--surface-2);
+    color: var(--fg);
+    box-shadow: inset 0 0 0 1px var(--line-strong);
+  }
+  .seg button span {
+    font-family: var(--f-mono);
+    color: var(--faint);
+    margin-left: 4px;
+  }
+  .gal-head .sp {
+    margin-left: auto;
+    display: flex;
+    gap: 6px;
+    align-items: center;
+  }
+  .gal-body {
+    overflow-y: auto;
+    padding: 14px 16px 18px;
+    display: grid;
+    gap: 18px;
+    align-content: start;
+  }
+  .grp {
+    display: grid;
+    gap: 8px;
+  }
+  .grp-h {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    font: 500 12px/1 var(--f-body);
+    color: var(--dim);
+  }
+  .grp-h time {
+    font: 11px/1 var(--f-mono);
+    color: var(--faint);
+  }
+  .grp-h .ring {
+    width: 13px;
+    height: 13px;
+  }
+  .grp-h .ring::after {
+    width: 4px;
+    height: 4px;
+  }
+  .tiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 6px;
+  }
+  .tile {
+    position: relative;
+    aspect-ratio: 4 / 3;
+    max-width: 100%;
+    padding: 0;
+    border: 0;
+    border-radius: var(--chip);
+    overflow: hidden;
+    cursor: zoom-in;
+    background: var(--bg);
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .tile img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: top center;
+    display: block;
+  }
+  .tile .tn {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    padding: 14px 7px 5px;
+    font: 10.5px/1.2 var(--f-mono);
+    color: var(--fg);
+    text-align: left;
+    background: linear-gradient(rgb(0 0 0 / 0), rgb(0 0 0 / 0.78));
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .tile:hover {
+    box-shadow: inset 0 0 0 1px var(--line-strong);
+  }
+  @container (max-width: 600px) {
+    .gal {
+      max-height: none;
+      border-radius: 0;
+    }
+    .tiles {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 3px;
+    }
+    .tile {
+      aspect-ratio: 1;
+    }
+    .tile .tn {
+      display: none;
+    }
+    .gal-body {
+      padding: 12px;
+    }
+    .gal-head .sp .lbl {
+      display: none;
+    }
+  }
+
+  /* ---------- the live overlay ---------- */
+  #live {
+    container-type: inline-size;
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    height: 100%;
+  }
+  #live > .scrim,
+  #live > .full-host {
+    height: 100%;
+  }
+  .full-host {
+    height: 100%;
+    background: var(--black);
+    display: grid;
+  }
+  .stage-frame {
+    height: 560px;
+  }
+  .phone .stage-frame {
+    height: 720px;
+  }
+  .toast {
+    position: fixed;
+    left: 50%;
+    bottom: max(20px, env(safe-area-inset-bottom, 0px));
+    translate: -50% 0;
+    z-index: 80;
+    background: var(--surface-2);
+    box-shadow:
+      inset 0 0 0 1px var(--line-strong),
+      0 8px 24px rgb(0 0 0 / 0.4);
+    border-radius: var(--r);
+    padding: 9px 14px;
+    font-size: 13px;
+    max-width: calc(100vw - 32px);
+  }
+  .decisions {
+    display: grid;
+    gap: 8px;
+    margin: 0;
+    padding-left: 18px;
+    color: var(--dim);
+    font-size: 13.5px;
+    max-width: 80ch;
+  }
+  .decisions b {
+    color: var(--fg);
+    font-weight: 500;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      transition: none !important;
+      animation: none !important;
+    }
+  }
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>Images in chat sessions</h1>
+    <p class="lede">
+      You can paste, drop or attach images into a session, and an agent's screenshots land in the
+      chat the same way. Each image shows at three sizes: <b>inline</b>, sized for the chat column;
+      the <b>lightbox</b>, which opens on a click; and <b>full screen</b>. Everything in the
+      session is also gathered under <b>Images</b> in the header. Every image on this page is live:
+      click one, then try the arrow keys, <kbd>F</kbd>, <kbd>G</kbd> and <kbd>Esc</kbd>. The
+      composer below takes real files too, by paste, drop or the paperclip.
+    </p>
+  </header>
+
+  <section class="part">
+    <h2>1 · In the chat</h2>
+    <p class="note">
+      Images keep their own shape. One image shows at up to 420 × 360 px. Two or more sit in rows
+      whose heights match, so nothing gets cropped. From five images on, the last tile says how many
+      more there are. Your images go inside your bubble, above the text. An agent's images sit in
+      its turn, under the tool call that made them, with the saved path below.
+    </p>
+    <div class="frame" id="chat-desk"></div>
+  </section>
+
+  <section class="part">
+    <h2>2 · The composer</h2>
+    <p class="note">
+      <b>Dragging over</b> the conversation turns the box into a drop target. <b>Pending</b> images
+      wait as chips above the text, each with a progress bar and a remove button. Send stays off
+      until every upload has finished or been removed, and a file that is refused says why.
+    </p>
+    <div class="pair">
+      <div class="frame" id="comp-drag"></div>
+      <div class="frame" id="comp-err"></div>
+    </div>
+  </section>
+
+  <section class="part">
+    <h2>3 · Lightbox</h2>
+    <p class="note">
+      Clicking an image opens it over the chat. The arrows and the strip along the bottom step
+      through <b>every image in the session</b>, in the order they were posted, so the lightbox and
+      the gallery are the same viewer. The top bar says who posted it and where it sits in the
+      count. The foot holds the file name and a link back to its message.
+    </p>
+    <div class="frame stage-frame host" id="lb-static"></div>
+  </section>
+
+  <section class="part">
+    <h2>4 · Full screen</h2>
+    <p class="note">
+      The browser's real full screen, on a black ground. The controls fade after two seconds without
+      the mouse moving, and come back when it moves. <kbd>Esc</kbd> returns to the lightbox. Where
+      the browser refuses full screen, as on an iPhone, the view fills the window instead.
+    </p>
+    <div class="frame stage-frame host" id="fs-static"></div>
+  </section>
+
+  <section class="part">
+    <h2>5 · All images</h2>
+    <p class="note">
+      <b>Images</b> in the session header opens the overview, grouped by message, newest at the
+      bottom like the chat. You can filter to your images or the agents'. A tile opens the viewer at
+      that image, and <b>All images</b> in the viewer brings the grid back. The grid crops tiles to
+      one shape so they scan; the viewer always shows the whole image.
+    </p>
+    <div class="frame stage-frame host" id="gal-static"></div>
+  </section>
+
+  <section class="part">
+    <h2>6 · Phone, 400 px</h2>
+    <p class="note">
+      On a phone the lightbox goes edge to edge, so it is already as large as full screen and drops
+      that button. The arrows move into the foot, under the thumb, and swiping left or right steps
+      too. The grid goes to three square tiles across.
+    </p>
+    <div class="phones">
+      <div class="phone"><span class="cap">Chat</span><div class="frame" id="chat-phone"></div></div>
+      <div class="phone">
+        <span class="cap">Viewer</span><div class="frame stage-frame host" id="vw-phone"></div>
+      </div>
+      <div class="phone">
+        <span class="cap">All images</span><div class="frame stage-frame host" id="gal-phone"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="part">
+    <h2>To confirm</h2>
+    <ol class="decisions">
+      <li><b>Inline size.</b> One image is at most 420 px wide and 360 px tall. A set fills 420 px in rows of matching height, two per row, or one wide image over two when there are three. From five on, the fourth tile shows +N.</li>
+      <li><b>One viewer.</b> The lightbox steps through every image in the session, not just the ones in that message, so it doubles as the gallery's viewer.</li>
+      <li><b>Where Images lives.</b> A button in the session header's right-hand group, before Rename and Hand over, showing the count. It gets a cyan edge while there are images you have not opened, and on a phone it shows only the icon and count.</li>
+      <li><b>The grid crops; nothing else does.</b> Overview tiles are 4:3, or square on a phone, cropped from the top, because screenshots carry their meaning at the top. Inline, the lightbox and full screen never crop.</li>
+      <li><b>Captions.</b> An agent's image shows the path it saved to. Yours shows no caption inline; your file name appears in the viewer.</li>
+      <li><b>Upload limits shown here.</b> PNG, JPG, GIF and WebP, 10 MB each, 8 per message. Send waits for uploads to finish.</li>
+      <li><b>Drop target.</b> The whole conversation column accepts a drop, and the composer box shows where the images will go.</li>
+    </ol>
+  </section>
+</div>
+
+<div id="live" hidden></div>
+
+<script>
+  /* ---------- icons ---------- */
+  const IC = {
+    clip: '<path d="M20 11.5l-7.8 7.8a5 5 0 0 1-7.1-7.1l8.2-8.2a3.4 3.4 0 0 1 4.8 4.8l-8.1 8.1a1.7 1.7 0 0 1-2.4-2.4l7.4-7.4"/>',
+    x: '<path d="M6 6l12 12M18 6L6 18"/>',
+    left: '<path d="M15 5l-7 7 7 7"/>',
+    right: '<path d="M9 5l7 7-7 7"/>',
+    full: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
+    exitfull: '<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>',
+    down: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
+    grid: '<rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/>',
+    image: '<rect x="3.5" y="5" width="17" height="14" rx="1.5"/><circle cx="9" cy="10" r="1.6"/><path d="M4 17l5-4.5 4 3.5 3-2.5 4 3.5"/>',
+    jump: '<path d="M7 17L17 7M9 7h8v8"/>',
+    camera: '<path d="M4 8h3.5l1.5-2.5h6L16.5 8H20v11H4z"/><circle cx="12" cy="13" r="3.4"/>',
+  };
+  const ic = (n) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${IC[n]}</svg>`;
+  const esc = (s) =>
+    String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
+  /* ---------- placeholder images: drawn screenshots of the app, a whiteboard photo, a chart ---------- */
+  const rng = (seed) => () => ((seed = (seed * 9301 + 49297) % 233280) / 233280);
+  const svgURI = (w, h, body) =>
+    'data:image/svg+xml;charset=utf-8,' +
+    encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${body}</svg>`);
+  const STATUS = ['#5b8def', '#4fd1ff', '#a77cf0', '#3ecf8e', '#f2555a', '#6b727b', '#f5a524'];
+
+  function appShot(w, h, seed, { overlap = false, phone = false } = {}) {
+    const r = rng(seed);
+    const u = w / 100;
+    let b = `<rect width="${w}" height="${h}" fill="#0a0b0d"/>`;
+    const top = phone ? h * 0.07 : h * 0.065;
+    b += `<rect width="${w}" height="${top}" fill="#0e1013"/><rect y="${top}" width="${w}" height="1.5" fill="#1f2328"/>`;
+    b += `<circle cx="${top * 0.55}" cy="${top / 2}" r="${top * 0.2}" fill="none" stroke="#4fd1ff" stroke-width="${top * 0.06}"/>`;
+    for (let k = 0; k < (phone ? 2 : 5); k++)
+      b += `<rect x="${top * 1.2 + k * top * 1.6}" y="${top * 0.4}" width="${top * 1.2}" height="${top * 0.2}" rx="2" fill="${k === 1 ? '#4fd1ff' : '#2a2f36'}"/>`;
+    let x0 = 0;
+    if (!phone) {
+      x0 = w * 0.17;
+      b += `<rect y="${top + 1.5}" width="${x0}" height="${h}" fill="#0e1013"/><rect x="${x0}" y="${top}" width="1.5" height="${h}" fill="#1f2328"/>`;
+      for (let k = 0; k < 9; k++) {
+        const y = top + h * 0.04 + k * h * 0.055;
+        b += `<rect x="${w * 0.015}" y="${y}" width="${x0 * (0.5 + r() * 0.35)}" height="${h * 0.014}" rx="2" fill="${k === 2 ? '#eceef0' : '#3a4048'}"/>`;
+      }
+    }
+    const cols = phone ? 1 : w / h > 1.45 ? 4 : 3;
+    const pad = phone ? w * 0.05 : w * 0.018;
+    const cw = (w - x0 - pad * (cols + 1)) / cols;
+    b += `<rect x="${x0 + pad}" y="${top + pad}" width="${cw * 0.8}" height="${h * 0.022}" rx="2" fill="#eceef0"/>`;
+    for (let c = 0; c < cols; c++) {
+      const cx = x0 + pad + c * (cw + pad);
+      let y = top + pad + h * 0.05;
+      b += `<rect x="${cx}" y="${y}" width="${cw * 0.4}" height="${h * 0.012}" rx="2" fill="${STATUS[(c + seed) % STATUS.length]}"/>`;
+      y += h * 0.03;
+      const n = phone ? 6 : 3 + Math.floor(r() * 3);
+      for (let k = 0; k < n; k++) {
+        const ch = (phone ? h * 0.1 : h * 0.12) + r() * h * 0.04;
+        const col = STATUS[Math.floor(r() * STATUS.length)];
+        const oy = overlap && k > 0 && (phone || c === 1) ? -ch * 0.35 : 0;
+        b += `<g transform="translate(${cx} ${y + oy})"><rect width="${cw}" height="${ch}" rx="3" fill="#111316" stroke="${oy ? '#f2555a' : '#262b31'}" stroke-width="${oy ? 2 : 1.2}"/><rect width="3" height="${ch}" fill="${col}"/>
+          <rect x="${cw * 0.07}" y="${ch * 0.2}" width="${cw * (0.45 + r() * 0.4)}" height="${ch * 0.11}" rx="2" fill="#c3c8ce"/>
+          <rect x="${cw * 0.07}" y="${ch * 0.45}" width="${cw * (0.3 + r() * 0.5)}" height="${ch * 0.08}" rx="2" fill="#5d636b"/>
+          <rect x="${cw * 0.07}" y="${ch * 0.7}" width="${cw * 0.18}" height="${ch * 0.11}" rx="2" fill="${col}" opacity=".35"/></g>`;
+        y += ch + (phone ? h * 0.012 : h * 0.015) + oy;
+        if (y > h) break;
+      }
+    }
+    if (phone) b += `<rect x="${w * 0.35}" y="${h - h * 0.012}" width="${w * 0.3}" height="${h * 0.005}" rx="3" fill="#5d636b"/>`;
+    return svgURI(w, h, b);
+  }
+
+  function whiteboard(w, h, seed) {
+    const r = rng(seed);
+    let b = `<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#dfe5ea"/><stop offset="1" stop-color="#b9c2ca"/></linearGradient></defs><rect width="${w}" height="${h}" fill="url(#g)"/>`;
+    const boxes = [
+      [0.1, 0.18, 'Plan'],
+      [0.42, 0.12, 'Executor'],
+      [0.74, 0.2, 'Review'],
+      [0.42, 0.55, 'Screenshot'],
+      [0.12, 0.62, 'Chat'],
+    ];
+    const ink = ['#1d4f91', '#2a2a2a', '#b3261e'];
+    for (const [i, [x, y, t]] of boxes.entries()) {
+      const bx = x * w, by = y * h, bw = w * 0.2, bh = h * 0.16;
+      const j = () => (r() - 0.5) * w * 0.008;
+      b += `<path d="M${bx + j()} ${by + j()} L${bx + bw + j()} ${by + j()} L${bx + bw + j()} ${by + bh + j()} L${bx + j()} ${by + bh + j()} Z" fill="none" stroke="${ink[i % 3]}" stroke-width="${w * 0.004}" stroke-linejoin="round"/>`;
+      b += `<text x="${bx + bw / 2}" y="${by + bh * 0.6}" font-family="Comic Sans MS, Marker Felt, cursive" font-size="${h * 0.045}" fill="${ink[i % 3]}" text-anchor="middle">${t}</text>`;
+    }
+    const arrows = [[0.3, 0.26, 0.42, 0.2], [0.62, 0.2, 0.74, 0.27], [0.52, 0.28, 0.52, 0.55], [0.42, 0.63, 0.32, 0.69]];
+    for (const [a, c, d, e] of arrows)
+      b += `<path d="M${a * w} ${c * h} Q${((a + d) / 2) * w} ${((c + e) / 2) * h - h * 0.04} ${d * w} ${e * h}" fill="none" stroke="#2a2a2a" stroke-width="${w * 0.003}"/><circle cx="${d * w}" cy="${e * h}" r="${w * 0.005}" fill="#2a2a2a"/>`;
+    b += `<rect x="${w * 0.02}" y="${h * 0.9}" width="${w * 0.96}" height="${h * 0.1}" fill="#8f979e" opacity=".5"/>`;
+    return svgURI(w, h, b);
+  }
+
+  function chart(w, h, seed) {
+    const r = rng(seed);
+    let b = `<rect width="${w}" height="${h}" fill="#0c0d0f"/>`;
+    const nodes = [[0.5, 0.14]];
+    for (let k = 0; k < 3; k++) nodes.push([0.2 + k * 0.3, 0.45]);
+    for (let k = 0; k < 5; k++) nodes.push([0.1 + k * 0.2, 0.78]);
+    const links = [[0, 1], [0, 2], [0, 3], [1, 4], [1, 5], [2, 6], [3, 7], [3, 8]];
+    for (const [a, c] of links)
+      b += `<path d="M${nodes[a][0] * w} ${nodes[a][1] * h + h * 0.05} V${(nodes[a][1] + nodes[c][1]) / 2 * h + h * 0.03} H${nodes[c][0] * w} V${nodes[c][1] * h - h * 0.05}" fill="none" stroke="${c === 7 || c === 8 ? '#a77cf0' : '#5b8def'}" stroke-width="${w * 0.004}" ${c === 8 ? `stroke-dasharray="${w * 0.012}"` : ''}/>`;
+    for (const [i, [x, y]] of nodes.entries()) {
+      const nw = w * 0.16, nh = h * 0.1;
+      b += `<rect x="${x * w - nw / 2}" y="${y * h - nh / 2}" width="${nw}" height="${nh}" rx="4" fill="#111316" stroke="${i === 2 ? '#4fd1ff' : '#2a2f36'}" stroke-width="${w * 0.003}"/>
+        <circle cx="${x * w - nw * 0.36}" cy="${y * h - nh * 0.15}" r="${w * 0.007}" fill="${STATUS[i % STATUS.length]}"/>
+        <rect x="${x * w - nw * 0.28}" y="${y * h - nh * 0.22}" width="${nw * (0.4 + r() * 0.3)}" height="${nh * 0.14}" rx="2" fill="#c3c8ce"/>
+        <rect x="${x * w - nw * 0.4}" y="${y * h + nh * 0.12}" width="${nw * 0.6}" height="${nh * 0.1}" rx="2" fill="#5d636b"/>`;
+    }
+    return svgURI(w, h, b);
+  }
+
+  /* ---------- the session's images, in the order they were posted ---------- */
+  const AGENT = 'executor';
+  const MSGS = {
+    e1: { who: 'you', time: '20:51' },
+    e2: { who: AGENT, time: '20:58' },
+    e3: { who: AGENT, time: '21:06' },
+    e4: { who: 'you', time: '21:14' },
+    e5: { who: AGENT, time: '21:20' },
+    m1: { who: 'you', time: '21:40' },
+    m2: { who: AGENT, time: '21:43' },
+    m3: { who: AGENT, time: '21:52' },
+  };
+  const IMGS = [
+    { m: 'e1', w: 1600, h: 1200, src: whiteboard(1600, 1200, 3), name: 'whiteboard-flow.jpg', kb: '1.8 MB' },
+    { m: 'e2', w: 1440, h: 900, src: appShot(1440, 900, 4), name: '.claude/shots/plan-tab-1440.png', kb: '212 KB' },
+    { m: 'e3', w: 1200, h: 1200, src: chart(1200, 1200, 7), name: '.claude/shots/org-chart-1200.png', kb: '164 KB' },
+    { m: 'e3', w: 1440, h: 900, src: appShot(1440, 900, 11), name: '.claude/shots/settings-1440.png', kb: '198 KB' },
+    { m: 'e3', w: 390, h: 844, src: appShot(390, 844, 12, { phone: true }), name: '.claude/shots/settings-390.png', kb: '88 KB' },
+    { m: 'e4', w: 1440, h: 900, src: appShot(1440, 900, 21), name: 'Screenshot 2026-11-08 at 21.14.png', kb: '640 KB' },
+    { m: 'e5', w: 1024, h: 768, src: appShot(1024, 768, 25), name: '.claude/shots/library-1024.png', kb: '141 KB' },
+    { m: 'm1', w: 390, h: 844, src: appShot(390, 844, 31, { phone: true, overlap: true }), name: 'IMG_4471.PNG', kb: '1.1 MB' },
+    { m: 'm1', w: 1440, h: 900, src: appShot(1440, 900, 32, { overlap: true }), name: 'board-desktop.png', kb: '720 KB' },
+    { m: 'm2', w: 1440, h: 900, src: appShot(1440, 900, 33, { overlap: true }), name: '.claude/shots/board-before-1440.png', kb: '231 KB' },
+    { m: 'm3', w: 1440, h: 900, src: appShot(1440, 900, 34), name: '.claude/shots/board-after-1440.png', kb: '226 KB' },
+    { m: 'm3', w: 1024, h: 768, src: appShot(1024, 768, 35), name: '.claude/shots/board-after-1024.png', kb: '150 KB' },
+    { m: 'm3', w: 390, h: 844, src: appShot(390, 844, 36, { phone: true }), name: '.claude/shots/board-after-390.png', kb: '92 KB' },
+    { m: 'm3', w: 390, h: 844, src: appShot(390, 844, 37, { phone: true, overlap: true }), name: '.claude/shots/board-before-390.png', kb: '95 KB' },
+    { m: 'm3', w: 1440, h: 900, src: appShot(1440, 900, 38), name: '.claude/shots/board-after-1440-dense.png', kb: '240 KB' },
+  ];
+  IMGS.forEach((im, i) => {
+    im.i = i;
+    im.who = MSGS[im.m].who;
+    im.time = MSGS[im.m].time;
+  });
+  const N = IMGS.length;
+
+  /* ---------- inline sets ---------- */
+  const tile = (im, extra = '') =>
+    `<button class="im" data-open="${im.i}" style="flex:${(im.w / im.h).toFixed(3)} 1 0;aspect-ratio:${im.w}/${im.h}" aria-label="Open ${esc(im.name.split('/').pop())}"><img src="${im.src}" alt="" width="${im.w}" height="${im.h}">${extra}</button>`;
+
+  function setHTML(idx) {
+    const list = idx.map((i) => IMGS[i]);
+    if (list.length === 1) {
+      const im = list[0];
+      return `<div class="set one"><button class="im" data-open="${im.i}" style="aspect-ratio:${im.w}/${im.h};width:min(100%, 420px, ${(360 * im.w / im.h).toFixed(0)}px)" aria-label="Open ${esc(im.name.split('/').pop())}"><img src="${im.src}" alt="" width="${im.w}" height="${im.h}"></button></div>`;
+    }
+    let rows;
+    if (list.length === 2) rows = [list];
+    else if (list.length === 3) rows = [[list[0]], list.slice(1)];
+    else rows = [list.slice(0, 2), list.slice(2, 4)];
+    const hidden = list.length - 4;
+    return `<div class="set">${rows
+      .map(
+        (row, ri) =>
+          `<div class="set-row">${row
+            .map((im, k) => tile(im, hidden > 0 && ri === 1 && k === row.length - 1 ? `<span class="more">+${hidden}</span>` : ''))
+            .join('')}</div>`,
+      )
+      .join('')}</div>`;
+  }
+  const idsOf = (m) => IMGS.filter((im) => im.m === m).map((im) => im.i);
+
+  /* ---------- the chat ---------- */
+  function headerHTML() {
+    return `<div class="sh-title"><b>Fix board cards overlapping on phone</b><span>6 runs</span></div>
+      <div class="sh-chips">
+        <span class="badge acc">${AGENT}</span><span class="badge">ai-hub</span><span class="badge">opus · high</span>
+        <span class="badge ok"><span class="dot"></span>streaming</span>
+        <span class="sh-right">
+          <button class="btn imgs-btn new" data-gallery aria-label="All ${N} images in this session">${ic('image')}<span class="lbl">Images</span><span class="n">${N}</span></button>
+          <button class="btn">Rename</button><button class="btn">Hand over</button>
+        </span>
+      </div>`;
+  }
+  function chatHTML(p) {
+    return `${headerHTML()}
+      <div class="stream">
+        <div class="earlier">Earlier in this session · 7 images</div>
+        <div class="msg you" id="${p}-m1">
+          <div class="who">You <time>21:40</time></div>
+          <div class="bubble">${setHTML(idsOf('m1'))}<p>The board on my phone, and the same board on desktop. On the phone the cards overlap at the bottom of each column.</p></div>
+        </div>
+        <div class="msg" id="${p}-m2">
+          <div class="agent-name"><span class="ring"></span>${AGENT}</div>
+          <div class="indent">
+            <p class="interim">Taking a screenshot of the board at 1440 px to compare with yours.</p>
+            <div class="tool">${ic('camera')}<b>Screenshot</b><span>localhost:5173/board → .claude/shots/board-before-1440.png</span><em>2.1s</em></div>
+            ${setHTML(idsOf('m2'))}
+            <div class="set-cap">.claude/shots/board-before-1440.png · 1440 × 900</div>
+          </div>
+        </div>
+        <div class="msg" id="${p}-m3">
+          <div class="agent-name"><span class="ring"></span>${AGENT}</div>
+          <div class="indent">
+            <div class="tool">${ic('camera')}<b>Screenshot</b><span>×5 at 1440, 1024 and 390 → .claude/shots/</span><em>6.4s</em></div>
+            <div class="answer">
+              <p>Fixed. Each column gave its cards a fixed height, so the last card overlapped once the titles wrapped. Columns now size to their cards, in <code>TaskColumn.tsx</code>. Before and after:</p>
+              ${setHTML(idsOf('m3'))}
+              <div class="set-cap">5 screenshots in .claude/shots/</div>
+            </div>
+            <div class="final"><span class="okk">✓ Final answer</span><span>1m 48s</span><span>41.2k tokens</span><span>$0.38</span></div>
+          </div>
+        </div>
+      </div>
+      ${composerHTML(p, 'live')}`;
+  }
+
+  function pchip({ src, name, state, pct, size, err }, k) {
+    let st;
+    if (state === 'err') st = esc(err);
+    else if (state === 'up') st = `<span>${size} · ${pct}%</span><span class="bar"><i style="width:${pct}%"></i></span>`;
+    else st = `${size} · ready`;
+    return `<div class="pchip ${state === 'err' ? 'err' : ''}" data-k="${k}"><img src="${src}" alt=""><span class="nm" title="${esc(name)}">${esc(name)}</span><span class="st">${st}</span><button class="x" data-remove="${k}" aria-label="Remove ${esc(name)}">${ic('x')}</button></div>`;
+  }
+
+  const LIVE_PENDING = [
+    { src: IMGS[7].src, name: 'IMG_4482.PNG', state: 'done', size: '1.2 MB' },
+    { src: IMGS[8].src, name: 'board-desktop-after.png', state: 'up', pct: 64, size: '740 KB' },
+  ];
+  function composerHTML(p, mode) {
+    let pending = LIVE_PENDING;
+    let text = 'Columns look right now. One more: the empty column on the right still';
+    if (mode === 'drag') {
+      pending = [];
+      text = '';
+    }
+    if (mode === 'err')
+      pending = [
+        { src: IMGS[12].src, name: 'board-phone-dark.png', state: 'done', size: '96 KB' },
+        { src: IMGS[0].src, name: 'whiteboard-raw.heic', state: 'err', err: 'HEIC can’t be shown. Use PNG, JPG, GIF or WebP.' },
+        { src: IMGS[5].src, name: 'screen-recording-still.png', state: 'err', err: '14.2 MB. The limit is 10 MB.' },
+      ];
+    const uploading = pending.some((x) => x.state === 'up');
+    return `<div class="composer ${mode === 'drag' ? 'drag' : ''}" data-composer="${mode}">
+      <div class="box">
+        <div class="grip"></div>
+        <div class="pending" ${pending.length ? '' : 'hidden'}>${pending.map(pchip).join('')}</div>
+        <textarea id="${p}-ta" aria-label="Message ${AGENT}" placeholder="Message ${AGENT}. It reaches the running turn without stopping it.">${text}</textarea>
+        <div class="drop"><b>${ic('image')}Drop 3 images to attach</b><span>PNG, JPG, GIF or WebP, up to 10 MB each</span></div>
+      </div>
+      <div class="ctl">
+        <div class="chips">
+          ${mode === 'live' ? `<input type="file" id="${p}-file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden>` : ''}
+          <button class="btn ghost icon" data-attach="${p}" aria-label="Attach images">${ic('clip')}</button>
+          <span class="badge acc">${AGENT}</span><span class="badge">opus</span><span class="badge">ai-hub</span>
+        </div>
+        <span class="hint">Paste or drop images · <kbd>Ctrl</kbd>+<kbd>Enter</kbd> send</span>
+        <button class="btn primary" ${uploading ? 'disabled style="opacity:.4;cursor:not-allowed" title="Waiting for 1 upload to finish"' : ''}>${uploading ? 'Uploading…' : 'Send'}</button>
+      </div>
+    </div>`;
+  }
+
+  /* ---------- viewer and grid ---------- */
+  function whoHTML(im) {
+    return im.who === 'you'
+      ? `<span class="youtag">You</span>`
+      : `<span class="agent-name"><span class="ring"></span>${im.who}</span>`;
+  }
+  function viewerHTML(s) {
+    const im = IMGS[s.index];
+    const full = s.view === 'full';
+    return `<div class="vw ${full ? 'full' : 'has-strip'} ${s.idle ? 'idle' : ''}" role="dialog" aria-label="Image ${s.index + 1} of ${N}">
+      <div class="vw-top">
+        <div class="vw-meta"><span class="count">${s.index + 1} / ${N}</span>${whoHTML(im)}<time>${im.time}</time></div>
+        <div class="vw-acts">
+          <button class="btn ghost icon" data-act="grid" aria-label="All images" title="All images (G)">${ic('grid')}</button>
+          <button class="btn ghost icon" data-act="download" aria-label="Download" title="Download">${ic('down')}</button>
+          <button class="btn ghost icon wide" data-act="full" aria-label="${full ? 'Leave full screen' : 'Full screen'}" title="${full ? 'Leave full screen (Esc)' : 'Full screen (F)'}">${ic(full ? 'exitfull' : 'full')}</button>
+          <button class="btn ghost icon" data-act="close" aria-label="Close" title="Close (Esc)">${ic('x')}</button>
+        </div>
+      </div>
+      <div class="vw-stage">
+        <button class="nav prev" data-act="prev" aria-label="Previous image" ${s.index === 0 ? 'disabled' : ''}>${ic('left')}</button>
+        <img src="${im.src}" alt="${esc(im.name)}" width="${im.w}" height="${im.h}">
+        <button class="nav next" data-act="next" aria-label="Next image" ${s.index === N - 1 ? 'disabled' : ''}>${ic('right')}</button>
+      </div>
+      <div class="vw-foot">
+        <span class="fname">${esc(im.name)} <span>· ${im.w} × ${im.h} · ${im.kb}</span></span>
+        <button class="jump" data-act="jump">Jump to message${ic('jump')}</button>
+        <span class="foot-nav"><button class="btn" data-act="prev" aria-label="Previous image" ${s.index === 0 ? 'disabled style="opacity:.35"' : ''}>${ic('left')}</button><button class="btn" data-act="next" aria-label="Next image" ${s.index === N - 1 ? 'disabled style="opacity:.35"' : ''}>${ic('right')}</button></span>
+      </div>
+      <div class="strip">${IMGS.map((x) => `<button data-go="${x.i}" aria-label="Image ${x.i + 1}" aria-current="${x.i === s.index}"><img src="${x.src}" alt=""></button>`).join('')}</div>
+    </div>`;
+  }
+  function galleryHTML(s) {
+    const pick = IMGS.filter((im) => s.filter === 'all' || (s.filter === 'you') === (im.who === 'you'));
+    const yours = IMGS.filter((im) => im.who === 'you').length;
+    const groups = [];
+    for (const im of pick) {
+      if (!groups.length || groups.at(-1).m !== im.m) groups.push({ m: im.m, list: [] });
+      groups.at(-1).list.push(im);
+    }
+    const seg = (f, label, n) => `<button data-filter="${f}" aria-pressed="${s.filter === f}">${label}<span>${n}</span></button>`;
+    return `<div class="gal" role="dialog" aria-label="Images in this session">
+      <div class="gal-head">
+        <h3>Images <span>${N}</span></h3>
+        <div class="seg">${seg('all', 'All', N)}${seg('you', 'You', yours)}${seg('agents', 'Agents', N - yours)}</div>
+        <div class="sp"><button class="btn ghost icon" data-act="close" aria-label="Close">${ic('x')}</button></div>
+      </div>
+      <div class="gal-body">${groups
+        .map((g) => {
+          const msg = MSGS[g.m];
+          const who = msg.who === 'you' ? 'You' : `<span class="ring"></span>${msg.who}`;
+          return `<div class="grp"><div class="grp-h">${who}<time>${msg.time}</time></div><div class="tiles">${g.list
+            .map((im) => `<button class="tile" data-go="${im.i}" aria-label="Open image ${im.i + 1}: ${esc(im.name)}"><img src="${im.src}" alt=""><span class="tn">${esc(im.name.split('/').pop())}</span></button>`)
+            .join('')}</div></div>`;
+        })
+        .join('')}</div>
+    </div>`;
+  }
+
+  /* One controller per mount: the live overlay, and each frame on the page that shows a state. */
+  class Viewer {
+    constructor(host, state, live = false) {
+      this.host = host;
+      this.s = { view: 'lightbox', index: 0, filter: 'all', from: null, idle: false, ...state };
+      this.live = live;
+      this.initial = { ...this.s };
+      host.addEventListener('click', (e) => this.click(e));
+      if (live && state.view === 'full') this.armIdle();
+      this.render();
+    }
+    render() {
+      const body = this.s.view === 'grid' ? galleryHTML(this.s) : viewerHTML(this.s);
+      this.host.innerHTML = this.s.view === 'full' ? `<div class="full-host">${body}</div>` : `<div class="scrim">${body}</div>`;
+    }
+    set(patch) {
+      Object.assign(this.s, patch);
+      this.render();
+    }
+    step(d) {
+      const i = Math.min(N - 1, Math.max(0, this.s.index + d));
+      if (i !== this.s.index) this.set({ index: i });
+    }
+    armIdle() {
+      clearTimeout(this.t);
+      if (this.s.idle) this.set({ idle: false });
+      this.t = setTimeout(() => this.s.view === 'full' && this.set({ idle: true }), 2000);
+    }
+    click(e) {
+      const t = e.target.closest('[data-act],[data-go],[data-filter]');
+      if (this.live && this.s.view === 'full') this.armIdle();
+      if (!t) {
+        if (this.live && e.target.classList.contains('scrim')) this.close();
+        return;
+      }
+      if (t.dataset.go !== undefined) return this.set({ view: 'lightbox', index: +t.dataset.go, from: this.s.view === 'grid' ? 'grid' : this.s.from });
+      if (t.dataset.filter) return this.set({ filter: t.dataset.filter });
+      const a = t.dataset.act;
+      if (a === 'prev') this.step(-1);
+      else if (a === 'next') this.step(1);
+      else if (a === 'grid') this.set({ view: 'grid' });
+      else if (a === 'download') toast(`Saves ${IMGS[this.s.index].name.split('/').pop()} at full size.`);
+      else if (a === 'full') this.toggleFull();
+      else if (a === 'close') this.close();
+      else if (a === 'jump') this.jump();
+    }
+    toggleFull() {
+      if (!this.live) return openLive({ view: this.s.view === 'full' ? 'lightbox' : 'full', index: this.s.index });
+      if (this.s.view === 'full') {
+        if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+        this.set({ view: 'lightbox', idle: false });
+      } else {
+        this.set({ view: 'full' });
+        this.armIdle();
+        const el = this.host;
+        if (el.requestFullscreen) el.requestFullscreen().catch(() => {});
+      }
+    }
+    close() {
+      if (!this.live) return this.set({ ...this.initial });
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+      this.host.hidden = true;
+      this.host.innerHTML = '';
+      document.body.style.overflow = '';
+      liveViewer = null;
+    }
+    jump() {
+      const im = IMGS[this.s.index];
+      if (this.live) this.close();
+      else this.set({ ...this.initial });
+      const el = document.getElementById(`d-${im.m}`);
+      if (!el) {
+        const top = document.querySelector('#chat-desk .earlier');
+        top.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return toast(`Loads the earlier message from ${im.time} and scrolls to it.`);
+      }
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      el.classList.add('flash');
+      setTimeout(() => el.classList.remove('flash'), 1400);
+    }
+    key(e) {
+      if (e.key === 'ArrowLeft') this.step(-1);
+      else if (e.key === 'ArrowRight') this.step(1);
+      else if (e.key === 'f' || e.key === 'F') this.s.view !== 'grid' && this.toggleFull();
+      else if (e.key === 'g' || e.key === 'G') this.set({ view: 'grid' });
+      else if (e.key === 'Escape') {
+        if (this.s.view === 'full') this.toggleFull();
+        else if (this.s.view === 'lightbox' && this.s.from === 'grid') this.set({ view: 'grid' });
+        else this.close();
+      } else return;
+      e.preventDefault();
+    }
+  }
+
+  let liveViewer = null;
+  let liveRef = document.getElementById('live');
+  // each open swaps in a fresh overlay element, so the old controller's click listener goes with it
+  function openLive(state) {
+    const fresh = liveRef.cloneNode(false);
+    liveRef.replaceWith(fresh);
+    liveRef = fresh;
+    fresh.hidden = false;
+    document.body.style.overflow = 'hidden';
+    liveViewer = new Viewer(fresh, state, true);
+    if (state.view === 'full' && fresh.requestFullscreen) fresh.requestFullscreen().catch(() => {});
+    fresh.querySelector('[data-act="close"]')?.focus({ preventScroll: true });
+  }
+
+  document.addEventListener('keydown', (e) => {
+    if (liveViewer && !liveRef.hidden) liveViewer.key(e);
+  });
+  document.addEventListener('mousemove', () => {
+    if (liveViewer && liveViewer.s.view === 'full') liveViewer.armIdle();
+  });
+  document.addEventListener('fullscreenchange', () => {
+    if (!document.fullscreenElement && liveViewer && liveViewer.s.view === 'full') liveViewer.set({ view: 'lightbox', idle: false });
+  });
+  // swipe on the live viewer steps left and right
+  let sx = null;
+  document.addEventListener('touchstart', (e) => { if (liveViewer) sx = e.touches[0].clientX; }, { passive: true });
+  document.addEventListener('touchend', (e) => {
+    if (!liveViewer || sx === null || liveViewer.s.view === 'grid') return;
+    const dx = e.changedTouches[0].clientX - sx;
+    if (Math.abs(dx) > 50) liveViewer.step(dx < 0 ? 1 : -1);
+    sx = null;
+  }, { passive: true });
+
+  /* ---------- page clicks: open an inline image, open the gallery ---------- */
+  document.addEventListener('click', (e) => {
+    if (liveRef.contains(e.target)) return;
+    const o = e.target.closest('[data-open]');
+    if (o) return openLive({ view: 'lightbox', index: +o.dataset.open });
+    if (e.target.closest('[data-gallery]')) {
+      document.querySelectorAll('.imgs-btn').forEach((b) => b.classList.remove('new'));
+      return openLive({ view: 'grid' });
+    }
+  });
+
+  let toastTimer;
+  function toast(text) {
+    let t = document.querySelector('.toast');
+    if (!t) {
+      t = document.createElement('div');
+      t.className = 'toast';
+      t.setAttribute('role', 'status');
+      document.body.append(t);
+    }
+    t.textContent = text;
+    t.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => (t.hidden = true), 2600);
+  }
+
+  /* ---------- the working composer: paste, drop, attach ---------- */
+  function wireComposer(root, p) {
+    const comp = root.querySelector('[data-composer="live"]');
+    const pend = comp.querySelector('.pending');
+    const items = LIVE_PENDING.map((x) => ({ ...x }));
+    const draw = () => {
+      pend.hidden = items.length === 0;
+      pend.innerHTML = items.map(pchip).join('');
+      const send = comp.querySelector('.btn.primary');
+      const up = items.filter((x) => x.state === 'up').length;
+      send.disabled = up > 0;
+      send.style.opacity = up ? '.4' : '';
+      send.style.cursor = up ? 'not-allowed' : '';
+      send.title = up ? `Waiting for ${up} upload${up > 1 ? 's' : ''} to finish` : '';
+      send.textContent = up ? 'Uploading…' : 'Send';
+    };
+    const tick = () => {
+      let again = false;
+      for (const x of items) if (x.state === 'up') {
+        x.pct = Math.min(100, x.pct + 4 + Math.floor(Math.random() * 7));
+        if (x.pct >= 100) x.state = 'done';
+        else again = true;
+      }
+      draw();
+      if (again) setTimeout(tick, 260);
+    };
+    const add = (files) => {
+      for (const f of files) {
+        if (!f.type.startsWith('image/')) continue;
+        const okType = /image\/(png|jpeg|gif|webp)/.test(f.type);
+        const mb = (f.size / 1048576).toFixed(1);
+        const item = { src: '', name: f.name || 'pasted-image.png', size: f.size > 1048576 ? `${mb} MB` : `${Math.max(1, Math.round(f.size / 1024))} KB`, state: 'up', pct: 0 };
+        if (!okType) Object.assign(item, { state: 'err', err: 'This format can’t be shown. Use PNG, JPG, GIF or WebP.' });
+        else if (f.size > 10 * 1048576) Object.assign(item, { state: 'err', err: `${mb} MB. The limit is 10 MB.` });
+        if (items.length >= 8) return toast('8 images per message. Send these, then add more.');
+        items.push(item);
+        const rd = new FileReader();
+        rd.onload = () => { item.src = rd.result; draw(); };
+        rd.readAsDataURL(f);
+      }
+      draw();
+      setTimeout(tick, 260);
+    };
+    comp.addEventListener('click', (e) => {
+      const r = e.target.closest('[data-remove]');
+      if (r) { items.splice(+r.dataset.remove, 1); draw(); }
+      if (e.target.closest('[data-attach]')) document.getElementById(`${p}-file`).click();
+    });
+    document.getElementById(`${p}-file`).addEventListener('change', (e) => { add(e.target.files); e.target.value = ''; });
+    comp.querySelector('textarea').addEventListener('paste', (e) => {
+      const files = [...(e.clipboardData?.files || [])];
+      if (files.length) { e.preventDefault(); add(files); }
+    });
+    // the whole conversation column is the drop target; the composer shows it
+    let depth = 0;
+    root.addEventListener('dragenter', (e) => { if ([...e.dataTransfer.types].includes('Files')) { depth++; comp.classList.add('drag'); } });
+    root.addEventListener('dragleave', () => { depth = Math.max(0, depth - 1); if (!depth) comp.classList.remove('drag'); });
+    root.addEventListener('dragover', (e) => e.preventDefault());
+    root.addEventListener('drop', (e) => { e.preventDefault(); depth = 0; comp.classList.remove('drag'); add(e.dataTransfer.files); });
+    tick();
+  }
+
+  /* ---------- mount ---------- */
+  const desk = document.getElementById('chat-desk');
+  desk.innerHTML = chatHTML('d');
+  wireComposer(desk, 'd');
+  const phoneChat = document.getElementById('chat-phone');
+  phoneChat.innerHTML = chatHTML('p');
+  wireComposer(phoneChat, 'p');
+  document.getElementById('comp-drag').innerHTML = composerHTML('cd', 'drag');
+  document.getElementById('comp-err').innerHTML = composerHTML('ce', 'err');
+
+  new Viewer(document.getElementById('lb-static'), { view: 'lightbox', index: 10 });
+  new Viewer(document.getElementById('fs-static'), { view: 'full', index: 9 });
+  new Viewer(document.getElementById('gal-static'), { view: 'grid' });
+  new Viewer(document.getElementById('vw-phone'), { view: 'lightbox', index: 7 });
+  new Viewer(document.getElementById('gal-phone'), { view: 'grid' });
+</script>
