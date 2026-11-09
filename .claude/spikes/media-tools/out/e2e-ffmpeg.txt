@@ -1,0 +1,58 @@
+== lookup ffmpeg 9.0.2+2026-11-09-12-42: found
+== installed in 2 ms at /toolchains/ffmpeg/9.0.2+2026-11-09-12-42; diskBytes 299192320
+[
+ {
+  "url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-09-12-42/ffmpeg-n9.0.2-48-gd4070a14ce-linux64-lgpl-9.0.tar.xz",
+  "algorithm": "sha256",
+  "digest": "f95f189668268b8ec2c8acce6ea034cf36f93ba99a09f2654d0cfbd89c5c0ebd",
+  "bytes": 135663528
+ }
+]
+== the prompt block
+This project's toolchains are installed for you, read-only (a write into one fails), with their programs on your PATH ahead of the image's own:
+- **ffmpeg 9.0.2+2026-11-09-12-42**: `ffmpeg` and `ffprobe` run it. It is a static LGPL build: ffmpeg and ffprobe (no ffplay), nothing to install, no GPU. It has no libx264 or libx265; H.264 is `libopenh264`, and VP9 (`libvpx-vp9`), AV1 (`libsvtav1`), AAC, Opus and MP3 are there too. `ffmpeg -encoders` lists them. Version here is ffmpeg's number and the hour BtbN built it. Add `-y` to overwrite and `-hide_banner -loglevel error` for quiet output; a clip of seconds takes well under a second.
+  - Transcode to H.264 MP4 with AAC audio: `ffmpeg -y -i input.mov -c:v libopenh264 -b:v 2M -c:a aac -movflags +faststart output.mp4`
+  - Grab one frame as a PNG (the second at 1.5 s): `ffmpeg -y -ss 1.5 -i input.mp4 -frames:v 1 -update 1 frame.png`
+  - What a file holds: `ffprobe -v error -show_entries format=duration:stream=codec_name,width,height -of default=nw=1 input.mp4`
+  - To show the owner a frame, save it as PNG in your working directory (or /tmp) and call the share_image tool with its path; it shows images, not video, so grab frames to show a video's look.
+== 3 prompt commands
+-- setup
+codec_name=h264
+width=640
+height=360
+pix_fmt=yuv420p
+codec_name=aac
+format_name=mov,mp4,m4a,3gp,3g2,mj2
+duration=3.000000
+0
+libmp3lame libopenh264 libopus libsvtav1 libvpx-vp9 ffmpeg
+ffprobe
+[t] exit 0 in 50 ms
+-- ffmpeg -y -i input.mov -c:v libopenh264 -b:v 2M -c:a aac -movflags +faststart output.mp4
+ffmpeg version n9.0.2-48-gd4070a14ce-20261109 Copyright (c) 2000-2026 the FFmpeg developers
+Press [q] to stop, [?] for help
+      CPB properties: bitrate max/min/avg: 2000000/0/2000000 buffer size: 0 vbv_delay: N/A
+[t] exit 0 in 129 ms
+-- ffmpeg -y -ss 1.5 -i input.mp4 -frames:v 1 -update 1 frame.png
+ffmpeg version n9.0.2-48-gd4070a14ce-20261109 Copyright (c) 2000-2026 the FFmpeg developers
+Press [q] to stop, [?] for help
+[t] exit 0 in 33 ms
+-- ffprobe -v error -show_entries format=duration:stream=codec_name,width,height -of default=nw=1 input.mp4
+codec_name=mpeg4
+width=640
+height=360
+codec_name=aac
+duration=3.000000
+[t] exit 0 in 16 ms
+total 532
+drwxr-xr-x 2 bun bun    120 Nov  9 18:55 .
+drwx------ 3 bun bun     60 Nov  9 19:18 ..
+-rw-r--r-- 1 bun bun  25313 Nov  9 19:18 frame.png
+-rw-r--r-- 1 bun bun 181003 Nov  9 19:18 input.mov
+-rw-r--r-- 1 bun bun 181003 Nov  9 19:18 input.mp4
+-rw-r--r-- 1 bun bun 146403 Nov  9 19:18 output.mp4
+== sandbox exit 0
+frame.png 25313
+output.mp4 146403
+input.mp4 181003
+input.mov 181003

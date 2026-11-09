@@ -85,20 +85,22 @@
 
 ## The image tools' versions on the Toolchains page are typed in the client
 
-- **What** — Settings › Toolchains lists Bun, git and curl under "Built into the image" with a
-  version each. The hub reports no tool versions, so they are constants in
+- **What** — Settings › Toolchains lists Bun, git, curl and ImageMagick under "Built into the image"
+  with a version each. The hub reports no tool versions, so they are constants in
   `client/src/features/toolchains/logic/catalogText.tsx` (`imageTools`), set from what the image's
-  `bun`, `git` and `curl` print.
+  `bun`, `git`, `curl` and `magick` print.
 - **Why deferred** — Reading them from the image means the hub running each `--version` at its start
-  (or the build writing them down) and a new field in `GET /toolchains` for three values that change
-  only when the base image does; the page was built client-only.
-- **Cost later** — A base-image bump that moves git, curl or Bun leaves the page naming versions the
-  image no longer has, a wrong claim on a page about what agents run. The fix is the hub reading the
-  versions and sending them in `ToolchainsView`, and the client dropping the constants.
-- **Trigger** — A change that moves git, curl or Bun (a base-image bump, or an apt list change that
-  reinstalls them), or a fourth tool listed under "Built into the image". Checked when the
-  Playwright libraries were added to the Dockerfile's apt packages: git 2.47.3, curl 8.14.1 and
-  Bun 1.4.4 were unchanged, so the page is still right.
+  (or the build writing them down) and a new field in `GET /toolchains` for four values that change
+  only when the base image or Debian's package list does; the page was built client-only.
+- **Cost later** — A base-image bump that moves git, curl or Bun, or a Debian security update that
+  moves ImageMagick (7.1.1-43 is `+deb13u14`, and a rebuild takes the newest), leaves the page naming
+  versions the image no longer has, a wrong claim on a page about what agents run. The fix is the hub
+  reading the versions and sending them in `ToolchainsView`, and the client dropping the constants.
+- **Trigger** — A change that moves git, curl, Bun or ImageMagick (a base-image bump, an image
+  rebuild that takes a newer Debian package, or an apt list change that reinstalls them), or a fifth
+  tool listed under "Built into the image". Checked when ImageMagick, the fourth, was added with the
+  media toolchains' apt layer: git 2.47.3, curl 8.14.1 and Bun 1.4.4 were unchanged, and ImageMagick
+  was added as 7.1.1-43.
 
 ## Toolchain caches are neither counted nor capped
 
@@ -3809,63 +3811,45 @@ https://example.com` was not tried. The prompt says so (`definitions/playwright.
 
 ## Playwright toolchain, share_image always-on: tests the review found missing
 
-- **What** — (1) `zip.ts` refusals with no row in `install.test.ts`: an encrypted entry, a method
-  other than stored or deflate, zip64, a split archive, a file that is not a zip, a damaged central
-  directory, the unpack time limit, a short entry (fewer bytes than its header), a name with a
-  backslash, a NUL, a `.` or an empty segment, and the `member` filter skipping entries. (2) A
-  malformed pinned sha256 on the browser zip (a row with the wrong digit count) is caught by the
-  installer's length check but has no test. (3) The always-on `share_image` grant has no negative
+- **What** — (3) The always-on `share_image` grant has no negative
   for another user's or a deleted agent (the `exists` guard in `org/reach.ts`) and none for a
   consult run, which gets no hub tools. (4) The tool catalog expectation in `library-roles.test.ts`
   is built from `alwaysOnHubTools`, the list the code under test reads, so it cannot fail on a wrong
-  list.
-- **Why deferred** — The review graded none a blocker: each refusal is a short branch with the same
-  shape as a row that exists, and writing a dozen more zip rows past the High-tier cap of about 8
-  needs the written justification the testing rules ask for, which this round did not have room for.
-- **Cost later** — A zip refusal that stops refusing (an encrypted entry written out as garbage, a
-  zip64 archive read as a short one) installs a broken or hostile tree with the checksum passing; a
-  grant guard that stops holding gives a deleted agent's session the tool. One afternoon of rows.
-- **Trigger** — The next edit to `server/modules/toolchains/zip.ts`, the next change to the grants
-  in `org/reach.ts` `grantedHubTools`, or the next added toolchain definition that takes a zip.
+  list. (Items 1 and 2, the zip reader's refusals and the malformed pinned browser sha256, were done
+  with the media toolchains: `zip.test.ts` and one row in `install.test.ts`, which Inkscape's fonts
+  zip made the trigger.)
+- **Why deferred** — The review graded none a blocker: each is a short branch with the same shape as
+  a row that exists.
+- **Cost later** — A grant guard that stops holding gives a deleted agent's session the tool. A
+  couple of rows.
+- **Trigger** — The next change to the grants in `org/reach.ts` `grantedHubTools`.
 
 ## Playwright toolchain: code notes from the review
 
-- **What** — (1) `registry.ts` checks a definition's bin folders and programs stay inside the
-  install but not the paths of its `files` or an archive's `into`; `install.ts` `writeInstallFiles`
-  checks `files` itself and throws a plain `Error`, and `into` is joined unchecked. One
-  shared "path stays inside the install" helper (with `checkBinDir`) would serve all four. (2) In
-  `zip.ts` a timer abort and a CRC failure can be labelled as each other when they race. (3) No cap
-  on a zip's entry count; only the declared byte total is capped. (4) A zip file mode with no read
-  bit is kept as given and not refused. (5) A pin written in the new form (`algorithm` and `digest`)
-  cannot be read by an older hub, so a rollback reads every install made since as not installed by
-  the hub (`notHubInstall`). (6) Stale text: `errors.ts` line 14 still says checksumMismatch is a
-  sha256, and `contextBreakdown.ts` line 407's note says hub tools come from org lines or
-  attaching, where `share_image` now comes to every agent.
-- **Why deferred** — Every definition is code in this repository, reviewed with the archive's pin,
-  so none of these is reachable from a download; the older reader requires `sha256` in a pin, which
-  only a rollback meets; the rest are wording and hardening with no user-visible
-  effect today.
-- **Cost later** — A definition with a bad `files` or `into` path fails at its first install, not at
-  the hub's start; a rollback needs the owner to remove and reinstall each toolchain version.
-- **Trigger** — The next toolchain definition added (it should arrive with the shared path check),
-  the next edit to `zip.ts`, `errors.ts` or `contextBreakdown.ts`, or the first planned hub rollback
-  across this change.
+- **What** — (5) A pin written in the new form (`algorithm` and `digest`) cannot be read by an older
+  hub, so a rollback reads every install made since as not installed by the hub (`notHubInstall`).
+  (6) Stale text: `contextBreakdown.ts` line 407's note says hub tools come from org lines or
+  attaching, where `share_image` now comes to every agent. (Items 1 to 4 and the `errors.ts` half of
+  6 were done with the media toolchains: one `staysInside` check for every path a definition names,
+  `zip.ts`'s race between a CRC failure and the time limit and its file with no read bit, and a note
+  that the 16-bit entry count and the refusal of zip64 already cap a zip's entries at 65,534.)
+- **Why deferred** — The older reader requires `sha256` in a pin, which only a rollback meets; the
+  other is wording with no user-visible effect today.
+- **Cost later** — A rollback needs the owner to remove and reinstall each toolchain version.
+- **Trigger** — The next edit to `contextBreakdown.ts`, or the first planned hub rollback across this
+  change.
 
 ## Playwright toolchain, share_image: documentation notes from the review
 
-- **What** — `docs/toolchains.md`: the sentence about the catalog's order (about lines 38 to 40)
-  lists four toolchains and not Playwright; the version-lookup list (about lines 166 to 173) has no
-  Playwright entry; a length claim about what a download is held to (about line 209) does not say
-  that Playwright's pins list a length; the "What the agent is told" note (about lines 436 to 441)
-  describes the old block; the `LD_` pointer in the image section does not name which file owns the
-  list (`shared/validation/Secret.ts`). The `share_image` description names no "your session has no
-  working directory" refusal, which `sessions/hubImages.ts` can return, and
-  `.claude/rules/tool-descriptions.md` asks for every refusal the agent can get.
-- **Why deferred** — Each is a wording gap that no reader acts wrongly on today; the review found
-  no claim that is false.
-- **Cost later** — An engineer adding a toolchain follows an incomplete lookup list; an agent meets
-  the no-working-directory refusal without the description naming it.
-- **Trigger** — The next edit to `docs/toolchains.md` or to `claude/tools/shareImage.ts`.
+- **What** — The `share_image` description (`claude/tools/shareImage.ts`) names no "your session has
+  no working directory" refusal, which `sessions/hubImages.ts` can return, and
+  `.claude/rules/tool-descriptions.md` asks for every refusal the agent can get. (The five
+  `docs/toolchains.md` wording gaps of this entry were fixed with the media toolchains, whose edit of
+  that file was the trigger.)
+- **Why deferred** — A wording gap that no reader acts wrongly on today; the review found no claim
+  that is false.
+- **Cost later** — An agent meets the no-working-directory refusal without the description naming it.
+- **Trigger** — The next edit to `claude/tools/shareImage.ts`.
 
 ## npm's sha512 for playwright-core proves integrity, not authenticity
 
@@ -3881,3 +3865,20 @@ https://example.com` was not tried. The prompt says so (`definitions/playwright.
   tarball's sha512 in `RELEASES` beside the zip's sha256 closes it for one row of data.
 - **Trigger** — The next Playwright version row added (pin the core's sha512 in the row then), or
   any change that gives the hub a way to verify npm signatures.
+
+## ImageMagick's policy is proved by a script someone runs, not by a test
+
+- **What** — `docker/imagemagick-policy.xml` is what stops an agent's `magick` from reading a file
+  named in a label (`label:@file`), running an MSL script, fetching a URL or rendering SVG. Its
+  proof is `.claude/spikes/media-tools/im-policy-proof.sh`, run in the production sandbox recipe
+  against the built image (output in `.claude/spikes/media-tools/out/im-policy-ours.txt`); nothing
+  in `bun run test` or the sealed checks runs it, since it needs the image's `magick`.
+- **Why deferred** — The testing rules write no tests for config files, and a policy test would be
+  one: the validators for XML do not know what a policy means, and a run needs the built image,
+  which the sealed checks' `server` service has only when it was rebuilt from this Dockerfile.
+- **Cost later** — A policy edited to allow a format (a "just let it do SVG") or an ImageMagick
+  that reads the file differently after a Debian update ships with the attack open and nothing red.
+  Re-running the script is a minute.
+- **Trigger** — The next edit to `docker/imagemagick-policy.xml`, an ImageMagick version change in
+  `imageTools` (a base-image or Debian update), or a project check that builds the image and can
+  run the script.

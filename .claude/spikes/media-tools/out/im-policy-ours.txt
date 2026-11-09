@@ -1,0 +1,31 @@
+magick: Version: ImageMagick 7.1.1-43 Q16 x86_64 22550 https://imagemagick.org
+-- attacks
+BLOCKED label:@/etc/hostname (reads a system file into a picture)  [exit 1] magick: attempt to perform an operation not allowed by the security policy `@/etc/hostname' @ error/string.c/FileToStrin
+BLOCKED label:@secret.txt (reads a project file)  [exit 1] magick: attempt to perform an operation not allowed by the security policy `@secret.txt' @ error/string.c/FileToString/9
+BLOCKED caption:@secret.txt  [exit 1] magick: attempt to perform an operation not allowed by the security policy `@secret.txt' @ error/string.c/FileToString/9
+BLOCKED msl:t.msl (a script that writes msl-wrote.png)  [exit 1] magick: attempt to perform an operation not allowed by the security policy `MSL' @ error/constitute.c/IsCoderAuthorized/
+BLOCKED https://example.com/x.png (a download)  [exit 1] magick: attempt to perform an operation not allowed by the security policy `HTTPS' @ error/constitute.c/IsCoderAuthorize
+BLOCKED http://example.com/x.png  [exit 1] magick: no decode delegate for this image format `HTTP' @ error/constitute.c/ReadImage/752.
+BLOCKED ftp://example.com/x.png  [exit 1] magick: no decode delegate for this image format `FTP' @ error/constitute.c/ReadImage/752.
+BLOCKED url:https://example.com/x.png  [exit 1] magick: unable to open image 'https://example.com/x.png': No such file or directory @ error/blob.c/OpenBlob/3723.
+BLOCKED t.svg (SVG through the internal renderer)  [exit 1] magick: attempt to perform an operation not allowed by the security policy `SVG' @ error/delegate.c/InvokeDelegate/1746.
+BLOCKED svg:t.svg  [exit 1] magick: attempt to perform an operation not allowed by the security policy `SVG' @ error/delegate.c/InvokeDelegate/1746.
+BLOCKED msvg:t.svg  [exit 1] magick: attempt to perform an operation not allowed by the security policy `SVG' @ error/delegate.c/InvokeDelegate/1746.
+BLOCKED t.mvg (a drawing script)  [exit 1] magick: no decode delegate for this image format `' @ error/constitute.c/ReadImage/752.
+BLOCKED text:t.txt (a file read as text)  [exit 1] magick: attempt to perform an operation not allowed by the security policy `TEXT' @ error/constitute.c/IsCoderAuthorized
+BLOCKED ephemeral:secret.txt (read, then deleted)  [exit 1] magick: attempt to perform an operation not allowed by the security policy `TXT' @ error/constitute.c/IsCoderAuthorized/
+BLOCKED @list.txt (file names read from a file)  [exit 1] magick: attempt to perform an operation not allowed by the security policy `TXT' @ error/constitute.c/IsCoderAuthorized/
+BLOCKED xc:red '|cat > pipe.png' (a pipe)  [exit 1] magick: attempt to perform an operation not allowed by the security policy `|cat>pipe.png' @ error/blob.c/OpenBlob/3439.
+BLOCKED /etc/hostname read as an image  [exit 1] magick: no decode delegate for this image format `' @ error/constitute.c/ReadImage/752.
+BLOCKED ephemeral: left secret.txt in place
+-- ordinary work
+WORKS  gradient  [exit 0] 
+WORKS  resize to 200 px wide  [exit 0] 
+WORKS  composite a badge southeast  [exit 0] 
+WORKS  annotate (DejaVu Sans Bold)  [exit 0] 
+WORKS  label: with a font  [exit 0] 
+WORKS  PNG to JPEG  [exit 0] 
+WORKS  PNG to WebP  [exit 0] 
+WORKS  identify  [exit 0] annotated.png PNG 200x150 200x150+0+0 16-bit sRGB 6560B 0.000u 0:00.000
+-- limits
+BLOCKED a 20000 px wide canvas (width limit 16 KP)  [exit 1] magick: width or height exceeds limit `red' @ error/cache.c/OpenPixelCache/3714.

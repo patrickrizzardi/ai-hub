@@ -18,7 +18,9 @@ for (const url of urls) {
     const label = headers['user-agent'] ? 'browser UA' : 'Bun default UA';
     try {
       const res = await fetch(url, { method: 'HEAD', headers, redirect: 'manual' });
-      console.log(`${res.status} ${label} ${url} ${res.headers.get('cf-mitigated') ?? ''} ${res.headers.get('location') ?? ''}`);
+      console.log(
+        `${res.status} ${label} ${url} ${res.headers.get('cf-mitigated') ?? ''} ${res.headers.get('location') ?? ''}`,
+      );
     } catch (error) {
       console.log(`ERR ${label} ${url} ${(error as Error).message}`);
     }

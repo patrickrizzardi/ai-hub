@@ -74,13 +74,13 @@ what the layer already covers.
 
 ## 1. Official source, checksum, archive
 
-| tool | official download (what I used) | version lookup | download | unpacked | checksum |
-| --- | --- | --- | --- | --- | --- |
-| Blender 5.2.3 LTS | `https://download.blender.org/release/Blender5.2/blender-5.2.3-linux-x64.tar.xz` (official, **challenge-blocked from this host**); fetched from mirror `https://ftp.nluug.nl/pub/graphics/blender/release/Blender5.2/blender-5.2.3-linux-x64.tar.xz` | directory listing of `.../release/` then `.../release/Blender<major.minor>/` on a mirror (official listing is blocked too). Newest dirs: 4.5, 5.0, 5.1, 5.2 | 385,331,224 B (367.5 MiB) in 15 s | 1,194 MB du, 1,186 MiB of tar; top folder `blender-5.2.3-linux-x64/` (strip 1) | `.../Blender5.2/blender-5.2.3.sha256`, `<64 hex>  <file>` lines for every platform; `checksumIn` parses it as is. Same hash from five mirrors (nluug, dotsrc, rwth-aachen, freedif, clarkson); matched the file |
-| Inkscape 1.4.4 | `https://inkscape.org/gallery/item/59506/Inkscape-1.4.4.AppImage` redirects (302) to `https://media.inkscape.org/dl/resources/file/Inkscape-1.4.4.AppImage` | scrape `https://inkscape.org/release/` (links `/release/inkscape-1.4.4/`), then `.../release/inkscape-1.4.4/gnulinux/appimage/dl/`, which holds the gallery link | 120,236,536 B (114.7 MiB), 2 s | 428 MB, 7,132 files, 58 symlinks | **only in HTML**: the download page has `<p>sha256sum: d217fe05...</p>` under "Important Notes" (1.4.3 and 1.4.2 pages say `sha256:` instead), plus a detached GPG `.sig` under `media.inkscape.org/media/resources/sigs/`. Matched the file |
-| ImageMagick 7.1.2-35 | `https://github.com/ImageMagick/ImageMagick/releases/download/7.1.2-35/ImageMagick-7.1.2-35-gcc-x86_64.AppImage` (clang variant also published). imagemagick.org's own download page showed no link in static HTML; the binaries are these GitHub release assets | GitHub API `releases/latest`, `releases?per_page=`; or HEAD `.../releases/download/<ver>/ImageMagick-<ver>-gcc-x86_64.AppImage` (200 for 7.1.2-30 and -34, 404 for 7.1.2-0 and 7.1.1-x) | 33,352,184 B, 1 s | 102 MB, 421 files | GitHub's asset `digest: "sha256:f111044e..."` in the API JSON, computed by GitHub, not the vendor. No checksum file, no signature (the other assets are `.cdx.json` SBOMs). Matched the file |
-| ffmpeg n9.0.2 (BtbN) | `https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-09-12-42/ffmpeg-n9.0.2-48-gd4070a14ce-linux64-lgpl-9.0.tar.xz` (also `-gpl-9.0`). ffmpeg.org publishes no binaries; its download page's "Linux Static Builds" section links BtbN's releases | GitHub API `releases?per_page=100` (37 releases, oldest `autobuild-2024-12-31-13-02`, so old tags are pruned); rolling tag `latest` with `ffmpeg-n9.0-latest-linux64-lgpl-9.0.tar.xz`, `n8.1` and `master` variants | LGPL 135,663,528 B in 3 s; GPL 152,712,972 B in 2 s | LGPL 423 MB, GPL 516 MB (three binaries each, 140 to 175 MB apiece, `ffplay` included) | `checksums.sha256` in the same release, `<64 hex>  <file>`, `checksumIn` parses it; GitHub's `digest` agrees. Both matched |
-| ffmpeg 7.0.2 (johnvansickle.com) | `https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz`, file dated 2024-08-24 | the page says `release: 7.0.2` | 41,888,096 B | 162 MB (ffmpeg, ffprobe, no ffplay) | `.md5` file only: `7fa72b65...`; no sha256, no signature |
+| tool                             | official download (what I used)                                                                                                                                                                                                                                        | version lookup                                                                                                                                                                                                      | download                                            | unpacked                                                                               | checksum                                                                                                                                                                                                                                     |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- | -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Blender 5.2.3 LTS                | `https://download.blender.org/release/Blender5.2/blender-5.2.3-linux-x64.tar.xz` (official, **challenge-blocked from this host**); fetched from mirror `https://ftp.nluug.nl/pub/graphics/blender/release/Blender5.2/blender-5.2.3-linux-x64.tar.xz`                   | directory listing of `.../release/` then `.../release/Blender<major.minor>/` on a mirror (official listing is blocked too). Newest dirs: 4.5, 5.0, 5.1, 5.2                                                         | 385,331,224 B (367.5 MiB) in 15 s                   | 1,194 MB du, 1,186 MiB of tar; top folder `blender-5.2.3-linux-x64/` (strip 1)         | `.../Blender5.2/blender-5.2.3.sha256`, `<64 hex>  <file>` lines for every platform; `checksumIn` parses it as is. Same hash from five mirrors (nluug, dotsrc, rwth-aachen, freedif, clarkson); matched the file                              |
+| Inkscape 1.4.4                   | `https://inkscape.org/gallery/item/59506/Inkscape-1.4.4.AppImage` redirects (302) to `https://media.inkscape.org/dl/resources/file/Inkscape-1.4.4.AppImage`                                                                                                            | scrape `https://inkscape.org/release/` (links `/release/inkscape-1.4.4/`), then `.../release/inkscape-1.4.4/gnulinux/appimage/dl/`, which holds the gallery link                                                    | 120,236,536 B (114.7 MiB), 2 s                      | 428 MB, 7,132 files, 58 symlinks                                                       | **only in HTML**: the download page has `<p>sha256sum: d217fe05...</p>` under "Important Notes" (1.4.3 and 1.4.2 pages say `sha256:` instead), plus a detached GPG `.sig` under `media.inkscape.org/media/resources/sigs/`. Matched the file |
+| ImageMagick 7.1.2-35             | `https://github.com/ImageMagick/ImageMagick/releases/download/7.1.2-35/ImageMagick-7.1.2-35-gcc-x86_64.AppImage` (clang variant also published). imagemagick.org's own download page showed no link in static HTML; the binaries are these GitHub release assets       | GitHub API `releases/latest`, `releases?per_page=`; or HEAD `.../releases/download/<ver>/ImageMagick-<ver>-gcc-x86_64.AppImage` (200 for 7.1.2-30 and -34, 404 for 7.1.2-0 and 7.1.1-x)                             | 33,352,184 B, 1 s                                   | 102 MB, 421 files                                                                      | GitHub's asset `digest: "sha256:f111044e..."` in the API JSON, computed by GitHub, not the vendor. No checksum file, no signature (the other assets are `.cdx.json` SBOMs). Matched the file                                                 |
+| ffmpeg n9.0.2 (BtbN)             | `https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-09-12-42/ffmpeg-n9.0.2-48-gd4070a14ce-linux64-lgpl-9.0.tar.xz` (also `-gpl-9.0`). ffmpeg.org publishes no binaries; its download page's "Linux Static Builds" section links BtbN's releases | GitHub API `releases?per_page=100` (37 releases, oldest `autobuild-2024-12-31-13-02`, so old tags are pruned); rolling tag `latest` with `ffmpeg-n9.0-latest-linux64-lgpl-9.0.tar.xz`, `n8.1` and `master` variants | LGPL 135,663,528 B in 3 s; GPL 152,712,972 B in 2 s | LGPL 423 MB, GPL 516 MB (three binaries each, 140 to 175 MB apiece, `ffplay` included) | `checksums.sha256` in the same release, `<64 hex>  <file>`, `checksumIn` parses it; GitHub's `digest` agrees. Both matched                                                                                                                   |
+| ffmpeg 7.0.2 (johnvansickle.com) | `https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz`, file dated 2024-08-24                                                                                                                                                                  | the page says `release: 7.0.2`                                                                                                                                                                                      | 41,888,096 B                                        | 162 MB (ffmpeg, ffprobe, no ffplay)                                                    | `.md5` file only: `7fa72b65...`; no sha256, no signature                                                                                                                                                                                     |
 
 - All checksums prove integrity only, as in the earlier spike: whoever can change the archive on
   the host can change the checksum beside it. For Blender, comparing the same `.sha256` across
@@ -107,7 +107,7 @@ The installer today decompresses gzip in the hub (`createGunzip`), counts the by
 stdin (`install.ts`). The image has `tar` 1.35 and `gzip`, no `xz`, `unzip`, `bzip2`, `zstd` or `unsquashfs`.
 
 - **`.tar.xz` (Blender, both ffmpeg builds):** `tar -xJf` in the bare image fails at once (`xz: Cannot
-  exec`, `tar: Error is not recoverable`; `xz-test.txt`). With `xz-utils` installed (image +4.1 MB
+exec`, `tar: Error is not recoverable`; `xz-test.txt`). With `xz-utils` installed (image +4.1 MB
   together with `squashfs-tools`; xz-utils alone is 1,424 KiB installed): ffmpeg LGPL 1.2 to 1.5 s,
   **Blender 14.5 s** as `xz -dc | tar -x` (13.1 s on the host), single-threaded, under load. Node's `zlib`
   and Bun have no xz, so a child process is the way: `xz -dc` in front of tar, with the byte count
@@ -141,27 +141,27 @@ stdin (`install.ts`). The image has `tar` 1.35 and `gzip`, no `xz`, `unzip`, `bz
 `ldd` on each main binary, in the bare image and in the image with the Chromium layer
 (`ldd-base.txt`, `ldd-chrome.txt`, `ldd-blender-egl.txt`).
 
-| tool | missing on the bare `ai-hub:latest` | still missing with the Chromium layer | Debian packages that provide the rest |
-| --- | --- | --- | --- |
-| ffmpeg (both builds, `ffmpeg`, `ffprobe`, `ffplay`) | none, static | none | none |
-| Blender `blender` | `libGL.so.1`, `libICE.so.6`, `libSM.so.6`, `libX11.so.6`, `libXext.so.6`, `libXfixes.so.3`, `libXi.so.6`, `libXrender.so.1`, `libxkbcommon.so.0` | **`libGL.so.1`, `libICE.so.6`, `libSM.so.6`** | `libgl1` (`libglvnd0`, `libglx0`), `libice6`, `libsm6`; for the Python `MaterialX` module only `libxt6t64`; **EEVEE adds `libEGL.so.1`**: `libegl1`, `libegl-mesa0` (+ `libwayland-client0`) |
-| ImageMagick `usr/bin/magick` and `libMagickCore` | `libX11.so.6`, `libfontconfig.so.1`, `libfreetype.so.6`, `libfribidi.so.0`, `libharfbuzz.so.0` | **`libfontconfig.so.1`, `libfreetype.so.6`, `libfribidi.so.0`, `libharfbuzz.so.0`** | `libfontconfig1`, `libfreetype6`, `libfribidi0`, `libharfbuzz0b` (+ `libpng16-16t64`, `libgraphite2-3`, `fontconfig-config`) and fonts |
-| Inkscape AppImage | none: `AppRun` starts the bundled `ld-linux-x86-64.so.2` with the bundled `lib/x86_64-linux-gnu` and `usr/lib` (Ubuntu 20.04, glibc 2.31, Python 3.8) | none | **fonts only**: `fonts-dejavu-core` (+ `fonts-dejavu-mono` pulled in) |
+| tool                                                | missing on the bare `ai-hub:latest`                                                                                                                   | still missing with the Chromium layer                                               | Debian packages that provide the rest                                                                                                                                                        |
+| --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ffmpeg (both builds, `ffmpeg`, `ffprobe`, `ffplay`) | none, static                                                                                                                                          | none                                                                                | none                                                                                                                                                                                         |
+| Blender `blender`                                   | `libGL.so.1`, `libICE.so.6`, `libSM.so.6`, `libX11.so.6`, `libXext.so.6`, `libXfixes.so.3`, `libXi.so.6`, `libXrender.so.1`, `libxkbcommon.so.0`      | **`libGL.so.1`, `libICE.so.6`, `libSM.so.6`**                                       | `libgl1` (`libglvnd0`, `libglx0`), `libice6`, `libsm6`; for the Python `MaterialX` module only `libxt6t64`; **EEVEE adds `libEGL.so.1`**: `libegl1`, `libegl-mesa0` (+ `libwayland-client0`) |
+| ImageMagick `usr/bin/magick` and `libMagickCore`    | `libX11.so.6`, `libfontconfig.so.1`, `libfreetype.so.6`, `libfribidi.so.0`, `libharfbuzz.so.0`                                                        | **`libfontconfig.so.1`, `libfreetype.so.6`, `libfribidi.so.0`, `libharfbuzz.so.0`** | `libfontconfig1`, `libfreetype6`, `libfribidi0`, `libharfbuzz0b` (+ `libpng16-16t64`, `libgraphite2-3`, `fontconfig-config`) and fonts                                                       |
+| Inkscape AppImage                                   | none: `AppRun` starts the bundled `ld-linux-x86-64.so.2` with the bundled `lib/x86_64-linux-gnu` and `usr/lib` (Ubuntu 20.04, glibc 2.31, Python 3.8) | none                                                                                | **fonts only**: `fonts-dejavu-core` (+ `fonts-dejavu-mono` pulled in)                                                                                                                        |
 
 Measured image growth (`docker image inspect .Size`, bytes; `sizes.sh`, `build-extras.txt`):
 
-| image | bytes | over `ai-hub:latest` | over the Chromium layer |
-| --- | --- | --- | --- |
-| Chromium layer (variant A, 46 packages) | 1,477,314,073 | +313.8 MB | |
-| Blender libs on the bare image (46 packages, mostly Mesa and LLVM) | 1,463,601,703 | +300.1 MB | |
-| Blender libs on the Chromium layer (13 packages) | 1,484,326,375 | | **+7.0 MB** |
-| the same plus `libegl1`, `libegl-mesa0`, `libwayland-client0` (EEVEE) | 1,486,025,723 | | **+8.7 MB** |
-| ImageMagick libs + fonts on the bare image | 1,191,799,908 | +28.3 MB | |
-| ImageMagick libs + fonts on the Chromium layer (9 packages) | 1,493,018,339 | | **+15.7 MB** |
-| `fonts-dejavu-core` (+ mono) on the bare image, for Inkscape | 1,169,888,838 | +6.3 MB | |
-| `xz-utils` + `squashfs-tools` (+ `liblzo2-2`) | 1,167,677,355 | +4.1 MB | |
-| Debian `imagemagick` + fonts on the Chromium layer (32 packages) | 1,530,734,274 | | +53.4 MB |
-| Debian `inkscape` + fonts on the Chromium layer (131 packages) | 2,001,033,249 | | **+523.7 MB** |
+| image                                                                 | bytes         | over `ai-hub:latest` | over the Chromium layer |
+| --------------------------------------------------------------------- | ------------- | -------------------- | ----------------------- |
+| Chromium layer (variant A, 46 packages)                               | 1,477,314,073 | +313.8 MB            |                         |
+| Blender libs on the bare image (46 packages, mostly Mesa and LLVM)    | 1,463,601,703 | +300.1 MB            |                         |
+| Blender libs on the Chromium layer (13 packages)                      | 1,484,326,375 |                      | **+7.0 MB**             |
+| the same plus `libegl1`, `libegl-mesa0`, `libwayland-client0` (EEVEE) | 1,486,025,723 |                      | **+8.7 MB**             |
+| ImageMagick libs + fonts on the bare image                            | 1,191,799,908 | +28.3 MB             |                         |
+| ImageMagick libs + fonts on the Chromium layer (9 packages)           | 1,493,018,339 |                      | **+15.7 MB**            |
+| `fonts-dejavu-core` (+ mono) on the bare image, for Inkscape          | 1,169,888,838 | +6.3 MB              |                         |
+| `xz-utils` + `squashfs-tools` (+ `liblzo2-2`)                         | 1,167,677,355 | +4.1 MB              |                         |
+| Debian `imagemagick` + fonts on the Chromium layer (32 packages)      | 1,530,734,274 |                      | +53.4 MB                |
+| Debian `inkscape` + fonts on the Chromium layer (131 packages)        | 2,001,033,249 |                      | **+523.7 MB**           |
 
 - **Why Blender costs 300 MB on the bare image:** `libgl1` depends on `libglx0`, which depends on
   `libglx-mesa0`, which pulls `mesa-libgallium`, `libllvm19` (126.7 MB), `libz3-4` (27.1 MB). That is the
@@ -185,15 +185,15 @@ Wall times are one run each on the loaded host. Output PNGs were opened and look
 
 Image `blender-egl` (Chromium layer + `libgl1`... + `libegl1`/`libegl-mesa0`); folder `/toolchains/blender/5.2.3` read-only, `blender` on PATH.
 
-| task | result |
-| --- | --- |
-| `blender -b --factory-startup -noaudio --version` | `Blender 5.2.3 LTS`, 93 to 122 ms |
-| bundled Python | works: Python 3.13.13, `numpy 2.3.4`, `ssl` import |
-| Cycles CPU, default cube, 320x240, 8 samples, no denoise, `-t 4` | PNG written, **2.5 s** (`blender-cycles.png`, a grey cube on a grey ground, as expected) |
-| `blender-egl`, EEVEE (`BLENDER_EEVEE`, `taa_render_samples=8`) | **works through Mesa llvmpipe, no environment variable**, PNG written, **25.6 to 26.8 s** (`blender-eevee.png`, same cube). Three `EGL Error 0x3009 EGL_BAD_MATCH` lines print and do no harm. The time is mostly shader compilation on llvmpipe with a cold shader cache: Mesa's cache lands in HOME, which is a fresh scratch each launch |
-| the same EEVEE run on the image **without** `libegl1` | `Couldn't open libEGL.so.1`, `Aborted (core dumped)`, exit 134 (2.3 s) |
-| HOME read-only (`HOME=/toolchains/blender/5.2.3`) and HOME missing (`HOME=/nonexistent`) | Cycles render succeeds both ways, 4.3 s and 4.1 s. **No writable config dir needed.** With the scratch HOME and no `--factory-startup`, nothing was written under `~/.config` either |
-| open and render a saved `.blend` (`blender -b scene.blend -E CYCLES -o ... -f 1`) | renders, `blend-render-0001.png` written |
+| task                                                                                     | result                                                                                                                                                                                                                                                                                                                                      |
+| ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `blender -b --factory-startup -noaudio --version`                                        | `Blender 5.2.3 LTS`, 93 to 122 ms                                                                                                                                                                                                                                                                                                           |
+| bundled Python                                                                           | works: Python 3.13.13, `numpy 2.3.4`, `ssl` import                                                                                                                                                                                                                                                                                          |
+| Cycles CPU, default cube, 320x240, 8 samples, no denoise, `-t 4`                         | PNG written, **2.5 s** (`blender-cycles.png`, a grey cube on a grey ground, as expected)                                                                                                                                                                                                                                                    |
+| `blender-egl`, EEVEE (`BLENDER_EEVEE`, `taa_render_samples=8`)                           | **works through Mesa llvmpipe, no environment variable**, PNG written, **25.6 to 26.8 s** (`blender-eevee.png`, same cube). Three `EGL Error 0x3009 EGL_BAD_MATCH` lines print and do no harm. The time is mostly shader compilation on llvmpipe with a cold shader cache: Mesa's cache lands in HOME, which is a fresh scratch each launch |
+| the same EEVEE run on the image **without** `libegl1`                                    | `Couldn't open libEGL.so.1`, `Aborted (core dumped)`, exit 134 (2.3 s)                                                                                                                                                                                                                                                                      |
+| HOME read-only (`HOME=/toolchains/blender/5.2.3`) and HOME missing (`HOME=/nonexistent`) | Cycles render succeeds both ways, 4.3 s and 4.1 s. **No writable config dir needed.** With the scratch HOME and no `--factory-startup`, nothing was written under `~/.config` either                                                                                                                                                        |
+| open and render a saved `.blend` (`blender -b scene.blend -E CYCLES -o ... -f 1`)        | renders, `blend-render-0001.png` written                                                                                                                                                                                                                                                                                                    |
 
 - Thread count: Blender uses all cores unless `-t` is given; every run here passed `-t 4`.
 - A default `.blend` renders at 1920x1080 and 128 samples, so a definition's `launchNote` should
@@ -207,14 +207,14 @@ Folder `/toolchains/inkscape/1.4.4` read-only; `inkscape` is a symlink to its `A
 PATH (the symlink is what a definition would have to provide: `AppRun` takes its program name from
 `$0`'s basename and its home from `readlink -f`, so a link named `inkscape` works).
 
-| task | result |
-| --- | --- |
-| `inkscape --version` | `Inkscape 1.4.4 (dcaf3e7, 2026-05-05)`, 64 to 109 ms. It prints `Setting _INKSCAPE_GC=disable as a workaround for broken libgc` and `Unable to init server: Could not connect: Connection refused` (GTK, no display) on every call; both are stderr noise, exit 0 |
-| `--export-type=png --export-width=800 --export-filename=out.png t.svg` (400x200 SVG, rect, circle, two text elements) | **works on the bare image plus `fonts-dejavu-core`**: 25,062 B PNG, 800x400, text rendered in DejaVu Sans, 338 ms (`inkscape-800.png`) |
-| the same on the bare image **with no fonts** | exit 0, 350 ms, **no text at all**, rectangle and circle only (`inkscape-nofonts-800.png`), with `Pango-CRITICAL ... PANGO_IS_FONT` lines on stderr. A silent failure |
-| font not installed (`Comic Neue`) | exit 0; falls back to the default font (12,327 B PNG) |
-| config | writes `~/.config/inkscape/{ui,templates,keys}` into the scratch HOME |
-| the apt Inkscape 1.4 on the Chromium layer | same PNG byte for byte (25,062 B), 209 ms, no library work; `Failed to wrap object of type 'PangoFT2FontMap'` warnings only |
+| task                                                                                                                  | result                                                                                                                                                                                                                                                            |
+| --------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `inkscape --version`                                                                                                  | `Inkscape 1.4.4 (dcaf3e7, 2026-05-05)`, 64 to 109 ms. It prints `Setting _INKSCAPE_GC=disable as a workaround for broken libgc` and `Unable to init server: Could not connect: Connection refused` (GTK, no display) on every call; both are stderr noise, exit 0 |
+| `--export-type=png --export-width=800 --export-filename=out.png t.svg` (400x200 SVG, rect, circle, two text elements) | **works on the bare image plus `fonts-dejavu-core`**: 25,062 B PNG, 800x400, text rendered in DejaVu Sans, 338 ms (`inkscape-800.png`)                                                                                                                            |
+| the same on the bare image **with no fonts**                                                                          | exit 0, 350 ms, **no text at all**, rectangle and circle only (`inkscape-nofonts-800.png`), with `Pango-CRITICAL ... PANGO_IS_FONT` lines on stderr. A silent failure                                                                                             |
+| font not installed (`Comic Neue`)                                                                                     | exit 0; falls back to the default font (12,327 B PNG)                                                                                                                                                                                                             |
+| config                                                                                                                | writes `~/.config/inkscape/{ui,templates,keys}` into the scratch HOME                                                                                                                                                                                             |
+| the apt Inkscape 1.4 on the Chromium layer                                                                            | same PNG byte for byte (25,062 B), 209 ms, no library work; `Failed to wrap object of type 'PangoFT2FontMap'` warnings only                                                                                                                                       |
 
 - **Fonts:** the AppImage sets `FONTCONFIG_FILE` to its own `etc/fonts/fonts.conf`, which reads `/usr/share/fonts`
   of the image. Fonts are the image's job. The default generic `Sans` resolved to DejaVu Sans.
@@ -231,23 +231,23 @@ what `AppRun` sets. Without it, `magick` runs but warns `UnableToOpenConfigureFi
 `MAGICK_*` is not in `isReservedEnvName`, so a definition's `environment` can set it from `install`.
 There are no loadable coder modules (`lib/ImageMagick-7.1.2/` holds only `config-Q16HDRI`); the coders are built in.
 
-| task | result |
-| --- | --- |
-| `magick -version` | `ImageMagick 7.1.2-35 Q16-HDRI x86_64`, 15 ms; delegates `bzlib djvu fontconfig freetype heic jbig jng jp2 jpeg lcms lqr lzma openexr png raqm tiff webp x xml zlib` (no `rsvg`, no ghostscript) |
-| make a gradient, resize to 200 px wide, composite a 120 px badge `southeast`, annotate `Hello, hub` with `-font DejaVu-Sans-Bold` | all work, 17 to 61 ms each (`imagemagick-annotate.png`); `magick -list font` found DejaVu through fontconfig |
+| task                                                                                                                              | result                                                                                                                                                                                           |
+| --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `magick -version`                                                                                                                 | `ImageMagick 7.1.2-35 Q16-HDRI x86_64`, 15 ms; delegates `bzlib djvu fontconfig freetype heic jbig jng jp2 jpeg lcms lqr lzma openexr png raqm tiff webp x xml zlib` (no `rsvg`, no ghostscript) |
+| make a gradient, resize to 200 px wide, composite a 120 px badge `southeast`, annotate `Hello, hub` with `-font DejaVu-Sans-Bold` | all work, 17 to 61 ms each (`imagemagick-annotate.png`); `magick -list font` found DejaVu through fontconfig                                                                                     |
 
 Security, SVG and policy (`im-policy-run.txt`, same battery under the vendor's policy and under
 `im-policy.xml`, a 30-line policy of ours placed first on `MAGICK_CONFIGURE_PATH`):
 
-| input | vendor policy (the only active rule is `Undefined rights=none`; the examples in the file are comments) | our `policy.xml` |
-| --- | --- | --- |
-| plain SVG with text | **converted** by the built-in renderer (`svg.png`) | refused: `not authorized by the security policy 'SVG'` |
-| `msvg:` | converted | refused (`MSVG`) |
-| SVG with `<image href="/etc/hostname">` | tried to read `/etc/hostname` as an image (`no decode delegate`) | refused at the SVG coder |
-| `msl:evil.msl` (script that writes a file) | **ran and wrote the file** | refused (`MSL`) |
-| `label:@/etc/hostname` | **rendered the file's text into a PNG** | refused: `FileToString ... @*` path rule |
-| `https://example.com/x.png` | **fetched** (a download through the egress proxy; then `no decode delegate`) | refused (`HTTPS`) |
-| resize, label, `xc:`, `gradient:` on PNG | works | works |
+| input                                      | vendor policy (the only active rule is `Undefined rights=none`; the examples in the file are comments) | our `policy.xml`                                       |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------ |
+| plain SVG with text                        | **converted** by the built-in renderer (`svg.png`)                                                     | refused: `not authorized by the security policy 'SVG'` |
+| `msvg:`                                    | converted                                                                                              | refused (`MSVG`)                                       |
+| SVG with `<image href="/etc/hostname">`    | tried to read `/etc/hostname` as an image (`no decode delegate`)                                       | refused at the SVG coder                               |
+| `msl:evil.msl` (script that writes a file) | **ran and wrote the file**                                                                             | refused (`MSL`)                                        |
+| `label:@/etc/hostname`                     | **rendered the file's text into a PNG**                                                                | refused: `FileToString ... @*` path rule               |
+| `https://example.com/x.png`                | **fetched** (a download through the egress proxy; then `no decode delegate`)                           | refused (`HTTPS`)                                      |
+| resize, label, `xc:`, `gradient:` on PNG   | works                                                                                                  | works                                                  |
 
 - Even the vendor AppImage is hardened by one thing: `text:/etc/hostname` was refused with `explicit coder not allowed`
   (`StrictReadImage`), but `label:@file`, `msl:`, URLs and SVG were not.
@@ -271,13 +271,13 @@ Security, SVG and policy (`im-policy-run.txt`, same battery under the vendor's p
 Folder `/toolchains/ffmpeg-<gpl|lgpl>/9.0.2` read-only, `bin` on PATH, image `ai-hub-spike-media:chrome` (no
 library needed, so any image works).
 
-| step (3 s, 640x360, 24 fps `testsrc` plus a `sine` track) | GPL build | LGPL build |
-| --- | --- | --- |
-| `-f lavfi -i testsrc ... -c:v mpeg4 -c:a aac src.mp4` | 118 ms | 68 ms |
-| transcode to H.264 MP4 (`libx264 -preset veryfast -crf 23` on GPL; `libopenh264 -b:v 1M` on LGPL), AAC, `+faststart` | 105 ms, 54,000 B | 66 ms, 146,403 B |
-| PNG frame grab at 1.5 s (`-ss 1.5 -frames:v 1`) | 45 ms, 29,845 B | 34 ms, 32,445 B |
-| 1 s of VP9 (`libvpx-vp9 -deadline realtime`), 1 s of AV1 (`libsvtav1 -preset 10`) | 111 ms, 133 ms | 60 ms, 71 ms |
-| `ffprobe` of each output | `h264`, `vp9`, `av1`, correct size and duration | same |
+| step (3 s, 640x360, 24 fps `testsrc` plus a `sine` track)                                                            | GPL build                                       | LGPL build       |
+| -------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- | ---------------- |
+| `-f lavfi -i testsrc ... -c:v mpeg4 -c:a aac src.mp4`                                                                | 118 ms                                          | 68 ms            |
+| transcode to H.264 MP4 (`libx264 -preset veryfast -crf 23` on GPL; `libopenh264 -b:v 1M` on LGPL), AAC, `+faststart` | 105 ms, 54,000 B                                | 66 ms, 146,403 B |
+| PNG frame grab at 1.5 s (`-ss 1.5 -frames:v 1`)                                                                      | 45 ms, 29,845 B                                 | 34 ms, 32,445 B  |
+| 1 s of VP9 (`libvpx-vp9 -deadline realtime`), 1 s of AV1 (`libsvtav1 -preset 10`)                                    | 111 ms, 133 ms                                  | 60 ms, 71 ms     |
+| `ffprobe` of each output                                                                                             | `h264`, `vp9`, `av1`, correct size and duration | same             |
 
 The grabbed frame is the colour-bar test card (`ffmpeg-gpl-frame.png`, `ffmpeg-lgpl-frame.png`).
 Encoders present (`-encoders`): **GPL:** `libx264`, `libx264rgb`, `libx265`, `libopenh264`, `libvpx`, `libvpx-vp9`, `libaom-av1`, `libsvtav1`, `libjxl`,
@@ -300,18 +300,18 @@ Stated only, not advice.
 
 Against `docs/toolchains.md` and `definition.ts` as they stand in this worktree.
 
-| need | blender | inkscape | imagemagick (if a toolchain) | ffmpeg | contract today |
-| --- | --- | --- | --- | --- | --- |
-| archive format | `.tar.xz` | AppImage | AppImage | `.tar.xz` | `Archive` has `strip`, `member`, `drop`; the install path is gzip-only (`createGunzip`) and the docs say every archive the catalog takes is a `.tar.gz`. Needs a per-archive `format` (`gzip`, `xz`, `appimage`) |
-| image tools | `xz-utils` | `squashfs-tools` | `squashfs-tools` | `xz-utils` | image has neither (+4.1 MB for both) |
-| checksum source | `checksumIn` on a mirror's `.sha256` | scrape HTML for `sha256sum:` or `sha256:` | JSON `digest` from GitHub's API | `checksumIn` on `checksums.sha256` | `release()` already runs arbitrary code with a `VendorGet`; HTML and JSON are code, not contract. Python's definition already uses a vendor JSON |
-| origins | mirror(s): `ftp.nluug.nl` etc.; **not** `download.blender.org` | `inkscape.org`, `media.inkscape.org` | `github.com`, `api.github.com`, release-assets host | `github.com`, `api.github.com`, release-assets host | per-definition origins, HTTPS only: fits |
-| main program on PATH | `blender` at the install root: `binDirs: ['.']` | `inkscape` is **not** a file in the tree: `AppRun` is. Needs an alias | `usr/bin/magick`: `binDirs: ['usr/bin']` | `bin/ffmpeg`, `bin/ffprobe` | `binDirs` and `versionedPrograms` only name existing paths, and the plain name comes only from a `binDirs` folder. Needs a way to put a link named `inkscape` to `AppRun` on PATH |
-| environment | none | none (`AppRun` sets its own) | `MAGICK_HOME`, `MAGICK_CONFIGURE_PATH` from `install` | none | `environment({ install, cache })` fits; `MAGICK_*` is not reserved |
-| files the definition adds | none | none | a `policy.xml` into the install | none | none: needs an overlay step before the freeze (not needed if ImageMagick is an apt package) |
-| tree check | passes | refuses 70 hard links and 2 absolute symlinks | passes | passes | `drop` for the two links; a hard-link rule for squashfs-sourced trees |
-| cache folder | none needed (Blender wrote nothing) | none | none | none | the cache is per launch or per project, unused here: fine |
-| image libraries | `libgl1`, `libice6`, `libsm6`, `libegl1`, `libegl-mesa0` | fonts | fontconfig, freetype, fribidi, harfbuzz, fonts | none | the earlier spike put `libatomic1` in the image the same way |
+| need                      | blender                                                        | inkscape                                                              | imagemagick (if a toolchain)                          | ffmpeg                                              | contract today                                                                                                                                                                                                   |
+| ------------------------- | -------------------------------------------------------------- | --------------------------------------------------------------------- | ----------------------------------------------------- | --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| archive format            | `.tar.xz`                                                      | AppImage                                                              | AppImage                                              | `.tar.xz`                                           | `Archive` has `strip`, `member`, `drop`; the install path is gzip-only (`createGunzip`) and the docs say every archive the catalog takes is a `.tar.gz`. Needs a per-archive `format` (`gzip`, `xz`, `appimage`) |
+| image tools               | `xz-utils`                                                     | `squashfs-tools`                                                      | `squashfs-tools`                                      | `xz-utils`                                          | image has neither (+4.1 MB for both)                                                                                                                                                                             |
+| checksum source           | `checksumIn` on a mirror's `.sha256`                           | scrape HTML for `sha256sum:` or `sha256:`                             | JSON `digest` from GitHub's API                       | `checksumIn` on `checksums.sha256`                  | `release()` already runs arbitrary code with a `VendorGet`; HTML and JSON are code, not contract. Python's definition already uses a vendor JSON                                                                 |
+| origins                   | mirror(s): `ftp.nluug.nl` etc.; **not** `download.blender.org` | `inkscape.org`, `media.inkscape.org`                                  | `github.com`, `api.github.com`, release-assets host   | `github.com`, `api.github.com`, release-assets host | per-definition origins, HTTPS only: fits                                                                                                                                                                         |
+| main program on PATH      | `blender` at the install root: `binDirs: ['.']`                | `inkscape` is **not** a file in the tree: `AppRun` is. Needs an alias | `usr/bin/magick`: `binDirs: ['usr/bin']`              | `bin/ffmpeg`, `bin/ffprobe`                         | `binDirs` and `versionedPrograms` only name existing paths, and the plain name comes only from a `binDirs` folder. Needs a way to put a link named `inkscape` to `AppRun` on PATH                                |
+| environment               | none                                                           | none (`AppRun` sets its own)                                          | `MAGICK_HOME`, `MAGICK_CONFIGURE_PATH` from `install` | none                                                | `environment({ install, cache })` fits; `MAGICK_*` is not reserved                                                                                                                                               |
+| files the definition adds | none                                                           | none                                                                  | a `policy.xml` into the install                       | none                                                | none: needs an overlay step before the freeze (not needed if ImageMagick is an apt package)                                                                                                                      |
+| tree check                | passes                                                         | refuses 70 hard links and 2 absolute symlinks                         | passes                                                | passes                                              | `drop` for the two links; a hard-link rule for squashfs-sourced trees                                                                                                                                            |
+| cache folder              | none needed (Blender wrote nothing)                            | none                                                                  | none                                                  | none                                                | the cache is per launch or per project, unused here: fine                                                                                                                                                        |
+| image libraries           | `libgl1`, `libice6`, `libsm6`, `libegl1`, `libegl-mesa0`       | fonts                                                                 | fontconfig, freetype, fribidi, harfbuzz, fonts        | none                                                | the earlier spike put `libatomic1` in the image the same way                                                                                                                                                     |
 
 - **Per-launch HOME:** none of the four needs a writable cache. Blender wrote nothing even in the scratch HOME; Inkscape
   writes `~/.config/inkscape` there and loses it at exit; ImageMagick and ffmpeg write nothing. Blender's cold EEVEE
@@ -328,18 +328,83 @@ Against `docs/toolchains.md` and `definition.ts` as they stand in this worktree.
 - `ldd` against a lone bundled `.so` reports siblings as `not found` (PyMaterialX in Blender); only the
   main binaries' results are the real list.
 
+## 8. The built toolchains: real installs, prompt commands, the ImageMagick proof
+
+Run on 2026-11-09 in the `media-toolchains` worktree, on an image built from its Dockerfile
+(`ai-hub-media-wt`, throwaway). For each of ffmpeg, Blender and Inkscape: `versionChecker`, then
+`installer().install` of the catalog's own definition against the real vendors, then a sandbox built
+the way a launch builds it (`launchLayout`, `toolchainsBlock`, `makeLaunchHome`, `sandboxArgs`,
+`openEgress`, the install bound read-only at its own path, the project cache bound read-write, the
+definition's variables and PATH), running every backticked command of the prompt block verbatim
+(`out/e2e-<tool>.txt`). Every PNG was opened and looked at.
+
+|                 | ffmpeg 9.0.2+2026-11-09-12-42                                                                                                                    | Blender 5.2.3                                                                                                                          | Inkscape 1.4.4                                                                                                                                                          |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| lookup          | found (GitHub API)                                                                                                                               | found (HEAD on `ftp.nluug.nl`)                                                                                                         | unverified, both runs: inkscape.org answered 502                                                                                                                        |
+| install         | 3.3 s, 299,192,320 B on disk                                                                                                                     | 31 to 38 s, 1,255,354,368 B                                                                                                            | 50 to 71 s, 455,630,848 B                                                                                                                                               |
+| served by       | github.com release                                                                                                                               | `ftp.nluug.nl` (first mirror)                                                                                                          | `inkscape.org` in the first run; in the others inkscape.org answered 502 and the mirror address `media.inkscape.org` served it, as the pin's recorded `url` shows       |
+| prompt commands | transcode to H.264 + AAC (110 ms, `ffprobe` says `h264`, `aac`, 640x360), frame grab (36 ms, `out/ffmpeg-frame.png`), probe (19 ms), exit 0 each | `.blend` render (3.5 s, `out/blender-cycles-frame.png`), default cube, no `.blend` (3.6 s, `out/blender-cycles-cube.png`), exit 0 each | SVG to PNG (250 ms, `out/inkscape-text.png`: text in Liberation Sans bold, the Arial line and the monospace line with its check mark), SVG to PDF (236 ms), exit 0 each |
+
+- **ffmpeg:** `-encoders` lists `libopenh264`, `libvpx-vp9`, `libsvtav1`, `libopus`, `libmp3lame` and
+  no `libx264`; `bin/` holds `ffmpeg` and `ffprobe` only. The frame-grab command first read
+  `-frames:v 1 frame.png` and printed an image2 warning about a missing sequence pattern with the
+  file written anyway; `-update 1` is in the prompt now.
+- **Blender:** EEVEE through llvmpipe worked in the sandbox on the built image, 36 to 39 s for the
+  first render of a 640x360 scene (`out/blender-eevee.png`), and 7 s for the next with
+  `MESA_SHADER_CACHE_DIR` in the project's cache (3.6 MB of `mesa_shader_cache_db`), which the
+  definition now sets. `libegl1` alone is enough: it depends on `libegl-mesa0`, which came with it.
+  A render to a bare file name (`-o cube_####`, and `./cube_####`) with no `.blend` open failed with
+  `Couldn't create directory for file`; a path with a folder in it (`render/cube_####`) works and is
+  what the prompt says.
+- **Inkscape's fonts were the one thing the runs found that no fixture could.** The first install
+  wrote `etc/fonts/fonts.conf` with `<dir prefix="relative">../../fonts/liberation</dir>`, the form
+  Playwright's `fonts.conf` uses, and every call exited 0 with `Pango-CRITICAL ... PANGO_IS_FONT`
+  on stderr and no text in the PNG (`out/inkscape-relative-fonts-no-text.png`). The AppImage's
+  fontconfig (Ubuntu 20.04's 2.13) ignores `prefix="relative"` and read the path from its working
+  directory. With the folder's absolute path (the install is always mounted at its own path) the
+  same run draws the text. `fonts.conf` is written by the definition per version, with the path.
+- **Inkscape's install:** the tree check refused nothing once `lib64/ld-linux-x86-64.so.2`,
+  `usr/lib/python3.8/sitecustomize.py` and `etc/fonts/fonts.conf` were dropped; `bin/inkscape` is a
+  relative link to `../AppRun`, and `inkscape --version` answers `Inkscape 1.4.4 (dcaf3e7, 2026-05-05)`
+  through it. The gallery address's redirect to media.inkscape.org was followed in the run where
+  inkscape.org answered, and a run where it answered 502 took the file from the mirror address.
+- **Timing against a launch's wait:** Inkscape's 50 to 71 s is past `INSTALL_WAIT_MS` (60 s) on this
+  host, almost all of it the 120 MB download, so a first turn can report it still installing.
+
+ImageMagick (the battery in `.claude/spikes/media-tools/im-policy-proof.sh`), in the production
+sandbox recipe on the built image with `docker/imagemagick-policy.xml`
+(`out/im-policy-ours.txt`): all 17 attacks BLOCKED with nothing written, `ephemeral:` leaving its
+file in place, and the ordinary work running (gradient, resize, composite, annotate with
+`-font DejaVu-Sans-Bold`, `label:`, PNG to JPEG and WebP, identify; `out/imagemagick-annotated.png`),
+and a 20,000 px canvas refused by the width limit. The same battery on a throwaway container with
+Debian's own `policy.xml` in place of ours (`out/im-policy-debian-default.txt`): three OPEN, the MSL
+script writing its file, a pipe write (`|cat>pipe.png`), and the 20,000 px canvas; SVG, `text:` and
+the rest were blocked there by accident (no `rsvg-convert`, no coder), not by policy. `-annotate`
+with no `-font` fails (`unable to read font`) with either policy: ImageMagick has no default font in
+this image, and DejaVu is installed because Debian's `imagemagick` depends on it.
+
+Image size, `docker image inspect .Size`: 1,477,308,982 B for the Playwright branch's Dockerfile
+(`ai-hub-media-before`), 1,540,781,711 B with the media layer (`ai-hub-media-wt`), +63,472,729 B in 50
+packages (xz-utils, squashfs-tools, libgl1, libice6, libsm6, libegl1 with libegl-mesa0, and
+Debian's imagemagick with its libraries and fonts-dejavu-core).
+
+The throwaway runner (`e2e.ts`) and the spike's `sandbox-run.ts` and `check-trees.ts` are not kept:
+they failed the sealed validate lane's type-aware lint (`git show c4144c8` has the last two). The
+installs and the sandbox ran in the worktree's own compose service on its own volume, removed at the
+end with the images.
+
 ## Spike files
 
 All in `.claude/spikes/media-tools/`, none of them product code. Throwaway tags `ai-hub-spike-media:*`.
 
-- Runners: `sandbox-run.ts` (the earlier spike's, unchanged), `sb.sh` (the one-off container with the
+- Runners: `sandbox-run.ts` (removed; see section 8), `sb.sh` (the one-off container with the
   server's `security_opt`), `run-blender.sh`, `run-ink.sh`, `run-ink-apt.sh`, `run-im.sh`, `run-ffmpeg.sh`,
   `run-bun.sh`, `run-check-trees.sh`.
 - Tasks run inside the sandbox: `blender-task.sh`, `blender-home-task.sh`, `ink-task.sh`, `im-task.sh`,
   `im-policy-task.sh`, `im-apt-task.sh`, `ffmpeg-task.sh`; `im-policy.xml` is our policy.
 - Images: `Dockerfile.chrome` (the Chromium layer), `Dockerfile.extra` (one tool's packages), `build-extras.sh`, `sizes.sh`.
 - Probes: `unpack-host.sh`, `xz-test.sh`, `im-extract.sh`, `ink-extract.sh`, `appimage-offset.py`,
-  `check-trees.ts`, `ldd-all.sh`, `apt-versions.sh`, `apt-sizes.sh`, `gl-deps.sh`, `deb-im-policy.sh`,
+  `check-trees.ts` (removed), `ldd-all.sh`, `apt-versions.sh`, `apt-sizes.sh`, `gl-deps.sh`, `deb-im-policy.sh`,
   `blender-probe.ts`, `jvs.sh`, `ink-fetch-*.sh`, `ink-download.sh`.
 - Outputs: `*-run*.txt`, `ldd-*.txt`, `check-trees.txt`, `build-extras.txt`, `sizes.txt`, `apt-*.txt`,
   `xz-test.txt`, `blender-probe.txt`, and `samples/*.png`.

@@ -1,0 +1,44 @@
+== lookup blender 5.2.3: found
+== removed: true
+== installed in 30866 ms at /toolchains/blender/5.2.3; diskBytes 1255354368
+[
+ {
+  "url": "https://ftp.nluug.nl/pub/graphics/blender/release/Blender5.2/blender-5.2.3-linux-x64.tar.xz",
+  "algorithm": "sha256",
+  "digest": "78486c018b4443efe5e75ab54c290ed8c15abafd249b862c2c9ce2530a918eec",
+  "bytes": 385331224
+ }
+]
+== the prompt block
+This project's toolchains are installed for you, read-only (a write into one fails), with their programs on your PATH ahead of the image's own:
+  - Render frame 1 of a .blend to a PNG: `blender -b scene.blend -t 4 -E CYCLES -o render/frame_#### -F PNG -x 1 -f 1` (writes render/frame_0001.png)
+  - Render the default cube small and fast, with no .blend: `blender -b --factory-startup -noaudio -t 4 --python-expr "import bpy; s = bpy.context.scene; s.cycles.device = 'CPU'; s.cycles.samples = 16; s.cycles.use_denoising = False; s.render.resolution_x = 640; s.render.resolution_y = 360" -E CYCLES -o render/cube_#### -F PNG -x 1 -f 1` (writes render/cube_0001.png; give the output path a folder, which Blender makes: a bare file name fails)
+  - To show the owner a render, call the share_image tool with the PNG path.
+== 2 prompt commands
+-- setup
+MESA_SHADER_CACHE_DIR=/toolchains/.cache/e2e/blender/mesa
+EEVEE first
+00:05.325  render           | Saved: 'render/eevee_0001.png'
+1794252013 s
+EEVEE second
+00:05.260  render           | Saved: 'render/eevee_0001.png'
+1794252013 s
+[t] exit 0 in 13984 ms
+-- blender -b scene.blend -t 4 -E CYCLES -o render/frame_#### -F PNG -x 1 -f 1
+00:03.233  render           | Saved: 'render/frame_0001.png'
+00:03.233  render           | Time: 00:00.78 (Saving: 00:00.18)
+[t] exit 0 in 3487 ms
+-- blender -b --factory-startup -noaudio -t 4 --python-expr import bpy; s = bpy.context.scene; s.cycles.device = 'CPU'; s.cycles.samples = 16; s.cycles.use_denoising = False; s.render.resolution_x = 640; s.render.resolution_y = 360 -E CYCLES -o render/cube_#### -F PNG -x 1 -f 1
+00:03.389  render           | Saved: 'render/cube_0001.png'
+00:03.389  render           | Time: 00:00.89 (Saving: 00:00.24)
+[t] exit 0 in 3639 ms
+total 192
+drwxr-xr-x 3 bun bun   100 Nov  9 19:20 .
+drwx------ 3 bun bun    60 Nov  9 19:20 ..
+drwxr-xr-x 2 bun bun   100 Nov  9 19:07 render
+-rw-r--r-- 1 bun bun 95964 Nov  9 19:20 scene.blend
+-rw-r--r-- 1 bun bun 95964 Nov  9 19:05 scene.blend1
+== sandbox exit 0
+scene.blend 95964
+scene.blend1 95964
+render 100
