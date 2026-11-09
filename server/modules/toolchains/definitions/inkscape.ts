@@ -1,7 +1,5 @@
-import { sha256 } from '../definition';
+import { pinnedRow, sha256 } from '../definition';
 import type { Archive, InstallFile, ToolchainDefinition } from '../definition';
-import { ToolchainsError } from '../errors';
-import { installPath, toolchainsRoot } from '../paths';
 import { FONT_REDIRECTS, fontArchives, FONTS, fontsConf } from './fonts';
 import type { Font } from './fonts';
 
@@ -78,18 +76,6 @@ const DROPPED = [
   'etc/fonts/fonts.conf',
 ];
 
-const releaseOf = (releases: Readonly<Record<string, Release>>, version: string): Release => {
-  const row = releases[version];
-  if (row === undefined) {
-    throw new ToolchainsError(
-      `The hub carries no Inkscape ${version}: it installs only versions whose checksum it has pinned (${Object.keys(releases).join(', ')})`,
-      'notFound',
-      'versionNotFound',
-    );
-  }
-  return row;
-};
-
 export const createInkscapeDefinition = ({
   hosts,
   releases = RELEASES,
@@ -112,7 +98,7 @@ export const createInkscapeDefinition = ({
   ],
   versionPattern: /^[0-9]+\.[0-9]+\.[0-9]+$/,
   versionSource: {
-    url: (version) => `${hosts.site}${releases[version]?.path ?? `/release/inkscape-${version}/`}`,
+    url: (version) => `${hosts.site}${pinnedRow(releases, 'Inkscape', version).path}`,
     method: 'HEAD',
     listed: () => [],
     carried: (version) => Object.hasOwn(releases, version),
@@ -121,7 +107,7 @@ export const createInkscapeDefinition = ({
   // oxlint-disable-next-line typescript/promise-function-async -- a throw must become a rejection
   release: (version): Promise<Array<Archive>> =>
     new Promise((resolve) => {
-      const row = releaseOf(releases, version);
+      const row = pinnedRow(releases, 'Inkscape', version);
       resolve([
         {
           url: `${hosts.site}${row.path}`,
@@ -137,10 +123,10 @@ export const createInkscapeDefinition = ({
         ...fontArchives(hosts, fonts),
       ]);
     }),
-  files: (version): ReadonlyArray<InstallFile> => [
+  files: (_version, install): ReadonlyArray<InstallFile> => [
     {
       path: 'etc/fonts/fonts.conf',
-      content: fontsConf(`${installPath(toolchainsRoot(), 'inkscape', version)}/fonts/`, false),
+      content: fontsConf(`${install}/fonts/`, false),
       executable: false,
     },
   ],

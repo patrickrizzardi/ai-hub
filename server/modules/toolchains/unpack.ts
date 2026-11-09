@@ -8,6 +8,7 @@ import { createGunzip } from 'node:zlib';
 import { unpackAppImage } from './appimage';
 import type { Archive } from './definition';
 import { noDiskSpace, ToolchainsError } from './errors';
+import { firstLines, NO_SPACE, refusedBy, watch } from './unpackShared';
 import { unzip } from './zip';
 
 // cspell:words gunzip memlimit unsquashfs
@@ -66,11 +67,6 @@ export const UNPACK_LIMITS: UnpackLimits = {
 // the most memory `xz -dc` may use for a stream's dictionary: Blender's and ffmpeg's need 64 MiB
 const XZ_MEMORY = '512MiB';
 
-// what of a child's error output is kept, enough for the five lines a refusal quotes
-const MAX_STDERR = 16 * 1024;
-
-const NO_SPACE = /No space left on device/i;
-
 // how a write to tar's input fails once tar has closed it
 const INPUT_CLOSED = new Set(['EPIPE', 'ERR_STREAM_PREMATURE_CLOSE']);
 
@@ -86,37 +82,6 @@ export interface Unpacking {
 
 const capOf = ({ bytes, limits }: Unpacking): number =>
   Math.max(bytes * limits.ratio, limits.floorBytes);
-
-// What a child said on stderr (or why it could not start), and its exit code once it has closed.
-interface Watched {
-  said: { text: string };
-  exited: Promise<number | null>;
-}
-
-const watch = (child: ChildProcess): Watched => {
-  const said = { text: '' };
-  const exited = new Promise<number | null>((resolve) => {
-    child.once('close', resolve);
-  });
-  // a child that could not start says why here; one with no 'error' listener would throw
-  child.once('error', (error) => {
-    said.text += error.message;
-  });
-  child.stderr?.setEncoding('utf8');
-  child.stderr?.on('data', (chunk: string) => {
-    if (said.text.length < MAX_STDERR) said.text += chunk;
-  });
-  return { said, exited };
-};
-
-const firstLines = (text: string): string => text.trim().split('\n').slice(0, 5).join('; ');
-
-const refused = (label: string, url: string, by: string, said: string): ToolchainsError =>
-  new ToolchainsError(
-    `${label}'s archive ${url} was refused by ${by}: ${said}`,
-    'conflict',
-    'archiveRefused',
-  );
 
 // How a tar unpack ended, for refusalOf to judge.
 interface Ending {
@@ -147,14 +112,14 @@ const refusalOf = (
     );
   }
   if (xz !== null && xz.code !== 0 && fed === null) {
-    return refused(label, archive.url, 'xz', firstLines(xz.said) || `exit ${xz.code ?? 'none'}`);
+    return refusedBy(label, archive.url, 'xz', firstLines(xz.said) || `exit ${xz.code ?? 'none'}`);
   }
   // a clean exit after tar closed its input: it read the archive to its end
   if (tar.code === 0 && (fed === null || inputClosed)) return null;
   if (NO_SPACE.test(tar.said)) return noDiskSpace(label);
   // tar's own words when it has any; else why its input failed (not gzip, say)
   const said = firstLines(tar.said) || fed?.message;
-  return refused(label, archive.url, 'tar', said ?? `exit ${tar.code ?? 'none'}`);
+  return refusedBy(label, archive.url, 'tar', said ?? `exit ${tar.code ?? 'none'}`);
 };
 
 /*

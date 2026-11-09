@@ -1,7 +1,6 @@
 import { join } from 'node:path';
-import { sha256 } from '../definition';
+import { pinnedRow, sha256 } from '../definition';
 import type { Archive, ToolchainDefinition } from '../definition';
-import { ToolchainsError } from '../errors';
 
 // cspell:words nluug dotsrc rwth freedif halifax EEVEE EGL llvmpipe denoising noaudio numpy
 
@@ -44,18 +43,6 @@ export const RELEASES: Readonly<Record<string, Release>> = {
 // Blender's folder for a release: Blender5.2 for 5.2.3
 const seriesOf = (version: string): string => `Blender${version.split('.').slice(0, 2).join('.')}`;
 
-const releaseOf = (releases: Readonly<Record<string, Release>>, version: string): Release => {
-  const row = releases[version];
-  if (row === undefined) {
-    throw new ToolchainsError(
-      `The hub carries no Blender ${version}: it installs only versions whose checksum it has pinned (${Object.keys(releases).join(', ')})`,
-      'notFound',
-      'versionNotFound',
-    );
-  }
-  return row;
-};
-
 export const createBlenderDefinition = ({
   mirrors,
   releases = RELEASES,
@@ -84,7 +71,7 @@ export const createBlenderDefinition = ({
     // oxlint-disable-next-line typescript/promise-function-async -- a throw must become a rejection
     release: (version): Promise<Array<Archive>> =>
       new Promise((resolve) => {
-        const row = releaseOf(releases, version);
+        const row = pinnedRow(releases, 'Blender', version);
         const [first = '', ...others] = mirrors.map((mirror) => archiveAt(mirror, version));
         resolve([
           {
@@ -108,7 +95,7 @@ export const createBlenderDefinition = ({
     environment: ({ cache }) => ({ env: { MESA_SHADER_CACHE_DIR: join(cache, 'mesa') }, path: [] }),
     cacheHolds: "Mesa's compiled-shader cache, which EEVEE's first render of a scene fills",
     launchNote: [
-      'Run it headless, always with `-b` (no window). Cycles on the CPU is the default engine to reach for; EEVEE also works, through software OpenGL, but it is slow (35 seconds or more for its first render while shaders compile, about 7 with the shader cache already in place), and prints harmless `EGL Error (0x3009)` lines. There is no GPU. Blender takes every core unless you pass `-t 4`. A scene renders at the resolution and sample count it carries, and on the CPU a large one is slow, so set `render.resolution_x`, `render.resolution_y` and the engine's samples yourself when a quick look will do (the second command below does). Nothing needs HOME to be writable, and Blender needs no network. Its Python (`bpy`, numpy) is bundled: `blender -b --python script.py`.',
+      'Run it headless, always with `-b` (no window). Cycles on the CPU is the default engine to reach for; EEVEE also works, through software OpenGL, but it is slow (35 seconds or more for its first render while shaders compile, about 7 with the shader cache already in place), and prints harmless `EGL Error (0x3009)` lines. There is no GPU. Blender takes every core unless you pass `-t 4`. A scene renders at the resolution and sample count it carries, and on the CPU a large one is slow, so set `render.resolution_x`, `render.resolution_y` and the samples of your engine yourself when a quick look will do (the second command below does). Nothing needs HOME to be writable, and Blender needs no network. Its Python (`bpy`, numpy) is bundled: `blender -b --python script.py`.',
       '  - Render frame 1 of a .blend to a PNG: `blender -b scene.blend -t 4 -E CYCLES -o render/frame_#### -F PNG -x 1 -f 1` (writes render/frame_0001.png)',
       '  - Render the default cube small and fast, with no .blend: `blender -b --factory-startup -noaudio -t 4 --python-expr "import bpy; s = bpy.context.scene; s.cycles.device = \'CPU\'; s.cycles.samples = 16; s.cycles.use_denoising = False; s.render.resolution_x = 640; s.render.resolution_y = 360" -E CYCLES -o render/cube_#### -F PNG -x 1 -f 1` (writes render/cube_0001.png; give the output path a folder, which Blender makes: a bare file name fails)',
       '  - To show the owner a render, call the share_image tool with the PNG path.',

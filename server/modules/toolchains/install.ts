@@ -11,7 +11,7 @@ import {
 import { mkdtemp, open, readdir } from 'node:fs/promises';
 import { dirname, join, normalize, relative } from 'node:path';
 import * as v from 'valibot';
-import { HEX_DIGITS, staysInside } from './definition';
+import { HEX_DIGITS, staysBelowRoot, staysInside } from './definition';
 import type { Archive, InstallFile, ProgramAlias, ToolchainDefinition } from './definition';
 import { noDiskSpace, ToolchainsError } from './errors';
 import { installPath, pinPath, stagingPath, toolchainPath, toolchainsRoot } from './paths';
@@ -313,11 +313,10 @@ const addArchive = async ({
  * install fails as `installFailed`, details in the hub's log).
  */
 const belowRoot = (what: string, path: string): string => {
-  const normal = normalize(path);
-  if (!staysInside(path) || path === '' || normal === '.') {
+  if (!staysBelowRoot(path)) {
     throw new Error(`The definition ${what} ${path}, which is not inside the install`);
   }
-  return normal;
+  return normalize(path);
 };
 
 /*
@@ -422,7 +421,11 @@ export const createInstaller = ({
     try {
       const tree = join(stage, 'tree');
       mkdirSync(tree, { mode: 0o755 });
-      writeInstallFiles(tree, definition.files?.(version) ?? [], definition.aliases ?? []);
+      writeInstallFiles(
+        tree,
+        definition.files?.(version, installPath(root, definition.name, version)) ?? [],
+        definition.aliases ?? [],
+      );
       const pinned: Pin['archives'] = [];
       for (const [index, archive] of archives.entries()) {
         pinned.push(

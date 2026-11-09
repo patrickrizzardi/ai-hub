@@ -34,10 +34,12 @@ import { ToolchainsError } from '../errors';
 
 const REPOSITORY = 'FFmpeg-Builds/FFmpeg-Builds';
 
-const VERSION = /^([0-9]+\.[0-9]+\.[0-9]+)\+([0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{2}-[0-9]{2})$/;
+const VERSION = /^([0-9]+\.[0-9]+(?:\.[0-9]+)?)\+([0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{2}-[0-9]{2})$/;
 
+// n9.0.2 or n10.0 (a series' first release has two parts); the commit suffix is git describe's and
+// is absent on a build of the tag itself
 const ASSET =
-  /^ffmpeg-n([0-9]+\.[0-9]+\.[0-9]+)-[0-9]+-g[0-9a-f]+-linux64-lgpl-[0-9]+\.[0-9]+\.tar\.xz$/;
+  /^ffmpeg-n([0-9]+\.[0-9]+(?:\.[0-9]+)?)(?:-[0-9]+-g[0-9a-f]+)?-linux64-lgpl-[0-9]+\.[0-9]+\.tar\.xz$/;
 
 const TAG = /^autobuild-([0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{2}-[0-9]{2})$/;
 

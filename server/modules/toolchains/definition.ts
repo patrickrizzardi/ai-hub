@@ -49,6 +49,30 @@ export const staysInside = (path: string): boolean => {
   return !isAbsolute(path) && normal !== '..' && !normal.startsWith('../');
 };
 
+// Inside the folder and below it: a file or link the definition makes, never the root itself.
+export const staysBelowRoot = (path: string): boolean =>
+  staysInside(path) && normalize(path) !== '.';
+
+/*
+ * The row a definition that pins its own versions holds for `version` (Blender's, Inkscape's), or
+ * ToolchainsError versionNotFound naming the versions it does carry.
+ */
+export const pinnedRow = <Row>(
+  rows: Readonly<Record<string, Row>>,
+  label: string,
+  version: string,
+): Row => {
+  const row = rows[version];
+  if (row === undefined) {
+    throw new ToolchainsError(
+      `The hub carries no ${label} ${version}: it installs only versions whose checksum it has pinned (${Object.keys(rows).join(', ')})`,
+      'notFound',
+      'versionNotFound',
+    );
+  }
+  return row;
+};
+
 /*
  * A digest a download must have: `hex` is the lowercase hex of the `algorithm`'s digest (64 digits
  * for sha256, 128 for sha512). sha256 is what Node, Go, Rust and Python publish; npm's registry
@@ -173,7 +197,8 @@ export interface ToolchainDefinition {
   release: (version: string, get: VendorGet) => Promise<ReadonlyArray<Archive>>;
   // the files the hub writes into the install beside the archives' (a launcher, a configuration
   // file); a definition with none leaves it out
-  files?: (version: string) => ReadonlyArray<InstallFile>;
+  // (`install` is where the install will be mounted, which a file may need to name)
+  files?: (version: string, install: string) => ReadonlyArray<InstallFile>;
   // the program names the hub makes beside them (Inkscape's `inkscape`, a link to its AppRun); a
   // definition with none leaves it out
   aliases?: ReadonlyArray<ProgramAlias>;

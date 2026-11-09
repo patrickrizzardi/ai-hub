@@ -1,6 +1,9 @@
 import { spawn } from 'node:child_process';
 import { open } from 'node:fs/promises';
-import { ToolchainsError } from './errors';
+import { dirname } from 'node:path';
+import { noDiskSpace } from './errors';
+import type { ToolchainsError } from './errors';
+import { archiveRefused, firstLines, NO_SPACE, watch } from './unpackShared';
 
 // cspell:words appimage AppImage squashfs unsquashfs hsqs shoff shentsize shnum xattrs
 
@@ -30,16 +33,6 @@ const APPIMAGE_TYPE_2 = [0x41, 0x49, 0x02];
 
 const ELF_HEADER_BYTES = 64;
 
-// what of unsquashfs's output is kept: its listing is read as it comes, its errors are few
-const MAX_STDERR = 16 * 1024;
-
-const refused = (label: string, url: string, why: string): ToolchainsError =>
-  new ToolchainsError(
-    `${label}'s archive ${url} was refused: ${why}`,
-    'conflict',
-    'archiveRefused',
-  );
-
 /*
  * Where the squashfs starts in the AppImage at `file`, `bytes` long. Throws ToolchainsError
  * archiveRefused for a file that is not a 64-bit little-endian ELF carrying the type-2 marker,
@@ -56,24 +49,24 @@ export const squashfsOffset = async (
     const header = Buffer.alloc(ELF_HEADER_BYTES);
     const read = await handle.read(header, 0, ELF_HEADER_BYTES, 0);
     if (read.bytesRead < ELF_HEADER_BYTES || !ELF_MAGIC.every((byte, at) => header[at] === byte)) {
-      throw refused(label, url, 'it is not an AppImage (no ELF header)');
+      throw archiveRefused(label, url, 'it is not an AppImage (no ELF header)');
     }
     // EI_CLASS 2 (64-bit), EI_DATA 1 (little-endian)
     if (header[4] !== 2 || header[5] !== 1) {
-      throw refused(label, url, 'it is not a 64-bit little-endian AppImage');
+      throw archiveRefused(label, url, 'it is not a 64-bit little-endian AppImage');
     }
     if (!APPIMAGE_TYPE_2.every((byte, at) => header[8 + at] === byte)) {
-      throw refused(label, url, 'it is not a type-2 AppImage');
+      throw archiveRefused(label, url, 'it is not a type-2 AppImage');
     }
     const offset =
       header.readBigUInt64LE(0x28) + BigInt(header.readUInt16LE(0x3a) * header.readUInt16LE(0x3c));
     if (offset + BigInt(SQUASHFS_MAGIC.length) > BigInt(bytes)) {
-      throw refused(label, url, 'its ELF header ends outside the file');
+      throw archiveRefused(label, url, 'its ELF header ends outside the file');
     }
     const magic = Buffer.alloc(SQUASHFS_MAGIC.length);
     await handle.read(magic, 0, magic.length, Number(offset));
     if (magic.toString('latin1') !== SQUASHFS_MAGIC) {
-      throw refused(label, url, 'no squashfs follows its ELF runtime');
+      throw archiveRefused(label, url, 'no squashfs follows its ELF runtime');
     }
     return Number(offset);
   } finally {
@@ -81,8 +74,10 @@ export const squashfsOffset = async (
   }
 };
 
-const firstLines = (text: string): string =>
-  text.trim().split('\n').slice(0, 5).join('; ') || 'no message';
+// unsquashfs names the files it works on, the hub's staging folder among them, which a refusal the
+// owner reads must not (tar runs from inside it and names relative paths)
+const quoted = (stderr: string, file: string): string =>
+  firstLines(stderr).replaceAll(dirname(file), '<staging>') || 'no message';
 
 // a regular file in `unsquashfs -ll`: "-rw-r--r-- root/root      40270 2026-05-05 00:58 path"
 const REGULAR_FILE = /^-\S+\s+\S+\s+(\d+)\s/;
@@ -97,12 +92,8 @@ const runUnsquashfs = async (
   onLine: (line: string) => void,
 ): Promise<{ code: number | null; stderr: string }> => {
   const child = spawn('unsquashfs', [...args], { stdio: ['ignore', 'pipe', 'pipe'], signal });
-  let stderr = '';
+  const run = watch(child);
   let pending = '';
-  child.stderr.setEncoding('utf8');
-  child.stderr.on('data', (chunk: string) => {
-    if (stderr.length < MAX_STDERR) stderr += chunk;
-  });
   child.stdout.setEncoding('utf8');
   child.stdout.on('data', (chunk: string) => {
     pending += chunk;
@@ -110,15 +101,9 @@ const runUnsquashfs = async (
     pending = lines.pop() ?? '';
     for (const line of lines) onLine(line);
   });
-  // a spawn that failed (no unsquashfs on PATH) or was aborted says so here
-  child.once('error', (error) => {
-    stderr += error.message;
-  });
-  const code = await new Promise<number | null>((resolve) => {
-    child.once('close', resolve);
-  });
+  const code = await run.exited;
   if (pending !== '') onLine(pending);
-  return { code, stderr };
+  return { code, stderr: run.said.text };
 };
 
 /*
@@ -151,7 +136,7 @@ export const unpackAppImage = async ({
   // read after each run, never narrowed by an earlier check of the same signal
   const timedOut = (): boolean => limit.signal.aborted;
   const tooLong = (): ToolchainsError =>
-    refused(label, url, `took longer than ${ms / 1000} s to unpack; unsquashfs was stopped`);
+    archiveRefused(label, url, `took longer than ${ms / 1000} s to unpack; unsquashfs was stopped`);
   try {
     let total = 0;
     const listing = await runUnsquashfs(
@@ -163,10 +148,18 @@ export const unpackAppImage = async ({
     );
     if (timedOut()) throw tooLong();
     if (listing.code !== 0) {
-      throw refused(label, url, `unsquashfs could not read it: ${firstLines(listing.stderr)}`);
+      throw archiveRefused(
+        label,
+        url,
+        `unsquashfs could not read it: ${quoted(listing.stderr, file)}`,
+      );
     }
     if (total > capBytes) {
-      throw refused(label, url, `unpacks to more than ${capBytes} bytes; unsquashfs was not run`);
+      throw archiveRefused(
+        label,
+        url,
+        `unpacks to more than ${capBytes} bytes; unsquashfs was not run`,
+      );
     }
     const unpacked = await runUnsquashfs(
       ['-no-progress', '-no-xattrs', '-o', String(offset), '-d', into, file],
@@ -175,7 +168,9 @@ export const unpackAppImage = async ({
     );
     if (timedOut()) throw tooLong();
     if (unpacked.code !== 0) {
-      throw refused(label, url, `unsquashfs failed: ${firstLines(unpacked.stderr)}`);
+      // a full volume is the owner's to fix, said as the tar path says it
+      if (NO_SPACE.test(unpacked.stderr)) throw noDiskSpace(label);
+      throw archiveRefused(label, url, `unsquashfs failed: ${quoted(unpacked.stderr, file)}`);
     }
   } finally {
     clearTimeout(timer);

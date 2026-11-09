@@ -1,5 +1,5 @@
-import { isAbsolute, normalize } from 'node:path';
-import { mayLaunchSet, staysInside } from './definition';
+import { isAbsolute } from 'node:path';
+import { mayLaunchSet, staysBelowRoot, staysInside } from './definition';
 import type { ToolchainDefinition } from './definition';
 import { blender } from './definitions/blender';
 import { ffmpeg } from './definitions/ffmpeg';
@@ -64,7 +64,7 @@ const checkBinDir = (name: string, dir: string): void => {
 
 // A file or link the definition makes: inside the install, and below its root.
 const checkMade = (name: string, what: string, path: string): void => {
-  if (!staysInside(path) || path === '' || normalize(path) === '.') {
+  if (!staysBelowRoot(path)) {
     throw new Error(`Toolchain "${name}" ${what} ${path} is not inside its install`);
   }
 };
@@ -114,7 +114,7 @@ export const createRegistry = (definitions: ReadonlyArray<ToolchainDefinition>):
     for (const origin of definition.origins) checkOrigin(definition.name, origin);
     for (const dir of definition.binDirs) checkBinDir(definition.name, dir);
     // its files are the same for every version; a stand-in version reads their paths
-    for (const { path } of definition.files?.('0') ?? []) {
+    for (const { path } of definition.files?.('0', `/toolchains/${definition.name}/0`) ?? []) {
       checkMade(definition.name, 'file', path);
     }
     for (const { path, target } of definition.aliases ?? []) {
