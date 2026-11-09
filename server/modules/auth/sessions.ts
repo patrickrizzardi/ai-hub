@@ -6,7 +6,7 @@ import AuthSession from '../../database/models/AuthSession';
 
 /*
  * Sign-in sessions (migration 87). A session token is 32 random bytes, base64url, 43 characters; it
- * goes to the browser in the hub_session cookie (transport/sessionCookie.ts) and nowhere else. The
+ * goes to the browser in the session cookie (transport/sessionCookie.ts) and nowhere else. The
  * table keeps only its SHA-256, so a read of the database signs nobody in. A token is plain random
  * bytes rather than a signed value: the lookup is what proves it, so a token the table does not
  * hold is no session, whatever it looks like.

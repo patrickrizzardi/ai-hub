@@ -122,18 +122,19 @@ the default base, worktree 42's editor is at `http://w42.editor.localhost:3300/<
 name belongs to the worktree, not the launch: relaunching a worktree's editor lands on the origin it
 had, so what VS Code keeps in that browser for it is still there, and two worktrees are always two
 origins. Browsers resolve every name under `localhost` to loopback by themselves, with no DNS and no
-hosts entry, so an owner who reaches the hub through an SSH tunnel needs only port 3300 forwarded:
-every worktree's name arrives on it and the browser puts the name in the Host header. A base whose
-host cannot take a label in front (an IP address) is refused: no editor opens, and the open's error
-says what to set.
+hosts entry. On the home network (docs/lan.md) the base is `https://edit.redact.digital`
+(`EDITOR_DOMAIN`): a wildcard DNS record sends every `w<id>.edit.redact.digital` to Caddy, whose
+wildcard certificate covers them, and Caddy passes the Host header on unchanged, which the checks
+below match. A base whose host cannot take a label in front (an IP address) is refused: no editor
+opens, and the open's error says what to set.
 
 The browser loads the editor in a frame only the hub client's pages may hold (below), signed in
 by a cookie of the editor's own host (next section). Before anything reaches an editor, every
 request and upgrade passes, in order:
 
 1. the `hub_editor` cookie holds an editor session for the launch id in the path, and the hub
-   session it was made from is live; else 401, and a session lookup that fails is 500. The
-   `hub_session` cookie counts for nothing here (the browser never sends it to an editor's host:
+   session it was made from is live; else 401, and a session lookup that fails is 500. The hub's
+   own session cookie counts for nothing here (the browser never sends it to an editor's host:
    it is host-only on the hub's own host);
 2. the launch id names a ready editor of that user, and the Host header, lowercased with its port,
    is exactly that editor's own host, else 404 with nothing said about either. A launch id asked
@@ -165,7 +166,7 @@ only cookie the proxy sets is its own `hub_editor`.
 
 ## Signing in to an editor
 
-The hub's `hub_session` cookie never reaches an editor's host, so the editor has a sign-in of its
+The hub's session cookie never reaches an editor's host, so the editor has a sign-in of its
 own, a one-time ticket traded for a cookie of that host (`signIn.ts`):
 
 1. When the editor is ready, the tab asks `POST /api/v1/projects/:id/editor/:worktreeId/ticket`
@@ -185,12 +186,27 @@ own, a one-time ticket traded for a cookie of that host (`signIn.ts`):
    the workbench sends about thirty requests on load. A reload of the frame needs no new ticket; a
    frame mounted again (another project and back, a page reload) asks for one.
 
-Why those attributes: the hub's page and an editor are two sites, and a cookie set inside a
-cross-site frame is kept only as `SameSite=None`, which needs `Secure`. Chromium and Firefox accept
-`Secure` over plain http on a `*.localhost` host; `Partitioned` holds the cookie to the hub as the
-top-level site. WebKit (Safari) keeps no cookie a cross-site frame sets, whatever its attributes, so
-the Editor does not open there: its frame shows the proxy's 401. Measured per browser in
-`.claude/spikes/editor-cookie-findings.md`.
+Why those attributes: on loopback the hub's page (`localhost`) and an editor (`editor.localhost`)
+are two sites, and a cookie set inside a cross-site frame is kept only as `SameSite=None`, which
+needs `Secure`. Chromium and Firefox accept `Secure` over plain http on a `*.localhost` host;
+`Partitioned` holds the cookie to the hub as the top-level site. WebKit (Safari) keeps no cookie a
+cross-site frame sets, whatever its attributes, so on loopback the Editor does not open there: its
+frame shows the proxy's 401. Measured per browser in `.claude/spikes/editor-cookie-findings.md`.
+
+On the home network the hub (`hub.redact.digital`) and the editors (`w<id>.edit.redact.digital`)
+are one site, `redact.digital`, served over https. The same cookie works there in Chromium, Firefox
+and WebKit alike: the frame is same-site, so WebKit keeps it too (Playwright 1.63, all three
+engines, through Caddy: ticket, workbench, the editor's websockets, and a sign-out closing them).
+Being one site has two costs. The browser sends the hub's `SameSite=Strict` session cookie with any
+request an editor page makes to the hub, so the hub's Origin check is what refuses them: a write or
+a websocket from an editor's origin gets 403 (measured). And a script on an editor page can write a
+cookie for the whole domain, which the browser sends to the hub. On this host the hub's cookie is
+`__Host-hub_session`, a name a browser takes only from the hub's own host, and the hub reads no
+other (`server/transport/sessionCookie.ts`), so a planted `hub_session` neither signs the browser in
+as someone else nor signs the owner out. A page can still flood the domain with cookies until the
+hub's requests outgrow its header limit or the browser drops the real one; only a registrable domain
+of the editors' own ends that (`.claude/plans/parked.md`, "Editor: the editors share one cookie
+scope").
 
 **When the sign-in ends.** A sign-out (`POST /api/v1/auth/logout`), and a password change for every
 session of the user but the one that made it (`POST /api/v1/auth/password`), drops that session's
@@ -344,6 +360,7 @@ on GitHub, or a live worktree. The section then opens it.
 | variable               | default                                                      | what                                                                                                                                                                                    |
 | ---------------------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `EDITOR_PUBLIC_ORIGIN` | compose: `http://editor.localhost:${EDITOR_HOST_PORT:-3300}` | the base of every editor's origin, the proxy as the browser reaches it; each worktree's editor is `w<id>.` in front of its host; must be a host name, not an IP; unset, no editor opens |
+| `EDITOR_DOMAIN`        | unset                                                        | compose: when set, the base is `https://EDITOR_DOMAIN`, through Caddy on the home network (docs/lan.md)                                                                                 |
 | `EDITOR_PORT`          | 3300                                                         | the proxy's port inside the container                                                                                                                                                   |
 | `EDITOR_HOST_PORT`     | 3300                                                         | the published loopback port (compose), for side-by-side stacks                                                                                                                          |
 | `EDITOR_IDLE_MINUTES`  | 30                                                           | minutes with no window before an editor stops                                                                                                                                           |

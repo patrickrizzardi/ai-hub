@@ -3,17 +3,17 @@ import type { Context, HandlerCallback, HandlerCallbackGenerics } from 'yinzerfl
 import { findLiveSession, findSession, renewSession } from '../../modules/auth/sessions';
 import type { SignInSession } from '../../modules/auth/sessions';
 import { log } from '../log';
-import { SESSION_COOKIE, sessionCookieOptions, sessionTokenOf } from '../sessionCookie';
+import { sessionCookieName, sessionCookieOptions, sessionTokenOf } from '../sessionCookie';
 
 /*
- * Who is calling: the unexpired sign-in session the request's hub_session cookie holds
- * (sessionCookie.ts, modules/auth/sessions.ts), or nobody. Sign-up and sign-in make the session
+ * Who is calling: the unexpired sign-in session the request's session cookie holds (the name its
+ * Host reads, sessionCookie.ts; modules/auth/sessions.ts), or nobody. Sign-up and sign-in make the session
  * (transport/http/auth.ts).
  *
  * requireUser runs for every HTTP request and websocket upgrade of the app, and stores the user and
  * the session in the request's state; a websocket route reads them from there
  * (transport/ws/register.ts) rather than looking the session up twice, and keeps the session so the
- * connection is closed when that session ends. The editor proxy never sees the hub_session cookie
+ * connection is closed when that session ends. The editor proxy never reads the hub's session cookie
  * (each editor is on a host of its own); it signs a browser in with an editor session bound to a hub
  * session, and asks liveSessionById whether that hub session is still live
  * (modules/editor/signIn.ts). Both read sessions through this module, which is the seam the test
@@ -55,14 +55,14 @@ const renewOrKeep = async (session: SignInSession): Promise<SignInSession | null
 };
 
 /*
- * The sign-in session a request's hub_session cookie holds, with its token, or null: the one check
- * of the cookie, which requireUser runs for the app and the media listener (modules/images/media.ts)
- * runs for itself, renewing nothing.
+ * The sign-in session a request's session cookie holds, with its token, or null: the one check of
+ * the cookie (named by the request's Host, sessionCookie.ts), which requireUser runs for the app and
+ * the media listener (modules/images/media.ts) runs for itself, renewing nothing.
  */
 export const signedInBy = async (
   headers: RequestHeaders,
 ): Promise<{ token: string; session: SignInSession } | null> => {
-  const token = sessionTokenOf(headers['cookie']);
+  const token = sessionTokenOf(headers['cookie'], headers['host']);
   const session = token === null ? null : await findSession(token);
   return token === null || session === null ? null : { token, session };
 };
@@ -78,7 +78,11 @@ export const requireUser: HandlerCallback = async (ctx) => {
   const renewed = isUpgrade(headers) ? null : await renewOrKeep(found);
   if (renewed !== null) {
     const left = Math.round((renewed.expiresAt.getTime() - Date.now()) / 1000);
-    ctx.cookies.set(SESSION_COOKIE, token, sessionCookieOptions(headers['host'], left));
+    ctx.cookies.set(
+      sessionCookieName(headers['host']),
+      token,
+      sessionCookieOptions(headers['host'], left),
+    );
   }
   ctx.state['userId'] = found.userId;
   ctx.state['session'] = renewed ?? found;

@@ -9,18 +9,18 @@ import type { Harness } from './harness';
 
 /*
  * Signing up, in and out (transport/http/auth.ts, modules/auth) with the real sign-in hook, the real
- * hub_session cookie and a real database, through the real HTTP layer. High tier (authentication)
+ * session cookie and a real database, through the real HTTP layer. High tier (authentication)
  * throughout. Bcrypt runs at cost 4 here (the harness's bcryptCost); the one test of the stored
  * hash calls the module with no cost, which is production's.
  *
  * Past the usual eight tests for one unit: each test below locks a separate contract the sign-in
  * work names (the round trip, the one answer for unknown email and wrong password, case folding,
  * the signup race, the field messages, expiry, renewal and its cap, forged tokens, what is stored,
- * the cookie's attributes, the cross-site check, the websocket and its end, an end that lands while
- * a websocket opens, a protected route, a password change's refusals, its effect on every session,
- * its race, its cost, its refusal of an ended session, a sign-in it overtakes, and the bind values
- * kept out of the error log), and none of them is a branch of another. Run with the compose stack
- * up: see harness.ts.
+ * the cookie's attributes, the one cookie name each Host reads, the cross-site check, the websocket
+ * and its end, an end that lands while a websocket opens, a protected route, a password change's
+ * refusals, its effect on every session, its race, its cost, its refusal of an ended session, a
+ * sign-in it overtakes, and the bind values kept out of the error log), and none of them is a branch
+ * of another. Run with the compose stack up: see harness.ts.
  */
 
 let h: Harness;
@@ -75,14 +75,17 @@ const send = async (
   };
 };
 
-// The `hub_session=<token>` pair a Set-Cookie carries, ready to send back as a Cookie header.
+// The session cookie's `<name>=<token>` pair a Set-Cookie carries (`hub_session` on a loopback
+// Host, `__Host-hub_session` on any other), ready to send back as a Cookie header.
 const cookieOf = (answer: Answer): string => {
-  const pair = answer.setCookie.find((line) => line.startsWith('hub_session='))?.split(';')[0];
+  const pair = answer.setCookie
+    .find((line) => line.startsWith('hub_session=') || line.startsWith('__Host-hub_session='))
+    ?.split(';')[0];
   if (pair === undefined) throw new Error(`no session cookie in ${JSON.stringify(answer)}`);
   return pair;
 };
 
-const tokenOf = (cookie: string): string => cookie.slice('hub_session='.length);
+const tokenOf = (cookie: string): string => cookie.slice(cookie.indexOf('=') + 1);
 
 const newEmail = (): string => `${crypto.randomUUID()}@test.local`;
 
@@ -414,8 +417,10 @@ describe('sessions', () => {
 
 describe('the cookie', () => {
   // Bug caught: the cookie readable by scripts, sent cross-site, given a Domain that reaches the
-  // editors' hosts, living past its session, or its Secure flag wrong either way: off behind a TLS
-  // proxy (the public Host), or on for the plain-http stack on this machine, where Safari drops it.
+  // editors' hosts, living past its session, its Secure flag wrong either way (off behind a TLS
+  // proxy, the public Host; on for the plain-http stack on this machine, where Safari drops it), or
+  // its name wrong: plain `hub_session` behind the proxy, where a sibling host can plant one, or
+  // `__Host-` on loopback, which a browser refuses over http.
   test.each([
     ['localhost:3200', false],
     ['127.0.0.1:3200', false],
@@ -426,13 +431,41 @@ describe('the cookie', () => {
     ['localhost.example.com', true],
     ['evillocalhost', true],
     ['127.0.0.1.nip.io', true],
-  ] as const)('Host %s: Secure %p', async (host, secure) => {
+  ] as const)('Host %s: Secure and __Host- %p', async (host, secure) => {
     const { email } = await signUp();
     const login = await send('POST', '/auth/login', { body: { email, password: PASSWORD }, host });
+    const name = secure ? '__Host-hub_session' : 'hub_session';
     expect(login.setCookie).toEqual([
-      `${cookieOf(login)}; Max-Age=2592000; Path=/; ${secure ? 'Secure; ' : ''}HttpOnly; SameSite=Strict`,
+      `${name}=${tokenOf(cookieOf(login))}; Max-Age=2592000; Path=/; ${secure ? 'Secure; ' : ''}HttpOnly; SameSite=Strict`,
     ]);
     expect(tokenOf(cookieOf(login))).toMatch(/^[A-Za-z0-9_-]{43}$/);
+  });
+
+  // Bug caught: session fixation from an editor page. On the LAN an editor's host shares the hub's
+  // registrable domain and can plant `hub_session; Domain=<that domain>`, which the browser sends
+  // to the hub: read there, it signs the victim's browser in as the planter. So behind the proxy
+  // only `__Host-hub_session` counts, on loopback only `hub_session` does, and logout behind the
+  // proxy expires the `__Host-` name (with Secure, or the browser ignores it). High tier
+  // (authentication).
+  test.each([
+    ['hub.example.com', '__Host-hub_session', 'hub_session'],
+    ['localhost:3200', 'hub_session', '__Host-hub_session'],
+  ] as const)('Host %s reads only %s', async (host, read, ignored) => {
+    const { email } = await signUp();
+    const login = await send('POST', '/auth/login', { body: { email, password: PASSWORD }, host });
+    const token = tokenOf(cookieOf(login));
+    expect((await send('GET', '/auth/me', { cookie: `${ignored}=${token}`, host })).status).toBe(
+      401,
+    );
+    expect(
+      (await send('GET', '/auth/me', { cookie: `${ignored}=${token}; ${read}=${token}`, host }))
+        .status,
+    ).toBe(200);
+    const logout = await send('POST', '/auth/logout', { cookie: `${read}=${token}`, host });
+    expect(logout.status).toBe(204);
+    expect(logout.setCookie).toEqual([
+      `${read}=; Max-Age=0; Path=/; ${read.startsWith('__Host-') ? 'Secure; ' : ''}HttpOnly; SameSite=Strict`,
+    ]);
   });
 });
 

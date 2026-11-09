@@ -24,9 +24,9 @@ import { tryConnectPinned } from './socket';
  * read and write another project's editor's browser storage and script its pages. The browser
  * reaches each at its worktree's host under EDITOR_PUBLIC_ORIGIN, never the hub's address.
  *
- * Signing in (signIn.ts has the whole flow): the browser never sends the hub's hub_session cookie
- * here, since it is host-only on the hub's own host and every editor has a host of its own. The
- * client loads an editor's url once with a one-time ticket the hub minted, `/<launchId>/?ticket=`;
+ * Signing in (signIn.ts has the whole flow): the browser never sends the hub's session cookie here,
+ * since it is host-only on the hub's own host and every editor has a host of its own. The client
+ * loads an editor's url once with a one-time ticket the hub minted, `/<launchId>/?ticket=`;
  * a GET of exactly that path on the editor's own host redeems it, opens an editor session, sets it
  * as the hub_editor cookie on `Path=/<launchId>/` of that host and answers 302 to the same url
  * without the ticket (no-store, no referrer), so the ticket stays in no address bar, history entry
@@ -35,7 +35,7 @@ import { tryConnectPinned } from './socket';
  *
  * Every other request and every upgrade, before anything reaches an editor:
  *  - the hub_editor cookie must hold an editor session for the launch id in the path whose hub
- *    session is live, else 401 (a ticket is never taken here, and the hub_session cookie counts for
+ *    session is live, else 401 (a ticket is never taken here, and a hub session cookie counts for
  *    nothing); a session lookup that fails is 500;
  *  - the launch id must name a ready editor of that user, and the Host header (lowercased, its port
  *    included) must be exactly that editor's own host, else 404, with nothing said about whether it

@@ -360,6 +360,8 @@ export interface HarnessOptions {
   realAuth?: boolean;
   bcryptCost?: number;
   authAttemptsPerMinute?: number;
+  // the proxy whose X-Forwarded-For names the client (transport/clientAddress.ts); left out, none
+  trustedProxyHost?: string;
 }
 
 export const freePort = async (): Promise<number> => {
@@ -581,6 +583,9 @@ export const startHarness = async (options: HarnessOptions = {}): Promise<Harnes
     bcryptCost: options.bcryptCost ?? 4,
     authAttemptsPerMinute: options.authAttemptsPerMinute ?? 1_000_000,
     rateLimitKeyPrefix: `hub:test:${crypto.randomUUID()}:`,
+    ...(options.trustedProxyHost === undefined
+      ? {}
+      : { trustedProxyHost: options.trustedProxyHost }),
   });
   await app.listen();
   const baseUrl = `http://127.0.0.1:${port}`;

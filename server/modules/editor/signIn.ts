@@ -6,8 +6,8 @@ import type { Clock } from '../services/keeper';
 
 /*
  * How a browser signs in to an editor (docs/editor.md, "Signing in to an editor"). Each editor is
- * on a host of its own, where the browser never sends the hub's hub_session cookie (host-only on
- * the hub's host), so the hub hands the editor page a one-time ticket and the editor proxy
+ * on a host of its own, where the browser never sends the hub's session cookie (host-only on the
+ * hub's host, transport/sessionCookie.ts), so the hub hands the editor page a one-time ticket and the editor proxy
  * (proxy.ts) trades it for a cookie of the editor's own host:
  *
  *  1. mint: the hub's ticket route (transport/http/editor.ts), signed in as usual, mints a ticket

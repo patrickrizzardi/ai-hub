@@ -15,7 +15,7 @@ import { TOO_MANY_ATTEMPTS } from '../../../shared/validation/Auth';
 import type { AuthResponse } from '../../../shared/validation/Auth';
 import type { ErrorResponseBody } from '../../../shared/validation/ErrorResponse';
 import type { AuthedContext } from '../hooks/auth';
-import { clearedCookieOptions, SESSION_COOKIE, sessionCookieOptions } from '../sessionCookie';
+import { clearedCookieOptions, sessionCookieName, sessionCookieOptions } from '../sessionCookie';
 import { closeSessionSockets } from '../ws/register';
 
 /*
@@ -23,7 +23,8 @@ import { closeSessionSockets } from '../ws/register';
  * Signup and login are the only public routes besides health (hooks/index.ts publicRoutes); logout,
  * me and password need the session.
  *
- *   POST /auth/signup  { name, email, password } -> 201 { user } and the hub_session cookie;
+ *   POST /auth/signup  { name, email, password } -> 201 { user } and the session cookie
+ *                      (sessionCookie.ts names it by the request's Host);
  *                      400 with one issue per bad field, 409 'That email already has an account.'
  *   POST /auth/login   { email, password } -> 200 { user } and the cookie; 401
  *                      'Email or password is wrong.' for an unknown email and a wrong password alike
@@ -39,11 +40,12 @@ import { closeSessionSockets } from '../ws/register';
  *                      currentPassword; 401 when this session has ended, before or while the
  *                      change ran, whatever the current password given
  *
- * Signup, login and password each allow ATTEMPTS_PER_MINUTE requests a minute per client address,
- * counted in Dragonfly with the global limiter's counters (the library's rateLimitHook, one budget
- * per route) and counted whether they succeed or not; past it the answer is 429 'Too many attempts.
- * Try again in a minute.' Password's hook runs after the sign-in hook, so only a signed-in request
- * counts. The global limiter still applies on top.
+ * Signup, login and password each allow ATTEMPTS_PER_MINUTE requests a minute per client address
+ * (the client behind the LAN proxy, not the proxy: transport/clientAddress.ts), counted in
+ * Dragonfly with the global limiter's counters (the library's rateLimitHook, one budget per route)
+ * and counted whether they succeed or not; past it the answer is 429 'Too many attempts. Try again
+ * in a minute.' Password's hook runs after the sign-in hook, so only a signed-in request counts. The
+ * global limiter still applies on top.
  */
 
 export const ATTEMPTS_PER_MINUTE = 10;
@@ -54,18 +56,23 @@ export interface AuthRouteOptions {
   // bcrypt's cost for new passwords and the unknown-email check; BCRYPT_COST unless a test lowers it
   bcryptCost?: number;
   attemptsPerMinute?: number;
+  // the key a request counts under (transport/clientAddress.ts); the app's own, so these limits and
+  // the global one agree on who the client is
+  keyOf: (ctx: Context) => string;
 }
 
 const attemptLimit = (
   name: string,
   store: StoreConfig,
   max: number,
+  keyOf: (ctx: Context) => string,
 ): ReturnType<typeof rateLimitHook> =>
   rateLimitHook({
     name,
     window: '1m',
     max,
     store,
+    keyGenerator: keyOf,
     handler: (ctx): ErrorResponseBody => {
       ctx.response.setStatusCode(httpStatusCode.tooManyRequests);
       return { error: TOO_MANY_ATTEMPTS };
@@ -81,7 +88,7 @@ const endedSession = (sessionId: number): void => {
 
 const signedIn = (ctx: Context, { user, token }: SignedIn): AuthResponse => {
   ctx.cookies.set(
-    SESSION_COOKIE,
+    sessionCookieName(ctx.request.headers['host']),
     token,
     sessionCookieOptions(ctx.request.headers['host'], SESSION_TTL_SECONDS),
   );
@@ -90,7 +97,12 @@ const signedIn = (ctx: Context, { user, token }: SignedIn): AuthResponse => {
 
 export const registerAuthRoutes = (
   api: RouteGroup,
-  { store, bcryptCost = BCRYPT_COST, attemptsPerMinute = ATTEMPTS_PER_MINUTE }: AuthRouteOptions,
+  {
+    store,
+    bcryptCost = BCRYPT_COST,
+    attemptsPerMinute = ATTEMPTS_PER_MINUTE,
+    keyOf,
+  }: AuthRouteOptions,
 ): void => {
   // made now, so the first sign-in with an unknown email does not wait for it; a failure here shows
   // again on that sign-in, which awaits the same promise
@@ -103,14 +115,14 @@ export const registerAuthRoutes = (
       ctx.response.setStatusCode(httpStatusCode.created);
       return answer;
     },
-    { beforeHooks: [attemptLimit('signup', store, attemptsPerMinute)] },
+    { beforeHooks: [attemptLimit('signup', store, attemptsPerMinute, keyOf)] },
   );
 
   api.post(
     '/auth/login',
     async (ctx: Context): Promise<AuthResponse> =>
       signedIn(ctx, await logIn(ctx.request.body, bcryptCost)),
-    { beforeHooks: [attemptLimit('login', store, attemptsPerMinute)] },
+    { beforeHooks: [attemptLimit('login', store, attemptsPerMinute, keyOf)] },
   );
 
   // The cookie is cleared and the session's websockets closed even when the delete fails, which
@@ -119,7 +131,8 @@ export const registerAuthRoutes = (
     try {
       await deleteSession(ctx.state.session.id);
     } finally {
-      ctx.cookies.set(SESSION_COOKIE, '', clearedCookieOptions(ctx.request.headers['host']));
+      const { host } = ctx.request.headers;
+      ctx.cookies.set(sessionCookieName(host), '', clearedCookieOptions(host));
       endedSession(ctx.state.session.id);
     }
     ctx.response.setStatusCode(httpStatusCode.noContent);

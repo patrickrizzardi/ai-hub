@@ -10,6 +10,10 @@ Everything runs through compose. `docker compose up client` starts the Vite dev 
 `127.0.0.1:5173` (`CLIENT_HOST_PORT` moves it). It forwards `/api`, including the session socket at
 `/api/v1/ws`, to the `server` service, so the browser talks to one origin.
 
+The home network never reaches the dev server. With the `lan` profile, `client-build` keeps a built
+copy in `client/dist`, rebuilt on every change, and Caddy serves it at `https://hub.redact.digital`
+beside the hub's `/api` (`docs/lan.md`).
+
 `bun run type-check:client` type-checks the client and is part of `bun run validate`. Tests run with
 the rest of the repo through `bun run test`; `bunfig.toml` at the root preloads a happy-dom
 environment (`test-setup.ts`) that adds only the DOM globals, leaving `fetch` and `URL` to Bun.

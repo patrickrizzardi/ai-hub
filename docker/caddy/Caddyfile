@@ -1,0 +1,98 @@
+# The hub's TLS front door on the LAN (compose.yml `caddy`, docs/lan.md). Two sites:
+#
+#   HUB_DOMAIN        the hub client (the built single-page app) and the hub's API and websockets
+#   *.EDITOR_DOMAIN   the editors: worktree 42's is w42.EDITOR_DOMAIN, each its own origin
+#                     (docs/editor.md, "How the browser reaches it"); the bare name serves nothing
+#
+# The Host header reaches the hub unchanged: the editor proxy matches every request against it, and
+# it decides the session cookie's name and Secure flag (server/transport/sessionCookie.ts). Caddy
+# sets X-Forwarded-For to the client's address and drops any the client sent, since it trusts no
+# proxy in front of itself; the hub's rate limits read it from Caddy only (server/transport/clientAddress.ts).
+#
+# CADDY_TLS picks how certificates are made: `cloudflare` (the default) asks Let's Encrypt with the
+# DNS-01 challenge through Cloudflare's API, so no port is open to the internet; `internal` signs
+# them with Caddy's own local CA, for a rehearsal with no token (docs/lan.md).
+# cspell:words nosniff HSTS
+{
+	# no admin API: a changed Caddyfile takes a restart of the container
+	admin off
+	# nothing listens on port 80, so there is nothing to redirect from
+	auto_https disable_redirects
+	# an unprivileged port, so the container needs no capability to bind it; compose.yml publishes
+	# it as 443 on the host, which is the port the browser uses
+	https_port 8443
+	# with CADDY_TLS=internal, the local CA's root stays out of this container's own trust store
+	skip_install_trust
+	servers {
+		# HTTP/3 needs UDP 443, which compose does not publish; without this the browser is told to
+		# try it on every visit
+		protocols h1 h2
+	}
+}
+
+(tls_cloudflare) {
+	tls {
+		dns cloudflare {file./run/secrets/cloudflare_api_token}
+		# ACME_CA set to Let's Encrypt's staging directory rehearses the real flow without its rate limits
+		ca {$ACME_CA:https://acme-v02.api.letsencrypt.org/directory}
+	}
+}
+
+(tls_internal) {
+	tls internal
+}
+
+# HSTS for a day, on these exact names only: long enough to keep a laptop on https, short enough
+# that a broken certificate locks nobody out for long, since HSTS forbids clicking past a
+# certificate error. No includeSubDomains (the other names under the domain are not this hub's)
+# and no preload.
+(common) {
+	import tls_{$CADDY_TLS:cloudflare}
+	header {
+		-Server
+		-Via
+		Strict-Transport-Security "max-age=86400"
+	}
+}
+
+# the built hub client, which compose.yml `client-build` writes
+(client_files) {
+	root * /srv/client/dist
+	header X-Content-Type-Options nosniff
+}
+
+{$HUB_DOMAIN} {
+	import common
+
+	handle /api/* {
+		reverse_proxy server:3200
+	}
+
+	# File names under /assets/ carry a hash of their content, so a file that exists there never
+	# changes and is cached for a year. One that does not exist is a 404 with no cache header, never
+	# index.html: a page asking for a script from an older build gets an error it can show, not a
+	# page cached as that script.
+	handle /assets/* {
+		import client_files
+		@exists file
+		header @exists Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+
+	# every other path answers index.html, which must be asked for again each visit
+	handle {
+		import client_files
+		header {
+			Referrer-Policy same-origin
+			X-Frame-Options DENY
+			Cache-Control "no-cache"
+		}
+		try_files {path} /index.html
+		file_server
+	}
+}
+
+*.{$EDITOR_DOMAIN} {
+	import common
+	reverse_proxy server:3300
+}

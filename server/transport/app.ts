@@ -1,10 +1,12 @@
 import { YinzerFlow, httpStatusCode } from 'yinzerflow';
+import type { Context } from 'yinzerflow';
 import type { ErrorResponseBody } from '../../shared/validation/ErrorResponse';
 import { watchLiveAgents } from '../modules/library/agentStatus';
 import { setHubRowUpdatePublisher, setRowUpdatePublisher } from '../modules/library/rowUpdated';
 import { watchTaskBoard } from '../modules/sessions/boardWake';
 import { setFollowDispatched, setHubAttach } from '../modules/sessions/dispatch';
 import { watchSessions } from '../modules/sessions/sessions';
+import { trustedProxy } from './clientAddress';
 import { isExpectedError, toErrorResponse } from './errors';
 import { registerHooks } from './hooks';
 import { registerRoutes } from './http/routes';
@@ -21,15 +23,16 @@ import {
 
 /*
  * The configured server, not yet listening. What the library already does is configuration here
- * and not code: security headers, body parsing limits, request ids, IP handling, the cookie parser
- * and the rate limiter (counters kept in Dragonfly). What it cannot know is ours: who the caller is
- * (hooks/auth.ts), which origins may change anything (hooks/origin.ts), what a thrown error means
+ * and not code: security headers, body parsing limits, request ids, the cookie parser and the rate
+ * limiter (counters kept in Dragonfly). What it cannot know is ours: who the caller is
+ * (hooks/auth.ts), which client a request counts under behind the LAN proxy (clientAddress.ts),
+ * which origins may change anything (hooks/origin.ts), what a thrown error means
  * (errors.ts) and which routes exist. A websocket upgrade passes the same global hooks, so
  * requireUser refuses an unsigned one; websocket routes are registered through ws/register.ts only,
  * which refuses an upgrade the hook did not sign in.
  *
- * The cookie parser has no secret: the one cookie the hub sets, hub_session, holds a random token
- * that only a lookup proves (modules/auth/sessions.ts), so a signature would add nothing. CORS
+ * The cookie parser has no secret: the one cookie the hub sets, the session cookie, holds a random
+ * token that only a lookup proves (modules/auth/sessions.ts), so a signature would add nothing. CORS
  * stays off: the browser reaches the API through the client's own origin.
  */
 
@@ -41,6 +44,9 @@ export interface AppOptions {
   rateLimitKeyPrefix?: string;
   // the sign-up and sign-in limit per client a minute (transport/http/auth.ts ATTEMPTS_PER_MINUTE)
   authAttemptsPerMinute?: number;
+  // the name of the proxy whose X-Forwarded-For names the client (transport/clientAddress.ts); main.ts
+  // passes HUB_TRUSTED_PROXY_HOST, and left out nothing is trusted
+  trustedProxyHost?: string;
 }
 
 export const createApp = async (options: AppOptions = {}): Promise<YinzerFlow> => {
@@ -50,6 +56,12 @@ export const createApp = async (options: AppOptions = {}): Promise<YinzerFlow> =
     client: await createRateLimitClient(),
     keyPrefix: options.rateLimitKeyPrefix ?? 'hub:rate_limit:',
   };
+  const proxy = trustedProxy(options.trustedProxyHost);
+  // the first lookup answers (or gives up after LOOKUP_TIMEOUT_MS) before the first request, so a
+  // running proxy is trusted from the start
+  await proxy.refresh();
+  const keyOf = (ctx: Context): string =>
+    proxy.keyOf(ctx.request.ipAddress, ctx.request.headers['x-forwarded-for']);
   const app = new YinzerFlow({
     port: Number(Bun.env['PORT'] ?? 3200),
     // inside the container; compose publishes the port on 127.0.0.1 only
@@ -73,7 +85,12 @@ export const createApp = async (options: AppOptions = {}): Promise<YinzerFlow> =
         return { error: 'Too many requests' };
       },
       store: rateLimitStore,
+      keyGenerator: keyOf,
     },
+    // request.ipAddress is always the socket peer: the one reading of X-Forwarded-For is keyOf's,
+    // which trusts the proxy by name. The library warns at start that the list is empty; that is
+    // this choice, not a missing setting
+    ipSecurity: { trustedProxies: [] },
     cookieParser: { enabled: true },
     websocket: websocketOptions(allowedOrigins),
   });
@@ -95,6 +112,7 @@ export const createApp = async (options: AppOptions = {}): Promise<YinzerFlow> =
   registerHooks(app, allowedOrigins);
   registerRoutes(app, {
     store: rateLimitStore,
+    keyOf,
     ...(options.bcryptCost === undefined ? {} : { bcryptCost: options.bcryptCost }),
     ...(options.authAttemptsPerMinute === undefined
       ? {}

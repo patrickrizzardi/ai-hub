@@ -51,7 +51,10 @@ await sweepToolchainStaging()
 // and the scratch of the editors the last hub process ran, whose processes ended with it
 // (modules/editor/editors.ts)
 await sweepEditorScratch();
-const app = await createApp();
+// HUB_TRUSTED_PROXY_HOST: the LAN front door whose X-Forwarded-For the rate limits believe
+// (transport/clientAddress.ts); compose.yml sets `caddy`
+const trustedProxyHost = Bun.env['HUB_TRUSTED_PROXY_HOST'];
+const app = await createApp(trustedProxyHost === undefined ? {} : { trustedProxyHost });
 await app.listen();
 // the Editor's proxy, on a port and an origin of its own (modules/editor/proxy.ts), and every editor
 // stopped when the hub is told to stop

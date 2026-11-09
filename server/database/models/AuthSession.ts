@@ -3,7 +3,7 @@ import { sequelize } from '.';
 
 /*
  * A sign-in session (migration 87; modules/auth/sessions.ts): the SHA-256 of the token in the
- * browser's hub_session cookie, never the token, and when it stops being honoured.
+ * browser's session cookie, never the token, and when it stops being honoured.
  */
 export interface AuthSessionAttributes {
   id: number;

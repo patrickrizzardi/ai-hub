@@ -661,16 +661,18 @@ not reach` line; (2) a slow `bun install` or `git clone` inside a session, fixed
   timeout, and start, stop or wipe any instance, a wipe deleting that instance's data.
 - **Why deferred** — Sign-in is real now (`server/transport/http/auth.ts`), but signing up is open
   and users have no roles (the owner's scope for the login work: email, password and name only), so
-  there is no owner or admin to check against. Only what reaches the hub's port can sign up: compose
-  publishes it on loopback, so that is this machine's processes, the hub container's, and a process
-  that escapes a service container onto the `services` network (which the daemon's own rule drops,
-  docs/services.md); an agent's sandbox cannot reach it.
+  there is no owner or admin to check against. The hub's own port is published on loopback, but with
+  the `lan` profile on, Caddy serves it on the home network (docs/lan.md), so anyone on that network
+  can sign up. Patrick took closing sign-up and roles out of the LAN work as a decision of their own;
+  until he makes it, this stays open to every device on the home network. An agent's sandbox cannot
+  reach either address (private addresses are outside its egress).
 - **Cost later** — Anyone who signs up can raise the width limit (more agents on the owner's
   subscription at once), switch the stall watchdog off for everyone, or wipe any service instance's
   data. The fix is one check in the route (an owner or admin role on the user) and a 403; the
   module needs no change.
-- **Trigger** — Roles being added, the port published beyond loopback, or a second person given
-  access to the hub.
+- **Trigger** — Patrick's decision on closing sign-up or adding roles, the hub reachable from beyond
+  the home network, or a second person given access to the hub. (The port published beyond loopback
+  fired with the LAN front door and was re-parked on that decision.)
 
 ## Reconcile runs once, at the hub's start, so two daemon states after it go unseen
 
@@ -3287,7 +3289,11 @@ createWorktree`, `hubGitLocal.ts` git_sync and `reconcile.ts`; a git_merge appro
   unsaved and closes the editor: whether the workbench keeps unsaved buffers across a stop (its own
   backups in the editor origin's storage) decides whether the close prompt needs a way to ask the
   workbench to save; (5) comes back on the first Open VSX install in a browser;
-  (4) the proxy published beyond loopback.
+  (4) the editor names reachable from beyond the home network, or a client other than the owner's
+  own browsers seen on them. It fired when Caddy put the proxy on the home network (docs/lan.md)
+  and was re-parked: Caddy core has no rate limiter, and the one person on that network is the
+  owner. (5) advanced there: the workbench, its websockets and a sign-out closing them ran through
+  Caddy in Chromium, Firefox and WebKit.
 
 ## Editor: the editors share one cookie scope
 
@@ -3306,8 +3312,37 @@ createWorktree`, `hubGitLocal.ts` git_sync and `reconcile.ts`; a git_merge appro
   suffix list.
 - **Cost later** — Two projects' editor pages can pass data to each other through a cookie if code
   in both is hostile; nothing of the hub's or VS Code's rides on it.
-- **Trigger** — An extension or workbench feature that keeps state in cookies, or the hub served
-  beyond loopback on a domain of its own.
+- **Trigger** — An extension or workbench feature that keeps state in cookies.
+
+It fired a second time with the home-network setup (docs/lan.md), where it is wider: the hub
+(`hub.redact.digital`) and every editor (`w<id>.edit.redact.digital`) share one registrable
+domain, so an editor page can write a cookie the browser sends to the hub.
+
+Session fixation and forced sign-out through a planted `hub_session` are closed: on a non-loopback
+Host the hub sets and reads only `__Host-hub_session` (`server/transport/sessionCookie.ts`), a name
+a browser refuses from any host but the hub's own. Before that, a page could plant
+`hub_session=<its own account's token>; Domain=redact.digital; Path=/api`, which the browser sent
+ahead of the real one, and the owner's browser acted as the planter's account (secrets saved went
+into it, and a sign-out did not clear it); a junk value signed the owner out instead. What is left:
+
+- **What** — A cookie flood. A script on an editor page can still set many `Domain=redact.digital`
+  cookies: about 9 KB of them pushes the Cookie header of every request to the hub past the
+  server's 8192-character header limit, so each is refused and the owner is locked out of the hub
+  in that browser; or enough of them evicts the real `__Host-hub_session` from the browser's
+  per-domain cookie jar, signing the owner out. Nothing the hub reads can stop either, since the
+  browser sends or drops these cookies before the hub sees the request.
+- **Why deferred** — Only serving the editors from a registrable domain of their own (a second
+  domain, `w<id>.<editor-domain>` with no shared parent with the hub) closes it, and that needs a
+  second domain bought and its DNS and certificate set up, plus every editor origin's browser
+  storage moving. The attack needs code the owner runs in a project's editor to be hostile, and its
+  worst result is a lockout the owner clears by deleting the domain's cookies; nothing is read or
+  written as the owner.
+- **Cost later** — Buying and wiring a second domain (Cloudflare zone, a DNS-01 token scoped to it,
+  `EDITOR_DOMAIN` and the Caddyfile's editor site on it, about an hour), and each editor's VS Code
+  settings in browser storage start over once on the new origin.
+- **Trigger** — An unexplained "request header too large" or sign-out on the home-network setup,
+  code the owner does not trust run in a project's editor, a second user on the hub, or the hub
+  reachable from beyond the home network.
 
 Two more things the security read found in the proxy, neither reachable without a launch id and the
 right host name, and neither run in a browser:
@@ -3324,6 +3359,19 @@ right host name, and neither run in a browser:
   target's launch id, which only the owner's browser holds, and the `hub_editor` cookie is
   Partitioned to the hub as top-level site. Trigger: a second user, or code the owner does not
   trust in a project's sandbox.
+
+## Rate limits key each IPv6 client by its full address
+
+- **What** — The hub's rate limiters key a client by its exact address (`server/transport/
+clientAddress.ts`), not masked to a prefix as the library's default key masks IPv6. One IPv6
+  client holds a /64 or more, so behind an IPv6 path it could take a fresh budget per address and
+  sign-in guessing would not be slowed.
+- **Why deferred** — Nothing reaches the hub over IPv6: the compose networks are IPv4 and Caddy is
+  published on one IPv4 address, so every key is an IPv4 address and a mask would change nothing
+  today.
+- **Cost later** — Masking IPv6 keys to /64 in `rateLimitKey` (an IPv4 key stays whole), with a
+  table test of mapped, full and short forms: about an hour.
+- **Trigger** — The day the hub, or Caddy in front of it, binds an IPv6 address.
 
 ## Editor sign-in: review notes left open
 
@@ -3354,7 +3402,10 @@ right host name, and neither run in a browser:
   a few bytes per sign-out until the next editor sign-in; (e) a window lease held until the
   editor stops, so a half-closed socket could keep an editor from idling out; (f) a burst of about
   30 indexed lookups every few seconds of activity; (g) one request after a shed.
-- **Trigger** — A second user on the hub, or the hub served beyond loopback (a, b, g); an editor
+- **Trigger** — A second user on the hub, Patrick's decision on closing sign-up (b needs
+  accounts anyone on the network can make today), or the hub reachable from beyond the home
+  network (a, b, g; served beyond loopback fired with docs/lan.md and was re-parked: one owner on
+  the home network still reaches none of them); an editor
   stopped by the owner because it never idled out, or any change to how the proxy closes sockets
   (e); sign-in lookups showing in the database's slow log or its connection count (f); the next
   change to the editor session store (c, d).
@@ -3376,8 +3427,11 @@ right host name, and neither run in a browser:
 - **Cost later** — The owner cannot use the Editor from Safari or any WebKit browser, and the frame
   says only "Not signed in". Changing the hub's host later moves every stored hub sign-in and every
   editor origin's browser storage (VS Code's User settings) with it.
-- **Trigger** — The owner using the hub from Safari or an iPad, or any change to the hub's or the
-  editors' host names (`EDITOR_PUBLIC_ORIGIN`, the client's host).
+- **Trigger** — The owner using the hub from Safari or an iPad on loopback, or any change to the
+  hub's or the editors' host names (`EDITOR_PUBLIC_ORIGIN`, the client's host). The home-network
+  names (docs/lan.md) fired it and answered it there: the hub and the editors are one site over
+  https, and WebKit signed in to an editor and ran the workbench (Playwright 1.63). What is left is
+  loopback only.
 
 ## Editor: webviews load from vscode-cdn.net
 
@@ -3537,7 +3591,9 @@ right host name, and neither run in a browser:
   three copies edited when the fixture changes; (4) a message that means nothing to the owner; (5)
   a fixed field still reads as wrong until the next submit; (6) one row of the last user's shown
   to the next until its query refetches, and the later fix grows with every feature's cache code.
-- **Trigger** — (1) the owner losing an edit to a sign-out, or multi-device use; (2) the next
+- **Trigger** — (1) the owner losing an edit to a sign-out (multi-device use arrived with the
+  home-network setup and was re-parked: each browser holds a session of its own, so a second device
+  ends no one else's); (2) the next
   design pass on the shared inputs or an accessibility audit; (3) the fixture's next change; (4)
   the next change to `readError`; (5) the owner asking, or the next change to the auth forms; (6)
   a second person signing in on a browser the owner uses, or the next change to how query keys
@@ -3711,3 +3767,25 @@ right host name, and neither run in a browser:
   once.
 - **Trigger** — (1, 2) the next change to the websocket open path, or the hub exposed beyond
   loopback; (3) the next change to the Password card.
+
+## The home-network front door: what it leaves
+
+- **What** — From the Caddy work (docs/lan.md, compose.yml `caddy`): (1) the real certificate was
+  never issued: Let's Encrypt over Cloudflare's DNS needs Patrick's token, so only `caddy validate`
+  with the module loaded, a missing-token refusal and the whole path on Caddy's internal CA ran;
+  (2) `worktree-birth.sh` copies `EDITOR_DOMAIN` into each worktree's `.env`, so a worktree stack's
+  editors point at the main checkout's hub unless started with `EDITOR_DOMAIN=`; (3)
+  `client-build` empties `client/dist` at the start of each rebuild, so a page load inside that
+  second can get a 404 for a script; (4) that nothing but Caddy answers on 10.1.4.4 was checked
+  from this machine only, not from another device on the network.
+- **Why deferred** — (1) cannot run without the token; (2) the copy is the user-level worktree
+  tooling's, outside this repository, and the hub cannot tell which checkout it runs in; (3) an
+  atomic swap of the build folder needs a build script of its own for a one-second window on one
+  reload; (4) needs a second device on the network.
+- **Cost later** — (1) a token or DNS mistake shows at Patrick's first start, which the staging
+  step in docs/lan.md is there to catch; (2) a worktree's editor that opens the wrong hub's 404;
+  (3) a blank page until the next reload; (4) a loopback port reachable from the network unnoticed.
+- **Trigger** — (1) Patrick's first start with the token, whose `certificate obtained` lines close
+  it; (2) the next change to `worktree-birth.sh`'s `.env` copy, or a worktree editor seen opening
+  on the wrong hub; (3) a blank page seen after a change; (4) the first check from the laptop
+  (`curl http://10.1.4.4:3200/` should fail to connect), or a Docker upgrade.

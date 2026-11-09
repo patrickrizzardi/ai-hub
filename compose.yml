@@ -1,15 +1,23 @@
 services:
   server:
     depends_on:
-      - postgres
-      - dragonfly
+      postgres:
+        condition: service_started
+      dragonfly:
+        condition: service_started
+      # with the `lan` profile on, Caddy's container exists before the hub's first lookup of its name
+      # (server/transport/clientAddress.ts); without the profile there is no Caddy to wait for
+      caddy:
+        condition: service_started
+        required: false
     image: ai-hub
     build:
       context: .
     ports:
       # loopback only: the hub serves plain http, where a session cookie can be read and replayed
       # on the network, and anyone who reaches the port can sign up, while users have no roles yet
-      # (.claude/plans/parked.md, "Any signed-in user may change the hub's settings")
+      # (.claude/plans/parked.md, "Any signed-in user may change the hub's settings"). The LAN
+      # reaches it only through `caddy` below, over https (docs/lan.md)
       # HUB_HOST_PORT in a worktree's .env moves it, so two stacks can run side by side
       - '127.0.0.1:${HUB_HOST_PORT:-3200}:3200'
       # the Editor's proxy (server/modules/editor/proxy.ts), the editor's own origin, never the
@@ -38,10 +46,12 @@ services:
     # the group the services daemon's socket belongs to (services-host/namespace-start.sh)
     group_add:
       - '2000'
-    # default: postgres, dragonfly and the client; services: the services daemon's published ports
+    # default: postgres, dragonfly and the client; services: the services daemon's published ports;
+    # edge: `caddy`, the LAN front door, which reaches nothing else
     networks:
       - default
       - services
+      - edge
     working_dir: /app
     # A fresh database needs `bun run migrate` in this service before the hub starts. It then has no
     # users: whoever signs up first (POST /api/v1/auth/signup) gets an ordinary user and its default
@@ -79,8 +89,13 @@ services:
       # the origins a browser may open the hub's websockets from and send writes from
       # (server/transport/ws/options.ts, server/transport/hooks/origin.ts); unset, the hub refuses
       # every browser's socket and every browser's write, sign-in included. The default is this
-      # stack's own client, whichever host name the browser used
-      WS_ALLOWED_ORIGINS: '${WS_ALLOWED_ORIGINS:-http://localhost:${CLIENT_HOST_PORT:-5173},http://127.0.0.1:${CLIENT_HOST_PORT:-5173}}'
+      # stack's own client, whichever host name the browser used, and, with HUB_DOMAIN set, the
+      # hub's name on the LAN (served by `caddy` below), which only a page Caddy serves can be
+      WS_ALLOWED_ORIGINS: '${WS_ALLOWED_ORIGINS:-http://localhost:${CLIENT_HOST_PORT:-5173},http://127.0.0.1:${CLIENT_HOST_PORT:-5173}${HUB_DOMAIN:+,https://${HUB_DOMAIN}}}'
+      # the name of the LAN front door (`caddy` below, on the edge network), whose X-Forwarded-For
+      # names the client the rate limits count a request under (server/transport/clientAddress.ts);
+      # no one else's is read. With no such container running, nothing is trusted
+      HUB_TRUSTED_PROXY_HOST: 'caddy'
       # `off` stops the hub asking a model which relevance rules a message needs (no call, no usage
       # row); unset leaves it on (server/modules/sessions/relevance.ts)
       RELEVANCE_PICKER: '${RELEVANCE_PICKER:-}'
@@ -111,8 +126,10 @@ services:
       # the base of every editor's origin as the browser reaches the proxy, on the published port
       # above (server/modules/editor/editors.ts): worktree 42's editor is at
       # http://w42.editor.localhost:3300. Browsers resolve every name under localhost to loopback
-      # themselves. It must be a host name, not an IP address; unset, the hub opens no editor
-      EDITOR_PUBLIC_ORIGIN: '${EDITOR_PUBLIC_ORIGIN:-http://editor.localhost:${EDITOR_HOST_PORT:-3300}}'
+      # themselves. With EDITOR_DOMAIN set it is https://EDITOR_DOMAIN instead, through `caddy`
+      # below (w42.edit.redact.digital). It must be a host name, not an IP address; unset, the hub
+      # opens no editor
+      EDITOR_PUBLIC_ORIGIN: '${EDITOR_PUBLIC_ORIGIN:-${EDITOR_DOMAIN:+https://}${EDITOR_DOMAIN:-http://editor.localhost:${EDITOR_HOST_PORT:-3300}}}'
       # minutes an editor with no window open runs before the hub stops it; unset means 30
       EDITOR_IDLE_MINUTES: '${EDITOR_IDLE_MINUTES:-}'
     # What bubblewrap needs to confine each agent process to its project
@@ -142,6 +159,80 @@ services:
       - ./:/app
     working_dir: /app
     command: bun run dev:client
+
+  # The LAN front door (docs/lan.md), off unless asked for: it starts only with the `lan` profile
+  # (`docker compose --profile lan up -d`), so a plain `up`, a worktree's stack and the tests never
+  # start it and need no token. It is the one thing published beyond loopback: port 443 on
+  # LAN_BIND_IP, loopback when unset, so a fresh clone exposes nothing even with the profile on.
+  # It serves the hub client built by `client-build` and forwards /api to the hub and every
+  # *.EDITOR_DOMAIN name to the editor proxy, all over https with a Let's Encrypt certificate it
+  # gets through Cloudflare's DNS (docker/caddy/Caddyfile, docker/caddy/Dockerfile).
+  caddy:
+    profiles: ['lan']
+    build:
+      context: ./docker/caddy
+    image: ai-hub-caddy
+    restart: unless-stopped
+    ports:
+      # Caddy listens on 8443 inside the container (the Caddyfile's https_port), a port it needs no
+      # capability to bind. CADDY_HOST_PORT moves the published one for a rehearsal beside the real one
+      - '${LAN_BIND_IP:-127.0.0.1}:${CADDY_HOST_PORT:-443}:8443'
+    # edge only: it reaches the hub and the editor proxy (`server`), and through the edge network's
+    # route out, Cloudflare and Let's Encrypt; never Postgres or Dragonfly
+    networks:
+      - edge
+    environment:
+      HUB_DOMAIN: '${HUB_DOMAIN:-hub.redact.digital}'
+      EDITOR_DOMAIN: '${EDITOR_DOMAIN:-edit.redact.digital}'
+      # `internal` signs with Caddy's own CA instead of asking Let's Encrypt (docs/lan.md)
+      CADDY_TLS: '${CADDY_TLS:-cloudflare}'
+      ACME_CA: '${ACME_CA:-https://acme-v02.api.letsencrypt.org/directory}'
+    # the Cloudflare API token, a file outside this tree that only this container sees, at
+    # /run/secrets/cloudflare_api_token: never in an environment, where `docker inspect` and
+    # `docker compose config` print it, and never in .env, which every worktree copies and the
+    # server container mounts
+    secrets:
+      - cloudflare_api_token
+    # The token file is mode 640 and its group is CLOUDFLARE_TOKEN_GID (docs/lan.md, 1000 when
+    # unset): the container's root holds no capability that bypasses file permissions, so it reads
+    # the file as a member of that group
+    group_add:
+      - '${CLOUDFLARE_TOKEN_GID:-1000}'
+    volumes:
+      - ./docker/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      # the client's folder, read-only, for the build in client/dist (the Caddyfile's root); the
+      # folder, not dist itself, since a bind of a folder that is not there yet would make it root's
+      - ./client:/srv/client:ro
+      # the certificates and the ACME account key; kept, so a restart asks Let's Encrypt for nothing
+      - caddy_data:/data
+      - caddy_config:/config
+    read_only: true
+    tmpfs:
+      - /tmp
+    # no capability at all: it binds an unprivileged port, its binary carries no file capability
+    # (docker/caddy/Dockerfile), and every file it reads is its own, world-readable, or the token's
+    # group's
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+  # The hub client built into client/dist for `caddy` to serve, rebuilt whenever its source changes.
+  # The LAN gets these built files, never the Vite dev server (`client`), which serves the source
+  # tree with this checkout's .env in reach and has no sign-in of its own. Only with the `lan`
+  # profile.
+  client-build:
+    profiles: ['lan']
+    image: ai-hub
+    build:
+      context: .
+    restart: unless-stopped
+    volumes:
+      - ./:/app
+    # it builds from the tree alone and serves nothing, so it gets no network
+    network_mode: none
+    working_dir: /app
+    command: bun run --cwd client build --watch
 
   # Redis-protocol store for the rate limiter's counters. No published port: only the server
   # container reaches it, and it needs the password (DFLY_requirepass is Dragonfly's requirepass
@@ -222,6 +313,15 @@ networks:
   default:
   # the hub and the services daemon only. Not internal: the daemon pulls its images through it.
   services:
+  # the hub and `caddy` only, so the LAN front door reaches nothing but the hub. Not internal: Caddy
+  # publishes its port on it and asks Cloudflare and Let's Encrypt for certificates through it.
+  edge:
+
+secrets:
+  # the Cloudflare API token `caddy` answers the DNS challenge with (docs/lan.md); read only when
+  # `caddy` starts
+  cloudflare_api_token:
+    file: '${CLOUDFLARE_API_TOKEN_FILE:-${HOME}/.config/ai-hub/cloudflare-api-token}'
 
 volumes:
   postgres_data:
@@ -231,3 +331,5 @@ volumes:
   editor_data:
   services_sock:
   services_data:
+  caddy_data:
+  caddy_config:
