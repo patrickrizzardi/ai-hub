@@ -26,8 +26,8 @@ RUN apt-get update \
     libxkbcommon0 libasound2t64 libatspi2.0-0t64 \
   && rm -rf /var/lib/apt/lists/*
 
-# What the media toolchains and ImageMagick need from the image (docs/toolchains.md, "ffmpeg,
-# Blender, Inkscape and ImageMagick"):
+# What the media toolchains and ImageMagick need from the image (docs/toolchains.md, "The image" and
+# "ImageMagick"):
 #  - xz-utils: the hub unpacks Blender's and ffmpeg's .tar.xz with `xz -dc` in front of tar;
 #  - squashfs-tools: `unsquashfs` unpacks Inkscape's AppImage at its ELF-computed offset, so the
 #    hub never runs the vendor's AppImage runtime;
@@ -35,7 +35,11 @@ RUN apt-get update \
 #    libegl1 is EEVEE's (it brings libegl-mesa0, Mesa's EGL driver): without it EEVEE aborts with
 #    "Couldn't open libEGL.so.1" (Cycles does not need it);
 #  - imagemagick: Debian's own package, an image tool like git and curl, not a toolchain. Its
-#    policy.xml replaces the packaged one (docker/imagemagick-policy.xml says what it refuses).
+#    policy.xml replaces the packaged one (docker/imagemagick-policy.xml says what it refuses), and the
+#    build fails unless that policy is in force: docker/imagemagick-policy-check.sh runs attacks that
+#    only the hub's policy stops (an MSL script, a pipe write, a canvas past the size limit), which
+#    Debian's own policy lets through, so a policy that was never copied in or was widened breaks the
+#    build, not an agent's sandbox.
 # Blender's libraries share Mesa with the layer above, so they add little
 # (.claude/spikes/media-tools-findings.md section 3).
 RUN apt-get update \
@@ -43,6 +47,8 @@ RUN apt-get update \
     xz-utils squashfs-tools libgl1 libice6 libsm6 libegl1 imagemagick \
   && rm -rf /var/lib/apt/lists/*
 COPY docker/imagemagick-policy.xml /etc/ImageMagick-7/policy.xml
+RUN --mount=type=bind,source=docker/imagemagick-policy-check.sh,target=/policy-check.sh \
+  sh /policy-check.sh
 
 # Where project workspaces live (PROJECTS_ROOT, modules/projects/workspace.ts), where sessions'
 # git worktrees and the hub-owned repositories live (WORKTREES_ROOT, modules/worktrees/paths.ts),

@@ -3866,19 +3866,23 @@ https://example.com` was not tried. The prompt says so (`definitions/playwright.
 - **Trigger** — The next Playwright version row added (pin the core's sha512 in the row then), or
   any change that gives the hub a way to verify npm signatures.
 
-## ImageMagick's policy is proved by a script someone runs, not by a test
+## ImageMagick's policy: the build checks four attacks, the wider battery is run by hand
 
-- **What** — `docker/imagemagick-policy.xml` is what stops an agent's `magick` from reading a file
-  named in a label (`label:@file`), running an MSL script, fetching a URL or rendering SVG. Its
-  proof is `.claude/spikes/media-tools/im-policy-proof.sh`, run in the production sandbox recipe
-  against the built image (output in `.claude/spikes/media-tools/out/im-policy-ours.txt`); nothing
-  in `bun run test` or the sealed checks runs it, since it needs the image's `magick`.
-- **Why deferred** — The testing rules write no tests for config files, and a policy test would be
-  one: the validators for XML do not know what a policy means, and a run needs the built image,
-  which the sealed checks' `server` service has only when it was rebuilt from this Dockerfile.
-- **Cost later** — A policy edited to allow a format (a "just let it do SVG") or an ImageMagick
-  that reads the file differently after a Debian update ships with the attack open and nothing red.
-  Re-running the script is a minute.
-- **Trigger** — The next edit to `docker/imagemagick-policy.xml`, an ImageMagick version change in
-  `imageTools` (a base-image or Debian update), or a project check that builds the image and can
-  run the script.
+- **What** — `docker/imagemagick-policy.xml` stops an agent's `magick` from reading a file named in a
+  label (`label:@file`), running an MSL script, taking a pipe, fetching a URL, rendering SVG or
+  drawing past a size limit. The image build fails unless four of those are blocked
+  (`docker/imagemagick-policy-check.sh`: msl:, a pipe write and a 20,000 px canvas, which Debian's
+  own policy lets through, and label:@file, which it blocks too). The rest of the battery
+  (`.claude/spikes/media-tools/im-policy-proof.sh`, 13 rows blocked by the policy and 5 more that
+  read blocked for want of a coder, output in `.claude/spikes/media-tools/out/`) runs only when
+  someone runs it; nothing in `bun run test` or the sealed checks does, since they need the image's
+  `magick`.
+- **Why deferred** — The testing rules write no tests for config files, and the four build probes
+  are the cheap guard that fits the live exposure; the full battery needs a sandbox runner (the
+  spike's was deleted, `git show c4144c8`) that does not fit the build.
+- **Cost later** — A policy edited to allow SVG or `text:` or a Debian update that makes ImageMagick
+  read the policy differently ships with the attack open and nothing red. Re-running the script is a
+  minute.
+- **Trigger** — Any rebuild of the image (a Debian package update arrives with it), and the next edit
+  to `docker/imagemagick-policy.xml` or `docker/imagemagick-policy-check.sh`: run
+  `im-policy-proof.sh` in a sandbox and read every row, then compare with Debian's own policy.

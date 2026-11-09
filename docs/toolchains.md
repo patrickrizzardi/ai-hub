@@ -328,8 +328,11 @@ list, since ImageMagick applies the last policy that matches. It also refuses de
 the `@file`, stdin, pipe and `/etc`, `/proc`, `/sys` paths, and limits time (120 s), memory (1 GiB),
 map (2 GiB), disk (2 GiB), area (64 MP), width and height (16 KP). Proof, run in the production
 sandbox recipe (`.claude/spikes/media-tools/im-policy-proof.sh`, output in
-`.claude/spikes/media-tools/out/im-policy-ours.txt`): 17 attacks refused, a resize, composite,
-annotate, label, format conversion and identify working. An agent that needs SVG uses Inkscape.
+`.claude/spikes/media-tools/out/im-policy-ours.txt`): 13 attacks blocked by the policy (and 5 more,
+http:, ftp:, url:, a `.mvg` file and an `/etc` file read as an image, blocked only because this build
+has no such coder, which proves nothing about the policy), and a resize, composite, annotate, label,
+format conversion and identify working. The image build checks four of the attacks
+(`docker/imagemagick-policy-check.sh`) and fails without them. An agent that needs SVG uses Inkscape.
 
 ## Versions and the lookup
 

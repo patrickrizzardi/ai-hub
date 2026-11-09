@@ -373,7 +373,8 @@ definition's variables and PATH), running every backticked command of the prompt
 
 ImageMagick (the battery in `.claude/spikes/media-tools/im-policy-proof.sh`), in the production
 sandbox recipe on the built image with `docker/imagemagick-policy.xml`
-(`out/im-policy-ours.txt`): all 17 attacks BLOCKED with nothing written, `ephemeral:` leaving its
+(`out/im-policy-ours.txt`): 13 attacks BLOCKED-BY-POLICY with nothing written (and 5, http:, ftp:, url:, a `.mvg` file and an
+`/etc` file read as an image, BLOCKED-NOT-POLICY: no coder, which they would hit with the policy deleted), `ephemeral:` leaving its
 file in place, and the ordinary work running (gradient, resize, composite, annotate with
 `-font DejaVu-Sans-Bold`, `label:`, PNG to JPEG and WebP, identify; `out/imagemagick-annotated.png`),
 and a 20,000 px canvas refused by the width limit. The same battery on a throwaway container with
