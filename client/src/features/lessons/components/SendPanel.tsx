@@ -3,6 +3,7 @@ import type { KeyboardEvent, ReactElement, ReactNode } from 'react';
 import { useRef, useState } from 'react';
 import { Link } from 'react-router';
 
+import { Banner } from '@/components/ui/Banner';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { Menu } from '@/components/ui/Menu';
@@ -12,7 +13,6 @@ import { cx } from '@/lib/cx';
 import { formatAgo } from '@/lib/duration';
 import { describeFailure } from '@/lib/failure';
 
-import { Banner } from '../../inbox/components/DetailParts';
 import { useAgents, useProjects } from '../../library/api/queries';
 import type { Agent, Project } from '../../library/api/types';
 import { useOrg } from '../../org/api/queries';
