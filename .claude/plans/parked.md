@@ -95,8 +95,10 @@
 - **Cost later** — A base-image bump that moves git, curl or Bun leaves the page naming versions the
   image no longer has, a wrong claim on a page about what agents run. The fix is the hub reading the
   versions and sending them in `ToolchainsView`, and the client dropping the constants.
-- **Trigger** — The next change to the Dockerfile's base image or its apt packages, or a fourth tool
-  listed under "Built into the image".
+- **Trigger** — A change that moves git, curl or Bun (a base-image bump, or an apt list change that
+  reinstalls them), or a fourth tool listed under "Built into the image". Checked when the
+  Playwright libraries were added to the Dockerfile's apt packages: git 2.47.3, curl 8.14.1 and
+  Bun 1.4.4 were unchanged, so the page is still right.
 
 ## Toolchain caches are neither counted nor capped
 
@@ -3789,3 +3791,18 @@ clientAddress.ts`), not masked to a prefix as the library's default key masks IP
   it; (2) the next change to `worktree-birth.sh`'s `.env` copy, or a worktree editor seen opening
   on the wrong hub; (3) a blank page seen after a change; (4) the first check from the laptop
   (`curl http://10.1.4.4:3200/` should fail to connect), or a Docker upgrade.
+
+## Playwright pages that load from the internet have no route out
+
+- **What** — The Playwright toolchain (docs/toolchains.md, "Playwright") runs the browser in the
+  agent's sandbox, whose only way out is the egress proxy, and Playwright is not told to use it:
+  a page that loads an external script, font or image shows it missing, and `playwright screenshot
+https://example.com` was not tried. The prompt says so (`definitions/playwright.ts` launchNote).
+- **Why deferred** — Pointing the browser at the proxy (`--proxy-server` toward the relay's loopback
+  port) was not run, and it makes untrusted page content part of the agent's blast radius while
+  Chromium's own sandbox is off (`--no-sandbox`, findings §3); the first use is local files and a
+  dev server on loopback.
+- **Cost later** — An agent that screenshots or tests a page with a CDN dependency gets blanks and
+  no way to fix it from the prompt; one spike run to find the flags, and a prompt line.
+- **Trigger** — The first request to screenshot or test a page that needs the internet, or a project
+  whose dev server proxies to an external API.

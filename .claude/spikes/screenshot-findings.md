@@ -57,12 +57,12 @@ that the brief did not name are below.
 
 `playwright-core` 1.65.0 from the npm registry (`registry.npmjs.org/playwright-core/-/playwright-core-1.65.0.tgz`):
 
-| artifact                                  | download                | unpacked                  |
-| ----------------------------------------- | ----------------------- | ------------------------- |
-| playwright-core 1.65.0                    | 3,232,467 B (3.2 MB)    | 13,969,978 B (14.0 MB), 116 files |
-| playwright 1.65.0 (not needed)            | n/a                     | 5,063,827 B on top, depends on playwright-core |
-| chromium-headless-shell 158.0.8127.18     | 131,998,580 B (132 MB)  | 295,387,756 B (283 MiB), 287 files |
-| full chromium 158 (`chrome-linux64.zip`)  | 207,460,506 B (207 MB)  | 431,334,351 B, 309 files (zip listing only) |
+| artifact                                 | download               | unpacked                                       |
+| ---------------------------------------- | ---------------------- | ---------------------------------------------- |
+| playwright-core 1.65.0                   | 3,232,467 B (3.2 MB)   | 13,969,978 B (14.0 MB), 116 files              |
+| playwright 1.65.0 (not needed)           | n/a                    | 5,063,827 B on top, depends on playwright-core |
+| chromium-headless-shell 158.0.8127.18    | 131,998,580 B (132 MB) | 295,387,756 B (283 MiB), 287 files             |
+| full chromium 158 (`chrome-linux64.zip`) | 207,460,506 B (207 MB) | 431,334,351 B, 309 files (zip listing only)    |
 
 - `playwright-core` has **no dependencies** (`dependencies: none`, `engines: node >= 20`,
   `bin: cli.js`). The `playwright` package only adds a test runner and the same core. Headless-shell
@@ -92,11 +92,11 @@ Debian packages that provide them, installed with `--no-install-recommends`:
 libxcomposite1 libxdamage1 libxext6 libxfixes3 libxrandr2 libxcb1 libxkbcommon0 libasound2t64
 libatspi2.0-0t64 libgbm1`.
 
-| variant                                                       | packages added | `docker image ls` (disk) | growth | content size |
-| ------------------------------------------------------------- | -------------- | ------------------------ | ------ | ------------ |
-| `ai-hub:latest`                                               |                | 1.16 GB (1,163,546,434)  |        | 309 MB       |
-| **A:** the normal apt install above                           | 46             | 1.48 GB (1,477,314,073)  | **+313.8 MB** | 388 MB |
-| **B:** same, but `libgbm1` via `dpkg -i --force-depends`      | 28             | 1.20 GB (1,201,848,078)  | **+38.3 MB**  | 318 MB |
+| variant                                                  | packages added | `docker image ls` (disk) | growth        | content size |
+| -------------------------------------------------------- | -------------- | ------------------------ | ------------- | ------------ |
+| `ai-hub:latest`                                          |                | 1.16 GB (1,163,546,434)  |               | 309 MB       |
+| **A:** the normal apt install above                      | 46             | 1.48 GB (1,477,314,073)  | **+313.8 MB** | 388 MB       |
+| **B:** same, but `libgbm1` via `dpkg -i --force-depends` | 28             | 1.20 GB (1,201,848,078)  | **+38.3 MB**  | 318 MB       |
 
 - Variant A's 46 packages: the 28 of variant B plus `mesa-libgallium`, `libllvm19`, `libz3-4`,
   `libelf1t64`, `libedit2`, `libxml2`, `libsensors5`, `libsensors-config`, `libdrm-amdgpu1`,
@@ -131,18 +131,18 @@ libatspi2.0-0t64 libgbm1`.
 Commands (from `.claude/spikes/screenshot/dr.sh`): `bun sandbox-run.ts --cwd /worktrees/spike/proj
 --ro <chromium folder> --ro <playwright-core folder> -- '<command>'`.
 
-| run                                                              | result                                                                       |
-| ---------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| raw `chrome-headless-shell --screenshot=` in bwrap, no flags     | **FATAL** `No usable sandbox!` ... `you can try using --no-sandbox`, exit 2   |
-| same with `--no-sandbox`                                         | works, 397 ms, PNG written                                                   |
-| Bun + playwright-core, no flags passed by us                     | works, because Playwright adds `--no-sandbox` itself                         |
-| playwright CLI, no flags                                         | works                                                                        |
+| run                                                          | result                                                                      |
+| ------------------------------------------------------------ | --------------------------------------------------------------------------- |
+| raw `chrome-headless-shell --screenshot=` in bwrap, no flags | **FATAL** `No usable sandbox!` ... `you can try using --no-sandbox`, exit 2 |
+| same with `--no-sandbox`                                     | works, 397 ms, PNG written                                                  |
+| Bun + playwright-core, no flags passed by us                 | works, because Playwright adds `--no-sandbox` itself                        |
+| playwright CLI, no flags                                     | works                                                                       |
 
 - **Required flag: `--no-sandbox`**, and the reason is the one expected. bwrap runs with
   `--unshare-user --disable-userns --cap-drop ALL`, so Chromium cannot create the user namespace
   its own sandbox is built on, and there is no setuid helper in the zip.
 - **Playwright already passes it.** `lib/coreBundle.js:45187`: `if (options.chromiumSandbox !== true)
-  chromeArguments.push("--no-sandbox")`. It also passes `--disable-dev-shm-usage` in its default
+chromeArguments.push("--no-sandbox")`. It also passes `--disable-dev-shm-usage` in its default
   switches (line 36591). So neither the script nor the CLI needs a flag from us.
 - **Security cost:** without Chromium's sandbox a renderer exploit runs with the browser process's
   rights, with no second boundary between page JS and the browser. Here the browser already sits
@@ -163,8 +163,8 @@ Commands (from `.claude/spikes/screenshot/dr.sh`): `bun sandbox-run.ts --cwd /wo
 - Chromium writes into HOME (`~/.config`, `~/.cache`) and `/tmp` only, and leaves no process behind
   after `browser.close()` (0 chrome processes).
 - Stderr noise that is harmless: `dbus/bus.cc ... Failed to connect to the bus`, `Floss manager
-  service not available`, `drmGetDevices2() has not found any devices`, `Fontconfig error: Cannot
-  load default config file` (without the fonts config, section 7).
+service not available`, `drmGetDevices2() has not found any devices`, `Fontconfig error: Cannot
+load default config file` (without the fonts config, section 7).
 
 ## 4. Driving it
 
@@ -192,7 +192,7 @@ executable path, so Playwright must find the browser in its own cache layout. Wi
 `Error: Executable doesn't exist at /home/bun/.cache/ms-playwright/chromium_headless_shell-1254/chrome-headless-shell-linux64/chrome-headless-shell`.
 Fix used: `PLAYWRIGHT_BROWSERS_PATH=/toolchains/pw-layout`, where `pw-layout/chromium_headless_shell-1254/`
 holds `chrome-headless-shell-linux64/` (the unpacked zip, hardlinked in the spike) and an empty
-`INSTALLATION_COMPLETE`. The cleanest form is to unpack the zip so the toolchain folder *is* that
+`INSTALLATION_COMPLETE`. The cleanest form is to unpack the zip so the toolchain folder _is_ that
 layout (`<install>/chromium_headless_shell-1254/chrome-headless-shell-linux64/...`, strip 0 plus a
 member rename, or an extra top folder) and set `PLAYWRIGHT_BROWSERS_PATH=<install>` in the
 definition's `environment`. A symlink pointing outside the bound folder would dangle in the sandbox.
@@ -268,8 +268,8 @@ show `--wait-for-timeout=300`. Not measured: how the CLI behaves for slow pages.
      hostile mirror; the origin is HTTPS to Google already).
   3. **Take the version from the npm package** (`browsers.json` is inside the sha512-verified
      tarball), so the only thing pinned by hand is one Playwright version's Chromium sha256.
-  Whichever is chosen, the definition must say so in `release()`: "publishes no checksum" must not
-  throw if a pinned one is used, since `checksumIn` throws `unverifiable` for anything else.
+     Whichever is chosen, the definition must say so in `release()`: "publishes no checksum" must not
+     throw if a pinned one is used, since `checksumIn` throws `unverifiable` for anything else.
 - **CfT versus Playwright's build:** same bytes today (above). CfT offers more versions (the
   known-good JSON lists every build back years) and is not tied to Playwright's release cadence;
   Playwright's pin is the version its protocol code was tested against. Pairing them (this
@@ -300,9 +300,9 @@ Page: `.claude/spikes/screenshot/mockup/` (index.html, style.css, `Pacifico.woff
     (launch 0.81 to 0.90 s, page load 60 to 180 ms, screenshot 116 to 184 ms, close 21 to 28 ms)
   - busier host: first run 2.00 s (launch 1.39 s), then 1.86 to 2.06 s warm (launch 1.25 to 1.40 s)
   - the CLI: 1.4 to 1.6 s (quiet) and 1.83 to 1.99 s (busy)
-  The "cold" penalty (a first launch of the 216 MB binary in a fresh container) was 0.1 to 0.2
-  s over warm; the OS page cache of the host was not dropped, so a truly cold disk read is not
-  measured. There is no daemon or warm browser; every call launches Chromium.
+    The "cold" penalty (a first launch of the 216 MB binary in a fresh container) was 0.1 to 0.2
+    s over warm; the OS page cache of the host was not dropped, so a truly cold disk read is not
+    measured. There is no daemon or warm browser; every call launches Chromium.
 
 ## 7. Fonts
 
@@ -370,13 +370,42 @@ All in `.claude/spikes/screenshot/`, none of them product code:
 
 - `Dockerfile.libs`, `Dockerfile.libs-nogallium`: the throwaway images (variants A and B)
 - `dr.sh`: the one-off container runner (server `security_opt`)
-- `sandbox-run.ts`: the sandbox harness (copied from the toolchains spike)
-- `unzip.ts`: the zip extractor for Bun
-- `shot.mjs`: the Playwright script
+- `sandbox-run.ts`, `unzip.ts`, `shot.mjs`: the sandbox harness, the zip extractor and the Playwright
+  script; removed once the feature landed (`git show 1c03671:.claude/spikes/screenshot/<name>`),
+  the extractor superseded by `server/modules/toolchains/zip.ts`
 - `mkpng.py`: makes the mockup's `hero.png`
 - `mockup/`: the test page (HTML, CSS, `Pacifico.woff2`, `hero.png`)
 - `out/`: `desktop.png`, `phone.png`, `nofont.png`, `cli-desktop.png`, `cli-phone.png` (plus
   `shm.png`, identical to `desktop.png`)
+
+## 8. The built toolchain: loopback dev server, and the end-to-end run
+
+Run on 2026-11-09 in the `screenshot-spike` worktree's stack, on an image built from the Dockerfile
+with the apt layer (variant A: 1,163,546,434 bytes before, 1,477,308,982 after, +313.8 MB; 388 MB
+content against 309 MB). Playwright 1.65.0 was installed through the hub's API
+(`POST /toolchains/playwright/versions/1.65.0/install`, real npm, Chrome for Testing and GitHub
+downloads, 315,912,192 bytes on disk in about 9 s), and a sandbox was built from the hub's own
+launch code (`launchLayout`, `toolchainsBlock`, `sandboxArgs`, `openEgress`) with the install bound
+read-only at its own path.
+
+- **A dev server the agent starts on loopback is reachable by the mounted browser.** `bun serve.ts &`
+  (`Bun.serve` on 127.0.0.1:4173) in the sandbox, then `curl` and `playwright screenshot
+http://127.0.0.1:4173/ dev.png` both got the page; the PNG shows it
+  (`out/playwright-toolchain-dev-server.png`). The browser and the server share the sandbox's own
+  network namespace, so nothing had to be opened.
+- **The prompt's commands ran verbatim:** `playwright screenshot --browser chromium
+--viewport-size=1440,900 --full-page mockup/index.html desktop.png` and the 400,800 one produced
+  `out/playwright-toolchain-desktop.png` (1440 x 2208, 90,488 bytes, the same size as the spike's
+  script and CLI runs) and `out/playwright-toolchain-phone.png`. The launcher finds the browser and
+  the fonts from its own folder; the web font, the generic families and the check mark render.
+- **The test runner works under Bun, with the egress proxy.** `bun add -d @playwright/test@1.65.0`
+  (3 packages, 0.8 s) and `bun node_modules/@playwright/test/cli.js test` ran a spec against the dev
+  server: 1 passed in 0.8 s, the runner's worker included, with `PLAYWRIGHT_BROWSERS_PATH` from the
+  definition and no flag. `bun test` with `import { chromium } from
+'/toolchains/playwright/1.65.0/core/index.mjs'` passed too. `node_modules/.bin/playwright test`
+  needs a `node` on PATH: the hub's own PATH ends in the Bun-backed shim, this harness's did not.
+- **No `INSTALLATION_COMPLETE` marker is needed**, and `fonts.conf` with `<dir prefix="relative">`
+  finds the fonts from wherever the folder is mounted.
 
 ## Cleanup
 

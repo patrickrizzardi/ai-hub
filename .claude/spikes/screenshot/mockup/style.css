@@ -1,11 +1,59 @@
-@font-face { font-family: "Pacifico"; src: url("Pacifico.woff2") format("woff2"); font-display: block; }
-* { box-sizing: border-box; }
-body { margin: 0; font-family: sans-serif; background: #f4f1ea; color: #222; }
-header { padding: 24px; background: #243b53; color: #fff; }
-.fancy { font-family: "Pacifico", cursive; font-size: 44px; margin: 0 0 8px; }
-main { padding: 24px; }
-img { display: block; border-radius: 12px; box-shadow: 0 4px 16px #0004; margin-bottom: 24px; max-width: 100%; height: auto; }
-.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
-article { background: #fff; padding: 16px; border-radius: 8px; border: 1px solid #ddd; }
-.mono { font-family: monospace; } .serif { font-family: serif; }
-.tall { height: 1600px; margin-top: 24px; background: linear-gradient(#fff, #bcd); border-radius: 8px; padding: 16px; }
+@font-face {
+  font-family: 'Pacifico';
+  src: url('Pacifico.woff2') format('woff2');
+  font-display: block;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  font-family: sans-serif;
+  background: #f4f1ea;
+  color: #222;
+}
+header {
+  padding: 24px;
+  background: #243b53;
+  color: #fff;
+}
+.fancy {
+  font-family: 'Pacifico', cursive;
+  font-size: 44px;
+  margin: 0 0 8px;
+}
+main {
+  padding: 24px;
+}
+img {
+  display: block;
+  border-radius: 12px;
+  box-shadow: 0 4px 16px #0004;
+  margin-bottom: 24px;
+  max-width: 100%;
+  height: auto;
+}
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 16px;
+}
+article {
+  background: #fff;
+  padding: 16px;
+  border-radius: 8px;
+  border: 1px solid #ddd;
+}
+.mono {
+  font-family: monospace;
+}
+.serif {
+  font-family: serif;
+}
+.tall {
+  height: 1600px;
+  margin-top: 24px;
+  background: linear-gradient(#fff, #bcd);
+  border-radius: 8px;
+  padding: 16px;
+}
