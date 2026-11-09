@@ -151,7 +151,7 @@ export const registerAuthRoutes = (
       for (const id of ended) endedSession(id);
       ctx.response.setStatusCode(httpStatusCode.noContent);
     },
-    { beforeHooks: [attemptLimit('password', store, attemptsPerMinute)] },
+    { beforeHooks: [attemptLimit('password', store, attemptsPerMinute, keyOf)] },
   );
 
   api.get('/auth/me', async (ctx: AuthedContext): Promise<AuthResponse | ErrorResponseBody> => {
