@@ -260,8 +260,9 @@ export const readyToSend = async (
   if (lesson.dispatchedAt !== null) {
     throw new BoardError(sentAlready(id), 'conflict', await viewOf(userId, lesson));
   }
-  if (lesson.status === 'approved')
+  if (lesson.status === 'approved') {
     return { view: await viewOf(userId, lesson), approvedNow: false };
+  }
   const view = await moveLesson(userId, id, { kind: 'owner' }, { status: 'approved', version });
   return { view, approvedNow: true };
 };

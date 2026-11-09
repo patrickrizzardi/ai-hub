@@ -415,8 +415,10 @@ const NewPane = ({
     {agent === undefined ? null : (
       <Hint>
         The project list holds the projects <b>{agent.name}</b> is attached to
-        {available.length === 0 ? ' (none yet)' : ` (${available.map((one) => one.name).join(', ')})`},
-        and No project.
+        {available.length === 0
+          ? ' (none yet)'
+          : ` (${available.map((one) => one.name).join(', ')})`}
+        , and No project.
       </Hint>
     )}
   </div>
