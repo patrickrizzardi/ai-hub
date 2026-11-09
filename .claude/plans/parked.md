@@ -3627,3 +3627,25 @@ right host name, and neither run in a browser:
   one live region, a target size and a contrast token.
 - **Trigger** — the next change to the image viewer or the composer's chips, or an accessibility
   audit of the sessions page.
+
+## Chat images: round-two review notes
+
+- **What** — (1) Two finishes of one upload racing, where the first refuses the image, leave the
+  second answering "not found" instead of the refusal (`server/modules/images/store.ts` `finish`).
+  (2) `finish` joins the chunks and decodes before it checks under the lock whether the upload is
+  already finished, so several requests on one fully uploaded file each load up to 10 MB, and the
+  decode queue (`decode.ts` `decodeSlot`) has no hub-wide length limit. (3) A run's scratch record
+  is saved before `spawn()` in `server/modules/claude/confine.ts:254`, so a spawn that throws leaves
+  it behind, alongside the scratch folder and egress sockets that path already leaked. (4) The
+  finish-on-GET path has no cross-user test of its own. (5) A refusal that comes before the hub
+  claimed the images names no freed images, so the user attaches them again although they are
+  still unsent on the server. (6) Visual notes on a phone: the image set is narrower than the text
+  column; gallery tiles are not confirmed square; the too-many notice has a border the mockup's
+  hint lacks; refused-chip text wraps a word earlier; composer gutters are 16 px against 12 px.
+- **Why deferred** — the round-cap was spent on blockers; none of these is wrong on a normal path or
+  reachable by another user (security round two graded each minor).
+- **Cost later** — (1) and (2): an unlocked "already finished?" read before the join, plus a cap on
+  waiting decodes; (3) move the record after `spawn` returns; (4) one test; (5) the frame names
+  still-free images on a refused claim; (6) CSS each.
+- **Trigger** — a hub memory alarm or a slow finish under load for (2); the next change to
+  `finish`, `confine.ts` launch, or the composer chips for the rest.
