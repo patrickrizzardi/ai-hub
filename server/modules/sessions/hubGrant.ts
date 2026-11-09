@@ -1,15 +1,16 @@
-import type { attachedHubTools } from '../../../shared/validation/Claude';
+import type { alwaysOnHubTools, attachedHubTools } from '../../../shared/validation/Claude';
 import { HubToolError } from '../claude/tools/contract';
 import { grantedHubTools } from '../org/reach';
 
 /*
- * The check every attach-granted hub tool (shared/validation/Claude.ts attachedHubTools) makes on
- * each call: the agent must still have the tool. A session's grant is worked out again with each
+ * The check every attach-granted hub tool (shared/validation/Claude.ts attachedHubTools), and
+ * share_image (alwaysOnHubTools, which only an agent that no longer exists loses), makes on each
+ * call: the agent must still have the tool. A session's grant is worked out again with each
  * message, but a run already going keeps the tools it was served, so without this check a tool the
  * owner unticked on the agent's Tools tab would keep answering until that run ended.
  */
 
-type AttachedTool = (typeof attachedHubTools)[number];
+type AttachedTool = (typeof attachedHubTools)[number] | (typeof alwaysOnHubTools)[number];
 
 const WRITE_TOOLS: ReadonlyArray<AttachedTool> = [
   'mcp__hub__delete_agent',

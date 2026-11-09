@@ -1,6 +1,11 @@
 import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../database/models';
-import { hubTools, isAttachedHubTool, isHubTool } from '../../../shared/validation/Claude';
+import {
+  alwaysOnHubTools,
+  hubTools,
+  isAttachedHubTool,
+  isHubTool,
+} from '../../../shared/validation/Claude';
 import type { HubToolName } from '../../../shared/validation/Claude';
 import { boardHeldTools } from '../../../shared/validation/Board';
 import type { BoardScope, TaskStatus } from '../../../shared/validation/Board';
@@ -226,11 +231,17 @@ export const chainOfCommand = async (userId: number, agentId: number): Promise<C
 };
 
 // The agent's own stored row as grants read it: the attach-granted hub tools its tool list names, and
-// its boardScope; no tools and 'reach' for another user's agent or one that does not exist.
+// its boardScope; no tools and 'reach' for another user's agent or one that does not exist, which
+// `exists` says.
 const agentGrantRowOf = async (
   userId: number,
   agentId: number,
-): Promise<{ attached: Array<HubToolName>; boardScope: BoardScope; verifier: boolean }> => {
+): Promise<{
+  exists: boolean;
+  attached: Array<HubToolName>;
+  boardScope: BoardScope;
+  verifier: boolean;
+}> => {
   const [row] = await sequelize.query<{
     tools: Array<string>;
     boardScope: BoardScope;
@@ -240,6 +251,7 @@ const agentGrantRowOf = async (
     { replacements: { userId, agentId }, type: QueryTypes.SELECT },
   );
   return {
+    exists: row !== undefined,
     attached: (row?.tools ?? []).filter(
       (name): name is HubToolName => isHubTool(name) && isAttachedHubTool(name),
     ),
@@ -267,7 +279,8 @@ const boardGrantsOf = async (userId: number, agentId: number): Promise<Array<Tas
  * with no lines.
  * The agent's own tool list grants the attach-granted tools it names (attachedHubTools: view_org,
  * the library read and write tools and the board tools), seat or no seat; any other hub tool named
- * there grants nothing.
+ * there grants nothing. Every agent that exists has the always-on tools (alwaysOnHubTools:
+ * share_image), whatever its tool list and lines say.
  * Its board settings grant the board tools they need (shared/validation/Board.ts boardHeldTools):
  * read_board, read_task and move_task for an agent with any boardGrants row, read_board and
  * read_task for boardScope 'all'. A board setting only adds: a tool the tool list names stays
@@ -312,14 +325,17 @@ export const grantedHubTools = async (
   userId: number,
   agentId: number,
 ): Promise<Array<HubToolName>> => {
-  const [{ seatId, lines }, { attached, boardScope, verifier }, grants] = await Promise.all([
-    seatLinesOf(userId, agentId),
-    agentGrantRowOf(userId, agentId),
-    boardGrantsOf(userId, agentId),
-  ]);
+  const [{ seatId, lines }, { exists, attached, boardScope, verifier }, grants] = await Promise.all(
+    [
+      seatLinesOf(userId, agentId),
+      agentGrantRowOf(userId, agentId),
+      boardGrantsOf(userId, agentId),
+    ],
+  );
   const granted = new Set<HubToolName>([
     ...(seatId === null ? [] : toolsGrantedByLines(lines, seatId)),
     ...attached,
+    ...(exists ? alwaysOnHubTools : []),
     ...boardHeldTools({ boardScope, grants }).map(({ tool }) => tool),
     ...(verifier ? (['mcp__hub__submit_verdict'] as const) : []),
   ]);

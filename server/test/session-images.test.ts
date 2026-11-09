@@ -966,12 +966,12 @@ describe('share_image', () => {
 describe('the share_image tool', () => {
   // Medium tier (the tool's flow), with its grant. Bug caught: the image's id missing from the
   // result's _meta (a reload then never shows it), no imageAdded before the result, the file read
-  // from anywhere but the session's own folder, or the tool still working once it is taken off
-  // the agent.
+  // from anywhere but the session's own folder, or the call refused for an agent whose tool list
+  // names nothing (every agent has the tool; the grant itself is hub-tools.test.ts's).
   test("shares a file from the session's folder, reported and marked for the transcript", async () => {
     const user = await h.newUser();
     const accountId = await h.newAccount(user);
-    const agentId = await h.newAgent(user, { name: 'Shooter', tools: ['mcp__hub__share_image'] });
+    const agentId = await h.newAgent(user, { name: 'Shooter', tools: [] });
     const sessionId = await newSession(user, accountId, agentId);
     const { makeScratch } = await import('../modules/projects/workspace');
     const { imageOps } = await import('../modules/sessions/hubImages');
@@ -997,11 +997,6 @@ describe('the share_image tool', () => {
     expect(shared.isError).toBeUndefined();
     expect(shared.meta).toEqual({ 'hub/imageId': added[0] });
     expect(shared.text).toContain(`imageId: ${added[0]}`);
-    const { default: Agent } = await import('../database/models/Agent');
-    await Agent.update({ tools: [] }, { where: { id: agentId } });
-    const taken = await call('shot.png');
-    expect(taken.isError).toBe(true);
-    expect(taken.text).toContain('no longer attached');
     expect(added).toHaveLength(1);
   });
 });

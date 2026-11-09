@@ -53,9 +53,10 @@ export const claudeTools = [
  * caches their project attaches (services_status, services_start; server/modules/services/
  * projectTools.ts), and read a project's code at one commit and get citations pinned to it (recon;
  * server/modules/recon/). Each
- * is granted one of two ways (server/modules/org/reach.ts grantedHubTools): the ones in
+ * is granted one of three ways (server/modules/org/reach.ts grantedHubTools): the ones in
  * attachedHubTools by naming them in the agent's own tool list, and every other one by the agent's
- * org chart lines alone, where a name in the tool list grants nothing. The agent's board settings
+ * org chart lines alone, where a name in the tool list grants nothing; share_image (see
+ * alwaysOnHubTools) is the exception to both: every agent has it. The agent's board settings
  * also grant read_board, read_task and move_task, on top of its tool list (Board.ts boardHeldTools),
  * and a verifierLens on the agent grants submit_verdict (Agent.ts).
  */
@@ -146,7 +147,8 @@ export const isHubTool = (name: string): name is HubToolName =>
 /*
  * The hub tools granted by attaching: the owner ticks one on the agent's Tools tab, like Read or
  * Bash, and the agent has it whether or not it has a seat or lines in the org chart. Every hub tool
- * not listed here is granted by the org chart lines only. Three of these, read_board, read_task and
+ * not listed here is granted by the org chart lines only, except the always-on ones
+ * (alwaysOnHubTools), which every agent has. Three of these, read_board, read_task and
  * move_task, are also granted by the agent's board settings (Board.ts boardHeldTools).
  */
 export const attachedHubTools = [
@@ -199,7 +201,6 @@ export const attachedHubTools = [
   'mcp__hub__review_lesson',
   'mcp__hub__services_start',
   'mcp__hub__services_status',
-  'mcp__hub__share_image',
   'mcp__hub__submit_aar',
   'mcp__hub__unwatch',
   'mcp__hub__update_task',
@@ -215,6 +216,17 @@ export const attachedHubTools = [
   'mcp__hub__write_role',
   'mcp__hub__write_rule',
   'mcp__hub__write_runbook',
+] as const satisfies ReadonlyArray<HubToolName>;
+
+/*
+ * The hub tools every agent has, whatever its tool list, its seat or its org lines say: share_image,
+ * which shows the owner an image in the session's chat. It is on the agent's Tools tab for no one
+ * (the catalog, library/toolCatalog.ts, leaves it out) and no tool list needs to name it: a list
+ * that still does (an agent saved when it was attach-granted) stays valid and the name does
+ * nothing. Reach is not widened: the tool only reads the session's own folders (images/share.ts).
+ */
+export const alwaysOnHubTools = [
+  'mcp__hub__share_image',
 ] as const satisfies ReadonlyArray<HubToolName>;
 
 /*
@@ -236,9 +248,12 @@ export const withoutRetiredTools = (tools: ReadonlyArray<string>): Array<string>
 export const isAttachedHubTool = (name: string): boolean =>
   (attachedHubTools as ReadonlyArray<string>).includes(name);
 
+export const isAlwaysOnHubTool = (name: string): boolean =>
+  (alwaysOnHubTools as ReadonlyArray<string>).includes(name);
+
 // A hub tool the org chart lines alone grant: naming it in the agent's tool list grants nothing.
 export const isLineGrantedHubTool = (name: string): name is HubToolName =>
-  isHubTool(name) && !isAttachedHubTool(name);
+  isHubTool(name) && !isAttachedHubTool(name) && !isAlwaysOnHubTool(name);
 
 export const claudeEffort = {
   LOW: 'low',

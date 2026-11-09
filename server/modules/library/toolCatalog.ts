@@ -1,4 +1,4 @@
-import type { claudeTools, hubTools } from '../../../shared/validation/Claude';
+import type { alwaysOnHubTools, claudeTools, hubTools } from '../../../shared/validation/Claude';
 import { toolCategory } from '../../../shared/validation/ToolCatalog';
 import type { ToolCatalog, ToolGroup } from '../../../shared/validation/ToolCatalog';
 
@@ -9,7 +9,8 @@ import type { ToolCatalog, ToolGroup } from '../../../shared/validation/ToolCata
  * lives only here; the CLI name stays the tool's identity everywhere else (the agent's stored
  * tools, its prompt). The two records below are exhaustive over the name lists, so adding a tool
  * to shared/validation/Claude.ts fails the build here until it has a category, a label and a
- * description. Token costs are not part of the catalog.
+ * description; the always-on hub tools (alwaysOnHubTools) are the exception, since every agent
+ * has them and no one picks them. Token costs are not part of the catalog.
  */
 
 type Category = (typeof toolCategory)[number];
@@ -58,7 +59,10 @@ const BUILTIN: Record<(typeof claudeTools)[number], Entry> = {
   },
 };
 
-const CUSTOM: Record<(typeof hubTools)[number], Entry> = {
+const CUSTOM: Record<
+  Exclude<(typeof hubTools)[number], (typeof alwaysOnHubTools)[number]>,
+  Entry
+> = {
   mcp__hub__read_board: {
     category: 'board',
     label: 'Board Read',
@@ -219,12 +223,6 @@ const CUSTOM: Record<(typeof hubTools)[number], Entry> = {
     label: 'Hub Change Project',
     description:
       "Moves this agent's own session to another project attached to it, or to no project, from its next message",
-  },
-  mcp__hub__share_image: {
-    category: 'hub',
-    label: 'Hub Share Image',
-    description:
-      "Shows the owner an image the agent saved in its working directory, in the session's chat",
   },
   mcp__hub__view_org: {
     category: 'library',
