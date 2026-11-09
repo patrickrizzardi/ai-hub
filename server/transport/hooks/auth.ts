@@ -54,14 +54,27 @@ const renewOrKeep = async (session: SignInSession): Promise<SignInSession | null
   }
 };
 
+/*
+ * The sign-in session a request's hub_session cookie holds, with its token, or null: the one check
+ * of the cookie, which requireUser runs for the app and the media listener (modules/images/media.ts)
+ * runs for itself, renewing nothing.
+ */
+export const signedInBy = async (
+  headers: RequestHeaders,
+): Promise<{ token: string; session: SignInSession } | null> => {
+  const token = sessionTokenOf(headers['cookie']);
+  const session = token === null ? null : await findSession(token);
+  return token === null || session === null ? null : { token, session };
+};
+
 export const requireUser: HandlerCallback = async (ctx) => {
   const { headers } = ctx.request;
-  const token = sessionTokenOf(headers['cookie']);
-  const found = token === null ? null : await findSession(token);
-  if (token === null || found === null) {
+  const signedIn = await signedInBy(headers);
+  if (signedIn === null) {
     ctx.response.setStatusCode(httpStatusCode.unauthorized);
     return { error: 'Not signed in' };
   }
+  const { token, session: found } = signedIn;
   const renewed = isUpgrade(headers) ? null : await renewOrKeep(found);
   if (renewed !== null) {
     const left = Math.round((renewed.expiresAt.getTime() - Date.now()) / 1000);

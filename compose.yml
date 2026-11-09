@@ -15,6 +15,10 @@ services:
       # the Editor's proxy (server/modules/editor/proxy.ts), the editor's own origin, never the
       # hub's; loopback only for the same reason. EDITOR_HOST_PORT moves it like HUB_HOST_PORT
       - '127.0.0.1:${EDITOR_HOST_PORT:-3300}:3300'
+    # the media listener (server/modules/images/media.ts), the bytes of chat images: reached only by
+    # the client service's dev server, which forwards /api/v1/media to it, so it is not published
+    expose:
+      - '3201'
     volumes:
       - ./:/app
       # project workspaces, outside the hub's own tree (/app) on purpose
@@ -123,8 +127,8 @@ services:
 
   # The web client's Vite dev server, on the same image and the same tree as the hub (the client's
   # packages are installed into the bind mount, so there is nothing to build here). It forwards
-  # /api, including the session socket at /api/v1/ws, to the server service, so the browser only
-  # ever talks to this one origin. It needs no database and starts without the server running.
+  # /api, including the session socket at /api/v1/ws, to the server service, and /api/v1/media to the
+  # server's media listener, so the browser only ever talks to this one origin. It needs no database and starts without the server running.
   client:
     image: ai-hub
     build:

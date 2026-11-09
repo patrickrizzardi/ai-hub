@@ -1,6 +1,8 @@
 import { startTriggerSweep } from './modules/board/triggers';
 import { stopEditorsOnSignals, sweepEditorScratch } from './modules/editor/editors';
 import { startEditorProxy } from './modules/editor/proxy';
+import { startMediaListener } from './modules/images/media';
+import { startImageSweep } from './modules/images/store';
 import { startCountWorker } from './modules/library/countWorker';
 import { failInterruptedClones } from './modules/projects/projects';
 import { sweepScratch } from './modules/projects/workspace';
@@ -55,6 +57,12 @@ await app.listen();
 // stopped when the hub is told to stop
 await startEditorProxy();
 stopEditorsOnSignals();
+// the bytes of chat images, a chunk going up and an image coming down, on a listener of their own
+// that the client's dev server forwards /api/v1/media to (modules/images/media.ts)
+await startMediaListener();
+// image uploads never finished, and images no message took, a day after they began, now and hourly
+// (modules/images/store.ts)
+startImageSweep();
 startCountWorker();
 // parked cards whose date has come or whose watched files changed on main (modules/board/triggers.ts)
 startTriggerSweep();

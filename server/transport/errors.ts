@@ -7,6 +7,7 @@ import { BoardError } from '../modules/board/errors';
 import { EditorError } from '../modules/editor/errors';
 import { LibraryError } from '../modules/library/errors';
 import { GitError } from '../modules/git/errors';
+import { ImageError } from '../modules/images/errors';
 import { SecretsError } from '../modules/secrets/errors';
 import { ServicesError } from '../modules/services/errors';
 import { ServiceStartError } from '../modules/services/startError';
@@ -15,7 +16,7 @@ import { ToolchainsError } from '../modules/toolchains/errors';
 /*
  * What a failed request answers with, registered through the library's onError (app.ts). A handler
  * just throws; this decides the status and the body. Only messages written to be shown (ValiError
- * issues, AuthError, LibraryError, BoardError, GitError, SecretsError, ServicesError, ToolchainsError, EditorError) reach the client: anything else is logged by onError and
+ * issues, AuthError, LibraryError, BoardError, GitError, SecretsError, ServicesError, ToolchainsError, EditorError, ImageError) reach the client: anything else is logged by onError and
  * answered with a fixed text, so a stack trace, a SQL error or a file path never leaves the server.
  */
 
@@ -78,6 +79,12 @@ const authStatus: Record<AuthError['kind'], InternalHttpStatusCode> = {
 };
 
 const editorStatus: Record<EditorError['kind'], InternalHttpStatusCode> = {
+  notFound: httpStatusCode.notFound,
+  conflict: httpStatusCode.conflict,
+};
+
+const imageStatus: Record<ImageError['kind'], InternalHttpStatusCode> = {
+  invalid: httpStatusCode.badRequest,
   notFound: httpStatusCode.notFound,
   conflict: httpStatusCode.conflict,
 };
@@ -147,6 +154,9 @@ export const toErrorResponse = (error: unknown): ErrorResponse => {
   if (error instanceof EditorError) {
     return { status: editorStatus[error.kind], body: { error: error.message } };
   }
+  if (error instanceof ImageError) {
+    return { status: imageStatus[error.kind], body: { error: error.message } };
+  }
   return { status: httpStatusCode.internalServerError, body: { error: 'Something went wrong' } };
 };
 
@@ -160,4 +170,5 @@ export const isExpectedError = (error: unknown): boolean =>
   error instanceof SecretsError ||
   error instanceof ServicesError ||
   error instanceof ToolchainsError ||
-  error instanceof EditorError;
+  error instanceof EditorError ||
+  error instanceof ImageError;
