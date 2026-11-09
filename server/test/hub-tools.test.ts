@@ -19,6 +19,7 @@ import type { SessionMode, SessionView } from '../../shared/validation/Session';
 import * as v from 'valibot';
 import { startHarness } from './harness';
 import type { Harness, SocketClient } from './harness';
+import { textOf as messageText } from '../modules/claude/turnInput';
 
 /*
  * The hub tools (modules/claude/tools/) as an agent uses them: the real app, database, dispatch,
@@ -92,7 +93,7 @@ const release = (name: string): void => {
 };
 
 const newestText = (prompt: TurnPrompt): string =>
-  typeof prompt === 'string' ? prompt : (prompt.at(-1) ?? '');
+  typeof prompt === 'string' ? prompt : messageText(prompt.at(-1) ?? '');
 
 const TOKENS = { input: 10, output: 5, cacheRead: 0, cacheWrite: 0 };
 
@@ -115,7 +116,7 @@ const stubRunner: typeof startTurn = (
     sent: [],
     sentIds: [],
     openingId: openingId ?? '',
-    blocks: typeof prompt === 'string' ? [prompt] : prompt,
+    blocks: (typeof prompt === 'string' ? [prompt] : prompt).map(messageText),
     carried,
     holdNudge,
     cancelled: false,
@@ -168,7 +169,7 @@ const stubRunner: typeof startTurn = (
     send: (message) => {
       if (run.finished) return null;
       const id = crypto.randomUUID();
-      run.sent.push(message);
+      run.sent.push(messageText(message));
       run.sentIds.push(id);
       return id;
     },
@@ -643,6 +644,8 @@ describe('which hub tools an agent is served', () => {
       // the Services tools, attach-granted too
       'mcp__hub__services_start',
       'mcp__hub__services_status',
+      // and share_image
+      'mcp__hub__share_image',
     ].toSorted();
     const rows = [
       [w.manager, dispatcher],

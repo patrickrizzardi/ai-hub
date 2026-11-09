@@ -142,6 +142,7 @@ const caller = async (): Promise<Caller> => {
     { userId: user, sessionId, agentId: agent },
     limits,
     () => undefined,
+    () => undefined,
   );
   const set = hubToolsFor([...TOOLS], ops as unknown as HubOps, limits);
   return {

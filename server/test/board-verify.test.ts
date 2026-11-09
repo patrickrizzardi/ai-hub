@@ -5,6 +5,7 @@ import type { ToolText } from '../modules/claude/tools/contract';
 import { predictedLine, timeBoxLine } from '../modules/board/spike';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
+import { textOf } from '../modules/claude/turnInput';
 
 /*
  * Verifiers and the spike time box (modules/board/verify.ts, sessions/verifiers.ts, the time box in
@@ -37,7 +38,7 @@ const release = (name: string): void => {
 const VERIFYING = 'You are verifying card';
 
 const newestText = (prompt: TurnPrompt): string =>
-  typeof prompt === 'string' ? prompt : (prompt.at(-1) ?? '');
+  typeof prompt === 'string' ? prompt : textOf(prompt.at(-1) ?? '');
 
 const stubRunner: typeof startTurn = (prompt, session, options, { emit }) => {
   const text = newestText(prompt);
@@ -87,7 +88,7 @@ const stubRunner: typeof startTurn = (prompt, session, options, { emit }) => {
   return {
     send: (message) => {
       if (run.finished) return null;
-      run.sent.push(message);
+      run.sent.push(textOf(message));
       return crypto.randomUUID();
     },
     cancel: () => {

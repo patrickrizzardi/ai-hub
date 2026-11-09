@@ -79,7 +79,12 @@ const caller = async (
     projectId,
     noProject: projectId === null,
   });
-  const ops = opsMadeElsewhere({ userId: user, sessionId, agentId }, limits, () => undefined);
+  const ops = opsMadeElsewhere(
+    { userId: user, sessionId, agentId },
+    limits,
+    () => undefined,
+    () => undefined,
+  );
   const set = hubToolsFor([...TOOLS], ops as unknown as HubOps, limits);
   return {
     sessionId,

@@ -4,6 +4,7 @@ import { ClientMessageSchema } from '../../../shared/validation/Socket';
 import type { ClientMessage, ServerMessage } from '../../../shared/validation/Socket';
 import type { SessionEvent } from '../../../shared/validation/SessionEvent';
 import { TurnError } from '../../modules/claude/runError';
+import { ImageError } from '../../modules/images/errors';
 import { LibraryError } from '../../modules/library/errors';
 import { cancelTurn, dispatch } from '../../modules/sessions/dispatch';
 import type { Sent } from '../../modules/sessions/dispatch';
@@ -66,7 +67,9 @@ const reply = (ws: WsSocket, message: ServerMessage): void => {
 // fixed text, so SQL, paths and stack traces never leave the server.
 const publicMessage = (error: unknown): string => {
   if (error instanceof v.ValiError || error instanceof SyntaxError) return 'Invalid message';
-  if (error instanceof LibraryError || error instanceof TurnError) return error.message;
+  if (error instanceof LibraryError || error instanceof TurnError || error instanceof ImageError) {
+    return error.message;
+  }
   log.error('websocket message failed', error);
   return 'Something went wrong';
 };
@@ -164,8 +167,9 @@ const handle = async (app: YinzerFlow, ws: WsSocket, message: ClientMessage): Pr
     case 'send': {
       const attach = (sessionId: string): ((event: SessionEvent) => void) =>
         follow(app, ws, sessionId);
-      // the schema lets text be missing only on an interrupt, which has no message of its own
-      const { text = '', skipRelevance = false, interrupt = false } = message;
+      // the schema lets text be missing only on an interrupt, which has no message of its own, and
+      // empty on a message of images alone
+      const { text = '', skipRelevance = false, interrupt = false, imageIds = [] } = message;
       // the sender alone is told the message was accepted: the session's events go to the channel
       const onSent: Sent = ({ sessionId, id }) => {
         reply(ws, { type: 'sent', sessionId, id });
@@ -175,10 +179,16 @@ const handle = async (app: YinzerFlow, ws: WsSocket, message: ClientMessage): Pr
           userId,
           sessionId: message.sessionId,
           text,
+          imageIds,
           skipRelevance,
           interrupt,
           onSent,
           attach,
+        });
+      } else if (imageIds.length > 0) {
+        reply(ws, {
+          type: 'error',
+          message: 'Images go with a message to a session that has started',
         });
       } else if (text === '') {
         reply(ws, { type: 'error', message: 'A new session needs a message' });

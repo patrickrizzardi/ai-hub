@@ -35,8 +35,9 @@ import type { TurnAccess, TurnServices } from './turnAccess';
 import type { ProjectSettings } from './settings';
 import { createTurnControl } from './turnControl';
 import type { TurnControl } from './turnControl';
-import { createTurnInput } from './turnInput';
-import type { TurnInput } from './turnInput';
+import { pushStamper } from '../images/send';
+import { createTurnInput, promptOf } from './turnInput';
+import type { Message, TurnInput, TurnPrompt } from './turnInput';
 import { createContextTracker, contextEvent, contextWindow } from './contextTracker';
 import type { ContextTracker } from './contextTracker';
 import { notePlanLimits } from './planLimits';
@@ -144,7 +145,7 @@ export interface TurnResult {
   contextUsed: number | null;
   contextMax: number;
   // send() messages the model never received; the caller starts a new turn with them
-  undelivered: Array<{ id: string; text: string }>;
+  undelivered: Array<{ id: string; text: Message }>;
   // a turn stopped before its spawn only (stopBeforeSpawn.ts): its first message, never received
   unopened?: { id: string; prompt: TurnPrompt; carried: Array<string> };
   // the pieces of the system prompt that were sent, each with its owner, for the caller to persist
@@ -179,8 +180,7 @@ export interface ExecuteExtras {
   holdNudge?: (message: string) => boolean;
 }
 
-// What a turn starts with: one text, or several sent as the text blocks of one user message.
-export type TurnPrompt = string | Array<string>;
+export type { Message, TurnPrompt } from './turnInput';
 
 /*
  * A turn in flight. send folds a message into the running turn and returns the id that the
@@ -190,7 +190,7 @@ export type TurnPrompt = string | Array<string>;
  * turn's result and rejects when the turn fails, after an error event has gone out.
  */
 export interface Turn {
-  send: (text: string, id?: UUID) => string | null;
+  send: (message: Message, id?: UUID) => string | null;
   cancel: () => void;
   done: Promise<TurnResult>;
 }
@@ -238,8 +238,8 @@ interface TurnRun {
   stream: BlockStream;
   context: ContextTracker;
   control: TurnControl;
-  // pushed messages the model has not started on yet, id to text
-  pending: Map<string, string>;
+  // pushed messages the model has not started on yet, id to message
+  pending: Map<string, Message>;
   // the system prompt pieces this turn was started with
   systemPrompt: Array<PromptPart>;
   // what the stream shows about the models, for the turnNotice (turnNotice.ts)
@@ -555,12 +555,16 @@ export const startTurn = (
   // the user's secret values as this turn loads them (run below); nothing is scrubbed before
   let redactor: Redactor = NO_REDACTION;
   const emit = createSafeEmit(rawEmit, session.id, control.cancel, () => redactor);
-  const pending = new Map<string, string>();
+  const pending = new Map<string, Message>();
   const { context, ...agentOptions } = options;
   const system = composeSystemPrompt(options.systemPrompt, context);
   // what the SDK receives: the composed text replaces the agent's raw prompt
   const sdkOptions = { ...agentOptions, systemPrompt: system.text };
-  const openingId = input.push(prompt, undefined, givenOpeningId);
+  // a pushed message's images take the uuid it was stamped with (images/send.ts)
+  const stamped = pushStamper(session.id, (image) => {
+    emit({ type: 'imageAdded', image });
+  });
+  const openingId = stamped(input.push(prompt, undefined, givenOpeningId), prompt);
   // the nudges go in like a send(), but are the hub's: never reported, never carried on
   const hubSent = new Map<string, HubNudge>();
   // the CLI's input ended at a result with messages pending (readStream): nothing reaches it now
@@ -734,10 +738,11 @@ export const startTurn = (
     }
   };
 
-  const send = (text: string, given?: UUID): string | null => {
+  const send = (message: Message, given?: UUID): string | null => {
     if (control.isFinished()) return null;
-    const id = input.push(text, 'next', given);
-    pending.set(id, text);
+    const pushed = promptOf(message);
+    const id = stamped(input.push(pushed, 'next', given), pushed);
+    pending.set(id, message);
     return id;
   };
 

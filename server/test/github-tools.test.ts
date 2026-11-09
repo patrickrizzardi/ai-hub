@@ -196,6 +196,7 @@ const caller = async (limits?: HubToolLimits): Promise<Caller> => {
     { userId: world.user, sessionId, agentId: world.agent },
     used,
     () => undefined,
+    () => undefined,
   );
   const set = hubToolsFor([...TOOLS], ops as unknown as HubOps, used);
   return {

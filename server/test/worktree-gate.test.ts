@@ -227,9 +227,14 @@ const caller = async (w: World): Promise<Caller> => {
   });
   const limits = hubToolLimits(await hubSettings());
   const moves: Array<string> = [];
-  const ops = opsMadeElsewhere({ userId: w.user, sessionId, agentId: w.agent }, limits, (text) => {
-    moves.push(text);
-  });
+  const ops = opsMadeElsewhere(
+    { userId: w.user, sessionId, agentId: w.agent },
+    limits,
+    (text) => {
+      moves.push(text);
+    },
+    () => undefined,
+  );
   const set = hubToolsFor([...TOOLS], ops as unknown as HubOps, limits);
   return {
     sessionId,

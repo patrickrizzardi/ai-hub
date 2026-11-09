@@ -4,6 +4,7 @@ import type { HubToolDefinition } from '../modules/claude/tools';
 import type { ToolText } from '../modules/claude/tools/contract';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
+import { textOf } from '../modules/claude/turnInput';
 
 /*
  * Watches and the end-of-task gate (modules/board/watches.ts, sessions/boardWake.ts, the narrowed
@@ -45,7 +46,7 @@ const holdNext = (sessionId: string, name: string): void => {
 };
 
 const newestText = (prompt: TurnPrompt): string =>
-  typeof prompt === 'string' ? prompt : (prompt.at(-1) ?? '');
+  typeof prompt === 'string' ? prompt : textOf(prompt.at(-1) ?? '');
 
 const stubRunner: typeof startTurn = (prompt, session, options, { emit }) => {
   const text = newestText(prompt);
@@ -98,7 +99,7 @@ const stubRunner: typeof startTurn = (prompt, session, options, { emit }) => {
   return {
     send: (message) => {
       if (run.finished) return null;
-      run.sent.push(message);
+      run.sent.push(textOf(message));
       return crypto.randomUUID();
     },
     cancel: () => {

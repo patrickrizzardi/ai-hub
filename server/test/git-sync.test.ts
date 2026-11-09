@@ -155,6 +155,7 @@ const session = async (): Promise<Caller> => {
     { userId: w.user, sessionId, agentId: w.agent },
     limits,
     () => undefined,
+    () => undefined,
   );
   const set = hubToolsFor([...TOOLS], ops as unknown as HubOps, limits);
   return {

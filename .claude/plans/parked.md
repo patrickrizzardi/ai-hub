@@ -1555,9 +1555,11 @@ turn'`). Edits to a definition, ALWAYS rules and runbook lines now reach a runni
 
 ## The transcript query was not measured on a large transcript
 
-- **What** — `GET /api/v1/sessions/:id/messages` (`sessions/transcript.ts`) now expands every user
+- **What** — `GET /api/v1/sessions/:id/messages` (`sessions/transcript.ts`) expands every user
   and assistant row's content blocks into tool entries as well as messages. It parses each stored
-  row once (a MATERIALIZED CTE), but nobody timed it on a session with thousands of rows.
+  row once (a MATERIALIZED CTE). Timed by the chat-images change on 4,000 entries of tool calls
+  (4 KB results, 2 KB inputs): about 285 ms a page with the host at load 9, the same before and
+  after that change, which made image-heavy rows cheaper only (`git log --grep=chat-images`).
 - **Why deferred** — A personal hub's sessions are small, and the page size caps what a request
   returns; a number from a real long session is worth more than a guess at an index.
 - **Cost later** — A slow reload of a long session. The fix is a cheaper projection of the

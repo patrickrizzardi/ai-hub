@@ -3,6 +3,7 @@ import { NO_TOOLCHAINS, prepareLaunchToolchains } from '../toolchains/launch';
 import type { LaunchToolchains } from '../toolchains/launch';
 import type { SessionEventBody } from '../../../shared/validation/SessionEvent';
 import type { TurnResult } from './execute';
+import type { Message } from './turnInput';
 import type { PromptPart } from './platformPrompt';
 import { turnProject } from './turnAccess';
 import type { TurnControl } from './turnControl';
@@ -59,7 +60,7 @@ export const projectOrStopped = async (
 export interface Unspent {
   control: TurnControl;
   // the send() messages pushed while it waited, id to text; emptied here
-  pending: Map<string, string>;
+  pending: Map<string, Message>;
   opening: NonNullable<TurnResult['unopened']>;
 }
 

@@ -4,6 +4,7 @@ import type { HubToolDefinition } from '../modules/claude/tools';
 import type { ToolText } from '../modules/claude/tools/contract';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
+import { textOf } from '../modules/claude/turnInput';
 
 /*
  * A plan's after action review (modules/board/aar.ts, the wake in sessions/boardWake.ts, the tools in
@@ -29,7 +30,7 @@ const runs: Array<Run> = [];
 const gates = new Map<string, () => void>();
 
 const newestText = (prompt: TurnPrompt): string =>
-  typeof prompt === 'string' ? prompt : (prompt.at(-1) ?? '');
+  typeof prompt === 'string' ? prompt : textOf(prompt.at(-1) ?? '');
 
 const stubRunner: typeof startTurn = (prompt, session, options, { emit }) => {
   const text = newestText(prompt);
@@ -78,7 +79,7 @@ const stubRunner: typeof startTurn = (prompt, session, options, { emit }) => {
   return {
     send: (message) => {
       if (run.finished) return null;
-      run.sent.push(message);
+      run.sent.push(textOf(message));
       return crypto.randomUUID();
     },
     cancel: () => {

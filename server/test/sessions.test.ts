@@ -28,6 +28,8 @@ import { TranscriptSchema } from '../../shared/validation/Transcript';
 import { freePort, openSocket, startHarness, TEST_ORIGIN, upgradeStatus } from './harness';
 import type { Harness, SocketClient } from './harness';
 import { standInSession } from './signInStandIn';
+import { textOf } from '../modules/claude/turnInput';
+import type { Message } from '../modules/claude/turnInput';
 
 /*
  * Sessions over the websocket (/api/v1/ws) and REST (/api/v1/sessions), through the real app and a
@@ -104,7 +106,7 @@ interface HeldTurn {
 const held = new Map<string, HeldTurn>();
 
 const newestText = (prompt: TurnPrompt): string =>
-  typeof prompt === 'string' ? prompt : (prompt.at(-1) ?? '');
+  typeof prompt === 'string' ? prompt : textOf(prompt.at(-1) ?? '');
 
 const stubRunner: typeof startTurn = (
   prompt,
@@ -163,10 +165,10 @@ const stubRunner: typeof startTurn = (
     };
   })();
   // the id the caller gives, as the real send() stamps it, else a new one
-  const send = (message: string, given?: string): string | null => {
+  const send = (message: Message, given?: string): string | null => {
     if (finished) return null;
     const id = given ?? crypto.randomUUID();
-    sent.push(message);
+    sent.push(textOf(message));
     ids.push(id);
     return id;
   };

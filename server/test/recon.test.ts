@@ -6,6 +6,7 @@ import { repoPath } from '../modules/worktrees/paths';
 import { projectTip } from '../modules/board/execution';
 import { commitToBranch, startHarness } from './harness';
 import type { Harness } from './harness';
+import { textOf as messageText } from '../modules/claude/turnInput';
 
 /*
  * The recon hub tool as an agent calls it: the real app, database and hub tool path with the agent
@@ -19,7 +20,7 @@ const runs: Array<{ sessionId: string; prompt: string; options: RunOptions }> = 
 const stubRunner: typeof startTurn = (prompt, session, options, { emit }) => {
   runs.push({
     sessionId: session.id,
-    prompt: typeof prompt === 'string' ? prompt : (prompt.at(-1) ?? ''),
+    prompt: typeof prompt === 'string' ? prompt : messageText(prompt.at(-1) ?? ''),
     options,
   });
   const tokens = { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 };

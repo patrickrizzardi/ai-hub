@@ -220,6 +220,12 @@ const CUSTOM: Record<(typeof hubTools)[number], Entry> = {
     description:
       "Moves this agent's own session to another project attached to it, or to no project, from its next message",
   },
+  mcp__hub__share_image: {
+    category: 'hub',
+    label: 'Hub Share Image',
+    description:
+      "Shows the owner an image the agent saved in its working directory, in the session's chat",
+  },
   mcp__hub__view_org: {
     category: 'library',
     label: 'Org View',

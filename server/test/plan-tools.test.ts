@@ -7,6 +7,7 @@ import type { ToolText } from '../modules/claude/tools/contract';
 import { INTERRUPT_NOTE_BLOCK } from '../modules/sessions/interruptNote';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
+import { textOf } from '../modules/claude/turnInput';
 
 /*
  * The planning tools as an agent calls them: the real app, database, dispatch and hub tool path,
@@ -36,7 +37,7 @@ const HOLD = 'hold: ';
 const releases: Array<() => void> = [];
 
 const stubRunner: typeof startTurn = (prompt, session, options, { emit, openingId }) => {
-  const text = typeof prompt === 'string' ? prompt : (prompt.at(-1) ?? '');
+  const text = typeof prompt === 'string' ? prompt : textOf(prompt.at(-1) ?? '');
   runs.push({ prompt: text, sessionId: session.id, options, openingId });
   const held = text.startsWith(HOLD)
     ? new Promise<void>((resolve) => {
@@ -80,7 +81,7 @@ const stubRunner: typeof startTurn = (prompt, session, options, { emit, openingI
   })();
   return {
     send: (message) => {
-      sent.push({ sessionId: session.id, text: message });
+      sent.push({ sessionId: session.id, text: textOf(message) });
       return crypto.randomUUID();
     },
     cancel: () => undefined,

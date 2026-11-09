@@ -2,7 +2,9 @@ import type { UUID } from 'node:crypto';
 import { classifyRunError } from '../claude/runError';
 import type { RunFailure } from '../claude/runError';
 import { forgetSender, noteSender, takeSender } from '../claude/sessionStore';
-import type { Turn, TurnPrompt, TurnResult } from '../claude/execute';
+import type { Turn, TurnResult } from '../claude/execute';
+import { promptOf, textOf } from '../claude/turnInput';
+import type { Message, TurnPrompt } from '../claude/turnInput';
 import { sessionIdle, sessionRunning } from './liveAgents';
 import { forgetOpening, noteOpening } from './openingMessage';
 import { openRun } from './runLog';
@@ -151,7 +153,7 @@ export interface Delivery extends Owned {
  * several) and the earlier ids it carries.
  */
 type Held =
-  | { id: UUID; text: string; from: string | null }
+  | { id: UUID; text: Message; from: string | null }
   | { id: string; prompt: TurnPrompt; carried: Array<string>; from: string | null };
 
 // How the turn that delivers held messages is started: the latest starter seen for the session,
@@ -252,6 +254,13 @@ interface Opening {
   carried: Array<string>;
 }
 
+// The one message a prompt is, when it is one: a text, or a message with images (a list of one).
+const soleMessage = (prompt: TurnPrompt): Message | null => {
+  if (typeof prompt === 'string') return prompt;
+  const [only] = prompt;
+  return prompt.length === 1 && only !== undefined && typeof only !== 'string' ? only : null;
+};
+
 const noteFor = (noted: Set<string>, id: string, from: string | null): void => {
   if (from === null) return;
   noteSender(id, from);
@@ -283,7 +292,7 @@ export const takeWords = (id: string): { text: string; from: string | null } | u
  * noted under that id; null when no turn is running or the running one has ended (nothing sent).
  * A paused session's running turn takes nothing: the message is held and its id returned.
  */
-export const sendInto = (sessionId: string, text: string, from: string | null): string | null => {
+export const sendInto = (sessionId: string, text: Message, from: string | null): string | null => {
   const entry = running.get(sessionId);
   if (entry === undefined) return null;
   const hold = holding.get(sessionId);
@@ -298,7 +307,7 @@ export const sendInto = (sessionId: string, text: string, from: string | null): 
   const id = entry.turn.send(text);
   if (id !== null) {
     noteFor(entry.noted, id, from);
-    sayFor(entry.said, id, text, from);
+    sayFor(entry.said, id, textOf(text), from);
   }
   return id;
 };
@@ -342,13 +351,14 @@ const register = (
   noteFor(noted, openingId, from);
   // kept before the turn starts, which may report its first message delivered at once
   const said = new Set<string>();
-  if (typeof prompt === 'string' && carried.length === 0) sayFor(said, openingId, prompt, from);
+  const sole = soleMessage(prompt);
+  if (sole !== null && carried.length === 0) sayFor(said, openingId, textOf(sole), from);
   onSent?.(openingId);
   const turn = start(prompt, resume, carried, { runId, openingId });
   running.set(sessionId, { turn, userId, agentId, noted, said, start });
   noteOpening(sessionId, {
     id: openingId,
-    blocks: typeof prompt === 'string' ? [prompt] : prompt,
+    blocks: (typeof prompt === 'string' ? [prompt] : prompt).map(textOf),
     from,
   });
   sessionRunning({ sessionId, userId, agentId });
@@ -406,7 +416,7 @@ const register = (
 // told the message's id either way (OnSent); the re-delivery of a turn's leftovers passes none.
 export const deliver = (
   delivery: Delivery,
-  text: string,
+  text: Message,
   start: StartTurn,
   resume: boolean,
 ): 'sent' | 'started' => {
@@ -415,7 +425,7 @@ export const deliver = (
     delivery.onSent?.(id);
     return 'sent';
   }
-  register(delivery, start, { prompt: text, resume, carried: [] });
+  register(delivery, start, { prompt: promptOf(text), resume, carried: [] });
   return 'started';
 };
 
@@ -480,7 +490,7 @@ const sendHeld = (entry: Running, message: Held): boolean => {
   const id = entry.turn.send(message.text, message.id);
   if (id === null) return false;
   noteFor(entry.noted, id, message.from);
-  sayFor(entry.said, id, message.text, message.from);
+  sayFor(entry.said, id, textOf(message.text), message.from);
   return true;
 };
 
@@ -517,7 +527,7 @@ export const releaseDeliveries = (sessionId: string): Released => {
   const [only] = blocks;
   const { start, owner, resume } = hold.next;
   register({ ...owner, from: last.from }, start, {
-    prompt: blocks.length === 1 && only !== undefined ? only : blocks,
+    prompt: blocks.length === 1 && typeof only === 'string' ? only : blocks,
     resume,
     carried: left.flatMap((message) =>
       'text' in message ? [message.id] : [...message.carried, message.id],

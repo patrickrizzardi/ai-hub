@@ -1,8 +1,10 @@
 import Session from '../../database/models/Session';
 import type { SessionMode } from '../../../shared/validation/Session';
 import { startTurn } from '../claude/execute';
-import type { RunOptions, Turn } from '../claude/execute';
 import type { HubToolName } from '../../../shared/validation/Claude';
+import type { SessionImage } from '../../../shared/validation/SessionImage';
+import type { Message, PromptImage } from '../claude/turnInput';
+import { handOverWithImages } from '../images/send';
 import { toDelivered } from '../claude/context/libraryNote';
 import { loadContextRows, loadRelevanceRules } from '../claude/context/loadContext';
 import { hubToolsFor } from '../claude/tools';
@@ -14,11 +16,11 @@ import { resolveLaunchProject } from '../projects/launch';
 import { sessionPlace } from './sessionPlace';
 import { makeChildWorktree } from './childWorktree';
 import type { ChildWorktree } from './childWorktree';
-import { dropScratch, makeScratch, scratchPath } from '../projects/workspace';
+import { scratchPath } from '../projects/workspace';
 import { hubSettings } from '../settings/hubSettings';
 import { haikuPicker } from '../relevance/haikuPicker';
 import type { RulePicker } from '../relevance/picker';
-import { currentRedactor, loadRedactor } from '../secrets/userRedactor';
+import { loadRedactor } from '../secrets/userRedactor';
 import { accountForNewSession } from './account';
 import { opsMadeElsewhere } from './hubOpsElsewhere';
 import { createHubOps } from './hubOps';
@@ -28,13 +30,13 @@ import { carryingLibrary, readLibrary, refreshSeat } from './libraryDelivery';
 import type { LibraryAtMessage } from './libraryDelivery';
 import { pickRelevantRules } from './relevance';
 import { startInterrupted } from './startInterrupted';
+import { turnStarter } from './turnStarter';
+import type { Runner } from './turnStarter';
 import { buildRunOptions } from './runOptions';
-import { noting } from './noting';
 import type { Emit } from './noting';
-import { noteRunMode } from './reports';
 import { ownedSession, publishSessionUpdated } from './sessions';
 import { inSessionOrder } from './sessionOrder';
-import { deliver, holdNudge, runningTurn, sendInto, stopTurn } from './turns';
+import { deliver, runningTurn, sendInto, stopTurn } from './turns';
 import type { Delivery, OnSent, StartTurn } from './turns';
 
 /*
@@ -112,7 +114,11 @@ import type { Delivery, OnSent, StartTurn } from './turns';
  * after it), and with no turn running it does nothing. This is how a client that already sent its
  * message mid-turn stops the step without sending the same text twice.
  *
- * onSent(sessionId, id) is told, once per message with text, the id the message has in its turn,
+ * A message to a continued session may carry images uploaded to it (imageIds), and then may have no
+ * text; they are claimed once every check has passed (images/send.ts) and travel beside its text
+ * through every path a text takes (claude/turnInput.ts). The picker is not asked about no text.
+ *
+ * onSent(sessionId, id) is told, once per message with text or images, the id the message has in its turn,
  * after the session exists and the message has been handed over: the id send() gave it when it went
  * into the running turn (the id its messageDelivered carries), else the id the turn it starts gave
  * its first message (no messageDelivered is reported for that one). It runs before the message's
@@ -168,18 +174,19 @@ import type { Delivery, OnSent, StartTurn } from './turns';
  * transcript. A client that subscribes later gets the events from then on and reloads the rest.
  */
 
-export type Runner = typeof startTurn;
+export type { Runner } from './turnStarter';
 
 // Either a new session of this agent in this project (null: no project, see the header), or a
-// session the user already has.
-export type DispatchTarget = { sessionId: string } | { agentId: number; projectId: number | null };
+// session the user already has, with the ids of the images the message carries (see the header).
+export type DispatchTarget =
+  { sessionId: string; imageIds?: Array<string> } | { agentId: number; projectId: number | null };
 
 // What onSent is told (see the header).
 export type Sent = (sent: { sessionId: string; id: string }) => void;
 
 export type DispatchInput = DispatchTarget & {
   userId: number;
-  // empty only with interrupt (see the header); a new session needs text
+  // empty only with interrupt or images (see the header); a new session needs text
   text: string;
   // a new session only: the session whose agent dispatched it through the hub tools
   parentSessionId?: string;
@@ -203,19 +210,6 @@ export type DispatchInput = DispatchTarget & {
   attach: (sessionId: string) => Emit;
 };
 
-// What every turn of a session runs with: the same owner, options and events (each turn works out
-// its own account as it starts, claude/execute.ts).
-interface TurnSetup {
-  sessionId: string;
-  userId: number;
-  options: RunOptions;
-  // the mode the options were built for
-  mode: SessionMode;
-  emit: Emit;
-  // true for a session with no project: each run makes its scratch folder and removes it at close
-  scratch: boolean;
-}
-
 const TITLE_LENGTH = 80;
 
 // A session's title, made from the message that starts it: whitespace collapsed to single spaces,
@@ -223,51 +217,13 @@ const TITLE_LENGTH = 80;
 export const sessionTitle = (text: string): string =>
   Array.from(text.replaceAll(/\s+/g, ' ').trim()).slice(0, TITLE_LENGTH).join('').trimEnd();
 
-/*
- * A no-project session's run closes: its scratch folder goes, unless the registry holds another run
- * of the session by then. This runs before turns.ts takes the closed run out of the registry (its
- * handler is attached first) and so before anything can start the next run, which therefore always
- * makes its folder after this removal, never before it.
- */
-const dropScratchAfter = (sessionId: string, turn: Turn): void => {
-  const close = (): void => {
-    const now = runningTurn(sessionId);
-    if (now === undefined || now === turn) dropScratch(sessionId);
-  };
-  turn.done.then(close, close);
-};
-
-const turnStarter =
-  ({ sessionId, userId, options, mode, emit, scratch }: TurnSetup, runner: Runner): StartTurn =>
-  (prompt, resume, carried, { runId, openingId }) => {
-    noteRunMode(sessionId, mode);
-    const run = (): Turn =>
-      runner(prompt, { userId, id: sessionId, resume }, options, {
-        // the words noting adds are scrubbed with the set the turn loaded as it started
-        emit: noting(emit, (event) => currentRedactor(userId).value(event)),
-        runId,
-        openingId,
-        // a paused session holds the nudges like its messages (turns.ts)
-        holdNudge: (message) => holdNudge(sessionId, message),
-        ...(carried.length === 0 ? {} : { carried }),
-      });
-    if (!scratch) return run();
-    makeScratch(sessionId);
-    try {
-      const turn = run();
-      dropScratchAfter(sessionId, turn);
-      return turn;
-    } catch (error) {
-      dropScratch(sessionId);
-      throw error;
-    }
-  };
-
 interface Handover {
   userId: number;
   agentId: number;
   sessionId: string;
   text: string;
+  // the images the message carries (images/send.ts claimImages); empty for most messages
+  images: Array<PromptImage>;
   skipRelevance: boolean;
   interrupt: boolean;
   emit: Emit;
@@ -290,7 +246,7 @@ const reportTo = (sessionId: string, onSent: Sent | undefined): OnSent | undefin
 // Into the running turn, or as a new turn when there is none (or it ended meanwhile).
 const sendOrStart = async (
   delivery: Delivery,
-  text: string,
+  text: Message,
   prepare: () => Promise<StartTurn>,
   resume: boolean,
 ): Promise<'sent' | 'started'> => {
@@ -315,6 +271,7 @@ const handOver = async (
     agentId,
     sessionId,
     text,
+    images,
     skipRelevance,
     interrupt,
     emit,
@@ -327,15 +284,15 @@ const handOver = async (
   rules: Awaited<ReturnType<typeof loadRelevanceRules>>,
   picker: RulePicker,
 ): Promise<void> => {
-  // an interrupt with no text has no message to pick rules for or to send (see the header)
-  const textless = text === '';
+  // an interrupt with no text or images has no message to send (see the header)
+  const textless = text === '' && images.length === 0;
   // The next turn's options are built before the cancel, so a failure there stops nothing; then the
   // cancel goes out ahead of the pick.
   const next = interrupt && runningTurn(sessionId) !== undefined ? await prepare() : null;
   const stopping = next === null ? null : stopTurn(sessionId);
   const [picked, stopped] = await Promise.all([
     pickRelevantRules(
-      { userId, agentId, sessionId, text, rules, skip: skipRelevance || textless },
+      { userId, agentId, sessionId, text, rules, skip: skipRelevance || text === '' },
       picker,
     ),
     stopping,
@@ -345,13 +302,14 @@ const handOver = async (
   const where = await carryingLibrary(
     { sessionId, library: textless ? null : library },
     picked.text,
-    async (body) =>
-      stopped !== null && next !== null
+    async (body) => {
+      const message: Message = images.length === 0 ? body : { text: body, images };
+      return stopped !== null && next !== null
         ? startInterrupted(stopped, {
             sessionId,
             userId,
             agentId,
-            text: textless ? null : body,
+            text: textless ? null : message,
             start: next,
             emit,
             onSent: textless ? undefined : onSent,
@@ -359,10 +317,11 @@ const handOver = async (
           })
         : sendOrStart(
             { sessionId, userId, agentId, onSent, from },
-            body,
+            message,
             async () => next ?? prepare(),
             resume,
-          ),
+          );
+    },
   );
   if (picked.injected.length > 0) {
     emit({
@@ -415,10 +374,17 @@ const hubToolsOf = async (
     granted,
     {
       ...ops,
-      ...opsMadeElsewhere({ userId, sessionId, agentId }, limits, (text) => {
-        // oxlint-disable-next-line typescript/no-use-before-define -- defined below, and only called later, at run time
-        moveSession(userId, sessionId, text);
-      }),
+      ...opsMadeElsewhere(
+        { userId, sessionId, agentId },
+        limits,
+        (text) => {
+          // oxlint-disable-next-line typescript/no-use-before-define -- defined below, and only called later, at run time
+          moveSession(userId, sessionId, text);
+        },
+        (image) => {
+          attach(sessionId)({ type: 'imageAdded', sessionId, image });
+        },
+      ),
     },
     limits,
   );
@@ -535,6 +501,7 @@ const startSession = async (
         agentId: agent.id,
         sessionId: id,
         text,
+        images: [],
         skipRelevance,
         interrupt,
         emit,
@@ -566,7 +533,8 @@ const continueSession = async (
     onSent,
     fromSessionId,
     attach,
-  }: DispatchInput & { sessionId: string },
+    imageIds = [],
+  }: DispatchInput & { sessionId: string; imageIds?: Array<string> },
   runner: Runner,
   picker: RulePicker,
 ): Promise<string> =>
@@ -642,23 +610,38 @@ const continueSession = async (
       );
     };
     const ready = runningTurn(session.id) === undefined ? await prepare() : null;
-    await handOver(
-      {
-        userId,
-        agentId,
-        sessionId: session.id,
-        text,
-        skipRelevance,
-        interrupt,
-        emit,
-        onSent: reportTo(session.id, onSent),
-        prepare: ready === null ? prepare : async (): Promise<StartTurn> => Promise.resolve(ready),
-        resume: true,
-        from: fromSessionId ?? null,
-        library: { told: session.deliveredLibrary, now },
-      },
-      rules,
-      picker,
+    // taken last, so a check above that refuses the send leaves them where they were
+    const told = reportTo(session.id, onSent);
+    const added = (image: SessionImage): void => {
+      emit({ type: 'imageAdded', sessionId: session.id, image });
+    };
+    await handOverWithImages(
+      { userId, sessionId: session.id, imageIds },
+      added,
+      async (images, stamp) =>
+        handOver(
+          {
+            userId,
+            agentId,
+            sessionId: session.id,
+            text,
+            images,
+            skipRelevance,
+            interrupt,
+            emit,
+            onSent: (id) => {
+              stamp(id);
+              told?.(id);
+            },
+            prepare:
+              ready === null ? prepare : async (): Promise<StartTurn> => Promise.resolve(ready),
+            resume: true,
+            from: fromSessionId ?? null,
+            library: { told: session.deliveredLibrary, now },
+          },
+          rules,
+          picker,
+        ),
     );
     return session.id;
   });

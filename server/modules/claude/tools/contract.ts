@@ -25,6 +25,7 @@ import type { OrgLineKind } from '../../../../shared/validation/Org';
 import type { RuleAttributes } from '../../../../shared/validation/Rule';
 import type { RunErrorKind, RunOutcome } from '../../../../shared/validation/Run';
 import type { SessionPause } from '../../../../shared/validation/Session';
+import type { SessionImage } from '../../../../shared/validation/SessionImage';
 import { CLOSING_REPLY_MARKER } from '../../../../shared/validation/ToolEvent';
 import type { TurnTokens } from '../usage';
 
@@ -495,6 +496,9 @@ export interface HubOps extends ExecutionOps, AarOps, ReconOps {
   // to launch in, or to no project with null; undefined moves nothing and lists where it is and
   // where it may go (sessions/hubProject.ts)
   changeProject: (projectId: number | null | undefined) => Promise<ProjectMove>;
+  // copies an image file inside the caller's own working directory into its session's chat and
+  // answers the stored image (sessions/hubImages.ts)
+  shareImage: (path: string) => Promise<SessionImage>;
   // records a change to the caller's user's library as a request for the owner's approval and
   // answers with its id at once, and the id of the caller's earlier pending request for the same
   // item it replaced (null when none); nothing is applied until the owner approves it
@@ -595,6 +599,7 @@ export type OpsMadeElsewhere =
   | 'libraryRole'
   | 'libraryProjects'
   | 'changeProject'
+  | 'shareImage'
   | 'proposeLibraryChange'
   | 'proposeLibraryDelete'
   | 'boardRead'

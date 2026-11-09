@@ -7,6 +7,7 @@ import {
   TranscriptQuerySchema,
 } from '../../../shared/validation/Transcript';
 import type { Sender, Transcript } from '../../../shared/validation/Transcript';
+import type { SessionImage } from '../../../shared/validation/SessionImage';
 import {
   outputMaxFor,
   REPLY_OUTPUT_MAX,
@@ -18,11 +19,15 @@ import { withoutRules } from '../claude/context/relevanceRules';
 import {
   CHILD_SESSION_META,
   DISPATCH_TOOL,
+  SHARE_IMAGE_TOOL,
+  SHARED_IMAGE_META,
   durationBetween,
   LABEL_FIELD_MAX,
   LABEL_FIELDS,
   toolLabel,
 } from '../claude/toolEvents';
+import { IMAGE_COLUMNS, toImage } from '../images/store';
+import type { ImageRow } from '../images/store';
 import type { Redactor } from '../secrets/redact';
 import { loadRedactor } from '../secrets/userRedactor';
 import { afterHubBlock, withoutHubMessage } from './hubMessage';
@@ -67,11 +72,27 @@ import { ownedSession } from './sessions';
  * `OFFSET 0` of its subquery keeps Postgres from folding the parse into the places it is read,
  * which would parse the payload again at each (measured on a 4,000-entry transcript: 175 ms with it,
  * the same as the jsonb column took, and 400 ms without), and MATERIALIZED keeps the CTE computed
- * once for both its readers. The `index` is an entry's place among the messages, thinking and
- * tool blocks, counted in SQL too, so a page is the rows after an index with no scan in the
- * application. Entries are only ever appended, so an index never moves while this numbering
- * stands; a change to what is counted renumbers every session (adding thinking did), which the
- * client survives by checking the last entry it holds against the server's (Transcript.ts).
+ * once for both its readers. Only the tool calls, results and thinking blocks of a row's content
+ * are taken apart into rows of their own (`blocks`), filtered before they are split and without the
+ * payload beside each: an image block is megabytes of base64, and copying it through the CTEs cost
+ * about 25 ms per MB on every page (5 images of 2 MB: 270 ms before, 106 ms now, under load; the
+ * rest is the parse, which no query can skip; `git log --grep=chat-images`). The `index` is an
+ * entry's place among the messages, thinking, tool blocks and shared images, counted in SQL too, so
+ * a page is the rows after an index with no scan in the application. Entries are only ever
+ * appended, so an index never moves while this numbering stands; a change to what is counted
+ * renumbers every session (adding thinking did), which the client survives by checking the last
+ * entry it holds against the server's (Transcript.ts).
+ *
+ * Images (images/, migration 88) are read from their own table, never from the payload. A user
+ * message carries `images`, those whose messageId is the uuid the hub stamped on it (a user
+ * entry's own uuid, a queued command's source_uuid; images/send.ts), in their position: one query
+ * per page (pageImages), metadata only. A message of images alone has no text and counts as an
+ * entry only because such images exist, which they do from before the CLI stores the row, and
+ * cannot be deleted once sent, so the count never moves. A queued command's prompt is a list of
+ * blocks when it carried images, and its text blocks are its words. An image an agent shared is an
+ * `image` entry right after the result of its share_image call, found by the id that result's
+ * `_meta` carries (SHARED_IMAGE_META), sorted after the result within its row (`sub`). Both kinds
+ * exist only in sessions that used images, so no older session is renumbered.
  *
  * A user's text is cut off at the library note (withoutLibraryNote) and the rules block (withoutRules)
  * the hub appended for the agent, and the hub's interrupt note in front of it is left out
@@ -98,10 +119,14 @@ import { ownedSession } from './sessions';
 // One input field a label is made from (toolEvents.ts LABEL_FIELDS), cut as the label cuts it;
 // null when it is neither a string nor a number. The field names are constants, never input.
 const labelField = (key: string): string =>
-  `'${key}', CASE jsonb_typeof("block"->'input'->'${key}')
-     WHEN 'string' THEN to_jsonb(left("block"->'input'->>'${key}', ${LABEL_FIELD_MAX} + $4::int + 1))
-     WHEN 'number' THEN "block"->'input'->'${key}'
+  `'${key}', CASE jsonb_typeof("input"->'${key}')
+     WHEN 'string' THEN to_jsonb(left("input"->>'${key}', ${LABEL_FIELD_MAX} + $4::int + 1))
+     WHEN 'number' THEN "input"->'${key}'
    END`;
+
+// A uuid's text, for a stored message id that must be one before it is cast. A constant.
+const UUID_PATTERN =
+  '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$';
 
 // The reply tools' names as an SQL list. They are constants, never input.
 const replyToolList = REPLY_TOOLS.map((name) => `'${name}'`).join(', ');
@@ -124,7 +149,11 @@ WITH "stored" AS MATERIALIZED (
     "payload"->'origin' AS "origin", "payload"->'isCompactSummary' AS "isCompactSummary",
     CASE WHEN "type" = 'attachment' THEN 'user' ELSE "type" END AS "role",
     ("type" = 'attachment') AS "midTurn",
+    CASE WHEN "type" = 'attachment' THEN "payload"->'attachment'->>'source_uuid'
+      ELSE "payload"->>'uuid' END AS "messageUuid",
     CASE
+      WHEN "type" = 'attachment' AND jsonb_typeof("payload"->'attachment'->'prompt') = 'array'
+        THEN jsonb_path_query_array("payload"->'attachment'->'prompt', '$[*] ? (@.type == "text").text')
       WHEN "type" = 'attachment' THEN jsonb_build_array("payload"->'attachment'->'prompt')
       WHEN jsonb_typeof("payload"->'message'->'content') = 'string'
         THEN jsonb_build_array("payload"->'message'->'content')
@@ -146,66 +175,86 @@ WITH "stored" AS MATERIALIZED (
       END
     ) IN ('[Request interrupted by user]', '[Request interrupted by user for tool use]'), false)
 ), "blocks" AS (
-  SELECT "stored"."id", "stored"."type", "stored"."payload", "stored"."timestamp", "b"."block",
-    "b"."ord"
+  SELECT "stored"."id", "stored"."type", "stored"."timestamp", "b"."ord",
+    "b"."block"->>'type' AS "kind",
+    "b"."block"->>'id' AS "useId", "b"."block"->>'name' AS "name", "b"."block"->'input' AS "input",
+    "b"."block"->>'tool_use_id' AS "resultFor", "b"."block"->'is_error' AS "isError",
+    CASE jsonb_typeof("b"."block"->'content')
+      WHEN 'string' THEN "b"."block"->>'content'
+      WHEN 'array' THEN (
+        SELECT string_agg("c"."part"->>'text', E'\\n' ORDER BY "c"."o")
+        FROM jsonb_array_elements("b"."block"->'content') WITH ORDINALITY AS "c"("part", "o")
+        WHERE "c"."part"->>'type' = 'text'
+      )
+    END AS "output",
+    "b"."block"->>'thinking' AS "thinking",
+    CASE WHEN "stored"."type" = 'assistant' THEN "stored"."payload"->>'cwd' END AS "cwd",
+    CASE WHEN "b"."block"->>'type' = 'tool_result'
+      THEN "stored"."payload"->'mcpMeta'->'_meta' END AS "meta"
   FROM "stored"
   CROSS JOIN LATERAL jsonb_array_elements(
     CASE WHEN jsonb_typeof("stored"."payload"->'message'->'content') = 'array'
-      THEN "stored"."payload"->'message'->'content' ELSE '[]'::jsonb END
+      THEN jsonb_path_query_array("stored"."payload"->'message'->'content',
+        '$[*] ? (@.type == "tool_use" || @.type == "tool_result" || @.type == "thinking")')
+      ELSE '[]'::jsonb END
   ) WITH ORDINALITY AS "b"("block", "ord")
   WHERE "stored"."type" IN ('user', 'assistant')
 ), "uses" AS (
-  SELECT "id", "ord", "timestamp", "block"->>'id' AS "toolId", "block"->>'name' AS "name",
+  SELECT "id", "ord", "timestamp", "useId" AS "toolId", "name",
     jsonb_build_object(${LABEL_FIELDS.map(labelField).join(', ')}) AS "input",
-    "payload"->>'cwd' AS "cwd"
+    "cwd"
   FROM "blocks"
-  WHERE "type" = 'assistant' AND "block"->>'type' = 'tool_use'
+  WHERE "type" = 'assistant' AND "kind" = 'tool_use'
 ), "firstUses" AS (
   SELECT DISTINCT ON ("toolId") "toolId", "timestamp", "name"
   FROM "uses" ORDER BY "toolId", "id", "ord"
 ), "results" AS (
-  SELECT "id", "ord", "timestamp", "block"->>'tool_use_id' AS "toolId",
-    ("block"->'is_error') = 'true'::jsonb AS "isError",
-    COALESCE(CASE jsonb_typeof("block"->'content')
-      WHEN 'string' THEN "block"->>'content'
-      WHEN 'array' THEN (
-        SELECT string_agg("c"."part"->>'text', E'\\n' ORDER BY "c"."o")
-        FROM jsonb_array_elements("block"->'content') WITH ORDINALITY AS "c"("part", "o")
-        WHERE "c"."part"->>'type' = 'text'
-      )
-    END, '') AS "output",
-    "payload"->'mcpMeta'->'_meta'->>'${CHILD_SESSION_META}' AS "childSessionId"
+  SELECT "id", "ord", "timestamp", "resultFor" AS "toolId",
+    "isError" = 'true'::jsonb AS "isError",
+    COALESCE("output", '') AS "output",
+    "meta"->>'${CHILD_SESSION_META}' AS "childSessionId",
+    "meta"->>'${SHARED_IMAGE_META}' AS "imageId"
   FROM "blocks"
-  WHERE "type" = 'user' AND "block"->>'type' = 'tool_result'
+  WHERE "type" = 'user' AND "kind" = 'tool_result'
 ), "items" AS (
-  SELECT "id", 0::bigint AS "ord", 'message' AS "kind", "role", "midTurn", "texts", "timestamp",
+  SELECT "id", 0::bigint AS "ord", 0 AS "sub", 'message' AS "kind", "role", "midTurn", "texts", "timestamp",
     "fromSessionId", "origin", "isCompactSummary", NULL::text AS "toolId", NULL::text AS "name", NULL::jsonb AS "input",
     NULL::text AS "cwd", NULL::boolean AS "isError", NULL::text AS "output",
-    NULL::text AS "childSessionId", NULL::text AS "useTimestamp", NULL::text AS "useName"
+    NULL::text AS "childSessionId", NULL::text AS "useTimestamp", NULL::text AS "useName",
+    "messageUuid", NULL::text AS "imageId"
   FROM "entries"
   WHERE EXISTS (
     SELECT 1 FROM jsonb_array_elements("texts") AS "t"
     WHERE jsonb_typeof("t") = 'string' AND trim("t" #>> '{}') <> ''
-  )
+  ) OR ("role" = 'user' AND "messageUuid" ~ '${UUID_PATTERN}' AND EXISTS (
+    SELECT 1 FROM "sessionImages" AS "i"
+    WHERE "i"."sessionId" = $1 AND "i"."messageId" = "messageUuid"::uuid
+  ))
   UNION ALL
-  SELECT "id", "ord", 'toolUse', NULL, NULL, NULL, "timestamp", NULL, NULL, NULL, "toolId", "name", "input",
-    "cwd", NULL, NULL, NULL, NULL, NULL
+  SELECT "id", "ord", 0, 'toolUse', NULL, NULL, NULL, "timestamp", NULL, NULL, NULL, "toolId", "name", "input",
+    "cwd", NULL, NULL, NULL, NULL, NULL, NULL, NULL
   FROM "uses"
   UNION ALL
-  SELECT "results"."id", "results"."ord", 'toolResult', NULL, NULL, NULL, "results"."timestamp",
+  SELECT "results"."id", "results"."ord", 0, 'toolResult', NULL, NULL, NULL, "results"."timestamp",
     NULL, NULL, NULL, "results"."toolId", NULL, NULL, NULL, "results"."isError",
     left("results"."output", CASE WHEN "firstUses"."name" IN (${replyToolList})
       THEN ${REPLY_OUTPUT_MAX} ELSE ${TOOL_OUTPUT_MAX} END + $4::int + 1),
-    "results"."childSessionId", "firstUses"."timestamp", "firstUses"."name"
+    "results"."childSessionId", "firstUses"."timestamp", "firstUses"."name", NULL, NULL
   FROM "results" LEFT JOIN "firstUses" ON "firstUses"."toolId" = "results"."toolId"
   UNION ALL
-  SELECT "id", "ord", 'thinking', NULL, NULL, jsonb_build_array("block"->'thinking'), "timestamp",
-    NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
+  SELECT "results"."id", "results"."ord", 1, 'image', NULL, NULL, NULL, "results"."timestamp",
+    NULL, NULL, NULL, "results"."toolId", NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+    "results"."imageId"
+  FROM "results" JOIN "firstUses" ON "firstUses"."toolId" = "results"."toolId"
+  WHERE "results"."imageId" IS NOT NULL AND "firstUses"."name" = '${SHARE_IMAGE_TOOL}'
+  UNION ALL
+  SELECT "id", "ord", 0, 'thinking', NULL, NULL, jsonb_build_array("thinking"), "timestamp",
+    NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
   FROM "blocks"
-  WHERE "type" = 'assistant' AND "block"->>'type' = 'thinking'
-    AND trim(COALESCE("block"->>'thinking', '')) <> ''
+  WHERE "type" = 'assistant' AND "kind" = 'thinking'
+    AND trim(COALESCE("thinking", '')) <> ''
 ), "indexed" AS (
-  SELECT *, row_number() OVER (ORDER BY "id", "ord") - 1 AS "index" FROM "items"
+  SELECT *, row_number() OVER (ORDER BY "id", "ord", "sub") - 1 AS "index" FROM "items"
 ), "page" AS (
   SELECT * FROM "indexed" WHERE "index" > $2 ORDER BY "index" LIMIT $3
 )
@@ -217,7 +266,7 @@ ORDER BY "page"."index"`;
 interface Row {
   total: number;
   index: number | null;
-  kind: 'message' | 'toolUse' | 'toolResult' | 'thinking' | null;
+  kind: 'message' | 'toolUse' | 'toolResult' | 'thinking' | 'image' | null;
   role: 'user' | 'assistant' | null;
   midTurn: boolean | null;
   texts: Array<unknown> | null;
@@ -236,6 +285,16 @@ interface Row {
   // the timestamp and name of the call a result answers; null when the call is not stored
   useTimestamp: string | null;
   useName: string | null;
+  // a message's uuid as the hub stamped it (a user entry's own, a queued command's source_uuid)
+  messageUuid: string | null;
+  // an image entry's image: the id share_image put in its result's _meta
+  imageId: string | null;
+}
+
+// A page's images: a user message's by its uuid, in their order, and an agent's by id.
+interface PageImages {
+  byMessage: Map<string, Array<SessionImage>>;
+  byId: Map<string, SessionImage>;
 }
 
 // The string elements of a text list: a block that is not text has none.
@@ -348,7 +407,7 @@ export const senderOf = (
 
 type Entry = Transcript['messages'][number];
 
-const messageOf = (row: Row, index: number): Entry | null => {
+const messageOf = (row: Row, index: number, images: PageImages): Entry | null => {
   if (row.role === null || row.texts === null) return null;
   const timestamp = row.timestamp ?? '';
   const midTurn = row.midTurn === true;
@@ -366,11 +425,13 @@ const messageOf = (row: Row, index: number): Entry | null => {
     };
   }
   const { typed: _typed, ...words } = userWords(row.texts);
+  const carried = row.messageUuid === null ? undefined : images.byMessage.get(row.messageUuid);
   return {
     type: 'message',
     index,
     role: 'user',
     ...words,
+    ...(carried === undefined ? {} : { images: carried }),
     timestamp,
     midTurn,
     from: senderOf(
@@ -416,10 +477,50 @@ const toolOf = (row: Row, index: number, redactor: Redactor): Entry | null => {
   };
 };
 
-const entryOf = (row: Row, index: number, redactor: Redactor): Entry | null => {
-  if (row.kind === 'message') return messageOf(row, index);
+// An image an agent shared, under the result of the call that shared it.
+const imageOf = (row: Row, index: number, images: PageImages): Entry | null => {
+  const image = row.imageId === null ? undefined : images.byId.get(row.imageId);
+  return image === undefined ? null : { type: 'image', index, image };
+};
+
+const entryOf = (row: Row, index: number, redactor: Redactor, images: PageImages): Entry | null => {
+  if (row.kind === 'message') return messageOf(row, index, images);
+  if (row.kind === 'image') return imageOf(row, index, images);
   if (row.kind === 'thinking') return thinkingOf(row, index);
   return toolOf(row, index, redactor);
+};
+
+const UUID = new RegExp(UUID_PATTERN);
+
+// The images of a page's user messages and agent image entries, in one query of the image table's
+// metadata, never its bytes.
+const pageImages = async (sessionId: string, rows: Array<Row>): Promise<PageImages> => {
+  const messageIds = rows.flatMap((row) =>
+    row.kind === 'message' && row.role === 'user' && UUID.test(row.messageUuid ?? '')
+      ? [row.messageUuid ?? '']
+      : [],
+  );
+  const imageIds = rows.flatMap((row) =>
+    row.kind === 'image' && UUID.test(row.imageId ?? '') ? [row.imageId ?? ''] : [],
+  );
+  const found: PageImages = { byMessage: new Map(), byId: new Map() };
+  if (messageIds.length === 0 && imageIds.length === 0) return found;
+  const stored = await sequelize.query<ImageRow>(
+    `SELECT ${IMAGE_COLUMNS} FROM "sessionImages"
+     WHERE "sessionId" = $1 AND ("messageId" = ANY($2::uuid[]) OR "id" = ANY($3::uuid[]))
+     ORDER BY "position" NULLS LAST, "createdAt", "id"`,
+    { bind: [sessionId, messageIds, imageIds], type: QueryTypes.SELECT },
+  );
+  for (const row of stored) {
+    const image = toImage(row);
+    found.byId.set(image.id, image);
+    if (image.source === 'user' && image.messageId !== null) {
+      const list = found.byMessage.get(image.messageId) ?? [];
+      list.push(image);
+      found.byMessage.set(image.messageId, list);
+    }
+  }
+  return found;
 };
 
 // The user's own session, or notFound; invalid paging input then throws ValiError (400).
@@ -436,10 +537,11 @@ export const findTranscript = async (
     bind: [session.id, after ?? -1, limit, redactor.reach],
     type: QueryTypes.SELECT,
   });
+  const images = await pageImages(session.id, rows);
   const messages: Transcript['messages'] = [];
   for (const row of rows) {
     if (row.index === null) continue;
-    const entry = entryOf(row, row.index, redactor);
+    const entry = entryOf(row, row.index, redactor, images);
     if (entry !== null) messages.push(redactor.value(entry));
   }
   return { messages, total: rows[0]?.total ?? 0 };

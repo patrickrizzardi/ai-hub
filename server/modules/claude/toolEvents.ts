@@ -30,6 +30,12 @@ import type { Redactor } from '../secrets/redact';
 export const DISPATCH_TOOL = 'mcp__hub__dispatch_agent';
 export const CHILD_SESSION_META = 'hub/childSessionId';
 
+// The same way, the share_image tool (tools/shareImage.ts) puts the id of the image it stored under
+// SHARED_IMAGE_META, which a reloaded transcript reads to show the image under that call
+// (sessions/transcript.ts).
+export const SHARE_IMAGE_TOOL = 'mcp__hub__share_image';
+export const SHARED_IMAGE_META = 'hub/imageId';
+
 const HUB_TOOL_PREFIX = 'mcp__hub__';
 
 // The input fields a label is made from, each scrubbed of the user's secret values and then cut to

@@ -4,6 +4,7 @@ import type { HubToolDefinition } from '../modules/claude/tools';
 import type { ToolText } from '../modules/claude/tools/contract';
 import { commitToBranch, startHarness } from './harness';
 import type { Harness } from './harness';
+import { textOf as messageText } from '../modules/claude/turnInput';
 
 /*
  * The board's hub tools as an agent calls them: the real app, database, dispatch and hub tool path,
@@ -21,7 +22,7 @@ const runs: Array<{ sessionId: string; prompt: string; options: RunOptions }> = 
 const stubRunner: typeof startTurn = (prompt, session, options, { emit }) => {
   runs.push({
     sessionId: session.id,
-    prompt: typeof prompt === 'string' ? prompt : (prompt.at(-1) ?? ''),
+    prompt: typeof prompt === 'string' ? prompt : messageText(prompt.at(-1) ?? ''),
     options,
   });
   const tokens = { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 };

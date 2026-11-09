@@ -1,5 +1,6 @@
 import type { SessionEvent } from '../../../shared/validation/SessionEvent';
 import { takeSender } from '../claude/sessionStore';
+import type { Message } from '../claude/turnInput';
 import { INTERRUPT_NOTE_BLOCK } from './interruptNote';
 import { startAfterStop } from './turns';
 import type { OnSent, StartTurn, StoppedTurn } from './turns';
@@ -15,8 +16,9 @@ export interface NextTurn {
   sessionId: string;
   userId: number;
   agentId: number;
-  // the message as the agent receives it, rules appended; null for an interrupt with no text
-  text: string | null;
+  // the message as the agent receives it, rules appended, with its images; null for an interrupt
+  // with no text or images
+  text: Message | null;
   start: StartTurn;
   emit: Emit;
   onSent: OnSent | undefined;
@@ -59,7 +61,7 @@ export const startInterrupted = (
       onSent,
       from: text === null ? (carriedFrom.at(-1) ?? null) : from,
     },
-    texts.length === 1 && only !== undefined ? only : texts,
+    texts.length === 1 && typeof only === 'string' ? only : texts,
     start,
     [
       ...(unopened === undefined ? [] : [...unopened.carried, unopened.id]),

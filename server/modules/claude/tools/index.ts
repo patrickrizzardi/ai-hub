@@ -9,6 +9,7 @@ import { readAarPackTool, submitAarTool } from './aar';
 import { agentStatusTool } from './agentStatus';
 import { answerAgentTool, askAgentTool } from './askAgent';
 import { changeProjectTool } from './changeProject';
+import { shareImageTool } from './shareImage';
 import { consultAgentTool } from './consultAgent';
 import {
   acceptTaskTool,
@@ -136,6 +137,7 @@ const registry: Record<HubToolName, ToolBuilder> = {
   mcp__hub__answer_agent: (ops) => asMember(answerAgentTool(ops)),
   mcp__hub__ask_agent: (ops, limits) => asMember(askAgentTool(ops, limits.waitMs)),
   mcp__hub__change_project: (ops) => asMember(changeProjectTool(ops)),
+  mcp__hub__share_image: (ops) => asMember(shareImageTool(ops)),
   mcp__hub__consult_agent: (ops) => asMember(consultAgentTool(ops)),
   mcp__hub__create_task: (ops) => asMember(createTaskTool(ops)),
   mcp__hub__dispatch_agent: (ops) => asMember(dispatchAgentTool(ops)),
@@ -275,6 +277,7 @@ export const hubToolsToMeasure = (granted: Array<HubToolName>, limits: HubToolLi
       libraryRole: notForUse,
       libraryProjects: notForUse,
       changeProject: notForUse,
+      shareImage: notForUse,
       proposeLibraryChange: notForUse,
       proposeLibraryDelete: notForUse,
       boardRead: notForUse,
