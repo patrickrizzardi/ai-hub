@@ -242,10 +242,6 @@ const SessionRow = ({
   </button>
 );
 
-/** "a", "a and b", "a, b and c". */
-const listed = (names: ReadonlyArray<string>): string =>
-  names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1) ?? ''}`;
-
 /** Where the panel sends, from the destination picked and what is chosen in it; null until ready. */
 const targetOf = (
   mode: Mode,
@@ -396,7 +392,7 @@ const NewPane = ({
         <Select
           look="compact"
           aria-label="Agent"
-          className="w-full justify-between"
+          className="w-full justify-between leading-normal!"
           options={agents.map((one) => ({ value: String(one.id), label: one.name }))}
           value={agent === undefined ? undefined : String(agent.id)}
           onValueChange={(value) => onAgent(Number(value))}
@@ -408,7 +404,7 @@ const NewPane = ({
         <Select
           look="compact"
           aria-label="Project"
-          className="w-full justify-between"
+          className="w-full justify-between leading-normal!"
           options={projectOptions(available)}
           value={project === '' ? undefined : project}
           onValueChange={onProject}
@@ -419,7 +415,7 @@ const NewPane = ({
     {agent === undefined ? null : (
       <Hint>
         The project list holds the projects <b>{agent.name}</b> is attached to
-        {available.length === 0 ? ' (none yet)' : ` (${listed(available.map((one) => one.name))})`},
+        {available.length === 0 ? ' (none yet)' : ` (${available.map((one) => one.name).join(', ')})`},
         and No project.
       </Hint>
     )}
@@ -622,7 +618,7 @@ export const SendPanel = ({
               spellCheck
               value={message}
               onChange={(event) => setMessage(event.target.value)}
-              className="text-ui leading-[1.55] text-prose"
+              className="bg-surface! text-ui leading-[1.55] text-prose"
             />
           </div>
         </>

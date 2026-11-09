@@ -2313,16 +2313,20 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
 - **Trigger** — The first agent given write access to anything outside its own worktree or
   scratch database, or the execution tool's design reaching destructive steps.
 
-## Nothing decides how an approved lesson changes later work
+## Nothing checks an approved lesson's end state
 
-- **What** — The Lessons tab (`client/src/features/lessons`) lets the owner sort, approve, archive and
-  mark lessons applied, but nothing decides how an approved lesson changes later work beyond being
-  shown to planners: no step makes the change a lesson names, and nothing checks its end state.
-- **Why deferred** — The owner's call: design how lessons get used once real lessons exist to design
-  against.
-- **Cost later** — Approved lessons wait on the owner to make each change by hand.
-- **Trigger** — The first lessons written by real after action reviews, or the owner wanting
-  approved lessons to act on later plans.
+- **What** — The owner can approve a lesson and send it to an agent from the Lessons tab
+  (`POST /lessons/:id/send`, `server/modules/board/lessonSend.ts`), and the agent is told to make the
+  change and report back with evidence. Nothing checks the end state the lesson names: the owner
+  reads the report and marks the lesson applied by hand, and nothing links the agent's report back
+  to the lesson beyond the session the lesson names.
+- **Why deferred** — The owner's call in the approved design (`docs/mockups/lessons-page.html`,
+  "Why the agent cannot mark it applied"): applied means the end state was checked by someone other
+  than the agent whose work it was, and no checker exists to do that yet.
+- **Cost later** — Each sent lesson waits on the owner to read its session and mark it applied; a
+  report that never comes leaves the lesson approved and sent with no reminder.
+- **Trigger** — The first sent lesson whose session ended without a report, or the owner wanting
+  a verifier to check a lesson's end state.
 
 ## Lesson write gaps from the foundation review
 
