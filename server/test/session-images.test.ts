@@ -951,12 +951,21 @@ describe('share_image', () => {
       // with no agent running there is no /tmp to read from
       expect(await share('/tmp/shot.png', false)).toStartWith('refused');
       const listed = await h.api(user, 'GET', `/api/v1/sessions/${sessionId}/images`);
-      expect(listed.json.images).toHaveLength(5);
-      expect(listed.json.images[0]).toMatchObject({
-        source: 'agent',
-        name: 'ok.png',
-        messageId: null,
-      });
+      // the five shares ran at once, so the list's order among them is not the test's to assert
+      const images = listed.json.images as Array<{
+        source: string;
+        name: string;
+        messageId: unknown;
+      }>;
+      expect(
+        images
+          .map(({ source, name, messageId }) => `${source} ${name} ${String(messageId)}`)
+          .sort(),
+      ).toEqual(
+        ['ok.png', 'ok.png', 'ok.png', 'shot.png', 'h.png']
+          .map((name) => `agent ${name} null`)
+          .sort(),
+      );
     } finally {
       await rm(base, { recursive: true, force: true });
     }
