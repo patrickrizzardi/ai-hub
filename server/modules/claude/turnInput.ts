@@ -22,11 +22,13 @@ import type { ImageMime } from '../../../shared/validation/SessionImage';
  * 2000 px, anything over about 500 KB to a JPEG), so the original goes as it was uploaded.
  */
 
-// An image a message carries: its bytes as base64 and their type, and the hub's id for it.
+// An image a message carries: its bytes as base64 and their type, and the hub's id for it, with
+// the ids its message has been claimed and linked under, oldest first (images/send.ts linkImages).
 export interface PromptImage {
   imageId: string;
   mime: ImageMime;
   data: string;
+  links: Array<string>;
 }
 
 // A message with images: its text, maybe empty, and its images in the order they were attached.
