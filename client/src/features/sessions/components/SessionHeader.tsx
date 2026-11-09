@@ -1,4 +1,4 @@
-import type { ReactElement } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 
 import { Badge } from '@/components/ui/Badge';
 import { InlineNotice } from '@/components/ui/InlineNotice';
@@ -24,6 +24,8 @@ interface SessionHeaderProps {
   readonly handedToName: string;
   /** Every session the page knows, which the hand-over dialog reads its receivers' ages from. */
   readonly known: ReadonlyArray<SessionView>;
+  /** First among the header's buttons, before Rename: the session's Images button. */
+  readonly images?: ReactNode;
 }
 
 /**
@@ -39,6 +41,7 @@ export const SessionHeader = ({
   live,
   handedToName,
   known,
+  images,
 }: SessionHeaderProps): ReactElement => {
   const takeBack = useTakeBack();
   const edit = useEditSession();
@@ -73,6 +76,7 @@ export const SessionHeader = ({
         ) : null}
         {/* last in the wrapping row and pushed right, so a phone gives it a line of its own */}
         <span className="ml-auto flex flex-wrap items-center gap-1.5">
+          {images}
           <SessionEditControls
             // a rename in progress belongs to the session it was started on
             key={session.id}

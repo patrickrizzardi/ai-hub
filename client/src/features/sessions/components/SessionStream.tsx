@@ -1,5 +1,7 @@
-import type { ReactElement } from 'react';
+import type { ReactElement, RefObject } from 'react';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+
+import type { SessionImage } from '@shared/validation/SessionImage';
 
 import { InlineNotice } from '@/components/ui/InlineNotice';
 import { QueuedMessage } from '@/components/ui/QueuedMessage';
@@ -20,6 +22,7 @@ import { openTool, toolCalls } from '../logic/tools';
 import { assembleTranscript } from '../logic/transcript';
 import { estimateRow, flattenEntries } from '../logic/rows';
 import { useRowWindow } from '../useRowWindow';
+import { ImageSet } from './ImageSet';
 import { OpenRowsContext, StreamRow } from './StreamRow';
 
 interface SessionStreamProps {
@@ -36,6 +39,11 @@ interface SessionStreamProps {
   readonly onForceSend: (item: QueuedItem) => void;
   /** Told the key of each chat row each time it renders; for profiling and tests. */
   readonly onRowRender?: (key: string) => void;
+  /**
+   * Set to what scrolls the chat to the message that carries an image and flashes it ("Jump to
+   * message" in the image viewer); it answers false when no message shown carries it.
+   */
+  readonly jumpRef?: RefObject<((image: SessionImage) => boolean) | null>;
 }
 
 /** What the agent is doing, for a queued message's "after its current step": the tool call first. */
@@ -76,6 +84,9 @@ const Queued = ({
   return (
     <QueuedMessage
       source={item.text}
+      {...(item.images === undefined || item.images.length === 0
+        ? {}
+        : { attachments: <ImageSet images={item.images} align="end" /> })}
       agent={agent}
       step={`${doing}, ${formatElapsed(now - (tool?.startedAt ?? startedAt))}`}
       canForceSend={tool !== null && !item.interrupting}
@@ -105,6 +116,7 @@ export const SessionStream = ({
   onSelectAgent,
   onForceSend,
   onRowRender,
+  jumpRef,
 }: SessionStreamProps): ReactElement => {
   const live = useLiveSession(store, session.id);
   const transcript = useTranscript(session.id, awaitsSettle(live));
@@ -138,11 +150,31 @@ export const SessionStream = ({
     },
     [rows, compact],
   );
-  const { scroller, list, onScroll, measure, range, before, after } = useRowWindow({
+  const { scroller, list, onScroll, measure, range, before, after, reveal } = useRowWindow({
     keys,
     estimate,
     foot: live.queued,
   });
+  useLayoutEffect(() => {
+    if (jumpRef === undefined) {
+      return undefined;
+    }
+    jumpRef.current = (image): boolean => {
+      const holds = (images: ReadonlyArray<SessionImage>): boolean =>
+        images.some((held) => held.id === image.id);
+      const row = rows.find(
+        (candidate) =>
+          (candidate.kind === 'user' && holds(candidate.entry.images)) ||
+          (candidate.kind === 'part' &&
+            candidate.part.kind === 'images' &&
+            holds(candidate.part.images)),
+      );
+      return row === undefined ? false : reveal(row.key);
+    };
+    return (): void => {
+      jumpRef.current = null;
+    };
+  }, [jumpRef, rows, reveal]);
 
   // what is open lives here, not in the rows, which are unmounted when they scroll out of the page
   const [openRows] = useState(createOpenRows);

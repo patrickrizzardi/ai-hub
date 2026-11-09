@@ -1,4 +1,4 @@
-import type { ReactElement } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 
 import { cx } from '@/lib/cx';
 
@@ -28,6 +28,8 @@ interface QueuedMessageProps {
    */
   readonly held?: boolean;
   readonly fill?: boolean;
+  /** Shown in the bubble above the words: the images the message carries. */
+  readonly attachments?: ReactNode;
 }
 
 /** What "Force send" does, shown on hover and focus before it is pressed. */
@@ -53,16 +55,20 @@ export const QueuedMessage = ({
   onForceSend,
   held = false,
   fill = false,
+  attachments,
 }: QueuedMessageProps): ReactElement => (
   <div className={cx('grid gap-1 justify-self-end', fill ? 'w-full' : 'max-w-[80%]')}>
     <span className="text-right text-small leading-none font-medium text-dim">You · queued</span>
     <div
       className={cx(
         bubbleLook,
-        'bg-transparent ring-acc-dash outline-1 -outline-offset-1 outline-acc-dash outline-dashed',
+        'grid min-w-0 gap-2.5 bg-transparent ring-acc-dash outline-1 -outline-offset-1 outline-acc-dash outline-dashed',
       )}
     >
-      <Markdown source={source} size="bubble" />
+      {attachments}
+      {source.trim() === '' && attachments !== undefined ? null : (
+        <Markdown source={source} size="bubble" />
+      )}
     </div>
     <div className="flex items-center justify-end gap-2 text-small leading-[1.3] text-dim">
       {held ? (

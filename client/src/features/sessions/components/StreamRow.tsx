@@ -36,6 +36,7 @@ import { sameRow } from '../logic/rows';
 import type { ToolCall } from '../logic/tools';
 import { isOpen, isReplyTool, openTool, replySections, toolCalls, toolWords } from '../logic/tools';
 import type { Part } from '../logic/transcript';
+import { AgentImages, ImageSet } from './ImageSet';
 
 /** The stream's record of which rows are open; see `OpenRows`. */
 export const OpenRowsContext = createContext<OpenRows | null>(null);
@@ -308,6 +309,8 @@ const partBody = (
       );
     case 'thinking':
       return <ThinkingPart rowKey={row.key} part={part} />;
+    case 'images':
+      return <AgentImages images={part.images} />;
     case 'notice':
       return (
         <div className="pl-6">
@@ -358,10 +361,17 @@ const bodyOf = (props: StreamRowProps): ReactElement => {
       whoTip={entry.whoTip}
       undelivered={entry.undelivered}
       fill={compact}
+      {...(entry.images.length === 0
+        ? {}
+        : { attachments: <ImageSet images={entry.images} align="end" /> })}
     />
   );
+  const preview =
+    entry.text.trim() === '' && entry.images.length > 0
+      ? `${entry.images.length} ${entry.images.length === 1 ? 'image' : 'images'}`
+      : entry.text;
   return compact ? (
-    <Folded rowKey={row.key} icon={<Icon name="user" size={14} />} name={who} text={entry.text}>
+    <Folded rowKey={row.key} icon={<Icon name="user" size={14} />} name={who} text={preview}>
       {message}
     </Folded>
   ) : (
@@ -386,7 +396,10 @@ const StreamRowView = (props: StreamRowProps): ReactElement => {
     <div
       ref={measure}
       data-row-key={row.key}
-      className={cx('grid min-w-0 grid-cols-[minmax(0,1fr)]', leadClass(row.lead, compact))}
+      className={cx(
+        'grid min-w-0 grid-cols-[minmax(0,1fr)] rounded-control transition-shadow duration-400 data-flash:shadow-flash',
+        leadClass(row.lead, compact),
+      )}
     >
       {bodyOf(props)}
     </div>

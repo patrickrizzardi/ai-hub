@@ -17,6 +17,7 @@ import { readRowUpdated } from '../../library/api/rowUpdated';
 import { oldestAwaiting } from '../logic/live';
 import type { LiveStore } from '../logic/liveStore';
 import { sessionKeys, swapSession } from './cache';
+import { addImage } from './images';
 import type { FlowMessage, SessionEvent, Transcript } from './types';
 
 /** Every session event type; a frame with another `type` is not a session event. */
@@ -34,6 +35,7 @@ const eventTypes: ReadonlySet<string> = new Set([
   'toolResult',
   'toolTyping',
   'nudge',
+  'imageAdded',
   'error',
 ]);
 
@@ -129,7 +131,7 @@ interface SessionSocketOptions {
 /**
  * Keeps the Sessions page live over the user's socket. A rowUpdated session row is swapped into
  * the list and tree caches with no refetch (library rows go to the Library's cache); a session
- * event is folded into the live store; a turn's end re-reads the transcript so the words it
+ * event is folded into the live store, and an image it announces joins its session's images; a turn's end re-reads the transcript so the words it
  * wrote come from the server, then settles the live copy. Every open after a gap drops the live
  * state, re-reads over GET and re-subscribes, since events sent while away are not replayed.
  */
@@ -186,6 +188,9 @@ export const useSessionSocket = ({
       switch (frame.kind) {
         case 'event': {
           const { event } = frame;
+          if (event.type === 'imageAdded') {
+            addImage(client, event.image);
+          }
           if (store === undefined) {
             return;
           }

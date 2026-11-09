@@ -1,0 +1,202 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+import type { SessionImage } from '@shared/validation/SessionImage';
+
+import { inBackground } from '@/lib/background';
+
+import { useTransport } from '../library/api/http';
+import { discard, runUpload } from './api/uploads';
+import type { Attachment, UploadEvent } from './logic/upload';
+import { admit, overflowNotice, readyImages, refusalOf, uploadStep } from './logic/upload';
+
+/** An attachment as the composer draws it: its upload's state and a thumbnail of the picked file. */
+export interface ShownAttachment extends Attachment {
+  /** An object URL of the file the user picked; null where the browser makes none. */
+  readonly preview: string | null;
+}
+
+export interface Attachments {
+  /** What waits in each session's box, in the order it was attached. */
+  readonly of: (sessionId: string) => ReadonlyArray<ShownAttachment>;
+  /** Attaches files to a session's box; the notice to show when some did not fit, else null. */
+  readonly add: (sessionId: string, files: ReadonlyArray<File>) => string | null;
+  /** Takes one off the box, stopping its upload and dropping what the server holds of it. */
+  readonly remove: (sessionId: string, key: string) => void;
+  /** Resumes a broken upload from what the server holds. */
+  readonly retry: (sessionId: string, key: string) => void;
+  /** Empties a session's box as its message goes, handing back the images it carries. */
+  readonly take: (sessionId: string) => ReadonlyArray<SessionImage>;
+}
+
+interface Held {
+  readonly file: File;
+  readonly preview: string | null;
+  controller: AbortController | null;
+}
+
+const previewOf = (file: File): string | null => {
+  try {
+    return URL.createObjectURL(file);
+  } catch {
+    return null;
+  }
+};
+
+const revoke = (url: string | null): void => {
+  if (url !== null) {
+    try {
+      URL.revokeObjectURL(url);
+    } catch {
+      // nothing held
+    }
+  }
+};
+
+/**
+ * The images waiting in each session's message box, each uploading on its own as soon as it is
+ * attached. A box keeps its images while another session is open, as its text draft is kept.
+ */
+export const useAttachments = (): Attachments => {
+  const transport = useTransport();
+  const [boxes, setBoxes] = useState<Readonly<Record<string, ReadonlyArray<Attachment>>>>({});
+  const held = useRef(new Map<string, Held>());
+  const latest = useRef(boxes);
+  latest.current = boxes;
+  const counter = useRef(0);
+
+  const step = useCallback((sessionId: string, key: string, event: UploadEvent): void => {
+    setBoxes((all) => ({
+      ...all,
+      [sessionId]: (all[sessionId] ?? []).map((attachment) =>
+        attachment.key === key
+          ? { ...attachment, phase: uploadStep(attachment.phase, event) }
+          : attachment,
+      ),
+    }));
+  }, []);
+
+  const upload = useCallback(
+    (sessionId: string, key: string, uploadId: string | null): void => {
+      const own = held.current.get(key);
+      if (own === undefined) {
+        return;
+      }
+      own.controller?.abort();
+      const controller = new AbortController();
+      own.controller = controller;
+      inBackground(
+        runUpload({
+          transport,
+          sessionId,
+          file: own.file,
+          uploadId,
+          signal: controller.signal,
+          emit: (event) => {
+            if (!controller.signal.aborted) {
+              step(sessionId, key, event);
+            }
+          },
+        }),
+      );
+    },
+    [transport, step],
+  );
+
+  // a page left mid-upload stops its uploads and drops what the server holds of them
+  useEffect(
+    () => (): void => {
+      for (const [key, own] of held.current) {
+        own.controller?.abort();
+        revoke(own.preview);
+        const attachment = Object.values(latest.current)
+          .flat()
+          .find((one) => one.key === key);
+        const phase = attachment?.phase;
+        if (phase?.kind === 'uploading' && phase.uploadId !== null) {
+          inBackground(discard(transport, { uploadId: phase.uploadId }));
+        }
+      }
+      held.current.clear();
+    },
+    [transport],
+  );
+
+  const of = useCallback(
+    (sessionId: string): ReadonlyArray<ShownAttachment> =>
+      (boxes[sessionId] ?? []).map((attachment) => ({
+        ...attachment,
+        preview: held.current.get(attachment.key)?.preview ?? null,
+      })),
+    [boxes],
+  );
+
+  return {
+    of,
+    add: (sessionId, files) => {
+      const { admitted, turnedAway } = admit(latest.current[sessionId] ?? [], files);
+      const fresh = admitted.map((file): Attachment => {
+        counter.current += 1;
+        const key = `attachment-${counter.current}`;
+        held.current.set(key, { file, preview: previewOf(file), controller: null });
+        const reason = refusalOf(file);
+        return {
+          key,
+          name: file.name === '' ? 'pasted-image.png' : file.name,
+          bytes: file.size,
+          mime: file.type,
+          phase: reason === null ? { kind: 'queued' } : { kind: 'refused', reason },
+        };
+      });
+      const next = [...(latest.current[sessionId] ?? []), ...fresh];
+      latest.current = { ...latest.current, [sessionId]: next };
+      setBoxes(latest.current);
+      for (const attachment of fresh) {
+        if (attachment.phase.kind === 'queued') {
+          upload(sessionId, attachment.key, null);
+        }
+      }
+      return turnedAway > 0 ? overflowNotice : null;
+    },
+    remove: (sessionId, key) => {
+      const attachment = (latest.current[sessionId] ?? []).find((one) => one.key === key);
+      const own = held.current.get(key);
+      own?.controller?.abort();
+      revoke(own?.preview ?? null);
+      held.current.delete(key);
+      const phase = attachment?.phase;
+      if (phase?.kind === 'done') {
+        inBackground(discard(transport, { imageId: phase.image.id }));
+      } else if (
+        (phase?.kind === 'uploading' || phase?.kind === 'failed') &&
+        phase.uploadId !== null
+      ) {
+        inBackground(discard(transport, { uploadId: phase.uploadId }));
+      }
+      setBoxes((all) => ({
+        ...all,
+        [sessionId]: (all[sessionId] ?? []).filter((one) => one.key !== key),
+      }));
+    },
+    retry: (sessionId, key) => {
+      const attachment = (latest.current[sessionId] ?? []).find((one) => one.key === key);
+      if (attachment?.phase.kind !== 'failed') {
+        return;
+      }
+      const { uploadId } = attachment.phase;
+      step(sessionId, key, { type: 'retry' });
+      upload(sessionId, key, uploadId);
+    },
+    take: (sessionId) => {
+      const box = latest.current[sessionId] ?? [];
+      for (const attachment of box) {
+        const own = held.current.get(attachment.key);
+        own?.controller?.abort();
+        revoke(own?.preview ?? null);
+        held.current.delete(attachment.key);
+      }
+      latest.current = { ...latest.current, [sessionId]: [] };
+      setBoxes(latest.current);
+      return readyImages(box);
+    },
+  };
+};

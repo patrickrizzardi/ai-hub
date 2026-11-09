@@ -4,6 +4,8 @@ import type { ReactElement } from 'react';
 import { useState } from 'react';
 import { MemoryRouter } from 'react-router';
 
+import type { SessionImage } from '@shared/validation/SessionImage';
+
 import { TooltipProvider } from '@/components/ui/Tooltip';
 
 import type { SocketLike, Transport } from '../library/api/http';
@@ -196,7 +198,12 @@ const fakeSocket = (started: Map<string, SessionTreeEntry>): FakeSocket => {
       socket.sent.push(frame);
       // like the hub: a send into a session with text is acknowledged, later and to this socket
       // only; an interrupt with no text has no message of its own and gets no ack
-      if (frame['type'] === 'send' && typeof frame['text'] === 'string' && frame['text'] !== '') {
+      const images = Array.isArray(frame['imageIds']) ? frame['imageIds'].length : 0;
+      if (
+        frame['type'] === 'send' &&
+        typeof frame['text'] === 'string' &&
+        (frame['text'] !== '' || images > 0)
+      ) {
         messages += 1;
         if (frame['sessionId'] === undefined && frame['agentId'] === refusedAgentId) {
           const refusal = { type: 'error', message: refusedStartMessage };
@@ -280,7 +287,10 @@ export const fakeSessionsServer = (
   {
     refuseHandover = false,
     pageLimit = pageCap,
+    images = {},
   }: {
+    /** Each session's images, as GET /sessions/:id/images lists them. */
+    readonly images?: Record<string, Array<SessionImage>>;
     /** Set to make the hub refuse every hand-over with 409 and `refusedHandoverMessage`. */
     readonly refuseHandover?: boolean;
     /** The most entries one page of a transcript holds; a test with a long one raises it. */
@@ -288,6 +298,7 @@ export const fakeSessionsServer = (
   } = {},
 ): SessionsServer => {
   const library = fakeServer();
+  const imageRoute = imageRoutes(images);
   const started = new Map<string, SessionTreeEntry>();
   const socket = fakeSocket(started);
   const requests: SessionsServer['requests'] = [];
@@ -460,6 +471,11 @@ export const fakeSessionsServer = (
       if (accountAnswer !== undefined) {
         return accountAnswer;
       }
+      const imageAnswer = imageRoute(path, url, init);
+      if (imageAnswer !== undefined) {
+        requests.push({ method, path });
+        return imageAnswer;
+      }
       if (!path.startsWith('/sessions')) {
         return library.transport.fetch(input, init);
       }
@@ -502,6 +518,69 @@ export const fakeSessionsServer = (
     refuseNextPin: (message) => {
       pinRefusal = message;
     },
+  };
+};
+
+/** A session image as the hub stores it, made with sensible defaults. */
+export const sessionImage = (id: string, over: Partial<SessionImage> = {}): SessionImage => ({
+  id,
+  sessionId: rootId,
+  source: 'agent',
+  name: 'board-before-1440.png',
+  mime: 'image/png',
+  bytes: 231_000,
+  width: 1440,
+  height: 900,
+  path: '.claude/shots/board-before-1440.png',
+  messageId: null,
+  createdAt: stamp,
+  ...over,
+});
+
+/**
+ * The image routes (shared/validation/SessionImage.ts) in memory: an upload takes its chunks at
+ * their offsets and becomes an image when the last arrives, and a session's images are listed from
+ * `held`. Answers undefined for any other path.
+ */
+const imageRoutes = (
+  held: Record<string, Array<SessionImage>>,
+): ((path: string, url: URL, init: RequestInit | undefined) => Response | undefined) => {
+  const uploads = new Map<string, { name: string; bytes: number; received: number }>();
+  const json = (body: unknown, status = 200): Response =>
+    new Response(JSON.stringify(body), { status });
+  return (path, url, init) => {
+    const method = init?.method ?? 'GET';
+    const list = /^\/sessions\/([^/]+)\/images$/.exec(path);
+    if (list?.[1] !== undefined) {
+      return json({ images: held[list[1]] ?? [] });
+    }
+    if (method === 'POST' && /^\/sessions\/[^/]+\/uploads$/.test(path)) {
+      const id = `66666666-6666-4666-8666-${String(uploads.size + 1).padStart(12, '0')}`;
+      const body = JSON.parse(init?.body as string) as { name: string; bytes: number };
+      uploads.set(id, { name: body.name, bytes: body.bytes, received: 0 });
+      return json({ upload: { id, received: 0, bytes: body.bytes } }, 201);
+    }
+    const chunk = /^\/media\/uploads\/([^/]+)\/chunk$/.exec(path);
+    const upload = uploads.get(chunk?.[1] ?? '');
+    if (method === 'PUT' && chunk?.[1] !== undefined && upload !== undefined) {
+      const { size } = init?.body as Blob;
+      upload.received = Number(url.searchParams.get('offset')) + size;
+      if (upload.received < upload.bytes) {
+        return json({ upload: { id: chunk[1], received: upload.received, bytes: upload.bytes } });
+      }
+      return json({
+        image: sessionImage(`77777777-7777-4777-8777-${chunk[1].slice(-12)}`, {
+          source: 'user',
+          name: upload.name,
+          path: null,
+          bytes: upload.bytes,
+        }),
+      });
+    }
+    if (method === 'DELETE' && /^\/(uploads|images)\//.test(path)) {
+      return new Response(null, { status: 204 });
+    }
+    return undefined;
   };
 };
 

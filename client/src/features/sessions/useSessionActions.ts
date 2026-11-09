@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
+import type { SessionImage } from '@shared/validation/SessionImage';
+
 import type { SessionTreeEntry } from './api/types';
 import type { StartInput } from './api/useSessionSocket';
 import { useSessionSocket } from './api/useSessionSocket';
@@ -25,8 +27,11 @@ export interface SessionActions {
   readonly problem: string | null;
   /** Whether the agent is working: a turn is open, or its row says a run is. */
   readonly busy: (sessionId: string) => boolean;
-  /** Sends `text`; false when the socket was down, so the caller keeps the draft. */
-  readonly send: (sessionId: string, text: string) => boolean;
+  /**
+   * Sends `text` with `images` (finished uploads) attached; false when the socket was down, so the
+   * caller keeps the draft and its images.
+   */
+  readonly send: (sessionId: string, text: string, images?: ReadonlyArray<SessionImage>) => boolean;
   /**
    * Force send for a queued message: an interrupt with no text, which stops the step and carries
    * every queued message to the agent once. The message is already with the server, so its text is
@@ -101,9 +106,11 @@ export const useSessionActions = ({
     problem,
     busy,
     starting,
-    send: (sessionId, text) => {
+    send: (sessionId, text, images = []) => {
       const waiting = busy(sessionId) || held(sessionId);
-      if (!socket.send({ type: 'send', sessionId, text })) {
+      const imageIds = images.map((image) => image.id);
+      const frame = imageIds.length === 0 ? {} : { imageIds };
+      if (!socket.send({ type: 'send', sessionId, text, ...frame })) {
         setProblem(notConnected);
         return false;
       }
@@ -112,6 +119,7 @@ export const useSessionActions = ({
         type: 'sent',
         sessionId,
         text,
+        ...(images.length === 0 ? {} : { images }),
         busy: waiting,
         at: Date.now(),
         order: store.nextOrder(),

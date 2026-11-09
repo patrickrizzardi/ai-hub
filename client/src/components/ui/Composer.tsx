@@ -1,8 +1,10 @@
-import type { KeyboardEvent, ReactElement, ReactNode } from 'react';
+import type { ClipboardEvent, KeyboardEvent, ReactElement, ReactNode } from 'react';
+import { useRef } from 'react';
 
 import { cx } from '@/lib/cx';
 
 import { Button } from './Button';
+import { Icon } from './Icon';
 import { Kbd } from './Kbd';
 import { TextArea } from './TextArea';
 import { Tooltip } from './Tooltip';
@@ -41,6 +43,24 @@ interface ComposerProps {
    * missing. Left out, the box gates itself on an empty message and the button is plainly disabled.
    */
   readonly blockedReason?: string | null;
+  /**
+   * Takes images: a paperclip before the chips opens the file picker, and images pasted into the
+   * box come here too. `accept` is the types the picker offers.
+   */
+  readonly attach?: {
+    readonly onFiles: (files: ReadonlyArray<File>) => void;
+    readonly accept: string;
+  };
+  /** What waits to go with the message, drawn inside the box above the text (the image chips). */
+  readonly attachments?: ReactNode;
+  /** Something besides text will go, so an empty box can still be sent (images alone). */
+  readonly hasAttachments?: boolean;
+  /**
+   * Files are being dragged over the conversation: the box becomes the drop target, saying this
+   * on its first line and `dropDetail` under it. Null or absent when nothing is dragged.
+   */
+  readonly dropping?: string | null;
+  readonly dropDetail?: string;
 }
 
 /** The box's own layout: the page's centred column, the pane's foot, or the column a form is in. */
@@ -51,6 +71,123 @@ const boxLayouts = {
 } as const;
 
 const onMac = (): boolean => /Mac|iPhone|iPad/.test(navigator.userAgent);
+
+/** The paperclip, and the file picker it opens. */
+const AttachButton = ({
+  attach,
+}: {
+  readonly attach: NonNullable<ComposerProps['attach']>;
+}): ReactElement => {
+  const picker = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <input
+        ref={picker}
+        type="file"
+        accept={attach.accept}
+        multiple
+        hidden
+        aria-hidden="true"
+        tabIndex={-1}
+        onChange={(event) => {
+          attach.onFiles([...(event.target.files ?? [])]);
+          event.target.value = '';
+        }}
+      />
+      <Button
+        variant="ghost"
+        size="sm"
+        iconOnly
+        aria-label="Attach images"
+        title="Attach images"
+        onClick={() => picker.current?.click()}
+      >
+        <Icon name="clip" size={16} />
+      </Button>
+    </>
+  );
+};
+
+/** The box while files are dragged over the conversation: where they will go. */
+const DropTarget = ({
+  title,
+  detail,
+}: {
+  readonly title: string;
+  readonly detail: string | undefined;
+}): ReactElement => (
+  <div className="pointer-events-none absolute inset-0 z-[2] grid place-content-center place-items-center gap-1 rounded-control border-[1.5px] border-dashed border-acc bg-drop p-2 text-center">
+    <b className="flex items-center gap-2 text-[13.5px] font-semibold text-acc">
+      <Icon name="image" size={16} />
+      {title}
+    </b>
+    {detail === undefined ? null : <span className="text-small text-dim">{detail}</span>}
+  </div>
+);
+
+/** The keys that send, and what else the box takes. */
+const KeyHint = ({
+  variant,
+  images,
+  verb,
+}: {
+  readonly variant: 'page' | 'pane' | 'panel';
+  readonly images: boolean;
+  readonly verb: string;
+}): ReactElement => (
+  <span
+    className={cx(
+      'flex items-center gap-1 text-small leading-none whitespace-nowrap text-faint',
+      // the form's bar has room, so its hint stays; the others need the room for their buttons
+      variant !== 'panel' && 'max-sm:hidden',
+      // beside four chips, Stop and Send the hint needs a box wider than the centre column
+      variant === 'page' && '@max-[700px]:hidden',
+    )}
+  >
+    {images ? (
+      'Paste or drop images ·'
+    ) : (
+      <>
+        <Kbd>Enter</Kbd> new line ·
+      </>
+    )}{' '}
+    <Kbd>{onMac() ? 'Cmd' : 'Ctrl'}</Kbd>+<Kbd>Enter</Kbd> {verb}
+  </span>
+);
+
+/** Send: plainly disabled while there is nothing to send, or held with its reason as the tip. */
+const SendButton = ({
+  size,
+  label,
+  blocked,
+  gated,
+  tip,
+  onSend,
+}: {
+  readonly size: 'sm' | 'md';
+  readonly label: string;
+  readonly blocked: boolean;
+  /** The caller gates it: blocked keeps it focusable (aria-disabled) so the tip can say why. */
+  readonly gated: boolean;
+  readonly tip: string | undefined;
+  readonly onSend: () => void;
+}): ReactElement => {
+  const button = (
+    <Button
+      size={size}
+      disabled={!gated && blocked}
+      onClick={() => {
+        if (!blocked) {
+          onSend();
+        }
+      }}
+      {...(gated && blocked ? { 'aria-disabled': true, className: 'opacity-40' } : {})}
+    >
+      {label}
+    </Button>
+  );
+  return tip === undefined ? button : <Tooltip content={tip}>{button}</Tooltip>;
+};
 
 /**
  * The message box under a transcript. Enter adds a new line, so a half-written message is never
@@ -72,6 +209,11 @@ export const Composer = ({
   hintVerb = 'send',
   sendTip,
   blockedReason,
+  attach,
+  attachments,
+  hasAttachments = false,
+  dropping = null,
+  dropDetail,
 }: ComposerProps): ReactElement => {
   const pane = variant === 'pane';
   const size = pane ? 'sm' : 'md';
@@ -86,7 +228,7 @@ export const Composer = ({
     </>
   );
   const gated = blockedReason !== undefined;
-  const blocked = gated ? blockedReason !== null : value.trim() === '';
+  const blocked = gated ? blockedReason !== null : value.trim() === '' && !hasAttachments;
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
     // Enter that confirms an input-method candidate is not a send
     if (
@@ -100,56 +242,49 @@ export const Composer = ({
       }
     }
   };
-  const tip = typeof blockedReason === 'string' ? blockedReason : sendTip;
-  const button = (
-    <Button
-      size={size}
-      disabled={!gated && blocked}
-      onClick={() => {
-        if (!blocked) {
-          onSend();
-        }
-      }}
-      {...(gated && blocked ? { 'aria-disabled': true, className: 'opacity-40' } : {})}
-    >
-      {sendLabel}
-    </Button>
-  );
-  const sendButton = tip === undefined ? button : <Tooltip content={tip}>{button}</Tooltip>;
+  const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>): void => {
+    const files = [...event.clipboardData.files];
+    if (attach !== undefined && files.length > 0) {
+      event.preventDefault();
+      attach.onFiles(files);
+    }
+  };
   return (
     <div className={boxLayouts[variant]}>
-      <TextArea
-        gripEdge="top"
-        prose
-        minHeight={variant === 'panel' ? 96 : 48}
-        aria-label={label}
-        {...(placeholder === undefined ? {} : { placeholder })}
-        value={value}
-        onChange={(event) => onValueChange(event.target.value)}
-        onKeyDown={onKeyDown}
-      />
+      <div className={cx('relative grid', dropping !== null && 'min-h-[140px]')}>
+        <TextArea
+          gripEdge="top"
+          prose
+          minHeight={variant === 'panel' ? 96 : 48}
+          aria-label={label}
+          {...(placeholder === undefined ? {} : { placeholder })}
+          {...(attachments === undefined ? {} : { above: attachments })}
+          value={value}
+          onChange={(event) => onValueChange(event.target.value)}
+          onKeyDown={onKeyDown}
+          onPaste={onPaste}
+        />
+        {dropping === null ? null : <DropTarget title={dropping} detail={dropDetail} />}
+      </div>
       {/* the chips wrap among themselves; the buttons stay on one line at the right, so Send never
           drops under them when Stop or Pause joins the row mid-turn */}
       <div className="flex items-center gap-1.5">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+          {attach === undefined ? null : <AttachButton attach={attach} />}
           {chips}
           {pane ? buttons : null}
         </div>
         <div className="flex flex-none items-center gap-1.5">
-          <span
-            className={cx(
-              'flex items-center gap-1 text-small leading-none whitespace-nowrap text-faint',
-              // the form's bar has room, so its hint stays; the others need the room for their buttons
-              variant !== 'panel' && 'max-sm:hidden',
-              // beside four chips, Stop and Send the hint needs a box wider than the centre column
-              variant === 'page' && '@max-[700px]:hidden',
-            )}
-          >
-            <Kbd>Enter</Kbd> new line · <Kbd>{onMac() ? 'Cmd' : 'Ctrl'}</Kbd>+<Kbd>Enter</Kbd>{' '}
-            {hintVerb}
-          </span>
+          <KeyHint variant={variant} images={attach !== undefined} verb={hintVerb} />
           {pane ? null : buttons}
-          {sendButton}
+          <SendButton
+            size={size}
+            label={sendLabel}
+            blocked={blocked}
+            gated={gated}
+            tip={typeof blockedReason === 'string' ? blockedReason : sendTip}
+            onSend={onSend}
+          />
         </div>
       </div>
     </div>

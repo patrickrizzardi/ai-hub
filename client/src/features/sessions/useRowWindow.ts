@@ -35,7 +35,15 @@ export interface RowWindow {
   /** Height of the block standing in for the rows above `range`, and for those below it. */
   readonly before: number;
   readonly after: number;
+  /**
+   * Scrolls to the row with `key`, drawing it if the window had left it out, centres it and
+   * flashes it; false when no row has that key.
+   */
+  readonly reveal: (key: string) => boolean;
 }
+
+/** How long a revealed row's flash lasts. */
+const flashMs = 1_400;
 
 /**
  * Every row's height: as measured when it has been drawn, else as estimated. An estimate is kept
@@ -298,8 +306,51 @@ export const useRowWindow = ({ keys, estimate, foot }: RowWindowInput): RowWindo
     refresh();
   }, [keys, estimate, range, refresh]);
 
+  // a row asked for by `reveal`, centred once the window has drawn it
+  const revealing = useRef<string | null>(null);
+  const reveal = useCallback(
+    (key: string): boolean => {
+      const element = scroller.current;
+      const index = latest.current.keys.indexOf(key);
+      if (element === null || index === -1) {
+        return false;
+      }
+      pinned.current = false;
+      const heights = sizesOf(
+        latest.current.keys,
+        latest.current.estimate,
+        measured.current,
+        guessed.current,
+      );
+      const listTop = list.current?.getBoundingClientRect().top ?? 0;
+      const above = listTop - element.getBoundingClientRect().top + element.scrollTop;
+      const viewport = element.clientHeight > 0 ? element.clientHeight : defaultViewport;
+      element.scrollTop = Math.max(0, above + heightBetween(heights, 0, index) - viewport / 3);
+      revealing.current = key;
+      noteAnchor();
+      refresh();
+      return true;
+    },
+    [noteAnchor, refresh],
+  );
+  useLayoutEffect((): void => {
+    const key = revealing.current;
+    const row = key === null ? undefined : elements.current.get(key);
+    if (row === undefined) {
+      return;
+    }
+    revealing.current = null;
+    row.scrollIntoView({ block: 'center' });
+    noteAnchor();
+    row.dataset['flash'] = 'true';
+    setTimeout(() => {
+      delete row.dataset['flash'];
+    }, flashMs);
+  });
+
   const shown = clamp(range, keys.length);
   return {
+    reveal,
     scroller,
     list,
     onScroll,

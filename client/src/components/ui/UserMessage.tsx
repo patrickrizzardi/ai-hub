@@ -1,4 +1,4 @@
-import type { ReactElement } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 
 import { cx } from '@/lib/cx';
 
@@ -19,6 +19,8 @@ interface UserMessageProps {
   readonly fill?: boolean;
   /** The turn it started failed before the agent saw it: amber outline instead of the cyan tint. */
   readonly undelivered?: boolean;
+  /** Shown in the bubble above the words: the images the message carries. */
+  readonly attachments?: ReactNode;
 }
 
 /**
@@ -31,6 +33,7 @@ export const UserMessage = ({
   whoTip,
   fill = false,
   undelivered = false,
+  attachments,
 }: UserMessageProps): ReactElement => {
   const label = (
     <span
@@ -46,10 +49,15 @@ export const UserMessage = ({
       <div
         className={cx(
           bubbleLook,
+          'grid min-w-0 gap-2.5',
           undelivered ? 'bg-warn-wash ring-warn-hair' : 'bg-acc-tint ring-acc-hair',
         )}
       >
-        <Markdown source={source} size="bubble" />
+        {attachments}
+        {/* a message of images alone has no words */}
+        {source.trim() === '' && attachments !== undefined ? null : (
+          <Markdown source={source} size="bubble" />
+        )}
       </div>
     </div>
   );

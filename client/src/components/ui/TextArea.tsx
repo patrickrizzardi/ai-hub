@@ -1,4 +1,4 @@
-import type { ComponentProps, KeyboardEvent, PointerEvent, ReactElement } from 'react';
+import type { ComponentProps, KeyboardEvent, PointerEvent, ReactElement, ReactNode } from 'react';
 import { useRef, useState } from 'react';
 
 import { clamp } from '@/lib/clamp';
@@ -26,6 +26,11 @@ interface TextAreaProps extends Omit<ComponentProps<'textarea'>, 'style'> {
    * grow it. `top` is a composer's grip on the box's top edge: drag up to grow it.
    */
   readonly gripEdge?: 'top' | 'bottom';
+  /**
+   * Shown inside the box above the text, on the same surface (a composer's images waiting to be
+   * sent). The box's height is the text's; this adds to it.
+   */
+  readonly above?: ReactNode;
 }
 
 /**
@@ -39,6 +44,7 @@ export const TextArea = ({
   prose = false,
   fill = false,
   gripEdge = 'bottom',
+  above,
   className,
   ...rest
 }: TextAreaProps): ReactElement => {
@@ -109,21 +115,31 @@ export const TextArea = ({
       <span className="h-[3px] w-8 rounded-chip bg-line-solid group-hover:bg-faint" />
     </div>
   );
+  const edge = top ? 'rounded-t-none' : 'rounded-b-none';
+  const text = (
+    <textarea
+      style={{ height }}
+      className={cx(
+        above === undefined ? cx(fieldSurface, edge) : 'bg-transparent',
+        'w-full resize-none border-0 px-3 py-2.5 outline-none',
+        'placeholder:text-faint',
+        face,
+        className,
+      )}
+      {...rest}
+    />
+  );
   return (
     <div className="flex min-h-0 flex-col">
       {top ? grip : null}
-      <textarea
-        style={{ height }}
-        className={cx(
-          fieldSurface,
-          'w-full resize-none border-0 px-3 py-2.5 outline-none',
-          top ? 'rounded-t-none' : 'rounded-b-none',
-          'placeholder:text-faint',
-          face,
-          className,
-        )}
-        {...rest}
-      />
+      {above === undefined ? (
+        text
+      ) : (
+        <div className={cx(fieldSurface, edge, 'grid')}>
+          {above}
+          {text}
+        </div>
+      )}
       {top ? null : grip}
     </div>
   );

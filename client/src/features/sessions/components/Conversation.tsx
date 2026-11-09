@@ -1,15 +1,24 @@
-import type { ReactElement } from 'react';
-import { useState } from 'react';
+import type { DragEvent, ReactElement } from 'react';
+import { useCallback, useRef, useState } from 'react';
+
+import type { SessionImage } from '@shared/validation/SessionImage';
+import { IMAGE_MIMES } from '@shared/validation/SessionImage';
 
 import { Badge } from '@/components/ui/Badge';
 import { Composer } from '@/components/ui/Composer';
 import { InlineNotice } from '@/components/ui/InlineNotice';
 
 import type { Agent } from '../../library/api/types';
+import { useSeenImages, useSessionImages } from '../api/images';
 import type { SessionTreeEntry, SessionView } from '../api/types';
 import type { LiveStore } from '../logic/liveStore';
 import { useLiveSession } from '../logic/liveStore';
+import { readyImages, sendHold } from '../logic/upload';
+import { useAttachments } from '../useAttachments';
 import type { SessionActions } from '../useSessionActions';
+import { AttachmentChips } from './AttachmentChips';
+import { ImagesButton } from './ImagesButton';
+import { ImageViewerProvider } from './ImageViewer';
 import { PauseControls } from './PauseControls';
 import { SessionHeader } from './SessionHeader';
 import { SessionStream } from './SessionStream';
@@ -30,7 +39,14 @@ interface ConversationProps {
   readonly onSelectAgent: (id: string) => void;
 }
 
-/** The middle: the session's title and what it is, its chat, and the box to message its agent. */
+/** Whether a drag carries files, as opposed to text or a link. */
+const carriesFiles = (event: DragEvent): boolean => [...event.dataTransfer.types].includes('Files');
+
+/**
+ * The middle: the session's title and what it is, its chat, and the box to message its agent.
+ * Images can be attached by the paperclip, by pasting into the box, or by dropping them anywhere
+ * on the conversation; every image of the session opens in one viewer.
+ */
 export const Conversation = ({
   session,
   tree,
@@ -49,69 +65,161 @@ export const Conversation = ({
   const name = agentName(session);
   const draft = drafts[session.id] ?? '';
   const below = tree.filter((entry) => entry.id !== session.id && entry.state !== 'idle').length;
+
+  const attachments = useAttachments();
+  const box = attachments.of(session.id);
+  const hold = sendHold(box);
+  const [overflow, setOverflow] = useState<string | null>(null);
+  const attach = (files: ReadonlyArray<File>): void =>
+    setOverflow(attachments.add(session.id, files));
+
+  const images = useSessionImages(session.id);
+  const [seen, markSeen] = useSeenImages(session.id);
+  const listed = images.data ?? [];
+  // your own images are seen as you post them; an agent's wait for you to open them
+  const unseen = listed.some((image) => image.source === 'agent' && !seen.has(image.id));
+  const jumpRef = useRef<((image: SessionImage) => boolean) | null>(null);
+  const onJump = useCallback((image: SessionImage) => {
+    jumpRef.current?.(image);
+  }, []);
+
+  // the whole column takes a drop; the box shows where the images will go
+  const [dragged, setDragged] = useState<number | null>(null);
+  const depth = useRef(0);
+  const dropHandlers = {
+    onDragEnter: (event: DragEvent<HTMLDivElement>): void => {
+      if (carriesFiles(event)) {
+        depth.current += 1;
+        setDragged(event.dataTransfer.items.length);
+      }
+    },
+    onDragLeave: (event: DragEvent<HTMLDivElement>): void => {
+      if (carriesFiles(event)) {
+        depth.current = Math.max(0, depth.current - 1);
+        if (depth.current === 0) {
+          setDragged(null);
+        }
+      }
+    },
+    onDragOver: (event: DragEvent<HTMLDivElement>): void => {
+      if (carriesFiles(event)) {
+        event.preventDefault();
+      }
+    },
+    onDrop: (event: DragEvent<HTMLDivElement>): void => {
+      if (!carriesFiles(event)) {
+        return;
+      }
+      event.preventDefault();
+      depth.current = 0;
+      setDragged(null);
+      attach([...event.dataTransfer.files]);
+    },
+  };
+  let dropping: string | null = null;
+  if (dragged !== null) {
+    dropping =
+      dragged > 0
+        ? `Drop ${dragged} ${dragged === 1 ? 'image' : 'images'} to attach`
+        : 'Drop images to attach';
+  }
+
   return (
-    <>
-      <SessionHeader
-        key={`header-${session.id}`}
-        session={session}
-        agent={agent}
-        agentName={name}
-        projectName={projectName}
-        agentsRunning={below}
-        live={session.state !== 'idle' || live.open}
-        handedToName={handedToName}
-        known={known}
-      />
-      <SessionStream
-        key={session.id}
-        session={session}
-        tree={tree}
-        store={store}
-        agentName={agentName}
-        selectedAgentId={selectedAgentId}
-        onSelectAgent={onSelectAgent}
-        onForceSend={(item) => actions.forceSend(session.id, item)}
-      />
-      {actions.problem === null ? null : (
-        <div className="mx-auto w-full max-w-[760px] flex-none px-4">
-          <InlineNotice tone="warn" boxed>
-            {actions.problem}
-          </InlineNotice>
-        </div>
-      )}
-      <Composer
-        label={`Message ${name}`}
-        placeholder={`Message ${name}. It reaches the running turn without stopping it.`}
-        value={draft}
-        onValueChange={(next) => setDrafts({ ...drafts, [session.id]: next })}
-        onSend={() => {
-          if (actions.send(session.id, draft)) {
-            setDrafts({ ...drafts, [session.id]: '' });
+    <ImageViewerProvider images={listed} agentName={name} onJump={onJump} onSeen={markSeen}>
+      <div className="flex min-h-0 flex-1 flex-col" {...dropHandlers}>
+        <SessionHeader
+          key={`header-${session.id}`}
+          session={session}
+          agent={agent}
+          agentName={name}
+          projectName={projectName}
+          agentsRunning={below}
+          live={session.state !== 'idle' || live.open}
+          handedToName={handedToName}
+          known={known}
+          {...(listed.length === 0
+            ? {}
+            : { images: <ImagesButton count={listed.length} unseen={unseen} /> })}
+        />
+        <SessionStream
+          key={session.id}
+          session={session}
+          tree={tree}
+          store={store}
+          agentName={agentName}
+          selectedAgentId={selectedAgentId}
+          onSelectAgent={onSelectAgent}
+          onForceSend={(item) => actions.forceSend(session.id, item)}
+          jumpRef={jumpRef}
+        />
+        {[actions.problem, overflow].map((problem) =>
+          problem === null ? null : (
+            <div key={problem} className="mx-auto w-full max-w-[760px] flex-none px-4">
+              <InlineNotice tone="warn" boxed>
+                {problem}
+              </InlineNotice>
+            </div>
+          ),
+        )}
+        <Composer
+          label={`Message ${name}`}
+          placeholder={`Message ${name}. It reaches the running turn without stopping it.`}
+          value={draft}
+          onValueChange={(next) => setDrafts({ ...drafts, [session.id]: next })}
+          onSend={() => {
+            if (hold !== null) {
+              return;
+            }
+            if (actions.send(session.id, draft, readyImages(box))) {
+              attachments.take(session.id);
+              setOverflow(null);
+              setDrafts({ ...drafts, [session.id]: '' });
+            }
+          }}
+          attach={{ onFiles: attach, accept: IMAGE_MIMES.join(',') }}
+          attachments={
+            box.length === 0 ? null : (
+              <AttachmentChips
+                attachments={box}
+                onRemove={(key) => attachments.remove(session.id, key)}
+                onRetry={(key) => attachments.retry(session.id, key)}
+              />
+            )
           }
-        }}
-        {...(actions.busy(session.id) ? { onStop: () => actions.stop(session.id) } : {})}
-        actions={
-          <PauseControls
-            session={session}
-            active={session.state !== 'idle' || live.open}
-            onPause={() => actions.pause(session.id)}
-            onResume={() => actions.resume(session.id)}
-            size="md"
-          />
-        }
-        chips={
-          <>
-            <Badge tone="accent">{name}</Badge>
-            {agent === undefined ? null : (
-              <>
-                <Badge>{agent.defaultModel}</Badge>
-                <Badge>effort {agent.defaultEffort}</Badge>
-              </>
-            )}
-            <Badge>{projectName}</Badge>
-          </>
-        }
-      />
-    </>
+          hasAttachments={readyImages(box).length > 0}
+          {...(hold === null ? {} : { blockedReason: hold })}
+          {...(box.some(
+            (attachment) =>
+              attachment.phase.kind === 'uploading' || attachment.phase.kind === 'queued',
+          )
+            ? { sendLabel: 'Uploading…' }
+            : {})}
+          dropping={dropping}
+          dropDetail="PNG, JPG, GIF or WebP, up to 10 MB each"
+          {...(actions.busy(session.id) ? { onStop: () => actions.stop(session.id) } : {})}
+          actions={
+            <PauseControls
+              session={session}
+              active={session.state !== 'idle' || live.open}
+              onPause={() => actions.pause(session.id)}
+              onResume={() => actions.resume(session.id)}
+              size="md"
+            />
+          }
+          chips={
+            <>
+              <Badge tone="accent">{name}</Badge>
+              {agent === undefined ? null : (
+                <>
+                  <Badge>{agent.defaultModel}</Badge>
+                  <Badge>effort {agent.defaultEffort}</Badge>
+                </>
+              )}
+              <Badge>{projectName}</Badge>
+            </>
+          }
+        />
+      </div>
+    </ImageViewerProvider>
   );
 };

@@ -77,6 +77,13 @@
   --color-on-crit: #fff; /* text on a solid crit fill */
   --color-tip: #20252b;
   --color-scrim: rgb(0 0 0 / 0.55);
+  /* images in a chat (docs/mockups/chat-images.html) */
+  --color-scrim-strong: rgb(0 0 0 / 0.72); /* behind the image viewer */
+  --color-black: #000; /* full screen's ground */
+  --color-shade: rgb(0 0 0 / 0.75); /* the fade under full screen's controls and a tile's name */
+  --color-glass: rgb(23 26 30 / 0.7); /* an arrow floating over a full-screen image */
+  --color-veil: rgb(10 11 13 / 0.62); /* over the last tile of a set, under its "+N" */
+  --color-drop: rgb(12 13 15 / 0.9); /* the message box while images are dragged over it */
   /* a task card's status, one colour each (docs/mockups/task-board.html); the board reads them as
      var(--color-st-*) through its --c custom property */
   --color-st-backlog: #6b727b;
@@ -156,6 +163,11 @@
   --animate-breathe-fast: breathe 1.3s ease-in-out infinite; /* needs you */
   --animate-breathe: breathe 2.6s ease-in-out infinite; /* stalled */
   --radius-box: 4px; /* checkboxes */
+
+  /* a window that floats over the page, such as the image viewer */
+  --shadow-float: 0 24px 60px rgb(0 0 0 / 0.5);
+  /* a row of the chat that "Jump to message" landed on, for a moment */
+  --shadow-flash: 0 0 0 6px rgb(79 209 255 / 0.12);
 
   @keyframes card-fresh {
     0% {

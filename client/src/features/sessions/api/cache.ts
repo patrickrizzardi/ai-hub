@@ -14,6 +14,8 @@ export const sessionKeys = {
   tree: (id: string) => ['sessions', 'tree', id] as const,
   trees: ['sessions', 'tree'] as const,
   transcript: (id: string) => ['sessions', 'transcript', id] as const,
+  /** A session's images, the gallery's source (api/images.ts). */
+  images: (id: string) => ['sessions', 'images', id] as const,
   handoverReceivers: (id: string) => ['sessions', 'handover-receivers', id] as const,
 };
 
