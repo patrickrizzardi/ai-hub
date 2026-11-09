@@ -55,6 +55,15 @@ export interface SessionActions {
    * `starting.problem` of that draft only. The session exists either way.
    */
   readonly startSession: (input: StartInput, onStarted: (sessionId: string) => void) => void;
+  /**
+   * Images a refused send was carrying, handed back so the box can hold them again; null until a
+   * refusal hands some back. `seq` tells two hand-backs apart.
+   */
+  readonly returned: {
+    readonly sessionId: string;
+    readonly images: ReadonlyArray<SessionImage>;
+    readonly seq: number;
+  } | null;
 }
 
 interface SessionActionsInput {
@@ -93,7 +102,17 @@ export const useSessionActions = ({
     start !== null && start.owner === draftId
       ? { pending: start.pending, problem: start.problem }
       : idleStart;
-  const socket = useSessionSocket({ store, follow, onRefused: setProblem });
+  const [returned, setReturned] = useState<SessionActions['returned']>(null);
+  const socket = useSessionSocket({
+    store,
+    follow,
+    onRefused: (message, send) => {
+      setProblem(message);
+      if (send !== null && send.images.length > 0) {
+        setReturned((last) => ({ ...send, seq: (last?.seq ?? 0) + 1 }));
+      }
+    },
+  });
   const busy = (sessionId: string): boolean =>
     (store.get()[sessionId]?.open ?? false) ||
     (entries?.find((entry) => entry.id === sessionId)?.state ?? 'idle') !== 'idle';
@@ -104,6 +123,7 @@ export const useSessionActions = ({
 
   return {
     problem,
+    returned,
     busy,
     starting,
     send: (sessionId, text, images = []) => {

@@ -1,5 +1,5 @@
 import type { DragEvent, ReactElement } from 'react';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { SessionImage } from '@shared/validation/SessionImage';
 import { IMAGE_MIMES } from '@shared/validation/SessionImage';
@@ -72,6 +72,17 @@ export const Conversation = ({
   const [overflow, setOverflow] = useState<string | null>(null);
   const attach = (files: ReadonlyArray<File>): void =>
     setOverflow(attachments.add(session.id, files));
+
+  // a send the hub refused never took its images: they go back in their session's box
+  const restored = useRef(0);
+  const { returned } = actions;
+  const { restore } = attachments;
+  useEffect(() => {
+    if (returned !== null && returned.seq > restored.current) {
+      restored.current = returned.seq;
+      restore(returned.sessionId, returned.images);
+    }
+  }, [returned, restore]);
 
   const images = useSessionImages(session.id);
   const [seen, markSeen] = useSeenImages(session.id);

@@ -5,7 +5,7 @@ import type { SessionImage } from '@shared/validation/SessionImage';
 import { inBackground } from '@/lib/background';
 
 import { useTransport } from '../library/api/http';
-import { discard, runUpload } from './api/uploads';
+import { discard, imageUrl, runUpload } from './api/uploads';
 import type { Attachment, UploadEvent } from './logic/upload';
 import { admit, overflowNotice, readyImages, refusalOf, uploadStep } from './logic/upload';
 
@@ -26,10 +26,13 @@ export interface Attachments {
   readonly retry: (sessionId: string, key: string) => void;
   /** Empties a session's box as its message goes, handing back the images it carries. */
   readonly take: (sessionId: string) => ReadonlyArray<SessionImage>;
+  /** Puts finished images back in a session's box, ahead of what it holds: a refused send's. */
+  readonly restore: (sessionId: string, images: ReadonlyArray<SessionImage>) => void;
 }
 
 interface Held {
-  readonly file: File;
+  /** The picked file; null for an image handed back by a refused send, which is already up. */
+  readonly file: File | null;
   readonly preview: string | null;
   controller: AbortController | null;
 }
@@ -78,9 +81,10 @@ export const useAttachments = (): Attachments => {
   const upload = useCallback(
     (sessionId: string, key: string, uploadId: string | null): void => {
       const own = held.current.get(key);
-      if (own === undefined) {
+      if (own?.file === null || own === undefined) {
         return;
       }
+      const { file } = own;
       own.controller?.abort();
       const controller = new AbortController();
       own.controller = controller;
@@ -88,7 +92,7 @@ export const useAttachments = (): Attachments => {
         runUpload({
           transport,
           sessionId,
-          file: own.file,
+          file,
           uploadId,
           signal: controller.signal,
           emit: (event) => {
@@ -197,6 +201,25 @@ export const useAttachments = (): Attachments => {
       latest.current = { ...latest.current, [sessionId]: [] };
       setBoxes(latest.current);
       return readyImages(box);
+    },
+    restore: (sessionId, images) => {
+      const back = images.map((image): Attachment => {
+        counter.current += 1;
+        const key = `attachment-${counter.current}`;
+        held.current.set(key, { file: null, preview: imageUrl(image.id), controller: null });
+        return {
+          key,
+          name: image.name,
+          bytes: image.bytes,
+          mime: image.mime,
+          phase: { kind: 'done', image },
+        };
+      });
+      latest.current = {
+        ...latest.current,
+        [sessionId]: [...back, ...(latest.current[sessionId] ?? [])],
+      };
+      setBoxes(latest.current);
     },
   };
 };

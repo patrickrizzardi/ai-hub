@@ -11,6 +11,8 @@ import {
 } from '@shared/validation/Socket';
 import * as v from 'valibot';
 
+import type { SessionImage } from '@shared/validation/SessionImage';
+
 import { applyRowUpdated } from '../../library/api/cache';
 import { useReconnectingSocket } from '../../library/api/useReconnectingSocket';
 import { readRowUpdated } from '../../library/api/rowUpdated';
@@ -89,6 +91,27 @@ const readFrame = (data: unknown): Frame => {
   return { kind: 'other', data };
 };
 
+/** The send a refusal belongs to: its session, and the images it was taking. */
+export interface RefusedSend {
+  readonly sessionId: string;
+  readonly images: ReadonlyArray<SessionImage>;
+}
+
+/** The send the next refusal belongs to: the oldest awaiting a reply, in any session. */
+const refusedSendOf = (store: LiveStore | undefined): RefusedSend | null => {
+  const state = store?.get();
+  const oldest = state === undefined ? null : oldestAwaiting(state);
+  const held = oldest === null ? undefined : state?.[oldest.id];
+  const key = held?.awaiting[0]?.key;
+  if (oldest === null || held === undefined || key === undefined) {
+    return null;
+  }
+  const queued = held.queued.find((item) => item.key === key);
+  const shown = held.items.find((item) => item.kind === 'user' && item.key === key);
+  const images = queued?.images ?? (shown?.kind === 'user' ? shown.images : undefined) ?? [];
+  return { sessionId: oldest.id, images };
+};
+
 /** What a send that starts a session needs: who runs it, where, and its first message. */
 export interface StartInput {
   readonly agentId: number;
@@ -122,8 +145,11 @@ interface SessionSocketOptions {
   readonly store?: LiveStore | undefined;
   /** The sessions whose live events the page shows; each is subscribed once per connection. */
   readonly follow: ReadonlyArray<string>;
-  /** The server refused a message the page sent; `message` is written to be shown. */
-  readonly onRefused?: ((message: string) => void) | undefined;
+  /**
+   * The server refused a message the page sent; `message` is written to be shown. `send` names the
+   * session of the refused send and the images it carried, which were never sent.
+   */
+  readonly onRefused?: ((message: string, send: RefusedSend | null) => void) | undefined;
   /** A hub message went from one session to another (the org chart animates it on its line). */
   readonly onFlow?: ((message: FlowMessage) => void) | undefined;
 }
@@ -175,8 +201,9 @@ export const useSessionSocket = ({
         start.onStarted(frame.sessionId, frame.id);
       }
     } else if (start === null) {
+      const send = refusedSendOf(store);
       store?.dispatch({ type: 'refused', message: frame.message, at: Date.now() });
-      onRefused?.(frame.message);
+      onRefused?.(frame.message, send);
     } else {
       start.onRefused(frame.message);
     }
