@@ -18,9 +18,31 @@ import type { FlowMessage } from '../../../shared/validation/Socket';
 export type RowUpdatePublisher = (userId: number, message: RowUpdatedMessage | FlowMessage) => void;
 
 let publisher: RowUpdatePublisher = () => undefined;
+let listening: (userId: number) => boolean = () => false;
 
-export const setRowUpdatePublisher = (next: RowUpdatePublisher): void => {
+/*
+ * `audience` says whether a user has a client to send to at all (the transport: a connection on the
+ * owner's channel); left out, every user counts as listening, as a test's own publisher wants.
+ */
+export const setRowUpdatePublisher = (
+  next: RowUpdatePublisher,
+  audience: (userId: number) => boolean = () => true,
+): void => {
   publisher = next;
+  listening = audience;
+};
+
+/*
+ * Whether a push to the user would reach anyone. A module that reads the database to build a push
+ * asks first and skips the reads when nobody would get it: a client that connects later reloads
+ * over GET on connecting, so it misses nothing.
+ */
+export const hasListener = (userId: number): boolean => {
+  try {
+    return listening(userId);
+  } catch {
+    return true;
+  }
 };
 
 const publish = (userId: number, message: RowUpdatedMessage | FlowMessage): void => {

@@ -3,7 +3,7 @@ import type { AgentListView, AgentView } from '../../../shared/validation/Agent'
 import { promptTotals } from '../claude/context/contextBreakdown';
 import { isAgentLive, onLiveChange } from '../sessions/liveAgents';
 import { findAgent, viewsOf } from './agents';
-import { publishRowUpdated } from './rowUpdated';
+import { hasListener, publishRowUpdated } from './rowUpdated';
 
 /*
  * What a client shows about an agent beyond what is stored on it (AgentStatusSchema in
@@ -44,9 +44,10 @@ export const findAgentListView = async (userId: number, id: number): Promise<Age
 };
 
 // Sends the owner these agents' rows as they are now, one rowUpdated each. An agent deleted since
-// has nothing to send. Reads the agents once and totals them together.
+// has nothing to send. Reads the agents once and totals them together, and reads nothing when the
+// owner has no client connected.
 export const pushAgents = async (userId: number, agentIds: Array<number>): Promise<void> => {
-  if (agentIds.length === 0) return;
+  if (agentIds.length === 0 || !hasListener(userId)) return;
   const agents = await Agent.findAll({ where: { id: agentIds, userId } });
   for (const row of await withStatus(userId, await viewsOf(agents))) {
     publishRowUpdated(userId, { type: 'rowUpdated', kind: 'agent', row });

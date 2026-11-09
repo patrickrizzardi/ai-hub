@@ -5,7 +5,7 @@ import Session from '../../database/models/Session';
 import { SessionsQuerySchema } from '../../../shared/validation/Session';
 import type { SessionTreeEntry, SessionView } from '../../../shared/validation/Session';
 import { LibraryError } from '../library/errors';
-import { publishRowUpdated } from '../library/rowUpdated';
+import { hasListener, publishRowUpdated } from '../library/rowUpdated';
 import { onUsageRecorded } from '../claude/usage';
 import { effectiveAccounts } from './account';
 import type { EffectiveAccount } from './account';
@@ -269,8 +269,8 @@ export const findTree = async (userId: number, id: string): Promise<Array<Sessio
  * Sends the owner the session's tree entry as it is now, one rowUpdated of kind session. Read when the
  * push runs, not when it was asked for, and never two reads of one session at once: a change that
  * comes while the view is being read is read once more after, so the last row sent is never older
- * than the last change, however the reads finish. A session deleted since has nothing to send. Never
- * throws and is not awaited: a push that fails is logged, and the client reads over GET on load and
+ * than the last change, however the reads finish. A session deleted since has nothing to send, and
+ * nothing is read while the owner has no client connected. Never throws and is not awaited: a push that fails is logged, and the client reads over GET on load and
  * on every reconnect (.claude/rules/transport-and-state.md).
  */
 const pushing = new Map<string, boolean>();
@@ -283,6 +283,7 @@ const pushView = async (userId: number, sessionId: string): Promise<void> => {
   try {
     do {
       pushing.set(sessionId, false);
+      if (!hasListener(userId)) return;
       const session = await Session.findOne({ where: { id: sessionId, userId } });
       if (session === null) return;
       const [costs, views] = await Promise.all([treeCosts(userId, sessionId), viewsOf([session])]);

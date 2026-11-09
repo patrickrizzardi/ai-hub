@@ -123,9 +123,12 @@ export const createApp = async (options: AppOptions = {}): Promise<YinzerFlow> =
   registerSessionSocket(app, allowedOrigins);
   // what modules push after a response (a token count, a finished clone, a flow between two
   // sessions) goes to the owner's connections, all of them
-  setRowUpdatePublisher((userId, message) => {
-    app.publish(userChannel(userId), JSON.stringify(message));
-  });
+  setRowUpdatePublisher(
+    (userId, message) => {
+      app.publish(userChannel(userId), JSON.stringify(message));
+    },
+    (userId) => app.subscriberCount(userChannel(userId)) > 0,
+  );
   // and what is the hub's rather than one user's (the services' rows) to every connection
   setHubRowUpdatePublisher((message) => {
     app.publish(HUB_CHANNEL, JSON.stringify(message));
