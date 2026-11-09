@@ -113,6 +113,20 @@ export const deleteSession = async (id: number): Promise<void> => {
   await AuthSession.destroy({ where: { id } });
 };
 
+// Ends every session of the user but `keepId`, expired ones included; returns the ids it ended, for
+// the caller to close what each one has open once the transaction commits.
+export const deleteOtherSessions = async (
+  userId: number,
+  keepId: number,
+  transaction: Transaction,
+): Promise<Array<number>> => {
+  const rows = await sequelize.query<{ id: number }>(
+    `DELETE FROM "authSessions" WHERE "userId" = $1 AND "id" <> $2 RETURNING "id"`,
+    { bind: [userId, keepId], type: QueryTypes.SELECT, transaction },
+  );
+  return rows.map((row) => row.id);
+};
+
 export const deleteExpiredSessions = async (
   userId: number,
   transaction: Transaction | null = null,

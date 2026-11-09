@@ -3334,7 +3334,8 @@ right host name, and neither run in a browser:
   an editor, could push out another user's newest editor session. (c) Dead editor sessions count
   toward both caps: each frame load redeems a new ticket and the browser's cookie replaces the old
   session, which stays held; "oldest" is the oldest made, not the least recently used. (d) The
-  `ended` map is pruned only in `startSession`, so a hub that signs users out but never starts an
+  `ended` map is pruned only in `startSession`, so a hub that signs users out (or ends their other
+  sessions with a password change) but never starts an
   editor session keeps one small entry per sign-out. (e) The upgrade's `end` guard covers only the
   wait for the session read; once `windowOpened` takes the editor's lease, only the client's
   `close` releases it, and whether Bun emits only `end` after that point (a half-closed browser
@@ -3507,12 +3508,15 @@ right host name, and neither run in a browser:
 
 - **What** — (1) A session that ends under an open page unmounts the app and loses an open unsaved
   edit; nothing signs in again in place. Sessions slide (`server/modules/auth/sessions.ts`), so only
-  a sign-out from another browser, a deleted user or the 90-day cap can still cause it. (2) The
+  a sign-out from another browser, a password change made in another browser (it ends every session
+  of the user but its own), a deleted user or the 90-day cap can still cause it. (2) The
   auth links' dashed underline contrast and the focused-invalid ring, both as the approved mockup
   (`docs/mockups/login.html`) and the shared `TextInput` draw them. (3) The `SignedInAs` fixture is
   copied into three test harnesses (`client/src/features/{board,inbox,lessons}/testServer.tsx`).
   (4) A proxy failure shows "The server answered 502" (`library/api/http.tsx readError`). (5) A
-  field's error stays until the next submit, even once the field is fixed.
+  field's error stays until the next submit, even once the field is fixed; the Password card on
+  Settings › Account (`client/src/features/auth/components/PasswordCard.tsx`) follows the same rule,
+  as its approved mockup (`docs/mockups/account.html`) draws it.
   (6) A previous user's mutation still in flight when the signed-in user changes can write into the
   next user's cache: the gate empties the caches, but the request's answer arrives after and its
   `onSuccess` writes anyway (`client/src/features/inbox/api/cache.ts swapChange` does an
@@ -3649,3 +3653,61 @@ right host name, and neither run in a browser:
   still-free images on a refused claim; (6) CSS each.
 - **Trigger** — a hub memory alarm or a slow finish under load for (2); the next change to
   `finish`, `confine.ts` launch, or the composer chips for the rest.
+
+## Sign-in: what the account menu and password change left
+
+- **What** — (1) A Sign out from the account menu that fails says nothing: the row goes back from
+  "Signing out…" to "Sign out" (`client/src/features/auth/useAccountMenu.ts`, `app/TopBar.tsx`) and
+  the menu shows no error. (2) The password change's limit (`server/transport/http/auth.ts`
+  `attemptLimit('password', …)`) counts per client address, like sign-in's, not per user, so
+  every browser behind one address shares one budget, and a thief on another address gets a fresh
+  one. (3) The session that changes the password keeps its token: a change ends every other
+  session, but a hub_session cookie stolen from the same browser before the change still works
+  after it. (4) Menu keyboard polish (`client/src/components/ui/Menu.tsx`): no Home and End, Down on
+  the closed button does not open it, a checked row (the session account picker,
+  `features/sessions/components/SessionAccountPicker.tsx`) is a plain `menuitem` with no
+  `aria-checked` (a `menuitemradio` would say which account is in use), and the hint line sits
+  inside the `role="menu"` element, where only items belong. (5) The avatar's accessible name,
+  "Account menu, <name>", does not contain its visible initials ("PR"), so a voice-control user who
+  says what they see does not reach it (WCAG 2.5.3 label in name).
+- **Why deferred** — (1) the approved mockup (`docs/mockups/account.html`) draws no error state
+  for the menu, so where and how the failure shows is a design decision, and the Account page's own
+  Sign out already shows one; (2, 3) the hub serves one owner on loopback, so there is no second
+  user's budget to protect and no remote thief to lock out; a per-user limit needs the user id
+  before the limit runs and a key per user in Dragonfly, and rotating the caller's token means
+  setting a new cookie in the change's answer and the client keeping the swap; (4) each predates
+  this work or is APG polish no current menu needs: the menus are two to a few rows; (5) the label
+  and the initials are both the approved mockup's, so changing either is a design round.
+- **Cost later** — (1) an owner who clicks Sign out on a failing network stays signed in without
+  knowing it; (2) a guesser holding a stolen session gets ten tries a minute from each address it
+  uses, and a shared address (an office, a VPN) shares one budget between its users; (3) a cookie
+  copied out of the browser before the change outlives the change meant to cut it off; (4) a
+  keyboard user on a long menu walks every row; a screen reader does not hear which account is
+  checked, and reads the hint as part of the menu; (5) "click PR" in voice control does nothing.
+- **Trigger** — (1) the next change to the account menu, or a reported failed sign-out; (2, 3) the
+  hub exposed beyond loopback, or a second user on it; (4) the next change to `Menu.tsx`; (5) the
+  next design pass on the top bar, or an accessibility audit.
+
+## Sign-in: notes from the password-change re-grade
+
+- **What** — (1) A websocket whose upgrade is in flight when its session ends is re-checked once
+  after `open` (`server/transport/ws/register.ts`, `closeIfEnded`); if that one database read
+  fails, the socket stays open on its expiry timer, which can be days away, where the timer's own
+  recheck retries every `RETRY_MS`. (2) `handlers.open` subscribes the socket to the user's channel
+  before that recheck returns, so for one database round trip a socket on an ended session
+  receives the user's events and its `send` and `cancel` messages are handled. (3) After a
+  successful password change the form moves focus to Current password whatever has focus by then
+  (`client/src/features/auth/components/PasswordCard.tsx`), so a keyboard user who tabbed away
+  while the request ran is pulled back, and the screen reader's field announcement can cut across
+  the "Password changed" status.
+- **Why deferred** — (1, 2) each needs the revocation to land inside one upgrade and, for (1), a
+  database failure on top; the same few-millisecond window already exists for every socket between
+  a commit and the close sweep, so this adds no new exposure; (3) the fix is a one-line condition
+  (move focus only when it is on the body or inside the form) but it is a behaviour the approved
+  mockup's spec strip does not state, and the status text stays readable either way.
+- **Cost later** — (1) one browser keeps receiving a user's live events on an ended session until
+  its original expiry, only after a double fault; (2) a few milliseconds of events and
+  commands on an ended session; (3) a keyboard user who tabs away mid-request has focus moved back
+  once.
+- **Trigger** — (1, 2) the next change to the websocket open path, or the hub exposed beyond
+  loopback; (3) the next change to the Password card.

@@ -1,6 +1,6 @@
 import * as RadixPopover from '@radix-ui/react-popover';
 import type { KeyboardEvent, ReactElement, ReactNode } from 'react';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 
 import { cx } from '@/lib/cx';
 
@@ -21,6 +21,15 @@ export interface MenuItem {
   readonly checked?: boolean;
   /** `create` marks a "new …" row with a green plus; `danger` a destructive one in red. */
   readonly tone?: 'create' | 'danger';
+  /** A divider above this item. */
+  readonly separatorBefore?: boolean;
+  /**
+   * Choosing it leaves the menu open, for an action whose row says how it is going ("Signing
+   * out…") until it is done.
+   */
+  readonly keepOpen?: boolean;
+  /** The row is shown but choosing it does nothing, such as while its action is under way. */
+  readonly busy?: boolean;
   readonly onSelect: () => void;
 }
 
@@ -32,6 +41,14 @@ interface MenuProps {
   readonly 'aria-label': string;
   /** A faint line under the items. */
   readonly hint?: ReactNode;
+  /** Plain text above the items, outside the menu itself, such as who is signed in. */
+  readonly header?: ReactNode;
+  /** Which edge of the trigger the menu lines up with; `start` unless given. */
+  readonly align?: 'start' | 'end';
+  /** The surface's width as a class; 380px unless given. */
+  readonly width?: string;
+  /** Rows of plain actions with no column for a tick or a plus, such as the account menu's. */
+  readonly plain?: boolean;
 }
 
 const mark = (item: MenuItem): ReactNode => {
@@ -41,13 +58,36 @@ const mark = (item: MenuItem): ReactNode => {
   return item.checked === true ? <Icon name="check" size={13} className="text-acc" /> : null;
 };
 
+const firstItem = (root: HTMLElement | null): HTMLElement | null =>
+  root?.querySelector<HTMLElement>('[role="menuitem"]') ?? null;
+
+const Separator = (): ReactElement => <div role="separator" className="-mx-1 my-1 h-px bg-line" />;
+
 /**
- * A list of actions or options that opens from a button. The arrow keys move between items and
- * Escape closes it, returning focus to the button.
+ * A list of actions or options that opens from a button (click, Enter or Space), with the cursor on
+ * its first item. The arrow keys move between items and wrap. Tab and Escape close it and return
+ * focus to the button, as choosing an item or clicking outside closes it. The button says it opens a menu and names the list it controls.
  */
-export const Menu = ({ trigger, items, hint, ...rest }: MenuProps): ReactElement => {
+export const Menu = ({
+  trigger,
+  items,
+  hint,
+  header,
+  align = 'start',
+  width = 'w-[380px]',
+  plain = false,
+  ...rest
+}: MenuProps): ReactElement => {
   const [open, setOpen] = useState(false);
+  const menuId = useId();
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+    if (event.key === 'Tab') {
+      // the surface sits in a portal at the end of the page, so the browser's own Tab would leave
+      // the page altogether; closing hands focus back to the button, as Escape does
+      event.preventDefault();
+      setOpen(false);
+      return;
+    }
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') {
       return;
     }
@@ -59,41 +99,65 @@ export const Menu = ({ trigger, items, hint, ...rest }: MenuProps): ReactElement
   };
   return (
     <RadixPopover.Root open={open} onOpenChange={setOpen}>
-      <RadixPopover.Trigger asChild>{trigger}</RadixPopover.Trigger>
+      <RadixPopover.Trigger asChild aria-haspopup="menu" aria-controls={open ? menuId : undefined}>
+        {trigger}
+      </RadixPopover.Trigger>
       <RadixPopover.Portal>
         <RadixPopover.Content
-          role="menu"
-          aria-label={rest['aria-label']}
-          align="start"
+          role="none"
+          align={align}
           sideOffset={4}
           onKeyDown={onKeyDown}
-          className={cx(menuSurface, 'z-30 w-[380px] max-w-[calc(100vw-32px)]')}
+          onOpenAutoFocus={(event) => {
+            // the items are out of the Tab order, so the popover's own pick would be the surface
+            event.preventDefault();
+            firstItem(event.currentTarget as HTMLElement | null)?.focus();
+          }}
+          className={cx(menuSurface, 'z-30 max-w-[calc(100vw-32px)]', width)}
         >
-          {items.map((item, index) => (
-            <button
-              key={index}
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                setOpen(false);
-                item.onSelect();
-              }}
-              className={cx(
-                menuRow,
-                'grid-cols-[16px_1fr_auto] hover:bg-hover focus:bg-hover focus:outline-none',
-                item.tone === 'danger' && 'text-crit',
-              )}
-            >
-              <span className="grid place-items-center">{mark(item)}</span>
-              <span className={cx(item.checked === true && 'text-acc')}>{item.label}</span>
-              <span className="text-small text-faint">{item.detail}</span>
-            </button>
-          ))}
-          {hint === undefined ? null : (
-            <div className="mt-1 border-t border-line px-2 pt-1.5 pb-1 text-meta text-faint">
-              {hint}
-            </div>
+          {header === undefined ? null : (
+            <>
+              {header}
+              <Separator />
+            </>
           )}
+          <div id={menuId} role="menu" aria-label={rest['aria-label']} className="grid">
+            {items.map((item, index) => (
+              <div key={index} role="none" className="contents">
+                {item.separatorBefore === true ? <Separator /> : null}
+                <button
+                  type="button"
+                  role="menuitem"
+                  tabIndex={-1}
+                  aria-disabled={item.busy === true ? true : undefined}
+                  onClick={() => {
+                    if (item.busy === true) {
+                      return;
+                    }
+                    if (item.keepOpen !== true) {
+                      setOpen(false);
+                    }
+                    item.onSelect();
+                  }}
+                  className={cx(
+                    menuRow,
+                    plain ? 'grid-cols-[1fr_auto]' : 'grid-cols-[16px_1fr_auto]',
+                    'hover:bg-hover focus:bg-hover focus:outline-none',
+                    item.tone === 'danger' && 'text-crit',
+                  )}
+                >
+                  {plain ? null : <span className="grid place-items-center">{mark(item)}</span>}
+                  <span className={cx(item.checked === true && 'text-acc')}>{item.label}</span>
+                  <span className="text-small text-faint">{item.detail}</span>
+                </button>
+              </div>
+            ))}
+            {hint === undefined ? null : (
+              <div className="mt-1 border-t border-line px-2 pt-1.5 pb-1 text-meta text-faint">
+                {hint}
+              </div>
+            )}
+          </div>
         </RadixPopover.Content>
       </RadixPopover.Portal>
     </RadixPopover.Root>

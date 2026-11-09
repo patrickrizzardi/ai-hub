@@ -32,7 +32,9 @@ Locked decisions for the hub's interface. A line lands here only after Patrick a
 - The cursor starts in the first field: Email on sign in, Name on create. While the hub answers, the fields are held and the button says what is happening ("Signing in…").
 - A wrong email or password gets one red banner that names neither field; the email stays, the password is cleared and takes the cursor. Too many attempts shows in the same banner.
 - Create account shows every error at once, each under its own field, and the password's error takes the place of its hint. An email that already has an account says so under Email, with a "Sign in" link.
-- Settings › Account shows your name and email, read-only, and a small Sign out button; signing out lands on sign in. The top bar's avatar shows your initials and is named by your name.
+- Settings › Account shows your name and email, read-only, and a small Sign out button; signing out lands on sign in.
+- Approved design for the account menu and the Password card: `docs/mockups/account.html`. The top bar's avatar shows your initials and opens a small menu under it: your name and email as plain text, then Account settings and Sign out. Enter, Space or a click opens it with the cursor on the first item; the arrows move and wrap; Escape closes it and returns to the avatar. Sign out reads "Signing out…" while it waits.
+- Settings › Account has a Password card under the account card: Current, New and Confirm new password, and a small "Change password" button. A too-short or mismatched new password is caught on submit, both at once, before anything is sent. A wrong current password is cleared and takes the cursor; the other two keep what was typed. A change keeps this browser signed in, signs out every other one, and says so in a green banner that stays until a field is typed in. There is no reset link and nothing is emailed.
 
 ## Hub page
 

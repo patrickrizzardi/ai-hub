@@ -192,8 +192,9 @@ top-level site. WebKit (Safari) keeps no cookie a cross-site frame sets, whateve
 the Editor does not open there: its frame shows the proxy's 401. Measured per browser in
 `.claude/spikes/editor-cookie-findings.md`.
 
-**When the sign-in ends.** A sign-out (`POST /api/v1/auth/logout`) drops that session's tickets and
-editor sessions and closes its editor websockets at once, beside the hub's own. Any other end (the
+**When the sign-in ends.** A sign-out (`POST /api/v1/auth/logout`), and a password change for every
+session of the user but the one that made it (`POST /api/v1/auth/password`), drops that session's
+tickets and editor sessions and closes its editor websockets at once, beside the hub's own. Any other end (the
 session expiring, its user deleted) fails the cookie at the next request once the 5-second read runs
 out, and a sweep every 60 seconds closes the open editor websockets of any session found ended.
 A read of the sign-in session that began before its end and finishes after it counts as ended: it

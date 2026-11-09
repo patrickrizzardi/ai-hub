@@ -1,8 +1,8 @@
 import { httpStatusCode, rejectUpgrade, wsReadyState } from 'yinzerflow';
 import type { WebSocket as Socket, WebSocketHandlers, YinzerFlow } from 'yinzerflow';
 import type { ErrorResponseBody } from '../../../shared/validation/ErrorResponse';
-import { findLiveSession } from '../../modules/auth/sessions';
 import type { SignInSession } from '../../modules/auth/sessions';
+import { liveSessionById } from '../hooks/auth';
 import { log } from '../log';
 import { isAllowedOrigin } from './options';
 
@@ -21,7 +21,9 @@ import { isAllowedOrigin } from './options';
  *    (options.ts isAllowedOrigin). ws.data is then { userId, sessionId, expiresAt }. A throw in
  *    `upgrade` is answered by the app's onError handler, as an HTTP request's would be.
  *  - A connection lives no longer than the session it was opened on: it is closed with 1008 when
- *    that session signs out (closeSessionSockets, from the logout route) and when it ends. The end
+ *    that session signs out or a password change ends it (closeSessionSockets, from the logout and
+ *    password routes), when an end that committed while the upgrade was under way is found by the
+ *    read of the session `open` makes (closeIfEnded), and when it ends. The end
  *    is watched by a timer per connection, armed for the session's end as last read, or for
  *    MAX_TIMER_MS when that is further off (a longer delay is past what setTimeout holds and would
  *    fire at once). When it fires the session is read again by id and afterSessionRead decides: a
@@ -169,7 +171,7 @@ export const afterSessionRead = (read: SessionRead, knownEnd: Date, now: number)
 // while the read was out (closed, or signed out) is left alone.
 const recheck = async (ws: WsSocket): Promise<void> => {
   expiryTimers.delete(ws);
-  const read: SessionRead = await findLiveSession(ws.data.sessionId).then(
+  const read: SessionRead = await liveSessionById(ws.data.sessionId).then(
     (session) => ({ session }),
     (error: unknown) => ({ error }),
   );
@@ -201,8 +203,23 @@ const untrack = (ws: WsSocket): void => {
   if (own?.size === 0) bySession.delete(ws.data.sessionId);
 };
 
-// Closes every connection opened on this session; the logout route calls it once the session is
-// gone. Connections on the user's other sessions stay open.
+/*
+ * The session an upgrade was signed in with can end after the upgrade read it and before the
+ * connection is tracked, and the closeSessionSockets of that end then finds nothing to close. So a
+ * new connection reads its session once more after it is tracked: an end that commits after the
+ * read is caught by closeSessionSockets, one that committed before it is caught here. A read that
+ * fails leaves the connection to its expiry timer.
+ */
+const closeIfEnded = async (ws: WsSocket): Promise<void> => {
+  const session = await liveSessionById(ws.data.sessionId).catch((error: unknown) => {
+    log.warn('websocket session read on open failed; the expiry timer checks it later', error);
+    return undefined;
+  });
+  if (session === null && isTracked(ws)) closeEnded(ws);
+};
+
+// Closes every connection opened on this session; the logout and password routes call it once the
+// session is gone. Connections on the user's other sessions stay open.
 export const closeSessionSockets = (sessionId: number): void => {
   for (const ws of bySession.get(sessionId) ?? []) {
     untrack(ws);
@@ -219,8 +236,10 @@ export const registerWsRoute = (
     ...handlers,
     open: async (ws) => {
       // a connection that closed during the upgrade gets no close call to untrack it
-      if (isOpen(ws)) track(ws);
+      const opened = isOpen(ws);
+      if (opened) track(ws);
       await handlers.open?.(ws);
+      if (opened) await closeIfEnded(ws);
     },
     close: async (ws, code, reason) => {
       untrack(ws);

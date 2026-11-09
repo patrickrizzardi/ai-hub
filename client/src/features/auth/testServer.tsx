@@ -1,16 +1,26 @@
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import type { ReactElement } from 'react';
-import { createMemoryRouter, Link, Navigate, Outlet, RouterProvider } from 'react-router';
+import { createMemoryRouter, Navigate, Outlet, RouterProvider } from 'react-router';
 import * as v from 'valibot';
 
 import type { AuthUser } from '@shared/validation/Auth';
-import { EMAIL_TAKEN, LoginSchema, SignupSchema, WRONG_CREDENTIALS } from '@shared/validation/Auth';
+import {
+  ChangePasswordSchema,
+  EMAIL_TAKEN,
+  LoginSchema,
+  SignupSchema,
+  WRONG_CREDENTIALS,
+  WRONG_CURRENT_PASSWORD,
+} from '@shared/validation/Auth';
+
+import { TopBar } from '@/app/TopBar';
 
 import type { SocketLike, Transport } from '../library/api/http';
 import { TransportProvider, useRequest } from '../library/api/http';
 import { useReconnectingSocket } from '../library/api/useReconnectingSocket';
 import { AccountPage } from './AccountPage';
 import { withSignIn } from './routes';
+import { useAccountMenu } from './useAccountMenu';
 
 /*
  * A small in-memory hub for the sign-in flow tests. The network is mocked at the HTTP boundary (the
@@ -43,7 +53,7 @@ const invalid = (issues: ReadonlyArray<v.BaseIssue<unknown>>): Response =>
   );
 
 interface Account extends AuthUser {
-  readonly password: string;
+  password: string;
 }
 
 /** A socket the test drives: it opens, and closes with whatever code the test gives. */
@@ -104,6 +114,22 @@ export const fakeAuthServer = (
     return json(view(user), 201);
   };
 
+  const changePassword = (caller: Account, body: unknown): Response => {
+    const parsed = v.safeParse(ChangePasswordSchema, body);
+    if (!parsed.success) return invalid(parsed.issues);
+    if (parsed.output.currentPassword !== caller.password) {
+      return json(
+        {
+          error: 'Invalid input',
+          issues: [{ path: 'currentPassword', message: WRONG_CURRENT_PASSWORD }],
+        },
+        400,
+      );
+    }
+    caller.password = parsed.output.newPassword;
+    return json(null, 204);
+  };
+
   const answer = (method: string, path: string, body: unknown): Response => {
     requests.push({ method, path, body });
     if (method === 'POST' && path === '/auth/login') return signIn(body);
@@ -114,6 +140,7 @@ export const fakeAuthServer = (
       session = null;
       return json(null, 204);
     }
+    if (method === 'POST' && path === '/auth/password') return changePassword(session, body);
     if (method === 'GET' && path === '/probe') return json({ value: 'fresh' });
     return json({ error: `No fake route for ${method} ${path}` }, 404);
   };
@@ -182,10 +209,13 @@ const LibraryProbe = (): ReactElement => {
   return <p>Library page: {probe.data?.value ?? 'loading'}</p>;
 };
 
-/** A stand-in for the app shell: a link to each page over the page in the address. */
+/**
+ * A stand-in for the app shell: the real top bar, with its section links and the account menu as
+ * AppShell wires it, over the page in the address, without the shell's sockets and meters.
+ */
 const Shell = (): ReactElement => (
   <div>
-    <Link to="/library">Library</Link>
+    <TopBar account={useAccountMenu()} />
     <Outlet />
   </div>
 );

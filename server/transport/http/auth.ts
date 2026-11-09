@@ -4,6 +4,7 @@ import { deleteSession, SESSION_TTL_SECONDS } from '../../modules/auth/sessions'
 import { editorSignIn } from '../../modules/editor/signIn';
 import {
   BCRYPT_COST,
+  changePassword,
   createDummyHash,
   findAuthUser,
   logIn,
@@ -18,8 +19,9 @@ import { clearedCookieOptions, SESSION_COOKIE, sessionCookieOptions } from '../s
 import { closeSessionSockets } from '../ws/register';
 
 /*
- * /auth: signing up, in and out, shapes in shared/validation/Auth.ts. Signup and login are the only
- * public routes besides health (hooks/index.ts publicRoutes); logout and me need the session.
+ * /auth: signing up, in and out, and changing a password, shapes in shared/validation/Auth.ts.
+ * Signup and login are the only public routes besides health (hooks/index.ts publicRoutes); logout,
+ * me and password need the session.
  *
  *   POST /auth/signup  { name, email, password } -> 201 { user } and the hub_session cookie;
  *                      400 with one issue per bad field, 409 'That email already has an account.'
@@ -29,11 +31,19 @@ import { closeSessionSockets } from '../ws/register';
  *                      (the hub's and the editors'), ends the editor sign-ins made from it and
  *                      expires its cookie
  *   GET  /auth/me      200 { user }, or the hook's 401 with no live session
+ *   POST /auth/password { currentPassword, newPassword } -> 204; stores the new password (bcrypt,
+ *                      cost 12) and deletes every other session of the user in one transaction,
+ *                      then closes their websockets and ends their editor sign-ins as logout does;
+ *                      this browser's session and cookie stay. 400 with one issue per bad field,
+ *                      a wrong current password being 'Current password is wrong.' under
+ *                      currentPassword; 401 when this session has ended, before or while the
+ *                      change ran, whatever the current password given
  *
- * Signup and login each allow ATTEMPTS_PER_MINUTE requests a minute per client address, counted in
- * Dragonfly with the global limiter's counters (the library's rateLimitHook, one budget per route)
- * and counted whether they succeed or not; past it the answer is 429 'Too many attempts. Try again
- * in a minute.' The global limiter still applies on top.
+ * Signup, login and password each allow ATTEMPTS_PER_MINUTE requests a minute per client address,
+ * counted in Dragonfly with the global limiter's counters (the library's rateLimitHook, one budget
+ * per route) and counted whether they succeed or not; past it the answer is 429 'Too many attempts.
+ * Try again in a minute.' Password's hook runs after the sign-in hook, so only a signed-in request
+ * counts. The global limiter still applies on top.
  */
 
 export const ATTEMPTS_PER_MINUTE = 10;
@@ -61,6 +71,13 @@ const attemptLimit = (
       return { error: TOO_MANY_ATTEMPTS };
     },
   });
+
+// A sign-in session's row is gone: what was open on it goes too, the hub's websockets (closed 1008)
+// and the editor sign-ins and windows made from it.
+const endedSession = (sessionId: number): void => {
+  closeSessionSockets(sessionId);
+  editorSignIn().endHubSession(sessionId);
+};
 
 const signedIn = (ctx: Context, { user, token }: SignedIn): AuthResponse => {
   ctx.cookies.set(
@@ -103,11 +120,26 @@ export const registerAuthRoutes = (
       await deleteSession(ctx.state.session.id);
     } finally {
       ctx.cookies.set(SESSION_COOKIE, '', clearedCookieOptions(ctx.request.headers['host']));
-      closeSessionSockets(ctx.state.session.id);
-      editorSignIn().endHubSession(ctx.state.session.id);
+      endedSession(ctx.state.session.id);
     }
     ctx.response.setStatusCode(httpStatusCode.noContent);
   });
+
+  // The other sessions are ended only once the change has committed; this one and its cookie stay.
+  api.post(
+    '/auth/password',
+    async (ctx: AuthedContext): Promise<void> => {
+      const ended = await changePassword(
+        ctx.state.userId,
+        ctx.state.session.id,
+        ctx.request.body,
+        bcryptCost,
+      );
+      for (const id of ended) endedSession(id);
+      ctx.response.setStatusCode(httpStatusCode.noContent);
+    },
+    { beforeHooks: [attemptLimit('password', store, attemptsPerMinute)] },
+  );
 
   api.get('/auth/me', async (ctx: AuthedContext): Promise<AuthResponse | ErrorResponseBody> => {
     const user = await findAuthUser(ctx.state.userId);

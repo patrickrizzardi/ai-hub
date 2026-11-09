@@ -1,13 +1,17 @@
 import type { ReactElement, ReactNode } from 'react';
-import { NavLink } from 'react-router';
+import { NavLink, useNavigate } from 'react-router';
 
-import { Avatar } from '@/components/ui/Avatar';
+import { inBackground } from '@/lib/background';
+import { Avatar, AvatarButton } from '@/components/ui/Avatar';
 import { Badge } from '@/components/ui/Badge';
 import type { IconName } from '@/components/ui/Icon';
 import { Icon } from '@/components/ui/Icon';
 import { IconButton } from '@/components/ui/IconButton';
 import { LogoMark } from '@/components/ui/LogoMark';
+import { Menu } from '@/components/ui/Menu';
 import { cx } from '@/lib/cx';
+
+import type { AccountMenuState } from '../features/auth/useAccountMenu';
 
 export interface NavSection {
   readonly to: string;
@@ -28,20 +32,57 @@ export const navSections: ReadonlyArray<NavSection> = [
   { to: '/settings', label: 'Settings', icon: 'settings' },
 ];
 
+/**
+ * The avatar's menu (docs/mockups/account.html, states 1 and 2): who is signed in as plain text,
+ * then Account settings and Sign out. Sign out keeps the menu open while it waits, so its row can
+ * say so; a sign-out that lands unmounts the shell, menu and all.
+ */
+const AccountMenu = ({ account }: { readonly account: AccountMenuState }): ReactElement => {
+  const navigate = useNavigate();
+  return (
+    <Menu
+      aria-label="Account"
+      align="end"
+      width="w-[248px]"
+      plain
+      trigger={<AvatarButton name={account.name} aria-label={`Account menu, ${account.name}`} />}
+      header={
+        <div className="grid gap-[3px] px-2 pt-2 pb-[9px]">
+          <b className="truncate text-row leading-[1.3] font-medium text-fg">{account.name}</b>
+          <span className="truncate text-small leading-[1.3] text-dim">{account.email}</span>
+        </div>
+      }
+      items={[
+        {
+          label: 'Account settings',
+          onSelect: () => inBackground(Promise.resolve(navigate('/settings/account'))),
+        },
+        {
+          label: account.signingOut ? 'Signing out…' : 'Sign out',
+          separatorBefore: true,
+          keepOpen: true,
+          busy: account.signingOut,
+          onSelect: account.onSignOut,
+        },
+      ]}
+    />
+  );
+};
+
 interface TopBarProps {
   /** The always-on meters (context fill, the 5-hour window, weekly use), as Meter elements. */
   readonly meters?: ReactNode;
   /** How many items wait in a section, by its `to`: shown as a count beside its name. */
   readonly counts?: Readonly<Record<string, number>>;
   readonly chatOpen?: boolean;
-  /** The signed-in user's name: the avatar shows its initials and is named by it. */
-  readonly userName?: string;
+  /** The signed-in user: the avatar shows their initials and opens the account menu. */
+  readonly account?: AccountMenuState;
   readonly onChatClick?: () => void;
 }
 
 /**
  * The bar across the top: logo mark, sections left-aligned, the meters, a chat icon and the
- * avatar. No search, alerts or theme buttons. The nav item for the current page gets the raised
+ * avatar, which opens the account menu. No search, alerts or theme buttons. The nav item for the current page gets the raised
  * fill and a cyan bottom edge.
  */
 export const TopBar = ({
@@ -49,7 +90,7 @@ export const TopBar = ({
   counts = {},
   chatOpen = false,
   onChatClick,
-  userName,
+  account,
 }: TopBarProps): ReactElement => (
   <header className="flex items-stretch gap-[18px] bg-rail pr-3 pl-4">
     <LogoMark />
@@ -104,7 +145,7 @@ export const TopBar = ({
       </IconButton>
     </div>
     <div className="flex items-center">
-      <Avatar {...(userName === undefined ? {} : { name: userName })} />
+      {account === undefined ? <Avatar /> : <AccountMenu account={account} />}
     </div>
   </header>
 );

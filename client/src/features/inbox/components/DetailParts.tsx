@@ -82,8 +82,11 @@ export const Banner = ({
   children,
 }: {
   readonly tone: BannerTone;
-  /** `alert` is a refusal the user must notice, announced at once; `note` is there from the start. */
-  readonly role?: 'status' | 'alert' | 'note';
+  /**
+   * `alert` is a refusal the user must notice, announced at once; `note` is there from the start;
+   * `none` is a banner placed inside a live region its page keeps mounted, which announces it.
+   */
+  readonly role?: 'status' | 'alert' | 'note' | 'none';
   readonly children: ReactNode;
 }): ReactElement => {
   const look = banners[tone];

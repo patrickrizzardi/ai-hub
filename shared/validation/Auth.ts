@@ -2,7 +2,7 @@ import * as v from 'valibot';
 import { objectMessage } from './Secret';
 
 /*
- * Sign-up and sign-in (server/transport/http/auth.ts). The server parses each body with these
+ * Sign-up, sign-in and changing a password (server/transport/http/auth.ts). The server parses each body with these
  * schemas, and the client can run the same ones to show each message under its field before it
  * sends anything. A 400 carries one issue per failing field, `path` the field's name; each pipe
  * stops at its first failure, so a field has at most one message.
@@ -45,7 +45,7 @@ const EmailSchema = v.pipe(
  * first 72 bytes, and two 200-byte passwords that differ in the last byte do not match), so every
  * byte counts, and the body size limit bounds how much is hashed.
  */
-const NewPasswordSchema = v.pipe(
+export const NewPasswordSchema = v.pipe(
   v.string(PASSWORD_MESSAGE),
   v.minLength(PASSWORD_MIN, PASSWORD_MESSAGE),
 );
@@ -83,6 +83,25 @@ export const LoginSchema = v.config(
 );
 export type Login = v.InferOutput<typeof LoginSchema>;
 
+const CURRENT_PASSWORD_MESSAGE = 'Enter your current password.';
+
+// POST /api/v1/auth/password, signed in. The new password follows the sign-up rule; whether the
+// current one is right is the server's answer (WRONG_CURRENT_PASSWORD under currentPassword).
+export const ChangePasswordSchema = v.config(
+  v.strictObject(
+    {
+      currentPassword: v.pipe(
+        v.string(CURRENT_PASSWORD_MESSAGE),
+        v.minLength(1, CURRENT_PASSWORD_MESSAGE),
+      ),
+      newPassword: NewPasswordSchema,
+    },
+    fieldMessages({ currentPassword: CURRENT_PASSWORD_MESSAGE, newPassword: PASSWORD_MESSAGE }),
+  ),
+  { abortPipeEarly: true },
+);
+export type ChangePassword = v.InferOutput<typeof ChangePasswordSchema>;
+
 // The signed-in user as every auth answer shows them: never the password hash.
 export const AuthUserSchema = v.object({
   id: v.number(),
@@ -99,3 +118,4 @@ export type AuthResponse = v.InferOutput<typeof AuthResponseSchema>;
 export const WRONG_CREDENTIALS = 'Email or password is wrong.';
 export const EMAIL_TAKEN = 'That email already has an account.';
 export const TOO_MANY_ATTEMPTS = 'Too many attempts. Try again in a minute.';
+export const WRONG_CURRENT_PASSWORD = 'Current password is wrong.';

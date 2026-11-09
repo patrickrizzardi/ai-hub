@@ -1,7 +1,7 @@
 import type { ReactElement } from 'react';
 import { Outlet } from 'react-router';
 
-import { useSignedInUser } from '../features/auth/AuthGate';
+import { useAccountMenu } from '../features/auth/useAccountMenu';
 import { useOpenLessons, usePendingCount } from '../features/inbox/api/queries';
 import { useInboxSocket } from '../features/inbox/api/useInboxSocket';
 import { useSecretsSocket } from '../features/secrets/api/useSecretsSocket';
@@ -23,7 +23,7 @@ export const AppShell = (): ReactElement => {
   useSecretsSocket();
   useServicesSocket();
   useToolchainsSocket();
-  const user = useSignedInUser();
+  const account = useAccountMenu();
   const waiting = usePendingCount();
   // the approved lessons: an agent's lead approved them and the owner makes the change
   const lessons = useOpenLessons().data?.length ?? 0;
@@ -32,7 +32,7 @@ export const AppShell = (): ReactElement => {
       <TopBar
         meters={<PlanMeters />}
         counts={{ '/inbox': waiting, '/lessons': lessons }}
-        userName={user.name}
+        account={account}
       />
       <main className="min-h-0 overflow-auto bg-region">
         <Outlet />

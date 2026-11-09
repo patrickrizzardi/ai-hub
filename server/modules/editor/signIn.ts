@@ -26,8 +26,8 @@ import type { Clock } from '../services/keeper';
  *     HUB_SESSION_CACHE_MS per session, since the workbench sends about thirty requests on load;
  *     a session found ended drops every editor session bound to it.
  *
- * A hub session's end reaches its editors three ways: its sign-out calls endHubSession (the logout
- * route, beside closeSessionSockets), which drops its editor sessions and tickets and closes its
+ * A hub session's end reaches its editors three ways: its sign-out, or a password change that ends it,
+ * calls endHubSession (the logout and password routes, beside closeSessionSockets), which drops its editor sessions and tickets and closes its
  * editor windows at once; any other end (expiry, a deleted user) fails the next authenticate once
  * the cache runs out; and sweep, every SWEEP_MS from the proxy's start, closes the windows of any
  * hub session found ended, since an open websocket sends no more requests to be checked.

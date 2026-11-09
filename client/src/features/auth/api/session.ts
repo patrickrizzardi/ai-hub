@@ -2,12 +2,19 @@ import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createContext, useContext } from 'react';
 
-import type { AuthResponse, AuthUser, Login, Signup } from '@shared/validation/Auth';
+import type {
+  AuthResponse,
+  AuthUser,
+  ChangePassword,
+  Login,
+  Signup,
+} from '@shared/validation/Auth';
 
 import { ApiError, useRequest } from '../../library/api/http';
 
 /*
- * Who is signed in, and the three writes that change it (server/transport/http/auth.ts). The hub
+ * Who is signed in, the three writes that change it, and the password change, which does not
+ * (server/transport/http/auth.ts). The hub
  * keeps the session in an HttpOnly cookie, so the browser never holds a token: GET /auth/me answers
  * with the user, or 401 when the cookie names no live session. Each write only sets the answer to
  * "who is signed in"; the sign-in gate (AuthGate.tsx forgetOnIdentityChange) empties everything
@@ -67,7 +74,7 @@ const useSetMe = (): ((answer: AuthUser | null) => Promise<void>) => {
 };
 
 /*
- * A sign-in or sign-up carries a password, and TanStack Query keeps a finished mutation, its
+ * A sign-in, a sign-up or a password change carries a password, and TanStack Query keeps a finished mutation, its
  * variables included, for five minutes by default; with 0 it leaves the cache as its page unmounts
  * (and the gate drops it sooner, on the identity change a success makes).
  */
@@ -91,6 +98,20 @@ export const useSignUp = (): UseMutationResult<AuthUser, ApiError | Error, Signu
     mutationFn: async (body: Signup) =>
       (await request<AuthResponse>('POST', '/auth/signup', body)).user,
     onSuccess: signedIn,
+    ...forgetPassword,
+  });
+};
+
+/**
+ * Changes the signed-in user's password. The hub signs out every other browser of theirs and keeps
+ * this one, so who is signed in does not change and nothing else in the cache does either.
+ */
+export const useChangePassword = (): UseMutationResult<void, ApiError | Error, ChangePassword> => {
+  const request = useRequest();
+  return useMutation({
+    mutationFn: async (body: ChangePassword) => {
+      await request<undefined>('POST', '/auth/password', body);
+    },
     ...forgetPassword,
   });
 };

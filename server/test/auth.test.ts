@@ -1,6 +1,7 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { QueryTypes } from 'sequelize';
 import type { Sequelize } from 'sequelize';
+import { YinzerFlow } from 'yinzerflow';
 import type { SignInSession } from '../modules/auth/sessions';
 import { afterSessionRead, msUntilCheck } from '../transport/ws/register';
 import { freePort, openSocket, startHarness, TEST_ORIGIN, upgradeStatus } from './harness';
@@ -15,8 +16,11 @@ import type { Harness } from './harness';
  * Past the usual eight tests for one unit: each test below locks a separate contract the sign-in
  * work names (the round trip, the one answer for unknown email and wrong password, case folding,
  * the signup race, the field messages, expiry, renewal and its cap, forged tokens, what is stored,
- * the cookie's attributes, the cross-site check, the websocket and its end, a protected route), and
- * none of them is a branch of another. Run with the compose stack up: see harness.ts.
+ * the cookie's attributes, the cross-site check, the websocket and its end, an end that lands while
+ * a websocket opens, a protected route, a password change's refusals, its effect on every session,
+ * its race, its cost, its refusal of an ended session, a sign-in it overtakes, and the bind values
+ * kept out of the error log), and none of them is a branch of another. Run with the compose stack
+ * up: see harness.ts.
  */
 
 let h: Harness;
@@ -94,6 +98,17 @@ const signUp = async (
 
 const query = async <T extends object>(sql: string, bind: Array<unknown>): Promise<Array<T>> =>
   sequelize.query<T>(sql, { bind, type: QueryTypes.SELECT });
+
+// How many other connections to this file's database are waiting on a lock.
+const waitingOnALock = async (): Promise<number> => {
+  const [row] = await query<{ n: number }>(
+    `SELECT count(*)::int AS "n" FROM pg_stat_activity
+      WHERE "datname" = current_database() AND "pid" <> pg_backend_pid()
+        AND "wait_event_type" = 'Lock'`,
+    [],
+  );
+  return row?.n ?? 0;
+};
 
 describe('signing up, in and out', () => {
   // Bug caught: any step of the round trip broken (no cookie set, a cookie the hook does not
@@ -570,5 +585,332 @@ describe('what needs a session', () => {
     await stays.next(() => pongs() === 2);
     expect(stays.socket.readyState).toBe(WebSocket.OPEN);
     await stays.close();
+  });
+
+  // Bug caught: a websocket whose upgrade read its session just before a sign-out (or a password
+  // change) committed, and that opened just after the route's closeSessionSockets ran, living on
+  // the deleted session until its expiry timer, up to about 25 days. High tier (authentication).
+  // This app's one hook signs the upgrade in as requireUser does and then ends that session, row
+  // and sockets, as the logout route does, so the end lands between the upgrade's read and `open`.
+  test('a websocket whose session ends while its upgrade is under way is closed 1008 when it opens', async () => {
+    const { closeSessionSockets, registerWsRoute } = await import('../transport/ws/register');
+    const { deleteSession, findSession } = await import('../modules/auth/sessions');
+    const { cookie } = await signUp();
+    const port = await freePort();
+    const app = new YinzerFlow({
+      port,
+      host: '127.0.0.1',
+      websocket: { allowedOrigins: [TEST_ORIGIN] },
+    });
+    app.beforeAll([
+      async (ctx) => {
+        const session = await findSession(tokenOf(cookie));
+        if (session !== null) {
+          ctx.state['userId'] = session.userId;
+          ctx.state['session'] = session;
+          await deleteSession(session.id);
+          closeSessionSockets(session.id);
+        }
+        return undefined;
+      },
+    ]);
+    registerWsRoute(app, { path: '/probe', allowedOrigins: [TEST_ORIGIN], handlers: {} });
+    await app.listen();
+    try {
+      const client = openSocket(`ws://127.0.0.1:${port}/probe`, { origin: TEST_ORIGIN, cookie });
+      const closedWith = await new Promise<number>((resolve) => {
+        client.socket.addEventListener('close', (event) => {
+          resolve(event.code);
+        });
+      });
+      expect(closedWith).toBe(1008);
+    } finally {
+      await app.close();
+    }
+  });
+});
+
+describe('changing a password', () => {
+  const NEW_PASSWORD = 'staple battery horse';
+
+  const loginStatus = async (email: string, password: string): Promise<number> =>
+    (await send('POST', '/auth/login', { body: { email, password } })).status;
+
+  // Bug caught: a password changed without the right current one (anyone at an unlocked browser
+  // takes the account), a refusal that changes it anyway or signs the other browsers out, a short
+  // new password let through, a refusal not under its field (the form cannot show it), a wrong
+  // current answered 401 (the client reads that as a lost session), or the route open with no
+  // session. High tier (authentication).
+  test.each([
+    [
+      'a wrong current password',
+      { currentPassword: 'not the password', newPassword: NEW_PASSWORD },
+      400,
+      {
+        error: 'Invalid input',
+        issues: [{ path: 'currentPassword', message: 'Current password is wrong.' }],
+      },
+    ],
+    [
+      'a 7-character new password',
+      { currentPassword: PASSWORD, newPassword: '1234567' },
+      400,
+      {
+        error: 'Invalid input',
+        issues: [{ path: 'newPassword', message: 'Password must be at least 8 characters.' }],
+      },
+    ],
+    [
+      'no current password',
+      { newPassword: NEW_PASSWORD },
+      400,
+      {
+        error: 'Invalid input',
+        issues: [{ path: 'currentPassword', message: 'Enter your current password.' }],
+      },
+    ],
+    [
+      'no new password',
+      { currentPassword: PASSWORD },
+      400,
+      {
+        error: 'Invalid input',
+        issues: [{ path: 'newPassword', message: 'Password must be at least 8 characters.' }],
+      },
+    ],
+    [
+      'an empty body',
+      {},
+      400,
+      {
+        error: 'Invalid input',
+        issues: [
+          { path: 'currentPassword', message: 'Enter your current password.' },
+          { path: 'newPassword', message: 'Password must be at least 8 characters.' },
+        ],
+      },
+    ],
+    [
+      'no session',
+      { currentPassword: PASSWORD, newPassword: NEW_PASSWORD },
+      401,
+      { error: 'Not signed in' },
+    ],
+  ] as const)('%s is refused and changes nothing', async (_case, body, status, json) => {
+    const { email, cookie } = await signUp();
+    const other = cookieOf(
+      await send('POST', '/auth/login', { body: { email, password: PASSWORD } }),
+    );
+    const answer = await send('POST', '/auth/password', {
+      body,
+      ...(status === 401 ? {} : { cookie }),
+    });
+    expect(answer).toEqual({ status, json, setCookie: [] });
+    expect(await loginStatus(email, PASSWORD)).toBe(200);
+    expect((await send('GET', '/auth/me', { cookie: other })).status).toBe(200);
+    // a refusal never signs the caller out of its own browser
+    expect((await send('GET', '/auth/me', { cookie })).status).toBe(200);
+  });
+
+  // Bug caught: the old password still signing in after a change, the new one not, the caller
+  // signed out of its own browser (its cookie cleared or its session deleted), another browser of
+  // the same user left signed in, its websocket left open or its editor sign-in still honoured
+  // (the route not calling endHubSession, so the editor's cached read keeps it for seconds), or
+  // another user's sessions ended too. High tier (authentication).
+  test('a change signs in with the new password only, ends the other sessions, their sockets and editors, and keeps this one', async () => {
+    const { email, cookie, id } = await signUp();
+    const otherCookie = cookieOf(
+      await send('POST', '/auth/login', { body: { email, password: PASSWORD } }),
+    );
+    const stranger = await signUp();
+    const { findSession } = await import('../modules/auth/sessions');
+    const { editorSignIn } = await import('../modules/editor/signIn');
+    const otherSession = await findSession(tokenOf(otherCookie));
+    const editors = editorSignIn();
+    const launchId = `launch-${id}`;
+    const caller = await editors.redeem(
+      editors.mint({ userId: id, launchId, hubSessionId: otherSession?.id ?? 0 }),
+      launchId,
+    );
+    const editorToken = caller === null ? null : editors.startSession(caller);
+    expect(await editors.authenticate(editorToken, launchId)).not.toBeNull();
+    const url = `${h.baseUrl.replace('http', 'ws')}/api/v1/ws`;
+    const revoked = openSocket(url, { origin: TEST_ORIGIN, cookie: otherCookie });
+    const own = openSocket(url, { origin: TEST_ORIGIN, cookie });
+    const closedWith = new Promise<number>((resolve) => {
+      revoked.socket.addEventListener('close', (event) => {
+        resolve(event.code);
+      });
+    });
+    // a pong on each is the server's open handler done, so the change cannot overtake it
+    for (const client of [revoked, own]) {
+      await client.opened;
+      client.send({ type: 'ping' });
+      await client.next((message: { type: string }) => message.type === 'pong');
+    }
+
+    const answer = await send('POST', '/auth/password', {
+      body: { currentPassword: PASSWORD, newPassword: NEW_PASSWORD },
+      cookie,
+    });
+    expect(answer).toEqual({ status: 204, json: undefined, setCookie: [] });
+    expect(await closedWith).toBe(1008);
+    expect(await editors.authenticate(editorToken, launchId)).toBeNull();
+    expect((await send('GET', '/auth/me', { cookie: otherCookie })).status).toBe(401);
+    expect((await send('GET', '/auth/me', { cookie })).status).toBe(200);
+    expect((await send('GET', '/auth/me', { cookie: stranger.cookie })).status).toBe(200);
+    own.send({ type: 'ping' });
+    await own.next(
+      () =>
+        own.received.filter((message: { type: string }) => message.type === 'pong').length === 2,
+    );
+    expect(own.socket.readyState).toBe(WebSocket.OPEN);
+    await own.close();
+    expect(await loginStatus(email, PASSWORD)).toBe(401);
+    expect(await loginStatus(email, NEW_PASSWORD)).toBe(200);
+  });
+
+  // Bug caught: two changes from two browsers of one user racing, both checked against the old
+  // password, each deleting the other's session (the user signed out everywhere), the stored hash
+  // being the one whose answer was a refusal, or the loser answered anything but signed out (a 500,
+  // or "Current password is wrong." to a browser whose session the winner ended). High tier (data
+  // integrity).
+  test('two changes racing from two browsers: one succeeds and its password and session stand', async () => {
+    const { email, cookie } = await signUp();
+    const otherCookie = cookieOf(
+      await send('POST', '/auth/login', { body: { email, password: PASSWORD } }),
+    );
+    const [first, second] = await Promise.all(
+      [
+        [cookie, 'first new password'],
+        [otherCookie, 'second new password'],
+      ].map(async ([from, newPassword]) =>
+        send('POST', '/auth/password', {
+          body: { currentPassword: PASSWORD, newPassword },
+          ...(from === undefined ? {} : { cookie: from }),
+        }),
+      ),
+    );
+    const statuses = [first?.status, second?.status];
+    expect(statuses.filter((status) => status === 204)).toHaveLength(1);
+    const winner = first?.status === 204 ? 0 : 1;
+    expect(winner === 0 ? second : first).toEqual({
+      status: 401,
+      json: { error: 'Not signed in' },
+      setCookie: [],
+    });
+    const winnerCookie = winner === 0 ? cookie : otherCookie;
+    expect((await send('GET', '/auth/me', { cookie: winnerCookie })).status).toBe(200);
+    expect(
+      await loginStatus(email, winner === 0 ? 'first new password' : 'second new password'),
+    ).toBe(200);
+    expect(
+      await loginStatus(email, winner === 0 ? 'second new password' : 'first new password'),
+    ).toBe(401);
+  });
+
+  // Bug caught: the change storing the new password below production's cost 12 when given no cost.
+  test('changePassword with no cost stores a cost-12 hash', async () => {
+    const { changePassword } = await import('../modules/auth/users');
+    const { id } = await signUp();
+    const [session] = await query<{ id: number }>(
+      `SELECT "id" FROM "authSessions" WHERE "userId" = $1`,
+      [id],
+    );
+    await changePassword(id, session?.id ?? 0, {
+      currentPassword: PASSWORD,
+      newPassword: NEW_PASSWORD,
+    });
+    const [stored] = await query<{ password: string }>(
+      `SELECT "password" FROM "users" WHERE "id" = $1`,
+      [id],
+    );
+    expect(stored?.password.startsWith('$2b$12$')).toBe(true);
+  });
+
+  // Bug caught: a caller whose session has already ended (signed out elsewhere, or ended by another
+  // browser's change) told "Current password is wrong." instead of signed out, or the change going
+  // through on an ended session. High tier (authentication). Through the module: the route's
+  // sign-in hook would refuse an ended session before the change ever ran.
+  test('a change from a session that has ended is refused as signed out, whatever the password, and changes nothing', async () => {
+    const { changePassword } = await import('../modules/auth/users');
+    const { findSession } = await import('../modules/auth/sessions');
+    const { toErrorResponse } = await import('../transport/errors');
+    const { email, cookie, id } = await signUp();
+    const ended = await findSession(tokenOf(cookie));
+    expect((await send('POST', '/auth/logout', { cookie })).status).toBe(204);
+    for (const currentPassword of [PASSWORD, 'not the password']) {
+      const refused: unknown = await changePassword(
+        id,
+        ended?.id ?? 0,
+        { currentPassword, newPassword: NEW_PASSWORD },
+        4,
+      ).catch((error: unknown) => error);
+      expect(toErrorResponse(refused)).toEqual({ status: 401, body: { error: 'Not signed in' } });
+    }
+    expect(await loginStatus(email, PASSWORD)).toBe(200);
+  });
+
+  // Bug caught: a sign-in with the old password that a change overtakes (checked before the change
+  // commits, its session made after) leaving a session the change never ended, so whoever knew the
+  // old password keeps the account. High tier (authentication). The change is held open by hand:
+  // its transaction holds the user's row, has written the new hash and ended the sessions, and
+  // commits only once the sign-in is seen waiting on the row, so the order is fixed, not timed.
+  test('a sign-in checked against the old password while a change commits makes no session', async () => {
+    const { logIn } = await import('../modules/auth/users');
+    const { email, id } = await signUp();
+    const newHash = await Bun.password.hash(NEW_PASSWORD, { algorithm: 'bcrypt', cost: 4 });
+    let signIn: Promise<unknown> = Promise.resolve();
+    await sequelize.transaction(async (transaction) => {
+      await sequelize.query(`SELECT 1 FROM "users" WHERE "id" = $1 FOR UPDATE`, {
+        bind: [id],
+        transaction,
+      });
+      await sequelize.query(`UPDATE "users" SET "password" = $2 WHERE "id" = $1`, {
+        bind: [id, newHash],
+        transaction,
+      });
+      await sequelize.query(`DELETE FROM "authSessions" WHERE "userId" = $1`, {
+        bind: [id],
+        transaction,
+      });
+      signIn = logIn({ email, password: PASSWORD }, 4).then(
+        () => 'signed in',
+        (error: unknown) => error,
+      );
+      // the sign-in has read the old hash (the change is not committed) and now waits on the row
+      while ((await waitingOnALock()) === 0) await Bun.sleep(2);
+    });
+    const { toErrorResponse } = await import('../transport/errors');
+    expect(toErrorResponse(await signIn)).toEqual({
+      status: 401,
+      body: { error: 'Email or password is wrong.' },
+    });
+    expect(
+      await query(`SELECT count(*)::int AS "n" FROM "authSessions" WHERE "userId" = $1`, [id]),
+    ).toEqual([{ n: 0 }]);
+  });
+});
+
+describe('the error log', () => {
+  // Bug caught: a failed query's bind values (a new password's hash, a secret) written to the
+  // error log with the error, which prints every property Sequelize put on it. High tier (secrets).
+  test('a failed query logged through the transport logger prints its SQL but not its bind values', async () => {
+    const { log } = await import('../transport/log');
+    const secret = `$2b$12$${crypto.randomUUID()}`;
+    const failed: unknown = await sequelize
+      .query(`SELECT $1::text FROM "noSuchTable"`, { bind: [secret], type: QueryTypes.SELECT })
+      .catch((error: unknown) => error);
+    const printed: Array<string> = [];
+    const spy = spyOn(console, 'error').mockImplementation((...args: Array<unknown>) => {
+      printed.push(args.map((arg) => Bun.inspect(arg)).join(' '));
+    });
+    try {
+      log.error('POST /auth/password failed', failed);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(printed.join('\n')).toContain('noSuchTable');
+    expect(printed.join('\n')).not.toContain(secret);
   });
 });

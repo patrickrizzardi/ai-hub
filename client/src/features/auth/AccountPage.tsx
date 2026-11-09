@@ -6,13 +6,15 @@ import { Banner } from '../inbox/components/DetailParts';
 import { ApiError } from '../library/api/http';
 import { useSignedInUser } from './AuthGate';
 import { useSignOut } from './api/session';
+import { PasswordCard } from './components/PasswordCard';
 import { UNREACHABLE } from './logic/refusal';
 
 /*
- * Settings › Account (docs/mockups/login.html, state 6): who is signed in, read-only, and Sign out.
- * Signing out ends this browser's session, and the gate empties everything the app holds and
- * lands on sign-in, with no way back here for the next sign-in; the shell's sockets close as the
- * shell unmounts.
+ * Settings › Account (docs/mockups/login.html, state 6; docs/mockups/account.html, states 3 to 9):
+ * who is signed in, read-only, Sign out, and the Password card that changes the password. Signing
+ * out ends this browser's session, and the gate empties everything the app holds and lands on
+ * sign-in, with no way back here for the next sign-in; the shell's sockets close as the shell
+ * unmounts.
  */
 
 const Row = ({ term, value }: { readonly term: string; readonly value: string }): ReactElement => (
@@ -64,6 +66,7 @@ export const AccountPage = (): ReactElement => {
           </Button>
         </div>
       </section>
+      <PasswordCard />
     </div>
   );
 };

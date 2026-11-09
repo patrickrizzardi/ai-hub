@@ -73,9 +73,13 @@ const toolchainsStatus: Record<ToolchainsError['kind'], InternalHttpStatusCode> 
 // A sign-in refused is a 401 whatever the reason, so sign-in never says whether the email has an
 // account. Sign-up does say: a taken email is a 409, since sign-up is open and whoever signs up with
 // an address that has an account needs to be told to sign in instead.
+// A wrong current password on a password change is a 400 under its field, not a 401: the caller
+// is signed in, and a 401 would read as a lost session.
 const authStatus: Record<AuthError['kind'], InternalHttpStatusCode> = {
   invalidCredentials: httpStatusCode.unauthorized,
   conflict: httpStatusCode.conflict,
+  wrongPassword: httpStatusCode.badRequest,
+  signedOut: httpStatusCode.unauthorized,
 };
 
 const editorStatus: Record<EditorError['kind'], InternalHttpStatusCode> = {
@@ -104,7 +108,13 @@ export const toErrorResponse = (error: unknown): ErrorResponse => {
     };
   }
   if (error instanceof AuthError) {
-    return { status: authStatus[error.kind], body: { error: error.message } };
+    return {
+      status: authStatus[error.kind],
+      body:
+        error.field === undefined
+          ? { error: error.message }
+          : { error: 'Invalid input', issues: [{ path: error.field, message: error.message }] },
+    };
   }
   if (error instanceof LibraryError) {
     return { status: libraryStatus[error.kind], body: { error: error.message } };

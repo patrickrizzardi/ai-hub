@@ -1,0 +1,1599 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Hub account menu</title>
+    <style>
+      /* Tokens: client/src/styles/index.css, Arc Graphite (same block as login.html, plus the ok tones) */
+      :root {
+        --bg: #0a0b0d;
+        --region: #0c0d0f;
+        --rail: #0e1013;
+        --panel: #131619;
+        --surface: #111316;
+        --surface2: #171a1e;
+        --hover: #1c2025;
+        --line: rgba(255, 255, 255, 0.07);
+        --line-solid: #1f2328;
+        --line-strong: rgba(255, 255, 255, 0.14);
+        --fg: #eceef0;
+        --prose: #c3c8ce;
+        --dim: #8b9199;
+        --faint: #5d636b;
+        --acc: #4fd1ff;
+        --acc-2: #9fe6ff;
+        --acc-edge: rgba(79, 209, 255, 0.45);
+        --acc-dash: rgba(79, 209, 255, 0.35);
+        --on-acc: #04131a;
+        --ok: #3ecf8e;
+        --ok-soft: rgba(62, 207, 142, 0.1);
+        --ok-edge: rgba(62, 207, 142, 0.3);
+        --warn: #f5a524;
+        --warn-soft: rgba(245, 165, 36, 0.12);
+        --crit: #f2555a;
+        --crit-soft: rgba(242, 85, 90, 0.12);
+        --crit-edge: rgba(242, 85, 90, 0.35);
+        --r: 3px;
+        --r-chip: 2px;
+        /* Geist is used when installed; the page makes no font request */
+        --f-body: 'Geist', system-ui, sans-serif;
+        --f-mono: 'Geist Mono', ui-monospace, monospace;
+        color-scheme: dark;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--fg);
+        font: 400 14px/1.5 var(--f-body);
+        letter-spacing: -0.005em;
+        padding: 24px 16px 64px;
+      }
+
+      /* ---------- the review page around the frames ---------- */
+      .wrap {
+        max-width: 1282px;
+        margin: 0 auto;
+        display: grid;
+        gap: 40px;
+      }
+      .intro h1 {
+        font: 600 18px/1.25 var(--f-body);
+        margin: 0 0 6px;
+      }
+      .intro p {
+        margin: 0 0 10px;
+        color: var(--dim);
+        font-size: 13px;
+        max-width: 72ch;
+      }
+      .toc {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px 14px;
+        font: 400 12px/1.4 var(--f-mono);
+      }
+      .group-title {
+        font: 600 16px/1.3 var(--f-body);
+        margin: 8px 0 0;
+        padding-top: 16px;
+        border-top: 1px solid var(--line-solid);
+      }
+      .state {
+        display: grid;
+        gap: 12px;
+      }
+      .state > h2 {
+        font: 500 12px/1 var(--f-mono);
+        color: var(--dim);
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        margin: 0;
+      }
+      .state > p {
+        margin: 0;
+        color: var(--dim);
+        font-size: 13px;
+        max-width: 80ch;
+      }
+      .views {
+        display: grid;
+        gap: 16px;
+      }
+      .view {
+        display: grid;
+        gap: 6px;
+        min-width: 0;
+      }
+      .view > span {
+        font: 400 11.5px/1 var(--f-mono);
+        color: var(--faint);
+      }
+      .scroller {
+        overflow-x: auto;
+        max-width: 100%;
+      }
+      .frame {
+        border: 1px solid var(--line-solid);
+        border-radius: var(--r);
+        overflow: hidden;
+        background: var(--region);
+      }
+      .frame.desk {
+        width: 1280px;
+      }
+      .frame.phone {
+        width: 400px;
+        max-width: 100%;
+      }
+
+      /* the behaviour spec strip */
+      .spec {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: var(--r);
+        padding: 14px 16px;
+        display: grid;
+        gap: 8px;
+        max-width: 880px;
+      }
+      .spec h3 {
+        margin: 0;
+        font: 500 12px/1 var(--f-mono);
+        color: var(--dim);
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+      .spec ul {
+        margin: 0;
+        padding-left: 18px;
+        display: grid;
+        gap: 4px;
+        font-size: 13px;
+        color: var(--prose);
+      }
+      .spec code {
+        font: 400 12px/1 var(--f-mono);
+        color: var(--fg);
+      }
+
+      /* the avatar's looks side by side, at 2x */
+      .swatches {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+      }
+      .swatch {
+        display: grid;
+        justify-items: center;
+        gap: 10px;
+        padding: 18px 22px 12px;
+        background: var(--rail);
+        border: 1px solid var(--line-solid);
+        border-radius: var(--r);
+      }
+      .swatch > span {
+        font: 400 11.5px/1 var(--f-mono);
+        color: var(--faint);
+      }
+      .swatch .avatar {
+        transform: scale(2);
+        margin: 16px;
+      }
+
+      /* ---------- shared atoms (login.html) ---------- */
+      a {
+        color: var(--acc);
+        text-decoration: none;
+        border-bottom: 1px solid var(--acc-dash);
+      }
+      a:hover {
+        color: var(--acc-2);
+      }
+      a:focus-visible,
+      button:focus-visible {
+        outline: 2px solid var(--acc);
+        outline-offset: 1px;
+        border-radius: 1px;
+      }
+      .ic {
+        width: 15px;
+        height: 15px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.6;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        flex: none;
+      }
+      .mark {
+        display: grid;
+        place-items: center;
+        width: 18px;
+        height: 18px;
+        border: 2px solid var(--acc);
+        border-radius: 9999px;
+        flex: none;
+      }
+      .mark::after {
+        content: '';
+        width: 6px;
+        height: 6px;
+        border-radius: 9999px;
+        background: var(--acc);
+      }
+
+      /* buttons: Button.tsx */
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        border: 0;
+        border-radius: var(--r);
+        font: 500 13px/1 var(--f-body);
+        padding: 11px 14px;
+        white-space: nowrap;
+        cursor: pointer;
+        transition: background-color 0.15s;
+      }
+      .btn.primary {
+        background: var(--acc);
+        color: var(--on-acc);
+      }
+      .btn.primary:hover {
+        background: var(--acc-2);
+      }
+      .btn.secondary {
+        background: var(--surface2);
+        color: var(--fg);
+        box-shadow: inset 0 0 0 1px var(--line);
+      }
+      .btn.secondary:hover {
+        background: var(--hover);
+      }
+      .btn.sm {
+        font-size: 12.5px;
+        padding: 7px 12px;
+      }
+      .btn[aria-disabled='true'] {
+        opacity: 0.4;
+        cursor: not-allowed;
+      }
+      .btn.primary[aria-disabled='true']:hover {
+        background: var(--acc);
+      }
+
+      /* fields: Field.tsx, TextInput.tsx, AuthField.tsx */
+      .field {
+        display: grid;
+        gap: 7px;
+        margin: 0;
+      }
+      .field > label {
+        font: 500 12.5px/1 var(--f-body);
+        color: var(--dim);
+      }
+      .input {
+        width: 100%;
+        border: 0;
+        border-radius: var(--r);
+        background: var(--bg);
+        box-shadow: inset 0 0 0 1px var(--line);
+        color: var(--fg);
+        font: 400 14px/1.5 var(--f-body);
+        padding: 9px 12px;
+        outline: none;
+      }
+      .input:focus,
+      .input.is-focus {
+        box-shadow: inset 0 0 0 1px var(--acc-edge);
+      }
+      .input[aria-invalid='true'] {
+        box-shadow: inset 0 0 0 1px var(--crit);
+      }
+      fieldset:disabled .input {
+        opacity: 0.4;
+        cursor: not-allowed;
+      }
+      .hint {
+        margin: 0;
+        font-size: 12px;
+        line-height: 1.4;
+        color: var(--dim);
+      }
+      .err {
+        margin: 0;
+        font-size: 12.5px;
+        line-height: 1.4;
+        color: var(--crit);
+      }
+
+      /* banners: the Inbox Banner, crit and ok tones */
+      .banner {
+        display: flex;
+        align-items: flex-start;
+        gap: 10px;
+        border-radius: var(--r);
+        padding: 11px 14px;
+        background: var(--crit-soft);
+        box-shadow: inset 0 0 0 1px var(--crit-edge);
+        font-size: 13px;
+        line-height: 1.5;
+        color: var(--fg);
+      }
+      .banner .ic {
+        width: 16px;
+        height: 16px;
+        margin-top: 2px;
+        color: var(--crit);
+      }
+      .banner.ok {
+        background: var(--ok-soft);
+        box-shadow: inset 0 0 0 1px var(--ok-edge);
+      }
+      .banner.ok .ic {
+        color: var(--ok);
+      }
+
+      /* ---------- the signed-in shell: AppShell.tsx and TopBar.tsx ---------- */
+      .shell {
+        position: relative;
+        display: grid;
+        grid-template-rows: 52px minmax(0, 1fr);
+        gap: 1px;
+        background: var(--line-solid);
+      }
+      .shell.short {
+        min-height: 360px;
+      }
+      .topbar {
+        display: flex;
+        align-items: stretch;
+        gap: 18px;
+        padding: 0 12px 0 16px;
+        background: var(--rail);
+        min-width: 0;
+      }
+      .topbar > .mark {
+        align-self: center;
+      }
+      .sections {
+        display: flex;
+        gap: 2px;
+        margin-right: auto;
+        min-width: 0;
+        overflow-x: auto;
+        scrollbar-width: none;
+      }
+      .sections a {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        padding: 0 11px;
+        border: 0;
+        font: 500 13px/1 var(--f-body);
+        color: var(--dim);
+        white-space: nowrap;
+      }
+      .sections a:hover {
+        background: var(--surface2);
+        color: var(--fg);
+      }
+      .sections a[aria-current='page'] {
+        background: var(--hover);
+        color: var(--fg);
+        box-shadow: inset 0 -2px 0 var(--acc);
+      }
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        border-radius: var(--r-chip);
+        padding: 3px 5px;
+        font: 500 11px/1 var(--f-mono);
+      }
+      .badge.warn {
+        background: var(--warn-soft);
+        color: var(--warn);
+      }
+      .meters {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        padding: 8px 0;
+      }
+      .meter {
+        display: grid;
+        gap: 4px;
+        width: 116px;
+      }
+      .meter .mt {
+        display: flex;
+        justify-content: space-between;
+        font: 500 12.5px/1 var(--f-body);
+        color: var(--dim);
+      }
+      .meter .mt b {
+        font: 500 12.5px/1 var(--f-mono);
+        color: var(--fg);
+      }
+      .meter .bar {
+        height: 4px;
+        border-radius: 9999px;
+        background: var(--surface2);
+        overflow: hidden;
+      }
+      .meter .bar i {
+        display: block;
+        height: 100%;
+        border-radius: 9999px;
+        background: var(--acc);
+      }
+      .meter.hot .mt b {
+        color: var(--warn);
+      }
+      .meter.hot .bar i {
+        background: var(--warn);
+      }
+      .iconbtn {
+        align-self: center;
+        display: grid;
+        place-items: center;
+        width: 34px;
+        height: 34px;
+        border: 0;
+        border-radius: var(--r);
+        background: transparent;
+        color: var(--dim);
+        cursor: pointer;
+      }
+      .iconbtn:hover {
+        background: var(--surface2);
+        color: var(--fg);
+      }
+
+      /* the avatar, now a button (Avatar.tsx inside a new AccountMenu trigger) */
+      .avatar {
+        align-self: center;
+        display: grid;
+        place-items: center;
+        width: 30px;
+        height: 30px;
+        flex: none;
+        padding: 0;
+        border: 0;
+        border-radius: 9999px;
+        background: var(--hover);
+        color: var(--fg);
+        font: 600 11.5px/1 var(--f-body);
+        cursor: pointer;
+        transition: box-shadow 0.15s;
+      }
+      .avatar:hover,
+      .avatar.is-hover {
+        box-shadow: inset 0 0 0 1px var(--line-strong);
+      }
+      .avatar[aria-expanded='true'] {
+        box-shadow: inset 0 0 0 1px var(--acc-edge);
+      }
+      .avatar:focus-visible,
+      .avatar.is-focus {
+        outline: 2px solid var(--acc);
+        outline-offset: 2px;
+        border-radius: 9999px;
+      }
+
+      /* the popover: menuSurface and menuRow from Menu.tsx, anchored under the avatar's right edge */
+      .acct-pop {
+        position: absolute;
+        top: 45px;
+        right: 12px;
+        z-index: 30;
+        width: 248px;
+        max-width: calc(100% - 32px);
+        padding: 4px;
+        border-radius: var(--r);
+        background: var(--surface2);
+        box-shadow: inset 0 0 0 1px var(--line);
+      }
+      .acct-pop[hidden] {
+        display: none;
+      }
+      .who {
+        display: grid;
+        gap: 3px;
+        padding: 8px 8px 9px;
+      }
+      .who b {
+        font: 500 13.5px/1.3 var(--f-body);
+        color: var(--fg);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .who span {
+        font-size: 12px;
+        line-height: 1.3;
+        color: var(--dim);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .sep {
+        height: 1px;
+        margin: 4px -4px;
+        background: var(--line);
+      }
+      .menu {
+        display: grid;
+      }
+      .mi {
+        display: block;
+        width: 100%;
+        padding: 7px 8px;
+        border: 0;
+        border-radius: var(--r);
+        background: transparent;
+        color: var(--fg);
+        font: 400 13.5px/1 var(--f-body);
+        text-align: left;
+        cursor: pointer;
+      }
+      .mi:hover,
+      .mi:focus,
+      .mi.is-focus {
+        background: var(--hover);
+        outline: none;
+      }
+
+      /* a stand-in for whatever page is open behind the menu */
+      .work {
+        min-width: 0;
+        background: var(--region);
+      }
+      .placeholder {
+        padding: 28px 32px;
+        display: grid;
+        gap: 10px;
+      }
+      .placeholder i {
+        display: block;
+        height: 10px;
+        border-radius: var(--r);
+        background: var(--surface2);
+      }
+
+      /* SettingsLayout.tsx */
+      .settings {
+        display: grid;
+        grid-template-columns: 232px minmax(0, 1fr);
+        gap: 1px;
+        background: var(--line-solid);
+      }
+      .side {
+        display: flex;
+        flex-direction: column;
+        background: var(--rail);
+      }
+      .side-head {
+        display: grid;
+        gap: 7px;
+        padding: 12px 14px 10px;
+        border-bottom: 1px solid var(--line);
+      }
+      .side-head h2 {
+        margin: 0;
+        font: 600 15px/1.25 var(--f-body);
+        letter-spacing: -0.01em;
+      }
+      .side-head p {
+        margin: 0;
+        font-size: 12.5px;
+        line-height: 1.45;
+        color: var(--dim);
+      }
+      .side ul {
+        list-style: none;
+        margin: 0;
+        padding: 6px 0 12px;
+        display: grid;
+        gap: 2px;
+      }
+      .item {
+        display: grid;
+        gap: 4px;
+        margin: 0 8px;
+        padding: 9px 10px;
+        border: 0;
+        border-radius: var(--r);
+        color: var(--fg);
+      }
+      .item:hover {
+        background: var(--surface2);
+        color: var(--fg);
+      }
+      .item[aria-current='page'] {
+        margin: 0 8px 0 0;
+        padding-left: 18px;
+        border-radius: 0 var(--r) var(--r) 0;
+        background: var(--hover);
+        box-shadow: inset 2px 0 0 var(--acc);
+      }
+      .item .top {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .item .top .ic {
+        color: var(--dim);
+      }
+      .item b {
+        flex: 1;
+        font: 500 13.5px/1.5 var(--f-body);
+        color: var(--dim);
+      }
+      .item[aria-current='page'] .top .ic {
+        color: var(--acc);
+      }
+      .item[aria-current='page'] b {
+        color: var(--fg);
+      }
+      .item .count {
+        font: 400 11.5px/1 var(--f-mono);
+        color: var(--dim);
+      }
+      .item .sub {
+        padding-left: 23px;
+        font-size: 12px;
+        line-height: 1.3;
+        color: var(--dim);
+      }
+
+      /* the Account page (AccountPage.tsx) */
+      .page {
+        max-width: 1120px;
+        margin: 0 auto;
+        padding: 28px 32px 64px;
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+      }
+      .page-head {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .page-head h1 {
+        margin: 0;
+        font: 600 18px/1.25 var(--f-body);
+      }
+      .page-head p {
+        margin: 0;
+        font-size: 13px;
+        line-height: 1.5;
+        color: var(--dim);
+      }
+      .acct {
+        max-width: 640px;
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: var(--r);
+      }
+      .acct dl {
+        margin: 0;
+      }
+      .acct .row {
+        display: grid;
+        grid-template-columns: 140px minmax(0, 1fr);
+        gap: 4px 24px;
+        align-items: baseline;
+        padding: 14px 16px;
+      }
+      .acct .row + .row {
+        border-top: 1px solid var(--line);
+      }
+      .acct dt {
+        font-size: 13px;
+        color: var(--dim);
+      }
+      .acct dd {
+        margin: 0;
+        font-size: 14px;
+        color: var(--fg);
+        overflow-wrap: anywhere;
+      }
+      .acct-foot {
+        display: flex;
+        justify-content: flex-end;
+        padding: 12px 16px;
+        border-top: 1px solid var(--line);
+      }
+
+      /* the new Password card: the account card's look, with a heading row */
+      .acct-head {
+        padding: 14px 16px;
+        border-bottom: 1px solid var(--line);
+      }
+      .acct-head h2 {
+        margin: 0;
+        font: 600 14px/1.25 var(--f-body);
+      }
+      .pw-body {
+        display: grid;
+        gap: 16px;
+        padding: 16px;
+      }
+      .pw-body fieldset {
+        border: 0;
+        margin: 0;
+        padding: 0;
+        min-width: 0;
+        max-width: 360px;
+        display: grid;
+        gap: 16px;
+      }
+
+      /* ---------- phone width (the frame decides, as the app's 760px breakpoint would) ---------- */
+      .phone .meters,
+      .phone .chat {
+        display: none;
+      }
+      .phone .topbar {
+        gap: 12px;
+      }
+      .phone .placeholder {
+        padding: 20px 16px;
+      }
+      .phone .settings {
+        grid-template-columns: 1fr;
+        grid-template-rows: auto 1fr;
+      }
+      .phone .side ul {
+        padding-bottom: 8px;
+      }
+      .phone .item .sub {
+        display: none;
+      }
+      .phone .page {
+        padding: 20px 16px 40px;
+        gap: 14px;
+      }
+      .phone .acct .row {
+        grid-template-columns: 1fr;
+      }
+      .phone .pw-body fieldset {
+        max-width: none;
+      }
+
+      @media (max-width: 600px) {
+        body {
+          padding-top: 16px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <header class="intro">
+        <h1>Account menu and change password</h1>
+        <p>
+          Two additions to signing in (approved design: login.html). The top bar's avatar opens a
+          small account menu, and Settings › Account gains a Password card. Each state is drawn at
+          desktop width (1280) and phone width (400).
+        </p>
+        <nav class="toc" aria-label="States">
+          <a href="#s-menu-closed">1 Menu closed</a>
+          <a href="#s-menu-open">2 Menu open</a>
+          <a href="#s-pw-idle">3 Password, empty</a>
+          <a href="#s-pw-busy">4 Submitting</a>
+          <a href="#s-pw-done">5 Changed</a>
+          <a href="#s-pw-wrong">6 Wrong current</a>
+          <a href="#s-pw-mismatch">7 No match</a>
+          <a href="#s-pw-short">8 Too short</a>
+          <a href="#s-pw-down">9 Unreachable</a>
+        </nav>
+      </header>
+
+      <h2 class="group-title">Top-bar account menu</h2>
+
+      <section class="state" id="s-menu-closed" data-state="menu-closed">
+        <h2>1 · Menu closed</h2>
+        <p>
+          The avatar is a button named "Account menu, Patrick Rizzardi". Drawn here with its
+          keyboard focus ring; click it to open the menu in place. Its four looks, at twice size:
+        </p>
+        <div class="swatches" aria-label="Avatar looks">
+          <div class="swatch">
+            <button class="avatar" type="button" tabindex="-1" aria-hidden="true">PR</button
+            ><span>rest</span>
+          </div>
+          <div class="swatch">
+            <button class="avatar is-hover" type="button" tabindex="-1" aria-hidden="true">
+              PR</button
+            ><span>hover</span>
+          </div>
+          <div class="swatch">
+            <button class="avatar is-focus" type="button" tabindex="-1" aria-hidden="true">
+              PR</button
+            ><span>keyboard focus</span>
+          </div>
+          <div class="swatch">
+            <button
+              class="avatar"
+              type="button"
+              tabindex="-1"
+              aria-hidden="true"
+              aria-expanded="true"
+            >
+              PR</button
+            ><span>open</span>
+          </div>
+        </div>
+        <div class="views"></div>
+      </section>
+
+      <section class="state" id="s-menu-open" data-state="menu-open">
+        <h2>2 · Menu open, first item focused</h2>
+        <p>
+          Opened from the keyboard: focus lands on Account settings. The name and email are plain
+          text, not items. The menu hangs 4px under the avatar, its right edge on the avatar's.
+        </p>
+        <div class="views"></div>
+      </section>
+
+      <div class="spec">
+        <h3>Menu behaviour</h3>
+        <ul>
+          <li>
+            Opens on click, Enter or Space on the avatar. Focus moves to the first item (Account
+            settings).
+          </li>
+          <li>
+            Up and Down move between the two items and wrap. Tab does not cycle inside the menu.
+          </li>
+          <li>
+            Closes on Escape, a click outside, or choosing an item. Escape returns focus to the
+            avatar; choosing an item does what it says.
+          </li>
+          <li>
+            Account settings goes to <code>/settings/account</code>. Sign out does what the Account
+            page's Sign out does and reads "Signing out…" while it waits.
+          </li>
+          <li>
+            Avatar: <code>aria-haspopup="menu"</code>, <code>aria-expanded</code>,
+            <code>aria-controls</code> naming the menu. Items sit in
+            <code>role="menu"</code> (labelled "Account"), each <code>role="menuitem"</code>; the
+            divider is <code>role="separator"</code>. The name and email sit above the menu element,
+            outside it.
+          </li>
+          <li>
+            Build it from Menu.tsx's surface and row (<code>menuSurface</code>,
+            <code>menuRow</code>), aligned to the end, no shadow. The same menu at every width.
+          </li>
+        </ul>
+      </div>
+
+      <h2 class="group-title">Change password, Settings › Account</h2>
+
+      <section class="state" id="s-pw-idle" data-state="pw-idle">
+        <h2>3 · Password, empty</h2>
+        <p>
+          A second card under the account card, same look, with a heading row. The New password hint
+          is the create-account one.
+        </p>
+        <div class="views"></div>
+      </section>
+
+      <section class="state" id="s-pw-busy" data-state="pw-busy">
+        <h2>4 · Submitting</h2>
+        <p>Fields and button are held until the hub answers.</p>
+        <div class="views"></div>
+      </section>
+
+      <section class="state" id="s-pw-done" data-state="pw-done">
+        <h2>5 · Changed</h2>
+        <p>
+          A green banner, and all three fields cleared. This browser stays signed in. The banner
+          goes when any field is typed in again.
+        </p>
+        <div class="views"></div>
+      </section>
+
+      <section class="state" id="s-pw-wrong" data-state="pw-wrong">
+        <h2>6 · Wrong current password</h2>
+        <p>
+          The hub refuses. The error sits under Current password, which is cleared and takes the
+          cursor; the new password and its confirmation are kept.
+        </p>
+        <div class="views"></div>
+      </section>
+
+      <section class="state" id="s-pw-mismatch" data-state="pw-mismatch">
+        <h2>7 · New and confirm do not match</h2>
+        <p>Checked on submit, before any request. The cursor goes to Confirm new password.</p>
+        <div class="views"></div>
+      </section>
+
+      <section class="state" id="s-pw-short" data-state="pw-short">
+        <h2>8 · New password too short</h2>
+        <p>
+          The create-account wording, and the error takes the hint's place, as it does there.
+          Checked on submit, before any request.
+        </p>
+        <div class="views"></div>
+      </section>
+
+      <section class="state" id="s-pw-down" data-state="pw-down">
+        <h2>9 · Hub unreachable</h2>
+        <p>The sign-in banner's red treatment and its wording. Everything typed is kept.</p>
+        <div class="views"></div>
+      </section>
+
+      <div class="spec">
+        <h3>Password behaviour</h3>
+        <ul>
+          <li>
+            Fields in order: Current password (<code>autocomplete="current-password"</code>), New
+            password and Confirm new password (both <code>new-password</code>). All
+            <code>type="password"</code>; no show/hide, as on sign-in.
+          </li>
+          <li>
+            Mismatch and too short are checked in the browser on submit and show together if both
+            apply; no request goes out until they pass. The hub checks length again.
+          </li>
+          <li>
+            An error names its field through <code>aria-describedby</code> and replaces any hint, as
+            AuthField does. Banners: ok is <code>role="status"</code>, crit is
+            <code>role="alert"</code>.
+          </li>
+          <li>
+            A success signs out every other session of this user; this one stays. Nothing is emailed
+            and there is no reset link anywhere.
+          </li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- the top bar, shared by every frame -->
+    <template id="topbar">
+      <header class="topbar">
+        <span class="mark" role="img" aria-label="Hub"></span>
+        <nav class="sections" aria-label="Sections">
+          <a href="#">Hub</a>
+          <a href="#" data-sec="board">Board</a>
+          <a href="#" aria-label="Inbox, 2 waiting">Inbox <span class="badge warn">2</span></a>
+          <a href="#">Lessons</a>
+          <a href="#">Sessions</a>
+          <a href="#">Library</a>
+          <a href="#">Org</a>
+          <a href="#">Projects</a>
+          <a href="#" data-sec="settings">Settings</a>
+        </nav>
+        <div class="meters">
+          <div class="meter">
+            <div class="mt"><span>5-hour</span><b>41%</b></div>
+            <div
+              class="bar"
+              role="meter"
+              aria-label="5-hour"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              aria-valuenow="41"
+            >
+              <i style="width: 41%"></i>
+            </div>
+          </div>
+          <div class="meter hot">
+            <div class="mt"><span>Weekly</span><b>83%</b></div>
+            <div
+              class="bar"
+              role="meter"
+              aria-label="Weekly"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              aria-valuenow="83"
+            >
+              <i style="width: 83%"></i>
+            </div>
+          </div>
+        </div>
+        <button class="iconbtn chat" type="button" aria-label="Chat">
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 5h16v11H9l-5 4z" />
+          </svg>
+        </button>
+        <button
+          class="avatar"
+          type="button"
+          aria-label="Account menu, Patrick Rizzardi"
+          aria-haspopup="menu"
+          aria-expanded="false"
+          aria-controls="acct-menu"
+        >
+          PR
+        </button>
+      </header>
+      <div class="acct-pop" hidden>
+        <div class="who">
+          <b>Patrick Rizzardi</b>
+          <span>patrick@example.com</span>
+        </div>
+        <div class="sep" role="separator"></div>
+        <div class="menu" role="menu" id="acct-menu" aria-label="Account">
+          <button class="mi" type="button" role="menuitem" tabindex="-1">Account settings</button>
+          <div class="sep" role="separator"></div>
+          <button class="mi" type="button" role="menuitem" tabindex="-1">Sign out</button>
+        </div>
+      </div>
+    </template>
+
+    <!-- a page behind the menu -->
+    <template id="behind">
+      <div class="work">
+        <div class="placeholder" aria-hidden="true">
+          <i style="width: 180px; height: 14px"></i>
+          <i style="width: 62%"></i>
+          <i style="width: 48%"></i>
+          <i style="width: 55%"></i>
+        </div>
+      </div>
+    </template>
+
+    <!-- Settings › Account around the Password card -->
+    <template id="settings">
+      <div class="settings">
+        <nav class="side" aria-label="Settings">
+          <div class="side-head">
+            <h2>Settings</h2>
+            <p>How the whole hub runs, and what it signs in with.</p>
+          </div>
+          <ul>
+            <li>
+              <a class="item" href="#">
+                <span class="top">
+                  <svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M4 7h9M17 7h3M4 17h3M11 17h9" />
+                    <circle cx="15" cy="7" r="2" />
+                    <circle cx="9" cy="17" r="2" />
+                  </svg>
+                  <b>Limits</b><span class="count">6</span>
+                </span>
+                <span class="sub">Run time, spend and size caps</span>
+              </a>
+            </li>
+            <li>
+              <a class="item" href="#">
+                <span class="top">
+                  <svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+                    <circle cx="8" cy="15" r="4" />
+                    <path d="M11 12l8-8M16 7l2 2" />
+                  </svg>
+                  <b>Secrets</b>
+                </span>
+                <span class="sub">Accounts, keys and tokens</span>
+              </a>
+            </li>
+            <li>
+              <a class="item" href="#">
+                <span class="top">
+                  <svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+                    <ellipse cx="12" cy="6" rx="7" ry="3" />
+                    <path d="M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6" />
+                    <path d="M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3" />
+                  </svg>
+                  <b>Services</b>
+                </span>
+                <span class="sub">Databases and caches</span>
+              </a>
+            </li>
+            <li>
+              <a class="item" href="#">
+                <span class="top">
+                  <svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M12 4l9 4.5-9 4.5-9-4.5z" />
+                    <path d="M3 12.5l9 4.5 9-4.5" />
+                    <path d="M3 16.5l9 4.5 9-4.5" />
+                  </svg>
+                  <b>Toolchains</b>
+                </span>
+                <span class="sub">Languages and tools for agents</span>
+              </a>
+            </li>
+            <li>
+              <a class="item" href="#" aria-current="page">
+                <span class="top">
+                  <svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+                    <circle cx="12" cy="8" r="4" />
+                    <path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6" />
+                  </svg>
+                  <b>Account</b>
+                </span>
+                <span class="sub">Your sign-in to this hub</span>
+              </a>
+            </li>
+          </ul>
+        </nav>
+        <div class="work">
+          <div class="page">
+            <header class="page-head">
+              <h1>Account</h1>
+              <p>Your sign-in to this hub.</p>
+            </header>
+            <section class="acct" aria-label="Your account">
+              <dl>
+                <div class="row">
+                  <dt>Name</dt>
+                  <dd>Patrick Rizzardi</dd>
+                </div>
+                <div class="row">
+                  <dt>Email</dt>
+                  <dd>patrick@example.com</dd>
+                </div>
+              </dl>
+              <div class="acct-foot">
+                <button class="btn secondary sm" type="button">Sign out</button>
+              </div>
+            </section>
+            <section class="acct" aria-labelledby="pw-title">
+              <header class="acct-head"><h2 id="pw-title">Password</h2></header>
+              <div data-slot="pw"></div>
+            </section>
+          </div>
+        </div>
+      </div>
+    </template>
+
+    <!-- the Password card's form, one per state -->
+    <template id="pw-idle">
+      <form action="/api/account/password" method="post" novalidate>
+        <div class="pw-body">
+          <fieldset>
+            <div class="field">
+              <label for="cur">Current password</label>
+              <input
+                class="input"
+                id="cur"
+                type="password"
+                autocomplete="current-password"
+                required
+              />
+            </div>
+            <div class="field">
+              <label for="new">New password</label>
+              <input
+                class="input"
+                id="new"
+                type="password"
+                autocomplete="new-password"
+                minlength="8"
+                aria-describedby="new-hint"
+                required
+              />
+              <p class="hint" id="new-hint">At least 8 characters.</p>
+            </div>
+            <div class="field">
+              <label for="conf">Confirm new password</label>
+              <input class="input" id="conf" type="password" autocomplete="new-password" required />
+            </div>
+          </fieldset>
+        </div>
+        <div class="acct-foot">
+          <button class="btn primary sm" type="submit">Change password</button>
+        </div>
+      </form>
+    </template>
+
+    <template id="pw-busy">
+      <form action="/api/account/password" method="post" novalidate aria-busy="true">
+        <div class="pw-body">
+          <fieldset disabled>
+            <div class="field">
+              <label for="cur">Current password</label>
+              <input
+                class="input"
+                id="cur"
+                type="password"
+                autocomplete="current-password"
+                value="old horse battery"
+                required
+              />
+            </div>
+            <div class="field">
+              <label for="new">New password</label>
+              <input
+                class="input"
+                id="new"
+                type="password"
+                autocomplete="new-password"
+                minlength="8"
+                value="correct horse staple"
+                aria-describedby="new-hint"
+                required
+              />
+              <p class="hint" id="new-hint">At least 8 characters.</p>
+            </div>
+            <div class="field">
+              <label for="conf">Confirm new password</label>
+              <input
+                class="input"
+                id="conf"
+                type="password"
+                autocomplete="new-password"
+                value="correct horse staple"
+                required
+              />
+            </div>
+          </fieldset>
+        </div>
+        <div class="acct-foot">
+          <button class="btn primary sm" type="submit" aria-disabled="true">Changing…</button>
+        </div>
+      </form>
+    </template>
+
+    <template id="pw-done">
+      <form action="/api/account/password" method="post" novalidate>
+        <div class="pw-body">
+          <fieldset>
+            <div class="field">
+              <label for="cur">Current password</label>
+              <input
+                class="input"
+                id="cur"
+                type="password"
+                autocomplete="current-password"
+                required
+              />
+            </div>
+            <div class="field">
+              <label for="new">New password</label>
+              <input
+                class="input"
+                id="new"
+                type="password"
+                autocomplete="new-password"
+                minlength="8"
+                aria-describedby="new-hint"
+                required
+              />
+              <p class="hint" id="new-hint">At least 8 characters.</p>
+            </div>
+            <div class="field">
+              <label for="conf">Confirm new password</label>
+              <input class="input" id="conf" type="password" autocomplete="new-password" required />
+            </div>
+          </fieldset>
+          <div class="banner ok" role="status">
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M5 12.5l4.5 4.5L19 7.5" />
+            </svg>
+            <span>Password changed. Your other signed-in browsers were signed out.</span>
+          </div>
+        </div>
+        <div class="acct-foot">
+          <button class="btn primary sm" type="submit">Change password</button>
+        </div>
+      </form>
+    </template>
+
+    <template id="pw-wrong">
+      <form action="/api/account/password" method="post" novalidate>
+        <div class="pw-body">
+          <fieldset>
+            <div class="field">
+              <label for="cur">Current password</label>
+              <input
+                class="input is-focus"
+                id="cur"
+                type="password"
+                autocomplete="current-password"
+                aria-invalid="true"
+                aria-describedby="cur-err"
+                required
+              />
+              <p class="err" id="cur-err">Current password is wrong.</p>
+            </div>
+            <div class="field">
+              <label for="new">New password</label>
+              <input
+                class="input"
+                id="new"
+                type="password"
+                autocomplete="new-password"
+                minlength="8"
+                value="correct horse staple"
+                aria-describedby="new-hint"
+                required
+              />
+              <p class="hint" id="new-hint">At least 8 characters.</p>
+            </div>
+            <div class="field">
+              <label for="conf">Confirm new password</label>
+              <input
+                class="input"
+                id="conf"
+                type="password"
+                autocomplete="new-password"
+                value="correct horse staple"
+                required
+              />
+            </div>
+          </fieldset>
+        </div>
+        <div class="acct-foot">
+          <button class="btn primary sm" type="submit">Change password</button>
+        </div>
+      </form>
+    </template>
+
+    <template id="pw-mismatch">
+      <form action="/api/account/password" method="post" novalidate>
+        <div class="pw-body">
+          <fieldset>
+            <div class="field">
+              <label for="cur">Current password</label>
+              <input
+                class="input"
+                id="cur"
+                type="password"
+                autocomplete="current-password"
+                value="old horse battery"
+                required
+              />
+            </div>
+            <div class="field">
+              <label for="new">New password</label>
+              <input
+                class="input"
+                id="new"
+                type="password"
+                autocomplete="new-password"
+                minlength="8"
+                value="correct horse staple"
+                aria-describedby="new-hint"
+                required
+              />
+              <p class="hint" id="new-hint">At least 8 characters.</p>
+            </div>
+            <div class="field">
+              <label for="conf">Confirm new password</label>
+              <input
+                class="input is-focus"
+                id="conf"
+                type="password"
+                autocomplete="new-password"
+                value="correct horse stapel"
+                aria-invalid="true"
+                aria-describedby="conf-err"
+                required
+              />
+              <p class="err" id="conf-err">Passwords do not match.</p>
+            </div>
+          </fieldset>
+        </div>
+        <div class="acct-foot">
+          <button class="btn primary sm" type="submit">Change password</button>
+        </div>
+      </form>
+    </template>
+
+    <template id="pw-short">
+      <form action="/api/account/password" method="post" novalidate>
+        <div class="pw-body">
+          <fieldset>
+            <div class="field">
+              <label for="cur">Current password</label>
+              <input
+                class="input"
+                id="cur"
+                type="password"
+                autocomplete="current-password"
+                value="old horse battery"
+                required
+              />
+            </div>
+            <div class="field">
+              <label for="new">New password</label>
+              <input
+                class="input is-focus"
+                id="new"
+                type="password"
+                autocomplete="new-password"
+                minlength="8"
+                value="hub2026"
+                aria-invalid="true"
+                aria-describedby="new-err"
+                required
+              />
+              <p class="err" id="new-err">Password must be at least 8 characters.</p>
+            </div>
+            <div class="field">
+              <label for="conf">Confirm new password</label>
+              <input
+                class="input"
+                id="conf"
+                type="password"
+                autocomplete="new-password"
+                value="hub2026"
+                required
+              />
+            </div>
+          </fieldset>
+        </div>
+        <div class="acct-foot">
+          <button class="btn primary sm" type="submit">Change password</button>
+        </div>
+      </form>
+    </template>
+
+    <template id="pw-down">
+      <form action="/api/account/password" method="post" novalidate>
+        <div class="pw-body">
+          <fieldset>
+            <div class="field">
+              <label for="cur">Current password</label>
+              <input
+                class="input"
+                id="cur"
+                type="password"
+                autocomplete="current-password"
+                value="old horse battery"
+                required
+              />
+            </div>
+            <div class="field">
+              <label for="new">New password</label>
+              <input
+                class="input"
+                id="new"
+                type="password"
+                autocomplete="new-password"
+                minlength="8"
+                value="correct horse staple"
+                aria-describedby="new-hint"
+                required
+              />
+              <p class="hint" id="new-hint">At least 8 characters.</p>
+            </div>
+            <div class="field">
+              <label for="conf">Confirm new password</label>
+              <input
+                class="input"
+                id="conf"
+                type="password"
+                autocomplete="new-password"
+                value="correct horse staple"
+                required
+              />
+            </div>
+          </fieldset>
+          <div class="banner" role="alert">
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 3l10 18H2z" />
+              <path d="M12 10v5M12 18v.5" />
+            </svg>
+            <span>Could not reach the hub. Check your connection and try again.</span>
+          </div>
+        </div>
+        <div class="acct-foot">
+          <button class="btn primary sm" type="submit">Change password</button>
+        </div>
+      </form>
+    </template>
+
+    <script>
+      // Builds each state into a desktop frame and a phone frame: the top bar, then either a page
+      // behind the menu or Settings › Account with that state's Password form. Ids get a per-frame
+      // suffix so every label and aria reference still names its own element.
+      var clone = function (id) {
+        return document.getElementById(id).content.cloneNode(true);
+      };
+      var build = function (key) {
+        var shell = document.createElement('div');
+        shell.className = 'shell';
+        shell.appendChild(clone('topbar'));
+        if (key.indexOf('menu-') === 0) {
+          shell.classList.add('short');
+          shell.querySelector('[data-sec="board"]').setAttribute('aria-current', 'page');
+          shell.appendChild(clone('behind'));
+          if (key === 'menu-open') {
+            shell.querySelector('.avatar').setAttribute('aria-expanded', 'true');
+            shell.querySelector('.acct-pop').hidden = false;
+            shell.querySelector('.mi').classList.add('is-focus');
+          } else {
+            shell.querySelector('.avatar').classList.add('is-focus');
+          }
+        } else {
+          shell.querySelector('[data-sec="settings"]').setAttribute('aria-current', 'page');
+          shell.appendChild(clone('settings'));
+          shell.querySelector('[data-slot="pw"]').replaceWith(clone(key));
+        }
+        return shell;
+      };
+      document.querySelectorAll('.state').forEach(function (section) {
+        var key = section.getAttribute('data-state');
+        var views = section.querySelector('.views');
+        [
+          ['desk', 'Desktop · 1280'],
+          ['phone', 'Phone · 400'],
+        ].forEach(function (pair) {
+          var suffix = '-' + key + '-' + pair[0];
+          var node = build(key);
+          node.querySelectorAll('[id]').forEach(function (el) {
+            el.id = el.id + suffix;
+          });
+          node.querySelectorAll('[for]').forEach(function (el) {
+            el.setAttribute('for', el.getAttribute('for') + suffix);
+          });
+          ['aria-describedby', 'aria-labelledby', 'aria-controls'].forEach(function (attr) {
+            node.querySelectorAll('[' + attr + ']').forEach(function (el) {
+              el.setAttribute(
+                attr,
+                el
+                  .getAttribute(attr)
+                  .split(' ')
+                  .map(function (id) {
+                    return id + suffix;
+                  })
+                  .join(' '),
+              );
+            });
+          });
+          var view = document.createElement('div');
+          view.className = 'view';
+          var label = document.createElement('span');
+          label.textContent = pair[1];
+          var scroller = document.createElement('div');
+          scroller.className = 'scroller';
+          var frame = document.createElement('div');
+          frame.className = 'frame ' + pair[0];
+          frame.appendChild(node);
+          scroller.appendChild(frame);
+          view.appendChild(label);
+          view.appendChild(scroller);
+          views.appendChild(view);
+        });
+      });
+
+      // Lets the reviewer open and close the menu in any frame. A stand-in only: the build owns
+      // the real keyboard handling described in the spec strip.
+      document.querySelectorAll('.frame .avatar').forEach(function (avatar) {
+        var shell = avatar.closest('.shell');
+        var pop = shell.querySelector('.acct-pop');
+        var setOpen = function (open) {
+          pop.hidden = !open;
+          avatar.setAttribute('aria-expanded', String(open));
+          avatar.classList.remove('is-focus');
+          shell.querySelectorAll('.mi').forEach(function (mi) {
+            mi.classList.remove('is-focus');
+          });
+          if (open) {
+            shell.querySelector('.mi').focus();
+          }
+        };
+        avatar.addEventListener('click', function () {
+          setOpen(pop.hidden);
+        });
+        pop.addEventListener('keydown', function (event) {
+          if (event.key === 'Escape') {
+            setOpen(false);
+            avatar.focus();
+          }
+        });
+        pop.querySelectorAll('.mi').forEach(function (mi) {
+          mi.addEventListener('click', function () {
+            setOpen(false);
+          });
+        });
+      });
+      document.querySelectorAll('form').forEach(function (form) {
+        form.addEventListener('submit', function (event) {
+          event.preventDefault();
+        });
+      });
+    </script>
+  </body>
+</html>

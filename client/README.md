@@ -27,7 +27,8 @@ src/
                         behind the sign-in gate (features/auth)
     AppShell.tsx        top bar over the work area; pages render in its <Outlet />; holds the plan
                         meters' and the Inbox's sockets, so their numbers are live on every page
-    TopBar.tsx          logo mark, section nav (a section can carry a count), meter slot, chat icon, avatar
+    TopBar.tsx          logo mark, section nav (a section can carry a count), meter slot, chat icon, and
+                        the avatar, which opens the account menu
   components/ui/      atoms: one small typed component per file, no feature knowledge
   components/canvas/  the infinite canvas (pan, zoom, minimap, shortcuts) and what every view of it
                       shares: the line router, the line layer and the notice card. The org chart's
@@ -129,3 +130,12 @@ unmounts the shell, sockets included, and lands on sign-in. If the hub does not 
 signed in within 10 seconds, the gate shows "Cannot reach the hub" with a Try again. Whenever the
 answer names someone new (a sign-in, up or out, a session that ended, or another user), the gate
 empties the query cache, all but that answer, and the mutation cache.
+
+The avatar in the top bar opens the account menu: who is signed in, Account settings (Settings ›
+Account) and Sign out, built on the `Menu` atom. Settings › Account shows the name and email, Sign
+out, and the Password card, which changes the password given the current one
+(`POST /api/v1/auth/password`). The card checks the new password's length and its confirmation in
+the browser before it sends anything; the hub then signs out every other browser of the user and
+keeps this one. There is no password reset and nothing is emailed. The passwords typed into the
+card never reach a query key or a URL, and the mutation that carries them is dropped once the hub
+answers.
