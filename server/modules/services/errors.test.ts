@@ -27,7 +27,7 @@ describe('removalEffect', () => {
     {
       name: 'MySQL, a shared server',
       said: removalEffect(mysql),
-      is: "removing an attachment drops its databases, their scratch databases and the project's user from the shared MySQL server",
+      is: 'removing an attachment drops its databases, their scratch databases and its users from the shared MySQL server',
     },
     {
       name: 'the catalog, for a message about no one service',

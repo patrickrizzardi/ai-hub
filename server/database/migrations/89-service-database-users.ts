@@ -8,29 +8,35 @@ import { sequelize } from '../models';
  * gets its own user on the server, granted that database alone, and its own sealed password, so an
  * agent holding one database's credentials cannot reach a sibling database of the same attachment.
  *
- *  - serviceDatabases.dbUser: the database's user. The attachment's first database (lowest position)
- *    keeps the attachment's own user (`hub_p<projectId>`, serviceAttachments.dbUser), so the
- *    database that carries the default variables never changes hands; every other database is
- *    `hub_p<projectId>_d<its id>`. The database refuses any other shape, a user of the `_d` form
- *    whose id is not the row's own, a user twice on one instance (no two databases on one server
- *    share a user), and two databases of one attachment on the bare `hub_p<n>` form.
- *  - serviceDatabases.secretId: the database's sealed password, a secret of kind `service`; the
- *    first database's is the attachment's own. Null only on a row this migration filled whose
- *    password is not sealed yet. The database will not let the secret go while the row stands
- *    (checked at commit, like the attachment's, since a project's delete cascades to both as
- *    separate steps), and refuses one secret on two databases.
+ * serviceDatabases gains:
+ *  - projectId and userId: the attachment's, held to it by a composite key to serviceAttachments
+ *    (id, projectId, userId), which this migration makes unique there, cascading its delete like
+ *    the key over (attachmentId, instanceId). So a database row can never name another project or
+ *    user than its attachment's.
+ *  - dbUser: the database's user. The database refuses any name but `hub_p<its projectId>` (the
+ *    attachment's own user, which only the first database uses) or `hub_p<its projectId>_d<its own
+ *    id>`, a user twice on one instance (no two databases on one server share a user), and two
+ *    databases of one attachment on the bare `hub_p<n>` form. So a user is never another project's.
+ *  - secretId and secretKind: the database's sealed password, held by a composite key to secrets
+ *    (id, userId, projectId, kind) with secretKind fixed to 'service', the way migration 76 holds
+ *    the attachment's, so the password is a service secret of the same user and project, checked at
+ *    commit (a project's delete cascades to the secret and the rows as separate steps); one secret on
+ *    two databases is refused. The first database's is the attachment's own. Null only on a row this
+ *    migration filled whose password is not sealed yet.
  *
- * Existing rows: the first database of each attachment gets the attachment's user and secret;
- * every other gets its `_d<id>` name and no secret. The migration cannot make a user on a database
- * server, so the next provisioning of the attachment does it: the start hook, run on every start,
- * or, for an instance that keeps running, the first launch or services_start of the project
- * (refuseBroken treats a database with no sealed password as one to provision). It seals a new
- * password for the database, creates its user with it, and moves the database (on Postgres, its
- * ownership and every object in it; on MySQL, the grants) from the attachment's user to the new
- * one. No data moves or is lost.
+ * Existing rows: projectId and userId come from the attachment; the first database of each
+ * attachment (lowest position) gets the attachment's user and secret, every other its `_d<id>` name
+ * and no secret, all before any constraint is added. The migration cannot make a user on a database
+ * server, so provisioning does it, the next time anything relies on the attachment (the start hook,
+ * every launch and services_start, an edit, an attach): it seals a password for the database, makes
+ * its user with it, and makes the database that user's alone (on Postgres its ownership and every
+ * object in it; on MySQL the grants). No data moves or is lost.
  *
  * Deploy order: stop the hub, migrate, start the new hub. The up takes an ACCESS EXCLUSIVE lock on
- * serviceDatabases and waits at most 10 s for it (lock_timeout).
+ * serviceDatabases and on serviceAttachments (its new unique key is built while the lock is held),
+ * and, while the secrets key is added, a SHARE ROW EXCLUSIVE lock on secrets that blocks writes to
+ * secrets for the moment the existing rows are checked; it waits at most 10 s for any of them
+ * (lock_timeout). The tables are small: one row per attachment, database and secret.
  *
  * The down refuses while any database other than an attachment's first has a sealed password: its
  * user may exist on the server, and the older code, which knows only the attachment's user, would
@@ -48,12 +54,19 @@ export const up = async (transaction: Transaction): Promise<void> => {
   await run(transaction, 'LOCK TABLE "serviceDatabases" IN ACCESS EXCLUSIVE MODE');
   await run(
     transaction,
-    `ALTER TABLE "serviceDatabases" ADD COLUMN "dbUser" TEXT, ADD COLUMN "secretId" BIGINT`,
+    `ALTER TABLE "serviceDatabases"
+       ADD COLUMN "projectId" BIGINT,
+       ADD COLUMN "userId" BIGINT,
+       ADD COLUMN "dbUser" TEXT,
+       ADD COLUMN "secretId" BIGINT,
+       ADD COLUMN "secretKind" TEXT NOT NULL DEFAULT 'service'`,
   );
   await run(
     transaction,
     `UPDATE "serviceDatabases" AS d
-        SET "dbUser" = CASE WHEN ranked."first" THEN a."dbUser"
+        SET "projectId" = a."projectId",
+            "userId" = a."userId",
+            "dbUser" = CASE WHEN ranked."first" THEN a."dbUser"
                             ELSE 'hub_p' || a."projectId" || '_d' || d."id" END,
             "secretId" = CASE WHEN ranked."first" THEN a."secretId" END
        FROM "serviceAttachments" AS a,
@@ -64,14 +77,26 @@ export const up = async (transaction: Transaction): Promise<void> => {
   );
   await run(
     transaction,
+    `ALTER TABLE "serviceAttachments"
+       ADD CONSTRAINT "serviceAttachments_id_project_user_key" UNIQUE ("id", "projectId", "userId")`,
+  );
+  await run(
+    transaction,
     `ALTER TABLE "serviceDatabases"
+       ALTER COLUMN "projectId" SET NOT NULL,
+       ALTER COLUMN "userId" SET NOT NULL,
        ALTER COLUMN "dbUser" SET NOT NULL,
+       ADD CONSTRAINT "serviceDatabases_owner_fkey" FOREIGN KEY ("attachmentId", "projectId", "userId")
+         REFERENCES "serviceAttachments" ("id", "projectId", "userId") ON DELETE CASCADE,
        ADD CONSTRAINT "serviceDatabases_dbUser_check"
-         CHECK ("dbUser" ~ '^hub_p[0-9]+$' OR "dbUser" ~ ('^hub_p[0-9]+_d' || "id" || '$')),
+         CHECK ("dbUser" ~ ('^hub_p' || "projectId" || '(_d' || "id" || ')?$')),
+       ADD CONSTRAINT "serviceDatabases_secretKind_check" CHECK ("secretKind" = 'service'),
        ADD CONSTRAINT "serviceDatabases_instance_dbUser_key" UNIQUE ("instanceId", "dbUser"),
        ADD CONSTRAINT "serviceDatabases_secretId_key" UNIQUE ("secretId"),
-       ADD CONSTRAINT "serviceDatabases_secret_fkey" FOREIGN KEY ("secretId")
-         REFERENCES "secrets" ("id") DEFERRABLE INITIALLY DEFERRED`,
+       ADD CONSTRAINT "serviceDatabases_secret_fkey"
+         FOREIGN KEY ("secretId", "userId", "projectId", "secretKind")
+         REFERENCES "secrets" ("id", "userId", "projectId", "kind")
+         DEFERRABLE INITIALLY DEFERRED`,
   );
   await run(
     transaction,
@@ -102,8 +127,17 @@ export const down = async (transaction: Transaction): Promise<void> => {
        DROP CONSTRAINT "serviceDatabases_secret_fkey",
        DROP CONSTRAINT "serviceDatabases_secretId_key",
        DROP CONSTRAINT "serviceDatabases_instance_dbUser_key",
+       DROP CONSTRAINT "serviceDatabases_secretKind_check",
        DROP CONSTRAINT "serviceDatabases_dbUser_check",
+       DROP CONSTRAINT "serviceDatabases_owner_fkey",
+       DROP COLUMN "secretKind",
        DROP COLUMN "secretId",
-       DROP COLUMN "dbUser"`,
+       DROP COLUMN "dbUser",
+       DROP COLUMN "userId",
+       DROP COLUMN "projectId"`,
+  );
+  await run(
+    transaction,
+    `ALTER TABLE "serviceAttachments" DROP CONSTRAINT "serviceAttachments_id_project_user_key"`,
   );
 };

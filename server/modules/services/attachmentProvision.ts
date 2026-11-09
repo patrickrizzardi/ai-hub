@@ -4,8 +4,14 @@ import ServiceAttachment from '../../database/models/ServiceAttachment';
 import ServiceDatabase from '../../database/models/ServiceDatabase';
 import type { AttachmentFailureKind } from '../../../shared/validation/ServiceAttachment';
 import type { RedactionEntry } from '../secrets/redact';
-import { createRedactor } from '../secrets/redact';
-import { credentialsOf, loadAll, passwordEntries, reasonOf, reservedOn } from './attachmentRows';
+import {
+  credentialsOf,
+  loadAll,
+  passwordEntries,
+  reasonOf,
+  reservedOn,
+  scrubberOf,
+} from './attachmentRows';
 import type { AttachmentCtx, Loaded } from './attachmentRows';
 import { publishViews } from './attachmentViews';
 import type { AdminTarget, ServiceDefinition } from './definition';
@@ -17,13 +23,13 @@ import type { StartedInstance } from './instances';
 /*
  * Making each attachment's user and databases on its instance (definition.ts provision), one
  * attachment at a time and each on its own: on every start of the instance (the start hook), and
- * again at a launch of the project while the attachment's last try failed. One attachment that
+ * again at every launch of the project and every services_start (ensureServed). One attachment that
  * cannot be made (its password will not open with the hub's key, the service refuses its user) is
  * recorded on its row as `failure`, scrubbed of its password and the admin password, logged, and
  * pushed, and the start goes on: the instance runs and serves every other attachment, so one
  * project's broken attachment never stops a shared server for the rest, and detaching it (which
- * needs the server running) still works. A launch of the broken attachment's project tries it once
- * more and fails with its reason (attachmentBroken); other projects' launches are unaffected.
+ * needs the server running) still works. A launch of the broken attachment's project tries it again
+ * and fails with its reason (attachmentBroken); other projects' launches are unaffected.
  *
  * Every database has a user and a password of its own (attachmentRows.ts credentialsOf), each
  * provisioned to reach that database alone; a database whose password was never sealed (a row
@@ -157,7 +163,7 @@ export const failureOf = (row: ServiceAttachment): AttachmentFailure | null =>
 
 /*
  * Stores an attachment's failure (null: it was made), scrubbed by the caller, and pushes its view.
- * A failure set makes the project's next launch try the attachment once more (refuseBroken). Never
+ * A failure set tells the owner; the project's next launch provisions it again (ensureServed). Never
  * throws: a database error here is logged, and the work it reports on goes on (the row keeps its
  * last outcome until the next try).
  */
@@ -237,13 +243,7 @@ export const provisionAttachment = async (
       await recordFailure(ctx, loaded, null);
       return null;
     } catch (error) {
-      const scrub = createRedactor([
-        { label: 'admin password', value: admin.password },
-        ...[...(passwords?.values() ?? [])].map((value) => ({
-          label: `${definition.label} password`,
-          value,
-        })),
-      ]).text;
+      const scrub = scrubberOf(admin, passwords?.values() ?? [], `${definition.label} password`);
       // no passwords: one would not open (passwordsOf), which no retry cures
       const failure: AttachmentFailure =
         passwords === null
@@ -259,13 +259,23 @@ export const provisionAttachment = async (
     }
   });
 
+// A password passwordsOf did not answer for a user: the attachment cannot be served.
+export const missingPassword = (definition: ServiceDefinition, label: string): ServicesError =>
+  new ServicesError(
+    `A password of the ${label} attachment is missing, so the hub cannot sign in as one of its users. ${cureOf(definition, 'password', 'launch')}`,
+    'conflict',
+    'attachmentBroken',
+  );
+
 /*
- * Provisions each of the attachment's users on its running server: the first database's (the
- * attachment's own user), then each other database's, each granted its one database (none for a
- * session-scoped attachment, whose databases are made per session). Each database other than the
- * first is also taken from the attachment's own user wherever that user still holds it (definition.ts
- * ProjectGrant takeOver), a no-op once it has moved. `passwords` is passwordsOf's. Answers the
- * databases it created.
+ * The one step that makes an attachment usable, run by everything about to rely on its users (the
+ * start hook, a launch, services_start, an edit before it acts, an attach after it creates): each
+ * user exists with its sealed password, and each database is its own user's alone, whatever held
+ * it before (definition.ts ProjectGrant: the attachment's own user before each database had its
+ * own, or a user a crashed attach left). Driven by the rows, never by what the server held, so it
+ * converges from any state and running it again changes nothing. A session-scoped attachment's
+ * databases are made per session, so its users get none here. `passwords` is passwordsOf's.
+ * Answers the databases it created.
  */
 export const provisionUsers = async (
   definition: ServiceDefinition,
@@ -273,28 +283,20 @@ export const provisionUsers = async (
   loaded: Loaded,
   passwords: ReadonlyMap<string, string>,
 ): Promise<Array<string>> => {
-  const { attachment, databases } = loaded;
+  const { attachment } = loaded;
   const created: Array<string> = [];
   const reserved = await reservedOn(attachment.instanceId, attachment.id);
-  const names = databases.map(({ name }) => name);
   for (const { user, database } of credentialsOf(loaded)) {
     const password = passwords.get(user);
-    if (password === undefined) throw new Error(`No password for ${user}`);
+    if (password === undefined) {
+      throw missingPassword(definition, `${definition.label} ${attachment.version}`);
+    }
     const own = database === null ? [] : [database.name];
     const report = await definition.provision(admin, {
       user,
       password,
       databases: attachment.scope === 'project' ? own : [],
       reserved,
-      ...(database === null || user === attachment.dbUser
-        ? {}
-        : {
-            takeOver: {
-              from: attachment.dbUser,
-              databases: own,
-              keep: names.filter((name) => name !== database.name),
-            },
-          }),
     });
     created.push(...report.databasesCreated);
   }
@@ -314,37 +316,24 @@ export const provisionOnStart = async (
 };
 
 /*
- * For a launch, once the instances run: each of these attachments whose last provisioning failed,
- * or that has a database whose own user was never made (no sealed password: a row migration 89
- * filled, on an instance that has not started since), is provisioned once more, and one that fails
- * fails the launch with its reason, so no launch hands out credentials of a user the server lacks.
+ * For a launch and services_start, once the instances run: every one of these attachments is
+ * provisioned (provisionUsers, under its lock), so no launch hands out a user the server lacks or a
+ * database another user still holds, and one that cannot be made fails the launch with its reason.
  */
-export const refuseBroken = async (
+export const ensureServed = async (
   ctx: AttachmentCtx,
   rows: ReadonlyArray<Loaded>,
 ): Promise<void> => {
-  const ids = rows.map(({ attachment }) => attachment.id);
-  const fresh = await ServiceAttachment.findAll({
-    where: { id: ids },
-    attributes: ['id', 'failure', 'instanceId', 'service', 'version'],
-  });
-  // a database with no sealed password has never had its own user made (migration 89's rows)
-  const unsealed = new Set(
-    (
-      await ServiceDatabase.findAll({
-        where: { attachmentId: ids, secretId: { [Op.is]: null } },
-        attributes: ['attachmentId'],
-      })
-    ).map(({ attachmentId }) => attachmentId),
-  );
-  for (const row of fresh) {
-    if (row.failure === null && !unsealed.has(row.id)) continue;
-    const definition = ctx.registry.get(row.service);
-    const admin = await ctx.instances.adminTarget(row.instanceId);
-    const failure = await provisionAttachment(ctx, row.id, { admin, redact: () => undefined });
+  for (const { attachment } of rows) {
+    const definition = ctx.registry.get(attachment.service);
+    const admin = await ctx.instances.adminTarget(attachment.instanceId);
+    const failure = await provisionAttachment(ctx, attachment.id, {
+      admin,
+      redact: () => undefined,
+    });
     if (failure !== null) {
       throw new ServicesError(
-        `The ${definition.label} ${row.version} attachment is not usable, and trying it again for this session failed: ${failure.cause} ${cureOf(definition, failure.kind, 'launch')}`,
+        `The ${definition.label} ${attachment.version} attachment is not usable, and making it again for this session failed: ${failure.cause} ${cureOf(definition, failure.kind, 'launch')}`,
         'conflict',
         'attachmentBroken',
       );

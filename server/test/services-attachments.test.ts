@@ -431,7 +431,7 @@ describe('the start hook', () => {
   test('makes users and databases again after a wipe and a restart, and scrubs its errors', async () => {
     const w = world();
     const pg = await w.attachments.attach(user, shop, { service: 'postgres' });
-    await w.instances.wipe(pg.instance.id).done;
+    await w.instances.wipe(pg.instance.id, 'hub').done;
     w.servers.wipe(pg.instance.port);
     await w.instances.ensureRunning(pg.instance.id);
     expect(w.servers.at(pg.instance.port).databases.has('shop')).toBe(true);
@@ -543,10 +543,10 @@ describe('one broken attachment on a shared server', () => {
         w.servers.at(shopView.instance.port).users.has(`hub_p${shop}`),
         (broken as { code?: string }).code,
         broken.message.startsWith(
-          'The MySQL 9.7 attachment is not usable, and trying it again for this session failed: ',
+          'The MySQL 9.7 attachment is not usable, and making it again for this session failed: ',
         ),
         broken.message.includes(
-          "removing an attachment drops its databases, their scratch databases and the project's user from the shared MySQL server",
+          'removing an attachment drops its databases, their scratch databases and its users from the shared MySQL server',
         ),
         (await m.Attachment.findByPk(blogId))?.failure === null,
         w.instances.leaseHolders(shopView.instance.id),
@@ -1007,15 +1007,15 @@ describe('the settings guards', () => {
     ).toEqual([
       [
         'serviceInUse',
-        "MySQL cannot be switched off while Shop attaches it. Remove those attachments first; removing an attachment drops its databases, their scratch databases and the project's user from the shared MySQL server.",
+        'MySQL cannot be switched off while Shop attaches it. Remove those attachments first; removing an attachment drops its databases, their scratch databases and its users from the shared MySQL server.',
       ],
       [
         'versionInUse',
-        "MySQL 8.4 cannot leave the allowed versions while Shop uses it. Remove those attachments first; removing an attachment drops its databases, their scratch databases and the project's user from the shared MySQL server.",
+        'MySQL 8.4 cannot leave the allowed versions while Shop uses it. Remove those attachments first; removing an attachment drops its databases, their scratch databases and its users from the shared MySQL server.',
       ],
       [
         'versionInUse',
-        "MySQL 8.4 cannot leave the allowed versions while Shop uses it. Remove those attachments first; removing an attachment drops its databases, their scratch databases and the project's user from the shared MySQL server.",
+        'MySQL 8.4 cannot leave the allowed versions while Shop uses it. Remove those attachments first; removing an attachment drops its databases, their scratch databases and its users from the shared MySQL server.',
       ],
     ]);
     expect((await m.settings.findServiceSettings('mysql')).allowedVersions.value).toEqual([

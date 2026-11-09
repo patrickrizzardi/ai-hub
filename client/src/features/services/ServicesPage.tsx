@@ -1,3 +1,4 @@
+import { Banner } from '@/components/ui/Banner';
 import type { ReactElement } from 'react';
 import { useState } from 'react';
 
@@ -10,7 +11,6 @@ import { Spinner } from '@/components/ui/Spinner';
 import { describeFailure } from '@/lib/failure';
 import { useHashScroll } from '@/lib/useHashScroll';
 
-import { Banner } from '../inbox/components/DetailParts';
 import { useProjects } from '../library/api/queries';
 import { ledgerColumns, ledgerTable, ledgerWide } from '../settings/components/LedgerRow';
 import {
@@ -163,7 +163,7 @@ export const ServicesPage = (): ReactElement => {
   return (
     <div className="mx-auto flex w-full max-w-[1000px] flex-col gap-5 px-4 pt-5 pb-10 sm:gap-6 sm:px-8 sm:pt-7 sm:pb-16">
       <Header instances={all} />
-      <Banner tone="warn" role="note">
+      <Banner tone="crit" role="note">
         <b>{TESTING_ONLY.lead}</b> {TESTING_ONLY.rest}
       </Banner>
       <div

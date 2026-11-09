@@ -1,3 +1,4 @@
+import { Banner } from '@/components/ui/Banner';
 import type { TaskView } from '@shared/validation/Board';
 import type { ReactElement } from 'react';
 import { useEffect, useRef, useState } from 'react';
@@ -15,7 +16,7 @@ import { useAnswerCard, usePlanTitle } from '../api/queries';
 import type { Answered } from '../logic/waiting';
 import { askerName, cardRef, statusWord } from '../logic/waiting';
 import { ApprovalDecision } from './DecisionBlock';
-import { Ago, Banner, DetailHeader, linkClass, Quote, Section } from './DetailParts';
+import { Ago, DetailHeader, linkClass, Quote, Section } from './DetailParts';
 import { DetailFooter } from './DetailFooter';
 
 /** What the owner just did to the card open on screen, confirmed above its body. */

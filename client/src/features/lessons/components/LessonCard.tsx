@@ -1,3 +1,4 @@
+import { Banner } from '@/components/ui/Banner';
 import type { LessonView } from '@shared/validation/Lesson';
 import type { ReactElement, ReactNode } from 'react';
 import { useState } from 'react';
@@ -8,7 +9,6 @@ import { TextArea } from '@/components/ui/TextArea';
 import { describeFailure } from '@/lib/failure';
 
 import { lessonConflict } from '../../inbox/api/queries';
-import { Banner } from '../../inbox/components/DetailParts';
 import { lessonReviewer, lessonWriter, targetWord } from '../../inbox/logic/lessons';
 import type { Agent } from '../../library/api/types';
 import { shortDate } from '../../plan/logic/labels';

@@ -118,10 +118,11 @@ export interface Instances {
   ensureRunning: (id: number) => Promise<ServiceInstanceView>;
   start: (id: number) => Action;
   stop: (id: number) => Action;
-  // stops it and deletes its container and its data; refused while a lease holds it, and when
-  // `wipeBy` is given, while a project of another account than that user attaches it (refuseWipe),
-  // both judged under the instance's lock
-  wipe: (id: number, wipeBy?: number) => Action;
+  // stops it and deletes its container and its data; refused while a lease holds it, and, for a
+  // user's wipe (`by` that user's id), while a project of another account attaches it
+  // (refuseWipe), both judged under the instance's lock, the lease first; `by` is 'hub' for the
+  // hub's own work, which checks no account
+  wipe: (id: number, by: number | 'hub') => Action;
   /*
    * Deletes the instance for good, under its lock: refused while a lease holds it; then its
    * container and its data go, then, in one transaction, whatever `alongside` deletes (the
@@ -413,15 +414,17 @@ export const createInstances = (options: InstancesOptions): Instances => {
     return viewOf(await allocate({ ...request, service: definition.name }, portRange));
   };
 
-  const wipe = (id: number, wipeBy?: number): Action =>
+  const wipe = (id: number, by: number | 'hub'): Action =>
     action(id, async (began) => {
-      if (wipeBy !== undefined) await refuseWipe(wipeBy, id);
+      // the lease first: an attach holds one until its rows are written, so one that finished
+      // between the two checks is seen by the second, never let through by the first
       if (keeper.count(id) > 0) {
         throw new ServicesError(
           'A running session holds this instance; wipe it once the session has ended',
           'conflict',
         );
       }
+      if (by !== 'hub') await refuseWipe(by, id);
       return stopLocked(id, began, true);
     });
 

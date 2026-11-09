@@ -763,15 +763,82 @@ not reach` line; (2) a slow `bun install` or `git clone` inside a session, fixed
   project that attaches a service or a version, any account's (`settings.ts`). The start hook's log
   line names a project id, in the hub's log only.
 - **Why deferred** — The collision refusal is how a user learns which name to avoid: hiding the
-  other name leaves "pick another name" with nothing to go on, and the name itself was typed by the
-  asker or is a prefix of it. The settings guards run in routes any account may call today, whose
+  other name leaves "pick another name" with nothing to go on. It does reveal something the asker
+  did not type: asking for the shorter name (`shop`) answers with another account's full longer
+  name (`shop_<anything>`), so one account can probe for another's database names by their
+  prefixes. The settings guards run in routes any account may call today, whose
   fix belongs with roles (see "Any signed-in user may change the hub's settings"), and the settings
   routes carry no caller to judge by.
-- **Cost later** — One account learns another account's database names that overlap its own, and,
+- **Cost later** — One account learns another account's database names that overlap its own (any
+  name extending one it types), and,
   by switching a service off, the names of the projects that attach it. The fix is a refusal that
   says "a database of another account" with only the conflicting part named, and a settings guard
   that counts other accounts' projects instead of naming them, once the routes pass the caller.
 - **Trigger** — Roles being added, or a third account on one hub.
+
+## Any account that sees a shared MySQL can stop it under another account's session
+
+- **What** — `POST /service-instances/:id/stop` (`server/transport/http/services.ts`,
+  `server/modules/services/instances.ts stop`) is allowed to every account attached to a shared
+  instance, and does not look at leases: one account can stop the MySQL container while another
+  account's session is using it, and that session's queries fail until its next turn starts the
+  instance again. A wipe is refused in that case; a stop is not.
+- **Why deferred** — A stop loses no data and the next session start of any project brings the
+  instance back (the one door, `ensureRunning`), and every account on the hub today is the owner's
+  own. Refusing a stop while another account's lease holds the instance needs the lease holders
+  read per account, which the lease keeper names by project, not by account.
+- **Cost later** — A second real user, or a guest, can interrupt another account's running agents
+  at will, once per click, and each interruption costs that agent a failed turn. The fix is a stop
+  refused (409) while a lease of another account's project holds the instance, read from the
+  holders' project ids (`attachmentRows.ts holdersFor`) against `serviceAttachments.userId`.
+- **Trigger** — The day a guest is on the network, or a second real user on the hub.
+
+## A Postgres role that cannot be dropped is left NOLOGIN for good
+
+- **What** — Removing a database drops its role (`server/modules/services/definitions/postgres.ts
+dropRole`); a role that still owns something (a database its agent made under a name no attachment
+  names, or any object another statement left) cannot be dropped (2BP01), and is kept `NOLOGIN` with
+  no password instead. No hub path ever drops it later, and the 2BP01 catch does not check what the
+  dependent object is.
+- **Why deferred** — Dropping it would mean dropping or reassigning data the hub does not name, and
+  the removal must not lose data it was not asked to drop. A NOLOGIN role with no password is
+  inert: nobody can sign in as it.
+- **Cost later** — A per-project Postgres instance collects one inert role per removed database
+  whose agent made an unrelated database, plus what it owns, until the instance is wiped or its
+  attachment removed (which removes the whole instance). The fix is a sweep that reassigns such a
+  role's leftovers to the attachment's own role and drops it, under the instance's lock.
+- **Trigger** — An owner asking where a database went, a removal leaving more than a few roles on
+  one instance, or the first instance whose catalog the hub lists to the owner.
+
+## A migrated Postgres database's scratch databases stay with the attachment's role
+
+- **What** — When provisioning moves a database that migration 89 left on the attachment's own role
+  to the database's own role (`definitions/postgres.ts serveDatabase`), it moves that one named
+  database and every object in it, never the role's other databases. A scratch database the agent
+  made beside it before the migration (`reports_t1`, made by the attachment's role) stays with the
+  attachment's role, so removing `reports` later does not drop `reports_t1` (the drop takes the
+  databases its own role owns).
+- **Why deferred** — The move is limited to named databases on purpose (one transaction per named
+  database, no cluster-wide REASSIGN), and a scratch database is test data that its suite makes
+  again; moving databases by name pattern would reach ones the hub does not name.
+- **Cost later** — A few leftover test databases on a per-project instance after removing a
+  migrated database, holding disk until the instance is wiped or removed. The fix is the removal
+  also dropping, by databasesToDrop's rule, the scratch databases the attachment's own role owns.
+- **Trigger** — The first removal of a database that existed before migration 89 whose owner
+  reports leftover scratch databases, or a per-project instance near its disk.
+
+## Every instance change runs a query per account that sees it
+
+- **What** — `server/modules/services/instanceAccess.ts publishInstance` reads the accounts that see
+  an instance, then for each one the instance's attachments and other accounts' database names to
+  scrub its failure (only when it has one), on every state change of the instance.
+- **Why deferred** — An instance changes state a few times a start or a stop, and has a handful of
+  attachments; nothing measured shows it costing anything.
+- **Cost later** — On a shared instance with many accounts attached, each start or stop costs one
+  read of the viewers plus one scrub read per account with a failure. The fix is one read of the
+  attachments and their databases per change, shared by every viewer's scrub.
+- **Trigger** — A measured push of one instance change taking more than 50 ms, or a shared instance
+  with more than 20 accounts attached.
 
 ## A lease that expires mid-turn leaves the sandbox's routes up
 

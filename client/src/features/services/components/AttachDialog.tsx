@@ -1,3 +1,4 @@
+import { Banner } from '@/components/ui/Banner';
 import type { ReactElement } from 'react';
 import { useId, useRef } from 'react';
 import { Link } from 'react-router';
@@ -14,7 +15,6 @@ import { Select } from '@/components/ui/Select';
 import { TextInput } from '@/components/ui/TextInput';
 import { changeThenFocus, namedIn } from '@/lib/focus';
 
-import { Banner } from '../../inbox/components/DetailParts';
 import { FieldError, Hint } from '../../secrets/components/dialogParts';
 import { listNames } from '../../secrets/logic/format';
 import { useAttach } from '../api/attachments';
@@ -590,7 +590,7 @@ export const AttachDialog = ({
         ) : null
       }
     >
-      <Banner tone="warn" role="note">
+      <Banner tone="crit" role="note">
         <b>{TESTING_ONLY.lead}</b> {TESTING_ONLY.rest}
       </Banner>
       {current === null || setting === undefined ? (

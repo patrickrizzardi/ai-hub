@@ -45,17 +45,15 @@ export interface AdminTarget {
  *    back to life with the new password and reaches a name another project attaches later. The
  *    revoke comes last so a provision that fails midway leaves the orphan its old grants, and its
  *    data stays the project's to take back. A shared-instance service honours it; on an instance of
- *    the project's own there is no other project to reach. On a shared server it also revokes,
- *    on the names this user now owns, the grants of the project's other users (a crash's stray
- *    per-database user, whose password nobody holds).
- *  - takeOver: what another user of the same attachment (`from`, the attachment's own user) holds
- *    of `databases` moves to this user: each of those names and every database extending one with
- *    `_` whose most specific owner among `databases` and `keep` is one of `databases`
- *    (databasesToDrop's rule). On Postgres the database's ownership and every object in it move;
- *    on MySQL `from`'s grants on those names are revoked (this user's own are made above). Nothing
- *    happens when `from` holds none of them, so the attachments pass it on every provision of a
- *    database that is not the first, which is how a database that once shared the attachment's
- *    user (before databases had their own) comes to its own, and stays there.
+ *    the project's own there is no other project to reach.
+ *
+ * Provision converges on that state from any state, on every call: the user exists with this
+ * password and its rights, each database exists and is this user's alone. A database another role
+ * of the same project holds is moved to this user (Postgres: its ownership and every object in it,
+ * in one transaction inside it; MySQL: the other user's grants on it, its scratch databases and its
+ * session copies revoked). That is the attachment's own user before each database had its own
+ * (migration 89), or a user a crashed attach left; running it again after a failure finishes what
+ * the failure stopped.
  */
 export interface ProjectGrant {
   user: string;
@@ -63,7 +61,6 @@ export interface ProjectGrant {
   databases: ReadonlyArray<string>;
   reserved: ReadonlyArray<string>;
   startOver?: boolean;
-  takeOver?: { from: string; databases: ReadonlyArray<string>; keep: ReadonlyArray<string> };
 }
 
 /*
@@ -170,9 +167,9 @@ export interface ServerSnapshot {
  */
 export interface Reversal {
   user: string;
-  // with dropUser: the user that what this user took over (ProjectGrant takeOver) goes back to
-  // before it is dropped (Postgres's ownership; MySQL's grants are given back as `regrant` of that
-  // user's own attempt)
+  // with dropUser: the user that what this user was given (a database it was provisioned for that
+  // another user of the project held) goes back to before it is dropped (Postgres's ownership;
+  // MySQL's grants are given back as `regrant` of that user's own attempt)
   returnTo?: string;
   databases: ReadonlyArray<string>;
   revoke: ReadonlyArray<ServerGrant>;

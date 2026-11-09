@@ -30,13 +30,13 @@ import {
   reserveDatabaseIds,
   reservedOn,
   reservedOwnersOn,
+  scrubberOf,
   takenNames,
   throwRefusals,
   WORK_HOLDER,
   writeDatabases,
 } from './attachmentRows';
 import type { AttachmentCtx, FieldRefusal, Loaded, NewDatabase } from './attachmentRows';
-import { createRedactor } from '../secrets/redact';
 import { deleteServiceSecret } from '../secrets/serviceSecrets';
 import { generatePassword } from './definition';
 import { databaseUserOf } from './names';
@@ -253,7 +253,7 @@ const judge = async (
  * What a removal's attachment says while its drop runs, written before the drop and replaced by the
  * attachment's own failure once the rows are written or the server is put back. A hub that dies in
  * between leaves it set, so the project's next launch tries the attachment once more
- * (attachmentProvision.ts refuseBroken) and makes its databases again, as its rows still name them.
+ * (attachmentProvision.ts ensureServed) and makes its databases again, as its rows still name them.
  */
 const UNFINISHED: AttachmentFailure = {
   kind: 'provision',
@@ -362,13 +362,10 @@ const editOnServer = async (
       await ctx.instances.ensureRunning(attachment.instanceId);
       const passwords = await passwordsOf(ctx, loaded);
       const admin = await ctx.instances.adminTarget(attachment.instanceId);
-      const scrub = createRedactor([
-        { label: 'admin password', value: admin.password },
-        ...[...passwords.values(), ...adding.map(({ password }) => password)].map((value) => ({
-          label: `${label} password`,
-          value,
-        })),
-      ]).text;
+      const scrub = scrubberOf(admin, [
+        ...passwords.values(),
+        ...adding.map(({ password }) => password),
+      ]);
       if (added.length > 0) {
         await refuseOnServer(definition, admin, attachment.instanceId, {
           list: added,
@@ -384,10 +381,20 @@ const editOnServer = async (
       const made = (list: ReadonlyArray<string>): ReadonlyArray<string> =>
         attachment.scope === 'project' ? list : [];
       return ctx.withAttachment(attachment.id, async () => {
+        // the attachment's own users first, so a removal acts through users the server has (a
+        // database migration 89 left on the attachment's user gets its own here)
+        await provisionUsers(definition, admin, loaded, passwords).catch((error: unknown) => {
+          throw new ServicesError(
+            `Nothing changed: ${label} would not make the attachment's users (${plainCause(error)}).`,
+            'conflict',
+            'editFailed',
+            { detail: scrub(reasonOf(error)) },
+          );
+        });
         /*
          * Each added database's user is new, so a failure drops it with what it made, and gives
-         * back to the attachment's own user what it took over (an agent's own database the patch
-         * names); the attachment's own user, read last, gets back any grant the takeover revoked.
+         * back to the attachment's own user what it was given (an agent's own database the patch
+         * names); the attachment's own user, read last, gets back any grant that move revoked.
          */
         const attempt = await beginAttempts(definition, admin, [
           ...adding.map(({ user, name }) => ({
@@ -436,19 +443,14 @@ const editOnServer = async (
         try {
           if (adding.length > 0) {
             try {
-              // a name the attachment's own user already holds (its agent made it) moves to the
-              // database's new user, as a migrated database does (definition.ts takeOver)
+              // a name the attachment's own user already holds (its agent made it) becomes the new
+              // user's alone, as every provision makes a database (definition.ts ProjectGrant)
               for (const database of adding) {
                 await definition.provision(admin, {
                   user: database.user,
                   password: database.password,
                   databases: made([database.name]),
                   reserved,
-                  takeOver: {
-                    from: attachment.dbUser,
-                    databases: [database.name],
-                    keep: [...own, ...added].filter((name) => name !== database.name),
-                  },
                 });
               }
             } catch (error) {

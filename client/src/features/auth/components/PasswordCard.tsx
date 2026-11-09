@@ -1,10 +1,10 @@
+import { Banner } from '@/components/ui/Banner';
 import type { FormEvent, ReactElement } from 'react';
 import { useEffect, useId, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/Button';
 import { PASSWORD_MIN } from '@shared/validation/Auth';
 
-import { Banner } from '../../inbox/components/DetailParts';
 import { useChangePassword } from '../api/session';
 import { passwordProblems } from '../logic/passwordChange';
 import { refusalOf } from '../logic/refusal';

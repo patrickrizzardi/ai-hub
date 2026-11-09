@@ -7,8 +7,11 @@ import type { Step } from '../step';
  * Migration 89 (a user and a sealed password per service database), over attachments from before
  * it: a per-project Postgres attachment with two databases, and a shared MySQL instance with one
  * project's attachment (one database) and another's with none. High tier (migration; these rows
- * decide which server user each database's credentials sign in as). The up only adds: the two new
- * columns are filled from the attachment, and nothing that existed changes, so it declares nothing.
+ * decide which server user each database's credentials sign in as). The up only adds: the new
+ * columns of serviceDatabases (projectId, userId, dbUser, secretId, secretKind) are filled from the
+ * attachment, and serviceAttachments gains a unique key the new composite key points at. Nothing
+ * that existed changes, which the chain's judgement of the up shows, so the step declares nothing
+ * (a declaration the up does not need fails there).
  *
  * The plan for the server side (the migration cannot make users there): the first database keeps
  * the attachment's user and password; every other gets `hub_p<project>_d<id>` and no password, and
@@ -73,7 +76,13 @@ const attachment = async (
 // A database row as the hub writes it from migration 89 on.
 const database = async (
   q: Queries,
-  fields: { attachmentId: number; instanceId: number; name: string; position: number },
+  fields: {
+    attachmentId: number;
+    instanceId: number;
+    name: string;
+    position: number;
+    projectId?: number;
+  },
   user: (id: number) => string,
   secretId: number | null = null,
 ): Promise<string | null> => {
@@ -83,9 +92,19 @@ const database = async (
   const id = Number(next?.['id']);
   return q.refusal(
     `INSERT INTO "serviceDatabases" ("id", "attachmentId", "instanceId", "name", "position",
-       "dbUser", "secretId")
-     VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-    [id, fields.attachmentId, fields.instanceId, fields.name, fields.position, user(id), secretId],
+       "projectId", "userId", "dbUser", "secretId")
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+    [
+      id,
+      fields.attachmentId,
+      fields.instanceId,
+      fields.name,
+      fields.position,
+      fields.projectId ?? fixture.project,
+      fixture.user,
+      user(id),
+      secretId,
+    ],
   );
 };
 
@@ -148,20 +167,35 @@ const step: Step = {
 
   // Bug caught: the first database (by position, not by id) not given the attachment's own user and
   // password, so its variables would change hands; another database given the attachment's user
-  // (still sharing it) or a password the hub never sealed; a user named from anything but the
-  // project and the row's own id; two databases on one server with one user; two databases of one
-  // attachment on its own user; a password that is no secret, or one secret on two databases.
+  // (still sharing it) or a password the hub never sealed; the project and user not filled from
+  // the attachment; a user named from anything but the row's own project and id (another
+  // project's user among them); two databases on one server with one user; a row naming another
+  // project than its attachment's; a password that is no secret, another project's secret, a
+  // typed (not service) secret, or one secret on two databases.
   afterUp: async (db) => {
     const p = fixture.project;
     expect(
       await db.rows(
-        `SELECT "id"::int AS "id", "dbUser", "secretId"::int AS "secretId" FROM "serviceDatabases"
-          WHERE "attachmentId" = $1 ORDER BY "position"`,
+        `SELECT "id"::int AS "id", "dbUser", "secretId"::int AS "secretId",
+                "projectId"::int AS "projectId", "userId"::int AS "userId"
+           FROM "serviceDatabases" WHERE "attachmentId" = $1 ORDER BY "position"`,
         [fixture.attachment],
       ),
     ).toEqual([
-      { id: fixture.first, dbUser: `hub_p${p}`, secretId: fixture.secret },
-      { id: fixture.second, dbUser: `hub_p${p}_d${fixture.second}`, secretId: null },
+      {
+        id: fixture.first,
+        dbUser: `hub_p${p}`,
+        secretId: fixture.secret,
+        projectId: p,
+        userId: fixture.user,
+      },
+      {
+        id: fixture.second,
+        dbUser: `hub_p${p}_d${fixture.second}`,
+        secretId: null,
+        projectId: p,
+        userId: fixture.user,
+      },
     ]);
     const at = { attachmentId: fixture.attachment, instanceId: fixture.instance, position: 5 };
     await db.probe(async (q) => {
@@ -178,37 +212,46 @@ const step: Step = {
         'serviceDatabases_instance_dbUser_key',
         'serviceDatabases_dbUser_check',
       ]);
-      // another project's attachment on the shared server taking this project's user there
-      expect(
-        await database(
-          q,
-          { attachmentId: fixture.empty, instanceId: fixture.shared, name: 'blog', position: 0 },
-          () => `hub_p${p}`,
-        ),
-      ).toBe('serviceDatabases_instance_dbUser_key');
-      expect(
-        await database(
-          q,
-          { attachmentId: fixture.empty, instanceId: fixture.shared, name: 'blog', position: 0 },
-          () => `hub_p${fixture.other}`,
-        ),
-      ).toBeNull();
-      expect(
-        await database(
-          q,
-          { attachmentId: fixture.empty, instanceId: fixture.shared, name: 'blog2', position: 1 },
-          () => `hub_p${fixture.other}0`,
-        ),
-      ).toBe('serviceDatabases_attachment_user_key');
+      const blog = {
+        attachmentId: fixture.empty,
+        instanceId: fixture.shared,
+        projectId: fixture.other,
+      };
+      // another project's attachment on the shared server taking this project's user there, or
+      // a row of it claiming this project
       expect([
-        await database(q, { ...at, name: 'f', position: 9 }, (id) => `hub_p${p}_d${id}`, 999_999),
+        await database(q, { ...blog, name: 'blog', position: 0 }, () => `hub_p${p}`),
         await database(
           q,
-          { ...at, name: 'g', position: 10 },
+          { ...blog, name: 'blog', position: 0, projectId: p },
           (id) => `hub_p${p}_d${id}`,
-          fixture.secret,
         ),
-      ]).toEqual(['serviceDatabases_secret_fkey', 'serviceDatabases_secretId_key']);
+        await database(q, { ...blog, name: 'blog', position: 0 }, () => `hub_p${fixture.other}`),
+      ]).toEqual(['serviceDatabases_dbUser_check', 'serviceDatabases_owner_fkey', null]);
+      const othersSecret = await serviceSecret(q, fixture.other);
+      const typed = await q.id(
+        `INSERT INTO "secrets" ("userId", "kind", "name", "ciphertext", "nonce", "keyVersion",
+           "multiline", "projectId", "envName", "createdAt", "updatedAt")
+         VALUES ($1, 'project', $2, $3, $4, 1, false, $5, 'TYPED_89', now(), now())`,
+        [fixture.user, `typed ${crypto.randomUUID()}`, Buffer.alloc(20, 2), NONCE, p],
+      );
+      const withSecret = async (
+        name: string,
+        position: number,
+        secret: number,
+      ): Promise<string | null> =>
+        database(q, { ...at, name, position }, (id) => `hub_p${p}_d${id}`, secret);
+      expect([
+        await withSecret('f', 9, 999_999),
+        await withSecret('g', 10, fixture.secret),
+        await withSecret('h', 11, othersSecret),
+        await withSecret('i', 12, typed),
+      ]).toEqual([
+        'serviceDatabases_secret_fkey',
+        'serviceDatabases_secretId_key',
+        'serviceDatabases_secret_fkey',
+        'serviceDatabases_secret_fkey',
+      ]);
     });
   },
 

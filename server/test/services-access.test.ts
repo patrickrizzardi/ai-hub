@@ -39,7 +39,7 @@ beforeAll(async () => {
   await h.api(owner, 'PATCH', '/api/v1/services/postgres', { enabled: true });
   await h.api(owner, 'PATCH', '/api/v1/services/mysql', {
     enabled: true,
-    allowedVersions: ['9.7', '8.4', '8.0', '5.7', '9.6'],
+    allowedVersions: ['9.7', '8.4', '8.0', '5.7', '9.6', '8.1', '8.2'],
   });
 });
 
@@ -57,7 +57,12 @@ const attachTo = async (
   userId: number,
   name: string,
   body: Record<string, unknown>,
-): Promise<{ id: number; user: string; instance: { id: number; port: number } }> => {
+): Promise<{
+  id: number;
+  projectId: number;
+  user: string;
+  instance: { id: number; port: number };
+}> => {
   const project = await h.newProject(userId, name);
   const made = await h.api(userId, 'POST', `/api/v1/projects/${project}/service-attachments`, body);
   expect(made.status).toBe(201);
@@ -137,9 +142,12 @@ describe('the service instances', () => {
     // every attachment on it is the caller's own, so the wipe goes ahead
     const wiped = await h.api(owner, 'POST', `/api/v1/service-instances/${made.id}/wipe`);
     expect([wiped.status, wiped.json.state]).toEqual([202, 'stopped']);
-    const gone = (): boolean => ![...fake.containers.keys()].includes(container);
-    for (let i = 0; i < 100 && !gone(); i += 1) await Bun.sleep(2);
-    expect(gone()).toBe(true);
+    // the removal ends by recording the wipe on the row, which is pushed: wait on that push
+    await ownerSocket.next(
+      (m) =>
+        fresh(m) && m.kind === 'serviceInstance' && m.row.id === made.id && m.row.wipedAt !== null,
+    );
+    expect([...fake.containers.keys()].includes(container)).toBe(false);
     expect((await h.api(owner, 'POST', '/api/v1/service-instances/999999/start')).status).toBe(404);
   });
 });
@@ -202,17 +210,35 @@ describe('who sees and acts on an instance', () => {
   });
 
   // High tier (data loss across accounts; the pushes). Bug caught: an account wiping a shared
-  // instance another account's project attaches (the volume holds both accounts' databases); a stop
-  // of it refused (a stop loses nothing); either account's database gone after the refusal; an
-  // instance change of one account's own instance pushed to another account's clients.
+  // instance another account's project attaches (the volume holds both accounts' databases); the
+  // account check judged before the lease, so an attach that wrote its rows and dropped its lease
+  // between the two is wiped; a stop of it refused (a stop loses nothing); either account's
+  // database gone after the refusal; an account that newly attaches a running shared instance not
+  // told of it; an instance change of one account's own instance pushed to another account's
+  // clients.
   test('a shared instance is not wiped while another account attaches it, and pushes stay with who sees them', async () => {
     const mine = await attachTo(owner, 'Atlas', {
       service: 'mysql',
       version: '9.7',
       databases: ['atlas'],
     });
+    // the new account's clients learn of the running instance it now sees
+    const otherMark = watcher.received.length;
     await attachTo(other, 'Boreal', { service: 'mysql', version: '9.7', databases: ['boreal'] });
     const id = mine.instance.id;
+    await watcher.next(
+      (m) =>
+        watcher.received.indexOf(m) >= otherMark && m.kind === 'serviceInstance' && m.row.id === id,
+    );
+    // a session's lease is judged first: the refusal names it, whatever else attaches the instance
+    const { serviceInstances: leased } = await import('../modules/services/services');
+    const lease = leased().acquireLease(id, 'session-y');
+    const held = await h.api(owner, 'POST', `/api/v1/service-instances/${id}/wipe`);
+    lease.release();
+    expect([held.status, held.json.error]).toEqual([
+      409,
+      'A running session holds this instance; wipe it once the session has ended',
+    ]);
     const refused = await h.api(other, 'POST', `/api/v1/service-instances/${id}/wipe`);
     const server = servers.at(mine.instance.port);
     expect([
@@ -271,5 +297,105 @@ describe('who sees and acts on an instance', () => {
       `Access denied for user '[another account]'@'%' to database '[another account]'; ${mine.user} reads quill`,
       true,
     ]);
+  });
+
+  // High tier (the pushes when an account leaves). Bug caught: an account whose last attachment on
+  // a shared instance goes still shown the instance (its clients keep a row it may no longer act
+  // on), or told it is gone while another of its projects still attaches it.
+  test('an account that leaves a shared instance is told, unless another project of its stays', async () => {
+    const mine = await attachTo(owner, 'Cedar', {
+      service: 'mysql',
+      version: '8.2',
+      databases: ['cedar'],
+    });
+    const second = await attachTo(other, 'Delta', {
+      service: 'mysql',
+      version: '8.2',
+      databases: ['delta'],
+    });
+    const third = await attachTo(other, 'Ember', {
+      service: 'mysql',
+      version: '8.2',
+      databases: ['ember'],
+    });
+    const id = mine.instance.id;
+    const removed =
+      (from: number): ((m: { kind?: string; row?: { id?: number } }) => boolean) =>
+      (m) =>
+        watcher.received.indexOf(m) >= from &&
+        m.kind === 'serviceInstanceRemoved' &&
+        m.row?.id === id;
+    const first = watcher.received.length;
+    expect((await h.api(other, 'DELETE', `/api/v1/service-attachments/${second.id}`)).status).toBe(
+      200,
+    );
+    expect(await listed(other)).toContain(id);
+    const later = watcher.received.length;
+    expect((await h.api(other, 'DELETE', `/api/v1/service-attachments/${third.id}`)).status).toBe(
+      200,
+    );
+    // the pushes of one instance go in order, so the first removal's check has run by now
+    await watcher.next(removed(later));
+    expect([
+      watcher.received.slice(first, later).some(removed(first)),
+      await listed(other),
+    ]).toEqual([false, expect.not.arrayContaining([id])]);
+  });
+
+  // High tier (another account's names in a failed start). Bug caught: a shared MySQL whose start
+  // fails with log lines naming another account's user and database, sent whole to an account that
+  // attaches there (the attach's error body) or launches a session there (the turn's failure).
+  test("a failed start's lines reach an account scrubbed of another account's names", async () => {
+    const mine = await attachTo(owner, 'Lyra', {
+      service: 'mysql',
+      version: '8.1',
+      databases: ['lyra'],
+    });
+    const theirs = await attachTo(other, 'Vega', {
+      service: 'mysql',
+      version: '8.1',
+      databases: ['vega'],
+    });
+    const id = mine.instance.id;
+    const { serviceInstances, serviceRuntime } = await import('../modules/services/services');
+    const { containerName } = await import('../modules/services/containers');
+    const row = await (await import('../database/models/ServiceInstance')).default.findByPk(id);
+    const container = row === null ? '' : containerName(row);
+    await serviceInstances().stop(id).done;
+    fake.behaviour.logs = [
+      `Access denied for user '${mine.user}'@'%' to database 'lyra_s0123456789ab'`,
+    ];
+    // this instance's start only: the other tests run beside this one
+    fake.behaviour.fail = {
+      path: new RegExp(`/containers/${container}/start$`),
+      status: 500,
+      message: 'cannot start',
+    };
+    const project = await h.newProject(other, 'Orion');
+    const attached = await h.api(other, 'POST', `/api/v1/projects/${project}/service-attachments`, {
+      service: 'mysql',
+      version: '8.1',
+      databases: ['orion'],
+    });
+    const launched = await serviceRuntime()
+      .projectRuntimeEnv(theirs.projectId, { consumer: 'hub', sessionId: null })
+      .then(
+        () => '',
+        (error: unknown) =>
+          `${error instanceof Error ? error.message : String(error)}\n${((error as { logLines?: Array<string> }).logLines ?? []).join('\n')}`,
+      );
+    fake.behaviour.fail = null;
+    fake.behaviour.logs = [];
+    const body = JSON.stringify(attached.json);
+    expect([
+      attached.status,
+      body.includes(mine.user),
+      body.includes('lyra'),
+      body.includes('[another account]'),
+      launched.includes(mine.user),
+      launched.includes('lyra'),
+      launched.includes('[another account]'),
+    ]).toEqual([409, false, false, true, false, false, true]);
+    expect(theirs.instance.id).toBe(id);
   });
 });

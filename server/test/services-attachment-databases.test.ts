@@ -251,8 +251,7 @@ describe("removing an attachment's database", () => {
   });
 
   // High tier (data loss across projects; the cascade). Bug caught: a removal that leaves the
-  // database's scratch database or a session copy behind, or drops another attachment's database
-  // that extends the removed name (`shop2_test` owned by Blog); one that keeps the project user's
+  // database's scratch database (`shop2_test`) or a session copy behind; one that keeps the user's
   // grants on the removed name or on a session copy its agent already dropped (they would reach a
   // database another project attaches under that name later; the fake revokes what MySQL's drop
   // does, and the smoke shows the real REVOKE); a removal and an extra's removal in one patch
@@ -261,18 +260,6 @@ describe("removing an attachment's database", () => {
   // (the unique key fails the write).
   test('drops it with its scratch and session copies, keeps the others, and frees the position', async () => {
     const { w, view, server, extra } = await shopWorld();
-    const blogView = (await w.attachments.list(user, blog))[0];
-    // another attachment owns a name extending shop2 (a row the collision rule would now refuse)
-    const { reserveDatabaseIds } = await import('../modules/services/attachmentRows');
-    const [rowId = 0] = await reserveDatabaseIds(1);
-    await m.Database.create({
-      id: rowId,
-      attachmentId: blogView?.id ?? 0,
-      instanceId: view.instance.id,
-      name: 'shop2_test',
-      position: 1,
-      dbUser: `hub_p${blog}_d${rowId}`,
-    });
     // a session copy its agent dropped, whose grant MySQL keeps
     server.grants.set('shop2_s99999999999a', new Set([await databaseUser(view.id, 'shop2')]));
     const entriesBefore = await m.Entry.count({ where: { attachmentId: view.id } });
@@ -289,11 +276,13 @@ describe("removing an attachment's database", () => {
       server.users.has(removedRow?.dbUser ?? ''),
       await m.Secret.count({ where: { id: removedRow?.secretId ?? 0 } }),
     ]).toEqual([false, 0]);
+    // shop2's scratch database goes with it; another attachment's name is never one (the collision
+    // rule refuses it, and databasesToDrop's own tests show the drop spares a reserved name)
     expect([result.databases, [...result.dropped].sort()]).toEqual([
       ['shop', 'shop3'],
-      ['shop2', 'shop2_s0123456789ab'],
+      ['shop2', 'shop2_s0123456789ab', 'shop2_test'],
     ]);
-    expect(projectDatabases(server)).toEqual(['blog', 'shop', 'shop2_test', 'shop3']);
+    expect(projectDatabases(server)).toEqual(['blog', 'shop', 'shop3']);
     expect([
       [...(server.grants.get('shop2') ?? [])],
       [...(server.grants.get('shop2_s99999999999a') ?? [])],
@@ -448,8 +437,9 @@ describe("removing an attachment's database", () => {
     let during: string | null | undefined;
     w.servers.beforeDrop.run = async () => {
       during = (await m.Attachment.findByPk(view.id))?.failure;
+      // the putting back's provision fails: set once the edit's own provision has run
+      w.servers.failNext.message = 'out of disk';
     };
-    w.servers.failNext.message = 'out of disk';
     const refused = await refusalOf(
       w.attachments.update(user, view.id, {
         remove: [extra],
@@ -537,6 +527,35 @@ describe("each database's own user and password", () => {
   // password was never sealed handed to a launch with no user on the server behind it; its user
   // made with a password the hub then seals differently; the database left with the attachment's
   // own user (still reachable from the first database's credentials) instead of moved to its own.
+  /*
+   * Puts every database of the attachment but the first back as migration 89 leaves it: no sealed
+   * password, its own user not made, and the attachment's own user holding it (MySQL's grants on it
+   * and its scratch pattern, Postgres's ownership). Answers those databases' rows.
+   */
+  const asMigrated = async (
+    view: AttachmentView,
+    server: FakeServer,
+  ): Promise<Array<{ id: number; name: string; dbUser: string }>> => {
+    const rows = (
+      await m.Database.findAll({ where: { attachmentId: view.id }, order: [['position', 'ASC']] })
+    ).slice(1);
+    const { sequelize } = await import('../database/models');
+    for (const row of rows) {
+      await sequelize.query(`UPDATE "serviceDatabases" SET "secretId" = NULL WHERE "id" = :id`, {
+        replacements: { id: row.id },
+      });
+      await m.Secret.destroy({ where: { id: row.secretId ?? 0 } });
+      server.users.delete(row.dbUser);
+      server.grants.set(row.name, new Set([view.user]));
+      server.owners.set(row.name, view.user);
+    }
+    return rows.map(({ id, name, dbUser }) => ({ id, name, dbUser }));
+  };
+
+  // High tier (migration 89's rows on a server that keeps running). Bug caught: a database whose
+  // password was never sealed handed to a launch with no user on the server behind it; its user
+  // made with a password the hub then seals differently; the database left with the attachment's
+  // own user (still reachable from the first database's credentials) instead of moved to its own.
   test('a database with no sealed password gets one, its user and its database at the next launch', async () => {
     const w = world();
     const view = await w.attachments.attach(user, shop, {
@@ -544,17 +563,7 @@ describe("each database's own user and password", () => {
       databases: ['shop', 'reports'],
     });
     const server = w.servers.at(view.instance.port);
-    const row = await m.Database.findOne({
-      where: { attachmentId: view.id, name: 'reports' },
-    });
-    // as migration 89 leaves it: the attachment's user granted it, its own user not made yet
-    const { sequelize } = await import('../database/models');
-    await sequelize.query(`UPDATE "serviceDatabases" SET "secretId" = NULL WHERE "id" = :id`, {
-      replacements: { id: row?.id ?? 0 },
-    });
-    await m.Secret.destroy({ where: { id: row?.secretId ?? 0 } });
-    server.users.delete(row?.dbUser ?? '');
-    server.grants.set('reports', new Set([view.user]));
+    const [row] = await asMigrated(view, server);
     const launch = await w.runtime.projectRuntimeEnv(shop, { consumer: 'hub', sessionId: null });
     launch.release();
     const sealed = await m.Database.findByPk(row?.id ?? 0);
@@ -566,6 +575,106 @@ describe("each database's own user and password", () => {
       server.users.get(row?.dbUser ?? ''),
       [...(server.grants.get('reports') ?? [])],
     ]).toEqual([false, opened.get(sealed?.secretId ?? 0), [row?.dbUser ?? '']]);
+  });
+
+  // High tier (convergence after a partial failure). Bug caught: a launch whose provisioning stopped
+  // at a later database (the service refused that one's user) leaving the earlier ones half moved,
+  // and a retry that decides from what was sealed or recorded, finds nothing to do and keeps them on
+  // the attachment's user; the retry rotating a password it sealed the first time.
+  test('a launch that fails at a later database converges on the next one', async () => {
+    const w = world();
+    const view = await w.attachments.attach(user, shop, {
+      service: 'postgres',
+      databases: ['app', 'reports', 'archive'],
+    });
+    const server = w.servers.at(view.instance.port);
+    const rows = await asMigrated(view, server);
+    const last = rows.at(-1)?.dbUser ?? '';
+    w.servers.failFor.add(last);
+    const quiet = spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const failed = await refusalOf(
+        w.runtime.projectRuntimeEnv(shop, { consumer: 'hub', sessionId: null }),
+      );
+      const sealed = (await m.Database.findAll({ where: { attachmentId: view.id } })).map(
+        ({ secretId }) => secretId,
+      );
+      w.servers.failFor.delete(last);
+      const launch = await w.runtime.projectRuntimeEnv(shop, { consumer: 'hub', sessionId: null });
+      launch.release();
+      const after = await m.Database.findAll({ where: { attachmentId: view.id } });
+      expect([
+        failed.code,
+        after.map(({ secretId }) => secretId),
+        rows.map(({ name }) => server.owners.get(name)),
+        rows.every(({ dbUser }) => server.users.has(dbUser)),
+      ]).toEqual(['attachmentBroken', sealed, rows.map(({ dbUser }) => dbUser), true]);
+    } finally {
+      quiet.mockRestore();
+    }
+  });
+
+  // High tier (a migrated attachment edited before any launch). Bug caught: an edit that removes a
+  // database migration 89 left on the attachment's user acting through a per-database user the
+  // server does not have, or leaving the attachment's user granted the name and its scratch pattern
+  // (`reports`, `reports\_%`), which would reach a database another account attaches under that
+  // name later; an edit that adds a database leaving the migrated one with no user of its own.
+  test('an edit of a migrated attachment makes its users first, and a removal leaves no grant behind', async () => {
+    const w = world();
+    const view = await w.attachments.attach(user, shop, {
+      service: 'mysql',
+      databases: ['shop', 'reports', 'ledger'],
+    });
+    const server = w.servers.at(view.instance.port);
+    const [reports, ledger] = await asMigrated(view, server);
+    server.grants.set('reports_x', new Set([view.user]));
+    await w.attachments.update(user, view.id, { removeDatabases: ['reports'] });
+    const after = await w.attachments.update(user, view.id, { addDatabases: ['notes'] });
+    const launch = await w.runtime.projectRuntimeEnv(shop, { consumer: 'hub', sessionId: null });
+    launch.release();
+    expect([
+      granteesOn(server, 'reports'),
+      granteesOn(server, 'reports_x'),
+      server.users.has(reports?.dbUser ?? ''),
+      server.users.has(ledger?.dbUser ?? ''),
+      [...(server.grants.get('ledger') ?? [])],
+      after.databases,
+    ]).toEqual([[], [], false, true, [ledger?.dbUser ?? ''], ['shop', 'ledger', 'notes']]);
+  });
+
+  // High tier (a crashed attach). Bug caught: the next attach of the same names finding the
+  // databases a crash between its provisioning and its rows left (owned, or granted, by per-database
+  // users nobody holds a password for) and leaving them with those users, so its own users cannot
+  // reach them.
+  test('an attach after a crash between provisioning and rows takes the databases back', async () => {
+    const w = world();
+    const view = await w.attachments.attach(user, shop, {
+      service: 'mysql',
+      databases: ['crm', 'crmleads'],
+    });
+    const server = w.servers.at(view.instance.port);
+    const strays = (await m.Database.findAll({ where: { attachmentId: view.id } })).map(
+      ({ dbUser }) => dbUser,
+    );
+    // the crash: the server kept what the attach made, the rows never landed
+    const { sequelize } = await import('../database/models');
+    await sequelize.query(`DELETE FROM "serviceAttachments" WHERE "id" = :id`, {
+      replacements: { id: view.id },
+    });
+    const again = await w.attachments.attach(user, shop, {
+      service: 'mysql',
+      databases: ['crm', 'crmleads'],
+    });
+    const users = (
+      await m.Database.findAll({ where: { attachmentId: again.id }, order: [['position', 'ASC']] })
+    ).map(({ dbUser }) => dbUser);
+    expect([
+      granteesOn(server, 'crm'),
+      granteesOn(server, 'crmleads'),
+      strays
+        .filter((one) => !users.includes(one))
+        .some((one) => [...server.grants.values()].some((granted) => granted.has(one))),
+    ]).toEqual([[users[0] ?? ''], [users[1] ?? ''], false]);
   });
 });
 

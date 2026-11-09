@@ -2,11 +2,10 @@ import ServiceAttachment from '../../database/models/ServiceAttachment';
 import Session from '../../database/models/Session';
 import { ENV_NAME_PATTERN, isReservedEnvName } from '../../../shared/validation/Secret';
 import type { ServiceRoute } from '../sandbox/egress';
-import { createRedactor } from '../secrets/redact';
 import type { RedactionEntry } from '../secrets/redact';
 import type { Attachments, Loaded, RuntimeEnvOptions } from './attachments';
 import { holderOf, reservedOn } from './attachments';
-import { passwordsOf, refuseBroken } from './attachmentProvision';
+import { ensureServed, missingPassword, passwordsOf } from './attachmentProvision';
 import {
   credentialsOf,
   holdersFor,
@@ -17,6 +16,8 @@ import {
 } from './attachmentRows';
 import { publishViews } from './attachmentViews';
 import { untilAborted } from './containers';
+import { startErrorFor } from './instanceAccess';
+import { ServiceStartError } from './startError';
 import type { ServiceDefinition } from './definition';
 import { plainCause, ServicesError } from './errors';
 import { SESSION_TAG_LENGTH, sessionDatabase, sessionTag } from './names';
@@ -50,8 +51,9 @@ import { allocateSandboxPorts, checkRoute } from './sandboxPorts';
  * the launch ends, and a failure or an abort (options.signal) on the way releases them itself. An
  * abort ends every wait at once (for the project's lock, the starts, a broken attachment's retry, a
  * session's copies, the sweep), and one that comes before the leases are taken takes none.
- * An attachment whose last provisioning failed (attachmentProvision.ts) is tried once more, and
- * fails the launch with its reason when it fails again (attachmentBroken). A session-scoped
+ * Every attachment is provisioned again (attachmentProvision.ts ensureServed: its users exist and
+ * each database is its own user's), and one that cannot be made fails the launch with its reason
+ * (attachmentBroken). A session-scoped
  * attachment needs a session (sessionScopeNeedsSession, for a launch with none: a terminal's, once built). A session keeps its copies
  * between turns; a launch of a project with a session-scoped attachment drops the copies of the
  * sessions that are over (sweepSessionDatabases), awaited, under the project's lock its correctness
@@ -110,7 +112,9 @@ const variablesOf = (
     databases.find(({ id }) => id === databaseId)?.dbUser ?? attachment.dbUser;
   const passwordOfUser = (user: string): string => {
     const found = passwords.get(user);
-    if (found === undefined) throw new Error(`No password for ${user}`);
+    if (found === undefined) {
+      throw missingPassword(definition, `${definition.label} ${attachment.version}`);
+    }
     return found;
   };
   const password = passwordOfUser(attachment.dbUser);
@@ -178,12 +182,15 @@ export const createRuntimeEnv = (attachments: Attachments): RuntimeEnvs => {
     }
     const admin = await instances.adminTarget(attachment.instanceId);
     const others = await reservedOn(attachment.instanceId, attachment.id);
-    const scrub = scrubberOf(admin, null);
+    const scrub = scrubberOf(admin, passwords.values());
     try {
       for (const { user, database } of credentialsOf(loaded)) {
         const copy = database === null ? undefined : copies.get(database.id);
+        if (copy === undefined) continue;
         const password = passwords.get(user);
-        if (copy === undefined || password === undefined) continue;
+        if (password === undefined) {
+          throw missingPassword(definition, `${definition.label} ${attachment.version}`);
+        }
         await definition.provision(admin, { user, password, databases: [copy], reserved: others });
       }
     } catch (error) {
@@ -191,11 +198,7 @@ export const createRuntimeEnv = (attachments: Attachments): RuntimeEnvs => {
         `${definition.label} ${attachment.version} would not make this session's copies of its databases: ${plainCause(error)}. The turn did not start; the next one tries again.`,
         'conflict',
         'sessionCopyFailed',
-        {
-          detail: createRedactor(
-            [...passwords.values()].map((value) => ({ label: 'password', value })),
-          ).text(scrub(reasonOf(error))),
-        },
+        { detail: scrub(reasonOf(error)) },
       );
     }
   };
@@ -331,7 +334,7 @@ export const createRuntimeEnv = (attachments: Attachments): RuntimeEnvs => {
           rows.map(async ({ attachment }) => instances.ensureRunning(attachment.instanceId)),
         ),
       );
-      await untilAborted(stop, refuseBroken(ctx, rows));
+      await untilAborted(stop, ensureServed(ctx, rows));
       const ports =
         consumer === 'sandbox'
           ? allocateSandboxPorts(
@@ -378,6 +381,11 @@ export const createRuntimeEnv = (attachments: Attachments): RuntimeEnvs => {
       return { env, secretsForRedaction, routes, notes, release: held.release };
     } catch (error) {
       held.release();
+      // a shared instance's failed start can name other accounts' users and databases
+      const owner = rows[0]?.attachment.userId;
+      if (error instanceof ServiceStartError && owner !== undefined) {
+        throw await startErrorFor(owner, error);
+      }
       throw error;
     }
   };

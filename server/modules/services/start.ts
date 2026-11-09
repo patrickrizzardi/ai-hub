@@ -139,6 +139,8 @@ export const createStart = (
     throw new ServiceStartError(
       `${definition.label} ${row.version} did not start: ${reason}`,
       lines,
+      true,
+      row.id,
     );
   };
 

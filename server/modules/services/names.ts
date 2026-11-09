@@ -15,7 +15,8 @@ import type { Refusal } from './settings';
  *    which its first database uses;
  *  - databaseUserOf: the user of every other database of an attachment, from the project's id and
  *    the database row's id, so each database has a user of its own that reaches it alone
- *    (migration 89 checks the same shape); ownUserOf tells either shape of one project's;
+ *    (migration 89 checks the same shape); projectOfUser reads either shape's project back, and
+ *    replaceProjectUsers rewrites every name of either shape in a text (a scrub);
  *  - slugOf: a project name as a default database name (`ai-hub` -> `ai_hub`);
  *  - sessionDatabase: a session-scoped attachment's copy of a database for one session, the name
  *    plus `_s` and 12 hex characters of the session id's SHA-256, the same for every launch of that
@@ -28,9 +29,24 @@ export const userOf = (projectId: number): string => `hub_p${projectId}`;
 export const databaseUserOf = (projectId: number, databaseId: number): string =>
   `hub_p${projectId}_d${databaseId}`;
 
-// Whether a server's user is one of this project's: its own, or one of its databases'.
-export const ownUserOf = (projectId: number, user: string): boolean =>
-  new RegExp(`^hub_p${projectId}(?:_d\\d+)?$`).test(user);
+const PROJECT_USER = /^hub_p(\d+)(?:_d\d+)?$/;
+
+// The project a server user of the hub's belongs to (either shape), or null for any other name.
+export const projectOfUser = (user: string): number | null => {
+  const found = PROJECT_USER.exec(user)?.[1];
+  return found === undefined ? null : Number(found);
+};
+
+// Every project user name in `text`, whole words only, replaced by what `replace` gives for its
+// project: how a scrub turns another project's or account's users into a placeholder.
+export const replaceProjectUsers = (
+  text: string,
+  replace: (projectId: number, user: string) => string,
+): string =>
+  text.replaceAll(
+    /(?<![A-Za-z0-9_])hub_p(\d+)(?:_d\d+)?(?![A-Za-z0-9_])/g,
+    (user, project: string) => replace(Number(project), user),
+  );
 
 export const SESSION_TAG_LENGTH = 12;
 

@@ -2,9 +2,12 @@ import { Op, QueryTypes } from 'sequelize';
 import { sequelize } from '../../database/models';
 import ServiceAttachment from '../../database/models/ServiceAttachment';
 import ServiceDatabase from '../../database/models/ServiceDatabase';
+import ServiceInstance from '../../database/models/ServiceInstance';
 import type { ServiceInstanceView } from '../../../shared/validation/Services';
 import { publishRowUpdated } from '../library/rowUpdated';
 import { ServicesError } from './errors';
+import { replaceProjectUsers } from './names';
+import { ServiceStartError } from './startError';
 
 /*
  * Who sees and acts on a service instance (docs/services.md, "Who sees an instance"). Instances are
@@ -30,6 +33,16 @@ import { ServicesError } from './errors';
 export const instanceNotFound = (id: number): ServicesError =>
   new ServicesError(`No service instance ${id}`, 'notFound');
 
+/*
+ * The visibility rule, written once: each instance with each account that sees it, the owner of
+ * the project it belongs to and the owner of every attachment on it. visibleInstanceIds and
+ * viewersOf both read it.
+ */
+const VIEWERS = `SELECT i."id" AS "instanceId", p."userId" AS "userId"
+    FROM "serviceInstances" i JOIN "projects" p ON p."id" = i."projectId"
+  UNION
+  SELECT a."instanceId", a."userId" FROM "serviceAttachments" a`;
+
 // The ids, oldest first, of the instances `userId` sees; of `only`, when given.
 export const visibleInstanceIds = async (
   userId: number,
@@ -37,11 +50,9 @@ export const visibleInstanceIds = async (
 ): Promise<Array<number>> => {
   if (only?.length === 0) return [];
   const rows = await sequelize.query<{ id: number }>(
-    `SELECT i."id"::int AS "id" FROM "serviceInstances" i
-      WHERE (i."projectId" IN (SELECT p."id" FROM "projects" p WHERE p."userId" = :userId)
-         OR i."id" IN (SELECT a."instanceId" FROM "serviceAttachments" a WHERE a."userId" = :userId))
-        ${only === null ? '' : 'AND i."id" IN (:only)'}
-      ORDER BY i."id" ASC`,
+    `SELECT DISTINCT v."instanceId"::int AS "id" FROM (${VIEWERS}) v
+      WHERE v."userId" = :userId ${only === null ? '' : 'AND v."instanceId" IN (:only)'}
+      ORDER BY 1 ASC`,
     {
       type: QueryTypes.SELECT,
       replacements: { userId, ...(only === null ? {} : { only: [...only] }) },
@@ -77,11 +88,7 @@ export const refuseWipe = async (userId: number, id: number): Promise<void> => {
 export const viewersOf = async (id: number): Promise<Array<number>> =>
   (
     await sequelize.query<{ userId: number }>(
-      `SELECT p."userId"::int AS "userId" FROM "serviceInstances" i
-         JOIN "projects" p ON p."id" = i."projectId"
-        WHERE i."id" = :id
-       UNION
-       SELECT a."userId"::int AS "userId" FROM "serviceAttachments" a WHERE a."instanceId" = :id`,
+      `SELECT DISTINCT v."userId"::int AS "userId" FROM (${VIEWERS}) v WHERE v."instanceId" = :id`,
       { type: QueryTypes.SELECT, replacements: { id } },
     )
   ).map(({ userId }) => userId);
@@ -91,24 +98,30 @@ const OTHER = '[another account]';
 const escaped = (text: string): string => text.replaceAll(/[$()*+.?[\\\]^{|}]/g, String.raw`\$&`);
 
 /*
- * The view as `userId` may see it: its failure text with each database name of another account's
- * attachment on the instance (and any name extending one with `_`, a scratch database or a session
- * copy) and each project database user (`hub_p<project>`, with a `_d<database>` suffix or not) of a
- * project that is not the account's replaced by "[another account]".
+ * How `userId` may read a text about the instance (its stored failure, a failed start's log lines):
+ * each database name of another account's attachment on it (and any name extending one with `_`, a
+ * scratch database or a session copy) and each project user (`hub_p<project>`, with a `_d<id>`
+ * suffix or not, names.ts replaceProjectUsers) of a project that is not the account's replaced by
+ * "[another account]". The one scrub of another account's names: every path that shows a user
+ * something a shared instance said goes through it.
  */
-export const viewFor = async (
+export const scrubberForViewer = async (
   userId: number,
-  view: ServiceInstanceView,
-): Promise<ServiceInstanceView> => {
-  if (view.failure === null) return view;
-  const attachments = await ServiceAttachment.findAll({
-    where: { instanceId: view.id },
-    attributes: ['id', 'userId', 'projectId'],
-  });
+  instanceId: number,
+): Promise<(text: string) => string> => {
+  const [instance, attachments] = await Promise.all([
+    ServiceInstance.findByPk(instanceId, { attributes: ['projectId'] }),
+    ServiceAttachment.findAll({
+      where: { instanceId },
+      attributes: ['id', 'userId', 'projectId'],
+    }),
+  ]);
   const own = new Set(
     attachments.filter((row) => row.userId === userId).map(({ projectId }) => projectId),
   );
-  if (view.projectId !== null) own.add(view.projectId);
+  if (instance?.projectId !== null && instance?.projectId !== undefined) {
+    own.add(instance.projectId);
+  }
   const others = attachments.filter((row) => row.userId !== userId).map(({ id }) => id);
   const names =
     others.length === 0
@@ -116,19 +129,51 @@ export const viewFor = async (
       : (
           await ServiceDatabase.findAll({ where: { attachmentId: others }, attributes: ['name'] })
         ).map(({ name }) => name);
-  let failure = view.failure.replaceAll(
-    /(?<![A-Za-z0-9_])hub_p(\d+)(?:_d\d+)?(?![A-Za-z0-9_])/g,
-    (whole, project: string) => (own.has(Number(project)) ? whole : OTHER),
-  );
   const sorted = [...new Set(names)].toSorted((a, b) => b.length - a.length);
-  if (sorted.length > 0) {
-    const named = new RegExp(
-      `(?<![A-Za-z0-9_])(?:${sorted.map(escaped).join('|')})(?:_[A-Za-z0-9_]*)?(?![A-Za-z0-9_])`,
-      'g',
-    );
-    failure = failure.replaceAll(named, OTHER);
+  const named =
+    sorted.length === 0
+      ? null
+      : new RegExp(
+          `(?<![A-Za-z0-9_])(?:${sorted.map(escaped).join('|')})(?:_[A-Za-z0-9_]*)?(?![A-Za-z0-9_])`,
+          'g',
+        );
+  return (text) => {
+    const users = replaceProjectUsers(text, (project, user) => (own.has(project) ? user : OTHER));
+    return named === null ? users : users.replaceAll(named, OTHER);
+  };
+};
+
+// The view as `userId` may see it: its failure scrubbed (scrubberForViewer).
+export const viewFor = async (
+  userId: number,
+  view: ServiceInstanceView,
+): Promise<ServiceInstanceView> => {
+  if (view.failure === null) return view;
+  const scrub = await scrubberForViewer(userId, view.id);
+  return { ...view, failure: scrub(view.failure) };
+};
+
+/*
+ * A failed start (ServiceStartError) as `userId` may read it: its message and the container's log
+ * lines scrubbed (scrubberForViewer). A shared MySQL's lines can name any project on it.
+ */
+export const startErrorFor = async (
+  userId: number,
+  error: ServiceStartError,
+): Promise<ServiceStartError> => {
+  if (error.instanceId === null) return error;
+  const scrub = await scrubberForViewer(userId, error.instanceId);
+  return error.withText(scrub(error.message), error.logLines.map(scrub));
+};
+
+// Runs `work`, and a failed start it throws reaches `userId` scrubbed (startErrorFor).
+export const asViewer = async <T>(userId: number, work: () => Promise<T>): Promise<T> => {
+  try {
+    return await work();
+  } catch (error) {
+    if (error instanceof ServiceStartError) throw await startErrorFor(userId, error);
+    throw error;
   }
-  return { ...view, failure };
 };
 
 // The pushes of each instance, one after another, so a client never gets an older state last.

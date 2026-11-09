@@ -249,6 +249,8 @@ export const writeDatabases = async (
           id: database.id,
           attachmentId,
           instanceId,
+          projectId,
+          userId,
           name: database.name,
           position: positionFrom + index,
           dbUser: database.user,
@@ -405,15 +407,15 @@ export const alsoGoneOf = (scope: AttachmentScope, gone: ReadonlyArray<string> |
 };
 
 // What a statement's error text is scrubbed of before it is thrown or logged: the instance's admin
-// password and, when one is held, the attachment's own.
+// password and every password the work holds (an attachment's users').
 export const scrubberOf = (
   admin: AdminTarget,
-  password: string | null,
+  passwords: Iterable<string>,
   label = 'password',
 ): ((text: string) => string) =>
   createRedactor([
     { label: 'admin password', value: admin.password },
-    ...(password === null ? [] : [{ label, value: password }]),
+    ...[...passwords].map((value) => ({ label, value })),
   ]).text;
 
 // A lease's holder: the project, and the session (or the consumer, for a terminal).

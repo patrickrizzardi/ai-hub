@@ -1,3 +1,4 @@
+import { Banner } from '@/components/ui/Banner';
 import type { LessonView } from '@shared/validation/Lesson';
 import type { ReactElement, ReactNode, Ref } from 'react';
 import { useEffect, useRef, useState } from 'react';
@@ -13,7 +14,7 @@ import { describeFailure } from '@/lib/failure';
 import { useAgents } from '../../library/api/queries';
 import { lessonConflict, useDismissLesson, usePlanTitle } from '../api/queries';
 import { lessonReviewer, lessonWriter, targetWord } from '../logic/lessons';
-import { Banner, DetailHeader } from './DetailParts';
+import { DetailHeader } from './DetailParts';
 import { LessonDecision } from './DecisionBlock';
 
 const actionButton = 'max-[760px]:flex-1 max-[760px]:py-[13px]';

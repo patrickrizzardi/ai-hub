@@ -6,9 +6,11 @@ import {
   checkNames,
   DATABASE_ENV,
   databasesToDrop,
+  isOrExtends,
   passwordLiteral,
 } from '../definition';
 import type { AdminTarget, DropGrant, ServiceDefinition } from '../definition';
+import { projectOfUser } from '../names';
 
 /*
  * MySQL, one container per version shared by every project (shared-instance): each database an
@@ -153,6 +155,32 @@ const withAdmin = async <T>(admin: AdminTarget, work: (sql: SQL) => Promise<T>):
 // `shop_a` covers that database and not every name with any one character in the underscore's place.
 const grantName = (database: string): string => database.replaceAll(/[_%]/g, (c) => `\\${c}`);
 
+/*
+ * Each database is its own user's alone: a grant on it (or on a scratch database or session copy of
+ * it) that another user of the same project holds goes. That is the attachment's own user before
+ * each database had its own (migration 89), or a user a crashed attach left, whose password nobody
+ * holds. Another project's user is never granted these names (the attachments refuse names that
+ * overlap), so only this project's are looked at.
+ */
+const revokeSiblings = async (
+  sql: SQL,
+  grant: { user: string; databases: ReadonlyArray<string> },
+): Promise<void> => {
+  const project = projectOfUser(grant.user);
+  if (project === null || grant.databases.length === 0) return;
+  const others = await sql<Array<{ user: string; db: string }>>`
+    SELECT User AS user, Db AS db FROM mysql.db
+     WHERE Host = '%' AND User <> ${grant.user} AND User REGEXP ${`^hub_p${project}(_d[0-9]+)?$`}`;
+  for (const { user, db } of others) {
+    const name = grantedName(db);
+    if (name === null || !grant.databases.some((own) => isOrExtends(name, own))) continue;
+    checkNames(mysql, [user]);
+    await sql.unsafe(
+      `REVOKE ALL PRIVILEGES ON \`${db.replaceAll('`', '``')}\`.* FROM '${user}'@'%'`,
+    );
+  }
+};
+
 export const mysql: ServiceDefinition = {
   name: 'mysql',
   label: 'MySQL',
@@ -236,35 +264,7 @@ export const mysql: ServiceDefinition = {
           );
         }
       }
-      /*
-       * An attach takes back an orphan only when every grantee of it is the project's own
-       * (attachmentPlan.ts adoptableOf), so any other user granted these names now is a stray
-       * per-database user a crash left, whose password nobody holds: its grants on them go.
-       */
-      if (grant.startOver === true && wanted.size > 0) {
-        for (const pattern of wanted) {
-          const strays = await sql<Array<{ user: string }>>`
-            SELECT User AS user FROM mysql.db
-             WHERE Host = '%' AND User <> ${grant.user} AND Db = ${pattern}`;
-          for (const { user } of strays) {
-            checkNames(mysql, [user]);
-            await sql.unsafe(
-              `REVOKE ALL PRIVILEGES ON \`${pattern.replaceAll('`', '``')}\`.* FROM '${user}'@'%'`,
-            );
-          }
-        }
-      }
-      if (grant.takeOver !== undefined) {
-        const { from } = grant.takeOver;
-        checkNames(mysql, [from]);
-        const family = { ...grant.takeOver, reserved: [] };
-        for (const { db, name } of await grantsOf(sql, from)) {
-          if (name === null || databasesToDrop(family, [name]).length === 0) continue;
-          await sql.unsafe(
-            `REVOKE ALL PRIVILEGES ON \`${db.replaceAll('`', '``')}\`.* FROM '${from}'@'%'`,
-          );
-        }
-      }
+      await revokeSiblings(sql, grant);
       return { userCreated: found === undefined, databasesCreated };
     });
   },

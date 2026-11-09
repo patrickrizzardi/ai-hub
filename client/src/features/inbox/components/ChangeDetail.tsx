@@ -1,3 +1,4 @@
+import { Banner } from '@/components/ui/Banner';
 import type { LibraryChangeDetail } from '@shared/validation/LibraryChange';
 import type { ReactElement, Ref } from 'react';
 import { useEffect, useRef, useState } from 'react';
@@ -24,7 +25,7 @@ import {
 import { ChangeFields } from './ChangeFields';
 import { DecisionBlock } from './DecisionBlock';
 import { DeleteImpact } from './DeleteImpact';
-import { Ago, Banner, DetailHeader, linkClass, Quote, Section } from './DetailParts';
+import { Ago, DetailHeader, linkClass, Quote, Section } from './DetailParts';
 import { OrgChange } from './OrgChange';
 import { DetailFooter } from './DetailFooter';
 import { GitRequest } from './GitRequest';

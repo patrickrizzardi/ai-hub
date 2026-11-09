@@ -7,13 +7,14 @@ import type {
 import type { ServiceInstanceView } from '../../../shared/validation/Services';
 import { loadRedactor } from '../secrets/userRedactor';
 import type { Attachments, Loaded } from './attachments';
-import { cureOf, refuseBroken } from './attachmentProvision';
+import { cureOf, ensureServed } from './attachmentProvision';
 import { loadAll } from './attachmentRows';
 import { viewsOf } from './attachmentViews';
 import { untilAborted } from './containers';
 import { DaemonError } from './daemon';
 import { namesOf, ServicesError } from './errors';
 import { realClock } from './keeper';
+import { replaceProjectUsers } from './names';
 import type { Clock } from './keeper';
 import { databasesFor } from './runtimeEnv';
 
@@ -40,8 +41,9 @@ import { databasesFor } from './runtimeEnv';
  * beaten lease on every instance its project attached when it began (keeper.ts hold, released by
  * the turn), which this call neither adds to nor drops. A service attached after the step began is
  * started and left with no lease, as the Start button leaves it: its idle timer starts when it is
- * up. Each instance is started and then, on its own, each attachment of it whose user or databases
- * could not be made is tried once more (attachmentProvision.ts refuseBroken), as a launch does,
+ * up. Each instance is started and then, on its own, each attachment of it is provisioned again
+ * (attachmentProvision.ts ensureServed: its users exist, each database is its own user's), as a
+ * launch does,
  * since a running instance's start hooks do not run again: one instance's retry waits for its own
  * start only, never for another's image pull.
  *
@@ -168,10 +170,8 @@ const scrubberFor = (
     let out = redact(text);
     if (named !== null) out = out.replaceAll(named, ANOTHER_PROJECT);
     // a project's users: its attachment's own, `hub_p<id>`, and each database's, `hub_p<id>_d<n>`
-    out = out.replaceAll(
-      /(?<![A-Za-z0-9_])hub_p(\d+)(?:_d\d+)?(?![A-Za-z0-9_])/g,
-      (_whole, id: string) =>
-        Number(id) === projectId ? "[this project's user]" : ANOTHER_PROJECT,
+    out = replaceProjectUsers(out, (id) =>
+      id === projectId ? "[this project's user]" : ANOTHER_PROJECT,
     );
     out = out.replaceAll(/\b(?:\d{1,3}\.){3}\d{1,3}\b(?::\d+)?/g, '[address]');
     out = out.replaceAll(hosted, '[services host]');
@@ -395,7 +395,7 @@ export const createProjectTools = (
         let retried = true;
         for (const loaded of onInstance(id)) {
           try {
-            await refuseBroken(ctx, [loaded]);
+            await ensureServed(ctx, [loaded]);
           } catch (error) {
             retried = false;
             failed(error, [loaded]);

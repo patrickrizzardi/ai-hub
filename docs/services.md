@@ -94,13 +94,18 @@ for this: it is read from the attachments and the projects each time.
   nothing, and the next session start of any project brings it back.
 - A wipe deletes the whole volume, so it is refused with `instanceShared` while any attachment on
   the instance is another account's; the refusal says to remove the project's own attachment (which
-  drops only that project's databases) or to wait. It is judged under the instance's lock.
+  drops only that project's databases) or to wait. It is judged under the instance's lock, after the
+  lease check: an attach holds a lease until its rows are written, so one that finishes between the
+  two checks is seen by the second.
 - Pushes go to the accounts that see the instance, one change after another in order; an account
   whose last attachment on a shared instance goes is told the instance is gone from its view
   (`serviceInstanceRemoved`). The instance's `failure` (the container's last log lines) is scrubbed
   for each account of every other account's database names (and the names that extend them) and
   database users, which read `[another account]`, in the list, the pushes, and the instance an
-  attachment's view carries. A refusal that names another attachment's database on a shared server
+  attachment's view carries, and so are a failed start's message and log lines when they reach an
+  account through an attach, an edit, a removal or a launch (`instanceAccess.ts
+scrubberForViewer`, the one scrub of another account's names). A refusal that names another
+  attachment's database on a shared server
   calls its project "another account's project" when it is not the caller's.
 - A shared instance nothing attaches is no account's: nobody sees it, and it stops on its idle
   timer. A leftover database on it (what a deleted project left) can only be cleared by a wipe,
@@ -216,20 +221,25 @@ A variable that names a database (a `url`, a `database`) carries that database's
 attachment joins a launch's redactor. A session's copy of a database is made by and for that
 database's own user, and the sweep drops each database's ended copies with it.
 
-Provisioning, on every start and at a launch that retries an attachment, reads the sealed passwords
-and never makes new ones for a user that has one, so running it twice leaves the same users, grants
-and passwords. A database with no sealed password (a row migration 89 filled: before it, every
-database shared the attachment's user) gets one sealed first, under a row lock so two callers seal
-one, then its user is made with it, and the database moves to it from the attachment's user
-(`definition.ts ProjectGrant takeOver`): on Postgres its ownership and every object in it (REASSIGN
-OWNED run inside it, then each database the old role owned set back to its right owner), on MySQL
-the old user's grants on it revoked. A launch (and `services_start`) provisions such an attachment
-before it hands out any variable, so an instance that keeps running after the migration gets its
-users at the project's next session start. Removing a database drops it, then its user, and the
-edit's rows delete its sealed password; a Postgres role that still owns a database its agent made
-under a name no attachment names cannot be dropped, and is kept `NOLOGIN` with no password, its data
-left in place. A failed edit that added a database gives back to the attachment's own user what the
-new user took over (an agent's own database the edit named), and drops the new user. On the shared MySQL instance the database names must not overlap: a scratch grant
+Provisioning is one step that converges on what the rows say from any state, run by everything
+about to rely on an attachment's users (`attachmentProvision.ts provisionUsers`): the start hook,
+every launch and `services_start` (`ensureServed`), an edit before it acts, and an attach after it
+creates. It reads the sealed passwords and never makes a new one for a user that has one, so running
+it twice leaves the same users, grants and passwords. A database with no sealed password (a row
+migration 89 filled: before it, every database shared the attachment's user) gets one sealed first,
+under a row lock so two callers seal one. Then each user is made or brought up to date, and each
+database is made its own user's alone, whatever held it before (the attachment's own user before
+migration 89, or a user a crashed attach left): on Postgres its owner is set and every object in it
+that another role of the same project owns is reassigned, in one transaction run inside that
+database (REASSIGN OWNED there also reaches the other databases that role owns, which the same
+transaction sets back before it commits, so none changes hands); on MySQL every grant another user of
+the same project holds on it, its scratch pattern and its session copies is revoked. A failure
+anywhere leaves each database either as it was or moved whole, and the next run finishes the rest.
+Removing a database drops it, then its user, and the edit's rows delete its sealed password; a
+Postgres role that still owns a database its agent made under a name no attachment names cannot be
+dropped, and is kept `NOLOGIN` with no password, its data left in place. A failed edit that added a
+database gives back to the attachment's own user what the new user was given (an agent's own
+database the edit named), and drops the new user. On the shared MySQL instance the database names must not overlap: a scratch grant
 `<database>_*` would otherwise cover another project's databases, and removing it would drop
 them. So attaching refuses a new database name that, on the same instance, equals another
 attachment's name, extends one with `_` and more (`shop_test` beside `shop`), or is extended by one
@@ -279,10 +289,10 @@ three rules:
   interface puts after "could not be made:", with `failureKind`, `password` for one trying again
   cannot cure and `provision` for one the next launch retries), and the start goes on: the instance
   runs and serves every other attachment, so one project's broken attachment never stops a shared
-  server for the others, and removing it (which needs the server) still works. A launch of the
-  broken project tries it once more and, when it fails again, fails with the code
-  `attachmentBroken` naming the attachment and why; the agent does not run. Each launch tries once
-  more, and the message says what removing the attachment deletes. Other projects'
+  server for the others, and removing it (which needs the server) still works. Every launch of the
+  project provisions it again and, when it fails, fails with the code `attachmentBroken` naming the
+  attachment and why; the agent does not run. The message says what removing the attachment
+  deletes. Other projects'
   launches are unaffected.
 - **Two runs of the hook at once are safe.** The hook runs on every start, and starts of two
   instances, a restart's re-run and an attach can overlap, so creating a user or a database that
@@ -427,10 +437,10 @@ and these carry none either: the descriptions are all the agent is told.
   empty string and null are refused), checked against the project's own attachments (a name the
   project does not attach, another project's included, is refused with the names it does attach).
   For each instance of the chosen attachments at once it calls `Instances.ensureRunning`, the one
-  door a launch calls, and then, on that instance's own chain, tries again each of its attachments
-  whose user or databases could not be made (`refuseBroken`, the launch's own retry, since a
-  running instance's hooks do not run again), so one instance's retry waits for its own start and
-  never for another's image pull. A running instance whose container is up changes nothing (so the
+  door a launch calls, and then, on that instance's own chain, provisions each of its attachments
+  again (`ensureServed`, as a launch does, since a running instance's hooks do not run again), so
+  one instance's retry waits for its own start and never for another's image pull. A running
+  instance whose container is up changes nothing on the server (so the
   call is idempotent), a stopped or failed one is started, a container that restarted without the
   hub runs its start hooks again. A service the owner switched off, or a version no longer
   allowed, is refused for a start; an instance already up is returned before that check and left

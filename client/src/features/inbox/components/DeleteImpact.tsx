@@ -1,7 +1,8 @@
+import { Banner } from '@/components/ui/Banner';
 import type { LibraryChangeDetail, LibraryDeleteImpact } from '@shared/validation/LibraryChange';
 import type { ReactElement } from 'react';
 
-import { Banner, Section } from './DetailParts';
+import { Section } from './DetailParts';
 
 const names = (items: ReadonlyArray<{ name: string }>): string =>
   items.map((item) => item.name).join(', ');

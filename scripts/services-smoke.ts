@@ -178,7 +178,7 @@ const makeInstances = async (projectId: number): Promise<Array<Made>> => {
   }
   cleanup.push(async () => {
     for (const { instance } of made) {
-      await instances.wipe(instance.id).done.catch((error: unknown) => {
+      await instances.wipe(instance.id, 'hub').done.catch((error: unknown) => {
         log(`cleanup: wiping instance ${instance.id} failed: ${String(error)}`);
       });
     }
@@ -390,7 +390,7 @@ const mysqlByUrl = async ({ instance, grant }: Made): Promise<void> => {
 
 const wipeAndRestart = async (made: Array<Made>): Promise<void> => {
   for (const { instance } of made) {
-    const view = await instances.wipe(instance.id).done;
+    const view = await instances.wipe(instance.id, 'hub').done;
     log(`wiped instance ${instance.id} (${instance.service} ${instance.version}): ${view.state}`);
   }
   for (const { instance } of made) {

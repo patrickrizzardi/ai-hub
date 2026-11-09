@@ -35,7 +35,6 @@ import {
   writeRows,
 } from './attachmentRows';
 import type { AttachmentCtx, FieldRefusal, Loaded, NewDatabase } from './attachmentRows';
-import { createRedactor } from '../secrets/redact';
 import { databaseUserOf } from './names';
 import { refuseLeased } from './attachmentLeases';
 import { previewOf, publishViews, variableViews, viewsOf } from './attachmentViews';
@@ -45,7 +44,7 @@ import { namesOf, plainCause, sentenceOf, ServicesError } from './errors';
 import { beginAttempt, beginAttempts } from './madeByAttempt';
 import type { Attempt } from './madeByAttempt';
 import { ServiceStartError } from './startError';
-import { publishInstanceLeft } from './instanceAccess';
+import { asViewer, publishInstance, publishInstanceLeft } from './instanceAccess';
 import { createLocks } from './instances';
 import type { Instances } from './instances';
 import type { Registry } from './registry';
@@ -193,13 +192,11 @@ const provisionAndWrite = async (
       ? [{ user: p.user, password, names: [] as Array<string> }]
       : databases.map(({ user, password: own, name }) => ({ user, password: own, names: [name] }));
   const admin = await ctx.instances.adminTarget(instanceId);
-  const scrub = createRedactor([
-    { label: 'admin password', value: admin.password },
-    ...users.map(({ password: value }) => ({
-      label: `${definition.label} ${version} password`,
-      value,
-    })),
-  ]).text;
+  const scrub = scrubberOf(
+    admin,
+    users.map(({ password: own }) => own),
+    `${definition.label} ${version} password`,
+  );
   await refuseOnServer(definition, admin, instanceId, {
     list: p.databases,
     path: 'databases',
@@ -300,7 +297,10 @@ const attachWith = async (
       );
     });
     lease.release();
-    return await oneView(ctx, id);
+    const view = await oneView(ctx, id);
+    // the instance reaches this account's other clients too, now that it sees it
+    publishInstance(view.instance);
+    return view;
   } catch (error) {
     lease.release();
     if (first.instanceId === null) await removeUnused(ctx, instance.id);
@@ -311,6 +311,7 @@ const attachWith = async (
       `${sentenceOf(error.message)} Nothing was attached.`,
       error.logLines,
       kept,
+      instance.id,
     );
   }
 };
@@ -406,7 +407,7 @@ const detachFailed = async (
 ): Promise<ServicesError> => {
   const definition = ctx.registry.get(attachment.service);
   const label = `${definition.label} ${attachment.version}`;
-  const scrub = scrubberOf(admin, null);
+  const scrub = scrubberOf(admin, []);
   // no record: the server could not be read before the drop, so nothing was dropped
   const gone = attempt === null ? [] : ((await attempt.compare().catch(() => null))?.gone ?? null);
   const own = attachment.scope === 'project' ? databases : [];
@@ -585,17 +586,21 @@ export const createAttachments = ({ instances, registry }: AttachmentsOptions): 
     },
     listAll: async (userId) => viewsOf(ctx, await loadAll({ userId })),
     preview: async (userId, projectId, input) => previewWith(ctx, { userId, projectId, input }),
-    attach: async (userId, projectId, input) => attachWith(ctx, { userId, projectId, input }),
-    update: async (userId, id, input) => {
-      const dropped = await updateAttachment(ctx, { userId, id, input });
-      return { ...(await oneView(ctx, id)), dropped };
-    },
-    detach: async (userId, id) => {
-      const found = await ownAttachment(userId, id);
-      return ctx.withProject(found.projectId, async () =>
-        detachLocked(ctx, await ownAttachment(userId, id)),
-      );
-    },
+    // a failed start's text reaches the caller scrubbed of other accounts' names (asViewer)
+    attach: async (userId, projectId, input) =>
+      asViewer(userId, async () => attachWith(ctx, { userId, projectId, input })),
+    update: async (userId, id, input) =>
+      asViewer(userId, async () => {
+        const dropped = await updateAttachment(ctx, { userId, id, input });
+        return { ...(await oneView(ctx, id)), dropped };
+      }),
+    detach: async (userId, id) =>
+      asViewer(userId, async () => {
+        const found = await ownAttachment(userId, id);
+        return ctx.withProject(found.projectId, async () =>
+          detachLocked(ctx, await ownAttachment(userId, id)),
+        );
+      }),
     removeProjectAttachments: async (projectId) => removeProject(ctx, projectId),
     serviceVariables: async (userId, projectId) =>
       variableViews(

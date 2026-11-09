@@ -33,8 +33,8 @@ export interface AttemptScope {
   // whether a user the attempt created is its to drop (an attach's; an edit's user is the
   // attachment's, whatever the server held)
   dropsUser: boolean;
-  // a user whose databases this user takes over (definition.ts takeOver): what it took goes back
-  // to it when this user is dropped
+  // the user that held a database this user was provisioned for (definition.ts ProjectGrant): what
+  // it was given goes back to it when this user is dropped
   returnTo?: string;
 }
 

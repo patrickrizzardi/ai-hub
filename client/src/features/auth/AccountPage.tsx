@@ -1,8 +1,8 @@
+import { Banner } from '@/components/ui/Banner';
 import type { ReactElement } from 'react';
 
 import { Button } from '@/components/ui/Button';
 
-import { Banner } from '../inbox/components/DetailParts';
 import { ApiError } from '../library/api/http';
 import { useSignedInUser } from './AuthGate';
 import { useSignOut } from './api/session';

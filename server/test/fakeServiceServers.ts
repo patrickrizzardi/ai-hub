@@ -3,6 +3,7 @@ import type { AdminTarget, Deprovision, ServiceDefinition } from '../modules/ser
 import { dragonfly } from '../modules/services/definitions/dragonfly';
 import { mysql } from '../modules/services/definitions/mysql';
 import { postgres } from '../modules/services/definitions/postgres';
+import { projectOfUser } from '../modules/services/names';
 import { createRegistry } from '../modules/services/registry';
 import type { Registry } from '../modules/services/registry';
 
@@ -67,6 +68,29 @@ export const granteesOn = (server: FakeServer, database: string): Array<string> 
     ),
   ),
 ];
+
+/*
+ * Each named database made the user's alone, whatever held it (definition.ts ProjectGrant):
+ * Postgres's ownership, and every grant another user of the same project holds on it, its scratch
+ * databases or its session copies.
+ */
+const serveDatabases = (
+  server: FakeServer,
+  grant: { user: string; databases: ReadonlyArray<string> },
+): void => {
+  const project = projectOfUser(grant.user);
+  for (const name of grant.databases) {
+    server.owners.set(name, grant.user);
+    for (const [granted, users] of server.grants) {
+      if (granted !== name && !granted.startsWith(`${name}_`)) continue;
+      for (const other of [...users]) {
+        if (other !== grant.user && project !== null && projectOfUser(other) === project) {
+          users.delete(other);
+        }
+      }
+    }
+  }
+};
 
 export interface FakeServers {
   registry: Registry;
@@ -133,20 +157,7 @@ export const createFakeServers = (): FakeServers => {
         server.grants.set(name, new Set([...(server.grants.get(name) ?? []), grant.user]));
       }
       refuse();
-      // what the attachment's own user holds of this user's databases moves to it (takeOver):
-      // Postgres's ownership, MySQL's grants
-      if (grant.takeOver !== undefined) {
-        const family = { ...grant.takeOver, reserved: [] };
-        const { from } = grant.takeOver;
-        for (const [name, owner] of server.owners) {
-          if (owner === from && databasesToDrop(family, [name]).length > 0) {
-            server.owners.set(name, grant.user);
-          }
-        }
-        for (const [name, users] of server.grants) {
-          if (users.has(from) && databasesToDrop(family, [name]).length > 0) users.delete(from);
-        }
-      }
+      serveDatabases(server, grant);
       // an orphan's other grants go once the new ones are in place
       if (!userCreated && grant.startOver === true) {
         for (const [name, users] of server.grants) {

@@ -564,7 +564,7 @@ describe('start hooks', () => {
     const instance = await instances.findOrCreate(postgres18());
     await instances.ensureRunning(instance.id);
     expect(await login()).toBe(true);
-    await instances.wipe(instance.id).done;
+    await instances.wipe(instance.id, 'hub').done;
     await withAdmin(async (client) => {
       await client.query(`DROP ROLE "${grant.user}"`);
     });
@@ -623,7 +623,7 @@ describe('stops, leases, the idle timer, wipe and reconcile', () => {
     );
     expect((await instances.stop(instance.id).done).state).toBe('stopped');
     // a wipe of a stopped instance (it never ran) still records that its data was wiped
-    const wiped = await instances.wipe(instance.id).done;
+    const wiped = await instances.wipe(instance.id, 'hub').done;
     expect([wiped.state, wiped.wipedAt !== null]).toEqual(['stopped', true]);
   });
 
@@ -819,12 +819,12 @@ describe('stops, leases, the idle timer, wipe and reconcile', () => {
     const instance = await instances.findOrCreate(postgres18());
     await instances.ensureRunning(instance.id);
     const lease = instances.acquireLease(instance.id, 'session-a');
-    expect(((await errorOf(instances.wipe(instance.id).done)) as Error).message).toBe(
+    expect(((await errorOf(instances.wipe(instance.id, 'hub').done)) as Error).message).toBe(
       'A running session holds this instance; wipe it once the session has ended',
     );
     expect([onlyContainer().status, fake.volumes.size]).toEqual(['running', 1]);
     lease.release();
-    const wiped = await instances.wipe(instance.id).done;
+    const wiped = await instances.wipe(instance.id, 'hub').done;
     expect([
       wiped.state,
       wiped.wipedAt !== null,
@@ -832,7 +832,7 @@ describe('stops, leases, the idle timer, wipe and reconcile', () => {
     ]).toEqual(['stopped', true, wiped.wipedAt]);
     expect([fake.containers.size, fake.volumes.size]).toEqual([0, 0]);
     // a second wipe, of a stopped instance, is safe and is the latest
-    const again = await instances.wipe(instance.id).done;
+    const again = await instances.wipe(instance.id, 'hub').done;
     expect([again.state, (again.wipedAt ?? '') >= (wiped.wipedAt ?? '')]).toEqual([
       'stopped',
       true,

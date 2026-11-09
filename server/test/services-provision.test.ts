@@ -217,12 +217,34 @@ describe('Postgres: a role per database', () => {
     );
   });
 
+  const ownersOf = async (names: Array<string>): Promise<Record<string, string>> => {
+    const owners = await withAdmin(async (client) =>
+      client.query<{ datname: string; owner: string }>(
+        `SELECT d.datname, r.rolname AS owner FROM pg_database d JOIN pg_roles r ON r.oid = d.datdba
+          WHERE d.datname = ANY($1)`,
+        [names],
+      ),
+    );
+    return Object.fromEntries(owners.rows.map((row) => [row.datname, row.owner]));
+  };
+
+  const keptOwner = async (
+    grant: ProjectGrant,
+    database: string,
+  ): Promise<Array<{ owner: string }>> =>
+    asUser(grant, database, async (sql) => {
+      await sql`INSERT INTO kept VALUES (1)`;
+      const rows: Array<{ owner: string }> =
+        await sql`SELECT tableowner AS owner FROM pg_tables WHERE tablename = 'kept'`;
+      return [...rows];
+    });
+
   // High tier (a migrated database's data). Bug caught: a database that once shared the
   // attachment's role not moved to its own role with every object in it (its new role signs in and
   // cannot read its own table), the move also handing over an unrelated database of the old role
   // (REASSIGN OWNED reaches every database a role owns), or a second provision that fails or moves
   // anything back.
-  test('takeOver moves a database and its tables to its own role, and nothing else', async () => {
+  test('provision moves a database another role holds, and its tables, to its own role', async () => {
     const old: ProjectGrant = {
       user: scratchName(),
       password: generatePassword(),
@@ -238,31 +260,44 @@ describe('Postgres: a role per database', () => {
       password: generatePassword(),
       databases: [database],
       reserved: [],
-      takeOver: { from: old.user, databases: [database], keep: [] },
     };
     await postgres.provision(admin(), own);
     expect(await postgres.provision(admin(), own)).toEqual({
       userCreated: false,
       databasesCreated: [],
     });
-    const owners = await withAdmin(async (client) =>
-      client.query<{ datname: string; owner: string }>(
-        `SELECT d.datname, r.rolname AS owner FROM pg_database d JOIN pg_roles r ON r.oid = d.datdba
-          WHERE d.datname = ANY($1)`,
-        [[database, unrelated]],
-      ),
-    );
-    expect(Object.fromEntries(owners.rows.map((row) => [row.datname, row.owner]))).toEqual({
+    expect(await ownersOf([database, unrelated])).toEqual({
       [database]: own.user,
       [unrelated]: old.user,
     });
-    const table = await asUser(own, database, async (sql) => {
-      await sql`INSERT INTO kept VALUES (1)`;
-      const rows: Array<{ owner: string }> =
-        await sql`SELECT tableowner AS owner FROM pg_tables WHERE tablename = 'kept'`;
-      return [...rows];
+    expect(await keptOwner(own, database)).toEqual([{ owner: own.user }]);
+  });
+
+  // High tier (convergence after a partial failure). A move that stopped partway, under the earlier
+  // cluster-wide REASSIGN, could leave a database owned by its sibling's role. Bug caught: a
+  // provision that decides from what the old role still owns (nothing, here) and so leaves the
+  // first database with the wrong role, unreachable by its own; a retry that moves the sibling's
+  // own database too.
+  test('provision brings a database a sibling role was left holding back to its own role', async () => {
+    const first: ProjectGrant = {
+      user: scratchName(),
+      password: generatePassword(),
+      databases: [],
+      reserved: [],
+    };
+    const sibling: ProjectGrant = { ...first, user: scratchName(), password: generatePassword() };
+    const database = first.user;
+    await postgres.provision(admin(), { ...sibling, databases: [sibling.user, database] });
+    await asUser(sibling, database, async (sql) => sql`CREATE TABLE kept (n int)`);
+    await postgres.provision(admin(), { ...first, databases: [database] });
+    expect(await ownersOf([database, sibling.user])).toEqual({
+      [database]: first.user,
+      [sibling.user]: sibling.user,
     });
-    expect(table).toEqual([{ owner: own.user }]);
+    expect([await keptOwner(first, database), await loginWorks(sibling, database)]).toEqual([
+      [{ owner: first.user }],
+      false,
+    ]);
   });
 });
 

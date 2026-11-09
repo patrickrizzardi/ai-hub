@@ -1,10 +1,9 @@
+import { Banner } from '@/components/ui/Banner';
 import type { FormEvent, ReactElement, ReactNode, Ref } from 'react';
 import { useId } from 'react';
 
 import { Button } from '@/components/ui/Button';
 import { LogoMark } from '@/components/ui/LogoMark';
-
-import { Banner } from '../../inbox/components/DetailParts';
 
 /*
  * The sign-in and sign-up card (docs/mockups/login.html): the mark and title, the fields, a red
