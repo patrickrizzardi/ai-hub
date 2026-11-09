@@ -1,3 +1,4 @@
+import type { SessionImage } from './SessionImage';
 import type { ToolResult, ToolTyping, ToolUse } from './ToolEvent';
 import type { Sender } from './Transcript';
 
@@ -91,6 +92,12 @@ import type { Sender } from './Transcript';
  *                   (a call stopped mid-typing has only a result). Text typed in the last quarter
  *                   second before the pause is not sent until the model types again, or the whole
  *                   call lands. Not stored: a reloaded transcript has none
+ * imageAdded        an image joined the session (SessionImage.ts): the agent shared one, or a message
+ *                   that carried the user's images was accepted, one event per image with its
+ *                   messageId set. A client adds it to the session's image list from
+ *                   GET /api/v1/sessions/:id/images, by id, so one already held is replaced. Sent
+ *                   whether or not a turn is running; an agent's image is sent when its share_image
+ *                   call stores it, before that call's toolResult
  * error             the turn failed before or without a result and nothing was persisted for it;
  *                   `message` is safe to show a user
  *
@@ -135,6 +142,7 @@ export type SessionEventBody =
   | ToolTyping
   | { type: 'nudge'; kind: 'run' | 'context'; text: string }
   | { type: 'turnInterrupted' }
+  | { type: 'imageAdded'; image: SessionImage }
   | { type: 'error'; message: string };
 
 export type SessionEvent = SessionEventBody & { sessionId: string };

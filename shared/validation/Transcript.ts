@@ -1,5 +1,6 @@
 import * as v from 'valibot';
 import { queryNumber } from './queryNumber';
+import { SessionImageSchema } from './SessionImage';
 import { ToolResultSchema, ToolUseSchema } from './ToolEvent';
 
 /*
@@ -12,6 +13,9 @@ import { ToolResultSchema, ToolUseSchema } from './ToolEvent';
  *  - toolResult  its answer, the same as the live toolResult event;
  *  - thinking    one thinking block of the agent's, its whole text. The live thinking event's
  *                time is not stored, so a stored block has none.
+ *  - image       one image the agent shared (share_image), right after the toolResult of the call
+ *                that shared it, so it sits under that call in its turn. A user's images are not
+ *                entries of their own: they ride on their message (`images`).
  * Notices, the turn's time, tokens and cost, and the CLI's own bookkeeping entries are left out:
  * those reach a client live only.
  *
@@ -81,6 +85,9 @@ export const TranscriptMessageSchema = v.object({
   // on a user message only: who sent it. A dispatched session's report is `session` (its sender)
   // and also fromHub, since the hub wrapped it
   from: v.optional(SenderSchema),
+  // on a user message only: the images it carried, in the order they were attached. A message of
+  // images alone has `text` ''. Absent when it carried none.
+  images: v.optional(v.array(SessionImageSchema)),
 });
 
 export const TranscriptToolUseSchema = v.object({ ...ToolUseSchema.entries, index: v.number() });
@@ -97,11 +104,18 @@ export const TranscriptThinkingSchema = v.object({
   timestamp: v.string(),
 });
 
+export const TranscriptImageSchema = v.object({
+  type: v.literal('image'),
+  index: v.number(),
+  image: SessionImageSchema,
+});
+
 export const TranscriptEntrySchema = v.variant('type', [
   TranscriptMessageSchema,
   TranscriptToolUseSchema,
   TranscriptToolResultSchema,
   TranscriptThinkingSchema,
+  TranscriptImageSchema,
 ]);
 
 export const TranscriptSchema = v.object({
@@ -114,5 +128,6 @@ export type TranscriptMessage = v.InferOutput<typeof TranscriptMessageSchema>;
 export type TranscriptToolUse = v.InferOutput<typeof TranscriptToolUseSchema>;
 export type TranscriptToolResult = v.InferOutput<typeof TranscriptToolResultSchema>;
 export type TranscriptThinking = v.InferOutput<typeof TranscriptThinkingSchema>;
+export type TranscriptImage = v.InferOutput<typeof TranscriptImageSchema>;
 export type TranscriptEntry = v.InferOutput<typeof TranscriptEntrySchema>;
 export type Transcript = v.InferOutput<typeof TranscriptSchema>;

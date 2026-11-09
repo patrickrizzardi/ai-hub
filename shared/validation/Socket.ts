@@ -1,6 +1,7 @@
 import * as v from 'valibot';
 import type { RowUpdatedMessage } from './RowUpdated';
 import type { SessionEvent } from './SessionEvent';
+import { IMAGES_PER_MESSAGE } from './SessionImage';
 
 const SessionIdSchema = v.pipe(v.string(), v.uuid());
 const IdSchema = v.pipe(v.number(), v.safeInteger(), v.minValue(1));
@@ -19,15 +20,23 @@ const SendEntries = {
   agentId: v.optional(IdSchema),
   projectId: v.optional(IdSchema),
   skipRelevance: v.optional(v.boolean()),
+  imageIds: v.optional(
+    v.pipe(
+      v.array(SessionIdSchema),
+      v.maxLength(IMAGES_PER_MESSAGE),
+      v.checkItems((id, index, ids) => ids.indexOf(id) === index, 'An image can be attached once'),
+    ),
+  ),
 };
 
-// Text is required unless interrupt is true: an interrupt may carry only what is already queued.
+// Text may be empty only with interrupt true or with images (checked on ClientMessageSchema): an
+// interrupt may carry only what is already queued, and a message may be images alone.
 const SendSchema = v.variant('interrupt', [
   v.object({ ...SendEntries, interrupt: v.literal(true), text: v.optional(MessageTextSchema) }),
   v.object({
     ...SendEntries,
     interrupt: v.optional(v.literal(false)),
-    text: v.pipe(MessageTextSchema, v.nonEmpty('A message cannot be empty')),
+    text: MessageTextSchema,
   }),
 ]);
 
@@ -55,9 +64,13 @@ const SendSchema = v.variant('interrupt', [
  *            client shows as queued), behind the same note, and sends no message of its own, so
  *            nothing is delivered twice. It needs a sessionId, and it starts a new turn only when
  *            it has something to carry; stopping a step with nothing queued is a stop, with no
- *            note sent and no `sent` reply. Any other send without text is refused.
- *            Each accepted send with text is answered with one `sent` message (below), to this
- *            connection only.
+ *            note sent and no `sent` reply. Any other send without text or images is refused.
+ *            `imageIds` attaches images to the message, at most IMAGES_PER_MESSAGE, each once:
+ *            finished uploads of this session not yet sent with a message (SessionImage.ts).
+ *            With images, `text` may be empty, and the message is the images alone. A send naming
+ *            an image that is not such an upload is refused whole.
+ *            Each accepted send with text or images is answered with one `sent` message (below), to
+ *            this connection only.
  * cancel     stops the session's running turn; nothing happens when none is running
  * pause      pauses the session: a turn that is running carries on to its closing reply, and after
  *            it the session takes nothing new until it is resumed. Every message sent to it
@@ -85,17 +98,31 @@ const SendSchema = v.variant('interrupt', [
  *            carries the words and the tool calls, not the other live events.
  * ping       answered with pong, for a client that wants to check the connection is alive
  */
-export const ClientMessageSchema = v.variant('type', [
-  SendSchema,
-  v.object({ type: v.literal('cancel'), sessionId: SessionIdSchema }),
-  v.object({ type: v.literal('pause'), sessionId: SessionIdSchema }),
-  v.object({ type: v.literal('resume'), sessionId: SessionIdSchema }),
-  v.object({
-    type: v.literal('subscribe'),
-    sessionIds: v.pipe(v.array(SessionIdSchema), v.minLength(1), v.maxLength(SUBSCRIBE_BATCH_MAX)),
-  }),
-  v.object({ type: v.literal('ping') }),
-]);
+export const ClientMessageSchema = v.pipe(
+  v.variant('type', [
+    SendSchema,
+    v.object({ type: v.literal('cancel'), sessionId: SessionIdSchema }),
+    v.object({ type: v.literal('pause'), sessionId: SessionIdSchema }),
+    v.object({ type: v.literal('resume'), sessionId: SessionIdSchema }),
+    v.object({
+      type: v.literal('subscribe'),
+      sessionIds: v.pipe(
+        v.array(SessionIdSchema),
+        v.minLength(1),
+        v.maxLength(SUBSCRIBE_BATCH_MAX),
+      ),
+    }),
+    v.object({ type: v.literal('ping') }),
+  ]),
+  v.check(
+    (message) =>
+      message.type !== 'send' ||
+      message.interrupt === true ||
+      message.text !== '' ||
+      (message.imageIds?.length ?? 0) > 0,
+    'A message cannot be empty',
+  ),
+);
 
 export type ClientMessage = v.InferOutput<typeof ClientMessageSchema>;
 
@@ -123,7 +150,7 @@ export const FlowMessageSchema = v.object({
 export type FlowMessage = v.InferOutput<typeof FlowMessageSchema>;
 
 /*
- * `sent`: the answer to a send that carried text, once the hub has accepted the message: the
+ * `sent`: the answer to a send that carried text or images, once the hub has accepted the message: the
  * session exists (a send without a sessionId has created it, and `sessionId` is its id) and the
  * message has been handed to the agent, either into the session's running turn or as the first
  * message of a turn it starts, or held while the session is paused (pause, above). Sent once per
@@ -160,7 +187,7 @@ export type SentMessage = v.InferOutput<typeof SentMessageSchema>;
  * What the server sends: the session events of every session the connection follows (each carries
  * its sessionId), plus
  *
- * sent        the hub accepted a send with text (SentMessage below); sent to the connection that
+ * sent        the hub accepted a send with text or images (SentMessage below); sent to the connection that
  *             sent it, never to the others following the session
  * subscribed  the connection now follows the sessions in `sessionIds`: those of a subscribe that are
  *             the user's, each once, in the order the subscribe named them
