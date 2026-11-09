@@ -6,7 +6,7 @@ import type {
   LessonStatus,
 } from '../../../shared/validation/Lesson';
 
-// One lesson from an after action review (migrations 62 and 89; shared/validation/Lesson.ts).
+// One lesson from an after action review (migrations 62 and 90; shared/validation/Lesson.ts).
 export interface LessonAttributes {
   id: number;
   userId: number;
@@ -83,7 +83,7 @@ Lesson.init(
     writtenByAgentId: { type: DataTypes.BIGINT, allowNull: true },
     reviewedByKind: { type: DataTypes.TEXT, allowNull: true },
     reviewedByAgentId: { type: DataTypes.BIGINT, allowNull: true },
-    // where the owner sent it (migration 89); the session's delete nulls the id and keeps the time
+    // where the owner sent it (migration 90); the session's delete nulls the id and keeps the time
     dispatchedSessionId: { type: DataTypes.UUID, allowNull: true },
     dispatchedAt: { type: DataTypes.DATE, allowNull: true },
     version: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 1 },

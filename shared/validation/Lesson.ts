@@ -2,7 +2,7 @@ import * as v from 'valibot';
 import { MessageTextSchema } from './Socket';
 
 /*
- * Lessons (migrations 62 and 89; server/modules/board/lessons.ts): what an after action review
+ * Lessons (migrations 62 and 90; server/modules/board/lessons.ts): what an after action review
  * learned, one row per lesson, owned by the signed-in user. A lesson is a class of problem with its
  * cause, when it applies, a change target (a planning question, rule, runbook, agent, tool or check)
  * and an end state that shows the change was made, plus optionally its cost and the card and session

@@ -3,7 +3,7 @@ import { newAccount, newSession, newUser } from '../seeds';
 import type { Step } from '../step';
 
 /*
- * Migration 89 (where a lesson was sent: dispatchedSessionId, dispatchedAt), over a lesson from
+ * Migration 90 (where a lesson was sent: dispatchedSessionId, dispatchedAt), over a lesson from
  * before it. High tier (migration; data integrity): the key keeps a lesson from naming another
  * user's session, the check keeps a session id from standing without its time, and a deleted session
  * must leave the lesson in place and still sent. A pure add: no row is lost or rewritten, which the
