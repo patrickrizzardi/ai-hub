@@ -133,7 +133,7 @@ export const refusalOf = (file: FileFacts): string | null => {
     return `${format ?? 'This file'} can’t be shown. Use PNG, JPG, GIF or WebP.`;
   }
   if (file.size > IMAGE_MAX_BYTES) {
-    return `${formatBytes(file.size)}. The limit is ${formatBytes(IMAGE_MAX_BYTES)}.`;
+    return `${formatBytes(file.size)}. The limit is ${IMAGE_MAX_BYTES / (1024 * 1024)} MB.`;
   }
   if (file.size === 0) {
     return 'This file is empty.';

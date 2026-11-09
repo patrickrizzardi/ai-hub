@@ -90,7 +90,7 @@ test.each([
   },
   {
     file: { name: 'big.png', type: 'image/png', size: 14.2 * 1024 * 1024 },
-    reason: '14.2 MB. The limit is 10.0 MB.',
+    reason: '14.2 MB. The limit is 10 MB.',
   },
   { file: { name: 'empty.png', type: 'image/png', size: 0 }, reason: 'This file is empty.' },
 ])('$file.name is refused with $reason', ({ file, reason }) => {
