@@ -901,6 +901,260 @@
         color: var(--acc2);
       }
 
+      /* the Send to panel: opens in place on a lesson, under its fields */
+      .send {
+        border-radius: var(--r);
+        background: var(--region);
+        box-shadow: inset 0 0 0 1px var(--border2);
+        padding: 14px;
+        display: grid;
+        gap: 12px;
+      }
+      .send .sh {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 4px 10px;
+      }
+      .send .sh h4 {
+        margin: 0;
+        font: 600 13px/1.3 var(--f-body);
+      }
+      .send .sh span {
+        font-size: 12px;
+        color: var(--faint);
+      }
+      .send .lbl {
+        font-size: 12px;
+        font-weight: 500;
+        color: var(--dim);
+      }
+      .send .grp2 {
+        display: grid;
+        gap: 7px;
+      }
+      .send .seg {
+        width: fit-content;
+      }
+      .send .seg button {
+        padding: 7px 11px;
+      }
+      .dest {
+        display: grid;
+        gap: 8px;
+      }
+      .agentcard {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px 10px;
+        padding: 10px 12px;
+        border-radius: var(--r);
+        background: var(--surface);
+        box-shadow: inset 0 0 0 1px var(--border);
+      }
+      .agentcard .nm {
+        display: grid;
+        gap: 2px;
+        min-width: 0;
+        flex: 1;
+      }
+      .agentcard .nm b {
+        font: 500 13.5px/1.3 var(--f-body);
+        color: var(--text);
+      }
+      .agentcard .nm span {
+        font-size: 12px;
+        color: var(--dim);
+        line-height: 1.4;
+      }
+      .agentcard {
+        width: 100%;
+      }
+      .agentcard:hover {
+        background: var(--surface2);
+      }
+      .agentcard .tags {
+        display: flex;
+        gap: 4px;
+      }
+      .agentcard .chev {
+        color: var(--dim);
+      }
+      .hintline {
+        font-size: 12px;
+        color: var(--faint);
+        line-height: 1.5;
+      }
+      .hintline b {
+        font-weight: 500;
+        color: var(--dim);
+      }
+      .slist {
+        border-radius: var(--r);
+        background: var(--surface);
+        box-shadow: inset 0 0 0 1px var(--border);
+        display: grid;
+      }
+      .srow {
+        display: grid;
+        grid-template-columns: 16px minmax(0, 1fr) auto;
+        gap: 2px 10px;
+        align-items: center;
+        padding: 8px 12px;
+        border-bottom: 1px solid var(--border);
+        width: 100%;
+      }
+      .srow:last-child {
+        border-bottom: 0;
+      }
+      .srow:hover {
+        background: var(--surface2);
+      }
+      .srow.on {
+        background: var(--hover);
+        box-shadow: inset 2px 0 0 var(--acc);
+      }
+      .srow .rd {
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+        box-shadow: inset 0 0 0 1.5px var(--border2);
+        grid-row: 1 / span 2;
+      }
+      .srow.on .rd {
+        box-shadow: inset 0 0 0 3.5px var(--acc);
+      }
+      .srow .st {
+        font: 500 13px/1.35 var(--f-body);
+        color: var(--text);
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .srow .sm {
+        grid-column: 2;
+        font-size: 12px;
+        color: var(--dim);
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .srow .sa {
+        grid-column: 3;
+        grid-row: 1;
+        font: 400 11.5px/1 var(--f-mono);
+        color: var(--faint);
+      }
+      .dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--st-cancelled);
+        flex: none;
+      }
+      .dot.run {
+        background: var(--st-progress);
+        animation: pulse 1.6s ease-in-out infinite;
+      }
+      .pair {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+      }
+      .pair .grp2 .select {
+        justify-content: space-between;
+      }
+      .msg {
+        width: 100%;
+        min-height: 268px;
+        resize: vertical;
+        padding: 10px 12px;
+        border: 0;
+        border-radius: var(--r);
+        background: var(--surface);
+        box-shadow: inset 0 0 0 1px var(--border);
+        color: var(--prose);
+        font: 400 13px/1.55 var(--f-body);
+      }
+      .msg:focus {
+        outline: none;
+        box-shadow: inset 0 0 0 1px var(--acc);
+      }
+      .send .foot {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px 12px;
+      }
+      .send .foot .hintline {
+        flex: 1;
+        min-width: 220px;
+      }
+      .send .foot .acts {
+        margin-left: auto;
+        display: flex;
+        gap: 6px;
+      }
+      .btn[disabled] {
+        opacity: 0.4;
+        cursor: not-allowed;
+      }
+      .banner {
+        border-radius: var(--r);
+        padding: 10px 12px;
+        font-size: 13px;
+        line-height: 1.55;
+        color: var(--prose);
+        background: var(--warn-wash);
+        box-shadow: inset 0 0 0 1px var(--warn-hair);
+        display: grid;
+        gap: 6px;
+      }
+      .banner b {
+        font-weight: 600;
+        color: var(--warn);
+      }
+
+      /* a lesson sent to an agent: the quiet line, and its chip in the list */
+      .sentline {
+        display: grid;
+        grid-template-columns: 13px minmax(0, 1fr);
+        gap: 2px 8px;
+        font-size: 12.5px;
+        color: var(--dim);
+        line-height: 1.5;
+      }
+      .sentline .i {
+        color: var(--st-queued);
+        margin-top: 3px;
+      }
+      .sentline .after {
+        grid-column: 2;
+        color: var(--faint);
+      }
+      .sentline b {
+        font-weight: 500;
+        color: var(--text);
+      }
+      .sentline a {
+        color: var(--acc);
+        text-decoration: none;
+      }
+      .sentline a:hover {
+        color: var(--acc2);
+      }
+      .sentline .when {
+        color: var(--faint);
+      }
+      .tag.sent {
+        color: var(--st-queued);
+        background: color-mix(in srgb, var(--st-queued) 13%, transparent);
+        margin-left: 8px;
+        vertical-align: 1px;
+      }
+
       [hidden] {
         display: none !important;
       }
@@ -1010,6 +1264,48 @@
         .notes {
           padding: 16px 14px 32px;
         }
+        .send {
+          padding: 12px;
+          margin: 0 -4px;
+        }
+        .send .seg {
+          width: 100%;
+        }
+        .send .seg button {
+          flex: 1;
+          justify-content: center;
+          min-height: 36px;
+        }
+        .pair {
+          grid-template-columns: 1fr;
+        }
+        .agentcard .tags {
+          order: 3;
+          width: 100%;
+        }
+        .srow {
+          padding: 10px 12px;
+        }
+        .msg {
+          min-height: 260px;
+        }
+        .send .foot .hintline {
+          min-width: 0;
+        }
+        .send .foot .acts {
+          margin-left: 0;
+          width: 100%;
+          flex-wrap: wrap;
+        }
+        .send .foot .acts .btn {
+          flex: 1;
+          justify-content: center;
+          min-height: 40px;
+        }
+        .send .foot .acts .btn.main {
+          flex-basis: 100%;
+          order: -1;
+        }
       }
     </style>
   </head>
@@ -1062,6 +1358,10 @@
       </symbol>
       <symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10" /></symbol>
       <symbol id="i-chev" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4" /></symbol>
+      <symbol id="i-send" viewBox="0 0 16 16">
+        <path d="M2.5 7.5 13.5 2.5 9 13.5 7.5 8.5Z" />
+        <path d="M7.5 8.5 13.5 2.5" />
+      </symbol>
       <symbol id="i-book" viewBox="0 0 16 16">
         <path
           d="M2.5 3.5c2-.8 3.8-.8 5.5.5 1.7-1.3 3.5-1.3 5.5-.5v9c-2-.8-3.8-.8-5.5.5-1.7-1.3-3.5-1.3-5.5-.5Z"
@@ -1078,6 +1378,12 @@
       <button data-go="none">Not reviewed</button>
       <button data-go="all">All lessons</button>
       <button data-go="empty">No finished plans yet</button>
+      <button data-go="send-top">Approve: send to the top agent</button>
+      <button data-go="send-session">Send: an existing session</button>
+      <button data-go="send-new">Send: a new session</button>
+      <button data-go="send-none">Send: nothing to send to</button>
+      <button data-go="approved">Approved, not sent</button>
+      <button data-go="sent">Sent, waiting on you</button>
     </div>
 
     <header class="topbar">
@@ -1294,7 +1600,7 @@
           <span>4 · three pending at most per plan, the rest parked</span>
         </div>
         <div class="lessons">
-          <article class="lesson">
+          <article class="lesson" data-lesson="exit">
             <div class="top">
               <h3>An exit test names an error status but not its body</h3>
               <span class="pill l-pending">Pending</span>
@@ -1323,17 +1629,153 @@
                 <span class="nsy">not stored yet</span> which quoted cause this lesson came from
               </dd>
             </dl>
+            <form class="send" id="send" aria-label="Send to an agent" hidden>
+              <div class="sh">
+                <h4>Send to</h4>
+                <span>The agent makes the change and reports back. You mark it applied.</span>
+              </div>
+
+              <div class="banner" role="alert" data-pane="none">
+                <p>
+                  <b>Nothing to send this to yet.</b> Your org chart has no agents, you have no
+                  sessions, and none of your agents is attached to a project.
+                </p>
+                <p>
+                  Attach an agent to a project in the Library, on the agent's Projects tab, then
+                  come back and send it. To make the change yourself, approve it only.
+                </p>
+                <p>
+                  <a class="link" href="#"
+                    >Agents in the Library<svg class="i"><use href="#i-open" /></svg
+                  ></a>
+                </p>
+              </div>
+
+              <div class="seg" role="radiogroup" aria-label="Send to" data-has-dest>
+                <button type="button" role="radio" data-mode-send="top">Top agent</button>
+                <button type="button" role="radio" data-mode-send="session">A session</button>
+                <button type="button" role="radio" data-mode-send="new">New session</button>
+              </div>
+
+              <div class="dest" data-pane="top">
+                <button type="button" class="agentcard" aria-haspopup="listbox">
+                  <span class="nm"
+                    ><b>chief-of-staff</b
+                    ><span>Top of your org chart: no agent leads it.</span></span
+                  >
+                  <span class="tags"
+                    ><span class="tag">opus</span><span class="tag">effort medium</span></span
+                  >
+                  <svg class="i chev"><use href="#i-chev" /></svg>
+                </button>
+                <p class="hintline">
+                  Starts a new session of <b>chief-of-staff</b> with no project; it picks the project
+                  for each agent it dispatches. When more than one agent has no lead, the list holds
+                  each of them.
+                </p>
+              </div>
+
+              <div class="dest" data-pane="session">
+                <span class="lbl">Your recent sessions</span>
+                <div class="slist" role="radiogroup" aria-label="Session">
+                  <button type="button" role="radio" class="srow" aria-checked="false">
+                    <span class="rd"></span><span class="st">Lessons store and record_lesson</span
+                    ><span class="sa">2h</span>
+                    <span class="sm"
+                      ><span class="dot"></span>planner-hub · ai-hub</span
+                    >
+                  </button>
+                  <button type="button" role="radio" class="srow on" aria-checked="true">
+                    <span class="rd"></span><span class="st">Weekly planning</span
+                    ><span class="sa">1d</span>
+                    <span class="sm"
+                      ><span class="dot run"></span>chief-of-staff · No project</span
+                    >
+                  </button>
+                  <button type="button" role="radio" class="srow" aria-checked="false">
+                    <span class="rd"></span><span class="st">Board column drag follow-ups</span
+                    ><span class="sa">3d</span>
+                    <span class="sm"><span class="dot"></span>builder-2 · ai-hub</span>
+                  </button>
+                  <button type="button" role="radio" class="srow" aria-checked="false">
+                    <span class="rd"></span><span class="st">Fieldnotes export polish</span
+                    ><span class="sa">5d</span>
+                    <span class="sm"><span class="dot"></span>fieldnotes-lead · fieldnotes</span>
+                  </button>
+                  <button type="button" role="radio" class="srow" aria-checked="false">
+                    <span class="rd"></span><span class="st">Untitled session</span
+                    ><span class="sa">6d</span>
+                    <span class="sm"><span class="dot"></span>verifier-api · ai-hub</span>
+                  </button>
+                </div>
+                <p class="hintline">
+                  Your five most recent, newest first. The message goes in as your next message there;
+                  a running or paused session shows it queued, as it does any message you send.
+                </p>
+              </div>
+
+              <div class="dest" data-pane="new">
+                <div class="pair">
+                  <div class="grp2">
+                    <span class="lbl">Agent</span>
+                    <span class="select"
+                      ><b>planner-hub</b><svg class="i"><use href="#i-chev" /></svg
+                    ></span>
+                  </div>
+                  <div class="grp2">
+                    <span class="lbl">Project</span>
+                    <span class="select"
+                      ><b>ai-hub</b><svg class="i"><use href="#i-chev" /></svg
+                    ></span>
+                  </div>
+                </div>
+                <p class="hintline">
+                  The project list holds the projects <b>planner-hub</b> is attached to (ai-hub,
+                  fieldnotes), and No project.
+                </p>
+              </div>
+
+              <label class="grp2" data-has-dest>
+                <span class="lbl">Message</span>
+                <textarea class="msg" spellcheck="true">
+Lesson approved from the after action review of #212 Lessons store and record_lesson. Review it, then make the change or propose changes. When done, report back with evidence that the end state holds. Do not mark the lesson applied; the owner does.
+
+Lesson: An exit test names an error status but not its body
+Cause: The planning questions never ask what an error answers with, so exit tests stop at the status code.
+Applies when: A card's exit test names an HTTP error status.
+Change (planning question): Does each error status in the exit test name the body it answers with?
+Done when: The planning questions carry it, and the next plan's exit tests name error bodies.
+Cost: One failed verifier round, about 40 min.
+From plan: #212 Lessons store and record_lesson</textarea
+                >
+              </label>
+
+              <div class="foot">
+                <p class="hintline" data-hint-pending>
+                  Approve only: for a change you make by hand. Send it later from the lesson.
+                </p>
+                <p class="hintline" data-hint-approved hidden>Already approved: this only sends.</p>
+                <span class="acts">
+                  <button type="button" class="btn ghost" data-close-send>Cancel</button>
+                  <button type="button" class="btn ghost" data-approve-only>Approve only</button>
+                  <button type="button" class="btn main" data-send-btn>
+                    <svg class="i"><use href="#i-send" /></svg
+                    ><span data-send-label>Approve and send</span>
+                  </button>
+                </span>
+              </div>
+            </form>
             <div class="lfoot">
               <span
                 >Written by <b>planner-hub</b> · from card <b class="mono">#433</b> · 5 Nov</span
               >
               <span class="acts"
                 ><button class="btn ghost">Archive…</button
-                ><button class="btn">Approve</button></span
+                ><button class="btn" data-open-send="exit">Approve…</button></span
               >
             </div>
           </article>
-          <article class="lesson">
+          <article class="lesson" data-lesson="owner">
             <div class="top">
               <h3>A number only the owner can set is decided mid-card</h3>
               <span class="pill l-approved">Approved</span>
@@ -1370,14 +1812,17 @@
               >
               <span class="acts"
                 ><button class="btn ghost">Archive…</button
-                ><button class="btn">Mark applied</button></span
+                ><button class="btn ghost">Mark applied</button
+                ><button class="btn" data-open-send="owner">
+                  <svg class="i"><use href="#i-send" /></svg>Send to an agent
+                </button></span
               >
             </div>
           </article>
-          <article class="lesson">
+          <article class="lesson" data-lesson="spike">
             <div class="top">
               <h3>Spike the schema before the migration</h3>
-              <span class="pill l-pending">Pending</span>
+              <span class="pill l-approved">Approved</span>
             </div>
             <dl class="fields">
               <dt>Cause</dt>
@@ -1399,13 +1844,24 @@
                 <span class="nsy">not stored yet</span> which quoted item this lesson came from
               </dd>
             </dl>
+            <p class="sentline">
+              <svg class="i"><use href="#i-send" /></svg
+              ><span
+                >Sent to <b>chief-of-staff</b> in <a href="#">Weekly planning</a
+                ><span class="when">, 6 Nov, 10:14</span></span
+              >
+              <span class="after"
+                >Mark it applied once the agent's report shows the end state holds.</span
+              >
+            </p>
             <div class="lfoot">
               <span
-                >Written by <b>planner-hub</b> · from card <b class="mono">#431</b> · 5 Nov</span
+                >Written by <b>planner-hub</b> · from card <b class="mono">#431</b> · approved by
+                <b>you</b></span
               >
               <span class="acts"
                 ><button class="btn ghost">Archive…</button
-                ><button class="btn">Approve</button></span
+                ><button class="btn">Mark applied</button></span
               >
             </div>
           </article>
@@ -1441,7 +1897,7 @@
               >
               <span class="acts"
                 ><button class="btn ghost">Archive…</button
-                ><button class="btn">Approve</button></span
+                ><button class="btn">Approve…</button></span
               >
             </div>
           </article>
@@ -1698,7 +2154,7 @@
                 >Written by <b>chief-of-staff</b> · from card <b class="mono">#402</b> · archived by
                 <b>you</b></span
               >
-              <span class="acts"><button class="btn ghost">Approve</button></span>
+              <span class="acts"><button class="btn ghost">Approve…</button></span>
             </div>
           </article>
           <article class="lesson">
@@ -1726,7 +2182,7 @@
               >
               <span class="acts"
                 ><button class="btn ghost">Archive…</button
-                ><button class="btn">Approve</button></span
+                ><button class="btn">Approve…</button></span
               >
             </div>
           </article>
@@ -1804,9 +2260,9 @@
     <main class="all" id="all" aria-label="All lessons" hidden>
       <div class="filters" role="group" aria-label="Status">
         <button class="chipf on">All<em>7</em></button>
-        <button class="chipf"><span class="pill l-pending">Pending</span><em>3</em></button>
+        <button class="chipf"><span class="pill l-pending">Pending</span><em>2</em></button>
         <button class="chipf"><span class="pill l-parked">Parked</span><em>1</em></button>
-        <button class="chipf"><span class="pill l-approved">Approved</span><em>1</em></button>
+        <button class="chipf"><span class="pill l-approved">Approved</span><em>2</em></button>
         <button class="chipf"><span class="pill l-applied">Applied</span><em>1</em></button>
         <button class="chipf"><span class="pill l-archived">Archived</span><em>1</em></button>
       </div>
@@ -1854,8 +2310,12 @@
 
         <div class="tgrp">Runbook <em>1</em></div>
         <button class="lrow" data-open="troubled">
-          <span class="pill l-pending">Pending</span>
-          <span class="c">Spike the schema before the migration</span>
+          <span class="pill l-approved">Approved</span>
+          <span class="c"
+            >Spike the schema before the migration<span class="tag sent" title="Sent to chief-of-staff in Weekly planning, 6 Nov"
+              >Sent</span
+            ></span
+          >
           <span class="tg">plan-a-schema: a spike step before the first migration card.</span>
           <span class="fp"><span class="mono">#212</span> Lessons store · 5 Nov</span>
         </button>
@@ -1938,6 +2398,64 @@
           <b>Lesson buttons</b> are exactly the owner moves <code>PATCH /lessons/:id</code> allows
           from each status: pending and parked approve or archive, approved archives or marks
           applied, archived approves again. Archive asks for the reason, like the Inbox's Dismiss.
+          Approve now reads <b>Approve…</b>: it opens the Send to panel instead of moving at once.
+        </li>
+        <li>
+          <b>The loop:</b> an agent records a lesson → you approve it and send it to an agent →
+          the agent makes the change, or proposes one, and reports back with evidence that the
+          end state holds → you read the report and mark the lesson applied. Archive with a reason
+          stays the way to put a lesson aside.
+        </li>
+        <li>
+          <b>Send to panel:</b> opens in place under the lesson's fields, on desktop and phone
+          alike (no modal), and the lesson's own buttons step aside while it is open, as they do
+          for Archive. Three destinations: <b>Top agent</b> (preselected): a new session of the
+          agent at the top of the org chart, the seat with no delegate line in
+          (<code>shared/utils/orgChart.ts</code>, level 1), with no project; when several seats
+          have no lead the card lists each of them, the one with your owner line first.
+          <b>A session</b>: your five most recent sessions, by title, agent and project, as the
+          Sessions list shows them; the message goes in as your next message there. <b>New
+          session</b>: agent, then project, the project list being the agent's attached projects
+          plus No project, as the Sessions start panel builds it. The message is prefilled from
+          the lesson (class, cause, applies when, change kind and target, done when, cost, the
+          plan it came from) under a fixed opening line, and you can edit it before sending.
+        </li>
+        <li>
+          <b>Why a picker with a default, not an automatic pick:</b> the hub cannot tell which
+          agent owns a rule, a runbook or a check, and a wrong guess sends work to an agent that
+          then has to hand it on. The top agent is the safe default, since it can dispatch anyone
+          under it; picking a session or a new one is a click away.
+        </li>
+        <li>
+          <b>Why Approve only:</b> some changes you make by hand (a line in a rule, a tweak to an
+          agent). Approve only approves without sending; the lesson then shows <b>Send to an
+          agent</b> beside Mark applied, so it can still be sent later. An approved lesson's panel
+          has Send and Cancel only.
+        </li>
+        <li>
+          <b>Why the agent cannot mark it applied:</b> applied means the end state was checked, and
+          the agent that made the change is the one whose work is being checked. The message tells
+          it not to, and the agent's lesson tool (<code>review_lesson</code>) cannot: an agent may
+          only approve or archive a pending or parked lesson (<code>AGENT_MOVES</code>). You mark it
+          applied from the lesson after reading the report; nothing marks it automatically.
+        </li>
+        <li>
+          <b>After sending:</b> the lesson shows a quiet line, "Sent to &lt;agent&gt; in
+          &lt;session title&gt;, &lt;time&gt;", linking to that session, above its buttons (Mark
+          applied leads), and its row under All lessons carries a small <b>Sent</b> chip. The tab
+          badge still counts it: an approved lesson waits on you until it is applied. Sending
+          again, to the same or another agent, is not offered; the line names one session.
+        </li>
+        <li>
+          <b>Nothing to send to:</b> with no agent in the org chart, no session, and no agent
+          attached to a project, the panel says so and points to the agent's Projects tab in the
+          Library; Approve only still works and Approve and send is off.
+        </li>
+        <li>
+          <b>New, what the build will store:</b> two nullable fields on the lesson row,
+          <code>dispatchedSessionId</code> (the session it was sent to) and
+          <code>dispatchedAt</code> (when). Both are new; the agent name and session title in the
+          sent line are read through the session. Everything else drawn is existing data.
         </li>
       </ul>
     </section>
@@ -1962,6 +2480,70 @@
           .setAttribute('aria-label', n ? 'Lessons, ' + n + ' waiting' : 'Lessons');
       };
 
+      // The Send to panel: one form, moved into whichever lesson opened it.
+      const send = document.getElementById('send');
+      const sendModes = {
+        'send-top': 'top',
+        'send-session': 'session',
+        'send-new': 'new',
+        'send-none': 'none',
+      };
+      const focusLesson = { approved: 'owner', sent: 'spike' };
+      const lessonEl = (key) => document.querySelector('[data-lesson="' + key + '"]');
+
+      const setSendMode = (mode) => {
+        const none = mode === 'none';
+        send.querySelectorAll('[data-pane]').forEach((p) => {
+          p.hidden = p.dataset.pane !== mode;
+        });
+        send.querySelectorAll('[data-has-dest]').forEach((el) => {
+          el.hidden = none;
+        });
+        send.querySelectorAll('[data-mode-send]').forEach((b) => {
+          const on = b.dataset.modeSend === mode;
+          b.classList.toggle('on', on);
+          b.setAttribute('aria-checked', String(on));
+        });
+        send.querySelector('[data-send-btn]').disabled = none;
+      };
+
+      const closeSend = () => {
+        document.querySelectorAll('.lesson .lfoot .acts').forEach((a) => {
+          a.hidden = false;
+        });
+        send.hidden = true;
+      };
+
+      const openSend = (key, mode) => {
+        closeSend();
+        const lesson = lessonEl(key);
+        const approved = lesson.querySelector('.top .pill').classList.contains('l-approved');
+        lesson.insertBefore(send, lesson.querySelector('.lfoot'));
+        lesson.querySelector('.lfoot .acts').hidden = true;
+        send.querySelector('[data-approve-only]').hidden = approved;
+        send.querySelector('[data-hint-pending]').hidden = approved;
+        send.querySelector('[data-hint-approved]').hidden = !approved;
+        send.querySelector('[data-send-label]').textContent = approved ? 'Send' : 'Approve and send';
+        setSendMode(mode);
+        send.hidden = false;
+      };
+
+      document
+        .querySelectorAll('[data-open-send]')
+        .forEach((b) => b.addEventListener('click', () => openSend(b.dataset.openSend, 'top')));
+      send
+        .querySelectorAll('[data-mode-send]')
+        .forEach((b) => b.addEventListener('click', () => setSendMode(b.dataset.modeSend)));
+      send.querySelectorAll('.srow').forEach((r) =>
+        r.addEventListener('click', () => {
+          send.querySelectorAll('.srow').forEach((o) => {
+            o.classList.toggle('on', o === r);
+            o.setAttribute('aria-checked', String(o === r));
+          });
+        }),
+      );
+      send.querySelector('[data-close-send]').addEventListener('click', closeSend);
+
       const show = (state) => {
         setBadge(state);
         const isAll = state === 'all';
@@ -1973,13 +2555,16 @@
         modeBtns.forEach((b) => b.classList.toggle('on', (b.dataset.mode === 'all') === isAll));
         mockBtns.forEach((b) => b.classList.toggle('on', b.dataset.go === state));
         if (!isAll && !isEmpty) {
+          const plan = sendModes[state] || focusLesson[state] ? 'troubled' : state;
           document.querySelectorAll('[data-detail]').forEach((d) => {
-            d.hidden = d.dataset.detail !== state;
+            d.hidden = d.dataset.detail !== plan;
           });
           document.querySelectorAll('.prow').forEach((r) => {
-            r.classList.toggle('on', r.dataset.plan === state);
+            r.classList.toggle('on', r.dataset.plan === plan);
           });
         }
+        if (sendModes[state]) openSend('exit', sendModes[state]);
+        else closeSend();
       };
 
       const go = (state, picked) => {
@@ -1990,6 +2575,8 @@
         q.set('picked', picked ? '1' : '0');
         history.replaceState(null, '', '#' + q.toString());
         window.scrollTo(0, 0);
+        const target = sendModes[state] ? 'exit' : focusLesson[state];
+        if (target) lessonEl(target).scrollIntoView({ block: 'start' });
       };
 
       document
