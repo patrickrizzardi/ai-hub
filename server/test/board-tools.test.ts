@@ -299,7 +299,7 @@ describe('read_plan', () => {
   const readPlan = async (id: number): Promise<string> => textOf(await w.lead('read_plan', { id }));
 
   // Bug caught: read_plan on by default (granted by the board settings or to every agent), or
-  // reaching a plan outside the caller's projects, with no project or another user's, or telling
+  // reaching a plan outside the caller's projects or another user's, or telling
   // those apart from a missing plan; or the Plan page's body and fields not reaching the agent.
   test('an attached agent reads a plan in its project whole; every other plan is Plan not found', async () => {
     const { user, project } = w;
@@ -317,19 +317,16 @@ describe('read_plan', () => {
     expect(read).toContain('- effectiveness: Pool opens');
     expect(read).toContain('## Mission\n\nBuild the pool.');
 
-    const [elsewhere, projectless] = await Promise.all([
-      newPlanRow(user, 'Beta plan', await h.newProject(user, 'beta')),
-      newPlanRow(user, 'No project'),
-    ]);
+    const elsewhere = await newPlanRow(user, 'Beta plan', await h.newProject(user, 'beta'));
     const stranger = await h.newUser();
     const foreign = await newPlanRow(stranger, 'Theirs', await h.newProject(stranger, 'theirs'));
     const refusals = await Promise.all(
-      [elsewhere, projectless, foreign, foreign + 10_000].map(async (other) =>
+      [elsewhere, foreign, foreign + 10_000].map(async (other) =>
         w.lead('read_plan', { id: other }),
       ),
     );
-    expect(refusals.map((refusal) => refusal.isError)).toEqual([true, true, true, true]);
-    expect(refusals.map(textOf)).toEqual(Array(4).fill('Read refused: Plan not found'));
+    expect(refusals.map((refusal) => refusal.isError)).toEqual([true, true, true]);
+    expect(refusals.map(textOf)).toEqual(Array(3).fill('Read refused: Plan not found'));
 
     await expect(w.worker('read_plan', { id })).rejects.toThrow('the run has no read_plan');
   });

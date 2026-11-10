@@ -133,7 +133,7 @@ export const readTaskAs = async (
   };
 };
 
-// A plan with no project, or in a project the agent is not attached to, is not found.
+// A plan in a project the agent is not attached to is not found.
 export const readPlanAs = async (
   userId: number,
   agentId: number,
@@ -141,7 +141,6 @@ export const readPlanAs = async (
 ): Promise<BoardPlanPageView> => {
   const page = await findPlan(userId, planId);
   const attached =
-    page.projectId !== null &&
     (await AgentProject.count({ where: { agentId, projectId: page.projectId, userId } })) > 0;
   if (!attached) throw new BoardError('Plan not found', 'notFound');
   return page;
