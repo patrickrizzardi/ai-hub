@@ -146,8 +146,10 @@ export const lineRounds = async (
   });
 
 /*
- * Whether the caller may open a child session on the line now: the line is the caller's or an
- * agent's it leads; every line it comes after has a child plan, the latest of which is done; and no
+ * Whether the caller may open a child session on the line now: the parent is neither finished nor
+ * still awaiting the owner's approval (a rejected parent is cancelled, so finished); the line is the
+ * caller's or an agent's it leads; every line it comes after has a child plan, the latest of which
+ * is done; and no
  * other child of the line is open (an open or waiting planning session, or a child plan neither
  * done nor cancelled), so a line is planned one round at a time. The entry condition is the
  * planner's to show (E1 entryHolds; a rapid line's O4), since it is prose.
@@ -162,6 +164,11 @@ export const openLine = async (
   const { plan, line } = found;
   if (plan.status === 'done' || plan.status === 'cancelled') {
     throw new PlanningError(`Plan ${plan.id} is ${plan.status}: its lines take no new child plan`);
+  }
+  if (plan.approval === 'pending') {
+    throw new PlanningError(
+      `Plan ${plan.id} awaits the owner's approval in their Inbox${plan.approvalTaskId === null ? '' : ` (card #${plan.approvalTaskId})`}: its lines take no child plan until the owner approves it. Do nothing on it until you are woken: the planning session that committed it is told the answer`,
+    );
   }
   if (line.owner !== caller.agentId) {
     const reports = (await delegateReach(caller.userId, caller.agentId)).targets.map(

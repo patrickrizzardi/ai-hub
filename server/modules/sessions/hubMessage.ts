@@ -1,6 +1,7 @@
 import type { Decision } from '../../../shared/validation/Board';
 import { endSentence, questionText, reportText } from '../claude/tools/contract';
 import type { AgentReport, AskedQuestion } from '../claude/tools/contract';
+import type { PlanAnswered } from '../board/write';
 
 /*
  * The messages the hub itself sends an agent, each one delimited block that says it is the hub's
@@ -259,6 +260,12 @@ const answerText = (answer: {
   return `The user answered card #${answer.id} "${answer.title}", which you blocked on them. Their answer: ${answer.reason === null ? 'none given.' : endSentence(answer.reason)}`;
 };
 
+// What the owner's decision on a plan's approval card did to the plan (board/planApproval.ts).
+const planAnsweredText = (plan: PlanAnswered): string =>
+  plan.outcome === 'released'
+    ? `Plan #${plan.id} "${plan.title}" is approved and released: its cards can now be accepted with accept_task, so start or dispatch its work.`
+    : `Plan #${plan.id} "${plan.title}" is cancelled, with every card on it. If the work should still happen, plan it again with plan_start, taking the owner's note into account.`;
+
 export const boardAnswerMessage = (answer: {
   id: number;
   title: string;
@@ -267,9 +274,10 @@ export const boardAnswerMessage = (answer: {
   decision: Decision | null;
   note: string | null;
   handedBack: boolean;
+  plan: PlanAnswered | null;
 }): string =>
   hubBlock(
-    `${answerText(answer)} The card is now ${answer.to}.${answer.handedBack ? ' You hold it again.' : ''} This message is from the hub, not from the user.`,
+    `${answerText(answer)} ${answer.plan === null ? `The card is now ${answer.to}.` : planAnsweredText(answer.plan)}${answer.handedBack ? ' You hold it again.' : ''} This message is from the hub, not from the user.`,
   );
 
 export const BOARD_WAKE_INTRO =

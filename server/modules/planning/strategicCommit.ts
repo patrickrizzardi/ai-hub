@@ -15,6 +15,7 @@ import type { Answered } from '../../../shared/planning/sequences';
 import type { PlanMeasure, PlanParagraphs } from '../../../shared/validation/Board';
 import type { StrategicRecord } from '../../../shared/validation/PlanStyles';
 import { insertPlan } from '../board/plans';
+import { fileStrategicApproval } from './approvalCard';
 import type { FinishContext } from './finish';
 import { bulleted, intentFieldsOf, lines, runProject } from './rapid';
 import { clipped } from './steps';
@@ -29,7 +30,8 @@ import { clipped } from './steps';
  * approved on its card; this plan's own, which its child rounds are held to), and one record per
  * line of effort,
  * with no child plan yet. It makes no card: each line's child is planned just in time with
- * plan_start naming this plan and the line.
+ * plan_start naming this plan and the line, which is refused until the owner approves this plan on
+ * the approval card the commit files for them (approvalCard.ts, parent.ts openLine).
  */
 
 const MEASURE_MAX = 300;
@@ -214,6 +216,16 @@ export const finishStrategic = async (ctx: FinishContext): Promise<void> => {
     styleFields: recordOf(answered),
   });
   ctx.plans.push(plan);
+  const approvalTaskId = await fileStrategicApproval(ctx, plan, {
+    cap: v.parse(StoredConstraintsSchema, answered['S2']).spendCap,
+    lines: v.parse(LinesAnswerSchema, answered['S7']).lines,
+  });
   await ctx.bump({ status: 'committed', planId: plan.id });
-  ctx.outcomes.push({ kind: 'committed', planId: plan.id, taskIds: [], unassigned: [] });
+  ctx.outcomes.push({
+    kind: 'committed',
+    planId: plan.id,
+    taskIds: [],
+    unassigned: [],
+    approvalTaskId,
+  });
 };

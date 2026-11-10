@@ -70,7 +70,8 @@ import type { StoredConstraints } from '../../../shared/planning/strategic';
  * Waits: R3's proposal files a card "Approve intent: <text>" blocked on the owner (board/moves.ts
  * fileForOwner), S1's a card "Approve mission: <text>", S2's proposed spend cap a card "Approve
  * spend cap: <cap>", and R5's list of hard-to-undo items a card "Approve hard-to-undo items" naming
- * each one, the only approval a plan asks for. The session waits (status awaiting) on that card,
+ * each one, the only approval of a plan's risk. (The commit's own "Approve plan" card is no wait of
+ * the session: approvalCard.ts.) The session waits (status awaiting) on that card,
  * whose id the answer stores. The owner's answer wakes the agent's run (sessions/boardWake.ts); the
  * next call of any planning tool on the session reads it (ownerDecision): approved, the answer
  * stands and the card is closed as done; rejected, the answer and those built on it reopen with the

@@ -681,6 +681,9 @@ export const BoardPlanViewSchema = v.object({
   rigor: v.picklist(planRigors),
   parentPlanId: v.nullable(v.number()),
   supersedesPlanId: v.nullable(v.number()),
+  // a gated plan's approval (migration 93), asked on card approvalTaskId; null: not gated
+  approval: v.nullable(v.picklist(['pending', 'approved', 'rejected'])),
+  approvalTaskId: v.nullable(v.number()),
   version: v.number(),
   createdAt: v.string(),
   updatedAt: v.string(),

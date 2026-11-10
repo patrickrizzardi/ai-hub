@@ -38,6 +38,7 @@ import BoardPlan from '../../database/models/BoardPlan';
 import Session from '../../database/models/Session';
 import type Task from '../../database/models/Task';
 import { insertPlan, writePlan } from '../board/plans';
+import { fileRapidApproval } from './approvalCard';
 import { projectTip } from '../board/execution';
 import { predictedLine, timeBoxLine } from '../board/spike';
 import { insertTask, linkPlannedTask } from '../board/tasks';
@@ -85,7 +86,9 @@ import { CARD_STEPS, clipped } from './steps';
  *    rendered from the answers, the measures, the level, style, intent and links, the planner's
  *    own reading of the intent and what it is unsure of (O4's reading and unsure, stamped with the
  *    commit's time as boardPlans.intentReading, this plan's own and never its parent's), and
- *    status queued. The session is committed.
+ *    status queued. Last it files the plan's approval card for the owner and holds the plan on it
+ *    (approvalCard.ts, board/planApproval.ts): the cards stay as made, and none of them can start
+ *    until the owner approves. The session is committed, and does not wait on that card.
  */
 
 export type Paragraph = Array<string | null>;
@@ -651,6 +654,7 @@ export const finishRapid = async (ctx: FinishContext): Promise<void> => {
     const parent = await linkChild(ctx, session.parentPlanId, session.lineKey, plan.id);
     if (parent !== null) ctx.plans.push(parent);
   }
+  const approvalTaskId = await fileRapidApproval(ctx, written, mission.endState);
   await ctx.bump({ status: 'committed' });
   ctx.outcomes.push({
     kind: 'committed',
@@ -661,5 +665,6 @@ export const finishRapid = async (ctx: FinishContext): Promise<void> => {
       ...(created.docs === null ? [] : [created.docs]),
     ],
     unassigned: created.unassigned,
+    approvalTaskId,
   });
 };

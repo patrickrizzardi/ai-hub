@@ -1,6 +1,7 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { taskStatuses } from '../../../../shared/validation/Board';
+import type { BoardPlanView } from '../../../../shared/validation/Board';
 import type { AgentBoard, AgentTaskDetail } from '../../board/agentReads';
 import { cardHeader, cardLine, claimLines, refText, statusLegend } from './boardText';
 import { failure, toolText } from './contract';
@@ -13,7 +14,7 @@ import type { HubOps } from './contract';
  */
 
 export const READ_BOARD_DESCRIPTION =
-  'List the task board cards you can see, with their status, agent, plan, dependencies and version, and what each status shown means. You see the cards assigned to you or to agents you lead, the cards yours wait on, the cards you created and the cards in a status you hold a grant on; with boardScope all, every card. Filter by projectId (or "none" for cards with no project), planId or status. Without a status filter, done and cancelled cards are only counted. Read-only: it changes nothing.';
+  'List the task board cards you can see, with their status, agent, plan, dependencies and version, and what each status shown means. You see the cards assigned to you or to agents you lead, the cards yours wait on, the cards you created and the cards in a status you hold a grant on; with boardScope all, every card. Each plan is listed with its status and, for a plan a planning session committed, whether the owner approved it: a plan awaiting approval (with its approval card) starts none of its cards, or those of any plan below it, until the owner approves; a rejected plan is cancelled with its cards. Filter by projectId (or "none" for cards with no project), planId or status. Without a status filter, done and cancelled cards are only counted. Read-only: it changes nothing.';
 
 export const READ_TASK_DESCRIPTION =
   'Read one task board card whole: its fields, the cards it waits on with their statuses, its checklist with stepIds, the claims a worker finished it with (on a spike, its findings beside its prediction), its notes and its history. A card you cannot see (read_board says which) answers Card not found. Use the version it shows when you edit the notes with update_task. Read-only: it changes nothing.';
@@ -31,6 +32,15 @@ const taskInput = {
   id: z.number().int().positive().describe('The card number'),
 };
 
+// A plan's approval, when the owner has a say in it: held plans start no card.
+const approvalText = (plan: BoardPlanView): string => {
+  if (plan.approval === 'pending') {
+    return `, awaiting the owner's approval${plan.approvalTaskId === null ? '' : ` on card #${plan.approvalTaskId}`}: none of its cards can start yet`;
+  }
+  if (plan.approval === 'rejected') return ', rejected by the owner';
+  return plan.approval === 'approved' ? ', approved by the owner' : '';
+};
+
 const boardText = (board: AgentBoard): string => {
   const statusOf = new Map(board.tasks.map((task) => [task.id, task.status]));
   return [
@@ -46,7 +56,7 @@ const boardText = (board: AgentBoard): string => {
           'Plans:',
           ...board.plans.map(
             (plan) =>
-              `- plan ${plan.id} "${plan.title}" (${plan.status})${plan.projectId === null ? '' : `, project ${plan.projectId}`}`,
+              `- plan ${plan.id} "${plan.title}" (${plan.status}${approvalText(plan)})${plan.projectId === null ? '' : `, project ${plan.projectId}`}`,
           ),
         ]),
     '',

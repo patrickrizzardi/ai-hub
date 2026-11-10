@@ -3,6 +3,7 @@ import { sequelize } from '.';
 import type { StoredAar } from '../../../shared/validation/Aar';
 import type {
   IntentReading,
+  BoardPlanView,
   IntentSource,
   PlanLevel,
   PlanMeasure,
@@ -11,7 +12,7 @@ import type {
   TaskStatus,
 } from '../../../shared/validation/Board';
 
-// A plan row on the task board (migrations 52, 61, 82, 83 and 84; shared/validation/Board.ts).
+// A plan row on the task board (migrations 52, 61, 82, 83, 84 and 93; shared/validation/Board.ts).
 export interface BoardPlanAttributes {
   id: number;
   userId: number;
@@ -37,6 +38,10 @@ export interface BoardPlanAttributes {
   aarStartedAt: Date | null;
   // the leader's submitted review (migration 83; board/aar.ts)
   aar: StoredAar | null;
+  // the owner's answer to a plan a planning commit gated, and the card that asks them (migration 93;
+  // board/planApproval.ts), set by the hub only; null for a plan that is not gated
+  approval: BoardPlanView['approval'];
+  approvalTaskId: number | null;
   version: number;
   createdAt: Date;
   updatedAt: Date;
@@ -69,6 +74,8 @@ export default class BoardPlan
   declare readonly intentReading: IntentReading | null;
   declare readonly aarStartedAt: Date | null;
   declare readonly aar: StoredAar | null;
+  declare readonly approval: BoardPlanView['approval'];
+  declare readonly approvalTaskId: number | null;
   declare readonly version: number;
   declare readonly createdAt: Date;
   declare readonly updatedAt: Date;
@@ -98,6 +105,9 @@ BoardPlan.init(
     intentReading: { type: DataTypes.JSONB, allowNull: true },
     aarStartedAt: { type: DataTypes.DATE, allowNull: true },
     aar: { type: DataTypes.JSONB, allowNull: true },
+    approval: { type: DataTypes.TEXT, allowNull: true },
+    // with userId, a composite key to tasks, so it is the user's own card
+    approvalTaskId: { type: DataTypes.BIGINT, allowNull: true },
     version: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 1 },
     createdAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
     updatedAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },

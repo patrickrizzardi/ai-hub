@@ -198,7 +198,7 @@ const wake = async (
       text: boardWakeMessage(own),
       cards: own.map((line) => line.id),
     })),
-    ...answers.map(({ change, sessionId, handedBack, decision, note }) => ({
+    ...answers.map(({ change, sessionId, handedBack, decision, note, plan }) => ({
       sessionId,
       text: boardAnswerMessage({
         id: change.taskId,
@@ -208,6 +208,7 @@ const wake = async (
         decision,
         note,
         handedBack,
+        plan,
       }),
       cards: [change.taskId],
     })),

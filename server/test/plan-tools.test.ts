@@ -899,6 +899,22 @@ describe('a rapid operational plan', () => {
     expect(byTitle.get('Spike: Fifty cards in one write')?.status).toBe('queued');
     expect(byTitle.get('Card C2')?.status).toBe('queued');
     expect(byTitle.get('Card C1')?.status).toBe('backlog');
+    // Bug caught: a commit whose cards can start before the owner approves the plan, or an approval
+    // card whose reason, the hub's own words, does not show the intent and the cards being approved.
+    const asks = idIn(/held for the owner's approval on card #(\d+)/, committed);
+    expect(plan?.toJSON()).toMatchObject({ approval: 'pending', approvalTaskId: asks });
+    const asking = await Task.findByPk(asks);
+    expect(asking?.toJSON()).toMatchObject({
+      status: 'blocked',
+      blockedBy: 'patrick',
+      planId: null,
+      title: `Approve plan: ${plan?.title ?? ''}`,
+    });
+    expect(asking?.blockedReason).toContain(`Intent (your words): ${OWNER_WORDS}`);
+    expect(asking?.blockedReason).toContain('Cards (5):');
+    expect(asking?.blockedReason).toContain(
+      `- #${byTitle.get('Card C2')?.id ?? 0} Card C2: unassigned, owned by the planner Planner (agent #${plannerId})`,
+    );
     expect(byTitle.get('Card C3')?.status).toBe('backlog');
     expect(await depsOf('Card C1')).toEqual([
       byTitle.get('Spike: Fifty cards in one write')?.id ?? 0,
@@ -1252,6 +1268,38 @@ describe('a planning session abandoned before it commits', () => {
     }
   });
 });
+describe("the owner's answer to a plan's approval card", () => {
+  // Bug caught: the session that committed a held plan never told it was approved, so its work
+  // never starts, or told only that a card moved, without that the plan's cards may now start.
+  test('wakes the planning session with the plan released', async () => {
+    const { default: BoardPlan } = await import('../database/models/BoardPlan');
+    const { inBoardTransaction } = await import('../modules/board/write');
+    const { insertTask } = await import('../modules/board/tasks');
+    const { fileForOwner } = await import('../modules/board/moves');
+    const { holdPlan } = await import('../modules/board/planApproval');
+    const plan = await BoardPlan.create({ userId: user, title: 'Held for the owner' });
+    const asker = { kind: 'agent', agentId: plannerId, sessionId: plannerSession } as const;
+    const asks = await inBoardTransaction(user, async (write) => {
+      const task = await insertTask(write, asker, { title: 'Approve plan: Held for the owner' });
+      await fileForOwner(write, asker, task, 'Approve or reject plan');
+      await holdPlan(write, plan, task.id);
+      return task;
+    });
+    const answered = await h.api(user, 'POST', `/api/v1/tasks/${asks.id}/move`, {
+      version: asks.version,
+      to: 'inProgress',
+      decision: 'approved',
+    });
+    expect(answered.status).toBe(200);
+    const told = `Plan #${plan.id} "Held for the owner" is approved and released`;
+    await until(() =>
+      [...runs.map((entry) => ({ sessionId: entry.sessionId, text: entry.prompt })), ...sent].find(
+        (entry) => entry.sessionId === plannerSession && entry.text.includes(told),
+      ),
+    );
+  });
+});
+
 describe("another agent's session", () => {
   // High tier. Bug caught: one agent reading or answering another agent's planning session.
   test('answers as a missing one', async () => {
@@ -1400,6 +1448,29 @@ describe('a goal planned strategically', () => {
     expect(plan?.measures.map((measure) => measure.kind)).toEqual(['effectiveness', 'performance']);
     expect(plan?.body).toContain('L1: find the channel');
     expect(await Task.count({ where: { planId } })).toBe(0);
+    // High tier. Bug caught: a line planned under a strategic plan the owner has not approved, or an
+    // approval card that hides the cap, measures or lines being approved.
+    const asks = idIn(/held for the owner's approval on card #(\d+)/, committed);
+    expect(plan?.approval).toBe('pending');
+    const asking = await Task.findByPk(asks);
+    expect(asking?.blockedReason).toContain('Spend cap: 1000 USD per month');
+    expect(asking?.blockedReason).toContain('effectiveness: signups');
+    expect(asking?.blockedReason).toContain('L1: find the channel');
+    expect(await planner('plan_start', { parentPlanId: planId, lineKey: 'L1' })).toContain(
+      `awaits the owner's approval in their Inbox (card #${asks})`,
+    );
+    const released = await h.api(user, 'POST', `/api/v1/tasks/${asks}/move`, {
+      version: asking?.version,
+      to: 'inProgress',
+      decision: 'approved',
+    });
+    expect(released.status).toBe(200);
+    const opened = await planner('plan_start', { parentPlanId: planId, lineKey: 'L1' });
+    expect(opened).toContain('Current question E1');
+    await planner('plan_abandon', {
+      planSessionId: idIn(/Plan session (\d+)/, opened),
+      reason: 'the test only opens the line',
+    });
   });
 });
 
@@ -1516,6 +1587,13 @@ describe('an experiment round on a line of the parent', () => {
     expect(await planner('plan_start', { parentPlanId: parentId, lineKey: 'L1' })).toContain(
       'one round at a time',
     );
+    // High tier. Bug caught: a round let start on its parent's standing (the parent here is not
+    // gated at all), or an approval card that hides the round's cost against the parent's cap.
+    const asks = idIn(/held for the owner's approval on card #(\d+)/, committed);
+    const { default: Asked } = await import('../database/models/Task');
+    expect((await Asked.findByPk(asks))?.blockedReason).toContain(
+      `Cost: 400 USD for this round. Plan #${parentId}'s spend cap is 400 USD, with 0 committed before this round and 400 with it.`,
+    );
 
     const { default: BoardPlan } = await import('../database/models/BoardPlan');
     const { default: Task } = await import('../database/models/Task');
@@ -1523,6 +1601,7 @@ describe('an experiment round on a line of the parent', () => {
     const child = await BoardPlan.findByPk(childId);
     expect(child?.toJSON()).toMatchObject({
       parentPlanId: parentId,
+      approval: 'pending',
       level: 'operational',
       style: 'experiment',
       styleFields: { lineKey: 'L1', round: 1, roundCap: 2, cost: { amount: 400 } },

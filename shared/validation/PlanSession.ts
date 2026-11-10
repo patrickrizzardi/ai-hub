@@ -115,8 +115,15 @@ export type PlanOutcome =
   | { kind: 'held'; planIds: Array<number> }
   // the rapid commit found an answer that no longer fits the others, and reopened it
   | { kind: 'commitRefused'; key: string; why: string }
-  // unassigned: the cards made for the caller as owner, which board rules leave unassigned
-  | { kind: 'committed'; planId: number; taskIds: Array<number>; unassigned: Array<number> }
+  // unassigned: the cards made for the caller as owner, which board rules leave unassigned;
+  // approvalTaskId: the card the owner approves the plan on, which holds its cards until they do
+  | {
+      kind: 'committed';
+      planId: number;
+      taskIds: Array<number>;
+      unassigned: Array<number>;
+      approvalTaskId: number;
+    }
   | { kind: 'card'; taskId: number }
   | { kind: 'sequence'; sequence: SequenceName }
   // reason: the agent's, null at the route choice; planCancelled: the plan row it cancelled, if any;

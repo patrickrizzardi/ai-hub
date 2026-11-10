@@ -9,9 +9,10 @@ import type { Harness } from './harness';
  * tasks.ts), called through the module over the real migrations and a real database. High tier
  * (authorization: a wrong rule lets an agent move, read or rewrite a card it has no business with),
  * so the edges are tables and each case is a named row; the mechanism is tested here once, and the
- * tool layer that calls it is one flow in board-tools.test.ts. Seven contracts, each a test or a
+ * tool layer that calls it is one flow in board-tools.test.ts. Eight contracts, each a test or a
  * table of named rows: the moves, accept, an assignee's unblock, who may edit, the notes version,
- * visibility, and the cross-user negative. Run with the compose stack up: see harness.ts.
+ * visibility, the hold of a plan awaiting the owner's approval (board/planApproval.ts), and the
+ * cross-user negative. Run with the compose stack up: see harness.ts.
  */
 
 type Moves = typeof import('../modules/board/moves');
@@ -870,6 +871,163 @@ describe('what an agent sees', () => {
     expect(detail.dependencies).toEqual([
       { id: seen.dependency, status: 'inReview', title: 'card' },
     ]);
+  });
+});
+
+describe("a plan held for the owner's approval", () => {
+  type Approval = 'pending' | 'approved' | 'rejected' | null;
+
+  // A queued plan with a queued card for the worker; with 'pending' it is held on an approval card
+  // the lead's session filed for the owner, as a planning commit holds a plan
+  // (planning/approvalCard.ts). Any other approval is written straight onto the plan.
+  const planWith = async (
+    approval: Approval,
+    parentPlanId: number | null = null,
+  ): Promise<{ plan: number; card: number; asks: number | null }> => {
+    const { default: BoardPlan } = await import('../database/models/BoardPlan');
+    const { inBoardTransaction } = await import('../modules/board/write');
+    const { holdPlan } = await import('../modules/board/planApproval');
+    const plan = await BoardPlan.create({
+      userId: w.user,
+      title: 'Plan',
+      status: 'queued',
+      parentPlanId,
+      approval: approval === 'pending' ? null : approval,
+    });
+    const card = await queuedCard();
+    const { default: Task } = await import('../database/models/Task');
+    await Task.update({ planId: plan.id }, { where: { id: card.id } });
+    if (approval !== 'pending') return { plan: plan.id, card: card.id, asks: null };
+    const asker = actorOf(w.lead);
+    const asks = await inBoardTransaction(w.user, async (write) => {
+      const task = await tasks.insertTask(write, asker, { title: 'Approve plan: Plan' });
+      await moves.fileForOwner(write, asker, task, 'Approve or reject plan');
+      await holdPlan(write, plan, task.id);
+      return task.id;
+    });
+    return { plan: plan.id, card: card.id, asks };
+  };
+
+  const refusal = async (promise: Promise<unknown>): Promise<string> => {
+    try {
+      await promise;
+    } catch (error) {
+      if (error instanceof BoardError && error.kind === 'conflict') return error.message;
+      throw error;
+    }
+    return 'allowed';
+  };
+
+  const answer = async (asks: number | null, decision: 'approved' | 'rejected') =>
+    moves.moveTask(w.user, owner, asks ?? 0, {
+      to: 'inProgress',
+      decision,
+      ...(decision === 'rejected' ? { reason: 'Not this quarter' } : {}),
+    });
+
+  // High tier (permissions). Bug caught: a path into work that skips the hold, so a card starts on
+  // a plan the owner has not approved: the assignee's accept, the owner's own start, a lead's
+  // unblock (queued to blocked, then on into inProgress), a grant holder moving it on to needsReview.
+  test.each<[string, (card: number) => Promise<unknown>]>([
+    [
+      'the assignee accepting it',
+      async (card) => moves.acceptTask(w.user, actorOf(w.worker), card),
+    ],
+    [
+      'the owner starting it',
+      async (card) => moves.moveTask(w.user, owner, card, { to: 'inProgress' }),
+    ],
+    [
+      'a lead unblocking it',
+      async (card) => {
+        await moveBy(w.lead, { id: card }, 'blocked');
+        return moveBy(w.lead, { id: card }, 'inProgress');
+      },
+    ],
+    [
+      'a grant holder moving it on',
+      async (card) => moveBy(w.queuedGrant, { id: card }, 'needsReview'),
+    ],
+  ])('%s is refused while the plan awaits approval', async (_name, start) => {
+    const { card, asks } = await planWith('pending');
+    expect(await refusal(start(card))).toContain(
+      `awaits the owner's approval in their Inbox (card #${asks ?? 0}). Do nothing on this card until you are woken`,
+    );
+  });
+
+  // Bug caught: the hold read only on the card's own plan, so a plan carrying a held parent starts;
+  // or an approved parent taken as approving its child, which is gated on its own commit.
+  test.each<[string, Approval, Approval, string]>([
+    ['an ungated child of a held parent', 'pending', null, 'carries plan #'],
+    ['a held child of an approved parent', 'approved', 'pending', 'its plan #'],
+  ])('%s does not start', async (_name, parentState, childState, says) => {
+    const parent = await planWith(parentState);
+    const child = await planWith(childState, parent.plan);
+    const said = await refusal(moves.acceptTask(w.user, actorOf(w.worker), child.card));
+    expect(said).toContain(says);
+    expect(said).toContain("awaits the owner's approval");
+  });
+
+  // Bug caught: the hold applied to plans that are not gated (every plan from before migration 93).
+  test('a plan that is not gated holds nothing', async () => {
+    const { card } = await planWith(null);
+    expect(await refusal(moves.acceptTask(w.user, actorOf(w.worker), card))).toBe('allowed');
+  });
+
+  // Bug caught: an approval that leaves the plan held, or its card open in the Inbox.
+  test("the owner's approval releases the plan and closes its card", async () => {
+    const { plan, card, asks } = await planWith('pending');
+    expect((await answer(asks, 'approved')).status).toBe('done');
+    const { default: BoardPlan } = await import('../database/models/BoardPlan');
+    expect((await BoardPlan.findByPk(plan))?.approval).toBe('approved');
+    expect(await refusal(moves.acceptTask(w.user, actorOf(w.worker), card))).toBe('allowed');
+  });
+
+  // Bug caught: a rejection that leaves the plan or its cards open, drops the owner's note, or lets
+  // a card the owner puts back in the queue start on the rejected plan.
+  test("the owner's rejection cancels the plan and its cards, and none starts again", async () => {
+    const { plan, card, asks } = await planWith('pending');
+    await answer(asks, 'rejected');
+    const { default: BoardPlan } = await import('../database/models/BoardPlan');
+    expect((await BoardPlan.findByPk(plan))?.toJSON()).toMatchObject({
+      approval: 'rejected',
+      status: 'cancelled',
+    });
+    expect(await statusOf(card)).toBe('cancelled');
+    expect(await statusOf(asks ?? 0)).toBe('done');
+    const history = await h.api(w.user, 'GET', `/api/v1/tasks/${card}/history`);
+    expect(JSON.stringify(history.json)).toContain(
+      `Plan #${plan} was rejected by the owner: Not this quarter`,
+    );
+    await moves.moveTask(w.user, owner, card, { to: 'queued' });
+    expect(await refusal(moves.acceptTask(w.user, actorOf(w.worker), card))).toContain(
+      'was rejected by the owner',
+    );
+  });
+
+  // Bug caught: the approval card moved on without a decision (withdrawn) releasing the plan, or
+  // leaving it held with no question in the owner's Inbox.
+  test('the approval card cannot be moved on without a decision, and the plan stays held', async () => {
+    const { plan, card, asks } = await planWith('pending');
+    expect(await refusal(moves.moveTask(w.user, owner, asks ?? 0, { to: 'cancelled' }))).toContain(
+      'approve it, or reject it with a note',
+    );
+    expect(await statusOf(asks ?? 0)).toBe('blocked');
+    const { default: BoardPlan } = await import('../database/models/BoardPlan');
+    expect((await BoardPlan.findByPk(plan))?.approval).toBe('pending');
+    expect(await refusal(moves.acceptTask(w.user, actorOf(w.worker), card))).toContain(
+      "awaits the owner's approval",
+    );
+  });
+
+  // Bug caught: an agent taking a held card off its plan (planId null) to start it unapproved.
+  test('an agent cannot move a held card off its plan', async () => {
+    const { card } = await planWith('pending');
+    const moved = tasks.updateTaskAsAgent(w.user, actorOf(w.worker), card, {
+      fields: { planId: null },
+      todos: {},
+    });
+    expect(await refusal(moved)).toContain('only the owner moves a card off it');
   });
 });
 

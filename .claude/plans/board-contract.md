@@ -152,6 +152,10 @@ one of these holds:
   owner's move; no agent rule above applies to it.
 - **Start is accept only:** for every agent, queued → inProgress happens only through
   `accept_task`; a lead or grant holder cannot start work on another agent's behalf.
+- **Held plans start nothing:** a card whose plan, or a plan above it, awaits the owner's approval
+  or was rejected by them (`boardPlans.approval`, migration 93) moves into none of inProgress,
+  needsReview, inReview and done, whoever moves it, the owner included (`server/modules/board/write.ts`
+  setStatus). Its other moves are unaffected. An agent cannot change such a card's planId.
 
 **Side effects**
 
@@ -223,6 +227,9 @@ cards assigned to agents in its delegate reach, and cards in statuses it holds g
   answer (R5's names every item). The owner's answer wakes the session that filed it. R5 is the only
   place a plan's risk is approved: the cards that carry the items out need no approval of their own.
   O1's overlap calls need none; they stand as the planner's and the plan's situation records them.
+  The rapid operational, strategic and experiment commits each file one more, "Approve plan:
+  <title>", and hold the plan on it (`server/modules/board/planApproval.ts`): the owner's approval
+  releases the plan, a rejection cancels it and its cards, and the card takes no other move.
 - **Default watch:** the session that dispatched a session watches each card that session holds
   (accepted and inProgress), whenever it sends that session a message through `dispatch_agent` and
   whenever that session accepts a card: the card, or its plan if the dispatcher's `defaultWatch` is
