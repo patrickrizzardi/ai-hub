@@ -9,7 +9,8 @@ import {
   questionKinds,
 } from '../../../../shared/validation/SessionQuestion';
 import { QUESTION_META } from '../toolEvents';
-import { durationText, failure, signalOf, toolText } from './contract';
+import { durationText } from './agentReportText';
+import { failure, signalOf, toolText } from './contract';
 import type { HubOps, ToolText } from './contract';
 import type { OwnerAskOutcome } from './ownerQuestionOps';
 
