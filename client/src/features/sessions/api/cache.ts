@@ -21,14 +21,19 @@ export const sessionKeys = {
 
 /**
  * Puts a pushed session row (rowUpdated, kind session) into every cache that shows it, in place of
- * what is there and with no refetch: the top-level list when it is a top-level session, the list
+ * what is there and with no refetch: the top-level list when it is one the owner started (never a
+ * verifier session, which has no parent but is the hub's), the list
  * of every session, its own entry, and each cached tree that holds it. A session new to a tree (a dispatch just made) is
  * added to the tree of the session that dispatched it, after the rows already there, which is
  * the order a dispatch creates them in (GET /sessions/:id/tree lists the rest by creation).
  */
 export const swapSession = (client: QueryClient, entry: SessionTreeEntry): void => {
-  // a session the owner handed over has a parent now, and stays in the owner's own list
-  if (entry.parentSessionId === null || entry.handedTo !== null) {
+  // a session the owner handed over has a parent now, and stays in the owner's own list; a
+  // verifier has none and is still not the owner's (topLevel leaves it out on the server)
+  if (
+    (entry.parentSessionId === null || entry.handedTo !== null) &&
+    entry.verifiesTaskId === null
+  ) {
     client.setQueryData<Array<SessionView>>(sessionKeys.list, (list) => {
       if (list === undefined) {
         return undefined;

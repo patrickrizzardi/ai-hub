@@ -1,7 +1,8 @@
 import * as v from 'valibot';
-import { Op, QueryTypes } from 'sequelize';
+import { Op, QueryTypes, literal } from 'sequelize';
 import { sequelize } from '../../database/models';
 import Session from '../../database/models/Session';
+import TaskVerification from '../../database/models/TaskVerification';
 import { SessionsQuerySchema } from '../../../shared/validation/Session';
 import type { SessionTreeEntry, SessionView } from '../../../shared/validation/Session';
 import { LibraryError } from '../library/errors';
@@ -45,6 +46,7 @@ const toView = (
   session: Session,
   activity: RunActivity | undefined,
   account: EffectiveAccount | undefined,
+  verifiesTaskId: number | undefined,
 ): SessionView => ({
   id: session.id,
   title: session.title,
@@ -62,6 +64,8 @@ const toView = (
   pause: pauseOf(session.paused, (activity?.state ?? 'idle') !== 'idle'),
   // a parent the owner set by handing the session over, never a dispatcher (handover.ts)
   handedTo: session.handedOver ? session.parentSessionId : null,
+  // a verifier has no parent on purpose, so "no parent" does not mean the owner started it
+  verifiesTaskId: verifiesTaskId ?? null,
   lastOutcome: activity?.lastOutcome ?? null,
   lastRunAt: activity?.lastRunAt?.toISOString() ?? null,
   runCount: activity?.runCount ?? 0,
@@ -77,12 +81,14 @@ const toView = (
 const viewsOf = async (sessions: Array<Session>): Promise<Array<SessionView>> => {
   const ids = sessions.map((session) => session.id);
   const userId = sessions[0]?.userId ?? null;
-  const [activity, accounts] = await Promise.all([
+  const [activity, accounts, verifications] = await Promise.all([
     runActivity(ids),
     userId === null ? new Map<string, EffectiveAccount>() : effectiveAccounts(userId, ids),
+    TaskVerification.findAll({ attributes: ['sessionId', 'taskId'], where: { sessionId: ids } }),
   ]);
+  const verifies = new Map(verifications.map((row) => [row.sessionId, row.taskId]));
   return sessions.map((session) =>
-    toView(session, activity.get(session.id), accounts.get(session.id)),
+    toView(session, activity.get(session.id), accounts.get(session.id), verifies.get(session.id)),
   );
 };
 
@@ -152,9 +158,12 @@ export const sessionsBelow = async (userId: number, rootId: string): Promise<Arr
   return rows.map((row) => row.id);
 };
 
+const VERIFIER_SESSION_IDS = `(SELECT "sessionId" FROM "taskVerifications")`;
+
 // Newest activity first; updatedAt is bumped by every finished turn. topLevel=true keeps only the
-// sessions no agent dispatched: no parent, or one the owner handed it to (handover.ts); an invalid
-// query throws ValiError (400).
+// sessions the owner started: no parent, or one the owner handed it to (handover.ts), and never a
+// verifier session, which is parentless but the hub's (board/verify.ts); an invalid query throws
+// ValiError (400).
 export const findAllSessions = async (
   userId: number,
   input: unknown = {},
@@ -164,7 +173,11 @@ export const findAllSessions = async (
     await Session.findAll({
       where:
         topLevel === 'true'
-          ? { userId, [Op.or]: [{ parentSessionId: null }, { handedOver: true }] }
+          ? {
+              userId,
+              [Op.or]: [{ parentSessionId: null }, { handedOver: true }],
+              id: { [Op.notIn]: literal(VERIFIER_SESSION_IDS) },
+            }
           : { userId },
       order: [['updatedAt', 'DESC']],
     }),

@@ -14,7 +14,7 @@ import type {
 
 /* Every Sessions read and write. Paths follow server/transport/http/sessions.ts. */
 
-/** The sessions the user started, no agent's dispatch among them: the left list. */
+/** The sessions the user started, no agent's dispatch and no verifier session among them: the left list. */
 export const useSessions = (): UseQueryResult<Array<SessionView>, ApiError> => {
   const request = useRequest();
   return useQuery({

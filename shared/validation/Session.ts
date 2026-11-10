@@ -166,6 +166,10 @@ export type SessionCreationAttributes = Optional<
  *                 is handed over; null otherwise, a session an agent dispatched included. While it is
  *                 set it equals parentSessionId: the receiver is the session's dispatcher, reaches it
  *                 with its hub tools and gets its reports
+ *  - verifiesTaskId  the card this session verifies, when it is a verifier the hub launched for one
+ *                 (board/verify.ts, a taskVerifications row); null for every other session. A
+ *                 verifier has no parent on purpose, so no transcript of another session reaches it,
+ *                 and it is not one the owner started: topLevel leaves it out
  *  - mode         work, consult or brief (above). A brief session that is idle is waiting for its
  *                 dispatcher to approve its back brief
  *  - accountId    the Claude account the session's next turn runs on, worked out the way a turn
@@ -228,6 +232,7 @@ export const SessionViewSchema = v.object({
   state: SessionStateSchema,
   pause: SessionPauseSchema,
   handedTo: v.nullable(v.pipe(v.string(), v.uuid())),
+  verifiesTaskId: v.nullable(v.number()),
   lastOutcome: v.nullable(RunOutcomeSchema),
   lastRunAt: v.nullable(v.string()),
   runCount: count,
@@ -261,9 +266,10 @@ export const SessionAccountBodySchema = v.strictObject({
 export type SessionAccountBody = v.InferOutput<typeof SessionAccountBodySchema>;
 
 /*
- * GET /api/v1/sessions?topLevel=true: only the sessions no agent dispatched: those with no parent,
- * and those the owner handed over (handedTo set), which stay in the owner's own list. Absent or
- * false lists every session.
+ * GET /api/v1/sessions?topLevel=true: only the sessions the owner started: those with no parent,
+ * and those the owner handed over (handedTo set), which stay in the owner's own list. A verifier
+ * session (verifiesTaskId set) has no parent too, but the hub started it, so it is left out. Absent
+ * or false lists every session.
  */
 export const SessionsQuerySchema = v.object({
   topLevel: v.optional(v.picklist(['true', 'false'], 'topLevel must be true or false')),

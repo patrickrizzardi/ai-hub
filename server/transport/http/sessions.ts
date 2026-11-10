@@ -31,7 +31,7 @@ import type { AuthedContext } from '../hooks/auth';
 // websocket (modules/sessions/dispatch.ts), and this is where a client reloads what it missed while
 // away: the conversation so far, in pages, at /sessions/:id/messages. Every session view carries
 // its state and its last run's outcome (shared/validation/Session.ts). /sessions?topLevel=true
-// lists only the sessions the user started, /sessions/:id/children the ones a session dispatched,
+// lists only the sessions the user started (no dispatched session, no verifier session), /sessions/:id/children the ones a session dispatched,
 // and /sessions/:id/tree the session with everything below it and what each part cost.
 // /sessions/:id/runs lists the session's runs and how each ended (modules/sessions/runs.ts), and
 // /sessions/:id/requests its API requests with their prompt-cache numbers

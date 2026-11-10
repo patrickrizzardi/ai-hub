@@ -2489,7 +2489,8 @@ describe("a session's state, runs and tree", () => {
   });
 
   // Medium tier (the list, children and tree reads, and the cost push). Bug caught: a dispatched
-  // session listed among the top-level ones, children out of order or missing, the tree missing a
+  // session or a hub-launched verifier session (parentless on purpose) listed among the top-level
+  // ones, children out of order or missing, the tree missing a
   // grandchild, a cost left out of a subtree or counted twice, or a parent link written into a loop
   // hanging the request or counting a session more than once; a usage row that pushes no row for its
   // session or leaves an ancestor's subtree cost stale on the client, pushes a session it does not
@@ -2520,6 +2521,22 @@ describe("a session's state, runs and tree", () => {
     const childTwo = await session(root, 2);
     const grandchild = await session(childOne, 3);
     const otherTop = await session(null, 4);
+    const verifier = await session(null, 5);
+    const { default: Task } = await import('../database/models/Task');
+    const { default: TaskVerification } = await import('../database/models/TaskVerification');
+    const { id: taskId } = await Task.create({
+      userId: u.user,
+      title: 'Card',
+      projectId: u.projectId,
+    });
+    await TaskVerification.create({
+      userId: u.user,
+      taskId,
+      round: 1,
+      agentId: u.agentId,
+      lens: 'code',
+      sessionId: verifier,
+    });
     const spend = async (sessionId: string, costMicros: number): Promise<void> => {
       await Usage.create({
         accountId,
@@ -2548,7 +2565,11 @@ describe("a session's state, runs and tree", () => {
       response.json.map((view) => view.id);
     const top = await h.api(u.user, 'GET', '/api/v1/sessions?topLevel=true');
     expect(ids(top).toSorted()).toEqual([root, otherTop].toSorted());
-    expect(ids(await h.api(u.user, 'GET', '/api/v1/sessions'))).toHaveLength(5);
+    const every = await h.api(u.user, 'GET', '/api/v1/sessions');
+    expect(ids(every)).toHaveLength(6);
+    expect(every.json.find((view: SessionView) => view.id === verifier)?.verifiesTaskId).toBe(
+      taskId,
+    );
     expect((await h.api(u.user, 'GET', '/api/v1/sessions?topLevel=yes')).status).toBe(400);
 
     const children = await h.api(u.user, 'GET', `/api/v1/sessions/${root}/children`);
