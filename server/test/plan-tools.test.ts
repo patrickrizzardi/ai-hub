@@ -97,6 +97,7 @@ const PLAN_TOOLS = [
   'mcp__hub__plan_revisit',
   'mcp__hub__plan_abandon',
   'mcp__hub__plan_status',
+  'mcp__hub__plan_revise_parent',
 ];
 
 const OWNER_WORDS = 'Build the planning engine so that agents plan their own work';
@@ -1261,5 +1262,340 @@ describe("another agent's session", () => {
     expect(
       await other('plan_answer', { planSessionId: session.id, questionKey: 'R1', answer: KIND }),
     ).toContain('not found');
+  });
+});
+
+// A date `days` from today, as the strategic answers take it.
+const dayFromNow = (days: number): string =>
+  new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+
+const GATES = [
+  { scope: 'copy', approver: 'the owner', leadTimeDays: 2, proof: 'an approved card' },
+];
+const CONSTRAINTS = (amount: number) => ({
+  spendCap: { amount, currency: 'USD', period: 'month', setBy: 'the owner', committed: 0 },
+  channels: ['email', 'search'],
+  approvalGates: GATES,
+  pauseAuthority: { who: 'the owner', within: '1 hour' },
+  reallocation: 'owner',
+  other: [{ kind: 'privacy', text: 'consent before any email' }],
+});
+const DRIVERS = { drive: 'unknown', unknown: 'Which channel brings founders who stay?' };
+const POSITIONING = {
+  statement: 'The hub plans with you',
+  messages: [
+    {
+      segment: 'founders',
+      copyId: 'copy/founders-v1',
+      proof: [{ source: 'cited', cite: 'interviews 2026-10' }],
+    },
+  ],
+};
+const LINES = (owner: number) => ({
+  lines: [
+    {
+      key: 'L1',
+      goal: 'find the channel',
+      childType: 'experiment',
+      after: [],
+      entry: 'the signup page tracks its source',
+      exit: ['one channel beats the baseline'],
+      stopRule: { when: 'three rounds find nothing', loopsTo: 'S4' },
+      owner,
+    },
+    {
+      key: 'L2',
+      goal: 'scale the channel',
+      childType: 'rapid',
+      after: ['L1'],
+      entry: 'L1 found a channel',
+      exit: ['the channel runs on its own'],
+      stopRule: { when: 'cost per signup doubles', loopsTo: 'S5' },
+      owner,
+    },
+  ],
+  notYet: ['paid search'],
+  reviewBy: dayFromNow(30),
+});
+
+describe('the owner spend cap', () => {
+  // High tier (money). Bug caught: a cap read as set before the owner set one, or a cap above zero
+  // stored with no currency, so a plan's money is compared with nothing.
+  test('reads 0 until set, refuses a cap with no currency, and answers the setting it stored', async () => {
+    const fresh = await h.newUser();
+    expect((await h.api(fresh, 'GET', '/api/v1/org/spend-cap')).json).toMatchObject({
+      amount: 0,
+      currency: null,
+    });
+    const bad = await h.api(fresh, 'PUT', '/api/v1/org/spend-cap', {
+      amount: 5,
+      currency: null,
+      period: 'month',
+    });
+    expect(bad.status).toBe(400);
+    const put = await h.api(fresh, 'PUT', '/api/v1/org/spend-cap', {
+      amount: 250.5,
+      currency: 'USD',
+      period: 'month',
+    });
+    expect(put.json).toMatchObject({ amount: 250.5, currency: 'USD', period: 'month' });
+  });
+});
+
+describe('a goal planned strategically', () => {
+  // Medium tier flow, High tier at the cap. Bug caught: a goal that cannot reach a committed parent
+  // plan; a planner raising the owner's cap at S2; the parent written with cards, without its
+  // lines' records, measures or intent, or at the wrong level and style.
+  test('routes to the strategic questions and commits a parent plan with its lines and no cards', async () => {
+    expect(
+      (
+        await h.api(user, 'PUT', '/api/v1/org/spend-cap', {
+          amount: 1000,
+          currency: 'USD',
+          period: 'month',
+        })
+      ).status,
+    ).toBe(200);
+    const session = await start();
+    await session.answer('R1', { kind: 'goal' });
+    await session.answer('R2', OBJECTIVE);
+    await session.answer('R3', { quote: OWNER_WORDS });
+    await session.answer('R4', { areas: [{ system: 'marketing' }], agents: 1 });
+    await session.answer('R5', { none: true });
+    expect(await session.answer('R6', NO_UNKNOWNS)).toContain('Current question S1');
+    const by = dayFromNow(200);
+    await session.answer('S1', { quote: OWNER_WORDS, target: { number: 1000, unit: 'users', by } });
+    expect(await planner('plan_status', { planSessionId: session.id })).toContain(
+      "The owner's spend cap: 1000 USD per month",
+    );
+    expect(await session.answer('S2', CONSTRAINTS(1000.01))).toContain("over the owner's cap");
+    await session.answer('S2', CONSTRAINTS(1000));
+    const s3 = await planner('plan_status', { planSessionId: session.id });
+    const shown = [...s3.matchAll(/- lessonId (\d+)/g)].map((match) => Number(match[1]));
+    await session.answer('S3', {
+      ownData: { status: 'no' },
+      factSheet: { none: 'not written yet' },
+      lessons: shown.map((lessonId) => ({ lessonId, mark: 'notApplicable' })),
+    });
+    await session.answer('S4', DRIVERS);
+    await session.answer('S5', {
+      objective: { kind: 'learn', text: 'learn which channel brings founders' },
+      guardrails: [{ text: 'cost per signup', limit: 'under 20 USD' }],
+      effectiveness: [
+        {
+          text: 'signups',
+          baseline: { setByRound1: true },
+          target: { min: 80, max: 120 },
+          by,
+          source: 'the app',
+        },
+      ],
+      performance: [{ text: 'rounds run', source: 'the board' }],
+    });
+    await session.answer('S6', POSITIONING);
+    const committed = await session.answer('S7', LINES(plannerId));
+    const planId = idIn(/Plan #(\d+) is committed/, committed);
+    const { default: BoardPlan } = await import('../database/models/BoardPlan');
+    const { default: Task } = await import('../database/models/Task');
+    const plan = await BoardPlan.findByPk(planId);
+    expect(plan?.toJSON()).toMatchObject({
+      level: 'strategic',
+      style: 'strategic',
+      status: 'queued',
+      intentSource: 'quoted',
+      styleFields: {
+        target: { number: 1000, unit: 'users', by },
+        spendCap: { amount: 1000, currency: 'USD' },
+        lines: [
+          { key: 'L1', childType: 'experiment', childPlanIds: [] },
+          { key: 'L2', childType: 'rapid', after: ['L1'], childPlanIds: [] },
+        ],
+        revision: 1,
+      },
+    });
+    expect(plan?.paragraphs?.intent).toBe(OWNER_WORDS);
+    expect(plan?.measures.map((measure) => measure.kind)).toEqual(['effectiveness', 'performance']);
+    expect(plan?.body).toContain('L1: find the channel');
+    expect(await Task.count({ where: { planId } })).toBe(0);
+  });
+});
+
+// A committed strategic parent as the strategic commit writes it, seeded so the round's test does
+// not lean on the strategic test's rows.
+const seedParent = async (cap: number): Promise<number> => {
+  const { default: BoardPlan } = await import('../database/models/BoardPlan');
+  const answers = {
+    S2: { ...CONSTRAINTS(cap), reallocation: 'owner' },
+    S4: DRIVERS,
+    S6: POSITIONING,
+    S7: LINES(plannerId),
+  };
+  return (
+    await BoardPlan.create({
+      userId: user,
+      projectId: project,
+      title: 'Goal: 1000 users',
+      status: 'queued',
+      level: 'strategic',
+      style: 'strategic',
+      paragraphs: { intent: OWNER_WORDS },
+      body: '',
+      styleFields: {
+        answers,
+        target: { number: 1000, unit: 'users', by: dayFromNow(200) },
+        spendCap: { amount: cap, currency: 'USD', period: 'month', committed: 0 },
+        lines: LINES(plannerId).lines.map((line) => ({
+          key: line.key,
+          childType: line.childType,
+          after: line.after,
+          owner: line.owner,
+          childPlanIds: [],
+        })),
+        reviewBy: dayFromNow(30),
+        revision: 1,
+        reopened: [],
+        revisions: [],
+      },
+    })
+  ).id;
+};
+
+const roundCard = (key: string, role: string, dependsOn: Array<string>, extra: object = {}) => ({
+  key,
+  role,
+  title: `Round card ${key}`,
+  owner: plannerId,
+  done: [`${key} is done`],
+  dependsOn,
+  ...extra,
+});
+
+describe('an experiment round on a line of the parent', () => {
+  // Medium tier flow, High tier at the guards. Bug caught: a line planned before the line it comes
+  // after is done, or twice at once; a round over the parent's cap (and one exactly at it refused);
+  // a cell card that runs before its setup card; the child not linked to its parent's line, or its
+  // cards made without their order; a revise that loses the old answer, leaves the version, or does
+  // not flag what was built on it, or tells the owner nothing.
+  test('commits the round with ordered cards, and a revise reopens the parent and flags the round', async () => {
+    const parentId = await seedParent(400);
+    expect(await planner('plan_start', { parentPlanId: parentId, lineKey: 'L2' })).toContain(
+      'comes after line L1',
+    );
+    const opened = await planner('plan_start', { parentPlanId: parentId, lineKey: 'L1' });
+    expect(opened).toContain('Current question E1');
+    expect(opened).toContain('Which channel brings founders who stay?');
+    const id = idIn(/Plan session (\d+)/, opened);
+    const answer = async (questionKey: string, given: object): Promise<string> =>
+      planner('plan_answer', { planSessionId: id, questionKey, answer: given });
+    await answer('E1', {
+      learns: 'Does email beat search for founders?',
+      entryHolds: 'the signup page records its source since last week',
+      carriedIntent: [OWNER_WORDS],
+    });
+    await answer('E2', {
+      cells: [
+        { key: 'A', segment: 'founders', copyId: 'copy/founders-v1', channel: 'email' },
+        { key: 'B', segment: 'founders', copyId: 'copy/founders-v1', channel: 'search' },
+      ],
+      windowDays: 14,
+      sample: { directional: true },
+    });
+    await answer('E3', {
+      readHow: 'signups per cell over the window',
+      baseline: { setByThisRound: true },
+      tracking: [{ what: 'signup source', inPlace: true }],
+    });
+    const rule = (amount: number) => ({
+      promote: 'a cell doubles the other',
+      iterate: 'neither leads by 20%',
+      stop: 'both under 5 signups',
+      roundCap: 2,
+      cost: { amount, currency: 'USD' },
+    });
+    expect(await answer('E4', rule(400.01))).toContain("over the parent's spend cap");
+    expect(await answer('E4', rule(400))).toContain('Current question E5');
+    await answer('E5', {
+      approvals: [{ key: 'AP1', scope: 'copy', cells: ['A', 'B'], owner: plannerId }],
+    });
+    const cards = (cellDeps: Array<string>) => ({
+      cards: [
+        roundCard('M', 'setup', []),
+        roundCard('CA', 'cell', cellDeps, { cell: 'A' }),
+        roundCard('CB', 'cell', ['M', 'AP1'], { cell: 'B' }),
+        roundCard('R', 'readout', ['CA', 'CB']),
+        roundCard('D', 'decision', ['R']),
+      ],
+    });
+    expect(await answer('E6', cards(['AP1']))).toContain('does not wait on the setup card');
+    await answer('E6', cards(['M', 'AP1']));
+    const committed = await answer('E7', { when: 'two rounds find nothing', loopsTo: 'S4' });
+    const childId = idIn(/Plan #(\d+) is committed/, committed);
+    expect(await planner('plan_start', { parentPlanId: parentId, lineKey: 'L1' })).toContain(
+      'one round at a time',
+    );
+
+    const { default: BoardPlan } = await import('../database/models/BoardPlan');
+    const { default: Task } = await import('../database/models/Task');
+    const { default: TaskDependency } = await import('../database/models/TaskDependency');
+    const child = await BoardPlan.findByPk(childId);
+    expect(child?.toJSON()).toMatchObject({
+      parentPlanId: parentId,
+      level: 'operational',
+      style: 'experiment',
+      styleFields: { lineKey: 'L1', round: 1, roundCap: 2, cost: { amount: 400 } },
+    });
+    const made = child?.styleFields?.['cards'] as {
+      setup: number;
+      cells: Record<string, number>;
+      approvals: Record<string, number>;
+      readout: number;
+      decision: number;
+    };
+    const depsOf = async (taskId: number): Promise<Array<number>> =>
+      (await TaskDependency.findAll({ where: { taskId } })).map((row) => row.dependsOnId).sort();
+    expect(await depsOf(made.cells['A'] ?? 0)).toEqual(
+      [made.setup, made.approvals['AP1'] ?? 0].sort(),
+    );
+    expect(await depsOf(made.decision)).toEqual([made.readout]);
+    expect((await Task.findByPk(made.setup))?.status).toBe('queued');
+    expect((await Task.findByPk(made.cells['A'] ?? 0))?.status).toBe('backlog');
+    expect((await Task.findByPk(made.decision))?.exitTest).toContain(
+      'Decision rule, written before the test',
+    );
+    expect((await BoardPlan.findByPk(parentId))?.styleFields).toMatchObject({
+      lines: [
+        { key: 'L1', childPlanIds: [childId] },
+        { key: 'L2', childPlanIds: [] },
+      ],
+    });
+
+    const parentVersion = (await BoardPlan.findByPk(parentId))?.version ?? 0;
+    const revised = await planner('plan_revise_parent', {
+      taskId: made.decision,
+      questionKey: 'S4',
+      finding:
+        'search brought 3 founders and email 41: the unknown is which email list, not which channel',
+    });
+    expect(revised).toContain(`Plan #${parentId}'s S4 is reopened, now at revision 2`);
+    const parent = await BoardPlan.findByPk(parentId);
+    expect(parent?.version).toBe(parentVersion + 1);
+    expect(parent?.styleFields).toMatchObject({
+      revision: 2,
+      reopened: [{ question: 'S4', fromPlanId: childId, fromTaskId: made.decision }],
+      revisions: [{ question: 'S4', revision: 1, answer: DRIVERS }],
+    });
+    expect(parent?.body).toContain('**Reopened** S4 (revision 2)');
+    expect((await BoardPlan.findByPk(childId))?.body).toContain('**Flagged**: parent answer S4');
+    expect((await Task.findByPk(made.cells['B'] ?? 0))?.notes).toStartWith('**Flagged**');
+    const ownerCard = idIn(/The owner is told on card #(\d+)/, revised);
+    expect((await Task.findByPk(ownerCard))?.toJSON()).toMatchObject({
+      status: 'blocked',
+      blockedBy: 'patrick',
+      planId: parentId,
+    });
+    // a card that is not a round's decision card reopens nothing
+    expect(
+      await planner('plan_revise_parent', { taskId: made.setup, questionKey: 'S4', finding: 'x' }),
+    ).toContain('not the decision card');
   });
 });

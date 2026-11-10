@@ -4254,3 +4254,86 @@ https://example.com` was not tried. The prompt says so (`definitions/playwright.
   applies. The longer the tables are global, the more readers assume one row.
 - **Trigger** — The first time a second real person, not Patrick, is given an account that can
   reach those settings pages.
+
+## Strategic plans: the Marketing Director's risk checks
+
+- **What** — Three checks a marketing review asked for on strategic plans
+  (`server/modules/planning/strategicCommit.ts`, `parent.ts`), none built: (1) a parent plan with no
+  child plan running N days after its commit (a goal nobody is working); (2) expiry flags: S3's own
+  data past its `expires` date, and the parent past its S7 `reviewBy` date, shown on the plan and to
+  the owner; (3) two experiment rounds running on the same segment or channel at once, which muddies
+  both readouts.
+- **Why deferred** — Each needs a clock that wakes on a date (the board's date triggers could carry
+  it) or a read across every open round, and no strategic plan has run yet to say which of the
+  three bites first or what N is.
+- **Cost later** — A stalled goal, stale evidence or two colliding rounds go unseen until someone
+  reads the plan. Fix: a date trigger per parent for (1) and (2) filed at the commit, and a check
+  in E2 that refuses a cell whose segment and channel an open round of the same parent already uses.
+- **Trigger** — The first strategic plan the owner commits for a launched app, or a round's
+  readout spoiled by another round on the same audience.
+
+## Program and campaign child types for a strategic line
+
+- **What** — S7's child types are the built sequences that write an operational plan
+  (`shared/planning/sequences.ts` `childTypes`: rapid and experiment today). An always-on program
+  (a channel run week after week) and a fixed-date campaign have no sequence, so a line cannot name
+  them.
+- **Why deferred** — No plan needs them yet; the experiment sequence finds what works before
+  anything runs always-on, and a sequence written before its first use guesses its questions.
+- **Cost later** — A line that should run always-on is planned as repeated experiment rounds, each
+  past the round cap going to the owner. Fix: a `program` and a `campaign` sequence as rows in
+  `sequences.ts` with their finishers, `sequencePlans` entries at the operational level (which adds
+  them to `childTypes` with no other change), and their style records in
+  `shared/validation/PlanStyles.ts`.
+- **Trigger** — The first plan for the owner's launched app that needs always-on work or a
+  fixed-date campaign.
+
+## A revised parent's flagged children show only as text on the Plan tab
+
+- **What** — `plan_revise_parent` (`server/modules/planning/revise.ts`) flags each open child plan
+  in its situation paragraph and each open card in its notes. The Plan tab renders that text like
+  any paragraph: no badge, no filter, nothing on the board card.
+- **Why deferred** — A visible flag is a UI change, and no approved mockup exists for it
+  (`.claude/rules` design fidelity: a UI phase starts with its design).
+- **Cost later** — A worker on a flagged card sees the flag only by reading its notes. Fix: a
+  mockup, then a flag field the board view carries and the Plan tab and card show.
+- **Trigger** — The first plan_revise_parent call on a live plan, or the owner asking for it.
+
+## Re-answering a reopened parent answer
+
+- **What** — `plan_revise_parent` reopens a strategic plan's answer (its record's `reopened` list
+  and `revisions` keep the finding and the old answer), but no planning sequence answers it again:
+  the owner edits the plan by hand (PATCH /plans/:id with its style record) or a new strategic plan
+  supersedes it, and `reopened` keeps the entry.
+- **Why deferred** — The brief asked for the reopen, the version bump, the kept answer and the
+  flags; a re-answer session (plan_start naming the plan to revise, seeded with its answers, the
+  reopened ones and those built on them reopened, committing onto the same row) is its own change
+  to the commit path.
+- **Cost later** — A reopened answer stays reopened in the record however it is fixed by hand.
+  Fix: the re-answer session above, clearing the entry as it commits.
+- **Trigger** — The first plan_revise_parent on a live plan, or a second reopen of the same answer.
+
+## Spend tracked against the owner's cap
+
+- **What** — The cap guard counts what is committed (S2's `committed` plus each experiment round's
+  declared cost, `server/modules/planning/parent.ts` `parentFacts`), never what was spent. Nothing
+  records spend, and the cap's period is stored and shown but no window resets it.
+- **Why deferred** — Spend lives in the channels' own accounts; the hub has no feed of it, and a
+  hand-entered number is a second record that drifts.
+- **Cost later** — A round that spends more than it declared, or a cap period that has rolled
+  over, is not seen. Fix: a spent field per round written from its readout card, summed beside
+  committed, and the period's start stored with the cap.
+- **Trigger** — A round's readout showing spend over its declared cost, or a second period of the
+  same cap.
+
+## Lessons page wrinkles from the live test
+
+- **What** — Two things a live test of the Lessons page found: (1) the Send panel offers a project
+  whose folder is missing, and the send is then refused; (2) "Written by" shows "a deleted agent"
+  for a moment while the agents load.
+- **Why deferred** — Both are client polish on a page that works; neither loses a lesson or sends
+  one wrong.
+- **Cost later** — An owner picks a project the hub cannot send to and has to pick again; a reader
+  sees a false "deleted" flash. Fix: the Send panel leaves out projects whose workspace is not
+  ready, and "Written by" waits for the agents to load.
+- **Trigger** — The next edit to the Lessons page's Send panel or its "Written by" line.

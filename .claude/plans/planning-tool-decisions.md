@@ -118,8 +118,8 @@ to prove the foundation can hold every style before any style is built.
 
 Each asks for a concrete output, and the tool checks something mechanical on every answer.
 
-- **R1 Kind**: build, answer a question, simulate, or campaign. _Check:_ one of the four; it picks
-  the style family.
+- **R1 Kind**: build, answer a question, simulate, campaign, or goal (a number to reach by a date).
+  _Check:_ one of the five; it picks the style family.
 - **R2 Objective**: "you can now ___" plus the exit test someone performs. _Check:_ both present;
   the exit test names an action.
 - **R3 Intent**: the owner's words quoted, or a proposal. _Check:_ a quote is found in the owner's
@@ -139,9 +139,73 @@ Each asks for a concrete output, and the tool checks something mechanical on eve
   Finding an existing answer is cheaper than a spike, so a question with nothing searched is
   refused, and "none" names what was searched too. _Check:_ each is a question and names its
   search; none carries its search.
-- **Route**: one area, one agent, no unknowns, nothing hard to undo → just a card (troop leading
-  procedures). Several areas or agents, or anything hard to undo → rapid operational. Large and
-  hard to undo → MDMP. Unclear problem or several deliverables → strategic (waits on the owner).
+- **Route**: a goal → the strategic sequence (below). One area, one agent, no unknowns, nothing
+  hard to undo → just a card (troop leading procedures). Several areas or agents, or anything hard
+  to undo → rapid operational. Large and hard to undo → MDMP. Unclear problem or several
+  deliverables → the strategic styles not built yet (design thinking and the rest), recorded and
+  offered rapid instead.
+
+## Strategic questions
+
+A goal with a number and a date becomes a parent plan with lines of effort and no cards. Intent,
+constraints and success measures come from the owner. Engine guards apply to every plan; these are
+the strategic style's.
+
+- **S1 Intent and target**: the owner's mission quoted word for word (R3's check), or a proposal
+  that waits on the owner's approval; the target number, what it counts, and its date. _Check:_ the
+  quote is found; the date is after today.
+- **S2 Constraints**, asked before the objective since they limit it: the spend cap (amount,
+  currency, period, who set it, committed so far), channels, approval gates (one per scope: copy,
+  creative, claims, legal, brand, spend, data, other; approver role, lead time, proof), pause
+  authority, reallocation (`owner` by default, or `withinCap`), and one typed list of other limits.
+  _Check:_ the cap restates or lowers the owner's stored cap, in its currency and period, never
+  raises it; committed fits under it; channels and gate scopes named once.
+- **S3 Evidence**: the owner's own data with a baseline (yes, partial, no; a reference with date,
+  confidence and expiry), the fact sheet (a reference, or none and why), and a mark on every
+  approved or applied lesson the hub shows. _Check:_ references dated, own data expiring after its
+  date, every shown lesson marked.
+- **S4 What drives the plan**: the biggest unknown (a question), the binding constraint
+  (acquisition, activation, retention, monetisation, capacity, other), or both.
+- **S5 Objective and measures**: learn the unknown or move the constraint, as S4 allows;
+  guardrails; measures of effectiveness (baseline or "round 1 sets it", target value or range,
+  date no later than S1's, source) and of performance.
+- **S6 Positioning**: a statement and one message per segment, each message by copy id only and
+  its proof traced to S3 or cited. Committing the plan approves no copy.
+- **S7 Lines of effort**: parallel unless a line names the lines it comes after; each with its
+  goal, child type, entry condition, exit criteria, stop rule (looping back to S1 to S6) and owner;
+  plus what is not done yet and the review date. _Check:_ no loop, child types from the built
+  styles only (the sequences that write an operational plan: experiment and rapid today, so a new
+  style counts the day its sequence exists), owners the planner or agents it leads.
+- **Commit**: the parent plan row (every OPORD paragraph, the measures, a style record holding
+  every answer and one record per line). The cap is checked again first. Each line's child is
+  planned just in time: plan_start names the parent and the line, and is refused unless the line
+  is the caller's or an agent's it leads, every line it comes after has a done child, and the line
+  has no other child open. The child carries the parent's and grandparent's intent word for word.
+- **The spend cap is the owner's**: zero until the owner sets it (an org setting, GET and PUT
+  /org/spend-cap); the planner only restates or lowers it; the engine refuses a plan or round whose
+  committed cost goes over it. Spend is not tracked yet (parked).
+
+## Experiment questions
+
+One round of a line whose child type is experiment, planned as a child plan with cards.
+
+- **E1** what the round learns (from the parent's S4, which the hub shows), why the entry
+  condition holds, and the carried intent. **E2** the cells: segment (from S6), message by copy id,
+  channel (from S2); a fixed window; a minimum sample or "directional only". **E3** how the result
+  is read, its baseline and tracking. **E4** the decision rule before the test: promote, iterate,
+  stop, the round cap, the round's cost. **E5** approvals as schedule items, one card per approval,
+  every cell covered by each copy and claims gate. **E6** the cards. **E7** the stop rule and the
+  parent question it loops back to.
+- **Engine refusals**: a cell card that does not wait on the setup card and its approvals; a
+  readout missing a cell; a decision not after the readout; a cost that, with what the parent and
+  its other children have committed, passes the parent's cap (exactly at it passes); a later round
+  raising the cap its first round set. A round past the line's round cap goes to the owner and the
+  session waits. The decision rule is answered before the cards exist and stored with the commit's
+  time; changing the cells reopens it.
+- **Outcomes** on the decision card: promote, iterate (a new round on the same line), stop, or
+  revise-parent: `plan_revise_parent` reopens the parent's answer, keeps the old one in the
+  record, raises the revision and the version, flags open child plans and their cards, and files a
+  card for the owner. Re-answering it is the owner's for now (parked).
 
 ## Rapid operational questions
 
@@ -323,6 +387,9 @@ above that specifies it.
 - Smoke: two decoy jobs that read big and aren't, routed right on the rerun
   (`git log --grep="decoy rerun"`).
 
+- Strategic (S1 to S7) and experiment (E1 to E7) sequences, the owner's spend cap and
+  `plan_revise_parent` (migration 91: orgSettings spend cap, planSessions parent line).
+
 **Next, in order**
 
 1. Execution: work, right, fast inside a task; replanning on outside signals; spike time box,
@@ -333,6 +400,7 @@ above that specifies it.
    (Execution).
 3. Recon tool (Recon).
 4. Other styles as rows: MDMP, troop leading procedures, sprint, Shape Up, research, simulation,
-   marketing; strategic styles stay proposals until built (Styles, grid).
+   marketing, program and campaign children; the other strategic styles stay proposals until built
+   (Styles, grid).
 
 **Parked**: the lessons page and the plan page (`.claude/plans/parked.md`).
