@@ -1,29 +1,29 @@
 import { expect } from 'bun:test';
-import { newUser } from '../seeds';
+import { newProject, newUser } from '../seeds';
 import type { Step } from '../step';
 
 /*
- * Migration 93 (the owner's approval of a committed plan), over plans from before it: one queued
+ * Migration 94 (the owner's approval of a committed plan), over plans from before it: one queued
  * with a queued card, one done. High tier (migration; permissions: a plan coming out gated would hold
- * every card of it from starting). A pure add: what matters is that every existing plan reads as not
- * gated, that the checks keep a pending state honest, and that the key ties the approval card to the
- * plan's own user.
+ * every card of it from starting, and a rollback over a held plan would let its cards start). A pure
+ * add: what matters is that every existing plan reads as not gated, that the checks keep a pending
+ * state honest, that the key ties the approval card to the plan's own user, and that the down
+ * refuses while a plan is still held.
  */
 
 const fixture = { owner: 0, other: 0, queued: 0, done: 0, card: 0, otherCard: 0 };
+
+const MIGRATION = '94-plan-approval';
 
 const step: Step = {
   seed: async (db) => {
     fixture.owner = await newUser(db, 'owner');
     fixture.other = await newUser(db, 'other');
-    fixture.queued = await db.id(
-      `INSERT INTO "boardPlans" ("userId", "title", "status") VALUES ($1, 'Queued', 'queued')`,
-      [fixture.owner],
-    );
-    fixture.done = await db.id(
-      `INSERT INTO "boardPlans" ("userId", "title", "status") VALUES ($1, 'Done', 'done')`,
-      [fixture.owner],
-    );
+    const project = await newProject(db, fixture.owner);
+    const plan = `INSERT INTO "boardPlans" ("userId", "projectId", "title", "status")
+                  VALUES ($1, $2, $3, $4)`;
+    fixture.queued = await db.id(plan, [fixture.owner, project, 'Queued', 'queued']);
+    fixture.done = await db.id(plan, [fixture.owner, project, 'Done', 'done']);
     fixture.card = await db.id(
       `INSERT INTO "tasks" ("userId", "title", "status", "planId") VALUES ($1, 'C', 'queued', $2)`,
       [fixture.owner, fixture.queued],
@@ -72,6 +72,32 @@ const step: Step = {
           [fixture.queued, fixture.card],
         ),
       ).toBeNull();
+    });
+  },
+
+  // Bug caught: a rollback that drops the columns while a plan awaits the owner's approval, so the
+  // code before 94, which reads no hold, lets every card of that plan start unapproved. A decided
+  // plan does not stop it.
+  beforeDown: async (db) => {
+    await db.rows(`UPDATE "boardPlans" SET "approval" = 'approved' WHERE "id" = $1`, [
+      fixture.done,
+    ]);
+    await db.probe(async (q) => {
+      await q.rows(
+        `UPDATE "boardPlans" SET "approval" = 'pending', "approvalTaskId" = $2 WHERE "id" = $1`,
+        [fixture.queued, fixture.card],
+      );
+      const refused = await q.migrate(MIGRATION, 'down').then(
+        () => null,
+        (error: unknown) => (error instanceof Error ? error.message : String(error)),
+      );
+      expect(refused).toContain("1 board plan(s) await the owner's approval");
+      expect(
+        await q.count(
+          `SELECT count(*)::int AS "n" FROM information_schema.columns
+            WHERE table_name = 'boardPlans' AND column_name = 'approval'`,
+        ),
+      ).toBe(1);
     });
   },
 

@@ -73,6 +73,12 @@ const CUSTOM: Record<
     label: 'Board Read Task',
     description: 'Reads one card whole: its dependencies, checklist, notes and history',
   },
+  mcp__hub__read_plan: {
+    category: 'board',
+    label: 'Board Read Plan',
+    description:
+      'Reads one plan whole, with its body, for a plan in a project the agent is attached to',
+  },
   mcp__hub__accept_task: {
     category: 'board',
     label: 'Board Accept Task',

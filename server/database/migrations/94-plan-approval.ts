@@ -16,8 +16,12 @@ import { sequelize } from '../models';
  * asks for one plan, which the unique index holds and the owner's answer looks the plan up by.
  *
  * Only adds: two nullable columns, two checks, a key and an index. No row is rewritten, so every
- * existing plan comes out not gated.The down drops them and with them every plan's approval state;
- * code from before 93 reads none of it, and the approval cards stay as ordinary answered cards.
+ * existing plan comes out not gated.
+ *
+ * The down refuses, naming how many, while any plan is still pending: code from before 94 reads no
+ * hold, so dropping the columns would let every card of a plan the owner has not approved start.
+ * The owner approves or rejects each of those first. Otherwise it drops the columns and with them every plan's
+ * approved or rejected record; the approval cards stay as ordinary answered cards.
  */
 const run = async (transaction: Transaction, sql: string): Promise<void> => {
   await sequelize.query(sql, { transaction });
@@ -44,6 +48,17 @@ export const up = async (transaction: Transaction): Promise<void> => {
 };
 
 export const down = async (transaction: Transaction): Promise<void> => {
+  await run(
+    transaction,
+    `DO $$
+     DECLARE held BIGINT;
+     BEGIN
+       SELECT count(*) INTO held FROM "boardPlans" WHERE "approval" = 'pending';
+       IF held > 0 THEN
+         RAISE EXCEPTION '% board plan(s) await the owner''s approval; approve or reject each before rolling this migration back, since the code before it would let their cards start', held;
+       END IF;
+     END $$`,
+  );
   await run(transaction, `DROP INDEX "boardPlans_approvalTaskId"`);
   await run(
     transaction,

@@ -193,7 +193,7 @@ the strategic style's.
 - **Every gated commit holds its plan for the owner.** The rapid operational, strategic and
   experiment commits each file one card, "Approve plan: <title>", blocked on the owner in their
   Inbox, and hold the plan on it (`boardPlans.approval` pending, `approvalTaskId` the card; migration
-  93; `server/modules/planning/approvalCard.ts`, `server/modules/board/planApproval.ts`). The hub
+  94; `server/modules/planning/approvalCard.ts`, `server/modules/board/planApproval.ts`). The hub
   writes the card's blocked reason from the committed plan: its intent, and its cards (each with
   who works it, whether it waits on others, and who verifies it), or a strategic plan's spend cap,
   measures and lines of effort, or an experiment round's cost against the parent's cap.
@@ -208,7 +208,7 @@ the strategic style's.
   refused, so the question cannot be withdrawn and the plan is never let go undecided. Either
   answer wakes the session that committed the plan.
 - **An approved parent approves no child.** Each child plan is gated on its own commit.
-- **Only those three commits gate.** A plan from before migration 93, the single-card route, and
+- **Only those three commits gate.** A plan from before migration 94, the single-card route, and
   every plan or card made any other way are not gated; each such path is in the parked ledger.
 
 ## Experiment questions

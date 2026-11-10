@@ -637,6 +637,7 @@ describe('which hub tools an agent is served', () => {
       'mcp__hub__read_aar_pack',
       'mcp__hub__read_agent',
       'mcp__hub__read_board',
+      'mcp__hub__read_plan',
       'mcp__hub__read_role',
       'mcp__hub__read_rule',
       'mcp__hub__read_runbook',

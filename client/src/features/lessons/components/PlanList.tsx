@@ -48,7 +48,7 @@ const MetaLine = ({
 interface PlanListProps {
   readonly groups: PlanGroups;
   readonly picked: number | null;
-  readonly projectName: (projectId: number | null) => string;
+  readonly projectName: (projectId: number) => string;
   readonly lessonCount: (planId: number) => number;
   readonly onPick: (planId: number) => void;
   readonly className?: string;

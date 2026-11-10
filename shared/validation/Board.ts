@@ -45,7 +45,9 @@ import type { HubToolName } from './Claude';
  * not at or past the gate (hubSettings.taskDependencyGate). A move to blocked needs a `reason`,
  * and `blockedBy` is 'lead' unless the body says 'patrick'. The owner moving a blockedBy 'patrick'
  * card to inProgress must send `decision` ('approved' | 'rejected'; rejected needs `reason`, the
- * note), and `decision` on any other move is a 400. Moving to parked needs no trigger; the
+ * note), and `decision` on any other move is a 400. A plan's approval card (its approvalTaskId)
+ * takes no move but that decision (409), and no card of a plan awaiting approval or rejected (or of
+ * a plan below one) moves into inProgress, needsReview, inReview or done (409). Moving to parked needs no trigger; the
  * trigger is set with PATCH while the card is parked. A parked card whose trigger fires moves to
  * backlog with triggerFiredAt set: a cardDone trigger when its card reaches done (at once if it
  * is done already), a date trigger once `at` has come (at once if it is past when set, else on the
@@ -188,21 +190,6 @@ export const TriggerPathSchema = v.pipe(
     'A path may not hold a backslash or a . or .. segment',
   ),
 );
-
-/*
- * A citation is a path with an optional line range after it, `server/a.ts:12-30` (or `:12` for one
- * line), the form the recon tool returns and a card's links hold (execution.ts citedPath reads the
- * path out of it). Answers the path and the range, or a null range when the text has none.
- */
-export const splitCitation = (text: string): { path: string; range: [number, number] | null } => {
-  const match = /^(.+):(\d+)(?:-(\d+))?$/u.exec(text);
-  if (match === null) return { path: text, range: null };
-  const start = Number(match[2]);
-  return {
-    path: match[1] ?? text,
-    range: [start, match[3] === undefined ? start : Number(match[3])],
-  };
-};
 
 // Whether an ISO time's date and clock fields name a real moment: 2026-02-31 or 24:30 parse in
 // JavaScript by rolling over into the next month or day, so the fields are checked to come back
@@ -499,11 +486,14 @@ const styleFieldsProblem = ({ style, styleFields }: PlanRecordBody): string | nu
     : `styleFields do not fit the ${style} style: ${parsed.issues[0].message}`;
 };
 
+// A plan's project (migration 93): a create names one, and an edit may move it but never to null.
+export const PLAN_PROJECT_REQUIRED = 'Every plan belongs to a project: projectId is required';
+const PlanProjectSchema = v.pipe(v.number(PLAN_PROJECT_REQUIRED), v.safeInteger(), v.minValue(1));
 export const BoardPlanCreateSchema = v.pipe(
   v.strictObject({
     title: TitleSchema,
     status: v.optional(StatusSchema),
-    projectId: v.optional(v.nullable(IdSchema)),
+    projectId: PlanProjectSchema,
     body: v.optional(NotesSchema),
     ...planRecordEntries,
   }),
@@ -524,7 +514,7 @@ export const BoardPlanUpdateSchema = v.pipe(
     version: VersionSchema,
     title: v.optional(TitleSchema),
     status: v.optional(StatusSchema),
-    projectId: v.optional(v.nullable(IdSchema)),
+    projectId: v.optional(PlanProjectSchema),
     body: v.optional(NotesSchema),
     ...planRecordEntries,
   }),
@@ -672,7 +662,7 @@ export type TaskTodoRemoved = v.InferOutput<typeof TaskTodoRemovedSchema>;
 export const BoardPlanViewSchema = v.object({
   id: v.number(),
   userId: v.number(),
-  projectId: v.nullable(v.number()),
+  projectId: v.number(),
   title: v.string(),
   status: StatusSchema,
   level: v.nullable(v.picklist(planLevels)),
@@ -681,7 +671,7 @@ export const BoardPlanViewSchema = v.object({
   rigor: v.picklist(planRigors),
   parentPlanId: v.nullable(v.number()),
   supersedesPlanId: v.nullable(v.number()),
-  // a gated plan's approval (migration 93), asked on card approvalTaskId; null: not gated
+  // a gated plan's approval (migration 94), asked on card approvalTaskId; null: not gated
   approval: v.nullable(v.picklist(['pending', 'approved', 'rejected'])),
   approvalTaskId: v.nullable(v.number()),
   version: v.number(),

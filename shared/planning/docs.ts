@@ -1,5 +1,6 @@
 import * as v from 'valibot';
-import { splitCitation, TriggerPathSchema } from '../validation/Board';
+import { TriggerPathSchema } from '../validation/Board';
+import { splitCitation } from '../validation/Citation';
 import { ShortText } from './answers';
 
 /*

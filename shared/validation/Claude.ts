@@ -37,7 +37,7 @@ export const claudeTools = [
  * for the org chart's seats and lines,
  * delete_agent, delete_rule, delete_runbook, delete_role;
  * server/modules/library/changes.ts), and work the task board
- * (read_board, read_task, accept_task, report_understanding, move_task, update_task, create_task,
+ * (read_board, read_task, read_plan, accept_task, report_understanding, move_task, update_task, create_task,
  * watch, unwatch), verify finished cards (submit_verdict), review a finished plan (read_aar_pack, submit_aar), record and review after action review lessons (record_lesson, review_lesson;
  * server/modules/board/), and plan through the guided planning questions (plan_start, plan_answer,
  * plan_defer, plan_revisit, plan_abandon, plan_status; server/modules/planning/), and work in git and on GitHub
@@ -107,6 +107,7 @@ export const hubTools = [
   'mcp__hub__read_aar_pack',
   'mcp__hub__read_agent',
   'mcp__hub__read_board',
+  'mcp__hub__read_plan',
   'mcp__hub__read_role',
   'mcp__hub__read_rule',
   'mcp__hub__read_runbook',
@@ -192,6 +193,7 @@ export const attachedHubTools = [
   'mcp__hub__read_aar_pack',
   'mcp__hub__read_agent',
   'mcp__hub__read_board',
+  'mcp__hub__read_plan',
   'mcp__hub__read_role',
   'mcp__hub__read_rule',
   'mcp__hub__read_runbook',

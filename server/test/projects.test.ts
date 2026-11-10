@@ -266,10 +266,21 @@ describe('creating a project', () => {
 
 describe('deleting a project', () => {
   // High tier (destructive, data integrity). Bug caught: a delete that removes a path taken from
-  // the row without checking it is a workspace would wipe any directory a corrupted row names.
-  test('removes its workspace, and never a directory outside PROJECTS_ROOT', async () => {
+  // the row without checking it is a workspace would wipe any directory a corrupted row names; a
+  // delete of a project that still has a plan answering 500 (the plan's key refuses it) or removing
+  // the workspace before it is refused, instead of a 409 that says to move the plan.
+  test('removes its workspace once it has no plans, and never a directory outside PROJECTS_ROOT', async () => {
     const user = await h.newUser();
     const created = await createProject(user, { name: 'Doomed' });
+    const plan = await h.api(user, 'POST', '/api/v1/plans', { title: 'P', projectId: created.id });
+    const held = await h.api(user, 'DELETE', `/api/v1/projects/${created.id}`);
+    expect([held.status, held.json.error]).toEqual([409, expect.stringContaining('Move the plan')]);
+    expect(await exists(created.workspacePath)).toBe(true);
+    const moved = await h.api(user, 'PATCH', `/api/v1/plans/${plan.json.id}`, {
+      version: 1,
+      projectId: await h.newProject(user, 'Kept'),
+    });
+    expect(moved.status).toBe(200);
 
     const precious = join(h.outsideRoot, 'precious');
     await mkdir(precious);

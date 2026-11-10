@@ -9,7 +9,7 @@ import {
 import type { TaskView } from '../../../shared/validation/Board';
 import { LessonRecordSchema, LessonReviewSchema } from '../../../shared/validation/Lesson';
 import Session from '../../database/models/Session';
-import { readBoardAs, readTaskAs } from '../board/agentReads';
+import { readBoardAs, readPlanAs, readTaskAs } from '../board/agentReads';
 import { readAarPack, submitAar } from '../board/aar';
 import { BoardError } from '../board/errors';
 import { groundingOf, recordUnderstanding } from '../board/execution';
@@ -149,6 +149,7 @@ export const boardOps = (
   HubOps,
   | 'boardRead'
   | 'taskRead'
+  | 'planRead'
   | 'taskAccept'
   | 'taskMove'
   | 'taskEscalate'
@@ -171,6 +172,8 @@ export const boardOps = (
       guarded(caller, 'mcp__hub__read_board', async () => readBoardAs(userId, agentId, filter)),
     taskRead: async (id) =>
       guarded(caller, 'mcp__hub__read_task', async () => readTaskAs(userId, agentId, id)),
+    planRead: async (id) =>
+      guarded(caller, 'mcp__hub__read_plan', async () => readPlanAs(userId, agentId, id)),
     taskAccept: async (id) =>
       guarded(caller, 'mcp__hub__accept_task', async () => {
         // The default watch is added between the accept's commit and the telling of its change, so

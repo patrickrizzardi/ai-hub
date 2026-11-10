@@ -147,11 +147,16 @@ const until = async <T>(find: () => T | undefined): Promise<T> => {
   throw new Error('waited for the stub in vain');
 };
 
-// Starts a run of the agent from the owner's chat, and answers it as the stub saw it.
-const run = async (agentId: number, text: string): Promise<(typeof runs)[number]> => {
+// Starts a run of the agent from the owner's chat, in the project unless told no project, and
+// answers it as the stub saw it.
+const run = async (
+  agentId: number,
+  text: string,
+  { inProject = true }: { inProject?: boolean } = {},
+): Promise<(typeof runs)[number]> => {
   const socket = h.connect(user);
   await socket.opened;
-  socket.send({ type: 'send', agentId, projectId: project, text });
+  socket.send({ type: 'send', agentId, ...(inProject ? { projectId: project } : {}), text });
   const found = await until(() => runs.find((candidate) => candidate.prompt === text));
   await socket.close();
   return found;
@@ -676,6 +681,27 @@ const toRapid = async (as: Call = planner): Promise<Awaited<ReturnType<typeof st
   expect(await session.answer('R6', ONE_UNKNOWN)).toContain('Current question O1');
   return session;
 };
+
+describe('a session in no project', () => {
+  // High tier (data integrity). Bug caught: a session whose run is in no project routed on to the
+  // rapid questions, so O1 writes a plan with no project (the orphan plans the nullable column let
+  // in) or fails there with a database error; or the refusal saving the routing answer anyway.
+  test('is refused the route to a plan, with the routing answer not saved', async () => {
+    const loose = toolsOf(
+      (await run(otherId, 'a run in no project', { inProject: false })).options,
+    );
+    const session = await start(loose);
+    await session.answer('R1', KIND);
+    await session.answer('R2', PLAN_OBJECTIVE);
+    await session.answer('R3', { quote: OWNER_WORDS });
+    await session.answer('R4', { areas: [{ system: 'board' }, { system: 'planning' }], agents: 2 });
+    await session.answer('R5', { none: true });
+    expect(await session.answer('R6', ONE_UNKNOWN)).toContain('Every plan belongs to a project');
+    expect(await loose('plan_status', { planSessionId: session.id })).toContain(
+      'Current question R6',
+    );
+  });
+});
 
 describe('a rapid operational plan', () => {
   // Bug caught: a rapid run that cannot reach a committed plan; the overlap calls not recorded in
@@ -1277,7 +1303,11 @@ describe("the owner's answer to a plan's approval card", () => {
     const { insertTask } = await import('../modules/board/tasks');
     const { fileForOwner } = await import('../modules/board/moves');
     const { holdPlan } = await import('../modules/board/planApproval');
-    const plan = await BoardPlan.create({ userId: user, title: 'Held for the owner' });
+    const plan = await BoardPlan.create({
+      userId: user,
+      projectId: project,
+      title: 'Held for the owner',
+    });
     const asker = { kind: 'agent', agentId: plannerId, sessionId: plannerSession } as const;
     const asks = await inBoardTransaction(user, async (write) => {
       const task = await insertTask(write, asker, { title: 'Approve plan: Held for the owner' });

@@ -877,6 +877,13 @@ describe('what an agent sees', () => {
 describe("a plan held for the owner's approval", () => {
   type Approval = 'pending' | 'approved' | 'rejected' | null;
 
+  // Every plan belongs to a project (migration 93): one for this block's plans, made once.
+  let projectId: number | null = null;
+  const project = async (): Promise<number> => {
+    projectId ??= await h.newProject(w.user, 'held plans');
+    return projectId;
+  };
+
   // A queued plan with a queued card for the worker; with 'pending' it is held on an approval card
   // the lead's session filed for the owner, as a planning commit holds a plan
   // (planning/approvalCard.ts). Any other approval is written straight onto the plan.
@@ -889,6 +896,7 @@ describe("a plan held for the owner's approval", () => {
     const { holdPlan } = await import('../modules/board/planApproval');
     const plan = await BoardPlan.create({
       userId: w.user,
+      projectId: await project(),
       title: 'Plan',
       status: 'queued',
       parentPlanId,
@@ -968,7 +976,7 @@ describe("a plan held for the owner's approval", () => {
     expect(said).toContain("awaits the owner's approval");
   });
 
-  // Bug caught: the hold applied to plans that are not gated (every plan from before migration 93).
+  // Bug caught: the hold applied to plans that are not gated (every plan from before migration 94).
   test('a plan that is not gated holds nothing', async () => {
     const { card } = await planWith(null);
     expect(await refusal(moves.acceptTask(w.user, actorOf(w.worker), card))).toBe('allowed');

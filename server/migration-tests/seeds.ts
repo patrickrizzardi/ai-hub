@@ -42,6 +42,16 @@ export const newAgent = async (db: Queries, userId: number, name = 'a'): Promise
     [userId, name],
   );
 
+// A project of the user's own (projects have had these columns since migration 12). Every plan
+// belongs to one from migration 93 on, and a step seeding a plan gives it one, so 93's up finds
+// none without.
+export const newProject = async (db: Queries, userId: number, name = 'p'): Promise<number> =>
+  db.id(
+    `INSERT INTO "projects" ("userId", "name", "workspacePath", "createdAt", "updatedAt")
+     VALUES ($1, $2, $3, now(), now())`,
+    [userId, name, `/workspaces/${crypto.randomUUID()}`],
+  );
+
 // A session with an owner (sessions have had userId since migration 17).
 export const newSession = async (
   db: Queries,

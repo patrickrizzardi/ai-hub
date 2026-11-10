@@ -1,5 +1,5 @@
 import { expect } from 'bun:test';
-import { newUser } from '../seeds';
+import { newProject, newUser } from '../seeds';
 import type { Step } from '../step';
 
 /*
@@ -13,9 +13,10 @@ const fixture = { user: 0, plan: 0 };
 const step: Step = {
   seed: async (db) => {
     fixture.user = await newUser(db, 'owner');
-    fixture.plan = await db.id(`INSERT INTO "boardPlans" ("userId", "title") VALUES ($1, 'P')`, [
-      fixture.user,
-    ]);
+    fixture.plan = await db.id(
+      `INSERT INTO "boardPlans" ("userId", "projectId", "title") VALUES ($1, $2, 'P')`,
+      [fixture.user, await newProject(db, fixture.user)],
+    );
   },
 
   // Bug caught: a default that makes an old plan look reviewed (the wake would never fire for it) or

@@ -153,7 +153,7 @@ one of these holds:
 - **Start is accept only:** for every agent, queued → inProgress happens only through
   `accept_task`; a lead or grant holder cannot start work on another agent's behalf.
 - **Held plans start nothing:** a card whose plan, or a plan above it, awaits the owner's approval
-  or was rejected by them (`boardPlans.approval`, migration 93) moves into none of inProgress,
+  or was rejected by them (`boardPlans.approval`, migration 94) moves into none of inProgress,
   needsReview, inReview and done, whoever moves it, the owner included (`server/modules/board/write.ts`
   setStatus). Its other moves are unaffected. An agent cannot change such a card's planId.
 

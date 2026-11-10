@@ -78,7 +78,7 @@ const BOARD_TOOLS = [
 ];
 
 // A plan row the way the owner makes one: agents write plans through plan_start only.
-const newPlanRow = async (user: number, title: string, projectId?: number): Promise<number> => {
+const newPlanRow = async (user: number, title: string, projectId: number): Promise<number> => {
   const created = await h.api(user, 'POST', '/api/v1/plans', { title, projectId });
   expect(created.status).toBe(200);
   return Number((created.json as { id: number }).id);
@@ -129,9 +129,14 @@ beforeAll(async () => {
   const user = await h.newUser();
   await h.newAccount(user);
   const project = await h.newProject(user, 'alpha');
-  const agent = async (name: string): Promise<number> =>
-    h.newAgent(user, { name, tools: ['Read', ...BOARD_TOOLS], projectIds: [project] });
-  const [leadId, workerId] = await Promise.all([agent('Lead'), agent('Worker')]);
+  const agent = async (name: string, extra: Array<string> = []): Promise<number> =>
+    h.newAgent(user, { name, tools: ['Read', ...BOARD_TOOLS, ...extra], projectIds: [project] });
+  // only the lead has read_plan attached: the worker holds every board tool and the board tab's
+  // reads, and still has no read_plan
+  const [leadId, workerId] = await Promise.all([
+    agent('Lead', ['mcp__hub__read_plan']),
+    agent('Worker'),
+  ]);
   await h.newLine(user, await h.newSeat(user, leadId), await h.newSeat(user, workerId));
   const start = async (agentId: number, text: string): Promise<Call> => {
     const socket = h.connect(user);
@@ -290,6 +295,43 @@ describe('the board tools', () => {
   });
 });
 
+describe('read_plan', () => {
+  const readPlan = async (id: number): Promise<string> => textOf(await w.lead('read_plan', { id }));
+
+  // Bug caught: read_plan on by default (granted by the board settings or to every agent), or
+  // reaching a plan outside the caller's projects or another user's, or telling
+  // those apart from a missing plan; or the Plan page's body and fields not reaching the agent.
+  test('an attached agent reads a plan in its project whole; every other plan is Plan not found', async () => {
+    const { user, project } = w;
+    const planned = await h.api(user, 'POST', '/api/v1/plans', {
+      title: 'Ship the pool',
+      projectId: project,
+      paragraphs: { mission: 'Build the pool.' },
+      measures: [{ kind: 'effectiveness', text: 'Pool opens' }],
+    });
+    expect(planned.status).toBe(200);
+    const id = (planned.json as { id: number }).id;
+    const read = await readPlan(id);
+    expect(read).toContain(`Plan ${id} "Ship the pool"`);
+    expect(read).toContain(`Project: ${project}`);
+    expect(read).toContain('- effectiveness: Pool opens');
+    expect(read).toContain('## Mission\n\nBuild the pool.');
+
+    const elsewhere = await newPlanRow(user, 'Beta plan', await h.newProject(user, 'beta'));
+    const stranger = await h.newUser();
+    const foreign = await newPlanRow(stranger, 'Theirs', await h.newProject(stranger, 'theirs'));
+    const refusals = await Promise.all(
+      [elsewhere, foreign, foreign + 10_000].map(async (other) =>
+        w.lead('read_plan', { id: other }),
+      ),
+    );
+    expect(refusals.map((refusal) => refusal.isError)).toEqual([true, true, true]);
+    expect(refusals.map(textOf)).toEqual(Array(3).fill('Read refused: Plan not found'));
+
+    await expect(w.worker('read_plan', { id })).rejects.toThrow('the run has no read_plan');
+  });
+});
+
 describe('executing a card', () => {
   const filed = async (
     fields: Partial<import('../database/models/Task').TaskAttributes>,
@@ -330,11 +372,13 @@ describe('executing a card', () => {
     const { default: BoardPlan } = await import('../database/models/BoardPlan');
     const parent = await BoardPlan.create({
       userId: w.user,
+      projectId: w.project,
       title: 'Quiet home',
       paragraphs: { intent: 'A PC nobody hears' },
     });
     const plan = await BoardPlan.create({
       userId: w.user,
+      projectId: w.project,
       title: 'Fans',
       parentPlanId: parent.id,
       paragraphs: { intent: 'Swap the case fans\nfor the quiet ones' },
@@ -456,7 +500,7 @@ describe('lessons', () => {
     endState: 'The question is in the rapid sequence',
     fromPlanId,
   });
-  const newPlan = async (title: string): Promise<number> => newPlanRow(w.user, title);
+  const newPlan = async (title: string): Promise<number> => newPlanRow(w.user, title, w.project);
   const idOf = (text: string): number => Number(/Lesson (\d+)/.exec(text)?.[1]);
   const lessonUrl = (id: number): string => `/api/v1/lessons/${id}`;
 

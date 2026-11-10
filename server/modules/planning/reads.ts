@@ -131,9 +131,10 @@ const planWordsOf = (answered: Answered): string => {
 };
 
 // The open plans (neither done nor cancelled) of the caller's project that look like the new one,
-// the session's own plan left out.
+// the session's own plan left out. A run in no project has none: every plan is in a project.
 export const overlapFlags = async (ctx: PlanContext): Promise<Array<Flag>> => {
   const projectId = await projectOf(ctx);
+  if (projectId === null) return [];
   const plans = await BoardPlan.findAll({
     attributes: ['id', 'title', 'body'],
     where: {

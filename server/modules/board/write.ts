@@ -233,7 +233,7 @@ const STARTED: ReadonlyArray<TaskStatus> = ['inProgress', 'needsReview', 'inRevi
 const HOLD_DEPTH = 16;
 
 // A plan that holds its cards, and the cards of every plan below it, from starting: the owner has
-// not approved it yet, or rejected it (migration 93, planApproval.ts). depth 0 is the card's own plan.
+// not approved it yet, or rejected it (migration 94, planApproval.ts). depth 0 is the card's own plan.
 export interface HoldingPlan {
   id: number;
   title: string;

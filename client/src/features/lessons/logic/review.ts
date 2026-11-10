@@ -17,11 +17,11 @@ export const reviewStateOf = (plan: PlanReviewRow): ReviewState => {
   return plan.aarStartedAt === null ? 'none' : 'waiting';
 };
 
-/** All projects, the plans with no project, or one project by id. */
-export type ProjectFilter = 'all' | 'none' | number;
+/** All projects, or one project by id: every plan belongs to a project. */
+export type ProjectFilter = 'all' | number;
 
-export const inProject = (projectId: number | null, filter: ProjectFilter): boolean =>
-  filter === 'all' || (filter === 'none' ? projectId === null : projectId === filter);
+export const inProject = (projectId: number, filter: ProjectFilter): boolean =>
+  filter === 'all' || projectId === filter;
 
 export interface PlanGroups {
   /** Asked, and the leader has not answered: the most recently asked first. */

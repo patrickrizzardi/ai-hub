@@ -26,14 +26,11 @@ import { groupPlans, lessonsInProject, listedPlans } from './logic/review';
  * The Lessons tab (docs/mockups/lessons-page.html): the after action reviews of finished plans across
  * every project, beside the Inbox. By plan lists the finished plans by where their review stands and
  * opens one plan's answers and lessons; All lessons lists every lesson by what it changes. What is
- * shown lives in the address (?view=all, ?plan=212, ?project=3 or none, ?status=approved), so a link
+ * shown lives in the address (?view=all, ?plan=212, ?project=3, ?status=approved), so a link
  * or a reload opens it. On a phone the plan list and the picked plan take turns, as in the Inbox.
  */
 
 const projectFilterOf = (word: string | null): ProjectFilter => {
-  if (word === 'none') {
-    return 'none';
-  }
   const id = Number(word);
   return word !== null && Number.isSafeInteger(id) && id > 0 ? id : 'all';
 };
@@ -66,13 +63,9 @@ const NoPlans = (): ReactElement => (
 
 type SetParams = (changes: Record<string, string | null>) => void;
 
-/** "All projects", "No project", or the project's name: what the header says is shown. */
-const whereOf = (project: ProjectFilter, projectName: (id: number | null) => string): string => {
-  if (project === 'all') {
-    return 'All projects';
-  }
-  return project === 'none' ? 'No project' : projectName(project);
-};
+/** "All projects", or the project's name: what the header says is shown. */
+const whereOf = (project: ProjectFilter, projectName: (id: number) => string): string =>
+  project === 'all' ? 'All projects' : projectName(project);
 
 interface ByPlanProps {
   readonly groups: PlanGroups;
@@ -80,7 +73,7 @@ interface ByPlanProps {
   readonly lessons: ReadonlyArray<LessonView>;
   readonly pickedId: number | null;
   readonly agents: ReadonlyArray<Agent> | undefined;
-  readonly projectName: (projectId: number | null) => string;
+  readonly projectName: (projectId: number) => string;
   readonly planTitle: (id: number) => string;
   readonly set: SetParams;
 }
@@ -131,7 +124,7 @@ const ByPlan = ({
           <PlanReview
             key={picked.id}
             plan={picked}
-            projectName={picked.projectId === null ? null : projectName(picked.projectId)}
+            projectName={projectName(picked.projectId)}
             // in the order the review recorded them, as the leader wrote them
             lessons={[...lessons.filter((lesson) => lesson.fromPlanId === picked.id)].reverse()}
             agents={agents}
@@ -242,10 +235,8 @@ export const LessonsPage = (): ReactElement => {
   const groups = useMemo(() => groupPlans(plans, project), [plans, project]);
   const shownLessons = lessonsInProject(lessons, plans, project);
 
-  const projectName = (projectId: number | null): string =>
-    projectId === null
-      ? 'no project'
-      : (projects?.find((one) => one.id === projectId)?.name ?? `project ${projectId}`);
+  const projectName = (projectId: number): string =>
+    projects?.find((one) => one.id === projectId)?.name ?? `project ${projectId}`;
   const planTitle = (id: number): string =>
     plans.find((plan) => plan.id === id)?.title ?? `plan ${id}`;
 
@@ -307,9 +298,6 @@ export const LessonsPage = (): ReactElement => {
         projectOptions={[
           { value: 'all', label: 'All' },
           ...(projects ?? []).map((one) => ({ value: String(one.id), label: one.name })),
-          ...(plans.some((plan) => plan.projectId === null)
-            ? [{ value: 'none', label: 'No project' }]
-            : []),
         ]}
         set={set}
       />

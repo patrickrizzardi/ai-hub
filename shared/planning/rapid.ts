@@ -3,9 +3,9 @@ import {
   IntentReadingTextSchema,
   IntentUnsureSchema,
   PlanMeasureSchema,
-  splitCitation,
   TriggerPathSchema,
 } from '../validation/Board';
+import { splitCitation } from '../validation/Citation';
 import { ShortText, StoredHardToUndoSchema, Text, UnknownsAnswerSchema } from './answers';
 import { DocsAnswerSchema, docsProblem } from './docs';
 

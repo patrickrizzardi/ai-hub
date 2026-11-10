@@ -8,14 +8,14 @@ import { applySideEffects, setStatus, taskConflict } from './write';
 import type { PlanAnswered, Write } from './write';
 
 /*
- * The owner's approval of a committed plan (migration 93). The three planning commits (rapid
+ * The owner's approval of a committed plan (migration 94). The three planning commits (rapid
  * operational, strategic, experiment) each file one card for the owner, blocked on them, whose
  * blocked reason the hub writes from the plan (planning/approvalCard.ts), and hold the plan on it
  * (holdPlan): approval pending, approvalTaskId that card. The plan and its cards exist and are
  * queued as the commit made them; what the hold stops is any of them starting: no card of a plan
  * that is pending or rejected, or of a plan below one, moves into a working status
  * (write.ts setStatus, holdingPlan), whoever moves it. A plan that is not gated (approval null: every
- * plan from before migration 93, and every plan written any other way) holds nothing.
+ * plan from before migration 94, and every plan written any other way) holds nothing.
  *
  * The owner answers the card as any card waiting on them (the Inbox, POST /tasks/:id/move), and
  * moves.ts takes the answer in inside that same write (answerPlan):
