@@ -1,5 +1,6 @@
 import type { Decision } from '../../../shared/validation/Board';
-import { endSentence, questionText, reportText } from '../claude/tools/contract';
+import { questionText, reportText } from '../claude/tools/agentReportText';
+import { endSentence } from '../claude/tools/contract';
 import type { AgentReport, AskedQuestion } from '../claude/tools/contract';
 import type { PlanAnswered } from '../board/write';
 

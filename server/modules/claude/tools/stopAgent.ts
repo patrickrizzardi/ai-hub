@@ -1,6 +1,7 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import { failure, reportText, signalOf, toolText } from './contract';
+import { reportText } from './agentReportText';
+import { failure, signalOf, toolText } from './contract';
 import type { HubOps, StopOutcome } from './contract';
 
 /*
