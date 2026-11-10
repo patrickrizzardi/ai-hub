@@ -245,7 +245,10 @@ beforeAll(async () => {
     (async () => {
       const ownerTask = await newCard(owner, 'mine');
       const todo = await h.api(owner, 'POST', `${api}/tasks/${ownerTask.id}/todos`, { text: 't' });
-      const plan = await h.api(owner, 'POST', `${api}/plans`, { title: 'p' });
+      const plan = await h.api(owner, 'POST', `${api}/plans`, {
+        title: 'p',
+        projectId: await h.newProject(owner, 'mine'),
+      });
       return { ownerTask, todo, plan };
     })(),
   ]);
@@ -379,7 +382,11 @@ describe('GET /board/reviews', () => {
       import('../database/models/LessonPlan'),
     ]);
     [user, stranger] = await Promise.all([h.newUser(), h.newUser()]);
-    const agentId = await makeAgent(user, 'Leader');
+    const [agentId, project, theirProject] = await Promise.all([
+      makeAgent(user, 'Leader'),
+      h.newProject(user, 'reviews'),
+      h.newProject(stranger, 'theirs'),
+    ]);
     const aar = {
       kind: 'troubled' as const,
       submittedAt: '2026-11-05T16:40:00.000Z',
@@ -388,14 +395,15 @@ describe('GET /board/reviews', () => {
     };
     const made = await BoardPlan.bulkCreate(
       [
-        { userId: user, title: 'reviewed', aar, aarStartedAt: new Date('2026-11-04T18:31:00Z') },
-        { userId: user, title: 'asked', aarStartedAt: new Date('2026-11-07T09:12:00Z') },
-        { userId: user, title: 'unasked' },
-        { userId: user, title: 'lesson only' },
-        { userId: user, title: 'open' },
-        { userId: user, title: 'no cards' },
-        { userId: stranger, title: 'strangers' },
-      ],
+        { title: 'reviewed', aar, aarStartedAt: new Date('2026-11-04T18:31:00Z') },
+        { title: 'asked', aarStartedAt: new Date('2026-11-07T09:12:00Z') },
+        { title: 'unasked' },
+        { title: 'lesson only' },
+        { title: 'open' },
+        { title: 'no cards' },
+      ]
+        .map((row) => ({ ...row, userId: user, projectId: project }))
+        .concat([{ userId: stranger, projectId: theirProject, title: 'strangers' }]),
       { returning: true },
     );
     const idAt = (index: number): number => {
@@ -743,7 +751,12 @@ describe('plans', () => {
   const newPlan = async (user: number): Promise<v.InferOutput<typeof BoardPlanPageViewSchema>> =>
     v.parse(
       BoardPlanPageViewSchema,
-      (await h.api(user, 'POST', `${api}/plans`, { title: 'Ship the board' })).json,
+      (
+        await h.api(user, 'POST', `${api}/plans`, {
+          title: 'Ship the board',
+          projectId: await h.newProject(user, 'board'),
+        })
+      ).json,
     );
   const edit = (user: number, id: number) =>
     h.api(user, 'PATCH', `${api}/plans/${id}`, {
@@ -752,10 +765,27 @@ describe('plans', () => {
       body: '# Ship\n\n- the board',
     });
 
-  // Bug caught: a create answering something other than an empty backlog plan.
-  test('a plan is created in the backlog at version 1', async () => {
-    const plan = await newPlan(await h.newUser());
-    expect(plan).toMatchObject({ status: 'backlog', version: 1, projectId: null, body: '' });
+  // High tier (data integrity) for the refusals. Bug caught: a create answering something other
+  // than an empty backlog plan in its project; a plan made with no project, or an edit clearing its
+  // project (the orphan plans the nullable column let in), accepted or answered 500 instead of 400.
+  test('a plan is created in its project in the backlog at version 1, and never without one', async () => {
+    const user = await h.newUser();
+    const projectId = await h.newProject(user, 'board');
+    const created = await h.api(user, 'POST', `${api}/plans`, { title: 'Ship', projectId });
+    const plan = v.parse(BoardPlanPageViewSchema, created.json);
+    expect(plan).toMatchObject({ status: 'backlog', version: 1, projectId, body: '' });
+    const refused = await Promise.all([
+      h.api(user, 'POST', `${api}/plans`, { title: 'Nowhere' }),
+      h.api(user, 'POST', `${api}/plans`, { title: 'Nowhere', projectId: null }),
+      h.api(user, 'PATCH', `${api}/plans/${plan.id}`, { version: 1, projectId: null }),
+    ]);
+    expect(refused.map((answer) => [answer.status, answer.json.issues?.[0]?.path])).toEqual([
+      [400, 'projectId'],
+      [400, 'projectId'],
+      [400, 'projectId'],
+    ]);
+    const page = await h.api(user, 'GET', `${api}/plans/${plan.id}`);
+    expect(page.json).toMatchObject({ projectId: plan.projectId, version: 1 });
   });
 
   // Bug caught: a plan edit ignoring the version.

@@ -382,6 +382,7 @@ describe('verifier lists and deleted agents', () => {
     ).toBe(200);
     const created = await h.api(user, 'POST', '/api/v1/plans', {
       title: 'Lists',
+      projectId: await h.newProject(user, 'lists'),
       verifierAgentIds: [gone, kept],
     });
     expect(created.status).toBe(200);
@@ -419,7 +420,10 @@ describe('verifier lists and deleted agents', () => {
     const [theirs = 0] = await newAgents(stranger, ['Theirs']);
     const { default: OrgSettings } = await import('../database/models/OrgSettings');
     await OrgSettings.upsert({ userId: owner, verifierAgentIds: [theirs, mine] });
-    const created = await h.api(owner, 'POST', '/api/v1/plans', { title: 'Stale' });
+    const created = await h.api(owner, 'POST', '/api/v1/plans', {
+      title: 'Stale',
+      projectId: await h.newProject(owner, 'stale'),
+    });
     const { default: BoardPlan } = await import('../database/models/BoardPlan');
     await BoardPlan.update(
       { verifierAgentIds: [mine, theirs] },

@@ -4,7 +4,7 @@ import Agent from '../../database/models/Agent';
 import BoardPlan from '../../database/models/BoardPlan';
 import type { BoardPlanAttributes } from '../../database/models/BoardPlan';
 import Project from '../../database/models/Project';
-import { renderPlanBody } from '../../../shared/validation/Board';
+import { PLAN_PROJECT_REQUIRED, renderPlanBody } from '../../../shared/validation/Board';
 import type {
   BoardPlanCreate,
   BoardPlanPageView,
@@ -52,12 +52,21 @@ const pageOf = async (plan: BoardPlan, transaction?: Transaction): Promise<Board
 // only the planning commit sets (BoardPlanUpdateSchema does not take it, so no request can).
 export type PlanFields = Omit<BoardPlanUpdate, 'version'> & { intentReading?: IntentReading };
 
+/*
+ * Every plan belongs to one of the user's projects (migration 93): a create must name one, and an
+ * edit may move the plan to another but never clear it. The shared schemas refuse a missing or null
+ * projectId on the HTTP routes; this holds it for the planning module's writes, which come here
+ * without them. `creating` is true for a create, where undefined is a missing project too.
+ */
 const assertProject = async (
   userId: number,
   projectId: number | null | undefined,
-  transaction: Transaction,
+  { creating, transaction }: { creating: boolean; transaction: Transaction },
 ): Promise<void> => {
-  if (projectId === undefined || projectId === null) return;
+  if (projectId === undefined && !creating) return;
+  if (projectId === undefined || projectId === null) {
+    throw new BoardError(PLAN_PROJECT_REQUIRED, 'invalid');
+  }
   if ((await Project.count({ where: { id: projectId, userId }, transaction })) === 0) {
     throw new BoardError(`Project ${projectId} does not exist`, 'invalid');
   }
@@ -143,7 +152,7 @@ const assertReferences = async (
   input: PlanFields,
   transaction: Transaction,
 ): Promise<void> => {
-  await assertProject(userId, input.projectId, transaction);
+  await assertProject(userId, input.projectId, { creating: planId === null, transaction });
   const write = { userId, planId, transaction };
   await assertLink(write, 'parentPlanId', input.parentPlanId);
   await assertLink(write, 'supersedesPlanId', input.supersedesPlanId);
@@ -191,7 +200,7 @@ export const insertPlan = async (
 ): Promise<BoardPlan> => {
   await assertReferences(userId, null, input, transaction);
   return BoardPlan.create(
-    { ...columnsOf(input, undefined), userId, title: input.title },
+    { ...columnsOf(input, undefined), userId, projectId: input.projectId, title: input.title },
     { transaction },
   );
 };

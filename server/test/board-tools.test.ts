@@ -78,7 +78,7 @@ const BOARD_TOOLS = [
 ];
 
 // A plan row the way the owner makes one: agents write plans through plan_start only.
-const newPlanRow = async (user: number, title: string, projectId?: number): Promise<number> => {
+const newPlanRow = async (user: number, title: string, projectId: number): Promise<number> => {
   const created = await h.api(user, 'POST', '/api/v1/plans', { title, projectId });
   expect(created.status).toBe(200);
   return Number((created.json as { id: number }).id);
@@ -330,11 +330,13 @@ describe('executing a card', () => {
     const { default: BoardPlan } = await import('../database/models/BoardPlan');
     const parent = await BoardPlan.create({
       userId: w.user,
+      projectId: w.project,
       title: 'Quiet home',
       paragraphs: { intent: 'A PC nobody hears' },
     });
     const plan = await BoardPlan.create({
       userId: w.user,
+      projectId: w.project,
       title: 'Fans',
       parentPlanId: parent.id,
       paragraphs: { intent: 'Swap the case fans\nfor the quiet ones' },
@@ -456,7 +458,7 @@ describe('lessons', () => {
     endState: 'The question is in the rapid sequence',
     fromPlanId,
   });
-  const newPlan = async (title: string): Promise<number> => newPlanRow(w.user, title);
+  const newPlan = async (title: string): Promise<number> => newPlanRow(w.user, title, w.project);
   const idOf = (text: string): number => Number(/Lesson (\d+)/.exec(text)?.[1]);
   const lessonUrl = (id: number): string => `/api/v1/lessons/${id}`;
 

@@ -46,7 +46,7 @@ const boardText = (board: AgentBoard): string => {
           'Plans:',
           ...board.plans.map(
             (plan) =>
-              `- plan ${plan.id} "${plan.title}" (${plan.status})${plan.projectId === null ? '' : `, project ${plan.projectId}`}`,
+              `- plan ${plan.id} "${plan.title}" (${plan.status}), project ${plan.projectId}`,
           ),
         ]),
     '',

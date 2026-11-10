@@ -51,7 +51,7 @@ const lesson = (id: number, over: Partial<LessonView> = {}): LessonView => ({
 
 // Medium tier. Bug caught: a plan put in the wrong review group (an asked one as not reviewed, an
 // unfinished lesson-only plan listed at all), a group in the wrong order, or the project filter
-// letting another project's plan or a no-project plan through.
+// letting another project's plan through.
 test('plans group by review state, newest first in each, inside the project filter', () => {
   const plans = [
     plan(1, { aarStartedAt: '2026-11-01T00:00:00Z' }),
@@ -61,7 +61,6 @@ test('plans group by review state, newest first in each, inside the project filt
     plan(5, { closedAt: '2026-10-30T00:00:00Z' }),
     plan(6, { closedAt: '2026-10-31T00:00:00Z' }),
     plan(7, { finished: false }),
-    plan(8, { projectId: null, closedAt: '2026-10-01T00:00:00Z' }),
     plan(9, { projectId: 2, aar: answered('2026-11-09T00:00:00Z') }),
   ];
   const ids = (rows: ReadonlyArray<PlanReviewRow>): Array<number> => rows.map((row) => row.id);
@@ -69,7 +68,7 @@ test('plans group by review state, newest first in each, inside the project filt
   expect([ids(all.inProgress), ids(all.reviewed), ids(all.notReviewed)]).toEqual([
     [2, 1],
     [9, 4, 3],
-    [6, 5, 8],
+    [6, 5],
   ]);
   const one = groupPlans(plans, 1);
   expect([ids(one.inProgress), ids(one.reviewed), ids(one.notReviewed)]).toEqual([
@@ -77,7 +76,6 @@ test('plans group by review state, newest first in each, inside the project filt
     [4, 3],
     [6, 5],
   ]);
-  expect(ids(groupPlans(plans, 'none').notReviewed)).toEqual([8]);
 });
 
 // Medium tier. Bug caught: All lessons showing a group with nothing in it, groups out of the change

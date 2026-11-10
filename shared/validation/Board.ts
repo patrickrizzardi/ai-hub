@@ -499,11 +499,14 @@ const styleFieldsProblem = ({ style, styleFields }: PlanRecordBody): string | nu
     : `styleFields do not fit the ${style} style: ${parsed.issues[0].message}`;
 };
 
+// A plan's project (migration 93): a create names one, and an edit may move it but never to null.
+export const PLAN_PROJECT_REQUIRED = 'Every plan belongs to a project: projectId is required';
+const PlanProjectSchema = v.pipe(v.number(PLAN_PROJECT_REQUIRED), v.safeInteger(), v.minValue(1));
 export const BoardPlanCreateSchema = v.pipe(
   v.strictObject({
     title: TitleSchema,
     status: v.optional(StatusSchema),
-    projectId: v.optional(v.nullable(IdSchema)),
+    projectId: PlanProjectSchema,
     body: v.optional(NotesSchema),
     ...planRecordEntries,
   }),
@@ -524,7 +527,7 @@ export const BoardPlanUpdateSchema = v.pipe(
     version: VersionSchema,
     title: v.optional(TitleSchema),
     status: v.optional(StatusSchema),
-    projectId: v.optional(v.nullable(IdSchema)),
+    projectId: v.optional(PlanProjectSchema),
     body: v.optional(NotesSchema),
     ...planRecordEntries,
   }),
@@ -672,7 +675,7 @@ export type TaskTodoRemoved = v.InferOutput<typeof TaskTodoRemovedSchema>;
 export const BoardPlanViewSchema = v.object({
   id: v.number(),
   userId: v.number(),
-  projectId: v.nullable(v.number()),
+  projectId: v.number(),
   title: v.string(),
   status: StatusSchema,
   level: v.nullable(v.picklist(planLevels)),

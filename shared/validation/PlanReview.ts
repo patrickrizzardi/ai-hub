@@ -11,7 +11,8 @@ import { aarKinds } from './Aar';
 
 export const PlanReviewRowSchema = v.object({
   id: v.number(),
-  projectId: v.nullable(v.number()),
+  // every plan belongs to a project (migration 93)
+  projectId: v.number(),
   title: v.string(),
   // the plan's version, so a client re-reads GET /plans/:id once it moves
   version: v.number(),
