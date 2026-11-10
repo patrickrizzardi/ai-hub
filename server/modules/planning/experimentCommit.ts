@@ -18,7 +18,7 @@ import type { Transaction } from 'sequelize';
 import type BoardPlan from '../../database/models/BoardPlan';
 import type PlanSession from '../../database/models/PlanSession';
 import { insertPlan, writePlan } from '../board/plans';
-import { fileExperimentApproval } from './approvalCard';
+import { approveAtReview } from '../board/planApproval';
 import { projectTip } from '../board/execution';
 import type { FinishContext } from './finish';
 import { linkChild, lockedRecord } from './lineage';
@@ -45,10 +45,9 @@ import { PlanningError } from './errors';
  * once, its gate's proof as its exit test; then E6's in order, the setup card first, each cell card
  * waiting on the setup card and its approvals, the readout on every cell, the decision on the
  * readout, each with its done criteria as its exit test, and the decision card's with the decision
- * rule and its four outcomes. The child is added to the parent's line (lineage.ts). Last it files
- * the round's approval card for the owner, with the round's cost against the parent's cap, and
- * holds the round on it (approvalCard.ts): an approved parent approves no round, and none of the
- * round's cards can start until the owner approves this one.
+ * rule and its four outcomes. The child is added to the parent's line (lineage.ts). Last it writes
+ * the round approved (board/planApproval.ts approveAtReview): an approved parent approves no round,
+ * and the owner's approval of this one is E8, which came before the commit; no card asks again.
  */
 
 const MEASURE_MAX = 300;
@@ -360,18 +359,12 @@ export const finishExperiment = async (ctx: FinishContext): Promise<void> => {
   ctx.plans.push(written);
   const linked = await linkChild(ctx, parent.plan.id, parent.line.key, plan.id);
   if (linked !== null) ctx.plans.push(linked);
-  const approvalTaskId = await fileExperimentApproval(ctx, written, {
-    parent,
-    rule,
-    facts,
-    learns: learn.learns,
-  });
+  await approveAtReview(write, written);
   await ctx.bump({ status: 'committed', planId: plan.id });
   ctx.outcomes.push({
     kind: 'committed',
     planId: plan.id,
     taskIds: [...made.approvals.values(), ...made.cards.values()],
     unassigned: made.unassigned,
-    approvalTaskId,
   });
 };

@@ -968,22 +968,16 @@ describe('a rapid operational plan', () => {
     expect(byTitle.get('Spike: Fifty cards in one write')?.status).toBe('queued');
     expect(byTitle.get('Card C2')?.status).toBe('queued');
     expect(byTitle.get('Card C1')?.status).toBe('backlog');
-    // Bug caught: a commit whose cards can start before the owner approves the plan, or an approval
-    // card whose reason, the hub's own words, does not show the intent and the cards being approved.
-    const asks = idIn(/held for the owner's approval on card #(\d+)/, committed);
-    expect(plan?.toJSON()).toMatchObject({ approval: 'pending', approvalTaskId: asks });
-    const asking = await Task.findByPk(asks);
-    expect(asking?.toJSON()).toMatchObject({
-      status: 'blocked',
-      blockedBy: 'patrick',
-      planId: null,
-      title: `Approve plan: ${plan?.title ?? ''}`,
-    });
-    expect(asking?.blockedReason).toContain(`Intent (your words): ${OWNER_WORDS}`);
-    expect(asking?.blockedReason).toContain('Cards (5):');
-    expect(asking?.blockedReason).toContain(
-      `- #${byTitle.get('Card C2')?.id ?? 0} Card C2: unassigned, owned by the planner Planner (agent #${plannerId})`,
-    );
+    // High tier (permissions). Bug caught: a commit that asks the owner a second time after the
+    // draft review they approved (an "Approve plan" card, a plan left pending), or one that leaves
+    // the plan unapproved so the hold refuses its cards.
+    expect(plan?.toJSON()).toMatchObject({ approval: 'approved', approvalTaskId: null });
+    expect(committed).not.toContain('Approve plan');
+    expect(
+      (await Task.findAll({ where: { userId: user } })).filter((card) =>
+        card.title.startsWith('Approve plan:'),
+      ),
+    ).toEqual([]);
     expect(byTitle.get('Card C3')?.status).toBe('backlog');
     expect(await depsOf('Card C1')).toEqual([
       byTitle.get('Spike: Fifty cards in one write')?.id ?? 0,
@@ -1340,7 +1334,6 @@ describe("the owner's answer to a plan's approval card", () => {
     const { inBoardTransaction } = await import('../modules/board/write');
     const { insertTask } = await import('../modules/board/tasks');
     const { fileForOwner } = await import('../modules/board/moves');
-    const { holdPlan } = await import('../modules/board/planApproval');
     const plan = await BoardPlan.create({
       userId: user,
       projectId: project,
@@ -1350,7 +1343,10 @@ describe("the owner's answer to a plan's approval card", () => {
     const asks = await inBoardTransaction(user, async (write) => {
       const task = await insertTask(write, asker, { title: 'Approve plan: Held for the owner' });
       await fileForOwner(write, asker, task, 'Approve or reject plan');
-      await holdPlan(write, plan, task.id);
+      await plan.update(
+        { approval: 'pending', approvalTaskId: task.id },
+        { transaction: write.transaction },
+      );
       return task;
     });
     const answered = await h.api(user, 'POST', `/api/v1/tasks/${asks.id}/move`, {
@@ -2003,23 +1999,15 @@ describe('a goal planned strategically', () => {
     expect(plan?.measures.map((measure) => measure.kind)).toEqual(['effectiveness', 'performance']);
     expect(plan?.body).toContain('L1: find the channel');
     expect(await Task.count({ where: { planId } })).toBe(0);
-    // High tier. Bug caught: a line planned under a strategic plan the owner has not approved, or an
-    // approval card that hides the cap, measures or lines being approved.
-    const asks = idIn(/held for the owner's approval on card #(\d+)/, committed);
-    expect(plan?.approval).toBe('pending');
-    const asking = await Task.findByPk(asks);
-    expect(asking?.blockedReason).toContain('Spend cap: 1000 USD per month');
-    expect(asking?.blockedReason).toContain('effectiveness: signups');
-    expect(asking?.blockedReason).toContain('L1: find the channel');
+    // High tier (permissions). Bug caught: a strategic plan whose lines cannot be planned after the
+    // owner approved its draft at S8 (left pending, or waiting on a second card they never see).
+    expect(plan?.toJSON()).toMatchObject({ approval: 'approved', approvalTaskId: null });
+    // the hold boundary stays for a parent left pending before the fold (parent.ts openLine)
+    await BoardPlan.update({ approval: 'pending' }, { where: { id: planId } });
     expect(await planner('plan_start', { parentPlanId: planId, lineKey: 'L1' })).toContain(
-      `awaits the owner's approval in their Inbox (card #${asks})`,
+      "awaits the owner's approval",
     );
-    const released = await h.api(user, 'POST', `/api/v1/tasks/${asks}/move`, {
-      version: asking?.version,
-      to: 'inProgress',
-      decision: 'approved',
-    });
-    expect(released.status).toBe(200);
+    await BoardPlan.update({ approval: 'approved' }, { where: { id: planId } });
     const opened = await planner('plan_start', { parentPlanId: planId, lineKey: 'L1' });
     expect(opened).toContain('Current question E1');
     await planner('plan_abandon', {
@@ -2147,13 +2135,8 @@ describe('an experiment round on a line of the parent', () => {
     expect(await planner('plan_start', { parentPlanId: parentId, lineKey: 'L1' })).toContain(
       'one round at a time',
     );
-    // High tier. Bug caught: a round let start on its parent's standing (the parent here is not
-    // gated at all), or an approval card that hides the round's cost against the parent's cap.
-    const asks = idIn(/held for the owner's approval on card #(\d+)/, committed);
-    const { default: Asked } = await import('../database/models/Task');
-    expect((await Asked.findByPk(asks))?.blockedReason).toContain(
-      `Cost: 400 USD for this round. Plan #${parentId}'s spend cap is 400 USD, with 0 committed before this round and 400 with it.`,
-    );
+    // High tier (permissions). Bug caught: a round left pending after the owner approved it at E8,
+    // or written approved only by its parent's standing (the parent here is not gated at all).
 
     const { default: BoardPlan } = await import('../database/models/BoardPlan');
     const { default: Task } = await import('../database/models/Task');
@@ -2161,7 +2144,8 @@ describe('an experiment round on a line of the parent', () => {
     const child = await BoardPlan.findByPk(childId);
     expect(child?.toJSON()).toMatchObject({
       parentPlanId: parentId,
-      approval: 'pending',
+      approval: 'approved',
+      approvalTaskId: null,
       level: 'operational',
       style: 'experiment',
       styleFields: { lineKey: 'L1', round: 1, roundCap: 2, cost: { amount: 400 } },

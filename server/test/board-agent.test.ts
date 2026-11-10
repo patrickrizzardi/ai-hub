@@ -885,15 +885,15 @@ describe("a plan held for the owner's approval", () => {
   };
 
   // A queued plan with a queued card for the worker; with 'pending' it is held on an approval card
-  // the lead's session filed for the owner, as a planning commit holds a plan
-  // (planning/approvalCard.ts). Any other approval is written straight onto the plan.
+  // the lead's session filed for the owner, as a planning commit held a plan before the owner's
+  // draft review became the approval (nothing files one now, so the test writes the state itself).
+  // Any other approval is written straight onto the plan.
   const planWith = async (
     approval: Approval,
     parentPlanId: number | null = null,
   ): Promise<{ plan: number; card: number; asks: number | null }> => {
     const { default: BoardPlan } = await import('../database/models/BoardPlan');
     const { inBoardTransaction } = await import('../modules/board/write');
-    const { holdPlan } = await import('../modules/board/planApproval');
     const plan = await BoardPlan.create({
       userId: w.user,
       projectId: await project(),
@@ -910,7 +910,10 @@ describe("a plan held for the owner's approval", () => {
     const asks = await inBoardTransaction(w.user, async (write) => {
       const task = await tasks.insertTask(write, asker, { title: 'Approve plan: Plan' });
       await moves.fileForOwner(write, asker, task, 'Approve or reject plan');
-      await holdPlan(write, plan, task.id);
+      await plan.update(
+        { approval: 'pending', approvalTaskId: task.id },
+        { transaction: write.transaction },
+      );
       return task.id;
     });
     return { plan: plan.id, card: card.id, asks };

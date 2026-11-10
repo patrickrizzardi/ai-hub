@@ -6,9 +6,11 @@ import { sequelize } from '../models';
  *
  * boardPlans.approval: null for a plan that is not gated, which is every plan from before this
  * migration and every plan written by anything but the three planning commits (rapid operational,
- * strategic, experiment); 'pending' from such a commit until the owner answers its approval card,
- * then 'approved' or 'rejected'. While a plan, or a plan above it, is pending or rejected, none of
- * its cards moves into a working status (board/write.ts setStatus).
+ * strategic, experiment). Those commits write 'approved', the owner having approved the whole draft
+ * before they run; 'pending' (until the owner answers the plan's approval card, then 'approved' or
+ * 'rejected') is what they wrote before the draft review became the approval. While a plan, or a
+ * plan above it, is pending or rejected, none of its cards moves into a working status
+ * (board/write.ts setStatus).
  *
  * boardPlans.approvalTaskId: the card that asks the owner, blocked on them, which the planning commit
  * files with the plan. The key carries userId like the board's other keys (migration 52), so a plan

@@ -16,7 +16,7 @@ import type { Answered } from '../../../shared/planning/sequences';
 import type { PlanMeasure, PlanParagraphs } from '../../../shared/validation/Board';
 import type { StrategicRecord } from '../../../shared/validation/PlanStyles';
 import { insertPlan } from '../board/plans';
-import { fileStrategicApproval } from './approvalCard';
+import { approveAtReview } from '../board/planApproval';
 import type { FinishContext } from './finish';
 import { intentFieldsOf, runProject } from './rapid';
 import { bulleted, lines } from './paragraphs';
@@ -32,7 +32,9 @@ import { clipped } from './steps';
  * approved on its card; this plan's own, which its child rounds are held to), and one record per
  * line of effort,
  * with no child plan yet. It makes no card: each line's child is planned just in time with
- * plan_start naming this plan and the line. The situation opens with the brainstorm, and the
+ * plan_start naming this plan and the line. The plan is written approved: the owner approved the
+ * whole draft at S8 before this commit ran, and no other card asks for the plan
+ * (board/planApproval.ts approveAtReview). The situation opens with the brainstorm, and the
  * mission and support carry the owner's own B3 and B5 words that S5 and S2 cited. strategicDraft
  * writes the same paragraphs for the owner's review of the whole draft (S8), before the commit.
  */
@@ -255,16 +257,12 @@ export const finishStrategic = async (ctx: FinishContext): Promise<void> => {
     styleFields: recordOf(answered),
   });
   ctx.plans.push(plan);
-  const approvalTaskId = await fileStrategicApproval(ctx, plan, {
-    cap: v.parse(StoredConstraintsSchema, answered['S2']).spendCap,
-    lines: v.parse(LinesAnswerSchema, answered['S7']).lines,
-  });
+  await approveAtReview(write, plan);
   await ctx.bump({ status: 'committed', planId: plan.id });
   ctx.outcomes.push({
     kind: 'committed',
     planId: plan.id,
     taskIds: [],
     unassigned: [],
-    approvalTaskId,
   });
 };

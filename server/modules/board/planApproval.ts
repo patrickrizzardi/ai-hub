@@ -8,16 +8,19 @@ import { applySideEffects, setStatus, taskConflict } from './write';
 import type { PlanAnswered, Write } from './write';
 
 /*
- * The owner's approval of a committed plan (migration 94). The three planning commits (rapid
- * operational, strategic, experiment) each file one card for the owner, blocked on them, whose
- * blocked reason the hub writes from the plan (planning/approvalCard.ts), and hold the plan on it
- * (holdPlan): approval pending, approvalTaskId that card. The plan and its cards exist and are
- * queued as the commit made them; what the hold stops is any of them starting: no card of a plan
- * that is pending or rejected, or of a plan below one, moves into a working status
- * (write.ts setStatus, holdingPlan), whoever moves it. A plan that is not gated (approval null: every
- * plan from before migration 94, and every plan written any other way) holds nothing.
+ * The owner's approval of a plan (migration 94). The owner approves a plan once, at the draft
+ * review of its planning session (O14, S8, E8: planning/checkpoints.ts). The three planning commits
+ * (rapid operational, strategic, experiment) run only after that review, so each writes its plan
+ * approved (approveAtReview) and files no card for it.
  *
- * The owner answers the card as any card waiting on them (the Inbox, POST /tasks/:id/move), and
+ * What stays is the hold on a plan that is not approved: no card of a plan that is pending or
+ * rejected, or of a plan below one, moves into a working status (write.ts setStatus, holdingPlan),
+ * whoever moves it. A plan that is not gated (approval null: every plan from before migration 94,
+ * and every plan written any other way) holds nothing. Nothing in the hub puts a plan into pending
+ * now; the plans that are pending are those a planning commit held on an "Approve plan" card before
+ * the draft review became the approval, and the rest of this file resolves them.
+ *
+ * The owner answers that card as any card waiting on them (the Inbox, POST /tasks/:id/move), and
  * moves.ts takes the answer in inside that same write (answerPlan):
  *  - approved: the plan is released (approval approved) and the card closed done. Nothing else
  *    moves: the cards the commit queued can be accepted from now on, and the rest are queued by the
@@ -29,13 +32,14 @@ import type { PlanAnswered, Write } from './write';
  *    plan cannot be let go without a decision; it stays held until the owner approves or rejects.
  * Either answer wakes the planning session that filed the card with the decision and what it did to
  * the plan (sessions/boardWake.ts, hubMessage.ts boardAnswerMessage). An approved parent plan
- * approves nothing below it: each child plan is gated on its own commit.
+ * approves nothing below it: each child plan is approved at its own draft review.
  */
 
-// Holds `plan` until the owner answers `taskId`, the card filed for them in the same write.
-export const holdPlan = async (write: Write, plan: BoardPlan, taskId: number): Promise<void> => {
+// Writes `plan` approved: the owner approved its whole draft, and the commit that wrote it runs only
+// after that. No card asks for it, so approvalTaskId stays null.
+export const approveAtReview = async (write: Write, plan: BoardPlan): Promise<void> => {
   await plan.update(
-    { approval: 'pending', approvalTaskId: taskId, version: plan.version + 1 },
+    { approval: 'approved', version: plan.version + 1 },
     { transaction: write.transaction },
   );
 };

@@ -236,9 +236,11 @@ cards assigned to agents in its delegate reach, and cards in statuses it holds g
   answer (R5's names every item). The owner's answer wakes the session that filed it. R5 is the only
   place a plan's risk is approved: the cards that carry the items out need no approval of their own.
   O1's overlap calls need none; they stand as the planner's and the plan's situation records them.
-  The rapid operational, strategic and experiment commits each file one more, "Approve plan:
-  <title>", and hold the plan on it (`server/modules/board/planApproval.ts`): the owner's approval
-  releases the plan, a rejection cancels it and its cards, and the card takes no other move.
+  The rapid operational, strategic and experiment commits file no plan approval card: the owner
+  approves the whole draft before they run (O14, S8, E8), and they write the plan approved
+  (`server/modules/board/planApproval.ts` approveAtReview). A plan the hub held on an "Approve
+  plan: <title>" card before that (`approval` pending) is released by the owner's approval of that
+  card, cancelled with its cards by a rejection, and the card takes no other move.
 - **Default watch:** the session that dispatched a session watches each card that session holds
   (accepted and inProgress), whenever it sends that session a message through `dispatch_agent` and
   whenever that session accepts a card: the card, or its plan if the dispatcher's `defaultWatch` is

@@ -40,7 +40,7 @@ import BoardPlan from '../../database/models/BoardPlan';
 import Session from '../../database/models/Session';
 import type Task from '../../database/models/Task';
 import { insertPlan, writePlan } from '../board/plans';
-import { fileRapidApproval } from './approvalCard';
+import { approveAtReview } from '../board/planApproval';
 import { projectTip } from '../board/execution';
 import { predictedLine, timeBoxLine } from '../board/spike';
 import { insertTask, linkPlannedTask } from '../board/tasks';
@@ -89,7 +89,9 @@ import { PlanningError } from './errors';
  *    rendered from the answers, the measures, the level, style, intent and links, the planner's
  *    own reading of the intent and what it is unsure of (O4's reading and unsure, stamped with the
  *    commit's time as boardPlans.intentReading, this plan's own and never its parent's), and
- *    status queued. The session is committed. The situation opens with the brainstorm (each
+ *    status queued and approval approved: the owner approved the whole draft at O14 before this
+ *    commit ran, and no other card asks for the plan (board/planApproval.ts approveAtReview). The
+ *    session is committed. The situation opens with the brainstorm (each
  *    probe's answer, whose words they are, and the planner's challenge); the mission says how the
  *    owner answered the intent read-back; the execution says which approach the owner picked over
  *    which recommendation; the support carries the owner's own out-of-scope and constraint words.
@@ -687,7 +689,7 @@ export const finishRapid = async (ctx: FinishContext): Promise<void> => {
     const parent = await linkChild(ctx, session.parentPlanId, session.lineKey, plan.id);
     if (parent !== null) ctx.plans.push(parent);
   }
-  const approvalTaskId = await fileRapidApproval(ctx, written, mission.endState);
+  await approveAtReview(write, written);
   await ctx.bump({ status: 'committed' });
   ctx.outcomes.push({
     kind: 'committed',
@@ -698,7 +700,6 @@ export const finishRapid = async (ctx: FinishContext): Promise<void> => {
       ...(created.docs === null ? [] : [created.docs]),
     ],
     unassigned: created.unassigned,
-    approvalTaskId,
   });
 };
 
