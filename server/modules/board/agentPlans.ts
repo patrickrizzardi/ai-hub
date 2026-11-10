@@ -209,14 +209,12 @@ export interface CancelledPlans {
 // plan list (the project filter only; plans are not hidden by card visibility).
 export const readCancelledPlans = async (
   userId: number,
-  filter: { projectId?: number | 'none' | undefined },
+  filter: { projectId?: number | undefined },
 ): Promise<CancelledPlans> => {
   const where: WhereOptions = {
     userId,
     status: 'cancelled',
-    ...(filter.projectId === undefined
-      ? {}
-      : { projectId: filter.projectId === 'none' ? { [Op.is]: null } : filter.projectId }),
+    ...(filter.projectId === undefined ? {} : { projectId: filter.projectId }),
   };
   const [rows, count] = await Promise.all([
     BoardPlan.findAll({ where, order: [['id', 'DESC']], limit: AGENT_PLAN_CAPS.listed }),

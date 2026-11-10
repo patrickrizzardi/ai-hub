@@ -28,7 +28,7 @@ const EDIT_PLAN_DESCRIPTION = `Change a plan: its title, project, level, style a
 
 const ARCHIVE_PLAN_DESCRIPTION = `Archive a plan by cancelling it: its status becomes cancelled, the board's word for a plan nobody will carry out. A cancelled plan drops out of read_board's plan list and out of the owner's plan lists; read_cancelled_plans lists cancelled plans, and read_board with the plan's planId still shows it. reason (required, 1 to ${AGENT_PLAN_CAPS.reason} characters) says why: the hub appends a line "${CANCELLED_MARK} by agent <your name> #<your id>: <reason>" to the plan's command and signal paragraph, or to its body when the plan has no paragraphs, so the owner reads it on the plan. ${WHO} Refused while any card on the plan is open (any status but done and cancelled): the refusal names those cards, and you cancel or finish each with move_task first. Refused for a plan that is cancelled already. A done plan can be cancelled, to archive it. An agent cannot undo it: only the owner moves a cancelled plan back. Answers at once with the plan as saved and its new version; the sessions watching the plan are woken with the news. It changes no card, deletes nothing and edits nothing else (edit_plan edits).`;
 
-const READ_CANCELLED_PLANS_DESCRIPTION = `List the owner's cancelled plans, the ones read_board leaves out of its plan list: newest first, up to ${AGENT_PLAN_CAPS.listed} (the reply says how many more matched; filter by project to narrow), each with its id, title, project, level, style, parent plan, version and the reason it was cancelled when archive_plan recorded one (a plan the owner or an abandoned planning session cancelled has none recorded). Filter by projectId, or "none" for plans with no project; leave it out for every project. It lists every cancelled plan of the owner in the filter, as read_board lists plans: which cards you can see does not hide a plan. To read one plan's cards, call read_board with its planId. Read-only: it changes nothing.`;
+const READ_CANCELLED_PLANS_DESCRIPTION = `List the owner's cancelled plans, the ones read_board leaves out of its plan list: newest first, up to ${AGENT_PLAN_CAPS.listed} (the reply says how many more matched; filter by project to narrow), each with its id, title, project, level, style, parent plan, version and the reason it was cancelled when archive_plan recorded one (a plan the owner or an abandoned planning session cancelled has none recorded). Filter by projectId; leave it out for every project. It lists every cancelled plan of the owner in the filter, as read_board lists plans: which cards you can see does not hide a plan. To read one plan's cards, call read_board with its planId. Read-only: it changes nothing.`;
 
 const id = z.number().int().positive();
 
@@ -46,9 +46,10 @@ const editInput = {
   ),
   title: z.string().min(1).max(300).optional().describe('The new title, 1 to 300 characters'),
   projectId: id
-    .nullable()
     .optional()
-    .describe("One of the owner's projects (list_projects), or null for no project"),
+    .describe(
+      "One of the owner's projects (list_projects); every plan belongs to one, so it cannot be cleared",
+    ),
   body: z
     .string()
     .max(200_000)
@@ -134,10 +135,7 @@ const archiveInput = {
 };
 
 const cancelledInput = {
-  projectId: z
-    .union([id, z.literal('none')])
-    .optional()
-    .describe('Only plans of this project; "none" for plans with no project; leave out for all'),
+  projectId: id.optional().describe('Only plans of this project; leave out for every project'),
 };
 
 const verifiersText = (ids: ReadonlyArray<number> | null): string => {
@@ -146,7 +144,7 @@ const verifiersText = (ids: ReadonlyArray<number> | null): string => {
 };
 
 const headLine = (plan: BoardPlanPageView): string =>
-  `Plan #${plan.id} "${plan.title}": ${plan.status}, version ${plan.version}, ${plan.projectId === null ? 'no project' : `project ${plan.projectId}`}, level ${plan.level ?? 'none'}, style ${plan.style ?? 'none'}, rigor ${plan.rigor}, parent ${plan.parentPlanId === null ? 'none' : `#${plan.parentPlanId}`}, supersedes ${plan.supersedesPlanId === null ? 'none' : `#${plan.supersedesPlanId}`}.`;
+  `Plan #${plan.id} "${plan.title}": ${plan.status}, version ${plan.version}, project ${plan.projectId}, level ${plan.level ?? 'none'}, style ${plan.style ?? 'none'}, rigor ${plan.rigor}, parent ${plan.parentPlanId === null ? 'none' : `#${plan.parentPlanId}`}, supersedes ${plan.supersedesPlanId === null ? 'none' : `#${plan.supersedesPlanId}`}.`;
 
 // One plan whole, as edit_plan answers it and a refused edit shows it: what a merge needs.
 export const planPageText = (plan: BoardPlanPageView): string =>

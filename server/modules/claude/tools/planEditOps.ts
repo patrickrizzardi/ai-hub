@@ -14,5 +14,5 @@ export interface PlanEditOps {
   // cancels such a plan, the reason written on it
   planArchive: (request: { planId: number; reason: string }) => Promise<BoardPlanPageView>;
   // the user's cancelled plans in the project filter, newest first
-  plansCancelled: (filter: { projectId?: number | 'none' | undefined }) => Promise<CancelledPlans>;
+  plansCancelled: (filter: { projectId?: number | undefined }) => Promise<CancelledPlans>;
 }

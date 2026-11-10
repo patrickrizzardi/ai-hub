@@ -1707,6 +1707,7 @@ describe('a plan an agent edits or cancels', () => {
   let worker: Call;
   let workerRun: (typeof runs)[number];
   let stranger: number;
+  let strangerProject: number;
 
   beforeAll(async () => {
     ({ default: BoardPlan } = await import('../database/models/BoardPlan'));
@@ -1715,6 +1716,7 @@ describe('a plan an agent edits or cancels', () => {
     workerRun = await run(workerId, 'worker run');
     worker = toolsOf(workerRun.options);
     stranger = await h.newUser();
+    strangerProject = (await h.newHubProject(stranger, 'gamma')).id;
   });
 
   // A plan the worker's planning session made (the worker leads it; Lead leads the worker), with
@@ -1733,7 +1735,7 @@ describe('a plan an agent edits or cancels', () => {
   ): Promise<number> => {
     const { id } = await BoardPlan.create({
       userId,
-      projectId: userId === user ? project : null,
+      projectId: userId === user ? project : strangerProject,
       title,
       paragraphs,
       body: paragraphs === null ? 'A hand-written plan' : '',
@@ -1885,10 +1887,11 @@ describe('a plan an agent edits or cancels', () => {
     expect(
       await worker('archive_plan', { planId: inProject, reason: 'merged into another' }),
     ).toContain('is cancelled');
-    const { id: loose } = await BoardPlan.create({
+    const otherProject = (await h.newHubProject(user, 'beta')).id;
+    const { id: elsewhere } = await BoardPlan.create({
       userId: user,
-      projectId: null,
-      title: 'Loose',
+      projectId: otherProject,
+      title: 'Elsewhere',
       status: 'cancelled',
     });
     const board = await worker('read_board', { projectId: project });
@@ -1900,10 +1903,10 @@ describe('a plan an agent edits or cancels', () => {
     const listed = await worker('read_cancelled_plans', { projectId: project });
     expect(listed).toContain(`Plan #${inProject} "Hand-written"`);
     expect(listed).toContain(`Reason: by agent Worker #${workerId}: merged into another`);
-    expect(listed).not.toContain(`Plan #${loose} `);
-    const none = await worker('read_cancelled_plans', { projectId: 'none' });
-    expect(none).toContain(`Plan #${loose} "Loose"`);
-    expect(none).toContain('Reason: none recorded');
-    expect(none).not.toContain(`Plan #${inProject} `);
+    expect(listed).not.toContain(`Plan #${elsewhere} `);
+    const other = await worker('read_cancelled_plans', { projectId: otherProject });
+    expect(other).toContain(`Plan #${elsewhere} "Elsewhere"`);
+    expect(other).toContain('Reason: none recorded');
+    expect(other).not.toContain(`Plan #${inProject} `);
   });
 });
