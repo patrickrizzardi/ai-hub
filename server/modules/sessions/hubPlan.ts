@@ -14,6 +14,8 @@ import {
   startSession,
 } from '../planning/sessions';
 import { reviseParent } from '../planning/revise';
+import { cancelPlanAs, editPlanAs, readCancelledPlans } from '../board/agentPlans';
+import { planPageText } from '../claude/tools/planEdit';
 import { stillGranted } from './hubGrant';
 
 /*
@@ -23,12 +25,17 @@ import { stillGranted } from './hubGrant';
  * is granted by attaching it to the agent and every call checks the grant again first (hubGrant.ts).
  * A refused answer is not an error here: it comes back in the step, with the session as it stands.
  * A session that is not the caller's, or a card the board refuses, reaches the agent as the tool's
- * error.
+ * error. edit_plan, archive_plan and read_cancelled_plans (board/agentPlans.ts) are here too; a
+ * stale edit's refusal carries the current plan whole, for the agent to merge.
  */
 
 type Caller = HubCaller & { agentId: number };
 
 const asToolError = (error: unknown): unknown => {
+  if (error instanceof BoardError && error.current !== undefined && 'paragraphs' in error.current) {
+    return new HubToolError(`${error.message}. Current plan:
+${planPageText(error.current)}`);
+  }
   if (error instanceof PlanningError || error instanceof BoardError) {
     return new HubToolError(error.message);
   }
@@ -61,6 +68,9 @@ export const planOps = (
   | 'planStatus'
   | 'planReviseParent'
   | 'planList'
+  | 'planEdit'
+  | 'planArchive'
+  | 'plansCancelled'
 > => ({
   planStart: async (line) =>
     guarded(caller, 'mcp__hub__plan_start', async () => startSession(caller, line)),
@@ -85,4 +95,16 @@ export const planOps = (
   planReviseParent: async (request) =>
     guarded(caller, 'mcp__hub__plan_revise_parent', async () => reviseParent(caller, request)),
   planList: async () => guarded(caller, 'mcp__hub__plan_status', async () => listSessions(caller)),
+  planEdit: async ({ planId, fields }) =>
+    guarded(caller, 'mcp__hub__edit_plan', async () =>
+      editPlanAs(caller.userId, caller.agentId, planId, fields),
+    ),
+  planArchive: async ({ planId, reason }) =>
+    guarded(caller, 'mcp__hub__archive_plan', async () =>
+      cancelPlanAs(caller.userId, caller.agentId, planId, reason),
+    ),
+  plansCancelled: async (filter) =>
+    guarded(caller, 'mcp__hub__read_cancelled_plans', async () =>
+      readCancelledPlans(caller.userId, filter),
+    ),
 });

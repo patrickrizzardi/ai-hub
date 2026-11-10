@@ -14,6 +14,7 @@ import type { PlanSessionView, PlanStep } from '../../../../shared/validation/Pl
 import type { Revised } from '../../planning/revise';
 import type { AgentBoard, AgentTaskDetail, BoardFilter } from '../../board/agentReads';
 import type { AarOps } from './aarOps';
+import type { PlanEditOps } from './planEditOps';
 import type { PlanReadOps } from './planReadOps';
 import type { ReconOps } from './reconOps';
 import type { ExecutionOps } from './executionOps';
@@ -453,7 +454,7 @@ export interface ServicesOps {
   }) => Promise<StartResult>;
 }
 
-export interface HubOps extends ExecutionOps, AarOps, PlanReadOps, ReconOps {
+export interface HubOps extends ExecutionOps, AarOps, PlanEditOps, PlanReadOps, ReconOps {
   // starts the run and answers once the message is handed over, with the session it went to
   dispatch: (request: DispatchRequest) => Promise<{ sessionId: string }>;
   // the same, for a read-only consultant run in the caller's project, or in a scratch folder of its
@@ -633,6 +634,7 @@ export type OpsMadeElsewhere =
   | 'planStatus'
   | 'planReviseParent'
   | 'planList'
+  | keyof PlanEditOps
   | 'taskWatch'
   | 'taskUnwatch'
   | 'watchHeld'

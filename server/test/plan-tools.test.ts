@@ -98,6 +98,10 @@ const PLAN_TOOLS = [
   'mcp__hub__plan_abandon',
   'mcp__hub__plan_status',
   'mcp__hub__plan_revise_parent',
+  'mcp__hub__edit_plan',
+  'mcp__hub__archive_plan',
+  'mcp__hub__read_cancelled_plans',
+  'mcp__hub__read_board',
 ];
 
 const OWNER_WORDS = 'Build the planning engine so that agents plan their own work';
@@ -128,6 +132,7 @@ let user: number;
 let project: number;
 let planner: Call;
 let other: Call;
+let lead: Call;
 let plannerId: number;
 let workerId: number;
 let leadId: number;
@@ -263,6 +268,7 @@ beforeAll(async () => {
   ]);
   planner = toolsOf(plannerRun.options);
   other = toolsOf(otherRun.options);
+  lead = toolsOf(leadRun.options);
   plannerSession = plannerRun.sessionId;
   leadSession = leadRun.sessionId;
   // The owner's own words in the planner's session; the same kind of words wrapped by the hub, and
@@ -1689,5 +1695,215 @@ describe('an experiment round on a line of the parent', () => {
     expect(
       await planner('plan_revise_parent', { taskId: made.setup, questionKey: 'S4', finding: 'x' }),
     ).toContain('not the decision card');
+  });
+});
+
+const PLAN_INTENT = 'Owners can export every report as CSV by Friday.';
+
+describe('a plan an agent edits or cancels', () => {
+  let BoardPlan: typeof import('../database/models/BoardPlan').default;
+  let PlanSession: typeof import('../database/models/PlanSession').default;
+  let Task: typeof import('../database/models/Task').default;
+  let worker: Call;
+  let workerRun: (typeof runs)[number];
+  let stranger: number;
+
+  beforeAll(async () => {
+    ({ default: BoardPlan } = await import('../database/models/BoardPlan'));
+    ({ default: PlanSession } = await import('../database/models/PlanSession'));
+    ({ default: Task } = await import('../database/models/Task'));
+    workerRun = await run(workerId, 'worker run');
+    worker = toolsOf(workerRun.options);
+    stranger = await h.newUser();
+  });
+
+  // A plan the worker's planning session made (the worker leads it; Lead leads the worker), with
+  // the intent paragraph; `session` 'none' files it with no session, so it has no leader.
+  const ledPlan = async (
+    title: string,
+    {
+      session = 'committed',
+      paragraphs = { intent: PLAN_INTENT, mission: 'Ship the CSV export' },
+      userId = user,
+    }: {
+      session?: 'committed' | 'open' | 'none';
+      paragraphs?: Record<string, string> | null;
+      userId?: number;
+    } = {},
+  ): Promise<number> => {
+    const { id } = await BoardPlan.create({
+      userId,
+      projectId: userId === user ? project : null,
+      title,
+      paragraphs,
+      body: paragraphs === null ? 'A hand-written plan' : '',
+    });
+    if (session !== 'none') {
+      await PlanSession.create({
+        userId,
+        sequence: 'rapid',
+        status: session,
+        agentId: workerId,
+        sessionId: workerRun.sessionId,
+        planId: id,
+      });
+    }
+    return id;
+  };
+
+  // High tier (authz). Bug caught: an agent outside the plan's chain, any agent on a plan nobody's
+  // session made, or one on another user's plan editing or cancelling it; the leader or a lead of
+  // the leader locked out; a plan still being planned changed under its session.
+  test.each([
+    { who: 'its leader', as: () => worker, plan: {}, refused: null },
+    { who: 'a lead of its leader', as: () => lead, plan: {}, refused: null },
+    {
+      who: 'an agent outside its chain',
+      as: () => other,
+      plan: {},
+      refused: 'is changed only by its leader',
+    },
+    {
+      who: 'any agent, on a plan with no leader',
+      as: () => lead,
+      plan: { session: 'none' as const },
+      refused: 'has no leader',
+    },
+    {
+      who: 'its leader, while it is still planned',
+      as: () => worker,
+      plan: { session: 'open' as const },
+      refused: 'is still being planned',
+    },
+    {
+      who: "its leader, on another user's plan",
+      as: () => worker,
+      plan: { other: true },
+      refused: 'not found',
+    },
+  ])('$who: edit and cancel', async ({ as, plan, refused }) => {
+    const planId = await ledPlan(`Who may ${String(Math.random())}`, {
+      ...('session' in plan ? { session: plan.session } : {}),
+      ...('other' in plan ? { userId: stranger, session: 'none' as const } : {}),
+    });
+    const call = as();
+    const edited = await call('edit_plan', { planId, version: 1, title: 'Renamed' });
+    const cancelled = await call('archive_plan', { planId, reason: 'superseded by plan 9' });
+    const row = await BoardPlan.findByPk(planId);
+    if (refused === null) {
+      expect(edited).toContain('Saved.');
+      expect(cancelled).toContain('is cancelled');
+      expect(row?.toJSON()).toMatchObject({ title: 'Renamed', status: 'cancelled', version: 3 });
+    } else {
+      expect(edited).toContain(refused);
+      expect(cancelled).toContain(refused);
+      expect(row?.toJSON()).toMatchObject({ status: 'backlog', version: 1 });
+    }
+  });
+
+  // High tier (data integrity: the owner's intent). Bug caught: an agent changing, dropping or
+  // adding the intent through paragraphs, or turning paragraphs off to lose it; a status or intent
+  // field reaching the write; a stale version overwriting the owner's edit, or refused without the
+  // current plan to merge into.
+  test('keeps the intent, takes no status, and refuses a stale version with the current plan', async () => {
+    const planId = await ledPlan('Intent kept');
+    const definition = (workerRun.options.hubTools?.tools ?? []).find(
+      (candidate: HubToolDefinition) => candidate.name === 'edit_plan',
+    );
+    const fields = Object.keys((definition?.inputSchema ?? {}) as object);
+    expect(fields).toContain('paragraphs');
+    for (const field of ['status', 'intentSource', 'intentMessageId', 'intentReading']) {
+      expect(fields).not.toContain(field);
+    }
+    for (const [paragraphs, refusal] of [
+      [{ intent: 'Owners export reports.', mission: 'm' }, 'cannot change'],
+      [{ mission: 'm' }, 'cannot drop'],
+      [null, 'cannot drop'],
+    ] as const) {
+      expect(await worker('edit_plan', { planId, version: 1, paragraphs })).toContain(refusal);
+    }
+    // a status that reaches the handler anyway is refused by name
+    expect(await worker('edit_plan', { planId, version: 1, status: 'done' })).toContain(
+      'status cannot be edited',
+    );
+    expect(
+      await worker('edit_plan', {
+        planId,
+        version: 1,
+        paragraphs: { intent: PLAN_INTENT, mission: 'Ship the CSV and the PDF export' },
+      }),
+    ).toContain('version 2');
+    const row = await BoardPlan.findByPk(planId);
+    expect(row?.paragraphs?.intent).toBe(PLAN_INTENT);
+    expect(row?.body).toContain('Ship the CSV and the PDF export');
+    const stale = await lead('edit_plan', { planId, version: 1, title: 'Late' });
+    expect(stale).toContain('changed since you loaded it');
+    expect(stale).toContain('version 2');
+    expect(stale).toContain(JSON.stringify(PLAN_INTENT));
+    expect((await BoardPlan.findByPk(planId))?.title).toBe('Intent kept');
+    const bare = await ledPlan('No intent', { paragraphs: { mission: 'm' } });
+    expect(
+      await worker('edit_plan', { planId: bare, version: 1, paragraphs: { intent: 'Mine now' } }),
+    ).toContain('cannot add one');
+  });
+
+  // High tier (data integrity). Bug caught: a plan cancelled under open cards, or the refusal not
+  // naming them; the reason not recorded on the plan; the finished listeners told twice, never, or
+  // as the user's move; a second cancel accepted.
+  test('refuses while a card is open, then cancels once with the reason on the plan', async () => {
+    const planId = await ledPlan('Cancel me');
+    const [open, done] = await Promise.all([
+      Task.create({ userId: user, title: 'Open', projectId: project, planId, status: 'queued' }),
+      Task.create({ userId: user, title: 'Done', projectId: project, planId, status: 'done' }),
+    ]);
+    const { onPlanFinished } = await import('../modules/board/plans');
+    const told: Array<{ id: number; by: string }> = [];
+    onPlanFinished((_userId, plan) => {
+      if (plan.id === planId) told.push({ id: plan.id, by: plan.by });
+    });
+    const refused = await worker('archive_plan', { planId, reason: 'no longer needed' });
+    expect(refused).toContain(`still has open cards: #${open.id}.`);
+    expect(refused).not.toContain(`#${done.id}`);
+    await open.update({ status: 'cancelled' });
+    expect(await worker('archive_plan', { planId, reason: 'no longer needed' })).toContain(
+      'is cancelled',
+    );
+    expect(await lead('archive_plan', { planId, reason: 'again' })).toContain('cancelled already');
+    expect(told).toEqual([{ id: planId, by: `agent Worker #${workerId}` }]);
+    const row = await BoardPlan.findByPk(planId);
+    expect(row?.paragraphs?.commandSignal).toBe(
+      `**Cancelled** by agent Worker #${workerId}: no longer needed`,
+    );
+    expect(row?.paragraphs?.intent).toBe(PLAN_INTENT);
+  });
+
+  // Medium tier. Bug caught: read_board still listing cancelled plans (or hiding one asked for by
+  // id); read_cancelled_plans missing one, ignoring the project filter, or losing the reason of a
+  // plan without paragraphs (written to its body).
+  test('read_board hides cancelled plans, read_cancelled_plans lists them by project', async () => {
+    const inProject = await ledPlan('Hand-written', { paragraphs: null });
+    expect(
+      await worker('archive_plan', { planId: inProject, reason: 'merged into another' }),
+    ).toContain('is cancelled');
+    const { id: loose } = await BoardPlan.create({
+      userId: user,
+      projectId: null,
+      title: 'Loose',
+      status: 'cancelled',
+    });
+    const board = await worker('read_board', { projectId: project });
+    expect(board).not.toContain(`plan ${inProject} `);
+    expect(board).toContain('cancelled plans not listed');
+    expect(await worker('read_board', { planId: inProject })).toContain(
+      `plan ${inProject} "Hand-written" (cancelled)`,
+    );
+    const listed = await worker('read_cancelled_plans', { projectId: project });
+    expect(listed).toContain(`Plan #${inProject} "Hand-written"`);
+    expect(listed).toContain(`Reason: by agent Worker #${workerId}: merged into another`);
+    expect(listed).not.toContain(`Plan #${loose} `);
+    const none = await worker('read_cancelled_plans', { projectId: 'none' });
+    expect(none).toContain(`Plan #${loose} "Loose"`);
+    expect(none).toContain('Reason: none recorded');
+    expect(none).not.toContain(`Plan #${inProject} `);
   });
 });

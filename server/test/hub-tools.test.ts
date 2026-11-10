@@ -619,12 +619,14 @@ describe('which hub tools an agent is served', () => {
     ];
     const attached = [
       'mcp__hub__accept_task',
+      'mcp__hub__archive_plan',
       'mcp__hub__change_project',
       'mcp__hub__create_task',
       'mcp__hub__delete_agent',
       'mcp__hub__delete_role',
       'mcp__hub__delete_rule',
       'mcp__hub__delete_runbook',
+      'mcp__hub__edit_plan',
       'mcp__hub__list_projects',
       'mcp__hub__move_task',
       'mcp__hub__plan_abandon',
@@ -637,6 +639,7 @@ describe('which hub tools an agent is served', () => {
       'mcp__hub__read_aar_pack',
       'mcp__hub__read_agent',
       'mcp__hub__read_board',
+      'mcp__hub__read_cancelled_plans',
       'mcp__hub__read_plan',
       'mcp__hub__read_role',
       'mcp__hub__read_rule',

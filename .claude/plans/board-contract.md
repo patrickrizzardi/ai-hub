@@ -183,18 +183,26 @@ one of these holds:
 
 ## Hub tools (attach-granted: Patrick ticks them per agent in the Library)
 
-| tool                | does                                                                                                             |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `read_board`        | Cards the caller can see, filtered by project, plan or status. The text explains each status the caller can see. |
-| `read_task`         | One card in full: deps with their status, todos, notes, history                                                  |
-| `accept_task`       | The accept move above                                                                                            |
-| `move_task`         | `{ id, to, reason?, blockedBy? }` (patrick only for a call no plan or fact settles)                              |
-| `update_task`       | Fields (trigger included, all four kinds), plus todo add, tick and reorder                                       |
-| `create_task`       | A new card (backlog by default)                                                                                  |
-| `watch` / `unwatch` | `{ kind: task\|plan, id }`                                                                                       |
+| tool                   | does                                                                                                                                                                                               |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `read_board`           | Cards the caller can see, filtered by project, plan or status. The text explains each status the caller can see. Plans in the project filter, cancelled ones only counted unless named by `planId` |
+| `read_task`            | One card in full: deps with their status, todos, notes, history                                                                                                                                    |
+| `accept_task`          | The accept move above                                                                                                                                                                              |
+| `move_task`            | `{ id, to, reason?, blockedBy? }` (patrick only for a call no plan or fact settles)                                                                                                                |
+| `update_task`          | Fields (trigger included, all four kinds), plus todo add, tick and reorder                                                                                                                         |
+| `create_task`          | A new card (backlog by default)                                                                                                                                                                    |
+| `watch` / `unwatch`    | `{ kind: task\|plan, id }`                                                                                                                                                                         |
+| `edit_plan`            | `{ planId, version, ...fields }`: the owner's PATCH fields but `status`, `intentSource` and `intentMessageId`; `paragraphs` must keep the intent paragraph unchanged                               |
+| `archive_plan`         | `{ planId, reason }`: cancels the plan once every card on it is done or cancelled; the reason is appended to its command and signal paragraph (its body when it has no paragraphs)                 |
+| `read_cancelled_plans` | `{ projectId? }`: the cancelled plans, newest first, up to 100, with the reason `archive_plan` recorded                                                                                            |
 
-No board tool writes a plan: an agent's plan comes only from the guided planning tools (`plan_start`
-and the questions after it), and the owner's plans from REST. The old `create_plan` tool is retired;
+An agent's plan comes only from the guided planning tools (`plan_start` and the questions after
+it), and the owner's plans from REST. Once made, a plan is changed by an agent only with `edit_plan`
+and `archive_plan` (`server/modules/board/agentPlans.ts`), and only by its leader (the agent of the
+latest planning session that made it) or an agent that leads that leader, never while a planning
+session on it is open or waiting; a plan no planning session made has no leader, and only the owner
+changes it. Archiving is cancelling: a cancelled plan is left out of `read_board`'s plan list and
+the owner's plan lists by default. The old `create_plan` tool is retired;
 a stored tool list that still names it is read without it, and a write naming it is refused with
 that pointer.
 
@@ -219,7 +227,8 @@ cards assigned to agents in its delegate reach, and cards in statuses it holds g
 - **Wake on change:** a watcher session is woken, by a message into it, on every status change of
   a watched task or of any task in a watched plan. The message names the card, its old and new
   status, the reason, and who moved it. A plan's watchers are also woken when the owner moves the
-  plan itself into done or cancelled. So is the run of a planning session whose rapid commit is held on
+  plan itself into done or cancelled, or an agent cancels it with `archive_plan`, the message naming
+  who moved it. So is the run of a planning session whose rapid commit is held on
   that plan (a finishFirst call), with a message naming the session; that hold is no watch, so the
   plan's card changes do not wake it.
 - **Approval cards:** a planning session's R3 proposed intent and R5 list of hard-to-undo items are

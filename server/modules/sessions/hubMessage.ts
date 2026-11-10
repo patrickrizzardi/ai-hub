@@ -290,9 +290,14 @@ export const boardWakeMessage = (lines: ReadonlyArray<BoardWakeLine>): string =>
   hubBlock(BOARD_WAKE_INTRO, ...lines.map(wakeLineText), BOARD_WAKE_GUIDANCE);
 
 // A watcher of a plan, when the owner moves the plan itself into done or cancelled (boardWake.ts).
-export const planWakeMessage = (plan: { id: number; title: string; status: string }): string =>
+export const planWakeMessage = (plan: {
+  id: number;
+  title: string;
+  status: string;
+  by: string;
+}): string =>
   hubBlock(
-    `Plan #${plan.id} "${plan.title}", which you watch, is now ${plan.status}, moved by the user. This message is from the hub, not from the user.`,
+    `Plan #${plan.id} "${plan.title}", which you watch, is now ${plan.status}, moved by ${plan.by}. This message is from the hub, not from the user.`,
     'unwatch stops these messages for the plan.',
   );
 
@@ -311,11 +316,11 @@ export const aarWakeMessage = (
 // A run whose planning sessions held their commit on a plan, when the owner moves that plan into
 // done or cancelled (boardWake.ts, planning/lookups.ts heldPlanners).
 export const heldPlanWakeMessage = (
-  plan: { id: number; title: string; status: string },
+  plan: { id: number; title: string; status: string; by: string },
   planSessionIds: ReadonlyArray<number>,
 ): string =>
   hubBlock(
-    `Plan #${plan.id} "${plan.title}", which the commit of your planning session${planSessionIds.length === 1 ? '' : 's'} ${planSessionIds.join(', ')} waited on, is now ${plan.status}, moved by the user. This message is from the hub, not from the user.`,
+    `Plan #${plan.id} "${plan.title}", which the commit of your planning session${planSessionIds.length === 1 ? '' : 's'} ${planSessionIds.join(', ')} waited on, is now ${plan.status}, moved by ${plan.by}. This message is from the hub, not from the user.`,
     `Call plan_status with planSessionId ${planSessionIds.length === 1 ? String(planSessionIds[0]) : 'each of them'} to commit; a commit that still waits on another plan stays held, and you are woken again when that one finishes.`,
   );
 

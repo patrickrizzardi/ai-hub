@@ -7,7 +7,7 @@ import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { cx } from '@/lib/cx';
 import { isWaiting } from '@/lib/cards';
 
-import { cardNumber, planProgress } from '../logic/model';
+import { cardNumber, isListedPlan, planProgress } from '../logic/model';
 import type { BoardData } from './BoardContext';
 import { AgentMark, statusStyle } from './Atoms';
 import { BoardIcon } from './BoardIcon';
@@ -105,15 +105,16 @@ export const AgentFilter = ({
 );
 
 /**
- * One bar per plan: how many of its cards are done out of those that count (cancelled cards do not),
- * and where the rest stand. Nothing when the board has no plans. The plans wrap onto another row
+ * One bar per plan that is not cancelled: how many of its cards are done out of those that count
+ * (cancelled cards do not), and where the rest stand. Nothing when the board has no such plans. The plans wrap onto another row
  * rather than squeeze below a readable width, so the strip fits the project page's narrow column.
  */
 export const PlanStrip = ({ data }: { readonly data: BoardData }): ReactElement | null => {
-  if (data.plans.length === 0) {
+  const listed = data.plans.filter(isListedPlan);
+  if (listed.length === 0) {
     return null;
   }
-  const progress = planProgress(data.plans, data.tasks);
+  const progress = planProgress(listed, data.tasks);
   return (
     <div className="flex flex-wrap gap-2" role="group" aria-label="Plans">
       <div className="grid flex-[0_0_92px] content-center rounded-control bg-surface px-2.5 py-2 text-small text-dim ring-1 ring-line-strong ring-inset">

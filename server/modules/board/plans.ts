@@ -38,7 +38,10 @@ import { defined } from './write';
  */
 
 // The plan's page, its own verifier list holding only the user's agents as they are now.
-const pageOf = async (plan: BoardPlan, transaction?: Transaction): Promise<BoardPlanPageView> => {
+export const pageOf = async (
+  plan: BoardPlan,
+  transaction?: Transaction,
+): Promise<BoardPlanPageView> => {
   const page = pageOfPlan(plan);
   return page.verifierAgentIds === null
     ? page
@@ -248,14 +251,19 @@ const lockPlanLinks = async (
  * Writes `fields` onto the user's plan inside the caller's transaction: the link lock, the row lock,
  * the reference checks and the version bump of an edit. `version`, when given, must match the row
  * (409 with the current plan otherwise); the planning module writes its own plan row with none.
- * Answers the plan and the status it had before. The caller publishes the plan once its
- * transaction commits.
+ * `check`, when given, sees the locked row after the version check and refuses by throwing (an
+ * agent's edit keeps the intent this way, agentPlans.ts). Answers the plan and the status it had
+ * before. The caller publishes the plan once its transaction commits.
  */
 export const writePlan = async (
   transaction: Transaction,
   userId: number,
   id: number,
-  { version, fields }: { version?: number; fields: PlanFields },
+  {
+    version,
+    fields,
+    check,
+  }: { version?: number; fields: PlanFields; check?: (locked: BoardPlan) => void },
 ): Promise<{ plan: BoardPlan; from: TaskStatus }> => {
   await lockPlanLinks(userId, fields, transaction);
   const locked = await BoardPlan.findOne({
@@ -271,6 +279,7 @@ export const writePlan = async (
       await pageOf(locked, transaction),
     );
   }
+  check?.(locked);
   await assertReferences(userId, id, fields, transaction);
   const from = locked.status;
   await locked.update(
@@ -280,11 +289,13 @@ export const writePlan = async (
   return { plan: locked, from };
 };
 
-// A plan an edit moved into done or cancelled, told once the edit has committed.
+// A plan an edit moved into done or cancelled, told once the edit has committed, with who moved it
+// in the words a message says it ("the user", or "agent Lead #12" for archive_plan).
 export interface FinishedPlan {
   id: number;
   title: string;
   status: TaskStatus;
+  by: string;
 }
 
 type PlanFinishedListener = (userId: number, plan: FinishedPlan) => void;
@@ -298,25 +309,36 @@ export const onPlanFinished = (listener: PlanFinishedListener): void => {
 
 const FINISHED: ReadonlyArray<TaskStatus> = ['done', 'cancelled'];
 
-export const tellFinished = (userId: number, plan: BoardPlan, from: TaskStatus): void => {
+export const tellFinished = (
+  userId: number,
+  plan: BoardPlan,
+  from: TaskStatus,
+  by = 'the user',
+): void => {
   if (!FINISHED.includes(plan.status) || FINISHED.includes(from)) return;
   for (const listener of planFinishedListeners) {
     try {
-      listener(userId, { id: plan.id, title: plan.title, status: plan.status });
+      listener(userId, { id: plan.id, title: plan.title, status: plan.status, by });
     } catch (error) {
       console.error(`A plan listener failed for user ${userId}`, error);
     }
   }
 };
 
+// The owner's PATCH, and an agent's edit_plan with its `check` (writePlan).
 export const updatePlan = async (
   userId: number,
   id: number,
   input: BoardPlanUpdate,
+  check?: (locked: BoardPlan) => void,
 ): Promise<BoardPlanPageView> => {
   const { version, ...fields } = input;
   const { plan, from } = await sequelize.transaction(async (transaction) =>
-    writePlan(transaction, userId, id, { version, fields }),
+    writePlan(transaction, userId, id, {
+      version,
+      fields,
+      ...(check === undefined ? {} : { check }),
+    }),
   );
   publishPlan(userId, plan);
   tellFinished(userId, plan, from);

@@ -343,17 +343,31 @@ export const startAar = async (
   return { sessionId: leader.sessionId, title: pack.title, text: packWithQuestions(pack) };
 };
 
-// Refuses an agent that is neither the plan's leader nor a lead of it (its delegate lines reach it).
-const assertMayReview = async (userId: number, agentId: number, planId: number): Promise<void> => {
+/*
+ * How the agent stands to the user's plan: its leader, a lead of its leader (the agent's delegate
+ * lines reach the leader), neither, or the plan has no leader. Another user's plan, or a missing
+ * one, is "Plan <id> not found". The after action review and the agent plan edits (agentPlans.ts) share it.
+ */
+export const standingOn = async (
+  userId: number,
+  agentId: number,
+  planId: number,
+): Promise<'leader' | 'lead' | 'outside' | 'noLeader'> => {
   await findPlan(userId, planId);
   const leader = await leaderOf(userId, planId);
-  const allowed =
-    leader !== null &&
-    (leader.agentId === agentId ||
-      (await delegateReach(userId, agentId)).targets.some(
-        (target) => target.agentId === leader.agentId,
-      ));
-  if (!allowed) {
+  if (leader === null) return 'noLeader';
+  if (leader.agentId === agentId) return 'leader';
+  return (await delegateReach(userId, agentId)).targets.some(
+    (target) => target.agentId === leader.agentId,
+  )
+    ? 'lead'
+    : 'outside';
+};
+
+// Refuses an agent that is neither the plan's leader nor a lead of it (its delegate lines reach it).
+const assertMayReview = async (userId: number, agentId: number, planId: number): Promise<void> => {
+  const standing = await standingOn(userId, agentId, planId);
+  if (standing !== 'leader' && standing !== 'lead') {
     throw new BoardError(
       `Plan ${planId}'s after action review is for its leader, or a lead of its leader`,
       'invalid',

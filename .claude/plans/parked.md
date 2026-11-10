@@ -4482,3 +4482,21 @@ https://example.com` was not tried. The prompt says so (`definitions/playwright.
   only those from before work, and refuse an agent moving a started card onto a held plan.
 - **Trigger** — The next edit to `write.ts` setStatus or to the update path in `tasks.ts`, or the
   first card seen reopened or cancelled this way.
+
+## Cancelled plans: gaps left when archive_plan landed
+
+- **What** — Four loose ends around a cancelled plan. (1) Nothing stops a card being created on, or
+  moved onto, a cancelled plan; archive_plan's lock only holds while the cancel runs. (2) The owner's
+  REST PATCH can cancel a plan that still has open cards and records no reason, so the Plan tab hides
+  cards the board still shows. (3) A cancelled plan's reason is found by reading the last
+  `**Cancelled**` line out of its text (`board/agentPlans.ts`), since no column holds it. (4) The
+  closed-cards list's Plans filter (`ClosedList.tsx`) still offers cancelled plans.
+- **Why deferred** — archive_plan's contract was the owner's call (cancel is the archive, hidden by
+  default) and each loose end sits outside it: (1) and (2) change the owner's write path and the
+  card writes, (3) needs a migration, (4) is a client filter on a list that works.
+- **Cost later** — (1) and (2): a live card under a hidden plan that nobody sees on the Plan tab.
+  (3): a hand-edited paragraph can lose the reason. Fix: card writes refuse a cancelled plan, the
+  PATCH to cancelled runs the open-cards check and takes a reason, and a `cancelReason` column
+  replaces the text parse. (4): an owner picks a plan that is hidden everywhere else.
+- **Trigger** — The first card found under a cancelled plan, the next edit to the plan PATCH or to
+  card create and move, or the next migration that touches `boardPlans`.
