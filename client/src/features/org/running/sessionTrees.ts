@@ -326,3 +326,46 @@ export const runState = (session: SessionView, dispatched: boolean): RunState =>
 
 /** A node at rest, drawn dimmed: its session finished and reported, or was stopped. A failure stays loud. */
 export const isFinished = (state: RunState): boolean => state === 'done' || state === 'stop';
+
+/** 0 while the session is not at rest (a failure included), 1 idle, 2 finished or stopped. */
+const activityTier = (session: SessionView): 0 | 1 | 2 => {
+  const state = runState(session, session.parentSessionId !== null);
+  if (isFinished(state)) {
+    return 2;
+  }
+  return state === 'idle' ? 1 : 0;
+};
+
+/**
+ * The Activity bar's order: running sessions on top, finished ones below, every parent still
+ * before its children. Each tree is its sessions root first, each after its parent. A subtree ranks
+ * as the best tier of its session and everything below it, so a finished lead with a running child
+ * ranks as running and keeps that child under it. Siblings, and the trees themselves by their
+ * roots, sort by that rank; equal ranks keep the order given. Each tree comes back depth first.
+ */
+export const orderByActivity = (
+  trees: ReadonlyArray<ReadonlyArray<SessionView>>,
+): Array<Array<SessionView>> => {
+  const ranked = trees.flatMap((tree) => {
+    const [root, ...rest] = tree;
+    if (root === undefined) {
+      return [];
+    }
+    const children = new Map<string, Array<SessionView>>();
+    for (const session of rest) {
+      children.set(session.parentSessionId ?? '', [
+        ...(children.get(session.parentSessionId ?? '') ?? []),
+        session,
+      ]);
+    }
+    const subtree = (session: SessionView): { rank: number; rows: Array<SessionView> } => {
+      const below = (children.get(session.id) ?? []).map(subtree).sort((a, b) => a.rank - b.rank);
+      return {
+        rank: Math.min(activityTier(session), ...below.map((child) => child.rank)),
+        rows: [session, ...below.flatMap((child) => child.rows)],
+      };
+    };
+    return [subtree(root)];
+  });
+  return ranked.sort((a, b) => a.rank - b.rank).map((tree) => tree.rows);
+};

@@ -1,7 +1,7 @@
 import type { SessionView } from '@/features/sessions/api/types';
 import { expect, test } from 'bun:test';
 
-import { buildChiefs, buildLinks, buildTrees } from './sessionTrees';
+import { buildChiefs, buildLinks, buildTrees, orderByActivity } from './sessionTrees';
 
 const uuid = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
@@ -331,4 +331,21 @@ test.each(linkRows)('buildLinks: %s', (_name, sessions, only, expected) => {
   expect(buildLinks(sessions, trees)).toEqual(
     expected.map((e) => ({ from: uuid(e.from), to: uuid(e.to), via: e.via })),
   );
+});
+
+// Bug: the Activity bar listing a finished subtree above a running one, or a child separated from
+// its dispatcher. Tier: Low (the user asked for this ordering).
+test('orderByActivity puts running trees and branches first, each child after its parent', () => {
+  const done = (s: SessionView): SessionView => ({ ...s, state: 'idle', lastOutcome: 'finished' });
+  const finishedTree = [done(session(1, 7, null)), done(session(2, 7, 1))];
+  // a finished lead whose later child still runs ranks as running, above the finished branch
+  const busyTree = [
+    done(session(3, 8, null)),
+    done(session(4, 8, 3)),
+    done(session(5, 8, 3)),
+    session(6, 8, 5),
+  ];
+  expect(
+    orderByActivity([finishedTree, busyTree]).map((tree) => tree.map((row) => row.id)),
+  ).toEqual([ids(3, 5, 6, 4), ids(1, 2)]);
 });

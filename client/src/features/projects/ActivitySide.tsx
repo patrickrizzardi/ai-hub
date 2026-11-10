@@ -12,6 +12,7 @@ import { Tooltip } from '@/components/ui/Tooltip';
 import { stateTones } from '@/features/org/running/RunningSide';
 import { LEAD_TIP, stateInfo } from '@/features/org/running/runStates';
 import type { RunState } from '@/features/org/running/sessionTrees';
+import { orderByActivity } from '@/features/org/running/sessionTrees';
 import type { Running, RunningSession } from '@/features/org/running/useRunning';
 import { PauseControls } from '@/features/sessions/components/PauseControls';
 import { SessionStream } from '@/features/sessions/components/SessionStream';
@@ -60,11 +61,19 @@ const chips: ReadonlyArray<{
   },
 ];
 
-/** Every session of the project's trees as dispatch-tree rows, each tree's lead first. */
+/**
+ * Every session of the project's trees as dispatch-tree rows, each tree's lead first: the trees
+ * with running work on top and finished ones below, and inside a tree the busy branches before
+ * the finished ones, every session still right after its dispatcher (orderByActivity).
+ */
 const activityRows = (running: Running, store: LiveStore, now: number): Array<AgentNode> =>
-  running.trees.flatMap((tree) =>
-    treeNodes(
+  orderByActivity(
+    running.trees.map((tree) =>
       tree.nodes.map((node) => running.sessions.get(node.session.id)?.session ?? node.session),
+    ),
+  ).flatMap((tree) =>
+    treeNodes(
+      tree,
       now,
       (session) => running.sessions.get(session.id)?.agentName ?? 'agent',
       (id) => store.get()[id],
