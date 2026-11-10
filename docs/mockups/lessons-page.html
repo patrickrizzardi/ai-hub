@@ -1468,7 +1468,7 @@
           <span class="t"><span class="mono">#198</span>Weekly usage digest</span>
           <span class="pill k-troubled">Troubled</span>
           <span class="m"
-            ><span>no project</span><span>answered 28 Oct</span
+            ><span>fieldnotes</span><span>answered 28 Oct</span
             ><span class="lc">2 lessons</span></span
           >
         </button>
@@ -2064,8 +2064,11 @@ From plan: #212 Lessons store and record_lesson</textarea>
             <span class="pill k-troubled">Troubled</span>
           </div>
           <div class="meta">
-            <span>no project</span>
+            <span>fieldnotes</span>
             <span>Answered by <b>chief-of-staff</b> on <b>28 Oct, 11:20</b></span>
+            <a class="link" href="#"
+              >Open in the Plan tab<svg class="i"><use href="#i-open" /></svg
+            ></a>
           </div>
           <p class="kindline">
             <b class="bad">Troubled.</b> A card had a verifier fail, an escalation, a block or a
@@ -2183,7 +2186,6 @@ From plan: #212 Lessons store and record_lesson</textarea>
             </div>
           </article>
         </div>
-        <p class="kindline">This plan has no project, so it has no Plan tab to open.</p>
       </section>
 
       <!-- WAITING -->
@@ -2360,11 +2362,10 @@ From plan: #212 Lessons store and record_lesson</textarea>
           lessons with status <code>approved</code>: an agent's lead approved them and the owner
           still has to make the change and mark them applied (the Inbox's lesson detail lists the
           same ones). Pending and parked lessons wait on the agent's lead, and applied and archived
-          are finished, so none of those count. No badge at zero. Not a project section: plans can
-          have no project (<code>boardPlans.projectId</code> is nullable) and lessons belong to the
-          owner, not a project, so a project page would hide some. The Project filter narrows it to
-          one project, and each project plan links to its Plan tab's section 9 (After action
-          review), which already shows that one plan's answers.
+          are finished, so none of those count. No badge at zero. Not a project section: lessons
+          belong to the owner, not a project, and the queue spans every project. The Project filter
+          narrows it to one project, and each plan (every plan belongs to a project) links to its
+          Plan tab's section 9 (After action review), which already shows that one plan's answers.
         </li>
         <li>
           <b>Grain: built (a) and (b), and the across-plans list.</b> (a) Finished plans, grouped by

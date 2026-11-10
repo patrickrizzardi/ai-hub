@@ -47,6 +47,7 @@ import { storedMessageId } from './quotes';
 import { DOCS_LENS, docsVerifiers, planTitleOf } from './reads';
 import { linkChild } from './lineage';
 import { CARD_STEPS, clipped } from './steps';
+import { PlanningError } from './errors';
 
 /*
  * The rapid operational sequence's writes (.claude/plans/planning-tool-decisions.md, "Rapid
@@ -95,15 +96,28 @@ export const lines = (parts: Paragraph): string => parts.filter((part) => part !
 export const bulleted = (items: ReadonlyArray<string>, none: string): string =>
   items.length === 0 ? none : items.map((item) => `- ${item}`).join('\n');
 
-// The projectId of the caller's run.
-export const runProject = async (ctx: SessionWrite): Promise<number | null> =>
-  (
-    await Session.findOne({
-      attributes: ['projectId'],
-      where: { id: ctx.caller.sessionId, userId: ctx.caller.userId },
-      transaction: ctx.write.transaction,
-    })
-  )?.projectId ?? null;
+export const NO_PROJECT_FOR_PLAN =
+  'Every plan belongs to a project, and this session is in no project, so planning cannot make one. Move the session to a project with change_project (it applies from your next message), or ask the owner to, then answer again.';
+
+/*
+ * The project of the caller's run, which a plan the session writes belongs to. Refused when the run
+ * is in none: routing asks it before it leaves for a sequence that writes a plan (finish.ts), and the
+ * plan's create asks it again, since change_project can move the run to no project in between.
+ */
+export const runProject = async ({
+  caller,
+  write,
+}: Pick<SessionWrite, 'caller' | 'write'>): Promise<number> => {
+  const run = await Session.findOne({
+    attributes: ['projectId'],
+    where: { id: caller.sessionId, userId: caller.userId },
+    transaction: write.transaction,
+  });
+  if (run?.projectId === null || run?.projectId === undefined) {
+    throw new PlanningError(NO_PROJECT_FOR_PLAN);
+  }
+  return run.projectId;
+};
 
 const intentOf = (answered: Answered): StoredIntent =>
   (answered['R3'] as StoredIntent | undefined) ?? {};

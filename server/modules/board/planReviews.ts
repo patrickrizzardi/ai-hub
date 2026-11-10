@@ -12,7 +12,7 @@ import type { PlanReviewRow } from '../../../shared/validation/PlanReview';
 
 interface Row {
   id: number;
-  projectId: number | null;
+  projectId: number;
   title: string;
   version: number;
   cards: number;
@@ -49,7 +49,7 @@ export const findPlanReviews = async (userId: number): Promise<Array<PlanReviewR
     const finished = row.cards > 0 && row.open === 0;
     return {
       id: Number(row.id),
-      projectId: row.projectId === null ? null : Number(row.projectId),
+      projectId: Number(row.projectId),
       title: row.title,
       version: row.version,
       finished,

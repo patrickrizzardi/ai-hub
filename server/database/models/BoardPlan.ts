@@ -11,11 +11,12 @@ import type {
   TaskStatus,
 } from '../../../shared/validation/Board';
 
-// A plan row on the task board (migrations 52, 61, 82, 83 and 84; shared/validation/Board.ts).
+// A plan row on the task board (migrations 52, 61, 82, 83, 84 and 93; shared/validation/Board.ts).
+// Every plan belongs to one of its user's projects (migration 93).
 export interface BoardPlanAttributes {
   id: number;
   userId: number;
-  projectId: number | null;
+  projectId: number;
   title: string;
   status: TaskStatus;
   body: string;
@@ -45,13 +46,13 @@ export interface BoardPlanAttributes {
 export default class BoardPlan
   extends Model<
     BoardPlanAttributes,
-    Partial<BoardPlanAttributes> & Pick<BoardPlanAttributes, 'userId' | 'title'>
+    Partial<BoardPlanAttributes> & Pick<BoardPlanAttributes, 'userId' | 'projectId' | 'title'>
   >
   implements BoardPlanAttributes
 {
   declare readonly id: number;
   declare readonly userId: number;
-  declare readonly projectId: number | null;
+  declare readonly projectId: number;
   declare readonly title: string;
   declare readonly status: TaskStatus;
   declare readonly body: string;
@@ -78,8 +79,9 @@ BoardPlan.init(
   {
     id: { type: DataTypes.BIGINT, autoIncrement: true, primaryKey: true },
     userId: { type: DataTypes.BIGINT, allowNull: false },
-    // with userId, a composite key to projects, so it is the user's own
-    projectId: { type: DataTypes.BIGINT, allowNull: true },
+    // with userId, a composite key to projects, so it is the user's own; a project with plans
+    // cannot be deleted
+    projectId: { type: DataTypes.BIGINT, allowNull: false },
     title: { type: DataTypes.TEXT, allowNull: false },
     status: { type: DataTypes.TEXT, allowNull: false, defaultValue: 'backlog' },
     body: { type: DataTypes.TEXT, allowNull: false, defaultValue: '' },

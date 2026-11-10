@@ -1,6 +1,6 @@
 import { expect } from 'bun:test';
 import type { Queries } from '../db';
-import { newAccount, newAgent, newSession, newUser } from '../seeds';
+import { newAccount, newAgent, newProject, newSession, newUser } from '../seeds';
 import type { Step } from '../step';
 
 /*
@@ -193,7 +193,11 @@ const step: Step = {
   atLatest: async (db) => {
     await db.probe(async (q) => {
       const { owner } = fixture;
-      const plan = await insertId(q, 'boardPlans', { userId: owner.user, title: 'P' });
+      const plan = await insertId(q, 'boardPlans', {
+        userId: owner.user,
+        projectId: await newProject(q, owner.user),
+        title: 'P',
+      });
       const waited = await insertId(q, 'tasks', task());
       const parked = await insertId(
         q,

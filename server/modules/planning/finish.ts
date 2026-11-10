@@ -21,7 +21,7 @@ import { insertTask } from '../board/tasks';
 import { applyTodoChanges } from '../board/todos';
 import type { Write } from '../board/write';
 import { finishExperiment } from './experimentCommit';
-import { finishRapid } from './rapid';
+import { finishRapid, runProject } from './rapid';
 import { finishStrategic } from './strategicCommit';
 import { CARD_STEPS, clipped } from './steps';
 
@@ -42,6 +42,9 @@ import { CARD_STEPS, clipped } from './steps';
  *  - a route the hub has not built: R7 has asked whether to go on with rapid operational (the
  *    session moves on to those questions, routedTo keeping the route it would have taken) or stop
  *    (the session is abandoned).
+ * The routes that go on to rapid or strategic questions write a plan, and every plan belongs to the
+ * run's project, so routing is refused (PlanningError, nothing saved) when the run is in no project;
+ * the card route needs none.
  * Rapid: the commit (rapid.ts finishRapid) writes the plan row and creates its cards. Strategic:
  * strategicCommit.ts writes the parent plan with its lines of effort and no cards. Experiment:
  * experimentCommit.ts writes the child plan of a line and its round's cards.
@@ -126,6 +129,9 @@ const toSequence = async (
   routed: Routed,
   sequence: 'rapid' | 'strategic',
 ): Promise<void> => {
+  // both sequences write a plan, which belongs to the run's project: refused here, before any of
+  // their questions, when the run is in none
+  await runProject(ctx);
   await ctx.bump({ sequence, routedTo: routed.route });
   ctx.outcomes.push({ kind: 'sequence', sequence });
 };

@@ -1,6 +1,6 @@
 import { expect } from 'bun:test';
 import type { Queries } from '../db';
-import { newAccount, newAgent, newSession, newUser } from '../seeds';
+import { newAccount, newAgent, newProject, newSession, newUser } from '../seeds';
 import type { Step } from '../step';
 
 /*
@@ -29,8 +29,9 @@ const newWorld = async (q: Queries, name: string): Promise<World> => {
   const session = await newSession(q, { accountId, userId: user });
   const task = await q.id(`INSERT INTO "tasks" ("userId", "title") VALUES ($1, 'Card')`, [user]);
   const plan = await q.id(
-    `INSERT INTO "boardPlans" ("userId", "title", "body") VALUES ($1, 'Old plan', 'by hand')`,
-    [user],
+    `INSERT INTO "boardPlans" ("userId", "projectId", "title", "body")
+     VALUES ($1, $2, 'Old plan', 'by hand')`,
+    [user, await newProject(q, user)],
   );
   return { user, agent, session, task, plan };
 };
@@ -251,9 +252,15 @@ const step: Step = {
   atLatest: async (db) => {
     await db.probe(async (q) => {
       const { owner } = fixture;
-      const parent = await insertId(q, 'boardPlans', { userId: owner.user, title: 'Parent' });
+      const projectId = await newProject(q, owner.user);
+      const parent = await insertId(q, 'boardPlans', {
+        userId: owner.user,
+        projectId,
+        title: 'Parent',
+      });
       const child = await insertId(q, 'boardPlans', {
         userId: owner.user,
+        projectId,
         title: 'Child',
         parentPlanId: parent,
         supersedesPlanId: parent,

@@ -234,7 +234,7 @@ const LessonsPart = ({
 
 interface PlanReviewProps {
   readonly plan: PlanReviewRow;
-  readonly projectName: string | null;
+  readonly projectName: string;
   readonly lessons: ReadonlyArray<LessonView>;
   readonly agents: ReadonlyArray<Agent> | undefined;
   readonly planTitle: (id: number) => string;
@@ -248,7 +248,7 @@ const ReviewHeader = ({
   agents,
 }: {
   readonly plan: PlanReviewRow;
-  readonly projectName: string | null;
+  readonly projectName: string;
   readonly agents: ReadonlyArray<Agent> | undefined;
 }): ReactElement => {
   const state = reviewStateOf(plan);
@@ -267,7 +267,7 @@ const ReviewHeader = ({
         <ReviewPill state={state} />
       </div>
       <div className="flex flex-wrap gap-x-4 gap-y-1 text-label leading-normal text-dim [&_b]:font-medium [&_b]:text-fg">
-        <span>{projectName ?? 'no project'}</span>
+        <span>{projectName}</span>
         {plan.aarStartedAt === null ? null : (
           <span>
             Asked <b>{dayTime(plan.aarStartedAt)}</b>
@@ -281,15 +281,13 @@ const ReviewHeader = ({
         {state === 'none' ? (
           <span>{plan.finished ? 'Every card done or cancelled' : 'Cards still open'}</span>
         ) : null}
-        {plan.projectId === null ? null : (
-          <Link
-            to={`/projects/${plan.projectId}/plan?item=plan-${plan.id}`}
-            className="inline-flex items-center gap-[5px] whitespace-nowrap text-acc no-underline hover:text-acc-2"
-          >
-            Open in the Plan tab
-            <Icon name="external" size={13} strokeWidth={1.8} />
-          </Link>
-        )}
+        <Link
+          to={`/projects/${plan.projectId}/plan?item=plan-${plan.id}`}
+          className="inline-flex items-center gap-[5px] whitespace-nowrap text-acc no-underline hover:text-acc-2"
+        >
+          Open in the Plan tab
+          <Icon name="external" size={13} strokeWidth={1.8} />
+        </Link>
       </div>
       {aar === null ? null : <KindLine kind={aar.kind} />}
     </header>
@@ -357,10 +355,5 @@ export const PlanReview = ({
         <LessonsPart lessons={lessons} agents={agents} planTitle={planTitle} />
       </>
     )}
-    {plan.projectId === null && reviewStateOf(plan) !== 'none' ? (
-      <p className="m-0 text-label text-dim">
-        This plan has no project, so it has no Plan tab to open.
-      </p>
-    ) : null}
   </section>
 );

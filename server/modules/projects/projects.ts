@@ -4,6 +4,7 @@ import type { Transaction } from 'sequelize';
 import * as v from 'valibot';
 import { sequelize } from '../../database/models';
 import AgentProject from '../../database/models/AgentProject';
+import BoardPlan from '../../database/models/BoardPlan';
 import ServiceAttachment from '../../database/models/ServiceAttachment';
 import ServiceInstance from '../../database/models/ServiceInstance';
 import { serviceAttachments } from '../services/services';
@@ -376,7 +377,27 @@ const hasServices = async (projectId: number): Promise<boolean> =>
   (await ServiceInstance.count({ where: { projectId } })) > 0;
 
 /*
- * Under the project's lock, which a worktree's create holds from before its row is made until it is
+ * Refuses the delete of a project that still has plans: every plan belongs to a project (migration
+ * 93), and its key refuses the delete, so the owner moves each plan to another project first. Asked
+ * once before anything of the project is removed, and again inside the delete's transaction after
+ * the project's row lock, which a plan's create waits on, so a plan made in between refuses it too.
+ */
+const assertNoPlans = async (
+  userId: number,
+  projectId: number,
+  transaction: Transaction | null = null,
+): Promise<void> => {
+  const plans = await BoardPlan.count({ where: { projectId, userId }, transaction });
+  if (plans === 0) return;
+  throw new LibraryError(
+    `This project has ${plans === 1 ? 'a plan' : `${plans} plans`}, and every plan belongs to a project, so it was kept. Move ${plans === 1 ? 'the plan' : 'each plan'} to another project first, then delete it again.`,
+    'conflict',
+  );
+};
+
+/*
+ * A project with plans is refused first (assertNoPlans), before anything of it is removed. Then,
+ * under the project's lock, which a worktree's create holds from before its row is made until it is
  * done (worktrees/lifecycle.ts), so a worktree made since clearWorktrees looked is counted here and
  * refuses the delete, rather than losing its row to the cascade while its folder stays. That check
  * comes first, so a delete it refuses has dropped nothing. Then the project's services go, while
@@ -391,6 +412,7 @@ const hasServices = async (projectId: number): Promise<boolean> =>
  */
 export const deleteProject = async (userId: number, id: number): Promise<void> => {
   const found = await findProject(userId, id);
+  await assertNoPlans(userId, id);
   await clearWorktrees(userId, id, found.githubUrl !== null);
   await withProjectLock(id, async () => {
     const made = await Worktree.count({
@@ -411,6 +433,7 @@ export const deleteProject = async (userId: number, id: number): Promise<void> =
         transaction,
       });
       if (project === null) throw new LibraryError('No such project', 'notFound');
+      await assertNoPlans(userId, id, transaction);
       const left =
         (await ServiceAttachment.count({ where: { projectId: id }, transaction })) +
         (await ServiceInstance.count({ where: { projectId: id }, transaction }));

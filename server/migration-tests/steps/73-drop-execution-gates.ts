@@ -1,6 +1,6 @@
 import { expect } from 'bun:test';
 import type { Db, Queries } from '../db';
-import { newAccount, newSession, newUser } from '../seeds';
+import { newAccount, newProject, newSession, newUser } from '../seeds';
 import type { Step } from '../step';
 
 /*
@@ -92,9 +92,10 @@ const step: Step = {
       );
     }
     fixture.plan = await db.id(
-      `INSERT INTO "boardPlans" ("userId", "title", "body", "budgetMinutes", "budgetCostUsd")
-       VALUES ($1, 'Planned', 'by hand', 90, 12.5)`,
-      [fixture.user],
+      `INSERT INTO "boardPlans"
+         ("userId", "projectId", "title", "body", "budgetMinutes", "budgetCostUsd")
+       VALUES ($1, $2, 'Planned', 'by hand', 90, 12.5)`,
+      [fixture.user, await newProject(db, fixture.user)],
     );
   },
 

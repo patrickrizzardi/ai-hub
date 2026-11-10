@@ -1,5 +1,5 @@
 import { expect } from 'bun:test';
-import { newUser } from '../seeds';
+import { newProject, newUser } from '../seeds';
 import type { Step } from '../step';
 
 /*
@@ -19,13 +19,13 @@ const step: Step = {
     fixture.owner = await newUser(db, 'owner');
     fixture.other = await newUser(db, 'other');
     await db.rows(`INSERT INTO "orgSettings" ("userId") VALUES ($1)`, [fixture.owner]);
-    fixture.mine = await db.id(`INSERT INTO "boardPlans" ("userId", "title") VALUES ($1, 'goal')`, [
-      fixture.owner,
+    const plan = `INSERT INTO "boardPlans" ("userId", "projectId", "title") VALUES ($1, $2, $3)`;
+    fixture.mine = await db.id(plan, [fixture.owner, await newProject(db, fixture.owner), 'goal']);
+    fixture.theirs = await db.id(plan, [
+      fixture.other,
+      await newProject(db, fixture.other),
+      'theirs',
     ]);
-    fixture.theirs = await db.id(
-      `INSERT INTO "boardPlans" ("userId", "title") VALUES ($1, 'theirs')`,
-      [fixture.other],
-    );
     fixture.session = await db.id(
       `INSERT INTO "planSessions" ("userId", "sequence") VALUES ($1, 'rapid')`,
       [fixture.owner],

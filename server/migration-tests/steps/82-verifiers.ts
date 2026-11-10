@@ -1,5 +1,5 @@
 import { expect } from 'bun:test';
-import { newAgent, newUser } from '../seeds';
+import { newAgent, newProject, newUser } from '../seeds';
 import type { Step } from '../step';
 
 /*
@@ -15,9 +15,10 @@ const step: Step = {
   seed: async (db) => {
     fixture.user = await newUser(db, 'owner');
     fixture.agent = await newAgent(db, fixture.user, 'old');
-    fixture.plan = await db.id(`INSERT INTO "boardPlans" ("userId", "title") VALUES ($1, 'P')`, [
-      fixture.user,
-    ]);
+    fixture.plan = await db.id(
+      `INSERT INTO "boardPlans" ("userId", "projectId", "title") VALUES ($1, $2, 'P')`,
+      [fixture.user, await newProject(db, fixture.user)],
+    );
     fixture.card = await db.id(`INSERT INTO "tasks" ("userId", "title") VALUES ($1, 'Card')`, [
       fixture.user,
     ]);
