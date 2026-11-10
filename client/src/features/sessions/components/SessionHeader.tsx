@@ -3,6 +3,7 @@ import type { ReactElement, ReactNode } from 'react';
 import { Badge } from '@/components/ui/Badge';
 import { InlineNotice } from '@/components/ui/InlineNotice';
 import { PanelHeader } from '@/components/ui/Panel';
+import { WaitPulse } from '@/components/ui/QuestionCard';
 import { StatusDot } from '@/components/ui/StatusDot';
 
 import type { Agent } from '../../library/api/types';
@@ -30,7 +31,8 @@ interface SessionHeaderProps {
 
 /**
  * The open session's title and what it is: agent, project, model, the account its next turn runs
- * on (with the picker that pins it), whether it is running, its prompt, and the hand-over control. A refused Take back shows its reason under the chips.
+ * on (with the picker that pins it), whether it is running or waiting on your answer to its
+ * question, its prompt, and the hand-over control. A refused Take back shows its reason under the chips.
  */
 export const SessionHeader = ({
   session,
@@ -66,7 +68,14 @@ export const SessionHeader = ({
         )}
         <SessionAccountPicker session={session} />
         {session.retired ? <Badge>Retired</Badge> : null}
-        {live ? (
+        {session.askingOwner ? (
+          // the agent stopped on a question to you: this replaces the running badge
+          <span className="inline-flex items-center gap-1.5 rounded-chip border border-acc-hair bg-acc-wash px-1.5 py-1 font-mono text-micro leading-none font-medium whitespace-nowrap text-acc">
+            <WaitPulse />
+            Waiting on you
+          </span>
+        ) : null}
+        {live && !session.askingOwner ? (
           <Badge tone="ok">
             <StatusDot status="ok" label="running" />
             {agentsRunning > 0

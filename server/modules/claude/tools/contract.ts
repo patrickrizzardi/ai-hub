@@ -18,6 +18,7 @@ import type { PlanEditOps } from './planEditOps';
 import type { PlanReadOps } from './planReadOps';
 import type { ReconOps } from './reconOps';
 import type { ExecutionOps } from './executionOps';
+import type { OwnerQuestionOps } from './ownerQuestionOps';
 import type { TodoChanges } from '../../board/todos';
 import type { ProjectServices, StartResult } from '../../services/projectTools';
 import type {
@@ -453,7 +454,8 @@ export interface ServicesOps {
   }) => Promise<StartResult>;
 }
 
-export interface HubOps extends ExecutionOps, AarOps, PlanEditOps, PlanReadOps, ReconOps {
+export interface HubOps
+  extends ExecutionOps, AarOps, PlanEditOps, PlanReadOps, ReconOps, OwnerQuestionOps {
   // starts the run and answers once the message is handed over, with the session it went to
   dispatch: (request: DispatchRequest) => Promise<{ sessionId: string }>;
   // the same, for a read-only consultant run in the caller's project, or in a scratch folder of its
@@ -586,9 +588,9 @@ export interface HubOps extends ExecutionOps, AarOps, PlanEditOps, PlanReadOps, 
 }
 
 // The ops sessions/hubOps.ts leaves to the files that make them: the dispatchable agents
-// (hubAgents.ts), pause and resume (pause.ts), stop (stop.ts), the org chart (hubOrg.ts), the library reads
-// roles and projects (hubLibrary.ts), the library change proposals (hubLibraryWrite.ts), the task
-// board (hubBoard.ts), guided planning (hubPlan.ts), the session's own project (hubProject.ts), its
+// (hubAgents.ts), pause and resume (pause.ts), stop (stop.ts), a question to the owner (ownerQuestions.ts),
+// the org chart (hubOrg.ts), the library reads roles and projects (hubLibrary.ts), the library change
+// proposals (hubLibraryWrite.ts), the task board (hubBoard.ts), guided planning (hubPlan.ts), the session's own project (hubProject.ts), its
 // git worktree and GitHub repository (hubGit.ts), its project's services (hubServices.ts), its code (hubRecon.ts).
 export type OpsMadeElsewhere =
   | 'agents'
@@ -608,6 +610,7 @@ export type OpsMadeElsewhere =
   | 'libraryProjects'
   | 'changeProject'
   | 'shareImage'
+  | 'askOwner'
   | 'proposeLibraryChange'
   | 'proposeLibraryDelete'
   | 'boardRead'

@@ -7,6 +7,7 @@ import { gitOps } from './hubGit';
 import type { MoveSession } from './hubGit';
 import { libraryOps } from './hubLibrary';
 import { libraryWriteOps } from './hubLibraryWrite';
+import { ownerQuestionOps } from './ownerQuestions';
 import { orgOps } from './hubOrg';
 import { planOps } from './hubPlan';
 import { imageOps } from './hubImages';
@@ -36,6 +37,7 @@ export const opsMadeElsewhere = (
   ...planOps(caller),
   ...projectOps(caller),
   ...imageOps(caller, added),
+  ...ownerQuestionOps(caller, limits),
   ...gitOps(caller, limits, move),
   ...servicesOps(caller, limits),
   ...reconOps(caller),

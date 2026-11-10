@@ -8,6 +8,7 @@ import type { HubToolName } from '../../../../shared/validation/Claude';
 import { readAarPackTool, submitAarTool } from './aar';
 import { agentStatusTool } from './agentStatus';
 import { answerAgentTool, askAgentTool } from './askAgent';
+import { askUserQuestionTool } from './askUserQuestion';
 import { changeProjectTool } from './changeProject';
 import { shareImageTool } from './shareImage';
 import { consultAgentTool } from './consultAgent';
@@ -139,6 +140,7 @@ const registry: Record<HubToolName, ToolBuilder> = {
   mcp__hub__answer_agent: (ops) => asMember(answerAgentTool(ops)),
   mcp__hub__archive_plan: (ops) => asMember(archivePlanTool(ops)),
   mcp__hub__ask_agent: (ops, limits) => asMember(askAgentTool(ops, limits.waitMs)),
+  mcp__hub__ask_user_question: (ops, limits) => asMember(askUserQuestionTool(ops, limits.waitMs)),
   mcp__hub__change_project: (ops) => asMember(changeProjectTool(ops)),
   mcp__hub__share_image: (ops) => asMember(shareImageTool(ops)),
   mcp__hub__consult_agent: (ops) => asMember(consultAgentTool(ops)),
@@ -272,6 +274,7 @@ export const hubToolsToMeasure = (granted: Array<HubToolName>, limits: HubToolLi
       ask: notForUse,
       answer: notForUse,
       questions: notForUse,
+      askOwner: notForUse,
       orgChart: notForUse,
       orgAgent: notForUse,
       libraryAgents: notForUse,

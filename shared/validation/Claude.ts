@@ -28,7 +28,8 @@ export const claudeTools = [
  * The hub's own tools an agent may be given, by the name the agent's CLI knows them by: each is
  * served by the hub process itself (server/modules/claude/tools/), not by the SDK. They let an agent
  * dispatch or consult other agents, follow, pause and stop their work, ask or answer questions
- * along a delegate line, read the org chart, read every tool the hub offers (read_tools), read the owner's
+ * along a delegate line, ask the owner a question in their own session (ask_user_question, only for
+ * an agent the owner talks to directly; server/modules/sessions/ownerQuestions.ts), read the org chart, read every tool the hub offers (read_tools), read the owner's
  * agents, roles, rules and runbooks,
  * list the owner's projects (list_projects), move their own session to another of the projects
  * attached to them or to no project (change_project), and
@@ -68,6 +69,7 @@ export const hubTools = [
   'mcp__hub__answer_agent',
   'mcp__hub__archive_plan',
   'mcp__hub__ask_agent',
+  'mcp__hub__ask_user_question',
   'mcp__hub__change_project',
   'mcp__hub__ci_logs',
   'mcp__hub__ci_rerun_failed',
@@ -153,7 +155,9 @@ export const isHubTool = (name: string): name is HubToolName =>
 
 /*
  * The hub tools granted by attaching: the owner ticks one on the agent's Tools tab, like Read or
- * Bash, and the agent has it whether or not it has a seat or lines in the org chart. Every hub tool
+ * Bash, and the agent has it whether or not it has a seat or lines in the org chart.
+ * ask_user_question is here and never on a line: it is for an agent the owner talks to directly,
+ * which the owner picks one by one, and no org line says that. Every hub tool
  * not listed here is granted by the org chart lines only, except the always-on ones
  * (alwaysOnHubTools), which every agent has. Three of these, read_board, read_task and
  * move_task, are also granted by the agent's board settings (Board.ts boardHeldTools).
@@ -161,6 +165,7 @@ export const isHubTool = (name: string): name is HubToolName =>
 export const attachedHubTools = [
   'mcp__hub__accept_task',
   'mcp__hub__archive_plan',
+  'mcp__hub__ask_user_question',
   'mcp__hub__change_project',
   'mcp__hub__ci_logs',
   'mcp__hub__ci_rerun_failed',

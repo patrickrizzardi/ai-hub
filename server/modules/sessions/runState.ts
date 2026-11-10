@@ -32,8 +32,9 @@ import { hasUnclosedRun, hasUnrecordedRun, opensLanded } from './runLog';
  */
 
 // agents: wait_for_agents; answer: ask_agent, waiting for the dispatcher's answer; checks:
-// wait_for_checks, waiting for a pull request's CI (hubGit.ts)
-export type WaitReason = 'agents' | 'answer' | 'checks';
+// wait_for_checks, waiting for a pull request's CI (hubGit.ts); owner: ask_user_question, waiting
+// for the owner's answer (ownerQuestions.ts)
+export type WaitReason = 'agents' | 'answer' | 'checks' | 'owner';
 
 // Per session, how many calls of each reason are waiting right now.
 const waits = new Map<string, Map<WaitReason, number>>();
@@ -59,12 +60,17 @@ export const markWaiting = (sessionId: string, reason: WaitReason): (() => void)
 
 const isWaiting = (sessionId: string): boolean => waits.has(sessionId);
 
+const isWaitingFor = (sessionId: string, reason: WaitReason): boolean =>
+  waits.get(sessionId)?.has(reason) === true;
+
 // A session's runs, summed up from the runs table.
 export interface RunActivity {
   state: SessionState;
   lastOutcome: RunOutcome | null;
   lastRunAt: Date | null;
   runCount: number;
+  // the open run is blocked on a question to the owner (ask_user_question)
+  askingOwner: boolean;
 }
 
 interface ActivityRow {
@@ -102,6 +108,7 @@ const stateOf = (sessionId: string): SessionState => {
 export const runActivity = async (sessionIds: Array<string>): Promise<Map<string, RunActivity>> => {
   // the state first, then the rows (see the header)
   const states = new Map(sessionIds.map((sessionId) => [sessionId, stateOf(sessionId)]));
+  const askingOwner = new Set(sessionIds.filter((sessionId) => isWaitingFor(sessionId, 'owner')));
   await opensLanded(sessionIds);
   const rows =
     sessionIds.length === 0
@@ -122,13 +129,16 @@ export const runActivity = async (sessionIds: Array<string>): Promise<Map<string
     sessionIds.map((sessionId) => {
       const row = bySession.get(sessionId) ?? NO_RUNS;
       const held = states.get(sessionId) ?? 'idle';
+      const state = row.openSince === null && !hasUnrecordedRun(sessionId) ? 'idle' : held;
       return [
         sessionId,
         {
-          state: row.openSince === null && !hasUnrecordedRun(sessionId) ? 'idle' : held,
+          state,
           lastOutcome: row.lastOutcome,
           lastRunAt: row.openSince ?? row.lastEndedAt,
           runCount: row.runCount,
+          // read with the state, so a row never reads idle and asking at once
+          askingOwner: state === 'waiting' && askingOwner.has(sessionId),
         },
       ];
     }),

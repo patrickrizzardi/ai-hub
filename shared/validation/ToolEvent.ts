@@ -20,7 +20,9 @@ import { REPLY_MAX_LENGTH } from './Run';
  *              the call's `startedAt` to when the CLI wrote the result (0 when the call is unknown).
  *              `childSessionId` is set only on the result of the hub's dispatch tool
  *              (mcp__hub__dispatch_agent) that handed a message to a session: the session that call
- *              created or continued.
+ *              created or continued. `questionId` is set only on the result of the question tool
+ *              (mcp__hub__ask_user_question) that asked the owner one: that question
+ *              (SessionQuestion.ts), whose card the page shows in the place of the call.
  *
  * Calls inside a subagent (the Task tool's own conversation) are not included.
  */
@@ -91,6 +93,7 @@ export const ToolResultSchema = v.object({
   output: v.string(),
   durationMs: v.number(),
   childSessionId: v.optional(v.string()),
+  questionId: v.optional(v.string()),
 });
 
 export type ToolUse = v.InferOutput<typeof ToolUseSchema>;

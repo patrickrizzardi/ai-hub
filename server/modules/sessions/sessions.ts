@@ -42,9 +42,18 @@ const notFound = (): LibraryError => new LibraryError(NO_SUCH_SESSION, 'notFound
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+// A session with no runs read: idle, never run.
+const NO_ACTIVITY: RunActivity = {
+  state: 'idle',
+  lastOutcome: null,
+  lastRunAt: null,
+  runCount: 0,
+  askingOwner: false,
+};
+
 const toView = (
   session: Session,
-  activity: RunActivity | undefined,
+  activity: RunActivity,
   account: EffectiveAccount | undefined,
   verifiesTaskId: number | undefined,
 ): SessionView => ({
@@ -59,17 +68,18 @@ const toView = (
   contextWindow: session.contextWindow,
   createdAt: session.createdAt.toISOString(),
   updatedAt: session.updatedAt.toISOString(),
-  state: activity?.state ?? 'idle',
+  state: activity.state,
   // read from the same state as `state`, so the two never disagree within one row
-  pause: pauseOf(session.paused, (activity?.state ?? 'idle') !== 'idle'),
+  pause: pauseOf(session.paused, activity.state !== 'idle'),
   // a parent the owner set by handing the session over, never a dispatcher (handover.ts)
   handedTo: session.handedOver ? session.parentSessionId : null,
   // a verifier has no parent on purpose, so "no parent" does not mean the owner started it
   verifiesTaskId: verifiesTaskId ?? null,
-  lastOutcome: activity?.lastOutcome ?? null,
-  lastRunAt: activity?.lastRunAt?.toISOString() ?? null,
-  runCount: activity?.runCount ?? 0,
+  lastOutcome: activity.lastOutcome,
+  lastRunAt: activity.lastRunAt?.toISOString() ?? null,
+  runCount: activity.runCount,
   asking: isAsking(session.id),
+  askingOwner: activity.askingOwner,
   mode: session.mode,
   pinnedAccountId: session.pinnedAccountId,
   accountId: account?.accountId ?? null,
@@ -88,7 +98,12 @@ const viewsOf = async (sessions: Array<Session>): Promise<Array<SessionView>> =>
   ]);
   const verifies = new Map(verifications.map((row) => [row.sessionId, row.taskId]));
   return sessions.map((session) =>
-    toView(session, activity.get(session.id), accounts.get(session.id), verifies.get(session.id)),
+    toView(
+      session,
+      activity.get(session.id) ?? NO_ACTIVITY,
+      accounts.get(session.id),
+      verifies.get(session.id),
+    ),
   );
 };
 

@@ -13,6 +13,7 @@ import { DispatchCard } from '@/components/ui/DispatchCard';
 import { FinalAnswer } from '@/components/ui/FinalAnswer';
 import { Legend } from '@/components/ui/Legend';
 import { Markdown } from '@/components/ui/Markdown';
+import { QuestionCard } from '@/components/ui/QuestionCard';
 import { QueuedMessage } from '@/components/ui/QueuedMessage';
 import { ThinkingEvent } from '@/components/ui/ThinkingEvent';
 import { OutputText, ToolEvent, ToolOutput } from '@/components/ui/ToolEvent';
@@ -419,9 +420,99 @@ See the [plan](https://example.com/plan) for the rest.`}
   </Section>
 );
 
-/** The session page's atoms: messages, events, dispatch cards, the tree, approvals, the composer. */
+const queueQuestion = 'Where should the job queue for verifier runs live?';
+const queueOptions = [
+  'Postgres, a jobs table claimed with SKIP LOCKED',
+  'Redis streams in a new compose service',
+  'In the server’s memory, lost on restart',
+  'One queue per project, as files under data/',
+];
+const badgeQuestion = 'Which places should show that an agent is waiting on you?';
+const badgeOptions = ['Sessions list', 'Activity bar', 'Task board cards', 'Org chart nodes'];
+const nameQuestion = 'What should the release notes call the question tool?';
+
+/** An agent's question to you, as a form per kind, answered, and closed unanswered. */
+const QuestionSection = (): ReactElement => (
+  <Section title="A question an agent asks you: pick one, pick any, write an answer; answered; closed">
+    <div className="grid max-w-[760px] gap-[18px]">
+      <QuestionCard
+        agent="planner"
+        kind="choice"
+        question={queueQuestion}
+        options={queueOptions}
+        status={{ state: 'open' }}
+        onSubmit={() => undefined}
+      />
+      <QuestionCard
+        agent="conductor"
+        kind="multi"
+        question={badgeQuestion}
+        options={badgeOptions}
+        status={{ state: 'open' }}
+        onSubmit={() => undefined}
+      />
+      <QuestionCard
+        agent="chief of staff"
+        kind="open"
+        question={nameQuestion}
+        options={[]}
+        status={{ state: 'open' }}
+        onSubmit={() => undefined}
+      />
+      <QuestionCard
+        agent="planner"
+        kind="choice"
+        question={queueQuestion}
+        options={queueOptions}
+        status={{ state: 'answered', at: '14:02', picked: [0], text: null }}
+        onSubmit={() => undefined}
+      />
+      <QuestionCard
+        agent="conductor"
+        kind="multi"
+        question={badgeQuestion}
+        options={badgeOptions}
+        status={{
+          state: 'answered',
+          at: '14:09',
+          picked: [0, 1],
+          text: 'The browser tab title, as a count',
+        }}
+        onSubmit={() => undefined}
+      />
+      <QuestionCard
+        agent="chief of staff"
+        kind="open"
+        question={nameQuestion}
+        options={[]}
+        status={{
+          state: 'answered',
+          at: '14:15',
+          picked: [],
+          text: 'Ask me. Agents can stop and ask you a question in the session, and wait for the answer.',
+        }}
+        onSubmit={() => undefined}
+      />
+      <QuestionCard
+        agent="planner"
+        kind="choice"
+        question={queueQuestion}
+        options={queueOptions}
+        status={{
+          state: 'closed',
+          at: '14:32',
+          reason: 'The agent stopped waiting before you answered: its time limit ran out.',
+        }}
+        onSubmit={() => undefined}
+      />
+    </div>
+  </Section>
+);
+
+/** The session page's atoms: messages, events, dispatch cards, the tree, approvals, questions, the composer. */
 export const SessionAtomsSections = (): ReactElement => (
   <>
+    <QuestionSection />
     <TranscriptSection />
     <AgentPaneSection />
     <ComposerSection />

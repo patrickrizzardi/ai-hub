@@ -620,6 +620,7 @@ describe('which hub tools an agent is served', () => {
     const attached = [
       'mcp__hub__accept_task',
       'mcp__hub__archive_plan',
+      'mcp__hub__ask_user_question',
       'mcp__hub__change_project',
       'mcp__hub__create_task',
       'mcp__hub__delete_agent',

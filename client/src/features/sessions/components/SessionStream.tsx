@@ -11,6 +11,7 @@ import { cx } from '@/lib/cx';
 import { formatElapsed } from '@/lib/duration';
 
 import { useTranscript } from '../api/queries';
+import { useSessionQuestions } from '../api/questions';
 import type { SessionTreeEntry, SessionView } from '../api/types';
 import type { LiveSession, QueuedItem } from '../logic/live';
 import { awaitsSettle } from '../logic/live';
@@ -50,6 +51,9 @@ interface SessionStreamProps {
 const doingOf = (tool: ToolCall | null, session: SessionView, live: LiveSession): string => {
   if (tool !== null) {
     return tool.label;
+  }
+  if (session.askingOwner) {
+    return 'waiting for your answer';
   }
   if (session.state === 'waiting') {
     return 'waiting on its agents';
@@ -98,8 +102,9 @@ const Queued = ({
 };
 
 /**
- * One session's chat: your messages, the agent's narration and answers, thinking, notices, and a
- * card for each agent it dispatched where the dispatch happened. A message you sent while the
+ * One session's chat: your messages, the agent's narration and answers, thinking, notices, a card
+ * for each agent it dispatched where the dispatch happened, and a card for each question it asked
+ * you where it asked it. A message you sent while the
  * agent was busy waits at the foot as a queued bubble with Force send.
  *
  * Only the rows at the reader's place are in the page (`useRowWindow`), and a live delta renders
@@ -121,19 +126,21 @@ export const SessionStream = ({
   const live = useLiveSession(store, session.id);
   const transcript = useTranscript(session.id, awaitsSettle(live));
   const active = session.state !== 'idle' || live.open;
+  const questions = useSessionQuestions(session.id);
   const entries = useMemo(
     () =>
       assembleTranscript({
         messages: transcript.data?.messages ?? [],
         live,
         children: tree.filter((entry) => entry.parentSessionId === session.id),
+        questions: questions.data ?? [],
         active,
         senderName: (sessionId) => {
           const sender = tree.find((entry) => entry.id === sessionId);
           return sender === undefined ? 'Agent' : agentName(sender);
         },
       }),
-    [transcript.data, live, tree, session.id, active, agentName],
+    [transcript.data, live, tree, session.id, questions.data, active, agentName],
   );
   const stepTool = useMemo(
     () => openTool(toolCalls(transcript.data?.messages ?? [], live), active),

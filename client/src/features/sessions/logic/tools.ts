@@ -13,6 +13,9 @@ import type { LiveSession } from './live';
 /** The hub's dispatch tool: its result names the session the call created or continued. */
 export const dispatchTool = 'mcp__hub__dispatch_agent';
 
+/** The hub's question tool: its result names the question it asked you. */
+export const questionTool = 'mcp__hub__ask_user_question';
+
 const hubPrefix = 'mcp__hub__';
 
 export interface ToolOutcome {
@@ -22,6 +25,8 @@ export interface ToolOutcome {
   readonly durationMs: number;
   /** Set only on a dispatch call's result. */
   readonly childSessionId?: string | undefined;
+  /** Set only on a question call's result: the question it asked you. */
+  readonly questionId?: string | undefined;
 }
 
 export interface ToolCall {
@@ -84,6 +89,7 @@ export const storedToolCalls = (
         output: entry.output,
         durationMs: entry.durationMs,
         childSessionId: entry.childSessionId,
+        questionId: entry.questionId,
       });
     } else if (entry.type === 'message' && entry.role === 'user' && !entry.midTurn) {
       pending.forEach((id) => over.add(id));

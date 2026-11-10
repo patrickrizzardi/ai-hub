@@ -16,7 +16,7 @@ import { openTool, toolCalls } from './tools';
 
 /** Waiting for an answer takes the amber mark; running, and waiting on dispatched agents, the spinner. */
 export const agentStatus = (session: SessionView): AgentStatus => {
-  if (session.asking) {
+  if (session.asking || session.askingOwner) {
     return 'waiting';
   }
   if (session.mode === 'brief' && session.state === 'idle' && session.lastOutcome === 'finished') {
@@ -48,6 +48,9 @@ export const stepLine = (
 ): string => {
   if (session.asking) {
     return '? Asked a question, waiting for an answer';
+  }
+  if (session.askingOwner) {
+    return '? Asked you a question, waiting for your answer';
   }
   if (session.mode === 'brief' && session.state === 'idle' && session.lastOutcome === 'finished') {
     return '⏸ Back brief ready, waiting for approval';

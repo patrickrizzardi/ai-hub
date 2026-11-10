@@ -83,7 +83,7 @@ const sameCall = (a: ToolCall, b: ToolCall): boolean => {
 const sameCallOrNone = (a: ToolCall | undefined, b: ToolCall | undefined): boolean =>
   a === undefined || b === undefined ? a === b : sameCall(a, b);
 
-type Narration = Exclude<Part, { kind: 'final' | 'tool' | 'dispatch' | 'images' }>;
+type Narration = Exclude<Part, { kind: 'final' | 'tool' | 'dispatch' | 'images' | 'question' }>;
 
 /** The same images, in the same order: an image never changes once stored. */
 const sameImages = (a: ReadonlyArray<SessionImage>, b: ReadonlyArray<SessionImage>): boolean =>
@@ -105,6 +105,14 @@ const sameWords = (a: Narration, b: Part): boolean => {
   }
 };
 
+/** The same question in the same state: only its state, answer and close time ever change. */
+const sameQuestion = (a: Extract<Part, { kind: 'question' }>, b: Part): boolean =>
+  b.kind === 'question' &&
+  a.question.id === b.question.id &&
+  a.question.state === b.question.state &&
+  a.question.closedAt === b.question.closedAt &&
+  JSON.stringify(a.question.answer) === JSON.stringify(b.question.answer);
+
 const sameAnswer = (a: Extract<Part, { kind: 'final' }>, b: Part): boolean =>
   b.kind === 'final' &&
   a.text === b.text &&
@@ -125,6 +133,8 @@ const samePart = (a: Part, b: Part): boolean => {
       return b.kind === 'dispatch' && a.childId === b.childId && sameCallOrNone(a.call, b.call);
     case 'images':
       return b.kind === 'images' && sameImages(a.images, b.images);
+    case 'question':
+      return sameQuestion(a, b);
     case 'interim':
     case 'cut':
     case 'thinking':
@@ -210,6 +220,11 @@ export const estimateRow = (row: Row, compact: boolean): number => {
     case 'images':
       // the set and the caption under it
       return gap + setHeight(part.images) + 22;
+    case 'question':
+      // the form: its head, question, a row per option and Other, and its foot; or the one line
+      return (
+        gap + (part.question.state === 'open' ? 110 + 46 * (part.question.options.length + 1) : 72)
+      );
     default:
       return assertNever(part);
   }

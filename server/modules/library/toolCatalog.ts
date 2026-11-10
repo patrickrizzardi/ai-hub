@@ -243,6 +243,12 @@ const CUSTOM: Record<
     label: 'Org Ask',
     description: 'Asks the agent that dispatched this one a question',
   },
+  mcp__hub__ask_user_question: {
+    category: 'hub',
+    label: 'Hub Ask Owner',
+    description:
+      'Asks you a question in its own session and waits for your answer; only for an agent you talk to directly',
+  },
   mcp__hub__consult_agent: {
     category: 'hub',
     label: 'Org Consult',

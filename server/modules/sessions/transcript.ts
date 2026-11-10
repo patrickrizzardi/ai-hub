@@ -17,8 +17,10 @@ import {
 import { withoutLibraryNote } from '../claude/context/libraryNote';
 import { withoutRules } from '../claude/context/relevanceRules';
 import {
+  ASK_USER_TOOL,
   CHILD_SESSION_META,
   DISPATCH_TOOL,
+  QUESTION_META,
   SHARE_IMAGE_TOOL,
   SHARED_IMAGE_META,
   durationBetween,
@@ -213,7 +215,8 @@ WITH "stored" AS MATERIALIZED (
     "isError" = 'true'::jsonb AS "isError",
     COALESCE("output", '') AS "output",
     "meta"->>'${CHILD_SESSION_META}' AS "childSessionId",
-    "meta"->>'${SHARED_IMAGE_META}' AS "imageId"
+    "meta"->>'${SHARED_IMAGE_META}' AS "imageId",
+    "meta"->>'${QUESTION_META}' AS "questionId"
   FROM "blocks"
   WHERE "type" = 'user' AND "kind" = 'tool_result'
 ), "items" AS (
@@ -221,7 +224,7 @@ WITH "stored" AS MATERIALIZED (
     "fromSessionId", "origin", "isCompactSummary", NULL::text AS "toolId", NULL::text AS "name", NULL::jsonb AS "input",
     NULL::text AS "cwd", NULL::boolean AS "isError", NULL::text AS "output",
     NULL::text AS "childSessionId", NULL::text AS "useTimestamp", NULL::text AS "useName",
-    "messageUuid", NULL::text AS "imageId"
+    "messageUuid", NULL::text AS "imageId", NULL::text AS "questionId"
   FROM "entries"
   WHERE EXISTS (
     SELECT 1 FROM jsonb_array_elements("texts") AS "t"
@@ -232,24 +235,25 @@ WITH "stored" AS MATERIALIZED (
   ))
   UNION ALL
   SELECT "id", "ord", 0, 'toolUse', NULL, NULL, NULL, "timestamp", NULL, NULL, NULL, "toolId", "name", "input",
-    "cwd", NULL, NULL, NULL, NULL, NULL, NULL, NULL
+    "cwd", NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
   FROM "uses"
   UNION ALL
   SELECT "results"."id", "results"."ord", 0, 'toolResult', NULL, NULL, NULL, "results"."timestamp",
     NULL, NULL, NULL, "results"."toolId", NULL, NULL, NULL, "results"."isError",
     left("results"."output", CASE WHEN "firstUses"."name" IN (${replyToolList})
       THEN ${REPLY_OUTPUT_MAX} ELSE ${TOOL_OUTPUT_MAX} END + $4::int + 1),
-    "results"."childSessionId", "firstUses"."timestamp", "firstUses"."name", NULL, NULL
+    "results"."childSessionId", "firstUses"."timestamp", "firstUses"."name", NULL, NULL,
+    "results"."questionId"
   FROM "results" LEFT JOIN "firstUses" ON "firstUses"."toolId" = "results"."toolId"
   UNION ALL
   SELECT "results"."id", "results"."ord", 1, 'image', NULL, NULL, NULL, "results"."timestamp",
     NULL, NULL, NULL, "results"."toolId", NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-    "results"."imageId"
+    "results"."imageId", NULL
   FROM "results" JOIN "firstUses" ON "firstUses"."toolId" = "results"."toolId"
   WHERE "results"."imageId" IS NOT NULL AND "firstUses"."name" = '${SHARE_IMAGE_TOOL}'
   UNION ALL
   SELECT "id", "ord", 0, 'thinking', NULL, NULL, jsonb_build_array("thinking"), "timestamp",
-    NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
+    NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
   FROM "blocks"
   WHERE "type" = 'assistant' AND "kind" = 'thinking'
     AND trim(COALESCE("thinking", '')) <> ''
@@ -289,6 +293,8 @@ interface Row {
   messageUuid: string | null;
   // an image entry's image: the id share_image put in its result's _meta
   imageId: string | null;
+  // a question tool result's question: the id ask_user_question put in its _meta
+  questionId: string | null;
 }
 
 // A page's images: a user message's by its uuid, in their order, and an agent's by id.
@@ -466,6 +472,7 @@ const toolOf = (row: Row, index: number, redactor: Redactor): Entry | null => {
     };
   }
   const child = row.useName === DISPATCH_TOOL ? row.childSessionId : null;
+  const question = row.useName === ASK_USER_TOOL ? row.questionId : null;
   return {
     type: 'toolResult',
     index,
@@ -474,6 +481,7 @@ const toolOf = (row: Row, index: number, redactor: Redactor): Entry | null => {
     output: redactor.cut(row.output ?? '', outputMaxFor(row.useName ?? undefined)),
     durationMs: row.useTimestamp === null ? 0 : durationBetween(row.useTimestamp, timestamp),
     ...(child === null ? {} : { childSessionId: child }),
+    ...(question === null ? {} : { questionId: question }),
   };
 };
 

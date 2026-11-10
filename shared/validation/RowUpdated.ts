@@ -24,6 +24,7 @@ import {
   ServicesViewSchema,
 } from './Services';
 import { SessionTreeEntrySchema } from './Session';
+import { SessionQuestionViewSchema } from './SessionQuestion';
 import { ProjectToolchainsViewSchema, ToolchainViewSchema } from './Toolchains';
 import { WorktreeViewSchema } from './Worktree';
 
@@ -161,6 +162,14 @@ export const RowUpdatedMessageSchema = v.variant('kind', [
   // a worktree's editor that became ready, failed, or was stopped (Editor.ts EditorView, the row
   // GET /api/v1/projects/:id/editor/:worktreeId answers with), to its owner
   v.object({ type: v.literal('rowUpdated'), kind: v.literal('editor'), row: EditorViewSchema }),
+  // a question an agent asked the owner in its session (SessionQuestion.ts SessionQuestionView, the
+  // row GET /api/v1/sessions/:id/questions lists): when it is asked, answered (from any tab), or
+  // closed because the agent's wait ran out or its run ended; to the session's owner
+  v.object({
+    type: v.literal('rowUpdated'),
+    kind: v.literal('question'),
+    row: SessionQuestionViewSchema,
+  }),
 ]);
 
 export type RowUpdatedMessage = v.InferOutput<typeof RowUpdatedMessageSchema>;

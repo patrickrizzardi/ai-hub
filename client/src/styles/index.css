@@ -142,6 +142,8 @@
   --spacing-group-head: 34px;
 
   --animate-pulse-dot: pulse-dot 2s ease-in-out infinite;
+  /* an agent waiting on you: a cyan ring that swells off the dot and fades */
+  --animate-wait-pulse: wait-pulse 2.4s ease-out infinite;
   /* the board: a card that just changed, a step that just ticked, the Saved mark fading out */
   --animate-card-fresh: card-fresh 1.4s ease;
   --animate-step-flash: step-flash 1s ease;
@@ -211,6 +213,16 @@
       box-shadow:
         inset 0 0 0 1.5px var(--color-acc),
         0 0 0 0 rgb(79 209 255 / 0);
+    }
+  }
+
+  @keyframes wait-pulse {
+    0% {
+      box-shadow: 0 0 0 0 var(--color-acc-edge);
+    }
+    70%,
+    100% {
+      box-shadow: 0 0 0 6px transparent;
     }
   }
 

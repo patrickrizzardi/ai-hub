@@ -7,6 +7,7 @@ import { startCountWorker } from './modules/library/countWorker';
 import { failInterruptedClones } from './modules/projects/projects';
 import { sweepScratch } from './modules/projects/workspace';
 import { restoreHandovers } from './modules/sessions/handover';
+import { endOpenQuestions } from './modules/sessions/ownerQuestions';
 import { restorePauses } from './modules/sessions/pause';
 import { reconcileRuns } from './modules/sessions/runLog';
 import { activeKeyring } from './modules/secrets/crypto';
@@ -32,6 +33,12 @@ await failInterruptedClones();
 // (modules/sessions/runLog.ts), so no session reads as running when nothing runs it.
 const closed = await reconcileRuns();
 if (closed > 0) console.warn(`Closed ${closed} run(s) the last hub process left open`);
+// and the questions those runs were waiting on: their calls are gone, so nobody can answer them
+// (modules/sessions/ownerQuestions.ts)
+const ended = await endOpenQuestions();
+if (ended > 0) {
+  console.warn(`Closed ${ended} question(s) to the owner the last hub process left open`);
+}
 // and the scratch folders of no-project sessions those runs left behind (modules/projects/workspace.ts)
 await sweepScratch();
 // and a session paused before the restart stays paused (modules/sessions/pause.ts)

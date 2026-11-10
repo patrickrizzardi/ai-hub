@@ -25,6 +25,7 @@ const stringTimeKinds = new Set([
   'serviceAttachmentRemoved',
   'serviceInstanceRemoved',
   'toolchain',
+  'question',
 ]);
 
 /**
@@ -35,7 +36,8 @@ const stringTimeKinds = new Set([
  * change's and a board row declare their times as strings already (Session.ts, LibraryChange.ts,
  * Board.ts), so those are checked as they arrived. So do a secret's and an account's (Secret.ts,
  * Account.ts), a worktree's (Worktree.ts), the services' rows (Services.ts, an attachment's in
- * ServiceAttachment.ts, whose instance carries times too) and a toolchain's (Toolchains.ts): checked through the
+ * ServiceAttachment.ts, whose instance carries times too), a toolchain's (Toolchains.ts) and a question's
+ * (SessionQuestion.ts): checked through the
  * revival, their string times would fail the schema and every one of those pushes would be dropped.
  */
 export const readRowUpdated = (data: unknown): RowUpdated | null => {

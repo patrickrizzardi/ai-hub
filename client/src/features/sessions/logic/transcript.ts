@@ -1,11 +1,12 @@
 import type { SessionImage } from '@shared/validation/SessionImage';
+import type { SessionQuestionView } from '@shared/validation/SessionQuestion';
 
 import { assertNever } from '@/lib/assertNever';
 
 import type { Sender, SessionTreeEntry, TranscriptEntry } from '../api/types';
 import type { CutState, LiveSession } from './live';
 import type { ToolCall } from './tools';
-import { dispatchTool, isOpen, mergedToolCalls } from './tools';
+import { dispatchTool, isOpen, mergedToolCalls, questionTool } from './tools';
 
 /*
  * One session's chat, assembled from three sources that each know part of it: the transcript the
@@ -14,6 +15,12 @@ import { dispatchTool, isOpen, mergedToolCalls } from './tools';
  * (cards). A dispatch call whose result names the session it created is shown as that session's
  * card, in the place of the call; a session no call names (one the transcript has no dispatch
  * call for) gets its card by when it was created against when each stored message was written.
+ *
+ * A question the agent asked you (the questions read from the hub) is shown the same way: as its
+ * card in the place of the question call whose result names it. The open one is the call still
+ * waiting, which has no result yet: the call's row gives way to the card, at the foot of the chat,
+ * where the agent stopped. A closed one no result names (its run ended before the call answered)
+ * goes after the last message written before it was asked.
  */
 
 export type Part =
@@ -37,7 +44,9 @@ export type Part =
   | { kind: 'dispatch'; key: string; childId: string; call?: ToolCall }
   | { kind: 'notice'; key: string; tone: 'warn' | 'info'; text: string }
   /** Images the agent shared, one after another in its turn, drawn as one set. */
-  | { kind: 'images'; key: string; images: ReadonlyArray<SessionImage> };
+  | { kind: 'images'; key: string; images: ReadonlyArray<SessionImage> }
+  /** A question the agent asked you: the form while it is open, one line once it is not. */
+  | { kind: 'question'; key: string; question: SessionQuestionView };
 
 export type Entry =
   | {
@@ -76,6 +85,7 @@ interface Atom {
       }
     | { kind: 'say'; text: string; cut: CutState | null }
     | { kind: 'image'; image: SessionImage }
+    | { kind: 'question'; question: SessionQuestionView }
     | { kind: 'tool'; call: ToolCall }
     | { kind: 'stats'; durationMs: number; tokens: number; finalText: string }
     | { kind: 'thinking'; text: string; seconds?: number }
@@ -87,6 +97,8 @@ interface AssembleInput {
   readonly live: LiveSession;
   /** The sessions this session's agent dispatched, in the order they were created. */
   readonly children: ReadonlyArray<SessionTreeEntry>;
+  /** The questions this session's agent asked you, oldest first. */
+  readonly questions: ReadonlyArray<SessionQuestionView>;
   /** The session's agent is working: a call with no result in a turn still running is in progress. */
   readonly active: boolean;
   /** The agent name of a session that sent a message here; a session not known reads as "Agent". */
@@ -293,6 +305,75 @@ const placeCards = (atoms: Array<Atom>, children: ReadonlyArray<SessionTreeEntry
   }
 };
 
+/**
+ * Question calls as their questions' cards: a call whose result names a question becomes its card,
+ * and a call still waiting gives way to the card of a question no result names yet (the open one,
+ * or one just answered whose result is on its way). Answers the ids it placed.
+ */
+const linkQuestions = (
+  atoms: Array<Atom>,
+  questions: ReadonlyArray<SessionQuestionView>,
+  active: boolean,
+): Set<string> => {
+  const byId = new Map(questions.map((question) => [question.id, question]));
+  const named = new Set(
+    atoms.flatMap((atom) =>
+      atom.body.kind === 'tool' &&
+      atom.body.call.name === questionTool &&
+      byId.has(atom.body.call.result?.questionId ?? '')
+        ? [atom.body.call.result?.questionId ?? '']
+        : [],
+    ),
+  );
+  const unnamed = questions.some((question) => !named.has(question.id));
+  const placed = new Set<string>();
+  for (let at = atoms.length - 1; at >= 0; at -= 1) {
+    const atom = atoms[at];
+    if (atom?.body.kind !== 'tool' || atom.body.call.name !== questionTool) {
+      continue;
+    }
+    const { call } = atom.body;
+    const question = byId.get(call.result?.questionId ?? '');
+    if (question !== undefined && !placed.has(question.id)) {
+      placed.add(question.id);
+      atoms[at] = { ...atom, body: { kind: 'question', question } };
+    } else if (unnamed && isOpen(call, active)) {
+      atoms.splice(at, 1);
+    }
+  }
+  return placed;
+};
+
+/** The questions no call placed: the open one at the foot, a closed one after what came before it. */
+const placeQuestions = (
+  atoms: Array<Atom>,
+  questions: ReadonlyArray<SessionQuestionView>,
+  placed: ReadonlySet<string>,
+): void => {
+  for (const question of questions) {
+    if (placed.has(question.id)) {
+      continue;
+    }
+    const atom: Atom = {
+      key: `question-${question.id}`,
+      ms: null,
+      body: { kind: 'question', question },
+    };
+    if (question.state === 'open') {
+      atoms.push(atom);
+      continue;
+    }
+    const asked = Date.parse(question.createdAt);
+    let after = -1;
+    atoms.forEach((held, position) => {
+      if (held.ms !== null && held.ms <= asked) {
+        after = position;
+      }
+    });
+    atoms.splice(after + 1, 0, atom);
+  }
+};
+
 const partOf = (atom: Atom, linked: Set<string>): Part | null => {
   const { body, key } = atom;
   switch (body.kind) {
@@ -314,6 +395,8 @@ const partOf = (atom: Atom, linked: Set<string>): Part | null => {
       return { kind: 'notice', key, tone: body.tone, text: body.text };
     case 'image':
       return { kind: 'images', key, images: [body.image] };
+    case 'question':
+      return { kind: 'question', key, question: body.question };
     case 'tool': {
       const childId = body.call.result?.childSessionId;
       // a session continued by a later dispatch is named again: it keeps its first call's card,
@@ -332,11 +415,15 @@ const partOf = (atom: Atom, linked: Set<string>): Part | null => {
   }
 };
 
-/** The chat, top to bottom: your messages and the agent's turns, with cards where dispatches happened. */
+/**
+ * The chat, top to bottom: your messages and the agent's turns, with cards where dispatches
+ * happened and where the agent asked you something.
+ */
 export const assembleTranscript = ({
   messages,
   live,
   children,
+  questions,
   active,
   senderName,
 }: AssembleInput): Array<Entry> => {
@@ -362,6 +449,7 @@ export const assembleTranscript = ({
   if (!claiming) {
     placeCards(atoms, children);
   }
+  placeQuestions(atoms, questions, linkQuestions(atoms, questions, active));
 
   const entries: Array<Entry> = [];
   const linked = new Set<string>();

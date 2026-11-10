@@ -2,13 +2,15 @@ import * as v from 'valibot';
 import { BoardPlanViewSchema, TaskViewSchema } from './Board';
 import { LessonViewSchema } from './Lesson';
 import { servicesErrorCodes } from './ServiceAttachment';
+import { SessionQuestionViewSchema } from './SessionQuestion';
 import { toolchainsErrorCodes } from './Toolchains';
 
 /*
  * The body of every error the API answers with: `error` is a message written to be shown, and
  * `issues` appears on a 400 for invalid input, one entry per failing field (`path` is the dotted
  * path into the submitted body, empty for the body as a whole), and `current` on a board 409 is the
- * fresh card, plan or lesson for the client to swap in (Board.ts, Lesson.ts). A 409 from the
+ * fresh card, plan or lesson for the client to swap in (Board.ts, Lesson.ts), and on a 409 to an
+ * answer the question as it stands (SessionQuestion.ts). A 409 from the
  * secrets store that refuses a delete carries `reasons`, each thing that stops it as a sentence. A
  * 409 from DELETE /api/v1/worktrees/:id for a worktree holding unsaved work carries `lossToken`, which
  * the removal must send back with acknowledgeLostWork (Worktree.ts), and `lost`, what it holds in
@@ -28,7 +30,9 @@ export const ErrorResponseSchema = v.object({
   error: v.string(),
   code: v.optional(v.picklist([...new Set([...servicesErrorCodes, ...toolchainsErrorCodes])])),
   detail: v.optional(v.string()),
-  current: v.optional(v.union([TaskViewSchema, BoardPlanViewSchema, LessonViewSchema])),
+  current: v.optional(
+    v.union([TaskViewSchema, BoardPlanViewSchema, LessonViewSchema, SessionQuestionViewSchema]),
+  ),
   reasons: v.optional(v.array(v.string())),
   lossToken: v.optional(v.string()),
   lost: v.optional(v.string()),
