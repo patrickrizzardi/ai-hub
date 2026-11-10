@@ -24,6 +24,7 @@ import {
   spikesNeeded,
   SupportAnswerSchema,
 } from './rapid';
+import { DOCS_MAX, DocsAnswerSchema } from './docs';
 import { routeOf } from './route';
 
 /*
@@ -44,7 +45,8 @@ import { routeOf } from './route';
  *  - when: a branch condition on the answers given so far; a question whose condition is false is
  *    skipped, and is not needed to finish;
  *  - shows: what the hub works out and shows with the question (the similar open plans, the parked
- *    entries for the areas, the verifier lenses on offer), which its answer must cover or pick from.
+ *    entries for the areas, the verifier lenses on offer, the docs that mention what the cards
+ *    touch), which its answer must cover or pick from, or for the docs may draw on.
  * There is no table for questions yet: they change with the code that checks them.
  */
 
@@ -72,6 +74,7 @@ export const checkKinds = [
   'acceptance',
   'support',
   'command',
+  'docs',
 ] as const;
 
 export type CheckKind = (typeof checkKinds)[number];
@@ -81,7 +84,7 @@ export type CheckKind = (typeof checkKinds)[number];
 export type PlanWrite =
   OpordParagraph | 'route' | 'plan' | 'links' | 'measures' | 'cards' | 'intentReading';
 
-export type QuestionShows = 'overlap' | 'parked' | 'lenses';
+export type QuestionShows = 'overlap' | 'parked' | 'lenses' | 'docs';
 
 // The answers given so far that stand (status answered), by question key.
 export type Answered = Readonly<Record<string, unknown>>;
@@ -352,6 +355,20 @@ export const questions: ReadonlyArray<Question> = [
     check: 'command',
     dependsOn: ['O9'],
     shows: 'lenses',
+  },
+  {
+    key: 'O13',
+    title: 'Documentation',
+    sequence: 'rapid',
+    order: 13,
+    writes: ['execution', 'cards'],
+    ask: `Which docs does this plan make false, or leave missing? A plan that finishes leaves its docs true, so the plan ends with one docs card that edits what the plan made false or missing and nothing else: no essays, no tidying of docs the plan does not touch. Name only existing docs that describe files or behavior this plan changes (change "update": each claim the plan makes false gets fixed or deleted), and a new doc only where this plan changes a contract a user or an agent relies on, such as an API, a hub tool, a schema or a screen's behavior (change "new"). At most ${DOCS_MAX} docs, each a .md path from the repository root with a one-line why. The hub shows the docs on the project's default branch that mention a path the O9 cards touch: pick from them, or name others from your own recon. owner is the docs card's owner, as in O9 (an agent id: yourself, or an agent you lead). The card depends on every O9 card, links the docs and the paths the cards touch, and the hub writes its done criteria: every changed or added claim cites the code it describes as path:start-end at the plan's final commit, no sentence describes behavior the code no longer has, and no doc the plan did not need to change was changed. An allowed verifier carrying the docs lens checks it when one exists (shown below); otherwise its leader does. When no doc needs changing, answer none with a one-line reason (the plan changes nothing anyone documents, or it is a research plan): no card is made, and the plan's execution paragraph records the reason.`,
+    shape:
+      '{"owner": 3, "docs": [{"path": "docs/board.md", "change": "update" | "new", "why": "what this plan makes false or missing in it"}]} or {"none": true, "reason": "one line on why no doc changes"}',
+    schema: DocsAnswerSchema,
+    check: 'docs',
+    dependsOn: ['O9'],
+    shows: 'docs',
   },
 ];
 

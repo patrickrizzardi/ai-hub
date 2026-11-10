@@ -1,4 +1,6 @@
 import { describe, expect, test } from 'bun:test';
+import * as v from 'valibot';
+import { docCandidates, DocsAnswerSchema, docsCriteria, docsProblem } from './docs';
 import { entriesFor, ledgerEntries, similarPlans } from './ledger';
 import {
   approachProblem,
@@ -257,6 +259,7 @@ describe('the commit', () => {
         { card: 'C2', lenses: [] },
       ],
     },
+    O13: { owner: 1, docs: [{ path: 'docs/board.md', change: 'update', why: 'it names C1' }] },
     ...changes,
   });
 
@@ -310,6 +313,16 @@ describe('the commit', () => {
       standing({ O7: { spikes: [] } }),
       ['O7', 'R6 unknown 1 has no spike'],
     ],
+    [
+      'a plan whose docs need no change commits',
+      standing({ O13: { none: true, reason: 'x' } }),
+      null,
+    ],
+    [
+      'a plan in flight with no O13 answer refuses at O13',
+      standing({ O13: undefined }),
+      ['O13', 'O13 has no answer that stands'],
+    ],
   ] as const)('%s', (_name, answered, refused) => {
     const problem = commitProblem(answered);
     if (refused === null) expect(problem).toBeNull();
@@ -317,5 +330,143 @@ describe('the commit', () => {
       expect(problem?.key).toBe(refused[0]);
       expect(problem?.why).toContain(refused[1]);
     }
+  });
+});
+
+describe('O13 documentation', () => {
+  const DOC = { path: 'docs/board.md', change: 'update', why: 'it describes the commit' } as const;
+  const refusal = (answer: unknown): string | null => {
+    const shaped = v.safeParse(DocsAnswerSchema, answer);
+    return shaped.success ? docsProblem(shaped.output) : shaped.issues[0].message;
+  };
+
+  // High tier. Bug caught: a plan committing a docs card nobody owns, an empty or essay-sized docs
+  // list, a non-markdown file (code, or a citation with a line range) handed to the docs card, a
+  // doc named twice, or a "none" that leaves no reason for the plan to record.
+  test.each([
+    ['docs with an owner pass', { owner: 3, docs: [DOC] }, null],
+    [
+      'six docs, the cap, pass',
+      { owner: 3, docs: [1, 2, 3, 4, 5, 6].map((n) => ({ ...DOC, path: `docs/${n}.md` })) },
+      null,
+    ],
+    [
+      'seven docs are over the cap',
+      { owner: 3, docs: [1, 2, 3, 4, 5, 6, 7].map((n) => ({ ...DOC, path: `docs/${n}.md` })) },
+      'Invalid length',
+    ],
+    [
+      'none with a reason passes',
+      { none: true, reason: 'a research plan: it changes no code' },
+      null,
+    ],
+    ['none without a reason is refused', { none: true }, 'none needs reason'],
+    ['none with a two-line reason is refused', { none: true, reason: 'one\ntwo' }, 'one line'],
+    ['none with docs is refused', { none: true, reason: 'x', docs: [DOC] }, 'none goes alone'],
+    ['neither docs nor none is refused', {}, 'Name the docs'],
+    ['an empty docs list is refused', { owner: 3, docs: [] }, 'Name the docs'],
+    ['docs with no owner are refused', { docs: [DOC] }, 'docs needs owner'],
+    [
+      'a code file is refused',
+      { owner: 3, docs: [{ ...DOC, path: 'server/a.ts' }] },
+      'is not a markdown doc',
+    ],
+    [
+      'a doc with a line range is refused',
+      { owner: 3, docs: [{ ...DOC, path: 'docs/board.md:3-9' }] },
+      'is not a markdown doc',
+    ],
+    ['a doc named twice is refused', { owner: 3, docs: [DOC, DOC] }, 'named twice'],
+    [
+      'a change other than update or new is refused',
+      { owner: 3, docs: [{ ...DOC, change: 'rewrite' }] },
+      'Invalid',
+    ],
+  ] as const)('%s', (_name, answer, refused) => {
+    const why = refusal(answer);
+    if (refused === null) expect(why).toBeNull();
+    else expect(why).toContain(refused);
+  });
+
+  // High tier. Bug caught: a doc that cites a touched file left off the list, so its stale claim
+  // ships; a doc suggested for a longer name that merely starts with a touched path, a path inside
+  // another, a bare word in prose, or a code file that is not a doc, so the planner reads noise.
+  test.each([
+    [
+      'a doc citing a touched file',
+      'See `server/a.ts:12-30`.',
+      ['server/a.ts:5-9'],
+      ['server/a.ts'],
+    ],
+    [
+      'a doc naming the folder of a touched file',
+      'All of server/mod lives here.',
+      ['server/mod/a.ts'],
+      ['server/mod'],
+    ],
+    [
+      'a doc naming a file inside a touched folder',
+      'Read server/mod/b.ts first.',
+      ['server/mod'],
+      ['server/mod'],
+    ],
+    [
+      'a longer name is not the touched file',
+      'server/a.tsx and lib/server/a.ts',
+      ['server/a.ts'],
+      [],
+    ],
+    [
+      'a path ending a sentence is a mention',
+      'It is in server/a.ts.',
+      ['server/a.ts'],
+      ['server/a.ts'],
+    ],
+    ['a top-level folder alone is prose', 'The docs say so.', ['docs'], []],
+    ['a top-level folder with a slash is a mention', 'Under docs/ only.', ['docs'], ['docs']],
+    ['a top-level file has no folder needle', 'The server is fast.', ['server/a.ts'], []],
+    ['a system with no path is not searched', 'The task board.', [], []],
+  ] as const)('candidates: %s', (_name, text, touched, mentions) => {
+    const { candidates } = docCandidates([{ path: 'docs/x.md', text }], touched);
+    expect(candidates.flatMap((doc) => doc.mentions)).toEqual([...mentions]);
+  });
+
+  test('candidates are docs only, the most mentions first', () => {
+    const text = 'server/a.ts and server/b.ts';
+    const { candidates, more } = docCandidates(
+      [
+        { path: 'server/a.ts', text },
+        { path: 'docs/deep/one.md', text: 'server/a.ts' },
+        { path: 'README.md', text },
+        { path: 'client/README-dev.md', text: 'server/b.ts' },
+        { path: '.claude/rules/x.md', text },
+        { path: '.claude/rules/deep/y.md', text },
+        { path: '.claude/plans/p.md', text },
+        { path: 'notes.md', text },
+      ],
+      ['server/a.ts', 'server/b.ts'],
+    );
+    expect(candidates.map((doc) => doc.path)).toEqual([
+      '.claude/rules/x.md',
+      'README.md',
+      'client/README-dev.md',
+      'docs/deep/one.md',
+    ]);
+    expect(more).toBe(0);
+  });
+
+  // Bug caught: a new doc's card with no criterion that the doc covers what it was added for, or a
+  // card missing the "nothing else changed" bound that keeps it from becoming an essay project.
+  test('the docs card criteria cover each doc, a new one, and nothing else', () => {
+    expect(
+      docsCriteria([DOC, { path: 'docs/api.md', change: 'new', why: 'the plan_answer contract' }]),
+    ).toEqual([
+      "Every changed or added claim in docs/board.md cites the code it describes as path:start-end at the plan's final commit",
+      'No sentence in docs/board.md describes behavior the code no longer has',
+      'docs/api.md exists and describes the contract it was added for: the plan_answer contract',
+      "Every changed or added claim in docs/api.md cites the code it describes as path:start-end at the plan's final commit",
+      'No sentence in docs/api.md describes behavior the code no longer has',
+      'No doc this plan did not need to change was changed',
+    ]);
   });
 });

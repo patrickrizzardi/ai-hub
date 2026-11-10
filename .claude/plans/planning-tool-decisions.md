@@ -178,6 +178,17 @@ Each asks for a concrete output, and the tool checks something mechanical on eve
   verifier agents the plan or the org allows, which the hub shows with the question. _Check:_ every
   card listed once, every lens on offer; an empty list leaves the card to its leader. The commit
   writes each card's lenses and its O9 touches (its links).
+- **O13 Documentation**: a plan that finishes leaves its docs true, decided once at plan close
+  (the hub stores no phases, and docs edited mid-plan go stale). The planner names up to 6 docs the
+  plan makes false or leaves missing: existing docs that describe files or behavior it changes, and
+  a new doc only for a contract a user or an agent relies on; or none with a one-line reason. The
+  hub shows the docs on the default branch that mention a path the O9 cards touch
+  (`shared/planning/docs.ts`). _Check:_ docs with an owner the planner may use, each a `.md` path
+  named once, a doc to update in the workspace and a new one not; or none with its reason. The
+  commit makes one last card that depends on every O9 card, links the docs and the touched paths,
+  carries the hub's done criteria (claims cite their code, nothing describes gone behavior, no
+  other doc changed) and the docs lens when an allowed verifier carries it; none makes no card and
+  the execution paragraph records the reason.
 - **Commit**: every question answered or deferred, nothing the plan needs still open. Cards land on
   the board with their dependencies, the independent ones queued together, and each card gets the
   steps work, right, and fast (only with a measured need).
@@ -304,7 +315,7 @@ above that specifies it.
   lessons REST and Inbox kind (62).
 - Engine: sequences as data, guided sessions with defer and revisit, the `plan_*` tools (63).
   Routing R1 to R7 ends in a card, rapid operational, or a recorded MDMP or strategic route that
-  falls back to rapid. Rapid O1 to O12 commits the plan row and its cards; dependents auto-queue
+  falls back to rapid. Rapid O1 to O13 commits the plan row and its cards; dependents auto-queue
   when their dependencies land (64).
 - Checks: quoted intent found in the owner's messages, the opening message of a running turn
   included; overlap flags called by the planner and logged in the plan; parked entries matched to

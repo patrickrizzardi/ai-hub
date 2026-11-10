@@ -30,6 +30,8 @@ import type {
   OverlapAnswer,
   SpikePlan,
 } from '../../../shared/planning/rapid';
+import { DocsAnswerSchema, docsCriteria } from '../../../shared/planning/docs';
+import type { DocsAnswer } from '../../../shared/planning/docs';
 import type { Answered } from '../../../shared/planning/sequences';
 import type { PlanParagraphs } from '../../../shared/validation/Board';
 import BoardPlan from '../../database/models/BoardPlan';
@@ -42,7 +44,7 @@ import { insertTask, linkPlannedTask } from '../board/tasks';
 import { applyTodoChanges } from '../board/todos';
 import type { FinishContext, SessionWrite } from './finish';
 import { storedMessageId } from './quotes';
-import { planTitleOf } from './reads';
+import { DOCS_LENS, docsVerifiers, planTitleOf } from './reads';
 import { CARD_STEPS, clipped } from './steps';
 
 /*
@@ -71,9 +73,14 @@ import { CARD_STEPS, clipped } from './steps';
  *    dependencies (each spike it waits on, each card it depends on), and its steps (a spike's:
  *    one answer line per exit question); cards that wait on nothing are queued together and the rest
  *    wait in the backlog, where the hub queues each once the last of its dependencies reaches the
- *    dependency gate (board/tasks.ts linkPlannedTask). Each card is stamped with the commit the
- *    project's default branch is on (tasks.baseCommit, board/execution.ts), which accept_task
- *    compares the card's cited paths against. It then writes the plan row: every paragraph
+ *    dependency gate (board/tasks.ts linkPlannedTask). Unless O13 answered none, one last card, the
+ *    docs card: owned as O9's cards are, depending on every O9 card (so it is queued once they all
+ *    reach the dependency gate), linking the docs O13 names and every path the O9 cards touch (up
+ *    to the board's link cap, docs first), with the hub's done criteria (shared/planning/docs.ts
+ *    docsCriteria) as its exit test and the docs lens when an allowed verifier carries it (none: its
+ *    leader verifies it); a none answer's reason is written in the execution paragraph instead.
+ *    Each card is stamped with the commit the project's default branch is on (tasks.baseCommit,
+ *    board/execution.ts), which accept_task compares the card's cited paths against. It then writes the plan row: every paragraph
  *    rendered from the answers, the measures, the level, style, intent and links, the planner's
  *    own reading of the intent and what it is unsure of (O4's reading and unsure, stamped with the
  *    commit's time as boardPlans.intentReading, this plan's own and never its parent's), and
@@ -245,6 +252,8 @@ const missionOf = (answered: Answered): string => {
 interface Created {
   spikes: Map<string, number>;
   cards: Map<string, number>;
+  // the docs card O13 asked for, or null for a none answer
+  docs: number | null;
   // the cards the caller owns itself, left unassigned
   unassigned: Array<number>;
 }
@@ -294,8 +303,18 @@ const executionOf = (
       }),
       'none',
     )}`,
+    docsLine(v.parse(DocsAnswerSchema, answered['O13']), created.docs),
   ].join('\n\n');
 };
+
+// What the execution paragraph says of O13: the docs card and its docs, or why there is none.
+const docsLine = (answer: DocsAnswer, card: number | null): string =>
+  answer.none === true
+    ? `**Docs**: no docs card, since no doc needs changing: ${answer.reason ?? ''}`
+    : `**Docs** (card #${card ?? '?'}, owner agent #${answer.owner ?? '?'}, after every card above):\n${bulleted(
+        (answer.docs ?? []).map((doc) => `${doc.path} (${doc.change}): ${doc.why}`),
+        '',
+      )}`;
 
 const supportOf = (answered: Answered): string => {
   const support = v.parse(SupportAnswerSchema, answered['O11']);
@@ -442,6 +461,57 @@ const cardInput = (
   };
 };
 
+// The most links a card holds (shared/validation/Board.ts LinksSchema).
+const CARD_LINKS_MAX = 100;
+
+// The docs card (see the header): `cards` are the O9 cards with the card made for each.
+const docsInput = (
+  plan: BoardPlan,
+  answer: DocsAnswer,
+  {
+    cards,
+    created,
+    lenses,
+  }: { cards: ReadonlyArray<CardPlan>; created: Created; lenses: ReadonlyArray<string> },
+): CardInput => {
+  const docs = answer.docs ?? [];
+  // the commit's checks refuse docs with no owner (shared/planning/docs.ts docsProblem)
+  if (answer.owner === undefined) throw new Error('The docs card has no owner');
+  const touched = cards.flatMap((card) =>
+    card.touches.flatMap((touch) => (touch.path === undefined ? [] : [touch.path])),
+  );
+  const all = [...new Set([...docs.map((doc) => doc.path), ...touched])];
+  const links = all.slice(0, CARD_LINKS_MAX);
+  return {
+    title: `Docs: fix what plan #${plan.id} made false or missing`,
+    notes: lines([
+      `The docs card of plan #${plan.id} "${plan.title}": the plan leaves its docs true. Edit what the plan made false or missing in these docs, and nothing else: no essays, no tidying of docs the plan did not touch.`,
+      '',
+      `**Docs**:\n${bulleted(
+        docs.map((doc) => `${doc.path} (${doc.change}): ${doc.why}`),
+        '',
+      )}`,
+      'The hub queues this card once every card it waits on reaches the dependency gate.',
+      `**Depends on** (output: the docs describe what they built):\n${bulleted(
+        cards.map((card) => `${card.key} (card #${created.cards.get(card.key) ?? '?'})`),
+        '',
+      )}`,
+      all.length > links.length
+        ? `**Links**: the docs and the first ${links.length - docs.length} of the ${all.length - docs.length} paths the cards touch; each card's own links hold the rest.`
+        : null,
+      lenses.length === 0
+        ? 'No allowed verifier carries the docs lens, so its leader verifies it.'
+        : null,
+    ]),
+    owner: answer.owner,
+    exitTest: docsCriteria(docs).join('\n'),
+    steps: CARD_STEPS,
+    links,
+    verifyLenses: lenses,
+    dependsOn: cards.map((card) => createdId(created.cards, card.key, 'the docs card')),
+  };
+};
+
 // The verifier lenses O12 gave the card.
 const lensesOf = (verify: CommandAnswer['verify'], key: string): ReadonlyArray<string> =>
   verify.find((entry) => entry.card === key)?.lenses ?? [];
@@ -476,6 +546,52 @@ const unfinishedFirst = async (ctx: FinishContext, answered: Answered): Promise<
   return open.map((plan) => plan.id).toSorted((a, b) => a - b);
 };
 
+// The commit's cards (see the header): each spike, each O9 card after the cards it depends on, and
+// the docs card unless O13 answered none.
+const createCards = async (
+  ctx: FinishContext,
+  plan: BoardPlan,
+  answered: Answered,
+  spikePlans: ReadonlyArray<SpikePlan>,
+): Promise<Created> => {
+  const { caller } = ctx;
+  const { cards } = v.parse(CardsAnswerSchema, answered['O9']);
+  const { checks } = v.parse(AcceptanceAnswerSchema, answered['O10']);
+  const { verify } = v.parse(CommandAnswerSchema, answered['O12']);
+  const docs = v.parse(DocsAnswerSchema, answered['O13']);
+  const created: Created = { spikes: new Map(), cards: new Map(), docs: null, unassigned: [] };
+  // read once for the whole commit; null (a project with no readable repository) stamps nothing
+  const baseCommit = await projectTip(caller.userId, plan.projectId);
+  for (const spike of spikePlans) {
+    const task = await createCard(ctx, plan, spikeInput(plan, spike), baseCommit);
+    created.spikes.set(spike.key, task.id);
+    if (spike.owner === caller.agentId) created.unassigned.push(task.id);
+  }
+  for (const card of dependencyOrder(cards)) {
+    const criteria = checks.find((entry) => entry.card === card.key)?.checks ?? [];
+    const task = await createCard(
+      ctx,
+      plan,
+      cardInput(plan, card, { criteria, created, lenses: lensesOf(verify, card.key) }),
+      baseCommit,
+    );
+    created.cards.set(card.key, task.id);
+    if (card.owner === caller.agentId) created.unassigned.push(task.id);
+  }
+  if (docs.none !== true) {
+    const lensed = (await docsVerifiers({ userId: caller.userId, planId: plan.id })).length > 0;
+    const task = await createCard(
+      ctx,
+      plan,
+      docsInput(plan, docs, { cards, created, lenses: lensed ? [DOCS_LENS] : [] }),
+      baseCommit,
+    );
+    created.docs = task.id;
+    if (docs.owner === caller.agentId) created.unassigned.push(task.id);
+  }
+  return created;
+};
+
 // The rapid sequence's commit (see the header).
 export const finishRapid = async (ctx: FinishContext): Promise<void> => {
   const { write, caller, session } = ctx;
@@ -502,32 +618,7 @@ export const finishRapid = async (ctx: FinishContext): Promise<void> => {
   const spikePlans = spikesNeeded(answered)
     ? v.parse(SpikesAnswerSchema, answered['O7']).spikes
     : [];
-  const { cards } = v.parse(CardsAnswerSchema, answered['O9']);
-  const { checks } = v.parse(AcceptanceAnswerSchema, answered['O10']);
-  const { verify } = v.parse(CommandAnswerSchema, answered['O12']);
-  const created: Created = { spikes: new Map(), cards: new Map(), unassigned: [] };
-  // read once for the whole commit; null (a project with no readable repository) stamps nothing
-  const baseCommit = await projectTip(caller.userId, plan.projectId);
-  for (const spike of spikePlans) {
-    const task = await createCard(ctx, plan, spikeInput(plan, spike), baseCommit);
-    created.spikes.set(spike.key, task.id);
-    if (spike.owner === caller.agentId) created.unassigned.push(task.id);
-  }
-  for (const card of dependencyOrder(cards)) {
-    const criteria = checks.find((entry) => entry.card === card.key)?.checks ?? [];
-    const task = await createCard(
-      ctx,
-      plan,
-      cardInput(plan, card, {
-        criteria,
-        created,
-        lenses: lensesOf(verify, card.key),
-      }),
-      baseCommit,
-    );
-    created.cards.set(card.key, task.id);
-    if (card.owner === caller.agentId) created.unassigned.push(task.id);
-  }
+  const created = await createCards(ctx, plan, answered, spikePlans);
   const mission = v.parse(MissionAnswerSchema, answered['O4']);
   const paragraphs: PlanParagraphs = {
     situation: situationOf(answered),
@@ -559,7 +650,11 @@ export const finishRapid = async (ctx: FinishContext): Promise<void> => {
   ctx.outcomes.push({
     kind: 'committed',
     planId: plan.id,
-    taskIds: [...created.spikes.values(), ...created.cards.values()],
+    taskIds: [
+      ...created.spikes.values(),
+      ...created.cards.values(),
+      ...(created.docs === null ? [] : [created.docs]),
+    ],
     unassigned: created.unassigned,
   });
 };

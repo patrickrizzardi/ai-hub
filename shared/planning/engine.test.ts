@@ -155,7 +155,7 @@ describe('the rapid operational sequence', () => {
   });
 
   // Bug caught: spikes asked when nothing is unknown, or skipped when an unknown or an unproven seam
-  // needs one; the plan committing with a needed question deferred.
+  // needs one; the plan committing with a needed question deferred, or without the docs question.
   test.each([
     ['no unknown and every seam proven skips O7 for O8', toO6(NONE, SEAMS(false)), 'O8', false],
     ['an R6 unknown asks O7', toO6(UNKNOWN, SEAMS(false)), 'O7', false],
@@ -169,9 +169,36 @@ describe('the rapid operational sequence', () => {
         O10: answered({}),
         O11: answered({}),
         O12: answered({}),
+        O13: answered({}),
       }),
       null,
       false,
+    ],
+    // a session that answered O12 before O13 existed asks it next instead of committing without it
+    [
+      'O12 answered and O13 not asks O13, and does not commit',
+      toO6(NONE, SEAMS(false), {
+        O8: answered({}),
+        O9: answered({}),
+        O10: answered({}),
+        O11: answered({}),
+        O12: answered({}),
+      }),
+      'O13',
+      false,
+    ],
+    [
+      'everything answered through O13 commits',
+      toO6(NONE, SEAMS(false), {
+        O8: answered({}),
+        O9: answered({}),
+        O10: answered({}),
+        O11: answered({}),
+        O12: answered({}),
+        O13: answered({}),
+      }),
+      null,
+      true,
     ],
   ] as const)('%s', (_name, states, current, finished) => {
     expect(currentQuestion('rapid', states)?.key ?? null).toBe(current);

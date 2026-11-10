@@ -3,7 +3,7 @@ import { bare, fail } from './repoGitRun';
 
 /*
  * Reads of one commit of a hub repository, by git object and never by file system path (the recon
- * tool, recon/recon.ts). Everything runs on the hardened bare path (repoGitRun.ts), read-only,
+ * tool, recon/recon.ts, and the docs planning suggests, planning/reads.ts). Everything runs on the hardened bare path (repoGitRun.ts), read-only,
  * with literal pathspecs. A path is looked up in the commit's tree, so it cannot climb out of the
  * repository; a symlink is a blob holding its target and is never followed.
  */
@@ -62,6 +62,22 @@ export const treeEntries = async (
 ): Promise<{ entries: Array<TreeEntry>; complete: boolean }> => {
   assertSha(oid);
   const result = await bare(repoDir, ['ls-tree', '-z', oid], { cap: LIST_READ_CAP });
+  if (!result.ok && !result.overflowed) fail(`ls-tree in ${repoDir}`, result);
+  const whole = result.overflowed
+    ? result.stdout.subarray(0, result.stdout.lastIndexOf(0) + 1)
+    : result.stdout;
+  return { entries: entriesOf(whole), complete: !result.overflowed };
+};
+
+// Every entry of commit `sha` below its root, each named by its path from the root (`ls-tree -r`:
+// files, symlinks and submodules, no folders), in git's order, and whether the list was cut at the
+// read cap.
+export const filesAt = async (
+  repoDir: string,
+  sha: string,
+): Promise<{ entries: Array<TreeEntry>; complete: boolean }> => {
+  assertSha(sha);
+  const result = await bare(repoDir, ['ls-tree', '-r', '-z', sha], { cap: LIST_READ_CAP });
   if (!result.ok && !result.overflowed) fail(`ls-tree in ${repoDir}`, result);
   const whole = result.overflowed
     ? result.stdout.subarray(0, result.stdout.lastIndexOf(0) + 1)

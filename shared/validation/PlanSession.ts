@@ -33,6 +33,15 @@ export type PlanShown =
   | { kind: 'parked'; entries: Array<string> }
   // the verifier lenses on offer (O12): each lens with the allowed agents that carry it
   | { kind: 'lenses'; lenses: Array<{ lens: string; agents: Array<string> }> }
+  // the docs that mention a path the O9 cards touch (O13), each with what it mentions; note says why
+  // the list is empty or short when the repository could not be read whole; docsVerifiers are the
+  // allowed agents carrying the docs lens, which check the docs card (none: its leader does)
+  | {
+      kind: 'docs';
+      candidates: Array<{ path: string; mentions: Array<string> }>;
+      note: string | null;
+      docsVerifiers: Array<string>;
+    }
   | { kind: 'unavailable'; why: string };
 
 export interface PlanQuestionView {

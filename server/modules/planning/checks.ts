@@ -42,11 +42,19 @@ import {
   supportProblem,
   unprovenSeams,
 } from '../../../shared/planning/rapid';
+import { DocsAnswerSchema, docsProblem } from '../../../shared/planning/docs';
 import type { CheckKind, Question } from '../../../shared/planning/sequences';
 import { splitCitation } from '../../../shared/validation/Board';
 import { delegateReach } from '../org/reach';
 import { findOwnerQuote, missingText, sourceOf, squeezed } from './quotes';
-import { ancestorIntents, lensesFor, overlapFlags, parkedFor, pathsProblem } from './reads';
+import {
+  ancestorIntents,
+  foundPaths,
+  lensesFor,
+  overlapFlags,
+  parkedFor,
+  pathsProblem,
+} from './reads';
 import type { PlanContext } from './reads';
 
 /*
@@ -71,6 +79,8 @@ import type { PlanContext } from './reads';
  *  - spikes (O7) and cards (O9): each owner is the caller's agent or an agent it leads.
  *  - command (O12): every card of O9 is listed, and each lens is one the hub shows: carried by an
  *    allowed verifier agent (the plan's list, else the org's; board/verify.ts).
+ *  - docs (O13): the owner is the caller's agent or one it leads, as in O9; a doc to update is in
+ *    the workspace, like every other path the answers name, and a new one is not there yet.
  * Nothing here writes. Each check answers the answer to store, or why it is refused.
  */
 
@@ -254,6 +264,30 @@ const checkCommand = reading(CommandAnswerSchema, async (ctx, answer) => {
   );
 });
 
+const NO_DOCS_WORKSPACE =
+  'Your session is not in a project whose workspace is ready, so the docs cannot be checked: move to the project with change_project, or answer none with the reason';
+
+const checkDocs = reading(DocsAnswerSchema, async (ctx, answer) => {
+  const why = docsProblem(answer);
+  if (why !== null || answer.owner === undefined) return why;
+  const owned = await ownersProblem(ctx, [{ key: 'The docs card', owner: answer.owner }]);
+  if (owned !== null) return owned;
+  const docs = answer.docs ?? [];
+  const found = await foundPaths(
+    ctx,
+    docs.map((doc) => doc.path),
+  );
+  if (found === null) return NO_DOCS_WORKSPACE;
+  const missing = docs.filter((doc, index) => doc.change === 'update' && found[index] !== true);
+  if (missing.length > 0) {
+    return `Not in the project's workspace: ${missing.map((doc) => doc.path).join(', ')}. A doc to update exists, by its path from the repository root; one this plan adds is change "new"`;
+  }
+  const there = docs.find((doc, index) => doc.change === 'new' && found[index] === true);
+  return there === undefined
+    ? null
+    : `${there.path} exists already: a doc that exists is change "update"`;
+});
+
 const CHECKS: Record<CheckKind, (ctx: CheckContext, raw: unknown) => Promise<Checked>> = {
   shape: async (_ctx, raw) => Promise.resolve({ answer: raw }),
   objective: pure(ObjectiveAnswerSchema, objectiveProblem),
@@ -273,6 +307,7 @@ const CHECKS: Record<CheckKind, (ctx: CheckContext, raw: unknown) => Promise<Che
   acceptance: checkAcceptance,
   support: pure(SupportAnswerSchema, supportProblem),
   command: checkCommand,
+  docs: checkDocs,
 };
 
 // The question's shape, then its check.

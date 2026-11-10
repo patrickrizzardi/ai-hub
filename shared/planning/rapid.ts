@@ -7,10 +7,11 @@ import {
   TriggerPathSchema,
 } from '../validation/Board';
 import { ShortText, StoredHardToUndoSchema, Text, UnknownsAnswerSchema } from './answers';
+import { DocsAnswerSchema, docsProblem } from './docs';
 
 /*
  * The rapid operational questions (.claude/plans/planning-tool-decisions.md, "Rapid operational
- * questions"): the shape plan_answer takes for each of O1 to O12, and the checks that need nothing
+ * questions"): the shape plan_answer takes for each of O1 to O12 (O13's is in docs.ts), and the checks that need nothing
  * but the answers (each says why an answer is refused, or null when it passes). The checks that read
  * the board, the owner's messages or the workspace start from these and are in
  * server/modules/planning/checks.ts. Code checks structure, order and references; whether a plan is
@@ -633,8 +634,8 @@ export const commandProblem = (
  * given: every unknown and unproven seam has a spike (O7, when it is asked), every dependency and
  * spike wait names a card or spike that exists, every spike blocks a card and every fired parked
  * entry is taken on and every hardToUndo names an R5 item (O9), every card has a done criterion
- * (O10), and every card is listed in O12 (whose lenses were checked against the offer when it was
- * given). Answers the question whose answer no longer fits and why, or null when the plan may
+ * (O10), every card is listed in O12 (whose lenses were checked against the offer when it was
+ * given), and O13 names docs with an owner or none with a reason. Answers the question whose answer no longer fits and why, or null when the plan may
  * commit.
  */
 export const commitProblem = (
@@ -683,9 +684,21 @@ export const commitProblem = (
   const cardKeys = cards.cards.map((card) => card.key);
   const acceptanceWhy = acceptanceProblem(acceptance, cardKeys);
   if (acceptanceWhy !== null) return { key: 'O10', why: acceptanceWhy };
-  const command = shaped('O12', CommandAnswerSchema);
-  if (failed(command)) return command;
-  const offered = [...new Set(command.verify.flatMap((entry) => entry.lenses))];
-  const commandWhy = commandProblem(command, cardKeys, offered);
-  return commandWhy === null ? null : { key: 'O12', why: commandWhy };
+  return closingProblem(answered, cardKeys);
+};
+
+// The commit's checks of O12 and O13, after the cards (commitProblem).
+const closingProblem = (
+  answered: Readonly<Record<string, unknown>>,
+  cardKeys: ReadonlyArray<string>,
+): { key: string; why: string } | null => {
+  const command = v.safeParse(CommandAnswerSchema, answered['O12']);
+  if (!command.success) return { key: 'O12', why: 'O12 has no answer that stands' };
+  const offered = [...new Set(command.output.verify.flatMap((entry) => entry.lenses))];
+  const commandWhy = commandProblem(command.output, cardKeys, offered);
+  if (commandWhy !== null) return { key: 'O12', why: commandWhy };
+  const docs = v.safeParse(DocsAnswerSchema, answered['O13']);
+  if (!docs.success) return { key: 'O13', why: 'O13 has no answer that stands' };
+  const docsWhy = docsProblem(docs.output);
+  return docsWhy === null ? null : { key: 'O13', why: docsWhy };
 };

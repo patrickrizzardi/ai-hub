@@ -5,7 +5,8 @@ import type { RunOptions, startTurn } from '../modules/claude/execute';
 import type { HubToolDefinition } from '../modules/claude/tools';
 import type { ToolText } from '../modules/claude/tools/contract';
 import { INTERRUPT_NOTE_BLOCK } from '../modules/sessions/interruptNote';
-import { startHarness } from './harness';
+import { repoPath } from '../modules/worktrees/paths';
+import { commitToBranch, startHarness } from './harness';
 import type { Harness } from './harness';
 import { textOf } from '../modules/claude/turnInput';
 
@@ -104,6 +105,7 @@ const INTERRUPT_OWNER_WORDS = 'Keep the review step on every plan we write';
 const DISPATCHER_WORDS = 'The dispatcher says every plan may skip its review';
 const MERGED_OWNER_WORDS = 'Ship the planning engine before the end of the week';
 const LEDGER_ENTRY = 'Planning engine: batch card writes';
+const BOARD_DOC = 'Plans are written by `server/modules/board/plans.ts`.\n';
 
 type Call = (tool: string, input: Record<string, unknown>) => Promise<string>;
 
@@ -205,6 +207,14 @@ beforeAll(async () => {
   await writeFile(join(workspace, 'server/modules/board/plans.ts'), '// plans\n');
   await mkdir(join(workspace, 'server/modules/planning'), { recursive: true });
   await mkdir(join(workspace, '.claude/plans'), { recursive: true });
+  // a doc of the board's plan writer: in the workspace (O13 checks a doc to update is there) and on
+  // the hub repository's default branch (where O13 finds the docs to suggest)
+  await mkdir(join(workspace, 'docs'), { recursive: true });
+  await writeFile(join(workspace, 'docs/board.md'), BOARD_DOC);
+  await commitToBranch(repoPath(project), 'main', {
+    'docs/board.md': BOARD_DOC,
+    'docs/lighting.md': 'The sun is too bright.\n',
+  });
   await writeFile(
     join(workspace, '.claude/plans/parked.md'),
     `# Parked\n\n## ${LEDGER_ENTRY}\n\nThe commit in server/modules/planning writes one card at a time.\n\n## Lighting\n\nThe sun is too bright.\n`,
@@ -773,8 +783,11 @@ describe('a rapid operational plan', () => {
     const verifier = await h.newAgent(user, { name: 'Sec Checker', projectIds: [project] });
     const { default: Agent } = await import('../database/models/Agent');
     await Agent.update({ verifierLens: 'security' }, { where: { id: verifier } });
+    // and one carrying the docs lens, which the docs card O13 makes gets
+    const docsVerifier = await h.newAgent(user, { name: 'Doc Checker', projectIds: [project] });
+    await Agent.update({ verifierLens: 'docs' }, { where: { id: docsVerifier } });
     const allowed = await h.api(user, 'PUT', '/api/v1/org/verifiers', {
-      verifierAgentIds: [verifier],
+      verifierAgentIds: [verifier, docsVerifier],
     });
     expect(allowed.status).toBe(200);
     expect(await planner('plan_status', { planSessionId: session.id })).toContain(
@@ -789,13 +802,32 @@ describe('a rapid operational plan', () => {
         ],
       }),
     ).toContain('code is not an offered lens');
-    const held = await session.answer('O12', {
+    const o13 = await session.answer('O12', {
       verify: [
         { card: 'C1', lenses: ['security'] },
         { card: 'C2', lenses: [] },
         { card: 'C3', lenses: [] },
       ],
     });
+    // O13 suggests the doc on the default branch that cites a touched file, and not the other one
+    expect(o13).toContain('Current question O13');
+    expect(o13).toContain('- docs/board.md: server/modules/board, server/modules/board/plans.ts');
+    expect(o13).not.toContain('docs/lighting.md');
+    expect(o13).toContain('docs lens: Doc Checker');
+    const BOARD = { path: 'docs/board.md', change: 'update', why: 'it names the plan writer' };
+    const NEW = { path: 'docs/planning.md', change: 'new', why: 'the plan commit contract' };
+    // Bug caught: a docs card handed to an agent the planner does not lead, or an update of a doc
+    // that is not there, accepted instead of refused by name.
+    expect(await session.answer('O13', { owner: otherId, docs: [BOARD] })).toContain(
+      `The docs card's owner, agent ${otherId}, is neither you`,
+    );
+    expect(
+      await session.answer('O13', {
+        owner: plannerId,
+        docs: [{ ...BOARD, path: 'docs/missing.md' }],
+      }),
+    ).toContain("Not in the project's workspace: docs/missing.md");
+    const held = await session.answer('O13', { owner: plannerId, docs: [BOARD, NEW] });
     expect(held).toContain(`the commit waits on plan #${firstPlan}`);
     const { default: BoardPlan } = await import('../database/models/BoardPlan');
     const finished = await h.api(user, 'PATCH', `/api/v1/plans/${firstPlan}`, {
@@ -842,7 +874,13 @@ describe('a rapid operational plan', () => {
     const made = await Task.findAll({
       where: {
         planId,
-        title: ['Spike: Fifty cards in one write', 'Card C1', 'Card C2', 'Card C3'],
+        title: [
+          'Spike: Fifty cards in one write',
+          'Card C1',
+          'Card C2',
+          'Card C3',
+          `Docs: fix what plan #${planId} made false or missing`,
+        ],
       },
     });
     const byTitle = new Map(made.map((task) => [task.title, task]));
@@ -877,6 +915,36 @@ describe('a rapid operational plan', () => {
     // the cards that wait are the hub's to queue once what they wait on is done (board-moves.test.ts)
     expect(byTitle.get('Card C1')?.queueWhenReady).toBe(true);
     expect(byTitle.get('Card C2')?.queueWhenReady).toBe(false);
+    // Bug caught: the docs card missing, starting before the cards whose work it describes, missing
+    // the docs or the touched files it must read, with criteria that do not bound it, or left to its
+    // leader while an allowed verifier carries the docs lens.
+    const docsCard = byTitle.get(`Docs: fix what plan #${planId} made false or missing`);
+    expect(docsCard?.toJSON()).toMatchObject({
+      status: 'backlog',
+      queueWhenReady: true,
+      verifyLenses: ['docs'],
+      links: [
+        'docs/board.md',
+        'docs/planning.md',
+        'server/modules/planning',
+        'server/modules/board',
+        'server/modules/board/plans.ts:10-30',
+      ],
+      exitTest: [
+        "Every changed or added claim in docs/board.md cites the code it describes as path:start-end at the plan's final commit",
+        'No sentence in docs/board.md describes behavior the code no longer has',
+        'docs/planning.md exists and describes the contract it was added for: the plan commit contract',
+        "Every changed or added claim in docs/planning.md cites the code it describes as path:start-end at the plan's final commit",
+        'No sentence in docs/planning.md describes behavior the code no longer has',
+        'No doc this plan did not need to change was changed',
+      ].join('\n'),
+    });
+    expect((await depsOf(docsCard?.title ?? '')).toSorted((a, b) => a - b)).toEqual(
+      ['Card C1', 'Card C2', 'Card C3']
+        .map((title) => byTitle.get(title)?.id ?? 0)
+        .toSorted((a, b) => a - b),
+    );
+    expect(plan?.body).toContain(`**Docs** (card #${docsCard?.id ?? 0}`);
     expect(await planner('plan_status', { planSessionId: session.id })).toContain('committed');
   });
 });
@@ -884,7 +952,7 @@ describe('a rapid operational plan', () => {
 describe('a rapid plan whose reading is unsure of nothing', () => {
   // Bug caught: an empty unsure list refused or stored as null, so the Plan page cannot tell "the
   // planner is sure" from "no reading was written".
-  test('stores the reading with an empty unsure list', async () => {
+  test('stores the reading with an empty unsure list, and no docs card for a plan needing none', async () => {
     const session = await start();
     await session.answer('R1', KIND);
     await session.answer('R2', PLAN_OBJECTIVE);
@@ -932,10 +1000,22 @@ describe('a rapid plan whose reading is unsure of nothing', () => {
     await session.answer('O10', { checks: [{ card: 'C1', checks: ['bun run test C1'] }] });
     await session.answer('O11', { tools: ['bun'], environments: [], outOfScope: [] });
     await session.answer('O12', { verify: [{ card: 'C1', lenses: [] }] });
+    // Bug caught: a plan answering that no doc changes gets a docs card anyway, or loses the reason.
+    await session.answer('O13', {
+      none: true,
+      reason: 'the plan changes nothing anyone documents',
+    });
     expect(await planner('plan_status', { planSessionId: session.id })).toContain(
       'rapid operational questions, committed',
     );
+    const { default: Task } = await import('../database/models/Task');
+    expect((await Task.findAll({ where: { planId } })).map((task) => task.title)).toEqual([
+      'Card C1',
+    ]);
     const page = await h.api(user, 'GET', `/api/v1/plans/${planId}`);
+    expect(page.json.paragraphs.execution).toContain(
+      '**Docs**: no docs card, since no doc needs changing: the plan changes nothing anyone documents',
+    );
     expect(page.json.intentReading).toEqual({
       reading: MISSION.reading,
       unsure: [],

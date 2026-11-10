@@ -4,6 +4,8 @@ import { Op } from 'sequelize';
 import * as v from 'valibot';
 import { AreasAnswerSchema, ObjectiveAnswerSchema } from '../../../shared/planning/answers';
 import type { StoredIntent } from '../../../shared/planning/answers';
+import { docCandidates, DOC_FILES_READ_MAX, isDocPath } from '../../../shared/planning/docs';
+import type { DocCandidate } from '../../../shared/planning/docs';
 import {
   entriesFor,
   ledgerEntries,
@@ -11,18 +13,23 @@ import {
   similarPlans,
 } from '../../../shared/planning/ledger';
 import type { Flag, LedgerEntry } from '../../../shared/planning/ledger';
+import { CardsAnswerSchema } from '../../../shared/planning/rapid';
 import type { Answered } from '../../../shared/planning/sequences';
 import BoardPlan from '../../database/models/BoardPlan';
 import Project from '../../database/models/Project';
 import Session from '../../database/models/Session';
+import { projectTip } from '../board/execution';
 import { allowedVerifiers } from '../board/verify';
+import { filesAt, readBlob } from '../git/repoRead';
 import { launchCwd } from '../projects/launch';
+import { repoPath } from '../worktrees/paths';
 
 /*
  * What the planning checks and the questions' shown lists read outside the answer: the caller's
  * project and its workspace, the project's open plans that look like the new one (O1), the parked
- * ledger entries for R4's areas (O2), a parent plan's and grandparent's intent (O4) and the verifier
- * lenses on offer (O12). Nothing here
+ * ledger entries for R4's areas (O2), a parent plan's and grandparent's intent (O4), the verifier
+ * lenses on offer (O12), and the docs that mention what the O9 cards touch, read at the tip of the
+ * project's default branch in the hub's repository the way recon reads it (O13). Nothing here
  * writes. Finding a quote in the owner's words is quotes.ts.
  */
 
@@ -74,15 +81,23 @@ const existsInside = async (root: string, path: string): Promise<boolean> => {
   }
 };
 
+// Whether each path is in the caller's workspace, in order, or null when there is no workspace.
+export const foundPaths = async (
+  ctx: Pick<PlanContext, 'userId' | 'sessionId'>,
+  paths: ReadonlyArray<string>,
+): Promise<Array<boolean> | null> => {
+  const root = await workspaceRoot(ctx);
+  return root === null ? null : Promise.all(paths.map(async (path) => existsInside(root, path)));
+};
+
 // Why the paths cannot all be found in the caller's workspace, or null when they can.
 export const pathsProblem = async (
   ctx: Pick<PlanContext, 'userId' | 'sessionId'>,
   paths: ReadonlyArray<string>,
 ): Promise<string | null> => {
   if (paths.length === 0) return null;
-  const root = await workspaceRoot(ctx);
-  if (root === null) return NO_WORKSPACE;
-  const found = await Promise.all(paths.map(async (path) => existsInside(root, path)));
+  const found = await foundPaths(ctx, paths);
+  if (found === null) return NO_WORKSPACE;
   const missing = paths.filter((_, index) => found[index] !== true);
   return missing.length === 0
     ? null
@@ -162,6 +177,73 @@ export const lensesFor = async (
   return [...byLens]
     .sort(([a], [b]) => (a < b ? -1 : 1))
     .map(([lens, agents]) => ({ lens, agents }));
+};
+
+// The allowed verifier agents that carry the docs lens, which check the docs card O13 makes.
+export const DOCS_LENS = 'docs';
+
+export const docsVerifiers = async (
+  ctx: Pick<PlanContext, 'userId' | 'planId'>,
+): Promise<Array<string>> =>
+  (await allowedVerifiers(ctx.userId, ctx.planId))
+    .filter((verifier) => verifier.lens === DOCS_LENS)
+    .map((verifier) => verifier.name);
+
+const UNREAD_DOCS =
+  "The hub cannot read this project's repository at its default branch, so no docs are suggested: name them from your own recon";
+
+// Reads blobs a few at a time, so a repository with many docs does not start a git per doc at once.
+const READS_AT_ONCE = 8;
+
+/*
+ * The docs O13 suggests: the markdown docs at the tip of the project's default branch (the commit
+ * recon reads and the plan's cards are stamped with) that mention a path the O9 cards touch
+ * (shared/planning/docs.ts docCandidates). A repository the hub cannot read, or git failing, gives
+ * no candidates and a note saying so; a list cut at a read cap gives the docs read and a note.
+ */
+export const docCandidatesFor = async (
+  ctx: PlanContext,
+): Promise<{ candidates: Array<DocCandidate>; note: string | null }> => {
+  const cards = v.safeParse(CardsAnswerSchema, ctx.answered['O9']);
+  const touched = cards.success
+    ? cards.output.cards.flatMap((card) =>
+        card.touches.flatMap((touch) => (touch.path === undefined ? [] : [touch.path])),
+      )
+    : [];
+  const projectId = await projectOf(ctx);
+  const sha = await projectTip(ctx.userId, projectId);
+  if (projectId === null || sha === null) return { candidates: [], note: UNREAD_DOCS };
+  try {
+    const repoDir = repoPath(projectId);
+    const { entries, complete } = await filesAt(repoDir, sha);
+    const docs = entries.filter(
+      (entry) => entry.type === 'blob' && entry.mode !== '120000' && isDocPath(entry.name),
+    );
+    const read = docs.slice(0, DOC_FILES_READ_MAX);
+    const files: Array<{ path: string; text: string }> = [];
+    for (let at = 0; at < read.length; at += READS_AT_ONCE) {
+      const batch = await Promise.all(
+        read.slice(at, at + READS_AT_ONCE).map(async (entry) => ({
+          path: entry.name,
+          text: (await readBlob(repoDir, entry.oid)).bytes.toString('utf8'),
+        })),
+      );
+      files.push(...batch);
+    }
+    const { candidates, more } = docCandidates(files, touched);
+    const notes = [
+      ...(complete ? [] : ["the repository's file list was cut at the read cap"]),
+      ...(docs.length > read.length ? [`only the first ${read.length} docs were read`] : []),
+      ...(more > 0 ? [`${more} more docs mention them and are not listed`] : []),
+    ];
+    return {
+      candidates,
+      note: notes.length === 0 ? null : `Some docs may be missing: ${notes.join('; ')}`,
+    };
+  } catch (error) {
+    console.error(`Reading the docs of project ${projectId} for planning failed`, error);
+    return { candidates: [], note: UNREAD_DOCS };
+  }
 };
 
 // The intents a child of `parentPlanId` carries: the parent's and the grandparent's intent
