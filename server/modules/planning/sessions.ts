@@ -63,18 +63,21 @@ import { contextOf, withShown } from './shown';
  * approved).
  *
  * Waits: every question the owner answers goes out through the one seam, owner.ts askOwner, which
- * today files a card blocked on the owner: R3's proposal ("Approve intent: <text>"), S1's ("Approve
- * mission: <text>"), S2's proposed spend cap, R5's hard-to-undo items, an E4 round past its cap; a
- * brainstorm probe or bank question sent as a proposal, an ask or an opinion; and the checkpoints:
- * O4's intent read-back, O7's unknowns and spikes, O8's approach pick, and the whole draft (O14, S8,
- * E8) before anything commits (checkpoints.ts writes each card). The session waits (status
- * awaiting) on that card, whose id the answer stores. The owner's answer wakes the agent's run
- * (sessions/boardWake.ts); the next call of any planning tool on the session reads it (owner.ts
- * ownerReply) and takes it in (checkpoints.ts takeIn): the answer stands, or a question reopens,
- * with the answers built on it, with the owner's words. A decided card (approved, or a note) is
- * closed as done; one moved on without a decision is left where it was put. What the owner answers
- * is the stored answer, which the card shows in its blocked reason, written by the hub. O1's
- * overlap calls need no approval: they stand as the planner's.
+ * files a card blocked on the owner and, in plan_answer, also asks the owner in the session's own
+ * chat first (the call waits on it, then reads the session again: afterChat). The cards: R3's
+ * proposal ("Approve intent: <text>"), S1's ("Approve mission: <text>"), S2's proposed spend cap,
+ * R5's hard-to-undo items, an E4 round past its cap; a brainstorm probe or bank question sent as a
+ * proposal, an ask or an opinion; and the checkpoints: O4's intent read-back, O7's unknowns and
+ * spikes, O8's approach pick, and the whole draft (O14, S8, E8) before anything commits
+ * (checkpoints.ts writes each card). The session waits (status awaiting) on that card, whose id the
+ * answer stores. An answer on the card wakes the agent's run (sessions/boardWake.ts); one given in
+ * the chat comes back as the result of the call that asked; the next call of any planning tool on
+ * the session reads the answer (owner.ts ownerReply) and takes it in (checkpoints.ts takeIn): the
+ * answer stands, or a question reopens, with the answers built on it, with the owner's words. A
+ * decided card (approved, or a note) is closed as done; one moved on without a decision is left
+ * where it was put. What the owner answers is the stored answer, which the card shows in its
+ * blocked reason, written by the hub. O1's overlap calls need no approval: they stand as the
+ * planner's.
  *
  * Questions wait for what they are built on (shared/planning/engine.ts): an answer is refused while
  * a question it depends on does not stand, and an answer reopens the answers built on it. A finisher
@@ -225,6 +228,7 @@ interface Pass {
   session: PlanSession;
   outcomes: Array<PlanOutcome>;
   afterWrite: Array<() => Promise<void>>;
+  heard: Array<{ taskId: number; inChat: boolean }>;
   todos: Array<TaskTodoView>;
   plans: Array<BoardPlan>;
   // plans a write ended, with the status each had, told to their watchers once it has committed
@@ -357,6 +361,7 @@ const settle = async (pass: Pass): Promise<void> => {
   await bump(pass, { status: 'open' });
   pass.outcomes.push({
     kind: 'decided',
+    via: 'card',
     on: wait.on,
     waited: wait.key,
     key: taken.key,
@@ -406,9 +411,20 @@ const inSession = async (
   const plans: Array<BoardPlan> = [];
   const ended: Array<{ plan: BoardPlan; from: TaskStatus }> = [];
   const afterWrite: Array<() => Promise<void>> = [];
+  const heard: Array<{ taskId: number; inChat: boolean }> = [];
   const step = await inBoardTransaction(caller.userId, async (write) => {
     const session = await findOwn(caller, id, write);
-    const pass: Pass = { write, caller, session, outcomes: [], afterWrite, todos, plans, ended };
+    const pass: Pass = {
+      write,
+      caller,
+      session,
+      outcomes: [],
+      afterWrite,
+      heard,
+      todos,
+      plans,
+      ended,
+    };
     if (session.status === 'awaiting') await settle(pass);
     const refused = await work(pass, await loadRows(write, session));
     return {
@@ -427,7 +443,43 @@ const inSession = async (
   // started here usually, not provably, comes after it and is not also woken by the move that filed
   // its card; each step answers its own failure
   for (const next of afterWrite) await next();
-  return withShown(caller, step);
+  return heard.length === 0 ? withShown(caller, step) : afterChat(caller, id, step, heard);
+};
+
+/*
+ * The step of a call that put a card's question to the owner's chat (owner.ts), once the chat
+ * ended: the session is read again, which takes in an answer the owner gave in the chat (written on
+ * the card) or on the board meanwhile, and the call answers with that. A card the read took an
+ * answer on is no longer awaiting, so its line is dropped; the answers the owner gave in chat say so.
+ */
+const afterChat = async (
+  caller: PlanCaller,
+  id: number,
+  first: PlanStep,
+  heard: ReadonlyArray<{ taskId: number; inChat: boolean }>,
+): Promise<PlanStep> => {
+  const again = await inSession({ ...caller, chat: undefined }, id, async (pass) => {
+    await advance(pass);
+    return null;
+  });
+  const decided = new Set(
+    again.outcomes.flatMap((outcome) => (outcome.kind === 'decided' ? [outcome.taskId] : [])),
+  );
+  const inChat = new Set(heard.filter((entry) => entry.inChat).map((entry) => entry.taskId));
+  return {
+    session: again.session,
+    refused: first.refused ?? again.refused,
+    outcomes: [
+      ...first.outcomes.filter(
+        (outcome) => !(outcome.kind === 'awaiting' && decided.has(outcome.taskId)),
+      ),
+      ...again.outcomes.map((outcome) =>
+        outcome.kind === 'decided' && inChat.has(outcome.taskId)
+          ? { ...outcome, via: 'chat' as const }
+          : outcome,
+      ),
+    ],
+  };
 };
 
 // The parent plan and line a session is opened on (plan_start), both or neither.

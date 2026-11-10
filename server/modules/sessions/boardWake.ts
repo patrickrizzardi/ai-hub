@@ -21,6 +21,7 @@ import {
   planWakeMessage,
 } from './hubMessage';
 import type { BoardWakeLine } from './hubMessage';
+import { watchCardAnswers } from './planChat';
 import { noteWatchWake, onSettledHolding } from './reports';
 import type { SettledHow } from './reports';
 import { watchVerifiers } from './verifiers';
@@ -198,7 +199,7 @@ const wake = async (
       text: boardWakeMessage(own),
       cards: own.map((line) => line.id),
     })),
-    ...answers.map(({ change, sessionId, handedBack, decision, note, plan }) => ({
+    ...answers.map(({ change, sessionId, handedBack, decision, note }) => ({
       sessionId,
       text: boardAnswerMessage({
         id: change.taskId,
@@ -208,7 +209,6 @@ const wake = async (
         decision,
         note,
         handedBack,
-        plan,
       }),
       cards: [change.taskId],
     })),
@@ -334,4 +334,5 @@ export const watchTaskBoard = (): void => {
     ).catch(failed(`Waking session ${sessionId} for card ${taskId}'s time box failed`));
   });
   watchVerifiers();
+  watchCardAnswers();
 };

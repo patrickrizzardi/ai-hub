@@ -129,8 +129,14 @@ Agents rarely ask unprompted, so the tool asks for them (`git log --grep=collab-
 - **Checkpoints**, each a wait on the owner: the intent read-back after O4, the unknowns and spikes at
   O7, the approach pick at O8, and the whole draft before any commit (O14, S8, E8). A note on the
   draft starting with a question's key reopens that question.
-- **One seam asks the owner** (`server/modules/planning/owner.ts`): a card today; chat first once the
-  question tool lands (parked).
+- **One seam asks the owner** (`server/modules/planning/owner.ts`), chat first and the card as the
+  fallback (`git log --grep=planning-chat-first`): plan_answer files the card (the durable record),
+  then asks the owner in the planner's own session through the question tool's machinery
+  (`server/modules/sessions/planChat.ts`) and waits the tool's wait. An approval or the owner's words
+  in chat are written onto the card as their decision, so everything after reads one shape; no page
+  open, a session the owner does not talk to directly, a pick of "Answer later on the card", an
+  expired wait or an ended run leave the card, and the session waits on it. An answer on the card
+  while the chat waits answers the chat too.
 
 ## Routing questions
 
@@ -217,11 +223,8 @@ the strategic style's.
 - **The hold stays as enforcement.** While a plan, or any plan above it, is pending or rejected, no
   card of it moves into inProgress, needsReview, inReview or done, by anyone, the owner included;
   an agent cannot move a card off such a plan; and a strategic plan's lines take no child plan.
-  Nothing writes pending any more; the plans that are pending were held on a card before the fold.
-- **The owner's answer on such a card is taken in on its move.** Approved releases the plan and
-  closes the card; rejected (with a note) cancels the plan and every open card on it, with the
-  note, and its after action review never starts. The card moves no other way: a move that is no
-  decision is refused. Either answer wakes the session that committed the plan.
+  Nothing writes pending any more, and nothing answers an "Approve plan" card (the answer path was
+  deleted once no plan was pending: `git log --grep=planning-chat-first`).
 - **An approved parent approves no child.** Each child plan is approved at its own draft review.
 - **Only those three commits write approved.** A plan from before migration 94, the single-card
   route, and every plan or card made any other way carry no approval and are not held; each such

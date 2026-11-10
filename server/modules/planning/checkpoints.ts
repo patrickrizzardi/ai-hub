@@ -75,11 +75,19 @@ export const probeAsk = (
   const on: PlanWait = PROBES.some((entry) => entry.key === key) ? 'probe' : 'bank';
   const asked = `${key} ${probe.title}: ${probe.ask}`;
   const draft = stored.draft ?? '';
-  const reason = {
-    proposal: `${asked}\nThe planner drafted your answer: ${quoted(draft)}\nApprove it to make it your answer. To answer in your own words instead, reject with your answer as the note.`,
-    ask: `${asked}\nAnswer in your own words: reject this card with your answer as the note. To hear the planner's opinion first, approve instead.`,
-    opinion: `${asked}\nYou asked for the planner's opinion: ${quoted(draft)}\nApprove to accept it: it is kept as the planner's opinion, never as your words. To answer in your own words instead, reject with your answer as the note.`,
-  }[stored.sent ?? 'ask'];
+  const sent = stored.sent ?? 'ask';
+  const detail = {
+    proposal: `${asked}\nThe planner drafted your answer: ${quoted(draft)}`,
+    ask: asked,
+    opinion: `${asked}\nYou asked for the planner's opinion: ${quoted(draft)}`,
+  }[sent];
+  const onCard = {
+    proposal:
+      'Approve it to make it your answer. To answer in your own words instead, reject with your answer as the note.',
+    ask: "Answer in your own words: reject this card with your answer as the note. To hear the planner's opinion first, approve instead.",
+    opinion:
+      "Approve to accept it: it is kept as the planner's opinion, never as your words. To answer in your own words instead, reject with your answer as the note.",
+  }[sent];
   return {
     on,
     title: `Brainstorm ${key}, ${probe.title}: ${probe.ask}`,
@@ -89,12 +97,13 @@ export const probeAsk = (
       CARD_NOTE,
       'Once you have answered, the planner writes its own challenge to your answer, kept as its words, not yours.',
     ].join('\n'),
-    reason,
+    reason: `${detail}\n${onCard}`,
+    detail,
     approve: {
       proposal: 'Use the draft',
       ask: "Ask for the planner's opinion",
       opinion: 'Accept the opinion',
-    }[stored.sent ?? 'ask'],
+    }[sent],
   };
 };
 
@@ -106,20 +115,8 @@ export const readBackAsk = (
   sessionId: number,
   planId: number | null,
   mission: MissionAnswer,
-): OwnerAsk => ({
-  on: 'readBack',
-  title: `Intent read-back for ${planName(planId)}: is this what you meant?`,
-  notes: [
-    `Planning session ${sessionId} reads your intent back to you before it measures or plans anything, and waits on your answer. The reading and its questions are this card's blocked reason, written by the hub from the stored answer.`,
-    '',
-    `Who: ${mission.who}`,
-    `What: ${mission.what}`,
-    `Why: ${mission.why}`,
-    `End state: ${mission.endState}`,
-    '',
-    CARD_NOTE,
-  ].join('\n'),
-  reason: [
+): OwnerAsk => {
+  const detail = [
     `The planner's reading of your intent: ${quoted(mission.reading)}`,
     ...(mission.unsure.length === 0
       ? ['It is unsure of nothing.']
@@ -127,12 +124,29 @@ export const readBackAsk = (
           'It is unsure of:',
           ...mission.unsure.map((question, index) => `${index + 1}. ${question}`),
         ]),
-    mission.unsure.length === 0
-      ? 'Approve if the reading is right. To correct it, reject with a note: your note is kept as your answer, and the planner rewrites the reading against it and asks you again.'
-      : 'Approve if the reading is right and its questions can be left to the planner. To answer its questions or correct it, reject with a note: your note is kept as your answer, and the planner rewrites the reading against it and asks you again.',
-  ].join('\n'),
-  approve: 'The reading is right',
-});
+  ].join('\n');
+  return {
+    on: 'readBack',
+    title: `Intent read-back for ${planName(planId)}: is this what you meant?`,
+    notes: [
+      `Planning session ${sessionId} reads your intent back to you before it measures or plans anything, and waits on your answer. The reading and its questions are this card's blocked reason, written by the hub from the stored answer.`,
+      '',
+      `Who: ${mission.who}`,
+      `What: ${mission.what}`,
+      `Why: ${mission.why}`,
+      `End state: ${mission.endState}`,
+      '',
+      CARD_NOTE,
+    ].join('\n'),
+    reason: `${detail}\n${
+      mission.unsure.length === 0
+        ? 'Approve if the reading is right. To correct it, reject with a note: your note is kept as your answer, and the planner rewrites the reading against it and asks you again.'
+        : 'Approve if the reading is right and its questions can be left to the planner. To answer its questions or correct it, reject with a note: your note is kept as your answer, and the planner rewrites the reading against it and asks you again.'
+    }`,
+    detail,
+    approve: 'The reading is right',
+  };
+};
 
 // O7: the unknowns R6 named, the unproven seams of O6, and the spikes and cuts proposed.
 export const spikesAsk = (
@@ -151,6 +165,30 @@ export const spikesAsk = (
     if (spike.covers.seam !== undefined) return `seam "${spike.covers.seam}"`;
     return `your request: ${quoted(spike.covers.owner ?? '')}`;
   };
+  const detail = [
+    items.length === 0
+      ? `Unknowns (R6): none; the planner searched ${searched.map((entry) => `${entry.where}: ${entry.what}`).join('; ') || 'nothing named'}.`
+      : `Unknowns (R6):\n${items.map((item, index) => `${index + 1}. ${item.question}`).join('\n')}`,
+    seams.length === 0 ? 'Unproven seams (O6): none.' : `Unproven seams (O6): ${seams.join('; ')}.`,
+    answer.spikes.length === 0
+      ? 'Spikes: none.'
+      : `Spikes:\n${answer.spikes
+          .map(
+            (spike) =>
+              `- ${spike.key} ${spike.title} (covers ${covered(spike)}; ${spike.timeBoxMinutes} minutes; predicted: ${spike.predicted})`,
+          )
+          .join('\n')}`,
+    ...((answer.cut ?? []).length === 0
+      ? []
+      : [
+          `Cut, not spiked:\n${(answer.cut ?? [])
+            .map(
+              (cut) =>
+                `- ${cut.unknown === undefined ? `seam "${cut.seam ?? ''}"` : `unknown ${cut.unknown}`}: ${cut.why}`,
+            )
+            .join('\n')}`,
+        ]),
+  ].join('\n');
   return {
     on: 'spikes',
     title: `Unknowns and spikes for ${planName(planId)}: add or cut before they stand`,
@@ -159,33 +197,8 @@ export const spikesAsk = (
       '',
       CARD_NOTE,
     ].join('\n'),
-    reason: [
-      items.length === 0
-        ? `Unknowns (R6): none; the planner searched ${searched.map((entry) => `${entry.where}: ${entry.what}`).join('; ') || 'nothing named'}.`
-        : `Unknowns (R6):\n${items.map((item, index) => `${index + 1}. ${item.question}`).join('\n')}`,
-      seams.length === 0
-        ? 'Unproven seams (O6): none.'
-        : `Unproven seams (O6): ${seams.join('; ')}.`,
-      answer.spikes.length === 0
-        ? 'Spikes: none.'
-        : `Spikes:\n${answer.spikes
-            .map(
-              (spike) =>
-                `- ${spike.key} ${spike.title} (covers ${covered(spike)}; ${spike.timeBoxMinutes} minutes; predicted: ${spike.predicted})`,
-            )
-            .join('\n')}`,
-      ...((answer.cut ?? []).length === 0
-        ? []
-        : [
-            `Cut, not spiked:\n${(answer.cut ?? [])
-              .map(
-                (cut) =>
-                  `- ${cut.unknown === undefined ? `seam "${cut.seam ?? ''}"` : `unknown ${cut.unknown}`}: ${cut.why}`,
-              )
-              .join('\n')}`,
-          ]),
-      'Approve to let them stand. To add or cut, reject with a note: the planner answers again against your words and you see the list again.',
-    ].join('\n'),
+    reason: `${detail}\nApprove to let them stand. To add or cut, reject with a note: the planner answers again against your words and you see the list again.`,
+    detail,
     approve: 'They stand',
   };
 };
@@ -195,24 +208,27 @@ export const approachAsk = (
   sessionId: number,
   planId: number | null,
   answer: ApproachAnswer,
-): OwnerAsk => ({
-  on: 'approach',
-  title: `Pick the approach for ${planName(planId)}`,
-  notes: [
-    `Planning session ${sessionId} lays out its approaches and its recommendation, and waits for your pick. They are this card's blocked reason, written by the hub from the stored answer.`,
-    '',
-    CARD_NOTE,
-  ].join('\n'),
-  reason: [
+): OwnerAsk => {
+  const detail = [
     'The approaches:',
     ...answer.approaches.map(
       (approach, index) => `${index + 1}. ${approach.name}: ${approach.tradeoffs ?? ''}`,
     ),
     `The planner recommends ${quoted(answer.recommend)}: ${answer.why}`,
-    'Approve to take the recommendation. To pick another, reject with a note naming it as listed; a note naming none of them, or several, sends the planner back to the approach with your words.',
-  ].join('\n'),
-  approve: 'Take the recommendation',
-});
+  ].join('\n');
+  return {
+    on: 'approach',
+    title: `Pick the approach for ${planName(planId)}`,
+    notes: [
+      `Planning session ${sessionId} lays out its approaches and its recommendation, and waits for your pick. They are this card's blocked reason, written by the hub from the stored answer.`,
+      '',
+      CARD_NOTE,
+    ].join('\n'),
+    reason: `${detail}\nApprove to take the recommendation. To pick another, reject with a note naming it as listed; a note naming none of them, or several, sends the planner back to the approach with your words.`,
+    detail,
+    approve: 'Take the recommendation',
+  };
+};
 
 // The whole draft, before anything commits: `draft` is the plan as it would be written, and
 // `sections` which questions each part comes from.
@@ -230,6 +246,8 @@ export const draftAsk = (
     draft,
   ].join('\n'),
   reason: `The whole draft of ${name} is in this card's notes, each part with the questions it comes from. Approve to commit it. To send it back, reject with a note that starts with the key of the question it is about (such as O8:): that question reopens with your words, and so does everything built on it. A note with no key goes back to the planner to place.`,
+  // the draft is long: the chat points at the card's notes, where each part is written out
+  detail: `The whole draft of ${name} is in the notes of the card, each part with the questions it comes from. Approve to commit it; any other answer sends it back, and a note with no question key goes back to the planner to place.`,
   approve: 'Commit it',
 });
 

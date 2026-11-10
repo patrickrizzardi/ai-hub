@@ -318,7 +318,7 @@ export const leaderOf = async (
  * Starts the plan's review when its last card has closed: claims it (once, whatever number of cards
  * close together) and answers the leader's session with the pack and questions to send. Null when
  * the plan still has an open card or no cards, has no leader, was started before, or was rejected by
- * the owner (planApproval.ts: its cards were cancelled before any work, so there is nothing to
+ * the owner (a rejected plan's cards were cancelled before any work, so there is nothing to
  * review).
  */
 export const startAar = async (

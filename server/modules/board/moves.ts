@@ -5,7 +5,6 @@ import type {
   TaskStatus,
   TaskView,
 } from '../../../shared/validation/Board';
-import type BoardPlan from '../../database/models/BoardPlan';
 import Session from '../../database/models/Session';
 import TaskEvent from '../../database/models/TaskEvent';
 import Task from '../../database/models/Task';
@@ -13,7 +12,6 @@ import TaskTodo from '../../database/models/TaskTodo';
 import { hubSettings } from '../settings/hubSettings';
 import { BoardError } from './errors';
 import { assertMoveAllowed } from './permission';
-import { answerPlan, askedPlan, assertDecides, planAnswered } from './planApproval';
 import { spikeOf } from './spike';
 import type { MoveActor, MoveVia } from './permission';
 import {
@@ -45,10 +43,8 @@ import { assertSees } from './visibility';
  * line and applies the side effects (write.ts applySideEffects). Every card it changed is
  * published as a rowUpdated after the commit.
  *
- * A plan's approval card (planApproval.ts) is answered the same way, and only with a decision: any
- * other move of it is refused, and the decision is taken into the plan in this same write
- * (answerPlan), which releases it or cancels it with its cards. Every move into a working status is
- * refused for a card of a plan still held for the owner's approval (write.ts setStatus).
+ * Every move into a working status is refused for a card of a plan that is held (write.ts
+ * setStatus, planApproval.ts).
  *
  * Answering a wait: the owner moving a card out of blocked with `blockedBy: patrick` answers the
  * session that moved it into blocked (askerOf). That session, if it still exists and is the user's,
@@ -125,29 +121,22 @@ const askerOf = async (
   };
 };
 
-/*
- * The owner answering a card waiting on them: the session to answer (askerOf), and for a plan's
- * approval card the plan its decision is taken into, locked (planApproval.ts); that card only a
- * decision moves (assertDecides). Both null for any other move.
- */
+// The owner answering a card waiting on them: the session to answer (askerOf), or null for any
+// other move.
 const ownerAnswer = async (
   write: Write,
   task: Task,
   actor: MoveActor,
   move: { to: TaskStatus; decision: Decision | undefined; reason: string },
-): Promise<{ asked: BoardPlan | null; answered: Answer | null }> => {
+): Promise<Answer | null> => {
   if (actor.kind !== 'owner' || task.status !== 'blocked' || task.blockedBy !== 'patrick') {
-    return { asked: null, answered: null };
+    return null;
   }
   const { to, decision, reason } = move;
-  const asked = await askedPlan(write, task.id);
-  if (asked !== null) await assertDecides(write, task, asked, to);
-  const answered = await askerOf(write, task, to, {
+  return askerOf(write, task, to, {
     decision: decision ?? null,
     note: decision === 'rejected' ? reason : null,
-    plan: asked === null ? null : planAnswered(asked, decision),
   });
-  return { asked, answered };
 };
 
 // The history line of the owner's decision on a card waiting on them (checkedNote), which
@@ -283,6 +272,9 @@ const performMove = async (
   request: MoveRequest & {
     via: MoveVia;
     committed?: ((moved: TaskView) => Promise<void>) | undefined;
+    // the owner's answer given in chat (answerInChat): refused unless the card still waits on the
+    // owner, and the asking session is not woken
+    inChat?: true;
   },
 ): Promise<TaskView> => {
   const { taskDependencyGate: gate } = await hubSettings();
@@ -290,6 +282,9 @@ const performMove = async (
     userId,
     async (write) => {
       const task = await lockTask(write, taskId);
+      if (request.inChat === true && (task.status !== 'blocked' || task.blockedBy !== 'patrick')) {
+        throw await taskConflict(write, task, 'The card no longer waits on the owner');
+      }
       if (actor.kind === 'agent') await assertSees(userId, actor.agentId, taskId);
       await assertVersion(write, task, request.version);
       await assertMoveAllowed(write, actor, task, { to: request.to, via: request.via });
@@ -300,11 +295,10 @@ const performMove = async (
       const reason = request.reason?.trim() ?? '';
       const answering = from === 'blocked' && task.blockedBy === 'patrick';
       const { decision } = request;
-      const { asked, answered } = await ownerAnswer(write, task, actor, {
-        to: request.to,
-        decision,
-        reason,
-      });
+      const answered =
+        request.inChat === true
+          ? null
+          : await ownerAnswer(write, task, actor, { to: request.to, decision, reason });
       const noStepsNote = await checkedNoSteps(write, task, {
         actor,
         to: request.to,
@@ -350,7 +344,6 @@ const performMove = async (
       });
       await finish.startRound();
       await applySideEffects(write, task, from, gate);
-      if (asked !== null) await answerPlan(write, asked, task, { decision, note: reason });
       return viewOfTask(userId, task, write.transaction);
     },
     request.committed,
@@ -363,6 +356,27 @@ export const moveTask = async (
   taskId: number,
   request: MoveRequest,
 ): Promise<TaskView> => performMove(userId, actor, taskId, { ...request, via: 'move' });
+
+/*
+ * The owner's answer to a card filed with fileForOwner, given in the chat of the session that filed
+ * it (planning/owner.ts asks there first): the move the owner would make on the card, to inProgress
+ * with the decision (a rejection's note is the owner's words), so ownerDecision reads it the same.
+ * The asking session is not woken by it: the answer reaches that session as the result of the call
+ * that waited on the chat. Refused with 409 when the card no longer waits on the owner, answered on
+ * the board meanwhile.
+ */
+export const answerInChat = async (
+  userId: number,
+  taskId: number,
+  answer: { decision: 'approved' } | { decision: 'rejected'; words: string },
+): Promise<TaskView> =>
+  performMove(userId, { kind: 'owner' }, taskId, {
+    to: 'inProgress',
+    decision: answer.decision,
+    ...(answer.decision === 'rejected' ? { reason: answer.words } : {}),
+    via: 'move',
+    inChat: true,
+  });
 
 // accept_task: the assigned agent's session starts a queued card. `committed` runs once the accept
 // has committed and before its change is told to the watchers (write.ts inBoardTransaction).

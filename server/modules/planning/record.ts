@@ -23,8 +23,8 @@ import { strategicDraft } from './strategicCommit';
 
 /*
  * What an answer records beyond its own row, inside the session's write (sessions.ts answerQuestion):
- * every question that goes to the owner files its card through the one seam (owner.ts askOwner) and
- * the session waits; O1 writes the plan row (rapid.ts recordOverlap). The cards: R3's and S1's
+ * every question that goes to the owner files its card through the one seam (owner.ts askOwner),
+ * which also asks in the owner's chat first, and the session waits; O1 writes the plan row (rapid.ts recordOverlap). The cards: R3's and S1's
  * proposals, S2's proposed spend cap, an E4 round past its line's cap, R5's hard-to-undo items, a
  * brainstorm probe or bank question sent as a proposal, an ask or an opinion, and the checkpoints
  * (checkpoints.ts writes those cards): O4's read-back, O7's unknowns and spikes, O8's approaches,
@@ -47,6 +47,7 @@ const fileIntent = async (ctx: SessionWrite, proposal: string): Promise<StoredIn
       "Approve it to make it the plan's intent. Reject it with a note to send the agent back to write the intent again; the note reaches the agent.",
     ].join('\n'),
     reason: `Approve or reject this proposed intent: ${proposal}`,
+    detail: `The planner proposes this intent for the plan: ${proposal}`,
   });
   return { proposal, taskId };
 };
@@ -63,6 +64,7 @@ const fileMission = async (ctx: SessionWrite, proposal: string): Promise<StoredI
       "Approve it to make it the plan's intent. Reject it with a note to send the agent back to write it again; the note reaches the agent.",
     ].join('\n'),
     reason: `Approve or reject this proposed mission: ${proposal}`,
+    detail: `The planner proposes this mission for the strategic plan: ${proposal}`,
   });
   return { proposal, taskId };
 };
@@ -83,6 +85,7 @@ const fileCap = async (
       "Approve it to make it the plan's spend cap. Reject it with a note (the cap you want, or no paid spend) to send the agent back to answer again; the note reaches the agent.",
     ].join('\n'),
     reason: `Approve or reject this proposed spend cap: ${capText(cap)}${cents(cap.committed) > 0 ? `, ${cap.committed} committed already` : ''}. The planner's reasoning: ${cap.proposal ?? ''}`,
+    detail: `The planner proposes this spend cap: ${capText(cap)}${cents(cap.committed) > 0 ? `, ${cap.committed} committed already` : ''}. Its reasoning: ${cap.proposal ?? ''}`,
   });
   return { taskId };
 };
@@ -102,6 +105,7 @@ const fileRound = async (
       'Approve to let the round go on. Reject with a note to send the agent back to its decision rule; the note reaches the agent.',
     ].join('\n'),
     reason: `Approve or reject round ${rule.round} of line ${ctx.session.lineKey ?? ''}, past its round cap of ${rule.lineCap}, costing ${rule.cost.amount} ${rule.cost.currency}`,
+    detail: `Round ${rule.round} of line ${ctx.session.lineKey ?? ''} is past the line's round cap of ${rule.lineCap} and costs ${rule.cost.amount} ${rule.cost.currency}.`,
   });
   return { ...rule, taskId };
 };
@@ -123,6 +127,7 @@ const fileRisk = async (ctx: SessionWrite, answer: StoredHardToUndo): Promise<St
       'Approve to let the plan go on and carry them out. Reject with a note to send the agent back to answer the question again; the note reaches the agent.',
     ].join('\n'),
     reason: `Approve or reject these hard-to-undo items:\n${items.join('\n')}`,
+    detail: `The hard-to-undo items:\n${items.join('\n')}`,
   });
   return { ...answer, taskId };
 };

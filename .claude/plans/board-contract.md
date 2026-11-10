@@ -238,9 +238,9 @@ cards assigned to agents in its delegate reach, and cards in statuses it holds g
   O1's overlap calls need none; they stand as the planner's and the plan's situation records them.
   The rapid operational, strategic and experiment commits file no plan approval card: the owner
   approves the whole draft before they run (O14, S8, E8), and they write the plan approved
-  (`server/modules/board/planApproval.ts` approveAtReview). A plan the hub held on an "Approve
-  plan: <title>" card before that (`approval` pending) is released by the owner's approval of that
-  card, cancelled with its cards by a rejection, and the card takes no other move.
+  (`server/modules/board/planApproval.ts` approveAtReview). Nothing answers an "Approve plan" card
+  any more; the hold on a plan whose `approval` is pending or rejected stays as enforcement
+  (`write.ts` holdingPlan).
 - **Default watch:** the session that dispatched a session watches each card that session holds
   (accepted and inProgress), whenever it sends that session a message through `dispatch_agent` and
   whenever that session accepts a card: the card, or its plan if the dispatcher's `defaultWatch` is

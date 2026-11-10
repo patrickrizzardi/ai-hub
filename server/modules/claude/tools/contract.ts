@@ -559,11 +559,15 @@ export interface HubOps
   // guided planning sessions of the caller's agent (planning/sessions.ts): open one, answer, defer
   // or revisit a question by its key, read one, or list the open and waiting ones
   planStart: (line?: { parentPlanId: number; lineKey: string }) => Promise<PlanStep>;
-  planAnswer: (request: {
-    planSessionId: number;
-    questionKey: string;
-    answer: Record<string, unknown>;
-  }) => Promise<PlanStep>;
+  // `signal` fires when the caller's run ends, which stops a wait on the owner's chat
+  planAnswer: (
+    request: {
+      planSessionId: number;
+      questionKey: string;
+      answer: Record<string, unknown>;
+    },
+    signal?: AbortSignal,
+  ) => Promise<PlanStep>;
   planDefer: (request: { planSessionId: number; questionKey: string }) => Promise<PlanStep>;
   planRevisit: (request: { planSessionId: number; questionKey: string }) => Promise<PlanStep>;
   planAbandon: (request: { planSessionId: number; reason: string }) => Promise<PlanStep>;

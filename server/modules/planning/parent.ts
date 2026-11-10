@@ -147,7 +147,7 @@ export const lineRounds = async (
 
 /*
  * Whether the caller may open a child session on the line now: the parent is neither finished nor
- * still awaiting the owner's approval (a rejected parent is cancelled, so finished); the line is the
+ * still held on an approval (a rejected parent is cancelled, so finished); the line is the
  * caller's or an agent's it leads; every line it comes after has a child plan, the latest of which
  * is done; and no
  * other child of the line is open (an open or waiting planning session, or a child plan neither
@@ -167,7 +167,7 @@ export const openLine = async (
   }
   if (plan.approval === 'pending') {
     throw new PlanningError(
-      `Plan ${plan.id} awaits the owner's approval in their Inbox${plan.approvalTaskId === null ? '' : ` (card #${plan.approvalTaskId})`}: its lines take no child plan until the owner approves it. Do nothing on it until you are woken: the planning session that committed it is told the answer`,
+      `Plan ${plan.id} awaits the owner's approval in their Inbox${plan.approvalTaskId === null ? '' : ` (card #${plan.approvalTaskId})`}: its lines take no child plan while it is held. Do nothing on it`,
     );
   }
   if (line.owner !== caller.agentId) {

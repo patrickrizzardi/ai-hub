@@ -138,11 +138,24 @@ export type PlanWait = (typeof planWaits)[number];
  */
 export type PlanDecidedResult = 'stands' | 'challenge' | 'opinion' | 'reopened';
 
+/*
+ * Why a question to the owner stayed on its card after the hub tried the owner's chat first
+ * (server/modules/planning/owner.ts): away (no hub page of the owner's was open, so nothing was
+ * asked), refused (the owner does not talk to this session directly, or the chat refused the
+ * question), card (the owner picked to answer on the card), expired (no answer came within the
+ * tool wait), ended (the run ended while the owner was asked), failed (the owner answered in chat
+ * and the hub could not record it on the card).
+ */
+export type PlanChatWhy = 'away' | 'refused' | 'card' | 'expired' | 'ended' | 'failed';
+
 // What happened along the way of one call, beyond the answer it recorded.
 export type PlanOutcome =
-  | { kind: 'awaiting'; on: PlanWait; key: string; taskId: number }
+  // chat: why the owner was not answered in chat first; null when the call did not try the chat
+  | { kind: 'awaiting'; on: PlanWait; key: string; taskId: number; chat: PlanChatWhy | null }
   | {
       kind: 'decided';
+      // where the owner answered: the chat of the planner's own session, or the card
+      via: 'chat' | 'card';
       on: PlanWait;
       // the question the answer waited on, and the one its result applies to
       waited: string;

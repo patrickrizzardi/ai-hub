@@ -16,14 +16,17 @@ import {
 import { reviseParent } from '../planning/revise';
 import { cancelPlanAs, editPlanAs, readCancelledPlans } from '../board/agentPlans';
 import { planPageText } from '../claude/tools/planEdit';
+import type { HubToolLimits } from '../claude/tools/settings';
 import { stillGranted } from './hubGrant';
+import { planChat } from './planChat';
 
 /*
  * The hub operations behind the planning tools (claude/tools/planning.ts), bound to the calling
  * session's user, agent and session: the identity comes from the run, never from the tool's
  * arguments, and a planning session is the caller's agent's own (planning/sessions.ts). Each tool
  * is granted by attaching it to the agent and every call checks the grant again first (hubGrant.ts).
- * A refused answer is not an error here: it comes back in the step, with the session as it stands.
+ * plan_answer asks the owner in the session's chat before the card (planChat.ts); the other tools
+ * only read the answer. A refused answer is not an error here: it comes back in the step, with the session as it stands.
  * A session that is not the caller's, or a card the board refuses, reaches the agent as the tool's
  * error. edit_plan, archive_plan and read_cancelled_plans (board/agentPlans.ts) are here too; a
  * stale edit's refusal carries the current plan whole, for the agent to merge.
@@ -58,6 +61,7 @@ const guarded = async <T>(
 
 export const planOps = (
   caller: Caller,
+  limits: HubToolLimits,
 ): Pick<
   HubOps,
   | 'planStart'
@@ -74,9 +78,14 @@ export const planOps = (
 > => ({
   planStart: async (line) =>
     guarded(caller, 'mcp__hub__plan_start', async () => startSession(caller, line)),
-  planAnswer: async ({ planSessionId, questionKey, answer }) =>
+  planAnswer: async ({ planSessionId, questionKey, answer }, signal) =>
     guarded(caller, 'mcp__hub__plan_answer', async () =>
-      answerQuestion(caller, planSessionId, questionKey, answer),
+      answerQuestion(
+        { ...caller, chat: planChat(caller, limits, signal) },
+        planSessionId,
+        questionKey,
+        answer,
+      ),
     ),
   planDefer: async ({ planSessionId, questionKey }) =>
     guarded(caller, 'mcp__hub__plan_defer', async () =>

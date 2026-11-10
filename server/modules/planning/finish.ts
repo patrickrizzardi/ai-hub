@@ -21,6 +21,7 @@ import { insertTask } from '../board/tasks';
 import { applyTodoChanges } from '../board/todos';
 import type { Write } from '../board/write';
 import { finishExperiment } from './experimentCommit';
+import type { ChatAsk } from './owner';
 import { finishRapid, runProject } from './rapid';
 import { finishStrategic } from './strategicCommit';
 import { CARD_STEPS, clipped } from './steps';
@@ -58,6 +59,9 @@ export interface PlanCaller {
   userId: number;
   agentId: number;
   sessionId: string;
+  // how a question to the owner is asked in the caller's own chat before it waits on its card
+  // (owner.ts); left out, the question goes to the card alone
+  chat?: ChatAsk | undefined;
 }
 
 // One write on a locked session, as sessions.ts hands it to the code that records an answer.
@@ -69,6 +73,9 @@ export interface SessionWrite {
   outcomes: Array<PlanOutcome>;
   // work that needs the write's commit first (starting a session), run in order once it has
   afterWrite: Array<() => Promise<void>>;
+  // the cards whose question was put to the owner's chat once the write committed (owner.ts), each
+  // with whether the owner answered there; sessions.ts reads the session again for them
+  heard: Array<{ taskId: number; inChat: boolean }>;
   // the steps a finisher added, and the plans it wrote, published once the write has committed
   todos: Array<TaskTodoView>;
   plans: Array<BoardPlan>;

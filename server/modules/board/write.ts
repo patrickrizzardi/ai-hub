@@ -37,14 +37,6 @@ import { viewOfTask, viewsOfTasks } from './views';
  * nothing, and a listener's failure fails no write.
  */
 
-// What the owner's decision on a plan's approval card did to the plan (planApproval.ts): released
-// it, or cancelled it with its cards.
-export interface PlanAnswered {
-  id: number;
-  title: string;
-  outcome: 'released' | 'cancelled';
-}
-
 // The session a wait on the owner is answered to (moves.ts askerOf), and the owner's decision
 // when the move carried one (a move out of blocked to anything but inProgress carries none).
 export interface Answer {
@@ -53,9 +45,6 @@ export interface Answer {
   decision: Decision | null;
   // the owner's note on a rejection
   note: string | null;
-  // the plan the card asked the owner to approve, and what the decision did to it; null for any
-  // other card
-  plan: PlanAnswered | null;
 }
 
 type Actor = MoveActor | { kind: 'hub' };
@@ -276,7 +265,7 @@ export const heldText = (taskId: number, cardPlanId: number, held: HoldingPlan):
     return `Card #${taskId} cannot start: ${whose} was rejected by the owner, so none of its cards start`;
   }
   const card = held.approvalTaskId === null ? '' : ` (card #${held.approvalTaskId})`;
-  return `Card #${taskId} cannot start: ${whose} awaits the owner's approval in their Inbox${card}. Do nothing on this card until you are woken: the planning session that wrote the plan is told the owner's answer, and once they approve it the card can be accepted`;
+  return `Card #${taskId} cannot start: ${whose} awaits the owner's approval in their Inbox${card}. Do nothing on this card`;
 };
 
 export interface StatusChange {

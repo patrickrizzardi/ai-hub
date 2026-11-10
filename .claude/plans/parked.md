@@ -4360,31 +4360,6 @@ https://example.com` was not tried. The prompt says so (`definitions/playwright.
 - **Trigger** — The first request to delete a project whose plans are all cancelled or archived,
   or the next edit to `assertNoPlans` or to the plan PATCH's project move.
 
-## Planning asks the owner on a card, never in chat
-
-- **What** — Every question a planning session puts to the owner (the brainstorm probes and bank,
-  the intent read-back, the unknowns and spikes, the approach pick, the whole-draft review, and the
-  older R3, R5, S1, S2 and E4 approvals) goes out as a card blocked on the owner and nothing else
-  (`server/modules/planning/owner.ts` askOwner, ownerReply). The owner wants chat first and the card
-  as the fallback: the question asked in the planner's own session through `ask_user_question`, and
-  the card only when chat cannot reach them.
-- **Why deferred** — The question tool (`ask_user_question`, `sessions/ownerQuestions.ts`,
-  `claude/tools/ownerQuestionOps.ts`) is being built in another worktree and is not on main, so
-  nothing can call it yet; building a second chat path here would duplicate it.
-- **Cost later** — Until then the owner answers every brainstorm question and checkpoint on the
-  board or in the Inbox, with Approve or a rejection note standing in for a typed answer. Fix, in
-  owner.ts only: askOwner keeps filing the card (the durable record and the fallback) and also
-  queues `askOwner({ kind: 'choice', question: reason, options: [approve, 'Answer in my own words'] })`
-  on `pass.afterWrite`, so the chat waits outside the session's transaction; an answer of the first
-  option moves the card to inProgress as the owner with decision approved, typed Other text as
-  decision rejected with that text as the note, so ownerReply and settle read it unchanged; expired,
-  ended, or a session the owner does not talk to directly (`mayAskOwner` refuses it) leaves the card.
-  The tool reply then reads the session again after the chat answer instead of telling the agent to
-  wait.
-- **Trigger** — The question tool (`ask_user_question`) landing on main. Fired: it landed (main's
-  `e3c9327`, `claude/tools/ownerQuestionOps.ts`), so building the chat path in owner.ts is now
-  the work, not background.
-
 ## The single-card route of guided planning is not held for the owner's approval
 
 - **What** — When routing ends at one card (one area, one agent, no unknowns, nothing hard to undo;
@@ -4412,8 +4387,8 @@ https://example.com` was not tried. The prompt says so (`definitions/playwright.
   stored rows and stop work already planned and running, and the owner already saw these plans
   the way they were planned before.
 - **Cost later** — An old queued plan nobody approved can still be started. Holding one later is
-  one owner action per plan (a script that files an "Approve plan: <title>" card for the owner
-  with `fileForOwner` and sets the plan pending on it), not a schema change.
+  not possible through the app: nothing answers an "Approve plan" card now (see "A plan left pending
+  has no way out"), so it takes a way for the owner to release a held plan first.
 - **Trigger** — The owner wanting an old plan reviewed before it goes on, or the first old plan
   found started that the owner would have stopped.
 
@@ -4445,37 +4420,24 @@ https://example.com` was not tried. The prompt says so (`definitions/playwright.
   to rapid.ts createRow, an agent found starting work on a plan row before its commit, or the first
   time an agent edits or adds a card on an approved plan in a real run.
 
-## Plans still held on an "Approve plan" card from before the fold, and the answer path that serves only them
+## A plan left pending has no way out
 
-- **What** — The owner approves a plan once, at its draft review, and no planning commit files an
-  "Approve plan: <title>" card any more (`git log --grep=owner-approves-once`). Plans a commit held
-  on such a card before that (`boardPlans.approval` pending) can exist in a hub that ran main's
-  gate, and the code that resolves them has no other user: `server/modules/board/planApproval.ts`
-  (askedPlan, assertDecides, answerPlan), their hook in `board/moves.ts`, the plan outcome in
-  `sessions/hubMessage.ts` and `board/aar.ts`, and the hold itself in `board/write.ts` setStatus
-  (kept as enforcement, it also guards rejected plans and ancestors). Four gaps of those pending
-  plans, none of which can happen to a new plan: (1) moving one to cancelled or done by hand with
-  PATCH /plans/:id (`board/plans.ts` updatePlan) leaves its card blocked in the Inbox; (2) the
-  board and the Plan tab show it as queued (`client/src/features/plan/components/OrderParts.tsx`,
-  `PaneParts.tsx`), though `BoardPlanView.approval` carries it, and the Inbox detail shows the card
-  with "Plan: None"; (3) the card is the planning agent's own (`board/permission.ts` assertMayEdit),
-  so that agent can move it onto the held plan or rewrite its title, which fails safe (the owner's
-  Approve is refused until they repair the card); (4) an O4 parent (`planning/checks.ts`
-  checkMission) that is pending or rejected leaves a child approved under it with a wake that says
-  "released" though every accept is refused, and a rejection cancels only the parent's own cards.
-- **Why deferred** — Whether the owner's hub holds any such plan is not known from the code, so the
-  path stays until a count says so; deleting the only way to resolve a held plan on a guess would
-  strand it. Each gap fails safe and loud, and a mockup is owed before the client changes
-  (design fidelity).
-- **Cost later** — Dead code that reads like a live approval flow, plus the four gaps for any plan
-  still pending. Fix once none is: delete the answer path above and the plan outcome in
-  hubMessage.ts and aar.ts, keep `holdingPlan` for rejected plans or drop `pending` from the
-  approval check and migration; until then, for a pending plan, close its card by hand and fix (4)
-  by refusing a pending or rejected parent in checkMission.
-- **Trigger** — Zero plans pending: `SELECT count(*) FROM "boardPlans" WHERE "approval" = 'pending'`
-  returns 0 on the owner's hub (delete the path and this entry), or the next edit to
-  `planApproval.ts`, `moves.ts` ownerAnswer or `checks.ts` checkMission, or the first Approve plan
-  card seen in the Inbox.
+- **What** — Nothing in the hub answers an "Approve plan" card any more (the answer path was deleted
+  once no plan was pending: `git log --grep=planning-chat-first`), yet the hold on a plan whose
+  `boardPlans.approval` is `pending` stays: `server/modules/board/write.ts` holdingPlan and heldText,
+  the pending-parent refusal in `server/modules/planning/parent.ts` openLine, the 'pending' value in
+  migration 94's CHECK, and the pending line of `server/modules/claude/tools/boardRead.ts`. A plan
+  written pending (a database restored from a backup older than the fold) would hold its cards, and
+  its lines' child plans, for good. `rejected` is written by nothing either; the plans that carry it
+  are the cancelled ones, and the hold on them is the point.
+- **Why deferred** — The owner's hub has no pending plan (`SELECT count(*) FROM "boardPlans" WHERE
+"approval" = 'pending'` was 0 when the path was deleted) and nothing writes one; dropping
+  `pending` from the CHECK is a migration, which the deletion did not need.
+- **Cost later** — A restored pending plan can only be released by an UPDATE on the row, and the
+  refusal texts tell its agents to do nothing on it. Fix: drop `pending` from the hold query, from
+  openLine, from boardRead's approvalText and from the CHECK with a migration that first sets any
+  pending row to approved or rejected.
+- **Trigger** — A pending plan found on any hub, or the next migration that touches `boardPlans`.
 
 ## Moves between working statuses skip the plan hold
 

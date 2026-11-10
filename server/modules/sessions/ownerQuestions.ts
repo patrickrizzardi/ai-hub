@@ -11,7 +11,7 @@ import type {
 } from '../../../shared/validation/SessionQuestion';
 import { HubToolError } from '../claude/tools/contract';
 import type { HubCaller, HubOps } from '../claude/tools/contract';
-import type { OwnerAskOutcome } from '../claude/tools/ownerQuestionOps';
+import type { OwnerAskOutcome, OwnerQuestionInput } from '../claude/tools/ownerQuestionOps';
 import type { HubToolLimits } from '../claude/tools/settings';
 import { findAgent } from '../library/agents';
 import { publishRowUpdated } from '../library/rowUpdated';
@@ -213,29 +213,47 @@ const waitForAnswer = async (
     questionId: question.id,
     state: 'answered',
     text: answerText(answered, answered.answer),
+    answer: answered.answer,
   };
+};
+
+/*
+ * Asks the caller's owner in the caller's own session and waits: the whole of ask_user_question
+ * except the check that the agent still holds the tool, so the hub can ask in the chat for a tool of
+ * its own (planning's chat-first asks, sessions/planChat.ts). Refused (HubToolError) in a session the
+ * owner does not talk to directly, or for a question that does not fit. `opened` is told the
+ * question's id as soon as it is stored, before the wait.
+ */
+export const askInSession = async (
+  caller: HubCaller & { agentId: number },
+  { waitMs }: HubToolLimits,
+  input: OwnerQuestionInput,
+  { signal, opened }: { signal: AbortSignal | undefined; opened?: (questionId: string) => void },
+): Promise<OwnerAskOutcome> => {
+  await mayAskOwner(caller);
+  const checked = checkQuestion(input);
+  if (!checked.ok) throw new HubToolError(checked.reason);
+  const agent = await findAgent(caller.userId, caller.agentId);
+  const question = await openQuestion(caller, agent.name, checked.value);
+  try {
+    opened?.(question.id);
+    return await waitForAnswer(caller, question, waitMs, signal);
+  } catch (error) {
+    // a question nobody waits for any more never stays open
+    await closeIfOpen(caller.userId, question.id, 'ended').catch((closing: unknown) => {
+      console.error(`Closing question ${question.id} failed`, closing);
+    });
+    throw error;
+  }
 };
 
 export const ownerQuestionOps = (
   caller: HubCaller & { agentId: number },
-  { waitMs }: HubToolLimits,
+  limits: HubToolLimits,
 ): Pick<HubOps, 'askOwner'> => ({
   askOwner: async (input, signal) => {
     await stillGranted(caller, TOOL);
-    await mayAskOwner(caller);
-    const checked = checkQuestion(input);
-    if (!checked.ok) throw new HubToolError(checked.reason);
-    const agent = await findAgent(caller.userId, caller.agentId);
-    const question = await openQuestion(caller, agent.name, checked.value);
-    try {
-      return await waitForAnswer(caller, question, waitMs, signal);
-    } catch (error) {
-      // a question nobody waits for any more never stays open
-      await closeIfOpen(caller.userId, question.id, 'ended').catch((closing: unknown) => {
-        console.error(`Closing question ${question.id} failed`, closing);
-      });
-      throw error;
-    }
+    return askInSession(caller, limits, input, { signal });
   },
 });
 

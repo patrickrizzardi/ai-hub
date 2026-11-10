@@ -1,4 +1,4 @@
-import type { QuestionKind } from '../../../../shared/validation/SessionQuestion';
+import type { QuestionAnswer, QuestionKind } from '../../../../shared/validation/SessionQuestion';
 
 /*
  * The op behind ask_user_question (askUserQuestion.ts; sessions/ownerQuestions.ts), part of HubOps
@@ -12,10 +12,12 @@ export interface OwnerQuestionInput {
   options?: Array<string> | undefined;
 }
 
-// How it ended: the owner's answer as the agent reads it, or no answer because the wait ran out
-// (expired) or the caller's run ended first (ended). questionId is the stored question's.
+// How it ended: the owner's answer, as the agent reads it (text) and as it was given (answer: the
+// options picked and the words typed), or no answer because the wait ran out (expired) or the
+// caller's run ended first (ended). questionId is the stored question's.
 export type OwnerAskOutcome = { questionId: string } & (
-  { state: 'answered'; text: string } | { state: 'expired' | 'ended'; waitedMs: number }
+  | { state: 'answered'; text: string; answer: QuestionAnswer }
+  | { state: 'expired' | 'ended'; waitedMs: number }
 );
 
 export interface OwnerQuestionOps {

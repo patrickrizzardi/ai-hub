@@ -115,15 +115,13 @@ const BOARD_DOC = 'Plans are written by `server/modules/board/plans.ts`.\n';
 type Call = (tool: string, input: Record<string, unknown>) => Promise<string>;
 
 const toolsOf =
-  (options: RunOptions): Call =>
+  (options: RunOptions, signal: AbortSignal = new AbortController().signal): Call =>
   async (tool, input) => {
     const definition = (options.hubTools?.tools ?? []).find(
       (candidate: HubToolDefinition) => candidate.name === tool,
     );
     if (definition === undefined) throw new Error(`the run has no ${tool}`);
-    const result = (await definition.handler(input, {
-      signal: new AbortController().signal,
-    })) as ToolText;
+    const result = (await definition.handler(input, { signal })) as ToolText;
     return result.content.map((part) => part.text).join('\n');
   };
 
@@ -131,6 +129,7 @@ let h: Harness;
 let user: number;
 let project: number;
 let planner: Call;
+let plannerOptions: RunOptions;
 let other: Call;
 let lead: Call;
 let plannerId: number;
@@ -277,6 +276,7 @@ beforeAll(async () => {
     run(leadId, 'lead run'),
   ]);
   planner = toolsOf(plannerRun.options);
+  plannerOptions = plannerRun.options;
   other = toolsOf(otherRun.options);
   lead = toolsOf(leadRun.options);
   plannerSession = plannerRun.sessionId;
@@ -1326,44 +1326,6 @@ describe('a planning session abandoned before it commits', () => {
     }
   });
 });
-describe("the owner's answer to a plan's approval card", () => {
-  // Bug caught: the session that committed a held plan never told it was approved, so its work
-  // never starts, or told only that a card moved, without that the plan's cards may now start.
-  test('wakes the planning session with the plan released', async () => {
-    const { default: BoardPlan } = await import('../database/models/BoardPlan');
-    const { inBoardTransaction } = await import('../modules/board/write');
-    const { insertTask } = await import('../modules/board/tasks');
-    const { fileForOwner } = await import('../modules/board/moves');
-    const plan = await BoardPlan.create({
-      userId: user,
-      projectId: project,
-      title: 'Held for the owner',
-    });
-    const asker = { kind: 'agent', agentId: plannerId, sessionId: plannerSession } as const;
-    const asks = await inBoardTransaction(user, async (write) => {
-      const task = await insertTask(write, asker, { title: 'Approve plan: Held for the owner' });
-      await fileForOwner(write, asker, task, 'Approve or reject plan');
-      await plan.update(
-        { approval: 'pending', approvalTaskId: task.id },
-        { transaction: write.transaction },
-      );
-      return task;
-    });
-    const answered = await h.api(user, 'POST', `/api/v1/tasks/${asks.id}/move`, {
-      version: asks.version,
-      to: 'inProgress',
-      decision: 'approved',
-    });
-    expect(answered.status).toBe(200);
-    const told = `Plan #${plan.id} "Held for the owner" is approved and released`;
-    await until(() =>
-      [...runs.map((entry) => ({ sessionId: entry.sessionId, text: entry.prompt })), ...sent].find(
-        (entry) => entry.sessionId === plannerSession && entry.text.includes(told),
-      ),
-    );
-  });
-});
-
 describe("another agent's session", () => {
   // High tier. Bug caught: one agent reading or answering another agent's planning session.
   test('answers as a missing one', async () => {
@@ -2416,5 +2378,135 @@ describe('a plan an agent edits or cancels', () => {
     expect(other).toContain(`Plan #${elsewhere} "Elsewhere"`);
     expect(other).toContain('Reason: none recorded');
     expect(other).not.toContain(`Plan #${inProject} `);
+  });
+});
+
+describe('the owner asked in chat first, on a card when away', () => {
+  // The planner's question for the owner in its own chat, once it is stored and open.
+  const openQuestion = async (): Promise<{ id: string; text: string; options: Array<string> }> => {
+    for (;;) {
+      const listed = await h.api(user, 'GET', `/api/v1/sessions/${plannerSession}/questions`);
+      const open = (listed.json.questions ?? []).find(
+        (question: { state: string }) => question.state === 'open',
+      );
+      if (open !== undefined) return open;
+      await Bun.sleep(2);
+    }
+  };
+  const questionsNow = async (): Promise<Array<{ id: string; state: string; answer: unknown }>> =>
+    (await h.api(user, 'GET', `/api/v1/sessions/${plannerSession}/questions`)).json.questions ?? [];
+  const answerInChat = async (id: string, body: { picked: Array<number>; text: string | null }) =>
+    h.api(user, 'POST', `/api/v1/questions/${id}/answer`, body);
+
+  // Medium tier. Bug caught: a planning ask put to the card alone while the owner sits in the
+  // session; their chat reply lost, stored as the planner's words, or left for a plan_status call
+  // the agent is never woken for; the card left open in the Inbox after they answered in chat.
+  test("the owner's chat answer is recorded as their words and settles the call; approving works too", async () => {
+    const socket = h.connect(user);
+    await socket.opened;
+    try {
+      const session = await start(planner, { brainstorm: true });
+      const asking = session.answer('B1', { proposal: 'Agents plan alone and nobody asks' });
+      const question = await openQuestion();
+      expect(question.text).toContain('The planner drafted your answer: "Agents plan alone');
+      expect(question.options).toEqual(['Use the draft', 'Answer later on the card']);
+      const OWNER_B1 = 'Plans that skip me waste my evening reviews';
+      expect((await answerInChat(question.id, { picked: [], text: OWNER_B1 })).status).toBe(200);
+      const told = await asking;
+      expect(told).toContain('The owner answered in chat.');
+      expect(told).toContain('B1 is reopened for your challenge alone');
+      expect(told).not.toContain('you are woken');
+      const { default: PlanAnswer } = await import('../database/models/PlanAnswer');
+      const { default: Task } = await import('../database/models/Task');
+      const stored = await PlanAnswer.findOne({
+        where: { planSessionId: session.id, questionKey: 'B1' },
+      });
+      expect(stored?.answer).toMatchObject({ form: 'ownerNote', words: OWNER_B1, settled: true });
+      const card = await Task.findOne({ where: { planSessionId: session.id } });
+      expect(card?.status).toBe('done');
+
+      // approving in chat is the same as Approve on the card: an ask turns into a request for the
+      // planner's opinion
+      await session.answer('B1', { challenge: CHALLENGE('who plans when the engine is down') });
+      const second = session.answer('B2', { ask: true });
+      const next = await (async () => {
+        for (;;) {
+          const open = (await questionsNow()).find((entry) => entry.state === 'open');
+          if (open !== undefined) return open;
+          await Bun.sleep(2);
+        }
+      })();
+      await answerInChat(next.id, { picked: [0], text: null });
+      expect(await second).toContain('The owner asked for your opinion on B2');
+    } finally {
+      await socket.close();
+    }
+  });
+
+  // Medium tier. Bug caught: a planning ask that is never put to a card when the chat settles
+  // nothing, so the session waits on no one: the owner has no page open (nothing is asked, and the
+  // call does not stand out the tool wait), or the run ends while they are asked; the card stays,
+  // the session waits on it, and the closed chat question takes no late answer.
+  test('with no page open, or the run ending unanswered, the card stands and the session waits', async () => {
+    const before = (await questionsNow()).length;
+    const away = await start(planner, { brainstorm: true });
+    const awayReply = await away.answer('B1', { proposal: 'Agents plan alone and nobody asks' });
+    expect(awayReply).toContain('No hub page of the owner was open, so it was not asked in chat.');
+    expect(awayReply).toContain('you are woken when the card is answered');
+    expect(await questionsNow()).toHaveLength(before);
+
+    const socket = h.connect(user);
+    await socket.opened;
+    try {
+      const session = await start(planner, { brainstorm: true });
+      const stop = new AbortController();
+      const asking = toolsOf(plannerOptions, stop.signal)('plan_answer', {
+        planSessionId: session.id,
+        questionKey: 'B1',
+        answer: { proposal: 'Agents plan alone and nobody asks' },
+      });
+      const question = await openQuestion();
+      stop.abort();
+      const told = await asking;
+      expect(told).toContain('Your run ended while the owner was asked in chat');
+      expect(told).toMatch(/is on card #\d+, blocked on the owner \(B1\)/);
+      const closed = (await questionsNow()).find((entry) => entry.id === question.id);
+      expect(closed?.state).toBe('ended');
+      expect((await answerInChat(question.id, { picked: [0], text: null })).status).toBe(409);
+      const { default: Task } = await import('../database/models/Task');
+      const card = await Task.findOne({ where: { planSessionId: session.id } });
+      expect(card?.toJSON()).toMatchObject({ status: 'blocked', blockedBy: 'patrick' });
+      expect(await session.answer('B2', { ask: true })).toContain("waits on the owner's answer");
+    } finally {
+      await socket.close();
+    }
+  });
+
+  // Medium tier. Bug caught: the owner answering the card on the board while the chat question is
+  // open, which leaves the call waiting out the whole tool wait and the chat question open to a
+  // second, ignored answer.
+  test('an answer on the card closes the chat question with the same answer and returns the call', async () => {
+    const socket = h.connect(user);
+    await socket.opened;
+    try {
+      const session = await start(planner, { brainstorm: true });
+      const asking = session.answer('B1', { ask: true });
+      const question = await openQuestion();
+      const { default: Task } = await import('../database/models/Task');
+      const card = await Task.findOne({ where: { planSessionId: session.id } });
+      const OWNER_B1 = 'Plans that skip me waste my evening reviews';
+      await ownerAnswers(card?.id ?? 0, {
+        to: 'inProgress',
+        decision: 'rejected',
+        reason: OWNER_B1,
+      });
+      const told = await asking;
+      expect(told).not.toContain('in chat');
+      expect(told).toContain('B1 is reopened for your challenge alone');
+      const closed = (await questionsNow()).find((entry) => entry.id === question.id);
+      expect(closed).toMatchObject({ state: 'answered', answer: { picked: [], text: OWNER_B1 } });
+    } finally {
+      await socket.close();
+    }
   });
 });
