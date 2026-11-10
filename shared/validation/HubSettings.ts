@@ -10,8 +10,10 @@ import type { DependencyGate } from './Board';
  * maxRunningSessions   how many of one user's sessions may have a run going at once; a dispatch
  *                      through the hub tools that would start another is refused
  * waitTimeoutSeconds   the longest one hub tool call may take (the CLI's cap on the hub's tool
- *                      server); wait_for_agents and ask_agent answer 3 s before it
- * runNudgeSeconds      a run's active time (waiting in wait_for_agents or ask_agent left out) after
+ *                      server); wait_for_agents, ask_agent and ask_user_question answer 3 s
+ *                      before it
+ * runNudgeSeconds      a run's active time (waiting in wait_for_agents, ask_agent or
+ *                      ask_user_question left out) after
  *                      which the hub asks the agent once to finish its step and report; 0 turns it
  *                      off
  * contextNudgeTokens   the context size at which the hub asks the agent, once per session, to finish

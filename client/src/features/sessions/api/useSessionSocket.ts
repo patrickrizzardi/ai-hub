@@ -20,6 +20,7 @@ import { oldestAwaiting } from '../logic/live';
 import type { LiveStore } from '../logic/liveStore';
 import { sessionKeys, swapSession } from './cache';
 import { addImage } from './images';
+import { swapQuestion } from './questions';
 import type { FlowMessage, SessionEvent, Transcript } from './types';
 
 /** Every session event type; a frame with another `type` is not a session event. */
@@ -167,7 +168,8 @@ interface SessionSocketOptions {
 
 /**
  * Keeps the Sessions page live over the user's socket. A rowUpdated session row is swapped into
- * the list and tree caches with no refetch (library rows go to the Library's cache); a session
+ * the list and tree caches with no refetch, and a question into its session's questions (library
+ * rows go to the Library's cache); a session
  * event is folded into the live store, and an image it announces joins its session's images; a turn's end re-reads the transcript so the words it
  * wrote come from the server, then settles the live copy. Every open after a gap drops the live
  * state, re-reads over GET and re-subscribes, since events sent while away are not replayed.
@@ -253,6 +255,8 @@ export const useSessionSocket = ({
           }
           if (row.kind === 'session') {
             swapSession(client, row.row);
+          } else if (row.kind === 'question') {
+            swapQuestion(client, row.row);
           } else {
             inBackground(applyRowUpdated(client, row));
           }

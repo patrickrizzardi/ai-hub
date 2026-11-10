@@ -40,6 +40,7 @@ import BoardPlan from '../../database/models/BoardPlan';
 import Session from '../../database/models/Session';
 import type Task from '../../database/models/Task';
 import { insertPlan, writePlan } from '../board/plans';
+import { fileRapidApproval } from './approvalCard';
 import { projectTip } from '../board/execution';
 import { predictedLine, timeBoxLine } from '../board/spike';
 import { insertTask, linkPlannedTask } from '../board/tasks';
@@ -686,6 +687,7 @@ export const finishRapid = async (ctx: FinishContext): Promise<void> => {
     const parent = await linkChild(ctx, session.parentPlanId, session.lineKey, plan.id);
     if (parent !== null) ctx.plans.push(parent);
   }
+  const approvalTaskId = await fileRapidApproval(ctx, written, mission.endState);
   await ctx.bump({ status: 'committed' });
   ctx.outcomes.push({
     kind: 'committed',
@@ -696,6 +698,7 @@ export const finishRapid = async (ctx: FinishContext): Promise<void> => {
       ...(created.docs === null ? [] : [created.docs]),
     ],
     unassigned: created.unassigned,
+    approvalTaskId,
   });
 };
 

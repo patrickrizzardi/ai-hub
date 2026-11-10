@@ -99,3 +99,28 @@ test("a plan's own verifier list starts from the org's, saves each tick, and say
     { version: 2, verifierAgentIds: [1, 3] },
   ]);
 });
+
+// Bug: a cancelled plan still crowding the tree, a live plan under a cancelled parent vanishing with
+// it (orphaned), or no way to see the cancelled plans again. Tier: Medium (the Plan tab's hide
+// cancelled flow).
+test('cancelled plans stay out of the tree, their live children move up, and Show cancelled brings them back', async () => {
+  const server = fakeProjectsServer({
+    plans: [
+      makePlan(1, { title: 'Big', status: 'cancelled' }),
+      makePlan(2, { title: 'Small', parentPlanId: 1 }),
+      makePlan(3, { title: 'Dropped', parentPlanId: 2, status: 'cancelled' }),
+    ],
+    tasks: [makeTask(10, { planId: 2, title: 'Write the tables', status: 'inProgress' })],
+  });
+  const user = userEvent.setup();
+  render(<ProjectsHarness transport={server.transport} entry="/projects/1/plan" />);
+
+  const tree = await screen.findByRole('tree');
+  expect(within(tree).getByRole('treeitem', { name: 'P-2 Small' })).toBeTruthy();
+  expect(within(tree).queryByRole('treeitem', { name: 'P-1 Big' })).toBeNull();
+  expect(within(tree).queryByRole('treeitem', { name: 'P-3 Dropped' })).toBeNull();
+
+  await user.click(screen.getByRole('button', { name: 'Show cancelled (2)' }));
+  expect(await within(tree).findByRole('treeitem', { name: 'P-1 Big' })).toBeTruthy();
+  expect(within(tree).getByRole('treeitem', { name: 'P-3 Dropped' })).toBeTruthy();
+});

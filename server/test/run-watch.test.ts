@@ -457,7 +457,7 @@ describe("the dispatcher's note on a large context", () => {
     await only({ contextNudgeTokens: 1000 });
     const log = spyOn(console, 'log').mockImplementation(() => undefined);
     try {
-      const { reportText } = await import('../modules/claude/tools/contract');
+      const { reportText } = await import('../modules/claude/tools/agentReportText');
       const sessionId = await ownedSession();
 
       // the run that crosses the threshold is nudged, begins the nudge, and replies with its checklist

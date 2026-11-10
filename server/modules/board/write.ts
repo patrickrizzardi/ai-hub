@@ -20,8 +20,9 @@ import { viewOfTask, viewsOfTasks } from './views';
 
 /*
  * What every card write shares: locking the row, refusing a stale version with the fresh row, one
- * status change with its history line, the side effects a status change has on other cards, and
- * the publishing of every card a write touched once its transaction has committed.
+ * status change with its history line (refused into work while the card's plan awaits the owner's
+ * approval, setStatus), the side effects a status change has on other cards, and the publishing of
+ * every card a write touched once its transaction has committed.
  *
  * A write is `inBoardTransaction(userId, work)`: `work` gets a Write holding the transaction and
  * the ids of the cards it changed (`changed`), and whatever it returns is the answer. After the
@@ -36,6 +37,14 @@ import { viewOfTask, viewsOfTasks } from './views';
  * nothing, and a listener's failure fails no write.
  */
 
+// What the owner's decision on a plan's approval card did to the plan (planApproval.ts): released
+// it, or cancelled it with its cards.
+export interface PlanAnswered {
+  id: number;
+  title: string;
+  outcome: 'released' | 'cancelled';
+}
+
 // The session a wait on the owner is answered to (moves.ts askerOf), and the owner's decision
 // when the move carried one (a move out of blocked to anything but inProgress carries none).
 export interface Answer {
@@ -44,6 +53,9 @@ export interface Answer {
   decision: Decision | null;
   // the owner's note on a rejection
   note: string | null;
+  // the plan the card asked the owner to approve, and what the decision did to it; null for any
+  // other card
+  plan: PlanAnswered | null;
 }
 
 type Actor = MoveActor | { kind: 'hub' };
@@ -213,6 +225,60 @@ export const unmetDependencies = async (
 // A card that was accepted and not finished: a dependency falling back below the gate flags it.
 const WORKING: ReadonlyArray<TaskStatus> = ['inProgress', 'needsReview', 'inReview', 'blocked'];
 
+// The statuses a card reaches only once its work has started (finished work included).
+const STARTED: ReadonlyArray<TaskStatus> = ['inProgress', 'needsReview', 'inReview', 'done'];
+
+// How far up its parents a card's plan is followed for one that holds it; far past any real chain
+// (a parent plan's lines have children, which have none), and a stop should a loop ever exist.
+const HOLD_DEPTH = 16;
+
+// A plan that holds its cards, and the cards of every plan below it, from starting: the owner has
+// not approved it yet, or rejected it (migration 94, planApproval.ts). depth 0 is the card's own plan.
+export interface HoldingPlan {
+  id: number;
+  title: string;
+  approval: 'pending' | 'rejected';
+  approvalTaskId: number | null;
+  depth: number;
+}
+
+// The nearest plan, from `planId` up through its parents, that holds its cards, or null.
+export const holdingPlan = async (
+  write: Write,
+  planId: number | null,
+): Promise<HoldingPlan | null> => {
+  if (planId === null) return null;
+  const [held] = await sequelize.query<HoldingPlan>(
+    `WITH RECURSIVE "chain" ("id", "depth") AS (
+       SELECT CAST(:planId AS BIGINT), 0
+       UNION ALL
+       SELECT p."parentPlanId", c."depth" + 1 FROM "boardPlans" p JOIN "chain" c ON p."id" = c."id"
+        WHERE p."userId" = :userId AND p."parentPlanId" IS NOT NULL AND c."depth" < :limit
+     )
+     SELECT p."id", p."title", p."approval", p."approvalTaskId", c."depth"
+       FROM "chain" c JOIN "boardPlans" p ON p."id" = c."id" AND p."userId" = :userId
+      WHERE p."approval" IN ('pending', 'rejected')
+      ORDER BY c."depth" LIMIT 1`,
+    {
+      replacements: { planId, userId: write.userId, limit: HOLD_DEPTH },
+      type: QueryTypes.SELECT,
+      transaction: write.transaction,
+    },
+  );
+  return held ?? null;
+};
+
+// Why a card of a held plan does not start, for whoever tried: the agent is told to stand still.
+export const heldText = (taskId: number, cardPlanId: number, held: HoldingPlan): string => {
+  const plan = `plan #${held.id} "${held.title}"`;
+  const whose = held.depth === 0 ? `its ${plan}` : `its plan #${cardPlanId} carries ${plan}, which`;
+  if (held.approval === 'rejected') {
+    return `Card #${taskId} cannot start: ${whose} was rejected by the owner, so none of its cards start`;
+  }
+  const card = held.approvalTaskId === null ? '' : ` (card #${held.approvalTaskId})`;
+  return `Card #${taskId} cannot start: ${whose} awaits the owner's approval in their Inbox${card}. Do nothing on this card until you are woken: the planning session that wrote the plan is told the owner's answer, and once they approve it the card can be accepted`;
+};
+
 export interface StatusChange {
   to: TaskStatus;
   actor: Actor;
@@ -251,10 +317,19 @@ const spentTrigger = (task: Task, to: TaskStatus): Partial<TaskAttributes> =>
       }
     : {};
 
-// Moves a locked card to a status, writing its history line; bumps the version.
+/*
+ * Moves a locked card to a status, writing its history line; bumps the version. Every status change
+ * of every path (a move, an accept, the hub's own) comes through here, so this is where a card of a
+ * plan the owner has not approved is refused any start: a move from a status before work into one
+ * the work reaches (STARTED), whoever makes it, answers 409 with the card (holdingPlan, heldText).
+ */
 export const setStatus = async (write: Write, task: Task, change: StatusChange): Promise<void> => {
   const { to, actor, note } = change;
   const from = task.status;
+  if (STARTED.includes(to) && !STARTED.includes(from) && task.planId !== null) {
+    const held = await holdingPlan(write, task.planId);
+    if (held !== null) throw await taskConflict(write, task, heldText(task.id, task.planId, held));
+  }
   const heldBy = task.acceptedSessionId;
   const now = new Date();
   await task.update(

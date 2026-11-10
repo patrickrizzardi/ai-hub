@@ -1,4 +1,4 @@
-import type { BoardPlanView, TaskView } from '../../../shared/validation/Board';
+import type { BoardPlanPageView, BoardPlanView, TaskView } from '../../../shared/validation/Board';
 import type { LessonView } from '../../../shared/validation/Lesson';
 
 /*
@@ -11,12 +11,12 @@ import type { LessonView } from '../../../shared/validation/Lesson';
  */
 export class BoardError extends Error {
   readonly kind: 'notFound' | 'invalid' | 'conflict';
-  readonly current: TaskView | BoardPlanView | LessonView | undefined;
+  readonly current: TaskView | BoardPlanView | BoardPlanPageView | LessonView | undefined;
 
   constructor(
     message: string,
     kind: 'notFound' | 'invalid' | 'conflict',
-    current?: TaskView | BoardPlanView | LessonView,
+    current?: TaskView | BoardPlanView | BoardPlanPageView | LessonView,
   ) {
     super(message);
     this.kind = kind;

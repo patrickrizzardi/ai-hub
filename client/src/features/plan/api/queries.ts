@@ -71,6 +71,8 @@ const rowOf = (page: BoardPlanPageView): BoardPlanView => ({
   rigor: page.rigor,
   parentPlanId: page.parentPlanId,
   supersedesPlanId: page.supersedesPlanId,
+  approval: page.approval,
+  approvalTaskId: page.approvalTaskId,
   version: page.version,
   createdAt: page.createdAt,
   updatedAt: page.updatedAt,

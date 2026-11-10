@@ -5,6 +5,7 @@ import type {
   TaskStatus,
   TaskView,
 } from '../../../shared/validation/Board';
+import type BoardPlan from '../../database/models/BoardPlan';
 import Session from '../../database/models/Session';
 import TaskEvent from '../../database/models/TaskEvent';
 import Task from '../../database/models/Task';
@@ -12,6 +13,7 @@ import TaskTodo from '../../database/models/TaskTodo';
 import { hubSettings } from '../settings/hubSettings';
 import { BoardError } from './errors';
 import { assertMoveAllowed } from './permission';
+import { answerPlan, askedPlan, assertDecides, planAnswered } from './planApproval';
 import { spikeOf } from './spike';
 import type { MoveActor, MoveVia } from './permission';
 import {
@@ -42,6 +44,11 @@ import { assertSees } from './visibility';
  * (hubSettings.taskDependencyGate), then moves the card, bumps its version, writes its history
  * line and applies the side effects (write.ts applySideEffects). Every card it changed is
  * published as a rowUpdated after the commit.
+ *
+ * A plan's approval card (planApproval.ts) is answered the same way, and only with a decision: any
+ * other move of it is refused, and the decision is taken into the plan in this same write
+ * (answerPlan), which releases it or cancels it with its cards. Every move into a working status is
+ * refused for a card of a plan still held for the owner's approval (write.ts setStatus).
  *
  * Answering a wait: the owner moving a card out of blocked with `blockedBy: patrick` answers the
  * session that moved it into blocked (askerOf). That session, if it still exists and is the user's,
@@ -93,7 +100,7 @@ const askerOf = async (
   write: Write,
   task: Task,
   to: TaskStatus,
-  decided: { decision: Decision | null; note: string | null },
+  decided: Omit<Answer, 'sessionId' | 'handedBack'>,
 ): Promise<Answer | null> => {
   const blocking = await TaskEvent.findOne({
     attributes: ['actorSessionId'],
@@ -116,6 +123,31 @@ const askerOf = async (
       session.agentId === task.assignedAgentId,
     ...decided,
   };
+};
+
+/*
+ * The owner answering a card waiting on them: the session to answer (askerOf), and for a plan's
+ * approval card the plan its decision is taken into, locked (planApproval.ts); that card only a
+ * decision moves (assertDecides). Both null for any other move.
+ */
+const ownerAnswer = async (
+  write: Write,
+  task: Task,
+  actor: MoveActor,
+  move: { to: TaskStatus; decision: Decision | undefined; reason: string },
+): Promise<{ asked: BoardPlan | null; answered: Answer | null }> => {
+  if (actor.kind !== 'owner' || task.status !== 'blocked' || task.blockedBy !== 'patrick') {
+    return { asked: null, answered: null };
+  }
+  const { to, decision, reason } = move;
+  const asked = await askedPlan(write, task.id);
+  if (asked !== null) await assertDecides(write, task, asked, to);
+  const answered = await askerOf(write, task, to, {
+    decision: decision ?? null,
+    note: decision === 'rejected' ? reason : null,
+    plan: asked === null ? null : planAnswered(asked, decision),
+  });
+  return { asked, answered };
 };
 
 // The history line of the owner's decision on a card waiting on them (checkedNote), which
@@ -268,6 +300,11 @@ const performMove = async (
       const reason = request.reason?.trim() ?? '';
       const answering = from === 'blocked' && task.blockedBy === 'patrick';
       const { decision } = request;
+      const { asked, answered } = await ownerAnswer(write, task, actor, {
+        to: request.to,
+        decision,
+        reason,
+      });
       const noStepsNote = await checkedNoSteps(write, task, {
         actor,
         to: request.to,
@@ -293,13 +330,6 @@ const performMove = async (
           );
         }
       }
-      const answered =
-        actor.kind === 'owner' && answering
-          ? await askerOf(write, task, request.to, {
-              decision: decision ?? null,
-              note: decision === 'rejected' ? reason : null,
-            })
-          : null;
       const acceptedByAgent =
         actor.kind === 'agent' && task.assignedAgentId === actor.agentId
           ? actor.sessionId
@@ -320,6 +350,7 @@ const performMove = async (
       });
       await finish.startRound();
       await applySideEffects(write, task, from, gate);
+      if (asked !== null) await answerPlan(write, asked, task, { decision, note: reason });
       return viewOfTask(userId, task, write.transaction);
     },
     request.committed,

@@ -315,6 +315,7 @@ const toolAnswered = (
     output: event.output,
     durationMs: event.durationMs,
     childSessionId: event.childSessionId,
+    questionId: event.questionId,
   };
   return {
     ...running(s, at),

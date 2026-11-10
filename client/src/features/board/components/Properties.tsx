@@ -11,7 +11,7 @@ import { isWebLink, statusLabels } from '@/lib/cards';
 import { cx } from '@/lib/cx';
 
 import type { Agent, Project } from '../../library/api/types';
-import { cardNumber, loopPath } from '../logic/model';
+import { cardNumber, isListedPlan, loopPath } from '../logic/model';
 import type { EditKey } from '../logic/panel';
 import { currentValue, gateLabel } from '../logic/panel';
 import { dateTimeLabel } from '../logic/time';
@@ -397,7 +397,10 @@ export const Properties = ({
   readonly actions: CardActions;
 }): ReactElement => {
   const plan = data.plans.find((held) => held.id === task.planId);
-  const plansHere = data.plans.filter((held) => held.projectId === task.projectId);
+  // a cancelled plan is offered only when it is the card's plan already
+  const plansHere = data.plans.filter(
+    (held) => held.projectId === task.projectId && (isListedPlan(held) || held.id === task.planId),
+  );
   const projectName = projects.find((held) => held.id === task.projectId)?.name ?? null;
   const now = (key: EditKey): string => currentValue(key, task, data.plans, projectName);
   return (

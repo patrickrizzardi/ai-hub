@@ -65,6 +65,7 @@ export const sessionRow = (
   lastRunAt: null,
   runCount: 1,
   asking: false,
+  askingOwner: false,
   pause: 'none',
   handedTo: null,
   verifiesTaskId: null,

@@ -196,15 +196,38 @@ the strategic style's.
   styles only (the sequences that write an operational plan: experiment and rapid today, so a new
   style counts the day its sequence exists), owners the planner or agents it leads.
 - **Commit**: the parent plan row (every OPORD paragraph, the measures, a style record holding
-  every answer and one record per line). Each line's child is
-  planned just in time: plan_start names the parent and the line, and is refused unless the line
-  is the caller's or an agent's it leads, every line it comes after has a done child, and the line
+  every answer and one record per line), held for the owner's approval like any commit. Each line's
+  child is planned just in time: plan_start names the parent and the line, and is refused while the
+  parent awaits that approval, and unless the line is the caller's or an agent's it leads, every line it comes after has a done child, and the line
   has no other child open. The child carries the parent's and grandparent's intent word for word.
 - **The spend cap is the owner's answer, per plan**: spend belongs to a product, not the org, so the
   cap is S2's answer, stored with the strategic plan it bounds, and nothing else stores one
   (`git log --grep=cap-into-plan`). The planner never sets it: the owner's words, or the owner's
   approval of a proposal. The engine refuses a round whose cost, with what the plan has committed,
   goes over it. Spend is not tracked yet (parked).
+
+## The owner approves every committed plan
+
+- **Every gated commit holds its plan for the owner.** The rapid operational, strategic and
+  experiment commits each file one card, "Approve plan: <title>", blocked on the owner in their
+  Inbox, and hold the plan on it (`boardPlans.approval` pending, `approvalTaskId` the card; migration
+  94; `server/modules/planning/approvalCard.ts`, `server/modules/board/planApproval.ts`). The hub
+  writes the card's blocked reason from the committed plan: its intent, and its cards (each with
+  who works it, whether it waits on others, and who verifies it), or a strategic plan's spend cap,
+  measures and lines of effort, or an experiment round's cost against the parent's cap.
+- **Held means nothing starts.** The plan and its cards exist and are queued as the commit made
+  them, and the planning session is committed and waits on nothing. While a plan, or any plan above
+  it, is pending or rejected, no card of it moves into inProgress, needsReview, inReview or done, by
+  anyone, the owner included; an agent cannot move a card off such a plan; and a strategic plan's
+  lines take no child plan.
+- **The owner's answer is taken in on the card's move.** Approved releases the plan and closes the
+  card; rejected (with a note) cancels the plan and every open card on it, with the note, and its
+  after action review never starts. The card moves no other way: a move that is no decision is
+  refused, so the question cannot be withdrawn and the plan is never let go undecided. Either
+  answer wakes the session that committed the plan.
+- **An approved parent approves no child.** Each child plan is gated on its own commit.
+- **Only those three commits gate.** A plan from before migration 94, the single-card route, and
+  every plan or card made any other way are not gated; each such path is in the parked ledger.
 
 ## Experiment questions
 
@@ -279,7 +302,8 @@ One round of a line whose child type is experiment, planned as a child plan with
   commit's checks across answers pass first.
 - **Commit**: every question answered or deferred, nothing the plan needs still open. Cards land on
   the board with their dependencies, the independent ones queued together, and each card gets the
-  steps work, right, and fast (only with a measured need).
+  steps work, right, and fast (only with a measured need). The plan is then held for the owner's
+  approval (see "The owner approves every committed plan").
 
 ## The plan record
 
@@ -333,8 +357,8 @@ One round of a line whose child type is experiment, planned as a child plan with
   and a parked performance entry never holds up a plan.
 - **Up front regardless**: schema, data format, API and index shape, and obvious waste (N+1 queries,
   quadratic work over unbounded input, whole-table reads for a count).
-- **No approvals during execution.** Risk is approved once, at planning time (R5), and nothing
-  waits on the owner or a leader after that. There is no backbrief at accept: the delegate line's
+- **No approvals during execution.** Risk is approved once, at planning time (R5), and the plan
+  once, at its commit, before any card starts; nothing waits on the owner or a leader after that. There is no backbrief at accept: the delegate line's
   back brief switch works only as it did, at dispatch (a read-only brief session the dispatcher
   approves).
 - **Done criteria are text.** O10 asks for each card's criteria as plain text, written to the card's

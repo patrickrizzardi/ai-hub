@@ -133,6 +133,24 @@ const CUSTOM: Record<
     label: 'Board Review Lesson',
     description: 'Approves or archives a lesson written by an agent this one leads',
   },
+  mcp__hub__edit_plan: {
+    category: 'planning',
+    label: 'Plan Edit',
+    description:
+      "Edits a plan the agent leads, or whose leader it leads: every field but the owner's intent and the status",
+  },
+  mcp__hub__archive_plan: {
+    category: 'planning',
+    label: 'Plan Archive',
+    description:
+      'Cancels a plan the agent leads, or whose leader it leads, with a reason, once every card on it is closed',
+  },
+  mcp__hub__read_cancelled_plans: {
+    category: 'planning',
+    label: 'Plan Read Cancelled',
+    description:
+      'Lists the cancelled plans the task board read leaves out, with why each was cancelled',
+  },
   mcp__hub__plan_revise_parent: {
     category: 'planning',
     label: 'Plan Revise Parent',
@@ -224,6 +242,12 @@ const CUSTOM: Record<
     category: 'hub',
     label: 'Org Ask',
     description: 'Asks the agent that dispatched this one a question',
+  },
+  mcp__hub__ask_user_question: {
+    category: 'hub',
+    label: 'Hub Ask Owner',
+    description:
+      'Asks you a question in its own session and waits for your answer; only for an agent you talk to directly',
   },
   mcp__hub__consult_agent: {
     category: 'hub',

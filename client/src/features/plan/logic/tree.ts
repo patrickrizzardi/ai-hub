@@ -8,6 +8,8 @@ import type {
 
 import { isWaiting } from '@/lib/cards';
 
+import { isListedPlan } from '../../board/logic/model';
+
 /*
  * The Plan tab's tree, built from one project's board (GET /board?project=<id>): each plan whose
  * parent is not on the board is a root; under a plan sit its child plans, then its own cards in
@@ -144,6 +146,22 @@ export const buildTree = (board: BoardView): PlanTree => {
   return {
     roots: plans.filter((plan) => parentOf(plan) === null).map((plan) => planKey(plan.id)),
     nodes,
+  };
+};
+
+/**
+ * The tree the Plan tab shows: without the cancelled plans (and so their cards) unless
+ * `withCancelled`, a plan whose parent is left out becoming a top plan; and how many plans are
+ * cancelled.
+ */
+export const shownTree = (
+  board: BoardView,
+  withCancelled: boolean,
+): { tree: PlanTree; cancelled: number } => {
+  const kept = board.plans.filter((plan) => isListedPlan(plan));
+  return {
+    tree: buildTree(withCancelled ? board : { ...board, plans: kept }),
+    cancelled: board.plans.length - kept.length,
   };
 };
 

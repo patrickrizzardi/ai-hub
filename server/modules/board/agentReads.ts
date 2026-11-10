@@ -20,9 +20,12 @@ import { assertSees, sightOf } from './visibility';
 
 /*
  * What an agent reads of the board (read_board, read_task): only the cards it sees
- * (visibility.ts). A card it does not see is "not found", exactly as a missing one. read_plan reads
- * the plan page the owner's GET /plans/:id answers (plans.ts findPlan), only for a plan in a project
- * attached to the agent; any other plan answers "Plan not found", as a missing one does.
+ * (visibility.ts). A card it does not see is "not found", exactly as a missing one. The plans are
+ * the user's plans in the project filter, without the cancelled ones (counted instead;
+ * agentPlans.ts readCancelledPlans lists them), except that a planId filter answers that plan
+ * whatever its status. read_plan reads the plan page the owner's GET /plans/:id answers (plans.ts
+ * findPlan), only for a plan in a project attached to the agent; any other plan answers "Plan not
+ * found", as a missing one does.
  */
 
 export interface BoardFilter {
@@ -33,6 +36,8 @@ export interface BoardFilter {
 
 export interface AgentBoard {
   plans: Array<BoardPlanView>;
+  // the cancelled plans left out of `plans`; 0 with a planId filter
+  cancelledPlans: number;
   // the visible cards matching the filter, by id; without a `status` filter the closed ones (done,
   // cancelled) are left out and counted
   tasks: Array<TaskView>;
@@ -56,11 +61,15 @@ export const readBoardAs = async (
       : { projectId: filter.projectId === 'none' ? { [Op.is]: null } : filter.projectId }),
   };
   const visible = { id: { [Op.in]: [...sight.ids] } };
-  const [plans, tasks, closed] = await Promise.all([
+  const [plans, cancelledPlans, tasks, closed] = await Promise.all([
     BoardPlan.findAll({
-      where: filter.planId === undefined ? scope : { ...scope, id: filter.planId },
+      where:
+        filter.planId === undefined
+          ? { ...scope, status: { [Op.ne]: 'cancelled' } }
+          : { ...scope, id: filter.planId },
       order: [['id', 'ASC']],
     }),
+    filter.planId === undefined ? BoardPlan.count({ where: { ...scope, status: 'cancelled' } }) : 0,
     Task.findAll({
       where: {
         ...scope,
@@ -85,6 +94,7 @@ export const readBoardAs = async (
   ]);
   return {
     plans: plans.map(viewOfPlan),
+    cancelledPlans,
     tasks: await viewsOfTasks(userId, tasks),
     closed,
     granted: [...sight.granted],

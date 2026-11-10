@@ -7,9 +7,9 @@ import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
  *
  *  - The run nudge (runNudgeMs): once the run's active time passes it, the hub asks the agent once
  *    to finish its step and report. Active time is wall clock from the run's start, leaving out the
- *    time a wait_for_agents or ask_agent call was open, so a lead waiting on its agents, or an agent
- *    waiting for the answer to its question, does not trip it; a long tool call of any other kind
- *    counts.
+ *    time a wait_for_agents, ask_agent or ask_user_question call was open, so a lead waiting on its
+ *    agents, or an agent waiting for the answer to its question (from its dispatcher or the owner),
+ *    does not trip it; a long tool call of any other kind counts.
  *  - The context nudge (contextNudgeTokens): the first time that the context after a model step is
  *    at or over it, the same ask, worded for a large context. It goes once per SESSION, not once
  *    per run: a run that resumes a session which was nudged before (`contextNudged`, stored on the
@@ -57,10 +57,11 @@ export interface RunWatch {
   stop: () => void;
 }
 
-// the calls that wait on another agent, whose open time is not active time
+// the calls that wait on another agent or on the owner, whose open time is not active time
 export const WAIT_TOOL_NAMES: ReadonlySet<string> = new Set([
   'mcp__hub__wait_for_agents',
   'mcp__hub__ask_agent',
+  'mcp__hub__ask_user_question',
 ]);
 
 interface OpenCall {

@@ -52,6 +52,7 @@ test('the last block of a turn is its answer, earlier blocks narration, a hub re
     messages: stored,
     live: emptyLive,
     children: [],
+    questions: [],
     active: false,
     senderName,
   });
@@ -64,6 +65,7 @@ test('a card with no live dispatch sits after the stored message written before 
     messages: stored,
     live: emptyLive,
     children: [child('c1', '2026-10-30T12:00:10Z'), child('c2', '2026-10-30T12:00:12Z')],
+    questions: [],
     active: false,
     senderName,
   });
@@ -97,6 +99,7 @@ test('a kept notice sits before the message at its anchor, and the streaming blo
     messages: stored,
     live,
     children: [],
+    questions: [],
     active: false,
     senderName,
   });
@@ -140,6 +143,7 @@ test('a result pairs with its call across the entries held, and a dispatch resul
     ],
     live: emptyLive,
     children: [child('c1', '2026-10-30T12:00:11Z')],
+    questions: [],
     active: false,
     senderName,
   });
@@ -170,6 +174,7 @@ test('a user message is labelled by its sender: you, the hub, or a message from 
     ],
     live: emptyLive,
     children: [],
+    questions: [],
     active: false,
     senderName,
   });
@@ -210,6 +215,7 @@ test('a child session keeps one card, and turn figures go only to their own answ
       ],
     },
     children: [child('c1', '2026-10-30T12:00:11Z')],
+    questions: [],
     active: false,
     senderName,
   });
@@ -254,6 +260,7 @@ test('stored thinking is a thinking part with no time, and thinking seen live sh
     messages: answered,
     live: emptyLive,
     children: [],
+    questions: [],
     active: false,
     senderName,
   });
@@ -289,6 +296,7 @@ test('stored thinking is a thinking part with no time, and thinking seen live sh
     messages: answered,
     live,
     children: [],
+    questions: [],
     active: false,
     senderName,
   });

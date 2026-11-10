@@ -36,6 +36,12 @@ export const CHILD_SESSION_META = 'hub/childSessionId';
 export const SHARE_IMAGE_TOOL = 'mcp__hub__share_image';
 export const SHARED_IMAGE_META = 'hub/imageId';
 
+// And the question tool (tools/askUserQuestion.ts) puts the id of the question it asked the owner
+// under QUESTION_META, which a result carries on as `questionId`, live and reloaded, so the page
+// shows that question's card in the place of the call.
+export const ASK_USER_TOOL = 'mcp__hub__ask_user_question';
+export const QUESTION_META = 'hub/questionId';
+
 const HUB_TOOL_PREFIX = 'mcp__hub__';
 
 // The input fields a label is made from, each scrubbed of the user's secret values and then cut to
@@ -148,11 +154,26 @@ export const durationBetween = (from: string, to: string): number => {
   return Number.isFinite(ms) && ms > 0 ? ms : 0;
 };
 
+// The string a result's `_meta` holds under `key`, if any.
+const metaString = (meta: unknown, key: string): string | undefined => {
+  if (typeof meta !== 'object' || meta === null || !(key in meta)) return undefined;
+  const value: unknown = (meta as Record<string, unknown>)[key];
+  return typeof value === 'string' ? value : undefined;
+};
+
 // The child session a dispatch result's `_meta` names, if any.
-export const childSessionOf = (meta: unknown): string | undefined => {
-  if (typeof meta !== 'object' || meta === null || !(CHILD_SESSION_META in meta)) return undefined;
-  const id: unknown = (meta as Record<string, unknown>)[CHILD_SESSION_META];
-  return typeof id === 'string' ? id : undefined;
+export const childSessionOf = (meta: unknown): string | undefined =>
+  metaString(meta, CHILD_SESSION_META);
+
+// What a hub tool's result names in its `_meta`: a dispatch's session, a question tool's question.
+const linksOf = (
+  name: string | undefined,
+  meta: unknown,
+): { childSessionId?: string; questionId?: string } => {
+  const child = name === DISPATCH_TOOL ? childSessionOf(meta) : undefined;
+  if (child !== undefined) return { childSessionId: child };
+  const question = name === ASK_USER_TOOL ? metaString(meta, QUESTION_META) : undefined;
+  return question === undefined ? {} : { questionId: question };
 };
 
 const metaOf = (toolUseResult: unknown): unknown =>
@@ -286,15 +307,13 @@ export const createToolTracker = (
       if (block.type !== 'tool_result') continue;
       const call = open.get(block.tool_use_id);
       open.delete(block.tool_use_id);
-      const child =
-        call?.name === DISPATCH_TOOL ? childSessionOf(metaOf(message.tool_use_result)) : undefined;
       emit({
         type: 'toolResult',
         id: block.tool_use_id,
         ok: block.is_error !== true,
         output: toolOutput(block.content, call?.name, redactor),
         durationMs: call === undefined ? 0 : durationBetween(call.startedAt, endedAt),
-        ...(child === undefined ? {} : { childSessionId: child }),
+        ...linksOf(call?.name, metaOf(message.tool_use_result)),
       });
     }
   };

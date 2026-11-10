@@ -30,6 +30,7 @@ import {
   assertVersion,
   defined,
   fireTrigger,
+  holdingPlan,
   inBoardTransaction,
   lockTask,
   queueIfReady,
@@ -363,6 +364,21 @@ export const updateTask = async (
   });
 };
 
+// An agent cannot take a card off a plan that holds its cards (write.ts holdingPlan): it would start
+// work the owner has not approved. Moving a card onto such a plan only holds it too.
+const assertNotHeld = async (write: Write, task: Task): Promise<void> => {
+  const held = await holdingPlan(write, task.planId);
+  if (held === null) return;
+  const plan = held.depth === 0 ? 'its plan' : `plan #${held.id}, which its plan carries,`;
+  const why =
+    held.approval === 'pending' ? "awaits the owner's approval" : 'was rejected by the owner';
+  throw await taskConflict(
+    write,
+    task,
+    `Card #${task.id} stays on plan #${task.planId ?? '?'}: ${plan} ${why}, and only the owner moves a card off it`,
+  );
+};
+
 export interface AgentTaskChanges {
   // the version the agent last read; required with `notes`, ignored without
   version?: number | undefined;
@@ -372,7 +388,8 @@ export interface AgentTaskChanges {
 
 /*
  * update_task: an agent's change to a card it may edit (permission.ts assertMayEdit): its fields
- * and its checklist in one write. A card the agent does not see is "not found". Fields other than
+ * and its checklist in one write. A card on a plan that holds its cards (awaiting the owner's
+ * approval, or rejected) cannot be moved off that plan by an agent (assertNotHeld). A card the agent does not see is "not found". Fields other than
  * notes are written onto the latest row inside the lock, with no version. `notes` needs the version
  * the agent last read, and a card that has been written since refuses it with 409 and the card as
  * it is now, so neither the agent nor the owner overwrites the other's notes unseen. The checklist
@@ -395,7 +412,8 @@ export const updateTaskAsAgent = async (
     const task = await lockTask(write, taskId);
     await assertSees(userId, actor.agentId, taskId);
     await assertMayEdit(write, actor, task);
-    const { assignedAgentId, dependsOn } = changes.fields;
+    const { assignedAgentId, dependsOn, planId } = changes.fields;
+    if (planId !== undefined && planId !== task.planId) await assertNotHeld(write, task);
     if (assignedAgentId !== undefined) await assertMayAssign(write, actor, task, assignedAgentId);
     if (dependsOn !== undefined) {
       const assignee = assignedAgentId === undefined ? task.assignedAgentId : assignedAgentId;

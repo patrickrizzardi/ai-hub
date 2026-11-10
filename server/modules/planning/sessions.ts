@@ -421,7 +421,7 @@ const inSession = async (
   for (const plan of plans) publishPlan(caller.userId, plan);
   for (const { plan, from } of ended) {
     publishPlan(caller.userId, plan);
-    tellFinished(caller.userId, plan, from);
+    tellFinished(caller.userId, plan, from, `agent #${caller.agentId}, abandoning planning`);
   }
   // after the write commits; the board's own wake of its watchers is not awaited, so a session
   // started here usually, not provably, comes after it and is not also woken by the move that filed

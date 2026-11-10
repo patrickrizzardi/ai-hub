@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { MemoryRouter } from 'react-router';
 
 import type { SessionImage } from '@shared/validation/SessionImage';
+import type { SessionQuestionView } from '@shared/validation/SessionQuestion';
 
 import { TooltipProvider } from '@/components/ui/Tooltip';
 
@@ -69,6 +70,7 @@ export const sessionEntry = (
   lastRunAt: stamp,
   runCount: 1,
   asking: false,
+  askingOwner: false,
   pause: 'none',
   handedTo: null,
   verifiesTaskId: null,
@@ -263,7 +265,7 @@ export const refusedHandoverMessage = 'That session is no longer open.';
 export interface SessionsServer {
   readonly transport: Transport;
   readonly socket: FakeSocket;
-  /** Every request the hub saw; `body` is the parsed JSON a pin sent, left out for the rest. */
+  /** Every request the hub saw; `body` is the parsed JSON a pin or an answer sent, left out for the rest. */
   readonly requests: Array<{ method: string; path: string; body?: unknown }>;
   /** The next pin is held until the returned function is called, so a test sees it on its way. */
   readonly holdPin: () => () => void;
@@ -289,9 +291,12 @@ export const fakeSessionsServer = (
     refuseHandover = false,
     pageLimit = pageCap,
     images = {},
+    questions = {},
   }: {
     /** Each session's images, as GET /sessions/:id/images lists them. */
     readonly images?: Record<string, Array<SessionImage>>;
+    /** Each session's questions, as GET /sessions/:id/questions lists them; an answer updates them. */
+    readonly questions?: Record<string, Array<SessionQuestionView>>;
     /** Set to make the hub refuse every hand-over with 409 and `refusedHandoverMessage`. */
     readonly refuseHandover?: boolean;
     /** The most entries one page of a transcript holds; a test with a long one raises it. */
@@ -461,6 +466,29 @@ export const fakeSessionsServer = (
     });
   };
 
+  /** The image and question routes, each request recorded; an answer's body with it. */
+  const sideRoute = (
+    path: string,
+    url: URL,
+    method: string,
+    init: RequestInit | undefined,
+  ): Response | undefined => {
+    const imageAnswer = imageRoute(path, url, init);
+    if (imageAnswer !== undefined) {
+      requests.push({ method, path });
+      return imageAnswer;
+    }
+    const questionAnswer = questionRoute(questions, path, method, init?.body);
+    if (questionAnswer !== undefined) {
+      requests.push({
+        method,
+        path,
+        ...(method === 'POST' ? { body: JSON.parse(init?.body as string) as unknown } : {}),
+      });
+    }
+    return questionAnswer;
+  };
+
   const transport: Transport = {
     openSocket: () => socket,
     fetch: async (input, init) => {
@@ -472,10 +500,9 @@ export const fakeSessionsServer = (
       if (accountAnswer !== undefined) {
         return accountAnswer;
       }
-      const imageAnswer = imageRoute(path, url, init);
-      if (imageAnswer !== undefined) {
-        requests.push({ method, path });
-        return imageAnswer;
+      const sideAnswer = sideRoute(path, url, method, init);
+      if (sideAnswer !== undefined) {
+        return sideAnswer;
       }
       if (!path.startsWith('/sessions')) {
         return library.transport.fetch(input, init);
@@ -583,6 +610,70 @@ const imageRoutes = (
     }
     return undefined;
   };
+};
+
+/** A question an agent asked, as the hub stores it, open unless `over` says otherwise. */
+export const sessionQuestion = (
+  id: string,
+  over: Partial<SessionQuestionView> = {},
+): SessionQuestionView => ({
+  id,
+  sessionId: rootId,
+  agentName: 'planner',
+  kind: 'choice',
+  text: 'Where should the job queue for verifier runs live?',
+  options: ['Postgres, a jobs table claimed with SKIP LOCKED', 'Redis streams'],
+  state: 'open',
+  answer: null,
+  createdAt: stamp,
+  closedAt: null,
+  ...over,
+});
+
+/**
+ * The question routes (shared/validation/SessionQuestion.ts) over `held`: a session's list, and an
+ * answer that takes an open question and answers it answered, or refuses one no longer open with
+ * 409 and the question as it stands. Answers undefined for any other path.
+ */
+const questionRoute = (
+  held: Record<string, Array<SessionQuestionView>>,
+  path: string,
+  method: string,
+  body: unknown,
+): Response | undefined => {
+  const json = (answer: unknown, status = 200): Response =>
+    new Response(JSON.stringify(answer), { status });
+  const list = /^\/sessions\/([^/]+)\/questions$/.exec(path);
+  if (method === 'GET' && list?.[1] !== undefined) {
+    return json({ questions: held[list[1]] ?? [] });
+  }
+  const answer = /^\/questions\/([^/]+)\/answer$/.exec(path);
+  if (method !== 'POST' || answer?.[1] === undefined) {
+    return undefined;
+  }
+  for (const questions of Object.values(held)) {
+    const at = questions.findIndex((question) => question.id === answer[1]);
+    const question = questions[at];
+    if (question === undefined) {
+      continue;
+    }
+    if (question.state !== 'open') {
+      return json({ error: 'This question was already answered.', current: question }, 409);
+    }
+    const given = JSON.parse(typeof body === 'string' ? body : '{}') as {
+      picked: Array<number>;
+      text: string | null;
+    };
+    const answered: SessionQuestionView = {
+      ...question,
+      state: 'answered',
+      answer: { picked: given.picked, text: given.text },
+      closedAt: '2026-10-30T14:02:00.000Z',
+    };
+    questions[at] = answered;
+    return json(answered);
+  }
+  return json({ error: 'No such question' }, 404);
 };
 
 /** A page at `entry`, wired to `transport`, with retries off so a failure shows at once. */

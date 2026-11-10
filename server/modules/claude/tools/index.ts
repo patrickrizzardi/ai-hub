@@ -8,6 +8,7 @@ import type { HubToolName } from '../../../../shared/validation/Claude';
 import { readAarPackTool, submitAarTool } from './aar';
 import { agentStatusTool } from './agentStatus';
 import { answerAgentTool, askAgentTool } from './askAgent';
+import { askUserQuestionTool } from './askUserQuestion';
 import { changeProjectTool } from './changeProject';
 import { shareImageTool } from './shareImage';
 import { consultAgentTool } from './consultAgent';
@@ -30,6 +31,7 @@ import {
   planReviseParentTool,
   planStatusTool,
 } from './planning';
+import { archivePlanTool, editPlanTool, readCancelledPlansTool } from './planEdit';
 import { gitOpNames, HubToolError } from './contract';
 import type { GitOps, HubOps } from './contract';
 import { dispatchAgentTool } from './dispatchAgent';
@@ -136,12 +138,15 @@ const registry: Record<HubToolName, ToolBuilder> = {
     asMember(acceptTaskTool(ops, granted.includes('mcp__hub__report_understanding'))),
   mcp__hub__agent_status: (ops) => asMember(agentStatusTool(ops)),
   mcp__hub__answer_agent: (ops) => asMember(answerAgentTool(ops)),
+  mcp__hub__archive_plan: (ops) => asMember(archivePlanTool(ops)),
   mcp__hub__ask_agent: (ops, limits) => asMember(askAgentTool(ops, limits.waitMs)),
+  mcp__hub__ask_user_question: (ops, limits) => asMember(askUserQuestionTool(ops, limits.waitMs)),
   mcp__hub__change_project: (ops) => asMember(changeProjectTool(ops)),
   mcp__hub__share_image: (ops) => asMember(shareImageTool(ops)),
   mcp__hub__consult_agent: (ops) => asMember(consultAgentTool(ops)),
   mcp__hub__create_task: (ops) => asMember(createTaskTool(ops)),
   mcp__hub__dispatch_agent: (ops) => asMember(dispatchAgentTool(ops)),
+  mcp__hub__edit_plan: (ops) => asMember(editPlanTool(ops)),
   mcp__hub__list_agents: (ops) => asMember(listAgentsTool(ops)),
   mcp__hub__list_projects: (ops) => asMember(listProjectsTool(ops)),
   mcp__hub__move_task: (ops) => asMember(moveTaskTool(ops)),
@@ -163,6 +168,7 @@ const registry: Record<HubToolName, ToolBuilder> = {
   mcp__hub__recon: (ops) => asMember(reconTool(ops)),
   mcp__hub__read_agent: (ops) => asMember(readAgentTool(ops)),
   mcp__hub__read_board: (ops) => asMember(readBoardTool(ops)),
+  mcp__hub__read_cancelled_plans: (ops) => asMember(readCancelledPlansTool(ops)),
   mcp__hub__read_plan: (ops) => asMember(readPlanTool(ops)),
   mcp__hub__read_role: (ops) => asMember(readRoleTool(ops)),
   mcp__hub__read_rule: (ops) => asMember(readRuleTool(ops)),
@@ -268,6 +274,7 @@ export const hubToolsToMeasure = (granted: Array<HubToolName>, limits: HubToolLi
       ask: notForUse,
       answer: notForUse,
       questions: notForUse,
+      askOwner: notForUse,
       orgChart: notForUse,
       orgAgent: notForUse,
       libraryAgents: notForUse,
@@ -307,6 +314,9 @@ export const hubToolsToMeasure = (granted: Array<HubToolName>, limits: HubToolLi
       planStatus: notForUse,
       planReviseParent: notForUse,
       planList: notForUse,
+      planEdit: notForUse,
+      planArchive: notForUse,
+      plansCancelled: notForUse,
       taskWatch: notForUse,
       taskUnwatch: notForUse,
       watchHeld: notForUse,

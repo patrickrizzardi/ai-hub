@@ -1,0 +1,1773 @@
+<title>Question Tool</title>
+<meta name="claude:viewport-fit-sides" content="cover" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link
+  rel="stylesheet"
+  href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap"
+/>
+<style>
+  /* Layout: each state drawn twice, a desktop session pane beside a 400px phone frame, the question card inside the conversation */
+  :root {
+    --bg: #0a0b0d;
+    --region: #0c0d0f;
+    --rail: #0e1013;
+    --surface: #111316;
+    --surface2: #171a1e;
+    --hover: #1c2025;
+    --border: rgba(255, 255, 255, 0.07);
+    --border-strong: rgba(255, 255, 255, 0.14);
+    --text: #eceef0;
+    --prose: #c3c8ce;
+    --dim: #8b9199;
+    --faint: #5d636b;
+    --acc: #4fd1ff;
+    --acc-soft: rgba(79, 209, 255, 0.12);
+    --acc-tint: rgba(79, 209, 255, 0.09);
+    --acc-hair: rgba(79, 209, 255, 0.16);
+    --acc-edge: rgba(79, 209, 255, 0.45);
+    --acc-wash: rgba(79, 209, 255, 0.05);
+    --on-acc: #04131a;
+    --ok: #3ecf8e;
+    --r: 3px;
+    --r-chip: 2px;
+    --f-body: 'Geist', system-ui, sans-serif;
+    --f-mono: 'Geist Mono', ui-monospace, monospace;
+    color-scheme: dark;
+  }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font: 400 14px/1.5 var(--f-body);
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: 24px 48px;
+  }
+  .wrap {
+    max-width: 1200px;
+    margin: 0 auto;
+    display: grid;
+    gap: 36px;
+  }
+  h1 {
+    font: 600 18px/1.2 var(--f-body);
+    margin: 0 0 6px;
+  }
+  .note {
+    color: var(--dim);
+    font-size: 13px;
+    max-width: 72ch;
+    margin: 0;
+  }
+  .note b {
+    color: var(--text);
+    font-weight: 500;
+  }
+  section {
+    display: grid;
+    gap: 12px;
+    min-width: 0;
+  }
+  h2 {
+    font: 500 12px/1 var(--f-mono);
+    color: var(--dim);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    margin: 0;
+  }
+  h2 + .note {
+    margin-top: -4px;
+  }
+
+  /* the two frames */
+  .pair {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 400px;
+    gap: 20px;
+    align-items: start;
+  }
+  @media (max-width: 1080px) {
+    .pair {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  .frame {
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    background: var(--region);
+    overflow: hidden;
+    min-width: 0;
+  }
+  .frame.phone {
+    width: 100%;
+    max-width: 400px;
+    justify-self: start;
+  }
+  .cap {
+    font: 400 11px/1 var(--f-mono);
+    color: var(--faint);
+    padding: 0 0 6px;
+  }
+  .pane-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 14px;
+    background: var(--rail);
+    border-bottom: 1px solid var(--border);
+    min-width: 0;
+  }
+  .pane-head .title {
+    font-weight: 500;
+    font-size: 13px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .pane-head .sp {
+    flex: 1;
+  }
+  .pane-head .back {
+    color: var(--dim);
+    font-size: 16px;
+    line-height: 1;
+  }
+  .status {
+    font: 500 11px/1 var(--f-mono);
+    border-radius: var(--r-chip);
+    padding: 4px 6px;
+    border: 1px solid var(--border);
+    color: var(--dim);
+    white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .status.wait {
+    color: var(--acc);
+    border-color: var(--acc-hair);
+    background: var(--acc-wash);
+  }
+  .status.work {
+    color: var(--dim);
+  }
+
+  /* the conversation */
+  .convo {
+    container-type: inline-size;
+  }
+  .stream {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+    padding: 20px 20px 24px;
+    max-width: 760px;
+    margin: 0 auto;
+  }
+  @container (max-width: 480px) {
+    .stream {
+      padding: 16px 14px 20px;
+      gap: 16px;
+    }
+  }
+  .msg {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+    min-width: 0;
+  }
+  .who {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font: 600 12px/1 var(--f-body);
+    color: var(--text);
+  }
+  .ring {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    border: 1.5px solid var(--acc);
+    display: grid;
+    place-items: center;
+    flex: none;
+  }
+  .ring::after {
+    content: '';
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--acc);
+  }
+  .say {
+    padding-left: 24px;
+    color: var(--prose);
+    font-size: 14.5px;
+    line-height: 1.65;
+    margin: 0;
+  }
+  .say code {
+    font: 400 12.5px/1 var(--f-mono);
+    background: var(--surface2);
+    border-radius: var(--r-chip);
+    padding: 2px 5px;
+    color: var(--text);
+  }
+  .interim {
+    padding-left: 24px;
+    color: var(--dim);
+    font-size: 13px;
+    display: flex;
+    gap: 8px;
+  }
+  .interim span:first-child {
+    color: var(--faint);
+  }
+
+  /* the question card */
+  .q {
+    margin: 0 0 0 24px;
+    border: 1px solid var(--acc-hair);
+    border-radius: var(--r);
+    background: var(--surface);
+    display: grid;
+    min-width: 0;
+  }
+  @container (max-width: 480px) {
+    .q {
+      margin-left: 0;
+    }
+  }
+  .q-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 10px 12px 0;
+    font: 500 11px/1 var(--f-mono);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+  .q-head .wait {
+    color: var(--acc);
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .q-head .from {
+    color: var(--dim);
+    letter-spacing: 0.02em;
+    text-transform: none;
+    font: 400 12px/1 var(--f-body);
+  }
+  .q-head .kind {
+    margin-left: auto;
+    color: var(--faint);
+  }
+  .pulse {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--acc);
+    flex: none;
+    box-shadow: 0 0 0 0 var(--acc-edge);
+    animation: pulse 2.4s ease-out infinite;
+  }
+  @keyframes pulse {
+    0% {
+      box-shadow: 0 0 0 0 var(--acc-edge);
+    }
+    70%,
+    100% {
+      box-shadow: 0 0 0 6px transparent;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .pulse {
+      animation: none;
+    }
+  }
+  .q fieldset {
+    border: 0;
+    margin: 0;
+    padding: 0;
+    min-width: 0;
+  }
+  .q-text {
+    display: block;
+    padding: 8px 12px 0;
+    margin: 0;
+    float: none;
+    width: 100%;
+    box-sizing: border-box;
+    font: 500 14.5px/1.45 var(--f-body);
+    color: var(--text);
+    text-wrap: pretty;
+  }
+  .opts {
+    display: grid;
+    gap: 6px;
+    padding: 12px;
+  }
+  .opt {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 40px;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    background: var(--bg);
+    cursor: pointer;
+    font-size: 13.5px;
+    line-height: 1.35;
+    color: var(--text);
+  }
+  @container (max-width: 480px) {
+    .opt {
+      min-height: 48px;
+      font-size: 14px;
+    }
+  }
+  .opt:hover {
+    background: var(--hover);
+    border-color: var(--border-strong);
+  }
+  .opt input {
+    position: absolute;
+    opacity: 0;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    pointer-events: none;
+  }
+  .opt:has(input:checked) {
+    border-color: var(--acc-edge);
+    background: var(--acc-tint);
+  }
+  .opt:has(input:focus-visible) {
+    outline: 2px solid var(--acc);
+    outline-offset: 1px;
+  }
+  .opt .t {
+    min-width: 0;
+    flex: 1;
+  }
+  .opt .sub {
+    color: var(--faint);
+    font-size: 12px;
+    margin-left: 6px;
+  }
+  .mark {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    border: 1.5px solid var(--faint);
+    background: var(--surface);
+    display: grid;
+    place-items: center;
+    box-sizing: border-box;
+  }
+  .radio .mark {
+    border-radius: 50%;
+  }
+  .radio input:checked + .mark {
+    border-color: var(--acc);
+  }
+  .radio input:checked + .mark::after {
+    content: '';
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--acc);
+  }
+  .check .mark {
+    border-radius: var(--r-chip);
+  }
+  .check input:checked + .mark {
+    border-color: var(--acc);
+    background: var(--acc);
+  }
+  .check input:checked + .mark::after {
+    content: '';
+    width: 4px;
+    height: 8px;
+    border: solid var(--on-acc);
+    border-width: 0 2px 2px 0;
+    transform: translate(0, -1px) rotate(45deg);
+  }
+  .other-box {
+    display: grid;
+    gap: 6px;
+    padding: 2px 0 2px 36px;
+  }
+  @container (max-width: 480px) {
+    .other-box {
+      padding-left: 0;
+    }
+  }
+  .lab {
+    font: 500 12px/1 var(--f-body);
+    color: var(--dim);
+  }
+  textarea {
+    font: 400 14px/1.5 var(--f-body);
+    color: var(--text);
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    padding: 9px 10px;
+    resize: vertical;
+    width: 100%;
+    box-sizing: border-box;
+    min-height: 64px;
+  }
+  textarea::placeholder {
+    color: var(--faint);
+  }
+  textarea:focus-visible,
+  textarea.is-focus {
+    outline: none;
+    border-color: var(--acc-edge);
+    box-shadow: 0 0 0 2px var(--acc-soft);
+  }
+  .open-box {
+    display: grid;
+    gap: 6px;
+    padding: 12px;
+  }
+  .open-box textarea {
+    min-height: 96px;
+  }
+  .q-foot {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 10px 12px;
+    border-top: 1px solid var(--border);
+  }
+  .q-foot .need {
+    color: var(--faint);
+    font-size: 12px;
+    flex: 1;
+    min-width: 0;
+  }
+  kbd {
+    font: 400 11px/1 var(--f-mono);
+    border: 1px solid var(--border);
+    border-radius: var(--r-chip);
+    padding: 2px 4px;
+    color: var(--dim);
+  }
+  .btn {
+    font: 500 13px/1 var(--f-body);
+    border-radius: var(--r);
+    border: 1px solid var(--acc);
+    background: var(--acc);
+    color: var(--on-acc);
+    padding: 0 14px;
+    min-height: 32px;
+    cursor: pointer;
+    margin-left: auto;
+  }
+  @container (max-width: 480px) {
+    .btn {
+      min-height: 44px;
+      padding: 0 18px;
+    }
+  }
+  .btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+  .btn:focus-visible {
+    outline: 2px solid var(--acc);
+    outline-offset: 2px;
+  }
+
+  /* answered */
+  .q.done {
+    border-color: var(--border);
+    background: transparent;
+  }
+  .done .q-head .ok {
+    color: var(--dim);
+    display: inline-flex;
+    gap: 7px;
+    align-items: center;
+  }
+  .tick {
+    width: 12px;
+    height: 12px;
+    display: grid;
+    place-items: center;
+  }
+  .tick::after {
+    content: '';
+    width: 3.5px;
+    height: 7px;
+    border: solid var(--ok);
+    border-width: 0 1.5px 1.5px 0;
+    transform: translate(0, -1px) rotate(45deg);
+  }
+  .done .q-q {
+    padding: 7px 12px 0;
+    margin: 0;
+    color: var(--dim);
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .done .q-a {
+    margin: 0;
+    padding: 4px 12px 10px;
+    font-size: 13.5px;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .done .q-a .lab2 {
+    color: var(--faint);
+    font-size: 12px;
+    margin-right: 6px;
+  }
+  .done .q-a i {
+    color: var(--prose);
+  }
+  .done time {
+    margin-left: auto;
+    color: var(--faint);
+    font: 400 11px/1 var(--f-mono);
+    letter-spacing: 0;
+    text-transform: none;
+  }
+
+  .legend {
+    display: grid;
+    gap: 7px;
+    margin: 0;
+    padding: 0 0 0 18px;
+    color: var(--dim);
+    font-size: 13px;
+    max-width: 80ch;
+  }
+  .legend b {
+    color: var(--text);
+    font-weight: 500;
+  }
+</style>
+
+<div class="wrap">
+  <div>
+    <h1>An agent asks you a question</h1>
+    <p class="note">
+      For approval before it's built. When an agent you're talking to calls
+      <b>ask_user_question</b>, its turn stops and this card appears in the session where it
+      stopped. You answer by picking or typing, the answer goes back to the agent, and the card
+      folds down to one line. There are three kinds: <b>pick one</b>, <b>pick any</b> and
+      <b>write an answer</b>. Each state is drawn in the desktop session pane and in a phone frame.
+    </p>
+  </div>
+  <section>
+    <h2>Pick one · nothing chosen yet</h2>
+    <p class="note">
+      The card sits where the agent stopped, under what it just said. Radio dots mark a single
+      choice. Submit stays off until an option is picked, and the line beside it says what's
+      missing.
+    </p>
+    <div class="pair">
+      <div class="frame">
+        <div class="cap" style="padding: 8px 14px 0; background: var(--rail)">
+          Desktop · session pane
+        </div>
+        <div class="pane-head">
+          <span class="ring" aria-hidden="true"></span><span class="title">planner · ai-hub</span
+          ><span class="sp"></span
+          ><span class="status wait"
+            ><span class="pulse" aria-hidden="true"></span>Waiting on you</span
+          >
+        </div>
+        <div class="convo">
+          <div class="stream">
+            <div class="msg">
+              <div class="who"><span class="ring" aria-hidden="true"></span>planner</div>
+              <div class="interim">
+                <span aria-hidden="true">↳</span><span>Read server/src/jobs/queue.ts</span>
+              </div>
+              <p class="say">
+                I've read the queue code and both ways fit what's there. The choice changes phase 2,
+                so I'll wait for you before I write it.
+              </p>
+            </div>
+            <form class="q" data-kind="single" data-agent="planner" aria-labelledby="q1-text">
+              <div class="q-head">
+                <span class="wait"
+                  ><span class="pulse" aria-hidden="true"></span>Waiting on you</span
+                ><span class="from">planner asked</span><span class="kind">Pick one</span>
+              </div>
+              <fieldset>
+                <legend class="q-text" id="q1-text">
+                  Where should the job queue for verifier runs live?
+                </legend>
+                <div class="opts">
+                  <label class="opt radio"
+                    ><input type="radio" name="q1-opt" value="0" /><span
+                      class="mark"
+                      aria-hidden="true"
+                    ></span
+                    ><span class="t">Postgres, a jobs table claimed with SKIP LOCKED</span></label
+                  ><label class="opt radio"
+                    ><input type="radio" name="q1-opt" value="1" /><span
+                      class="mark"
+                      aria-hidden="true"
+                    ></span
+                    ><span class="t">Redis streams in a new compose service</span></label
+                  ><label class="opt radio"
+                    ><input type="radio" name="q1-opt" value="2" /><span
+                      class="mark"
+                      aria-hidden="true"
+                    ></span
+                    ><span class="t">In the server&#x27;s memory, lost on restart</span></label
+                  ><label class="opt radio"
+                    ><input type="radio" name="q1-opt" value="3" /><span
+                      class="mark"
+                      aria-hidden="true"
+                    ></span
+                    ><span class="t">One queue per project, as files under data/</span></label
+                  ><label class="opt radio"
+                    ><input
+                      type="radio"
+                      name="q1-opt"
+                      value="other"
+                      data-other
+                      aria-controls="q1-other"
+                    /><span class="mark" aria-hidden="true"></span
+                    ><span class="t">Other<span class="sub">write your own</span></span></label
+                  >
+                  <div class="other-box" id="q1-other" hidden>
+                    <label class="lab" for="q1-other-t">Your answer</label
+                    ><textarea id="q1-other-t" rows="2" placeholder="Type your answer"></textarea>
+                  </div>
+                </div>
+              </fieldset>
+              <div class="q-foot">
+                <span class="need" aria-live="polite">Pick an option</span
+                ><button class="btn" type="submit" disabled>Submit</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
+      <div class="frame phone">
+        <div class="cap" style="padding: 8px 14px 0; background: var(--rail)">Phone · 400px</div>
+        <div class="pane-head">
+          <span class="back" aria-hidden="true">‹</span><span class="ring" aria-hidden="true"></span
+          ><span class="title">planner · ai-hub</span><span class="sp"></span
+          ><span class="status wait"
+            ><span class="pulse" aria-hidden="true"></span>Waiting on you</span
+          >
+        </div>
+        <div class="convo">
+          <div class="stream">
+            <div class="msg">
+              <div class="who"><span class="ring" aria-hidden="true"></span>planner</div>
+              <div class="interim">
+                <span aria-hidden="true">↳</span><span>Read server/src/jobs/queue.ts</span>
+              </div>
+              <p class="say">
+                I've read the queue code and both ways fit what's there. The choice changes phase 2,
+                so I'll wait for you before I write it.
+              </p>
+            </div>
+            <form class="q" data-kind="single" data-agent="planner" aria-labelledby="q2-text">
+              <div class="q-head">
+                <span class="wait"
+                  ><span class="pulse" aria-hidden="true"></span>Waiting on you</span
+                ><span class="from">planner asked</span><span class="kind">Pick one</span>
+              </div>
+              <fieldset>
+                <legend class="q-text" id="q2-text">
+                  Where should the job queue for verifier runs live?
+                </legend>
+                <div class="opts">
+                  <label class="opt radio"
+                    ><input type="radio" name="q2-opt" value="0" /><span
+                      class="mark"
+                      aria-hidden="true"
+                    ></span
+                    ><span class="t">Postgres, a jobs table claimed with SKIP LOCKED</span></label
+                  ><label class="opt radio"
+                    ><input type="radio" name="q2-opt" value="1" /><span
+                      class="mark"
+                      aria-hidden="true"
+                    ></span
+                    ><span class="t">Redis streams in a new compose service</span></label
+                  ><label class="opt radio"
+                    ><input type="radio" name="q2-opt" value="2" /><span
+                      class="mark"
+                      aria-hidden="true"
+                    ></span
+                    ><span class="t">In the server&#x27;s memory, lost on restart</span></label
+                  ><label class="opt radio"
+                    ><input type="radio" name="q2-opt" value="3" /><span
+                      class="mark"
+                      aria-hidden="true"
+                    ></span
+                    ><span class="t">One queue per project, as files under data/</span></label
+                  ><label class="opt radio"
+                    ><input
+                      type="radio"
+                      name="q2-opt"
+                      value="other"
+                      data-other
+                      aria-controls="q2-other"
+                    /><span class="mark" aria-hidden="true"></span
+                    ><span class="t">Other<span class="sub">write your own</span></span></label
+                  >
+                  <div class="other-box" id="q2-other" hidden>
+                    <label class="lab" for="q2-other-t">Your answer</label
+                    ><textarea id="q2-other-t" rows="2" placeholder="Type your answer"></textarea>
+                  </div>
+                </div>
+              </fieldset>
+              <div class="q-foot">
+                <span class="need" aria-live="polite">Pick an option</span
+                ><button class="btn" type="submit" disabled>Submit</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+  <section>
+    <h2>Pick one · Other chosen, typing</h2>
+    <p class="note">
+      Choosing Other opens the box under it and moves focus into it. Submit turns on once the box
+      has text.
+    </p>
+    <div class="pair">
+      <div class="frame">
+        <div class="cap" style="padding: 8px 14px 0; background: var(--rail)">
+          Desktop · session pane
+        </div>
+        <div class="pane-head">
+          <span class="ring" aria-hidden="true"></span><span class="title">planner · ai-hub</span
+          ><span class="sp"></span
+          ><span class="status wait"
+            ><span class="pulse" aria-hidden="true"></span>Waiting on you</span
+          >
+        </div>
+        <div class="convo">
+          <div class="stream">
+            <div class="msg">
+              <div class="who"><span class="ring" aria-hidden="true"></span>planner</div>
+              <p class="say">
+                I've read the queue code and both ways fit what's there. The choice changes phase 2,
+                so I'll wait for you before I write it.
+              </p>
+            </div>
+            <form class="q" data-kind="single" data-agent="planner" aria-labelledby="q3-text">
+              <div class="q-head">
+                <span class="wait"
+                  ><span class="pulse" aria-hidden="true"></span>Waiting on you</span
+                ><span class="from">planner asked</span><span class="kind">Pick one</span>
+              </div>
+              <fieldset>
+                <legend class="q-text" id="q3-text">
+                  Where should the job queue for verifier runs live?
+                </legend>
+                <div class="opts">
+                  <label class="opt radio"
+                    ><input type="radio" name="q3-opt" value="0" /><span
+                      class="mark"
+                      aria-hidden="true"
+                    ></span
+                    ><span class="t">Postgres, a jobs table claimed with SKIP LOCKED</span></label
+                  ><label class="opt radio"
+                    ><input type="radio" name="q3-opt" value="1" /><span
+                      class="mark"
+                      aria-hidden="true"
+                    ></span
+                    ><span class="t">Redis streams in a new compose service</span></label
+                  ><label class="opt radio"
+                    ><input type="radio" name="q3-opt" value="2" /><span
+                      class="mark"
+                      aria-hidden="true"
+                    ></span
+                    ><span class="t">In the server&#x27;s memory, lost on restart</span></label
+                  ><label class="opt radio"
+                    ><input type="radio" name="q3-opt" value="3" /><span
+                      class="mark"
+                      aria-hidden="true"
+                    ></span
+                    ><span class="t">One queue per project, as files under data/</span></label
+                  ><label class="opt radio"
+                    ><input
+                      type="radio"
+                      name="q3-opt"
+                      value="other"
+                      data-other
+                      aria-controls="q3-other"
+                      checked
+                    /><span class="mark" aria-hidden="true"></span
+                    ><span class="t">Other<span class="sub">write your own</span></span></label
+                  >
+                  <div class="other-box" id="q3-other">
+                    <label class="lab" for="q3-other-t">Your answer</label
+                    ><textarea
+                      id="q3-other-t"
+                      rows="2"
+                      class="is-focus"
+                      placeholder="Type your answer"
+                    >
+Postgres, but reuse the existing sessions table&#x27;s lock instead of a new jobs table</textarea>
+                  </div>
+                </div>
+              </fieldset>
+              <div class="q-foot">
+                <span class="need" aria-live="polite">planner continues when you submit</span
+                ><button class="btn" type="submit">Submit</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
+      <div class="frame phone">
+        <div class="cap" style="padding: 8px 14px 0; background: var(--rail)">Phone · 400px</div>
+        <div class="pane-head">
+          <span class="back" aria-hidden="true">‹</span><span class="ring" aria-hidden="true"></span
+          ><span class="title">planner · ai-hub</span><span class="sp"></span
+          ><span class="status wait"
+            ><span class="pulse" aria-hidden="true"></span>Waiting on you</span
+          >
+        </div>
+        <div class="convo">
+          <div class="stream">
+            <div class="msg">
+              <div class="who"><span class="ring" aria-hidden="true"></span>planner</div>
+              <p class="say">
+                I've read the queue code and both ways fit what's there. The choice changes phase 2,
+                so I'll wait for you before I write it.
+              </p>
+            </div>
+            <form class="q" data-kind="single" data-agent="planner" aria-labelledby="q4-text">
+              <div class="q-head">
+                <span class="wait"
+                  ><span class="pulse" aria-hidden="true"></span>Waiting on you</span
+                ><span class="from">planner asked</span><span class="kind">Pick one</span>
+              </div>
+              <fieldset>
+                <legend class="q-text" id="q4-text">
+                  Where should the job queue for verifier runs live?
+                </legend>
+                <div class="opts">
+                  <label class="opt radio"
+                    ><input type="radio" name="q4-opt" value="0" /><span
+                      class="mark"
+                      aria-hidden="true"
+                    ></span
+                    ><span class="t">Postgres, a jobs table claimed with SKIP LOCKED</span></label
+                  ><label class="opt radio"
+                    ><input type="radio" name="q4-opt" value="1" /><span
+                      class="mark"
+                      aria-hidden="true"
+                    ></span
+                    ><span class="t">Redis streams in a new compose service</span></label
+                  ><label class="opt radio"
+                    ><input type="radio" name="q4-opt" value="2" /><span
+                      class="mark"
+                      aria-hidden="true"
+                    ></span
+                    ><span class="t">In the server&#x27;s memory, lost on restart</span></label
+                  ><label class="opt radio"
+                    ><input type="radio" name="q4-opt" value="3" /><span
+                      class="mark"
+                      aria-hidden="true"
+                    ></span
+                    ><span class="t">One queue per project, as files under data/</span></label
+                  ><label class="opt radio"
+                    ><input
+                      type="radio"
+                      name="q4-opt"
+                      value="other"
+                      data-other
+                      aria-controls="q4-other"
+                      checked
+                    /><span class="mark" aria-hidden="true"></span
+                    ><span class="t">Other<span class="sub">write your own</span></span></label
+                  >
+                  <div class="other-box" id="q4-other">
+                    <label class="lab" for="q4-other-t">Your answer</label
+                    ><textarea
+                      id="q4-other-t"
+                      rows="2"
+                      class="is-focus"
+                      placeholder="Type your answer"
+                    >
+Postgres, but reuse the existing sessions table&#x27;s lock instead of a new jobs table</textarea>
+                  </div>
+                </div>
+              </fieldset>
+              <div class="q-foot">
+                <span class="need" aria-live="polite">planner continues when you submit</span
+                ><button class="btn" type="submit">Submit</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+  <section>
+    <h2>Pick any · two ticked</h2>
+    <p class="note">
+      Square checkboxes mark a multi select, so the two kinds read differently before you read the
+      label.
+    </p>
+    <div class="pair">
+      <div class="frame">
+        <div class="cap" style="padding: 8px 14px 0; background: var(--rail)">
+          Desktop · session pane
+        </div>
+        <div class="pane-head">
+          <span class="ring" aria-hidden="true"></span><span class="title">conductor · ai-hub</span
+          ><span class="sp"></span
+          ><span class="status wait"
+            ><span class="pulse" aria-hidden="true"></span>Waiting on you</span
+          >
+        </div>
+        <div class="convo">
+          <div class="stream">
+            <div class="msg">
+              <div class="who"><span class="ring" aria-hidden="true"></span>conductor</div>
+              <p class="say">
+                Phase 3 adds the waiting badge. It can go on any page that lists sessions.
+              </p>
+            </div>
+            <form class="q" data-kind="multi" data-agent="conductor" aria-labelledby="q5-text">
+              <div class="q-head">
+                <span class="wait"
+                  ><span class="pulse" aria-hidden="true"></span>Waiting on you</span
+                ><span class="from">conductor asked</span><span class="kind">Pick any</span>
+              </div>
+              <fieldset>
+                <legend class="q-text" id="q5-text">
+                  Which places should show that an agent is waiting on you?
+                </legend>
+                <div class="opts">
+                  <label class="opt check"
+                    ><input type="checkbox" name="q5-opt" value="0" checked /><span
+                      class="mark"
+                      aria-hidden="true"
+                    ></span
+                    ><span class="t">Sessions list</span></label
+                  ><label class="opt check"
+                    ><input type="checkbox" name="q5-opt" value="1" checked /><span
+                      class="mark"
+                      aria-hidden="true"
+                    ></span
+                    ><span class="t">Activity bar</span></label
+                  ><label class="opt check"
+                    ><input type="checkbox" name="q5-opt" value="2" /><span
+                      class="mark"
+                      aria-hidden="true"
+                    ></span
+                    ><span class="t">Task board cards</span></label
+                  ><label class="opt check"
+                    ><input type="checkbox" name="q5-opt" value="3" /><span
+                      class="mark"
+                      aria-hidden="true"
+                    ></span
+                    ><span class="t">Org chart nodes</span></label
+                  ><label class="opt check"
+                    ><input
+                      type="checkbox"
+                      name="q5-opt"
+                      value="other"
+                      data-other
+                      aria-controls="q5-other"
+                    /><span class="mark" aria-hidden="true"></span
+                    ><span class="t">Other<span class="sub">write your own</span></span></label
+                  >
+                  <div class="other-box" id="q5-other" hidden>
+                    <label class="lab" for="q5-other-t">Your answer</label
+                    ><textarea id="q5-other-t" rows="2" placeholder="Type your answer"></textarea>
+                  </div>
+                </div>
+              </fieldset>
+              <div class="q-foot">
+                <span class="need" aria-live="polite">conductor continues when you submit</span
+                ><button class="btn" type="submit">Submit</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
+      <div class="frame phone">
+        <div class="cap" style="padding: 8px 14px 0; background: var(--rail)">Phone · 400px</div>
+        <div class="pane-head">
+          <span class="back" aria-hidden="true">‹</span><span class="ring" aria-hidden="true"></span
+          ><span class="title">conductor · ai-hub</span><span class="sp"></span
+          ><span class="status wait"
+            ><span class="pulse" aria-hidden="true"></span>Waiting on you</span
+          >
+        </div>
+        <div class="convo">
+          <div class="stream">
+            <div class="msg">
+              <div class="who"><span class="ring" aria-hidden="true"></span>conductor</div>
+              <p class="say">
+                Phase 3 adds the waiting badge. It can go on any page that lists sessions.
+              </p>
+            </div>
+            <form class="q" data-kind="multi" data-agent="conductor" aria-labelledby="q6-text">
+              <div class="q-head">
+                <span class="wait"
+                  ><span class="pulse" aria-hidden="true"></span>Waiting on you</span
+                ><span class="from">conductor asked</span><span class="kind">Pick any</span>
+              </div>
+              <fieldset>
+                <legend class="q-text" id="q6-text">
+                  Which places should show that an agent is waiting on you?
+                </legend>
+                <div class="opts">
+                  <label class="opt check"
+                    ><input type="checkbox" name="q6-opt" value="0" checked /><span
+                      class="mark"
+                      aria-hidden="true"
+                    ></span
+                    ><span class="t">Sessions list</span></label
+                  ><label class="opt check"
+                    ><input type="checkbox" name="q6-opt" value="1" checked /><span
+                      class="mark"
+                      aria-hidden="true"
+                    ></span
+                    ><span class="t">Activity bar</span></label
+                  ><label class="opt check"
+                    ><input type="checkbox" name="q6-opt" value="2" /><span
+                      class="mark"
+                      aria-hidden="true"
+                    ></span
+                    ><span class="t">Task board cards</span></label
+                  ><label class="opt check"
+                    ><input type="checkbox" name="q6-opt" value="3" /><span
+                      class="mark"
+                      aria-hidden="true"
+                    ></span
+                    ><span class="t">Org chart nodes</span></label
+                  ><label class="opt check"
+                    ><input
+                      type="checkbox"
+                      name="q6-opt"
+                      value="other"
+                      data-other
+                      aria-controls="q6-other"
+                    /><span class="mark" aria-hidden="true"></span
+                    ><span class="t">Other<span class="sub">write your own</span></span></label
+                  >
+                  <div class="other-box" id="q6-other" hidden>
+                    <label class="lab" for="q6-other-t">Your answer</label
+                    ><textarea id="q6-other-t" rows="2" placeholder="Type your answer"></textarea>
+                  </div>
+                </div>
+              </fieldset>
+              <div class="q-foot">
+                <span class="need" aria-live="polite">conductor continues when you submit</span
+                ><button class="btn" type="submit">Submit</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+  <section>
+    <h2>Pick any · Other ticked beside two options</h2>
+    <p class="note">
+      Other ticks alongside real options. Its box opens under it, and an empty box keeps Submit off.
+    </p>
+    <div class="pair">
+      <div class="frame">
+        <div class="cap" style="padding: 8px 14px 0; background: var(--rail)">
+          Desktop · session pane
+        </div>
+        <div class="pane-head">
+          <span class="ring" aria-hidden="true"></span><span class="title">conductor · ai-hub</span
+          ><span class="sp"></span
+          ><span class="status wait"
+            ><span class="pulse" aria-hidden="true"></span>Waiting on you</span
+          >
+        </div>
+        <div class="convo">
+          <div class="stream">
+            <div class="msg">
+              <div class="who"><span class="ring" aria-hidden="true"></span>conductor</div>
+              <p class="say">
+                Phase 3 adds the waiting badge. It can go on any page that lists sessions.
+              </p>
+            </div>
+            <form class="q" data-kind="multi" data-agent="conductor" aria-labelledby="q7-text">
+              <div class="q-head">
+                <span class="wait"
+                  ><span class="pulse" aria-hidden="true"></span>Waiting on you</span
+                ><span class="from">conductor asked</span><span class="kind">Pick any</span>
+              </div>
+              <fieldset>
+                <legend class="q-text" id="q7-text">
+                  Which places should show that an agent is waiting on you?
+                </legend>
+                <div class="opts">
+                  <label class="opt check"
+                    ><input type="checkbox" name="q7-opt" value="0" checked /><span
+                      class="mark"
+                      aria-hidden="true"
+                    ></span
+                    ><span class="t">Sessions list</span></label
+                  ><label class="opt check"
+                    ><input type="checkbox" name="q7-opt" value="1" checked /><span
+                      class="mark"
+                      aria-hidden="true"
+                    ></span
+                    ><span class="t">Activity bar</span></label
+                  ><label class="opt check"
+                    ><input type="checkbox" name="q7-opt" value="2" /><span
+                      class="mark"
+                      aria-hidden="true"
+                    ></span
+                    ><span class="t">Task board cards</span></label
+                  ><label class="opt check"
+                    ><input type="checkbox" name="q7-opt" value="3" /><span
+                      class="mark"
+                      aria-hidden="true"
+                    ></span
+                    ><span class="t">Org chart nodes</span></label
+                  ><label class="opt check"
+                    ><input
+                      type="checkbox"
+                      name="q7-opt"
+                      value="other"
+                      data-other
+                      aria-controls="q7-other"
+                      checked
+                    /><span class="mark" aria-hidden="true"></span
+                    ><span class="t">Other<span class="sub">write your own</span></span></label
+                  >
+                  <div class="other-box" id="q7-other">
+                    <label class="lab" for="q7-other-t">Your answer</label
+                    ><textarea id="q7-other-t" rows="2" placeholder="Type your answer">
+The browser tab title, as a count</textarea>
+                  </div>
+                </div>
+              </fieldset>
+              <div class="q-foot">
+                <span class="need" aria-live="polite">conductor continues when you submit</span
+                ><button class="btn" type="submit">Submit</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
+      <div class="frame phone">
+        <div class="cap" style="padding: 8px 14px 0; background: var(--rail)">Phone · 400px</div>
+        <div class="pane-head">
+          <span class="back" aria-hidden="true">‹</span><span class="ring" aria-hidden="true"></span
+          ><span class="title">conductor · ai-hub</span><span class="sp"></span
+          ><span class="status wait"
+            ><span class="pulse" aria-hidden="true"></span>Waiting on you</span
+          >
+        </div>
+        <div class="convo">
+          <div class="stream">
+            <div class="msg">
+              <div class="who"><span class="ring" aria-hidden="true"></span>conductor</div>
+              <p class="say">
+                Phase 3 adds the waiting badge. It can go on any page that lists sessions.
+              </p>
+            </div>
+            <form class="q" data-kind="multi" data-agent="conductor" aria-labelledby="q8-text">
+              <div class="q-head">
+                <span class="wait"
+                  ><span class="pulse" aria-hidden="true"></span>Waiting on you</span
+                ><span class="from">conductor asked</span><span class="kind">Pick any</span>
+              </div>
+              <fieldset>
+                <legend class="q-text" id="q8-text">
+                  Which places should show that an agent is waiting on you?
+                </legend>
+                <div class="opts">
+                  <label class="opt check"
+                    ><input type="checkbox" name="q8-opt" value="0" checked /><span
+                      class="mark"
+                      aria-hidden="true"
+                    ></span
+                    ><span class="t">Sessions list</span></label
+                  ><label class="opt check"
+                    ><input type="checkbox" name="q8-opt" value="1" checked /><span
+                      class="mark"
+                      aria-hidden="true"
+                    ></span
+                    ><span class="t">Activity bar</span></label
+                  ><label class="opt check"
+                    ><input type="checkbox" name="q8-opt" value="2" /><span
+                      class="mark"
+                      aria-hidden="true"
+                    ></span
+                    ><span class="t">Task board cards</span></label
+                  ><label class="opt check"
+                    ><input type="checkbox" name="q8-opt" value="3" /><span
+                      class="mark"
+                      aria-hidden="true"
+                    ></span
+                    ><span class="t">Org chart nodes</span></label
+                  ><label class="opt check"
+                    ><input
+                      type="checkbox"
+                      name="q8-opt"
+                      value="other"
+                      data-other
+                      aria-controls="q8-other"
+                      checked
+                    /><span class="mark" aria-hidden="true"></span
+                    ><span class="t">Other<span class="sub">write your own</span></span></label
+                  >
+                  <div class="other-box" id="q8-other">
+                    <label class="lab" for="q8-other-t">Your answer</label
+                    ><textarea id="q8-other-t" rows="2" placeholder="Type your answer">
+The browser tab title, as a count</textarea>
+                  </div>
+                </div>
+              </fieldset>
+              <div class="q-foot">
+                <span class="need" aria-live="polite">conductor continues when you submit</span
+                ><button class="btn" type="submit">Submit</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+  <section>
+    <h2>Write an answer</h2>
+    <p class="note">
+      No options, just a box. <kbd>Ctrl</kbd>+<kbd>Enter</kbd> submits, the same as the message box.
+    </p>
+    <div class="pair">
+      <div class="frame">
+        <div class="cap" style="padding: 8px 14px 0; background: var(--rail)">
+          Desktop · session pane
+        </div>
+        <div class="pane-head">
+          <span class="ring" aria-hidden="true"></span><span class="title">chief of staff</span
+          ><span class="sp"></span
+          ><span class="status wait"
+            ><span class="pulse" aria-hidden="true"></span>Waiting on you</span
+          >
+        </div>
+        <div class="convo">
+          <div class="stream">
+            <div class="msg">
+              <div class="who"><span class="ring" aria-hidden="true"></span>chief of staff</div>
+              <p class="say">
+                Both projects are green. I'm writing the release notes for this round and the
+                feature needs a name.
+              </p>
+            </div>
+            <form class="q" data-kind="open" data-agent="chief of staff" aria-labelledby="q9-text">
+              <div class="q-head">
+                <span class="wait"
+                  ><span class="pulse" aria-hidden="true"></span>Waiting on you</span
+                ><span class="from">chief of staff asked</span
+                ><span class="kind">Write an answer</span>
+              </div>
+              <p class="q-text" id="q9-text">
+                What should the release notes call the question tool?
+              </p>
+              <div class="open-box">
+                <label class="lab" for="q9-t">Your answer</label
+                ><textarea id="q9-t" rows="4" placeholder="Type your answer"></textarea>
+              </div>
+              <div class="q-foot">
+                <span class="need" aria-live="polite">Type your answer to submit</span
+                ><button class="btn" type="submit" disabled>Submit</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
+      <div class="frame phone">
+        <div class="cap" style="padding: 8px 14px 0; background: var(--rail)">Phone · 400px</div>
+        <div class="pane-head">
+          <span class="back" aria-hidden="true">‹</span><span class="ring" aria-hidden="true"></span
+          ><span class="title">chief of staff</span><span class="sp"></span
+          ><span class="status wait"
+            ><span class="pulse" aria-hidden="true"></span>Waiting on you</span
+          >
+        </div>
+        <div class="convo">
+          <div class="stream">
+            <div class="msg">
+              <div class="who"><span class="ring" aria-hidden="true"></span>chief of staff</div>
+              <p class="say">
+                Both projects are green. I'm writing the release notes for this round and the
+                feature needs a name.
+              </p>
+            </div>
+            <form class="q" data-kind="open" data-agent="chief of staff" aria-labelledby="q10-text">
+              <div class="q-head">
+                <span class="wait"
+                  ><span class="pulse" aria-hidden="true"></span>Waiting on you</span
+                ><span class="from">chief of staff asked</span
+                ><span class="kind">Write an answer</span>
+              </div>
+              <p class="q-text" id="q10-text">
+                What should the release notes call the question tool?
+              </p>
+              <div class="open-box">
+                <label class="lab" for="q10-t">Your answer</label
+                ><textarea id="q10-t" rows="4" placeholder="Type your answer"></textarea>
+              </div>
+              <div class="q-foot">
+                <span class="need" aria-live="polite">Type your answer to submit</span
+                ><button class="btn" type="submit" disabled>Submit</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+  <section>
+    <h2>Answered</h2>
+    <p class="note">
+      After Submit the card shrinks to the question and your answer on one line, and the agent
+      carries on under it. It can't be edited. A long answer is cut with an ellipsis; hover shows it
+      whole.
+    </p>
+    <div style="display: grid; gap: 20px">
+      <div class="pair">
+        <div class="frame">
+          <div class="cap" style="padding: 8px 14px 0; background: var(--rail)">
+            Desktop · session pane
+          </div>
+          <div class="pane-head">
+            <span class="ring" aria-hidden="true"></span><span class="title">planner · ai-hub</span
+            ><span class="sp"></span><span class="status work">Working</span>
+          </div>
+          <div class="convo">
+            <div class="stream">
+              <div class="msg">
+                <div class="who"><span class="ring" aria-hidden="true"></span>planner</div>
+                <p class="say">
+                  I've read the queue code and both ways fit what's there. The choice changes phase
+                  2, so I'll wait for you before I write it.
+                </p>
+              </div>
+              <div
+                class="q done"
+                role="group"
+                aria-label="planner asked: Where should the job queue for verifier runs live? Answered."
+              >
+                <div class="q-head">
+                  <span class="ok"><span class="tick" aria-hidden="true"></span>Answered</span
+                  ><span class="from">planner asked</span><span class="kind">Pick one</span
+                  ><time>14:02</time>
+                </div>
+                <p class="q-q">Where should the job queue for verifier runs live?</p>
+                <p class="q-a" title="Postgres, a jobs table claimed with SKIP LOCKED">
+                  <span class="lab2">You</span>Postgres, a jobs table claimed with SKIP LOCKED
+                </p>
+              </div>
+              <div class="msg">
+                <div class="who"><span class="ring" aria-hidden="true"></span>planner</div>
+                <div class="interim">
+                  <span aria-hidden="true">↳</span
+                  ><span>Edit .claude/plans/verifier-queue/plan.md</span>
+                </div>
+                <p class="say">
+                  Postgres it is. Writing phase 2 around a <code>jobs</code> table claimed with
+                  <code>FOR UPDATE SKIP LOCKED</code>.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="frame phone">
+          <div class="cap" style="padding: 8px 14px 0; background: var(--rail)">Phone · 400px</div>
+          <div class="pane-head">
+            <span class="back" aria-hidden="true">‹</span
+            ><span class="ring" aria-hidden="true"></span><span class="title">planner · ai-hub</span
+            ><span class="sp"></span><span class="status work">Working</span>
+          </div>
+          <div class="convo">
+            <div class="stream">
+              <div class="msg">
+                <div class="who"><span class="ring" aria-hidden="true"></span>planner</div>
+                <p class="say">
+                  I've read the queue code and both ways fit what's there. The choice changes phase
+                  2, so I'll wait for you before I write it.
+                </p>
+              </div>
+              <div
+                class="q done"
+                role="group"
+                aria-label="planner asked: Where should the job queue for verifier runs live? Answered."
+              >
+                <div class="q-head">
+                  <span class="ok"><span class="tick" aria-hidden="true"></span>Answered</span
+                  ><span class="from">planner asked</span><span class="kind">Pick one</span
+                  ><time>14:02</time>
+                </div>
+                <p class="q-q">Where should the job queue for verifier runs live?</p>
+                <p class="q-a" title="Postgres, a jobs table claimed with SKIP LOCKED">
+                  <span class="lab2">You</span>Postgres, a jobs table claimed with SKIP LOCKED
+                </p>
+              </div>
+              <div class="msg">
+                <div class="who"><span class="ring" aria-hidden="true"></span>planner</div>
+                <div class="interim">
+                  <span aria-hidden="true">↳</span
+                  ><span>Edit .claude/plans/verifier-queue/plan.md</span>
+                </div>
+                <p class="say">
+                  Postgres it is. Writing phase 2 around a <code>jobs</code> table claimed with
+                  <code>FOR UPDATE SKIP LOCKED</code>.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="pair">
+        <div class="frame">
+          <div class="cap" style="padding: 8px 14px 0; background: var(--rail)">
+            Desktop · session pane
+          </div>
+          <div class="pane-head">
+            <span class="ring" aria-hidden="true"></span
+            ><span class="title">conductor · ai-hub</span><span class="sp"></span
+            ><span class="status work">Working</span>
+          </div>
+          <div class="convo">
+            <div class="stream">
+              <div class="msg">
+                <div class="who"><span class="ring" aria-hidden="true"></span>conductor</div>
+                <p class="say">
+                  Phase 3 adds the waiting badge. It can go on any page that lists sessions.
+                </p>
+              </div>
+              <div
+                class="q done"
+                role="group"
+                aria-label="conductor asked: Which places should show that an agent is waiting on you? Answered."
+              >
+                <div class="q-head">
+                  <span class="ok"><span class="tick" aria-hidden="true"></span>Answered</span
+                  ><span class="from">conductor asked</span><span class="kind">Pick any</span
+                  ><time>14:09</time>
+                </div>
+                <p class="q-q">Which places should show that an agent is waiting on you?</p>
+                <p
+                  class="q-a"
+                  title="Sessions list, Activity bar, Other: The browser tab title, as a count"
+                >
+                  <span class="lab2">You</span>Sessions list, Activity bar, Other:
+                  <i>The browser tab title, as a count</i>
+                </p>
+              </div>
+              <div class="msg">
+                <div class="who"><span class="ring" aria-hidden="true"></span>conductor</div>
+                <p class="say">Three places, then. Dispatching the executor for phase 3.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="frame phone">
+          <div class="cap" style="padding: 8px 14px 0; background: var(--rail)">Phone · 400px</div>
+          <div class="pane-head">
+            <span class="back" aria-hidden="true">‹</span
+            ><span class="ring" aria-hidden="true"></span
+            ><span class="title">conductor · ai-hub</span><span class="sp"></span
+            ><span class="status work">Working</span>
+          </div>
+          <div class="convo">
+            <div class="stream">
+              <div class="msg">
+                <div class="who"><span class="ring" aria-hidden="true"></span>conductor</div>
+                <p class="say">
+                  Phase 3 adds the waiting badge. It can go on any page that lists sessions.
+                </p>
+              </div>
+              <div
+                class="q done"
+                role="group"
+                aria-label="conductor asked: Which places should show that an agent is waiting on you? Answered."
+              >
+                <div class="q-head">
+                  <span class="ok"><span class="tick" aria-hidden="true"></span>Answered</span
+                  ><span class="from">conductor asked</span><span class="kind">Pick any</span
+                  ><time>14:09</time>
+                </div>
+                <p class="q-q">Which places should show that an agent is waiting on you?</p>
+                <p
+                  class="q-a"
+                  title="Sessions list, Activity bar, Other: The browser tab title, as a count"
+                >
+                  <span class="lab2">You</span>Sessions list, Activity bar, Other:
+                  <i>The browser tab title, as a count</i>
+                </p>
+              </div>
+              <div class="msg">
+                <div class="who"><span class="ring" aria-hidden="true"></span>conductor</div>
+                <p class="say">Three places, then. Dispatching the executor for phase 3.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="pair">
+        <div class="frame">
+          <div class="cap" style="padding: 8px 14px 0; background: var(--rail)">
+            Desktop · session pane
+          </div>
+          <div class="pane-head">
+            <span class="ring" aria-hidden="true"></span><span class="title">chief of staff</span
+            ><span class="sp"></span><span class="status work">Working</span>
+          </div>
+          <div class="convo">
+            <div class="stream">
+              <div class="msg">
+                <div class="who"><span class="ring" aria-hidden="true"></span>chief of staff</div>
+                <p class="say">
+                  Both projects are green. I'm writing the release notes for this round and the
+                  feature needs a name.
+                </p>
+              </div>
+              <div
+                class="q done"
+                role="group"
+                aria-label="chief of staff asked: What should the release notes call the question tool? Answered."
+              >
+                <div class="q-head">
+                  <span class="ok"><span class="tick" aria-hidden="true"></span>Answered</span
+                  ><span class="from">chief of staff asked</span
+                  ><span class="kind">Write an answer</span><time>14:15</time>
+                </div>
+                <p class="q-q">What should the release notes call the question tool?</p>
+                <p
+                  class="q-a"
+                  title="Ask me. Agents can stop and ask you a question in the session, and wait for the answer."
+                >
+                  <span class="lab2">You</span
+                  ><i
+                    >Ask me. Agents can stop and ask you a question in the session, and wait for the
+                    answer.</i
+                  >
+                </p>
+              </div>
+              <div class="msg">
+                <div class="who"><span class="ring" aria-hidden="true"></span>chief of staff</div>
+                <p class="say">
+                  Done. The notes call it Ask me, with your sentence as the summary.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="frame phone">
+          <div class="cap" style="padding: 8px 14px 0; background: var(--rail)">Phone · 400px</div>
+          <div class="pane-head">
+            <span class="back" aria-hidden="true">‹</span
+            ><span class="ring" aria-hidden="true"></span><span class="title">chief of staff</span
+            ><span class="sp"></span><span class="status work">Working</span>
+          </div>
+          <div class="convo">
+            <div class="stream">
+              <div class="msg">
+                <div class="who"><span class="ring" aria-hidden="true"></span>chief of staff</div>
+                <p class="say">
+                  Both projects are green. I'm writing the release notes for this round and the
+                  feature needs a name.
+                </p>
+              </div>
+              <div
+                class="q done"
+                role="group"
+                aria-label="chief of staff asked: What should the release notes call the question tool? Answered."
+              >
+                <div class="q-head">
+                  <span class="ok"><span class="tick" aria-hidden="true"></span>Answered</span
+                  ><span class="from">chief of staff asked</span
+                  ><span class="kind">Write an answer</span><time>14:15</time>
+                </div>
+                <p class="q-q">What should the release notes call the question tool?</p>
+                <p
+                  class="q-a"
+                  title="Ask me. Agents can stop and ask you a question in the session, and wait for the answer."
+                >
+                  <span class="lab2">You</span
+                  ><i
+                    >Ask me. Agents can stop and ask you a question in the session, and wait for the
+                    answer.</i
+                  >
+                </p>
+              </div>
+              <div class="msg">
+                <div class="who"><span class="ring" aria-hidden="true"></span>chief of staff</div>
+                <p class="say">
+                  Done. The notes call it Ask me, with your sentence as the summary.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>How it behaves</h2>
+    <ul class="legend">
+      <li>
+        <b>Waiting on you</b> shows twice: a cyan pulse on the card and the same label in the
+        session's header, where it replaces Working. It's part of the conversation, not a dialog, so
+        you can scroll and read above it while the agent waits.
+      </li>
+      <li>
+        <b>Options</b> come from the agent, 2 to 4 of them. The hub always adds <b>Other</b> as the
+        last row, so a card never shows more than 5.
+      </li>
+      <li>
+        <b>Other</b> keeps its box hidden until it's chosen. Choosing another option in a pick-one
+        card hides the box again and keeps what you typed, in case you come back to it.
+      </li>
+      <li>
+        <b>Keyboard</b>: Tab reaches the option group, arrow keys move between pick-one options,
+        Space ticks a checkbox, and Tab moves on to the box and Submit.
+      </li>
+      <li>
+        <b>On a phone</b> every option row and the Submit button are at least 44px tall, and the
+        card uses the full width of the conversation.
+      </li>
+      <li>
+        <b>Try it</b>: every card above works. Pick, tick, type and submit to see it collapse.
+      </li>
+    </ul>
+  </section>
+</div>
+
+<script>
+  (function () {
+    function esc(s) {
+      var d = document.createElement('div');
+      d.textContent = s;
+      return d.innerHTML;
+    }
+    function state(f) {
+      var kind = f.dataset.kind,
+        agent = f.dataset.agent;
+      var ta = f.querySelector('.other-box textarea, .open-box textarea');
+      var text = ta ? ta.value.trim() : '';
+      if (kind === 'open')
+        return { ready: !!text, need: text ? 'Ctrl+Enter submits' : 'Type your answer to submit' };
+      var picked = f.querySelectorAll('.opts input:checked');
+      var other = f.querySelector('input[data-other]');
+      var ready = picked.length > 0 && (!other.checked || !!text);
+      var need = ready
+        ? agent + ' continues when you submit'
+        : other.checked
+          ? 'Type your answer to submit'
+          : kind === 'multi'
+            ? 'Pick one or more'
+            : 'Pick an option';
+      return { ready: ready, need: need };
+    }
+    function sync(f, e) {
+      var other = f.querySelector('input[data-other]');
+      if (other) {
+        var box = f.querySelector('.other-box');
+        var opening = box.hidden && other.checked;
+        box.hidden = !other.checked;
+        if (opening && e && e.target === other) box.querySelector('textarea').focus();
+      }
+      var s = state(f);
+      f.querySelector('.btn').disabled = !s.ready;
+      f.querySelector('.need').textContent = s.need;
+    }
+    function collapse(f) {
+      var kind = f.dataset.kind,
+        agent = f.dataset.agent;
+      var q = (f.querySelector('.q-text') || {}).textContent;
+      var ta = f.querySelector('.other-box textarea, .open-box textarea');
+      var parts = [],
+        plain = [];
+      if (kind === 'open') {
+        parts.push('<i>' + esc(ta.value.trim()) + '</i>');
+        plain.push(ta.value.trim());
+      } else
+        f.querySelectorAll('.opts input:checked').forEach(function (i) {
+          if (i.dataset.other !== undefined) {
+            parts.push('Other: <i>' + esc(ta.value.trim()) + '</i>');
+            plain.push('Other: ' + ta.value.trim());
+          } else {
+            var t = i.parentNode.querySelector('.t').textContent;
+            parts.push(esc(t));
+            plain.push(t);
+          }
+        });
+      var kl = kind === 'open' ? 'Write an answer' : kind === 'multi' ? 'Pick any' : 'Pick one';
+      var now = new Date(),
+        hh = String(now.getHours()).padStart(2, '0'),
+        mm = String(now.getMinutes()).padStart(2, '0');
+      var d = document.createElement('div');
+      d.className = 'q done';
+      d.setAttribute('role', 'group');
+      d.setAttribute('aria-label', agent + ' asked: ' + q + ' Answered.');
+      d.innerHTML =
+        '<div class="q-head"><span class="ok"><span class="tick" aria-hidden="true"></span>Answered</span>' +
+        '<span class="from">' +
+        esc(agent) +
+        ' asked</span><span class="kind">' +
+        kl +
+        '</span><time>' +
+        hh +
+        ':' +
+        mm +
+        '</time></div>' +
+        '<p class="q-q">' +
+        esc(q) +
+        '</p><p class="q-a" title="' +
+        esc(plain.join(', ')) +
+        '"><span class="lab2">You</span>' +
+        parts.join(', ') +
+        '</p>';
+      var frame = f.closest('.frame');
+      var st = frame && frame.querySelector('.status');
+      if (st) {
+        st.className = 'status work';
+        st.textContent = 'Working';
+      }
+      f.replaceWith(d);
+    }
+    document.querySelectorAll('form.q').forEach(function (f) {
+      f.addEventListener('change', function (e) {
+        sync(f, e);
+      });
+      f.addEventListener('input', function () {
+        sync(f);
+      });
+      f.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && e.target.tagName === 'TEXTAREA') {
+          e.preventDefault();
+          if (state(f).ready) collapse(f);
+        }
+      });
+      f.addEventListener('submit', function (e) {
+        e.preventDefault();
+        if (state(f).ready) collapse(f);
+      });
+    });
+  })();
+</script>

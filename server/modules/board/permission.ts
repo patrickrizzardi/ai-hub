@@ -33,7 +33,9 @@ import type { Write } from './write';
  * blocked to queued or inProgress. Its leader fixes it and moves it to done, or escalates it
  * (verify.ts escalateTask).
  * Starting a queued card is accept_task alone, for every agent, so no lead or grant starts work on
- * another agent's behalf. A refused move answers 409 with the card as it is.
+ * another agent's behalf. A refused move answers 409 with the card as it is. Whatever these rules
+ * allow, a card of a plan awaiting the owner's approval, or rejected by them, moves into no working
+ * status, the owner's move included (write.ts setStatus, planApproval.ts).
  *
  * Editing a card's fields, checklist and dependencies (assertMayEdit) is the card's assignee, its
  * lead, the agent that created it, or an agent holding a grant on its current status. Seeing a card

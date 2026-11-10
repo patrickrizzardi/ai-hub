@@ -92,7 +92,7 @@ import {
 } from '../../../shared/planning/strategic';
 import { childTypes } from '../../../shared/planning/sequences';
 import type { CheckKind, Question } from '../../../shared/planning/sequences';
-import { splitCitation } from '../../../shared/validation/Board';
+import { splitCitation } from '../../../shared/validation/Citation';
 import { delegateReach } from '../org/reach';
 import { lineRounds, parentFacts, parentLineOf, shownLessons } from './parent';
 import type { ParentLine } from './parent';

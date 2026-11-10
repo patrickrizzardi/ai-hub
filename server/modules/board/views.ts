@@ -43,6 +43,8 @@ export const viewOfPlan = (plan: BoardPlan): BoardPlanView => ({
   rigor: plan.rigor,
   parentPlanId: plan.parentPlanId,
   supersedesPlanId: plan.supersedesPlanId,
+  approval: plan.approval,
+  approvalTaskId: plan.approvalTaskId,
   version: plan.version,
   createdAt: plan.createdAt.toISOString(),
   updatedAt: plan.updatedAt.toISOString(),

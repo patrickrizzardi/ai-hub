@@ -16,6 +16,7 @@ import type { Answered } from '../../../shared/planning/sequences';
 import type { PlanMeasure, PlanParagraphs } from '../../../shared/validation/Board';
 import type { StrategicRecord } from '../../../shared/validation/PlanStyles';
 import { insertPlan } from '../board/plans';
+import { fileStrategicApproval } from './approvalCard';
 import type { FinishContext } from './finish';
 import { intentFieldsOf, runProject } from './rapid';
 import { bulleted, lines } from './paragraphs';
@@ -254,6 +255,16 @@ export const finishStrategic = async (ctx: FinishContext): Promise<void> => {
     styleFields: recordOf(answered),
   });
   ctx.plans.push(plan);
+  const approvalTaskId = await fileStrategicApproval(ctx, plan, {
+    cap: v.parse(StoredConstraintsSchema, answered['S2']).spendCap,
+    lines: v.parse(LinesAnswerSchema, answered['S7']).lines,
+  });
   await ctx.bump({ status: 'committed', planId: plan.id });
-  ctx.outcomes.push({ kind: 'committed', planId: plan.id, taskIds: [], unassigned: [] });
+  ctx.outcomes.push({
+    kind: 'committed',
+    planId: plan.id,
+    taskIds: [],
+    unassigned: [],
+    approvalTaskId,
+  });
 };

@@ -237,6 +237,12 @@ export const closedNewestFirst = (tasks: ReadonlyArray<TaskView>): Array<TaskVie
     .filter(isClosed)
     .sort((a, b) => Date.parse(b.statusChangedAt) - Date.parse(a.statusChangedAt) || b.id - a.id);
 
+/**
+ * Whether the owner's plan lists show a plan by default: every plan but a cancelled one (an agent's
+ * archive_plan cancels a plan, and a cancelled plan is put away, not carried out).
+ */
+export const isListedPlan = (plan: BoardPlanView): boolean => plan.status !== 'cancelled';
+
 export interface PlanProgress {
   readonly plan: BoardPlanView;
   readonly cards: Array<TaskView>;

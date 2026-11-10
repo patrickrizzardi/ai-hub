@@ -98,6 +98,10 @@ const PLAN_TOOLS = [
   'mcp__hub__plan_abandon',
   'mcp__hub__plan_status',
   'mcp__hub__plan_revise_parent',
+  'mcp__hub__edit_plan',
+  'mcp__hub__archive_plan',
+  'mcp__hub__read_cancelled_plans',
+  'mcp__hub__read_board',
 ];
 
 const OWNER_WORDS = 'Build the planning engine so that agents plan their own work';
@@ -128,6 +132,7 @@ let user: number;
 let project: number;
 let planner: Call;
 let other: Call;
+let lead: Call;
 let plannerId: number;
 let workerId: number;
 let leadId: number;
@@ -273,6 +278,7 @@ beforeAll(async () => {
   ]);
   planner = toolsOf(plannerRun.options);
   other = toolsOf(otherRun.options);
+  lead = toolsOf(leadRun.options);
   plannerSession = plannerRun.sessionId;
   leadSession = leadRun.sessionId;
   // The owner's own words in the planner's session; the same kind of words wrapped by the hub, and
@@ -962,6 +968,22 @@ describe('a rapid operational plan', () => {
     expect(byTitle.get('Spike: Fifty cards in one write')?.status).toBe('queued');
     expect(byTitle.get('Card C2')?.status).toBe('queued');
     expect(byTitle.get('Card C1')?.status).toBe('backlog');
+    // Bug caught: a commit whose cards can start before the owner approves the plan, or an approval
+    // card whose reason, the hub's own words, does not show the intent and the cards being approved.
+    const asks = idIn(/held for the owner's approval on card #(\d+)/, committed);
+    expect(plan?.toJSON()).toMatchObject({ approval: 'pending', approvalTaskId: asks });
+    const asking = await Task.findByPk(asks);
+    expect(asking?.toJSON()).toMatchObject({
+      status: 'blocked',
+      blockedBy: 'patrick',
+      planId: null,
+      title: `Approve plan: ${plan?.title ?? ''}`,
+    });
+    expect(asking?.blockedReason).toContain(`Intent (your words): ${OWNER_WORDS}`);
+    expect(asking?.blockedReason).toContain('Cards (5):');
+    expect(asking?.blockedReason).toContain(
+      `- #${byTitle.get('Card C2')?.id ?? 0} Card C2: unassigned, owned by the planner Planner (agent #${plannerId})`,
+    );
     expect(byTitle.get('Card C3')?.status).toBe('backlog');
     expect(await depsOf('Card C1')).toEqual([
       byTitle.get('Spike: Fifty cards in one write')?.id ?? 0,
@@ -1310,6 +1332,42 @@ describe('a planning session abandoned before it commits', () => {
     }
   });
 });
+describe("the owner's answer to a plan's approval card", () => {
+  // Bug caught: the session that committed a held plan never told it was approved, so its work
+  // never starts, or told only that a card moved, without that the plan's cards may now start.
+  test('wakes the planning session with the plan released', async () => {
+    const { default: BoardPlan } = await import('../database/models/BoardPlan');
+    const { inBoardTransaction } = await import('../modules/board/write');
+    const { insertTask } = await import('../modules/board/tasks');
+    const { fileForOwner } = await import('../modules/board/moves');
+    const { holdPlan } = await import('../modules/board/planApproval');
+    const plan = await BoardPlan.create({
+      userId: user,
+      projectId: project,
+      title: 'Held for the owner',
+    });
+    const asker = { kind: 'agent', agentId: plannerId, sessionId: plannerSession } as const;
+    const asks = await inBoardTransaction(user, async (write) => {
+      const task = await insertTask(write, asker, { title: 'Approve plan: Held for the owner' });
+      await fileForOwner(write, asker, task, 'Approve or reject plan');
+      await holdPlan(write, plan, task.id);
+      return task;
+    });
+    const answered = await h.api(user, 'POST', `/api/v1/tasks/${asks.id}/move`, {
+      version: asks.version,
+      to: 'inProgress',
+      decision: 'approved',
+    });
+    expect(answered.status).toBe(200);
+    const told = `Plan #${plan.id} "Held for the owner" is approved and released`;
+    await until(() =>
+      [...runs.map((entry) => ({ sessionId: entry.sessionId, text: entry.prompt })), ...sent].find(
+        (entry) => entry.sessionId === plannerSession && entry.text.includes(told),
+      ),
+    );
+  });
+});
+
 describe("another agent's session", () => {
   // High tier. Bug caught: one agent reading or answering another agent's planning session.
   test('answers as a missing one', async () => {
@@ -1945,6 +2003,29 @@ describe('a goal planned strategically', () => {
     expect(plan?.measures.map((measure) => measure.kind)).toEqual(['effectiveness', 'performance']);
     expect(plan?.body).toContain('L1: find the channel');
     expect(await Task.count({ where: { planId } })).toBe(0);
+    // High tier. Bug caught: a line planned under a strategic plan the owner has not approved, or an
+    // approval card that hides the cap, measures or lines being approved.
+    const asks = idIn(/held for the owner's approval on card #(\d+)/, committed);
+    expect(plan?.approval).toBe('pending');
+    const asking = await Task.findByPk(asks);
+    expect(asking?.blockedReason).toContain('Spend cap: 1000 USD per month');
+    expect(asking?.blockedReason).toContain('effectiveness: signups');
+    expect(asking?.blockedReason).toContain('L1: find the channel');
+    expect(await planner('plan_start', { parentPlanId: planId, lineKey: 'L1' })).toContain(
+      `awaits the owner's approval in their Inbox (card #${asks})`,
+    );
+    const released = await h.api(user, 'POST', `/api/v1/tasks/${asks}/move`, {
+      version: asking?.version,
+      to: 'inProgress',
+      decision: 'approved',
+    });
+    expect(released.status).toBe(200);
+    const opened = await planner('plan_start', { parentPlanId: planId, lineKey: 'L1' });
+    expect(opened).toContain('Current question E1');
+    await planner('plan_abandon', {
+      planSessionId: idIn(/Plan session (\d+)/, opened),
+      reason: 'the test only opens the line',
+    });
   });
 });
 
@@ -2066,6 +2147,13 @@ describe('an experiment round on a line of the parent', () => {
     expect(await planner('plan_start', { parentPlanId: parentId, lineKey: 'L1' })).toContain(
       'one round at a time',
     );
+    // High tier. Bug caught: a round let start on its parent's standing (the parent here is not
+    // gated at all), or an approval card that hides the round's cost against the parent's cap.
+    const asks = idIn(/held for the owner's approval on card #(\d+)/, committed);
+    const { default: Asked } = await import('../database/models/Task');
+    expect((await Asked.findByPk(asks))?.blockedReason).toContain(
+      `Cost: 400 USD for this round. Plan #${parentId}'s spend cap is 400 USD, with 0 committed before this round and 400 with it.`,
+    );
 
     const { default: BoardPlan } = await import('../database/models/BoardPlan');
     const { default: Task } = await import('../database/models/Task');
@@ -2073,6 +2161,7 @@ describe('an experiment round on a line of the parent', () => {
     const child = await BoardPlan.findByPk(childId);
     expect(child?.toJSON()).toMatchObject({
       parentPlanId: parentId,
+      approval: 'pending',
       level: 'operational',
       style: 'experiment',
       styleFields: { lineKey: 'L1', round: 1, roundCap: 2, cost: { amount: 400 } },
@@ -2130,5 +2219,218 @@ describe('an experiment round on a line of the parent', () => {
     expect(
       await planner('plan_revise_parent', { taskId: made.setup, questionKey: 'S4', finding: 'x' }),
     ).toContain('not the decision card');
+  });
+});
+
+const PLAN_INTENT = 'Owners can export every report as CSV by Friday.';
+
+describe('a plan an agent edits or cancels', () => {
+  let BoardPlan: typeof import('../database/models/BoardPlan').default;
+  let PlanSession: typeof import('../database/models/PlanSession').default;
+  let Task: typeof import('../database/models/Task').default;
+  let worker: Call;
+  let workerRun: (typeof runs)[number];
+  let stranger: number;
+  let strangerProject: number;
+
+  beforeAll(async () => {
+    ({ default: BoardPlan } = await import('../database/models/BoardPlan'));
+    ({ default: PlanSession } = await import('../database/models/PlanSession'));
+    ({ default: Task } = await import('../database/models/Task'));
+    workerRun = await run(workerId, 'worker run');
+    worker = toolsOf(workerRun.options);
+    stranger = await h.newUser();
+    strangerProject = (await h.newHubProject(stranger, 'gamma')).id;
+  });
+
+  // A plan the worker's planning session made (the worker leads it; Lead leads the worker), with
+  // the intent paragraph; `session` 'none' files it with no session, so it has no leader.
+  const ledPlan = async (
+    title: string,
+    {
+      session = 'committed',
+      paragraphs = { intent: PLAN_INTENT, mission: 'Ship the CSV export' },
+      userId = user,
+    }: {
+      session?: 'committed' | 'open' | 'none';
+      paragraphs?: Record<string, string> | null;
+      userId?: number;
+    } = {},
+  ): Promise<number> => {
+    const { id } = await BoardPlan.create({
+      userId,
+      projectId: userId === user ? project : strangerProject,
+      title,
+      paragraphs,
+      body: paragraphs === null ? 'A hand-written plan' : '',
+    });
+    if (session !== 'none') {
+      await PlanSession.create({
+        userId,
+        sequence: 'rapid',
+        status: session,
+        agentId: workerId,
+        sessionId: workerRun.sessionId,
+        planId: id,
+      });
+    }
+    return id;
+  };
+
+  // High tier (authz). Bug caught: an agent outside the plan's chain, any agent on a plan nobody's
+  // session made, or one on another user's plan editing or cancelling it; the leader or a lead of
+  // the leader locked out; a plan still being planned changed under its session.
+  test.each([
+    { who: 'its leader', as: () => worker, plan: {}, refused: null },
+    { who: 'a lead of its leader', as: () => lead, plan: {}, refused: null },
+    {
+      who: 'an agent outside its chain',
+      as: () => other,
+      plan: {},
+      refused: 'is changed only by its leader',
+    },
+    {
+      who: 'any agent, on a plan with no leader',
+      as: () => lead,
+      plan: { session: 'none' as const },
+      refused: 'has no leader',
+    },
+    {
+      who: 'its leader, while it is still planned',
+      as: () => worker,
+      plan: { session: 'open' as const },
+      refused: 'is still being planned',
+    },
+    {
+      who: "its leader, on another user's plan",
+      as: () => worker,
+      plan: { other: true },
+      refused: 'not found',
+    },
+  ])('$who: edit and cancel', async ({ as, plan, refused }) => {
+    const planId = await ledPlan(`Who may ${String(Math.random())}`, {
+      ...('session' in plan ? { session: plan.session } : {}),
+      ...('other' in plan ? { userId: stranger, session: 'none' as const } : {}),
+    });
+    const call = as();
+    const edited = await call('edit_plan', { planId, version: 1, title: 'Renamed' });
+    const cancelled = await call('archive_plan', { planId, reason: 'superseded by plan 9' });
+    const row = await BoardPlan.findByPk(planId);
+    if (refused === null) {
+      expect(edited).toContain('Saved.');
+      expect(cancelled).toContain('is cancelled');
+      expect(row?.toJSON()).toMatchObject({ title: 'Renamed', status: 'cancelled', version: 3 });
+    } else {
+      expect(edited).toContain(refused);
+      expect(cancelled).toContain(refused);
+      expect(row?.toJSON()).toMatchObject({ status: 'backlog', version: 1 });
+    }
+  });
+
+  // High tier (data integrity: the owner's intent). Bug caught: an agent changing, dropping or
+  // adding the intent through paragraphs, or turning paragraphs off to lose it; a status or intent
+  // field reaching the write; a stale version overwriting the owner's edit, or refused without the
+  // current plan to merge into.
+  test('keeps the intent, takes no status, and refuses a stale version with the current plan', async () => {
+    const planId = await ledPlan('Intent kept');
+    const definition = (workerRun.options.hubTools?.tools ?? []).find(
+      (candidate: HubToolDefinition) => candidate.name === 'edit_plan',
+    );
+    const fields = Object.keys((definition?.inputSchema ?? {}) as object);
+    expect(fields).toContain('paragraphs');
+    for (const field of ['status', 'intentSource', 'intentMessageId', 'intentReading']) {
+      expect(fields).not.toContain(field);
+    }
+    for (const [paragraphs, refusal] of [
+      [{ intent: 'Owners export reports.', mission: 'm' }, 'cannot change'],
+      [{ mission: 'm' }, 'cannot drop'],
+      [null, 'cannot drop'],
+    ] as const) {
+      expect(await worker('edit_plan', { planId, version: 1, paragraphs })).toContain(refusal);
+    }
+    // a status that reaches the handler anyway is refused by name
+    expect(await worker('edit_plan', { planId, version: 1, status: 'done' })).toContain(
+      'status cannot be edited',
+    );
+    expect(
+      await worker('edit_plan', {
+        planId,
+        version: 1,
+        paragraphs: { intent: PLAN_INTENT, mission: 'Ship the CSV and the PDF export' },
+      }),
+    ).toContain('version 2');
+    const row = await BoardPlan.findByPk(planId);
+    expect(row?.paragraphs?.intent).toBe(PLAN_INTENT);
+    expect(row?.body).toContain('Ship the CSV and the PDF export');
+    const stale = await lead('edit_plan', { planId, version: 1, title: 'Late' });
+    expect(stale).toContain('changed since you loaded it');
+    expect(stale).toContain('version 2');
+    expect(stale).toContain(JSON.stringify(PLAN_INTENT));
+    expect((await BoardPlan.findByPk(planId))?.title).toBe('Intent kept');
+    const bare = await ledPlan('No intent', { paragraphs: { mission: 'm' } });
+    expect(
+      await worker('edit_plan', { planId: bare, version: 1, paragraphs: { intent: 'Mine now' } }),
+    ).toContain('cannot add one');
+  });
+
+  // High tier (data integrity). Bug caught: a plan cancelled under open cards, or the refusal not
+  // naming them; the reason not recorded on the plan; the finished listeners told twice, never, or
+  // as the user's move; a second cancel accepted.
+  test('refuses while a card is open, then cancels once with the reason on the plan', async () => {
+    const planId = await ledPlan('Cancel me');
+    const [open, done] = await Promise.all([
+      Task.create({ userId: user, title: 'Open', projectId: project, planId, status: 'queued' }),
+      Task.create({ userId: user, title: 'Done', projectId: project, planId, status: 'done' }),
+    ]);
+    const { onPlanFinished } = await import('../modules/board/plans');
+    const told: Array<{ id: number; by: string }> = [];
+    onPlanFinished((_userId, plan) => {
+      if (plan.id === planId) told.push({ id: plan.id, by: plan.by });
+    });
+    const refused = await worker('archive_plan', { planId, reason: 'no longer needed' });
+    expect(refused).toContain(`still has open cards: #${open.id}.`);
+    expect(refused).not.toContain(`#${done.id}`);
+    await open.update({ status: 'cancelled' });
+    expect(await worker('archive_plan', { planId, reason: 'no longer needed' })).toContain(
+      'is cancelled',
+    );
+    expect(await lead('archive_plan', { planId, reason: 'again' })).toContain('cancelled already');
+    expect(told).toEqual([{ id: planId, by: `agent Worker #${workerId}` }]);
+    const row = await BoardPlan.findByPk(planId);
+    expect(row?.paragraphs?.commandSignal).toBe(
+      `**Cancelled** by agent Worker #${workerId}: no longer needed`,
+    );
+    expect(row?.paragraphs?.intent).toBe(PLAN_INTENT);
+  });
+
+  // Medium tier. Bug caught: read_board still listing cancelled plans (or hiding one asked for by
+  // id); read_cancelled_plans missing one, ignoring the project filter, or losing the reason of a
+  // plan without paragraphs (written to its body).
+  test('read_board hides cancelled plans, read_cancelled_plans lists them by project', async () => {
+    const inProject = await ledPlan('Hand-written', { paragraphs: null });
+    expect(
+      await worker('archive_plan', { planId: inProject, reason: 'merged into another' }),
+    ).toContain('is cancelled');
+    const otherProject = (await h.newHubProject(user, 'beta')).id;
+    const { id: elsewhere } = await BoardPlan.create({
+      userId: user,
+      projectId: otherProject,
+      title: 'Elsewhere',
+      status: 'cancelled',
+    });
+    const board = await worker('read_board', { projectId: project });
+    expect(board).not.toContain(`plan ${inProject} `);
+    expect(board).toContain('cancelled plans not listed');
+    expect(await worker('read_board', { planId: inProject })).toContain(
+      `plan ${inProject} "Hand-written" (cancelled)`,
+    );
+    const listed = await worker('read_cancelled_plans', { projectId: project });
+    expect(listed).toContain(`Plan #${inProject} "Hand-written"`);
+    expect(listed).toContain(`Reason: by agent Worker #${workerId}: merged into another`);
+    expect(listed).not.toContain(`Plan #${elsewhere} `);
+    const other = await worker('read_cancelled_plans', { projectId: otherProject });
+    expect(other).toContain(`Plan #${elsewhere} "Elsewhere"`);
+    expect(other).toContain('Reason: none recorded');
+    expect(other).not.toContain(`Plan #${inProject} `);
   });
 });

@@ -28,7 +28,8 @@ export const claudeTools = [
  * The hub's own tools an agent may be given, by the name the agent's CLI knows them by: each is
  * served by the hub process itself (server/modules/claude/tools/), not by the SDK. They let an agent
  * dispatch or consult other agents, follow, pause and stop their work, ask or answer questions
- * along a delegate line, read the org chart, read every tool the hub offers (read_tools), read the owner's
+ * along a delegate line, ask the owner a question in their own session (ask_user_question, only for
+ * an agent the owner talks to directly; server/modules/sessions/ownerQuestions.ts), read the org chart, read every tool the hub offers (read_tools), read the owner's
  * agents, roles, rules and runbooks,
  * list the owner's projects (list_projects), move their own session to another of the projects
  * attached to them or to no project (change_project), and
@@ -39,8 +40,10 @@ export const claudeTools = [
  * server/modules/library/changes.ts), and work the task board
  * (read_board, read_task, read_plan, accept_task, report_understanding, move_task, update_task, create_task,
  * watch, unwatch), verify finished cards (submit_verdict), review a finished plan (read_aar_pack, submit_aar), record and review after action review lessons (record_lesson, review_lesson;
- * server/modules/board/), and plan through the guided planning questions (plan_start, plan_answer,
- * plan_defer, plan_revisit, plan_abandon, plan_status; server/modules/planning/), and work in git and on GitHub
+ * server/modules/board/), edit, cancel and list the cancelled plans they lead (edit_plan,
+ * archive_plan, read_cancelled_plans; server/modules/board/agentPlans.ts), and plan through the
+ * guided planning questions (plan_start, plan_answer, plan_defer, plan_revisit, plan_abandon,
+ * plan_status, plan_revise_parent; server/modules/planning/), and work in git and on GitHub
  * from a worktree of their own, with every commit, push, pull request, issue and CI read done by the
  * hub with the owner's GitHub token, and in a project with no GitHub repository a merge into its
  * default branch in the hub's own repository, and a request to give such a project a GitHub
@@ -64,7 +67,9 @@ export const hubTools = [
   'mcp__hub__accept_task',
   'mcp__hub__agent_status',
   'mcp__hub__answer_agent',
+  'mcp__hub__archive_plan',
   'mcp__hub__ask_agent',
+  'mcp__hub__ask_user_question',
   'mcp__hub__change_project',
   'mcp__hub__ci_logs',
   'mcp__hub__ci_rerun_failed',
@@ -75,6 +80,7 @@ export const hubTools = [
   'mcp__hub__delete_rule',
   'mcp__hub__delete_runbook',
   'mcp__hub__dispatch_agent',
+  'mcp__hub__edit_plan',
   'mcp__hub__git_attach_github',
   'mcp__hub__git_commit',
   'mcp__hub__git_diff',
@@ -107,6 +113,7 @@ export const hubTools = [
   'mcp__hub__read_aar_pack',
   'mcp__hub__read_agent',
   'mcp__hub__read_board',
+  'mcp__hub__read_cancelled_plans',
   'mcp__hub__read_plan',
   'mcp__hub__read_role',
   'mcp__hub__read_rule',
@@ -148,13 +155,17 @@ export const isHubTool = (name: string): name is HubToolName =>
 
 /*
  * The hub tools granted by attaching: the owner ticks one on the agent's Tools tab, like Read or
- * Bash, and the agent has it whether or not it has a seat or lines in the org chart. Every hub tool
+ * Bash, and the agent has it whether or not it has a seat or lines in the org chart.
+ * ask_user_question is here and never on a line: it is for an agent the owner talks to directly,
+ * which the owner picks one by one, and no org line says that. Every hub tool
  * not listed here is granted by the org chart lines only, except the always-on ones
  * (alwaysOnHubTools), which every agent has. Three of these, read_board, read_task and
  * move_task, are also granted by the agent's board settings (Board.ts boardHeldTools).
  */
 export const attachedHubTools = [
   'mcp__hub__accept_task',
+  'mcp__hub__archive_plan',
+  'mcp__hub__ask_user_question',
   'mcp__hub__change_project',
   'mcp__hub__ci_logs',
   'mcp__hub__ci_rerun_failed',
@@ -163,6 +174,7 @@ export const attachedHubTools = [
   'mcp__hub__delete_role',
   'mcp__hub__delete_rule',
   'mcp__hub__delete_runbook',
+  'mcp__hub__edit_plan',
   'mcp__hub__git_attach_github',
   'mcp__hub__git_commit',
   'mcp__hub__git_diff',
@@ -193,6 +205,7 @@ export const attachedHubTools = [
   'mcp__hub__read_aar_pack',
   'mcp__hub__read_agent',
   'mcp__hub__read_board',
+  'mcp__hub__read_cancelled_plans',
   'mcp__hub__read_plan',
   'mcp__hub__read_role',
   'mcp__hub__read_rule',

@@ -8,6 +8,8 @@ import { FinalAnswer } from '@/components/ui/FinalAnswer';
 import { Icon } from '@/components/ui/Icon';
 import { InlineNotice } from '@/components/ui/InlineNotice';
 import { NoteTag } from '@/components/ui/NoteTag';
+import { QuestionCard } from '@/components/ui/QuestionCard';
+import type { QuestionStatus } from '@/components/ui/QuestionCard';
 import { ThinkingEvent } from '@/components/ui/ThinkingEvent';
 import { ToolEvent, ToolOutput, ToolReply } from '@/components/ui/ToolEvent';
 import { UserMessage } from '@/components/ui/UserMessage';
@@ -17,6 +19,7 @@ import { cx } from '@/lib/cx';
 import { formatCallTime, formatUsdMicros } from '@/lib/duration';
 
 import { useTranscript } from '../api/queries';
+import { useAnswerQuestion } from '../api/questions';
 import type { SessionTreeEntry } from '../api/types';
 import { awaitsSettle } from '../logic/live';
 import type { LiveStore } from '../logic/liveStore';
@@ -202,6 +205,49 @@ const ToolPart = ({
   );
 };
 
+/** A time of day as the card's corner shows it: "14:02". */
+const clockTime = (iso: string | null): string => {
+  const at = iso === null ? Number.NaN : Date.parse(iso);
+  if (Number.isNaN(at)) {
+    return '';
+  }
+  const date = new Date(at);
+  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+};
+
+const closedReasons = {
+  expired: 'The agent stopped waiting before you answered: its time limit ran out.',
+  ended: 'The agent stopped waiting before you answered: its run ended.',
+} as const;
+
+/** A question the agent asked you, as its card: the form while it is open, one line once it is not. */
+const QuestionPart = ({
+  part: { question },
+}: {
+  readonly part: Extract<Part, { kind: 'question' }>;
+}): ReactElement => {
+  const answer = useAnswerQuestion();
+  const at = clockTime(question.closedAt);
+  let status: QuestionStatus = { state: 'open' };
+  if (question.state === 'answered' && question.answer !== null) {
+    status = { state: 'answered', at, ...question.answer };
+  } else if (question.state === 'expired' || question.state === 'ended') {
+    status = { state: 'closed', at, reason: closedReasons[question.state] };
+  }
+  return (
+    <QuestionCard
+      agent={question.agentName}
+      kind={question.kind}
+      question={question.text}
+      options={question.options}
+      status={status}
+      onSubmit={(pick) => answer.mutate({ question, picked: [...pick.picked], text: pick.text })}
+      pending={answer.isPending}
+      error={answer.error?.message ?? null}
+    />
+  );
+};
+
 const ThinkingPart = ({
   rowKey,
   part,
@@ -311,6 +357,8 @@ const partBody = (
       return <ThinkingPart rowKey={row.key} part={part} />;
     case 'images':
       return <AgentImages images={part.images} />;
+    case 'question':
+      return <QuestionPart part={part} />;
     case 'notice':
       return (
         <div className="pl-6">

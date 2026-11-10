@@ -14,9 +14,11 @@ import type { PlanSessionView, PlanStep } from '../../../../shared/validation/Pl
 import type { Revised } from '../../planning/revise';
 import type { AgentBoard, AgentTaskDetail, BoardFilter } from '../../board/agentReads';
 import type { AarOps } from './aarOps';
+import type { PlanEditOps } from './planEditOps';
 import type { PlanReadOps } from './planReadOps';
 import type { ReconOps } from './reconOps';
 import type { ExecutionOps } from './executionOps';
+import type { OwnerQuestionOps } from './ownerQuestionOps';
 import type { TodoChanges } from '../../board/todos';
 import type { ProjectServices, StartResult } from '../../services/projectTools';
 import type {
@@ -28,7 +30,6 @@ import type { RuleAttributes } from '../../../../shared/validation/Rule';
 import type { RunErrorKind, RunOutcome } from '../../../../shared/validation/Run';
 import type { SessionPause } from '../../../../shared/validation/Session';
 import type { SessionImage } from '../../../../shared/validation/SessionImage';
-import { CLOSING_REPLY_MARKER } from '../../../../shared/validation/ToolEvent';
 import type { TurnTokens } from '../usage';
 
 /*
@@ -453,7 +454,8 @@ export interface ServicesOps {
   }) => Promise<StartResult>;
 }
 
-export interface HubOps extends ExecutionOps, AarOps, PlanReadOps, ReconOps {
+export interface HubOps
+  extends ExecutionOps, AarOps, PlanEditOps, PlanReadOps, ReconOps, OwnerQuestionOps {
   // starts the run and answers once the message is handed over, with the session it went to
   dispatch: (request: DispatchRequest) => Promise<{ sessionId: string }>;
   // the same, for a read-only consultant run in the caller's project, or in a scratch folder of its
@@ -586,9 +588,9 @@ export interface HubOps extends ExecutionOps, AarOps, PlanReadOps, ReconOps {
 }
 
 // The ops sessions/hubOps.ts leaves to the files that make them: the dispatchable agents
-// (hubAgents.ts), pause and resume (pause.ts), stop (stop.ts), the org chart (hubOrg.ts), the library reads
-// roles and projects (hubLibrary.ts), the library change proposals (hubLibraryWrite.ts), the task
-// board (hubBoard.ts), guided planning (hubPlan.ts), the session's own project (hubProject.ts), its
+// (hubAgents.ts), pause and resume (pause.ts), stop (stop.ts), a question to the owner (ownerQuestions.ts),
+// the org chart (hubOrg.ts), the library reads roles and projects (hubLibrary.ts), the library change
+// proposals (hubLibraryWrite.ts), the task board (hubBoard.ts), guided planning (hubPlan.ts), the session's own project (hubProject.ts), its
 // git worktree and GitHub repository (hubGit.ts), its project's services (hubServices.ts), its code (hubRecon.ts).
 export type OpsMadeElsewhere =
   | 'agents'
@@ -608,6 +610,7 @@ export type OpsMadeElsewhere =
   | 'libraryProjects'
   | 'changeProject'
   | 'shareImage'
+  | 'askOwner'
   | 'proposeLibraryChange'
   | 'proposeLibraryDelete'
   | 'boardRead'
@@ -633,6 +636,7 @@ export type OpsMadeElsewhere =
   | 'planStatus'
   | 'planReviseParent'
   | 'planList'
+  | keyof PlanEditOps
   | 'taskWatch'
   | 'taskUnwatch'
   | 'watchHeld'
@@ -679,72 +683,3 @@ export const failure = (prefix: string, error: unknown, after?: string): ToolTex
   console.error(`${prefix}: unexpected error`, error);
   return toolText(`${prefix}: the hub could not do this. Try again later.${tail}`, true);
 };
-
-const seconds = (ms: number): string => `${Math.round(ms / 100) / 10} s`;
-
-const count = (n: number): string => n.toLocaleString('en-US');
-
-export const durationText = seconds;
-
-const endings: Record<AgentReport['ended'], (report: AgentReport) => string> = {
-  finished: () => 'finished',
-  failed: (report) =>
-    `FAILED (${report.errorKind === null ? '' : `${report.errorKind}: `}${report.error ?? 'no reason given'})`,
-  stopped: () => 'stopped before it finished',
-  interrupted: () => 'interrupted before it finished',
-  stalled: (report) =>
-    `STALLED${report.errorKind === null ? '' : ` (${report.errorKind})`}: the hub stopped it because nothing arrived from it for too long while no tool call was running`,
-};
-
-const endedText = (report: AgentReport): string => {
-  const how = endings[report.ended](report);
-  const along =
-    report.interruptions === 0
-      ? ''
-      : `, after being interrupted ${report.interruptions === 1 ? 'once' : `${report.interruptions} times`}`;
-  return `${how}${along}`;
-};
-
-const tokensText = ({ input, output, cacheRead, cacheWrite }: TurnTokens): string =>
-  `${count(input + output + cacheRead + cacheWrite)} tokens (input ${count(input)}, output ${count(output)}, cache read ${count(cacheRead)}, cache write ${count(cacheWrite)})`;
-
-// What a dispatcher reads under a back brief: what it is and the two ways to answer it.
-const backBriefText = (sessionId: string): string =>
-  `This is a back brief, awaiting your approval: the agent has restated its task and how it will do it, and has not started the work. To approve it, call dispatch_agent with sessionId ${sessionId} and approve: true (any text you give goes with the approval); the agent then starts the work. To change the task instead, send an addendum: dispatch_agent with sessionId ${sessionId} and your text, without approve; the agent then briefs you again.`;
-
-// The hub's note on a session whose context is large: the figure, the choice it leaves the
-// dispatcher, and, when the reply it is reading answers the hub's context nudge, that the reply is
-// the checklist that nudge asked for. The nudge itself goes once per session (claude/execute.ts), so
-// the figure is stated on every report, not only the first.
-export const contextNoteText = (
-  sessionId: string,
-  { tokens, window, nudged }: ReportContext,
-): string =>
-  [
-    `Hub note on session ${sessionId}: its context is ${count(tokens)} of ${count(window)} tokens.`,
-    'If the next job needs what it already holds, send to this sessionId; otherwise dispatch a fresh agent, whose text must hold everything it needs.',
-    ...(nudged
-      ? [
-          'During this run the hub asked it to stop and reply with a short checklist because its context had grown large (the hub asks once per session, so sending to this sessionId again will not repeat it). The closing reply above is that checklist, not necessarily the answer to your task, and the task may be unfinished.',
-        ]
-      : []),
-  ].join(' ');
-
-// One finished session as the agent reads it: how it ended, the hub's measurements, its reply, the
-// hub's note on a large context, and for a back brief what to do with it.
-export const reportText = (report: AgentReport): string =>
-  [
-    `Session ${report.sessionId}: ${endedText(report)}. Ran ${seconds(report.runMs)}, used ${tokensText(report.tokens)}.`,
-    report.reply.trim() === ''
-      ? 'It wrote no closing reply.'
-      : `${CLOSING_REPLY_MARKER}${report.reply.trim()}`,
-    ...(report.context === null ? [] : [contextNoteText(report.sessionId, report.context)]),
-    ...(report.backBrief ? [backBriefText(report.sessionId)] : []),
-  ].join('\n');
-
-// A question asked of the caller as the agent reads it, in wait_for_agents and agent_status.
-export const questionText = ({ questionId, sessionId, agentName, text }: AskedQuestion): string =>
-  [
-    `Session ${sessionId} (${agentName}) asks you a question (questionId ${questionId}). It is blocked until you answer it with answer_agent:`,
-    text.trim(),
-  ].join('\n');

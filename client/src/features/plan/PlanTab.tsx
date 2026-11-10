@@ -19,7 +19,6 @@ import type { TreeState } from './components/PlanTree';
 import { PlanTree } from './components/PlanTree';
 import type { NodeKey, PlanTree as Tree } from './logic/tree';
 import {
-  buildTree,
   cardKey,
   cardsUnder,
   chainOf,
@@ -30,6 +29,7 @@ import {
   liveCount,
   liveKeys,
   passedOf,
+  shownTree,
   waitingCards,
 } from './logic/tree';
 import { usePhoneWidth } from './usePhoneWidth';
@@ -39,7 +39,9 @@ import { usePhoneWidth } from './usePhoneWidth';
  * picked item on the right, and the trail from the item up to its top plan above both. The tree is
  * the project's board (GET /board?project=<id>), kept live by the board's socket and read again
  * after a reconnect; the screen only reads. The picked item lives in the address (?item=card-41),
- * so a link or a reload opens it; ?item=none is a cleared trail.
+ * so a link or a reload opens it; ?item=none is a cleared trail. Cancelled plans, with their cards,
+ * stay out of the tree until Show cancelled is pressed; a plan under a cancelled parent becomes a
+ * top plan meanwhile.
  */
 
 /** How a pick arrived: from the tree's own rows, or from anywhere else (which also scrolls). */
@@ -52,14 +54,21 @@ const Toolbar = ({
   tree,
   liveOnly,
   live,
+  cancelled,
+  showCancelled,
   onLiveOnly,
+  onShowCancelled,
   onGo,
   onAll,
 }: {
   readonly tree: Tree;
   readonly liveOnly: boolean;
   readonly live: number;
+  /** How many of the project's plans are cancelled. */
+  readonly cancelled: number;
+  readonly showCancelled: boolean;
   readonly onLiveOnly: (on: boolean) => void;
+  readonly onShowCancelled: (on: boolean) => void;
   readonly onGo: (key: NodeKey) => void;
   readonly onAll: (open: boolean) => void;
 }): ReactElement => {
@@ -120,6 +129,16 @@ const Toolbar = ({
         done
       </span>
       <span className="flex gap-2 max-[720px]:ml-auto">
+        {cancelled === 0 ? null : (
+          <button
+            type="button"
+            aria-pressed={showCancelled}
+            className={toolButton}
+            onClick={() => onShowCancelled(!showCancelled)}
+          >
+            Show cancelled ({cancelled})
+          </button>
+        )}
         <button type="button" className={toolButton} onClick={() => onAll(true)}>
           <Glyph name="open" size={14} />
           Expand all
@@ -206,7 +225,11 @@ const Centre = ({ children }: { readonly children: ReactNode }): ReactElement =>
 export const PlanTab = ({ project }: { readonly project: Project }): ReactElement => {
   useBoardSocket();
   const board = useBoard({ kind: 'project', projectId: project.id });
-  const tree = useMemo(() => buildTree(board.data ?? emptyBoard), [board.data]);
+  const [showCancelled, setShowCancelled] = useState(false);
+  const { tree, cancelled } = useMemo(
+    () => shownTree(board.data ?? emptyBoard, showCancelled),
+    [board.data, showCancelled],
+  );
   const [params, setParams] = useSearchParams();
   const word = params.get('item');
   const addressed = keyOf(word);
@@ -326,7 +349,7 @@ export const PlanTab = ({ project }: { readonly project: Project }): ReactElemen
       </Centre>
     );
   }
-  if (tree.roots.length === 0) {
+  if (tree.roots.length === 0 && cancelled === 0) {
     return (
       <Centre>
         <EmptyState
@@ -360,6 +383,9 @@ export const PlanTab = ({ project }: { readonly project: Project }): ReactElemen
         tree={tree}
         liveOnly={liveOnly}
         live={liveCount(tree)}
+        cancelled={cancelled}
+        showCancelled={showCancelled}
+        onShowCancelled={setShowCancelled}
         onLiveOnly={(on) => {
           setLiveOnly(on);
           if (on) {

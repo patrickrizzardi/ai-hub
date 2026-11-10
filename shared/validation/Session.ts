@@ -131,8 +131,10 @@ export type SessionCreationAttributes = Optional<
  * session is doing and how its last run ended, read from its runs (shared/validation/Run.ts):
  *
  *  - state        running  a run of the session is open and this hub process is running it
- *                 waiting  that run is blocked on something outside it: today only a
- *                          wait_for_agents call waiting on the agents it dispatched
+ *                 waiting  that run is blocked on something outside it: a wait_for_agents call
+ *                          waiting on the agents it dispatched, an ask_agent call waiting for its
+ *                          dispatcher, a wait_for_checks call waiting for CI, or an
+ *                          ask_user_question call waiting for the owner (askingOwner)
  *                 idle     no run is open
  *                 After a hub restart nothing is waiting, and every run the restart cut off has
  *                 been closed as failed before the hub answers, so idle is then true.
@@ -149,7 +151,11 @@ export type SessionCreationAttributes = Optional<
  *  - asking       true while this session has a question open that it asked its dispatcher
  *                 (ask_agent) and nobody has answered; false once it is answered or withdrawn.
  *                 Kept in process memory with the question, so false after a hub restart
- *  - pause        none     the session is not paused
+ *  - askingOwner  true while the session's run is blocked on a question it asked the owner
+ *                 (ask_user_question, SessionQuestion.ts); state is then waiting. Read with state,
+ *                 so the two never disagree within one row; false after a hub restart, which closes
+ *                 every open question as ended
+ *  - pause       none     the session is not paused
  *                 pausing  it was paused while a run of it is open (state running or waiting): that
  *                          run carries on to its closing reply, its tool calls and any
  *                          wait_for_agents included, and the session holds after it
@@ -237,6 +243,7 @@ export const SessionViewSchema = v.object({
   lastRunAt: v.nullable(v.string()),
   runCount: count,
   asking: v.boolean(),
+  askingOwner: v.boolean(),
   accountId: v.nullable(v.number()),
   accountName: v.nullable(v.string()),
   accountSource: v.picklist(accountSources),
