@@ -17,7 +17,7 @@ import {
   reportUnderstandingTool,
   submitVerdictTool,
 } from './boardMoves';
-import { readBoardTool, readTaskTool } from './boardRead';
+import { readBoardTool, readPlanTool, readTaskTool } from './boardRead';
 import { unwatchTool, watchTool } from './boardWatch';
 import { createTaskTool, updateTaskTool } from './boardWrite';
 import { recordLessonTool, reviewLessonTool } from './lessons';
@@ -163,6 +163,7 @@ const registry: Record<HubToolName, ToolBuilder> = {
   mcp__hub__recon: (ops) => asMember(reconTool(ops)),
   mcp__hub__read_agent: (ops) => asMember(readAgentTool(ops)),
   mcp__hub__read_board: (ops) => asMember(readBoardTool(ops)),
+  mcp__hub__read_plan: (ops) => asMember(readPlanTool(ops)),
   mcp__hub__read_role: (ops) => asMember(readRoleTool(ops)),
   mcp__hub__read_rule: (ops) => asMember(readRuleTool(ops)),
   mcp__hub__read_runbook: (ops) => asMember(readRunbookTool(ops)),
@@ -284,6 +285,7 @@ export const hubToolsToMeasure = (granted: Array<HubToolName>, limits: HubToolLi
       proposeLibraryDelete: notForUse,
       boardRead: notForUse,
       taskRead: notForUse,
+      planRead: notForUse,
       taskAccept: notForUse,
       taskMove: notForUse,
       taskUpdate: notForUse,

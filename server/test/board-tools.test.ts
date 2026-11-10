@@ -129,9 +129,14 @@ beforeAll(async () => {
   const user = await h.newUser();
   await h.newAccount(user);
   const project = await h.newProject(user, 'alpha');
-  const agent = async (name: string): Promise<number> =>
-    h.newAgent(user, { name, tools: ['Read', ...BOARD_TOOLS], projectIds: [project] });
-  const [leadId, workerId] = await Promise.all([agent('Lead'), agent('Worker')]);
+  const agent = async (name: string, extra: Array<string> = []): Promise<number> =>
+    h.newAgent(user, { name, tools: ['Read', ...BOARD_TOOLS, ...extra], projectIds: [project] });
+  // only the lead has read_plan attached: the worker holds every board tool and the board tab's
+  // reads, and still has no read_plan
+  const [leadId, workerId] = await Promise.all([
+    agent('Lead', ['mcp__hub__read_plan']),
+    agent('Worker'),
+  ]);
   await h.newLine(user, await h.newSeat(user, leadId), await h.newSeat(user, workerId));
   const start = async (agentId: number, text: string): Promise<Call> => {
     const socket = h.connect(user);
@@ -287,6 +292,46 @@ describe('the board tools', () => {
     const id = await takeCard();
     await w.worker('accept_task', { id });
     expect(textOf(await w.worker('move_task', { id, to: 'blocked' }))).toContain('needs a reason');
+  });
+});
+
+describe('read_plan', () => {
+  const readPlan = async (id: number): Promise<string> => textOf(await w.lead('read_plan', { id }));
+
+  // Bug caught: read_plan on by default (granted by the board settings or to every agent), or
+  // reaching a plan outside the caller's projects, with no project or another user's, or telling
+  // those apart from a missing plan; or the Plan page's body and fields not reaching the agent.
+  test('an attached agent reads a plan in its project whole; every other plan is Plan not found', async () => {
+    const { user, project } = w;
+    const planned = await h.api(user, 'POST', '/api/v1/plans', {
+      title: 'Ship the pool',
+      projectId: project,
+      paragraphs: { mission: 'Build the pool.' },
+      measures: [{ kind: 'effectiveness', text: 'Pool opens' }],
+    });
+    expect(planned.status).toBe(200);
+    const id = (planned.json as { id: number }).id;
+    const read = await readPlan(id);
+    expect(read).toContain(`Plan ${id} "Ship the pool"`);
+    expect(read).toContain(`Project: ${project}`);
+    expect(read).toContain('- effectiveness: Pool opens');
+    expect(read).toContain('## Mission\n\nBuild the pool.');
+
+    const [elsewhere, projectless] = await Promise.all([
+      newPlanRow(user, 'Beta plan', await h.newProject(user, 'beta')),
+      newPlanRow(user, 'No project'),
+    ]);
+    const stranger = await h.newUser();
+    const foreign = await newPlanRow(stranger, 'Theirs', await h.newProject(stranger, 'theirs'));
+    const refusals = await Promise.all(
+      [elsewhere, projectless, foreign, foreign + 10_000].map(async (other) =>
+        w.lead('read_plan', { id: other }),
+      ),
+    );
+    expect(refusals.map((refusal) => refusal.isError)).toEqual([true, true, true, true]);
+    expect(refusals.map(textOf)).toEqual(Array(4).fill('Read refused: Plan not found'));
+
+    await expect(w.worker('read_plan', { id })).rejects.toThrow('the run has no read_plan');
   });
 });
 

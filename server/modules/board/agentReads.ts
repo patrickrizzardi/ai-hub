@@ -1,8 +1,10 @@
 import { Op } from 'sequelize';
 import type { WhereOptions } from 'sequelize';
+import AgentProject from '../../database/models/AgentProject';
 import BoardPlan from '../../database/models/BoardPlan';
 import Task from '../../database/models/Task';
 import type {
+  BoardPlanPageView,
   BoardPlanView,
   TaskEventView,
   TaskStatus,
@@ -10,6 +12,7 @@ import type {
   TaskView,
 } from '../../../shared/validation/Board';
 import { BoardError } from './errors';
+import { findPlan } from './plans';
 import { findHistory } from './reads';
 import { findTodos } from './todos';
 import { viewOfPlan, viewOfTask, viewsOfTasks } from './views';
@@ -17,7 +20,9 @@ import { assertSees, sightOf } from './visibility';
 
 /*
  * What an agent reads of the board (read_board, read_task): only the cards it sees
- * (visibility.ts). A card it does not see is "not found", exactly as a missing one.
+ * (visibility.ts). A card it does not see is "not found", exactly as a missing one. read_plan reads
+ * the plan page the owner's GET /plans/:id answers (plans.ts findPlan), only for a plan in a project
+ * attached to the agent; any other plan answers "Plan not found", as a missing one does.
  */
 
 export interface BoardFilter {
@@ -126,4 +131,18 @@ export const readTaskAs = async (
     history,
     granted: [...sight.granted],
   };
+};
+
+// A plan with no project, or in a project the agent is not attached to, is not found.
+export const readPlanAs = async (
+  userId: number,
+  agentId: number,
+  planId: number,
+): Promise<BoardPlanPageView> => {
+  const page = await findPlan(userId, planId);
+  const attached =
+    page.projectId !== null &&
+    (await AgentProject.count({ where: { agentId, projectId: page.projectId, userId } })) > 0;
+  if (!attached) throw new BoardError('Plan not found', 'notFound');
+  return page;
 };
