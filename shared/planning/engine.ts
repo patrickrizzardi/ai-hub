@@ -18,6 +18,10 @@ import type { Answered, Question, SequenceName } from './sequences';
  * question reopens every answer that stands on it, directly or through others. A sequence is
  * finished when none of its questions whose condition holds is open (no row, deferred or reopened);
  * only then may it commit.
+ *
+ * An optional question (the brainstorm's bank) is outside all of that: never current, never needed
+ * to finish, built on nothing, and answerable by its key, again or for the first time, whatever
+ * sequence the session is on.
  */
 
 export const answerStatuses = ['answered', 'deferred', 'reopened'] as const;
@@ -49,7 +53,10 @@ export const openQuestions = (
 ): ReadonlyArray<Question> => {
   const answered = answeredOf(states);
   return questionsIn(sequence).filter(
-    (question) => applies(question, answered) && states[question.key]?.status !== 'answered',
+    (question) =>
+      question.optional !== true &&
+      applies(question, answered) &&
+      states[question.key]?.status !== 'answered',
   );
 };
 
@@ -87,6 +94,7 @@ export interface Refusal {
 const named = (sequence: SequenceName, key: string): Question | Refusal => {
   const question = questionOf(key);
   if (question === undefined) return { refused: `There is no question ${key}` };
+  if (question.optional === true) return question;
   if (question.sequence !== sequence) {
     return {
       refused: `${key} belongs to the ${question.sequence} questions, and this session is on the ${sequence} questions; a settled sequence is not reopened, so start a new plan session to change it`,
@@ -106,6 +114,7 @@ export const answerable = (
 ): Question | Refusal => {
   const question = named(sequence, key);
   if ('refused' in question) return question;
+  if (question.optional === true) return question;
   const current = currentQuestion(sequence, states);
   if (current?.key === key) return question;
   if (openQuestions(sequence, states).some((open) => open.key === key)) {
@@ -136,6 +145,11 @@ export const deferrable = (
   if ('refused' in question) return question;
   const current = currentQuestion(sequence, states);
   if (current?.key === key) return question;
+  if (question.optional === true) {
+    return {
+      refused: `${key} is optional and never needed: leave it unanswered, and ${currentText(current)}`,
+    };
+  }
   return { refused: `Only the current question can be deferred, and ${currentText(current)}` };
 };
 
@@ -167,6 +181,9 @@ export const reopenedBy = (
 ): Array<string> | Refusal => {
   const question = named(sequence, key);
   if ('refused' in question) return question;
+  if (question.optional === true) {
+    return { refused: `${key} is optional: answer it again with plan_answer to change it` };
+  }
   const status = states[key]?.status;
   if (status !== 'answered' && status !== 'deferred') {
     return {

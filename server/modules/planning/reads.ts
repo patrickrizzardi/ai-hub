@@ -15,6 +15,7 @@ import {
 import type { Flag, LedgerEntry } from '../../../shared/planning/ledger';
 import { CardsAnswerSchema } from '../../../shared/planning/rapid';
 import type { Answered } from '../../../shared/planning/sequences';
+import type { AnswerStates } from '../../../shared/planning/engine';
 import BoardPlan from '../../database/models/BoardPlan';
 import Project from '../../database/models/Project';
 import Session from '../../database/models/Session';
@@ -38,8 +39,11 @@ export interface PlanContext {
   agentId: number;
   // the caller's run, whose project the paths and plans are looked up in
   sessionId: string;
-  // the answers that stand, routing's included
+  // the answers that stand, the brainstorm's and routing's included
   answered: Answered;
+  // every answer row as it stands, reopened and deferred ones included (a probe waiting for its
+  // challenge, a checkpoint the owner sent back with their words)
+  states?: AnswerStates;
   // the plan row the session made at O1, or null before it
   planId: number | null;
   // the strategic plan and line of effort a child session plans (plan_start), none for any other

@@ -21,6 +21,9 @@ export const contextOf = (caller: PlanCaller, view: PlanSessionView): PlanContex
       .filter((row) => row.status === 'answered')
       .map((row) => [row.questionKey, row.answer]),
   ),
+  states: Object.fromEntries(
+    view.answers.map((row) => [row.questionKey, { status: row.status, answer: row.answer }]),
+  ),
   planId: view.planId,
   parentPlanId: view.parentPlanId,
   lineKey: view.lineKey,

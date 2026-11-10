@@ -8,9 +8,9 @@ import {
   UnknownsAnswerSchema,
 } from '../../../shared/planning/answers';
 import type { StoredIntent } from '../../../shared/planning/answers';
+import { plannerAnswer, StoredApproachSchema } from '../../../shared/planning/checkpoint';
 import {
   AcceptanceAnswerSchema,
-  ApproachAnswerSchema,
   CardsAnswerSchema,
   CommandAnswerSchema,
   commitProblem,
@@ -20,10 +20,12 @@ import {
   MissionAnswerSchema,
   ParkedAnswerSchema,
   SituationAnswerSchema,
-  spikesNeeded,
   SpikesAnswerSchema,
   SupportAnswerSchema,
 } from '../../../shared/planning/rapid';
+import { brainstormText } from '../../../shared/planning/brainstorm';
+import { approachLines, bulleted, cutLines, lines, readBackLines } from './paragraphs';
+import type { Paragraph } from './paragraphs';
 import type {
   CardPlan,
   CommandAnswer,
@@ -86,15 +88,13 @@ import { PlanningError } from './errors';
  *    rendered from the answers, the measures, the level, style, intent and links, the planner's
  *    own reading of the intent and what it is unsure of (O4's reading and unsure, stamped with the
  *    commit's time as boardPlans.intentReading, this plan's own and never its parent's), and
- *    status queued. The session is committed.
+ *    status queued. The session is committed. The situation opens with the brainstorm (each
+ *    probe's answer, whose words they are, and the planner's challenge); the mission says how the
+ *    owner answered the intent read-back; the execution says which approach the owner picked over
+ *    which recommendation; the support carries the owner's own out-of-scope and constraint words.
+ *  - rapidDraft: the same paragraphs, before any card exists, for the owner's review of the whole
+ *    draft (O14), which comes before the commit.
  */
-
-export type Paragraph = Array<string | null>;
-
-export const lines = (parts: Paragraph): string => parts.filter((part) => part !== null).join('\n');
-
-export const bulleted = (items: ReadonlyArray<string>, none: string): string =>
-  items.length === 0 ? none : items.map((item) => `- ${item}`).join('\n');
 
 export const NO_PROJECT_FOR_PLAN =
   'Every plan belongs to a project, and this session is in no project, so planning cannot make one. Move the session to a project with change_project (it applies from your next message), or ask the owner to, then answer again.';
@@ -204,7 +204,9 @@ const situationOf = (answered: Answered): string => {
   const foundation = v.parse(FoundationAnswerSchema, answered['O6']);
   const hard = v.parse(StoredHardToUndoSchema, answered['R5']);
   const unknowns = v.parse(UnknownsAnswerSchema, answered['R6']);
+  const brainstorm = brainstormText(answered);
   return [
+    ...(brainstorm === null ? [] : [brainstorm]),
     `**Areas**: ${areas.map((area) => area.path ?? area.system ?? '').join(', ')}, worked by ${agents === 1 ? 'one agent' : `${agents} agents`}`,
     `**What exists today**:\n${bulleted(
       items.map((item) => {
@@ -246,7 +248,7 @@ const situationOf = (answered: Answered): string => {
 };
 
 const missionOf = (answered: Answered): string => {
-  const mission = v.parse(MissionAnswerSchema, answered['O4']);
+  const mission = v.parse(MissionAnswerSchema, plannerAnswer(answered['O4']));
   return lines([
     ...missionLines(answered),
     '',
@@ -261,7 +263,14 @@ const missionOf = (answered: Answered): string => {
           `**Carried intent** (plan #${mission.parentPlanId} and its parent, word for word):`,
           ...(mission.carriedIntent ?? []).map((intent) => `> ${intent}`),
         ]),
+    ...readBackLines(answered['O4']),
   ]);
+};
+
+// A card's or spike's number in the commit, or nothing in a draft, which has no cards yet.
+const ref = (made: ReadonlyMap<string, number>, key: string): string => {
+  const id = made.get(key);
+  return id === undefined ? '' : ` (card #${id})`;
 };
 
 interface Created {
@@ -278,11 +287,11 @@ const executionOf = (
   spikes: ReadonlyArray<SpikePlan>,
   created: Created,
 ): string => {
-  const approach = v.parse(ApproachAnswerSchema, answered['O8']);
+  const approach = v.parse(StoredApproachSchema, answered['O8']);
   const { cards } = v.parse(CardsAnswerSchema, answered['O9']);
   const { checks } = v.parse(AcceptanceAnswerSchema, answered['O10']);
   return [
-    `**Approach**: ${approach.pick}. ${approach.why}`,
+    approachLines(answered['O8']).join('\n'),
     ...(approach.approaches.length > 1
       ? [
           `**Weighed**:\n${bulleted(
@@ -297,17 +306,18 @@ const executionOf = (
     `**Spikes**:\n${bulleted(
       spikes.map(
         (spike) =>
-          `${spike.key} (card #${created.spikes.get(spike.key) ?? '?'}): ${spike.title}, ${spike.timeBoxMinutes} minutes, predicted: ${spike.predicted}`,
+          `${spike.key}${ref(created.spikes, spike.key)}: ${spike.title}, ${spike.timeBoxMinutes} minutes, predicted: ${spike.predicted}${spike.covers.owner === undefined ? '' : `, asked for by the owner: ${spike.covers.owner}`}`,
       ),
       'none',
     )}`,
+    ...cutLines(answered),
     `**Cards**:\n${bulleted(
       cards.map((card) => {
         const deps = (card.dependsOn ?? []).map((dep) => `${dep.card} (${dep.reason}: ${dep.why})`);
         const waits = card.waitsOn ?? [];
         const criteria = checks.find((entry) => entry.card === card.key)?.checks ?? [];
         return [
-          `${card.key} (card #${created.cards.get(card.key) ?? '?'}): ${card.title}, owner agent #${card.owner}. ${card.outcome}`,
+          `${card.key}${ref(created.cards, card.key)}: ${card.title}, owner agent #${card.owner}. ${card.outcome}`,
           ...(deps.length === 0 ? [] : [`  depends on ${deps.join('; ')}`]),
           ...(waits.length === 0 ? [] : [`  waits on ${waits.join(', ')}`]),
           ...(card.hardToUndo === undefined
@@ -326,7 +336,7 @@ const executionOf = (
 const docsLine = (answer: DocsAnswer, card: number | null): string =>
   answer.none === true
     ? `**Docs**: no docs card, since no doc needs changing: ${answer.reason ?? ''}`
-    : `**Docs** (card #${card ?? '?'}, owner agent #${answer.owner ?? '?'}, after every card above):\n${bulleted(
+    : `**Docs** (${card === null ? 'a docs card' : `card #${card}`}, owner agent #${answer.owner ?? '?'}, after every card above):\n${bulleted(
         (answer.docs ?? []).map((doc) => `${doc.path} (${doc.change}): ${doc.why}`),
         '',
       )}`;
@@ -343,6 +353,16 @@ const supportOf = (answered: Answered): string => {
       'none',
     )}`,
     `**Out of scope** (parked):\n${bulleted(support.outOfScope, 'nothing named')}`,
+    ...((support.ownerOutOfScope ?? []).length === 0
+      ? []
+      : [
+          `**Out of scope, in the owner's words** (B4):\n${bulleted(support.ownerOutOfScope ?? [], '')}`,
+        ]),
+    ...((support.ownerConstraints ?? []).length === 0
+      ? []
+      : [
+          `**Constraints, in the owner's words** (B5):\n${bulleted(support.ownerConstraints ?? [], '')}`,
+        ]),
   ].join('\n\n');
 };
 
@@ -630,11 +650,9 @@ export const finishRapid = async (ctx: FinishContext): Promise<void> => {
     transaction: write.transaction,
   });
   if (plan === null) throw new Error(`Plan session ${session.id}'s plan is gone`);
-  const spikePlans = spikesNeeded(answered)
-    ? v.parse(SpikesAnswerSchema, answered['O7']).spikes
-    : [];
+  const spikePlans = v.parse(SpikesAnswerSchema, plannerAnswer(answered['O7'])).spikes;
   const created = await createCards(ctx, plan, answered, spikePlans);
-  const mission = v.parse(MissionAnswerSchema, answered['O4']);
+  const mission = v.parse(MissionAnswerSchema, plannerAnswer(answered['O4']));
   const paragraphs: PlanParagraphs = {
     situation: situationOf(answered),
     mission: missionOf(answered),
@@ -654,7 +672,10 @@ export const finishRapid = async (ctx: FinishContext): Promise<void> => {
       style: 'rapid',
       paragraphs: { ...paragraphs, intent: intent.quote ?? intent.proposal ?? paragraphs.intent },
       ...(await intentFieldsOf(caller.userId, intent, write.transaction)),
-      measures: v.parse(MeasuresAnswerSchema, answered['O5']).measures,
+      measures: v.parse(MeasuresAnswerSchema, answered['O5']).measures.map(({ kind, text }) => ({
+        kind,
+        text,
+      })),
       intentReading: { reading: mission.reading, unsure: mission.unsure, writtenAt },
       parentPlanId: mission.parentPlanId ?? null,
       supersedesPlanId: overlap.calls.find((call) => call.call === 'supersede')?.planId ?? null,
@@ -676,4 +697,35 @@ export const finishRapid = async (ctx: FinishContext): Promise<void> => {
     ],
     unassigned: created.unassigned,
   });
+};
+
+// Which questions each part of a rapid draft comes from, for the owner's notes at its review.
+const RAPID_SECTIONS =
+  'Situation: the brainstorm (B1 to B6), R4, R5, R6, O1, O2, O3, O6; Mission: R2, O4; Intent: R3; Measures: O5; Execution: O7, O8, O9, O10, O13; Support: O11; Command and signal: O12.';
+
+// The plan as the commit would write it, before any card exists, for the owner's review (O14).
+export const rapidDraft = (
+  answered: Answered,
+  planId: number | null,
+): { name: string; sections: string; draft: string } => {
+  const { spikes } = v.parse(SpikesAnswerSchema, plannerAnswer(answered['O7']));
+  const none: Created = { spikes: new Map(), cards: new Map(), docs: null, unassigned: [] };
+  const intent = intentOf(answered);
+  const { measures } = v.parse(MeasuresAnswerSchema, answered['O5']);
+  return {
+    name: planId === null ? 'the plan' : `plan #${planId}`,
+    sections: RAPID_SECTIONS,
+    draft: [
+      `## Intent\n\n${intent.quote ?? intent.proposal ?? ''}`,
+      `## Situation\n\n${situationOf(answered)}`,
+      `## Mission\n\n${missionOf(answered)}`,
+      `## Measures\n\n${bulleted(
+        measures.map((measure) => `${measure.kind}: ${measure.text}`),
+        'none',
+      )}`,
+      `## Execution\n\n${executionOf(answered, spikes, none)}`,
+      `## Support\n\n${supportOf(answered)}`,
+      `## Command and signal\n\n${commandSignalOf(answered)}`,
+    ].join('\n\n'),
+  };
 };

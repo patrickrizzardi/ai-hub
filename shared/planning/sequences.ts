@@ -11,7 +11,6 @@ import {
 } from './answers';
 import {
   AcceptanceAnswerSchema,
-  ApproachAnswerSchema,
   CardsAnswerSchema,
   CommandAnswerSchema,
   FoundationAnswerSchema,
@@ -21,9 +20,9 @@ import {
   ParkedAnswerSchema,
   SituationAnswerSchema,
   SpikesAnswerSchema,
-  spikesNeeded,
   SupportAnswerSchema,
 } from './rapid';
+import { BANK, PROBES, ProbeAnswerSchema, ReviewAnswerSchema } from './brainstorm';
 import { DOCS_MAX, DocsAnswerSchema } from './docs';
 import {
   ApprovalsAnswerSchema,
@@ -44,6 +43,7 @@ import {
   ObjectiveMeasuresAnswerSchema,
   PositioningAnswerSchema,
 } from './strategic';
+import { ApproachAnswerSchema } from './checkpoint';
 
 /*
  * The planning tool's questions, as data (.claude/plans/planning-tool-decisions.md, "Sequences are
@@ -64,16 +64,21 @@ import {
  *    skipped, and is not needed to finish;
  *  - shows: what the hub works out and shows with the question (the similar open plans, the parked
  *    entries for the areas, the verifier lenses on offer, the docs that mention what the cards
- *    touch), which its answer must cover or pick from, or for the docs may draw on.
+ *    touch), which its answer must cover or pick from, or for the docs may draw on;
+ *  - drawsOn: the brainstorm answers shown with the question, which its answer quotes or cites
+ *    where its check says so (server/modules/planning/checks.ts);
+ *  - optional: a bank question, never current and never needed to finish, answered by its key at
+ *    any point of the session (engine.ts).
  * There is no table for questions yet: they change with the code that checks them.
  */
 
-export const sequenceNames = ['routing', 'rapid', 'strategic', 'experiment'] as const;
+export const sequenceNames = ['brainstorm', 'routing', 'rapid', 'strategic', 'experiment'] as const;
 
 export type SequenceName = (typeof sequenceNames)[number];
 
 // The plan each sequence writes, by its style and level; routing writes none of its own.
 export const sequencePlans: Record<SequenceName, { style: PlanStyle; level: PlanLevel } | null> = {
+  brainstorm: null,
   routing: null,
   rapid: { style: 'rapid', level: 'operational' },
   strategic: { style: 'strategic', level: 'strategic' },
@@ -89,6 +94,8 @@ export const childTypes: ReadonlyArray<SequenceName> = sequenceNames.filter(
 export const checkKinds = [
   // the shape is the whole check
   'shape',
+  'probe',
+  'review',
   'objective',
   'intent',
   'areas',
@@ -154,7 +161,47 @@ export interface Question {
   dependsOn: ReadonlyArray<string>;
   when?: (answered: Answered) => boolean;
   shows?: QuestionShows;
+  drawsOn?: ReadonlyArray<string>;
+  optional?: boolean;
 }
+
+const PROBE_SHAPE =
+  '{"quote": "the owner\'s words, copied exactly", "challenge": "your own pushback on that answer"} or {"proposal": "the answer you draft for the owner"} or {"ask": true} or {"opinion": "your own view, only when the owner asked for it"}; once the owner has answered on its card, {"challenge": "..."} alone';
+
+const PROBE_HOW =
+  "Answer in the owner's words, never yours: quote them (a message they typed, or an earlier brainstorm answer they typed on a card) with your challenge, your own pushback on their answer that the hub keeps as yours; or send the question to the owner on a card with proposal (your draft of their answer) or ask (no draft), and the session waits for them: they approve your draft or answer in their own words, or on an ask answer or ask for your opinion. When the owner asks for your view, answer with opinion: it goes to them on a card, and is kept as your opinion, never as their words, once they accept it, or replaced by their words when they override it. Once they have answered on a card this question reopens for your challenge alone.";
+
+// The brainstorm's probes and the owner's bank (brainstorm.ts), as questions.
+const brainstormQuestions: ReadonlyArray<Question> = [
+  ...PROBES.map((probe, index) => ({
+    key: probe.key,
+    title: probe.title,
+    sequence: 'brainstorm' as const,
+    order: index + 1,
+    writes: ['situation' as const],
+    ask: `Ask the owner, one question at a time: "${probe.ask}" ${PROBE_HOW}`,
+    shape: PROBE_SHAPE,
+    schema: ProbeAnswerSchema,
+    check: 'probe' as const,
+    dependsOn: [],
+  })),
+  ...BANK.map((question, index) => ({
+    key: question.key,
+    title: question.title,
+    sequence: 'brainstorm' as const,
+    order: 100 + index,
+    writes: ['situation' as const],
+    ask: `From the owner's question bank (${question.group}), optional: "${question.ask}" ${PROBE_HOW} A challenge is welcome with a quote and not required.`,
+    shape: PROBE_SHAPE,
+    schema: ProbeAnswerSchema,
+    check: 'probe' as const,
+    dependsOn: [],
+    optional: true,
+  })),
+];
+
+const REVIEW_ASK =
+  "Send the whole draft to the owner before anything commits: the hub writes every answer of this sequence into one card, with the brainstorm, and the session waits for the owner. Approved, the plan commits. Rejected with a note that starts with a question's key (such as O8:), that question and those built on it reopen with the note; a note with no key reopens this question with the note, for you to revisit the question it is about with plan_revisit, or to send the draft again unchanged.";
 
 export const questions: ReadonlyArray<Question> = [
   {
@@ -188,12 +235,13 @@ export const questions: ReadonlyArray<Question> = [
     sequence: 'routing',
     order: 3,
     writes: ['intent'],
-    ask: "What is the owner's intent: quote the owner's own words exactly as they wrote them in a message, or propose one in your words. A proposal goes to the owner for approval and the session waits for the answer.",
+    ask: "What is the owner's intent: quote the owner's own words exactly as they wrote them in a message or typed on a brainstorm card, or propose one in your words. A proposal goes to the owner for approval and the session waits for the answer. When the owner answered B1 or B2 in their own words (shown below), quote them: a proposal is refused.",
     shape:
       '{"quote": "the owner\'s words, copied exactly"} or {"proposal": "the intent in your words"}',
     schema: IntentAnswerSchema,
     check: 'intent',
     dependsOn: [],
+    drawsOn: ['B1', 'B2'],
   },
   {
     key: 'R4',
@@ -220,6 +268,7 @@ export const questions: ReadonlyArray<Question> = [
     schema: HardToUndoAnswerSchema,
     check: 'hardToUndo',
     dependsOn: [],
+    drawsOn: ['B5'],
   },
   {
     key: 'R6',
@@ -233,6 +282,7 @@ export const questions: ReadonlyArray<Question> = [
     schema: UnknownsAnswerSchema,
     check: 'unknowns',
     dependsOn: [],
+    drawsOn: ['B6'],
   },
   {
     key: 'R7',
@@ -297,12 +347,13 @@ export const questions: ReadonlyArray<Question> = [
     sequence: 'rapid',
     order: 4,
     writes: ['mission', 'intent', 'links', 'intentReading'],
-    ask: "Who does what, and why, and the end state when it is done. If this plan serves a parent plan, name it and carry its intent and its parent's intent word for word in carriedIntent, never a paraphrase. Then, separately, your own reading of the owner's intent: reading (2 to 4 plain sentences) is how YOU read it, not the owner's words and not the intent said back in other words; say what you took it to mean and what you would build differently depending on the answer to what you are unsure of. unsure (0 to 3 items) are questions the owner could answer to correct your reading, each ending in ?; an empty list says nothing is unclear. The hub stores both on the plan, apart from the owner's words, so the owner can catch a misreading before cards are built on it.",
+    ask: "Who does what, and why, and the end state when it is done. If this plan serves a parent plan, name it and carry its intent and its parent's intent word for word in carriedIntent, never a paraphrase. Then, separately, your own reading of the owner's intent: reading (2 to 4 plain sentences) is how YOU read it, not the owner's words and not the intent said back in other words; say what you took it to mean and what you would build differently depending on the answer to what you are unsure of. unsure (0 to 3 items) are questions the owner could answer to correct your reading, each ending in ?; an empty list says nothing is unclear. The hub stores both on the plan, apart from the owner's words, so the owner can catch a misreading before cards are built on it. The answer goes to the owner on a card (the intent read-back) and the session waits: they confirm the reading, or answer its questions and correct it in a note, which reopens O4 with their words for you to rewrite the reading against, and the read-back goes to them again.",
     shape:
       '{"who": "...", "what": "...", "why": "...", "endState": "...", "reading": "2 to 4 sentences: how you read the intent", "unsure": ["a question the owner could answer", ...] or [], "parentPlanId": 7 or null, "carriedIntent": ["the parent\'s intent, exactly", "the grandparent\'s intent, exactly"]}',
     schema: MissionAnswerSchema,
     check: 'mission',
     dependsOn: [],
+    drawsOn: ['B1', 'B2'],
   },
   {
     key: 'O5',
@@ -310,11 +361,13 @@ export const questions: ReadonlyArray<Question> = [
     sequence: 'rapid',
     order: 5,
     writes: ['measures'],
-    ask: 'How will you know it worked: at least one measure of effectiveness (did we hit the goal) and one of performance (did we do the work).',
-    shape: '{"measures": [{"kind": "effectiveness" | "performance", "text": "..."}]}',
+    ask: "How will you know it worked: at least one measure of effectiveness (did we hit the goal) and one of performance (did we do the work). When the owner answered B3 (how they'll know) in their own words (shown below), at least one measure of effectiveness carries owner: the words of theirs it rests on, copied exactly from B3.",
+    shape:
+      '{"measures": [{"kind": "effectiveness" | "performance", "text": "...", "owner": ["the owner\'s B3 words this measure rests on"] (optional)}]}',
     schema: MeasuresAnswerSchema,
     check: 'measures',
     dependsOn: [],
+    drawsOn: ['B3'],
   },
   {
     key: 'O6',
@@ -335,13 +388,13 @@ export const questions: ReadonlyArray<Question> = [
     sequence: 'rapid',
     order: 7,
     writes: ['execution', 'cards'],
-    ask: 'One spike for each R6 unknown (by its number, from 1) and each unproven O6 seam (by its name): its key, title and owner (an agent id: yourself, or an agent you lead; a spike you own yourself is created queued and unassigned, see O9), its exit questions, the answer you predict before it starts, a time box in minutes, and the fallback when the box runs out (fake it, author it, or park the question). Each spike becomes a card that the cards waiting on it depend on. Asked only when R6 lists unknowns or O6 has an unproven seam.',
+    ask: 'One spike for each R6 unknown (by its number, from 1) and each unproven O6 seam (by its name), unless you cut it: its key, title and owner (an agent id: yourself, or an agent you lead; a spike you own yourself is created queued and unassigned, see O9), its exit questions, the answer you predict before it starts, a time box in minutes, and the fallback when the box runs out (fake it, author it, or park the question). Each spike becomes a card that the cards waiting on it depend on. Always asked: with nothing unknown and every seam proven, send an empty list. The answer goes to the owner on one card with the unknowns and seams (the unknowns and spikes check) and the session waits: approved, the spikes stand; rejected with a note adding or cutting, this question reopens with their words. A spike the owner asked for covers {"owner": "their words, copied from their note"}; an unknown or seam you leave without a spike is named in cut with why, and the owner sees every cut on the card.',
     shape:
-      '{"spikes": [{"key": "S1", "covers": {"unknown": 1} or {"seam": "..."}, "title": "...", "owner": 3, "exitQuestions": ["...?"], "predicted": "...", "timeBoxMinutes": 60, "fallback": "..."}]}',
+      '{"spikes": [{"key": "S1", "covers": {"unknown": 1} or {"seam": "..."} or {"owner": "the owner\'s words asking for it"}, "title": "...", "owner": 3, "exitQuestions": ["...?"], "predicted": "...", "timeBoxMinutes": 60, "fallback": "..."}], "cut": [{"unknown": 2} or {"seam": "...", "why": "..."}] (optional)}',
     schema: SpikesAnswerSchema,
     check: 'spikes',
     dependsOn: ['O6'],
-    when: spikesNeeded,
+    drawsOn: ['B6'],
   },
   {
     key: 'O8',
@@ -349,12 +402,13 @@ export const questions: ReadonlyArray<Question> = [
     sequence: 'rapid',
     order: 8,
     writes: ['execution'],
-    ask: 'The approach: name one, the pick, and a line on why. When R5 named anything hard to undo, weigh at least two approaches, each with its tradeoffs, and say which you pick and why.',
+    ask: 'The approaches: at least two, each with its tradeoffs, and the one you recommend with why. The owner picks: the answer goes to them on a card (the approach pick) and the session waits. Approved, your recommendation is the pick; rejected with a note naming one approach as listed, that one is; a note naming none of them (or several) reopens this question with their words.',
     shape:
-      '{"approaches": [{"name": "...", "tradeoffs": "..."}], "pick": "the name of one", "why": "..."}',
+      '{"approaches": [{"name": "...", "tradeoffs": "..."}], "recommend": "the name of one", "why": "..."}',
     schema: ApproachAnswerSchema,
     check: 'approach',
     dependsOn: [],
+    drawsOn: ['B5', 'B6'],
   },
   {
     key: 'O9',
@@ -368,6 +422,7 @@ export const questions: ReadonlyArray<Question> = [
     schema: CardsAnswerSchema,
     check: 'cards',
     dependsOn: ['O2', 'O7'],
+    drawsOn: ['B4'],
   },
   {
     key: 'O10',
@@ -388,12 +443,13 @@ export const questions: ReadonlyArray<Question> = [
     sequence: 'rapid',
     order: 11,
     writes: ['support'],
-    ask: 'The tools the work needs, the environments it runs in (throwaway ones only: say how each is made fresh and thrown away), and what is out of scope (parked, not built).',
+    ask: 'The tools the work needs, the environments it runs in (throwaway ones only: say how each is made fresh and thrown away), and what is out of scope (parked, not built). When the owner answered B4 (out of scope) or B5 (constraints) in their own words (shown below), copy the words of theirs this plan holds to into ownerOutOfScope and ownerConstraints, exactly as they wrote them.',
     shape:
-      '{"tools": ["..."], "environments": [{"name": "...", "createdBy": "...", "destroyedBy": "..."}], "outOfScope": ["..."]}',
+      '{"tools": ["..."], "environments": [{"name": "...", "createdBy": "...", "destroyedBy": "..."}], "outOfScope": ["..."], "ownerOutOfScope": ["the owner\'s B4 words"] (optional), "ownerConstraints": ["the owner\'s B5 words"] (optional)}',
     schema: SupportAnswerSchema,
     check: 'support',
     dependsOn: [],
+    drawsOn: ['B4', 'B5'],
   },
   {
     key: 'O12',
@@ -423,17 +479,30 @@ export const questions: ReadonlyArray<Question> = [
     shows: 'docs',
   },
   {
+    key: 'O14',
+    title: 'Owner review',
+    sequence: 'rapid',
+    order: 14,
+    writes: ['plan'],
+    ask: REVIEW_ASK,
+    shape: '{"ready": true}',
+    schema: ReviewAnswerSchema,
+    check: 'review',
+    dependsOn: ['O1', 'O2', 'O3', 'O4', 'O5', 'O6', 'O7', 'O8', 'O9', 'O10', 'O11', 'O12', 'O13'],
+  },
+  {
     key: 'S1',
     title: 'Intent and target',
     sequence: 'strategic',
     order: 1,
     writes: ['intent', 'mission', 'styleFields'],
-    ask: "The owner's mission for this goal, quoted word for word from a message they wrote (the same check as R3), or proposed in your words, which goes to the owner for approval while the session waits; and the target: the number, what it counts, and the date it is reached by (after today).",
+    ask: "The owner's mission for this goal, quoted word for word from a message they wrote or a brainstorm answer they typed (the same check as R3), or proposed in your words, which goes to the owner for approval while the session waits (refused when the owner answered B1 or B2 in their own words: quote them); and the target: the number, what it counts, and the date it is reached by (after today).",
     shape:
       '{"quote": "the owner\'s words, copied exactly"} or {"proposal": "..."}, plus "target": {"number": 1000, "unit": "paying users", "by": "2027-03-31"}',
     schema: GoalIntentAnswerSchema,
     check: 'goalIntent',
     dependsOn: [],
+    drawsOn: ['B1', 'B2'],
   },
   {
     key: 'S2',
@@ -441,12 +510,13 @@ export const questions: ReadonlyArray<Question> = [
     sequence: 'strategic',
     order: 2,
     writes: ['support', 'commandSignal', 'styleFields'],
-    ask: 'The limits, asked before the objective because they decide which objectives are possible. The spend cap: the most this plan and its child plans may commit, which the owner decides, never you. Quote the owner\'s words that set it (the same check as S1\'s quote; "no paid spend" counts), or propose one, which goes to the owner for approval on a card while the session waits. It is this plan\'s own: no cap is stored anywhere else, so ask the owner when they have not said. Amount 0 is no paid spend and needs nothing more (spendCap {"quote": "no paid spend", "amount": 0} when the owner said so); a cap above 0 names its currency and period. committed is what is already committed against it before this plan (0 when left out). The channels the plan may use. The approval gates, one per scope (copy, creative, claims, legal, brand, spend, data, other), each with the approver\'s role, the lead time in days and what counts as proof of approval. Who may pause spending and publishing, and how fast. Who moves money between channels: the owner (the default) or anyone within the cap (withinCap). Any other limit (region, language, blackout dates, vendor, privacy and consent, legal reviewer) goes in other, one typed entry each.',
+    ask: 'The limits, asked before the objective because they decide which objectives are possible. The spend cap: the most this plan and its child plans may commit, which the owner decides, never you. Quote the owner\'s words that set it (the same check as S1\'s quote; "no paid spend" counts), or propose one, which goes to the owner for approval on a card while the session waits. It is this plan\'s own: no cap is stored anywhere else, so ask the owner when they have not said. Amount 0 is no paid spend and needs nothing more (spendCap {"quote": "no paid spend", "amount": 0} when the owner said so); a cap above 0 names its currency and period. committed is what is already committed against it before this plan (0 when left out). The channels the plan may use. The approval gates, one per scope (copy, creative, claims, legal, brand, spend, data, other), each with the approver\'s role, the lead time in days and what counts as proof of approval. Who may pause spending and publishing, and how fast. Who moves money between channels: the owner (the default) or anyone within the cap (withinCap). Any other limit (region, language, blackout dates, vendor, privacy and consent, legal reviewer) goes in other, one typed entry each. When the owner answered B5 (constraints) in their own words (shown below), copy the words of theirs this plan holds to into ownerConstraints, exactly as they wrote them.',
     shape:
-      '{"spendCap": {"quote": "the owner\'s words, copied exactly" or "proposal": "...", "amount": 500, "currency": "USD", "period": "once" | "week" | "month" | "quarter" | "year", "committed": 0}, "channels": ["email"], "approvalGates": [{"scope": "copy", "approver": "the owner", "leadTimeDays": 2, "proof": "an approved card"}], "pauseAuthority": {"who": "the owner", "within": "1 hour"}, "reallocation": "owner" | "withinCap", "other": [{"kind": "region" | "language" | "blackout" | "vendor" | "privacy" | "legal" | "other", "text": "..."}]}',
+      '{"spendCap": {"quote": "the owner\'s words, copied exactly" or "proposal": "...", "amount": 500, "currency": "USD", "period": "once" | "week" | "month" | "quarter" | "year", "committed": 0}, "channels": ["email"], "approvalGates": [{"scope": "copy", "approver": "the owner", "leadTimeDays": 2, "proof": "an approved card"}], "pauseAuthority": {"who": "the owner", "within": "1 hour"}, "reallocation": "owner" | "withinCap", "other": [{"kind": "region" | "language" | "blackout" | "vendor" | "privacy" | "legal" | "other", "text": "..."}], "ownerConstraints": ["the owner\'s B5 words"] (optional)}',
     schema: ConstraintsAnswerSchema,
     check: 'constraints',
     dependsOn: [],
+    drawsOn: ['B5'],
   },
   {
     key: 'S3',
@@ -481,12 +551,13 @@ export const questions: ReadonlyArray<Question> = [
     sequence: 'strategic',
     order: 5,
     writes: ['mission', 'measures', 'commandSignal', 'styleFields'],
-    ask: "The objective of this phase, from S4: learn the unknown (kind learn) or move the constraint (kind move). The guardrails: what must not get worse while it runs, each with its limit (a cost per acquisition ceiling, retention at or above baseline, a limit on support load). The measures of effectiveness, each with its baseline (a value, or setByRound1: true when the first round sets it), its target (a value, or a range from min to max), its date (after today and no later than S1's) and its data source; and the measures of performance, each with its source.",
+    ask: "The objective of this phase, from S4: learn the unknown (kind learn) or move the constraint (kind move). The guardrails: what must not get worse while it runs, each with its limit (a cost per acquisition ceiling, retention at or above baseline, a limit on support load). The measures of effectiveness, each with its baseline (a value, or setByRound1: true when the first round sets it), its target (a value, or a range from min to max), its date (after today and no later than S1's) and its data source; and the measures of performance, each with its source. When the owner answered B3 (how they'll know) in their own words (shown below), at least one measure of effectiveness carries owner: the words of theirs it rests on, copied exactly.",
     shape:
-      '{"objective": {"kind": "learn" | "move", "text": "..."}, "guardrails": [{"text": "cost per acquisition", "limit": "under 20 USD"}], "effectiveness": [{"text": "...", "baseline": {"value": 40} or {"setByRound1": true}, "target": {"value": 100} or {"min": 80, "max": 120}, "by": "2027-01-31", "source": "..."}], "performance": [{"text": "...", "source": "..."}]}',
+      '{"objective": {"kind": "learn" | "move", "text": "..."}, "guardrails": [{"text": "cost per acquisition", "limit": "under 20 USD"}], "effectiveness": [{"text": "...", "baseline": {"value": 40} or {"setByRound1": true}, "target": {"value": 100} or {"min": 80, "max": 120}, "by": "2027-01-31", "source": "...", "owner": ["the owner\'s B3 words"] (optional)}], "performance": [{"text": "...", "source": "..."}]}',
     schema: ObjectiveMeasuresAnswerSchema,
     check: 'goalObjective',
     dependsOn: ['S1', 'S4'],
+    drawsOn: ['B3'],
   },
   {
     key: 'S6',
@@ -513,6 +584,19 @@ export const questions: ReadonlyArray<Question> = [
     schema: LinesAnswerSchema,
     check: 'lines',
     dependsOn: ['S5'],
+    drawsOn: ['B4'],
+  },
+  {
+    key: 'S8',
+    title: 'Owner review',
+    sequence: 'strategic',
+    order: 8,
+    writes: ['plan'],
+    ask: REVIEW_ASK,
+    shape: '{"ready": true}',
+    schema: ReviewAnswerSchema,
+    check: 'review',
+    dependsOn: ['S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7'],
   },
   {
     key: 'E1',
@@ -598,12 +682,25 @@ export const questions: ReadonlyArray<Question> = [
     sequence: 'experiment',
     order: 7,
     writes: ['commandSignal', 'styleFields'],
-    ask: 'When this line stops, and the parent question (S1 to S6) it loops back to when it does. The last answer commits the round: the child plan and its cards.',
+    ask: 'When this line stops, and the parent question (S1 to S6) it loops back to when it does. E8 then sends the whole round to the owner before it commits.',
     shape: '{"when": "...", "loopsTo": "S4"}',
     schema: RoundStopAnswerSchema,
     check: 'shape',
     dependsOn: [],
   },
+  {
+    key: 'E8',
+    title: 'Owner review',
+    sequence: 'experiment',
+    order: 8,
+    writes: ['plan'],
+    ask: REVIEW_ASK,
+    shape: '{"ready": true}',
+    schema: ReviewAnswerSchema,
+    check: 'review',
+    dependsOn: ['E1', 'E2', 'E3', 'E4', 'E5', 'E6', 'E7'],
+  },
+  ...brainstormQuestions,
 ];
 
 const byKey = new Map(questions.map((question) => [question.key, question]));

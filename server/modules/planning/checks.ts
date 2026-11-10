@@ -18,8 +18,6 @@ import {
 import {
   AcceptanceAnswerSchema,
   acceptanceProblem,
-  ApproachAnswerSchema,
-  approachProblem,
   CardsAnswerSchema,
   cardsProblem,
   CommandAnswerSchema,
@@ -41,7 +39,23 @@ import {
   SupportAnswerSchema,
   supportProblem,
   unprovenSeams,
+  pathsOverlap,
+  commitProblem,
 } from '../../../shared/planning/rapid';
+import {
+  citeProblem,
+  foundIn,
+  ownerAnswerOf,
+  ownerTyped,
+  pathsNamed,
+  ProbeAnswerSchema,
+  probeProblem,
+  ReviewAnswerSchema,
+  storedProbe,
+  typedAnswers,
+} from '../../../shared/planning/brainstorm';
+import type { StoredProbe } from '../../../shared/planning/brainstorm';
+import type { CardsAnswer } from '../../../shared/planning/rapid';
 import { DocsAnswerSchema, docsProblem } from '../../../shared/planning/docs';
 import {
   ApprovalsAnswerSchema,
@@ -92,6 +106,12 @@ import {
   pathsProblem,
 } from './reads';
 import type { PlanContext } from './reads';
+import {
+  ApproachAnswerSchema,
+  approachProblem,
+  ownerNotesOf,
+  plannerAnswer,
+} from '../../../shared/planning/checkpoint';
 
 /*
  * The checks a planning answer runs before it is recorded (shared/planning/sequences.ts names each
@@ -126,6 +146,19 @@ import type { PlanContext } from './reads';
  *    under the cap the parent plan's S2 recorded, and its round is numbered from the line's committed
  *    rounds, its round cap never above the first round's; E5 answers the parent's gates; E6 orders
  *    the cards. A rapid line's O4 names the parent the session plans.
+ *  - brainstorm (B1 to B6 and the bank, shared/planning/brainstorm.ts): a quote is found as R3's
+ *    is, or in an earlier brainstorm answer the owner typed on its card; a probe's quote carries the
+ *    planner's challenge, which is long enough and not the owner's words said back; a challenge
+ *    alone is taken only while the probe waits for it after the owner answered on its card.
+ *  - what the brainstorm made checkable downstream: R3 and S1 refuse a proposal while B1 or B2
+ *    stands in the owner's typed words (quote them, from their messages or those answers); O5's and
+ *    S5's measures of effectiveness cite the owner's B3 words, O11's ownerOutOfScope their B4
+ *    words, and O11's and S2's ownerConstraints their B5 words, each found word for word, at least
+ *    one required while that probe stands in the owner's words and none allowed while it does not;
+ *    an O9 card touching a path the owner's B4 answer names (anything shaped a/b) is refused; and an
+ *    O7 spike the owner asked for quotes their note on the unknowns and spikes card.
+ *  - review (O14, S8, E8): a rapid draft must pass the commit's checks across answers first, so the
+ *    owner never reviews a draft that cannot commit.
  * Dates are compared with today's date in UTC.
  * Nothing here writes. Each check answers the answer to store, or why it is refused.
  */
@@ -154,7 +187,8 @@ const pure =
     return Promise.resolve(why === null ? { answer } : { refused: why });
   };
 
-// A quote stored with the owner's message it was found in, or why it is refused; a proposal as it is.
+// A quote stored with the owner's message it was found in (or the brainstorm answer the owner typed
+// it on), or why it is refused; a proposal as it is.
 const quoted = async (
   ctx: CheckContext,
   answer: { quote?: string | undefined; proposal?: string | undefined },
@@ -162,6 +196,11 @@ const quoted = async (
   if (answer.quote === undefined) {
     return answer.proposal === undefined ? {} : { proposal: answer.proposal };
   }
+  const { quote } = answer;
+  const typed = typedAnswers(ctx.answered).find(
+    (typedAnswer) => typedAnswer.form === 'ownerNote' && foundIn(typedAnswer.words, quote),
+  );
+  if (typed !== undefined) return { quote, fromKey: typed.key };
   const found = await findOwnerQuote(ctx, answer.quote);
   if ('missing' in found) {
     return {
@@ -171,10 +210,84 @@ const quoted = async (
   return { quote: answer.quote, ...sourceOf(found) };
 };
 
+// Why a proposed intent or mission is refused: the owner answered B1 or B2 in words they typed, so
+// the intent quotes them.
+const ignoredOwner = (ctx: CheckContext, proposal: string | undefined): string | null => {
+  if (proposal === undefined) return null;
+  const typed = ['B1', 'B2']
+    .map((key) => ownerAnswerOf(ctx.answered, key))
+    .filter((found) => ownerTyped(found));
+  return typed.length === 0
+    ? null
+    : `The owner answered ${typed.map((found) => found?.key ?? '').join(' and ')} in their own words: quote them (the brainstorm answers below, or a message of theirs) instead of proposing: ${typed.map((found) => `${found?.key ?? ''}: "${found?.words ?? ''}"`).join('; ')}`;
+};
+
+// A brainstorm probe or bank question (see the header).
+const checkProbe = async (
+  ctx: CheckContext,
+  raw: unknown,
+  question: Question,
+): Promise<Checked> => {
+  const answer = parsed(ProbeAnswerSchema, raw);
+  if (isChecked(answer)) return answer;
+  const pending = storedProbe(ctx.states?.[question.key]?.answer);
+  const why = probeProblem(answer, {
+    bank: question.optional === true,
+    pending: ctx.states?.[question.key]?.status === 'reopened' ? pending : null,
+  });
+  if (why !== null) return { refused: why };
+  if (
+    answer.quote === undefined &&
+    answer.proposal === undefined &&
+    answer.ask === undefined &&
+    answer.opinion === undefined
+  ) {
+    // the challenge alone, on the owner's answer the probe holds
+    const { pendingChallenge: _waited, ...owned } = pending ?? {};
+    return { answer: { ...owned, challenge: answer.challenge } };
+  }
+  if (answer.quote !== undefined) {
+    const stored = await quoted(ctx, { quote: answer.quote });
+    if ('refused' in stored) return stored;
+    const { quote: _quote, ...source } = stored;
+    const probe: StoredProbe = {
+      form: 'quote',
+      words: answer.quote,
+      ...source,
+      ...(answer.challenge === undefined ? {} : { challenge: answer.challenge }),
+    };
+    return { answer: probe };
+  }
+  if (answer.proposal !== undefined) {
+    return { answer: { sent: 'proposal', draft: answer.proposal } satisfies StoredProbe };
+  }
+  if (answer.opinion !== undefined) {
+    return { answer: { sent: 'opinion', draft: answer.opinion } satisfies StoredProbe };
+  }
+  return { answer: { sent: 'ask' } satisfies StoredProbe };
+};
+
+// The owner's review of the whole draft: a rapid draft passes the commit's checks first.
+const checkReview = async (
+  ctx: CheckContext,
+  raw: unknown,
+  question: Question,
+): Promise<Checked> => {
+  const answer = parsed(ReviewAnswerSchema, raw);
+  if (isChecked(answer)) return answer;
+  if (question.sequence !== 'rapid') return Promise.resolve({ answer });
+  const problem = commitProblem(ctx.answered);
+  return problem === null
+    ? { answer }
+    : {
+        refused: `the draft cannot commit as it stands, so it does not go to the owner: ${problem.why}. Revisit ${problem.key} with plan_revisit and answer it again`,
+      };
+};
+
 const checkIntent = async (ctx: CheckContext, raw: unknown): Promise<Checked> => {
   const answer = parsed(IntentAnswerSchema, raw);
   if (isChecked(answer)) return answer;
-  const why = intentProblem(answer);
+  const why = intentProblem(answer) ?? ignoredOwner(ctx, answer.proposal);
   if (why !== null) return { refused: why };
   if (answer.quote === undefined) return { answer };
   const stored = await quoted(ctx, answer);
@@ -277,17 +390,33 @@ const checkSpikes = reading(SpikesAnswerSchema, async (ctx, answer) => {
     spikesProblem(answer, {
       unknowns: unknowns?.items?.length ?? 0,
       seams: unprovenSeams(foundation),
+      ownerNotes: ownerNotesOf(ctx.states?.['O7']?.answer),
     }) ?? ownersProblem(ctx, answer.spikes)
   );
 });
 
-const checkApproach = reading(ApproachAnswerSchema, async (ctx, answer) => {
-  const hard = standing(StoredHardToUndoSchema, ctx.answered['R5']);
-  return Promise.resolve(approachProblem(answer, (hard?.items?.length ?? 0) > 0));
-});
+const checkApproach = pure(ApproachAnswerSchema, approachProblem);
+
+// Why a card is refused for touching what the owner's B4 answer (out of scope) names.
+const outOfScopeProblem = (ctx: CheckContext, answer: CardsAnswer): string | null => {
+  const b4 = ownerAnswerOf(ctx.answered, 'B4') ?? null;
+  const ruled = b4 === null ? [] : pathsNamed(b4.words);
+  for (const card of answer.cards) {
+    for (const touch of card.touches) {
+      const path = touch.path === undefined ? null : splitCitation(touch.path).path;
+      const hit = path === null ? undefined : ruled.find((named) => pathsOverlap(path, named));
+      if (hit !== undefined) {
+        return `Card ${card.key} touches ${path ?? ''}, which the owner's B4 answer rules out of scope ("${b4?.words ?? ''}"): drop it from the card, or ask the owner and answer B4 again in a new session`;
+      }
+    }
+  }
+  return null;
+};
 
 const checkCards = reading(CardsAnswerSchema, async (ctx, answer) => {
-  const spikes = standing(SpikesAnswerSchema, ctx.answered['O7'])?.spikes ?? [];
+  const scoped = outOfScopeProblem(ctx, answer);
+  if (scoped !== null) return scoped;
+  const spikes = standing(SpikesAnswerSchema, plannerAnswer(ctx.answered['O7']))?.spikes ?? [];
   const marks = standing(ParkedAnswerSchema, ctx.answered['O2'])?.marks ?? [];
   const hard = standing(StoredHardToUndoSchema, ctx.answered['R5']);
   const why = cardsProblem(answer, {
@@ -354,7 +483,7 @@ const checkDocs = reading(DocsAnswerSchema, async (ctx, answer) => {
 const checkGoalIntent = async (ctx: CheckContext, raw: unknown): Promise<Checked> => {
   const answer = parsed(GoalIntentAnswerSchema, raw);
   if (isChecked(answer)) return answer;
-  const why = goalIntentProblem(answer, todayOf());
+  const why = goalIntentProblem(answer, todayOf()) ?? ignoredOwner(ctx, answer.proposal);
   if (why !== null) return { refused: why };
   const stored = await quoted(ctx, answer);
   return 'refused' in stored ? stored : { answer: { ...stored, target: answer.target } };
@@ -364,7 +493,9 @@ const checkGoalIntent = async (ctx: CheckContext, raw: unknown): Promise<Checked
 const checkConstraints = async (ctx: CheckContext, raw: unknown): Promise<Checked> => {
   const answer = parsed(ConstraintsAnswerSchema, raw);
   if (isChecked(answer)) return answer;
-  const why = constraintsProblem(answer);
+  const why =
+    constraintsProblem(answer) ??
+    citeProblem(ctx.answered, 'B5', answer.ownerConstraints ?? [], 'ownerConstraints');
   if (why !== null) return { refused: why };
   const stored = await quoted(ctx, answer.spendCap);
   return 'refused' in stored
@@ -387,7 +518,37 @@ const checkGoalObjective = reading(ObjectiveMeasuresAnswerSchema, async (ctx, an
       drive: standing(DriversAnswerSchema, ctx.answered['S4'])?.drive ?? null,
       goalBy: standing(StoredGoalSchema, ctx.answered['S1'])?.target.by ?? null,
       today: todayOf(),
-    }),
+    }) ??
+      citeProblem(
+        ctx.answered,
+        'B3',
+        answer.effectiveness.flatMap((measure) => measure.owner ?? []),
+        'effectiveness[].owner',
+      ),
+  ),
+);
+
+// O5: the measures, a measure of effectiveness citing the owner's B3 words.
+const checkMeasures = reading(MeasuresAnswerSchema, async (ctx, answer) => {
+  const cited = answer.measures.flatMap((measure) => measure.owner ?? []);
+  const performance = answer.measures.find(
+    (measure) => measure.kind === 'performance' && (measure.owner ?? []).length > 0,
+  );
+  return Promise.resolve(
+    measuresProblem(answer) ??
+      (performance === undefined
+        ? null
+        : "owner goes on a measure of effectiveness: the owner's B3 answer says how they will know the goal was hit") ??
+      citeProblem(ctx.answered, 'B3', cited, 'measures[].owner'),
+  );
+});
+
+// O11: the support, citing the owner's B4 and B5 words.
+const checkSupport = reading(SupportAnswerSchema, async (ctx, answer) =>
+  Promise.resolve(
+    supportProblem(answer) ??
+      citeProblem(ctx.answered, 'B4', answer.ownerOutOfScope ?? [], 'ownerOutOfScope') ??
+      citeProblem(ctx.answered, 'B5', answer.ownerConstraints ?? [], 'ownerConstraints'),
   ),
 );
 
@@ -495,8 +656,13 @@ const checkRoundCards = reading(RoundCardsAnswerSchema, async (ctx, answer) => {
   );
 });
 
-const CHECKS: Record<CheckKind, (ctx: CheckContext, raw: unknown) => Promise<Checked>> = {
+const CHECKS: Record<
+  CheckKind,
+  (ctx: CheckContext, raw: unknown, question: Question) => Promise<Checked>
+> = {
   shape: async (_ctx, raw) => Promise.resolve({ answer: raw }),
+  probe: checkProbe,
+  review: checkReview,
   objective: pure(ObjectiveAnswerSchema, objectiveProblem),
   intent: checkIntent,
   areas: checkAreas,
@@ -506,13 +672,13 @@ const CHECKS: Record<CheckKind, (ctx: CheckContext, raw: unknown) => Promise<Che
   parked: checkParked,
   situation: checkSituation,
   mission: checkMission,
-  measures: pure(MeasuresAnswerSchema, measuresProblem),
+  measures: checkMeasures,
   foundation: pure(FoundationAnswerSchema, foundationProblem),
   spikes: checkSpikes,
   approach: checkApproach,
   cards: checkCards,
   acceptance: checkAcceptance,
-  support: pure(SupportAnswerSchema, supportProblem),
+  support: checkSupport,
   command: checkCommand,
   docs: checkDocs,
   goalIntent: checkGoalIntent,
@@ -538,5 +704,5 @@ export const checkAnswer = async (
 ): Promise<Checked> => {
   const shaped = v.safeParse(question.schema, raw);
   if (!shaped.success) return { refused: issuesText(shaped.issues) };
-  return CHECKS[question.check](ctx, shaped.output);
+  return CHECKS[question.check](ctx, shaped.output, question);
 };

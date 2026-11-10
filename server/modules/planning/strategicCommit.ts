@@ -1,5 +1,6 @@
 import * as v from 'valibot';
 import type { StoredIntent } from '../../../shared/planning/answers';
+import { brainstormText } from '../../../shared/planning/brainstorm';
 import {
   capText,
   DriversAnswerSchema,
@@ -16,7 +17,8 @@ import type { PlanMeasure, PlanParagraphs } from '../../../shared/validation/Boa
 import type { StrategicRecord } from '../../../shared/validation/PlanStyles';
 import { insertPlan } from '../board/plans';
 import type { FinishContext } from './finish';
-import { bulleted, intentFieldsOf, lines, runProject } from './rapid';
+import { intentFieldsOf, runProject } from './rapid';
+import { bulleted, lines } from './paragraphs';
 import { clipped } from './steps';
 
 /*
@@ -29,7 +31,9 @@ import { clipped } from './steps';
  * approved on its card; this plan's own, which its child rounds are held to), and one record per
  * line of effort,
  * with no child plan yet. It makes no card: each line's child is planned just in time with
- * plan_start naming this plan and the line.
+ * plan_start naming this plan and the line. The situation opens with the brainstorm, and the
+ * mission and support carry the owner's own B3 and B5 words that S5 and S2 cited. strategicDraft
+ * writes the same paragraphs for the owner's review of the whole draft (S8), before the commit.
  */
 
 const MEASURE_MAX = 300;
@@ -38,7 +42,9 @@ const situationOf = (answered: Answered): string => {
   const evidence = v.parse(EvidenceAnswerSchema, answered['S3']);
   const drivers = v.parse(DriversAnswerSchema, answered['S4']);
   const own = evidence.ownData;
+  const brainstorm = brainstormText(answered);
   return [
+    ...(brainstorm === null ? [] : [brainstorm]),
     `**Own data**: ${own.status}${own.ref === undefined ? '' : ` (${own.ref.ref}, taken ${own.ref.date}, ${own.ref.confidence} confidence, expires ${own.ref.expires})`}`,
     `**Fact sheet**: ${evidence.factSheet.ref === undefined ? `none: ${evidence.factSheet.none ?? ''}` : `${evidence.factSheet.ref.ref} (${evidence.factSheet.ref.date}, ${evidence.factSheet.ref.confidence} confidence)`}`,
     `**Lessons**:\n${bulleted(
@@ -56,9 +62,13 @@ const situationOf = (answered: Answered): string => {
 const missionOf = (answered: Answered): string => {
   const goal = v.parse(StoredGoalSchema, answered['S1']);
   const objective = v.parse(ObjectiveMeasuresAnswerSchema, answered['S5']);
+  const owner = objective.effectiveness.flatMap((measure) => measure.owner ?? []);
   return lines([
     `**Goal**: ${goal.target.number} ${goal.target.unit} by ${goal.target.by}`,
     `**Objective of this phase** (${objective.objective.kind}): ${objective.objective.text}`,
+    ...(owner.length === 0
+      ? []
+      : [`**How the owner will know, in their words** (B3):\n${bulleted(owner, '')}`]),
   ]);
 };
 
@@ -115,6 +125,11 @@ const supportOf = (answered: Answered): string => {
       constraints.other.map((entry) => `${entry.kind}: ${entry.text}`),
       'none',
     )}`,
+    ...((constraints.ownerConstraints ?? []).length === 0
+      ? []
+      : [
+          `**Constraints, in the owner's words** (B5):\n${bulleted(constraints.ownerConstraints ?? [], '')}`,
+        ]),
   ].join('\n\n');
 };
 
@@ -164,7 +179,7 @@ const recordOf = (answered: Answered): StrategicRecord => {
   const efforts = v.parse(LinesAnswerSchema, answered['S7']);
   return {
     answers: Object.fromEntries(
-      ['S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7'].map((key) => [key, answered[key]]),
+      ['S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8'].map((key) => [key, answered[key]]),
     ),
     target: goal.target,
     spendCap: {
@@ -184,6 +199,31 @@ const recordOf = (answered: Answered): StrategicRecord => {
     revision: 1,
     reopened: [],
     revisions: [],
+  };
+};
+
+// The strategic plan as the commit would write it, for the owner's review of the whole draft (S8).
+export const strategicDraft = (
+  answered: Answered,
+): { name: string; sections: string; draft: string } => {
+  const goal = v.parse(StoredGoalSchema, answered['S1']);
+  const intent = answered['S1'] as StoredIntent;
+  return {
+    name: `the strategic plan "Goal: ${goal.target.number} ${goal.target.unit} by ${goal.target.by}"`,
+    sections:
+      'Situation: the brainstorm (B1 to B6), S3, S4; Mission: S1, S5; Intent: S1; Measures: S5; Execution: S6, S7; Support: S2; Command and signal: S2, S5, S7.',
+    draft: [
+      `## Intent\n\n${intent.quote ?? intent.proposal ?? ''}`,
+      `## Situation\n\n${situationOf(answered)}`,
+      `## Mission\n\n${missionOf(answered)}`,
+      `## Measures\n\n${bulleted(
+        measuresOf(answered).map((measure) => `${measure.kind}: ${measure.text}`),
+        'none',
+      )}`,
+      `## Execution\n\n${executionOf(answered)}`,
+      `## Support\n\n${supportOf(answered)}`,
+      `## Command and signal\n\n${commandSignalOf(answered)}`,
+    ].join('\n\n'),
   };
 };
 

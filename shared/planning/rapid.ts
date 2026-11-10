@@ -8,6 +8,8 @@ import {
 } from '../validation/Board';
 import { ShortText, StoredHardToUndoSchema, Text, UnknownsAnswerSchema } from './answers';
 import { DocsAnswerSchema, docsProblem } from './docs';
+import { CitedSchema, foundIn } from './brainstorm';
+import { APPROACHES_MAX, ownerNotesOf, plannerAnswer } from './checkpoint';
 
 /*
  * The rapid operational questions (.claude/plans/planning-tool-decisions.md, "Rapid operational
@@ -50,7 +52,7 @@ export const RAPID_CAPS = {
   seams: 50,
   spikes: 30,
   exitQuestions: 10,
-  approaches: 5,
+  approaches: APPROACHES_MAX,
   cards: 50,
   cardTouches: 6,
   cardLinks: 50,
@@ -119,9 +121,12 @@ export const MissionAnswerSchema = v.strictObject({
 });
 export type MissionAnswer = v.InferOutput<typeof MissionAnswerSchema>;
 
-// O5: the measures of effectiveness and performance.
+// O5: the measures of effectiveness and performance, each with the owner's B3 words it rests on.
 export const MeasuresAnswerSchema = v.strictObject({
-  measures: list(PlanMeasureSchema, RAPID_CAPS.measures),
+  measures: list(
+    v.strictObject({ ...PlanMeasureSchema.entries, owner: v.optional(CitedSchema) }),
+    RAPID_CAPS.measures,
+  ),
 });
 export type MeasuresAnswer = v.InferOutput<typeof MeasuresAnswerSchema>;
 
@@ -141,14 +146,18 @@ export const FoundationAnswerSchema = v.strictObject({
 });
 export type FoundationAnswer = v.InferOutput<typeof FoundationAnswerSchema>;
 
-// O7: one spike per R6 unknown (by its number) and per unproven O6 seam (by its name).
+const UnknownNumber = v.pipe(v.number(), v.safeInteger(), v.minValue(1));
+
+// O7: one spike per R6 unknown (by its number) and per unproven O6 seam (by its name), or the unknown
+// or seam cut with why; and the spikes the owner asked for at the unknowns and spikes check.
 export const SpikesAnswerSchema = v.strictObject({
   spikes: list(
     v.strictObject({
       key: KeySchema,
       covers: v.strictObject({
-        unknown: v.optional(v.pipe(v.number(), v.safeInteger(), v.minValue(1))),
+        unknown: v.optional(UnknownNumber),
         seam: v.optional(ShortText),
+        owner: v.optional(Text),
       }),
       title: ShortText,
       owner: IdSchema,
@@ -168,20 +177,19 @@ export const SpikesAnswerSchema = v.strictObject({
     }),
     RAPID_CAPS.spikes,
   ),
+  cut: v.optional(
+    list(
+      v.strictObject({
+        unknown: v.optional(UnknownNumber),
+        seam: v.optional(ShortText),
+        why: Text,
+      }),
+      RAPID_CAPS.spikes,
+    ),
+  ),
 });
 export type SpikesAnswer = v.InferOutput<typeof SpikesAnswerSchema>;
 export type SpikePlan = SpikesAnswer['spikes'][number];
-
-// O8: the approaches with their tradeoffs, the pick and why.
-export const ApproachAnswerSchema = v.strictObject({
-  approaches: list(
-    v.strictObject({ name: ShortText, tradeoffs: v.optional(Text) }),
-    RAPID_CAPS.approaches,
-  ),
-  pick: ShortText,
-  why: Text,
-});
-export type ApproachAnswer = v.InferOutput<typeof ApproachAnswerSchema>;
 
 export const dependencyReasons = ['output', 'sameFiles', 'interface'] as const;
 
@@ -241,6 +249,9 @@ export const SupportAnswerSchema = v.strictObject({
     RAPID_CAPS.supportItems,
   ),
   outOfScope: list(Text, RAPID_CAPS.supportItems),
+  // the owner's own words from B4 and B5, copied exactly (brainstorm.ts citeProblem)
+  ownerOutOfScope: v.optional(CitedSchema),
+  ownerConstraints: v.optional(CitedSchema),
 });
 export type SupportAnswer = v.InferOutput<typeof SupportAnswerSchema>;
 
@@ -364,68 +375,90 @@ export const foundationProblem = (answer: FoundationAnswer): string | null => {
 export const unprovenSeams = (foundation: FoundationAnswer | undefined): Array<string> =>
   (foundation?.seams ?? []).filter((seam) => seam.unproven === true).map((seam) => seam.seam);
 
-// Whether O7 is asked: R6 lists an unknown or O6 an unproven seam (sequences.ts O7 `when`).
-export const spikesNeeded = (answered: Readonly<Record<string, unknown>>): boolean => {
-  const unknowns = v.safeParse(UnknownsAnswerSchema, answered['R6']);
-  const foundation = v.safeParse(FoundationAnswerSchema, answered['O6']);
-  return (
-    (unknowns.success && (unknowns.output.items?.length ?? 0) > 0) ||
-    (foundation.success && unprovenSeams(foundation.output).length > 0)
-  );
+interface SpikeNeeds {
+  unknowns: number;
+  seams: ReadonlyArray<string>;
+  // the owner's notes on the unknowns and spikes card, which a spike they asked for quotes
+  ownerNotes?: ReadonlyArray<string>;
+}
+
+type Spike = SpikesAnswer['spikes'][number];
+type Cut = NonNullable<SpikesAnswer['cut']>[number];
+
+// One spike's own problems: what it covers exists, and its exit questions are questions.
+const spikeProblem = (spike: Spike, needs: SpikeNeeds): string | null => {
+  if (given(spike.covers, ['unknown', 'seam', 'owner']) !== 1) {
+    return `Spike ${spike.key} needs covers with exactly one of unknown (its number in R6), seam (its name in O6) or owner (the owner's words asking for it)`;
+  }
+  const { unknown, seam, owner } = spike.covers;
+  if (unknown !== undefined && unknown > needs.unknowns) {
+    return `Spike ${spike.key} covers unknown ${unknown}, and R6 lists ${needs.unknowns}`;
+  }
+  if (seam !== undefined && !needs.seams.includes(seam)) {
+    return `Spike ${spike.key} covers seam "${seam}", which is not an unproven seam in O6`;
+  }
+  if (owner !== undefined && !(needs.ownerNotes ?? []).some((note) => foundIn(note, owner))) {
+    return `Spike ${spike.key} covers owner "${owner}", which is not in the owner's notes on the unknowns and spikes card: copy their words exactly`;
+  }
+  const notQuestion = spike.exitQuestions.find((question) => !question.trim().endsWith('?'));
+  return notQuestion === undefined
+    ? null
+    : `Spike ${spike.key}'s exit question "${notQuestion}" is not a question: end it with a question mark`;
 };
 
-// O7: every R6 unknown (1 to `unknowns`) and every unproven seam has a spike, each spike covers one
-// that exists, keys are unique, and each exit question is a question.
-export const spikesProblem = (
-  answer: SpikesAnswer,
-  needs: { unknowns: number; seams: ReadonlyArray<string> },
-): string | null => {
+// One cut's problems: it names one unknown or seam that exists.
+const cutProblem = (cut: Cut, needs: SpikeNeeds): string | null => {
+  if (given(cut, ['unknown', 'seam']) !== 1) {
+    return 'Each cut needs exactly one of unknown (its number in R6) or seam (its name in O6)';
+  }
+  if (cut.unknown !== undefined && cut.unknown > needs.unknowns) {
+    return `The cut names unknown ${cut.unknown}, and R6 lists ${needs.unknowns}`;
+  }
+  return cut.seam !== undefined && !needs.seams.includes(cut.seam)
+    ? `The cut names seam "${cut.seam}", which is not an unproven seam in O6`
+    : null;
+};
+
+// Whether a need (`name`) is spiked or cut, exactly one of the two.
+const coverProblem = (name: string, spiked: boolean, cut: boolean): string | null => {
+  if (spiked && cut) return `${name} is both spiked and cut: do one`;
+  return spiked || cut
+    ? null
+    : `${name} has no spike: every one gets a spike, or is cut with why for the owner to see`;
+};
+
+/*
+ * O7: every R6 unknown (1 to `unknowns`) and every unproven seam has a spike or is cut with why,
+ * never both; each spike covers one that exists, or what the owner asked for in their own words
+ * (found in `ownerNotes`, their notes on the unknowns and spikes card); keys are unique, and each
+ * exit question is a question.
+ */
+export const spikesProblem = (answer: SpikesAnswer, needs: SpikeNeeds): string | null => {
   const twice = duplicate(answer.spikes.map((spike) => spike.key));
   if (twice !== null) return `Spike key ${twice} is used twice`;
-  for (const spike of answer.spikes) {
-    if (given(spike.covers, ['unknown', 'seam']) !== 1) {
-      return `Spike ${spike.key} needs covers with exactly one of unknown (its number in R6) or seam (its name in O6)`;
-    }
-    const { unknown, seam } = spike.covers;
-    if (unknown !== undefined && unknown > needs.unknowns) {
-      return `Spike ${spike.key} covers unknown ${unknown}, and R6 lists ${needs.unknowns}`;
-    }
-    if (seam !== undefined && !needs.seams.includes(seam)) {
-      return `Spike ${spike.key} covers seam "${seam}", which is not an unproven seam in O6`;
-    }
-    const notQuestion = spike.exitQuestions.find((question) => !question.trim().endsWith('?'));
-    if (notQuestion !== undefined) {
-      return `Spike ${spike.key}'s exit question "${notQuestion}" is not a question: end it with a question mark`;
-    }
-  }
+  const cuts = answer.cut ?? [];
+  const own = [
+    ...answer.spikes.map((spike) => spikeProblem(spike, needs)),
+    ...cuts.map((cut) => cutProblem(cut, needs)),
+  ].find((why) => why !== null);
+  if (own !== undefined) return own;
   for (let unknown = 1; unknown <= needs.unknowns; unknown += 1) {
-    if (!answer.spikes.some((spike) => spike.covers.unknown === unknown)) {
-      return `R6 unknown ${unknown} has no spike: every unknown gets one`;
-    }
+    const why = coverProblem(
+      `R6 unknown ${unknown}`,
+      answer.spikes.some((spike) => spike.covers.unknown === unknown),
+      cuts.some((entry) => entry.unknown === unknown),
+    );
+    if (why !== null) return why;
   }
-  const uncovered = needs.seams.find((seam) => !answer.spikes.some((s) => s.covers.seam === seam));
-  return uncovered === undefined
-    ? null
-    : `Unproven seam "${uncovered}" has no spike: every unproven seam gets one`;
-};
-
-// O8: one approach, or at least two with tradeoffs when something is hard to undo (R5); the pick is
-// one of them.
-export const approachProblem = (answer: ApproachAnswer, hardToUndo: boolean): string | null => {
-  const names = answer.approaches.map((approach) => approach.name);
-  if (names.length === 0) return 'Name the approach';
-  const twice = duplicate(names);
-  if (twice !== null) return `Approach "${twice}" is named twice`;
-  if (hardToUndo) {
-    if (names.length < 2) {
-      return 'R5 names something hard to undo, so weigh at least two approaches, each with its tradeoffs';
-    }
-    const bare = answer.approaches.find((approach) => approach.tradeoffs === undefined);
-    if (bare !== undefined) return `Approach "${bare.name}" needs its tradeoffs`;
+  for (const seam of needs.seams) {
+    const why = coverProblem(
+      `Unproven seam "${seam}"`,
+      answer.spikes.some((spike) => spike.covers.seam === seam),
+      cuts.some((entry) => entry.seam === seam),
+    );
+    if (why !== null) return why;
   }
-  return names.includes(answer.pick)
-    ? null
-    : `The pick "${answer.pick}" is not one of the approaches named`;
+  return null;
 };
 
 // Whether two workspace paths overlap: the same path, or one a folder holding the other.
@@ -652,22 +685,20 @@ export const commitProblem = (
     typeof value === 'object' && value !== null && 'why' in value;
   // an O4 answered before reading and unsure were asked has no answer that stands; its own `why`
   // field is why it is not read through `shaped`, which takes any object with a `why` for a refusal
-  if (!v.safeParse(MissionAnswerSchema, answered['O4']).success) {
+  if (!v.safeParse(MissionAnswerSchema, plannerAnswer(answered['O4'])).success) {
     return { key: 'O4', why: 'O4 has no answer that stands' };
   }
-  let spikeKeys: Array<string> = [];
-  if (spikesNeeded(answered)) {
-    const spikes = shaped('O7', SpikesAnswerSchema);
-    if (failed(spikes)) return spikes;
-    const unknowns = v.safeParse(UnknownsAnswerSchema, answered['R6']);
-    const foundation = v.safeParse(FoundationAnswerSchema, answered['O6']);
-    const why = spikesProblem(spikes, {
-      unknowns: unknowns.success ? (unknowns.output.items?.length ?? 0) : 0,
-      seams: unprovenSeams(foundation.success ? foundation.output : undefined),
-    });
-    if (why !== null) return { key: 'O7', why };
-    spikeKeys = spikes.spikes.map((spike) => spike.key);
-  }
+  const spikes = v.safeParse(SpikesAnswerSchema, plannerAnswer(answered['O7']));
+  if (!spikes.success) return { key: 'O7', why: 'O7 has no answer that stands' };
+  const unknowns = v.safeParse(UnknownsAnswerSchema, answered['R6']);
+  const foundation = v.safeParse(FoundationAnswerSchema, answered['O6']);
+  const spikesWhy = spikesProblem(spikes.output, {
+    unknowns: unknowns.success ? (unknowns.output.items?.length ?? 0) : 0,
+    seams: unprovenSeams(foundation.success ? foundation.output : undefined),
+    ownerNotes: ownerNotesOf(answered['O7']),
+  });
+  if (spikesWhy !== null) return { key: 'O7', why: spikesWhy };
+  const spikeKeys = spikes.output.spikes.map((spike) => spike.key);
   const parked = shaped('O2', ParkedAnswerSchema);
   if (failed(parked)) return parked;
   const cards = shaped('O9', CardsAnswerSchema);

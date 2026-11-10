@@ -4338,3 +4338,40 @@ https://example.com` was not tried. The prompt says so (`definitions/playwright.
   sees a false "deleted" flash. Fix: the Send panel leaves out projects whose workspace is not
   ready, and "Written by" waits for the agents to load.
 - **Trigger** — The next edit to the Lessons page's Send panel or its "Written by" line.
+
+## A project that holds plans cannot be deleted, and no plan can be deleted
+
+- **What** — Migration 93 makes every plan belong to a project and refuses a project's delete while
+  it has plans (409, `server/modules/projects/projects.ts`). The hub has no way to delete a plan,
+  so such a project can only be deleted after each of its plans is moved to another project, and a
+  user's only project holding plans can never be deleted.
+- **Why deferred** — What happens to a project's plans on delete (move, cancel, archive, remove) is
+  the owner's call, and an archive-plan tool is being built in another chat that may settle it.
+  Building a delete route now would decide it first.
+- **Cost later** — An owner who wants a project gone has to move its plans one by one. Fix: the
+  archive tool, or a plan-delete route, or a project delete that cancels or moves its plans.
+- **Trigger** — The archive-plan tool landing, or the first request to delete a project that holds
+  plans.
+
+## Planning asks the owner on a card, never in chat
+
+- **What** — Every question a planning session puts to the owner (the brainstorm probes and bank,
+  the intent read-back, the unknowns and spikes, the approach pick, the whole-draft review, and the
+  older R3, R5, S1, S2 and E4 approvals) goes out as a card blocked on the owner and nothing else
+  (`server/modules/planning/owner.ts` askOwner, ownerReply). The owner wants chat first and the card
+  as the fallback: the question asked in the planner's own session through `ask_user_question`, and
+  the card only when chat cannot reach them.
+- **Why deferred** — The question tool (`ask_user_question`, `sessions/ownerQuestions.ts`,
+  `claude/tools/ownerQuestionOps.ts`) is being built in another worktree and is not on main, so
+  nothing can call it yet; building a second chat path here would duplicate it.
+- **Cost later** — Until then the owner answers every brainstorm question and checkpoint on the
+  board or in the Inbox, with Approve or a rejection note standing in for a typed answer. Fix, in
+  owner.ts only: askOwner keeps filing the card (the durable record and the fallback) and also
+  queues `askOwner({ kind: 'choice', question: reason, options: [approve, 'Answer in my own words'] })`
+  on `pass.afterWrite`, so the chat waits outside the session's transaction; an answer of the first
+  option moves the card to inProgress as the owner with decision approved, typed Other text as
+  decision rejected with that text as the note, so ownerReply and settle read it unchanged; expired,
+  ended, or a session the owner does not talk to directly (`mayAskOwner` refuses it) leaves the card.
+  The tool reply then reads the session again after the chat answer instead of telling the agent to
+  wait.
+- **Trigger** — The question tool (`ask_user_question`) landing on main.

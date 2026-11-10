@@ -53,8 +53,8 @@ proposals until built.
   Drafting ahead is declined for now (it costs drafts that a changed assumption wastes, and early
   drafts anchor the commit); revisit once the reference class shows planning time is the
   bottleneck.
-- **A routing sequence runs first** and picks the level and style: how many teams, how reversible,
-  how much is unknown. Most work lands at operational or tactical.
+- **A brainstorm runs first, then a routing sequence** that picks the level and style: how many
+  teams, how reversible, how much is unknown. Most work lands at operational or tactical.
 
 ## Styles (proposed; each designed in depth when it is built)
 
@@ -113,6 +113,24 @@ to prove the foundation can hold every style before any style is built.
 - **Sequences are rows**: style, order, OPORD paragraph, branch condition, required output shape.
 - **Routing can end in no plan at all.** A small job becomes a card with a checklist and never
   touches the plan table.
+
+## Brainstorm and owner checkpoints
+
+Agents rarely ask unprompted, so the tool asks for them (`git log --grep=collab-planning`).
+
+- **Brainstorm**, before routing in every session but an experiment round: B1 end state, B2 why
+  now, B3 how you'll know, B4 out of scope, B5 constraints, B6 pre-mortem, one at a time. Each is
+  the owner's words (quoted as R3 quotes, or typed on a card) or the planner's opinion the owner
+  asked for and accepted, stored as the planner's; the planner records its own challenge on each
+  before moving on. The owner's question bank (five groups) is optional, answered by key at any
+  point. Later questions show the answers they draw on, and the checks make the planner quote them:
+  R3 and S1 refuse a proposal while B1 or B2 stands in the owner's typed words; O5 and S5 cite B3,
+  O11 cites B4 and B5, S2 cites B5; an O9 card touching a path B4 names is refused.
+- **Checkpoints**, each a wait on the owner: the intent read-back after O4, the unknowns and spikes at
+  O7, the approach pick at O8, and the whole draft before any commit (O14, S8, E8). A note on the
+  draft starting with a question's key reopens that question.
+- **One seam asks the owner** (`server/modules/planning/owner.ts`): a card today; chat first once the
+  question tool lands (parked).
 
 ## Routing questions
 
@@ -225,10 +243,11 @@ One round of a line whose child type is experiment, planned as a child plan with
 - **O6 Foundation**: each seam proven by a named run, unproven (becomes a spike), or not applicable
   with a reason; plus one shared-state line. _Check:_ every seam has one of the three; the
   shared-state line is present.
-- **O7 Spikes**: one per R6 unknown and per unproven seam: exit questions, predicted answer, time
-  box, fallback. _Check:_ every unknown covered; spike cards created.
-- **O8 Approach**: one approach; if R5 is not none, at least two with tradeoffs, the pick and why.
-  _Check:_ the count matches R5.
+- **O7 Spikes**: one per R6 unknown and per unproven seam, or a cut with why: exit questions,
+  predicted answer, time box, fallback; always asked, and the owner adds or cuts at its card.
+  _Check:_ every unknown covered or cut; a spike the owner asked for quotes their note.
+- **O8 Approach**: at least two approaches with tradeoffs and the planner's recommendation; the
+  owner picks at its card. _Check:_ two or more, each with tradeoffs.
 - **O9 Cards**: each card has one owner, one outcome, the files or areas it touches, and the spikes
   it waits on. Cards run in parallel by default: a dependency is allowed only with its reason (it
   needs the other card's output, they touch the same files, or an interface the other card sets
@@ -256,6 +275,8 @@ One round of a line whose child type is experiment, planned as a child plan with
   carries the hub's done criteria (claims cite their code, nothing describes gone behavior, no
   other doc changed) and the docs lens when an allowed verifier carries it; none makes no card and
   the execution paragraph records the reason.
+- **O14 Owner review**: the whole draft goes to the owner before any card exists. _Check:_ the
+  commit's checks across answers pass first.
 - **Commit**: every question answered or deferred, nothing the plan needs still open. Cards land on
   the board with their dependencies, the independent ones queued together, and each card gets the
   steps work, right, and fast (only with a measured need).

@@ -72,6 +72,8 @@ export interface StoredIntent {
   // stored message is filled once the turn has ended: planning/lookups.ts linkIntentMessages)
   messageId?: number;
   messageUuid?: string;
+  // the brainstorm answer the quote was found in, when the owner typed it on that answer's card
+  fromKey?: string;
   proposal?: string;
   taskId?: number;
   approved?: boolean;

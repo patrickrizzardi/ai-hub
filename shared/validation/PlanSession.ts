@@ -4,12 +4,13 @@ import type { SequenceName } from '../planning/sequences';
 
 /*
  * A guided planning session (migration 63; server/modules/planning/), as the planning tools read it.
- * A session asks one sequence's questions at a time (shared/planning/sequences.ts), routing first;
- * every answer keeps its time. No REST route or socket frame carries these yet: only the hub tools
+ * A session asks one sequence's questions at a time (shared/planning/sequences.ts), the brainstorm
+ * first and routing next (an experiment round opens on its own questions); every answer keeps its
+ * time. No REST route or socket frame carries these yet: only the hub tools
  * (plan_start, plan_answer, plan_defer, plan_revisit, plan_status) read and write them.
  *
- * status: open (questions to answer), awaiting (a card waits on the owner's answer: a proposed
- * intent, or the hard-to-undo items R5 named), committed (the plan or card it led to is written),
+ * status: open (questions to answer), awaiting (a card waits on the owner's answer: PlanWait),
+ * committed (the plan or card it led to is written),
  * abandoned (stopped at the route choice, or by plan_abandon).
  */
 
@@ -59,12 +60,24 @@ export type PlanShown =
     }
   | { kind: 'unavailable'; why: string };
 
+// A brainstorm answer a later question draws on (sequences.ts drawsOn): whose words they are
+// (brainstorm.ts probeForms: the owner's quoted or typed words, their approval of the planner's
+// draft, or the planner's opinion they accepted) and the planner's challenge.
+export interface PlanDrawnOn {
+  key: string;
+  title: string;
+  form: 'quote' | 'ownerNote' | 'approved' | 'opinion';
+  words: string;
+  challenge: string | null;
+}
+
 export interface PlanQuestionView {
   key: string;
   title: string;
   ask: string;
   shape: string;
   shown: PlanShown | null;
+  drawsOn: Array<PlanDrawnOn>;
 }
 
 export interface PlanSessionView {
@@ -84,7 +97,7 @@ export interface PlanSessionView {
   parentPlanId: number | null;
   lineKey: string | null;
   // the card the session waits on while it is awaiting, and what it waits for: the owner's answer
-  awaiting: { taskId: number; on: PlanWait } | null;
+  awaiting: { taskId: number; on: PlanWait; key: string } | null;
   answers: Array<PlanAnswerView>;
   current: PlanQuestionView | null;
   // the questions still needed: deferred, reopened, or not reached yet, in order
@@ -94,16 +107,47 @@ export interface PlanSessionView {
   updatedAt: string;
 }
 
-// What an answer can wait on the owner for: R3's proposed intent, R5's hard-to-undo items, S1's
-// proposed mission, and E4's round past its line's round cap.
-export type PlanWait = 'intent' | 'risk' | 'mission' | 'cap' | 'round';
+/*
+ * What an answer can wait on the owner for: R3's proposed intent, R5's hard-to-undo items, S1's
+ * proposed mission, S2's proposed spend cap, E4's round past its line's round cap; a brainstorm
+ * probe's or bank question's card (probe, bank); and the checkpoints: O4's intent read-back, O7's
+ * unknowns and spikes, O8's approach pick, and the whole draft before a commit (O14, S8, E8).
+ */
+export const planWaits = [
+  'intent',
+  'risk',
+  'mission',
+  'cap',
+  'round',
+  'probe',
+  'bank',
+  'readBack',
+  'spikes',
+  'approach',
+  'draft',
+] as const;
+
+export type PlanWait = (typeof planWaits)[number];
+
+/*
+ * What the owner's answer did: stands (the answer stands as approved or as the owner picked or
+ * wrote it); challenge (the owner answered a probe, which reopened for the planner's challenge);
+ * opinion (the owner asked for the planner's opinion, and the question reopened for it); reopened
+ * (a question reopened with the owner's note: `key` names it, which a draft review's note may point
+ * at another question than the one that waited).
+ */
+export type PlanDecidedResult = 'stands' | 'challenge' | 'opinion' | 'reopened';
 
 // What happened along the way of one call, beyond the answer it recorded.
 export type PlanOutcome =
-  | { kind: 'awaiting'; on: PlanWait; taskId: number }
+  | { kind: 'awaiting'; on: PlanWait; key: string; taskId: number }
   | {
       kind: 'decided';
       on: PlanWait;
+      // the question the answer waited on, and the one its result applies to
+      waited: string;
+      key: string;
+      result: PlanDecidedResult;
       approved: boolean;
       note: string | null;
       // the card the answer came on, and how the hub closed it (null: left where it was put)

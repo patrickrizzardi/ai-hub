@@ -168,13 +168,23 @@ const idIn = (pattern: RegExp, text: string): number => {
   return Number(found);
 };
 
+// Moves a new session past the brainstorm, as a session opened before the brainstorm existed: the
+// tests of routing and the questions after it do not answer six probes each, and the brainstorm's
+// own tests below do.
+const skipBrainstorm = async (id: number): Promise<void> => {
+  const { default: PlanSession } = await import('../database/models/PlanSession');
+  await PlanSession.update({ sequence: 'routing' }, { where: { id } });
+};
+
 const start = async (
   as: Call = planner,
+  { brainstorm = false }: { brainstorm?: boolean } = {},
 ): Promise<{
   id: number;
   answer: (key: string, answer: object) => Promise<string>;
 }> => {
   const id = idIn(/Plan session (\d+)/, await as('plan_start', {}));
+  if (!brainstorm) await skipBrainstorm(id);
   return {
     id,
     answer: async (questionKey, answer) =>
@@ -635,6 +645,22 @@ describe('a proposed intent the owner does not approve', () => {
   });
 });
 
+// The owner approves the card a planning answer filed, and the planner reads on.
+const approvedOn = async (planSessionId: number, filed: string): Promise<string> => {
+  const taskId = idIn(/is on card #(\d+), blocked on the owner/, filed);
+  expect((await ownerAnswers(taskId, { to: 'inProgress', decision: 'approved' })).status).toBe(200);
+  return planner('plan_status', { planSessionId });
+};
+
+const APPROACHES = {
+  approaches: [
+    { name: 'One write', tradeoffs: 'the board already takes it; one long lock' },
+    { name: 'Two writes', tradeoffs: 'shorter locks; a half-written plan between them' },
+  ],
+  recommend: 'One write',
+  why: 'the board already takes it',
+};
+
 const PLAN_OBJECTIVE = {
   deliverables: [
     {
@@ -704,14 +730,13 @@ describe('a session in no project', () => {
 });
 
 describe('a rapid operational plan', () => {
-  // Bug caught: a rapid run that cannot reach a committed plan; the overlap calls not recorded in
-  // the plan, or held up for a confirmation nobody gives; the plan row missing its paragraphs,
-  // measures, intent or superseded plan; cards not created, created without their dependencies,
-  // spikes or done criteria, or all queued so a card starts before the card or spike it waits on;
-  // O12 offering lenses no allowed verifier carries, or its picks and O9's touches not reaching the
-  // cards (verifyLenses, links), so verification and the accept's citation check have nothing to read.
-  test('runs from the overlap check to committed cards', async () => {
-    const session = await toRapid();
+  // Bug caught: a rapid run that cannot reach the owner's review of the whole draft; the overlap
+  // calls held up for a confirmation nobody gives; a checkpoint the owner approved not letting the
+  // session go on; O12 offering lenses no allowed verifier carries; a card made before the owner saw
+  // the draft.
+  test("runs from the overlap check through the checkpoints to the owner's review", async () => {
+    // routing seeded as it stands once answered (its own tests drive it), to keep this flow short
+    const session = await seedRapid(['R1', 'R2', 'R3', 'R4', 'R5', 'R6']);
     const o1 = await planner('plan_status', { planSessionId: session.id });
     expect(o1).toContain(`planId ${seededPlan} "Planning engine for agents"`);
     expect(o1).toContain(`planId ${firstPlan} "Guided planning sessions for agents"`);
@@ -736,16 +761,10 @@ describe('a rapid operational plan', () => {
         { table: 'boardPlans', note: 'the plan rows' },
       ],
     });
-    // Bug caught: a reading or an unsure list over the schema's limits, or an unsure item that is a
-    // statement, stored on the plan instead of refused by name with the question asked again.
-    for (const [bad, field] of [
-      [{ ...MISSION, reading: 'x'.repeat(1001) }, 'reading'],
-      [{ ...MISSION, unsure: ['a?', 'b?', 'c?', 'd?'] }, 'unsure'],
-      [{ ...MISSION, unsure: ['The owner wants it fast'] }, 'is not a question'],
-    ] as const) {
-      expect(await session.answer('O4', bad)).toContain(field);
-    }
-    await session.answer('O4', { ...MISSION, unsure: UNSURE });
+    // the reading goes to the owner, and O5 waits until they confirm it
+    const readBack = await session.answer('O4', { ...MISSION, unsure: UNSURE });
+    expect(readBack).toContain('intent read-back is on card #');
+    expect(await approvedOn(session.id, readBack)).toContain('Current question O5');
     await session.answer('O5', {
       measures: [
         { kind: 'effectiveness', text: 'a plan commits with its cards' },
@@ -756,7 +775,7 @@ describe('a rapid operational plan', () => {
       seams: [{ seam: 'board writes', proven: 'server/test/board-http.test.ts' }],
       sharedState: 'none: the server owns every row',
     });
-    await session.answer('O7', {
+    const spikes = await session.answer('O7', {
       spikes: [
         {
           key: 'S1',
@@ -770,11 +789,10 @@ describe('a rapid operational plan', () => {
         },
       ],
     });
-    await session.answer('O8', {
-      approaches: [{ name: 'One write' }],
-      pick: 'One write',
-      why: 'the board already takes it',
-    });
+    expect(await approvedOn(session.id, spikes)).toContain('Current question O8');
+    expect(await approvedOn(session.id, await session.answer('O8', APPROACHES))).toContain(
+      'your recommendation is the pick',
+    );
     const card = (key: string, path: string, extra: object = {}) => ({
       key,
       title: `Card ${key}`,
@@ -806,17 +824,7 @@ describe('a rapid operational plan', () => {
       environments: [{ name: 'scratch db', createdBy: 'the harness', destroyedBy: 'its stop' }],
       outOfScope: ['the plan page'],
     });
-    // a verifier the org allows (PUT /org/verifiers): O12 offers its lens and nothing else
-    const verifier = await h.newAgent(user, { name: 'Sec Checker', projectIds: [project] });
-    const { default: Agent } = await import('../database/models/Agent');
-    await Agent.update({ verifierLens: 'security' }, { where: { id: verifier } });
-    // and one carrying the docs lens, which the docs card O13 makes gets
-    const docsVerifier = await h.newAgent(user, { name: 'Doc Checker', projectIds: [project] });
-    await Agent.update({ verifierLens: 'docs' }, { where: { id: docsVerifier } });
-    const allowed = await h.api(user, 'PUT', '/api/v1/org/verifiers', {
-      verifierAgentIds: [verifier, docsVerifier],
-    });
-    expect(allowed.status).toBe(200);
+    await allowVerifiers();
     expect(await planner('plan_status', { planSessionId: session.id })).toContain(
       '- security: Sec Checker',
     );
@@ -843,30 +851,59 @@ describe('a rapid operational plan', () => {
     expect(o13).toContain('docs lens: Doc Checker');
     const BOARD = { path: 'docs/board.md', change: 'update', why: 'it names the plan writer' };
     const NEW = { path: 'docs/planning.md', change: 'new', why: 'the plan commit contract' };
-    // Bug caught: a docs card handed to an agent the planner does not lead, or an update of a doc
-    // that is not there, accepted instead of refused by name.
-    expect(await session.answer('O13', { owner: otherId, docs: [BOARD] })).toContain(
-      `The docs card's owner, agent ${otherId}, is neither you`,
+    const review = await session.answer('O13', { owner: plannerId, docs: [BOARD, NEW] });
+    expect(review).toContain('Current question O14');
+    // nothing commits until the owner has seen the whole draft
+    expect(await session.answer('O14', { ready: true })).toMatch(
+      /whole draft is on card #\d+, blocked on the owner \(O14\)/,
     );
-    expect(
-      await session.answer('O13', {
-        owner: plannerId,
-        docs: [{ ...BOARD, path: 'docs/missing.md' }],
-      }),
-    ).toContain("Not in the project's workspace: docs/missing.md");
-    const held = await session.answer('O13', { owner: plannerId, docs: [BOARD, NEW] });
-    expect(held).toContain(`the commit waits on plan #${firstPlan}`);
+    expect(await Task.count({ where: { planId } })).toBe(0);
+  });
+
+  // Bug caught: the plan row missing its paragraphs, measures, intent or superseded plan once the
+  // owner approved the draft; cards not created, created without their dependencies, spikes or done
+  // criteria, or all queued so a card starts before the card or spike it waits on; O12's picks and
+  // O9's touches not reaching the cards (verifyLenses, links); the commit not held on a finishFirst
+  // plan, or never retried once the owner finishes it.
+  test('commits the reviewed plan with its cards, held on a finishFirst plan', async () => {
+    await allowVerifiers();
     const { default: BoardPlan } = await import('../database/models/BoardPlan');
-    const finished = await h.api(user, 'PATCH', `/api/v1/plans/${firstPlan}`, {
-      version: (await BoardPlan.findByPk(firstPlan))?.version,
+    const { default: Task } = await import('../database/models/Task');
+    const first = (
+      await BoardPlan.create({
+        userId: user,
+        projectId: project,
+        title: 'A plan to finish first',
+        body: 'It holds the commit',
+      })
+    ).id;
+    const planId = (
+      await BoardPlan.create({ userId: user, projectId: project, title: 'Plan work in sessions' })
+    ).id;
+    const session = await seedRapid(
+      THROUGH('O13'),
+      {
+        ...REVIEWED,
+        O1: {
+          calls: [
+            { planId: seededPlan, call: 'supersede', why: 'this plan takes it over' },
+            { planId: first, call: 'finishFirst' },
+          ],
+        },
+      },
+      planId,
+    );
+    const held = await planner('plan_status', { planSessionId: session.id });
+    expect(held).toContain(`the commit waits on plan #${first}`);
+    const finished = await h.api(user, 'PATCH', `/api/v1/plans/${first}`, {
+      version: (await BoardPlan.findByPk(first))?.version,
       status: 'done',
     });
     expect(finished.status).toBe(200);
     // the planning run watches the plan it waited on, and the owner finishing it wakes the run
     await until(() =>
       runs.find(
-        (entry) =>
-          entry.sessionId === plannerSession && entry.prompt.includes(`Plan #${firstPlan}`),
+        (entry) => entry.sessionId === plannerSession && entry.prompt.includes(`Plan #${first}`),
       ),
     );
     const committed = await planner('plan_status', { planSessionId: session.id });
@@ -897,7 +934,7 @@ describe('a rapid operational plan', () => {
     expect(plan?.body).toContain('- C1: security');
     // the overlap calls are logged in the plan's situation
     expect(plan?.body).toContain(`plan #${seededPlan}: supersede (this plan takes it over)`);
-    expect(plan?.body).toContain(`plan #${firstPlan}: finishFirst`);
+    expect(plan?.body).toContain(`plan #${first}: finishFirst`);
     const made = await Task.findAll({
       where: {
         planId,
@@ -980,13 +1017,10 @@ describe('a rapid plan whose reading is unsure of nothing', () => {
   // Bug caught: an empty unsure list refused or stored as null, so the Plan page cannot tell "the
   // planner is sure" from "no reading was written".
   test('stores the reading with an empty unsure list, and no docs card for a plan needing none', async () => {
-    const session = await start();
-    await session.answer('R1', KIND);
-    await session.answer('R2', PLAN_OBJECTIVE);
-    await session.answer('R3', { quote: OWNER_WORDS });
-    await session.answer('R4', TWO_AREAS);
-    await session.answer('R5', { none: true });
-    await session.answer('R6', { none: true, searched: [{ where: 'code', what: 'the engine' }] });
+    // routing seeded as it stands once answered (its own tests drive it), to keep this flow short
+    const session = await seedRapid(['R1', 'R2', 'R3', 'R4', 'R5'], {
+      R6: { none: true, searched: [{ where: 'code', what: 'the engine' }] },
+    });
     // a call on every plan the hub flags, however many other tests have left open plans
     const flagged = [
       ...(await planner('plan_status', { planSessionId: session.id })).matchAll(
@@ -997,7 +1031,7 @@ describe('a rapid plan whose reading is unsure of nothing', () => {
     const planId = idIn(/Plan #(\d+) is created/, filed);
     await session.answer('O2', { marks: [{ entry: LEDGER_ENTRY, mark: 'waiting' }] });
     await session.answer('O3', { items: [{ table: 'boardPlans', note: 'the plan rows' }] });
-    await session.answer('O4', MISSION);
+    await approvedOn(session.id, await session.answer('O4', MISSION));
     await session.answer('O5', {
       measures: [
         { kind: 'effectiveness', text: 'a plan commits' },
@@ -1008,11 +1042,9 @@ describe('a rapid plan whose reading is unsure of nothing', () => {
       seams: [{ seam: 'board writes', proven: 'server/test/board-http.test.ts' }],
       sharedState: 'none: the server owns every row',
     });
-    await session.answer('O8', {
-      approaches: [{ name: 'One write' }],
-      pick: 'One write',
-      why: 'the board already takes it',
-    });
+    // with nothing unknown the owner still sees the empty list, and may add a spike
+    await approvedOn(session.id, await session.answer('O7', { spikes: [] }));
+    await approvedOn(session.id, await session.answer('O8', APPROACHES));
     await session.answer('O9', {
       cards: [
         {
@@ -1032,7 +1064,7 @@ describe('a rapid plan whose reading is unsure of nothing', () => {
       none: true,
       reason: 'the plan changes nothing anyone documents',
     });
-    expect(await planner('plan_status', { planSessionId: session.id })).toContain(
+    expect(await approvedOn(session.id, await session.answer('O14', { ready: true }))).toContain(
       'rapid operational questions, committed',
     );
     const { default: Task } = await import('../database/models/Task');
@@ -1291,6 +1323,492 @@ describe("another agent's session", () => {
   });
 });
 
+const CHALLENGE = (about: string): string =>
+  `This leaves out ${about}, which the plan could still get wrong`;
+
+describe('the brainstorm before routing', () => {
+  // Medium tier, the probe flow. Bug caught: a probe that stands without the owner's words or
+  // without the planner's challenge; the owner's own words on a card lost or stored as the
+  // planner's; the planner's opinion stored as the owner's words; routing reached before all six
+  // probes stand; the owner's brainstorm words left unused, so R3 invents an intent the owner
+  // already gave (a proposal accepted) or cannot quote the words they typed on a card.
+  test("asks six probes in the owner's words, each challenged, and R3 quotes them", async () => {
+    const session = await start(planner, { brainstorm: true });
+    const first = await planner('plan_status', { planSessionId: session.id });
+    expect(first).toContain('Current question B1 (End state)');
+    expect(await session.answer('B1', { quote: 'Build the planning engine' })).toContain(
+      'Add your challenge',
+    );
+    expect(
+      await session.answer('B1', {
+        quote: 'Build the planning engine',
+        challenge: CHALLENGE('who plans when the engine is down'),
+      }),
+    ).toContain('Current question B2');
+    // a bank question, optional, answered at any point; B2 stays current
+    expect(
+      await session.answer('QI5', { quote: 'Keep the review step on every plan we write' }),
+    ).toContain('Current question B2');
+
+    // a draft goes to the owner, who answers in their own words instead
+    const drafted = await session.answer('B2', { proposal: 'Agents plan alone and nobody asks' });
+    const b2Card = idIn(
+      /brainstorm question is on card #(\d+), blocked on the owner \(B2\)/,
+      drafted,
+    );
+    const { default: Task } = await import('../database/models/Task');
+    expect((await Task.findByPk(b2Card))?.blockedReason).toContain(
+      'The planner drafted your answer: "Agents plan alone and nobody asks"',
+    );
+    const OWNER_B2 = 'Plans that skip me waste my evening reviews';
+    await ownerAnswers(b2Card, { to: 'inProgress', decision: 'rejected', reason: OWNER_B2 });
+    const answeredB2 = await planner('plan_status', { planSessionId: session.id });
+    expect(answeredB2).toContain('B2 is reopened for your challenge alone');
+    expect(answeredB2).toContain('Current question B2');
+    expect(await session.answer('B2', { challenge: 'Too vague' })).toContain('at least 8 words');
+    expect(
+      await session.answer('B2', { challenge: CHALLENGE('which reviews cost the most') }),
+    ).toContain('Current question B3');
+
+    // an ask: the owner asks for the planner's opinion, and accepts it
+    const asked = await session.answer('B3', { ask: true });
+    await ownerAnswers(idIn(/is on card #(\d+)/, asked), {
+      to: 'inProgress',
+      decision: 'approved',
+    });
+    expect(await planner('plan_status', { planSessionId: session.id })).toContain(
+      'The owner asked for your opinion on B3',
+    );
+    const OPINION = 'Half the plans need no rework after the owner reads them';
+    await approvedOn(session.id, await session.answer('B3', { opinion: OPINION }));
+    await session.answer('B3', { challenge: CHALLENGE('plans the owner never reads') });
+
+    for (const [key, quote] of [
+      ['B4', 'so that agents plan their own work'],
+      ['B5', 'Keep the review step on every plan'],
+    ] as const) {
+      await session.answer(key, { quote, challenge: CHALLENGE(`what ${key} rules out`) });
+    }
+    const routed = await session.answer('B6', {
+      quote: 'agents plan their own work',
+      challenge: CHALLENGE('agents planning badly on their own'),
+    });
+    expect(routed).toContain('The work goes on to routing planning');
+    expect(routed).toContain('Current question R1');
+
+    const { default: PlanAnswer } = await import('../database/models/PlanAnswer');
+    const stored = async (questionKey: string): Promise<unknown> =>
+      (await PlanAnswer.findOne({ where: { planSessionId: session.id, questionKey } }))?.answer;
+    expect(await stored('B2')).toMatchObject({
+      form: 'ownerNote',
+      words: OWNER_B2,
+      overrode: 'Agents plan alone and nobody asks',
+      challenge: CHALLENGE('which reviews cost the most'),
+    });
+    // the opinion the owner accepted is kept as the planner's, never as the owner's words
+    expect(await stored('B3')).toMatchObject({ form: 'opinion', words: OPINION });
+
+    await session.answer('R1', KIND);
+    const r3 = await session.answer('R2', OBJECTIVE);
+    expect(r3).toContain("B2 Why now (the owner's words, typed on its card): " + OWNER_B2);
+    expect(r3).toContain(`Your challenge: ${CHALLENGE('which reviews cost the most')}`);
+    expect(await session.answer('R3', { proposal: 'Agents plan with the owner' })).toContain(
+      'answered B1 and B2 in their own words',
+    );
+    expect(await session.answer('R3', { quote: OWNER_B2 })).toContain('Current question R4');
+    expect(await stored('R3')).toEqual({ quote: OWNER_B2, fromKey: 'B2' });
+  });
+});
+
+// The org's allowed verifiers (PUT /org/verifiers), made once: one carrying the security lens, which
+// O12 offers and nothing else, and one the docs lens, which the docs card O13 makes gets.
+let verifiers: Promise<void> | null = null;
+const allowVerifiers = async (): Promise<void> => {
+  verifiers ??= (async () => {
+    const { default: Agent } = await import('../database/models/Agent');
+    const verifier = await h.newAgent(user, { name: 'Sec Checker', projectIds: [project] });
+    await Agent.update({ verifierLens: 'security' }, { where: { id: verifier } });
+    const docsVerifier = await h.newAgent(user, { name: 'Doc Checker', projectIds: [project] });
+    await Agent.update({ verifierLens: 'docs' }, { where: { id: docsVerifier } });
+    const allowed = await h.api(user, 'PUT', '/api/v1/org/verifiers', {
+      verifierAgentIds: [verifier, docsVerifier],
+    });
+    expect(allowed.status).toBe(200);
+  })();
+  return verifiers;
+};
+
+// The answers a rapid flow gives from O2 to O14, as stored once the owner approved each checkpoint
+// and the whole draft, for the commit's test.
+const REVIEWED_CARD = (key: string, path: string, extra: object = {}): object => ({
+  key,
+  title: `Card ${key}`,
+  owner: plannerId,
+  outcome: `${key} is built`,
+  touches: [{ path }],
+  ...extra,
+});
+const REVIEWED: Record<string, unknown> = {
+  O2: { marks: [{ entry: LEDGER_ENTRY, mark: 'fired' }] },
+  O3: {
+    items: [
+      { path: 'server/modules/board/plans.ts', note: 'writes plans' },
+      { table: 'boardPlans', note: 'the plan rows' },
+    ],
+  },
+  O4: { ...MISSION, unsure: UNSURE, approved: true },
+  O5: {
+    measures: [
+      { kind: 'effectiveness', text: 'a plan commits with its cards' },
+      { kind: 'performance', text: 'within the budget' },
+    ],
+  },
+  get O7(): unknown {
+    return {
+      spikes: [
+        {
+          key: 'S1',
+          covers: { unknown: 1 },
+          title: 'Fifty cards in one write',
+          owner: plannerId,
+          exitQuestions: ['Does one write take fifty cards under a second?'],
+          predicted: 'yes',
+          timeBoxMinutes: 30,
+          fallback: 'split the commit',
+        },
+      ],
+      approved: true,
+    };
+  },
+  get O9(): unknown {
+    return {
+      cards: [
+        REVIEWED_CARD('C1', 'server/modules/planning', {
+          waitsOn: ['S1'],
+          fromParked: [LEDGER_ENTRY],
+        }),
+        REVIEWED_CARD('C2', 'server/modules/board'),
+        REVIEWED_CARD('C3', 'server/modules/board/plans.ts:10-30', {
+          dependsOn: [{ card: 'C2', reason: 'sameFiles', why: 'both edit plans.ts' }],
+        }),
+      ],
+    };
+  },
+  O10: {
+    checks: [
+      { card: 'C1', checks: ['bun run test C1'] },
+      { card: 'C2', checks: ['bun run test C2', 'the board reads well'] },
+      { card: 'C3', checks: ['bun run test C3'] },
+    ],
+  },
+  O11: {
+    tools: ['bun'],
+    environments: [{ name: 'scratch db', createdBy: 'the harness', destroyedBy: 'its stop' }],
+    outOfScope: ['the plan page'],
+  },
+  O12: {
+    verify: [
+      { card: 'C1', lenses: ['security'] },
+      { card: 'C2', lenses: [] },
+      { card: 'C3', lenses: [] },
+    ],
+  },
+  get O13(): unknown {
+    return {
+      owner: plannerId,
+      docs: [
+        { path: 'docs/board.md', change: 'update', why: 'it names the plan writer' },
+        { path: 'docs/planning.md', change: 'new', why: 'the plan commit contract' },
+      ],
+    };
+  },
+  O14: { ready: true, approved: true },
+};
+
+// A rapid session seeded with stored answers as the engine writes them, so each checkpoint's test
+// starts at its own question instead of answering every question before it.
+const SEEDED: Record<string, unknown> = {
+  R1: KIND,
+  R2: PLAN_OBJECTIVE,
+  R3: { quote: OWNER_WORDS },
+  R4: TWO_AREAS,
+  R5: { none: true },
+  R6: ONE_UNKNOWN,
+  O1: { calls: [] },
+  O2: { marks: [] },
+  O3: { items: [{ table: 'boardPlans', note: 'the plan rows' }] },
+  O4: { ...MISSION, approved: true },
+  O5: {
+    measures: [
+      { kind: 'effectiveness', text: 'a plan commits' },
+      { kind: 'performance', text: 'within the budget' },
+    ],
+  },
+  O6: {
+    seams: [{ seam: 'board writes', proven: 'server/test/board-http.test.ts' }],
+    sharedState: 'none: the server owns every row',
+  },
+  O7: {
+    spikes: [
+      {
+        key: 'S1',
+        covers: { unknown: 1 },
+        title: 'Fifty cards in one write',
+        owner: 1,
+        exitQuestions: ['Does it hold?'],
+        predicted: 'yes',
+        timeBoxMinutes: 30,
+        fallback: 'split it',
+      },
+    ],
+    approved: true,
+  },
+  O8: { ...APPROACHES, pick: 'One write', pickedBy: 'approved', approved: true },
+  O9: {
+    cards: [
+      {
+        key: 'C1',
+        title: 'Card C1',
+        owner: 1,
+        outcome: 'C1 is built',
+        touches: [{ path: 'server/modules/planning' }],
+        waitsOn: ['S1'],
+      },
+    ],
+  },
+  O10: { checks: [{ card: 'C1', checks: ['bun run test C1'] }] },
+  O11: { tools: ['bun'], environments: [], outOfScope: [] },
+  O12: { verify: [{ card: 'C1', lenses: [] }] },
+  O13: { none: true, reason: 'the plan changes nothing anyone documents' },
+};
+
+const seedRapid = async (
+  keys: ReadonlyArray<string>,
+  extra: Record<string, unknown> = {},
+  planId: number | null = null,
+): Promise<Awaited<ReturnType<typeof start>>> => {
+  const { default: PlanSession } = await import('../database/models/PlanSession');
+  const { default: PlanAnswer } = await import('../database/models/PlanAnswer');
+  const session = await PlanSession.create({
+    userId: user,
+    agentId: plannerId,
+    sessionId: plannerSession,
+    sequence: 'rapid',
+    planId,
+  });
+  const answers = { ...Object.fromEntries(keys.map((key) => [key, SEEDED[key]])), ...extra };
+  await PlanAnswer.bulkCreate(
+    Object.entries(answers).map(([questionKey, answer]) => ({
+      planSessionId: session.id,
+      userId: user,
+      questionKey,
+      answer,
+      status: 'answered' as const,
+      answeredAt: new Date(),
+    })),
+  );
+  return {
+    id: session.id,
+    answer: async (questionKey, answer) =>
+      planner('plan_answer', { planSessionId: session.id, questionKey, answer }),
+  };
+};
+
+const THROUGH = (last: string): Array<string> => {
+  const order = Object.keys(SEEDED);
+  return order.slice(0, order.indexOf(last) + 1);
+};
+
+describe('the intent read-back', () => {
+  // Medium tier, checkpoint 1. Bug caught: O5 asked before the owner saw the reading; the owner's
+  // answers to the planner's unsure questions lost, or not sent back to rewrite the reading; the
+  // owner's B3 words ignored at O5, so the measures are the planner's invention.
+  test("pauses at O4 for the owner, and the owner's note reopens O4 with their words", async () => {
+    const B3 = { form: 'ownerNote', words: 'I will know when half the plans need no rework' };
+    const session = await seedRapid(THROUGH('O3'), { B3 });
+    // Bug caught: a reading or an unsure list over the schema's limits, or an unsure item that is a
+    // statement, stored on the plan instead of refused by name with the question asked again.
+    for (const [bad, field] of [
+      [{ ...MISSION, reading: 'x'.repeat(1001) }, 'reading'],
+      [{ ...MISSION, unsure: ['a?', 'b?', 'c?', 'd?'] }, 'unsure'],
+      [{ ...MISSION, unsure: ['The owner wants it fast'] }, 'is not a question'],
+    ] as const) {
+      expect(await session.answer('O4', bad)).toContain(field);
+    }
+    const filed = await session.answer('O4', { ...MISSION, unsure: UNSURE });
+    const cardId = idIn(/intent read-back is on card #(\d+), blocked on the owner \(O4\)/, filed);
+    const { default: Task } = await import('../database/models/Task');
+    const reason = (await Task.findByPk(cardId))?.blockedReason ?? '';
+    expect(reason).toContain(MISSION.reading);
+    expect(reason).toContain(`2. ${UNSURE[1] ?? ''}`);
+    expect(await session.answer('O5', SEEDED['O5'] as object)).toContain(
+      "waits on the owner's answer",
+    );
+    const NOTE = 'One card is still a plan, and I approve only the plan';
+    await ownerAnswers(cardId, { to: 'inProgress', decision: 'rejected', reason: NOTE });
+    const reopened = await planner('plan_status', { planSessionId: session.id });
+    expect(reopened).toContain('sent back the intent read-back (O4)');
+    expect(reopened).toContain('Current question O4');
+    // the rewritten reading goes to the owner again, carrying their earlier answer with it
+    const again = await session.answer('O4', MISSION);
+    expect(await approvedOn(session.id, again)).toContain('Current question O5');
+    const { default: PlanAnswer } = await import('../database/models/PlanAnswer');
+    expect(
+      (await PlanAnswer.findOne({ where: { planSessionId: session.id, questionKey: 'O4' } }))
+        ?.answer,
+    ).toMatchObject({ ownerReplies: [NOTE], approved: true });
+    expect(await session.answer('O5', SEEDED['O5'] as object)).toContain(
+      "the owner answered B3 (How you'll know) in their own words",
+    );
+    expect(
+      await session.answer('O5', {
+        measures: [
+          {
+            kind: 'effectiveness',
+            text: 'plans reworked',
+            owner: ['half the plans need no rework'],
+          },
+          { kind: 'performance', text: 'within the budget' },
+        ],
+      }),
+    ).toContain('Current question O6');
+  });
+});
+
+describe('the unknowns and spikes check', () => {
+  // Medium tier, checkpoint 3. Bug caught: spikes standing before the owner saw them, or a cut
+  // unknown hidden from them; the owner's request for another spike lost, or a spike the planner
+  // credits to the owner in words the owner never wrote.
+  test('pauses at O7, and the owner adds a spike in their own words', async () => {
+    const session = await seedRapid(THROUGH('O6'));
+    const filed = await session.answer('O7', {
+      spikes: [],
+      cut: [{ unknown: 1, why: 'the board took fifty cards last week' }],
+    });
+    const cardId = idIn(
+      /unknowns and spikes is on card #(\d+), blocked on the owner \(O7\)/,
+      filed,
+    );
+    const { default: Task } = await import('../database/models/Task');
+    expect((await Task.findByPk(cardId))?.blockedReason).toContain(
+      'unknown 1: the board took fifty cards last week',
+    );
+    const NOTE = 'Spike the lock time under load before anything else';
+    await ownerAnswers(cardId, { to: 'inProgress', decision: 'rejected', reason: NOTE });
+    expect(await planner('plan_status', { planSessionId: session.id })).toContain(
+      'Current question O7',
+    );
+    const spike = (owner: string) => ({
+      spikes: [
+        {
+          key: 'S9',
+          covers: { owner },
+          title: 'Lock time under load',
+          owner: plannerId,
+          exitQuestions: ['How long is the lock under load?'],
+          predicted: 'under a second',
+          timeBoxMinutes: 30,
+          fallback: 'split the commit',
+        },
+      ],
+      cut: [{ unknown: 1, why: 'the board took fifty cards last week' }],
+    });
+    expect(await session.answer('O7', spike('Spike the cache first'))).toContain(
+      "not in the owner's notes",
+    );
+    expect(
+      await approvedOn(
+        session.id,
+        await session.answer('O7', spike('Spike the lock time under load')),
+      ),
+    ).toContain('Current question O8');
+  });
+});
+
+describe('the approach pick', () => {
+  // Medium tier, checkpoint 2. Bug caught: the planner's pick standing without the owner's; the
+  // owner's pick in a note read as a rejection, or not recorded as theirs; a card touching what the
+  // owner's B4 answer put out of scope accepted.
+  test('pauses at O8, and the owner picks another approach in a note', async () => {
+    const B4 = { form: 'quote', words: 'Do not touch server/modules/board at all' };
+    const session = await seedRapid(THROUGH('O7'), { B4 });
+    expect(
+      await session.answer('O8', { ...APPROACHES, approaches: [APPROACHES.approaches[0]] }),
+    ).toContain('at least two approaches');
+    const filed = await session.answer('O8', APPROACHES);
+    const cardId = idIn(/approach pick is on card #(\d+), blocked on the owner \(O8\)/, filed);
+    const { default: Task } = await import('../database/models/Task');
+    expect((await Task.findByPk(cardId))?.blockedReason).toContain(
+      'The planner recommends "One write"',
+    );
+    await ownerAnswers(cardId, {
+      to: 'inProgress',
+      decision: 'rejected',
+      reason: 'Two writes, the long lock worries me',
+    });
+    const picked = await planner('plan_status', { planSessionId: session.id });
+    expect(picked).toContain('O8 stands');
+    expect(picked).toContain('Current question O9');
+    const { default: PlanAnswer } = await import('../database/models/PlanAnswer');
+    expect(
+      (await PlanAnswer.findOne({ where: { planSessionId: session.id, questionKey: 'O8' } }))
+        ?.answer,
+    ).toMatchObject({ pick: 'Two writes', pickedBy: 'owner' });
+    const card = (path: string) => ({
+      cards: [
+        {
+          ...(SEEDED['O9'] as { cards: Array<object> }).cards[0],
+          owner: plannerId,
+          touches: [{ path }],
+        },
+      ],
+    });
+    expect(await session.answer('O9', card('server/modules/board/plans.ts'))).toContain(
+      "the owner's B4 answer rules out of scope",
+    );
+  });
+});
+
+describe('the owner review of the whole draft', () => {
+  // Medium tier, checkpoint 4. Bug caught: a plan committing, or its cards made, before the owner
+  // saw the whole draft; the owner's note naming a question not reopening it, so the draft goes
+  // back unchanged; the review card left open.
+  test('pauses before the commit, and a note naming O8 reopens it with the review', async () => {
+    const session = await seedRapid(THROUGH('O12'));
+    const BOARD = { path: 'docs/board.md', change: 'update', why: 'it names the plan writer' };
+    // Bug caught: a docs card handed to an agent the planner does not lead, or an update of a doc
+    // that is not there, accepted instead of refused by name.
+    expect(await session.answer('O13', { owner: otherId, docs: [BOARD] })).toContain(
+      `The docs card's owner, agent ${otherId}, is neither you`,
+    );
+    expect(
+      await session.answer('O13', {
+        owner: plannerId,
+        docs: [{ ...BOARD, path: 'docs/missing.md' }],
+      }),
+    ).toContain("Not in the project's workspace: docs/missing.md");
+    await session.answer('O13', SEEDED['O13'] as object);
+    const filed = await session.answer('O14', { ready: true });
+    const cardId = idIn(/whole draft is on card #(\d+), blocked on the owner \(O14\)/, filed);
+    const { default: Task } = await import('../database/models/Task');
+    const card = await Task.findByPk(cardId);
+    expect(card?.notes).toContain('## Execution');
+    expect(card?.notes).toContain('Card C1');
+    expect(await Task.count({ where: { title: 'Card C1', planSessionId: session.id } })).toBe(0);
+    await ownerAnswers(cardId, {
+      to: 'inProgress',
+      decision: 'rejected',
+      reason: 'O8: weigh batching the cards as a third approach',
+    });
+    const back = await planner('plan_status', { planSessionId: session.id });
+    expect(back).toContain('sent back the whole draft (O14)');
+    expect(back).toMatch(/- O8 reopened .*weigh batching the cards/);
+    expect(back).toMatch(/- O14 reopened .*Reopened because O8 was reopened/);
+    expect(back).toContain('Current question O8');
+    expect((await Task.findByPk(cardId))?.status).toBe('done');
+  });
+});
+
 // A date `days` from today, as the strategic answers take it.
 const dayFromNow = (days: number): string =>
   new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
@@ -1403,7 +1921,8 @@ describe('a goal planned strategically', () => {
       performance: [{ text: 'rounds run', source: 'the board' }],
     });
     await session.answer('S6', POSITIONING);
-    const committed = await session.answer('S7', LINES(plannerId));
+    expect(await session.answer('S7', LINES(plannerId))).toContain('Current question S8');
+    const committed = await approvedOn(session.id, await session.answer('S8', { ready: true }));
     const planId = idIn(/Plan #(\d+) is committed/, committed);
     const { default: BoardPlan } = await import('../database/models/BoardPlan');
     const plan = await BoardPlan.findByPk(planId);
@@ -1537,7 +2056,12 @@ describe('an experiment round on a line of the parent', () => {
     });
     expect(await answer('E6', cards(['AP1']))).toContain('does not wait on the setup card');
     await answer('E6', cards(['M', 'AP1']));
-    const committed = await answer('E7', { when: 'two rounds find nothing', loopsTo: 'S4' });
+    expect(await answer('E7', { when: 'two rounds find nothing', loopsTo: 'S4' })).toContain(
+      'Current question E8',
+    );
+    const reviewed = await answer('E8', { ready: true });
+    expect(reviewed).toMatch(/whole draft is on card #\d+, blocked on the owner \(E8\)/);
+    const committed = await approvedOn(id, reviewed);
     const childId = idIn(/Plan #(\d+) is committed/, committed);
     expect(await planner('plan_start', { parentPlanId: parentId, lineKey: 'L1' })).toContain(
       'one round at a time',

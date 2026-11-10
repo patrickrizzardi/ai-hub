@@ -3,7 +3,6 @@ import * as v from 'valibot';
 import { docCandidates, DocsAnswerSchema, docsCriteria, docsProblem } from './docs';
 import { entriesFor, ledgerEntries, similarPlans } from './ledger';
 import {
-  approachProblem,
   cardsProblem,
   commitProblem,
   measuresProblem,
@@ -11,6 +10,7 @@ import {
   spikesProblem,
 } from './rapid';
 import type { CardPlan, SpikePlan } from './rapid';
+import { approachProblem } from './checkpoint';
 
 /*
  * The rapid operational answers' pure checks (High tier: validators whose miss commits a plan with a
@@ -162,13 +162,61 @@ describe('the other rapid checks', () => {
       '"schema" has no spike',
     ],
     [
-      'one approach for hard-to-undo work is refused',
-      approachProblem({ approaches: [{ name: 'a', tradeoffs: 't' }], pick: 'a', why: 'w' }, true),
+      'one approach is refused: the owner picks between at least two',
+      approachProblem({ approaches: [{ name: 'a', tradeoffs: 't' }], recommend: 'a', why: 'w' }),
       'at least two',
     ],
     [
-      'one approach for easy work passes',
-      approachProblem({ approaches: [{ name: 'a' }], pick: 'a', why: 'w' }, false),
+      'an approach with no tradeoffs is refused',
+      approachProblem({
+        approaches: [{ name: 'a', tradeoffs: 't' }, { name: 'b' }],
+        recommend: 'a',
+        why: 'w',
+      }),
+      '"b" needs its tradeoffs',
+    ],
+    [
+      'two approaches with tradeoffs and a recommendation among them pass',
+      approachProblem({
+        approaches: [
+          { name: 'a', tradeoffs: 't' },
+          { name: 'b', tradeoffs: 'u' },
+        ],
+        recommend: 'b',
+        why: 'w',
+      }),
+      null,
+    ],
+    [
+      'an unknown cut with why stands without a spike',
+      spikesProblem(
+        { spikes: [], cut: [{ unknown: 1, why: 'the owner knows' }] },
+        { unknowns: 1, seams: [] },
+      ),
+      null,
+    ],
+    [
+      'an unknown both spiked and cut is refused',
+      spikesProblem(
+        { spikes: [spike('S1', { unknown: 1 })], cut: [{ unknown: 1, why: 'w' }] },
+        { unknowns: 1, seams: [] },
+      ),
+      'both spiked and cut',
+    ],
+    [
+      'a spike the owner asked for in words they never wrote is refused',
+      spikesProblem(
+        { spikes: [spike('S1', { owner: 'load test the board' })] },
+        { unknowns: 0, seams: [], ownerNotes: ['please spike the cache first'] },
+      ),
+      'not in the owner',
+    ],
+    [
+      "a spike quoting the owner's note passes",
+      spikesProblem(
+        { spikes: [spike('S1', { owner: 'spike the cache first' })] },
+        { unknowns: 0, seams: [], ownerNotes: ['Please spike the cache first.'] },
+      ),
       null,
     ],
     [

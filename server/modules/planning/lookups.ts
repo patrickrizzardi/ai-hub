@@ -1,4 +1,5 @@
 import { Op, QueryTypes } from 'sequelize';
+import { isBankKey, PROBE_KEYS } from '../../../shared/planning/brainstorm';
 import { isFinished } from '../../../shared/planning/engine';
 import type { AnswerStates } from '../../../shared/planning/engine';
 import type { PlanWait } from '../../../shared/validation/PlanSession';
@@ -19,14 +20,27 @@ export const statesOf = (rows: ReadonlyArray<PlanAnswer>): AnswerStates =>
     rows.map((row) => [row.questionKey, { status: row.status, answer: row.answer }]),
   );
 
-// The answers that can wait on the owner's card, and what each waits for.
-export const WAITS: ReadonlyArray<{ key: string; on: PlanWait }> = [
-  { key: 'R3', on: 'intent' },
-  { key: 'R5', on: 'risk' },
-  { key: 'S1', on: 'mission' },
-  { key: 'S2', on: 'cap' },
-  { key: 'E4', on: 'round' },
-];
+// The answers that can wait on the owner's card, and what each waits for; the brainstorm's probes
+// and bank questions wait as probe and bank.
+const WAITS: Readonly<Record<string, PlanWait>> = {
+  R3: 'intent',
+  R5: 'risk',
+  S1: 'mission',
+  S2: 'cap',
+  E4: 'round',
+  O4: 'readBack',
+  O7: 'spikes',
+  O8: 'approach',
+  O14: 'draft',
+  S8: 'draft',
+  E8: 'draft',
+};
+
+export const waitOn = (key: string): PlanWait | null => {
+  if (PROBE_KEYS.includes(key)) return 'probe';
+  if (isBankKey(key)) return 'bank';
+  return WAITS[key] ?? null;
+};
 
 // What each wait is for, as the replies name it.
 export const WAIT_NAMES: Record<PlanWait, string> = {
@@ -35,6 +49,12 @@ export const WAIT_NAMES: Record<PlanWait, string> = {
   mission: 'proposed mission',
   cap: 'proposed spend cap',
   round: 'round past its cap',
+  probe: 'brainstorm question',
+  bank: 'question from the bank',
+  readBack: 'intent read-back',
+  spikes: 'unknowns and spikes',
+  approach: 'approach pick',
+  draft: 'whole draft',
 };
 
 /*

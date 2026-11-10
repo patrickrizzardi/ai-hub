@@ -14,20 +14,25 @@ import type { RoundCard, StoredDecisionRule } from '../../../shared/planning/exp
 import type { Answered } from '../../../shared/planning/sequences';
 import type { PlanParagraphs } from '../../../shared/validation/Board';
 import type { ExperimentRecord } from '../../../shared/validation/PlanStyles';
+import type { Transaction } from 'sequelize';
 import type BoardPlan from '../../database/models/BoardPlan';
+import type PlanSession from '../../database/models/PlanSession';
 import { insertPlan, writePlan } from '../board/plans';
 import { projectTip } from '../board/execution';
 import type { FinishContext } from './finish';
 import { linkChild, lockedRecord } from './lineage';
 import { lineRounds, parentFacts, parentLineOf } from './parent';
 import type { ParentLine } from './parent';
-import { bulleted, createCard, lines } from './rapid';
+import { createCard } from './rapid';
+import { bulleted, lines } from './paragraphs';
 import type { CardInput } from './rapid';
 import { CARD_STEPS, clipped } from './steps';
+import { PlanningError } from './errors';
 
 /*
  * The experiment sequence's commit (shared/planning/experiment.ts), inside the session's write, once
- * E1 to E7 stand. First it checks again what may have moved since the answers were given, and
+ * E1 to E7 stand and the owner approved the whole round at E8 (experimentDraft writes what they
+ * review). First it checks again what may have moved since the answers were given, and
  * reopens the answer that no longer fits instead of writing: the parent line still exists, the
  * round's cost with what the parent and its other children have committed by now stays under the
  * parent's cap (E4), and the round's number is still the line's next (another round committed
@@ -216,6 +221,37 @@ const paragraphsOf = (
   };
 };
 
+// The round as the commit would write it, for the owner's review of the whole draft (E8).
+export const experimentDraft = async (
+  userId: number,
+  session: Pick<PlanSession, 'parentPlanId' | 'lineKey'>,
+  answered: Answered,
+  transaction: Transaction,
+): Promise<{ name: string; sections: string; draft: string }> => {
+  const parent =
+    session.parentPlanId === null
+      ? { missing: 'The parent plan is gone' }
+      : await parentLineOf(userId, session.parentPlanId, session.lineKey ?? '', transaction);
+  if ('missing' in parent) {
+    throw new PlanningError(`The round cannot be drafted: ${parent.missing}`);
+  }
+  const rule = answered['E4'] as StoredDecisionRule;
+  const paragraphs = paragraphsOf(answered, parent, rule);
+  return {
+    name: `round ${rule.round} of line ${parent.line.key} of plan #${parent.plan.id}`,
+    sections:
+      'Situation: E1; Mission: E1; Execution: E2, E3, E5, E6; Support: E4; Command and signal: E4, E7.',
+    draft: [
+      `## Intent\n\n${paragraphs.intent ?? ''}`,
+      `## Situation\n\n${paragraphs.situation ?? ''}`,
+      `## Mission\n\n${paragraphs.mission ?? ''}`,
+      `## Execution\n\n${paragraphs.execution ?? ''}`,
+      `## Support\n\n${paragraphs.support ?? ''}`,
+      `## Command and signal\n\n${paragraphs.commandSignal ?? ''}`,
+    ].join('\n\n'),
+  };
+};
+
 export const finishExperiment = async (ctx: FinishContext): Promise<void> => {
   const { write, caller, session } = ctx;
   const answered = Object.fromEntries(
@@ -273,7 +309,7 @@ export const finishExperiment = async (ctx: FinishContext): Promise<void> => {
       made.cards.get(cards.find((card) => card.role === role)?.key ?? '') ?? 0;
     return {
       answers: Object.fromEntries(
-        ['E1', 'E2', 'E3', 'E4', 'E5', 'E6', 'E7'].map((key) => [key, answered[key]]),
+        ['E1', 'E2', 'E3', 'E4', 'E5', 'E6', 'E7', 'E8'].map((key) => [key, answered[key]]),
       ),
       parentPlanId: parent.plan.id,
       lineKey: parent.line.key,

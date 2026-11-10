@@ -154,22 +154,25 @@ describe('the rapid operational sequence', () => {
     ...extra,
   });
 
-  // Bug caught: spikes asked when nothing is unknown, or skipped when an unknown or an unproven seam
-  // needs one; the plan committing with a needed question deferred, or without the docs question.
+  // Bug caught: spikes skipped, so the owner never sees the unknowns and spikes check (with nothing
+  // unknown they may still add one); the plan committing with a needed question deferred, without
+  // the docs question, or before the owner's review of the whole draft.
   test.each([
-    ['no unknown and every seam proven skips O7 for O8', toO6(NONE, SEAMS(false)), 'O8', false],
+    ['no unknown and every seam proven still asks O7', toO6(NONE, SEAMS(false)), 'O7', false],
     ['an R6 unknown asks O7', toO6(UNKNOWN, SEAMS(false)), 'O7', false],
     ['an unproven seam asks O7', toO6(NONE, SEAMS(true)), 'O7', false],
     [
       'everything answered but a deferred O5: nothing current, and no commit',
       toO6(NONE, SEAMS(false), {
         O5: deferred,
+        O7: answered({}),
         O8: answered({}),
         O9: answered({}),
         O10: answered({}),
         O11: answered({}),
         O12: answered({}),
         O13: answered({}),
+        O14: answered({}),
       }),
       null,
       false,
@@ -178,6 +181,7 @@ describe('the rapid operational sequence', () => {
     [
       'O12 answered and O13 not asks O13, and does not commit',
       toO6(NONE, SEAMS(false), {
+        O7: answered({}),
         O8: answered({}),
         O9: answered({}),
         O10: answered({}),
@@ -188,14 +192,30 @@ describe('the rapid operational sequence', () => {
       false,
     ],
     [
-      'everything answered through O13 commits',
+      "everything answered through O13 asks O14, the owner's review, and does not commit",
       toO6(NONE, SEAMS(false), {
+        O7: answered({}),
         O8: answered({}),
         O9: answered({}),
         O10: answered({}),
         O11: answered({}),
         O12: answered({}),
         O13: answered({}),
+      }),
+      'O14',
+      false,
+    ],
+    [
+      'everything answered through O14 commits',
+      toO6(NONE, SEAMS(false), {
+        O7: answered({}),
+        O8: answered({}),
+        O9: answered({}),
+        O10: answered({}),
+        O11: answered({}),
+        O12: answered({}),
+        O13: answered({}),
+        O14: answered({}),
       }),
       null,
       true,
@@ -212,17 +232,17 @@ describe('the rapid operational sequence', () => {
   test.each([
     [
       'a deferred O9 skips O10, built on it, for O11',
-      toO6(NONE, SEAMS(false), { O8: answered({}), O9: deferred }),
+      toO6(NONE, SEAMS(false), { O7: answered({}), O8: answered({}), O9: deferred }),
       'O11',
       'O10',
       'built on O9',
     ],
     [
-      'a deferred O6 skips O7, not asked yet, and O9 that waits on O6 through it',
+      'a deferred O6 holds back O7, built on it, and O9, built on O7',
       toO6(NONE, SEAMS(false), { O6: deferred, O8: answered({}) }),
       'O11',
       'O9',
-      'built on O6',
+      'built on O7',
     ],
     [
       'a deferred O7 holds O9 back, and O9 is not answerable by key',
@@ -257,5 +277,54 @@ describe('the rapid operational sequence', () => {
       O10: answered({}),
     });
     expect(reopenedBy('rapid', states, 'O6')).toEqual(['O6', 'O9', 'O10']);
+  });
+});
+
+describe('the brainstorm', () => {
+  const probes = (count: number): AnswerStates =>
+    Object.fromEntries(
+      ['B1', 'B2', 'B3', 'B4', 'B5', 'B6'].slice(0, count).map((key) => [key, answered({})]),
+    );
+
+  // High tier (the engine's state machine). Bug caught: the probes asked out of order or the
+  // brainstorm finishing with one unanswered, so the session routes before the owner answered all
+  // six; a bank question made current or needed to finish, so the optional bank blocks routing; a
+  // bank question refused once the session moved on, or skipped and revisited like a probe.
+  test.each([
+    ['nothing answered asks B1', currentQuestion('brainstorm', {})?.key ?? null, 'B1'],
+    ['five probes answered asks B6', currentQuestion('brainstorm', probes(5))?.key ?? null, 'B6'],
+    ['five probes answered does not finish', isFinished('brainstorm', probes(5)), false],
+    ['six probes and no bank question finish', isFinished('brainstorm', probes(6)), true],
+    [
+      'a bank question is answerable on the rapid questions',
+      ((result) => ('refused' in result ? result.refused : result.key))(
+        answerable('rapid', {}, 'QI1'),
+      ),
+      'QI1',
+    ],
+    [
+      'a bank question answered once can be answered again',
+      ((result) => ('refused' in result ? result.refused : result.key))(
+        answerable('brainstorm', { QD2: answered({}) }, 'QD2'),
+      ),
+      'QD2',
+    ],
+    [
+      'a bank question cannot be deferred',
+      ((result) => ('refused' in result ? result.refused : result.key))(
+        deferrable('brainstorm', {}, 'QI1'),
+      ),
+      'is optional and never needed',
+    ],
+    [
+      'a bank question cannot be revisited',
+      ((result) => (Array.isArray(result) ? result.join() : result.refused))(
+        reopenedBy('brainstorm', { QI1: answered({}) }, 'QI1'),
+      ),
+      'answer it again with plan_answer',
+    ],
+  ] as const)('%s', (_name, got, expected) => {
+    if (typeof got === 'string') expect(got).toContain(String(expected));
+    else expect(got).toBe(expected === true);
   });
 });

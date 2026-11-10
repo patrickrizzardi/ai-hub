@@ -29,6 +29,10 @@ import { CARD_STEPS, clipped } from './steps';
  * What a guided session does when a sequence has nothing it needs left open (sessions.ts advance),
  * one finisher per sequence, inside the session's write.
  *
+ * Brainstorm: the six probes stand, each in the owner's words (or the planner's opinion the owner
+ * accepted) with the planner's challenge, so the session moves on to routing. The bank questions
+ * are optional and stay answerable after.
+ *
  * Routing reads the route (shared/planning/route.ts) and records it as routedTo, then:
  *  - card: creates one card as the agent's own (create_task's rules: unassigned, in the backlog, in
  *    the caller's project), titled with the objective, its exit test as the card's acceptance check,
@@ -170,7 +174,13 @@ const finishRouting = async (ctx: FinishContext): Promise<void> => {
   ctx.outcomes.push({ kind: 'abandoned', reason: null, planCancelled: null, card: null });
 };
 
+const finishBrainstorm = async (ctx: FinishContext): Promise<void> => {
+  await ctx.bump({ sequence: 'routing' });
+  ctx.outcomes.push({ kind: 'sequence', sequence: 'routing' });
+};
+
 export const finishers: Record<SequenceName, (ctx: FinishContext) => Promise<void>> = {
+  brainstorm: finishBrainstorm,
   routing: finishRouting,
   rapid: finishRapid,
   strategic: finishStrategic,

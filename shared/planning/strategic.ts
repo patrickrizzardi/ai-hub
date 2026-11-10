@@ -1,5 +1,6 @@
 import * as v from 'valibot';
 import { ShortText, Text } from './answers';
+import { CitedSchema } from './brainstorm';
 import { KeySchema, list } from './rapid';
 
 /*
@@ -153,6 +154,8 @@ const constraintsEntries = {
     ),
     [],
   ),
+  // the owner's own B5 words, copied exactly (brainstorm.ts citeProblem)
+  ownerConstraints: v.optional(CitedSchema),
 };
 
 // S2: the limits that decide which objectives are possible, asked before the objective.
@@ -242,6 +245,8 @@ export const ObjectiveMeasuresAnswerSchema = v.strictObject({
       }),
       by: IsoDate,
       source: ShortText,
+      // the owner's own B3 words the measure rests on (brainstorm.ts citeProblem)
+      owner: v.optional(CitedSchema),
     }),
     STRATEGIC_CAPS.measures,
   ),
