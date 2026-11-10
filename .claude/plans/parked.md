@@ -4338,3 +4338,83 @@ https://example.com` was not tried. The prompt says so (`definitions/playwright.
   sees a false "deleted" flash. Fix: the Send panel leaves out projects whose workspace is not
   ready, and "Written by" waits for the agents to load.
 - **Trigger** — The next edit to the Lessons page's Send panel or its "Written by" line.
+
+## The single-card route of guided planning is not held for the owner's approval
+
+- **What** — When routing ends at one card (one area, one agent, no unknowns, nothing hard to undo;
+  `server/modules/planning/finish.ts` makeCard), the hub makes one unassigned backlog card with no
+  plan, and nothing asks the owner before it is started. Only the rapid operational, strategic and
+  experiment commits file an "Approve plan" card and hold their plan
+  (`server/modules/planning/approvalCard.ts`). The research, simulation, marketing and MDMP routes
+  make nothing of their own (R7 sends them to rapid, which is held, or abandons them).
+- **Why deferred** — The owner scoped the gate to the three commits. The hold is a plan's state
+  (`boardPlans.approval`), and this route makes no plan, so gating it needs a card-level hold
+  instead, a second mechanism for the smallest kind of work, which reaches no one but its own agent
+  until a lead or the owner assigns and queues it.
+- **Cost later** — Small work can start without the owner having seen it. The fix is to make the
+  route file an approval card with the card's own text and hold the card on it (a held flag on the
+  card read by `write.ts` setStatus beside `holdingPlan`), about half a day with tests.
+- **Trigger** — The next edit to the card route in `finish.ts` makeCard, or the owner asking to see
+  single-card work before it starts.
+
+## Plans and cards from before migration 93 are not held for the owner's approval
+
+- **What** — Migration 93 adds `boardPlans.approval` as null for every existing plan, so every plan
+  and card that existed before it, queued or not, can start as before; nothing was backfilled.
+- **Why deferred** — The owner asked for existing work to be grandfathered: a backfill would rewrite
+  stored rows and stop work already planned and running, and the owner already saw these plans
+  the way they were planned before.
+- **Cost later** — An old queued plan nobody approved can still be started. Holding one later is
+  one owner action per plan (a script that files its approval card and sets it pending), not a
+  schema change.
+- **Trigger** — The owner wanting an old plan reviewed before it goes on, or the first old plan
+  found started that the owner would have stopped.
+
+## Cards an agent makes with create_task are not held for the owner's approval
+
+- **What** — create_task (`server/modules/claude/tools/boardWrite.ts`, `server/modules/board/tasks.ts`
+  createTask) makes a card with no plan, or on any plan, and a lead can assign and queue it for an
+  agent to accept; no approval card is filed. That includes a card put on the plan row a rapid
+  session writes at O1 (`server/modules/planning/rapid.ts` createRow), which is not held until the
+  session commits, so such a card can be started before the plan is committed. A card put on a plan
+  that is already held is held with it (`write.ts` holdingPlan). The owner's own REST and UI writes
+  (POST /plans, PATCH /plans/:id, POST /tasks, a move) are the owner's act and need no gate.
+- **Why deferred** — The owner scoped the gate to the three planning commits; create_task is how a
+  lead hands out work it already owns, and gating it means an Inbox card per card, which the owner
+  did not ask for.
+- **Cost later** — An agent can start work outside any plan the owner approved. Fixes, each small:
+  hold the rapid plan row from O1 (approval pending with no card until the commit files it, and
+  cleared again when an abandon keeps the plan), and route agent-made cards through an approval
+  card where the owner wants one.
+- **Trigger** — The next edit to create_task or to rapid.ts createRow, or an agent found starting
+  work on a plan row before its commit.
+
+## A held plan the owner cancels by hand leaves its approval card in the Inbox
+
+- **What** — Moving a plan that awaits approval to cancelled or done with PATCH /plans/:id
+  (`server/modules/board/plans.ts` updatePlan) leaves `approval` pending and its "Approve plan" card
+  blocked on the owner, so the question stays in the Inbox for a plan that is over. Answering it
+  later approves or rejects a finished plan, which does nothing harmful.
+- **Why deferred** — Rejecting the card is the way to stop a held plan, and it cancels the plan and
+  its cards in one step; a hand edit of a held plan is rare, and closing the card from updatePlan
+  means plan edits reach into the board's card writes.
+- **Cost later** — One stale Inbox item per plan cancelled that way. Fix: in updatePlan, when a
+  pending plan moves to done or cancelled, close its approval card as the hub (cancelled, with a
+  note) in the same transaction.
+- **Trigger** — An approval card seen in the Inbox for a cancelled plan, or the next edit to
+  updatePlan.
+
+## The board and the Plan tab do not show that a plan awaits the owner's approval
+
+- **What** — A held plan reads as queued wherever the client shows a plan's status
+  (`client/src/features/plan/components/OrderParts.tsx`, `PaneParts.tsx`, the board's plan rows),
+  though `BoardPlanView.approval` and `approvalTaskId` carry it. The Inbox's approval detail shows
+  the plan's approval card with "Plan: None" (the card sits on no plan, on purpose), and its Approve
+  hint says the card returns to In progress, where it is closed done.
+- **Why deferred** — Each is a visible change, and the design-fidelity rule wants an approved mockup
+  before UI is built; the reason the hub writes on the card already names the plan and what it holds.
+- **Cost later** — The owner learns a plan is held only from the Inbox or a refused start. Fix: a
+  mockup of an "Awaiting your approval" badge linking to the card, then the badge where the plan's
+  status pill is, and the Inbox detail reading the plan from `approvalTaskId` instead of `planId`.
+- **Trigger** — The owner asking why a queued plan does not start, or the next change to the plan
+  status display or to `ApprovalDetail.tsx`.
