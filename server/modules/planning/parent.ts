@@ -3,7 +3,7 @@ import type { Transaction } from 'sequelize';
 import * as v from 'valibot';
 import {
   cents,
-  ConstraintsAnswerSchema,
+  StoredConstraintsSchema,
   PositioningAnswerSchema,
   LinesAnswerSchema,
 } from '../../../shared/planning/strategic';
@@ -110,7 +110,7 @@ export const parentFacts = async (
   parent: ParentLine,
   { besides, transaction }: { besides?: number | null; transaction?: Transaction } = {},
 ): Promise<ParentFacts> => {
-  const constraints = v.parse(ConstraintsAnswerSchema, parent.record.answers['S2']);
+  const constraints = v.parse(StoredConstraintsSchema, parent.record.answers['S2']);
   const positioning = v.safeParse(PositioningAnswerSchema, parent.record.answers['S6']);
   const children = await childPlans(userId, parent.plan.id, transaction);
   const spent = children
@@ -126,7 +126,7 @@ export const parentFacts = async (
       ? positioning.output.messages.map((message) => message.segment)
       : [],
     gates: constraints.approvalGates,
-    cap: { amount: constraints.spendCap.amount, currency: constraints.spendCap.currency },
+    cap: { amount: constraints.spendCap.amount, currency: constraints.spendCap.currency ?? null },
     committed: (cents(constraints.spendCap.committed) + spent) / 100,
   };
 };

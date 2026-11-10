@@ -24,6 +24,7 @@ export const WAITS: ReadonlyArray<{ key: string; on: PlanWait }> = [
   { key: 'R3', on: 'intent' },
   { key: 'R5', on: 'risk' },
   { key: 'S1', on: 'mission' },
+  { key: 'S2', on: 'cap' },
   { key: 'E4', on: 'round' },
 ];
 
@@ -32,6 +33,7 @@ export const WAIT_NAMES: Record<PlanWait, string> = {
   intent: 'proposed intent',
   risk: 'hard-to-undo items',
   mission: 'proposed mission',
+  cap: 'proposed spend cap',
   round: 'round past its cap',
 };
 

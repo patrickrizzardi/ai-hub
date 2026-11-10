@@ -79,7 +79,6 @@ import {
 import { childTypes } from '../../../shared/planning/sequences';
 import type { CheckKind, Question } from '../../../shared/planning/sequences';
 import { splitCitation } from '../../../shared/validation/Board';
-import { ownerCap } from '../org/spendCap';
 import { delegateReach } from '../org/reach';
 import { lineRounds, parentFacts, parentLineOf, shownLessons } from './parent';
 import type { ParentLine } from './parent';
@@ -118,13 +117,13 @@ import type { PlanContext } from './reads';
  *    allowed verifier agent (the plan's list, else the org's; board/verify.ts).
  *  - docs (O13): the owner is the caller's agent or one it leads, as in O9; a doc to update is in
  *    the workspace, like every other path the answers name, and a new one is not there yet.
- *  - strategic (S1 to S7, shared/planning/strategic.ts): S1's quote is found as R3's is; S2's cap
- *    is held to the owner's stored cap (org/spendCap.ts); S3 marks the lessons the hub shows; S7's
- *    line owners are the caller's agent or ones it leads.
+ *  - strategic (S1 to S7, shared/planning/strategic.ts): S1's quote is found as R3's is, and so is
+ *    S2's spend cap quote (the cap is the owner's answer: quoted, or proposed for their approval);
+ *    S3 marks the lessons the hub shows; S7's line owners are the caller's agent or ones it leads.
  *  - experiment (E1 to E6, shared/planning/experiment.ts), against the parent line the session
  *    plans (parent.ts): E1 carries the parent's and grandparent's intent word for word; E2's cells
  *    use the parent's segments and channels; E4's cost, with what the parent has committed, stays
- *    under the parent's cap and the owner's, and its round is numbered from the line's committed
+ *    under the cap the parent plan's S2 recorded, and its round is numbered from the line's committed
  *    rounds, its round cap never above the first round's; E5 answers the parent's gates; E6 orders
  *    the cards. A rapid line's O4 names the parent the session plans.
  * Dates are compared with today's date in UTC.
@@ -361,10 +360,17 @@ const checkGoalIntent = async (ctx: CheckContext, raw: unknown): Promise<Checked
   return 'refused' in stored ? stored : { answer: { ...stored, target: answer.target } };
 };
 
-// S2 against the owner's stored spend cap, read as the answer is checked.
-const checkConstraints = reading(ConstraintsAnswerSchema, async (ctx, answer) =>
-  constraintsProblem(answer, await ownerCap(ctx.userId)),
-);
+// S2: the spend cap's quote found in the owner's words (or a proposal, which waits on the owner).
+const checkConstraints = async (ctx: CheckContext, raw: unknown): Promise<Checked> => {
+  const answer = parsed(ConstraintsAnswerSchema, raw);
+  if (isChecked(answer)) return answer;
+  const why = constraintsProblem(answer);
+  if (why !== null) return { refused: why };
+  const stored = await quoted(ctx, answer.spendCap);
+  return 'refused' in stored
+    ? { refused: `spendCap.quote: ${stored.refused}` }
+    : { answer: { ...answer, spendCap: { ...answer.spendCap, ...stored } } };
+};
 
 // S3 against the lessons the hub shows with it, worked out again here.
 const checkEvidence = reading(EvidenceAnswerSchema, async (ctx, answer) =>
@@ -431,7 +437,7 @@ const checkCells = reading(CellsAnswerSchema, async (ctx, answer) => {
 const checkMeasurement = pure(MeasurementAnswerSchema, measurementProblem);
 
 /*
- * E4: the cost with what the parent has committed stays under its cap (and the owner's), and the
+ * E4: the cost with what the parent has committed stays under the cap its S2 recorded, and the
  * round is numbered: one more than the line's committed rounds. The line's round cap is the one its
  * first round set; a later round may lower it and never raise it, and a round past it is stored
  * with its round so the session files it for the owner (sessions.ts recordAnswer).
@@ -443,12 +449,6 @@ const checkDecisionRule = async (ctx: CheckContext, raw: unknown): Promise<Check
   if (typeof parent === 'string') return { refused: parent };
   const costWhy = costProblem(answer, await parentFacts(ctx.userId, parent));
   if (costWhy !== null) return { refused: costWhy };
-  const owner = await ownerCap(ctx.userId);
-  if (answer.cost.amount > 0 && answer.cost.amount > owner.amount) {
-    return {
-      refused: `The round costs ${answer.cost.amount}, over the owner's spend cap of ${owner.amount}: only the owner raises it`,
-    };
-  }
   const rounds = await lineRounds(ctx.userId, parent);
   const cap = rounds[0]?.roundCap;
   if (cap !== undefined && answer.roundCap > cap) {

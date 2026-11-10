@@ -33,7 +33,6 @@ import {
   PositioningAnswerSchema,
   positioningProblem,
 } from './strategic';
-import type { OwnerCap } from './strategic';
 
 /*
  * The routing answers' pure checks and the route rule (High tier: validators an agent's lazy answer
@@ -168,57 +167,62 @@ describe('the route', () => {
 });
 
 /*
- * The strategic and experiment answers' pure checks (High tier: money against a cap the owner set,
- * dates, and the order a round's cards run in, where a miss spends past the owner's cap or runs a
+ * The strategic and experiment answers' pure checks (High tier: money against the cap the owner gave
+ * the plan, dates, and the order a round's cards run in, where a miss spends past the cap or runs a
  * cell before its measurement or approvals).
  */
 describe('the spend cap a strategic plan states (S2)', () => {
-  const owner: OwnerCap = { amount: 500, currency: 'USD', period: 'month' };
-  const answer = (amount: number, committed = 0, extra: object = {}) =>
+  const answer = (cap: object, extra: object = {}) =>
     v.parse(ConstraintsAnswerSchema, {
-      spendCap: { amount, currency: 'USD', period: 'month', setBy: 'the owner', committed },
+      spendCap: {
+        quote: 'up to 500 a month',
+        amount: 500,
+        currency: 'USD',
+        period: 'month',
+        ...cap,
+      },
       channels: ['email'],
       approvalGates: [],
       pauseAuthority: { who: 'the owner', within: '1 hour' },
       ...extra,
     });
-  // Bug caught: a planner raising the owner's cap, or committing spend while the owner has set
-  // none; a lowered or restated cap refused; committed spend over the cap let through; a cap
-  // checked at 1/100 precision with float error.
+  // Bug caught: a cap the planner set itself, with neither the owner's words nor a proposal for
+  // their approval, or with both; no paid spend made hard to say (currency and period demanded for
+  // 0); a cap above 0 with no currency, so a round's cost is compared with nothing; committed spend
+  // over the cap let through, at 1/100 precision.
   test.each([
-    ['restated exactly', answer(500), owner, null],
-    ['lowered', answer(120.5), owner, null],
-    ['raised by one cent', answer(500.01), owner, 'over the owner'],
-    ['zero while the owner set none', answer(0), { amount: 0, currency: null, period: null }, null],
+    ['quoted', answer({}), null],
+    ['proposed', answer({ quote: undefined, proposal: 'a month of email tests' }), null],
+    ['neither quoted nor proposed', answer({ quote: undefined }), 'exactly one'],
+    ['both quoted and proposed', answer({ proposal: 'x' }), 'exactly one'],
     [
-      'anything while the owner set none',
-      answer(1),
-      { amount: 0, currency: null, period: null },
-      'set no spend cap',
+      'no paid spend',
+      v.parse(ConstraintsAnswerSchema, {
+        ...answer({}),
+        spendCap: { quote: 'no paid spend', amount: 0 },
+      }),
+      null,
     ],
-    ['committed exactly at the cap', answer(100, 100), owner, null],
-    ['committed over the cap', answer(100, 100.01), owner, 'committed'],
-    [
-      'another currency',
-      { ...answer(10), spendCap: { ...answer(10).spendCap, currency: 'EUR' } },
-      owner,
-      'currency and period',
-    ],
-    ['no channel', answer(10, 0, { channels: [] }), owner, 'at least one allowed channel'],
-    ['a channel twice', answer(10, 0, { channels: ['Email', 'email'] }), owner, 'named twice'],
+    ['above 0 with no currency', answer({ currency: undefined }), 'currency and period'],
+    ['committed exactly at the cap', answer({ amount: 100, committed: 100 }), null],
+    ['committed over the cap', answer({ amount: 100, committed: 100.01 }), 'committed'],
+    ['no channel', answer({}, { channels: [] }), 'at least one allowed channel'],
+    ['a channel twice', answer({}, { channels: ['Email', 'email'] }), 'named twice'],
     [
       'two gates of one scope',
-      answer(10, 0, {
-        approvalGates: [
-          { scope: 'copy', approver: 'a', leadTimeDays: 1, proof: 'p' },
-          { scope: 'copy', approver: 'b', leadTimeDays: 2, proof: 'p' },
-        ],
-      }),
-      owner,
+      answer(
+        {},
+        {
+          approvalGates: [
+            { scope: 'copy', approver: 'a', leadTimeDays: 1, proof: 'p' },
+            { scope: 'copy', approver: 'b', leadTimeDays: 2, proof: 'p' },
+          ],
+        },
+      ),
       'scope copy',
     ],
-  ] as const)('%s', (_name, given, cap, why) => {
-    const problem = constraintsProblem(given, cap);
+  ] as const)('%s', (_name, given, why) => {
+    const problem = constraintsProblem(given);
     if (why === null) expect(problem).toBeNull();
     else expect(problem).toContain(why);
   });
@@ -475,15 +479,19 @@ describe('an experiment round (E2, E4 to E6)', () => {
       roundCap: 3,
       cost: { amount, currency },
     });
+  const noSpend: ParentFacts = { ...parent, cap: { amount: 0, currency: null }, committed: 0 };
   // Bug caught: a round whose cost, with what the parent committed, passes the parent's cap; a
-  // round exactly at the cap refused; a cost in another currency summed as if it were the cap's.
+  // round exactly at the cap refused; a cost in another currency summed as if it were the cap's; a
+  // paid round under a parent with no paid spend, or a free one refused there for its currency.
   test.each([
-    ['under the cap', rule(150), null],
-    ['exactly at the cap', rule(200), null],
-    ['one cent over', rule(200.01), 'over the parent'],
-    ['another currency', rule(1, 'EUR'), 'currency'],
-  ] as const)('E4 cost %s', (_name, given, why) => {
-    const problem = costProblem(given, parent);
+    ['under the cap', rule(150), parent, null],
+    ['exactly at the cap', rule(200), parent, null],
+    ['one cent over', rule(200.01), parent, 'over the parent'],
+    ['another currency', rule(1, 'EUR'), parent, 'currency'],
+    ['free under no paid spend', rule(0, 'EUR'), noSpend, null],
+    ['one cent under no paid spend', rule(0.01), noSpend, 'no paid spend'],
+  ] as const)('E4 cost %s', (_name, given, facts, why) => {
+    const problem = costProblem(given, facts);
     if (why === null) expect(problem).toBeNull();
     else expect(problem).toContain(why);
   });

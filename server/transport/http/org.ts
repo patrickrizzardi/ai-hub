@@ -11,14 +11,12 @@ import {
   updateLine,
   updateSeat,
 } from '../../modules/org/org';
-import { findSpendCap, putSpendCap } from '../../modules/org/spendCap';
 import { findOrgVerifiers, putOrgVerifiers } from '../../modules/org/verifiers';
 import type {
   OrgChartView,
   OrgLineView,
   OrgOwnerLineView,
   OrgSeatView,
-  OrgSpendCapView,
   OrgVerifiersView,
 } from '../../../shared/validation/Org';
 import type { AuthedContext } from '../hooks/auth';
@@ -40,9 +38,6 @@ import { idParam } from './params';
  * GET /org/verifiers answers the org's allowed verifier agents (modules/org/verifiers.ts); PUT takes
  * the whole list, replaces it and answers the full setting. An id that is not one of the user's
  * agents answers 404; GET leaves such ids out, so the list it answers can be sent back unchanged.
- *
- * GET /org/spend-cap answers the owner's spend cap (modules/org/spendCap.ts; 0 until set); PUT takes
- * the whole setting, replaces it and answers it. Only these routes set it: no hub tool does.
  */
 export const registerOrgRoutes = (api: RouteGroup): void => {
   api.get('/org', async (ctx: AuthedContext): Promise<OrgChartView> => findChart(ctx.state.userId));
@@ -53,14 +48,6 @@ export const registerOrgRoutes = (api: RouteGroup): void => {
 
   api.put('/org/verifiers', async (ctx: AuthedContext): Promise<OrgVerifiersView> =>
     putOrgVerifiers(ctx.state.userId, ctx.request.body),
-  );
-
-  api.get('/org/spend-cap', async (ctx: AuthedContext): Promise<OrgSpendCapView> =>
-    findSpendCap(ctx.state.userId),
-  );
-
-  api.put('/org/spend-cap', async (ctx: AuthedContext): Promise<OrgSpendCapView> =>
-    putSpendCap(ctx.state.userId, ctx.request.body),
   );
 
   api.post('/org/seats', async (ctx: AuthedContext): Promise<OrgSeatView> => {

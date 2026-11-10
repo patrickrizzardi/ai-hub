@@ -45,6 +45,8 @@ import { recordOverlap } from './rapid';
 import { contextOf, withShown } from './shown';
 import { pastRoundCap } from '../../../shared/planning/experiment';
 import type { StoredDecisionRule } from '../../../shared/planning/experiment';
+import { capText, cents, StoredConstraintsSchema } from '../../../shared/planning/strategic';
+import type { StoredConstraints } from '../../../shared/planning/strategic';
 
 /*
  * Guided planning sessions: the rows behind plan_start, plan_answer, plan_defer, plan_revisit and
@@ -66,7 +68,8 @@ import type { StoredDecisionRule } from '../../../shared/planning/experiment';
  * approved).
  *
  * Waits: R3's proposal files a card "Approve intent: <text>" blocked on the owner (board/moves.ts
- * fileForOwner), and R5's list of hard-to-undo items a card "Approve hard-to-undo items" naming
+ * fileForOwner), S1's a card "Approve mission: <text>", S2's proposed spend cap a card "Approve
+ * spend cap: <cap>", and R5's list of hard-to-undo items a card "Approve hard-to-undo items" naming
  * each one, the only approval a plan asks for. The session waits (status awaiting) on that card,
  * whose id the answer stores. The owner's answer wakes the agent's run (sessions/boardWake.ts); the
  * next call of any planning tool on the session reads it (ownerDecision): approved, the answer
@@ -562,6 +565,22 @@ const fileMission = async (pass: Pass, proposal: string): Promise<StoredIntent> 
   return { proposal, taskId };
 };
 
+// What an S2 proposal files: the approval card for the plan's spend cap, and the session waiting.
+const fileCap = async (pass: Pass, answer: StoredConstraints): Promise<{ taskId: number }> => {
+  const cap = answer.spendCap;
+  const taskId = await fileApproval(pass, {
+    on: 'cap',
+    title: `Approve spend cap: ${capText(cap)}`,
+    notes: [
+      `Planning session ${pass.session.id} proposes the spend cap of a strategic plan: the most the plan and its child plans may commit. It waits on your answer. The cap and the planner's reasoning are this card's blocked reason, which the hub wrote from the answer the session stored; what you approve is that stored cap, whatever the title and these notes say.`,
+      '',
+      "Approve it to make it the plan's spend cap. Reject it with a note (the cap you want, or no paid spend) to send the agent back to answer again; the note reaches the agent.",
+    ].join('\n'),
+    reason: `Approve or reject this proposed spend cap: ${capText(cap)}${cents(cap.committed) > 0 ? `, ${cap.committed} committed already` : ''}. The planner's reasoning: ${cap.proposal ?? ''}`,
+  });
+  return { taskId };
+};
+
 // What an E4 round past its line's round cap files: one approval card, and the session waiting.
 const fileRound = async (pass: Pass, rule: StoredDecisionRule): Promise<StoredDecisionRule> => {
   const taskId = await fileApproval(pass, {
@@ -597,8 +616,9 @@ const fileRisk = async (pass: Pass, answer: StoredHardToUndo): Promise<StoredHar
   return { ...answer, taskId };
 };
 
-// What an answer of `key` records beyond its row: R3's proposal files its approval card, R5's items
-// file theirs, and O1 writes the plan row (rapid.ts recordOverlap).
+// What an answer of `key` records beyond its row: R3's, S1's and S2's proposals file their approval
+// cards, an E4 round past its cap and R5's items file theirs, and O1 writes the plan row (rapid.ts
+// recordOverlap).
 const recordAnswer = async (
   pass: Pass,
   rows: ReadonlyArray<PlanAnswer>,
@@ -609,6 +629,12 @@ const recordAnswer = async (
   if (key === 'R3' && intent.success) return fileIntent(pass, intent.output.proposal);
   if (key === 'S1' && intent.success) {
     return { ...(checked as object), ...(await fileMission(pass, intent.output.proposal)) };
+  }
+  if (key === 'S2') {
+    const constraints = v.parse(StoredConstraintsSchema, checked);
+    if (constraints.spendCap.proposal !== undefined) {
+      return { ...(checked as object), ...(await fileCap(pass, constraints)) };
+    }
   }
   if (key === 'E4') {
     const rule = checked as StoredDecisionRule;

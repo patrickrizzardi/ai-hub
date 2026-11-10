@@ -4313,16 +4313,17 @@ https://example.com` was not tried. The prompt says so (`definitions/playwright.
   Fix: the re-answer session above, clearing the entry as it commits.
 - **Trigger** — The first plan_revise_parent on a live plan, or a second reopen of the same answer.
 
-## Spend tracked against the owner's cap
+## Spend tracked against a plan's cap
 
-- **What** — The cap guard counts what is committed (S2's `committed` plus each experiment round's
-  declared cost, `server/modules/planning/parent.ts` `parentFacts`), never what was spent. Nothing
-  records spend, and the cap's period is stored and shown but no window resets it.
+- **What** — The cap guard counts what is committed against the spend cap the owner gave a
+  strategic plan at S2 (S2's `committed` plus each experiment round's declared cost,
+  `server/modules/planning/parent.ts` `parentFacts`), never what was spent. Nothing records spend,
+  and the cap's period is stored with the plan and shown but no window resets it.
 - **Why deferred** — Spend lives in the channels' own accounts; the hub has no feed of it, and a
   hand-entered number is a second record that drifts.
 - **Cost later** — A round that spends more than it declared, or a cap period that has rolled
   over, is not seen. Fix: a spent field per round written from its readout card, summed beside
-  committed, and the period's start stored with the cap.
+  committed, and the period's start stored with the plan's cap.
 - **Trigger** — A round's readout showing spend over its declared cost, or a second period of the
   same cap.
 

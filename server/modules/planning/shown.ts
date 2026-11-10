@@ -2,7 +2,6 @@ import * as v from 'valibot';
 import { DriversAnswerSchema } from '../../../shared/planning/strategic';
 import { questionOf } from '../../../shared/planning/sequences';
 import type { PlanSessionView, PlanShown, PlanStep } from '../../../shared/validation/PlanSession';
-import { ownerCap } from '../org/spendCap';
 import type { PlanCaller } from './finish';
 import { parentLineOf, shownLessons } from './parent';
 import { docCandidatesFor, docsVerifiers, lensesFor, overlapFlags, parkedFor } from './reads';
@@ -11,8 +10,8 @@ import type { PlanContext } from './reads';
 /*
  * What the hub shows with a session's current question (shared/planning/sequences.ts `shows`),
  * worked out after the session's write: the similar open plans (O1), the parked entries (O2), the
- * verifier lenses (O12), the docs (O13), the owner's spend cap (S2), the lessons (S3) and the parent
- * line an experiment plans (E1).
+ * verifier lenses (O12), the docs (O13), the lessons (S3) and the parent line an experiment plans
+ * (E1).
  */
 
 export const contextOf = (caller: PlanCaller, view: PlanSessionView): PlanContext => ({
@@ -57,7 +56,6 @@ const shownFor = async (caller: PlanCaller, view: PlanSessionView): Promise<Plan
   if (shows === undefined) return null;
   const ctx = contextOf(caller, view);
   if (shows === 'lenses') return { kind: 'lenses', lenses: await lensesFor(ctx) };
-  if (shows === 'cap') return { kind: 'cap', ...(await ownerCap(caller.userId)) };
   if (shows === 'lessons') return { kind: 'lessons', lessons: await shownLessons(caller.userId) };
   if (shows === 'parentLine') return parentLineShown(caller.userId, view);
   if (shows === 'docs') {

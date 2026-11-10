@@ -1,34 +1,33 @@
 import * as v from 'valibot';
 import type { StoredIntent } from '../../../shared/planning/answers';
 import {
-  constraintsProblem,
-  ConstraintsAnswerSchema,
+  capText,
   DriversAnswerSchema,
   EvidenceAnswerSchema,
   StoredGoalSchema,
   LinesAnswerSchema,
   ObjectiveMeasuresAnswerSchema,
   PositioningAnswerSchema,
+  StoredConstraintsSchema,
 } from '../../../shared/planning/strategic';
 import type { PositioningAnswer } from '../../../shared/planning/strategic';
 import type { Answered } from '../../../shared/planning/sequences';
 import type { PlanMeasure, PlanParagraphs } from '../../../shared/validation/Board';
 import type { StrategicRecord } from '../../../shared/validation/PlanStyles';
 import { insertPlan } from '../board/plans';
-import { ownerCap } from '../org/spendCap';
 import type { FinishContext } from './finish';
 import { bulleted, intentFieldsOf, lines, runProject } from './rapid';
 import { clipped } from './steps';
 
 /*
  * The strategic sequence's commit (shared/planning/strategic.ts), inside the session's write, once
- * S1 to S7 stand. The spend cap is checked again against the owner's stored cap, which the owner may
- * have lowered since S2 (a cap that no longer fits reopens S2 with why, and nothing is written).
- * Then it writes the parent plan row: in the caller's project, level strategic, style strategic,
+ * S1 to S7 stand. It writes the parent plan row: in the caller's project, level strategic, style strategic,
  * queued, its intent from S1 (quoted with its message, or approved), every OPORD paragraph rendered
  * from the answers (situation from S3 and S4, mission from S1 and S5, intent from S1, execution
  * from S6 and S7, support from S2, command and signal from S2 and S5), the measures of S5, and the
- * style record: every answer by its key, the target, the cap, and one record per line of effort,
+ * style record: every answer by its key, the target, the spend cap the owner gave at S2 (quoted, or
+ * approved on its card; this plan's own, which its child rounds are held to), and one record per
+ * line of effort,
  * with no child plan yet. It makes no card: each line's child is planned just in time with
  * plan_start naming this plan and the line.
  */
@@ -99,10 +98,11 @@ const executionOf = (answered: Answered): string => {
 };
 
 const supportOf = (answered: Answered): string => {
-  const constraints = v.parse(ConstraintsAnswerSchema, answered['S2']);
+  const constraints = v.parse(StoredConstraintsSchema, answered['S2']);
   const cap = constraints.spendCap;
+  const source = cap.quote === undefined ? 'approved by the owner' : `the owner: "${cap.quote}"`;
   return [
-    `**Spend cap**: ${cap.amount} ${cap.currency} per ${cap.period}, set by ${cap.setBy}; ${cap.committed} committed before this plan`,
+    `**Spend cap** (${source}): ${capText(cap)}; ${cap.committed} committed before this plan`,
     `**Channels**: ${constraints.channels.join(', ')}`,
     `**Approval gates**:\n${bulleted(
       constraints.approvalGates.map(
@@ -119,7 +119,7 @@ const supportOf = (answered: Answered): string => {
 };
 
 const commandSignalOf = (answered: Answered): string => {
-  const constraints = v.parse(ConstraintsAnswerSchema, answered['S2']);
+  const constraints = v.parse(StoredConstraintsSchema, answered['S2']);
   const objective = v.parse(ObjectiveMeasuresAnswerSchema, answered['S5']);
   const { reviewBy } = v.parse(LinesAnswerSchema, answered['S7']);
   return [
@@ -160,7 +160,7 @@ const measuresOf = (answered: Answered): Array<PlanMeasure> => {
 
 const recordOf = (answered: Answered): StrategicRecord => {
   const goal = v.parse(StoredGoalSchema, answered['S1']);
-  const { spendCap } = v.parse(ConstraintsAnswerSchema, answered['S2']);
+  const { spendCap } = v.parse(StoredConstraintsSchema, answered['S2']);
   const efforts = v.parse(LinesAnswerSchema, answered['S7']);
   return {
     answers: Object.fromEntries(
@@ -169,8 +169,8 @@ const recordOf = (answered: Answered): StrategicRecord => {
     target: goal.target,
     spendCap: {
       amount: spendCap.amount,
-      currency: spendCap.currency,
-      period: spendCap.period,
+      currency: spendCap.currency ?? null,
+      period: spendCap.period ?? null,
       committed: spendCap.committed,
     },
     lines: efforts.lines.map((line) => ({
@@ -192,15 +192,6 @@ export const finishStrategic = async (ctx: FinishContext): Promise<void> => {
   const answered = Object.fromEntries(
     ctx.rows.filter((row) => row.status === 'answered').map((row) => [row.questionKey, row.answer]),
   );
-  const capWhy = constraintsProblem(
-    v.parse(ConstraintsAnswerSchema, answered['S2']),
-    await ownerCap(caller.userId, write.transaction),
-  );
-  if (capWhy !== null) {
-    await ctx.reopen('S2', `The commit was refused: ${capWhy}`);
-    ctx.outcomes.push({ kind: 'commitRefused', key: 'S2', why: capWhy });
-    return;
-  }
   const goal = v.parse(StoredGoalSchema, answered['S1']);
   const intent = answered['S1'] as StoredIntent;
   const paragraphs: PlanParagraphs = {

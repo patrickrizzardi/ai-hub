@@ -1272,8 +1272,8 @@ const dayFromNow = (days: number): string =>
 const GATES = [
   { scope: 'copy', approver: 'the owner', leadTimeDays: 2, proof: 'an approved card' },
 ];
-const CONSTRAINTS = (amount: number) => ({
-  spendCap: { amount, currency: 'USD', period: 'month', setBy: 'the owner', committed: 0 },
+const CONSTRAINTS = (amount: number, source: object = { quote: OWNER_WORDS }) => ({
+  spendCap: { ...source, amount, currency: 'USD', period: 'month', committed: 0 },
   channels: ['email', 'search'],
   approvalGates: GATES,
   pauseAuthority: { who: 'the owner', within: '1 hour' },
@@ -1318,44 +1318,12 @@ const LINES = (owner: number) => ({
   reviewBy: dayFromNow(30),
 });
 
-describe('the owner spend cap', () => {
-  // High tier (money). Bug caught: a cap read as set before the owner set one, or a cap above zero
-  // stored with no currency, so a plan's money is compared with nothing.
-  test('reads 0 until set, refuses a cap with no currency, and answers the setting it stored', async () => {
-    const fresh = await h.newUser();
-    expect((await h.api(fresh, 'GET', '/api/v1/org/spend-cap')).json).toMatchObject({
-      amount: 0,
-      currency: null,
-    });
-    const bad = await h.api(fresh, 'PUT', '/api/v1/org/spend-cap', {
-      amount: 5,
-      currency: null,
-      period: 'month',
-    });
-    expect(bad.status).toBe(400);
-    const put = await h.api(fresh, 'PUT', '/api/v1/org/spend-cap', {
-      amount: 250.5,
-      currency: 'USD',
-      period: 'month',
-    });
-    expect(put.json).toMatchObject({ amount: 250.5, currency: 'USD', period: 'month' });
-  });
-});
-
 describe('a goal planned strategically', () => {
   // Medium tier flow, High tier at the cap. Bug caught: a goal that cannot reach a committed parent
-  // plan; a planner raising the owner's cap at S2; the parent written with cards, without its
-  // lines' records, measures or intent, or at the wrong level and style.
+  // plan; a spend cap the planner sets itself (no source, or words the owner never wrote), or a
+  // proposed one standing without the owner's approval on a card; the parent written with cards,
+  // without its lines' records, cap, measures or intent, or at the wrong level and style.
   test('routes to the strategic questions and commits a parent plan with its lines and no cards', async () => {
-    expect(
-      (
-        await h.api(user, 'PUT', '/api/v1/org/spend-cap', {
-          amount: 1000,
-          currency: 'USD',
-          period: 'month',
-        })
-      ).status,
-    ).toBe(200);
     const session = await start();
     await session.answer('R1', { kind: 'goal' });
     await session.answer('R2', OBJECTIVE);
@@ -1365,11 +1333,27 @@ describe('a goal planned strategically', () => {
     expect(await session.answer('R6', NO_UNKNOWNS)).toContain('Current question S1');
     const by = dayFromNow(200);
     await session.answer('S1', { quote: OWNER_WORDS, target: { number: 1000, unit: 'users', by } });
-    expect(await planner('plan_status', { planSessionId: session.id })).toContain(
-      "The owner's spend cap: 1000 USD per month",
+    expect(await session.answer('S2', CONSTRAINTS(1000, {}))).toContain('exactly one');
+    expect(
+      await session.answer('S2', CONSTRAINTS(1000, { quote: 'spend a thousand every month' })),
+    ).toContain('S2 refused: spendCap.quote');
+    const filed = await session.answer(
+      'S2',
+      CONSTRAINTS(1000, { proposal: 'a month of email and search tests' }),
     );
-    expect(await session.answer('S2', CONSTRAINTS(1000.01))).toContain("over the owner's cap");
-    await session.answer('S2', CONSTRAINTS(1000));
+    const capCard = idIn(/proposed spend cap is on card #(\d+)/, filed);
+    const { default: Task } = await import('../database/models/Task');
+    const card = await Task.findByPk(capCard);
+    expect(card?.blockedReason).toContain('1000 USD per month');
+    const approved = await h.api(user, 'POST', `/api/v1/tasks/${capCard}/move`, {
+      version: card?.version,
+      to: 'inProgress',
+      decision: 'approved',
+    });
+    expect(approved.status).toBe(200);
+    expect(await planner('plan_status', { planSessionId: session.id })).toContain(
+      'Current question S3',
+    );
     const s3 = await planner('plan_status', { planSessionId: session.id });
     const shown = [...s3.matchAll(/- lessonId (\d+)/g)].map((match) => Number(match[1]));
     await session.answer('S3', {
@@ -1396,7 +1380,6 @@ describe('a goal planned strategically', () => {
     const committed = await session.answer('S7', LINES(plannerId));
     const planId = idIn(/Plan #(\d+) is committed/, committed);
     const { default: BoardPlan } = await import('../database/models/BoardPlan');
-    const { default: Task } = await import('../database/models/Task');
     const plan = await BoardPlan.findByPk(planId);
     expect(plan?.toJSON()).toMatchObject({
       level: 'strategic',
@@ -1405,7 +1388,7 @@ describe('a goal planned strategically', () => {
       intentSource: 'quoted',
       styleFields: {
         target: { number: 1000, unit: 'users', by },
-        spendCap: { amount: 1000, currency: 'USD' },
+        spendCap: { amount: 1000, currency: 'USD', period: 'month' },
         lines: [
           { key: 'L1', childType: 'experiment', childPlanIds: [] },
           { key: 'L2', childType: 'rapid', after: ['L1'], childPlanIds: [] },

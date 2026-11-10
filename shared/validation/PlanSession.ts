@@ -42,8 +42,6 @@ export type PlanShown =
       note: string | null;
       docsVerifiers: Array<string>;
     }
-  // the owner's stored spend cap (S2), which the plan's cap restates or lowers
-  | { kind: 'cap'; amount: number; currency: string | null; period: string | null }
   // the approved and applied lessons S3 marks, newest first
   | {
       kind: 'lessons';
@@ -98,7 +96,7 @@ export interface PlanSessionView {
 
 // What an answer can wait on the owner for: R3's proposed intent, R5's hard-to-undo items, S1's
 // proposed mission, and E4's round past its line's round cap.
-export type PlanWait = 'intent' | 'risk' | 'mission' | 'round';
+export type PlanWait = 'intent' | 'risk' | 'mission' | 'cap' | 'round';
 
 // What happened along the way of one call, beyond the answer it recorded.
 export type PlanOutcome =

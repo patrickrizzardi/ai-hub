@@ -25,10 +25,11 @@ const ReopenedSchema = v.object({
 export const StrategicRecordSchema = v.object({
   answers: v.record(v.string(), v.unknown()),
   target: v.object({ number: v.number(), unit: v.string(), by: Day }),
+  // the owner's cap from S2: this plan's own; 0 is no paid spend, with no currency or period
   spendCap: v.object({
     amount: v.number(),
-    currency: v.string(),
-    period: v.string(),
+    currency: v.nullable(v.string()),
+    period: v.nullable(v.string()),
     committed: v.number(),
   }),
   // the lines of effort: each a record of its child, planned just in time, never a plan of its own

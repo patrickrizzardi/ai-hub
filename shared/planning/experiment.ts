@@ -164,7 +164,8 @@ export interface ParentFacts {
   channels: ReadonlyArray<string>;
   segments: ReadonlyArray<string>;
   gates: ReadonlyArray<{ scope: GateScope; leadTimeDays: number; approver: string; proof: string }>;
-  cap: { amount: number; currency: string };
+  // the spend cap the parent's S2 recorded; 0 (no paid spend) has no currency
+  cap: { amount: number; currency: string | null };
   // what the parent and its other child plans have committed already, in the cap's currency
   committed: number;
 }
@@ -219,16 +220,22 @@ export const measurementProblem = (answer: MeasurementAnswer): string | null => 
 };
 
 /*
- * E4's cost against the parent's cap: in the cap's currency, and with what the parent and its other
- * children have committed, at or under the cap. Exactly at the cap passes.
+ * E4's cost against the cap the parent plan's S2 recorded: in the cap's currency, and with what the
+ * parent and its other children have committed, at or under the cap. Exactly at the cap passes; a
+ * parent with no paid spend (cap 0) passes only a round that costs 0.
  */
 export const costProblem = (answer: DecisionRuleAnswer, parent: ParentFacts): string | null => {
-  if (answer.cost.currency !== parent.cap.currency) {
-    return `The round's cost is in the parent's cap currency, ${parent.cap.currency}`;
-  }
   const total = cents(parent.committed) + cents(answer.cost.amount);
+  if (cents(parent.cap.amount) === 0) {
+    return total > 0
+      ? `The parent plan's spend cap is 0, no paid spend: the round costs 0, or the owner gives the parent a cap`
+      : null;
+  }
+  if (answer.cost.currency !== parent.cap.currency) {
+    return `The round's cost is in the parent's cap currency, ${parent.cap.currency ?? ''}`;
+  }
   return total > cents(parent.cap.amount)
-    ? `The round costs ${answer.cost.amount} ${answer.cost.currency}, and with the ${parent.committed} committed already that is over the parent's spend cap of ${parent.cap.amount}: lower the cost, or the owner raises the cap`
+    ? `The round costs ${answer.cost.amount} ${answer.cost.currency}, and with the ${parent.committed} committed already that is over the parent's spend cap of ${parent.cap.amount}: lower the cost, or the owner gives the parent a higher cap`
     : null;
 };
 

@@ -136,8 +136,7 @@ export type PlanWrite =
   | 'intentReading'
   | 'styleFields';
 
-export type QuestionShows =
-  'overlap' | 'parked' | 'lenses' | 'docs' | 'cap' | 'lessons' | 'parentLine';
+export type QuestionShows = 'overlap' | 'parked' | 'lenses' | 'docs' | 'lessons' | 'parentLine';
 
 // The answers given so far that stand (status answered), by question key.
 export type Answered = Readonly<Record<string, unknown>>;
@@ -442,13 +441,12 @@ export const questions: ReadonlyArray<Question> = [
     sequence: 'strategic',
     order: 2,
     writes: ['support', 'commandSignal', 'styleFields'],
-    ask: "The limits, asked before the objective because they decide which objectives are possible. The spend cap is the owner's setting, shown below: restate it or lower it, never raise it (zero until the owner sets one; only the owner changes it), in its currency and period, with who set it (a role) and what is committed against it already. The channels the plan may use. The approval gates, one per scope (copy, creative, claims, legal, brand, spend, data, other), each with the approver's role, the lead time in days and what counts as proof of approval. Who may pause spending and publishing, and how fast. Who moves money between channels: the owner (the default) or anyone within the cap (withinCap). Any other limit (region, language, blackout dates, vendor, privacy and consent, legal reviewer) goes in other, one typed entry each.",
+    ask: 'The limits, asked before the objective because they decide which objectives are possible. The spend cap: the most this plan and its child plans may commit, which the owner decides, never you. Quote the owner\'s words that set it (the same check as S1\'s quote; "no paid spend" counts), or propose one, which goes to the owner for approval on a card while the session waits. It is this plan\'s own: no cap is stored anywhere else, so ask the owner when they have not said. Amount 0 is no paid spend and needs nothing more (spendCap {"quote": "no paid spend", "amount": 0} when the owner said so); a cap above 0 names its currency and period. committed is what is already committed against it before this plan (0 when left out). The channels the plan may use. The approval gates, one per scope (copy, creative, claims, legal, brand, spend, data, other), each with the approver\'s role, the lead time in days and what counts as proof of approval. Who may pause spending and publishing, and how fast. Who moves money between channels: the owner (the default) or anyone within the cap (withinCap). Any other limit (region, language, blackout dates, vendor, privacy and consent, legal reviewer) goes in other, one typed entry each.',
     shape:
-      '{"spendCap": {"amount": 500, "currency": "USD", "period": "month", "setBy": "the owner", "committed": 0}, "channels": ["email"], "approvalGates": [{"scope": "copy", "approver": "the owner", "leadTimeDays": 2, "proof": "an approved card"}], "pauseAuthority": {"who": "the owner", "within": "1 hour"}, "reallocation": "owner" | "withinCap", "other": [{"kind": "region" | "language" | "blackout" | "vendor" | "privacy" | "legal" | "other", "text": "..."}]}',
+      '{"spendCap": {"quote": "the owner\'s words, copied exactly" or "proposal": "...", "amount": 500, "currency": "USD", "period": "once" | "week" | "month" | "quarter" | "year", "committed": 0}, "channels": ["email"], "approvalGates": [{"scope": "copy", "approver": "the owner", "leadTimeDays": 2, "proof": "an approved card"}], "pauseAuthority": {"who": "the owner", "within": "1 hour"}, "reallocation": "owner" | "withinCap", "other": [{"kind": "region" | "language" | "blackout" | "vendor" | "privacy" | "legal" | "other", "text": "..."}]}',
     schema: ConstraintsAnswerSchema,
     check: 'constraints',
     dependsOn: [],
-    shows: 'cap',
   },
   {
     key: 'S3',

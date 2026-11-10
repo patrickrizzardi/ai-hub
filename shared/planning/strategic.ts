@@ -6,8 +6,8 @@ import { KeySchema, list } from './rapid';
  * The strategic sequence (.claude/plans/planning-tool-decisions.md, "Strategic"): a goal with a
  * number and a date, planned as a parent plan with lines of effort and no cards. The shapes
  * plan_answer takes for S1 to S7 and the checks that need nothing but the answers and the facts the
- * server hands in (the owner's stored spend cap, the lessons shown, today's date). The checks that
- * read the owner's messages, the board or the org chart are in server/modules/planning/strategic.ts.
+ * server hands in (the lessons shown, today's date). The checks that read the owner's messages, the
+ * board or the org chart are in server/modules/planning/checks.ts.
  *
  * Money is a number of the currency's major units with at most two decimals (12.5 is twelve and a
  * half), compared in hundredths so no float sum drifts.
@@ -57,14 +57,6 @@ export const Currency = v.pipe(
 
 export const capPeriods = ['once', 'week', 'month', 'quarter', 'year'] as const;
 export type CapPeriod = (typeof capPeriods)[number];
-
-// The owner's spend cap as the hub stores it (orgSettings, migration 91): zero until the owner sets
-// one, and then with its currency and period.
-export interface OwnerCap {
-  amount: number;
-  currency: string | null;
-  period: CapPeriod | null;
-}
 
 // A reference to something the plan stands on: a path or id, its date and a confidence label.
 const confidences = ['high', 'medium', 'low'] as const;
@@ -120,17 +112,23 @@ export const constraintKinds = [
 
 export const reallocations = ['owner', 'withinCap'] as const;
 
-// S2: the limits that decide which objectives are possible, asked before the objective.
-export const ConstraintsAnswerSchema = v.strictObject({
-  spendCap: v.strictObject({
-    amount: Money,
-    currency: Currency,
-    period: v.picklist(capPeriods),
-    // who set it, as a role (the owner, a finance lead)
-    setBy: ShortText,
-    // the amount already committed against it, before this plan
-    committed: Money,
-  }),
+/*
+ * S2's spend cap: the most this plan and its child plans may commit, which only the owner decides,
+ * so it is the owner's own words (quote) or the planner's proposal the owner approves on a card,
+ * exactly one. It belongs to this plan, and so to the product the plan grows: no cap is stored
+ * anywhere else. Amount 0 is no paid spend and needs no currency or period; a cap above 0 names both.
+ */
+const SpendCapFields = {
+  quote: v.optional(Text),
+  proposal: v.optional(Text),
+  amount: Money,
+  currency: v.optional(Currency),
+  period: v.optional(v.picklist(capPeriods)),
+  // the amount already committed against it, before this plan
+  committed: v.optional(Money, 0),
+};
+
+const constraintsEntries = {
   channels: list(ShortText, STRATEGIC_CAPS.channels),
   approvalGates: list(
     v.strictObject({
@@ -155,8 +153,28 @@ export const ConstraintsAnswerSchema = v.strictObject({
     ),
     [],
   ),
+};
+
+// S2: the limits that decide which objectives are possible, asked before the objective.
+export const ConstraintsAnswerSchema = v.strictObject({
+  spendCap: v.strictObject(SpendCapFields),
+  ...constraintsEntries,
 });
 export type ConstraintsAnswer = v.InferOutput<typeof ConstraintsAnswerSchema>;
+
+// S2 as stored: the hub adds the quote's message, or the proposal's card and its approval, beside
+// the answer; an answer stored before the cap was a plan answer may carry fields since dropped.
+export const StoredConstraintsSchema = v.object({
+  spendCap: v.object(SpendCapFields),
+  ...constraintsEntries,
+});
+export type StoredConstraints = v.InferOutput<typeof StoredConstraintsSchema>;
+
+// A spend cap in words: 0 is no paid spend.
+export const capText = (cap: StoredConstraints['spendCap']): string =>
+  cents(cap.amount) === 0
+    ? 'no paid spend (a cap of 0)'
+    : `${cap.amount} ${cap.currency ?? ''} per ${cap.period ?? ''}`;
 
 export const ownDataStates = ['yes', 'partial', 'no'] as const;
 export const lessonMarks = ['consulted', 'notApplicable'] as const;
@@ -321,21 +339,17 @@ export const goalIntentProblem = (answer: GoalIntentAnswer, today: string): stri
 };
 
 /*
- * S2: the spend cap restates or lowers the owner's stored cap and never raises it (a zero stored cap
- * allows only zero, until the owner sets one), in the stored currency and period; what is committed
- * already fits under it; channels are named once; one gate per scope; and a reallocation within the
- * cap is only what the owner may set, so the planner states it only when the owner's cap allows it.
+ * S2: the spend cap comes from the owner, as exactly one of a quote of their words or a proposal
+ * for their approval; a cap above 0 names its currency and period; what is committed already fits
+ * under it; channels are named once; one gate per scope.
  */
-export const constraintsProblem = (answer: ConstraintsAnswer, owner: OwnerCap): string | null => {
+export const constraintsProblem = (answer: ConstraintsAnswer): string | null => {
   const cap = answer.spendCap;
-  const ownerCents = cents(owner.amount);
-  if (cents(cap.amount) > ownerCents) {
-    return ownerCents === 0
-      ? `The owner has set no spend cap, so the plan's cap is 0: only the owner raises it (Settings, the org's spend cap). Send amount 0, or wait for the owner to set one`
-      : `The spend cap ${cap.amount} ${cap.currency} is over the owner's cap of ${owner.amount} ${owner.currency ?? ''}: restate it or lower it; only the owner raises it`;
+  if (given(cap, ['quote', 'proposal']) !== 1) {
+    return 'The spend cap is the owner\'s to decide: give exactly one of spendCap.quote (the owner\'s words that set it, such as "no paid spend") or spendCap.proposal (your proposal, which goes to the owner for approval)';
   }
-  if (ownerCents > 0 && (cap.currency !== owner.currency || cap.period !== owner.period)) {
-    return `The spend cap is in the owner's currency and period: ${owner.currency ?? ''} per ${owner.period ?? ''}`;
+  if (cents(cap.amount) > 0 && (cap.currency === undefined || cap.period === undefined)) {
+    return `A spend cap above 0 names its currency and period: ${cap.amount} in what currency, per once, week, month, quarter or year`;
   }
   if (cents(cap.committed) > cents(cap.amount)) {
     return `committed (${cap.committed}) is over the cap (${cap.amount}): the plan cannot start over its cap`;

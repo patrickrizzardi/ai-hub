@@ -154,12 +154,13 @@ the strategic style's.
 - **S1 Intent and target**: the owner's mission quoted word for word (R3's check), or a proposal
   that waits on the owner's approval; the target number, what it counts, and its date. _Check:_ the
   quote is found; the date is after today.
-- **S2 Constraints**, asked before the objective since they limit it: the spend cap (amount,
-  currency, period, who set it, committed so far), channels, approval gates (one per scope: copy,
-  creative, claims, legal, brand, spend, data, other; approver role, lead time, proof), pause
-  authority, reallocation (`owner` by default, or `withinCap`), and one typed list of other limits.
-  _Check:_ the cap restates or lowers the owner's stored cap, in its currency and period, never
-  raises it; committed fits under it; channels and gate scopes named once.
+- **S2 Constraints**, asked before the objective since they limit it: the spend cap (the owner's
+  words quoted, or a proposal that waits on the owner's approval, as S1's; amount, currency and
+  period, committed so far), channels, approval gates (one per scope: copy, creative, claims, legal,
+  brand, spend, data, other; approver role, lead time, proof), pause authority, reallocation
+  (`owner` by default, or `withinCap`), and one typed list of other limits. _Check:_ exactly one of
+  quote or proposal, the quote found as S1's is; amount 0 is no paid spend and needs no currency or
+  period, a cap above 0 names both; committed fits under it; channels and gate scopes named once.
 - **S3 Evidence**: the owner's own data with a baseline (yes, partial, no; a reference with date,
   confidence and expiry), the fact sheet (a reference, or none and why), and a mark on every
   approved or applied lesson the hub shows. _Check:_ references dated, own data expiring after its
@@ -177,13 +178,15 @@ the strategic style's.
   styles only (the sequences that write an operational plan: experiment and rapid today, so a new
   style counts the day its sequence exists), owners the planner or agents it leads.
 - **Commit**: the parent plan row (every OPORD paragraph, the measures, a style record holding
-  every answer and one record per line). The cap is checked again first. Each line's child is
+  every answer and one record per line). Each line's child is
   planned just in time: plan_start names the parent and the line, and is refused unless the line
   is the caller's or an agent's it leads, every line it comes after has a done child, and the line
   has no other child open. The child carries the parent's and grandparent's intent word for word.
-- **The spend cap is the owner's**: zero until the owner sets it (an org setting, GET and PUT
-  /org/spend-cap); the planner only restates or lowers it; the engine refuses a plan or round whose
-  committed cost goes over it. Spend is not tracked yet (parked).
+- **The spend cap is the owner's answer, per plan**: spend belongs to a product, not the org, so the
+  cap is S2's answer, stored with the strategic plan it bounds, and nothing else stores one
+  (`git log --grep=cap-into-plan`). The planner never sets it: the owner's words, or the owner's
+  approval of a proposal. The engine refuses a round whose cost, with what the plan has committed,
+  goes over it. Spend is not tracked yet (parked).
 
 ## Experiment questions
 
@@ -387,8 +390,9 @@ above that specifies it.
 - Smoke: two decoy jobs that read big and aren't, routed right on the rerun
   (`git log --grep="decoy rerun"`).
 
-- Strategic (S1 to S7) and experiment (E1 to E7) sequences, the owner's spend cap and
-  `plan_revise_parent` (migration 91: orgSettings spend cap, planSessions parent line).
+- Strategic (S1 to S7) and experiment (E1 to E7) sequences, the spend cap as each strategic plan's
+  S2 answer, and `plan_revise_parent` (migration 91: planSessions parent line; migration 92 dropped
+  91's org-wide spend cap).
 
 **Next, in order**
 
