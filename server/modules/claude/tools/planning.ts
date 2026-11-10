@@ -38,12 +38,14 @@ import type {
   PlanStep,
   PlanWait,
 } from '../../../../shared/validation/PlanSession';
+import { REVISE_CAPS } from '../../planning/revise';
 import { TITLE_MAX } from '../../planning/steps';
 import { endSentence, failure, toolText } from './contract';
 import type { HubOps, ToolText } from './contract';
 
 /*
  * plan_start, plan_answer, plan_defer, plan_revisit, plan_abandon and plan_status: an agent's guided planning
+ * (and plan_revise_parent, which reopens a strategic parent's answer from a round's decision card)
  * session (planning/sessions.ts), which asks the planning questions one at a time
  * (shared/planning/sequences.ts), checks each answer, routes the work, and writes the plan. Granted
  * by attaching each to the agent (shared/validation/Claude.ts attachedHubTools). Every answer names
@@ -78,10 +80,12 @@ const waitRedo = (on: PlanWait, holdsAbandon: boolean): string =>
   ({
     intent: 'R3 is reopened: quote the owner, or propose again.',
     risk: `R5 is reopened: ${riskRedo(holdsAbandon)}.`,
+    mission: 'S1 is reopened: quote the owner, or propose again.',
+    round: `E4 is reopened: ${holdsAbandon ? 'answer it again within the round cap, or end the session with plan_abandon' : 'answer it again within the round cap'}.`,
   })[on];
 
 const planStartDescription = (holdsAbandon: boolean): string =>
-  `Open a guided planning session for a piece of work and get its first question. The session asks the routing questions one at a time (${keysOf('routing')}; R7 only when the route is one the hub has no questions for), checks each answer, and routes the work. One area, one agent, no unknowns and nothing hard to undo becomes one card on the task board with no plan. Anything bigger goes on to the rapid operational questions (${keysOf('rapid')}; O7 only when R6 lists unknowns or O6 an unproven seam): O1 creates the plan row, the answers after it fill it, and the last answer commits it, writing every paragraph and putting its cards on the board. The routes the hub has no questions for: an unclear problem or several deliverables (strategic planning), large work (${LARGE_AREAS} areas or ${LARGE_AGENTS} agents or more) that is hard to undo (MDMP), and otherwise a question (research), a simulation (simulation) or a campaign (marketing). For those the session records the route and asks R7: plan it with rapid operational instead, or abandon, which ends the session abandoned with the route recorded and nothing made. Answers at once with the session's planSessionId and the first question. The session is stored and belongs to your agent: only runs of your agent can continue it, in this run or a later one. plan_answer answers, plan_defer skips a question for now, plan_revisit goes back, ${holdsAbandon ? 'plan_abandon ends a session you will not finish' : 'a session you will not finish stays open, since you do not hold plan_abandon (the owner can attach it)'}, plan_status reads where a session is. A session cannot be deleted.`;
+  `Open a guided planning session for a piece of work and get its first question. The session asks the routing questions one at a time (${keysOf('routing')}; R7 only when the route is one the hub has no questions for), checks each answer, and routes the work. One area, one agent, no unknowns and nothing hard to undo becomes one card on the task board with no plan. Anything bigger goes on to the rapid operational questions (${keysOf('rapid')}; O7 only when R6 lists unknowns or O6 an unproven seam): O1 creates the plan row, the answers after it fill it, and the last answer commits it, writing every paragraph and putting its cards on the board. A goal (R1 kind goal: a number to reach by a date) goes on to the strategic questions (${keysOf('strategic')}), whose last answer commits a parent plan with its lines of effort and no cards: the intent, constraints and measures come from the owner, so S1 quotes the owner or waits on their approval, and S2's spend cap restates or lowers the owner's stored cap, never raises it (zero until the owner sets one). Each line's child plan is planned later, just in time: call plan_start with parentPlanId (the strategic plan's id) and lineKey (the line's key from its S7), which is refused unless the line is yours or an agent's you lead, every line it comes after has a child plan that is done, and the line has no other child open (a planning session open or waiting, or a child plan neither done nor cancelled). An experiment line opens on the experiment questions (${keysOf('experiment')}), whose last answer commits the child plan and its round's cards; a rapid line opens on the routing questions and always goes on to the rapid ones (unless R7 is asked and answered abandon), its O4 naming that parent. The routes the hub has no questions for: an unclear problem or several deliverables (strategic planning), large work (${LARGE_AREAS} areas or ${LARGE_AGENTS} agents or more) that is hard to undo (MDMP), and otherwise a question (research), a simulation (simulation) or a campaign (marketing). For those the session records the route and asks R7: plan it with rapid operational instead, or abandon, which ends the session abandoned with the route recorded and nothing made. Answers at once with the session's planSessionId and the first question. The session is stored and belongs to your agent: only runs of your agent can continue it, in this run or a later one. plan_answer answers, plan_defer skips a question for now, plan_revisit goes back, ${holdsAbandon ? 'plan_abandon ends a session you will not finish' : 'a session you will not finish stays open, since you do not hold plan_abandon (the owner can attach it)'}, plan_status reads where a session is. A session cannot be deleted.`;
 
 const planAnswerDescription = (): string =>
   `Answer a question of one of your planning sessions: the current one, or one you deferred, named by its key. A question built on others (${BUILT_ON}) is not asked, and is refused by key, until those stand. Answering a question reopens any answer built on it. The answer is a JSON object in the shape the question shows; ${CAPS}; a spike's or card's key is a letter followed by up to 31 letters, digits, _ or -. The hub checks it before saving anything. Routing: R2 has up to ${DELIVERABLES_MAX} deliverables, and each exit test's does names an action in at least ${MIN_ACTION_WORDS} words. R3: a quote must be at least ${MIN_QUOTE_WORDS} of the owner's own words, found exactly (only whitespace may differ, starting and ending on word boundaries) in one message block the owner typed in one of their own sessions, in a message that opened a turn: the message that started the turn you are in counts (the hub holds it until it is stored), and so does any message that started an earlier turn, but one sent into a turn that was already running does not; text from another agent's session, a subagent, a background task's notification, a compaction summary or a block the hub wrapped never counts, even inside a message that also holds the owner's words; nothing counts from a stored message that carries several messages (the first message of a turn an interrupt started while earlier messages were still undelivered, or a resume started with messages held while the session was paused), since it records one sender for all of them; and only the newest ${QUOTE_CANDIDATES} owner messages holding the quote's longest word are searched. A proposal instead files a card "Approve intent: ..." blocked on the owner, the proposal written by the hub as its blocked reason, and the session waits until they answer (you are woken with the answer; then call plan_status): Approved makes it the intent; Rejected with a note reopens R3 with the note; any other move withdraws it and reopens R3. R4: up to ${AREAS_MAX} areas and 1 to ${AGENTS_MAX} agents; every path must exist in the workspace of your session's project, relative to the repository root; a path with a . or .. segment, a backslash or a leading / is refused, and so is one that is a symlink resolving outside the workspace; a session whose project workspace is not ready may name systems only, or move with change_project. R5 (up to ${HARD_TO_UNDO_MAX} items) and R6 (up to ${UNKNOWNS_MAX} unknowns, each with up to ${SEARCHED_MAX} searches): a list, or none: true; an empty list is refused. R5 counts as hard to undo anything that changes or deletes existing data (a migration that rewrites, drops or retypes stored rows or columns, a backfill that rewrites values rows already hold, deletes), money and a published external API; a schema change that only adds, filling a newly added column with its default or a computed value (part of the add), and a validation schema change are not. A list of R5 items files a card "Approve hard-to-undo items" blocked on the owner, naming each item, written by the hub as its blocked reason, and the session waits until they answer (you are woken with the answer; then call plan_status): Approved lets the plan go on, once; Rejected with a note reopens R5 with the note; any other move withdraws the items and reopens R5. The cards that carry the items out need no approval of their own. Each R6 unknown is a question ending in ? that lists where you searched and what for; none: true needs searched too (up to ${SEARCHED_MAX} entries, where docs, code, plans, spikes or parked and what for), the evidence that nothing is unknown, and is refused without it. R7: rapid or abandon. Rapid operational: O1 calls every plan the hub flagged (of the newest ${OVERLAP_CANDIDATES} open plans of your project, the ones sharing at least ${OVERLAP_MIN_SHARED} and ${Math.round(OVERLAP_MIN_SHARE * 100)}% of this plan's words, at most ${OVERLAP_MAX_FLAGS}, the closest first), at most one superseded; the plan row is created with the first O1 answer. Your calls stand as yours: nobody confirms them, and the plan's situation paragraph records them. O2 marks every listed parked-ledger entry (up to ${C.parkedMarks}). O3 (up to ${C.situationItems} items) and O9 paths must exist like R4's. O4 also takes reading, your own reading of the owner's intent in 2 to 4 plain sentences (up to ${INTENT_READING_CAPS.reading} characters; not the owner's words and not the intent said back in other words, and it says what you would build differently depending on the answer), and unsure, 0 to ${INTENT_READING_CAPS.unsure} questions the owner could answer to correct the reading, each ending in ? and up to ${INTENT_READING_CAPS.unsureItem} characters (an empty list: nothing is unclear); the hub stores both on the plan record, stamped with the commit's time, apart from the intent paragraph, and a plan that serves a parent stores its own, not the parent's; a single-card route has no plan and stores none. O4's parent plan (parentPlanId: read_board lists the plans and their ids) must be one of the owner's plans, and its intent and its parent's must appear word for word in carriedIntent (up to ${C.carriedIntents}); a plan with no intent paragraph requires nothing for it. O5 needs a measure of effectiveness and one of performance (up to ${C.measures}). O6 needs at least one seam (up to ${C.seams}), each proven, unproven or notApplicable, and the sharedState line. O7: up to ${C.spikes} spikes, one for every R6 unknown and unproven seam, each with 1 to ${C.exitQuestions} exit questions ending in ? and a time box of 1 to ${SPIKE_TIME_BOX_MAX} minutes. O8 needs one approach, at least two with tradeoffs when R5 is not none (up to ${C.approaches}), and the pick among them. O9: up to ${C.cards} cards; every owner (O7's too) is an agent id, yours or one of an agent you lead (view_org shows your org and the agents' ids); each card touches 1 to ${C.cardTouches} areas (more is refused: split it), and has up to ${C.cardLinks} spike waits, dependencies and parked entries; every dependency names a card and its reason (${dependencyReasons.join(', ')}); dependencies have no loops; two cards touching the same path depend on each other or are split; every spike blocks a card; every fired parked entry is taken on by a card; a card's hardToUndo names an R5 item by its number from 1 (one R5 does not have is refused); the owner approved R5's items once, so the card needs no approval of its own. O10 needs 1 to ${C.acceptanceChecks} done criteria for every card, each plain text (a command to run, a test, a measure, what someone looks at); the hub runs none of them and writes them as the card's exit test, which the card's leader and whoever fixes it check. O11 needs up to ${C.supportItems} tools, environments and out-of-scope items, and each environment says how it is made fresh and thrown away. O12 lists every O9 card once with the verifier lenses it needs (up to ${C.cardLenses} a card, an empty list for none), each one of the lenses shown with the question: those of the verifier agents the plan or the org allows; when none are shown every card takes an empty list. A card with lenses is checked by those verifiers when its worker finishes it, before it can reach done; one with none is verified by its leader. O13, asked last, names the docs this plan makes false or leaves missing, for one docs card that edits only that: owner (an agent id, as in O9) and 1 to ${DOCS_MAX} docs, each a path from the repository root ending in .md with change update (a doc that exists in your project's workspace and describes files or behavior this plan changes) or new (one that does not exist yet, only for a contract a user or an agent relies on: an API, a hub tool, a schema, a screen's behavior) and a one-line why; or none: true with a one-line reason (the plan changes nothing anyone documents, or it is a research plan), which makes no card. The hub shows with it the docs on the project's default branch (under docs/, a README*.md, or in .claude/rules/) that mention a path or the folder of a file the O9 cards touch, up to ${DOC_CANDIDATES_MAX}, and whether an allowed verifier carries the docs lens; when the repository cannot be read it shows none and says so, and you name docs from your own recon. A refused answer saves nothing and comes back with why and the question again. A passing answer is saved with its time, and the answer is the next question. The last routing answer routes the work: for a single card, the hub creates it in the backlog as your card, unassigned, in your session's project, its title clipped to ${TITLE_MAX} characters, with the exit test as its acceptance check and the steps work and right, and the session is committed. The last rapid answer commits the plan. First the checks across answers run again (every unknown and unproven seam spiked, every spike blocking a card, every fired entry taken on, every dependency naming a card or spike that exists, every card given done criteria, O13 naming docs with an owner or none with a reason); an answer that no longer fits the others is reopened with why, and nothing is committed until it is answered again. Then each spike and card becomes a card in the plan and your project, assigned to its owner when that is an agent you lead and left unassigned when it is you: only a lead assigns a card, and only to an agent it leads, so an agent cannot assign work to itself, and a queued card is started only by its assignee with accept_task. A card you own therefore waits, queued or in the backlog, until the owner or your lead assigns it to an agent; the reply lists those cards. A spike's card has its exit questions as its exit test and one answer line per exit question as its steps; a card has its done criteria as its exit test, the paths and systems it touches as its links, its O12 lenses, and the steps work and right; each depends on the spikes it waits on and the cards it depends on. Unless O13 answered none, one more card, the docs card, is made last: owned and assigned as O9's cards are, depending on every O9 card (reason output), with the docs and the paths the cards touch as its links (up to 100, docs first), and the hub's done criteria as its exit test, for each doc: every changed or added claim cites the code it describes as path:start-end at the plan's final commit, and no sentence describes behavior the code no longer has (a new doc also: it exists and describes the contract it was added for), and last: no doc this plan did not need to change was changed; it gets the docs lens when an allowed verifier carries it, and otherwise its leader verifies it. A none answer makes no card, and its reason is written in the plan's execution paragraph. Cards with no dependency are queued together; the rest wait in the backlog, and the hub queues each once the last card it waits on reaches the dependency gate. Then the plan row gets every paragraph, the measures and status queued, and the reply lists the cards made. While a plan O1 called finishFirst is neither done nor cancelled, the commit is held: when the owner moves that plan to done or cancelled, the hub wakes the run that started the session with a message naming the session (no watch is placed, so the plan's card changes do not wake it); then plan_status commits. A question already answered is changed with plan_revisit first. Refused once the session is committed or abandoned, and while it waits on a card, until the answer comes: the next plan call takes it in.`;
@@ -120,18 +124,25 @@ const statusInput = {
 const SEQUENCE_NAMES: Record<PlanSessionView['sequence'], string> = {
   routing: 'routing',
   rapid: 'rapid operational',
+  strategic: 'strategic',
+  experiment: 'experiment',
 };
 
-const WAIT_TEXT = { intent: 'proposed intent', risk: 'hard-to-undo items' } as const;
+const WAIT_TEXT = {
+  intent: 'proposed intent',
+  risk: 'hard-to-undo items',
+  mission: 'proposed mission',
+  round: 'round past its cap',
+} as const;
 
 // The question a wait is on.
-const WAIT_KEY = { intent: 'R3', risk: 'R5' } as const;
+const WAIT_KEY = { intent: 'R3', risk: 'R5', mission: 'S1', round: 'E4' } as const;
 
 const awaitingText = (
   outcome: Extract<PlanOutcome, { kind: 'awaiting' }>,
   session: PlanSessionView,
 ): string =>
-  `Your ${WAIT_TEXT[outcome.on]} ${outcome.on === 'intent' ? 'is' : 'are'} on card #${outcome.taskId}, blocked on the owner. The session waits: you are woken when the card is answered; then call plan_status with planSessionId ${session.id}.`;
+  `Your ${WAIT_TEXT[outcome.on]} ${outcome.on === 'risk' ? 'are' : 'is'} on card #${outcome.taskId}, blocked on the owner. The session waits: you are woken when the card is answered; then call plan_status with planSessionId ${session.id}.`;
 
 const decidedText = (
   outcome: Extract<PlanOutcome, { kind: 'decided' }>,
@@ -190,9 +201,44 @@ const outcomeText = (
   }
 };
 
+// What the strategic and experiment questions show (S2's cap, S3's lessons, E1's parent line), or
+// null for any other kind.
+const strategicShownText = (shown: PlanShown): Array<string> | null => {
+  if (shown.kind === 'cap') {
+    return [
+      shown.amount === 0
+        ? "The owner's spend cap: none set, so the plan's cap is 0 until the owner sets one."
+        : `The owner's spend cap: ${shown.amount} ${shown.currency ?? ''} per ${shown.period ?? ''}. Restate it or lower it; only the owner raises it.`,
+    ];
+  }
+  if (shown.kind === 'lessons') {
+    return shown.lessons.length === 0
+      ? ['Lessons to mark: none; answer "lessons": [].']
+      : [
+          'Lessons to mark, each consulted or notApplicable:',
+          ...shown.lessons.map(
+            (lesson) =>
+              `- lessonId ${lesson.id} (${lesson.status}): ${lesson.class}; applies when ${lesson.appliesWhen}`,
+          ),
+        ];
+  }
+  if (shown.kind === 'parentLine') {
+    return [
+      `Parent plan #${shown.planId} "${shown.title}", line ${shown.line.key}: ${shown.line.goal}`,
+      `Entry condition: ${shown.line.entry}`,
+      `Exit criteria: ${shown.line.exit.join('; ')}`,
+      `The parent's biggest unknown (S4): ${shown.unknown ?? 'none named'}`,
+      `The parent's binding constraint (S4): ${shown.constraint ?? 'none named'}`,
+    ];
+  }
+  return null;
+};
+
 const shownText = (shown: PlanShown | null): Array<string> => {
   if (shown === null) return [];
   if (shown.kind === 'unavailable') return [`Cannot show what this question needs: ${shown.why}`];
+  const strategic = strategicShownText(shown);
+  if (strategic !== null) return strategic;
   if (shown.kind === 'overlap') {
     return shown.flags.length === 0
       ? ['Similar open plans: none flagged; answer {"calls": []}.']
@@ -230,6 +276,7 @@ const shownText = (shown: PlanShown | null): Array<string> => {
         : `The docs card is checked by the allowed verifiers carrying the docs lens: ${shown.docsVerifiers.join(', ')}.`,
     ];
   }
+  if (shown.kind !== 'parked') return [];
   return shown.entries.length === 0
     ? ['Parked ledger entries for these areas: none; answer {"marks": []}.']
     : [
@@ -276,13 +323,39 @@ const stepText = (step: PlanStep, holdsAbandon: boolean): ToolText =>
     step.refused !== null,
   );
 
+const startInput = {
+  parentPlanId: id
+    .optional()
+    .describe(
+      'A strategic plan whose line of effort this session plans the child of (read_board lists the plans and their ids); give it with lineKey, or leave both out to plan new work',
+    ),
+  lineKey: z
+    .string()
+    .min(1)
+    .max(32)
+    .optional()
+    .describe(
+      "The line's key, as the strategic plan's S7 named it (its execution paragraph lists them); given with parentPlanId",
+    ),
+};
+
 export const planStartTool = (
   ops: HubOps,
   holdsAbandon: boolean,
-): ReturnType<typeof tool<Record<string, never>>> =>
-  tool('plan_start', planStartDescription(holdsAbandon), {}, async () => {
+): ReturnType<typeof tool<typeof startInput>> =>
+  tool('plan_start', planStartDescription(holdsAbandon), startInput, async (input) => {
     try {
-      return stepText(await ops.planStart(), holdsAbandon);
+      if ((input.parentPlanId === undefined) !== (input.lineKey === undefined)) {
+        return toolText('Start refused: give parentPlanId and lineKey together, or neither', true);
+      }
+      return stepText(
+        await ops.planStart(
+          input.parentPlanId === undefined || input.lineKey === undefined
+            ? undefined
+            : { parentPlanId: input.parentPlanId, lineKey: input.lineKey },
+        ),
+        holdsAbandon,
+      );
     } catch (error) {
       return failure('Start refused', error);
     }
@@ -368,5 +441,37 @@ export const planStatusTool = (
       );
     } catch (error) {
       return failure('Status refused', error);
+    }
+  });
+
+const PLAN_REVISE_PARENT_DESCRIPTION = `Reopen an answer of a strategic plan that an experiment round proved wrong, from the round's decision card. Name the decision card (taskId: the round's plan lists its cards; read_board shows them), the parent's question the test proved wrong (questionKey: S1 the intent and target, S2 the constraints, S3 the evidence, S4 what drives the plan, S5 the objective and measures, S6 the positioning, S7 the lines of effort) and the finding (up to ${REVISE_CAPS.finding} characters: what the test showed, with its numbers). Only the card's assignee, an agent that leads the assignee, or, while the card is unassigned, the agent that planned the round may call it, and only on the decision card of an experiment round that is not cancelled; any other card is refused. In one write it: reopens the answer on the parent plan, keeping the old answer in the plan's record with the finding and raising the plan's revision and version, and says so in the plan's command and signal paragraph; flags every child plan of the parent that is neither done nor cancelled (in its situation paragraph) and every open card on those plans (in its notes), since they were built on the old answer; and files a card for the owner on the parent plan, blocked on them, with the finding as its blocked reason. It does not answer the question again, change the parent's lines or cards, or move the decision card: re-answering is the owner's (they edit the plan, or a new strategic plan supersedes it), and the decision card is finished with move_task as any card is. The same question can be reopened again by another round. Answers at once with the parent plan, its new revision, the plans and cards flagged and the owner's card; the owner's answer arrives on that card, and does not wake you.`;
+
+const reviseInput = {
+  taskId: id.describe("The round's decision card, by its id"),
+  questionKey: z
+    .enum(['S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7'])
+    .describe("The parent plan's question the test proved wrong"),
+  finding: z
+    .string()
+    .min(1)
+    .max(REVISE_CAPS.finding)
+    .describe('What the test showed that makes the answer wrong, with its numbers'),
+};
+
+export const planReviseParentTool = (ops: HubOps): ReturnType<typeof tool<typeof reviseInput>> =>
+  tool('plan_revise_parent', PLAN_REVISE_PARENT_DESCRIPTION, reviseInput, async (input) => {
+    try {
+      const revised = await ops.planReviseParent(input);
+      return toolText(
+        [
+          `Plan #${revised.parentPlanId}'s ${revised.questionKey} is reopened, now at revision ${revised.revision}; the old answer is kept in its record.`,
+          revised.flaggedPlans.length === 0
+            ? 'No open child plan was built on it.'
+            : `Flagged child plans: ${revised.flaggedPlans.map((planId) => `#${planId}`).join(', ')}; flagged cards: ${revised.flaggedCards.length === 0 ? 'none' : revised.flaggedCards.map((taskId) => `#${taskId}`).join(', ')}.`,
+          `The owner is told on card #${revised.ownerCard}.`,
+        ].join(' '),
+      );
+    } catch (error) {
+      return failure('Revise refused', error);
     }
   });

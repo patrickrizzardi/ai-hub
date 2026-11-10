@@ -23,12 +23,16 @@ export const statesOf = (rows: ReadonlyArray<PlanAnswer>): AnswerStates =>
 export const WAITS: ReadonlyArray<{ key: string; on: PlanWait }> = [
   { key: 'R3', on: 'intent' },
   { key: 'R5', on: 'risk' },
+  { key: 'S1', on: 'mission' },
+  { key: 'E4', on: 'round' },
 ];
 
 // What each wait is for, as the replies name it.
 export const WAIT_NAMES: Record<PlanWait, string> = {
   intent: 'proposed intent',
   risk: 'hard-to-undo items',
+  mission: 'proposed mission',
+  round: 'round past its cap',
 };
 
 /*

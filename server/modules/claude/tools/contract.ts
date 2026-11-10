@@ -11,6 +11,7 @@ import type {
 import type { HubToolName } from '../../../../shared/validation/Claude';
 import type { LessonView } from '../../../../shared/validation/Lesson';
 import type { PlanSessionView, PlanStep } from '../../../../shared/validation/PlanSession';
+import type { Revised } from '../../planning/revise';
 import type { AgentBoard, AgentTaskDetail, BoardFilter } from '../../board/agentReads';
 import type { AarOps } from './aarOps';
 import type { ReconOps } from './reconOps';
@@ -554,7 +555,7 @@ export interface HubOps extends ExecutionOps, AarOps, ReconOps {
   lessonsReviewable: () => Promise<Array<LessonView>>;
   // guided planning sessions of the caller's agent (planning/sessions.ts): open one, answer, defer
   // or revisit a question by its key, read one, or list the open and waiting ones
-  planStart: () => Promise<PlanStep>;
+  planStart: (line?: { parentPlanId: number; lineKey: string }) => Promise<PlanStep>;
   planAnswer: (request: {
     planSessionId: number;
     questionKey: string;
@@ -564,6 +565,12 @@ export interface HubOps extends ExecutionOps, AarOps, ReconOps {
   planRevisit: (request: { planSessionId: number; questionKey: string }) => Promise<PlanStep>;
   planAbandon: (request: { planSessionId: number; reason: string }) => Promise<PlanStep>;
   planStatus: (planSessionId: number) => Promise<PlanStep>;
+  // reopens a strategic parent's answer from a round's decision card (planning/revise.ts)
+  planReviseParent: (request: {
+    taskId: number;
+    questionKey: string;
+    finding: string;
+  }) => Promise<Revised>;
   planList: () => Promise<Array<PlanSessionView>>;
   // the caller's session's watches; true when the watch was added or removed, false when it
   // already was or was not there
@@ -622,6 +629,7 @@ export type OpsMadeElsewhere =
   | 'planRevisit'
   | 'planAbandon'
   | 'planStatus'
+  | 'planReviseParent'
   | 'planList'
   | 'taskWatch'
   | 'taskUnwatch'

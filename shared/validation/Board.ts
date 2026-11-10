@@ -1,4 +1,5 @@
 import * as v from 'valibot';
+import { ExperimentRecordSchema, StrategicRecordSchema } from './PlanStyles';
 import { StoredAarSchema } from './Aar';
 import { TaskVerificationViewSchema, verdicts } from './Verification';
 import type { HubToolName } from './Claude';
@@ -343,6 +344,7 @@ interface PlanStyleEntry {
 }
 
 export const planStyles = {
+  strategic: { level: 'strategic', fields: StrategicRecordSchema },
   designThinking: { level: 'strategic', fields: null },
   preMortem: { level: 'strategic', fields: null },
   okr: { level: 'strategic', fields: null },
@@ -353,6 +355,7 @@ export const planStyles = {
   research: { level: 'operational', fields: null },
   simulation: { level: 'operational', fields: null },
   marketing: { level: 'operational', fields: null },
+  experiment: { level: 'operational', fields: ExperimentRecordSchema },
   troopLeading: { level: 'tactical', fields: null },
   sprint: { level: 'tactical', fields: null },
   spike: { level: 'tactical', fields: null },

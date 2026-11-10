@@ -37,7 +37,7 @@ type ListSchema<T extends v.GenericSchema> = v.SchemaWithPipe<
   ]
 >;
 
-const list = <T extends v.GenericSchema>(item: T, max: number): ListSchema<T> =>
+export const list = <T extends v.GenericSchema>(item: T, max: number): ListSchema<T> =>
   v.pipe(v.array(item), v.maxLength(max));
 
 // The list caps of the rapid answers, named so the tool descriptions say the same numbers.

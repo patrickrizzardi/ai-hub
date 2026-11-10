@@ -14,13 +14,12 @@ import {
 } from '../../../shared/planning/engine';
 import { routeOf } from '../../../shared/planning/route';
 import { OverlapAnswerSchema } from '../../../shared/planning/rapid';
-import { questionOf, questions } from '../../../shared/planning/sequences';
+import { questions } from '../../../shared/planning/sequences';
 import type { SequenceName } from '../../../shared/planning/sequences';
 import type { TaskStatus, TaskTodoView } from '../../../shared/validation/Board';
 import type {
   PlanOutcome,
   PlanSessionView,
-  PlanShown,
   PlanStep,
   PlanWait,
 } from '../../../shared/validation/PlanSession';
@@ -37,13 +36,15 @@ import { publishTodos } from '../board/todos';
 import { inBoardTransaction } from '../board/write';
 import type { Write } from '../board/write';
 import { cancelSessionPlan } from './abandon';
+import { openLine } from './parent';
 import { checkAnswer } from './checks';
 import { answeredIn, finishers } from './finish';
 import type { PlanCaller } from './finish';
 import { statesOf, WAIT_NAMES, WAITS } from './lookups';
 import { recordOverlap } from './rapid';
-import { docCandidatesFor, docsVerifiers, lensesFor, overlapFlags, parkedFor } from './reads';
-import type { PlanContext } from './reads';
+import { contextOf, withShown } from './shown';
+import { pastRoundCap } from '../../../shared/planning/experiment';
+import type { StoredDecisionRule } from '../../../shared/planning/experiment';
 
 /*
  * Guided planning sessions: the rows behind plan_start, plan_answer, plan_defer, plan_revisit and
@@ -84,9 +85,9 @@ import type { PlanContext } from './reads';
  * whose questions are all answered, which retries a rapid commit held on a finishFirst plan.
  */
 
-export class PlanningError extends Error {
-  override readonly name = 'PlanningError';
-}
+import { PlanningError } from './errors';
+
+export { PlanningError };
 
 const ORDER = new Map(questions.map((question, index) => [question.key, index]));
 
@@ -138,6 +139,8 @@ export const viewOf = (session: PlanSession, rows: ReadonlyArray<PlanAnswer>): P
     status: session.status,
     routedTo: session.routedTo,
     route: routeOf(answeredOf(states))?.route ?? null,
+    parentPlanId: session.parentPlanId,
+    lineKey: session.lineKey,
     awaiting: awaitingOf(session, rows),
     answers: rows
       .toSorted(
@@ -393,52 +396,28 @@ const inSession = async (
   return withShown(caller, step);
 };
 
-const contextOf = (caller: PlanCaller, view: PlanSessionView): PlanContext => ({
-  ...caller,
-  answered: Object.fromEntries(
-    view.answers
-      .filter((row) => row.status === 'answered')
-      .map((row) => [row.questionKey, row.answer]),
-  ),
-  planId: view.planId,
-});
+// The parent plan and line a session is opened on (plan_start), both or neither.
+export interface StartLine {
+  parentPlanId: number;
+  lineKey: string;
+}
 
-// What the hub shows with the current question, worked out after the write (reads.ts).
-const shownFor = async (caller: PlanCaller, view: PlanSessionView): Promise<PlanShown | null> => {
-  const shows = view.current === null ? undefined : questionOf(view.current.key)?.shows;
-  if (shows === undefined) return null;
-  const ctx = contextOf(caller, view);
-  if (shows === 'lenses') return { kind: 'lenses', lenses: await lensesFor(ctx) };
-  if (shows === 'docs') {
-    const [found, verifiers] = await Promise.all([docCandidatesFor(ctx), docsVerifiers(ctx)]);
-    return { kind: 'docs', ...found, docsVerifiers: verifiers };
-  }
-  if (shows === 'overlap') {
-    const flags = await overlapFlags(ctx);
-    return {
-      kind: 'overlap',
-      flags: flags.map((flag) => ({ planId: flag.id, title: flag.title, shared: flag.shared })),
-    };
-  }
-  const parked = await parkedFor(ctx);
-  return 'unavailable' in parked
-    ? { kind: 'unavailable', why: parked.unavailable }
-    : { kind: 'parked', entries: parked.entries.map((entry) => entry.heading) };
-};
-
-const withShown = async (caller: PlanCaller, step: PlanStep): Promise<PlanStep> => {
-  const { current } = step.session;
-  if (current === null) return step;
-  const shown = await shownFor(caller, step.session);
-  return { ...step, session: { ...step.session, current: { ...current, shown } } };
-};
-
-export const startSession = async (caller: PlanCaller): Promise<PlanStep> => {
+/*
+ * Opens a session: on the routing questions, or on a strategic plan's line of effort, which plans
+ * the line's child just in time (parent.ts openLine says when it may): an experiment line goes
+ * straight to the experiment questions, and a rapid line to routing, which then always goes on to
+ * the rapid questions (finish.ts).
+ */
+export const startSession = async (caller: PlanCaller, line?: StartLine): Promise<PlanStep> => {
+  const parent =
+    line === undefined ? null : await openLine(caller, line.parentPlanId, line.lineKey);
   const session = await PlanSession.create({
     userId: caller.userId,
     agentId: caller.agentId,
     sessionId: caller.sessionId,
-    sequence: 'routing',
+    sequence: parent?.line.childType === 'experiment' ? 'experiment' : 'routing',
+    parentPlanId: parent?.plan.id ?? null,
+    lineKey: parent?.line.key ?? null,
   });
   return withShown(caller, { session: viewOf(session, []), refused: null, outcomes: [] });
 };
@@ -568,6 +547,36 @@ const fileIntent = async (pass: Pass, proposal: string): Promise<StoredIntent> =
   return { proposal, taskId };
 };
 
+// What an S1 proposal files: the approval card for the goal's mission, and the session waiting.
+const fileMission = async (pass: Pass, proposal: string): Promise<StoredIntent> => {
+  const taskId = await fileApproval(pass, {
+    on: 'mission',
+    title: `Approve mission: ${proposal}`,
+    notes: [
+      `Planning session ${pass.session.id} proposes the mission of a strategic plan and waits on your answer. The proposal is this card's blocked reason, which the hub wrote from the answer the session stored; what you approve is that stored proposal, whatever the title and these notes say.`,
+      '',
+      "Approve it to make it the plan's intent. Reject it with a note to send the agent back to write it again; the note reaches the agent.",
+    ].join('\n'),
+    reason: `Approve or reject this proposed mission: ${proposal}`,
+  });
+  return { proposal, taskId };
+};
+
+// What an E4 round past its line's round cap files: one approval card, and the session waiting.
+const fileRound = async (pass: Pass, rule: StoredDecisionRule): Promise<StoredDecisionRule> => {
+  const taskId = await fileApproval(pass, {
+    on: 'round',
+    title: `Approve round ${rule.round} of line ${pass.session.lineKey ?? ''}, past its cap of ${rule.lineCap}`,
+    notes: [
+      `Planning session ${pass.session.id} plans round ${rule.round} of line ${pass.session.lineKey ?? ''} of plan #${pass.session.parentPlanId ?? '?'}, past the line's round cap of ${rule.lineCap}, and waits on your answer. The round and its cost are this card's blocked reason, written by the hub from the stored answer.`,
+      '',
+      'Approve to let the round go on. Reject with a note to send the agent back to its decision rule; the note reaches the agent.',
+    ].join('\n'),
+    reason: `Approve or reject round ${rule.round} of line ${pass.session.lineKey ?? ''}, past its round cap of ${rule.lineCap}, costing ${rule.cost.amount} ${rule.cost.currency}`,
+  });
+  return { ...rule, taskId };
+};
+
 // What an R5 list of items files: one approval card naming each item, and the session waiting. The
 // owner approves the risk once, here; the cards that carry the items out need no approval of their
 // own.
@@ -598,6 +607,13 @@ const recordAnswer = async (
 ): Promise<unknown> => {
   const intent = v.safeParse(v.object({ proposal: v.string() }), checked);
   if (key === 'R3' && intent.success) return fileIntent(pass, intent.output.proposal);
+  if (key === 'S1' && intent.success) {
+    return { ...(checked as object), ...(await fileMission(pass, intent.output.proposal)) };
+  }
+  if (key === 'E4') {
+    const rule = checked as StoredDecisionRule;
+    if (pastRoundCap(rule.round, rule.lineCap)) return fileRound(pass, rule);
+  }
   const risk = v.safeParse(StoredHardToUndoSchema, checked);
   if (key === 'R5' && risk.success && (risk.output.items?.length ?? 0) > 0) {
     return fileRisk(pass, risk.output);

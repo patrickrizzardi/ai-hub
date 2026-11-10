@@ -27,6 +27,7 @@ import {
   planRevisitTool,
   planAbandonTool,
   planStartTool,
+  planReviseParentTool,
   planStatusTool,
 } from './planning';
 import { gitOpNames, HubToolError } from './contract';
@@ -153,6 +154,7 @@ const registry: Record<HubToolName, ToolBuilder> = {
     asMember(planDeferTool(ops, granted.includes('mcp__hub__plan_abandon'))),
   mcp__hub__plan_revisit: (ops, _limits, granted) =>
     asMember(planRevisitTool(ops, granted.includes('mcp__hub__plan_abandon'))),
+  mcp__hub__plan_revise_parent: (ops) => asMember(planReviseParentTool(ops)),
   mcp__hub__plan_start: (ops, _limits, granted) =>
     asMember(planStartTool(ops, granted.includes('mcp__hub__plan_abandon'))),
   mcp__hub__plan_status: (ops, _limits, granted) =>
@@ -301,6 +303,7 @@ export const hubToolsToMeasure = (granted: Array<HubToolName>, limits: HubToolLi
       planRevisit: notForUse,
       planAbandon: notForUse,
       planStatus: notForUse,
+      planReviseParent: notForUse,
       planList: notForUse,
       taskWatch: notForUse,
       taskUnwatch: notForUse,

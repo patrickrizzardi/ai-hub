@@ -29,10 +29,11 @@ export const HARD_TO_UNDO_MAX = 50;
 export const UNKNOWNS_MAX = 30;
 export const SEARCHED_MAX = 20;
 
-export const workKinds = ['build', 'question', 'simulate', 'campaign'] as const;
+export const workKinds = ['build', 'question', 'simulate', 'campaign', 'goal'] as const;
 export type WorkKind = (typeof workKinds)[number];
 
-// R1: what kind of work this is; it picks the style family.
+// R1: what kind of work this is; it picks the style family. A goal (a number to reach by a date) is
+// planned strategically, with lines of effort (route.ts).
 export const KindAnswerSchema = v.strictObject({ kind: v.picklist(workKinds) });
 
 export type KindAnswer = v.InferOutput<typeof KindAnswerSchema>;

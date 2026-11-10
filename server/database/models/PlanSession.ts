@@ -15,6 +15,9 @@ export interface PlanSessionAttributes {
   sequence: SequenceName;
   status: PlanSessionStatus;
   routedTo: Route | null;
+  // the strategic plan and the line of effort this session plans the child of (migration 91)
+  parentPlanId: number | null;
+  lineKey: string | null;
   version: number;
   createdAt: Date;
   updatedAt: Date;
@@ -36,6 +39,8 @@ export default class PlanSession
   declare readonly sequence: SequenceName;
   declare readonly status: PlanSessionStatus;
   declare readonly routedTo: Route | null;
+  declare readonly parentPlanId: number | null;
+  declare readonly lineKey: string | null;
   declare readonly version: number;
   declare readonly createdAt: Date;
   declare readonly updatedAt: Date;
@@ -53,6 +58,8 @@ PlanSession.init(
     sequence: { type: DataTypes.TEXT, allowNull: false },
     status: { type: DataTypes.TEXT, allowNull: false, defaultValue: 'open' },
     routedTo: { type: DataTypes.TEXT, allowNull: true },
+    parentPlanId: { type: DataTypes.BIGINT, allowNull: true },
+    lineKey: { type: DataTypes.TEXT, allowNull: true },
     version: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 1 },
     createdAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
     updatedAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },

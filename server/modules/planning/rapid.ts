@@ -45,6 +45,7 @@ import { applyTodoChanges } from '../board/todos';
 import type { FinishContext, SessionWrite } from './finish';
 import { storedMessageId } from './quotes';
 import { DOCS_LENS, docsVerifiers, planTitleOf } from './reads';
+import { linkChild } from './lineage';
 import { CARD_STEPS, clipped } from './steps';
 
 /*
@@ -87,15 +88,15 @@ import { CARD_STEPS, clipped } from './steps';
  *    status queued. The session is committed.
  */
 
-type Paragraph = Array<string | null>;
+export type Paragraph = Array<string | null>;
 
-const lines = (parts: Paragraph): string => parts.filter((part) => part !== null).join('\n');
+export const lines = (parts: Paragraph): string => parts.filter((part) => part !== null).join('\n');
 
-const bulleted = (items: ReadonlyArray<string>, none: string): string =>
+export const bulleted = (items: ReadonlyArray<string>, none: string): string =>
   items.length === 0 ? none : items.map((item) => `- ${item}`).join('\n');
 
 // The projectId of the caller's run.
-const runProject = async (ctx: SessionWrite): Promise<number | null> =>
+export const runProject = async (ctx: SessionWrite): Promise<number | null> =>
   (
     await Session.findOne({
       attributes: ['projectId'],
@@ -111,7 +112,7 @@ const intentOf = (answered: Answered): StoredIntent =>
 // the message the running turn started with has no stored row yet, so the link is left empty then
 // and filled once the CLI has stored it: here if it already has, else when the turn ends
 // (lookups.ts linkIntentMessages).
-const intentFieldsOf = async (
+export const intentFieldsOf = async (
   userId: number,
   intent: StoredIntent,
   transaction: Transaction,
@@ -342,7 +343,7 @@ const commandSignalOf = (answered: Answered): string => {
   )}`;
 };
 
-interface CardInput {
+export interface CardInput {
   title: string;
   notes: string;
   owner: number;
@@ -359,7 +360,7 @@ interface CardInput {
 // Creates one card of the plan, with its dependencies and steps, stamped with `baseCommit`: the
 // commit the project's default branch was on as the plan committed (board/execution.ts), which
 // accept_task compares the card's cited paths against.
-const createCard = async (
+export const createCard = async (
   ctx: FinishContext,
   plan: BoardPlan,
   input: CardInput,
@@ -646,6 +647,10 @@ export const finishRapid = async (ctx: FinishContext): Promise<void> => {
     },
   });
   ctx.plans.push(written);
+  if (session.parentPlanId !== null && session.lineKey !== null) {
+    const parent = await linkChild(ctx, session.parentPlanId, session.lineKey, plan.id);
+    if (parent !== null) ctx.plans.push(parent);
+  }
   await ctx.bump({ status: 'committed' });
   ctx.outcomes.push({
     kind: 'committed',

@@ -1,4 +1,6 @@
 import * as v from 'valibot';
+import { capPeriods, Currency, Money } from '../planning/strategic';
+import type { CapPeriod } from '../planning/strategic';
 import { hubSettingSpecs } from './HubSettings';
 
 /*
@@ -277,5 +279,34 @@ export const OrgVerifiersPutSchema = v.strictObject({
 
 export interface OrgVerifiersView {
   verifierAgentIds: Array<number>;
+  updatedAt: string | null;
+}
+
+/*
+ * The owner's spend cap (GET and PUT /org/spend-cap, migration 91): the most a strategic plan and
+ * its child plans may commit, in the currency's major units (at most two decimals) per period. Only
+ * the owner sets it; a planner restates or lowers it in a plan (S2), never raises it, and the planning
+ * tool refuses a plan or a round whose committed cost goes over it. 0 is no cap set, which allows
+ * nothing; a cap above 0 names its currency (three capitals, such as USD) and its period. The PUT
+ * body is the whole setting and replaces it.
+ */
+export const OrgSpendCapPutSchema = v.pipe(
+  v.strictObject({
+    amount: Money,
+    currency: v.nullable(Currency),
+    period: v.nullable(v.picklist(capPeriods)),
+  }),
+  v.check(
+    (cap) => cap.amount === 0 || (cap.currency !== null && cap.period !== null),
+    'A cap above 0 needs its currency and period',
+  ),
+);
+
+export type OrgSpendCapPut = v.InferOutput<typeof OrgSpendCapPutSchema>;
+
+export interface OrgSpendCapView {
+  amount: number;
+  currency: string | null;
+  period: CapPeriod | null;
   updatedAt: string | null;
 }

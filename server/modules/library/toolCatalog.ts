@@ -127,6 +127,12 @@ const CUSTOM: Record<
     label: 'Board Review Lesson',
     description: 'Approves or archives a lesson written by an agent this one leads',
   },
+  mcp__hub__plan_revise_parent: {
+    category: 'planning',
+    label: 'Plan Revise Parent',
+    description:
+      "Reopens a strategic plan's answer that an experiment round proved wrong, and flags what was built on it",
+  },
   mcp__hub__plan_start: {
     category: 'planning',
     label: 'Plan Start',

@@ -12,6 +12,8 @@ import type { WorkKind } from './answers';
 /*
  * Where the routing answers send the work (.claude/plans/planning-tool-decisions.md, "Routing
  * questions", Route), checked in this order:
+ *  - goal: R1's kind is a goal, a number to reach by a date: the strategic sequence, which writes a
+ *    parent plan with lines of effort (shared/planning/strategic.ts);
  *  - strategic: the problem is unclear, or the objective names several deliverables (R2);
  *  - mdmp: large (LARGE_AREAS areas or more, or LARGE_AGENTS agents or more, R4) and hard to undo
  *    (R5 lists anything);
@@ -19,8 +21,10 @@ import type { WorkKind } from './answers';
  *    troop leading procedures;
  *  - otherwise operational, in the style R1's kind picks: rapid for a build, research for a
  *    question, simulation for a simulation, marketing for a campaign.
- * Only the card and rapid are built; any other route is recorded as where the work would have gone,
- * and the session is offered rapid operational instead (sequences.ts R7).
+ * The card, rapid and goal are built; any other route is recorded as where the work would have gone,
+ * and the session is offered rapid operational instead (sequences.ts R7). An unclear problem or
+ * several deliverables still route to the unbuilt strategic styles (design thinking and the rest):
+ * only a stated goal reaches the strategic sequence.
  *
  * The decisions doc names "large" without a number; LARGE_AREAS and LARGE_AGENTS are a first
  * guess, to be set from the reference class once routed plans exist.
@@ -31,6 +35,7 @@ export const LARGE_AGENTS = 4;
 
 export const routes = [
   'card',
+  'goal',
   'rapid',
   'research',
   'simulation',
@@ -50,14 +55,14 @@ export interface Routed {
   built: boolean;
 }
 
-const OPERATIONAL: Record<WorkKind, Route & PlanStyle> = {
+const OPERATIONAL: Record<Exclude<WorkKind, 'goal'>, Route & PlanStyle> = {
   build: 'rapid',
   question: 'research',
   simulate: 'simulation',
   campaign: 'marketing',
 };
 
-const BUILT: ReadonlyArray<Route> = ['card', 'rapid'];
+const BUILT: ReadonlyArray<Route> = ['card', 'rapid', 'goal'];
 
 const routed = (route: Route, level: PlanLevel, style: PlanStyle | null): Routed => ({
   route,
@@ -101,6 +106,7 @@ const routingFacts = (
 export const routeOf = (answered: Readonly<Record<string, unknown>>): Routed | null => {
   const facts = routingFacts(answered);
   if (facts === null) return null;
+  if (facts.kind === 'goal') return routed('goal', 'strategic', 'strategic');
   if (facts.unclear || facts.deliverables > 1) return routed('strategic', 'strategic', null);
   const large = facts.areas >= LARGE_AREAS || facts.agents >= LARGE_AGENTS;
   if (large && facts.hardToUndo) return routed('mdmp', 'operational', 'mdmp');

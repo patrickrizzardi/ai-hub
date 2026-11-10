@@ -10,7 +10,7 @@ import type { SequenceName } from '../planning/sequences';
  *
  * status: open (questions to answer), awaiting (a card waits on the owner's answer: a proposed
  * intent, or the hard-to-undo items R5 named), committed (the plan or card it led to is written),
- * abandoned (stopped at the route choice).
+ * abandoned (stopped at the route choice, or by plan_abandon).
  */
 
 export const planSessionStatuses = ['open', 'awaiting', 'committed', 'abandoned'] as const;
@@ -42,6 +42,23 @@ export type PlanShown =
       note: string | null;
       docsVerifiers: Array<string>;
     }
+  // the owner's stored spend cap (S2), which the plan's cap restates or lowers
+  | { kind: 'cap'; amount: number; currency: string | null; period: string | null }
+  // the approved and applied lessons S3 marks, newest first
+  | {
+      kind: 'lessons';
+      lessons: Array<{ id: number; class: string; appliesWhen: string; status: string }>;
+    }
+  // the parent plan and line an experiment plans (E1): the line as S7 wrote it, and S4's unknown
+  // and constraint
+  | {
+      kind: 'parentLine';
+      planId: number;
+      title: string;
+      line: { key: string; goal: string; entry: string; exit: Array<string> };
+      unknown: string | null;
+      constraint: string | null;
+    }
   | { kind: 'unavailable'; why: string };
 
 export interface PlanQuestionView {
@@ -65,6 +82,9 @@ export interface PlanSessionView {
   // far point to is `route`
   routedTo: Route | null;
   route: Route | null;
+  // the strategic plan and its line of effort this session plans a child of; null for any other
+  parentPlanId: number | null;
+  lineKey: string | null;
   // the card the session waits on while it is awaiting, and what it waits for: the owner's answer
   awaiting: { taskId: number; on: PlanWait } | null;
   answers: Array<PlanAnswerView>;
@@ -76,8 +96,9 @@ export interface PlanSessionView {
   updatedAt: string;
 }
 
-// What an answer can wait on the owner for: R3's proposed intent, R5's hard-to-undo items.
-export type PlanWait = 'intent' | 'risk';
+// What an answer can wait on the owner for: R3's proposed intent, R5's hard-to-undo items, S1's
+// proposed mission, and E4's round past its line's round cap.
+export type PlanWait = 'intent' | 'risk' | 'mission' | 'round';
 
 // What happened along the way of one call, beyond the answer it recorded.
 export type PlanOutcome =

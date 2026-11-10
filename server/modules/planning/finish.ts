@@ -20,7 +20,9 @@ import { projectTip } from '../board/execution';
 import { insertTask } from '../board/tasks';
 import { applyTodoChanges } from '../board/todos';
 import type { Write } from '../board/write';
+import { finishExperiment } from './experimentCommit';
 import { finishRapid } from './rapid';
+import { finishStrategic } from './strategicCommit';
 import { CARD_STEPS, clipped } from './steps';
 
 /*
@@ -32,10 +34,17 @@ import { CARD_STEPS, clipped } from './steps';
  *    the caller's project), titled with the objective, its exit test as the card's acceptance check,
  *    its notes the routing answers, and the steps work and right; the session is committed;
  *  - rapid: the session moves on to the rapid operational questions;
+ *  - goal: the session moves on to the strategic questions (strategicCommit.ts writes the parent
+ *    plan);
+ *  - a session opened on a strategic plan's rapid line (plan_start naming the parent and the line):
+ *    the parent picked the style, so it moves on to the rapid questions whatever the route, unless
+ *    R7 was asked and answered abandon;
  *  - a route the hub has not built: R7 has asked whether to go on with rapid operational (the
  *    session moves on to those questions, routedTo keeping the route it would have taken) or stop
  *    (the session is abandoned).
- * Rapid: the commit (rapid.ts finishRapid) writes the plan row and creates its cards.
+ * Rapid: the commit (rapid.ts finishRapid) writes the plan row and creates its cards. Strategic:
+ * strategicCommit.ts writes the parent plan with its lines of effort and no cards. Experiment:
+ * experimentCommit.ts writes the child plan of a line and its round's cards.
  */
 
 export interface PlanCaller {
@@ -112,10 +121,17 @@ const makeCard = async (ctx: FinishContext, answered: Answered, routed: Routed):
   ctx.outcomes.push({ kind: 'card', taskId: task.id });
 };
 
-const toRapid = async (ctx: FinishContext, routed: Routed): Promise<void> => {
-  await ctx.bump({ sequence: 'rapid', routedTo: routed.route });
-  ctx.outcomes.push({ kind: 'sequence', sequence: 'rapid' });
+const toSequence = async (
+  ctx: FinishContext,
+  routed: Routed,
+  sequence: 'rapid' | 'strategic',
+): Promise<void> => {
+  await ctx.bump({ sequence, routedTo: routed.route });
+  ctx.outcomes.push({ kind: 'sequence', sequence });
 };
+
+const toRapid = async (ctx: FinishContext, routed: Routed): Promise<void> =>
+  toSequence(ctx, routed, 'rapid');
 
 const finishRouting = async (ctx: FinishContext): Promise<void> => {
   const answered = answeredIn(ctx.rows);
@@ -123,8 +139,17 @@ const finishRouting = async (ctx: FinishContext): Promise<void> => {
   if (routed === null) {
     throw new Error(`Plan session ${ctx.session.id} finished routing with no route`);
   }
+  const chosen = v.safeParse(RouteChoiceAnswerSchema, answered['R7']);
+  if (ctx.session.lineKey !== null && !(chosen.success && chosen.output.proceed === 'abandon')) {
+    await toRapid(ctx, routed);
+    return;
+  }
   if (routed.route === 'card') {
     await makeCard(ctx, answered, routed);
+    return;
+  }
+  if (routed.route === 'goal') {
+    await toSequence(ctx, routed, 'strategic');
     return;
   }
   if (routed.built) {
@@ -142,4 +167,6 @@ const finishRouting = async (ctx: FinishContext): Promise<void> => {
 export const finishers: Record<SequenceName, (ctx: FinishContext) => Promise<void>> = {
   routing: finishRouting,
   rapid: finishRapid,
+  strategic: finishStrategic,
+  experiment: finishExperiment,
 };

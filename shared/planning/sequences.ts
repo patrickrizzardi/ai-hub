@@ -1,5 +1,5 @@
 import type * as v from 'valibot';
-import type { OpordParagraph } from '../validation/Board';
+import type { OpordParagraph, PlanLevel, PlanStyle } from '../validation/Board';
 import {
   AreasAnswerSchema,
   HardToUndoAnswerSchema,
@@ -25,7 +25,25 @@ import {
   SupportAnswerSchema,
 } from './rapid';
 import { DOCS_MAX, DocsAnswerSchema } from './docs';
+import {
+  ApprovalsAnswerSchema,
+  CellsAnswerSchema,
+  DecisionRuleAnswerSchema,
+  LearnAnswerSchema,
+  MeasurementAnswerSchema,
+  RoundCardsAnswerSchema,
+  RoundStopAnswerSchema,
+} from './experiment';
 import { routeOf } from './route';
+import {
+  ConstraintsAnswerSchema,
+  DriversAnswerSchema,
+  EvidenceAnswerSchema,
+  GoalIntentAnswerSchema,
+  LinesAnswerSchema,
+  ObjectiveMeasuresAnswerSchema,
+  PositioningAnswerSchema,
+} from './strategic';
 
 /*
  * The planning tool's questions, as data (.claude/plans/planning-tool-decisions.md, "Sequences are
@@ -50,9 +68,23 @@ import { routeOf } from './route';
  * There is no table for questions yet: they change with the code that checks them.
  */
 
-export const sequenceNames = ['routing', 'rapid'] as const;
+export const sequenceNames = ['routing', 'rapid', 'strategic', 'experiment'] as const;
 
 export type SequenceName = (typeof sequenceNames)[number];
+
+// The plan each sequence writes, by its style and level; routing writes none of its own.
+export const sequencePlans: Record<SequenceName, { style: PlanStyle; level: PlanLevel } | null> = {
+  routing: null,
+  rapid: { style: 'rapid', level: 'operational' },
+  strategic: { style: 'strategic', level: 'strategic' },
+  experiment: { style: 'experiment', level: 'operational' },
+};
+
+// The child types a strategic plan's line of effort may name: every built sequence that writes an
+// operational plan, so a style counts here the day its sequence exists.
+export const childTypes: ReadonlyArray<SequenceName> = sequenceNames.filter(
+  (name) => sequencePlans[name]?.level === 'operational',
+);
 
 export const checkKinds = [
   // the shape is the whole check
@@ -75,6 +107,19 @@ export const checkKinds = [
   'support',
   'command',
   'docs',
+  'goalIntent',
+  'constraints',
+  'evidence',
+  'drivers',
+  'goalObjective',
+  'positioning',
+  'lines',
+  'learn',
+  'cells',
+  'measurement',
+  'decisionRule',
+  'approvals',
+  'roundCards',
 ] as const;
 
 export type CheckKind = (typeof checkKinds)[number];
@@ -82,9 +127,17 @@ export type CheckKind = (typeof checkKinds)[number];
 // What an answer feeds: an OPORD paragraph, the routing rule, or a field of the plan row ('plan' the
 // row itself, created by O1; 'links' its parent and superseded plans).
 export type PlanWrite =
-  OpordParagraph | 'route' | 'plan' | 'links' | 'measures' | 'cards' | 'intentReading';
+  | OpordParagraph
+  | 'route'
+  | 'plan'
+  | 'links'
+  | 'measures'
+  | 'cards'
+  | 'intentReading'
+  | 'styleFields';
 
-export type QuestionShows = 'overlap' | 'parked' | 'lenses' | 'docs';
+export type QuestionShows =
+  'overlap' | 'parked' | 'lenses' | 'docs' | 'cap' | 'lessons' | 'parentLine';
 
 // The answers given so far that stand (status answered), by question key.
 export type Answered = Readonly<Record<string, unknown>>;
@@ -111,8 +164,8 @@ export const questions: ReadonlyArray<Question> = [
     sequence: 'routing',
     order: 1,
     writes: ['route'],
-    ask: 'What kind of work is this: build something, answer a question, simulate something against reality, or run a campaign?',
-    shape: '{"kind": "build" | "question" | "simulate" | "campaign"}',
+    ask: 'What kind of work is this: build something, answer a question, simulate something against reality, run a campaign, or reach a goal (a number by a date, such as 1000 paying users by a date, planned as a parent plan with lines of effort)?',
+    shape: '{"kind": "build" | "question" | "simulate" | "campaign" | "goal"}',
     schema: KindAnswerSchema,
     check: 'shape',
     dependsOn: [],
@@ -369,6 +422,189 @@ export const questions: ReadonlyArray<Question> = [
     check: 'docs',
     dependsOn: ['O9'],
     shows: 'docs',
+  },
+  {
+    key: 'S1',
+    title: 'Intent and target',
+    sequence: 'strategic',
+    order: 1,
+    writes: ['intent', 'mission', 'styleFields'],
+    ask: "The owner's mission for this goal, quoted word for word from a message they wrote (the same check as R3), or proposed in your words, which goes to the owner for approval while the session waits; and the target: the number, what it counts, and the date it is reached by (after today).",
+    shape:
+      '{"quote": "the owner\'s words, copied exactly"} or {"proposal": "..."}, plus "target": {"number": 1000, "unit": "paying users", "by": "2027-03-31"}',
+    schema: GoalIntentAnswerSchema,
+    check: 'goalIntent',
+    dependsOn: [],
+  },
+  {
+    key: 'S2',
+    title: 'Constraints',
+    sequence: 'strategic',
+    order: 2,
+    writes: ['support', 'commandSignal', 'styleFields'],
+    ask: "The limits, asked before the objective because they decide which objectives are possible. The spend cap is the owner's setting, shown below: restate it or lower it, never raise it (zero until the owner sets one; only the owner changes it), in its currency and period, with who set it (a role) and what is committed against it already. The channels the plan may use. The approval gates, one per scope (copy, creative, claims, legal, brand, spend, data, other), each with the approver's role, the lead time in days and what counts as proof of approval. Who may pause spending and publishing, and how fast. Who moves money between channels: the owner (the default) or anyone within the cap (withinCap). Any other limit (region, language, blackout dates, vendor, privacy and consent, legal reviewer) goes in other, one typed entry each.",
+    shape:
+      '{"spendCap": {"amount": 500, "currency": "USD", "period": "month", "setBy": "the owner", "committed": 0}, "channels": ["email"], "approvalGates": [{"scope": "copy", "approver": "the owner", "leadTimeDays": 2, "proof": "an approved card"}], "pauseAuthority": {"who": "the owner", "within": "1 hour"}, "reallocation": "owner" | "withinCap", "other": [{"kind": "region" | "language" | "blackout" | "vendor" | "privacy" | "legal" | "other", "text": "..."}]}',
+    schema: ConstraintsAnswerSchema,
+    check: 'constraints',
+    dependsOn: [],
+    shows: 'cap',
+  },
+  {
+    key: 'S3',
+    title: 'Evidence',
+    sequence: 'strategic',
+    order: 3,
+    writes: ['situation', 'styleFields'],
+    ask: "What the plan stands on. (a) The owner's own data with a baseline: yes, partial or no; for yes or partial, a reference to it (a path or id), the date it was taken, a confidence label (high, medium, low) and the date it expires. (b) The product's fact sheet or market foundation: a reference with its date and confidence, or none with why. (c) The lessons the hub shows below (approved or applied lessons of the after action reviews): mark each consulted or notApplicable; all notApplicable says none apply, and with none shown send an empty list.",
+    shape:
+      '{"ownData": {"status": "yes" | "partial" | "no", "ref": {"ref": "...", "date": "2026-11-01", "confidence": "high" | "medium" | "low", "expires": "2027-02-01"}}, "factSheet": {"ref": {"ref": "docs/product.md", "date": "2026-10-01", "confidence": "medium"}} or {"none": "why"}, "lessons": [{"lessonId": 4, "mark": "consulted" | "notApplicable"}]}',
+    schema: EvidenceAnswerSchema,
+    check: 'evidence',
+    dependsOn: [],
+    shows: 'lessons',
+  },
+  {
+    key: 'S4',
+    title: 'What drives the plan',
+    sequence: 'strategic',
+    order: 4,
+    writes: ['situation', 'styleFields'],
+    ask: 'What drives this plan: the biggest unknown (the single thing that would change the plan most, as a question), the binding constraint (acquisition, activation, retention, monetisation, capacity or other, and why), or both. It is answered before the objective, which follows from it.',
+    shape:
+      '{"drive": "unknown" | "constraint" | "both", "unknown": "...?", "constraint": {"area": "acquisition" | "activation" | "retention" | "monetisation" | "capacity" | "other", "why": "..."}}',
+    schema: DriversAnswerSchema,
+    check: 'drivers',
+    dependsOn: ['S2'],
+  },
+  {
+    key: 'S5',
+    title: 'Objective and measures',
+    sequence: 'strategic',
+    order: 5,
+    writes: ['mission', 'measures', 'commandSignal', 'styleFields'],
+    ask: "The objective of this phase, from S4: learn the unknown (kind learn) or move the constraint (kind move). The guardrails: what must not get worse while it runs, each with its limit (a cost per acquisition ceiling, retention at or above baseline, a limit on support load). The measures of effectiveness, each with its baseline (a value, or setByRound1: true when the first round sets it), its target (a value, or a range from min to max), its date (after today and no later than S1's) and its data source; and the measures of performance, each with its source.",
+    shape:
+      '{"objective": {"kind": "learn" | "move", "text": "..."}, "guardrails": [{"text": "cost per acquisition", "limit": "under 20 USD"}], "effectiveness": [{"text": "...", "baseline": {"value": 40} or {"setByRound1": true}, "target": {"value": 100} or {"min": 80, "max": 120}, "by": "2027-01-31", "source": "..."}], "performance": [{"text": "...", "source": "..."}]}',
+    schema: ObjectiveMeasuresAnswerSchema,
+    check: 'goalObjective',
+    dependsOn: ['S1', 'S4'],
+  },
+  {
+    key: 'S6',
+    title: 'Positioning and message',
+    sequence: 'strategic',
+    order: 6,
+    writes: ['execution', 'styleFields'],
+    ask: 'The positioning, as a decision and not copy: the positioning statement, and one message per segment. A message is named by its copy id (where the published words live), never written out here, and committing the plan never counts as approving copy. Each message has its proof, traced to S3 (ownData or factSheet, which S3 must name; lesson, with the lessonId of a lesson S3 marked consulted) or cited (cite: the source).',
+    shape:
+      '{"statement": "...", "messages": [{"segment": "...", "copyId": "copy/onboarding-v1", "proof": [{"source": "ownData" | "factSheet" | "lesson" | "cited", "lessonId": 4, "cite": "..."}]}]}',
+    schema: PositioningAnswerSchema,
+    check: 'positioning',
+    dependsOn: ['S3'],
+  },
+  {
+    key: 'S7',
+    title: 'Lines of effort',
+    sequence: 'strategic',
+    order: 7,
+    writes: ['execution', 'styleFields'],
+    ask: `The lines of effort. They run in parallel: a line waits on others only when it names them in after, so lines are not phases. Each line has a key, its goal, its child type (the style its child plan is planned with: ${childTypes.join(' or ')}), the lines it comes after, its entry condition, its exit criteria, its stop rule (when it stops, and the question S1 to S6 it loops back to), and its owner (an agent id: yourself, or an agent you lead). Then what the plan is not doing yet, and the date the parent plan is reviewed (after today). The commit writes one record per line, not a plan: each child plan is planned just in time, once its entry condition holds and the lines it comes after are done, with plan_start naming this plan and the line.`,
+    shape:
+      '{"lines": [{"key": "L1", "goal": "...", "childType": "experiment" | "rapid", "after": [] or ["L0"], "entry": "...", "exit": ["..."], "stopRule": {"when": "...", "loopsTo": "S4"}, "owner": 3}], "notYet": ["..."], "reviewBy": "2027-01-15"}',
+    schema: LinesAnswerSchema,
+    check: 'lines',
+    dependsOn: ['S5'],
+  },
+  {
+    key: 'E1',
+    title: 'What this round learns',
+    sequence: 'experiment',
+    order: 1,
+    writes: ['mission', 'styleFields'],
+    ask: "What this round learns, as a question, from the parent plan's S4 (shown below with the line); why the line's entry condition holds now; and the parent's intent and its parent's, carried word for word in carriedIntent, never a paraphrase.",
+    shape:
+      '{"learns": "...?", "entryHolds": "...", "carriedIntent": ["the parent\'s intent, exactly", "the grandparent\'s intent, exactly"]}',
+    schema: LearnAnswerSchema,
+    check: 'learn',
+    dependsOn: [],
+    shows: 'parentLine',
+  },
+  {
+    key: 'E2',
+    title: 'Cells',
+    sequence: 'experiment',
+    order: 2,
+    writes: ['execution', 'styleFields'],
+    ask: "The cells: a few combinations of segment (one the parent's S6 names), message (by copy id, never the words) and channel (one the parent's S2 allows), each with a key; the observation window in days, fixed before it starts; and the least sample per cell (min), or directional: true when the round can only point a direction.",
+    shape:
+      '{"cells": [{"key": "A", "segment": "...", "copyId": "copy/onboarding-v1", "channel": "email"}], "windowDays": 14, "sample": {"min": 200} or {"directional": true}}',
+    schema: CellsAnswerSchema,
+    check: 'cells',
+    dependsOn: ['E1'],
+  },
+  {
+    key: 'E3',
+    title: 'Measurement',
+    sequence: 'experiment',
+    order: 3,
+    writes: ['execution', 'styleFields'],
+    ask: 'How the result is read, the baseline (a value, or setByThisRound: true), and the tracking it needs, each with whether it is in place. This becomes the measurement-setup card in E6, which every cell card waits on.',
+    shape:
+      '{"readHow": "...", "baseline": {"value": 0.04} or {"setByThisRound": true}, "tracking": [{"what": "...", "inPlace": true}]}',
+    schema: MeasurementAnswerSchema,
+    check: 'measurement',
+    dependsOn: ['E2'],
+  },
+  {
+    key: 'E4',
+    title: 'Decision rule',
+    sequence: 'experiment',
+    order: 4,
+    writes: ['commandSignal', 'styleFields'],
+    ask: "The decision rule, written before the test: the result that promotes, the one that iterates (a new round of cells), the one that stops; the line's round cap; and what this round costs, in the parent's cap currency. The hub counts the cost with what the parent and its other child plans have committed, and refuses it over the parent's spend cap (exactly at the cap passes). A round past the cap (the cap set by the line's latest round) goes to the owner on one card, and the session waits for the answer: approved, the round goes on; rejected with a note, this question reopens with the note. Changing the cells (E2) reopens this rule, so the rule always stands on the cells it judges.",
+    shape:
+      '{"promote": "...", "iterate": "...", "stop": "...", "roundCap": 3, "cost": {"amount": 200, "currency": "USD"}}',
+    schema: DecisionRuleAnswerSchema,
+    check: 'decisionRule',
+    dependsOn: ['E2'],
+  },
+  {
+    key: 'E5',
+    title: 'Approvals',
+    sequence: 'experiment',
+    order: 5,
+    writes: ['execution', 'cards'],
+    ask: "The approvals, as schedule items: each with a key, the parent's S2 gate it answers (its scope), the cells it covers and its owner (an agent id: yourself, or an agent you lead), who gets the approval from the gate's approver. Every cell needs an approval for each copy and claims gate the parent has; each approval becomes a card its cells wait on, so the gates' lead times shape the round. With no gate to answer, send an empty list.",
+    shape: '{"approvals": [{"key": "AP1", "scope": "copy", "cells": ["A", "B"], "owner": 3}]}',
+    schema: ApprovalsAnswerSchema,
+    check: 'approvals',
+    dependsOn: ['E2'],
+  },
+  {
+    key: 'E6',
+    title: 'Cards',
+    sequence: 'experiment',
+    order: 6,
+    writes: ['execution', 'cards'],
+    ask: "The round's cards, each with a key, a role, a title, an owner (an agent id: yourself, or an agent you lead) and its done criteria: one setup card (the measurement of E3, waiting on nothing but approvals), one cell card per E2 cell (role cell, naming the cell) waiting on the setup card and on every approval covering its cell, one readout card waiting on every cell card, and one decision card waiting on the readout. The decision card's outcome is one of promote, iterate (a new round: plan_start on the same line), stop, or revise-parent (plan_revise_parent, when the test proved a parent answer wrong). A cell that would run before its measurement is set up, or before its approvals, is refused.",
+    shape:
+      '{"cards": [{"key": "M", "role": "setup" | "cell" | "readout" | "decision", "cell": "A" (cell cards only), "title": "...", "owner": 3, "done": ["..."], "dependsOn": [] or ["M", "AP1"]}]}',
+    schema: RoundCardsAnswerSchema,
+    check: 'roundCards',
+    dependsOn: ['E3', 'E5'],
+  },
+  {
+    key: 'E7',
+    title: 'Stop rule',
+    sequence: 'experiment',
+    order: 7,
+    writes: ['commandSignal', 'styleFields'],
+    ask: 'When this line stops, and the parent question (S1 to S6) it loops back to when it does. The last answer commits the round: the child plan and its cards.',
+    shape: '{"when": "...", "loopsTo": "S4"}',
+    schema: RoundStopAnswerSchema,
+    check: 'shape',
+    dependsOn: [],
   },
 ];
 

@@ -630,6 +630,7 @@ describe('which hub tools an agent is served', () => {
       'mcp__hub__plan_abandon',
       'mcp__hub__plan_answer',
       'mcp__hub__plan_defer',
+      'mcp__hub__plan_revise_parent',
       'mcp__hub__plan_revisit',
       'mcp__hub__plan_start',
       'mcp__hub__plan_status',

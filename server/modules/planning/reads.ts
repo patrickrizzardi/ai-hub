@@ -42,6 +42,9 @@ export interface PlanContext {
   answered: Answered;
   // the plan row the session made at O1, or null before it
   planId: number | null;
+  // the strategic plan and line of effort a child session plans (plan_start), none for any other
+  parentPlanId?: number | null;
+  lineKey?: string | null;
 }
 
 // The project of the caller's run, or null when it has none.

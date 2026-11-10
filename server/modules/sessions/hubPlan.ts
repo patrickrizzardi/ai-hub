@@ -13,6 +13,7 @@ import {
   revisitQuestion,
   startSession,
 } from '../planning/sessions';
+import { reviseParent } from '../planning/revise';
 import { stillGranted } from './hubGrant';
 
 /*
@@ -58,9 +59,11 @@ export const planOps = (
   | 'planRevisit'
   | 'planAbandon'
   | 'planStatus'
+  | 'planReviseParent'
   | 'planList'
 > => ({
-  planStart: async () => guarded(caller, 'mcp__hub__plan_start', async () => startSession(caller)),
+  planStart: async (line) =>
+    guarded(caller, 'mcp__hub__plan_start', async () => startSession(caller, line)),
   planAnswer: async ({ planSessionId, questionKey, answer }) =>
     guarded(caller, 'mcp__hub__plan_answer', async () =>
       answerQuestion(caller, planSessionId, questionKey, answer),
@@ -79,5 +82,7 @@ export const planOps = (
     ),
   planStatus: async (planSessionId) =>
     guarded(caller, 'mcp__hub__plan_status', async () => readSession(caller, planSessionId)),
+  planReviseParent: async (request) =>
+    guarded(caller, 'mcp__hub__plan_revise_parent', async () => reviseParent(caller, request)),
   planList: async () => guarded(caller, 'mcp__hub__plan_status', async () => listSessions(caller)),
 });

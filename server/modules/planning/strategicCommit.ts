@@ -1,0 +1,228 @@
+import * as v from 'valibot';
+import type { StoredIntent } from '../../../shared/planning/answers';
+import {
+  constraintsProblem,
+  ConstraintsAnswerSchema,
+  DriversAnswerSchema,
+  EvidenceAnswerSchema,
+  StoredGoalSchema,
+  LinesAnswerSchema,
+  ObjectiveMeasuresAnswerSchema,
+  PositioningAnswerSchema,
+} from '../../../shared/planning/strategic';
+import type { PositioningAnswer } from '../../../shared/planning/strategic';
+import type { Answered } from '../../../shared/planning/sequences';
+import type { PlanMeasure, PlanParagraphs } from '../../../shared/validation/Board';
+import type { StrategicRecord } from '../../../shared/validation/PlanStyles';
+import { insertPlan } from '../board/plans';
+import { ownerCap } from '../org/spendCap';
+import type { FinishContext } from './finish';
+import { bulleted, intentFieldsOf, lines, runProject } from './rapid';
+import { clipped } from './steps';
+
+/*
+ * The strategic sequence's commit (shared/planning/strategic.ts), inside the session's write, once
+ * S1 to S7 stand. The spend cap is checked again against the owner's stored cap, which the owner may
+ * have lowered since S2 (a cap that no longer fits reopens S2 with why, and nothing is written).
+ * Then it writes the parent plan row: in the caller's project, level strategic, style strategic,
+ * queued, its intent from S1 (quoted with its message, or approved), every OPORD paragraph rendered
+ * from the answers (situation from S3 and S4, mission from S1 and S5, intent from S1, execution
+ * from S6 and S7, support from S2, command and signal from S2 and S5), the measures of S5, and the
+ * style record: every answer by its key, the target, the cap, and one record per line of effort,
+ * with no child plan yet. It makes no card: each line's child is planned just in time with
+ * plan_start naming this plan and the line.
+ */
+
+const MEASURE_MAX = 300;
+
+const situationOf = (answered: Answered): string => {
+  const evidence = v.parse(EvidenceAnswerSchema, answered['S3']);
+  const drivers = v.parse(DriversAnswerSchema, answered['S4']);
+  const own = evidence.ownData;
+  return [
+    `**Own data**: ${own.status}${own.ref === undefined ? '' : ` (${own.ref.ref}, taken ${own.ref.date}, ${own.ref.confidence} confidence, expires ${own.ref.expires})`}`,
+    `**Fact sheet**: ${evidence.factSheet.ref === undefined ? `none: ${evidence.factSheet.none ?? ''}` : `${evidence.factSheet.ref.ref} (${evidence.factSheet.ref.date}, ${evidence.factSheet.ref.confidence} confidence)`}`,
+    `**Lessons**:\n${bulleted(
+      evidence.lessons.map((mark) => `lesson #${mark.lessonId}: ${mark.mark}`),
+      'none shown',
+    )}`,
+    `**What drives the plan**: ${drivers.drive}`,
+    ...(drivers.unknown === undefined ? [] : [`**Biggest unknown**: ${drivers.unknown}`]),
+    ...(drivers.constraint === undefined
+      ? []
+      : [`**Binding constraint**: ${drivers.constraint.area}: ${drivers.constraint.why}`]),
+  ].join('\n\n');
+};
+
+const missionOf = (answered: Answered): string => {
+  const goal = v.parse(StoredGoalSchema, answered['S1']);
+  const objective = v.parse(ObjectiveMeasuresAnswerSchema, answered['S5']);
+  return lines([
+    `**Goal**: ${goal.target.number} ${goal.target.unit} by ${goal.target.by}`,
+    `**Objective of this phase** (${objective.objective.kind}): ${objective.objective.text}`,
+  ]);
+};
+
+const proofText = (proof: PositioningAnswer['messages'][number]['proof'][number]): string => {
+  if (proof.source === 'lesson') return `lesson #${proof.lessonId ?? '?'}`;
+  if (proof.source === 'cited') return `cited, ${proof.cite ?? ''}`;
+  return proof.source;
+};
+
+const executionOf = (answered: Answered): string => {
+  const positioning = v.parse(PositioningAnswerSchema, answered['S6']);
+  const { lines: efforts, notYet } = v.parse(LinesAnswerSchema, answered['S7']);
+  return [
+    `**Positioning**: ${positioning.statement}`,
+    `**Messages** (by copy id; committing this plan approves no copy):\n${bulleted(
+      positioning.messages.map(
+        (message) =>
+          `${message.segment}: ${message.copyId}, proof: ${message.proof
+            .map(proofText)
+            .join('; ')}`,
+      ),
+      'none',
+    )}`,
+    `**Lines of effort** (parallel unless a line names the lines it comes after; each child is planned just in time with plan_start naming this plan and the line):\n${bulleted(
+      efforts.map((line) =>
+        [
+          `${line.key}: ${line.goal} (child type ${line.childType}, owner agent #${line.owner}${line.after.length === 0 ? '' : `, after ${line.after.join(', ')}`})`,
+          `  entry: ${line.entry}`,
+          `  exit: ${line.exit.join('; ')}`,
+          `  stops when ${line.stopRule.when}, and loops back to ${line.stopRule.loopsTo}`,
+        ].join('\n'),
+      ),
+      'none',
+    )}`,
+    `**Not doing yet**:\n${bulleted(notYet, 'nothing named')}`,
+  ].join('\n\n');
+};
+
+const supportOf = (answered: Answered): string => {
+  const constraints = v.parse(ConstraintsAnswerSchema, answered['S2']);
+  const cap = constraints.spendCap;
+  return [
+    `**Spend cap**: ${cap.amount} ${cap.currency} per ${cap.period}, set by ${cap.setBy}; ${cap.committed} committed before this plan`,
+    `**Channels**: ${constraints.channels.join(', ')}`,
+    `**Approval gates**:\n${bulleted(
+      constraints.approvalGates.map(
+        (gate) =>
+          `${gate.scope}: ${gate.approver}, ${gate.leadTimeDays} days, proof: ${gate.proof}`,
+      ),
+      'none',
+    )}`,
+    `**Other limits**:\n${bulleted(
+      constraints.other.map((entry) => `${entry.kind}: ${entry.text}`),
+      'none',
+    )}`,
+  ].join('\n\n');
+};
+
+const commandSignalOf = (answered: Answered): string => {
+  const constraints = v.parse(ConstraintsAnswerSchema, answered['S2']);
+  const objective = v.parse(ObjectiveMeasuresAnswerSchema, answered['S5']);
+  const { reviewBy } = v.parse(LinesAnswerSchema, answered['S7']);
+  return [
+    `**Pause authority**: ${constraints.pauseAuthority.who}, within ${constraints.pauseAuthority.within}`,
+    `**Moving money between channels**: ${constraints.reallocation === 'owner' ? 'the owner decides' : 'allowed within the cap'}`,
+    `**Guardrails**:\n${bulleted(
+      objective.guardrails.map((guardrail) => `${guardrail.text}: ${guardrail.limit}`),
+      'none',
+    )}`,
+    `**Review by**: ${reviewBy}`,
+  ].join('\n\n');
+};
+
+const measuresOf = (answered: Answered): Array<PlanMeasure> => {
+  const { effectiveness, performance } = v.parse(ObjectiveMeasuresAnswerSchema, answered['S5']);
+  return [
+    ...effectiveness.map((measure) => {
+      const baseline =
+        measure.baseline.value === undefined ? 'set by round 1' : String(measure.baseline.value);
+      const target =
+        measure.target.value === undefined
+          ? `${measure.target.min ?? ''} to ${measure.target.max ?? ''}`
+          : String(measure.target.value);
+      return {
+        kind: 'effectiveness' as const,
+        text: clipped(
+          `${measure.text}: from ${baseline} to ${target} by ${measure.by} (${measure.source})`,
+          MEASURE_MAX,
+        ),
+      };
+    }),
+    ...performance.map((measure) => ({
+      kind: 'performance' as const,
+      text: clipped(`${measure.text} (${measure.source})`, MEASURE_MAX),
+    })),
+  ];
+};
+
+const recordOf = (answered: Answered): StrategicRecord => {
+  const goal = v.parse(StoredGoalSchema, answered['S1']);
+  const { spendCap } = v.parse(ConstraintsAnswerSchema, answered['S2']);
+  const efforts = v.parse(LinesAnswerSchema, answered['S7']);
+  return {
+    answers: Object.fromEntries(
+      ['S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7'].map((key) => [key, answered[key]]),
+    ),
+    target: goal.target,
+    spendCap: {
+      amount: spendCap.amount,
+      currency: spendCap.currency,
+      period: spendCap.period,
+      committed: spendCap.committed,
+    },
+    lines: efforts.lines.map((line) => ({
+      key: line.key,
+      childType: line.childType,
+      after: line.after,
+      owner: line.owner,
+      childPlanIds: [],
+    })),
+    reviewBy: efforts.reviewBy,
+    revision: 1,
+    reopened: [],
+    revisions: [],
+  };
+};
+
+export const finishStrategic = async (ctx: FinishContext): Promise<void> => {
+  const { write, caller } = ctx;
+  const answered = Object.fromEntries(
+    ctx.rows.filter((row) => row.status === 'answered').map((row) => [row.questionKey, row.answer]),
+  );
+  const capWhy = constraintsProblem(
+    v.parse(ConstraintsAnswerSchema, answered['S2']),
+    await ownerCap(caller.userId, write.transaction),
+  );
+  if (capWhy !== null) {
+    await ctx.reopen('S2', `The commit was refused: ${capWhy}`);
+    ctx.outcomes.push({ kind: 'commitRefused', key: 'S2', why: capWhy });
+    return;
+  }
+  const goal = v.parse(StoredGoalSchema, answered['S1']);
+  const intent = answered['S1'] as StoredIntent;
+  const paragraphs: PlanParagraphs = {
+    situation: situationOf(answered),
+    mission: missionOf(answered),
+    intent: intent.quote ?? intent.proposal ?? '',
+    execution: executionOf(answered),
+    support: supportOf(answered),
+    commandSignal: commandSignalOf(answered),
+  };
+  const plan = await insertPlan(write.transaction, caller.userId, {
+    title: clipped(`Goal: ${goal.target.number} ${goal.target.unit} by ${goal.target.by}`),
+    projectId: await runProject(ctx),
+    status: 'queued',
+    level: 'strategic',
+    style: 'strategic',
+    paragraphs,
+    ...(await intentFieldsOf(caller.userId, intent, write.transaction)),
+    measures: measuresOf(answered),
+    styleFields: recordOf(answered),
+  });
+  ctx.plans.push(plan);
+  await ctx.bump({ status: 'committed', planId: plan.id });
+  ctx.outcomes.push({ kind: 'committed', planId: plan.id, taskIds: [], unassigned: [] });
+};
