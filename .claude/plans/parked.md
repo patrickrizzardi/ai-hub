@@ -4357,9 +4357,9 @@ https://example.com` was not tried. The prompt says so (`definitions/playwright.
 - **Trigger** — The next edit to the card route in `finish.ts` makeCard, or the owner asking to see
   single-card work before it starts.
 
-## Plans and cards from before migration 93 are not held for the owner's approval
+## Plans and cards from before migration 94 are not held for the owner's approval
 
-- **What** — Migration 93 adds `boardPlans.approval` as null for every existing plan, so every plan
+- **What** — Migration 94 adds `boardPlans.approval` as null for every existing plan, so every plan
   and card that existed before it, queued or not, can start as before; nothing was backfilled.
 - **Why deferred** — The owner asked for existing work to be grandfathered: a backfill would rewrite
   stored rows and stop work already planned and running, and the owner already saw these plans
@@ -4370,7 +4370,7 @@ https://example.com` was not tried. The prompt says so (`definitions/playwright.
 - **Trigger** — The owner wanting an old plan reviewed before it goes on, or the first old plan
   found started that the owner would have stopped.
 
-## Cards an agent makes with create_task are not held for the owner's approval
+## Cards an agent makes with create_task are not held, and an approval does not freeze what the owner saw
 
 - **What** — create_task (`server/modules/claude/tools/boardWrite.ts`, `server/modules/board/tasks.ts`
   createTask) makes a card with no plan, or on any plan, and a lead can assign and queue it for an
@@ -4379,15 +4379,24 @@ https://example.com` was not tried. The prompt says so (`definitions/playwright.
   session commits, so such a card can be started before the plan is committed. A card put on a plan
   that is already held is held with it (`write.ts` holdingPlan). The owner's own REST and UI writes
   (POST /plans, PATCH /plans/:id, POST /tasks, a move) are the owner's act and need no gate.
+  Related: the approval does not freeze the plan the owner was shown. While a plan waits, its
+  planner or a lead can rewrite its cards' titles, notes and exit tests (update_task, `tasks.ts`
+  updateTaskAsAgent), and create_task can add cards to it; Approve releases all of it, not the
+  summary on the approval card (`server/modules/planning/approvalCard.ts`), which is written once
+  at the commit.
 - **Why deferred** — The owner scoped the gate to the three planning commits; create_task is how a
   lead hands out work it already owns, and gating it means an Inbox card per card, which the owner
-  did not ask for.
-- **Cost later** — An agent can start work outside any plan the owner approved. Fixes, each small:
-  hold the rapid plan row from O1 (approval pending with no card until the commit files it, and
-  cleared again when an abandon keeps the plan), and route agent-made cards through an approval
-  card where the owner wants one.
-- **Trigger** — The next edit to create_task or to rapid.ts createRow, or an agent found starting
-  work on a plan row before its commit.
+  did not ask for. Freezing a held plan is a second rule over every card edit, and nothing yet
+  edits a held plan's cards in practice.
+- **Cost later** — An agent can start work outside any plan the owner approved, or start work the
+  owner approved only in an earlier wording. Fixes, each small: hold the rapid plan row from O1
+  (approval pending with no card until the commit files it, and cleared again when an abandon keeps
+  the plan); route agent-made cards through an approval card where the owner wants one; refuse an
+  agent's field edits and new cards on a pending plan (one `holdingPlan` read in updateTaskAsAgent
+  and insertTask), or fingerprint the cards at the commit and refuse the approval when they moved.
+- **Trigger** — The next edit to create_task, to the update path in `tasks.ts` updateTaskAsAgent or
+  to rapid.ts createRow, an agent found starting work on a plan row before its commit, or the first
+  time an agent edits or adds a card on a held plan in a real run.
 
 ## A held plan the owner cancels by hand leaves its approval card in the Inbox
 
@@ -4418,3 +4427,58 @@ https://example.com` was not tried. The prompt says so (`definitions/playwright.
   status pill is, and the Inbox detail reading the plan from `approvalTaskId` instead of `planId`.
 - **Trigger** — The owner asking why a queued plan does not start, or the next change to the plan
   status display or to `ApprovalDetail.tsx`.
+
+## The planner can edit its own plan approval card
+
+- **What** — The "Approve plan" card is the planning agent's own card (it is created as the
+  agent's, `server/modules/planning/approvalCard.ts`), so `server/modules/board/permission.ts`
+  assertMayEdit lets that agent edit it through update_task (`server/modules/board/tasks.ts`
+  updateTaskAsAgent). It can move the card onto the held plan, after which the owner's Approve is
+  refused (a move into inProgress of a card on a held plan), or give the card a dependency on the
+  plan's own cards, which never start, so the dependency gate refuses it; either way the plan stays
+  held until the owner edits the card. It can also rewrite the card's title and notes, though the
+  owner is told to trust only the hub-written blocked reason, which it cannot change.
+- **Why deferred** — It fails safe: nothing starts, and the blocked reason stays the hub's. The
+  reviewers graded it a note, not a blocker.
+- **Cost later** — A held plan the owner cannot approve without first repairing the card, or an
+  approval card whose title misleads. Fix: file the card as the hub's own (actor hub, with the
+  asking session recorded for the wake), or refuse agent edits of any card a plan's approvalTaskId
+  names, and exempt the approval card from the hold and the dependency gate in setStatus.
+- **Trigger** — The next edit to the update path in `tasks.ts` or to `permission.ts`
+  assertMayEdit, or the first approval card found edited by an agent in a real run.
+
+## O4's parent plan may be held, rejected or uncommitted
+
+- **What** — The rapid commit's O4 accepts any existing plan of the owner as parentPlanId
+  (`server/modules/planning/checks.ts` checkMission), whatever its approval. (1) A child approved
+  under a pending or rejected parent wakes its planner with "approved and released", yet every
+  accept is refused, since the hold reads ancestors (`write.ts` holdingPlan). (2) Rejecting a
+  parent cancels only its own cards: a child plan and its cards stay held, and the child's approval
+  card stays in the Inbox. (3) A parent that is still being planned (its row exists from O1) and
+  later commits held pulls a child's running work into the hold: no card of it can move on into a
+  working status until the parent is approved.
+- **Why deferred** — Each fails safe and loud: nothing starts unapproved, and every refusal names
+  the plan that holds it. The line route (plan_start with parentPlanId) already refuses a pending
+  parent; O4 naming a parent by hand is rare.
+- **Cost later** — A confusing wake, a stale Inbox card after a parent's rejection, or work stalled
+  mid-job. Fix: refuse in checkMission a parent whose approval is pending or rejected or that has
+  no commit yet, and on a rejection cancel the open child plans (and their approval cards) along
+  with the parent's own cards (`server/modules/board/planApproval.ts` answerPlan).
+- **Trigger** — The next edit to `planning/checks.ts` checkMission or to planApproval.ts
+  answerPlan, or the first child plan seen held by its parent in a real run.
+
+## Moves between working statuses skip the plan hold
+
+- **What** — The hold refuses only a move from a status before work into inProgress, needsReview,
+  inReview or done (`server/modules/board/write.ts` setStatus). A card already done when a hold
+  reached its plan (the owner re-parenting a plan, or an agent moving a done card onto a held plan)
+  can be reopened done to inProgress by the owner, its lead or a grant holder on done. And an agent
+  may move an inProgress card onto a held plan (`server/modules/board/tasks.ts` updateTaskAsAgent
+  refuses only moving a card off one), so a later rejection cancels work the owner never saw in the
+  plan's summary.
+- **Why deferred** — Both need a card that started outside the gate and was then put on a held
+  plan; neither starts unapproved work from a plan's own cards.
+- **Cost later** — Rare reopened or cancelled work. Fix: hold every move into a working status, not
+  only those from before work, and refuse an agent moving a started card onto a held plan.
+- **Trigger** — The next edit to `write.ts` setStatus or to the update path in `tasks.ts`, or the
+  first card seen reopened or cancelled this way.
