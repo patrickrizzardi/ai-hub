@@ -64,10 +64,25 @@ export const NoteTriggerSchema = v.picklist(noteTriggers);
 // An ISO time on the wire, a Date once parsed. Year 0000 passes the ISO check but Postgres has no
 // year 0, so it is refused here as a 400 instead of failing the write as a 500.
 const NOTE_EXPIRES_AT_EXAMPLE = 'An ISO time, such as 2026-11-02T09:00:00Z';
+// The ISO check lets day 31 through in any month, and the runtime's Date rolls a day that does not
+// exist into the next month (2027-02-29 becomes 03-01), so an expiry would be stored on a day the
+// owner never wrote. The calendar day is checked on the text, in its own zone, before parsing.
+const daysInMonthOf = (year: number, month: number): number => {
+  if (month === 2) {
+    const isLeapYear = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+    return isLeapYear ? 29 : 28;
+  }
+  return [4, 6, 9, 11].includes(month) ? 30 : 31;
+};
+
+const dayExists = (text: string): boolean =>
+  Number(text.slice(8, 10)) <= daysInMonthOf(Number(text.slice(0, 4)), Number(text.slice(5, 7)));
+
 const NoteExpiresAtSchema = v.nullable(
   v.pipe(
     v.string(),
     v.isoTimestamp(NOTE_EXPIRES_AT_EXAMPLE),
+    v.check(dayExists, NOTE_EXPIRES_AT_EXAMPLE),
     v.transform((text) => new Date(text)),
     v.check((date) => date.getUTCFullYear() >= 1, NOTE_EXPIRES_AT_EXAMPLE),
   ),

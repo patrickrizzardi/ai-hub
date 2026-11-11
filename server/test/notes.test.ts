@@ -494,6 +494,8 @@ describe('REST', () => {
     ['an expiry that is not a time', { expiresAt: 'tomorrow' }, 'expiresAt'],
     // Postgres has no year 0: without the check this reached the insert and answered a 500
     ['an expiry in year 0000', { expiresAt: '0000-01-01T00:00:00Z' }, 'expiresAt'],
+    // Date would roll 2027-02-29 into March: an expiry stored on a day the owner never wrote
+    ['an expiry on a day that does not exist', { expiresAt: '2027-02-29T00:00:00Z' }, 'expiresAt'],
   ])('is refused as invalid input: %s', async (_name, extra, field) => {
     const w = await world();
     const res = await h.api(w.user, 'POST', '/api/v1/notes', noteBody(w.viewer, extra));
