@@ -6,6 +6,7 @@ import Runbook from '../../../database/models/Runbook';
 import type { NoteAttributes } from '../../../../shared/validation/Note';
 import { effectiveRuleIds, effectiveRunbookIds, reachesSession } from '../../library/agentLibrary';
 import { findAudienceNotes } from '../../notes/audience';
+import { unwrapNote } from '../../notes/errors';
 import { isRelevanceRule } from './relevanceRules';
 
 /*
@@ -53,19 +54,19 @@ const findRules = async (where: ReachWhere): Rows<Rule> => Rule.findAll({ where 
 const findRunbooks = async (where: ReachWhere): Rows<Runbook> => Runbook.findAll({ where });
 
 // The ALWAYS notes in the audience of one agent's session (notes/audience.ts), oldest first. The
-// notes module answers a failed read as a value; here it is thrown, since a prompt built without
-// the notes would silently drop them and a caller of this file has no value path for it.
+// notes module answers a failed read as a value; here it is thrown (a failed read as the
+// database's own error, so onError logs it), since a prompt built without the notes would silently
+// drop them and a caller of this file has no value path for it.
 export const loadAudienceNotes = async (
   agent: Pick<AgentView, 'id' | 'userId'>,
   projectId: number | null,
-): Promise<Array<NoteAttributes>> => {
-  const found = await findAudienceNotes(
-    { userId: agent.userId, agentId: agent.id, projectId },
-    { trigger: 'ALWAYS' },
+): Promise<Array<NoteAttributes>> =>
+  unwrapNote(
+    await findAudienceNotes(
+      { userId: agent.userId, agentId: agent.id, projectId },
+      { trigger: 'ALWAYS' },
+    ),
   );
-  if (!found.ok) throw found.error;
-  return found.value;
-};
 
 export const loadContextRows = async (
   agent: Pick<

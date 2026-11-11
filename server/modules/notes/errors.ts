@@ -67,6 +67,17 @@ export const attempt = async <T>(work: () => Promise<T>): Promise<NoteResult<T>>
   }
 };
 
+/*
+ * The value of a result, or throws its refusal, for a caller with no value path (a route, whose
+ * onError turns the throw into a response, or the prompt's note read). A 'failed' refusal throws
+ * what it holds (the database's own error), so onError logs the cause and answers with the fixed text.
+ */
+export const unwrapNote = <T>(result: NoteResult<T>): T => {
+  if (result.ok) return result.value;
+  const { error } = result;
+  throw error.kind === 'failed' && error.cause !== undefined ? error.cause : error;
+};
+
 // Parses input through a schema and answers the output, or the refusal naming each failing field.
 export const parseInput = <TSchema extends v.GenericSchema>(
   schema: TSchema,
