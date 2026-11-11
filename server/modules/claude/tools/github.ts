@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { signalOf } from './contract';
 import type { HubOps } from './contract';
 import { FENCED, gatedText, ON_GITHUB, OWN_WORKTREE, reasonField, runGitTool, TOKEN } from './git';
+import { OWNER_MARKDOWN, OWNER_MARKDOWN_FIELD } from './ownerText';
 
 /*
  * The GitHub tools: pull requests (pr_create, pr_read, pr_comment, pr_update, pr_merge), issues
@@ -20,7 +21,7 @@ import { FENCED, gatedText, ON_GITHUB, OWN_WORKTREE, reasonField, runGitTool, TO
 const OWN_REPO =
   "It works in this session's project's GitHub repository only; no tool takes a repository or address.";
 
-export const PR_CREATE_DESCRIPTION = `Open a pull request from this session's worktree branch into its base branch (or the base you name), with your title and body. The branch must be pushed first, at its latest commit (git_push), and still be there when the request runs; when it already has an open pull request, that one is shown instead and nothing is opened (change it with pr_update). ${OWN_WORKTREE} ${ON_GITHUB} ${TOKEN} ${gatedText('Opening it', 'opening pull requests', false)} The owner's secret values are taken out of what you send before it reaches GitHub. ${FENCED}`;
+export const PR_CREATE_DESCRIPTION = `Open a pull request from this session's worktree branch into its base branch (or the base you name), with your title and body. The branch must be pushed first, at its latest commit (git_push), and still be there when the request runs; when it already has an open pull request, that one is shown instead and nothing is opened (change it with pr_update). ${OWN_WORKTREE} ${ON_GITHUB} ${TOKEN} ${gatedText('Opening it', 'opening pull requests', false)} The owner's secret values are taken out of what you send before it reaches GitHub. Body: ${OWNER_MARKDOWN} ${FENCED}`;
 
 export const PR_READ_DESCRIPTION = `Read a pull request of the project's repository: its state, whether GitHub can merge it, its head commit, its body, every review (its author, verdict and summary text), and of its conversation comments the count with the last 20 shown. Reviews and comments are read page by page, up to 2,000 of each (a comment count past that says "more than"). Comments made on lines of code inside a review are not read. Left without a number, it reads your worktree branch's own pull request. ${OWN_REPO} ${ON_GITHUB} ${TOKEN} Reading only; it answers at once, at most 60,000 characters. Its checks are in pr_checks. ${FENCED}`;
 
@@ -36,7 +37,7 @@ export const ISSUE_LIST_DESCRIPTION = `List issues of the project's repository, 
 
 export const ISSUE_COMMENT_DESCRIPTION = `Add a comment to an issue of the project's repository by its number. It needs no approval and answers at once with the comment's address. ${OWN_REPO} ${ON_GITHUB} ${TOKEN} It cannot edit, close or delete an issue or a comment. The owner's secret values are taken out of what you send before it reaches GitHub. ${FENCED}`;
 
-export const ISSUE_CREATE_DESCRIPTION = `Open a new issue in the project's repository with your title, body and labels; the labels go to GitHub as you name them, and what GitHub does with one the repository lacks is GitHub's. ${OWN_REPO} ${ON_GITHUB} ${TOKEN} ${gatedText('Opening it', 'opening issues', false)} The owner's secret values are taken out of what you send before it reaches GitHub.`;
+export const ISSUE_CREATE_DESCRIPTION = `Open a new issue in the project's repository with your title, body and labels; the labels go to GitHub as you name them, and what GitHub does with one the repository lacks is GitHub's. ${OWN_REPO} ${ON_GITHUB} ${TOKEN} ${gatedText('Opening it', 'opening issues', false)} The owner's secret values are taken out of what you send before it reaches GitHub. Body: ${OWNER_MARKDOWN}`;
 
 export const PR_CHECKS_DESCRIPTION = `Show the CI of your worktree branch's own pull request, for its head commit: every GitHub Actions job, every other check run and every plain commit status (the latest per context), read page by page to the end (up to 2,000 of each), each as pass, fail, pending or skipped, with an Actions job's jobId for ci_logs, and how many workflow runs on that commit have not finished. ${OWN_WORKTREE} ${ON_GITHUB} ${TOKEN} Reading only; it answers at once. To wait for pending checks without spending turns, use wait_for_checks. ${FENCED}`;
 
@@ -54,7 +55,7 @@ const prCreate = {
   body: z
     .string()
     .max(60_000)
-    .describe('The body in Markdown, up to 60,000 characters; may be empty'),
+    .describe(`The body, up to 60,000 characters; may be empty. ${OWNER_MARKDOWN_FIELD}`),
   base: z
     .string()
     .min(1)
@@ -137,7 +138,7 @@ const issueCreate = {
   body: z
     .string()
     .max(60_000)
-    .describe('The body in Markdown, up to 60,000 characters; may be empty'),
+    .describe(`The body, up to 60,000 characters; may be empty. ${OWNER_MARKDOWN_FIELD}`),
   labels: z
     .array(z.string().min(1).max(100))
     .max(20)
