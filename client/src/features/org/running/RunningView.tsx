@@ -30,9 +30,9 @@ interface RunningViewProps {
 
 /**
  * The canvas, or the spinner and the error that stand in for it while the sessions load or fail
- * to. The Projects page draws its project's chart with it too.
+ * to.
  */
-export const RunningBody = ({
+const RunningBody = ({
   running,
   ...canvas
 }: Omit<ComponentProps<typeof RunningCanvas>, 'running'> & {

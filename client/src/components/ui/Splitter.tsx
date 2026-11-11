@@ -1,5 +1,5 @@
 import type { KeyboardEvent, PointerEvent, ReactElement } from 'react';
-import { useRef, useState } from 'react';
+import { useRef } from 'react';
 
 import { cx } from '@/lib/cx';
 import type { SplitLimits, SplitSpec } from '@/lib/splitter';
@@ -98,38 +98,4 @@ export const Splitter = ({
       />
     </div>
   );
-};
-
-const readStored = (key: string): number | null => {
-  try {
-    const raw = window.localStorage.getItem(key);
-    const value = raw === null ? Number.NaN : Number(raw);
-    return Number.isFinite(value) && value > 0 ? value : null;
-  } catch {
-    return null;
-  }
-};
-
-/**
- * A pane size this viewer chose, kept in the browser under `key` so it survives a reload; null
- * until one is chosen, and again after a reset. Storage that cannot be read or written (a private
- * window, blocked site data) leaves the size in memory for this visit only.
- */
-export const useStoredSize = (
-  key: string,
-): readonly [number | null, (size: number | null) => void] => {
-  const [size, setSize] = useState<number | null>(() => readStored(key));
-  const store = (next: number | null): void => {
-    setSize(next);
-    try {
-      if (next === null) {
-        window.localStorage.removeItem(key);
-      } else {
-        window.localStorage.setItem(key, String(next));
-      }
-    } catch {
-      // the size still holds for this visit
-    }
-  };
-  return [size, store] as const;
 };

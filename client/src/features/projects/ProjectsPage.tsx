@@ -8,9 +8,11 @@ import { InlineNotice } from '@/components/ui/InlineNotice';
 import { Panel, Regions } from '@/components/ui/Panel';
 import { Spinner } from '@/components/ui/Spinner';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/Tabs';
+import type { Running } from '@/features/org/running/useRunning';
 import { useRunning } from '@/features/org/running/useRunning';
+import { useAllSessions } from '@/features/sessions/api/queries';
+import { SessionsPage } from '@/features/sessions/SessionsPage';
 import { inBackground } from '@/lib/background';
-import { cx } from '@/lib/cx';
 import { describeFailure } from '@/lib/failure';
 
 import { ProjectEditor } from '../editor/ProjectEditor';
@@ -36,51 +38,16 @@ import { NewProjectDialog } from './NewProjectDialog';
 import type { ProjectActivity } from './projectActivity';
 import { activityByProject, quietProject } from './projectActivity';
 import { ProjectHeader } from './ProjectHeader';
+import { newestLead } from './leadSession';
 import type { RailControls } from './ProjectRail';
 import { initialRail, ProjectRail, railRows, shortPlace } from './ProjectRail';
-import type { ProjectCentreApi } from './ProjectCentre';
-import { CentreNote, ProjectCentre } from './ProjectCentre';
+import { CentreNote } from './CentreNote';
 import { ProjectCredentials } from './ProjectCredentials';
 import { ProjectGit } from './ProjectGit';
 import { libraryCount, ProjectLibrary, useProjectLibrary } from './ProjectLibrary';
-import { ProjectRight } from './ProjectRight';
-
-/**
- * A project's sections, the tabs along its header's foot: Overview at the project's own address,
- * Plan, Library, Credentials, Toolchains, Git and Editor at /projects/:id/plan, /library,
- * /credentials, /toolchains, /git and /editor.
- */
-export type ProjectSection =
-  'overview' | 'plan' | 'library' | 'credentials' | 'toolchains' | 'git' | 'editor';
-
-const sectionWords: ReadonlyArray<ProjectSection> = [
-  'plan',
-  'library',
-  'credentials',
-  'toolchains',
-  'git',
-  'editor',
-];
-
-/** The section an address names; null for a word that is not one. */
-const sectionOf = (word: string | undefined): ProjectSection | null => {
-  if (word === undefined) {
-    return 'overview';
-  }
-  return sectionWords.find((section) => section === word) ?? null;
-};
-
-/** Where a project's section lives. */
-export const sectionPath = (projectId: number, section: ProjectSection): string =>
-  section === 'overview' ? `/projects/${projectId}` : `/projects/${projectId}/${section}`;
-
-/** On a phone the Overview shows one part under the header: the org flow, or the board. */
-type PhoneView = 'org' | 'board';
-
-const phoneViews: ReadonlyArray<{ value: PhoneView; label: string }> = [
-  { value: 'org', label: 'Org' },
-  { value: 'board', label: 'Board' },
-];
+import { ProjectOverview } from './ProjectOverview';
+import type { ProjectSection } from './sections';
+import { sectionOf, sectionPath, sessionPath } from './sections';
 
 const listNames = (names: ReadonlyArray<string>): string =>
   names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
@@ -150,36 +117,6 @@ const AttachStrip = ({ project }: { readonly project: Project }): ReactElement |
   );
 };
 
-/** The phone's switch inside Overview: the org flow or the board. */
-const PhoneSwitch = ({
-  view,
-  onViewChange,
-}: {
-  readonly view: PhoneView;
-  readonly onViewChange: (view: PhoneView) => void;
-}): ReactElement => (
-  <div
-    role="group"
-    aria-label="Show"
-    className="sticky top-0 z-[6] hidden flex-none border-b border-line bg-rail px-2 max-[760px]:flex"
-  >
-    {phoneViews.map((option) => (
-      <button
-        key={option.value}
-        type="button"
-        aria-pressed={view === option.value}
-        onClick={() => onViewChange(option.value)}
-        className={cx(
-          '-mb-px flex flex-1 items-center justify-center border-0 border-b-2 border-transparent bg-transparent px-2.5 pt-3 pb-[11px] text-ui leading-none font-medium text-dim hover:bg-surface-2 hover:text-fg',
-          'aria-pressed:border-acc aria-pressed:bg-hover aria-pressed:text-fg',
-        )}
-      >
-        {option.label}
-      </button>
-    ))}
-  </div>
-);
-
 /** What fills the page beside the rail when no project is open: loading, none yet, or a bad address. */
 const NoProject = ({
   projects,
@@ -215,16 +152,19 @@ const NoProject = ({
 const trigger = 'px-3 pt-3 pb-[11px]';
 
 /**
- * The section tabs along the header's foot, each with its count; the Editor's, in amber, is the
- * files the editor's worktree holds uncommitted, flagged until they are committed or discarded.
+ * The section tabs along the header's foot, each with its count; the Sessions', in amber, is the
+ * project's sessions that need you, and the Editor's, in amber, is the files the editor's worktree
+ * holds uncommitted, flagged until they are committed or discarded.
  */
 const SectionTabs = ({
   project,
   uncommitted,
+  needYou,
   overviewTab,
 }: {
   readonly project: Project;
   readonly uncommitted: number | null;
+  readonly needYou: number;
   readonly overviewTab: RefObject<HTMLButtonElement | null>;
 }): ReactElement => {
   const library = libraryCount(useProjectLibrary(project.id));
@@ -241,6 +181,13 @@ const SectionTabs = ({
     <TabsList aria-label={`${project.name} sections`} className="gap-0.5 border-b-0 px-2.5">
       <TabsTrigger ref={overviewTab} value="overview" className={trigger}>
         Overview
+      </TabsTrigger>
+      <TabsTrigger
+        value="sessions"
+        className={trigger}
+        {...(needYou === 0 ? {} : { count: `${needYou} need you`, warn: true })}
+      >
+        Sessions
       </TabsTrigger>
       <TabsTrigger
         value="plan"
@@ -284,14 +231,15 @@ const SectionTabs = ({
   );
 };
 
-// a section kept mounted while another shows, so a switch keeps the org flow, the chat and the
-// Library's filters where they were
+// a section kept mounted while another shows, so a switch keeps the picked plan, the open card and
+// the Library's filters where they were
 const kept = 'min-h-0 flex-1 data-[state=inactive]:hidden';
 
 /**
  * The open project, one region beside the rail: the header across it with the section tabs, the
- * attach strip, then the section. Overview is the org flow (or the clone's state while there is no
- * workspace) beside the board; Plan the project's plans as a tree beside the picked item; Library is the project's own rules and runbooks; Credentials what
+ * attach strip, then the section. Overview is the plans beside the board with the sessions along
+ * its foot (or the clone's state while there is no workspace); Sessions the Sessions page for this
+ * project alone; Plan the project's plans as a tree beside the picked item; Library is the project's own rules and runbooks; Credentials what
  * it runs on and what its sessions are given; Toolchains the languages its agents can use; Git
  * which of its agents' git actions wait for the owner, and the worktrees the hub kept for them;
  * Editor is VS Code on one of its worktrees, kept mounted once opened so a switch away and back
@@ -301,6 +249,7 @@ const ProjectWorkspace = ({
   project,
   section,
   activity,
+  running,
   fresh,
   editorPick,
   onEditorPick,
@@ -309,6 +258,8 @@ const ProjectWorkspace = ({
   readonly project: Project;
   readonly section: ProjectSection;
   readonly activity: ProjectActivity;
+  /** The page's one running state, which the Overview's rail, card panel and dock read. */
+  readonly running: Running;
   readonly fresh: boolean;
   /** The worktree picked in the Editor on this visit; undefined opens the first. */
   readonly editorPick: number | undefined;
@@ -316,12 +267,12 @@ const ProjectWorkspace = ({
   readonly onRemove: () => void;
 }): ReactElement => {
   const navigate = useNavigate();
-  const [phoneView, setPhoneView] = useState<PhoneView>('org');
-  // Talk to lead pressed on another section: the chat opens once the Overview shows
-  const [leadWanted, setLeadWanted] = useState(false);
+  // Talk to lead pressed and not yet carried out: the Sessions tab takes the message box once it
+  // shows; `start` when the project has no lead to talk to, so a new session is drafted first
+  const [talk, setTalk] = useState<{ readonly start: boolean } | null>(null);
+  const sessions = useAllSessions();
   // the project whose Editor has been shown on this visit: its frame stays mounted from then on
   const [editorSeen, setEditorSeen] = useState<number | null>(null);
-  const centre = useRef<ProjectCentreApi>(null);
   const overviewTab = useRef<HTMLButtonElement>(null);
   const library = useProjectLibrary(project.id);
   const editing = section === 'editor';
@@ -331,12 +282,12 @@ const ProjectWorkspace = ({
       setEditorSeen(project.id);
     }
   }, [editing, project.id]);
+  // a request the Sessions tab never carried out (no agent to start a session) dies with the visit
   useEffect(() => {
-    if (leadWanted && section === 'overview') {
-      setLeadWanted(false);
-      centre.current?.talkToLead();
+    if (section !== 'sessions') {
+      setTalk(null);
     }
-  }, [leadWanted, section]);
+  }, [section]);
   const go = (next: ProjectSection): void =>
     inBackground(Promise.resolve(navigate(sectionPath(project.id, next))));
   return (
@@ -354,46 +305,42 @@ const ProjectWorkspace = ({
             <SectionTabs
               project={project}
               uncommitted={worktrees.uncommitted}
+              needYou={activity.attention}
               overviewTab={overviewTab}
             />
           }
           onOpenEditor={editing ? null : () => go('editor')}
           onTalkToLead={() => {
-            setPhoneView('org');
-            if (section === 'overview') {
-              centre.current?.talkToLead();
-            } else {
-              setLeadWanted(true);
-              go('overview');
-            }
+            // the project's newest lead, else the start panel for this project
+            const lead =
+              sessions.data === undefined ? undefined : newestLead(sessions.data, project.id);
+            setTalk({ start: sessions.data !== undefined && lead === undefined });
+            inBackground(
+              Promise.resolve(
+                navigate(
+                  lead === undefined
+                    ? sectionPath(project.id, 'sessions')
+                    : sessionPath(project.id, lead.id),
+                ),
+              ),
+            );
           }}
         />
         <AttachStrip project={project} />
         <TabsContent value="overview" forceMount className={`flex flex-col ${kept}`}>
-          <PhoneSwitch view={phoneView} onViewChange={setPhoneView} />
-          <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_460px] gap-px bg-line-solid max-[1040px]:grid-cols-1">
-            <div
-              className={cx(
-                'flex min-h-0 min-w-0 flex-col bg-region',
-                phoneView !== 'org' && 'max-[760px]:hidden',
-              )}
-            >
-              {project.status === 'ready' ? (
-                <ProjectCentre key={project.id} ref={centre} project={project} />
-              ) : (
-                <CloneState project={project} onRemove={onRemove} />
-              )}
-            </div>
-            <section
-              aria-label={`${project.name} board`}
-              className={cx(
-                'flex min-h-0 min-w-0 flex-col bg-rail max-[1040px]:h-[640px] max-[760px]:h-auto max-[760px]:min-h-[480px]',
-                phoneView === 'org' && 'max-[760px]:hidden',
-              )}
-            >
-              <ProjectRight project={project} />
-            </section>
-          </div>
+          {project.status === 'ready' ? (
+            <ProjectOverview key={project.id} project={project} running={running} />
+          ) : (
+            <CloneState project={project} onRemove={onRemove} />
+          )}
+        </TabsContent>
+        <TabsContent value="sessions" className="flex min-h-0 flex-1 flex-col">
+          <SessionsPage
+            key={project.id}
+            projectId={project.id}
+            {...(talk === null ? {} : { talk })}
+            onTalked={() => setTalk(null)}
+          />
         </TabsContent>
         <TabsContent value="plan" className="flex min-h-0 flex-1 flex-col bg-region">
           <PlanTab project={project} key={project.id} />
@@ -504,6 +451,7 @@ export const ProjectsPage = (): ReactElement => {
   const { projectId: routeId, section: sectionWord } = useParams<'projectId' | 'section'>();
   const navigate = useNavigate();
   const projects = useProjects();
+  // the page's one running state: the rail's activity, the Overview's dock and the card panel's link
   const running = useRunning();
   const [controls, setControls] = useState<RailControls>(initialRail);
   const [creating, setCreating] = useState(false);
@@ -576,6 +524,7 @@ export const ProjectsPage = (): ReactElement => {
             project={selected}
             section={section ?? 'overview'}
             activity={activityOf(selected.id)}
+            running={running}
             fresh={fresh.has(selected.id)}
             editorPick={editorPicks.get(selected.id)}
             onEditorPick={(worktreeId) =>

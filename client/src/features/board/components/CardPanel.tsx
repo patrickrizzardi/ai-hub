@@ -14,6 +14,7 @@ import type { CardDrafts } from '../useCardDrafts';
 import { useCardActions } from '../useCardActions';
 import { BoardIcon } from './BoardIcon';
 import type { BoardData } from './BoardContext';
+import { useBoardUi } from './BoardContext';
 import { Alert } from './Controls';
 import { BlockedForm, ParkForm } from './MoveForms';
 import { NotesDoc } from './NotesDoc';
@@ -100,6 +101,7 @@ export const CardPanel = ({
   readonly onOpen: (id: number) => void;
   readonly onClose: () => void;
 }): ReactElement => {
+  const { sessionLink } = useBoardUi();
   const actions = useCardActions(task);
   const history = useHistory(task.id);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -165,6 +167,7 @@ export const CardPanel = ({
         onMenu={setMenuOpen}
         onPick={pick}
       />
+      {sessionLink?.(task)}
       {isWaiting(task) ? (
         <WaitingBlock
           task={task}

@@ -292,7 +292,10 @@ export const fakeSessionsServer = (
     pageLimit = pageCap,
     images = {},
     questions = {},
+    others = [],
   }: {
+    /** More top-level sessions, such as another project's, which GET /sessions lists beside the root. */
+    readonly others?: ReadonlyArray<SessionTreeEntry>;
     /** Each session's images, as GET /sessions/:id/images lists them. */
     readonly images?: Record<string, Array<SessionImage>>;
     /** Each session's questions, as GET /sessions/:id/questions lists them; an answer updates them. */
@@ -489,6 +492,18 @@ export const fakeSessionsServer = (
     return questionAnswer;
   };
 
+  /** One of `others`: its row, or its tree, which is only itself. */
+  const otherRoute = (path: string): Response | undefined => {
+    const held = others.find((entry) => path.startsWith(`/sessions/${entry.id}`));
+    if (held === undefined) {
+      return undefined;
+    }
+    if (path === `/sessions/${held.id}`) {
+      return json(held);
+    }
+    return path === `/sessions/${held.id}/tree` ? json([held]) : undefined;
+  };
+
   const transport: Transport = {
     openSocket: () => socket,
     fetch: async (input, init) => {
@@ -510,7 +525,15 @@ export const fakeSessionsServer = (
       requests.push({ method, path });
       if (path === '/sessions') {
         // topLevel=true lists only what you started; without it every session, dispatched ones too
-        return json(url.searchParams.get('topLevel') === 'true' ? [tree[0]] : [...tree, receiver]);
+        return json(
+          url.searchParams.get('topLevel') === 'true'
+            ? [tree[0], ...others]
+            : [...tree, receiver, ...others],
+        );
+      }
+      const other = otherRoute(path);
+      if (other !== undefined) {
+        return other;
       }
       const own = rootRoute(path, method, init?.body);
       if (own !== undefined) {

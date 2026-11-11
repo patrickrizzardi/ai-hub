@@ -1,5 +1,4 @@
 import type { ReactElement, ReactNode } from 'react';
-import { Link } from 'react-router';
 
 import type { BadgeTone } from '@/components/ui/Badge';
 import { Badge } from '@/components/ui/Badge';
@@ -166,7 +165,7 @@ interface ProjectHeaderProps {
   readonly activity: ProjectActivity;
   /** Created on this visit and finished cloning: the pill says Ready until something runs. */
   readonly fresh: boolean;
-  /** Opens the lead chat under the org flow and puts the cursor in its message box. */
+  /** Opens the Sessions tab on the project's lead with the cursor in its message box. */
   readonly onTalkToLead: () => void;
   /** Opens the Editor section; null while it shows, which hides Open in Editor. */
   readonly onOpenEditor: (() => void) | null;
@@ -191,9 +190,9 @@ export const ProjectHeader = ({
   return (
     <div className="grid flex-none grid-cols-1 gap-2.5 border-b border-line-solid bg-rail px-4 pt-3 max-[520px]:px-3">
       {/*
-        One wrapping row: the name, pill, place, the live counts, Sessions, Open in Editor and Talk
-        to lead, wrapping where the width runs out; on a phone the name and pill, then the place
-        with Sessions and Open in Editor, then Talk to lead. The lines are spaced by the items'
+        One wrapping row: the name, pill, place, the live counts, Open in Editor and Talk to lead,
+        wrapping where the width runs out; on a phone the name and pill, then the place with Open
+        in Editor, then Talk to lead. The lines are spaced by the items'
         own margins, as a row gap would also open under each break.
       */}
       <div className="-my-[5px] flex flex-wrap items-center gap-x-2.5 *:my-[5px]">
@@ -210,22 +209,10 @@ export const ProjectHeader = ({
         </span>
         <Stats activity={activity} />
         <span className="flex-1" />
-        <Tooltip content="Every session, on the Sessions page. The count is this project’s sessions shown in its run tree.">
-          <Link
-            to="/sessions"
-            className="inline-flex items-center gap-1.5 rounded-control p-2 text-ui leading-none font-medium whitespace-nowrap text-dim no-underline hover:bg-surface-2 hover:text-fg focus-visible:bg-surface-2 focus-visible:text-fg focus-visible:outline-none"
-          >
-            <Icon name="session" size={15} />
-            Sessions
-            <em className="rounded-chip bg-surface-2 px-1.5 py-0.5 font-mono text-micro leading-none font-medium text-dim not-italic">
-              {activity.sessions}
-            </em>
-          </Link>
-        </Tooltip>
         {onOpenEditor === null ? null : <OpenInEditor ready={ready} onOpen={onOpenEditor} />}
         <span aria-hidden="true" className="my-0! hidden h-0 basis-full max-[520px]:block" />
         {ready ? (
-          <Tooltip content="Opens the chat with the project lead under the org flow. With no lead yet, your first message there starts one.">
+          <Tooltip content="Opens the Sessions tab on the project lead's newest session, with the cursor in its message box. With no lead yet, it opens the start panel for this project.">
             <Button className="gap-[7px]" onClick={onTalkToLead}>
               <Icon name="chat" size={15} />
               Talk to lead
