@@ -1,0 +1,497 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { startHarness } from './harness';
+import type { Harness } from './harness';
+
+/*
+ * Agent notes (server/modules/notes/, card #233): the audience query, the budget, the expiry
+ * pass, the count worker's part, and the REST endpoints, through the real HTTP layer and a real
+ * database (harness.ts). Run with the compose stack up: see the harness header.
+ */
+
+let h: Harness;
+
+beforeAll(async () => {
+  // the count seam: a count is the text's length, so a test can tell what was measured
+  h = await startHarness({ measureTokens: async (texts) => texts.map((text) => text.length) });
+});
+
+afterAll(async () => {
+  await h.stop();
+});
+
+// every response here is whatever the endpoint answered; tests read fields off it directly
+// oxlint-disable-next-line typescript/no-explicit-any -- see above
+type Json = any;
+
+const DAY_MS = 86_400_000;
+const past = (): string => new Date(Date.now() - DAY_MS).toISOString();
+const future = (): string => new Date(Date.now() + DAY_MS).toISOString();
+
+const noteBody = (agentId: number, extra: object = {}): object => ({
+  agentId,
+  title: `Note ${crypto.randomUUID().slice(0, 8)}`,
+  readWhen: 'Applies when testing',
+  body: 'Remember this.',
+  trigger: 'RELEVANCE',
+  ...extra,
+});
+
+const createNote = async (
+  user: number,
+  agentId: number,
+  extra: object = {},
+  status = 201,
+): Promise<Json> => {
+  const res = await h.api(user, 'POST', '/api/v1/notes', noteBody(agentId, extra));
+  expect(res.status).toBe(status);
+  return res.json;
+};
+
+// A world: one user with a viewing agent, another agent of the same user, two roles and two
+// projects, and a stranger with an agent and an every-agent note of their own.
+const world = async (): Promise<{
+  user: number;
+  viewer: number;
+  peer: number;
+  holding: number;
+  other: number;
+  roleA: number;
+  roleB: number;
+  p1: number;
+  p2: number;
+}> => {
+  const user = await h.newUser();
+  const [roleA, roleB, p1, p2] = [
+    await h.newRole(user, 'A'),
+    await h.newRole(user, 'B'),
+    await h.newProject(user, 'One'),
+    await h.newProject(user, 'Two'),
+  ];
+  return {
+    user,
+    // holds roleA
+    viewer: await h.newAgent(user, { name: 'Viewer', roleIds: [roleA] }),
+    // holds nothing
+    peer: await h.newAgent(user, { name: 'Peer' }),
+    // holds roleB only
+    holding: await h.newAgent(user, { name: 'Holding', roleIds: [roleB] }),
+    other: await h.newUser(),
+    roleA,
+    roleB,
+    p1,
+    p2,
+  };
+};
+
+describe('audience query', () => {
+  type Seed = Awaited<ReturnType<typeof world>>;
+  let w: Seed;
+  let audience: typeof import('../modules/notes/audience');
+
+  beforeAll(async () => {
+    w = await world();
+    audience = await import('../modules/notes/audience');
+  });
+
+  const seen = async (
+    noteId: number,
+    agentId: number,
+    projectId: number | null,
+  ): Promise<boolean> => {
+    const result = await audience.findAudienceNotes({ userId: w.user, agentId, projectId });
+    if (!result.ok) throw result.error;
+    return result.value.some((note) => note.id === noteId);
+  };
+
+  // each case makes its own note; `by` is the agent that owns it, `roles` the roles it is shared with
+  interface Case {
+    name: string;
+    by: keyof Pick<Seed, 'viewer' | 'peer' | 'holding'>;
+    note: (s: Seed) => object;
+    // who looks, from which project, and whether the note is in that session's audience
+    looks: Array<
+      [
+        viewer: keyof Pick<Seed, 'viewer' | 'peer' | 'holding'>,
+        project: 'p1' | 'p2' | null,
+        seen: boolean,
+      ]
+    >;
+  }
+
+  // Bug caught (High tier, authorization): a note reaching a session it must not (a private note
+  // read by another agent, a project's note leaking into another project, an archived or expired
+  // note still loaded), or one withheld from a session that must have it.
+  const cases: Array<Case> = [
+    {
+      name: "an agent's own private note is seen by it, and never by another agent",
+      by: 'viewer',
+      note: () => ({ share: 'none' }),
+      looks: [
+        ['viewer', null, true],
+        ['peer', null, false],
+        ['holding', null, false],
+      ],
+    },
+    {
+      name: 'a role-shared note is seen by agents holding the role, the owner included, and no other',
+      by: 'peer',
+      note: (s) => ({ share: 'role', roleIds: [s.roleA] }),
+      looks: [
+        ['viewer', null, true],
+        ['holding', null, false],
+        ['peer', null, true],
+      ],
+    },
+    {
+      name: 'an every-agent note is seen by all the same user agents',
+      by: 'peer',
+      note: () => ({ share: 'all' }),
+      looks: [
+        ['viewer', null, true],
+        ['holding', null, true],
+        ['peer', null, true],
+      ],
+    },
+    {
+      name: "a project note is seen only in that project's sessions",
+      by: 'viewer',
+      note: (s) => ({ projectId: s.p1 }),
+      looks: [
+        ['viewer', 'p1', true],
+        ['viewer', 'p2', false],
+        ['viewer', null, false],
+      ],
+    },
+    {
+      name: 'a global note is seen in every project and in a session with none',
+      by: 'viewer',
+      note: () => ({ projectId: null }),
+      looks: [
+        ['viewer', 'p1', true],
+        ['viewer', 'p2', true],
+        ['viewer', null, true],
+      ],
+    },
+    {
+      name: 'a note whose expiry is still ahead is seen',
+      by: 'viewer',
+      note: () => ({ expiresAt: future() }),
+      looks: [['viewer', null, true]],
+    },
+    {
+      name: 'a note past its expiry is not seen even before the expiry pass archives it',
+      by: 'viewer',
+      note: () => ({ expiresAt: past() }),
+      looks: [['viewer', null, false]],
+    },
+  ];
+
+  test.each(cases)('$name', async ({ by, note, looks }) => {
+    const created = await createNote(w.user, w[by], note(w));
+    for (const [viewer, project, expected] of looks) {
+      expect([
+        viewer,
+        project,
+        await seen(created.id, w[viewer], project === null ? null : w[project]),
+      ]).toEqual([viewer, project, expected]);
+    }
+  });
+
+  test('an archived note is seen by no one, and is seen again once restored', async () => {
+    const created = await createNote(w.user, w.viewer, { share: 'all' });
+    expect((await h.api(w.user, 'POST', `/api/v1/notes/${created.id}/archive`)).status).toBe(200);
+    expect(await seen(created.id, w.viewer, null)).toBe(false);
+    expect(await seen(created.id, w.peer, null)).toBe(false);
+    expect((await h.api(w.user, 'POST', `/api/v1/notes/${created.id}/restore`)).status).toBe(200);
+    expect(await seen(created.id, w.peer, null)).toBe(true);
+  });
+
+  test('a role-shared note is gone from an agent the moment the role is removed from it', async () => {
+    const created = await createNote(w.user, w.peer, { share: 'role', roleIds: [w.roleA] });
+    expect(await seen(created.id, w.viewer, null)).toBe(true);
+    const { default: AgentRole } = await import('../database/models/AgentRole');
+    await AgentRole.destroy({ where: { agentId: w.viewer, roleId: w.roleA } });
+    expect(await seen(created.id, w.viewer, null)).toBe(false);
+    await AgentRole.create({ agentId: w.viewer, roleId: w.roleA, userId: w.user });
+    expect(await seen(created.id, w.viewer, null)).toBe(true);
+    // deleting the role itself ends the sharing too
+    expect((await h.api(w.user, 'DELETE', `/api/v1/roles/${w.roleA}`)).status).toBe(204);
+    expect(await seen(created.id, w.viewer, null)).toBe(false);
+  });
+
+  test("another user's every-agent note is never seen", async () => {
+    const theirAgent = await h.newAgent(w.other, { name: 'Theirs' });
+    const theirs = await createNote(w.other, theirAgent, { share: 'all' });
+    expect(await seen(theirs.id, w.viewer, null)).toBe(false);
+  });
+});
+
+describe('budget use', () => {
+  // Bug caught (High tier, economy): the always-on budget counting notes the session does not
+  // load, missing ones it does, counting a RELEVANCE note, applying a project's override to
+  // another project, or reporting use as complete while a header is not measured.
+  test("used tokens are the summed header tokens of the always-on notes a session loads, and a project's override replaces the hub budget for that project only", async () => {
+    const w = await world();
+    const { measureMissing } = await import('../modules/library/tokenCounts');
+    const alwaysOn = (title: string, extra: object = {}): Promise<Json> =>
+      createNote(w.user, w.viewer, { trigger: 'ALWAYS', title, ...extra });
+    await alwaysOn('Own');
+    await createNote(w.user, w.peer, {
+      trigger: 'ALWAYS',
+      title: 'Shared by role',
+      share: 'role',
+      roleIds: [w.roleA],
+    });
+    await createNote(w.user, w.peer, {
+      trigger: 'ALWAYS',
+      title: 'Everyone',
+      share: 'all',
+    });
+    await alwaysOn('In one', { projectId: w.p1 });
+    // not loaded: another agent's private note, a RELEVANCE note, an archived one, another project's
+    await createNote(w.user, w.peer, { trigger: 'ALWAYS', title: 'Private to peer' });
+    await alwaysOn('Relevance only', { trigger: 'RELEVANCE' });
+    await alwaysOn('Elsewhere', { projectId: w.p2 });
+    const archived = await alwaysOn('Archived');
+    await h.api(w.user, 'POST', `/api/v1/notes/${archived.id}/archive`);
+    // unmeasured until the worker has run
+    const query = (project: number | 'none'): string =>
+      `/api/v1/notes/budget?agentId=${w.viewer}&projectId=${project}`;
+    expect((await h.api(w.user, 'GET', query(w.p1))).json).toMatchObject({
+      usedTokens: 0,
+      unmeasuredNotes: 4,
+      alwaysOnNotes: 4,
+    });
+
+    await measureMissing();
+    const header = (title: string): number => `- **${title}**: Applies when testing`.length;
+    const globalNotes = header('Own') + header('Shared by role') + header('Everyone');
+    expect((await h.api(w.user, 'GET', query(w.p1))).json).toEqual({
+      budgetTokens: 2000,
+      budgetSource: 'hub',
+      usedTokens: globalNotes + header('In one'),
+      unmeasuredNotes: 0,
+      alwaysOnNotes: 4,
+    });
+    expect((await h.api(w.user, 'GET', query('none'))).json.usedTokens).toBe(globalNotes);
+
+    const override = await h.api(w.user, 'PUT', `/api/v1/notes/budget/projects/${w.p1}`, {
+      tokens: 77,
+    });
+    expect(override.json).toEqual({ projectId: w.p1, tokens: 77 });
+    expect((await h.api(w.user, 'GET', query(w.p1))).json).toMatchObject({
+      budgetTokens: 77,
+      budgetSource: 'project',
+    });
+    expect((await h.api(w.user, 'GET', query(w.p2))).json).toMatchObject({
+      budgetTokens: 2000,
+      budgetSource: 'hub',
+    });
+    // the hub-wide budget is a hub setting, and the override is removable
+    await h.api(w.user, 'PATCH', '/api/v1/settings', { noteBudgetTokens: 500 });
+    await h.api(w.user, 'PUT', `/api/v1/notes/budget/projects/${w.p1}`, { tokens: null });
+    expect((await h.api(w.user, 'GET', query(w.p1))).json).toMatchObject({
+      budgetTokens: 500,
+      budgetSource: 'hub',
+    });
+    await h.api(w.user, 'PATCH', '/api/v1/settings', { noteBudgetTokens: null });
+  });
+});
+
+describe('expiry pass', () => {
+  // Bug caught (High tier, data integrity): the pass archiving a note with no or a future expiry,
+  // missing one that is due, or a restored note being archived again at the next pass.
+  test('archives only the notes past their expiry, and the owner can restore one', async () => {
+    const w = await world();
+    const { archiveExpiredNotes } = await import('../modules/notes/expiry');
+    // notes other tests left past their expiry are archived first, so this pass counts its own
+    await archiveExpiredNotes();
+    const due = await createNote(w.user, w.viewer, { expiresAt: future() });
+    const later = await createNote(w.user, w.viewer, { expiresAt: future() });
+    const never = await createNote(w.user, w.viewer);
+    const { default: Note } = await import('../database/models/Note');
+    await Note.update(
+      { expiresAt: new Date(Date.now() - 1000) },
+      { where: { id: due.id }, silent: true },
+    );
+
+    const pass = await archiveExpiredNotes();
+    expect(pass).toEqual({ ok: true, value: { archived: 1 } });
+    const state = async (id: number): Promise<Json> =>
+      (await h.api(w.user, 'GET', `/api/v1/notes/${id}`)).json;
+    expect((await state(due.id)).archivedAt).not.toBeNull();
+    expect((await state(later.id)).archivedAt).toBeNull();
+    expect((await state(never.id)).archivedAt).toBeNull();
+    // a second pass finds nothing more to do
+    expect(await archiveExpiredNotes()).toEqual({ ok: true, value: { archived: 0 } });
+
+    const restored = await h.api(w.user, 'POST', `/api/v1/notes/${due.id}/restore`);
+    expect(restored.status).toBe(200);
+    expect(restored.json.archivedAt).toBeNull();
+    expect(restored.json.expiresAt).toBeNull();
+    expect(await archiveExpiredNotes()).toEqual({ ok: true, value: { archived: 0 } });
+  });
+});
+
+describe('REST', () => {
+  // Bug caught (High tier, data integrity): an edit made on a copy of a note that has since
+  // changed overwriting the newer text, and a write that does not reach the owner's other clients.
+  test('a stale version is refused naming the conflict, and every write pushes rowUpdated', async () => {
+    const w = await world();
+    const socket = h.connect(w.user);
+    await socket.opened;
+    const pushed = async (id: number, version: number): Promise<Json> =>
+      socket.next(
+        (message: Json) =>
+          message.type === 'rowUpdated' &&
+          message.kind === 'note' &&
+          message.row.id === id &&
+          message.row.version === version,
+      );
+    const created = await createNote(w.user, w.viewer, { title: 'First' });
+    expect(created.version).toBe(1);
+    expect((await pushed(created.id, 1)).row.title).toBe('First');
+
+    const edit = (title: string, version: number): Promise<Awaited<ReturnType<Harness['api']>>> =>
+      h.api(w.user, 'PUT', `/api/v1/notes/${created.id}`, {
+        title,
+        readWhen: 'Applies when testing',
+        body: 'Remember this.',
+        trigger: 'RELEVANCE',
+        version,
+      });
+    const second = await edit('Second', 1);
+    expect(second.status).toBe(200);
+    expect(second.json.version).toBe(2);
+    expect((await pushed(created.id, 2)).row.title).toBe('Second');
+
+    const stale = await edit('Lost edit', 1);
+    expect(stale.status).toBe(409);
+    expect(stale.json.error).toContain('version 1');
+    expect(stale.json.error).toContain('version 2');
+    expect(stale.json.current).toMatchObject({ id: created.id, title: 'Second', version: 2 });
+    expect((await h.api(w.user, 'GET', `/api/v1/notes/${created.id}`)).json.title).toBe('Second');
+
+    const archived = await h.api(w.user, 'POST', `/api/v1/notes/${created.id}/archive`);
+    expect(archived.json.version).toBe(3);
+    expect((await pushed(created.id, 3)).row.archivedAt).not.toBeNull();
+    // a retried archive changes nothing: the same version, no second write
+    expect((await h.api(w.user, 'POST', `/api/v1/notes/${created.id}/archive`)).json.version).toBe(
+      3,
+    );
+    const restored = await h.api(w.user, 'POST', `/api/v1/notes/${created.id}/restore`);
+    expect(restored.json).toMatchObject({ version: 4, archivedAt: null });
+    expect((await pushed(created.id, 4)).row.archivedAt).toBeNull();
+    await socket.close();
+  });
+
+  // Bug caught (High tier, authorization): one user reading, editing, archiving, restoring or
+  // listing another user's note (an IDOR), or learning that it exists.
+  test("another user's note answers not found on every route, and is not listed", async () => {
+    const w = await world();
+    const mine = await createNote(w.user, w.viewer);
+    const path = `/api/v1/notes/${mine.id}`;
+    const edit = {
+      title: 'Hijack',
+      readWhen: 'Applies when hijacking',
+      body: 'x',
+      trigger: 'ALWAYS',
+      version: 1,
+    };
+    const attempts = [
+      await h.api(w.other, 'GET', path),
+      await h.api(w.other, 'PUT', path, edit),
+      await h.api(w.other, 'POST', `${path}/archive`),
+      await h.api(w.other, 'POST', `${path}/restore`),
+      await h.api(w.other, 'GET', `/api/v1/notes/budget?agentId=${w.viewer}&projectId=none`),
+      await h.api(w.other, 'PUT', `/api/v1/notes/budget/projects/${w.p1}`, { tokens: 1 }),
+    ];
+    expect(attempts.map((res) => res.status)).toEqual([404, 404, 404, 404, 404, 404]);
+    expect(attempts[0]?.json).toEqual({ error: 'No such note' });
+    expect((await h.api(w.other, 'GET', '/api/v1/notes?state=all')).json).toEqual([]);
+    // and the owner's note is untouched
+    expect((await h.api(w.user, 'GET', path)).json).toMatchObject({
+      title: mine.title,
+      version: 1,
+      archivedAt: null,
+    });
+  });
+
+  // Bug caught (High tier, untrusted input): a note stored with roles that do nothing, shared by
+  // role with a role that is another user's, owned by another user's agent, or in another user's
+  // project, and fields past their limits.
+  test.each([
+    ['a role share with no role', { share: 'role', roleIds: [] }, 'roleIds'],
+    ['roles on a note that is not role-shared', { share: 'all', roleIds: [1] }, 'roleIds'],
+    ['an unknown field', { owner: 1 }, 'owner'],
+    ['a blank title', { title: '   ' }, 'title'],
+    ['a trigger that is not offered', { trigger: 'GLOB' }, 'trigger'],
+    ['an expiry that is not a time', { expiresAt: 'tomorrow' }, 'expiresAt'],
+  ])('is refused as invalid input: %s', async (_name, extra, field) => {
+    const w = await world();
+    const res = await h.api(w.user, 'POST', '/api/v1/notes', noteBody(w.viewer, extra));
+    expect(res.status).toBe(400);
+    expect(res.json.issues.map((issue: Json) => issue.path)).toContain(field);
+  });
+
+  test("another user's agent, project and role cannot be named", async () => {
+    const w = await world();
+    const theirAgent = await h.newAgent(w.other, { name: 'Theirs' });
+    const theirRole = await h.newRole(w.other, 'Theirs');
+    const theirProject = await h.newProject(w.other, 'Theirs');
+    const refused = [
+      await createNote(w.user, theirAgent, {}, 400),
+      await createNote(w.user, w.viewer, { projectId: theirProject }, 400),
+      await createNote(w.user, w.viewer, { share: 'role', roleIds: [theirRole] }, 400),
+    ];
+    expect(refused.map((body) => body.issues[0].path)).toEqual(['agentId', 'projectId', 'roleIds']);
+  });
+});
+
+describe('token counts', () => {
+  // Bug caught (High tier, data integrity): a count that is not filled after a save, one that
+  // stays after the text it measured changed, or an edit of the body wiping the header's count.
+  test("the count worker fills a note's counts, an edit nulls only the counts of the text it changed", async () => {
+    const w = await world();
+    const { measureMissing } = await import('../modules/library/tokenCounts');
+    const note = await createNote(w.user, w.viewer, {
+      title: 'Counted',
+      body: 'Four words in body.',
+    });
+    expect([note.headerTokens, note.contentTokens]).toEqual([null, null]);
+
+    await measureMissing();
+    const read = async (): Promise<Json> =>
+      (await h.api(w.user, 'GET', `/api/v1/notes/${note.id}`)).json;
+    const measured = await read();
+    expect(measured.headerTokens).toBe('- **Counted**: Applies when testing'.length);
+    expect(measured.contentTokens).toBe('### Counted\n\nFour words in body.'.length);
+
+    const put = (extra: object): Promise<Awaited<ReturnType<Harness['api']>>> =>
+      h.api(w.user, 'PUT', `/api/v1/notes/${note.id}`, {
+        title: 'Counted',
+        readWhen: 'Applies when testing',
+        body: 'Four words in body.',
+        trigger: 'RELEVANCE',
+        version: measured.version,
+        ...extra,
+      });
+    const bodyEdit = await put({ body: 'A new body.' });
+    expect([bodyEdit.json.headerTokens, bodyEdit.json.contentTokens]).toEqual([
+      measured.headerTokens,
+      null,
+    ]);
+    await measureMissing();
+    const titleEdit = await put({
+      title: 'Renamed',
+      body: 'A new body.',
+      version: bodyEdit.json.version,
+    });
+    expect([titleEdit.json.headerTokens, titleEdit.json.contentTokens]).toEqual([null, null]);
+    await measureMissing();
+    expect(await read()).toMatchObject({
+      headerTokens: '- **Renamed**: Applies when testing'.length,
+      contentTokens: '### Renamed\n\nA new body.'.length,
+    });
+  });
+});
