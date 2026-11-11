@@ -460,7 +460,21 @@
         flex: none;
       }
 
-      /* page header: plan-limit share */
+      /* page header: the account in view, then its plan-limit share */
+      .uacct {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px 10px;
+        padding: 10px 18px;
+        border-bottom: 1px solid var(--border);
+        font: 12.5px/1.2 var(--f-body);
+        color: var(--dim);
+      }
+      .uacct b {
+        font: 600 13.5px/1.2 var(--f-body);
+        color: var(--text);
+      }
       .uhead {
         display: grid;
         grid-template-columns: 170px minmax(0, 1fr) 250px;
@@ -1272,6 +1286,9 @@
         .side .x {
           display: none;
         }
+        .uacct {
+          padding: 10px 14px;
+        }
         .uhead {
           grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
         }
@@ -1479,7 +1496,8 @@
         <p>
           Where your tokens and time go, per agent, chat, task and plan, with each one's share of
           the weekly limit. The Agents view answers which agents cost the most and run the most, and
-          which reviewers find the most problems.
+          which reviewers find the most problems. Each Claude account has its own limits, so the
+          page shows one account at a time, starting with your default.
         </p>
       </header>
 
@@ -1494,35 +1512,40 @@
     <script>
       (function () {
         /* ---------- the data: one week of runs per plan, every figure on the page summed from it ---------- */
-        // Hours count from Monday 00:00 four weeks ago. The weekly limit resets every Monday at 00:00.
-        // Now is Friday 15:00 of the fourth week.
+        // Hours count from Monday 00:00 four weeks ago. Now is Friday 15:00 of the fourth week.
+        // Each account has its own weekly window: Claude resets Monday 00:00, VPM Solutions Wednesday 18:00,
+        // so WEEK (the start of the current window) and RANGES are set per account by useAccount().
         var NOW = 25 * 24 + 15;
         var WEEK = 21 * 24;
         var DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-        var RANGES = {
-          today: {
-            label: 'Today',
-            from: 25 * 24,
-            to: NOW,
-            prev: [24 * 24, 24 * 24 + 15],
-            cmp: 'yesterday to 15:00',
-          },
-          week: {
-            label: 'This week',
-            from: WEEK,
-            to: NOW,
-            prev: [14 * 24, 14 * 24 + 111],
-            cmp: 'last week to Fri 15:00',
-          },
-          last: {
-            label: 'Last week',
-            from: 14 * 24,
-            to: WEEK,
-            prev: [7 * 24, 14 * 24],
-            cmp: 'the week before',
-          },
-          all: { label: 'All time', from: 0, to: NOW, prev: null, cmp: '' },
-        };
+        function mkRanges(week) {
+          var el = NOW - week;
+          return {
+            today: {
+              label: 'Today',
+              from: 25 * 24,
+              to: NOW,
+              prev: [24 * 24, 24 * 24 + 15],
+              cmp: 'yesterday to 15:00',
+            },
+            week: {
+              label: 'This week',
+              from: week,
+              to: NOW,
+              prev: [week - 168, week - 168 + el],
+              cmp: 'last week to Fri 15:00',
+            },
+            last: {
+              label: 'Last week',
+              from: week - 168,
+              to: week,
+              prev: [week - 336, week - 168],
+              cmp: 'the week before',
+            },
+            all: { label: 'All time', from: 0, to: NOW, prev: null, cmp: '' },
+          };
+        }
+        var RANGES = mkRanges(WEEK);
         var RATE = { opus: 0.62, sonnet: 0.31, haiku: 0.09 }; // estimated dollars per million tokens, cache reads included
         var REVIEWERS = [
           'code-reviewer',
@@ -1786,7 +1809,7 @@
             ],
           },
         ];
-        var ACTIVE = { socket: 1, inbox: 1, usage: 1 };
+        var ACTIVE = { socket: 1, inbox: 1, usage: 1, 'vpm-portal': 1 };
         var KIND = {
           ui: {
             worker: 'executor',
@@ -1828,14 +1851,17 @@
           ["Review today's merges", 25, 14.75, ['code-reviewer', 'code-reviewer'], 'running'],
         ];
 
+        // every run, chat and task carries the account it ran on; GEN is the account being generated
         var runs = [],
           chats = [],
           tasks = [],
-          nid = 0;
+          nid = 0,
+          GEN = 'claude';
         function mkRun(agent, t, o) {
           var a = AG[agent];
           var r = {
             id: 'r' + ++nid,
+            acct: GEN,
             agent: agent,
             t: t,
             tok: Math.round(vary(a.tok, 0.45)),
@@ -1864,6 +1890,7 @@
         function mkChat(title, t, plan, kind) {
           var c = {
             id: 'c' + chats.length,
+            acct: GEN,
             title: title,
             t: t,
             plan: plan,
@@ -1892,6 +1919,7 @@
             var k = KIND[td[1]];
             var task = {
               id: 'k' + tasks.length,
+              acct: GEN,
               title: td[0],
               plan: pl.id,
               chat: ec.id,
@@ -1982,44 +2010,215 @@
           });
           if (l[4]) c.status = l[4];
         });
+        PLANS.forEach(function (p) {
+          p.acct = 'claude';
+        });
+
+        // VPM Solutions: the second account, about a tenth of the tokens. Planning, recon and building,
+        // with code-reviewer as its only reviewer, two rounds at most. Its week starts Wednesday 18:00 and it ran nothing today.
+        GEN = 'vpm';
+        // tasks: [title, day offset from the plan]
+        var VPM_PLANS = [
+          {
+            id: 'vpm-intake',
+            name: 'Client intake form',
+            day: 2,
+            hour: 9,
+            tasks: [
+              ['Intake form fields', 0],
+              ['Save intake to the CRM', 1],
+              ['Intake confirmation email', 2],
+            ],
+          },
+          {
+            id: 'vpm-quote',
+            name: 'Quote builder',
+            day: 9,
+            hour: 10,
+            tasks: [
+              ['Line items and totals', 0],
+              ['Quote PDF', 1],
+              ['Send a quote for signature', 2],
+            ],
+          },
+          {
+            id: 'vpm-invoice',
+            name: 'Invoice export',
+            day: 17,
+            hour: 9,
+            tasks: [
+              ['Export invoices to the ledger', 0],
+              ['Invoice numbering', 1],
+              ['Retry a failed export', 1],
+            ],
+          },
+          {
+            id: 'vpm-portal',
+            name: 'Client portal sign in',
+            day: 23,
+            hour: 19,
+            tasks: [
+              ['Sign in by email link', 1],
+              ['Clients see their own quotes', 1],
+            ],
+          },
+        ];
+        VPM_PLANS.forEach(function (pl) {
+          pl.acct = 'vpm';
+          var pc = mkChat('Plan: ' + pl.name, pl.day * 24 + pl.hour + rnd() * 0.5, pl.id, 'plan');
+          var pr = mkRun('planner', pc.t + 0.2, { chat: pc.id, parent: pc.cond.id, plan: pl.id });
+          for (var i = 0; i < 1 + (rnd() < 0.5 ? 1 : 0); i++)
+            mkRun('recon', pc.t + 0.3 + i * 0.2, { chat: pc.id, parent: pr.id, plan: pl.id });
+          var ec = mkChat('Run plan: ' + pl.name, pc.t + 1.5, pl.id, 'run');
+          ec.cond.tok = Math.round(ec.cond.tok * 0.35 * pl.tasks.length);
+          ec.cond.sec = Math.round(ec.cond.sec * 0.5 * pl.tasks.length);
+          pl.tasks.forEach(function (td, ti) {
+            var t0 = td[1] ? (pl.day + td[1]) * 24 + 10 + ti * 1.5 + rnd() : ec.t + 0.3 + ti * 0.9;
+            var task = {
+              id: 'k' + tasks.length,
+              acct: GEN,
+              title: td[0],
+              plan: pl.id,
+              chat: ec.id,
+              kind: 'server',
+              t: t0,
+              status: 'done',
+            };
+            tasks.push(task);
+            var o = { chat: ec.id, parent: ec.cond.id, task: task.id, plan: pl.id };
+            var w = mkRun('executor', t0, o);
+            task.worker = w.id;
+            var r = 1;
+            while (true) {
+              var v = mkRun('code-reviewer', t0 + 0.5 + (r - 1) * 0.75, {
+                chat: ec.id,
+                parent: ec.cond.id,
+                task: task.id,
+                plan: pl.id,
+                round: r,
+              });
+              // a second round at most: this account's reviews are light, and the second one passes
+              if (r === 2) {
+                v.finds = [];
+                v.verdict = 'pass';
+              }
+              if (!v.finds.length) break;
+              r++;
+            }
+            task.rounds = r;
+            w.tok = Math.round(w.tok * (1 + 0.35 * (r - 1)));
+            w.sec = Math.round(w.sec * (1 + 0.4 * (r - 1)));
+          });
+        });
+        // VPM chats that belong to no plan: [title, day, hour, agents]
+        [
+          ['Recon: the CRM webhook API', 5, 14, ['recon']],
+          ['Which fields does the CRM require?', 8, 11, []],
+          ['Plan the spring rollout', 12, 10, ['planner', 'recon']],
+          ['Why does the quote total round down?', 19, 15, ['recon', 'code-reviewer']],
+          ['Recon: invoice PDF libraries', 24, 16, ['recon', 'recon']],
+        ].forEach(function (l) {
+          var c = mkChat(l[0], l[1] * 24 + l[2], null, 'chat');
+          if (!l[3].length) c.cond.tok = Math.round(c.cond.tok * 0.4);
+          l[3].forEach(function (ag, i) {
+            mkRun(ag, c.t + 0.15 + i * 0.1, { chat: c.id, parent: c.cond.id });
+          });
+        });
+        // its projects are smaller, so each run reads less: this brings it to about a tenth of all tokens
+        runs.forEach(function (r) {
+          if (r.acct === 'vpm') r.tok = Math.round(r.tok * 0.6);
+        });
+
+        var ALL = { runs: runs, chats: chats, tasks: tasks, plans: PLANS.concat(VPM_PLANS) };
         var RUNBY = {},
           TASKBY = {},
           CHATBY = {},
           PLANBY = {};
-        runs.forEach(function (r) {
+        ALL.runs.forEach(function (r) {
           RUNBY[r.id] = r;
         });
-        tasks.forEach(function (t) {
+        ALL.tasks.forEach(function (t) {
           TASKBY[t.id] = t;
         });
-        chats.forEach(function (c) {
+        ALL.chats.forEach(function (c) {
           CHATBY[c.id] = c;
         });
-        PLANS.forEach(function (p) {
+        ALL.plans.forEach(function (p) {
           PLANBY[p.id] = p;
         });
 
-        // what the CLI reported: the weekly percentage at points this week, and the tokens the hub measured between them
-        var PER = 0,
+        /* ---------- accounts: each with its own window, 5-hour figure and tokens-per-1% estimate ---------- */
+        // start: hours after Monday 00:00 when its week resets. ratios: tokens per 1% (millions) from each
+        // plan-limit report; an account with no ratios gets two reports that put this week at `pct`.
+        var ACCTS = {
+          claude: {
+            id: 'claude',
+            name: 'Claude',
+            def: true,
+            start: 0,
+            reset: 'Monday 00:00',
+            resetIn: '2d 9h',
+            five: { pct: 41, resets: '1h 50m', pace: 64 },
+            ratios: [1.5, 2.3, 1.9, 1.6, 2.4, 1.8, 2.1, 1.4, 2.2, 1.9, 1.7, 2.3, 1.5, 2.0],
+          },
+          vpm: {
+            id: 'vpm',
+            name: 'VPM Solutions',
+            start: 2 * 24 + 18,
+            reset: 'Wednesday 18:00',
+            resetIn: '5d 3h',
+            five: { pct: 0, resets: '', pace: 0 },
+            pct: 11,
+          },
+        };
+        // the account in view; useAccount() points these at its runs, window and estimate
+        var ACCT = ACCTS.claude,
+          PER = 0,
           SPREAD = 0,
-          REPORTS = [];
-        (function () {
-          var ratios = [1.5, 2.3, 1.9, 1.6, 2.4, 1.8, 2.1, 1.4, 2.2, 1.9, 1.7, 2.3, 1.5, 2.0];
+          REPORTS = [],
+          FIVE = ACCTS.claude.five;
+        Object.keys(ACCTS).forEach(function (id) {
+          var a = ACCTS[id],
+            mine = function (x) {
+              return x.acct === id;
+            };
+          a.runs = ALL.runs.filter(mine);
+          a.chats = ALL.chats.filter(mine);
+          a.tasks = ALL.tasks.filter(mine);
+          a.plans = ALL.plans.filter(mine);
+          a.week = 21 * 24 + a.start;
+          if (a.week > NOW) a.week -= 168;
+          a.ranges = mkRanges(a.week);
+          // what the CLI reported on this account: the weekly percentage at points this week, and the tokens the hub measured between them
+          runs = a.runs;
+          var weekTok = sumTok(a.week, NOW),
+            ratios = a.ratios;
+          if (!ratios) {
+            var base = weekTok / a.pct / 1e6;
+            ratios = [base * 0.93, base * 1.07];
+          }
           var sum = 0,
             sq = 0;
           ratios.forEach(function (x) {
             sum += x;
           });
-          PER = (sum / ratios.length) * 1e6;
+          a.per = (sum / ratios.length) * 1e6;
           ratios.forEach(function (x) {
-            sq += Math.pow(x * 1e6 - PER, 2);
+            sq += Math.pow(x * 1e6 - a.per, 2);
           });
-          SPREAD = Math.sqrt(sq / ratios.length);
-          var pct = Math.round(sumTok(WEEK, NOW) / PER),
-            t = NOW - 0.4;
+          a.spread = Math.sqrt(sq / ratios.length);
+          // fewer than 5 reports and the estimate is still learning
+          a.learning = ratios.length < 5;
+          a.reports = [];
+          var lastRun = 0;
+          a.runs.forEach(function (r) {
+            lastRun = Math.max(lastRun, r.t);
+          });
+          var pct = Math.round(weekTok / a.per),
+            t = Math.min(NOW - 0.4, lastRun + 0.1);
           for (var i = ratios.length - 1; i >= 0; i--) {
-            var rise = i % 3 === 0 ? 2 : 1;
-            REPORTS.unshift({
+            var rise = ratios.length > 2 && i % 3 === 0 ? 2 : 1;
+            a.reports.unshift({
               t: t,
               from: pct - rise,
               to: pct,
@@ -2029,8 +2228,20 @@
             pct -= rise;
             t -= 3 + (i % 4) * 1.7;
           }
-        })();
-        var FIVE = { pct: 41, resets: '1h 50m', pace: 64 };
+        });
+        function useAccount(id) {
+          ACCT = ACCTS[id] || ACCTS.claude;
+          runs = ACCT.runs;
+          chats = ACCT.chats;
+          tasks = ACCT.tasks;
+          PLANS = ACCT.plans;
+          WEEK = ACCT.week;
+          RANGES = ACCT.ranges;
+          PER = ACCT.per;
+          SPREAD = ACCT.spread;
+          REPORTS = ACCT.reports;
+          FIVE = ACCT.five;
+        }
 
         /* ---------- formatting ---------- */
         function fTok(n) {
@@ -2093,9 +2304,10 @@
 
         /* ---------- state ---------- */
         var state = {
+          acct: 'claude',
           lens: 'agents',
           range: 'week',
-          cal: 'cal',
+          cal: 'data',
           detail: 'closed',
           agent: '',
           q: '',
@@ -2108,12 +2320,13 @@
           },
           open: {},
         };
-        // the lab's state can come from the address, so a state can be linked: ?lens=tasks&range=all&cal=learn&detail=open
+        // the lab's state can come from the address, so a state can be linked: ?account=vpm&lens=tasks&range=all&cal=learn&detail=open
         (function () {
           var u = new URLSearchParams(location.search);
+          if (ACCTS[u.get('account')]) state.acct = u.get('account');
           if (u.get('lens')) state.lens = u.get('lens');
           if (u.get('range')) state.range = u.get('range');
-          if (u.get('cal')) state.cal = u.get('cal');
+          if (u.get('cal') === 'learn') state.cal = 'learn';
           if (u.get('detail')) state.detail = u.get('detail');
           if (u.get('agent')) state.agent = u.get('agent');
           // open=first expands the top row of the lens; open=tasks:k3 expands that one
@@ -2124,12 +2337,16 @@
             state.agent = state.agent || 'code-reviewer';
           }
         })();
+        useAccount(state.acct);
+        // an account with fewer than 5 reports is learning; the lab's "Claude learning" shows Claude that way too
         var learning = function () {
-          return state.cal === 'learn';
+          return ACCT.learning || state.cal === 'learn';
         };
         var PCT_TIP = function () {
           return learning()
-            ? 'Shown once the hub has 5 plan-limit reports to learn from; it has 2 so far.'
+            ? 'Shown once the hub has 5 plan-limit reports for ' +
+                ACCT.name +
+                ' to learn from; it has 2 so far.'
             : 'An estimate of this share of the weekly limit: its tokens divided by about ' +
                 fPer(PER) +
                 ' tokens per 1%, learned from ' +
@@ -3200,8 +3417,19 @@
             }).join('') +
             '</nav><div class="meters">' +
             meter('Context', 62, 'executor: 124k of 200k') +
-            meter('5-hour', FIVE.pct, '5-hour window resets in ' + FIVE.resets) +
-            meter('Weekly', Math.round(weekPct()), 'Weekly limit resets Monday at 00:00') +
+            meter(
+              '5-hour',
+              FIVE.pct,
+              ACCT.name +
+                (FIVE.resets
+                  ? ': 5-hour window resets in ' + FIVE.resets
+                  : ': no 5-hour window open; the next run starts one'),
+            ) +
+            meter(
+              'Weekly',
+              Math.round(weekPct()),
+              ACCT.name + ': weekly limit resets ' + ACCT.reset,
+            ) +
             '</div><button class="iconbtn" type="button" aria-label="Chat">' +
             IC.chat +
             '</button><span class="av">PR</span></div></div>'
@@ -3238,7 +3466,7 @@
           };
           var el = NOW - WEEK,
             cur = curve(WEEK, el),
-            last = curve(14 * 24, 168),
+            last = curve(WEEK - 168, 168),
             now = cur[cur.length - 1],
             pace = (now[1] / el) * 168,
             lw = last[last.length - 1][1];
@@ -3302,8 +3530,14 @@
           [0, 50, 100].forEach(function (t) {
             h += '<span class="yl" style="top:' + Y(t) + '%">' + t + '%</span>';
           });
+          // each day's label sits at its noon, counted from the hour this account's week starts
           DAYS.forEach(function (d, i) {
-            h += '<span class="xl" style="left:' + X(12 + i * 24) + '%">' + d + '</span>';
+            h +=
+              '<span class="xl" style="left:' +
+              X((i * 24 + 12 - ACCT.start + 168) % 168) +
+              '%">' +
+              d +
+              '</span>';
           });
           var labels = [
             ['Limit', 100, 'var(--warn)'],
@@ -3363,11 +3597,11 @@
             FIVE.pct +
             '<small>%</small></div><div class="bar"><i style="width:' +
             FIVE.pct +
-            '%"></i></div><div class="sub">Resets in <b>' +
-            FIVE.resets +
-            '</b>, on pace for ' +
-            FIVE.pace +
-            '%</div></div>' +
+            '%"></i></div><div class="sub">' +
+            (FIVE.resets
+              ? 'Resets in <b>' + FIVE.resets + '</b>, on pace for ' + FIVE.pace + '%'
+              : 'No window open. The next run on this account starts one.') +
+            '</div></div>' +
             '<div class="wk"><div class="fig"><div class="lbl"><span>This week</span></div><div class="huge">' +
             wp +
             '<small>%</small></div><div class="bar' +
@@ -3378,7 +3612,11 @@
             (pace >= 80 ? 'w' : '') +
             '">' +
             pace +
-            '%</span> at reset. Resets Monday 00:00, in 2d 9h. Last week ended at ' +
+            '%</span> at reset. Resets ' +
+            ACCT.reset +
+            ', in ' +
+            ACCT.resetIn +
+            '. Last week ended at ' +
             Math.round(wc.last) +
             '%.</div></div>' +
             wc.html +
@@ -3440,7 +3678,7 @@
           );
         }
 
-        function toolbar(rg, rows) {
+        function toolbar(rg, rows, none) {
           var lenses = [
             ['agents', 'Agents'],
             ['chats', 'Chats'],
@@ -3453,7 +3691,8 @@
             tasks: taskRows(rg).length,
             plans: planRows(rg).length,
           };
-          var chips = CHIPS[state.lens];
+          // an account that ran nothing in the range has nothing to filter, so its chips are left out
+          var fchips = none ? '' : fchipRow(rows);
           return (
             '<div class="tools"><div class="seg2" role="group" aria-label="View by">' +
             lenses
@@ -3485,6 +3724,22 @@
                 );
               })
               .join('') +
+            '</div><div class="seg2" role="group" aria-label="Account">' +
+            Object.keys(ACCTS)
+              .map(function (id) {
+                var a = ACCTS[id];
+                return (
+                  '<button type="button" data-act="acct" data-v="' +
+                  id +
+                  '" aria-pressed="' +
+                  (state.acct === id) +
+                  '">' +
+                  esc(a.name) +
+                  (a.def ? '<em>default</em>' : '') +
+                  '</button>'
+                );
+              })
+              .join('') +
             '</div><span class="sp"></span><label class="search">' +
             IC.search +
             '<input type="search" id="q" placeholder="Search ' +
@@ -3494,8 +3749,14 @@
             '" value="' +
             esc(state.q) +
             '" /></label></div>' +
+            fchips
+          );
+        }
+
+        function fchipRow(rows) {
+          return (
             '<div class="fchips" role="group" aria-label="Filter">' +
-            chips
+            CHIPS[state.lens]
               .map(function (c) {
                 var n = c[2] ? rows.filter(c[2]).length : rows.length;
                 return (
@@ -3625,16 +3886,23 @@
             '<div class="read"><span class="h2">Reviewers, ' +
             RANGES[state.range].label.toLowerCase() +
             '</span>' +
-            '<span>Most findings for the tokens: <b>' +
-            cheapest.name +
-            '</b>, ' +
-            Math.round(cheapest.fpr / (cheapest.tpr / 1e6)) +
-            ' per million tokens.</span>' +
-            '<span>Fewest: <b>' +
-            worst.name +
-            '</b>, ' +
-            (worst.fpr / (worst.tpr / 1e6)).toFixed(1) +
-            ' per million tokens.</span>' +
+            // with one reviewer there is nothing to rank, so the reading names it and its rate
+            (pts.length === 1
+              ? '<span>Only <b>' +
+                pts[0].name +
+                '</b> reviewed here, ' +
+                (pts[0].fpr / (pts[0].tpr / 1e6)).toFixed(1) +
+                ' findings per million tokens.</span>'
+              : '<span>Most findings for the tokens: <b>' +
+                cheapest.name +
+                '</b>, ' +
+                Math.round(cheapest.fpr / (cheapest.tpr / 1e6)) +
+                ' per million tokens.</span>' +
+                '<span>Fewest: <b>' +
+                worst.name +
+                '</b>, ' +
+                (worst.fpr / (worst.tpr / 1e6)).toFixed(1) +
+                ' per million tokens.</span>') +
             (cr
               ? '<span>Dot size is runs; <b>code-reviewer</b> ran ' + cr.runs + ' times.</span>'
               : '') +
@@ -3936,11 +4204,25 @@
           );
         }
 
+        // the page header's first line: whose limits every figure below belongs to
+        function acctLine() {
+          return (
+            '<div class="uacct"><span>Account</span><b>' +
+            esc(ACCT.name) +
+            '</b>' +
+            (ACCT.def ? '<span class="chip sm">Default</span>' : '') +
+            '<span class="faint">Week resets ' +
+            ACCT.reset +
+            '</span></div>'
+          );
+        }
+
         function main(rg) {
           var all = rowsFor(state.lens, rg),
             rows = shown(state.lens, all),
             rest = null,
-            plain = state.flt[state.lens] === 'all' && !state.q.trim();
+            plain = state.flt[state.lens] === 'all' && !state.q.trim(),
+            none = !inRange(rg).length;
           if (state.openFirst && rows.length && state.lens !== 'agents') {
             state.open[state.lens + ':' + rows[0].key] = true;
             state.openFirst = false;
@@ -3961,15 +4243,29 @@
             );
           return (
             '<div class="pw main-p"><div class="scroll">' +
+            acctLine() +
             head() +
             tiles(rg) +
-            toolbar(rg, all) +
-            (state.lens === 'agents' && state.flt.agents !== 'opus' && state.flt.agents !== 'haiku'
-              ? scatter(rows)
-              : '') +
-            legend(state.lens, rows) +
-            table(state.lens, rows, rest) +
-            cards(state.lens, rows, rest) +
+            toolbar(rg, all, none) +
+            (none
+              ? '<div class="empty">' +
+                esc(ACCT.name) +
+                ' ran nothing ' +
+                {
+                  today: 'today',
+                  week: 'this week',
+                  last: 'last week',
+                  all: 'yet',
+                }[state.range] +
+                '.</div>'
+              : (state.lens === 'agents' &&
+                state.flt.agents !== 'opus' &&
+                state.flt.agents !== 'haiku'
+                  ? scatter(rows)
+                  : '') +
+                legend(state.lens, rows) +
+                table(state.lens, rows, rest) +
+                cards(state.lens, rows, rest)) +
             '</div></div>'
           );
         }
@@ -3980,7 +4276,9 @@
           var reps = (learning() ? REPORTS.slice(-2) : REPORTS.slice()).reverse();
           return (
             '<div class="pw side-p"><div class="scroll"><div class="side">' +
-            '<div class="sect"><span class="h2">How the share of the week is worked out</span><p class="hint">Claude does not say how many tokens 1% of the weekly limit is. The hub learns it: each time the Claude CLI reports a higher weekly percentage, it divides the tokens it measured since the last report by the rise. ' +
+            '<div class="sect"><span class="h2">How the share of the week is worked out</span><p class="hint">Anthropic does not say how many tokens 1% of an account’s weekly limit is. The hub learns it for each account: each time the Claude CLI reports a higher weekly percentage for ' +
+            esc(ACCT.name) +
+            ', it divides the tokens it measured on that account since the last report by the rise. ' +
             (learning()
               ? 'It needs 5 reports before it shows any share; it has 2.'
               : 'The average of the last ' +
@@ -4181,6 +4479,13 @@
 
         /* ---------- lab controls ---------- */
         var OPTS = {
+          acct: {
+            label: 'Account',
+            items: [
+              ['claude', 'Claude'],
+              ['vpm', 'VPM Solutions'],
+            ],
+          },
           lens: {
             label: 'Lens',
             items: [
@@ -4200,8 +4505,8 @@
           cal: {
             label: 'Per 1%',
             items: [
-              ['cal', 'Calibrated'],
-              ['learn', 'Learning'],
+              ['data', 'As each account has it'],
+              ['learn', 'Claude learning'],
             ],
           },
           range: {
@@ -4219,8 +4524,9 @@
           chats: 'Open a chat for the tree of agents it dispatched.',
           tasks: 'Open a task for its worker and its verifier runs by round.',
           plans: 'Open a plan for its tasks and planning chats.',
-          cal: 'The estimate has enough reports to show every share of the week.',
-          learn: 'Too few reports yet: shares of the week wait, everything else shows.',
+          cal: 'has enough plan-limit reports to show every share of the week.',
+          learn:
+            'has 2 of the 5 plan-limit reports it needs: shares of the week wait, everything else shows.',
         };
         var controls = document.getElementById('controls');
         Object.keys(OPTS).forEach(function (key) {
@@ -4253,6 +4559,7 @@
           var b = e.target.closest('button[data-k]');
           if (!b) return;
           state[b.dataset.k] = b.dataset.v;
+          if (b.dataset.k === 'acct') useAccount(b.dataset.v);
           if (b.dataset.k === 'detail' && b.dataset.v === 'open') {
             state.lens = 'agents';
             state.agent = state.agent || 'code-reviewer';
@@ -4312,7 +4619,9 @@
             '</div>';
           document.getElementById('notes').innerHTML =
             '<span><b>' +
-            rg.label +
+            esc(ACCT.name) +
+            ', ' +
+            rg.label.toLowerCase() +
             '</b> ' +
             agg(inRange(rg)).runs +
             ' runs, summed from the same run list as every row.</span><span><b>' +
@@ -4324,7 +4633,9 @@
             '</span><span><b>' +
             (learning() ? 'Learning' : 'Calibrated') +
             '</b> ' +
-            NOTES[state.cal] +
+            esc(ACCT.name) +
+            ' ' +
+            NOTES[learning() ? 'learn' : 'cal'] +
             '</span>';
           declutter();
           // on a phone the section bar scrolls; keep Usage in view
@@ -4350,6 +4661,11 @@
           if (a === 'range') {
             state.range = v;
             focus = '[data-act="range"][data-v="' + v + '"]';
+          }
+          if (a === 'acct') {
+            state.acct = v;
+            useAccount(v);
+            focus = '[data-act="acct"][data-v="' + v + '"]';
           }
           if (a === 'flt') {
             state.flt[state.lens] = v;
