@@ -20,6 +20,8 @@ export interface Span {
 
 export interface Bounds {
   name: UsageRangeName;
+  // the caller's IANA time zone, which passed checkTimeZone
+  tz: string;
   // null for `all`
   from: Date | null;
   to: Date;
@@ -120,6 +122,7 @@ export const resolveRange = async (
   if (name === 'today') {
     return {
       name,
+      tz,
       from: anchors.midnight,
       to: now,
       previous: { from: anchors.yesterday, to: anchors.dayAgo },
@@ -134,6 +137,7 @@ export const resolveRange = async (
   if (name === 'week') {
     return {
       name,
+      tz,
       from: weekStart,
       to: now,
       previous: { from: shift(weekStart, WEEK), to: shift(now, WEEK) },
@@ -145,6 +149,7 @@ export const resolveRange = async (
     const from = shift(weekStart, WEEK);
     return {
       name,
+      tz,
       from,
       to: weekStart,
       previous: { from: shift(from, WEEK), to: from },
@@ -155,6 +160,7 @@ export const resolveRange = async (
   const start = anchors.first ?? now;
   return {
     name,
+    tz,
     from: null,
     to: now,
     previous: null,

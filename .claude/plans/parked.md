@@ -4440,3 +4440,19 @@ https://example.com` was not tried. The prompt says so (`definitions/playwright.
   surprises the person running it. (4) A rolled-back migration under a concurrent project delete.
 - **Trigger** — The next edit to migration 96 or its step, the first rehearsal that reports a name
   clash on those variables, or the first rollback of 96.
+
+## The Usage page's reviewer query scans taskVerifications for the user's reviewers
+
+- **What** — The Agents lens's reviewer figures (`server/modules/usageStats/agents.ts`, `reviewers`)
+  start from `SELECT DISTINCT "agentId" FROM "taskVerifications" WHERE "userId" = $1`, and no index
+  on `taskVerifications` leads with `userId` (it has `("taskId", "round")` and the unique
+  `"sessionId"`), so Postgres reads the whole table on every Agents lens and agent detail request.
+  The fix is a migration adding an index on `("userId", "agentId")`, with its chain-test step.
+- **Why deferred** — A verification row is one per verifier session, so the table grows with
+  verifier runs only and is small; a scan of it costs less than a migration, its step file and a
+  rehearsal before the next live migrate, and nothing has measured the query as slow.
+- **Cost later** — The scan grows linearly with every verification of every user, and runs on each
+  Agents lens and agent detail read. The fix is one additive index migration (no data change, about
+  an hour with its step file), plus the rehearsal before it reaches a live database.
+- **Trigger** — The usage endpoints (`/api/v1/usage/*`) take over 300 ms at the 95th percentile, or
+  `taskVerifications` passes 50,000 rows.

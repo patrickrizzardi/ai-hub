@@ -2,6 +2,8 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
 import type { UsageRangeName } from '../../shared/validation/UsageStats';
+import { newSession, newTask, run, spend, verify, weekly, newWorld as worldOf } from './usageWorld';
+import type { World } from './usageWorld';
 
 /*
  * The Usage page's figures (modules/usageStats, shared/validation/UsageStats.ts) against a scratch
@@ -34,123 +36,7 @@ const WEEK_START = new Date('2026-11-09T00:00:00.000Z');
 const at = (iso: string): Date => new Date(iso);
 const before = (date: Date, ms: number): Date => new Date(date.getTime() - ms);
 
-interface World {
-  userId: number;
-  accountId: number;
-}
-
-const sql = async (
-  query: string,
-  bind: Array<unknown>,
-): Promise<Array<Record<string, unknown>>> => {
-  const { sequelize } = await import('../database/models');
-  const [rows] = await sequelize.query(query, { bind });
-  return rows as Array<Record<string, unknown>>;
-};
-
-const newWorld = async (): Promise<World> => {
-  const userId = await h.newUser();
-  return { userId, accountId: await h.newAccount(userId) };
-};
-
-const newSession = async (
-  world: World,
-  agentId: number | null,
-  fields: { parent?: string; title?: string } = {},
-): Promise<string> => {
-  const id = crypto.randomUUID();
-  await sql(
-    `INSERT INTO "sessions" ("id", "accountId", "userId", "agentId", "parentSessionId", "title",
-       "createdAt", "updatedAt")
-     VALUES ($1, $2, $3, $4, $5, $6, now(), now())`,
-    [id, world.accountId, world.userId, agentId, fields.parent ?? null, fields.title ?? null],
-  );
-  return id;
-};
-
-interface Spend {
-  input?: number;
-  output?: number;
-  cacheRead?: number;
-  cacheWrite?: number;
-  thinking?: number;
-  ms?: number;
-  cost?: number;
-}
-
-// One usage row; with only `tokens` given, they are all input.
-const spend = async (
-  world: World,
-  sessionId: string,
-  when: Date,
-  figures: Spend | number,
-): Promise<void> => {
-  const f: Spend = typeof figures === 'number' ? { input: figures } : figures;
-  await sql(
-    `INSERT INTO "usage" ("accountId", "sessionId", "model", "resultUuid", "inputTokens",
-       "outputTokens", "cacheReadTokens", "cacheCreationTokens", "costMicros", "thinkingTokens",
-       "webSearchRequests", "durationMs", "durationApiMs", "numTurns", "isError", "createdAt")
-     VALUES ($1, $2, 'sonnet', $3, $4, $5, $6, $7, $8, $9, 0, $10, 1, 1, false, $11)`,
-    [
-      world.accountId,
-      sessionId,
-      crypto.randomUUID(),
-      f.input ?? 0,
-      f.output ?? 0,
-      f.cacheRead ?? 0,
-      f.cacheWrite ?? 0,
-      f.cost ?? 0,
-      f.thinking ?? 0,
-      f.ms ?? 0,
-      when,
-    ],
-  );
-};
-
-const weekly = async (world: World, measuredAt: Date, resetsAt: Date): Promise<void> => {
-  await sql(
-    `INSERT INTO "planLimitReports" ("accountId", "window", "percent", "resetsAt", "measuredAt")
-     VALUES ($1, 'sevenDay', 10, $2, $3)`,
-    [world.accountId, resetsAt, measuredAt],
-  );
-};
-
-const newTask = async (world: World, title: string): Promise<number> => {
-  const [row] = await sql(
-    `INSERT INTO "tasks" ("userId", "title") VALUES ($1, $2) RETURNING "id"`,
-    [world.userId, title],
-  );
-  return Number(row?.['id']);
-};
-
-const verify = async (
-  world: World,
-  task: number,
-  agentId: number,
-  sessionId: string,
-  round: number,
-  verdict: 'pass' | 'fail' | 'none' | null,
-  findings: Array<string> = [],
-): Promise<void> => {
-  await sql(
-    `INSERT INTO "taskVerifications" ("userId", "taskId", "round", "agentId", "lens", "sessionId",
-       "verdict", "findings")
-     VALUES ($1, $2, $3, $4, 'code', $5, $6, $7::text[])`,
-    [world.userId, task, round, agentId, sessionId, verdict, findings],
-  );
-};
-
-// A session of the agent with one usage row of `tokens` at `when`.
-const run = async (
-  world: World,
-  agentId: number | null,
-  when: Date,
-  tokens: number,
-): Promise<string> => {
-  const sessionId = await newSession(world, agentId);
-  await spend(world, sessionId, when, tokens);
-  return sessionId;
-};
+const newWorld = async (): Promise<World> => worldOf(h);
 
 const bounds = async (world: World, range: UsageRangeName, tz = 'UTC', now = NOW) => {
   const { resolveRange } = await import('../modules/usageStats/range');
@@ -340,7 +226,7 @@ describe('reviewer figures', () => {
     ];
     for (const [i, [verdict, findings]] of verdicts.entries()) {
       const sessionId = await run(world, reviewer, before(NOW, HOUR), 10);
-      await verify(world, task, reviewer, sessionId, i + 1, verdict, findings);
+      await verify(world, task, sessionId, { agent: reviewer, round: i + 1, verdict, findings });
     }
     const [row] = (await rows(world)).rows;
     expect(row?.runs).toBe(3);
@@ -361,7 +247,12 @@ describe('reviewer figures', () => {
     await run(world, reviewer, before(NOW, HOUR), 10);
     const task = await newTask(world, 'Sign in');
     const earlier = await run(world, reviewer, before(WEEK_START, DAY), 10);
-    await verify(world, task, reviewer, earlier, 1, 'fail', ['Unchecked project id']);
+    await verify(world, task, earlier, {
+      agent: reviewer,
+      round: 1,
+      verdict: 'fail',
+      findings: ['Unchecked project id'],
+    });
     await weekly(world, before(NOW, HOUR), RESETS);
     const answer = await rows(world);
     expect(Object.fromEntries(answer.rows.map((row) => [row.name, row.reviewer]))).toEqual({
@@ -382,7 +273,11 @@ describe('reviewer figures', () => {
       [b, 1, before(NOW, HOUR)],
     ];
     for (const [task, round, when] of rounds) {
-      await verify(world, task, reviewer, await run(world, reviewer, when, 10), round, 'pass');
+      await verify(world, task, await run(world, reviewer, when, 10), {
+        agent: reviewer,
+        round,
+        verdict: 'pass',
+      });
     }
     const [row] = (await rows(world)).rows;
     expect(row?.reviewer?.rounds).toBe(2);
@@ -407,7 +302,12 @@ describe('the summary', () => {
     const reviewer = await h.newAgent(world.userId, { name: 'ux' });
     const task = await newTask(world, 'Empty state');
     const now = await run(world, reviewer, before(NOW, HOUR), 500);
-    await verify(world, task, reviewer, now, 1, 'fail', ['No next step', 'Vague label']);
+    await verify(world, task, now, {
+      agent: reviewer,
+      round: 1,
+      verdict: 'fail',
+      findings: ['No next step', 'Vague label'],
+    });
     await run(world, null, at('2026-11-03T00:00:00.000Z'), 200);
     await run(world, null, at('2026-11-05T00:00:00.000Z'), 999);
     const { tiles } = await summary(world, 'week');
@@ -508,8 +408,8 @@ describe('the endpoints', () => {
     expect(bad.json.issues[0].path).toBe('tz');
   });
 
-  // Medium tier. Bug caught: the agents rows not served; a lens part 2 has not built answering as
-  // if it were (or with a 500); a range outside the four accepted.
+  // Medium tier. Bug caught: the agents rows not served; a lens outside the four answering (or with
+  // a 500); a range outside the four accepted.
   test('the rows answer the agents lens, and another lens or range is a 400', async () => {
     const world = await newWorld();
     const agentId = await h.newAgent(world.userId, { name: 'planner' });
@@ -528,7 +428,7 @@ describe('the endpoints', () => {
       rows: [{ key: String(agentId), name: 'planner', tokens: 7, share: 0.7, model: 'haiku' }],
     });
     for (const query of [
-      { lens: 'chats', range: 'week', tz: 'UTC' },
+      { lens: 'people', range: 'week', tz: 'UTC' },
       { lens: 'agents', range: 'month', tz: 'UTC' },
     ]) {
       expect((await h.api(world.userId, 'GET', path('rows', query))).status).toBe(400);
@@ -550,7 +450,12 @@ describe('the endpoints', () => {
     ] as const) {
       const sessionId = await newSession(world, reviewer, { parent: root });
       await spend(world, sessionId, new Date(Date.now() - (3 - round) * 60_000), 10);
-      await verify(world, task, reviewer, sessionId, round, 'fail', [...findings]);
+      await verify(world, task, sessionId, {
+        agent: reviewer,
+        round,
+        verdict: 'fail',
+        findings: [...findings],
+      });
       sessions.push(sessionId);
     }
     const ok = await h.api(

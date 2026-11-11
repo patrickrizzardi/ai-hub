@@ -244,9 +244,10 @@ export const UsageBucketsSchema = v.object({
 });
 
 /*
- * A chat: the session a person started (no parent), with every session dispatched under it; key is
- * the root session's id and name its title (an untitled chat's name is empty). Its figures cover
- * the whole tree.
+ * A chat: a session with no parent that the Sessions list shows (so never a verifier session), with
+ * every session dispatched under it; key is the root session's id. Its figures cover the whole tree.
+ *  - name       its title; an untitled chat's is "Chat with <agent>, <day> <month>" from its agent
+ *               and the day it started in `tz` ("Chat, 11 Nov" with no agent)
  *  - subAgents  runs in the range other than the root session
  *  - sequence   the planning sequence the chat ran (planSessions), null for any other chat
  *  - status     running while any session of the tree has an open run; stopped when the root's
@@ -263,11 +264,14 @@ export const ChatUsageRowSchema = v.object({
 });
 
 /*
- * A card of the board; key is its id. Its figures are its worker's and verifiers' sessions (a
- * worker is a session that moved the card into inProgress, taskEvents).
+ * A card of the board; key is its id. Its figures are its verifier sessions' whole usage
+ * (taskVerifications) and its workers' usage while it was theirs: a worker is a session that moved
+ * the card into inProgress (taskEvents), and a usage row of a worker counts for the card when it
+ * falls in [that move, the card's next event). A session that worked several cards in turn is split
+ * between them, and its rows outside every interval are outside any task.
  *  - plan       the plan's title, null for a card of no plan
- *  - rounds     verification rounds started (taskVerifications), 0 with none
- *  - findings   findings across its finished verifications
+ *  - rounds     verification rounds started (taskVerifications, in any range), 0 with none
+ *  - findings   findings across its finished verifications (in any range)
  *  - worker     the name of the agent of its newest worker session, null with none
  *  - status, blockedBy  the card's own (Board.ts); the chips: done is Done, needsReview and
  *               inReview are In review, blocked by patrick is Needs you, the rest show their name
@@ -283,8 +287,9 @@ export const TaskUsageRowSchema = v.object({
 });
 
 /*
- * A plan of the board; key is its id. Its figures are its tasks' sessions and its planning chats'
- * trees (planSessions).
+ * A plan of the board; key is its id. Its figures are its tasks' (as the Tasks lens counts them)
+ * and its planning sessions' trees (planSessions); a usage row of a card of another plan stays with
+ * that plan, and one under two planning sessions belongs to the nearer.
  *  - tasks    its cards with runs in the range
  *  - byAgent  its tokens per agent, most first; name null for sessions with no agent
  *  - status   the plan's own (Board.ts); done is Done, anything open is Active
@@ -298,9 +303,12 @@ export const PlanUsageRowSchema = v.object({
 
 /*
  * What GET /usage/rows answers, by lens. Rows come most tokens first.
- *  - total     every run in the range, so a lens's column adds up to the Tokens tile with:
+ *  - total     every run in the range, so a lens's tokens, secs and costMicros columns add up to
+ *              the total (and its tokens to the Tokens tile) with:
  *  - noAgent   (agents) the runs of sessions with no agent, which no agent row holds
- *  - outside   (tasks, plans) the runs of no task, or of no plan
+ *  - outside   (chats) the runs of no chat: verifier sessions and what they dispatched;
+ *              (tasks, plans) the runs of no task, or of no plan
+ * Runs do not add up: a session split between two cards is a run of each.
  */
 export const AgentUsageRowsSchema = v.object({
   lens: v.literal('agents'),
@@ -315,6 +323,7 @@ export const ChatUsageRowsSchema = v.object({
   lens: v.literal('chats'),
   range: UsageRangeSchema,
   total: UsageTotalsSchema,
+  outside: UsageTotalsSchema,
   rows: v.array(ChatUsageRowSchema),
 });
 
@@ -431,8 +440,10 @@ const sessionLine = {
 
 /*
  * What GET /usage/chats/:sessionId answers: the chat's sessions with runs in the range, as a tree
- * walked depth first, oldest first among siblings. depth 0 is the root; a session whose parent did
- * not run in the range sits at depth 1. task and verification as on AgentUsageRun.
+ * walked depth first, the first created first among siblings. depth 0 is the root; a session whose
+ * parent did not run in the range sits at depth 1, under the root. task and verification as on
+ * AgentUsageRun. A session that is no chat (it has a parent, or it is a verifier) is a 404, as is
+ * another user's.
  */
 export const ChatUsageDetailSchema = v.object({
   key: v.string(),
@@ -449,8 +460,9 @@ export const ChatUsageDetailSchema = v.object({
 
 /*
  * What GET /usage/tasks/:taskId answers: its worker sessions (one session usually carries every
- * round), and its verifier sessions by round, oldest round first. findings are the verifier's own
- * texts.
+ * round) in the order they first took the card, and its verifier sessions by round, oldest round
+ * first. Every one is listed whatever the range; its figures are what it spent on this card in the
+ * range, 0 for none. findings are the verifier's own texts.
  */
 export const TaskUsageDetailSchema = v.object({
   key: v.string(),
@@ -470,15 +482,17 @@ export const TaskUsageDetailSchema = v.object({
 });
 
 /*
- * What GET /usage/plans/:planId answers: its planning chats (each with the sequence it ran) and
- * its tasks with runs in the range, each with its figures.
+ * What GET /usage/plans/:planId answers: its planning sessions oldest first, each with the sequence
+ * it ran, its name as a chat row names it, and what its tree spent on the plan in the range (0 for
+ * none); and its tasks with runs in the range, most tokens first. The two lists add up to the plan's
+ * row.
  */
 export const PlanUsageDetailSchema = v.object({
   key: v.string(),
   chats: v.array(
     v.object({
       sessionId: v.string(),
-      title: v.nullable(v.string()),
+      name: v.string(),
       sequence: v.nullable(v.picklist(sequenceNames)),
       tokens: v.number(),
       secs: v.number(),

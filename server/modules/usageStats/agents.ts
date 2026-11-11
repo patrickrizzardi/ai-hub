@@ -10,6 +10,7 @@ import type {
   ReviewerFigures,
   UsageTotals,
 } from '../../../shared/validation/UsageStats';
+import { cardOf, liveOf } from './attribution';
 import type { Bounds } from './range';
 import { DAY, HOUR, rangeOf } from './range';
 import { IN_SPAN, TOKENS, count, spanBinds } from './sql';
@@ -269,17 +270,10 @@ const runsOf = async (
             "root"."id" AS "chatId", "root"."title" AS "chatTitle",
             tv."round", tv."verdict", cardinality(tv."findings") AS "findings",
             t."id" AS "taskId", t."title" AS "taskTitle",
-            EXISTS (SELECT 1 FROM "runs" x
-                     WHERE x."sessionId" = p."sessionId" AND x."endedAt" IS NULL) AS "live"
+            ${liveOf('p."sessionId"')} AS "live"
        FROM "page" p
        JOIN "root" ON "root"."start" = p."sessionId"
-       LEFT JOIN "taskVerifications" tv ON tv."sessionId" = p."sessionId" AND tv."userId" = $1
-       LEFT JOIN LATERAL (
-         SELECT e."taskId" FROM "taskEvents" e
-          WHERE e."actorSessionId" = p."sessionId" AND e."toStatus" = 'inProgress'
-            AND e."userId" = $1
-          ORDER BY e."at" DESC, e."id" DESC LIMIT 1) w ON true
-       LEFT JOIN "tasks" t ON t."id" = coalesce(tv."taskId", w."taskId") AND t."userId" = $1
+       ${cardOf('p."sessionId"')}
       ORDER BY p."at" DESC, p."sessionId"`,
     { bind: [...spanBinds(userId, bounds), agentId, RUNS_SHOWN], type: QueryTypes.SELECT },
   );
