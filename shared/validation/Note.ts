@@ -61,12 +61,15 @@ export const NoteBodySchema = v.pipe(LibraryContentSchema, v.maxLength(NOTE_BODY
 export const NoteShareSchema = v.picklist(noteShares);
 export const NoteTriggerSchema = v.picklist(noteTriggers);
 
-// An ISO time on the wire, a Date once parsed.
+// An ISO time on the wire, a Date once parsed. Year 0000 passes the ISO check but Postgres has no
+// year 0, so it is refused here as a 400 instead of failing the write as a 500.
+const NOTE_EXPIRES_AT_EXAMPLE = 'An ISO time, such as 2026-11-02T09:00:00Z';
 const NoteExpiresAtSchema = v.nullable(
   v.pipe(
     v.string(),
-    v.isoTimestamp('An ISO time, such as 2026-11-02T09:00:00Z'),
+    v.isoTimestamp(NOTE_EXPIRES_AT_EXAMPLE),
     v.transform((text) => new Date(text)),
+    v.check((date) => date.getUTCFullYear() >= 1, NOTE_EXPIRES_AT_EXAMPLE),
   ),
 );
 
