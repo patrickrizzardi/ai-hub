@@ -1,0 +1,4473 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Usage page</title>
+    <meta
+      name="description"
+      content="The Usage page: plan-limit share, where tokens and time go per agent, chat, task and plan, and which reviewers find the most."
+    />
+    <meta name="color-scheme" content="dark" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap"
+    />
+    <style>
+      /* Lab chrome: the dark workbench around the mock, as in hub-draft-4. */
+      :root {
+        --lab-bg: #07080a;
+        --lab-panel: #0e1013;
+        --lab-line: #22262c;
+        --lab-text: #e4e7eb;
+        --lab-dim: #8a929c;
+        --lab-acc: #7fd4ff;
+        --lab-sans: 'IBM Plex Sans', system-ui, sans-serif;
+        --lab-mono: 'JetBrains Mono', ui-monospace, monospace;
+        color-scheme: dark;
+      }
+      html,
+      body {
+        background: var(--lab-bg);
+        color: var(--lab-text);
+        margin: 0;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      body {
+        font-family: var(--lab-sans);
+        font-size: 14px;
+        line-height: 1.5;
+        padding: 20px 16px 48px;
+      }
+      .wrap {
+        display: grid;
+        gap: 14px;
+      }
+      .lab-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 8px 24px;
+      }
+      .lab-head h1 {
+        font: 600 20px/1.2 var(--lab-sans);
+        margin: 0;
+      }
+      .lab-head p {
+        margin: 0;
+        color: var(--lab-dim);
+        max-width: 80ch;
+      }
+      .dock {
+        background: var(--lab-panel);
+        border: 1px solid var(--lab-line);
+        border-radius: 10px;
+        padding: 12px 14px;
+        display: grid;
+        gap: 10px;
+      }
+      .rows {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px 22px;
+      }
+      .ctl {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .ctl > span {
+        font: 500 10.5px/1 var(--lab-mono);
+        text-transform: uppercase;
+        letter-spacing: 0.12em;
+        color: var(--lab-dim);
+        min-width: 52px;
+      }
+      .seg {
+        display: inline-flex;
+        flex-wrap: wrap;
+        border: 1px solid var(--lab-line);
+        border-radius: 7px;
+        overflow: hidden;
+      }
+      .seg button {
+        font: 500 12.5px/1 var(--lab-sans);
+        color: var(--lab-dim);
+        background: transparent;
+        border: 0;
+        padding: 8px 11px;
+        cursor: pointer;
+        border-right: 1px solid var(--lab-line);
+      }
+      .seg button:last-child {
+        border-right: 0;
+      }
+      .seg button:hover {
+        color: var(--lab-text);
+        background: #161a1f;
+      }
+      .seg button[aria-pressed='true'] {
+        color: #061018;
+        background: var(--lab-acc);
+      }
+      .seg button:focus-visible {
+        outline: 2px solid var(--lab-acc);
+        outline-offset: 2px;
+      }
+      .notes {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px 18px;
+        color: var(--lab-dim);
+        font-size: 12.5px;
+      }
+      .notes b {
+        color: var(--lab-text);
+        font-weight: 600;
+      }
+      .stage {
+        overflow-x: auto;
+        border-radius: 12px;
+        border: 1px solid var(--lab-line);
+        background: #030405;
+      }
+
+      /* ===== The mock app: the hub-draft-4 tokens. Graphite, one cyan accent, hairlines, no effects ===== */
+      .app {
+        --bg: #0a0b0d;
+        --surface: #111316;
+        --surface2: #171a1e;
+        --hover: #1c2025;
+        --border: rgba(255, 255, 255, 0.07);
+        --border-solid: #1f2328;
+        --text: #eceef0;
+        --dim: #8b9199;
+        --faint: #5d636b;
+        --acc: #4fd1ff;
+        --acc2: #9fe6ff;
+        --acc-soft: rgba(79, 209, 255, 0.12);
+        --on-acc: #04131a;
+        --ok: #3ecf8e;
+        --warn: #f5a524;
+        --crit: #f2555a;
+        --m1: #4fd1ff;
+        --m2: #2f7fa6;
+        --m3: #9fe6ff;
+        --r: 3px;
+        --r-sm: 3px;
+        --r-chip: 2px;
+        --region: #0c0d0f;
+        --rail: #0e1013;
+        --rev: rgba(79, 209, 255, 0.035);
+        --f-display: 'Geist', system-ui, sans-serif;
+        --f-body: 'Geist', system-ui, sans-serif;
+        --f-mono: 'Geist Mono', ui-monospace, monospace;
+        width: 100%;
+        min-width: 1280px;
+        height: clamp(760px, calc(100vh - 170px), 1300px);
+        overflow: hidden;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 380px;
+        grid-template-rows: auto minmax(0, 1fr);
+        gap: 1px;
+        background: var(--border-solid);
+        color: var(--text);
+        font-family: var(--f-body);
+        font-size: 14px;
+        line-height: 1.5;
+        letter-spacing: -0.005em;
+        -webkit-font-smoothing: antialiased;
+      }
+      .app,
+      .app *,
+      .app *::before,
+      .app *::after {
+        box-sizing: border-box;
+      }
+      .app button {
+        font: inherit;
+        color: inherit;
+        background: none;
+        border: 0;
+        padding: 0;
+        margin: 0;
+        cursor: pointer;
+        text-align: inherit;
+      }
+      .app :focus-visible {
+        outline: 2px solid var(--acc);
+        outline-offset: -2px;
+      }
+      .pw {
+        min-width: 0;
+        min-height: 0;
+        background: var(--region);
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+      }
+      .r-top {
+        grid-column: 1 / -1;
+        background: var(--rail);
+      }
+      .side-p {
+        background: var(--rail);
+      }
+      .scroll {
+        overflow: auto;
+        min-height: 0;
+        flex: 1;
+      }
+
+      /* atoms */
+      .h1 {
+        font: 600 18px/1.25 var(--f-display);
+        letter-spacing: -0.015em;
+        margin: 0;
+      }
+      .h2 {
+        font: 500 13px/1.2 var(--f-body);
+        color: var(--dim);
+        margin: 0;
+        letter-spacing: 0;
+      }
+      .mono {
+        font-family: var(--f-mono);
+        font-variant-numeric: tabular-nums;
+      }
+      .dim {
+        color: var(--dim);
+      }
+      .faint {
+        color: var(--faint);
+      }
+      .chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font: 500 12px/1 var(--f-body);
+        padding: 5px 9px;
+        color: var(--dim);
+        background: var(--surface2);
+        border-radius: var(--r-chip);
+        white-space: nowrap;
+      }
+      .chip.sm {
+        font-size: 11px;
+        padding: 3px 6px;
+      }
+      .chip.a {
+        color: var(--acc);
+        background: var(--acc-soft);
+      }
+      .chip.w {
+        color: var(--warn);
+        background: rgba(245, 165, 36, 0.12);
+      }
+      .chip.ok {
+        color: var(--ok);
+        background: rgba(62, 207, 142, 0.1);
+      }
+      .chip.x {
+        color: var(--crit);
+        background: rgba(242, 85, 90, 0.1);
+      }
+      .live-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--ok);
+        display: inline-block;
+        flex: none;
+        animation: pulse 2s ease-in-out infinite;
+      }
+      @keyframes pulse {
+        50% {
+          opacity: 0.4;
+        }
+      }
+      .ic {
+        width: 18px;
+        height: 18px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.6;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        flex: none;
+      }
+      .bar {
+        height: 4px;
+        background: var(--surface2);
+        overflow: hidden;
+        border-radius: 99px;
+      }
+      .bar > i {
+        display: block;
+        height: 100%;
+        background: var(--acc);
+        border-radius: 99px;
+      }
+      .bar.hot > i {
+        background: var(--warn);
+      }
+      .seg2 {
+        display: inline-flex;
+        gap: 2px;
+        padding: 3px;
+        background: var(--bg);
+        border-radius: var(--r-sm);
+        box-shadow: inset 0 0 0 1px var(--border);
+      }
+      .seg2 button {
+        white-space: nowrap;
+        padding: 5px 10px;
+        font: 500 12.5px/1 var(--f-body);
+        color: var(--dim);
+        border-radius: calc(var(--r-sm) - 1px);
+      }
+      .seg2 button:hover {
+        color: var(--text);
+      }
+      .seg2 button[aria-pressed='true'] {
+        color: var(--text);
+        background: var(--hover);
+      }
+      .seg2 button em {
+        font: normal 11px var(--f-mono);
+        color: var(--faint);
+        margin-left: 6px;
+      }
+
+      /* top bar, unified nav */
+      .topbar {
+        display: flex;
+        align-items: stretch;
+        gap: 18px;
+        padding: 0 12px 0 16px;
+        min-height: 52px;
+      }
+      .logo {
+        align-self: center;
+        display: flex;
+      }
+      .logo i {
+        width: 18px;
+        height: 18px;
+        border: 2px solid var(--acc);
+        border-radius: 50%;
+        display: inline-grid;
+        place-items: center;
+      }
+      .logo i::after {
+        content: '';
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--acc);
+      }
+      .pillnav {
+        margin: 0 auto 0 0;
+        display: flex;
+        gap: 2px;
+      }
+      .pillnav a {
+        display: flex;
+        gap: 7px;
+        align-items: center;
+        padding: 0 14px;
+        font: 500 13px/1 var(--f-body);
+        color: var(--dim);
+        text-decoration: none;
+        white-space: nowrap;
+      }
+      .pillnav a .ic {
+        width: 15px;
+        height: 15px;
+      }
+      .pillnav a:hover {
+        color: var(--text);
+        background: var(--surface2);
+      }
+      .pillnav a.on {
+        color: var(--text);
+        background: var(--hover);
+        box-shadow: inset 0 -2px 0 var(--acc);
+      }
+      .pillnav a.on .ic {
+        color: var(--acc);
+      }
+      .pillnav a b {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--warn);
+      }
+      .meters {
+        display: flex;
+        gap: 16px;
+        align-self: center;
+      }
+      .meter {
+        display: grid;
+        gap: 4px;
+        width: 116px;
+      }
+      .meter .mt {
+        display: flex;
+        justify-content: space-between;
+        font: 500 12px/1 var(--f-body);
+        color: var(--dim);
+      }
+      .meter .mt b {
+        font: 500 12px/1 var(--f-mono);
+        color: var(--text);
+      }
+      .meter.hot .bar > i {
+        background: var(--warn);
+      }
+      .meter.hot .mt b {
+        color: var(--warn);
+      }
+      .iconbtn {
+        align-self: center;
+        width: 34px;
+        height: 34px;
+        display: grid;
+        place-items: center;
+        border-radius: var(--r-sm);
+        color: var(--dim);
+      }
+      .iconbtn:hover {
+        background: var(--surface2);
+        color: var(--text);
+      }
+      .av {
+        align-self: center;
+        width: 30px;
+        height: 30px;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        font: 600 11.5px/1 var(--f-body);
+        background: var(--hover);
+        flex: none;
+      }
+
+      /* page header: plan-limit share */
+      .uhead {
+        display: grid;
+        grid-template-columns: 170px minmax(0, 1fr) 250px;
+        border-bottom: 1px solid var(--border);
+      }
+      .uhead > div {
+        padding: 16px 18px 16px;
+        display: grid;
+        gap: 6px;
+        align-content: start;
+        min-width: 0;
+      }
+      .uhead > div + div {
+        border-left: 1px solid var(--border);
+      }
+      .lbl {
+        font: 500 12.5px/1.2 var(--f-body);
+        color: var(--dim);
+        display: flex;
+        gap: 8px;
+        align-items: baseline;
+        justify-content: space-between;
+      }
+      .huge {
+        font: 600 36px/1 var(--f-display);
+        letter-spacing: -0.035em;
+        font-variant-numeric: tabular-nums;
+      }
+      .huge.hot {
+        color: var(--warn);
+      }
+      .huge small {
+        font: 500 14px var(--f-body);
+        color: var(--dim);
+        letter-spacing: 0;
+        margin-left: 6px;
+      }
+      .sub {
+        font: 12.5px/1.45 var(--f-body);
+        color: var(--dim);
+      }
+      .sub b {
+        color: var(--text);
+        font-weight: 500;
+      }
+      .sub .w {
+        color: var(--warn);
+        font-weight: 500;
+      }
+      .wk {
+        grid-template-columns: auto minmax(0, 1fr);
+        column-gap: 22px !important;
+      }
+      .wk .fig {
+        display: grid;
+        gap: 6px;
+        align-content: start;
+        width: 150px;
+      }
+      .est {
+        font: 500 10.5px/1 var(--f-mono);
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--faint);
+        box-shadow: inset 0 0 0 1px var(--border);
+        border-radius: var(--r-chip);
+        padding: 3px 5px;
+      }
+      /* the weekly chart, tightened from hub-draft-4: cumulative use against the limit, labels at the right edge */
+      .cum {
+        position: relative;
+        height: 104px;
+        margin: 14px 96px 18px 30px;
+      }
+      .cum svg {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        overflow: visible;
+      }
+      .cum .yl {
+        position: absolute;
+        left: -30px;
+        width: 24px;
+        text-align: right;
+        transform: translateY(-50%);
+        font: 10.5px/1 var(--f-mono);
+        color: var(--faint);
+      }
+      .cum .xl {
+        position: absolute;
+        top: calc(100% + 6px);
+        transform: translateX(-50%);
+        font: 10.5px/1 var(--f-mono);
+        color: var(--faint);
+      }
+      .cum .rl {
+        position: absolute;
+        left: calc(100% + 10px);
+        transform: translateY(-50%);
+        font: 500 11.5px/1 var(--f-body);
+        white-space: nowrap;
+        display: flex;
+        gap: 5px;
+        align-items: center;
+      }
+      .cum .rl i {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+      }
+      .cum .now {
+        position: absolute;
+        top: -14px;
+        transform: translateX(-50%);
+        font: 10.5px/1 var(--f-body);
+        color: var(--dim);
+      }
+      .cum .pt {
+        position: absolute;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        transform: translate(-50%, -50%);
+        background: var(--acc);
+        box-shadow: 0 0 0 3px var(--region);
+      }
+      .learnbar {
+        display: flex;
+        gap: 3px;
+        margin-top: 4px;
+      }
+      .learnbar i {
+        flex: 1;
+        height: 4px;
+        border-radius: 1px;
+        background: var(--surface2);
+      }
+      .learnbar i.on {
+        background: var(--acc);
+      }
+
+      /* summary tiles */
+      .tiles {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        border-bottom: 1px solid var(--border);
+      }
+      .tiles > div {
+        padding: 12px 18px 14px;
+        display: grid;
+        gap: 6px;
+        min-width: 0;
+      }
+      .tiles > div + div {
+        border-left: 1px solid var(--border);
+      }
+      .big {
+        font: 600 26px/1 var(--f-display);
+        letter-spacing: -0.03em;
+        font-variant-numeric: tabular-nums;
+      }
+      .big small {
+        font: 500 13px var(--f-body);
+        color: var(--dim);
+        letter-spacing: 0;
+        margin-left: 4px;
+      }
+      .delta {
+        font: 12px/1.3 var(--f-body);
+        color: var(--faint);
+      }
+      .delta b {
+        font: 500 12px var(--f-mono);
+        color: var(--dim);
+      }
+
+      /* toolbar: lens, range, search, filter chips */
+      .tools {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 10px 14px;
+        padding: 12px 18px;
+      }
+      .tools .sp {
+        flex: 1;
+      }
+      .search {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        padding: 6px 10px;
+        color: var(--faint);
+        font-size: 13px;
+        background: var(--bg);
+        border-radius: var(--r-sm);
+        box-shadow: inset 0 0 0 1px var(--border);
+        width: 240px;
+      }
+      .search input {
+        flex: 1;
+        min-width: 0;
+        font: 13px var(--f-body);
+        color: var(--text);
+        background: transparent;
+        border: 0;
+        outline: 0;
+      }
+      .search:focus-within {
+        box-shadow: inset 0 0 0 1px var(--acc);
+      }
+      .search input::placeholder {
+        color: var(--faint);
+      }
+      .fchips {
+        display: flex;
+        gap: 2px;
+        flex-wrap: wrap;
+        padding: 0 18px 10px;
+      }
+      .fchip {
+        padding: 5px 9px;
+        font: 500 12.5px/1 var(--f-body);
+        color: var(--dim);
+        border-radius: var(--r-sm);
+        white-space: nowrap;
+      }
+      .fchip:hover {
+        background: var(--surface2);
+        color: var(--text);
+      }
+      .fchip[aria-pressed='true'] {
+        background: var(--hover);
+        color: var(--text);
+      }
+      .fchip em {
+        font: normal 11px var(--f-mono);
+        color: var(--faint);
+        margin-left: 5px;
+      }
+
+      /* scatter: tokens per run against findings per run */
+      .scat {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 250px;
+        gap: 0 24px;
+        padding: 6px 18px 16px;
+        border-bottom: 1px solid var(--border);
+      }
+      .scat .plot {
+        position: relative;
+        height: 200px;
+        margin: 22px 10px 26px 40px;
+      }
+      .scat svg {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        overflow: visible;
+      }
+      .scat .yl,
+      .scat .xl {
+        position: absolute;
+        font: 10.5px/1 var(--f-mono);
+        color: var(--faint);
+      }
+      .scat .yl {
+        left: -40px;
+        width: 32px;
+        text-align: right;
+        transform: translateY(-50%);
+      }
+      .scat .xl {
+        top: calc(100% + 6px);
+        transform: translateX(-50%);
+      }
+      .scat .ax {
+        position: absolute;
+        font: 11.5px/1 var(--f-body);
+        color: var(--dim);
+        white-space: nowrap;
+      }
+      .scat .corner {
+        position: absolute;
+        font: 500 12px/1 var(--f-body);
+        color: var(--faint);
+        white-space: nowrap;
+      }
+      .scat .dot {
+        position: absolute;
+        transform: translate(-50%, -50%);
+        border-radius: 50%;
+        background: var(--acc);
+        opacity: 0.85;
+      }
+      .scat .dot:hover,
+      .scat .dot.on {
+        opacity: 1;
+        box-shadow:
+          0 0 0 2px var(--region),
+          0 0 0 3px var(--acc);
+      }
+      .scat .dl {
+        position: absolute;
+        transform: translate(10px, -50%);
+        font: 500 12px/1 var(--f-body);
+        color: var(--text);
+        white-space: nowrap;
+        pointer-events: none;
+      }
+      .scat .dl.left {
+        transform: translate(calc(-100% - 10px), -50%);
+      }
+      .scat .read {
+        align-self: center;
+        display: grid;
+        gap: 10px;
+        font: 12.5px/1.5 var(--f-body);
+        color: var(--dim);
+      }
+      .scat .read b {
+        color: var(--text);
+        font-weight: 500;
+      }
+
+      /* the list as a table */
+      table.t {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13px;
+      }
+      table.t th {
+        text-align: left;
+        font: 500 12px/1.2 var(--f-body);
+        color: var(--dim);
+        padding: 9px 8px;
+        border-bottom: 1px solid var(--border);
+        white-space: nowrap;
+        position: sticky;
+        top: 0;
+        background: var(--region);
+        z-index: 1;
+      }
+      table.t thead tr.grp th {
+        padding: 8px 10px 0;
+        border-bottom: 0;
+        font: 500 11px/1 var(--f-mono);
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--faint);
+        top: 0;
+      }
+      table.t thead tr.grp + tr th {
+        top: 19px;
+      }
+      table.t thead tr.grp th.rg {
+        color: var(--acc2);
+        box-shadow: inset 0 2px 0 rgba(79, 209, 255, 0.35);
+        padding-top: 9px;
+      }
+      table.t td {
+        padding: 8px 8px;
+        border-bottom: 1px solid var(--border);
+        white-space: nowrap;
+      }
+      table.t th:first-child,
+      table.t td:first-child {
+        padding-left: 18px;
+      }
+      table.t th:last-child,
+      table.t td:last-child {
+        padding-right: 18px;
+      }
+      table.t .n {
+        text-align: right;
+        font-family: var(--f-mono);
+        font-variant-numeric: tabular-nums;
+      }
+      table.t th.n {
+        font-family: var(--f-body);
+      }
+      table.t .rv {
+        background: var(--rev);
+      }
+      table.t th.rv {
+        background: color-mix(in srgb, var(--region) 92%, var(--acc));
+      }
+      table.t .rv1 {
+        box-shadow: inset 1px 0 0 rgba(79, 209, 255, 0.18);
+      }
+      table.t .usd {
+        color: var(--faint);
+      }
+      table.t tbody tr.row {
+        cursor: pointer;
+      }
+      table.t tbody tr.row:hover td {
+        background-color: var(--surface2);
+      }
+      table.t tbody tr.row.on td {
+        background-color: var(--hover);
+      }
+      table.t tbody tr.row.on td:first-child {
+        box-shadow: inset 2px 0 0 var(--acc);
+      }
+      table.t tbody tr.row:focus-visible {
+        outline: 2px solid var(--acc);
+        outline-offset: -2px;
+      }
+      table.t tbody tr.rest td {
+        color: var(--dim);
+        font-style: normal;
+        border-top: 1px solid var(--border-solid);
+      }
+      table.t tbody tr.sub td {
+        padding-top: 6px;
+        padding-bottom: 6px;
+        font-size: 12.5px;
+        background: var(--bg);
+      }
+      table.t tbody tr.subh td {
+        padding-top: 8px;
+        padding-bottom: 4px;
+        font: 500 11px/1 var(--f-mono);
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--faint);
+        background: var(--bg);
+        border-bottom: 0;
+      }
+      .nm {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+      }
+      .nm .tw {
+        font: 12px var(--f-mono);
+        color: var(--faint);
+        width: 12px;
+        flex: none;
+        transition: transform 0.12s;
+      }
+      tr[aria-expanded='true'] .nm .tw,
+      .card[aria-expanded='true'] .tw {
+        transform: rotate(90deg);
+      }
+      .nm b {
+        font-weight: 500;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .ttl {
+        max-width: 340px;
+      }
+      .tree {
+        display: inline-block;
+        width: calc(var(--d) * 18px);
+        flex: none;
+        color: var(--faint);
+        font: 12px var(--f-mono);
+        text-align: right;
+        padding-right: 2px;
+      }
+      .tokc {
+        display: grid;
+        gap: 4px;
+        justify-items: end;
+      }
+      .tokc .bar {
+        width: 56px;
+        height: 3px;
+      }
+      .pct {
+        color: var(--dim);
+      }
+      .na {
+        color: var(--faint);
+      }
+      .spark {
+        display: block;
+      }
+      .spark rect {
+        fill: var(--acc);
+        opacity: 0.75;
+      }
+      .spark rect.z {
+        fill: var(--surface2);
+        opacity: 1;
+      }
+      .stack {
+        display: flex;
+        height: 8px;
+        width: 140px;
+        gap: 1px;
+        border-radius: 1px;
+        overflow: hidden;
+        background: var(--surface2);
+      }
+      .stack i {
+        display: block;
+        height: 100%;
+      }
+      .sh {
+        display: inline-flex;
+        gap: 5px;
+        align-items: center;
+        cursor: pointer;
+        user-select: none;
+        color: inherit;
+      }
+      .sh.r {
+        justify-content: flex-end;
+        width: 100%;
+      }
+      .sh i {
+        font-style: normal;
+        font-size: 11px;
+        color: var(--faint);
+        opacity: 0;
+      }
+      .sh:hover,
+      .sh:focus-visible {
+        color: var(--text);
+      }
+      .sh:hover i,
+      .sh:focus-visible i {
+        opacity: 1;
+      }
+      .sh[aria-sort='ascending'],
+      .sh[aria-sort='descending'] {
+        color: var(--text);
+      }
+      .sh[aria-sort='ascending'] i,
+      .sh[aria-sort='descending'] i {
+        opacity: 1;
+        color: var(--acc);
+      }
+      .empty {
+        padding: 40px 18px;
+        color: var(--dim);
+        text-align: center;
+        font-size: 13px;
+      }
+      .legend {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px 16px;
+        padding: 10px 18px 0;
+        font-size: 12px;
+        color: var(--dim);
+      }
+      .legend span {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+      }
+      .legend i {
+        width: 10px;
+        height: 8px;
+        border-radius: 1px;
+      }
+
+      /* phone cards and the sort row that replaces the header */
+      .cards,
+      .psort {
+        display: none;
+      }
+
+      /* right column: agent detail, or the estimate's basis when nothing is picked */
+      .side {
+        display: grid;
+        gap: 18px;
+        padding: 16px 16px 24px;
+        align-content: start;
+      }
+      .side .hd {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 10px;
+      }
+      .side .hd > div {
+        display: grid;
+        gap: 8px;
+      }
+      .side .x {
+        width: 30px;
+        height: 30px;
+        display: grid;
+        place-items: center;
+        border-radius: var(--r-sm);
+        color: var(--dim);
+      }
+      .side .x:hover {
+        background: var(--surface2);
+        color: var(--text);
+      }
+      .back {
+        display: none;
+      }
+      .kv {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        gap: 7px 12px;
+        font-size: 13px;
+        margin: 0;
+      }
+      .kv dt {
+        color: var(--dim);
+      }
+      .kv dd {
+        margin: 0;
+        text-align: right;
+        font-family: var(--f-mono);
+        font-variant-numeric: tabular-nums;
+      }
+      .kv dd.usd {
+        color: var(--faint);
+      }
+      .dline {
+        font: 13px/1.5 var(--f-body);
+        color: var(--text);
+        padding: 10px 12px;
+        background: var(--bg);
+        border-radius: var(--r-sm);
+        box-shadow: inset 2px 0 0 var(--acc);
+      }
+      .sect {
+        display: grid;
+        gap: 8px;
+      }
+      .fnd {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 3px 10px;
+        font-size: 12.5px;
+        align-items: center;
+      }
+      .fnd .bar {
+        grid-column: 1 / -1;
+        height: 3px;
+      }
+      .fnd .bar > i {
+        background: var(--acc2);
+        opacity: 0.6;
+      }
+      .fnd span:nth-child(2) {
+        font-family: var(--f-mono);
+        color: var(--dim);
+      }
+      .runs {
+        display: grid;
+      }
+      .run {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 3px 10px;
+        padding: 8px 0;
+        border-bottom: 1px solid var(--border);
+        font-size: 12.5px;
+      }
+      .run .tk {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .run .m {
+        grid-column: 1 / -1;
+        display: flex;
+        gap: 10px;
+        align-items: center;
+        font: 11.5px/1 var(--f-mono);
+        color: var(--faint);
+      }
+      .run .m .sp {
+        flex: 1;
+      }
+      .reps {
+        display: grid;
+        font: 12px/1 var(--f-mono);
+      }
+      .reps > div {
+        display: grid;
+        grid-template-columns: 70px 1fr auto auto;
+        gap: 10px;
+        padding: 7px 0;
+        border-bottom: 1px solid var(--border);
+        color: var(--dim);
+      }
+      .reps > div.hd2 {
+        font: 500 11px/1 var(--f-body);
+        color: var(--faint);
+      }
+      .reps b {
+        color: var(--text);
+        font-weight: 500;
+      }
+      .hint {
+        font-size: 12.5px;
+        color: var(--dim);
+        line-height: 1.5;
+        margin: 0;
+      }
+
+      .tipfloat {
+        position: fixed;
+        z-index: 1000;
+        max-width: 300px;
+        padding: 8px 10px;
+        background: #20252b;
+        color: #eceef0;
+        font:
+          400 12.5px/1.45 'Geist',
+          system-ui,
+          sans-serif;
+        border-radius: 3px;
+        box-shadow:
+          0 10px 30px rgba(0, 0, 0, 0.55),
+          0 0 0 1px rgba(255, 255, 255, 0.06);
+        pointer-events: none;
+      }
+      [data-tip] {
+        cursor: help;
+      }
+      button[data-tip],
+      tr[data-tip],
+      .dot[data-tip] {
+        cursor: pointer;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .app *,
+        .app *::before,
+        .app *::after {
+          animation: none !important;
+          transition: none !important;
+        }
+      }
+
+      /* phone: one column, stacked cards; the detail takes the list's place */
+      @media (max-width: 700px) {
+        body {
+          padding: 12px 10px 32px;
+        }
+        .lab-head h1 {
+          font-size: 17px;
+        }
+        .ctl > span {
+          min-width: 0;
+          width: 100%;
+        }
+        .stage {
+          overflow: visible;
+        }
+        .app {
+          min-width: 0;
+          height: auto;
+          overflow: visible;
+          grid-template-columns: minmax(0, 1fr);
+          grid-template-rows: auto auto;
+        }
+        .pw {
+          overflow: visible;
+        }
+        .scroll {
+          overflow: visible;
+        }
+        .r-top {
+          grid-column: 1;
+        }
+        .topbar {
+          gap: 8px;
+          padding: 0 6px 0 12px;
+        }
+        .pillnav {
+          overflow-x: auto;
+          min-width: 0;
+          flex: 1;
+          scrollbar-width: none;
+        }
+        .pillnav a {
+          padding: 0 10px;
+        }
+        .pillnav a .ic,
+        .meters {
+          display: none;
+        }
+        .side-p {
+          display: none;
+        }
+        .app.detail-on .side-p {
+          display: flex;
+        }
+        .app.detail-on .main-p {
+          display: none;
+        }
+        .back {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          font-size: 13px;
+          color: var(--dim);
+          min-height: 40px;
+        }
+        .side .x {
+          display: none;
+        }
+        .uhead {
+          grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        }
+        .uhead > div {
+          padding: 12px 14px;
+        }
+        .uhead > .wk {
+          grid-column: 1 / -1;
+          grid-row: 1;
+          border-left: 0;
+          border-bottom: 1px solid var(--border);
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .uhead > div.five {
+          border-left: 0;
+        }
+        .wk .fig {
+          width: auto;
+        }
+        .cum {
+          margin: 16px 92px 18px 28px;
+        }
+        .cum .rl {
+          font-size: 11px;
+        }
+        .huge {
+          font-size: 30px;
+        }
+        .tiles {
+          grid-template-columns: 1fr 1fr;
+        }
+        .tiles > div {
+          padding: 10px 14px 12px;
+        }
+        .tiles > div:nth-child(3) {
+          border-left: 0;
+        }
+        .tiles > div:nth-child(n + 3) {
+          border-top: 1px solid var(--border);
+        }
+        .big {
+          font-size: 22px;
+        }
+        .tools {
+          padding: 12px 14px 8px;
+          gap: 8px;
+        }
+        .tools .sp {
+          display: none;
+        }
+        .tools .seg2 {
+          max-width: 100%;
+          overflow-x: auto;
+          scrollbar-width: none;
+        }
+        .search {
+          width: 100%;
+        }
+        .fchips {
+          padding: 0 14px 8px;
+          flex-wrap: nowrap;
+          overflow-x: auto;
+          scrollbar-width: none;
+        }
+        .scat {
+          grid-template-columns: minmax(0, 1fr);
+          padding: 4px 14px 12px;
+        }
+        .scat .plot {
+          height: 190px;
+          margin: 22px 6px 26px 34px;
+        }
+        .scat .read {
+          display: none;
+        }
+        .tablewrap,
+        .legend {
+          display: none;
+        }
+        .psort {
+          display: flex;
+          gap: 2px;
+          align-items: center;
+          padding: 6px 14px 8px;
+          overflow-x: auto;
+          scrollbar-width: none;
+          border-bottom: 1px solid var(--border);
+          font-size: 12px;
+        }
+        .psort > span {
+          color: var(--faint);
+          margin-right: 4px;
+          flex: none;
+        }
+        .psort .sh {
+          padding: 5px 8px;
+          white-space: nowrap;
+          border-radius: var(--r-sm);
+          color: var(--dim);
+          flex: none;
+        }
+        .cards {
+          display: grid;
+        }
+        .card {
+          display: grid;
+          gap: 8px;
+          padding: 12px 14px;
+          border-bottom: 1px solid var(--border);
+          cursor: pointer;
+        }
+        .card.on {
+          background: var(--hover);
+          box-shadow: inset 2px 0 0 var(--acc);
+        }
+        .card.rest {
+          cursor: default;
+          color: var(--dim);
+        }
+        .card .c1 {
+          display: flex;
+          gap: 8px;
+          align-items: center;
+          min-width: 0;
+        }
+        .card .c1 b {
+          font-weight: 500;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+          min-width: 0;
+        }
+        .card .c1 .sp {
+          flex: 1;
+        }
+        .card .c2 {
+          display: grid;
+          grid-template-columns: repeat(3, minmax(0, 1fr));
+          gap: 8px;
+        }
+        .card .c2 > span,
+        .card .c3 > span {
+          display: grid;
+          gap: 3px;
+          font: 500 14px/1 var(--f-mono);
+          font-variant-numeric: tabular-nums;
+        }
+        .card .c2 em,
+        .card .c3 em {
+          font: normal 11px/1 var(--f-body);
+          color: var(--faint);
+        }
+        .card .c3 {
+          display: grid;
+          grid-template-columns: repeat(4, minmax(0, 1fr));
+          gap: 8px;
+          padding-top: 8px;
+          border-top: 1px dashed var(--border);
+        }
+        .card .c3 > span {
+          font-size: 13px;
+        }
+        .card .c4 {
+          display: grid;
+          gap: 2px;
+          padding-top: 4px;
+        }
+        .card .sl {
+          display: grid;
+          grid-template-columns: minmax(0, 1fr) auto auto;
+          gap: 10px;
+          align-items: center;
+          font-size: 12.5px;
+          padding: 5px 0;
+          border-top: 1px solid var(--border);
+        }
+        .card .sl .nm {
+          overflow: hidden;
+        }
+        .card .sl .nm b {
+          white-space: nowrap;
+        }
+        .card .sl .n {
+          font: 12px var(--f-mono);
+          color: var(--dim);
+          text-align: right;
+        }
+        .card .sl.h {
+          font: 500 11px/1 var(--f-mono);
+          letter-spacing: 0.06em;
+          text-transform: uppercase;
+          color: var(--faint);
+          padding-top: 8px;
+        }
+        .side {
+          padding: 6px 14px 24px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <header class="lab-head">
+        <h1>Usage page</h1>
+        <p>
+          Where your tokens and time go, per agent, chat, task and plan, with each one's share of
+          the weekly limit. The Agents view answers which agents cost the most and run the most, and
+          which reviewers find the most problems.
+        </p>
+      </header>
+
+      <div class="dock">
+        <div class="rows" id="controls"></div>
+        <div class="notes" id="notes"></div>
+      </div>
+
+      <div class="stage"><div id="app"></div></div>
+    </div>
+
+    <script>
+      (function () {
+        /* ---------- the data: one week of runs per plan, every figure on the page summed from it ---------- */
+        // Hours count from Monday 00:00 four weeks ago. The weekly limit resets every Monday at 00:00.
+        // Now is Friday 15:00 of the fourth week.
+        var NOW = 25 * 24 + 15;
+        var WEEK = 21 * 24;
+        var DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+        var RANGES = {
+          today: {
+            label: 'Today',
+            from: 25 * 24,
+            to: NOW,
+            prev: [24 * 24, 24 * 24 + 15],
+            cmp: 'yesterday to 15:00',
+          },
+          week: {
+            label: 'This week',
+            from: WEEK,
+            to: NOW,
+            prev: [14 * 24, 14 * 24 + 111],
+            cmp: 'last week to Fri 15:00',
+          },
+          last: {
+            label: 'Last week',
+            from: 14 * 24,
+            to: WEEK,
+            prev: [7 * 24, 14 * 24],
+            cmp: 'the week before',
+          },
+          all: { label: 'All time', from: 0, to: NOW, prev: null, cmp: '' },
+        };
+        var RATE = { opus: 0.62, sonnet: 0.31, haiku: 0.09 }; // estimated dollars per million tokens, cache reads included
+        var REVIEWERS = [
+          'code-reviewer',
+          'test-quality',
+          'security',
+          'plan-adherence',
+          'ux',
+          'a11y',
+          'doc-auditor',
+        ];
+
+        var AG = {
+          conductor: { model: 'opus', effort: 'medium', tok: 620e3, min: 7 },
+          executor: { model: 'opus', effort: 'high', tok: 2.3e6, min: 21 },
+          planner: { model: 'opus', effort: 'medium', tok: 1.5e6, min: 13 },
+          recon: { model: 'sonnet', effort: 'medium', tok: 420e3, min: 4.5 },
+          'code-reviewer': {
+            model: 'sonnet',
+            effort: 'high',
+            tok: 330e3,
+            min: 4.2,
+            p: 0.85,
+            k: 2.6,
+            decay: true,
+          },
+          'test-quality': {
+            model: 'sonnet',
+            effort: 'medium',
+            tok: 190e3,
+            min: 2.6,
+            p: 0.5,
+            k: 1.5,
+            decay: true,
+          },
+          security: {
+            model: 'opus',
+            effort: 'medium',
+            tok: 780e3,
+            min: 7.5,
+            p: 0.09,
+            k: 1.1,
+            decay: true,
+          },
+          'plan-adherence': {
+            model: 'sonnet',
+            effort: 'medium',
+            tok: 85e3,
+            min: 1.3,
+            p: 0.62,
+            k: 1.1,
+            decay: true,
+          },
+          ux: {
+            model: 'sonnet',
+            effort: 'medium',
+            tok: 320e3,
+            min: 4.4,
+            p: 0.2,
+            k: 1.2,
+            decay: true,
+          },
+          a11y: {
+            model: 'haiku',
+            effort: 'low',
+            tok: 70e3,
+            min: 1.1,
+            p: 0.45,
+            k: 1.5,
+            decay: true,
+          },
+          'doc-auditor': {
+            model: 'sonnet',
+            effort: 'medium',
+            tok: 150e3,
+            min: 2.2,
+            p: 0.4,
+            k: 1.3,
+            decay: true,
+          },
+          author: { model: 'haiku', effort: 'low', tok: 160e3, min: 2.4 },
+          tessa: { model: 'sonnet', effort: 'medium', tok: 520e3, min: 6.5 },
+          'green-check': { model: 'haiku', effort: 'low', tok: 48e3, min: 3.2, p: 0.18 },
+        };
+        var POOL = {
+          'code-reviewer': [
+            ['Missing await on a db call', 9],
+            ['Error swallowed in a catch with no log', 7],
+            ['Save does not return the full row, so the client refetches', 6],
+            ['Query runs inside a loop over rows', 5],
+            ['Duplicate of an existing helper', 4],
+            ['Handler validates after it writes', 3],
+            ['Unused import left behind', 3],
+          ],
+          'test-quality': [
+            ['Test asserts a mock, not what the user sees', 6],
+            ['No test for the error state a caller handles', 5],
+            ['Test waits on a real timer', 3],
+            ['Snapshot test added', 2],
+            ['Fixture seeds more than the test reads', 2],
+          ],
+          security: [
+            ['Project id taken from the request with no ownership check', 3],
+            ['User input reaches a shell command unquoted', 1],
+            ['Secret written to the log at debug level', 1],
+          ],
+          'plan-adherence': [
+            ['Built a step the plan does not list', 6],
+            ['Changed a file outside the phase', 5],
+            ['Skipped a step the plan lists', 3],
+            ['Renamed an API the plan names', 2],
+          ],
+          ux: [
+            ['Button label does not say what it does', 3],
+            ['Empty state has no next step', 2],
+            ['Selection looks different from the rest of the list', 2],
+          ],
+          a11y: [
+            ['Icon button has no label', 5],
+            ['No visible focus on a row', 4],
+            ['Muted text below 4.5:1 contrast', 3],
+            ['Menu does not close on Escape', 2],
+          ],
+          'doc-auditor': [
+            ['Description names a limit the code does not enforce', 4],
+            ['Tool description leaves out a restriction', 3],
+            ['Doc calls a field optional that the code requires', 2],
+          ],
+        };
+
+        var seed = 20261111;
+        function rnd() {
+          seed = (seed + 0x6d2b79f5) | 0;
+          var t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        }
+        function vary(mean, spread) {
+          return mean * (1 - spread + 2 * spread * rnd());
+        }
+        function pick(pool) {
+          var sum = 0;
+          pool.forEach(function (p) {
+            sum += p[1];
+          });
+          var x = rnd() * sum;
+          for (var i = 0; i < pool.length; i++) {
+            x -= pool[i][1];
+            if (x <= 0) return pool[i][0];
+          }
+          return pool[0][0];
+        }
+
+        // kinds decide the worker and the verifiers: ui gets ux and a11y, server gets security, docs get doc-auditor
+        var PLANS = [
+          {
+            id: 'auth',
+            name: 'Sign in and accounts',
+            day: 0,
+            tasks: [
+              ['Sign in and create account', 'ui', 0],
+              ['Account menu', 'ui', 1],
+              ['Password card', 'ui', 2],
+              ['Sign out every other browser', 'server', 2],
+              ['Session expiry lands on sign in', 'server', 3],
+            ],
+          },
+          {
+            id: 'org',
+            name: 'Org chart',
+            day: 3,
+            tasks: [
+              ['Org chart canvas', 'ui', 0],
+              ['Delegate and consult lines', 'ui', 1],
+              ['Drag to re-parent an agent', 'ui', 2],
+              ['Org chart endpoint', 'server', 3],
+            ],
+          },
+          {
+            id: 'lessons',
+            name: 'Lessons page',
+            day: 7,
+            tasks: [
+              ['Plan list with after action reviews', 'ui', 0],
+              ['Answers with their quotes', 'ui', 1],
+              ['Send a lesson to an agent', 'server', 2],
+              ['Sent chip in the list', 'ui', 2],
+              ['Lessons page help text', 'docs', 3],
+            ],
+          },
+          {
+            id: 'planpage',
+            name: 'Plan page',
+            day: 10,
+            tasks: [
+              ['Plan header and phases', 'ui', 0],
+              ['Phase checkboxes', 'ui', 1],
+              ['Plan approval gate', 'server', 2],
+              ['Archive a plan', 'server', 3],
+              ['Plan tools description', 'docs', 3],
+            ],
+          },
+          {
+            id: 'own',
+            name: 'Own service instances',
+            day: 14,
+            tasks: [
+              ['One instance per project', 'server', 0],
+              ['Hand the project its admin', 'server', 1],
+              ['Move shared instances to their projects', 'server', 2],
+              ['Instance status on the project page', 'ui', 3],
+              ['Remove the shared-MySQL wipe screen', 'ui', 4],
+            ],
+          },
+          {
+            id: 'picker',
+            name: 'Verifier picker',
+            day: 17,
+            tasks: [
+              ['Picker lists verifiers by lens', 'ui', 0],
+              ['Save picks per plan', 'server', 1],
+              ['Default picks per project', 'server', 2],
+              ['Picker keyboard navigation', 'ui', 3],
+              ['Verifier runs on the task card', 'ui', 4],
+              ['Picker help text', 'docs', 5],
+            ],
+          },
+          {
+            id: 'socket',
+            name: 'Session socket client',
+            day: 21,
+            tasks: [
+              ['One socket per tab, shared by every session', 'server', 0],
+              ['Reconnect with backoff and resubscribe', 'server', 1],
+              ['Turn events stream into the transcript', 'ui', 1],
+              ['Socket client test suite', 'test', 2],
+              ['Reload over GET after every reconnect', 'server', 3],
+              ['Socket errors show a banner', 'ui', 4],
+            ],
+          },
+          {
+            id: 'inbox',
+            name: 'Inbox page',
+            day: 22,
+            tasks: [
+              ['Inbox list with filter chips', 'ui', 0],
+              ['Review diff viewer', 'ui', 1],
+              ['Approve, deny and request changes', 'server', 1],
+              ['Amber count on the nav item', 'ui', 2],
+              ['Empty inbox copy', 'docs', 3],
+            ],
+          },
+          {
+            id: 'usage',
+            name: 'Usage page revamp',
+            day: 24,
+            tasks: [
+              ['Record plan-limit reports', 'server', 0],
+              ['Tokens per 1% estimate', 'server', 0],
+              ['Agents table with reviewer columns', 'ui', 1],
+              ['Run detail panel', 'ui', 1],
+            ],
+          },
+        ];
+        var ACTIVE = { socket: 1, inbox: 1, usage: 1 };
+        var KIND = {
+          ui: {
+            worker: 'executor',
+            rev: ['code-reviewer', 'test-quality', 'plan-adherence', 'ux', 'a11y'],
+          },
+          server: {
+            worker: 'executor',
+            rev: ['code-reviewer', 'test-quality', 'plan-adherence', 'security'],
+          },
+          docs: { worker: 'author', rev: ['code-reviewer', 'plan-adherence', 'doc-auditor'] },
+          test: { worker: 'tessa', rev: ['code-reviewer', 'test-quality', 'plan-adherence'] },
+        };
+        // chats that belong to no plan: [title, day, hour, agents, status]
+        var LOOSE = [
+          ['Seccomp profile: drop unused syscalls', 1, 16, ['recon', 'code-reviewer', 'security']],
+          ['Explain the board contract', 4, 11, []],
+          ['Why is the test suite slow?', 6, 14, ['recon', 'tessa']],
+          ['Token counts arrive after save', 9, 15, ['recon', 'code-reviewer']],
+          ['Projects endpoint review', 12, 17, ['code-reviewer', 'security']],
+          ['Draft the services README', 15, 10, ['author', 'doc-auditor']],
+          [
+            'Review the services compose file',
+            16,
+            18,
+            ['code-reviewer', 'security', 'doc-auditor'],
+          ],
+          ['Spike: usage of a stopped generation', 19, 13, ['recon'], 'stopped'],
+          ['Recon: yinzerflow 0.10 websocket API', 20, 11, ['recon', 'recon']],
+          ['Wire session sockets to the composer', 21, 16, ['recon', 'code-reviewer', 'ux']],
+          [
+            'Review the own-instances diff',
+            21,
+            19,
+            ['code-reviewer', 'security', 'plan-adherence'],
+          ],
+          ['Tidy the migration chain test', 23, 17, ['tessa', 'test-quality', 'code-reviewer']],
+          ['Why does the sidebar draw agents flat?', 24, 10, ['recon', 'code-reviewer']],
+          ['Which rules does executor load on every turn?', 25, 9, []],
+          ["Review today's merges", 25, 14.75, ['code-reviewer', 'code-reviewer'], 'running'],
+        ];
+
+        var runs = [],
+          chats = [],
+          tasks = [],
+          nid = 0;
+        function mkRun(agent, t, o) {
+          var a = AG[agent];
+          var r = {
+            id: 'r' + ++nid,
+            agent: agent,
+            t: t,
+            tok: Math.round(vary(a.tok, 0.45)),
+            sec: Math.round(vary(a.min * 60, 0.5)),
+            chat: o.chat,
+            parent: o.parent || null,
+            task: o.task || null,
+            plan: o.plan || null,
+            round: o.round || 0,
+            finds: [],
+            verdict: '',
+          };
+          if (a.p !== undefined && agent !== 'green-check') {
+            var p = a.p * (a.decay && r.round > 1 ? (r.round === 2 ? 0.45 : 0.2) : 1);
+            if (rnd() < p) {
+              var n = Math.max(1, Math.round(vary(a.k, 0.6)));
+              for (var i = 0; i < n; i++) r.finds.push(pick(POOL[agent]));
+            }
+            r.verdict = r.finds.length ? 'changes' : 'pass';
+          }
+          if (agent === 'green-check')
+            r.verdict = rnd() < (r.round > 1 ? a.p / 3 : a.p) ? 'red' : 'green';
+          runs.push(r);
+          return r;
+        }
+        function mkChat(title, t, plan, kind) {
+          var c = {
+            id: 'c' + chats.length,
+            title: title,
+            t: t,
+            plan: plan,
+            kind: kind,
+            status: 'done',
+          };
+          chats.push(c);
+          c.cond = mkRun('conductor', t, { chat: c.id, plan: plan });
+          return c;
+        }
+
+        PLANS.forEach(function (pl) {
+          var pc = mkChat('Plan: ' + pl.name, pl.day * 24 + 9 + rnd(), pl.id, 'plan');
+          var pr = mkRun('planner', pc.t + 0.2, { chat: pc.id, parent: pc.cond.id, plan: pl.id });
+          for (var i = 0; i < 1 + (rnd() < 0.6 ? 1 : 0); i++)
+            mkRun('recon', pc.t + 0.3 + i * 0.2, { chat: pc.id, parent: pr.id, plan: pl.id });
+          var ec = mkChat('Run plan: ' + pl.name, pl.day * 24 + 10.5, pl.id, 'run');
+          ec.cond.tok = Math.round(ec.cond.tok * 0.35 * pl.tasks.length);
+          ec.cond.sec = Math.round(ec.cond.sec * 0.5 * pl.tasks.length);
+          pl.tasks.forEach(function (td, ti) {
+            var day = pl.day + td[2];
+            var last = pl.id === 'usage' && ti === pl.tasks.length - 1;
+            var t0 = last
+              ? 25 * 24 + 13.62
+              : day * 24 + (day === 25 ? 9.5 + ti * 0.3 : 11 + rnd() * 7);
+            var k = KIND[td[1]];
+            var task = {
+              id: 'k' + tasks.length,
+              title: td[0],
+              plan: pl.id,
+              chat: ec.id,
+              kind: td[1],
+              t: t0,
+              status: 'done',
+            };
+            tasks.push(task);
+            var w = mkRun(k.worker, t0, {
+              chat: ec.id,
+              parent: ec.cond.id,
+              task: task.id,
+              plan: pl.id,
+            });
+            task.worker = w.id;
+            var set = ['green-check'].concat(k.rev),
+              r = 1,
+              t = t0 + 0.5;
+            while (true) {
+              var flagged = [];
+              set.forEach(function (ag, i) {
+                var v = mkRun(ag, t + i * 0.04, {
+                  chat: ec.id,
+                  parent: ec.cond.id,
+                  task: task.id,
+                  plan: pl.id,
+                  round: r,
+                });
+                // the socket test suite keeps a test-quality finding open through every round, so it ends waiting on you
+                if (
+                  td[0] === 'Socket client test suite' &&
+                  ag === 'test-quality' &&
+                  !v.finds.length
+                ) {
+                  v.finds.push('Test waits on a real timer');
+                  v.verdict = 'changes';
+                }
+                if (v.finds.length || v.verdict === 'red') flagged.push(ag);
+              });
+              if (last && r === 2) {
+                // the task in review now: its second round is still running
+                runs.forEach(function (v) {
+                  if (v.task === task.id && v.round === 2 && v.agent !== 'green-check') {
+                    v.running = true;
+                    v.verdict = 'running';
+                    v.finds = [];
+                    v.tok = Math.round(v.tok * 0.45);
+                    v.sec = Math.round((NOW - v.t) * 3600);
+                  }
+                });
+                task.status = 'review';
+                break;
+              }
+              if (!flagged.length && !(last && r < 2)) break;
+              if (r === 4) {
+                task.status = 'stuck';
+                break;
+              }
+              r++;
+              t += 0.75;
+              // the next round re-runs the gate and the code review, plus every reviewer that found something
+              set = ['green-check', 'code-reviewer'].concat(
+                flagged.filter(function (a) {
+                  return a !== 'green-check' && a !== 'code-reviewer';
+                }),
+              );
+            }
+            task.rounds = r;
+            w.tok = Math.round(w.tok * (1 + 0.35 * (r - 1)));
+            w.sec = Math.round(w.sec * (1 + 0.4 * (r - 1)));
+            if (task.status === 'review') {
+              w.running = true;
+              ec.status = 'running';
+            }
+          });
+        });
+        LOOSE.forEach(function (l) {
+          var c = mkChat(l[0], l[1] * 24 + l[2], null, 'chat');
+          if (!l[3].length) c.cond.tok = Math.round(c.cond.tok * 0.4);
+          l[3].forEach(function (ag, i) {
+            var r = mkRun(ag, c.t + 0.15 + i * 0.1, { chat: c.id, parent: c.cond.id });
+            if (l[4] === 'running') {
+              r.running = true;
+              r.verdict = 'running';
+              r.finds = [];
+              r.sec = Math.round((NOW - r.t) * 3600);
+            }
+          });
+          if (l[4]) c.status = l[4];
+        });
+        var RUNBY = {},
+          TASKBY = {},
+          CHATBY = {},
+          PLANBY = {};
+        runs.forEach(function (r) {
+          RUNBY[r.id] = r;
+        });
+        tasks.forEach(function (t) {
+          TASKBY[t.id] = t;
+        });
+        chats.forEach(function (c) {
+          CHATBY[c.id] = c;
+        });
+        PLANS.forEach(function (p) {
+          PLANBY[p.id] = p;
+        });
+
+        // what the CLI reported: the weekly percentage at points this week, and the tokens the hub measured between them
+        var PER = 0,
+          SPREAD = 0,
+          REPORTS = [];
+        (function () {
+          var ratios = [1.5, 2.3, 1.9, 1.6, 2.4, 1.8, 2.1, 1.4, 2.2, 1.9, 1.7, 2.3, 1.5, 2.0];
+          var sum = 0,
+            sq = 0;
+          ratios.forEach(function (x) {
+            sum += x;
+          });
+          PER = (sum / ratios.length) * 1e6;
+          ratios.forEach(function (x) {
+            sq += Math.pow(x * 1e6 - PER, 2);
+          });
+          SPREAD = Math.sqrt(sq / ratios.length);
+          var pct = Math.round(sumTok(WEEK, NOW) / PER),
+            t = NOW - 0.4;
+          for (var i = ratios.length - 1; i >= 0; i--) {
+            var rise = i % 3 === 0 ? 2 : 1;
+            REPORTS.unshift({
+              t: t,
+              from: pct - rise,
+              to: pct,
+              tok: rise * ratios[i] * 1e6,
+              per: ratios[i] * 1e6,
+            });
+            pct -= rise;
+            t -= 3 + (i % 4) * 1.7;
+          }
+        })();
+        var FIVE = { pct: 41, resets: '1h 50m', pace: 64 };
+
+        /* ---------- formatting ---------- */
+        function fTok(n) {
+          if (n >= 1e7) return (n / 1e6).toFixed(1) + 'M';
+          if (n >= 1e6) return (n / 1e6).toFixed(2) + 'M';
+          if (n >= 1e3) return Math.round(n / 1e3) + 'k';
+          return String(Math.round(n));
+        }
+        function fDur(s) {
+          if (s >= 3600) return Math.floor(s / 3600) + 'h ' + Math.round((s % 3600) / 60) + 'm';
+          if (s >= 600) return Math.round(s / 60) + 'm';
+          if (s >= 60) return Math.floor(s / 60) + 'm ' + Math.round(s % 60) + 's';
+          return Math.round(s) + 's';
+        }
+        function fPer(n) {
+          return (n / 1e6).toFixed(1) + 'M';
+        }
+        function fUsd(n) {
+          return '$' + n.toFixed(2);
+        }
+        function fPct(tok) {
+          var p = tok / PER;
+          if (p >= 100) return '≈ ' + (p / 100).toFixed(1) + ' weeks';
+          return (
+            '≈ ' + (p >= 9.95 ? Math.round(p) : p < 0.1 && p > 0 ? '<0.1' : p.toFixed(1)) + '%'
+          );
+        }
+        function when(t) {
+          var d = Math.floor(t / 24),
+            h = t - d * 24,
+            hh = Math.floor(h),
+            mm = Math.floor((h - hh) * 60);
+          // day 0 is Monday 19 October
+          var day =
+            d === 25
+              ? 'Today'
+              : d === 24
+                ? 'Yesterday'
+                : DAYS[d % 7] + ' ' + (d <= 12 ? d + 19 + ' Oct' : d - 12 + ' Nov');
+          return day + ' ' + (hh < 10 ? '0' : '') + hh + ':' + (mm < 10 ? '0' : '') + mm;
+        }
+        function esc(s) {
+          return String(s).replace(/[&<>"]/g, function (c) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
+          });
+        }
+        function cost(r) {
+          return (r.tok / 1e6) * RATE[AG[r.agent].model];
+        }
+        function inR(r, rg) {
+          return r.t >= rg.from && r.t < rg.to;
+        }
+        function sumTok(a, b) {
+          var s = 0;
+          runs.forEach(function (r) {
+            if (r.t >= a && r.t < b) s += r.tok;
+          });
+          return s;
+        }
+
+        /* ---------- state ---------- */
+        var state = {
+          lens: 'agents',
+          range: 'week',
+          cal: 'cal',
+          detail: 'closed',
+          agent: '',
+          q: '',
+          flt: { agents: 'all', chats: 'all', tasks: 'all', plans: 'all' },
+          sort: {
+            agents: { col: 'tok', dir: 'desc' },
+            chats: { col: 'tok', dir: 'desc' },
+            tasks: { col: 'tok', dir: 'desc' },
+            plans: { col: 'tok', dir: 'desc' },
+          },
+          open: {},
+        };
+        // the lab's state can come from the address, so a state can be linked: ?lens=tasks&range=all&cal=learn&detail=open
+        (function () {
+          var u = new URLSearchParams(location.search);
+          if (u.get('lens')) state.lens = u.get('lens');
+          if (u.get('range')) state.range = u.get('range');
+          if (u.get('cal')) state.cal = u.get('cal');
+          if (u.get('detail')) state.detail = u.get('detail');
+          if (u.get('agent')) state.agent = u.get('agent');
+          // open=first expands the top row of the lens; open=tasks:k3 expands that one
+          if (u.get('open') === 'first') state.openFirst = true;
+          else if (u.get('open')) state.open[u.get('open')] = true;
+          if (state.detail === 'open') {
+            state.lens = 'agents';
+            state.agent = state.agent || 'code-reviewer';
+          }
+        })();
+        var learning = function () {
+          return state.cal === 'learn';
+        };
+        var PCT_TIP = function () {
+          return learning()
+            ? 'Shown once the hub has 5 plan-limit reports to learn from; it has 2 so far.'
+            : 'An estimate of this share of the weekly limit: its tokens divided by about ' +
+                fPer(PER) +
+                ' tokens per 1%, learned from ' +
+                REPORTS.length +
+                ' plan-limit reports.';
+        };
+        function pctCell(tok) {
+          return learning() ? '<span class="na">learning</span>' : fPct(tok);
+        }
+
+        /* ---------- aggregation ---------- */
+        function agg(list) {
+          var o = { runs: list.length, tok: 0, sec: 0, usd: 0, finds: 0, found: 0, rev: 0 };
+          list.forEach(function (r) {
+            o.tok += r.tok;
+            o.sec += r.sec;
+            o.usd += cost(r);
+            if (REVIEWERS.indexOf(r.agent) >= 0 && !r.running) {
+              o.rev++;
+              o.finds += r.finds.length;
+              if (r.finds.length) o.found++;
+            }
+          });
+          return o;
+        }
+        function inRange(rg) {
+          return runs.filter(function (r) {
+            return inR(r, rg);
+          });
+        }
+        function buckets(list, rg) {
+          var hourly = state.range === 'today',
+            size = hourly ? 1 : 24,
+            n = Math.ceil((rg.to - rg.from) / size),
+            b = [];
+          for (var i = 0; i < n; i++) b.push(0);
+          list.forEach(function (r) {
+            b[Math.min(n - 1, Math.floor((r.t - rg.from) / size))]++;
+          });
+          return b;
+        }
+        function agentRows(rg) {
+          var all = inRange(rg),
+            total = 0;
+          all.forEach(function (r) {
+            total += r.tok;
+          });
+          return Object.keys(AG)
+            .map(function (name) {
+              var mine = all.filter(function (r) {
+                return r.agent === name;
+              });
+              var o = agg(mine),
+                isRev = REVIEWERS.indexOf(name) >= 0;
+              var per = {};
+              mine.forEach(function (r) {
+                if (r.task) per[r.task] = 1;
+              });
+              var rounds = 0,
+                nt = 0;
+              Object.keys(per).forEach(function (tk) {
+                var c = runs.filter(function (r) {
+                  return r.task === tk && r.agent === name;
+                }).length;
+                rounds += c;
+                nt++;
+              });
+              return {
+                key: name,
+                name: name,
+                model: AG[name].model,
+                effort: AG[name].effort,
+                rev: isRev,
+                runs: o.runs,
+                tok: o.tok,
+                share: total ? o.tok / total : 0,
+                sec: o.sec,
+                per: o.runs ? o.sec / o.runs : 0,
+                tpr: o.runs ? o.tok / o.runs : 0,
+                usd: o.usd,
+                finds: isRev ? o.finds : null,
+                fpr: isRev && o.rev ? o.finds / o.rev : null,
+                foundp: isRev && o.rev ? o.found / o.rev : null,
+                rounds: isRev && nt ? rounds / nt : null,
+                spark: buckets(mine, rg),
+                list: mine,
+              };
+            })
+            .filter(function (a) {
+              return a.runs > 0;
+            });
+        }
+        function chatRows(rg) {
+          return chats
+            .map(function (c) {
+              var mine = runs.filter(function (r) {
+                return r.chat === c.id && inR(r, rg);
+              });
+              var o = agg(mine);
+              return {
+                key: c.id,
+                name: c.title,
+                c: c,
+                runs: o.runs,
+                subs: mine.filter(function (r) {
+                  return r.agent !== 'conductor';
+                }).length,
+                tok: o.tok,
+                sec: o.sec,
+                usd: o.usd,
+                status: c.status,
+                list: mine,
+              };
+            })
+            .filter(function (c) {
+              return c.runs > 0;
+            });
+        }
+        function taskRows(rg) {
+          return tasks
+            .map(function (k) {
+              var mine = runs.filter(function (r) {
+                return r.task === k.id && inR(r, rg);
+              });
+              var o = agg(mine);
+              return {
+                key: k.id,
+                name: k.title,
+                k: k,
+                plan: PLANBY[k.plan].name,
+                rounds: k.rounds,
+                worker: RUNBY[k.worker].agent,
+                runs: o.runs,
+                tok: o.tok,
+                sec: o.sec,
+                usd: o.usd,
+                finds: o.finds,
+                status: k.status,
+                list: mine,
+              };
+            })
+            .filter(function (k) {
+              return k.runs > 0;
+            });
+        }
+        function planRows(rg) {
+          return PLANS.map(function (p) {
+            var mine = runs.filter(function (r) {
+              return r.plan === p.id && inR(r, rg);
+            });
+            var o = agg(mine),
+              by = {};
+            mine.forEach(function (r) {
+              by[r.agent] = (by[r.agent] || 0) + r.tok;
+            });
+            return {
+              key: p.id,
+              name: p.name,
+              p: p,
+              ntasks: tasks.filter(function (k) {
+                return (
+                  k.plan === p.id &&
+                  mine.some(function (r) {
+                    return r.task === k.id;
+                  })
+                );
+              }).length,
+              runs: o.runs,
+              tok: o.tok,
+              sec: o.sec,
+              usd: o.usd,
+              by: by,
+              status: ACTIVE[p.id] ? 'active' : 'done',
+              list: mine,
+            };
+          }).filter(function (p) {
+            return p.runs > 0;
+          });
+        }
+        function restRow(rg, field, label, tip) {
+          var mine = inRange(rg).filter(function (r) {
+            return !r[field];
+          });
+          var o = agg(mine);
+          return {
+            key: '_rest',
+            name: label,
+            tip: tip,
+            runs: o.runs,
+            tok: o.tok,
+            sec: o.sec,
+            usd: o.usd,
+            rest: true,
+          };
+        }
+
+        /* ---------- columns per lens ---------- */
+        var STATUS = {
+          running: ['a', 'Running', 'Agents are working in it now'],
+          done: ['', 'Done', ''],
+          stopped: ['w', 'Stopped', 'You stopped it before it finished'],
+          review: ['a', 'In review', 'Verifiers are reading the latest round'],
+          stuck: ['w', 'Needs you', 'Still had findings after 4 rounds, so it waits for you'],
+          active: ['a', 'Active', 'Tasks still open'],
+        };
+        function statusChip(s) {
+          var d = STATUS[s];
+          return (
+            '<span class="chip sm ' +
+            d[0] +
+            '"' +
+            (d[2] ? ' data-tip="' + d[2] + '"' : '') +
+            '>' +
+            (s === 'running' || s === 'review' ? '<i class="live-dot"></i>' : '') +
+            d[1] +
+            '</span>'
+          );
+        }
+        function modelChip(a) {
+          return (
+            '<span class="chip sm" data-tip="Model and reasoning effort">' +
+            AG[a].model +
+            ' · ' +
+            AG[a].effort +
+            '</span>'
+          );
+        }
+        function spark(b, total) {
+          var w = 60,
+            h = 18,
+            n = b.length,
+            max = Math.max.apply(null, b.concat([1])),
+            bw = w / n;
+          var lab = state.range === 'today' ? 'hour' : 'day';
+          var tip =
+            'Runs per ' +
+            lab +
+            ': ' +
+            b
+              .map(function (v, i) {
+                return (lab === 'hour' ? i + ':00 ' : DAYS[i % 7] + ' ') + v;
+              })
+              .join(', ');
+          return (
+            '<svg class="spark" width="' +
+            w +
+            '" height="' +
+            h +
+            '" viewBox="0 0 ' +
+            w +
+            ' ' +
+            h +
+            '" role="img" aria-label="' +
+            tip +
+            '" data-tip="' +
+            tip +
+            '">' +
+            b
+              .map(function (v, i) {
+                var bh = v ? Math.max(2, (v / max) * h) : 1;
+                return (
+                  '<rect' +
+                  (v ? '' : ' class="z"') +
+                  ' x="' +
+                  (i * bw + 0.5).toFixed(1) +
+                  '" y="' +
+                  (h - bh).toFixed(1) +
+                  '" width="' +
+                  Math.max(1, bw - 1.5).toFixed(1) +
+                  '" height="' +
+                  bh.toFixed(1) +
+                  '"/>'
+                );
+              })
+              .join('') +
+            '</svg>'
+          );
+        }
+        var AGCOL = {};
+        Object.keys(AG).forEach(function (a, i) {
+          var pal = [
+            '#4fd1ff',
+            '#2f7fa6',
+            '#9fe6ff',
+            '#3ecf8e',
+            '#f5a524',
+            '#a77cf0',
+            '#5b8def',
+            '#e07b9a',
+            '#8b9199',
+            '#c9d36b',
+            '#6fd6c6',
+            '#d88a4f',
+            '#b2b8bf',
+            '#5d636b',
+          ];
+          AGCOL[a] = pal[i % pal.length];
+        });
+        function stack(by, tot) {
+          var ks = Object.keys(by).sort(function (a, b) {
+            return by[b] - by[a];
+          });
+          var tip = ks
+            .map(function (k) {
+              return k + ' ' + Math.round((by[k] / tot) * 100) + '%';
+            })
+            .join(', ');
+          return (
+            '<span class="stack" role="img" aria-label="Share by agent: ' +
+            tip +
+            '" data-tip="Share of tokens by agent: ' +
+            tip +
+            '">' +
+            ks
+              .map(function (k) {
+                return (
+                  '<i style="width:' +
+                  ((by[k] / tot) * 100).toFixed(2) +
+                  '%;background:' +
+                  AGCOL[k] +
+                  '"></i>'
+                );
+              })
+              .join('') +
+            '</span>'
+          );
+        }
+        // each column: key, label, numeric, cell, sortable, extra class
+        var COLS = {
+          agents: [
+            {
+              k: 'name',
+              l: 'Agent',
+              cell: function (a) {
+                return '<span class="nm"><b>' + a.name + '</b>' + modelChip(a.name) + '</span>';
+              },
+            },
+            {
+              k: 'runs',
+              l: 'Runs',
+              n: 1,
+              cell: function (a) {
+                return a.runs;
+              },
+            },
+            {
+              k: 'spark',
+              l: 'Per day',
+              nosort: 1,
+              cell: function (a) {
+                return spark(a.spark);
+              },
+            },
+            {
+              k: 'tok',
+              l: 'Tokens',
+              n: 1,
+              tip: 'Every token the agent used: input, output, cache reads, cache writes and thinking',
+              cell: function (a) {
+                return (
+                  '<span class="tokc" data-tip="' +
+                  Math.round(a.share * 100) +
+                  '% of all tokens in this range"><span>' +
+                  fTok(a.tok) +
+                  '</span><span class="bar"><i style="width:' +
+                  (a.share * 100).toFixed(1) +
+                  '%"></i></span></span>'
+                );
+              },
+            },
+            {
+              k: 'tok',
+              id: 'pct',
+              l: 'Of week',
+              n: 1,
+              tipf: PCT_TIP,
+              cls: 'pct',
+              cell: function (a) {
+                return pctCell(a.tok);
+              },
+            },
+            {
+              k: 'sec',
+              l: 'Time',
+              n: 1,
+              tip: 'Wall time of every run added up',
+              cell: function (a) {
+                return fDur(a.sec);
+              },
+            },
+            {
+              k: 'per',
+              l: 'Per run',
+              n: 1,
+              tip: 'Average wall time of one run',
+              cell: function (a) {
+                return fDur(a.per);
+              },
+            },
+            {
+              k: 'usd',
+              l: 'Cost',
+              n: 1,
+              cls: 'usd',
+              tip: 'Estimated at API prices; your subscription is not billed per token',
+              cell: function (a) {
+                return fUsd(a.usd);
+              },
+            },
+            {
+              k: 'finds',
+              l: 'Findings',
+              n: 1,
+              rv: 1,
+              tip: 'Problems the reviewer reported, every round counted',
+              cell: function (a) {
+                return a.rev ? a.finds : '<span class="na" data-tip="Not a reviewer">·</span>';
+              },
+            },
+            {
+              k: 'fpr',
+              l: 'Per run',
+              n: 1,
+              rv: 1,
+              tip: 'Findings divided by finished runs',
+              cell: function (a) {
+                return a.rev ? a.fpr.toFixed(2) : '<span class="na">·</span>';
+              },
+            },
+            {
+              k: 'foundp',
+              l: 'Found any',
+              n: 1,
+              rv: 1,
+              tip: 'Share of finished runs that reported at least one finding',
+              cell: function (a) {
+                return a.rev ? Math.round(a.foundp * 100) + '%' : '<span class="na">·</span>';
+              },
+            },
+            {
+              k: 'rounds',
+              l: 'Rounds',
+              n: 1,
+              rv: 1,
+              tip: 'Rounds before it passed: on the tasks it reviewed, how many rounds it ran before it passed, on average',
+              cell: function (a) {
+                return a.rev && a.rounds !== null
+                  ? a.rounds.toFixed(1)
+                  : '<span class="na">·</span>';
+              },
+            },
+          ],
+          chats: [
+            {
+              k: 'name',
+              l: 'Chat',
+              cell: function (c) {
+                return (
+                  '<span class="nm"><span class="tw">›</span><b class="ttl">' +
+                  esc(c.name) +
+                  '</b></span>'
+                );
+              },
+            },
+            {
+              k: 'subs',
+              l: 'Sub-agents',
+              n: 1,
+              tip: 'Runs the conductor dispatched in this range',
+              cell: function (c) {
+                return c.subs;
+              },
+            },
+            {
+              k: 'tok',
+              l: 'Tokens',
+              n: 1,
+              cell: function (c) {
+                return fTok(c.tok);
+              },
+            },
+            {
+              k: 'tok',
+              id: 'pct',
+              l: 'Of week',
+              n: 1,
+              tipf: PCT_TIP,
+              cls: 'pct',
+              cell: function (c) {
+                return pctCell(c.tok);
+              },
+            },
+            {
+              k: 'sec',
+              l: 'Time',
+              n: 1,
+              tip: 'Agent time: every run’s wall time added, so runs side by side count twice',
+              cell: function (c) {
+                return fDur(c.sec);
+              },
+            },
+            {
+              k: 'status',
+              l: 'Status',
+              cell: function (c) {
+                return statusChip(c.status);
+              },
+            },
+            {
+              k: 'usd',
+              l: 'Cost',
+              n: 1,
+              cls: 'usd',
+              tip: 'Estimated at API prices',
+              cell: function (c) {
+                return fUsd(c.usd);
+              },
+            },
+          ],
+          tasks: [
+            {
+              k: 'name',
+              l: 'Task',
+              cell: function (k) {
+                return (
+                  '<span class="nm"><span class="tw">›</span><b class="ttl">' +
+                  esc(k.name) +
+                  '</b></span>'
+                );
+              },
+            },
+            {
+              k: 'plan',
+              l: 'Plan',
+              cell: function (k) {
+                return '<span class="dim">' + esc(k.plan) + '</span>';
+              },
+            },
+            {
+              k: 'rounds',
+              l: 'Rounds',
+              n: 1,
+              tip: 'Review rounds the task took; each round is a fix by the worker and a pass by its verifiers',
+              cell: function (k) {
+                return k.rounds;
+              },
+            },
+            {
+              k: 'finds',
+              l: 'Findings',
+              n: 1,
+              cell: function (k) {
+                return k.finds;
+              },
+            },
+            {
+              k: 'tok',
+              l: 'Tokens',
+              n: 1,
+              cell: function (k) {
+                return fTok(k.tok);
+              },
+            },
+            {
+              k: 'tok',
+              id: 'pct',
+              l: 'Of week',
+              n: 1,
+              tipf: PCT_TIP,
+              cls: 'pct',
+              cell: function (k) {
+                return pctCell(k.tok);
+              },
+            },
+            {
+              k: 'sec',
+              l: 'Time',
+              n: 1,
+              tip: 'Agent time: the worker and every verifier run added up',
+              cell: function (k) {
+                return fDur(k.sec);
+              },
+            },
+            {
+              k: 'status',
+              l: 'Status',
+              cell: function (k) {
+                return statusChip(k.status);
+              },
+            },
+            {
+              k: 'usd',
+              l: 'Cost',
+              n: 1,
+              cls: 'usd',
+              tip: 'Estimated at API prices',
+              cell: function (k) {
+                return fUsd(k.usd);
+              },
+            },
+          ],
+          plans: [
+            {
+              k: 'name',
+              l: 'Plan',
+              cell: function (p) {
+                return (
+                  '<span class="nm"><span class="tw">›</span><b class="ttl">' +
+                  esc(p.name) +
+                  '</b></span>'
+                );
+              },
+            },
+            {
+              k: 'ntasks',
+              l: 'Tasks',
+              n: 1,
+              tip: 'Tasks with runs in this range',
+              cell: function (p) {
+                return p.ntasks;
+              },
+            },
+            {
+              k: 'share',
+              l: 'Share by agent',
+              nosort: 1,
+              cell: function (p) {
+                return stack(p.by, p.tok);
+              },
+            },
+            {
+              k: 'tok',
+              l: 'Tokens',
+              n: 1,
+              tip: 'Its tasks and its planning chat',
+              cell: function (p) {
+                return fTok(p.tok);
+              },
+            },
+            {
+              k: 'tok',
+              id: 'pct',
+              l: 'Of week',
+              n: 1,
+              tipf: PCT_TIP,
+              cls: 'pct',
+              cell: function (p) {
+                return pctCell(p.tok);
+              },
+            },
+            {
+              k: 'sec',
+              l: 'Time',
+              n: 1,
+              tip: 'Agent time across its tasks and planning chat',
+              cell: function (p) {
+                return fDur(p.sec);
+              },
+            },
+            {
+              k: 'status',
+              l: 'Status',
+              cell: function (p) {
+                return statusChip(p.status);
+              },
+            },
+            {
+              k: 'usd',
+              l: 'Cost',
+              n: 1,
+              cls: 'usd',
+              tip: 'Estimated at API prices',
+              cell: function (p) {
+                return fUsd(p.usd);
+              },
+            },
+          ],
+        };
+
+        /* ---------- filters ---------- */
+        var CHIPS = {
+          agents: [
+            ['all', 'All', null, ''],
+            [
+              'rev',
+              'Reviewers and verifiers',
+              function (a) {
+                return a.rev;
+              },
+              'Only the agents that review work and report findings',
+            ],
+            [
+              'opus',
+              'Opus',
+              function (a) {
+                return a.model === 'opus';
+              },
+              '',
+            ],
+            [
+              'sonnet',
+              'Sonnet',
+              function (a) {
+                return a.model === 'sonnet';
+              },
+              '',
+            ],
+            [
+              'haiku',
+              'Haiku',
+              function (a) {
+                return a.model === 'haiku';
+              },
+              '',
+            ],
+          ],
+          chats: [
+            ['all', 'All', null, ''],
+            [
+              'plan',
+              'Planning',
+              function (c) {
+                return c.c.kind === 'plan';
+              },
+              'Chats that wrote a plan',
+            ],
+            [
+              'run',
+              'Running a plan',
+              function (c) {
+                return c.c.kind === 'run';
+              },
+              'Chats that ran a plan’s tasks',
+            ],
+            [
+              'chat',
+              'Other chats',
+              function (c) {
+                return c.c.kind === 'chat';
+              },
+              'Chats outside any plan',
+            ],
+            [
+              'running',
+              'Running now',
+              function (c) {
+                return c.status === 'running';
+              },
+              '',
+            ],
+          ],
+          tasks: [
+            ['all', 'All', null, ''],
+            [
+              'done',
+              'Done',
+              function (k) {
+                return k.status === 'done';
+              },
+              '',
+            ],
+            [
+              'review',
+              'In review',
+              function (k) {
+                return k.status === 'review';
+              },
+              '',
+            ],
+            [
+              'stuck',
+              'Needs you',
+              function (k) {
+                return k.status === 'stuck';
+              },
+              'Still had findings after 4 rounds',
+            ],
+            [
+              'r3',
+              '3 or more rounds',
+              function (k) {
+                return k.rounds >= 3;
+              },
+              'Tasks the verifiers sent back at least twice',
+            ],
+          ],
+          plans: [
+            ['all', 'All', null, ''],
+            [
+              'active',
+              'Active',
+              function (p) {
+                return p.status === 'active';
+              },
+              '',
+            ],
+            [
+              'done',
+              'Done',
+              function (p) {
+                return p.status === 'done';
+              },
+              '',
+            ],
+          ],
+        };
+
+        function rowsFor(lens, rg) {
+          return lens === 'agents'
+            ? agentRows(rg)
+            : lens === 'chats'
+              ? chatRows(rg)
+              : lens === 'tasks'
+                ? taskRows(rg)
+                : planRows(rg);
+        }
+        function shown(lens, rows) {
+          var f = CHIPS[lens].filter(function (c) {
+              return c[0] === state.flt[lens];
+            })[0],
+            q = state.q.trim().toLowerCase();
+          var out = rows.filter(function (r) {
+            return (
+              (!f || !f[2] || f[2](r)) &&
+              (!q ||
+                r.name.toLowerCase().indexOf(q) >= 0 ||
+                (r.plan && r.plan.toLowerCase().indexOf(q) >= 0))
+            );
+          });
+          var s = state.sort[lens],
+            dir = s.dir === 'asc' ? 1 : -1;
+          return out.sort(function (a, b) {
+            var x = a[s.col],
+              y = b[s.col];
+            if (x === null || x === undefined) return 1;
+            if (y === null || y === undefined) return -1;
+            if (typeof x === 'string') return x.localeCompare(y) * dir;
+            return (x - y) * dir;
+          });
+        }
+
+        /* ---------- expansion: a chat's tree, a task's rounds, a plan's tasks ---------- */
+        function verdictChip(r) {
+          if (r.verdict === 'running')
+            return '<span class="chip sm a"><i class="live-dot"></i>Running</span>';
+          if (r.verdict === 'pass' || r.verdict === 'green')
+            return (
+              '<span class="chip sm ok">' + (r.verdict === 'green' ? 'Green' : 'Passed') + '</span>'
+            );
+          if (r.verdict === 'red') return '<span class="chip sm x">Red</span>';
+          if (r.verdict === 'changes')
+            return (
+              '<span class="chip sm w" data-tip="' +
+              esc(r.finds.join('; ')) +
+              '">' +
+              r.finds.length +
+              ' finding' +
+              (r.finds.length > 1 ? 's' : '') +
+              '</span>'
+            );
+          return '';
+        }
+        // sub-lines: { d: depth, name, chip, tok, sec, verdict, head }
+        function subLines(lens, row) {
+          var out = [];
+          if (lens === 'chats') {
+            var list = row.list;
+            var walk = function (parent, d) {
+              list
+                .filter(function (r) {
+                  return r.parent === parent;
+                })
+                .sort(function (a, b) {
+                  return a.t - b.t;
+                })
+                .forEach(function (r) {
+                  var tk = r.task
+                    ? TASKBY[r.task].title + (r.round ? ', round ' + r.round : '')
+                    : '';
+                  out.push({
+                    d: d,
+                    name: r.agent,
+                    model: r.agent,
+                    note: tk,
+                    tok: r.tok,
+                    sec: r.sec,
+                    v: verdictChip(r),
+                    running: r.running,
+                  });
+                  walk(r.id, d + 1);
+                });
+            };
+            walk(null, 0);
+            // a run whose parent falls outside the range still shows, at the top level
+            list.forEach(function (r) {
+              if (
+                r.parent &&
+                !list.some(function (x) {
+                  return x.id === r.parent;
+                }) &&
+                !out.some(function (o) {
+                  return o.id === r.id;
+                })
+              ) {
+                var tk = r.task ? TASKBY[r.task].title + (r.round ? ', round ' + r.round : '') : '';
+                out.push({
+                  d: 1,
+                  name: r.agent,
+                  model: r.agent,
+                  note: tk,
+                  tok: r.tok,
+                  sec: r.sec,
+                  v: verdictChip(r),
+                  running: r.running,
+                  id: r.id,
+                });
+              }
+            });
+          } else if (lens === 'tasks') {
+            var w = row.list.filter(function (r) {
+              return !r.round;
+            });
+            out.push({ head: 'Worker' });
+            w.forEach(function (r) {
+              out.push({
+                d: 0,
+                name: r.agent,
+                model: r.agent,
+                note:
+                  'one session across ' + row.k.rounds + ' round' + (row.k.rounds > 1 ? 's' : ''),
+                tok: r.tok,
+                sec: r.sec,
+                v: r.running
+                  ? '<span class="chip sm a"><i class="live-dot"></i>Working</span>'
+                  : '',
+              });
+            });
+            for (var rd = 1; rd <= row.k.rounds; rd++) {
+              var vs = row.list.filter(function (r) {
+                return r.round === rd;
+              });
+              if (!vs.length) continue;
+              out.push({ head: 'Round ' + rd });
+              vs.forEach(function (r) {
+                out.push({
+                  d: 0,
+                  name: r.agent,
+                  model: r.agent,
+                  note: '',
+                  tok: r.tok,
+                  sec: r.sec,
+                  v: verdictChip(r),
+                });
+              });
+            }
+          } else if (lens === 'plans') {
+            var cs = {};
+            row.list.forEach(function (r) {
+              var key = r.task ? 'k:' + r.task : 'c:' + r.chat;
+              cs[key] = cs[key] || { tok: 0, sec: 0, n: 0 };
+              cs[key].tok += r.tok;
+              cs[key].sec += r.sec;
+              cs[key].n++;
+            });
+            var ch = Object.keys(cs).filter(function (k) {
+              return k[0] === 'c';
+            });
+            if (ch.length) out.push({ head: 'Its chats' });
+            ch.forEach(function (k) {
+              var c = CHATBY[k.slice(2)];
+              out.push({
+                d: 0,
+                name: c.title,
+                plain: 1,
+                note: c.kind === 'plan' ? 'planning' : 'the conductor running the tasks',
+                tok: cs[k].tok,
+                sec: cs[k].sec,
+              });
+            });
+            out.push({ head: 'Tasks' });
+            Object.keys(cs)
+              .filter(function (k) {
+                return k[0] === 'k';
+              })
+              .forEach(function (k) {
+                var t = TASKBY[k.slice(2)];
+                out.push({
+                  d: 0,
+                  name: t.title,
+                  plain: 1,
+                  note: t.rounds + ' round' + (t.rounds > 1 ? 's' : ''),
+                  tok: cs[k].tok,
+                  sec: cs[k].sec,
+                  v: t.status !== 'done' ? statusChip(t.status) : '',
+                });
+              });
+          }
+          return out;
+        }
+
+        /* ---------- render ---------- */
+        var IC = {
+          hub: '<svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><ellipse cx="12" cy="12" rx="9.5" ry="4" transform="rotate(-20 12 12)"/></svg>',
+          inbox:
+            '<svg class="ic" viewBox="0 0 24 24"><path d="M3 13l3-8h12l3 8v6H3z"/><path d="M3 13h5l1 2h6l1-2h5"/></svg>',
+          session:
+            '<svg class="ic" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/></svg>',
+          editor:
+            '<svg class="ic" viewBox="0 0 24 24"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/></svg>',
+          library:
+            '<svg class="ic" viewBox="0 0 24 24"><path d="M4 4h4v16H4zM10 4h4v16h-4z"/><path d="M16.5 5l3.5 1-3.6 14-3.4-1"/></svg>',
+          projects: '<svg class="ic" viewBox="0 0 24 24"><path d="M3 7h7l2 2h9v10H3z"/></svg>',
+          usage:
+            '<svg class="ic" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/></svg>',
+          accounts:
+            '<svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>',
+          chat: '<svg class="ic" viewBox="0 0 24 24" style="width:15px;height:15px"><path d="M4 5h16v11H9l-5 4z"/></svg>',
+          search:
+            '<svg class="ic" viewBox="0 0 24 24" style="width:15px;height:15px"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg>',
+          close:
+            '<svg class="ic" viewBox="0 0 24 24" style="width:16px;height:16px"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+          chevl:
+            '<svg class="ic" viewBox="0 0 24 24" style="width:16px;height:16px"><path d="M15 6l-6 6 6 6"/></svg>',
+        };
+        var NAV = [
+          ['hub', 'Hub'],
+          ['inbox', 'Inbox'],
+          ['session', 'Sessions'],
+          ['editor', 'Editor'],
+          ['library', 'Library'],
+          ['projects', 'Projects'],
+          ['usage', 'Usage'],
+          ['accounts', 'Accounts'],
+        ];
+        function weekPct() {
+          return sumTok(WEEK, NOW) / PER;
+        }
+        function meter(label, pct, tip) {
+          return (
+            '<div class="meter' +
+            (pct >= 80 ? ' hot' : '') +
+            '" data-tip="' +
+            tip +
+            '"><div class="mt"><span>' +
+            label +
+            '</span><b>' +
+            pct +
+            '%</b></div><div class="bar"><i style="width:' +
+            pct +
+            '%"></i></div></div>'
+          );
+        }
+        function topbar() {
+          return (
+            '<div class="pw r-top"><div class="topbar"><div class="logo" title="Hub"><i></i></div><nav class="pillnav" aria-label="Sections">' +
+            NAV.map(function (n) {
+              return (
+                '<a href="#" class="' +
+                (n[0] === 'usage' ? 'on' : '') +
+                '"' +
+                (n[0] === 'usage' ? ' aria-current="page"' : '') +
+                '>' +
+                IC[n[0]] +
+                n[1] +
+                (n[0] === 'inbox' ? '<b aria-label="2 waiting"></b>' : '') +
+                '</a>'
+              );
+            }).join('') +
+            '</nav><div class="meters">' +
+            meter('Context', 62, 'executor: 124k of 200k') +
+            meter('5-hour', FIVE.pct, '5-hour window resets in ' + FIVE.resets) +
+            meter('Weekly', Math.round(weekPct()), 'Weekly limit resets Monday at 00:00') +
+            '</div><button class="iconbtn" type="button" aria-label="Chat">' +
+            IC.chat +
+            '</button><span class="av">PR</span></div></div>'
+          );
+        }
+
+        function weekChart() {
+          var X = function (h) {
+              return (h / 168) * 100;
+            },
+            Y = function (v) {
+              return (1 - v / 110) * 100;
+            };
+          var curve = function (from, upto) {
+            var pts = [],
+              acc = 0,
+              sorted = runs
+                .filter(function (r) {
+                  return r.t >= from && r.t < from + upto;
+                })
+                .sort(function (a, b) {
+                  return a.t - b.t;
+                }),
+              i = 0;
+            for (var h = 0; h <= upto; h += 3) {
+              while (i < sorted.length && sorted[i].t < from + h) acc += sorted[i++].tok;
+              pts.push([h, acc / PER]);
+            }
+            if (pts[pts.length - 1][0] < upto) {
+              while (i < sorted.length) acc += sorted[i++].tok;
+              pts.push([upto, acc / PER]);
+            }
+            return pts;
+          };
+          var el = NOW - WEEK,
+            cur = curve(WEEK, el),
+            last = curve(14 * 24, 168),
+            now = cur[cur.length - 1],
+            pace = (now[1] / el) * 168,
+            lw = last[last.length - 1][1];
+          var line = function (a) {
+            return a
+              .map(function (p) {
+                return X(p[0]).toFixed(2) + ',' + Y(p[1]).toFixed(2);
+              })
+              .join(' ');
+          };
+          var hot = pace >= 80;
+          var h =
+            '<div class="cum" role="img" aria-label="This week so far ' +
+            Math.round(now[1]) +
+            '% of the weekly limit, on pace for ' +
+            Math.round(pace) +
+            '% at reset; last week ended at ' +
+            Math.round(lw) +
+            '%"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">';
+          [0, 50].forEach(function (t) {
+            h +=
+              '<line x1="0" x2="100" y1="' +
+              Y(t) +
+              '" y2="' +
+              Y(t) +
+              '" stroke="var(--border)" vector-effect="non-scaling-stroke"' +
+              (t ? ' stroke-dasharray="2 4"' : '') +
+              '/>';
+          });
+          h +=
+            '<polygon points="' +
+            line(cur) +
+            ' ' +
+            X(now[0]) +
+            ',' +
+            Y(0) +
+            ' 0,' +
+            Y(0) +
+            '" fill="var(--acc)" fill-opacity=".1"/>' +
+            '<line x1="0" x2="100" y1="' +
+            Y(100) +
+            '" y2="' +
+            Y(100) +
+            '" stroke="var(--warn)" stroke-width="1.25" stroke-dasharray="5 4" vector-effect="non-scaling-stroke"/>' +
+            '<polyline points="' +
+            line(last) +
+            '" fill="none" stroke="#8b9199" stroke-width="1.25" vector-effect="non-scaling-stroke"/>' +
+            '<polyline points="' +
+            line([now, [168, pace]]) +
+            '" fill="none" stroke="' +
+            (hot ? 'var(--warn)' : 'var(--acc)') +
+            '" stroke-width="1.75" stroke-dasharray="5 4" vector-effect="non-scaling-stroke"/>' +
+            '<polyline points="' +
+            line(cur) +
+            '" fill="none" stroke="var(--acc)" stroke-width="2" vector-effect="non-scaling-stroke"/>' +
+            '<line x1="' +
+            X(now[0]) +
+            '" x2="' +
+            X(now[0]) +
+            '" y1="0" y2="100" stroke="var(--faint)" stroke-dasharray="2 3" vector-effect="non-scaling-stroke"/></svg>';
+          [0, 50, 100].forEach(function (t) {
+            h += '<span class="yl" style="top:' + Y(t) + '%">' + t + '%</span>';
+          });
+          DAYS.forEach(function (d, i) {
+            h += '<span class="xl" style="left:' + X(12 + i * 24) + '%">' + d + '</span>';
+          });
+          var labels = [
+            ['Limit', 100, 'var(--warn)'],
+            ['Last week ' + Math.round(lw) + '%', lw, '#8b9199'],
+            ['On pace ' + Math.round(pace) + '%', pace, hot ? 'var(--warn)' : 'var(--acc)'],
+          ].sort(function (a, b) {
+            return b[1] - a[1];
+          });
+          // keep the right-edge labels from overlapping: at least 13 points apart
+          for (var i = 1; i < labels.length; i++)
+            if (labels[i - 1][1] - labels[i][1] < 13) labels[i][1] = labels[i - 1][1] - 13;
+          h +=
+            '<span class="now" style="left:' +
+            X(now[0]) +
+            '%">Now</span><span class="pt" style="left:' +
+            X(now[0]) +
+            '%;top:' +
+            Y(now[1]) +
+            '%"></span>' +
+            labels
+              .map(function (r) {
+                return (
+                  '<span class="rl" style="top:' +
+                  Y(r[1]) +
+                  '%;color:' +
+                  r[2] +
+                  '"><i style="background:' +
+                  r[2] +
+                  '"></i>' +
+                  r[0] +
+                  '</span>'
+                );
+              })
+              .join('') +
+            '</div>';
+          return { html: h, pct: now[1], pace: pace, last: lw };
+        }
+
+        function head() {
+          var wc = weekChart(),
+            wp = Math.round(wc.pct),
+            pace = Math.round(wc.pace);
+          var per = learning()
+            ? '<div class="per"><div class="lbl"><span>Tokens per 1% of the week</span><span class="est">estimate</span></div><div class="huge dim" style="font-size:24px;padding-top:6px">Learning</div><div class="sub">2 of 5 reports needed. The hub watches the weekly percentage the Claude CLI reports rise and counts the tokens it measured over the same stretch.</div><div class="learnbar" aria-hidden="true"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></div></div>'
+            : '<div class="per"><div class="lbl"><span>Tokens per 1% of the week</span><span class="est">estimate</span></div><div class="huge" data-tip="The hub watches the weekly percentage the Claude CLI reports rise, counts the tokens it measured over the same stretch, and divides.">≈ ' +
+              (PER / 1e6).toFixed(1) +
+              '<small>M</small></div><div class="sub">About <b>' +
+              fPer(PER) +
+              '</b> tokens per 1% of the week, from <b>' +
+              REPORTS.length +
+              ' reports</b>, spread plus or minus ' +
+              (SPREAD / 1e6).toFixed(1) +
+              'M.</div></div>';
+          return (
+            '<div class="uhead">' +
+            '<div class="five"><div class="lbl"><span>5-hour window</span></div><div class="huge">' +
+            FIVE.pct +
+            '<small>%</small></div><div class="bar"><i style="width:' +
+            FIVE.pct +
+            '%"></i></div><div class="sub">Resets in <b>' +
+            FIVE.resets +
+            '</b>, on pace for ' +
+            FIVE.pace +
+            '%</div></div>' +
+            '<div class="wk"><div class="fig"><div class="lbl"><span>This week</span></div><div class="huge">' +
+            wp +
+            '<small>%</small></div><div class="bar' +
+            (wp >= 80 ? ' hot' : '') +
+            '"><i style="width:' +
+            wp +
+            '%"></i></div><div class="sub">On pace for <span class="' +
+            (pace >= 80 ? 'w' : '') +
+            '">' +
+            pace +
+            '%</span> at reset. Resets Monday 00:00, in 2d 9h. Last week ended at ' +
+            Math.round(wc.last) +
+            '%.</div></div>' +
+            wc.html +
+            '</div>' +
+            per +
+            '</div>'
+          );
+        }
+
+        function tiles(rg) {
+          var cur = agg(inRange(rg)),
+            prev = rg.prev ? agg(inRange({ from: rg.prev[0], to: rg.prev[1] })) : null;
+          var d = function (a, b) {
+            if (!prev) return '<span class="delta">No earlier range to compare</span>';
+            if (!b) return '<span class="delta">None ' + rg.cmp + '</span>';
+            var ch = Math.round(((a - b) / b) * 100);
+            return (
+              '<span class="delta"><b>' +
+              (ch >= 0 ? '+' : '−') +
+              Math.abs(ch) +
+              '%</b> on ' +
+              rg.cmp +
+              '</span>'
+            );
+          };
+          return (
+            '<div class="tiles">' +
+            '<div><span class="h2">Tokens</span><span class="big" data-tip="' +
+            esc(PCT_TIP()) +
+            '">' +
+            fTok(cur.tok) +
+            (learning()
+              ? ''
+              : '<small>' +
+                fPct(cur.tok) +
+                (cur.tok / PER >= 100 ? ' of limit' : ' of a week') +
+                '</small>') +
+            '</span>' +
+            d(cur.tok, prev && prev.tok) +
+            '</div>' +
+            '<div><span class="h2">Time</span><span class="big" data-tip="Agent-hours: every run’s wall time added, so runs side by side count twice">' +
+            (cur.sec / 3600).toFixed(1) +
+            '<small>agent-hours</small></span>' +
+            d(cur.sec, prev && prev.sec) +
+            '</div>' +
+            '<div><span class="h2">Runs</span><span class="big">' +
+            cur.runs +
+            '</span>' +
+            d(cur.runs, prev && prev.runs) +
+            '</div>' +
+            '<div><span class="h2">Findings</span><span class="big" data-tip="Problems the reviewers reported, every round counted">' +
+            cur.finds +
+            '<small>from ' +
+            cur.rev +
+            ' reviews</small></span>' +
+            d(cur.finds, prev && prev.finds) +
+            '</div>' +
+            '</div>'
+          );
+        }
+
+        function toolbar(rg, rows) {
+          var lenses = [
+            ['agents', 'Agents'],
+            ['chats', 'Chats'],
+            ['tasks', 'Tasks'],
+            ['plans', 'Plans'],
+          ];
+          var counts = {
+            agents: agentRows(rg).length,
+            chats: chatRows(rg).length,
+            tasks: taskRows(rg).length,
+            plans: planRows(rg).length,
+          };
+          var chips = CHIPS[state.lens];
+          return (
+            '<div class="tools"><div class="seg2" role="group" aria-label="View by">' +
+            lenses
+              .map(function (l) {
+                return (
+                  '<button type="button" data-act="lens" data-v="' +
+                  l[0] +
+                  '" aria-pressed="' +
+                  (state.lens === l[0]) +
+                  '">' +
+                  l[1] +
+                  '<em>' +
+                  counts[l[0]] +
+                  '</em></button>'
+                );
+              })
+              .join('') +
+            '</div><div class="seg2" role="group" aria-label="Range">' +
+            Object.keys(RANGES)
+              .map(function (k) {
+                return (
+                  '<button type="button" data-act="range" data-v="' +
+                  k +
+                  '" aria-pressed="' +
+                  (state.range === k) +
+                  '">' +
+                  RANGES[k].label +
+                  '</button>'
+                );
+              })
+              .join('') +
+            '</div><span class="sp"></span><label class="search">' +
+            IC.search +
+            '<input type="search" id="q" placeholder="Search ' +
+            state.lens +
+            '" aria-label="Search ' +
+            state.lens +
+            '" value="' +
+            esc(state.q) +
+            '" /></label></div>' +
+            '<div class="fchips" role="group" aria-label="Filter">' +
+            chips
+              .map(function (c) {
+                var n = c[2] ? rows.filter(c[2]).length : rows.length;
+                return (
+                  '<button type="button" class="fchip" data-act="flt" data-v="' +
+                  c[0] +
+                  '" aria-pressed="' +
+                  (state.flt[state.lens] === c[0]) +
+                  '"' +
+                  (c[3] ? ' data-tip="' + c[3] + '"' : '') +
+                  '>' +
+                  c[1] +
+                  '<em>' +
+                  n +
+                  '</em></button>'
+                );
+              })
+              .join('') +
+            '</div>'
+          );
+        }
+
+        function scatter(rows) {
+          var pts = rows.filter(function (a) {
+            return a.rev && a.fpr !== null;
+          });
+          if (!pts.length) return '';
+          var mx = 0,
+            my = 0;
+          pts.forEach(function (a) {
+            mx = Math.max(mx, a.tpr);
+            my = Math.max(my, a.fpr);
+          });
+          mx = Math.ceil((mx * 1.15) / 1e5) * 1e5;
+          my = Math.max(2, 2 * Math.ceil((my * 1.2) / 2));
+          var X = function (v) {
+              return (v / mx) * 100;
+            },
+            Y = function (v) {
+              // zero findings sits a little above the axis so its dots and labels clear the tick labels
+              return (1 - (v + my * 0.06) / (my * 1.06)) * 100;
+            };
+          var h =
+            '<div class="plot"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">';
+          [0, 0.5, 1].forEach(function (f) {
+            h +=
+              '<line x1="0" x2="100" y1="' +
+              Y(my * f) +
+              '" y2="' +
+              Y(my * f) +
+              '" stroke="var(--border)" vector-effect="non-scaling-stroke"' +
+              (f ? ' stroke-dasharray="2 4"' : '') +
+              '/>';
+          });
+          h +=
+            '<line x1="0" x2="0" y1="0" y2="100" stroke="var(--border)" vector-effect="non-scaling-stroke"/></svg>';
+          [0, my / 2, my].forEach(function (v) {
+            h += '<span class="yl" style="top:' + Y(v) + '%">' + v.toFixed(1) + '</span>';
+          });
+          [0, mx / 4, mx / 2, (mx * 3) / 4, mx].forEach(function (v) {
+            h += '<span class="xl" style="left:' + X(v) + '%">' + fTok(v) + '</span>';
+          });
+          h +=
+            '<span class="ax" style="left:0;top:-20px">Findings per run</span>' +
+            '<span class="ax" style="right:0;top:calc(100% + 18px)">Tokens per run</span>' +
+            '<span class="corner" style="left:10px;top:6px">Cheap, finds a lot</span>' +
+            '<span class="corner" style="right:4px;bottom:24%">Expensive, finds little</span>';
+          // labels start right of their dot (left near the right edge); declutter() moves any that overlap once drawn
+          pts
+            .slice()
+            .sort(function (a, b) {
+              return b.runs - a.runs;
+            })
+            .forEach(function (a) {
+              var r = 7 + Math.sqrt(a.runs) * 1.1,
+                x = X(a.tpr),
+                y = Y(a.fpr),
+                left = x > 70,
+                dy = 0;
+              var tip =
+                a.name +
+                ': ' +
+                fTok(a.tpr) +
+                ' tokens and ' +
+                a.fpr.toFixed(2) +
+                ' findings per run, over ' +
+                a.runs +
+                ' runs';
+              h +=
+                '<button type="button" class="dot' +
+                (state.agent === a.name && state.detail === 'open' ? ' on' : '') +
+                '" data-act="agent" data-v="' +
+                a.name +
+                '" style="left:' +
+                x +
+                '%;top:' +
+                y +
+                '%;width:' +
+                r +
+                'px;height:' +
+                r +
+                'px" aria-label="' +
+                tip +
+                '" data-tip="' +
+                tip +
+                '"></button>' +
+                '<span class="dl' +
+                (left ? ' left' : '') +
+                '" style="left:' +
+                x +
+                '%;top:' +
+                (y + dy) +
+                '%">' +
+                a.name +
+                '</span>';
+            });
+          h += '</div>';
+          var cr = pts.filter(function (a) {
+            return a.name === 'code-reviewer';
+          })[0];
+          var cheapest = pts.slice().sort(function (a, b) {
+            return b.fpr / b.tpr - a.fpr / a.tpr;
+          })[0];
+          var worst = pts.slice().sort(function (a, b) {
+            return a.fpr / a.tpr - b.fpr / b.tpr;
+          })[0];
+          var read =
+            '<div class="read"><span class="h2">Reviewers, ' +
+            RANGES[state.range].label.toLowerCase() +
+            '</span>' +
+            '<span>Most findings for the tokens: <b>' +
+            cheapest.name +
+            '</b>, ' +
+            Math.round(cheapest.fpr / (cheapest.tpr / 1e6)) +
+            ' per million tokens.</span>' +
+            '<span>Fewest: <b>' +
+            worst.name +
+            '</b>, ' +
+            (worst.fpr / (worst.tpr / 1e6)).toFixed(1) +
+            ' per million tokens.</span>' +
+            (cr
+              ? '<span>Dot size is runs; <b>code-reviewer</b> ran ' + cr.runs + ' times.</span>'
+              : '') +
+            '</div>';
+          return (
+            '<div class="scat" aria-label="Reviewers: tokens per run against findings per run">' +
+            h +
+            read +
+            '</div>'
+          );
+        }
+
+        function sortBtn(lens, c, right) {
+          var s = state.sort[lens],
+            on = s.col === c.k && (c.id ? s.id === c.id : !s.id);
+          var tip = c.tipf ? c.tipf() : c.tip;
+          return (
+            '<button type="button" class="sh' +
+            (right ? ' r' : '') +
+            '" data-act="sort" data-k="' +
+            c.k +
+            '"' +
+            (c.id ? ' data-id="' + c.id + '"' : '') +
+            ' data-n="' +
+            (c.n ? 1 : 0) +
+            '" aria-sort="' +
+            (on ? (s.dir === 'asc' ? 'ascending' : 'descending') : 'none') +
+            '"' +
+            (tip ? ' data-tip="' + esc(tip) + '"' : '') +
+            '>' +
+            c.l +
+            '<i aria-hidden="true">' +
+            (on ? (s.dir === 'asc' ? '↑' : '↓') : '↕') +
+            '</i></button>'
+          );
+        }
+
+        function table(lens, rows, rest) {
+          var cols = COLS[lens],
+            hasRv = cols.some(function (c) {
+              return c.rv;
+            });
+          var h = '<div class="tablewrap"><table class="t"><thead>';
+          if (hasRv) {
+            var nb = cols.filter(function (c) {
+                return !c.rv;
+              }).length,
+              nr = cols.length - nb;
+            h +=
+              '<tr class="grp"><th colspan="' +
+              nb +
+              '"></th><th colspan="' +
+              nr +
+              '" class="rg rv rv1">Reviewers and verifiers</th></tr>';
+          }
+          h += '<tr>';
+          cols.forEach(function (c, i) {
+            var cls =
+              (c.n ? 'n' : '') + (c.rv ? ' rv' : '') + (c.rv && !cols[i - 1].rv ? ' rv1' : '');
+            h +=
+              '<th class="' +
+              cls +
+              '" scope="col">' +
+              (c.nosort
+                ? '<span class="sh" ' +
+                  (lens === 'agents'
+                    ? 'data-tip="Runs per day across the range; per hour for Today"'
+                    : '') +
+                  '>' +
+                  c.l +
+                  '</span>'
+                : sortBtn(lens, c, c.n)) +
+              '</th>';
+          });
+          h += '</tr></thead><tbody>';
+          if (!rows.length)
+            h +=
+              '<tr><td colspan="' +
+              cols.length +
+              '" class="empty">Nothing matches. Clear the search or pick another filter.</td></tr>';
+          rows.forEach(function (r) {
+            var exp = lens !== 'agents',
+              open = exp && state.open[lens + ':' + r.key],
+              sel = lens === 'agents' && state.detail === 'open' && state.agent === r.key;
+            h +=
+              '<tr class="row' +
+              (sel ? ' on' : '') +
+              '" tabindex="0" data-act="' +
+              (exp ? 'tog' : 'agent') +
+              '" data-v="' +
+              esc(r.key) +
+              '"' +
+              (exp
+                ? ' aria-expanded="' + !!open + '"'
+                : ' aria-label="' + r.name + ', open details"') +
+              '>';
+            cols.forEach(function (c, i) {
+              var cls =
+                (c.n ? 'n' : '') +
+                (c.cls ? ' ' + c.cls : '') +
+                (c.rv ? ' rv' : '') +
+                (c.rv && !cols[i - 1].rv ? ' rv1' : '');
+              h += '<td class="' + cls + '">' + c.cell(r) + '</td>';
+            });
+            h += '</tr>';
+            if (open) h += subRows(lens, r, cols.length);
+          });
+          if (rest && rest.runs) {
+            h += '<tr class="rest" data-tip="' + rest.tip + '"><td>' + rest.name + '</td>';
+            cols.forEach(function (c, i) {
+              if (!i) return;
+              var v =
+                c.k === 'tok' && c.id === 'pct'
+                  ? pctCell(rest.tok)
+                  : c.k === 'tok'
+                    ? fTok(rest.tok)
+                    : c.k === 'sec'
+                      ? fDur(rest.sec)
+                      : c.k === 'usd'
+                        ? fUsd(rest.usd)
+                        : '';
+              h +=
+                '<td class="' + (c.n ? 'n' : '') + (c.cls ? ' ' + c.cls : '') + '">' + v + '</td>';
+            });
+            h += '</tr>';
+          }
+          h += '</tbody></table></div>';
+          return h;
+        }
+        function subRows(lens, r, ncol) {
+          var lines = subLines(lens, r),
+            h = '';
+          var tokI = -1,
+            pctI = -1,
+            secI = -1,
+            stI = -1;
+          COLS[lens].forEach(function (c, i) {
+            if (c.k === 'tok' && !c.id) tokI = i;
+            if (c.id === 'pct') pctI = i;
+            if (c.k === 'sec') secI = i;
+            if (c.k === 'status') stI = i;
+          });
+          lines.forEach(function (l) {
+            if (l.head) {
+              h +=
+                '<tr class="subh"><td colspan="' +
+                ncol +
+                '" style="padding-left:40px">' +
+                l.head +
+                '</td></tr>';
+              return;
+            }
+            h += '<tr class="sub">';
+            for (var i = 0; i < ncol; i++) {
+              if (i === 0)
+                h +=
+                  '<td colspan="' +
+                  tokI +
+                  '"><span class="nm" style="padding-left:22px"><span class="tree" style="--d:' +
+                  l.d +
+                  '">' +
+                  (l.d ? '└' : '') +
+                  '</span>' +
+                  (l.plain
+                    ? '<span>' + esc(l.name) + '</span>'
+                    : '<b>' + l.name + '</b>' + modelChip(l.model)) +
+                  (l.note ? '<span class="faint">' + esc(l.note) + '</span>' : '') +
+                  (l.v && lens !== 'plans' ? l.v : '') +
+                  '</span></td>';
+              else if (i < tokI) continue;
+              else if (i === tokI) h += '<td class="n">' + fTok(l.tok) + '</td>';
+              else if (i === pctI) h += '<td class="n pct">' + pctCell(l.tok) + '</td>';
+              else if (i === secI) h += '<td class="n">' + fDur(l.sec) + '</td>';
+              else if (i === stI && lens === 'plans') h += '<td>' + (l.v || '') + '</td>';
+              else h += '<td></td>';
+            }
+            h += '</tr>';
+          });
+          return h;
+        }
+
+        // phone: every row as a card, with the reviewer figures on their own line
+        function cards(lens, rows, rest) {
+          var cols = COLS[lens].filter(function (c) {
+            return !c.nosort;
+          });
+          var h =
+            '<div class="psort" role="group" aria-label="Sort by"><span>Sort</span>' +
+            cols
+              .map(function (c) {
+                return c.k === 'name' || c.k === 'plan' || c.k === 'status' || c.id === 'pct'
+                  ? ''
+                  : sortBtn(lens, c, false);
+              })
+              .join('') +
+            sortBtn(lens, COLS[lens][0], false) +
+            '</div><div class="cards">';
+          if (!rows.length)
+            h +=
+              '<div class="empty">Nothing matches. Clear the search or pick another filter.</div>';
+          rows.forEach(function (r) {
+            var exp = lens !== 'agents',
+              open = exp && state.open[lens + ':' + r.key],
+              sel = lens === 'agents' && state.detail === 'open' && state.agent === r.key;
+            h +=
+              '<div class="card' +
+              (sel ? ' on' : '') +
+              '" tabindex="0" role="button" data-act="' +
+              (exp ? 'tog' : 'agent') +
+              '" data-v="' +
+              esc(r.key) +
+              '"' +
+              (exp ? ' aria-expanded="' + !!open + '"' : '') +
+              '>' +
+              '<div class="c1">' +
+              (exp ? '<span class="tw" aria-hidden="true">›</span>' : '') +
+              '<b>' +
+              esc(r.name) +
+              '</b>' +
+              (lens === 'agents' ? modelChip(r.name) : '') +
+              '<span class="sp"></span>' +
+              (r.status ? statusChip(r.status) : '') +
+              '</div>' +
+              '<div class="c2"><span><em>Tokens</em>' +
+              fTok(r.tok) +
+              '</span><span><em>Of week</em>' +
+              pctCell(r.tok) +
+              '</span><span><em>Time</em>' +
+              fDur(r.sec) +
+              '</span></div>';
+            if (lens === 'agents' && r.rev)
+              h +=
+                '<div class="c3"><span><em>Findings</em>' +
+                r.finds +
+                '</span><span><em>Per run</em>' +
+                r.fpr.toFixed(2) +
+                '</span><span><em>Found some</em>' +
+                Math.round(r.foundp * 100) +
+                '%</span><span><em>Rounds</em>' +
+                (r.rounds !== null ? r.rounds.toFixed(1) : '·') +
+                '</span></div>';
+            if (open) {
+              h += '<div class="c4">';
+              subLines(lens, r).forEach(function (l) {
+                if (l.head) h += '<div class="sl h"><span>' + l.head + '</span></div>';
+                else
+                  h +=
+                    '<div class="sl"><span class="nm"><span class="tree" style="--d:' +
+                    l.d +
+                    '">' +
+                    (l.d ? '└' : '') +
+                    '</span><b>' +
+                    esc(l.name) +
+                    '</b>' +
+                    (l.v || '') +
+                    '</span><span class="n">' +
+                    fTok(l.tok) +
+                    '</span><span class="n">' +
+                    fDur(l.sec) +
+                    '</span></div>';
+              });
+              h += '</div>';
+            }
+            h += '</div>';
+          });
+          if (rest && rest.runs)
+            h +=
+              '<div class="card rest"><div class="c1"><b>' +
+              rest.name +
+              '</b></div><div class="c2"><span><em>Tokens</em>' +
+              fTok(rest.tok) +
+              '</span><span><em>Of week</em>' +
+              pctCell(rest.tok) +
+              '</span><span><em>Time</em>' +
+              fDur(rest.sec) +
+              '</span></div></div>';
+          return h + '</div>';
+        }
+
+        function legend(lens, rows) {
+          if (lens !== 'plans') return '';
+          var seen = {};
+          rows.forEach(function (p) {
+            Object.keys(p.by).forEach(function (a) {
+              seen[a] = (seen[a] || 0) + p.by[a];
+            });
+          });
+          return (
+            '<div class="legend" aria-label="Agent colours">' +
+            Object.keys(seen)
+              .sort(function (a, b) {
+                return seen[b] - seen[a];
+              })
+              .map(function (a) {
+                return '<span><i style="background:' + AGCOL[a] + '"></i>' + a + '</span>';
+              })
+              .join('') +
+            '</div>'
+          );
+        }
+
+        function main(rg) {
+          var all = rowsFor(state.lens, rg),
+            rows = shown(state.lens, all),
+            rest = null,
+            plain = state.flt[state.lens] === 'all' && !state.q.trim();
+          if (state.openFirst && rows.length && state.lens !== 'agents') {
+            state.open[state.lens + ':' + rows[0].key] = true;
+            state.openFirst = false;
+          }
+          if (plain && state.lens === 'tasks')
+            rest = restRow(
+              rg,
+              'task',
+              'Outside any task',
+              'Conductors, planning and chats that ran no task. With this row the column adds up to the Tokens tile.',
+            );
+          if (plain && state.lens === 'plans')
+            rest = restRow(
+              rg,
+              'plan',
+              'Outside any plan',
+              'Chats that belong to no plan. With this row the column adds up to the Tokens tile.',
+            );
+          return (
+            '<div class="pw main-p"><div class="scroll">' +
+            head() +
+            tiles(rg) +
+            toolbar(rg, all) +
+            (state.lens === 'agents' && state.flt.agents !== 'opus' && state.flt.agents !== 'haiku'
+              ? scatter(rows)
+              : '') +
+            legend(state.lens, rows) +
+            table(state.lens, rows, rest) +
+            cards(state.lens, rows, rest) +
+            '</div></div>'
+          );
+        }
+
+        function side(rg) {
+          if (state.detail === 'open' && state.agent)
+            return '<div class="pw side-p"><div class="scroll">' + detail(rg) + '</div></div>';
+          var reps = (learning() ? REPORTS.slice(-2) : REPORTS.slice()).reverse();
+          return (
+            '<div class="pw side-p"><div class="scroll"><div class="side">' +
+            '<div class="sect"><span class="h2">How the share of the week is worked out</span><p class="hint">Claude does not say how many tokens 1% of the weekly limit is. The hub learns it: each time the Claude CLI reports a higher weekly percentage, it divides the tokens it measured since the last report by the rise. ' +
+            (learning()
+              ? 'It needs 5 reports before it shows any share; it has 2.'
+              : 'The average of the last ' +
+                REPORTS.length +
+                ' is about <b>' +
+                fPer(PER) +
+                '</b> per 1%, give or take ' +
+                (SPREAD / 1e6).toFixed(1) +
+                'M, so every “of week” figure on this page is an estimate.') +
+            '</p></div>' +
+            '<div class="sect"><span class="h2">Plan-limit reports' +
+            (learning() ? ', 2 of 5' : '') +
+            '</span><div class="reps"><div class="hd2"><span>When</span><span>Weekly</span><span>Tokens</span><span>Per 1%</span></div>' +
+            reps
+              .map(function (r) {
+                return (
+                  '<div><span>' +
+                  DAYS[Math.floor(r.t / 24) % 7] +
+                  when(r.t).slice(-6) +
+                  '</span><span>' +
+                  r.from +
+                  '% → <b>' +
+                  r.to +
+                  '%</b></span><span>' +
+                  fPer(r.tok) +
+                  '</span><span><b>' +
+                  fPer(r.per) +
+                  '</b></span></div>'
+                );
+              })
+              .join('') +
+            '</div></div>' +
+            (state.lens === 'agents'
+              ? '<p class="hint">Pick an agent to see its runs and the findings it reports most.</p>'
+              : '<p class="hint">Open a row to see the agents beneath it.</p>') +
+            '</div></div></div>'
+          );
+        }
+
+        function detail(rg) {
+          var a = agentRows(rg).filter(function (x) {
+            return x.name === state.agent;
+          })[0];
+          var top =
+            '<div class="hd"><div><button type="button" class="back" data-act="close">' +
+            IC.chevl +
+            'Agents</button><h2 class="h1">' +
+            state.agent +
+            '</h2><span>' +
+            modelChip(state.agent) +
+            '</span></div><button type="button" class="x" data-act="close" aria-label="Close details">' +
+            IC.close +
+            '</button></div>';
+          if (!a)
+            return (
+              '<div class="side">' +
+              top +
+              '<p class="hint">' +
+              state.agent +
+              ' did not run ' +
+              (state.range === 'today'
+                ? 'today'
+                : 'in ' + RANGES[state.range].label.toLowerCase()) +
+              '.</p></div>'
+            );
+          var rl = RANGES[state.range].label.toLowerCase(),
+            inr =
+              state.range === 'all'
+                ? 'since the hub started counting'
+                : state.range === 'today'
+                  ? 'today'
+                  : rl;
+          var bd =
+            'Input ' +
+            fTok(a.tok * 0.04) +
+            ', output ' +
+            fTok(a.tok * 0.07) +
+            ', cache reads ' +
+            fTok(a.tok * 0.78) +
+            ', cache writes ' +
+            fTok(a.tok * 0.08) +
+            ', thinking ' +
+            fTok(a.tok * 0.03);
+          var line = a.rev
+            ? a.name +
+              ' found something in <b>' +
+              Math.round(a.foundp * 100) +
+              '%</b> of its ' +
+              a.list.filter(function (r) {
+                return !r.running;
+              }).length +
+              ' finished runs ' +
+              inr +
+              ', ' +
+              a.fpr.toFixed(2) +
+              ' findings per run, at ' +
+              fTok(a.tpr) +
+              ' tokens a run.'
+            : a.name +
+              ' used <b>' +
+              Math.round(a.share * 100) +
+              '%</b> of the tokens ' +
+              inr +
+              ', ' +
+              fTok(a.tpr) +
+              ' a run over ' +
+              a.runs +
+              ' runs.';
+          var groups = {};
+          a.list.forEach(function (r) {
+            r.finds.forEach(function (f) {
+              groups[f] = (groups[f] || 0) + 1;
+            });
+          });
+          var gk = Object.keys(groups).sort(function (x, y) {
+            return groups[y] - groups[x];
+          });
+          var gmax = gk.length ? groups[gk[0]] : 1;
+          var list = a.list.slice().sort(function (x, y) {
+            return y.t - x.t;
+          });
+          return (
+            '<div class="side">' +
+            top +
+            '<dl class="kv"><dt>Runs</dt><dd>' +
+            a.runs +
+            '</dd><dt>Tokens</dt><dd data-tip="' +
+            bd +
+            '">' +
+            fTok(a.tok) +
+            '</dd><dt>Of week</dt><dd data-tip="' +
+            esc(PCT_TIP()) +
+            '">' +
+            (learning() ? '<span class="na">learning</span>' : fPct(a.tok)) +
+            '</dd><dt>Time</dt><dd>' +
+            fDur(a.sec) +
+            '</dd><dt>Per run</dt><dd>' +
+            fTok(a.tpr) +
+            ' · ' +
+            fDur(a.per) +
+            '</dd><dt>Cost</dt><dd class="usd">' +
+            fUsd(a.usd) +
+            '</dd>' +
+            (a.rev
+              ? '<dt>Findings</dt><dd>' +
+                a.finds +
+                '</dd><dt>Rounds to pass</dt><dd>' +
+                (a.rounds !== null ? a.rounds.toFixed(1) : '·') +
+                '</dd>'
+              : '') +
+            '</dl><div class="dline">' +
+            line +
+            '</div>' +
+            (a.rev
+              ? '<div class="sect"><span class="h2">Most common findings</span>' +
+                (gk.length
+                  ? gk
+                      .map(function (f) {
+                        return (
+                          '<div class="fnd"><span>' +
+                          esc(f) +
+                          '</span><span>' +
+                          groups[f] +
+                          (groups[f] > 1 ? ' times' : ' time') +
+                          '</span><span class="bar"><i style="width:' +
+                          (groups[f] / gmax) * 100 +
+                          '%"></i></span></div>'
+                        );
+                      })
+                      .join('')
+                  : '<p class="hint">No findings ' + inr + '.</p>') +
+                '</div>'
+              : '') +
+            '<div class="sect"><span class="h2">Runs, newest first</span><div class="runs">' +
+            list
+              .map(function (r) {
+                var what = r.task
+                  ? TASKBY[r.task].title + (r.round ? ', round ' + r.round : '')
+                  : CHATBY[r.chat].title;
+                return (
+                  '<div class="run"><span class="tk">' +
+                  esc(what) +
+                  '</span>' +
+                  (verdictChip(r) || '<span></span>') +
+                  '<div class="m"><span>' +
+                  when(r.t) +
+                  '</span><span class="sp"></span><span>' +
+                  fTok(r.tok) +
+                  '</span><span>' +
+                  fDur(r.sec) +
+                  '</span></div></div>'
+                );
+              })
+              .join('') +
+            '</div></div></div>'
+          );
+        }
+
+        /* ---------- lab controls ---------- */
+        var OPTS = {
+          lens: {
+            label: 'Lens',
+            items: [
+              ['agents', 'Agents'],
+              ['chats', 'Chats'],
+              ['tasks', 'Tasks'],
+              ['plans', 'Plans'],
+            ],
+          },
+          detail: {
+            label: 'Detail',
+            items: [
+              ['closed', 'Closed'],
+              ['open', 'Agent open'],
+            ],
+          },
+          cal: {
+            label: 'Per 1%',
+            items: [
+              ['cal', 'Calibrated'],
+              ['learn', 'Learning'],
+            ],
+          },
+          range: {
+            label: 'Range',
+            items: [
+              ['today', 'Today'],
+              ['week', 'This week'],
+              ['last', 'Last week'],
+              ['all', 'All time'],
+            ],
+          },
+        };
+        var NOTES = {
+          agents: 'One row per agent. Click a row or a dot for its runs and most common findings.',
+          chats: 'Open a chat for the tree of agents it dispatched.',
+          tasks: 'Open a task for its worker and its verifier runs by round.',
+          plans: 'Open a plan for its tasks and planning chats.',
+          cal: 'The estimate has enough reports to show every share of the week.',
+          learn: 'Too few reports yet: shares of the week wait, everything else shows.',
+        };
+        var controls = document.getElementById('controls');
+        Object.keys(OPTS).forEach(function (key) {
+          var o = OPTS[key],
+            d = document.createElement('div');
+          d.className = 'ctl';
+          d.innerHTML =
+            '<span>' +
+            o.label +
+            '</span><div class="seg" role="group" aria-label="' +
+            o.label +
+            '">' +
+            o.items
+              .map(function (it) {
+                return (
+                  '<button type="button" data-k="' +
+                  key +
+                  '" data-v="' +
+                  it[0] +
+                  '">' +
+                  it[1] +
+                  '</button>'
+                );
+              })
+              .join('') +
+            '</div>';
+          controls.appendChild(d);
+        });
+        controls.addEventListener('click', function (e) {
+          var b = e.target.closest('button[data-k]');
+          if (!b) return;
+          state[b.dataset.k] = b.dataset.v;
+          if (b.dataset.k === 'detail' && b.dataset.v === 'open') {
+            state.lens = 'agents';
+            state.agent = state.agent || 'code-reviewer';
+          }
+          if (b.dataset.k === 'lens' && b.dataset.v !== 'agents') state.detail = 'closed';
+          update();
+        });
+
+        // scatter labels: once drawn, each label takes the first spot beside its dot that overlaps no dot, corner name or earlier label
+        function declutter() {
+          var plot = appEl.querySelector('.scat .plot');
+          if (!plot) return;
+          var hit = function (a, b) {
+            return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+          };
+          var taken = [].slice.call(plot.querySelectorAll('.dot, .corner')).map(function (e) {
+            return e.getBoundingClientRect();
+          });
+          var spots = [];
+          [0, -14, 14, -28, 28, 42].forEach(function (dy) {
+            spots.push(['translate(10px, calc(-50% + ' + dy + 'px))', dy]);
+            spots.push(['translate(calc(-100% - 10px), calc(-50% + ' + dy + 'px))', dy]);
+          });
+          plot.querySelectorAll('.dl').forEach(function (l) {
+            var first = l.classList.contains('left') ? 1 : 0;
+            var order = spots.slice(first, first + 1).concat(spots);
+            for (var i = 0; i < order.length; i++) {
+              l.style.transform = order[i][0];
+              var r = l.getBoundingClientRect();
+              var pr = plot.getBoundingClientRect();
+              var inside = r.left >= pr.left - 40 && r.right <= pr.right + 10;
+              if (
+                inside &&
+                !taken.some(function (t) {
+                  return hit(r, t);
+                })
+              )
+                break;
+            }
+            taken.push(l.getBoundingClientRect());
+          });
+        }
+
+        var appEl = document.getElementById('app');
+        function update(focusSel) {
+          document.querySelectorAll('.seg button').forEach(function (b) {
+            b.setAttribute('aria-pressed', String(state[b.dataset.k] === b.dataset.v));
+          });
+          var rg = RANGES[state.range];
+          appEl.innerHTML =
+            '<div class="app' +
+            (state.detail === 'open' && state.agent ? ' detail-on' : '') +
+            '">' +
+            topbar() +
+            main(rg) +
+            side(rg) +
+            '</div>';
+          document.getElementById('notes').innerHTML =
+            '<span><b>' +
+            rg.label +
+            '</b> ' +
+            agg(inRange(rg)).runs +
+            ' runs, summed from the same run list as every row.</span><span><b>' +
+            OPTS.lens.items.filter(function (i) {
+              return i[0] === state.lens;
+            })[0][1] +
+            '</b> ' +
+            NOTES[state.lens] +
+            '</span><span><b>' +
+            (learning() ? 'Learning' : 'Calibrated') +
+            '</b> ' +
+            NOTES[state.cal] +
+            '</span>';
+          declutter();
+          // on a phone the section bar scrolls; keep Usage in view
+          var nav = appEl.querySelector('.pillnav'),
+            on = nav && nav.querySelector('a.on');
+          if (on && nav.scrollWidth > nav.clientWidth)
+            nav.scrollLeft = on.offsetLeft - nav.clientWidth / 2 + on.offsetWidth / 2;
+          if (focusSel) {
+            var f = appEl.querySelector(focusSel);
+            if (f) f.focus();
+          }
+        }
+
+        function act(el) {
+          var a = el.dataset.act,
+            v = el.dataset.v;
+          var focus = null;
+          if (a === 'lens') {
+            state.lens = v;
+            if (v !== 'agents') state.detail = 'closed';
+            focus = '[data-act="lens"][data-v="' + v + '"]';
+          }
+          if (a === 'range') {
+            state.range = v;
+            focus = '[data-act="range"][data-v="' + v + '"]';
+          }
+          if (a === 'flt') {
+            state.flt[state.lens] = v;
+            focus = '.fchip[data-v="' + v + '"]';
+          }
+          if (a === 'sort') {
+            var s = state.sort[state.lens],
+              id = el.dataset.id || '',
+              same = s.col === el.dataset.k && (s.id || '') === id;
+            state.sort[state.lens] = {
+              col: el.dataset.k,
+              id: id,
+              dir: same
+                ? s.dir === 'asc'
+                  ? 'desc'
+                  : 'asc'
+                : el.dataset.n === '1'
+                  ? 'desc'
+                  : 'asc',
+            };
+            focus =
+              (el.closest('.psort') ? '.psort ' : 'th ') +
+              '[data-act="sort"][data-k="' +
+              el.dataset.k +
+              '"]' +
+              (id ? '[data-id="' + id + '"]' : ':not([data-id])');
+          }
+          if (a === 'tog') {
+            var key = state.lens + ':' + v;
+            state.open[key] = !state.open[key];
+            focus = (el.classList.contains('card') ? '.card' : 'tr') + '[data-v="' + v + '"]';
+          }
+          if (a === 'agent') {
+            if (state.detail === 'open' && state.agent === v) state.detail = 'closed';
+            else {
+              state.detail = 'open';
+              state.agent = v;
+            }
+            focus = window.matchMedia('(max-width: 700px)').matches
+              ? '.back'
+              : (el.classList.contains('dot') ? '.dot' : 'tr') + '[data-v="' + v + '"]';
+          }
+          if (a === 'close') {
+            var was = state.agent;
+            state.detail = 'closed';
+            focus = '[data-act="agent"][data-v="' + was + '"]';
+          }
+          update(focus);
+        }
+        appEl.addEventListener('click', function (e) {
+          var el = e.target.closest('[data-act]');
+          if (el) act(el);
+        });
+        appEl.addEventListener('keydown', function (e) {
+          if (e.key === 'Escape' && state.detail === 'open') {
+            act({ dataset: { act: 'close' } });
+            return;
+          }
+          if (
+            (e.key === 'Enter' || e.key === ' ') &&
+            (e.target.matches('tr[data-act]') || e.target.matches('.card[data-act]'))
+          ) {
+            e.preventDefault();
+            act(e.target);
+          }
+        });
+        appEl.addEventListener('input', function (e) {
+          if (e.target.id !== 'q') return;
+          state.q = e.target.value;
+          var pos = e.target.selectionStart;
+          update('#q');
+          var q = document.getElementById('q');
+          if (q) q.setSelectionRange(pos, pos);
+        });
+
+        // tooltips: on hover and on keyboard focus
+        var tipEl = document.createElement('div');
+        tipEl.className = 'tipfloat';
+        tipEl.hidden = true;
+        tipEl.setAttribute('role', 'tooltip');
+        document.body.appendChild(tipEl);
+        function showTip(t) {
+          if (!t) {
+            tipEl.hidden = true;
+            return;
+          }
+          tipEl.textContent = t.dataset.tip;
+          tipEl.hidden = false;
+          var r = t.getBoundingClientRect(),
+            w = tipEl.offsetWidth,
+            h = tipEl.offsetHeight;
+          tipEl.style.left = Math.min(Math.max(8, r.left), innerWidth - w - 8) + 'px';
+          tipEl.style.top = (r.bottom + 8 + h > innerHeight ? r.top - h - 8 : r.bottom + 8) + 'px';
+        }
+        appEl.addEventListener('mouseover', function (e) {
+          showTip(e.target.closest('[data-tip]'));
+        });
+        appEl.addEventListener('focusin', function (e) {
+          showTip(e.target.closest('[data-tip]'));
+        });
+        appEl.addEventListener('mouseleave', function () {
+          tipEl.hidden = true;
+        });
+        appEl.addEventListener('focusout', function () {
+          tipEl.hidden = true;
+        });
+        document.addEventListener(
+          'scroll',
+          function () {
+            tipEl.hidden = true;
+          },
+          true,
+        );
+
+        window.addEventListener('resize', declutter);
+        if (document.fonts && document.fonts.ready) document.fonts.ready.then(declutter);
+        update();
+      })();
+    </script>
+  </body>
+</html>
