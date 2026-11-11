@@ -1,0 +1,242 @@
+import type { Optional } from '../utils/Optional';
+import * as v from 'valibot';
+import { IdListSchema, IdSchema } from './IdList';
+import {
+  ItemProjectSchema,
+  LibraryContentSchema,
+  LibraryDescriptionSchema,
+  LibraryNameSchema,
+} from './LibraryItem';
+
+/*
+ * A note: what an agent wrote down to know again later, kept by the hub (server/modules/notes/).
+ * An agent owns each note (`agentId`). `share` says who else sees it: 'none' (the owner only), 'role'
+ * (agents that hold one of `roleIds`) or 'all' (every agent of the user). `projectId` null is a
+ * global note, seen in every project; otherwise the note is seen only in sessions of that project.
+ * `trigger` says how it reaches the agent: ALWAYS puts its header (title and readWhen) in the
+ * prompt up front and counts against the always-on budget; RELEVANCE sends the full text when a
+ * model judges it applies, from its title and readWhen alone. `readWhen` is that judgement's
+ * input: it says WHEN to read the note, not what it says.
+ *
+ * A note is archived by the owner, or by the hub once `expiresAt` has passed, and an archived or
+ * expired note reaches no session. `version` starts at 1 and rises with every write; an update
+ * names the version it was made from, and one that is out of date is refused with a 409.
+ */
+
+export const noteTriggers = ['ALWAYS', 'RELEVANCE'] as const;
+export type NoteTrigger = (typeof noteTriggers)[number];
+
+export const noteShares = ['none', 'role', 'all'] as const;
+export type NoteShare = (typeof noteShares)[number];
+
+export const NOTE_BODY_MAX = 20_000;
+
+export const NoteTitleSchema = LibraryNameSchema;
+
+// One line, 1 to 255 characters: situations, not content (see above).
+export const NoteReadWhenSchema = LibraryDescriptionSchema;
+
+export const NoteBodySchema = v.pipe(LibraryContentSchema, v.maxLength(NOTE_BODY_MAX));
+
+export const NoteShareSchema = v.picklist(noteShares);
+export const NoteTriggerSchema = v.picklist(noteTriggers);
+
+// An ISO time on the wire, a Date once parsed.
+const NoteExpiresAtSchema = v.nullable(
+  v.pipe(
+    v.string(),
+    v.isoTimestamp('An ISO time, such as 2026-11-02T09:00:00Z'),
+    v.transform((text) => new Date(text)),
+  ),
+);
+
+export const NoteSchema = v.object({
+  id: v.number(),
+  userId: v.number(),
+  agentId: v.number(),
+  // null for a global note
+  projectId: v.nullable(v.number()),
+  title: v.string(),
+  readWhen: v.string(),
+  body: v.string(),
+  share: NoteShareSchema,
+  trigger: NoteTriggerSchema,
+  expiresAt: v.nullable(v.date()),
+  // when the text was last written or confirmed
+  lastConfirmedAt: v.date(),
+  // set when the note is archived, by its owner or by the expiry pass; null for a live note
+  archivedAt: v.nullable(v.date()),
+  version: v.number(),
+  // tokens of the header (title and readWhen) and of the full text; null until measured, and again
+  // after the text changes (migration 97)
+  headerTokens: v.nullable(v.number()),
+  contentTokens: v.nullable(v.number()),
+  createdAt: v.date(),
+  updatedAt: v.date(),
+});
+
+// A note as the API returns it: the row and the ids of the roles it is shared with (empty unless
+// `share` is 'role').
+export const NoteViewSchema = v.object({
+  ...NoteSchema.entries,
+  roleIds: v.array(v.number()),
+});
+
+export type NoteAttributes = v.InferOutput<typeof NoteSchema>;
+export type NoteView = v.InferOutput<typeof NoteViewSchema>;
+
+export type NoteCreationAttributes = Optional<
+  NoteAttributes,
+  | 'id'
+  | 'projectId'
+  | 'share'
+  | 'expiresAt'
+  | 'lastConfirmedAt'
+  | 'archivedAt'
+  | 'version'
+  | 'headerTokens'
+  | 'contentTokens'
+  | 'createdAt'
+  | 'updatedAt'
+>;
+
+/*
+ * The roles and the share go together: a 'role' note names at least one role, and any other share
+ * names none, so a role list that would do nothing is refused instead of stored.
+ */
+const rolesMatchShare = (note: { share: NoteShare; roleIds: ReadonlyArray<number> }): boolean => {
+  const namesRoles = note.roleIds.length > 0;
+  return note.share === 'role' ? namesRoles : !namesRoles;
+};
+
+const ROLES_MATCH_SHARE =
+  "A 'role' note names at least one role, and a note shared any other way names none";
+
+const noteFields = {
+  title: NoteTitleSchema,
+  readWhen: NoteReadWhenSchema,
+  body: NoteBodySchema,
+  trigger: NoteTriggerSchema,
+  share: v.optional(NoteShareSchema, 'none'),
+  roleIds: v.optional(IdListSchema, []),
+};
+
+// POST /api/v1/notes: the owner makes a note for one of their agents. Left out, a note is global
+// ('projectId'), never expires ('expiresAt') and is private to its agent ('share').
+export const NoteInputSchema = v.pipe(
+  v.strictObject({
+    ...noteFields,
+    agentId: IdSchema,
+    projectId: v.optional(ItemProjectSchema, null),
+    expiresAt: v.optional(NoteExpiresAtSchema, null),
+  }),
+  v.forward(
+    v.check((note) => rolesMatchShare(note), ROLES_MATCH_SHARE),
+    ['roleIds'],
+  ),
+);
+
+// PUT /api/v1/notes/:id: replaces the note's text, share, trigger and roles, from the version the
+// client read. A `projectId` left out keeps the note's project (null makes it global), and an
+// `expiresAt` left out keeps its expiry (null clears it). The owner agent never changes.
+export const NoteUpdateSchema = v.pipe(
+  v.strictObject({
+    ...noteFields,
+    version: IdSchema,
+    projectId: v.optional(ItemProjectSchema),
+    expiresAt: v.optional(NoteExpiresAtSchema),
+  }),
+  v.forward(
+    v.check((note) => rolesMatchShare(note), ROLES_MATCH_SHARE),
+    ['roleIds'],
+  ),
+);
+
+export type NoteInput = v.InferOutput<typeof NoteInputSchema>;
+export type NoteUpdate = v.InferOutput<typeof NoteUpdateSchema>;
+
+/*
+ * GET /api/v1/notes query: `agentId` lists one agent's notes, `projectId` one project's (an id) or
+ * the global ones ('none'), `state` the live notes (default), the archived ones or both. An archived
+ * note is the owner's to restore; a live one whose expiry has passed is listed until the hub's
+ * next expiry pass archives it.
+ */
+export const noteStates = ['active', 'archived', 'all'] as const;
+export type NoteState = (typeof noteStates)[number];
+
+const QueryIdSchema = v.pipe(
+  v.string(),
+  v.regex(/^[1-9]\d*$/, 'Must be a positive whole number'),
+  v.transform(Number),
+  v.safeInteger('Must be a positive whole number'),
+);
+
+export const NoteListQuerySchema = v.strictObject({
+  agentId: v.optional(QueryIdSchema),
+  projectId: v.optional(
+    v.union([
+      v.pipe(
+        v.literal('none'),
+        v.transform((): null => null),
+      ),
+      QueryIdSchema,
+    ]),
+  ),
+  state: v.optional(v.picklist(noteStates), 'active'),
+});
+
+export type NoteListQuery = v.InferOutput<typeof NoteListQuerySchema>;
+
+/*
+ * GET /api/v1/notes/budget query: one agent's session in one project (`projectId` an id, or 'none'
+ * for a session with no project); both required, since the always-on budget is per agent and per
+ * project.
+ */
+export const NoteBudgetQuerySchema = v.strictObject({
+  agentId: QueryIdSchema,
+  projectId: v.union([
+    v.pipe(
+      v.literal('none'),
+      v.transform((): null => null),
+    ),
+    QueryIdSchema,
+  ]),
+});
+
+export type NoteBudgetQuery = v.InferOutput<typeof NoteBudgetQuerySchema>;
+
+/*
+ * What an agent's always-on notes cost in one project, as GET /api/v1/notes/budget answers.
+ *  - budgetTokens   the budget in force: the project's own when it has one (source 'project'),
+ *                   else the hub-wide per-agent budget (HubSettings.ts noteBudgetTokens)
+ *  - usedTokens     the summed header tokens (title and readWhen) of every always-on note that
+ *                   session loads: the agent's own, those shared by role, those shared with every
+ *                   agent; global ones plus that project's
+ *  - unmeasuredNotes how many of those notes have no header count yet and so add nothing to
+ *                   usedTokens until the count worker measures them (usedTokens is then a floor)
+ */
+export const NoteBudgetUseSchema = v.object({
+  budgetTokens: v.number(),
+  budgetSource: v.picklist(['project', 'hub']),
+  usedTokens: v.number(),
+  unmeasuredNotes: v.number(),
+  alwaysOnNotes: v.number(),
+});
+
+export type NoteBudgetUse = v.InferOutput<typeof NoteBudgetUseSchema>;
+
+// PUT /api/v1/notes/budget/projects/:projectId: the project's own budget in tokens, or null to
+// remove it so the hub-wide budget applies again. Bounds: HubSettings.ts noteBudgetTokens.
+export const ProjectNoteBudgetInputSchema = v.strictObject({
+  tokens: v.nullable(v.pipe(v.number(), v.safeInteger(), v.minValue(0), v.maxValue(200_000))),
+});
+
+export type ProjectNoteBudgetInput = v.InferOutput<typeof ProjectNoteBudgetInputSchema>;
+
+// The answer to that PUT.
+export const ProjectNoteBudgetSchema = v.object({
+  projectId: v.number(),
+  tokens: v.nullable(v.number()),
+});
+
+export type ProjectNoteBudget = v.InferOutput<typeof ProjectNoteBudgetSchema>;
