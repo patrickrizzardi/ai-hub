@@ -10,10 +10,11 @@ import type {
   ReviewerFigures,
   UsageTotals,
 } from '../../../shared/validation/UsageStats';
-import { cardOf, liveOf } from './attribution';
+import { cardOf, liveOf, rowSpread } from './attribution';
+import type { RunSpreadColumns } from './attribution';
 import type { Bounds } from './range';
 import { DAY, HOUR, rangeOf } from './range';
-import { IN_SPAN, TOKENS, count, spanBinds } from './sql';
+import { IN_SPAN, RESULT_MS, TOKENS, count, spanBinds, spreadColumns } from './sql';
 
 /*
  * The Agents lens of the Usage page and one agent's detail (shared/validation/UsageStats.ts). A run
@@ -51,14 +52,32 @@ const figures = async (userId: number, bounds: Bounds): Promise<Array<FigureRow>
             sum(u."inputTokens") AS "input", sum(u."outputTokens") AS "output",
             sum(u."cacheReadTokens") AS "cacheRead", sum(u."cacheCreationTokens") AS "cacheWrite",
             sum(u."thinkingTokens") AS "thinking",
-            sum(u."durationMs") AS "ms", sum(u."costMicros") AS "cost"
-       FROM "usage" u
+            sum(u."ms") AS "ms", sum(u."costMicros") AS "cost"
+       FROM (SELECT u.*, ${RESULT_MS} AS "ms" FROM "usage" u WHERE ${IN_SPAN}) u
        JOIN "sessions" s ON s."id" = u."sessionId"
        LEFT JOIN "agents" a ON a."id" = s."agentId" AND a."userId" = $1
-      WHERE ${IN_SPAN}
       GROUP BY s."agentId", a."id"`,
     { bind: spanBinds(userId, bounds), type: QueryTypes.SELECT },
   );
+
+// Each agent's spread of tokens and wall time per run (a session's usage in the range).
+const spreads = async (
+  userId: number,
+  bounds: Bounds,
+): Promise<Map<number, NonNullable<AgentUsageRow['spread']>>> => {
+  const rows = await sequelize.query<RunSpreadColumns & { agentId: string }>(
+    `SELECT x."agentId", ${spreadColumns('x."tokens"', 'tokens')}, ${spreadColumns('x."ms"', 'ms')}
+       FROM (SELECT s."agentId", u."sessionId", sum(u."tokens") AS "tokens", sum(u."ms") AS "ms"
+               FROM (SELECT u."sessionId", ${TOKENS} AS "tokens", ${RESULT_MS} AS "ms"
+                       FROM "usage" u WHERE ${IN_SPAN}) u
+               JOIN "sessions" s ON s."id" = u."sessionId"
+              WHERE s."agentId" IS NOT NULL
+              GROUP BY s."agentId", u."sessionId") x
+      GROUP BY x."agentId"`,
+    { bind: spanBinds(userId, bounds), type: QueryTypes.SELECT },
+  );
+  return new Map(rows.map((row) => [Number(row.agentId), rowSpread(row)]));
+};
 
 // Runs per agent per bucket, each run in the bucket of its first usage row in the range.
 const sparks = async (userId: number, bounds: Bounds): Promise<Map<number, Array<number>>> => {
@@ -164,10 +183,11 @@ const add = (a: UsageTotals, b: UsageTotals): UsageTotals => ({
 const NONE: UsageTotals = { runs: 0, tokens: 0, secs: 0, costMicros: 0 };
 
 const agentsLens = async (userId: number, bounds: Bounds): Promise<Lens> => {
-  const [groups, spark, reviewer] = await Promise.all([
+  const [groups, spark, reviewer, spread] = await Promise.all([
     figures(userId, bounds),
     sparks(userId, bounds),
     reviewers(userId, bounds),
+    spreads(userId, bounds),
   ]);
   const total = groups.map(totalsOf).reduce(add, NONE);
   const noAgent = groups.find((group) => group.agentId === null);
@@ -178,6 +198,8 @@ const agentsLens = async (userId: number, bounds: Bounds): Promise<Lens> => {
     if (group.effort === null) continue;
     const agentId = Number(group.agentId);
     const own = totalsOf(group);
+    const ownSpread = spread.get(agentId);
+    if (ownSpread === undefined) throw new Error('An agent row has no run to spread over');
     breakdowns.set(agentId, {
       input: count(group.input),
       output: count(group.output),
@@ -189,6 +211,7 @@ const agentsLens = async (userId: number, bounds: Bounds): Promise<Lens> => {
       key: String(agentId),
       name: group.name,
       ...own,
+      spread: ownSpread,
       model: group.model,
       effort: group.effort,
       share: total.tokens === 0 ? 0 : own.tokens / total.tokens,
@@ -248,10 +271,12 @@ const runsOf = async (
   const rows = await sequelize.query<RunRow>(
     `WITH RECURSIVE
        "r" AS (
-         SELECT u."sessionId", min(u."createdAt") AS "at", sum(${TOKENS}) AS "tokens",
-                sum(u."durationMs") AS "ms"
-           FROM "usage" u JOIN "sessions" s ON s."id" = u."sessionId"
-          WHERE ${IN_SPAN} AND s."agentId" = $5
+         SELECT u."sessionId", min(u."createdAt") AS "at", sum(u."tokens") AS "tokens",
+                sum(u."ms") AS "ms"
+           FROM (SELECT u."sessionId", u."createdAt", ${TOKENS} AS "tokens", ${RESULT_MS} AS "ms"
+                   FROM "usage" u WHERE ${IN_SPAN}) u
+           JOIN "sessions" s ON s."id" = u."sessionId"
+          WHERE s."agentId" = $5
           GROUP BY u."sessionId"),
        "page" AS (
          SELECT "r".*, count(*) OVER () AS "total" FROM "r"

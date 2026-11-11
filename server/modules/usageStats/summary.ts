@@ -6,7 +6,7 @@ import type { PlanWindow } from '../../../shared/validation/PlanLimits';
 import type { UsagePoint, UsageSummary, UsageWindow } from '../../../shared/validation/UsageStats';
 import type { Bounds, Span } from './range';
 import { HOUR, WEEK, rangeOf } from './range';
-import { IN_SPAN, TOKENS, count, spanBinds } from './sql';
+import { IN_SPAN, RESULT_MS, TOKENS, count, spanBinds } from './sql';
 
 /*
  * The Usage page's header and tiles (shared/validation/UsageStats.ts UsageSummary), for the account
@@ -63,7 +63,7 @@ export const spanTotals = async (
 ): Promise<TileFigures> => {
   const [row] = await sequelize.query<TotalsRow>(
     `WITH "u" AS (
-       SELECT u."sessionId", ${TOKENS} AS "tokens", u."durationMs" FROM "usage" u
+       SELECT u."sessionId", ${TOKENS} AS "tokens", ${RESULT_MS} AS "durationMs" FROM "usage" u
         WHERE ${IN_SPAN}),
      "runs" AS (SELECT DISTINCT "sessionId" FROM "u"),
      "done" AS (

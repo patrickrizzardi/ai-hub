@@ -7,8 +7,8 @@ import type {
   TaskUsageRow,
   TaskUsageRows,
 } from '../../../shared/validation/UsageStats';
-import { ATTRIBUTED, FIGURES, NONE, liveOf, totalsOf } from './attribution';
-import type { FigureColumns } from './attribution';
+import { ATTRIBUTED, FIGURES, NONE, liveOf, rowSpread, runSpread, totalsOf } from './attribution';
+import type { FigureColumns, RunSpreadColumns } from './attribution';
 import type { Bounds } from './range';
 import { rangeOf } from './range';
 import { count, spanBinds } from './sql';
@@ -20,7 +20,7 @@ import { count, spanBinds } from './sql';
  * row makes the lens's outside figures.
  */
 
-interface TaskRowSql extends FigureColumns {
+interface TaskRowSql extends FigureColumns, RunSpreadColumns {
   taskId: string | null;
   grouped: number;
   title: string | null;
@@ -38,8 +38,9 @@ export const taskUsageRows = async (userId: number, bounds: Bounds): Promise<Tas
     `WITH ${ATTRIBUTED},
        "g" AS (
          SELECT a."taskId", GROUPING(a."taskId") AS "grouped", ${FIGURES}
-           FROM "a" GROUP BY GROUPING SETS ((a."taskId"), ()))
-     SELECT g.*, t."title", t."status", t."blockedBy", bp."title" AS "plan",
+           FROM "a" GROUP BY GROUPING SETS ((a."taskId"), ())),
+       "d" AS (${runSpread('a."taskId"')})
+     SELECT g.*, d.*, t."title", t."status", t."blockedBy", bp."title" AS "plan",
             (SELECT count(DISTINCT v."round") FROM "taskVerifications" v
               WHERE v."taskId" = t."id" AND v."userId" = $1) AS "rounds",
             (SELECT coalesce(sum(cardinality(v."findings")), 0) FROM "taskVerifications" v
@@ -51,6 +52,7 @@ export const taskUsageRows = async (userId: number, bounds: Bounds): Promise<Tas
               WHERE e."taskId" = t."id" AND e."userId" = $1 AND e."toStatus" = 'inProgress'
               ORDER BY e."at" DESC, e."id" DESC LIMIT 1) AS "worker"
        FROM "g"
+       LEFT JOIN "d" ON d."key" = g."taskId" AND g."grouped" = 0
        LEFT JOIN "tasks" t ON t."id" = g."taskId" AND t."userId" = $1
        LEFT JOIN "boardPlans" bp ON bp."id" = t."planId" AND bp."userId" = $1`,
     { bind: spanBinds(userId, bounds), type: QueryTypes.SELECT },
@@ -67,6 +69,7 @@ export const taskUsageRows = async (userId: number, bounds: Bounds): Promise<Tas
         key: String(group.taskId),
         name: group.title,
         ...totalsOf(group),
+        spread: rowSpread(group),
         plan: group.plan,
         rounds: count(group.rounds),
         findings: count(group.findings),

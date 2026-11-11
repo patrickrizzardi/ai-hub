@@ -31,8 +31,10 @@ import { verdicts } from './Verification';
  * Figures, the same in every answer:
  *  - tokens      input + output + cache reads + cache writes of each usage row. Thinking tokens
  *                are already inside output and are never added again.
- *  - secs        the usage rows' durationMs summed, in seconds: agent time, so two runs side by
- *                side count twice
+ *  - secs        each result's wall time (durationMs) summed, in seconds: agent time, so two runs
+ *                side by side count twice. A result writes one usage row per model it used, each
+ *                repeating its durationMs, so it is counted once, on its lead row (the row with
+ *                the most tokens).
  *  - costMicros  the usage rows' costMicros summed: the SDK's estimate at API prices, not a bill
  *  - runs        sessions with at least one usage row in the range
  *
@@ -57,7 +59,7 @@ export type UsageLens = (typeof usageLenses)[number];
 
 // An IANA time zone name as the browser reports it (Intl's resolvedOptions().timeZone). The server
 // also refuses a name its database does not know, with the same 400.
-const TimeZoneSchema = v.pipe(
+export const TimeZoneSchema = v.pipe(
   v.string(),
   v.minLength(1, 'Must be an IANA time zone, such as Europe/London'),
   v.maxLength(64, 'Must be an IANA time zone, such as Europe/London'),
@@ -66,7 +68,7 @@ const TimeZoneSchema = v.pipe(
 const ACCOUNT_ID_MESSAGE = 'Must be the id of one of your accounts, a positive whole number';
 
 // ?accountId=: one of the caller's accounts (UsageAccounts lists them); left out, the default one.
-const AccountIdQuerySchema = v.optional(
+export const AccountIdQuerySchema = v.optional(
   v.pipe(
     v.string(),
     v.regex(/^[1-9]\d*$/, ACCOUNT_ID_MESSAGE),
@@ -234,7 +236,27 @@ export type UsageSummary = v.InferOutput<typeof UsageSummarySchema>;
 
 /* ---------- the rows, one shape per lens ---------- */
 
-// Every row: key (the id, as text), name, and the four figures.
+/*
+ * A figure's average, median and 95th percentile over a list of values (runs, results, requests).
+ * The percentiles are nearest rank: the median is the smallest value at least half the list
+ * reaches, the 95th percentile the smallest at least 95 in 100 reach. Null wherever the list is
+ * empty.
+ */
+export const UsageSpreadSchema = v.object({
+  avg: v.number(),
+  median: v.number(),
+  p95: v.number(),
+});
+
+/*
+ * Every row: key (the id, as text), name, the four figures, and their spread per run:
+ *  - spread.tokens  tokens of one run of the row
+ *  - spread.secs    wall time of one run of the row, in seconds (secs as above)
+ * A run of a row is a session's part of it: on the agents lens the session's usage in the range,
+ * on the others the session's usage the row holds (a session split between two cards is a run of
+ * each, with its part of each). An optional extra: the page shows it only when its Columns control
+ * turns it on, and a row without it is still a whole row. This server always sends it.
+ */
 const rowBase = {
   key: v.string(),
   name: v.string(),
@@ -242,6 +264,7 @@ const rowBase = {
   tokens: v.number(),
   secs: v.number(),
   costMicros: v.number(),
+  spread: v.optional(v.object({ tokens: UsageSpreadSchema, secs: UsageSpreadSchema })),
 };
 
 /*
@@ -401,6 +424,7 @@ export const UsageRowsSchema = v.variant('lens', [
   PlanUsageRowsSchema,
 ]);
 
+export type UsageSpread = v.InferOutput<typeof UsageSpreadSchema>;
 export type ReviewerFigures = v.InferOutput<typeof ReviewerFiguresSchema>;
 export type AgentUsageRow = v.InferOutput<typeof AgentUsageRowSchema>;
 export type UsageBuckets = v.InferOutput<typeof UsageBucketsSchema>;

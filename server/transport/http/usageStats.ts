@@ -3,11 +3,24 @@ import type { RouteGroup } from 'yinzerflow';
 import { usageAccountId, usageAccounts } from '../../modules/usageStats/accounts';
 import { agentUsageDetail, agentUsageRows } from '../../modules/usageStats/agents';
 import { chatUsageDetail, chatUsageRows } from '../../modules/usageStats/chats';
+import { usageEfficiency } from '../../modules/usageStats/efficiency';
 import { planUsageDetail, planUsageRows } from '../../modules/usageStats/plans';
 import { checkTimeZone, resolveRange } from '../../modules/usageStats/range';
 import type { Bounds } from '../../modules/usageStats/range';
+import { usageReliability } from '../../modules/usageStats/reliability';
 import { usageSummary } from '../../modules/usageStats/summary';
 import { taskUsageDetail, taskUsageRows } from '../../modules/usageStats/tasks';
+import { usageTrends } from '../../modules/usageStats/trends';
+import {
+  UsageEfficiencyQuerySchema,
+  UsageReliabilityQuerySchema,
+  UsageTrendsQuerySchema,
+} from '../../../shared/validation/UsageTabs';
+import type {
+  UsageEfficiency,
+  UsageReliability,
+  UsageTrends,
+} from '../../../shared/validation/UsageTabs';
 import { UsageQuerySchema, UsageRowsQuerySchema } from '../../../shared/validation/UsageStats';
 import type {
   AgentUsageDetail,
@@ -47,7 +60,7 @@ const detailBounds = async (ctx: AuthedContext): Promise<Bounds> =>
   boundsOf(ctx, v.parse(UsageQuerySchema, ctx.request.query), new Date());
 
 // /usage: read only, the signed-in user's own usage summed for the Usage page
-// (shared/validation/UsageStats.ts, modules/usageStats). Nothing here is pushed; the page reads again.
+// (shared/validation/UsageStats.ts and UsageTabs.ts, modules/usageStats). Nothing here is pushed; the page reads again.
 // Each detail answers 404 for another user's item, or for none, and every read but the accounts
 // list answers 404 for another user's account.
 export const registerUsageStatsRoutes = (api: RouteGroup): void => {
@@ -65,6 +78,22 @@ export const registerUsageStatsRoutes = (api: RouteGroup): void => {
     const now = new Date();
     const query = v.parse(UsageRowsQuerySchema, ctx.request.query);
     return lenses[query.lens](ctx.state.userId, await boundsOf(ctx, query, now));
+  });
+
+  api.get('/usage/tabs/efficiency', async (ctx: AuthedContext): Promise<UsageEfficiency> => {
+    const query = v.parse(UsageEfficiencyQuerySchema, ctx.request.query);
+    return usageEfficiency(ctx.state.userId, await boundsOf(ctx, query, new Date()), query.view);
+  });
+
+  api.get('/usage/tabs/reliability', async (ctx: AuthedContext): Promise<UsageReliability> => {
+    const query = v.parse(UsageReliabilityQuerySchema, ctx.request.query);
+    return usageReliability(ctx.state.userId, await boundsOf(ctx, query, new Date()));
+  });
+
+  api.get('/usage/tabs/trends', async (ctx: AuthedContext): Promise<UsageTrends> => {
+    const query = v.parse(UsageTrendsQuerySchema, ctx.request.query);
+    const bounds = await boundsOf(ctx, query, new Date());
+    return usageTrends(ctx.state.userId, bounds, query.metric, query.split);
   });
 
   api.get('/usage/agents/:agentId', async (ctx: AuthedContext): Promise<AgentUsageDetail> => {

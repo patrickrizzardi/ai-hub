@@ -7,8 +7,8 @@ import type {
   PlanUsageRow,
   PlanUsageRows,
 } from '../../../shared/validation/UsageStats';
-import { ATTRIBUTED, FIGURES, NONE, chatName, totalsOf } from './attribution';
-import type { FigureColumns } from './attribution';
+import { ATTRIBUTED, FIGURES, NONE, chatName, rowSpread, runSpread, totalsOf } from './attribution';
+import type { FigureColumns, RunSpreadColumns } from './attribution';
 import type { Bounds } from './range';
 import { rangeOf } from './range';
 import { count, spanBinds } from './sql';
@@ -20,7 +20,7 @@ import { count, spanBinds } from './sql';
  * lens's outside figures.
  */
 
-interface PlanRowSql extends FigureColumns {
+interface PlanRowSql extends FigureColumns, RunSpreadColumns {
   planId: string | null;
   grouped: number;
   tasks: string;
@@ -45,9 +45,11 @@ export const planUsageRows = async (userId: number, bounds: Bounds): Promise<Pla
                    FROM "a" WHERE a."planId" IS NOT NULL
                   GROUP BY a."planId", a."agentId") x
            LEFT JOIN "agents" ag ON ag."id" = x."agentId" AND ag."userId" = $1
-          GROUP BY x."planId")
-     SELECT g.*, bp."title", bp."status", b."byAgent"
+          GROUP BY x."planId"),
+       "d" AS (${runSpread('a."planId"')})
+     SELECT g.*, d.*, bp."title", bp."status", b."byAgent"
        FROM "g"
+       LEFT JOIN "d" ON d."key" = g."planId" AND g."grouped" = 0
        LEFT JOIN "boardPlans" bp ON bp."id" = g."planId" AND bp."userId" = $1
        LEFT JOIN "b" ON b."planId" = g."planId" AND g."grouped" = 0`,
     { bind: spanBinds(userId, bounds), type: QueryTypes.SELECT },
@@ -64,6 +66,7 @@ export const planUsageRows = async (userId: number, bounds: Bounds): Promise<Pla
         key: String(group.planId),
         name: group.title,
         ...totalsOf(group),
+        spread: rowSpread(group),
         tasks: count(group.tasks),
         byAgent: (group.byAgent ?? []).map(({ name, tokens }) => ({
           name,

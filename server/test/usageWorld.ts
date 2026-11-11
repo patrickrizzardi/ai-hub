@@ -4,8 +4,8 @@ import type { SequenceName } from '../../shared/planning/sequences';
 
 /*
  * Rows the Usage page's tests seed straight into the scratch database (usage-stats.test.ts,
- * usage-stats-lenses.test.ts): a user with one account, their sessions, usage rows, cards, card
- * moves, verifications, plans, planning sessions and runs. They skip the endpoints' checks, so each
+ * usage-stats-lenses.test.ts, usage-tabs.test.ts): a user with one account, their sessions, usage
+ * rows, API requests, cards, card moves, verifications, plans, planning sessions and runs. They skip the endpoints' checks, so each
  * call has to describe a row the hub could have written.
  */
 
@@ -59,10 +59,20 @@ export interface Spend {
   thinking?: number;
   ms?: number;
   cost?: number;
+  // the result's own figures, repeated on each model row of it
+  apiMs?: number;
+  ttftMs?: number | null;
+  turns?: number;
+  terminalReason?: string | null;
+  web?: number;
+  model?: 'haiku' | 'sonnet' | 'opus' | 'fable';
+  // a second model row of the same result shares its uuid
+  resultUuid?: string;
 }
 
-// One usage row; with only a number given, its tokens are all input. The row's durationApiMs is
-// half its durationMs plus one, so a total that reads the wrong one of the two cannot match.
+// One usage row; with only a number given, its tokens are all input. Unless given, the row is
+// sonnet's, its durationApiMs is half its durationMs plus one (so a total that reads the wrong one
+// of the two cannot match), and it is a result of its own with one turn and no first-token time.
 export const spend = async (
   world: World,
   sessionId: string,
@@ -73,20 +83,105 @@ export const spend = async (
   await sql(
     `INSERT INTO "usage" ("accountId", "sessionId", "model", "resultUuid", "inputTokens",
        "outputTokens", "cacheReadTokens", "cacheCreationTokens", "costMicros", "thinkingTokens",
-       "webSearchRequests", "durationMs", "durationApiMs", "numTurns", "isError", "createdAt")
-     VALUES ($1, $2, 'sonnet', $3, $4, $5, $6, $7, $8, $9, 0, $10, $11, 1, false, $12)`,
+       "webSearchRequests", "durationMs", "durationApiMs", "ttftMs", "numTurns", "terminalReason",
+       "isError", "createdAt")
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, false, $17)`,
     [
       world.accountId,
       sessionId,
-      crypto.randomUUID(),
+      f.model ?? 'sonnet',
+      f.resultUuid ?? crypto.randomUUID(),
       f.input ?? 0,
       f.output ?? 0,
       f.cacheRead ?? 0,
       f.cacheWrite ?? 0,
       f.cost ?? 0,
       f.thinking ?? 0,
+      f.web ?? 0,
       f.ms ?? 0,
-      Math.floor((f.ms ?? 0) / 2) + 1,
+      f.apiMs ?? Math.floor((f.ms ?? 0) / 2) + 1,
+      f.ttftMs ?? null,
+      f.turns ?? 1,
+      f.terminalReason ?? null,
+      when,
+    ],
+  );
+};
+
+export interface HubRun {
+  startedAt: Date;
+  // null while open
+  endedAt?: Date | null;
+  outcome?: 'finished' | 'failed' | 'stopped' | 'interrupted' | 'stalled' | null;
+  errorKind?: string | null;
+  error?: string | null;
+}
+
+// A row of runs for the session, ended or open as given; returns its runId.
+export const hubRun = async (world: World, sessionId: string, run: HubRun): Promise<string> => {
+  const runId = crypto.randomUUID();
+  const ended = (run.outcome ?? null) !== null;
+  await sql(
+    `INSERT INTO "runs" ("runId", "sessionId", "userId", "startedAt", "endedAt", "outcome",
+       "errorKind", "error", "reply")
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+    [
+      runId,
+      sessionId,
+      world.userId,
+      run.startedAt,
+      ended ? (run.endedAt ?? run.startedAt) : null,
+      run.outcome ?? null,
+      run.errorKind ?? null,
+      run.outcome === 'failed' ? (run.error ?? 'It failed') : null,
+      ended ? '' : null,
+    ],
+  );
+  return runId;
+};
+
+export interface Request {
+  model?: string;
+  input?: number;
+  output?: number;
+  cacheRead?: number;
+  cacheWrite?: number;
+  cacheWrite5m?: number | null;
+  cacheWrite1h?: number | null;
+  missTokens?: number | null;
+  missExpected?: string | null;
+  missAlarm?: boolean;
+}
+
+let requestIndex = 0;
+
+// One API request of the run, as the request log records it.
+export const request = async (
+  sessionId: string,
+  runId: string,
+  when: Date,
+  r: Request = {},
+): Promise<void> => {
+  requestIndex += 1;
+  await sql(
+    `INSERT INTO "sessionRequests" ("sessionId", "runId", "requestIndex", "model", "inputTokens",
+       "outputTokens", "cacheReadTokens", "cacheCreationTokens", "cacheCreation5mTokens",
+       "cacheCreation1hTokens", "missTokens", "missExpected", "missAlarm", "createdAt")
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+    [
+      sessionId,
+      runId,
+      requestIndex,
+      r.model ?? 'claude-sonnet-4-6',
+      r.input ?? 0,
+      r.output ?? 0,
+      r.cacheRead ?? 0,
+      r.cacheWrite ?? 0,
+      r.cacheWrite5m ?? null,
+      r.cacheWrite1h ?? null,
+      r.missTokens ?? null,
+      r.missExpected ?? null,
+      r.missAlarm ?? false,
       when,
     ],
   );

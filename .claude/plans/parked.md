@@ -4557,3 +4557,48 @@ https://example.com` was not tried. The prompt says so (`definitions/playwright.
 - **Cost later** — A from-to rise means a new estimator, its tests and a change to the reports query,
   about a day; showing percent while learning would need a stand-in estimate the hub does not have.
 - **Trigger** — The owner asking for either to match the mockup.
+
+## A run records no account
+
+- **What** — `runs` has no `accountId`, so the Usage page's Reliability tab, and the Efficiency tab's
+  API requests (`sessionRequests`, which carry none either), place a run on an account through its
+  usage rows: those of its session written from its start up to the next run's start
+  (`server/modules/usageStats/sql.ts` `RUN_RESULT`, `RUN_ACCOUNT`). A run that wrote no usage row
+  (one that failed or was stopped before its first result) takes `sessions.accountId`, the account
+  the session ran on last, so such a run of a session that has since moved accounts is counted on
+  the later account. The fix is a migration adding `runs.accountId`, written when the run starts
+  (`server/modules/sessions/runLog.ts`), with a backfill from the usage rows for the runs that have
+  them, and its chain-test step; the two SQL pieces then read the column.
+- **Why deferred** — The usage-tabs work order forbids a migration unless a query cannot run
+  without one, and these queries run. Only runs with no usage row on a session that changed
+  accounts are misplaced, and a session changes account only when a pin, its project's account or
+  the default changes.
+- **Cost later** — An early failure (an `auth` or `service` error, say) of a session that has since
+  moved is shown on the other account's Reliability tab, where it reads as that account's error.
+  The fix is about half a day: the migration, the backfill with its rehearsal, the write in
+  `runLog.ts`, and the two SQL pieces.
+- **Trigger** — The next migration that touches `runs`, a report of a run shown on the wrong
+  account, or the first feature that needs a run's account on its own (a per-account run list or
+  budget).
+
+## The Usage page's `all` range re-reads every usage row once per figure
+
+- **What** — Measured on a scratch database of 360,000 usage rows (two models per result), 7,200
+  runs and 21,600 requests over 60 days: on `week` every usage read takes under 300 ms (Efficiency
+  about 280 ms, Reliability 97 ms, Trends 17 to 55 ms, the Spend tab's summary and lenses 80 to
+  125 ms); on `all` Efficiency takes about 2.2 s, Reliability 0.9 s, the chats lens 1.1 s, the
+  agents lens 0.76 s and the summary 0.45 s (0.19 s, 0.45 s and 0.51 s for those three before each
+  result's time was counted once). Each query recomputes the span's usage rows with the window that
+  picks each result's lead row (`sql.ts` `LEAD`, a sort of every row by `resultUuid`), and
+  Efficiency runs five such queries (usage, runs, requests, the misses' agents, the alarms list),
+  each from the same CTEs. The fix is either a `lead` flag on `usage` written at record time
+  (`claude/usage.ts` `recordUsage` knows each result's rows; a migration with a backfill), which
+  turns the window into a column read, or one query per tab that computes the CTEs once.
+- **Why deferred** — `week` is the page's default and answers well inside the page's budget; `all`
+  is read on demand. The flag needs a migration, which the usage-tabs order allows only when a
+  query cannot run without one.
+- **Cost later** — An `all` read of the Efficiency tab grows with every usage row, about 6 µs a
+  row today. The flag with its backfill and rehearsal is about half a day; merging Efficiency's
+  queries is about the same, with the tests in `usage-tabs.test.ts` unchanged.
+- **Trigger** — Any `/api/v1/usage/*` read on the real database taking over 3 s, or `usage`
+  passing 500,000 rows.

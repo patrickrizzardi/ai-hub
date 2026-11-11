@@ -8,8 +8,18 @@ import type {
   ChatUsageRow,
   ChatUsageRows,
 } from '../../../shared/validation/UsageStats';
-import { ATTRIBUTED, FIGURES, NONE, cardOf, chatName, liveOf, totalsOf } from './attribution';
-import type { FigureColumns } from './attribution';
+import {
+  ATTRIBUTED,
+  FIGURES,
+  NONE,
+  cardOf,
+  chatName,
+  liveOf,
+  rowSpread,
+  runSpread,
+  totalsOf,
+} from './attribution';
+import type { FigureColumns, RunSpreadColumns } from './attribution';
 import type { Bounds } from './range';
 import { rangeOf } from './range';
 import { count, spanBinds } from './sql';
@@ -21,7 +31,7 @@ import { count, spanBinds } from './sql';
  * verifier make the lens's outside figures.
  */
 
-interface ChatRowSql extends FigureColumns {
+interface ChatRowSql extends FigureColumns, RunSpreadColumns {
   chatId: string | null;
   grouped: number;
   name: string | null;
@@ -39,6 +49,7 @@ export const chatUsageRows = async (userId: number, bounds: Bounds): Promise<Cha
                 count(DISTINCT a."sessionId") FILTER (WHERE a."sessionId" <> a."chatId")
                   AS "subAgents"
            FROM "a" GROUP BY GROUPING SETS ((a."chatId"), ())),
+       "d" AS (${runSpread('a."chatId"')}),
        "open" AS (
          SELECT DISTINCT r."sessionId" AS "id" FROM "runs" r
           WHERE r."userId" = $1 AND r."endedAt" IS NULL),
@@ -51,7 +62,7 @@ export const chatUsageRows = async (userId: number, bounds: Bounds): Promise<Cha
           WHERE "openUp"."depth" < 64),
        "liveRoot" AS (
          SELECT DISTINCT ON ("start") "id" FROM "openUp" ORDER BY "start", "depth" DESC)
-     SELECT g.*, ${chatName('$5')} AS "name",
+     SELECT g.*, d.*, ${chatName('$5')} AS "name",
             (SELECT ps."sequence" FROM "planSessions" ps
               WHERE ps."sessionId" = g."chatId" AND ps."userId" = $1
               ORDER BY ps."id" DESC LIMIT 1) AS "sequence",
@@ -62,6 +73,7 @@ export const chatUsageRows = async (userId: number, bounds: Bounds): Promise<Cha
               ELSE 'idle'
             END AS "status"
        FROM "g"
+       LEFT JOIN "d" ON d."key" = g."chatId" AND g."grouped" = 0
        LEFT JOIN "sessions" s ON s."id" = g."chatId"
        LEFT JOIN "agents" ag ON ag."id" = s."agentId" AND ag."userId" = $1`,
     { bind: [...spanBinds(userId, bounds), bounds.tz], type: QueryTypes.SELECT },
@@ -77,6 +89,7 @@ export const chatUsageRows = async (userId: number, bounds: Bounds): Promise<Cha
         key: group.chatId,
         name: group.name ?? '',
         ...totalsOf(group),
+        spread: rowSpread(group),
         subAgents: count(group.subAgents),
         sequence: group.sequence,
         status: group.status,

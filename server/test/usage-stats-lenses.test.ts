@@ -427,6 +427,11 @@ test("a plan holds its planning chat's tree and its cards", async () => {
       tokens: 550,
       secs: 4,
       costMicros: 0,
+      // its three runs: 50, 100 and 400 tokens; 0.5, 1.5 and 2 s (nearest rank)
+      spread: {
+        tokens: { avg: 550 / 3, median: 100, p95: 400 },
+        secs: { avg: 4 / 3, median: 1.5, p95: 2 },
+      },
       tasks: 1,
       byAgent: [
         { name: 'coder', tokens: 400 },

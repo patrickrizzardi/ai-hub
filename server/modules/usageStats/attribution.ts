@@ -1,5 +1,10 @@
-import type { UsageTotals } from '../../../shared/validation/UsageStats';
-import { IN_SPAN, TOKENS, count } from './sql';
+import type { UsagePlace } from '../../../shared/validation/UsageTabs';
+import type { ChatUsageRow, UsageTotals } from '../../../shared/validation/UsageStats';
+import { IN_SPAN, RESULT_MS, TOKENS, count, spreadColumns, spreadOf } from './sql';
+import type { SpreadColumns } from './sql';
+
+// Every lens row carries the same spread.
+type RunSpread = NonNullable<ChatUsageRow['spread']>;
 
 // cspell:words FMDD
 
@@ -10,7 +15,8 @@ import { IN_SPAN, TOKENS, count } from './sql';
  * (sql.ts); a query's own binds start at $5.
  *
  * "a" carries, for each usage row (u."id"):
- *  - sessionId, agentId, tokens, ms, cost, createdAt
+ *  - sessionId, agentId, tokens, ms, cost, createdAt; ms is the result's wall time on its lead row
+ *    and 0 on its other model rows (sql.ts RESULT_MS)
  *  - chatId      the root of the session's dispatch tree (the parentSessionId chain); null when that
  *                root is a verifier session, which the Sessions list leaves out (sessions.ts
  *                findAllSessions) and so is no chat
@@ -26,7 +32,7 @@ import { IN_SPAN, TOKENS, count } from './sql';
  */
 export const ATTRIBUTED = `RECURSIVE
   "u" AS (
-    SELECT u."id", u."sessionId", u."createdAt", ${TOKENS} AS "tokens", u."durationMs" AS "ms",
+    SELECT u."id", u."sessionId", u."createdAt", ${TOKENS} AS "tokens", ${RESULT_MS} AS "ms",
            u."costMicros" AS "cost"
       FROM "usage" u
      WHERE ${IN_SPAN}),
@@ -101,6 +107,27 @@ export const totalsOf = (row: FigureColumns): UsageTotals => ({
 export const NONE: UsageTotals = { runs: 0, tokens: 0, secs: 0, costMicros: 0 };
 
 /*
+ * The per-run spread of a lens's rows, as the body of a CTE over "a": one row per value of `key`,
+ * a run being a session's rows of that key, with spreadColumns' columns for its tokens ("tokens…")
+ * and its wall time in ms ("ms…"). Join it on "key".
+ */
+export const runSpread = (key: string): string =>
+  `SELECT x."key", ${spreadColumns('x."tokens"', 'tokens')}, ${spreadColumns('x."ms"', 'ms')}
+     FROM (SELECT ${key} AS "key", a."sessionId", sum(a."tokens") AS "tokens", sum(a."ms") AS "ms"
+             FROM "a" GROUP BY 1, a."sessionId") x
+    GROUP BY x."key"`;
+
+export type RunSpreadColumns = SpreadColumns<'tokens'> & SpreadColumns<'ms'>;
+
+/** A row's spread from runSpread's columns. Every row has at least one run, so both are set. */
+export const rowSpread = (row: RunSpreadColumns): RunSpread => {
+  const tokens = spreadOf(row, 'tokens');
+  const secs = spreadOf(row, 'ms', 1000);
+  if (tokens === null || secs === null) throw new Error('A usage row has no run to spread over');
+  return { tokens, secs };
+};
+
+/*
  * A chat's name: its title, or for an untitled chat "Chat with <agent>, <day> <month>" from its
  * agent and the day it started in the caller's time zone, "Chat, <day> <month>" with no agent. `s`
  * is the session, `ag` its agent (LEFT JOIN), and `tzBind` the placeholder the zone is bound to.
@@ -122,6 +149,45 @@ export const cardOf = (sessionExpr: string): string =>
         AND e."userId" = $1
       ORDER BY e."at" DESC, e."id" DESC LIMIT 1) w ON true
    LEFT JOIN "tasks" t ON t."id" = coalesce(tv."taskId", w."taskId") AND t."userId" = $1`;
+
+/*
+ * Where the sessions of a CTE `page` (with a "sessionId" column) ran, for a side panel's list
+ * (UsageTabs.ts UsagePlace): the CTEs "up" and "root" for a WITH RECURSIVE, walking each session's
+ * parentSessionId chain to its chat, through the user's ($1) sessions only. Join "root" on "start"
+ * = the session, and cardOf it for its card; placeOf reads the columns PLACE_COLUMNS selects.
+ */
+export const placeWith = (page: string): string =>
+  `"up" AS (
+     SELECT p."sessionId" AS "start", s."id", s."parentSessionId", s."title", 0 AS "depth"
+       FROM (SELECT DISTINCT "sessionId" FROM ${page}) p JOIN "sessions" s ON s."id" = p."sessionId"
+     UNION ALL
+     SELECT "up"."start", s."id", s."parentSessionId", s."title", "up"."depth" + 1
+       FROM "up" JOIN "sessions" s ON s."id" = "up"."parentSessionId" AND s."userId" = $1
+      WHERE "up"."depth" < 64),
+   "root" AS (
+     SELECT DISTINCT ON ("start") "start", "id", "title" FROM "up" ORDER BY "start", "depth" DESC)`;
+
+export const PLACE_COLUMNS = `"root"."id" AS "chatId", "root"."title" AS "chatTitle",
+       t."id" AS "taskId", t."title" AS "taskTitle", tv."round"`;
+
+export interface PlaceColumns {
+  sessionId: string;
+  chatId: string;
+  chatTitle: string | null;
+  taskId: string | null;
+  taskTitle: string | null;
+  round: number | null;
+}
+
+export const placeOf = (row: PlaceColumns): UsagePlace => ({
+  sessionId: row.sessionId,
+  task:
+    row.taskId === null || row.taskTitle === null
+      ? null
+      : { id: Number(row.taskId), title: row.taskTitle },
+  round: row.round,
+  chat: { sessionId: row.chatId, title: row.chatTitle },
+});
 
 // Whether the session has a run open now.
 export const liveOf = (sessionExpr: string): string =>
