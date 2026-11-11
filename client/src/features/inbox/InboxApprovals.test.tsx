@@ -60,7 +60,8 @@ test('the owner rejects a waiting card with a note while a library change stays 
 // Bug: an approval is sent from a card the agent changed since the owner opened it and the owner is
 // never told, or a refused one (an open dependency) shows no reason, or the fresh card is not swapped
 // in so the owner decides on the old question; a card that starts waiting while the page is open
-// never appears. Tier: Medium (the Inbox's Approvals error states and live updates).
+// never appears; or an agent's markdown request shows as one wall of text with its raw `**` marks.
+// Tier: Medium (the Inbox's Approvals error states and live updates).
 test('a refused approval shows its message and the fresh card, and a card that starts waiting appears', async () => {
   const user = userEvent.setup({ delay: null });
   const server = fakeInboxServer([], [waitingCard()]);
@@ -90,13 +91,20 @@ test('a refused approval shows its message and the fresh card, and a card that s
   // the agent rewrote its question and the hub holds version 5; the page has not heard
   server.cards.set(
     6,
-    waitingCard({ version: 5, blockedReason: 'The quiet fan is out; the Arctic is $19.' }),
+    waitingCard({
+      version: 5,
+      blockedReason: '**The quiet fan is out.**\n\n- the Arctic is $19\n- it ships Friday',
+    }),
   );
   await user.click(within(detail).getByRole('button', { name: 'Approve' }));
   expect((await within(detail).findByRole('alert')).textContent).toContain(
     'changed since you opened',
   );
   expect(await within(detail).findByText(/the Arctic is \$19/)).toBeDefined();
+  // the request reads as markdown: a list of two, and no raw marks
+  expect(within(detail).getAllByRole('listitem')).toHaveLength(2);
+  expect(within(detail).getByText('The quiet fan is out.').tagName).toBe('STRONG');
+  expect(detail.textContent).not.toContain('**');
 
   // approving again sends the version just read
   server.refuseMove.set(6, 'Card 3 is still open.');

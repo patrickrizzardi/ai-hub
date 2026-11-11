@@ -73,13 +73,13 @@ export const probeAsk = (
 ): OwnerAsk => {
   const probe = probeOf(key);
   const on: PlanWait = PROBES.some((entry) => entry.key === key) ? 'probe' : 'bank';
-  const asked = `${key} ${probe.title}: ${probe.ask}`;
+  const asked = `**${key} ${probe.title}**\n\n${probe.ask}`;
   const draft = stored.draft ?? '';
   const sent = stored.sent ?? 'ask';
   const detail = {
-    proposal: `${asked}\nThe planner drafted your answer: ${quoted(draft)}`,
+    proposal: `${asked}\n\nThe planner drafted your answer: ${quoted(draft)}`,
     ask: asked,
-    opinion: `${asked}\nYou asked for the planner's opinion: ${quoted(draft)}`,
+    opinion: `${asked}\n\nYou asked for the planner's opinion: ${quoted(draft)}`,
   }[sent];
   const onCard = {
     proposal:
@@ -97,7 +97,7 @@ export const probeAsk = (
       CARD_NOTE,
       'Once you have answered, the planner writes its own challenge to your answer, kept as its words, not yours.',
     ].join('\n'),
-    reason: `${detail}\n${onCard}`,
+    reason: `${detail}\n\n${onCard}`,
     detail,
     approve: {
       proposal: 'Use the draft',
@@ -117,14 +117,15 @@ export const readBackAsk = (
   mission: MissionAnswer,
 ): OwnerAsk => {
   const detail = [
-    `The planner's reading of your intent: ${quoted(mission.reading)}`,
-    ...(mission.unsure.length === 0
-      ? ['It is unsure of nothing.']
+    `**The planner's reading of your intent**\n\n${quoted(mission.reading)}`,
+    mission.unsure.length === 0
+      ? 'It is unsure of nothing.'
       : [
-          'It is unsure of:',
+          '**It is unsure of**',
+          '',
           ...mission.unsure.map((question, index) => `${index + 1}. ${question}`),
-        ]),
-  ].join('\n');
+        ].join('\n'),
+  ].join('\n\n');
   return {
     on: 'readBack',
     title: `Intent read-back for ${planName(planId)}: is this what you meant?`,
@@ -138,7 +139,7 @@ export const readBackAsk = (
       '',
       CARD_NOTE,
     ].join('\n'),
-    reason: `${detail}\n${
+    reason: `${detail}\n\n${
       mission.unsure.length === 0
         ? 'Approve if the reading is right. To correct it, reject with a note: your note is kept as your answer, and the planner rewrites the reading against it and asks you again.'
         : 'Approve if the reading is right and its questions can be left to the planner. To answer its questions or correct it, reject with a note: your note is kept as your answer, and the planner rewrites the reading against it and asks you again.'
@@ -165,30 +166,38 @@ export const spikesAsk = (
     if (spike.covers.seam !== undefined) return `seam "${spike.covers.seam}"`;
     return `your request: ${quoted(spike.covers.owner ?? '')}`;
   };
+  const bullets = (lines: ReadonlyArray<string>): string =>
+    lines.map((line) => `- ${line}`).join('\n');
   const detail = [
     items.length === 0
-      ? `Unknowns (R6): none; the planner searched ${searched.map((entry) => `${entry.where}: ${entry.what}`).join('; ') || 'nothing named'}.`
-      : `Unknowns (R6):\n${items.map((item, index) => `${index + 1}. ${item.question}`).join('\n')}`,
-    seams.length === 0 ? 'Unproven seams (O6): none.' : `Unproven seams (O6): ${seams.join('; ')}.`,
+      ? `**Unknowns (R6)** — none. The planner searched:\n\n${bullets(
+          searched.length === 0
+            ? ['nothing named']
+            : searched.map((entry) => `**${entry.where}** — ${entry.what}`),
+        )}`
+      : `**Unknowns (R6)**\n\n${items.map((item, index) => `${index + 1}. ${item.question}`).join('\n')}`,
+    seams.length === 0
+      ? '**Unproven seams (O6)** — none.'
+      : `**Unproven seams (O6)**\n\n${bullets(seams)}`,
     answer.spikes.length === 0
-      ? 'Spikes: none.'
-      : `Spikes:\n${answer.spikes
+      ? '**Spikes** — none.'
+      : `**Spikes**\n\n${answer.spikes
           .map(
             (spike) =>
-              `- ${spike.key} ${spike.title} (covers ${covered(spike)}; ${spike.timeBoxMinutes} minutes; predicted: ${spike.predicted})`,
+              `- **${spike.key}** ${spike.title}\n  - covers ${covered(spike)}\n  - ${spike.timeBoxMinutes} minutes\n  - predicted: ${spike.predicted}`,
           )
           .join('\n')}`,
     ...((answer.cut ?? []).length === 0
       ? []
       : [
-          `Cut, not spiked:\n${(answer.cut ?? [])
-            .map(
+          `**Cut, not spiked**\n\n${bullets(
+            (answer.cut ?? []).map(
               (cut) =>
-                `- ${cut.unknown === undefined ? `seam "${cut.seam ?? ''}"` : `unknown ${cut.unknown}`}: ${cut.why}`,
-            )
-            .join('\n')}`,
+                `${cut.unknown === undefined ? `seam "${cut.seam ?? ''}"` : `unknown ${cut.unknown}`}: ${cut.why}`,
+            ),
+          )}`,
         ]),
-  ].join('\n');
+  ].join('\n\n');
   return {
     on: 'spikes',
     title: `Unknowns and spikes for ${planName(planId)}: add or cut before they stand`,
@@ -197,7 +206,7 @@ export const spikesAsk = (
       '',
       CARD_NOTE,
     ].join('\n'),
-    reason: `${detail}\nApprove to let them stand. To add or cut, reject with a note: the planner answers again against your words and you see the list again.`,
+    reason: `${detail}\n\nApprove to let them stand. To add or cut, reject with a note: the planner answers again against your words and you see the list again.`,
     detail,
     approve: 'They stand',
   };
@@ -210,12 +219,15 @@ export const approachAsk = (
   answer: ApproachAnswer,
 ): OwnerAsk => {
   const detail = [
-    'The approaches:',
-    ...answer.approaches.map(
-      (approach, index) => `${index + 1}. ${approach.name}: ${approach.tradeoffs ?? ''}`,
-    ),
+    [
+      '**The approaches**',
+      '',
+      ...answer.approaches.map(
+        (approach, index) => `${index + 1}. **${approach.name}** — ${approach.tradeoffs ?? ''}`,
+      ),
+    ].join('\n'),
     `The planner recommends ${quoted(answer.recommend)}: ${answer.why}`,
-  ].join('\n');
+  ].join('\n\n');
   return {
     on: 'approach',
     title: `Pick the approach for ${planName(planId)}`,
@@ -224,7 +236,7 @@ export const approachAsk = (
       '',
       CARD_NOTE,
     ].join('\n'),
-    reason: `${detail}\nApprove to take the recommendation. To pick another, reject with a note naming it as listed; a note naming none of them, or several, sends the planner back to the approach with your words.`,
+    reason: `${detail}\n\nApprove to take the recommendation. To pick another, reject with a note naming it as listed; a note naming none of them, or several, sends the planner back to the approach with your words.`,
     detail,
     approve: 'Take the recommendation',
   };

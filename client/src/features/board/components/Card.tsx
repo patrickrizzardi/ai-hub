@@ -15,6 +15,7 @@ import {
   triggerText,
   unlockCount,
 } from '../logic/model';
+import { reasonPreview } from '../logic/reasonPreview';
 import { sinceLabel } from '../logic/time';
 import { AgentMark, CardId } from './Atoms';
 import { BoardIcon } from './BoardIcon';
@@ -68,14 +69,14 @@ const StateLine = ({ task }: { readonly task: TaskView }): ReactElement | null =
         <b className="text-micro font-semibold tracking-[0.06em] text-warn uppercase">
           Waiting on you · {sinceLabel(task.statusChangedAt)}
         </b>
-        <span className="col-start-2">{task.blockedReason}</span>
+        <span className="col-start-2 line-clamp-3">{reasonPreview(task.blockedReason)}</span>
       </div>
     );
   }
   if (task.status === 'blocked') {
     return (
-      <div className="border-l-2 border-st-blocked py-px pl-2 text-small leading-[1.4] text-dim">
-        <b className="font-medium text-fg">A lead</b> unblocks · {task.blockedReason}
+      <div className="line-clamp-3 border-l-2 border-st-blocked py-px pl-2 text-small leading-[1.4] text-dim">
+        <b className="font-medium text-fg">A lead</b> unblocks · {reasonPreview(task.blockedReason)}
       </div>
     );
   }

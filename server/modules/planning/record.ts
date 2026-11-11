@@ -126,8 +126,8 @@ const fileRisk = async (ctx: SessionWrite, answer: StoredHardToUndo): Promise<St
       '',
       'Approve to let the plan go on and carry them out. Reject with a note to send the agent back to answer the question again; the note reaches the agent.',
     ].join('\n'),
-    reason: `Approve or reject these hard-to-undo items:\n${items.join('\n')}`,
-    detail: `The hard-to-undo items:\n${items.join('\n')}`,
+    reason: `Approve or reject these hard-to-undo items:\n\n${items.join('\n')}`,
+    detail: `The hard-to-undo items:\n\n${items.join('\n')}`,
   });
   return { ...answer, taskId };
 };

@@ -127,10 +127,8 @@ export const AttentionBanner = ({
       <span className="min-w-0">
         <b className="font-semibold text-warn">{waiting.length} waiting on you.</b>{' '}
         {compact
-          ? `${cardNumber(first.id)} ${first.blockedReason}`
-          : waiting
-              .map((task) => `${cardNumber(task.id)} ${task.title}: ${task.blockedReason}`)
-              .join(' · ')}
+          ? `${cardNumber(first.id)} ${first.title}`
+          : waiting.map((task) => `${cardNumber(task.id)} ${task.title}`).join(' · ')}
       </span>
       <button
         type="button"
