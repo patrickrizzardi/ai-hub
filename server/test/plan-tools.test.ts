@@ -1374,7 +1374,7 @@ describe('the brainstorm before routing', () => {
     );
     const { default: Task } = await import('../database/models/Task');
     expect((await Task.findByPk(b2Card))?.blockedReason).toContain(
-      'The planner drafted your answer: "Agents plan alone and nobody asks"',
+      'Agents plan alone and nobody asks',
     );
     const OWNER_B2 = 'Plans that skip me waste my evening reviews';
     await ownerAnswers(b2Card, { to: 'inProgress', decision: 'rejected', reason: OWNER_B2 });
@@ -2408,7 +2408,12 @@ describe('the owner asked in chat first, on a card when away', () => {
       const session = await start(planner, { brainstorm: true });
       const asking = session.answer('B1', { proposal: 'Agents plan alone and nobody asks' });
       const question = await openQuestion();
-      expect(question.text).toContain('The planner drafted your answer: "Agents plan alone');
+      expect(question.text).toContain('Agents plan alone and nobody asks');
+      // Bug caught: the options run together in one sentence the owner has to untangle; each
+      // answer (the hub's two choices, and Other) gets its own list line.
+      for (const option of [...question.options, 'Other']) {
+        expect(question.text).toContain(`\n- **${option}**: `);
+      }
       expect(question.options).toEqual(['Use the draft', 'Answer later on the card']);
       const OWNER_B1 = 'Plans that skip me waste my evening reviews';
       expect((await answerInChat(question.id, { picked: [], text: OWNER_B1 })).status).toBe(200);

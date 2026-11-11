@@ -59,6 +59,17 @@ export interface Taken {
 
 const quoted = (text: string): string => `"${text}"`;
 
+// The planner's words as a markdown block quote, a line at a time so a multi-line text stays one.
+const blockQuote = (text: string): string =>
+  text
+    .split('\n')
+    .map((line) => `> ${line}`)
+    .join('\n');
+
+// How to answer on the card, one line per answer; the answer to recommend first.
+const onCard = (answers: ReadonlyArray<readonly [label: string, does: string]>): string =>
+  ['**On this card**', '', ...answers.map(([label, does]) => `- **${label}**: ${does}`)].join('\n');
+
 const probeOf = (key: string): { title: string; ask: string } =>
   [...PROBES, ...BANK].find((question) => question.key === key) ?? { title: key, ask: key };
 
@@ -77,16 +88,23 @@ export const probeAsk = (
   const draft = stored.draft ?? '';
   const sent = stored.sent ?? 'ask';
   const detail = {
-    proposal: `${asked}\n\nThe planner drafted your answer: ${quoted(draft)}`,
+    proposal: `${asked}\n\n**The planner's draft of your answer**\n\n${blockQuote(draft)}`,
     ask: asked,
-    opinion: `${asked}\n\nYou asked for the planner's opinion: ${quoted(draft)}`,
+    opinion: `${asked}\n\n**The planner's opinion, which you asked for**\n\n${blockQuote(draft)}`,
   }[sent];
-  const onCard = {
-    proposal:
-      'Approve it to make it your answer. To answer in your own words instead, reject with your answer as the note.',
-    ask: "Answer in your own words: reject this card with your answer as the note. To hear the planner's opinion first, approve instead.",
-    opinion:
-      "Approve to accept it: it is kept as the planner's opinion, never as your words. To answer in your own words instead, reject with your answer as the note.",
+  const answers = {
+    proposal: onCard([
+      ['Approve', 'make the draft your answer'],
+      ['Reject with a note', 'answer in your own words instead; your note is your answer'],
+    ]),
+    ask: onCard([
+      ['Reject with a note', 'answer in your own words; your note is your answer'],
+      ['Approve', "hear the planner's opinion first"],
+    ]),
+    opinion: onCard([
+      ['Approve', "accept it; it is kept as the planner's opinion, never as your words"],
+      ['Reject with a note', 'answer in your own words instead; your note is your answer'],
+    ]),
   }[sent];
   return {
     on,
@@ -97,7 +115,7 @@ export const probeAsk = (
       CARD_NOTE,
       'Once you have answered, the planner writes its own challenge to your answer, kept as its words, not yours.',
     ].join('\n'),
-    reason: `${detail}\n\n${onCard}`,
+    reason: `${detail}\n\n${answers}`,
     detail,
     approve: {
       proposal: 'Use the draft',
@@ -117,7 +135,7 @@ export const readBackAsk = (
   mission: MissionAnswer,
 ): OwnerAsk => {
   const detail = [
-    `**The planner's reading of your intent**\n\n${quoted(mission.reading)}`,
+    `**The planner's reading of your intent**\n\n${blockQuote(mission.reading)}`,
     mission.unsure.length === 0
       ? 'It is unsure of nothing.'
       : [
@@ -139,11 +157,18 @@ export const readBackAsk = (
       '',
       CARD_NOTE,
     ].join('\n'),
-    reason: `${detail}\n\n${
-      mission.unsure.length === 0
-        ? 'Approve if the reading is right. To correct it, reject with a note: your note is kept as your answer, and the planner rewrites the reading against it and asks you again.'
-        : 'Approve if the reading is right and its questions can be left to the planner. To answer its questions or correct it, reject with a note: your note is kept as your answer, and the planner rewrites the reading against it and asks you again.'
-    }`,
+    reason: `${detail}\n\n${onCard([
+      [
+        'Approve',
+        mission.unsure.length === 0
+          ? 'the reading is right'
+          : 'the reading is right and its questions can be left to the planner',
+      ],
+      [
+        'Reject with a note',
+        `${mission.unsure.length === 0 ? 'correct it' : 'answer its questions or correct the reading'}; your note is kept as your answer, and the planner rewrites the reading against it and asks you again`,
+      ],
+    ])}`,
     detail,
     approve: 'The reading is right',
   };
@@ -206,7 +231,13 @@ export const spikesAsk = (
       '',
       CARD_NOTE,
     ].join('\n'),
-    reason: `${detail}\n\nApprove to let them stand. To add or cut, reject with a note: the planner answers again against your words and you see the list again.`,
+    reason: `${detail}\n\n${onCard([
+      ['Approve', 'let them stand'],
+      [
+        'Reject with a note',
+        'add or cut; the planner answers again against your words and you see the list again',
+      ],
+    ])}`,
     detail,
     approve: 'They stand',
   };
@@ -219,6 +250,7 @@ export const approachAsk = (
   answer: ApproachAnswer,
 ): OwnerAsk => {
   const detail = [
+    `**The planner recommends ${quoted(answer.recommend)}**\n\n${blockQuote(answer.why)}`,
     [
       '**The approaches**',
       '',
@@ -226,7 +258,6 @@ export const approachAsk = (
         (approach, index) => `${index + 1}. **${approach.name}** — ${approach.tradeoffs ?? ''}`,
       ),
     ].join('\n'),
-    `The planner recommends ${quoted(answer.recommend)}: ${answer.why}`,
   ].join('\n\n');
   return {
     on: 'approach',
@@ -236,7 +267,13 @@ export const approachAsk = (
       '',
       CARD_NOTE,
     ].join('\n'),
-    reason: `${detail}\n\nApprove to take the recommendation. To pick another, reject with a note naming it as listed; a note naming none of them, or several, sends the planner back to the approach with your words.`,
+    reason: `${detail}\n\n${onCard([
+      ['Approve', 'take the recommendation'],
+      [
+        'Reject with a note',
+        'name another approach as listed to pick it; a note naming none of them, or several, sends the planner back to the approach with your words',
+      ],
+    ])}`,
     detail,
     approve: 'Take the recommendation',
   };
@@ -257,9 +294,17 @@ export const draftAsk = (
     '',
     draft,
   ].join('\n'),
-  reason: `The whole draft of ${name} is in this card's notes, each part with the questions it comes from. Approve to commit it. To send it back, reject with a note that starts with the key of the question it is about (such as O8:): that question reopens with your words, and so does everything built on it. A note with no key goes back to the planner to place.`,
+  reason: `The whole draft of ${name} is in this card's notes, each part with the questions it comes from.\n\n${onCard(
+    [
+      ['Approve', 'commit it'],
+      [
+        'Reject with a note',
+        'send it back; start the note with the key of the question it is about (such as O8:) and that question reopens with your words, and so does everything built on it; a note with no key goes back to the planner to place',
+      ],
+    ],
+  )}`,
   // the draft is long: the chat points at the card's notes, where each part is written out
-  detail: `The whole draft of ${name} is in the notes of the card, each part with the questions it comes from. Approve to commit it; any other answer sends it back, and a note with no question key goes back to the planner to place.`,
+  detail: `The whole draft of ${name} is in the notes of the card, each part with the questions it comes from. Any answer but approving sends it back.`,
   approve: 'Commit it',
 });
 

@@ -100,21 +100,30 @@ const WORDS_DO: Record<PlanWait, string> = {
   approach:
     'to pick another approach (name it as listed) or to send the planner back to the approach with your words',
   draft:
-    'to send the draft back; start with the key of the question it is about (such as O8:) to reopen that question and everything built on it',
+    'to send the draft back; start with the key of the question it is about (such as O8:) to reopen that question and everything built on it, or leave the key out and the planner places your note',
 };
 
-// The chat's question for an ask whose card is `taskId`: the title, what is decided, and how each
-// answer is given; the detail is cut to fit the question's limit, the card holding the rest.
+// The chat's question for an ask whose card is `taskId`, as markdown: the title as a heading, what
+// is decided, then a list with one line per answer (approving first); the detail is cut
+// to fit the question's limit, the card holding the rest.
 export const chatQuestionOf = (ask: OwnerAsk, taskId: number): ChatQuestion => {
   const title = ask.title.length > TITLE_MAX ? `${ask.title.slice(0, TITLE_MAX - 1)}…` : ask.title;
-  const how = `Pick "${ask.approve}" to approve. Choose Other and type your own words ${WORDS_DO[ask.on]}. Pick "${LEAVE_ON_CARD}" to leave it on card #${taskId} of your board.`;
-  const room = QUESTION_TEXT_MAX - title.length - how.length - 4;
+  const head = `### ${title}`;
+  const how = [
+    '**Your options**',
+    '',
+    `- **${ask.approve}**: approves it`,
+    `- **Other**: type your own words ${WORDS_DO[ask.on]}`,
+    `- **${LEAVE_ON_CARD}**: leaves it on card #${taskId} of your board`,
+  ].join('\n');
+  // 4: the blank line between the head and the detail, and between the detail and the options
+  const room = QUESTION_TEXT_MAX - head.length - how.length - 4;
   const detail =
     ask.detail.length > room
       ? `${ask.detail.slice(0, Math.max(0, room - 40))}… (the card has the rest)`
       : ask.detail;
   return {
-    question: `${title}\n\n${detail}\n\n${how}`,
+    question: `${head}\n\n${detail}\n\n${how}`,
     approve: ask.approve,
     leave: LEAVE_ON_CARD,
   };
