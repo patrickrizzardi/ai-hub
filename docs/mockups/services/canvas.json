@@ -38,13 +38,6 @@
       "y": 1300,
       "title": "2 \u00b7 Add a version: tag not found, not the official image"
     },
-    "WipeData.dc.html": {
-      "h": 464,
-      "w": 560,
-      "x": 2480,
-      "y": 760,
-      "title": "3 \u00b7 Wipe data confirm (shared MySQL 8.4)"
-    },
     "ProjectCredentials.dc.html": {
       "expand": "fill",
       "h": 1047,
@@ -135,7 +128,6 @@
     "ServicesStates.dc.html",
     "AddVersion.dc.html",
     "AddVersionErrors.dc.html",
-    "WipeData.dc.html",
     "ProjectCredentials.dc.html",
     "ProjectCredentialsPhone.dc.html",
     "AttachDialog.dc.html",
