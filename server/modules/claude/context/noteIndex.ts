@@ -1,5 +1,5 @@
-import { renderNoteHeader } from '../../../../shared/utils/noteText';
 import type { NoteAttributes } from '../../../../shared/validation/Note';
+import { renderPromptNoteHeader } from '../../notes/promptText';
 import { wrapPart } from '../platformPrompt';
 import type { ContextPiece } from './piece';
 
@@ -11,7 +11,8 @@ import type { ContextPiece } from './piece';
  * (platformPrompt.ts). A section with no note is left out entirely, so an agent with no notes gets
  * a prompt byte-identical to one built before notes existed. composeContext puts them last.
  *
- * Each line is renderNoteHeader(note), the text the count worker measures a note's `headerTokens`
+ * Each line is renderPromptNoteHeader(note) (the title and reading condition escaped, so a note cannot
+ * close the tag or forge a section), the text the count worker measures a note's `headerTokens`
  * on (notes/counts.ts), so a stored count is the count of the line sent. `tokens` is the sum of
  * those stored counts, which is what the always-on budget sums too (notes/budget.ts). It leaves
  * out the introduction, the line breaks and the tag's wrapper, which are fixed hub text with no
@@ -73,7 +74,7 @@ const section = (
       version: VERSION,
       shared,
       noteIds: byTitle.map((note) => note.id),
-      text: wrapPart(tag, [introduction, '', ...byTitle.map(renderNoteHeader)].join('\n')),
+      text: wrapPart(tag, [introduction, '', ...byTitle.map(renderPromptNoteHeader)].join('\n')),
     },
     label,
     tokens: counts.includes(null) ? null : counts.reduce<number>((sum, n) => sum + (n ?? 0), 0),

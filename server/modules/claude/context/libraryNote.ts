@@ -1,12 +1,12 @@
 import { createHash } from 'node:crypto';
 import { renderHeader, renderRule } from '../../../../shared/utils/libraryText';
-import { renderNoteHeader } from '../../../../shared/utils/noteText';
 import type { NoteAttributes } from '../../../../shared/validation/Note';
 import type { LineContextBlock } from '../../../../shared/validation/ContextBreakdown';
 import { triggerBy } from '../../../../shared/validation/Rule';
 import type { RuleAttributes } from '../../../../shared/validation/Rule';
 import type { RunbookAttributes } from '../../../../shared/validation/Runbook';
 import type { LibraryItem } from '../../../../shared/validation/Session';
+import { escapePromptText, renderPromptNoteHeader } from '../../notes/promptText';
 import { lineBlockBody } from './lineBlockBody';
 import { compareNotes } from './noteIndex';
 
@@ -27,7 +27,7 @@ import { compareNotes } from './noteIndex';
  *  - rule:<id>: each ALWAYS rule as renderRule writes it, which is what the prompt holds
  *  - runbook:<id>: each runbook's one line as renderHeader writes it; its body is never sent
  *  - line:<kind>: each block of the hub's text about the agent's org chart lines
- *  - note:<id>: each always-on note in the session's audience as renderNoteHeader writes it (title
+ *  - note:<id>: each always-on note in the session's audience as renderPromptNoteHeader writes it, escaped (title
  *    and when to read it, never the body), whichever section of the prompt it sits in
  * in that order, rules and runbooks by name, notes by title. A note created, edited, archived or
  * expired after the session began, or one the agent's roles or project no longer bring into its
@@ -90,7 +90,7 @@ export const libraryItems = ({
   ...[...notes]
     .filter((note) => note.trigger === 'ALWAYS')
     .sort(compareNotes)
-    .map((note) => item(`note:${note.id}`, 'note', note.title, renderNoteHeader(note))),
+    .map((note) => item(`note:${note.id}`, 'note', note.title, renderPromptNoteHeader(note))),
 ];
 
 // What a session records of the library it was told: the items without their text.
@@ -104,6 +104,9 @@ const OPEN = `<library-update>\n${LEAD}`;
 const CLOSE = '</library-update>';
 
 const quoted = (name: string): string => `"${name}"`;
+
+// A note's title is the owner's or another agent's text: escaped, so it cannot close `library-update`.
+const quotedNote = (title: string): string => quoted(escapePromptText(title));
 
 // The sentence that introduces a changed or added item's current text.
 const heading = ({ kind, name }: CurrentLibraryItem, existed: boolean): string => {
@@ -122,8 +125,8 @@ const heading = ({ kind, name }: CurrentLibraryItem, existed: boolean): string =
         : `New org chart text ${quoted(name)}:`;
     case 'note':
       return existed
-        ? `Note ${quoted(name)} now has this line in your notes:`
-        : `New note ${quoted(name)}, added to your notes (only its title and when to read it are given):`;
+        ? `Note ${quotedNote(name)} now has this line in your notes:`
+        : `New note ${quotedNote(name)}, added to your notes (only its title and when to read it are given):`;
     default:
       return assertNever(kind);
   }
@@ -142,7 +145,7 @@ const noLongerApplies = ({ kind, name }: LibraryItem): string => {
     case 'line':
       return `org chart text ${quoted(name)}`;
     case 'note':
-      return `note ${quoted(name)}`;
+      return `note ${quotedNote(name)}`;
     // the definition is never removed: an agent always has one
     case 'agent':
       return 'your definition';

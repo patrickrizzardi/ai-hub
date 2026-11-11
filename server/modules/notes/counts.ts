@@ -1,16 +1,17 @@
 import { Op } from 'sequelize';
 import Note from '../../database/models/Note';
-import { renderNoteFull, renderNoteHeader } from '../../../shared/utils/noteText';
+import { renderNoteFull } from '../../../shared/utils/noteText';
 import { measureTokens } from '../claude/tokenMeter';
 import { attempt } from './errors';
 import type { NoteResult } from './errors';
 import { publishNotes, viewsOfNotes } from './notes';
+import { renderPromptNoteHeader } from './promptText';
 
 /*
  * The token counts of notes, measured the way a rule's are (library/tokenCounts.ts, which calls
  * these from its pass, so the count worker (library/countWorker.ts) keeps notes filled in with no
  * writer having to ask). headerTokens is the count of the note's header as it is sent up front
- * (title and readWhen, noteText.ts renderNoteHeader) and contentTokens of the note in full (title
+ * (title and readWhen, escaped as sent: promptText.ts renderPromptNoteHeader) and contentTokens of the note in full (title
  * and body, renderNoteFull). A count is null until measured, and the database nulls it again when
  * the text it was measured on changes (migration 97). A count is written only where the text is
  * still the text that was measured, so a slow measurement of old text never lands on an edited
@@ -42,7 +43,7 @@ export const measureNote = async (id: number): Promise<NoteResult<boolean>> =>
     if (!needHeader && !needContent) return false;
 
     const [header = 0, content = 0] = await measureTokens(
-      [needHeader ? renderNoteHeader(note) : '', needContent ? renderNoteFull(note) : ''],
+      [needHeader ? renderPromptNoteHeader(note) : '', needContent ? renderNoteFull(note) : ''],
       note.userId,
     );
     const [headerStored, contentStored] = await Promise.all([
