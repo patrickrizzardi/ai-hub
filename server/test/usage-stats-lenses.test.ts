@@ -1,0 +1,585 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { startHarness } from './harness';
+import type { Harness } from './harness';
+import type { UsageRangeName } from '../../shared/validation/UsageStats';
+import {
+  move,
+  newPlan,
+  newSession,
+  newTask,
+  planned,
+  run,
+  runOf,
+  spend,
+  verify,
+  newWorld as worldOf,
+} from './usageWorld';
+import type { Spend, World } from './usageWorld';
+
+/*
+ * The Chats, Tasks and Plans lenses of the Usage page and their details (modules/usageStats,
+ * shared/validation/UsageStats.ts) against a scratch database: where each usage row lands (a chat's
+ * tree, a worker's in-progress intervals, a verifier's card, a plan's cards and planning tree), and
+ * that every lens adds up to the Tokens tile, through the modules at a fixed time; then the endpoints
+ * through the real HTTP layer at the real time, with the cross-user checks.
+ *
+ * High tier: these are the sums the page shows as each chat's, card's and plan's share of the
+ * weekly limit, and a row counted twice or nowhere reads as a true number.
+ */
+
+let h: Harness;
+
+beforeAll(async () => {
+  h = await startHarness();
+});
+
+afterAll(async () => {
+  await h.stop();
+});
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+
+const NOW = new Date('2026-11-11T16:00:00.000Z');
+const at = (iso: string): Date => new Date(iso);
+const before = (date: Date, ms: number): Date => new Date(date.getTime() - ms);
+
+const newWorld = async (): Promise<World> => worldOf(h);
+
+const bounds = async (world: World, range: UsageRangeName, tz = 'UTC') => {
+  const { resolveRange } = await import('../modules/usageStats/range');
+  return resolveRange(world.userId, range, tz, NOW);
+};
+
+const chats = async (world: World, range: UsageRangeName = 'all', tz = 'UTC') => {
+  const { chatUsageRows } = await import('../modules/usageStats/chats');
+  return chatUsageRows(world.userId, await bounds(world, range, tz));
+};
+
+const chatDetail = async (world: World, sessionId: string, range: UsageRangeName = 'all') => {
+  const { chatUsageDetail } = await import('../modules/usageStats/chats');
+  return chatUsageDetail(world.userId, sessionId, await bounds(world, range));
+};
+
+const tasks = async (world: World) => {
+  const { taskUsageRows } = await import('../modules/usageStats/tasks');
+  return taskUsageRows(world.userId, await bounds(world, 'all'));
+};
+
+const taskDetail = async (world: World, taskId: number) => {
+  const { taskUsageDetail } = await import('../modules/usageStats/tasks');
+  return taskUsageDetail(world.userId, taskId, await bounds(world, 'all'));
+};
+
+const plans = async (world: World) => {
+  const { planUsageRows } = await import('../modules/usageStats/plans');
+  return planUsageRows(world.userId, await bounds(world, 'all'));
+};
+
+const planDetail = async (world: World, planId: number) => {
+  const { planUsageDetail } = await import('../modules/usageStats/plans');
+  return planUsageDetail(world.userId, planId, await bounds(world, 'all'));
+};
+
+// A usage row of `tokens` tokens that took 1.5 ms a token (so its seconds differ from its tokens,
+// and from its durationApiMs, which usageWorld sets to half the duration plus one).
+const timed = (tokens: number): Spend => ({ input: tokens, ms: tokens * 1500 });
+
+const tokensByKey = (rows: Array<{ key: string; tokens: number }>): Record<string, number> =>
+  Object.fromEntries(rows.map((row) => [row.key, row.tokens]));
+
+describe('the worker split', () => {
+  /*
+   * One session works card A from 10:00 to 11:00, then card B from 11:30 on; one usage row of it at
+   * each time below. Bug caught, one per case: a row before the first move counted for a card; the
+   * move's own instant left out (or the next event's instant counted in); a row between two cards
+   * given to the one before; a card still in progress closed at its start.
+   */
+  const cases: Array<{ name: string; when: string; card: 'A' | 'B' | null }> = [
+    { name: 'before the first move, outside any task', when: '09:00', card: null },
+    { name: 'at the move into inProgress, the card moved', when: '10:00', card: 'A' },
+    { name: 'inside the interval', when: '10:30', card: 'A' },
+    { name: 'at the card leaving inProgress, outside', when: '11:00', card: null },
+    { name: 'between two cards, outside', when: '11:15', card: null },
+    { name: 'at the second card taken, the second card', when: '11:30', card: 'B' },
+    { name: 'while the second card is still in progress', when: '15:00', card: 'B' },
+  ];
+  for (const c of cases) {
+    test(c.name, async () => {
+      const world = await newWorld();
+      const worker = await newSession(world, await h.newAgent(world.userId, { name: 'coder' }));
+      const a = await newTask(world, 'A', { status: 'needsReview' });
+      const b = await newTask(world, 'B', { status: 'inProgress' });
+      await move(world, a, 'inProgress', { by: worker, at: at('2026-11-11T10:00:00.000Z') });
+      await move(world, a, 'needsReview', { by: worker, at: at('2026-11-11T11:00:00.000Z') });
+      await move(world, b, 'inProgress', { by: worker, at: at('2026-11-11T11:30:00.000Z') });
+      await spend(world, worker, at(`2026-11-11T${c.when}:00.000Z`), 7);
+      const answer = await tasks(world);
+      const ids = { A: String(a), B: String(b) };
+      expect(tokensByKey(answer.rows)).toEqual(c.card === null ? {} : { [ids[c.card]]: 7 });
+      expect(answer.outside.tokens).toBe(c.card === null ? 7 : 0);
+      expect(answer.total.tokens).toBe(7);
+    });
+  }
+});
+
+describe("a chat's tree", () => {
+  interface Tree {
+    world: World;
+    root: string;
+    child: string;
+    grandchild: string;
+  }
+
+  // A conductor's chat, a sub-agent it dispatched, and one that sub-agent dispatched.
+  const tree = async (): Promise<Tree> => {
+    const world = await newWorld();
+    const agent = await h.newAgent(world.userId, { name: 'conductor' });
+    const root = await newSession(world, agent, {
+      title: 'Ship it',
+      createdAt: before(NOW, 3 * HOUR),
+    });
+    const child = await newSession(world, agent, {
+      parent: root,
+      createdAt: before(NOW, 2 * HOUR),
+    });
+    const grandchild = await newSession(world, agent, {
+      parent: child,
+      createdAt: before(NOW, HOUR),
+    });
+    return { world, root, child, grandchild };
+  };
+
+  /*
+   * Range `week` with no weekly report: the last 7 days. Bug caught, one per case: a grandchild's
+   * usage left out of the chat (only direct children summed); usage before the range counted, or
+   * its session counted as a sub-agent; a sub-agent that spent nothing hiding the one below it, or
+   * the one below drawn at a depth whose parent the tree does not show; the root counted out of the
+   * sub-agents when it did not run in the range.
+   */
+  const cases: Array<{
+    name: string;
+    spend: (t: Tree) => Promise<void>;
+    row: { tokens: number; secs: number; runs: number; subAgents: number };
+    lines: (t: Tree) => Array<{ sessionId: string; depth: number; tokens: number; secs: number }>;
+  }> = [
+    {
+      name: 'three levels deep roll up into the chat',
+      spend: async (t) => {
+        await spend(t.world, t.root, before(NOW, HOUR), timed(1));
+        await spend(t.world, t.child, before(NOW, HOUR), timed(10));
+        await spend(t.world, t.grandchild, before(NOW, HOUR), timed(100));
+      },
+      row: { tokens: 111, secs: 166.5, runs: 3, subAgents: 2 },
+      lines: (t) => [
+        { sessionId: t.root, depth: 0, tokens: 1, secs: 1.5 },
+        { sessionId: t.child, depth: 1, tokens: 10, secs: 15 },
+        { sessionId: t.grandchild, depth: 2, tokens: 100, secs: 150 },
+      ],
+    },
+    {
+      name: 'a descendant that ran before the range is left out',
+      spend: async (t) => {
+        await spend(t.world, t.root, before(NOW, HOUR), timed(1));
+        await spend(t.world, t.child, before(NOW, HOUR), timed(10));
+        await spend(t.world, t.grandchild, before(NOW, 8 * DAY), timed(100));
+      },
+      row: { tokens: 11, secs: 16.5, runs: 2, subAgents: 1 },
+      lines: (t) => [
+        { sessionId: t.root, depth: 0, tokens: 1, secs: 1.5 },
+        { sessionId: t.child, depth: 1, tokens: 10, secs: 15 },
+      ],
+    },
+    {
+      name: 'a sub-agent with no usage still carries the one below it',
+      spend: async (t) => {
+        await spend(t.world, t.root, before(NOW, HOUR), timed(1));
+        await spend(t.world, t.grandchild, before(NOW, HOUR), timed(100));
+      },
+      row: { tokens: 101, secs: 151.5, runs: 2, subAgents: 1 },
+      lines: (t) => [
+        { sessionId: t.root, depth: 0, tokens: 1, secs: 1.5 },
+        { sessionId: t.grandchild, depth: 1, tokens: 100, secs: 150 },
+      ],
+    },
+    {
+      name: 'a chat whose root spent nothing in the range counts every run as a sub-agent',
+      spend: async (t) => {
+        await spend(t.world, t.child, before(NOW, HOUR), timed(10));
+        await spend(t.world, t.grandchild, before(NOW, HOUR), timed(100));
+      },
+      row: { tokens: 110, secs: 165, runs: 2, subAgents: 2 },
+      lines: (t) => [
+        { sessionId: t.child, depth: 1, tokens: 10, secs: 15 },
+        { sessionId: t.grandchild, depth: 2, tokens: 100, secs: 150 },
+      ],
+    },
+  ];
+  for (const c of cases) {
+    test(c.name, async () => {
+      const t = await tree();
+      await c.spend(t);
+      const answer = await chats(t.world, 'week');
+      expect(answer.rows).toMatchObject([{ key: t.root, name: 'Ship it', ...c.row }]);
+      const detail = await chatDetail(t.world, t.root, 'week');
+      expect(
+        detail.lines.map(({ sessionId, depth, tokens, secs }) => ({
+          sessionId,
+          depth,
+          tokens,
+          secs,
+        })),
+      ).toEqual(c.lines(t));
+    });
+  }
+
+  // Bug caught: a verifier session (parentless, the hub's) listed as a chat, or its usage dropped
+  // from the lens so the column no longer adds up; its detail served as a chat's.
+  test('a verifier is no chat, and its usage is outside any chat', async () => {
+    const t = await tree();
+    await spend(t.world, t.root, before(NOW, HOUR), 1);
+    const reviewer = await h.newAgent(t.world.userId, { name: 'ux' });
+    const verifier = await run(t.world, reviewer, before(NOW, HOUR), 50);
+    await verify(t.world, await newTask(t.world, 'Card'), verifier, {
+      agent: reviewer,
+      round: 1,
+      verdict: 'pass',
+    });
+    const answer = await chats(t.world);
+    expect(answer.rows.map((row) => row.key)).toEqual([t.root]);
+    expect(answer.outside.tokens).toBe(50);
+    expect(answer.total.tokens).toBe(51);
+    await expect(chatDetail(t.world, verifier)).rejects.toMatchObject({ kind: 'notFound' });
+    await expect(chatDetail(t.world, t.child)).rejects.toMatchObject({ kind: 'notFound' });
+  });
+
+  /*
+   * Bug caught, one per case: a chat shown running only when its root runs (a sub-agent working is
+   * missed); stopped read from any run but the root's newest; a chat with nothing open not idle.
+   */
+  const statuses: Array<{
+    name: string;
+    runs: (t: Tree) => Promise<void>;
+    status: 'running' | 'stopped' | 'idle';
+  }> = [
+    {
+      name: 'running while a sub-agent has a run open',
+      runs: async (t) => {
+        await runOf(t.world, t.root, 'stopped');
+        await runOf(t.world, t.grandchild, null);
+      },
+      status: 'running',
+    },
+    {
+      name: "stopped when the root's newest run was stopped",
+      runs: async (t) => {
+        await runOf(t.world, t.root, 'finished');
+        await runOf(t.world, t.root, 'stopped');
+      },
+      status: 'stopped',
+    },
+    {
+      name: "idle when the root's newest run finished",
+      runs: async (t) => {
+        await runOf(t.world, t.root, 'stopped');
+        await runOf(t.world, t.root, 'finished');
+      },
+      status: 'idle',
+    },
+  ];
+  for (const c of statuses) {
+    test(c.name, async () => {
+      const t = await tree();
+      await spend(t.world, t.root, before(NOW, HOUR), 1);
+      await c.runs(t);
+      expect((await chats(t.world)).rows[0]?.status).toBe(c.status);
+    });
+  }
+
+  /*
+   * Bug caught, one per case: an untitled chat named with nothing; its day taken in UTC instead of
+   * the caller's zone (23:30 UTC is the next day in Berlin); a chat of no agent naming one.
+   */
+  const names: Array<{ name: string; agent: boolean; tz: string; expected: string }> = [
+    {
+      name: 'from its agent and its day in the zone',
+      agent: true,
+      tz: 'Europe/Berlin',
+      expected: 'Chat with coder, 11 Nov',
+    },
+    { name: 'with no agent', agent: false, tz: 'UTC', expected: 'Chat, 10 Nov' },
+  ];
+  for (const c of names) {
+    test(`an untitled chat is named ${c.name}`, async () => {
+      const world = await newWorld();
+      const agent = c.agent ? await h.newAgent(world.userId, { name: 'coder' }) : null;
+      const root = await newSession(world, agent, { createdAt: at('2026-11-10T23:30:00.000Z') });
+      await spend(world, root, before(NOW, HOUR), 3);
+      expect((await chats(world, 'all', c.tz)).rows[0]?.name).toBe(c.expected);
+    });
+  }
+});
+
+// Bug caught: rounds counted per verification instead of per round, findings taken from a
+// verification still running, the worker named from an older session, or the rounds not grouped
+// in order with each verifier's own findings.
+test('a card with several verifier rounds lists its worker and each round', async () => {
+  const world = await newWorld();
+  const coder = await h.newAgent(world.userId, { name: 'coder' });
+  const ux = await h.newAgent(world.userId, { name: 'ux' });
+  const tests = await h.newAgent(world.userId, { name: 'tests' });
+  const task = await newTask(world, 'Inbox', { status: 'inReview' });
+  const first = await newSession(world, null);
+  const worker = await newSession(world, coder);
+  await move(world, task, 'inProgress', { by: first, at: before(NOW, 6 * HOUR) });
+  await move(world, task, 'inProgress', { by: worker, at: before(NOW, 5 * HOUR) });
+  await spend(world, worker, before(NOW, 4 * HOUR), { input: 1000, ms: 2500 });
+  const verifiers: Array<[number, number, 'pass' | 'fail' | null, Array<string>, number]> = [
+    [1, ux, 'fail', ['No empty state', 'Vague label'], 10],
+    [1, tests, 'pass', [], 20],
+    [2, ux, null, ['Not yet decided'], 30],
+  ];
+  const sessions: Array<string> = [];
+  for (const [round, agent, verdict, findings, tokens] of verifiers) {
+    const sessionId = await run(world, agent, before(NOW, HOUR), {
+      input: tokens,
+      ms: tokens * 100,
+    });
+    await verify(world, task, sessionId, { agent, round, verdict, findings });
+    sessions.push(sessionId);
+  }
+  const answer = await tasks(world);
+  expect(answer.rows).toMatchObject([
+    {
+      key: String(task),
+      name: 'Inbox',
+      tokens: 1060,
+      secs: 8.5,
+      runs: 4,
+      rounds: 2,
+      findings: 2,
+    },
+  ]);
+  expect(answer.rows[0]).toMatchObject({ worker: 'coder', status: 'inReview', plan: null });
+  const detail = await taskDetail(world, task);
+  expect(
+    detail.workers.map(({ sessionId, tokens, secs }) => ({ sessionId, tokens, secs })),
+  ).toEqual([
+    { sessionId: first, tokens: 0, secs: 0 },
+    { sessionId: worker, tokens: 1000, secs: 2.5 },
+  ]);
+  expect(detail.rounds).toMatchObject([
+    {
+      round: 1,
+      runs: [
+        {
+          sessionId: sessions[0],
+          agentName: 'ux',
+          verdict: 'fail',
+          findings: ['No empty state', 'Vague label'],
+          tokens: 10,
+          secs: 1,
+        },
+        {
+          sessionId: sessions[1],
+          agentName: 'tests',
+          verdict: 'pass',
+          findings: [],
+          tokens: 20,
+          secs: 2,
+        },
+      ],
+    },
+    { round: 2, runs: [{ sessionId: sessions[2], verdict: null, tokens: 30, secs: 3 }] },
+  ]);
+});
+
+// Bug caught: a planning chat's sub-agents left out of its plan; a card of the plan not counted, or
+// a card of no plan counted in it; tokens by agent not grouped or not most first; the detail's two
+// lists not adding up to the row.
+test("a plan holds its planning chat's tree and its cards", async () => {
+  const world = await newWorld();
+  const planner = await h.newAgent(world.userId, { name: 'planner' });
+  const coder = await h.newAgent(world.userId, { name: 'coder' });
+  const plan = await newPlan(h, world, 'Inbox');
+  const chat = await newSession(world, planner, { title: 'Plan the inbox' });
+  const recon = await newSession(world, null, { parent: chat });
+  await planned(world, plan, chat, 'rapid');
+  await spend(world, chat, before(NOW, 3 * HOUR), { input: 100, ms: 2000 });
+  await spend(world, recon, before(NOW, 3 * HOUR), { input: 50, ms: 500 });
+  const ofPlan = await newTask(world, 'List', { planId: plan, status: 'done' });
+  const ofNone = await newTask(world, 'Loose');
+  for (const [task, tokens, ms] of [
+    [ofPlan, 400, 1500],
+    [ofNone, 9, 3000],
+  ] as const) {
+    const worker = await newSession(world, coder);
+    await move(world, task, 'inProgress', { by: worker, at: before(NOW, 2 * HOUR) });
+    await spend(world, worker, before(NOW, HOUR), { input: tokens, ms });
+  }
+  const answer = await plans(world);
+  expect(answer.rows).toEqual([
+    {
+      key: String(plan),
+      name: 'Inbox',
+      runs: 3,
+      tokens: 550,
+      secs: 4,
+      costMicros: 0,
+      tasks: 1,
+      byAgent: [
+        { name: 'coder', tokens: 400 },
+        { name: 'planner', tokens: 100 },
+        { name: null, tokens: 50 },
+      ],
+      status: 'backlog',
+    },
+  ]);
+  expect(answer.outside).toMatchObject({ tokens: 9, secs: 3 });
+  const detail = await planDetail(world, plan);
+  expect(detail.chats).toEqual([
+    { sessionId: chat, name: 'Plan the inbox', sequence: 'rapid', tokens: 150, secs: 2.5 },
+  ]);
+  expect(detail.tasks).toMatchObject([
+    { id: ofPlan, title: 'List', tokens: 400, secs: 1.5, status: 'done' },
+  ]);
+  expect((await chats(world)).rows.find((row) => row.key === chat)).toMatchObject({
+    sequence: 'rapid',
+    tokens: 150,
+  });
+});
+
+/*
+ * Bug caught: a usage row counted in two rows of a lens, or in none, so a column stops adding up to
+ * the Tokens tile; with a worker split across two cards, a verifier, a plan with a planning chat, a
+ * chat of no card and a session of no agent in one range.
+ */
+test('every lens adds up to the Tokens tile', async () => {
+  const world = await newWorld();
+  const coder = await h.newAgent(world.userId, { name: 'coder' });
+  const ux = await h.newAgent(world.userId, { name: 'ux' });
+  const plan = await newPlan(h, world, 'Board');
+  const a = await newTask(world, 'A', { planId: plan });
+  const b = await newTask(world, 'B');
+  const conductor = await newSession(world, null, { title: 'Run the board' });
+  const worker = await newSession(world, coder, { parent: conductor });
+  await move(world, a, 'inProgress', { by: worker, at: before(NOW, 5 * HOUR) });
+  await move(world, b, 'inProgress', { by: worker, at: before(NOW, 4 * HOUR) });
+  await move(world, a, 'done', { by: null, at: before(NOW, 4 * HOUR) });
+  for (const [when, tokens, cost] of [
+    [6, 1, 3],
+    [4.5, 20, 5],
+    [3, 300, 7],
+  ] as const) {
+    await spend(world, worker, before(NOW, when * HOUR), { input: tokens, cost, ms: 1500 });
+  }
+  await spend(world, conductor, before(NOW, HOUR), 4000);
+  const verifier = await run(world, ux, before(NOW, HOUR), 50_000);
+  await verify(world, a, verifier, { agent: ux, round: 1, verdict: 'pass' });
+  const planning = await run(world, coder, before(NOW, HOUR), 600_000);
+  await planned(world, plan, planning, 'brainstorm');
+  const { usageSummary } = await import('../modules/usageStats/summary');
+  const tiles = (await usageSummary(world.userId, await bounds(world, 'all'), NOW)).tiles;
+  const tile = { ...tiles.tokens, secs: tiles.secs.value };
+  expect(tile.value).toBe(654_321);
+  expect(tile.secs).toBe(4.5);
+  const lenses = [await chats(world), await tasks(world), await plans(world)];
+  for (const lens of lenses) {
+    const column = lens.rows.reduce((sum, row) => sum + row.tokens, lens.outside.tokens);
+    const cost = lens.rows.reduce((sum, row) => sum + row.costMicros, lens.outside.costMicros);
+    expect({ lens: lens.lens, column, cost }).toEqual({
+      lens: lens.lens,
+      column: tile.value,
+      cost: 15,
+    });
+    expect(lens.total.tokens).toBe(tile.value);
+    const secs = lens.rows.reduce((sum, row) => sum + row.secs, lens.outside.secs);
+    expect({ lens: lens.lens, secs }).toEqual({ lens: lens.lens, secs: tile.secs });
+  }
+  expect(tokensByKey(lenses[1]?.rows ?? [])).toEqual({ [a]: 50_020, [b]: 300 });
+  expect(tokensByKey(lenses[2]?.rows ?? [])).toEqual({ [plan]: 650_020 });
+});
+
+describe('the endpoints', () => {
+  const recent = (ago = 1): Date => new Date(Date.now() - ago * MINUTE);
+  const path = (route: string, query: Record<string, string> = {}): string =>
+    `/api/v1/usage/${route}?${new URLSearchParams({ range: 'week', tz: 'UTC', ...query }).toString()}`;
+
+  interface Served {
+    world: World;
+    chat: string;
+    task: number;
+    plan: number;
+  }
+
+  // A planning chat whose session also works a card of its plan.
+  const served = async (): Promise<Served> => {
+    const world = await newWorld();
+    const agent = await h.newAgent(world.userId, { name: 'planner' });
+    const plan = await newPlan(h, world, 'Inbox');
+    const chat = await newSession(world, agent, { title: 'Plan the inbox' });
+    await planned(world, plan, chat, 'rapid');
+    const task = await newTask(world, 'List', { planId: plan, status: 'inProgress' });
+    await move(world, task, 'inProgress', { by: chat, at: recent(3) });
+    await spend(world, chat, recent(), 12);
+    return { world, chat, task, plan };
+  };
+
+  // Medium tier. Bug caught: a lens of the three not routed (the 400 part 1 answered, or a 500).
+  test('the rows answer the chats, tasks and plans lenses', async () => {
+    const s = await served();
+    for (const lens of ['chats', 'tasks', 'plans']) {
+      const ok = await h.api(s.world.userId, 'GET', path('rows', { lens }));
+      expect(ok.status).toBe(200);
+      expect(ok.json).toMatchObject({ lens, total: { tokens: 12 }, rows: [{ tokens: 12 }] });
+    }
+  });
+
+  // Medium tier. Bug caught: a detail not routed, or answering for an id it does not name.
+  test('each detail answers for its chat, task and plan', async () => {
+    const s = await served();
+    const chat = await h.api(s.world.userId, 'GET', path(`chats/${s.chat}`));
+    expect(chat.status).toBe(200);
+    expect(chat.json).toMatchObject({ key: s.chat, lines: [{ sessionId: s.chat, depth: 0 }] });
+    const task = await h.api(s.world.userId, 'GET', path(`tasks/${s.task}`));
+    expect(task.status).toBe(200);
+    expect(task.json).toMatchObject({ key: String(s.task), workers: [{ tokens: 12 }], rounds: [] });
+    const plan = await h.api(s.world.userId, 'GET', path(`plans/${s.plan}`));
+    expect(plan.status).toBe(200);
+    // the planning chat is listed, its usage counted on the card it worked
+    expect(plan.json).toMatchObject({
+      key: String(s.plan),
+      chats: [{ sessionId: s.chat, sequence: 'rapid', tokens: 0 }],
+      tasks: [{ id: s.task, tokens: 12 }],
+    });
+  });
+
+  // Authorization, one negative per resource type. Bug caught: another user's chat, card or plan
+  // readable by id (or a malformed id a 500), or their usage in any of the caller's lenses.
+  test("another user's chat, task and plan are not found, and their usage is in no lens", async () => {
+    const [mine, theirs] = await Promise.all([served(), served()]);
+    await spend(theirs.world, theirs.chat, recent(), 5000);
+    for (const route of [
+      `chats/${theirs.chat}`,
+      `tasks/${theirs.task}`,
+      `plans/${theirs.plan}`,
+      'chats/not-a-uuid',
+    ]) {
+      expect({
+        route,
+        status: (await h.api(mine.world.userId, 'GET', path(route))).status,
+      }).toEqual({
+        route,
+        status: 404,
+      });
+    }
+    for (const lens of ['chats', 'tasks', 'plans']) {
+      const listed = await h.api(mine.world.userId, 'GET', path('rows', { lens }));
+      expect(listed.json.total.tokens).toBe(12);
+      expect(listed.json.rows.map((row: { key: string }) => row.key)).toEqual([
+        lens === 'chats' ? mine.chat : lens === 'tasks' ? String(mine.task) : String(mine.plan),
+      ]);
+    }
+  });
+});

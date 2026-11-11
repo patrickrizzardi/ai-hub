@@ -673,11 +673,15 @@ not reach` line; (2) a slow `bun install` or `git clone` inside a session, fixed
   and the cost event under-report every stopped generation by what it had produced, about 120 output
   tokens per second of generation at that rate.
 - **Why deferred** — The hub has no number to record: the SDK does not report the partial call, and
-  estimating it from the streamed deltas would be an invented figure in a table read as tokens.
+  estimating it from the streamed deltas would be an invented figure in a table read as tokens. The
+  Usage page's tokens-per-1% estimate (`claude/planLimitHistory.ts`) was the "budget or quota
+  feature reading the usage table" this entry waited for; when it came, the answer was to document
+  the gap there, since there is still nothing to record.
 - **Cost later** — Session totals, the dashboard and any budget built on them read low for sessions
-  that interrupt often; the plan limit is still spent.
-- **Trigger** — A budget or quota feature reading the usage table, or an SDK release that reports
-  an aborted call's usage.
+  that interrupt often; the plan limit is still spent. The Usage page reads the usage table, so its
+  tokens-per-1% estimate inherits the under-count: the estimate runs low in weeks with many
+  interrupts, and every share of the week divided by it reads slightly high.
+- **Trigger** — An SDK release that reports an aborted call's usage.
 
 ## An interrupted command can leave half-done changes
 
@@ -1299,11 +1303,13 @@ editOnServer`) and the attach's second `ensureRunning` inside `provisionAndWrite
   stream while the session is open, and it is gone after a reload (the words-only entry above); the
   per-request numbers are not shown anywhere.
 - **Why deferred** — The page shows the notice only because the socket sends it; the numbers need
-  a view over `GET /sessions/:id/requests` that nobody has designed.
+  a view over `GET /sessions/:id/requests` that nobody has designed. The Usage page was built
+  without it: it shows rollups per agent, chat, task and plan, never one session's requests, and
+  its approved design (`docs/mockups/usage.html`) has no per-request view to put the warning in.
 - **Cost later** — A miss seen after a reload is seen only in the server log and the rows, and a
   miss on a very large conversation (500,000 tokens) costs about 1.9 times that many base-input
   tokens with nobody looking.
-- **Trigger** — The first UI screen that shows a session's usage.
+- **Trigger** — A screen that shows one session's per-request usage.
 
 ## A hub tool's description edit may not reach a resumed session
 
@@ -4449,3 +4455,105 @@ https://example.com` was not tried. The prompt says so (`definitions/playwright.
 - **Cost later** — Twice the reconnect work and subscriptions while the tab shows.
 - **Trigger** — A third view on the project page that needs a session socket, or the next edit to
   `useSessionSocket.ts` or `useReconnectingSocket.ts`.
+
+## The Usage page's reviewer query scans taskVerifications for the user's reviewers
+
+- **What** — The Agents lens's reviewer figures (`server/modules/usageStats/agents.ts`, `reviewers`)
+  start from `SELECT DISTINCT "agentId" FROM "taskVerifications" WHERE "userId" = $1`, and no index
+  on `taskVerifications` leads with `userId` (it has `("taskId", "round")` and the unique
+  `"sessionId"`), so Postgres reads the whole table on every Agents lens and agent detail request.
+  The fix is a migration adding an index on `("userId", "agentId")`, with its chain-test step.
+- **Why deferred** — A verification row is one per verifier session, so the table grows with
+  verifier runs only and is small; a scan of it costs less than a migration, its step file and a
+  rehearsal before the next live migrate, and nothing has measured the query as slow.
+- **Cost later** — The scan grows linearly with every verification of every user, and runs on each
+  Agents lens and agent detail read. The fix is one additive index migration (no data change, about
+  an hour with its step file), plus the rehearsal before it reaches a live database.
+- **Trigger** — The usage endpoints (`/api/v1/usage/*`) take over 300 ms at the 95th percentile, or
+  `taskVerifications` passes 50,000 rows.
+
+## planLimitReports: a rollback drops the history uncounted, the no-duplicate guard rests on one queue, and nothing prunes
+
+- **What** — Three loose ends in the plan-limit history (`server/database/migrations/97-plan-limit-reports.ts`,
+  `server/modules/claude/planLimitHistory.ts`). (1) The migration's `down` is `DROP TABLE` with no count
+  of the rows it deletes, so a rollback silently resets the Usage page's tokens-per-1% estimate to
+  learning. (2) `recordReport` writes a row only when the newest stored one differs, and that check
+  and the insert are not one atomic step: nothing in the table stops two writers from storing the
+  same figures twice. What prevents it today is the single in-process queue in `planLimits.ts`; there
+  is no unique key behind it. (3) Nothing deletes old rows; every change of either window adds one.
+- **Why deferred** — The hub runs as one process, so the queue serializes every write; a unique key
+  needs a rule for what makes two reports "the same" across a window's reset that nobody has needed
+  to state. Rows are a few per day per account, so the table is small, and a rollback of 97 is a
+  decision made with the rehearsal's report in hand.
+- **Cost later** — (1) A rollback costs weeks of calibration (about an hour to say so in the down's
+  header and log the count). (2) A second process writing the table would store duplicates, which
+  count twice in the list of reports and, for samples, in the pooled estimate; fixing it means a
+  unique index on `(accountId, window, resetsAt, percent, measuredAt)` or an upsert, plus a chain-test
+  step. (3) Growth is linear and slow; a prune by age is one statement.
+- **Trigger** — A second hub process sharing a database, the table passing 100,000 rows, or the first
+  rollback of 97.
+
+## The Usage page's parent-chain walks carry no user filter
+
+- **What** — The recursive queries that climb a session's parents to its chat root
+  (`server/modules/usageStats/attribution.ts` `ATTRIBUTED`, `agents.ts` `runsOf`, `chats.ts`
+  `liveRoot`) join `sessions` on `parentSessionId` alone, with no `userId` condition on the recursive
+  step. The usage rows and the starting sessions are filtered by user; the parents above them are not.
+- **Why deferred** — Nothing in the hub can parent a session to another user's session today (a
+  dispatch is made from the caller's own session), so no query can reach a foreign row.
+- **Cost later** — If a change ever lets a session be parented across users, another user's session
+  title and id would reach the caller's chat names and roots. Adding `AND s."userId" = $1` to each
+  recursive step is about an hour and costs one index-friendly condition per level.
+- **Trigger** — Any change that lets a session be parented across users, or the next security pass
+  over these queries.
+
+## Accessibility notes on the Usage page
+
+- **What** — Findings from the accessibility review of the Usage page that this round did not fix.
+  Faint text (`#5d636b` on `#0c0d0f`, about 3.2 to 1) is below AA across the Cost column, counts, card
+  labels and axis ticks, and the token is project-wide. The scatter dots are smaller than the 24px
+  minimum target (the same action exists on every row and card). Some information lives only in
+  tooltips a keyboard cannot reach: the token share percentage, the status badge tips and the model
+  chip. The dot used for an empty cell is read aloud as "middle dot". Sub-agent nesting is conveyed by
+  indent only. The share bar is a focusable image inside a row that toggles on Enter. The idle sort
+  arrow shows only on hover. Heading levels in the lens list and the estimate panel skip a level.
+  Escape in the search box pulls focus out of it.
+- **Why deferred** — None breaks a task: every action has a keyboard path, and the contrast token is
+  shared by every page, so changing it for this one page would make it the odd one out.
+- **Cost later** — The faint token is a design decision across the whole app (about half a day to
+  pick and check a lighter value against every surface); the rest are small edits, about two hours
+  together, each in one component.
+- **Trigger** — The next change to the project's colour tokens, or an accessibility pass on the page.
+
+## The Usage page's summary, lenses and agent detail are read separately
+
+- **What** — Three reconciliation gaps in the usage endpoints (`server/modules/usageStats`). (1) The
+  summary and each lens are separate requests with their own `now`, so while a run is writing the
+  Tokens tile and a lens total can differ by a few rows. (2) The Agents lens answer carries `total`
+  and `noAgent`, which the client never renders, so its column cannot be reconciled with the tile the
+  way the other three lenses' outside rows can. (3) `agentUsageDetail` runs the whole Agents lens
+  to build one agent's row.
+- **Why deferred** — (1) settles on the next read and no figure is wrong for more than a few seconds;
+  fixing it means one endpoint answering everything at one `now`, a contract change for the client.
+  (2) is unused data, not a wrong figure. (3) is one extra query set per detail open, on a table the
+  indexes serve.
+- **Cost later** — (1) A user comparing two numbers mid-run sees a small mismatch and reports a bug.
+  (2) Showing a "No agent" row in the Agents lens needs the client to render `noAgent`, about an
+  hour. (3) The detail endpoint's time grows with the number of agents; computing one agent's row
+  directly is about half a day with the tests.
+- **Trigger** — A report that the totals disagree, or the detail endpoint (`/api/v1/usage/agents/:id`)
+  passing 300 ms at the 95th percentile.
+
+## The Usage page differs from its mockup in two places the estimator decides
+
+- **What** — Two differences from `docs/mockups/usage.html`, recorded as the current state. The list of
+  plan-limit reports in the right-hand column shows each report's reported percent where the mockup
+  shows a from-to rise (the built estimator pools tokens from the window's start, so a rise between
+  two reports is not a quantity it has). When the estimate is learning, the weekly chart plots tokens
+  where the mockup plots percent (with no estimate there is no percent).
+- **Why deferred** — Matching the mockup needs a decision on what the estimator should be: a rise
+  between consecutive reports would pair each report's tokens with the span since the previous one, a
+  different estimator from the pooled one. The percent axis cannot exist without an estimate.
+- **Cost later** — A from-to rise means a new estimator, its tests and a change to the reports query,
+  about a day; showing percent while learning would need a stand-in estimate the hub does not have.
+- **Trigger** — The owner asking for either to match the mockup.

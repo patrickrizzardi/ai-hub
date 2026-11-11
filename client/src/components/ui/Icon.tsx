@@ -65,6 +65,8 @@ const paths = {
     </>
   ),
   send: <path d="M4 12l16-7-6 15-2.5-6z" />,
+  // three bars on a baseline: the Usage page
+  usage: <path d="M4 20V10M10 20V4M16 20v-7M21 20H3" />,
   // an open book: the lessons after action reviews wrote
   lessons: (
     <>

@@ -47,6 +47,40 @@ export interface PlanLimitsAnswer {
 }
 
 /*
+ * The history of an account's windows (server/modules/claude/planLimitHistory.ts): one report per
+ * change of a window's figures, newest first.
+ *  - window      which window the figures are for
+ *  - percent     0 to 100, as the report gave it
+ *  - resetsAt    ISO time the window resets, null when not reported
+ *  - measuredAt  ISO time the hub read the report
+ */
+export type PlanWindowName = 'fiveHour' | 'sevenDay';
+
+export interface PlanLimitReport {
+  readonly id: number;
+  readonly window: PlanWindowName;
+  readonly percent: number;
+  readonly resetsAt: string | null;
+  readonly measuredAt: string;
+}
+
+/*
+ * How many tokens one percent of an account's weekly window holds, learned from its history:
+ *  - state       calibrated once `reports` reaches `needed`, learning before
+ *  - tokensPer1  the pooled ratio (the samples' tokens over their percents), null while learning
+ *  - spread      the standard deviation of the samples' own ratios, null while learning
+ *  - reports     how many weekly reports count as samples (5% or more, with a known reset)
+ *  - needed      the samples it takes to calibrate
+ */
+export interface TokensPerPercent {
+  readonly state: 'calibrated' | 'learning';
+  readonly tokensPer1: number | null;
+  readonly spread: number | null;
+  readonly reports: number;
+  readonly needed: 5;
+}
+
+/*
  * The CLI's `rate_limit_event` (the Agent SDK's SDKRateLimitInfo) arrives on every API request of a
  * subscription run, whatever the status. Its typed fields describe only the window that decided the
  * request; both windows come in `unifiedWindows`, a field the SDK's types do not declare (seen live:

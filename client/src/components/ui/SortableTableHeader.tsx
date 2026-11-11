@@ -4,6 +4,8 @@ import { cx } from '@/lib/cx';
 import type { SortKind, SortState } from '@/lib/sort';
 import { nextSort } from '@/lib/sort';
 
+import { Tooltip } from './Tooltip';
+
 const ariaSortNames = { asc: 'ascending', desc: 'descending' } as const;
 const arrows = { asc: '↑', desc: '↓' } as const;
 
@@ -17,6 +19,15 @@ interface SortableTableHeaderProps {
   readonly sort: SortState | null;
   readonly onSortChange: (next: SortState) => void;
   readonly align?: 'start' | 'end';
+  /**
+   * `div` (the default) is a header cell of a list laid out as a grid; `th` is the header cell of a
+   * real table, which takes the column header role itself.
+   */
+  readonly as?: 'div' | 'th';
+  /** What the column counts, for a header that could be read two ways. */
+  readonly tip?: string;
+  /** Classes for the cell itself, such as a table's padding and fill. */
+  readonly className?: string;
 }
 
 /**
@@ -30,33 +41,47 @@ export const SortableTableHeader = ({
   sort,
   onSortChange,
   align = 'start',
+  as = 'div',
+  tip,
+  className,
 }: SortableTableHeaderProps): ReactElement => {
   const current = sort?.key === sortKey ? sort : null;
   const active = current !== null;
   const ariaSort = current === null ? 'none' : ariaSortNames[current.direction];
   const arrow = current === null ? '↕' : arrows[current.direction];
-  return (
-    <div role="columnheader" aria-sort={ariaSort} className={cx(align === 'end' && 'text-right')}>
-      <button
-        type="button"
-        onClick={() => onSortChange(nextSort(sort, sortKey, kind))}
+  // in a table the header row is dim, as the table's own heading text is
+  const idle = as === 'th' ? 'text-dim hover:text-fg' : 'text-faint hover:text-fg';
+  const button = (
+    <button
+      type="button"
+      onClick={() => onSortChange(nextSort(sort, sortKey, kind))}
+      className={cx(
+        'group inline-flex cursor-pointer items-center gap-[5px] border-0 bg-transparent p-0 font-[inherit] text-[length:inherit] select-none',
+        active ? 'text-fg' : idle,
+        align === 'end' && 'w-full justify-end',
+      )}
+    >
+      {label}
+      <i
+        aria-hidden="true"
         className={cx(
-          'group inline-flex cursor-pointer items-center gap-[5px] border-0 bg-transparent p-0 font-[inherit] text-[length:inherit] select-none',
-          active ? 'text-fg' : 'text-faint hover:text-fg',
-          align === 'end' && 'w-full justify-end',
+          'text-micro not-italic',
+          active ? 'text-acc opacity-100' : 'text-faint opacity-0 group-hover:opacity-100',
         )}
       >
-        {label}
-        <i
-          aria-hidden="true"
-          className={cx(
-            'text-micro not-italic',
-            active ? 'text-acc opacity-100' : 'text-faint opacity-0 group-hover:opacity-100',
-          )}
-        >
-          {arrow}
-        </i>
-      </button>
+        {arrow}
+      </i>
+    </button>
+  );
+  const content = tip === undefined ? button : <Tooltip content={tip}>{button}</Tooltip>;
+  const placed = cx(align === 'end' && 'text-right', className);
+  return as === 'th' ? (
+    <th scope="col" aria-sort={ariaSort} className={placed}>
+      {content}
+    </th>
+  ) : (
+    <div role="columnheader" aria-sort={ariaSort} className={placed}>
+      {content}
     </div>
   );
 };
