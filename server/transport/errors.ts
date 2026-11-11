@@ -6,6 +6,7 @@ import { AuthError } from '../modules/auth/errors';
 import { BoardError } from '../modules/board/errors';
 import { EditorError } from '../modules/editor/errors';
 import { LibraryError } from '../modules/library/errors';
+import { NoteError } from '../modules/notes/errors';
 import { GitError } from '../modules/git/errors';
 import { ImageError } from '../modules/images/errors';
 import { SecretsError } from '../modules/secrets/errors';
@@ -17,7 +18,7 @@ import { ToolchainsError } from '../modules/toolchains/errors';
 /*
  * What a failed request answers with, registered through the library's onError (app.ts). A handler
  * just throws; this decides the status and the body. Only messages written to be shown (ValiError
- * issues, AuthError, LibraryError, BoardError, GitError, SecretsError, ServicesError, ToolchainsError, EditorError, ImageError, QuestionError) reach the client: anything else is logged by onError and
+ * issues, AuthError, LibraryError, NoteError, BoardError, GitError, SecretsError, ServicesError, ToolchainsError, EditorError, ImageError, QuestionError) reach the client: anything else is logged by onError and
  * answered with a fixed text, so a stack trace, a SQL error or a file path never leaves the server.
  */
 
@@ -32,6 +33,12 @@ const libraryStatus: Record<LibraryError['kind'], InternalHttpStatusCode> = {
 };
 
 const boardStatus: Record<BoardError['kind'], InternalHttpStatusCode> = {
+  notFound: httpStatusCode.notFound,
+  invalid: httpStatusCode.badRequest,
+  conflict: httpStatusCode.conflict,
+};
+
+const noteStatus: Record<Exclude<NoteError['kind'], 'failed'>, InternalHttpStatusCode> = {
   notFound: httpStatusCode.notFound,
   invalid: httpStatusCode.badRequest,
   conflict: httpStatusCode.conflict,
@@ -144,6 +151,23 @@ export const toErrorResponse = (error: unknown): ErrorResponse => {
   if (error instanceof LibraryError) {
     return { status: libraryStatus[error.kind], body: { error: error.message } };
   }
+  if (error instanceof NoteError) {
+    // a 'failed' NoteError never reaches here: the route throws the error it holds instead
+    if (error.kind === 'failed') {
+      return {
+        status: httpStatusCode.internalServerError,
+        body: { error: 'Something went wrong' },
+      };
+    }
+    return {
+      status: noteStatus[error.kind],
+      body: {
+        error: error.message,
+        ...(error.issues.length === 0 ? {} : { issues: [...error.issues] }),
+        ...(error.current === undefined ? {} : { current: error.current }),
+      },
+    };
+  }
   if (error instanceof BoardError) {
     return {
       status: boardStatus[error.kind],
@@ -195,6 +219,7 @@ export const isExpectedError = (error: unknown): boolean =>
   error instanceof v.ValiError ||
   error instanceof AuthError ||
   error instanceof LibraryError ||
+  error instanceof NoteError ||
   error instanceof BoardError ||
   error instanceof GitError ||
   error instanceof SecretsError ||

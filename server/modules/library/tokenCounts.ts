@@ -5,6 +5,7 @@ import Runbook from '../../database/models/Runbook';
 import { renderHeader, renderRule } from '../../../shared/utils/libraryText';
 import { isHubTool } from '../../../shared/validation/Claude';
 import { measureTokens, measureToolTokens } from '../claude/tokenMeter';
+import { findUnmeasuredNoteIds, measureNote } from '../notes/counts';
 import { findItemAgents } from './agents';
 import { pushAgents } from './agentStatus';
 import { publishRowUpdated } from './rowUpdated';
@@ -13,7 +14,8 @@ import { viewOfRunbook } from './runbooks';
 
 /*
  * Measures the token counts of rules, runbooks (headerTokens and contentTokens) and agents
- * (definitionTokens and toolsTokens). A count is null until it is measured, and the database nulls
+ * (definitionTokens and toolsTokens); notes (headerTokens and contentTokens, measured on their own
+ * text) are measured by notes/counts.ts, which measureMissing calls. A count is null until it is measured, and the database nulls
  * it again when the text it was measured on changes (migrations 16 and 18), so a null is the
  * signal that a row needs measuring and no writer has to say so. Measuring takes seconds (it boots a throwaway
  * session), which is why countWorker.ts does it in the background. A count is written only where
@@ -218,7 +220,7 @@ const findUnmeasuredAgentIds = async (): Promise<Array<number>> => {
 };
 
 /*
- * Measures every rule, runbook and agent that still has a null count, one row at a time: each row
+ * Measures every rule, runbook, agent and note that still has a null count, one row at a time: each row
  * boots up to three throwaway sessions. A row is named `table:id`; those in `skip` are left alone
  * this pass (the caller's way of resting a row that keeps failing). Returns how many rows it
  * measured and the names of those that failed, which are logged and left null.
@@ -245,6 +247,15 @@ export const measureMissing = async (
   }
   for (const id of await findUnmeasuredAgentIds()) {
     await attempt(`agents:${id}`, async () => measureAgent(id));
+  }
+  // notes are their own module (notes/counts.ts), which answers a refusal as a value
+  const unmeasuredNotes = await findUnmeasuredNoteIds();
+  if (!unmeasuredNotes.ok) throw unmeasuredNotes.error.cause ?? unmeasuredNotes.error;
+  for (const id of unmeasuredNotes.value) {
+    await attempt(`notes:${id}`, async () => {
+      const result = await measureNote(id);
+      if (!result.ok) throw result.error.cause ?? result.error;
+    });
   }
   return { measured, failed };
 };

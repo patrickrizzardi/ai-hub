@@ -3,7 +3,7 @@ import { sequelize } from '.';
 import type { HubChoiceName, HubSettingName } from '../../../shared/validation/HubSettings';
 
 // The hub's one settings row (migration 24; cacheMissTokens from migration 33, taskDependencyGate from 51,
-// worktreeIdleDays from 71): a nullable column
+// worktreeIdleDays from 71, noteBudgetTokens from 97): a nullable column
 // per setting, null when not stored.
 export type HubSettingsAttributes = Record<HubSettingName, number | null> &
   Record<HubChoiceName, string | null> & {
@@ -23,6 +23,7 @@ export default class HubSettings
   declare readonly stallSeconds: number | null;
   declare readonly cacheMissTokens: number | null;
   declare readonly worktreeIdleDays: number | null;
+  declare readonly noteBudgetTokens: number | null;
   declare readonly taskDependencyGate: string | null;
   declare readonly updatedAt: Date;
 }
@@ -39,6 +40,7 @@ HubSettings.init(
     stallSeconds: { ...setting },
     cacheMissTokens: { ...setting },
     worktreeIdleDays: { ...setting },
+    noteBudgetTokens: { ...setting },
     taskDependencyGate: { type: DataTypes.TEXT, allowNull: true },
     updatedAt: { type: DataTypes.DATE, allowNull: false },
   },

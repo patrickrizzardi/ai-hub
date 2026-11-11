@@ -10,6 +10,7 @@ import {
 import { EditorViewSchema } from './Editor';
 import { LessonViewSchema } from './Lesson';
 import { LibraryChangeEntrySchema } from './LibraryChange';
+import { NoteViewSchema } from './Note';
 import { OrgChartViewSchema } from './Org';
 import { PlanLimitsSchema } from './PlanLimits';
 import { ProjectSchema } from './Project';
@@ -41,6 +42,9 @@ export const RowUpdatedMessageSchema = v.variant('kind', [
   v.object({ type: v.literal('rowUpdated'), kind: v.literal('rule'), row: RuleViewSchema }),
   v.object({ type: v.literal('rowUpdated'), kind: v.literal('runbook'), row: RunbookViewSchema }),
   v.object({ type: v.literal('rowUpdated'), kind: v.literal('role'), row: RoleSchema }),
+  // an agent note written, archived, restored or measured (Note.ts NoteView, the row
+  // GET /api/v1/notes/:id answers with), to its owner
+  v.object({ type: v.literal('rowUpdated'), kind: v.literal('note'), row: NoteViewSchema }),
   // a project whose clone finished, or failed (status and failure say which)
   v.object({ type: v.literal('rowUpdated'), kind: v.literal('project'), row: ProjectSchema }),
   // a session whose state or cost changed, `row` its tree entry (Session.ts SessionTreeEntry: its

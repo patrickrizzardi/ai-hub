@@ -28,6 +28,11 @@ import type { DependencyGate } from './Board';
  * worktreeIdleDays     how many days a retired session's git worktree may sit unused, clean and
  *                      fully pushed, before the hub removes it as abandoned (modules/worktrees/
  *                      reconcile.ts; migration 71); 0 never removes one for that reason
+ * noteBudgetTokens    how many tokens of always-on agent notes (their headers: title and readWhen)
+ *                      one agent's session may load up front in one project; a project's own
+ *                      budget (PUT /api/v1/notes/budget/projects/:projectId) replaces it for
+ *                      that project only (server/modules/notes/budget.ts; migration 97). 0 is no
+ *                      always-on notes
  *
  * taskDependencyGate  the status a card must be at or past for a card that depends on it to be
  *                      accepted: done, inReview or needsReview (Board.ts meetsGate). It is a
@@ -102,6 +107,13 @@ export const hubSettingSpecs = {
     max: 365,
     zeroAllowed: true,
   },
+  noteBudgetTokens: {
+    env: 'HUB_NOTE_BUDGET_TOKENS',
+    fallback: 2000,
+    min: 1,
+    max: 200_000,
+    zeroAllowed: true,
+  },
 } as const satisfies Record<string, SettingSpec>;
 
 // The settings that pick one of a list instead of a number. Same sources and order as the numeric
@@ -156,6 +168,7 @@ export const HubSettingsPatchSchema = v.strictObject({
   stallSeconds: v.optional(v.nullable(settingValue('stallSeconds'))),
   cacheMissTokens: v.optional(v.nullable(settingValue('cacheMissTokens'))),
   worktreeIdleDays: v.optional(v.nullable(settingValue('worktreeIdleDays'))),
+  noteBudgetTokens: v.optional(v.nullable(settingValue('noteBudgetTokens'))),
   taskDependencyGate: v.optional(v.nullable(v.picklist(dependencyGates))),
 });
 
@@ -190,6 +203,7 @@ export const HubSettingsSchema = v.object({
   stallSeconds: HubSettingSchema,
   cacheMissTokens: HubSettingSchema,
   worktreeIdleDays: HubSettingSchema,
+  noteBudgetTokens: HubSettingSchema,
   taskDependencyGate: HubChoiceSettingSchema,
   updatedAt: v.string(),
 });
