@@ -75,8 +75,18 @@ Locked decisions for the hub's interface. A line lands here only after Patrick a
 - Anything that could be read two ways carries a tooltip: role groups, "also" and "excluded" notes, filter chips, checkboxes, and role fields.
 - Text areas that hold real prose (descriptions, definitions, rule and runbook content) can grow. A fixed-height box gets a drag grip underneath; a box that already fills the space left gets an Expand toggle that folds the other fields away. Neither ever makes the page scroll: growing one box shrinks the fill box beside it, and long text scrolls inside its own box.
 - Rules and runbooks open in their own editors from the library sidebar. A rule's or runbook's side panel shows its token cost and which agents use it, with a search box, filter chips and a checkbox per agent to attach it to more.
-- Usage page: a cumulative chart of the week's use against the weekly limit, with last week's line, the pace projection to reset, a "Now" marker, and labels at the right edge.
-- Usage page: the week's use is stacked by model, with a "where this week went" bar giving each model's share, cost and session count.
+
+## Usage page
+
+- Approved design: `docs/mockups/usage.html`. Its own top-bar section, Usage, placed before Settings. It shows where your tokens and time go, per agent, chat, task and plan, and each one's share of the weekly limit.
+- Header: the 5-hour window, this week, and tokens per 1% of the week. The two percentages are the top bar's own live figures, so they never disagree with the meters; each says when it resets and where it is on pace to be at reset.
+- This week carries a cumulative chart of the week's use against the weekly limit, with last week's line, the line on pace to reset, a "Now" marker, and labels at the right edge.
+- Tokens per 1% is an estimate, tagged as one. The hub learns it from the default Claude account's weekly reports of 5% or more: the tokens counted from the start of the weekly window to each report, pooled and divided by the percentages reported. Until it has 5 such reports it reads "Learning" with a count, every "of week" figure on the page reads "learning", and the weekly chart is drawn in tokens with no limit line.
+- Under the header, four tiles (tokens, agent time, runs, findings) for the range, each with its change on the range before.
+- A toolbar switches the lens (Agents, Chats, Tasks, Plans, each with its count) and the range (Today, This week, Last week, All time); a search box and filter chips with counts sit under it. The lens, the range and the open agent live in the address.
+- Agents lens: a scatter of the reviewers, tokens per run across and findings per run up, dots sized by runs, with "Cheap, finds a lot" and "Expensive, finds little" named in their corners and a short reading beside it. Then a sortable table: runs, runs per day as a sparkline, tokens with a bar of their share, of week, time, time per run, a muted cost column (estimated at API prices), and a "Reviewers and verifiers" column group (findings, per run, found any, rounds). Figures an agent does not have show a faint dot and sort last.
+- Counts such as runs do not add up across rows, and the page never sums them.
+- The right-hand column: with nothing open, how the share of the week is worked out (including that stopped runs report no tokens, so shares read slightly high in weeks with many stops) and the plan-limit reports it learns from. A click on a row or a dot opens that agent: its figures, a one-line reading, its most common findings, and its runs, newest first. Escape or the close button returns to the estimate.
 
 ## Org chart
 

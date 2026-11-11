@@ -49,6 +49,8 @@
   --color-acc-deep: #2f7fa6; /* a second cyan for charts that split one total into parts */
   --color-acc-edge: rgb(79 209 255 / 0.45); /* the cyan edge of a focused field */
   --color-acc-wash: rgb(79 209 255 / 0.05); /* a row with a staged change */
+  --color-acc-rev: rgb(79 209 255 / 0.035); /* the Usage table's reviewer columns */
+  --color-acc-rev-head: #111d22; /* the same columns' header, the work area with 8% cyan */
   --color-acc-tint: rgb(79 209 255 / 0.09); /* the fill of your message bubble */
   --color-acc-hair: rgb(79 209 255 / 0.16); /* the edge of your message bubble */
   --color-acc-dash: rgb(79 209 255 / 0.35); /* a queued message's dashed edge, a link's underline */

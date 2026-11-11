@@ -1303,11 +1303,13 @@ editOnServer`) and the attach's second `ensureRunning` inside `provisionAndWrite
   stream while the session is open, and it is gone after a reload (the words-only entry above); the
   per-request numbers are not shown anywhere.
 - **Why deferred** — The page shows the notice only because the socket sends it; the numbers need
-  a view over `GET /sessions/:id/requests` that nobody has designed.
+  a view over `GET /sessions/:id/requests` that nobody has designed. The Usage page was built
+  without it: it shows rollups per agent, chat, task and plan, never one session's requests, and
+  its approved design (`docs/mockups/usage.html`) has no per-request view to put the warning in.
 - **Cost later** — A miss seen after a reload is seen only in the server log and the rows, and a
   miss on a very large conversation (500,000 tokens) costs about 1.9 times that many base-input
   tokens with nobody looking.
-- **Trigger** — The first UI screen that shows a session's usage.
+- **Trigger** — A screen that shows one session's per-request usage.
 
 ## A hub tool's description edit may not reach a resumed session
 
