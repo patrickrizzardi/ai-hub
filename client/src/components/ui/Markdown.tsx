@@ -97,9 +97,9 @@ interface MarkdownProps {
  * Renders an agent's or a user's markdown: headings, lists, tables, links, inline code and code
  * blocks (with a language label and Copy). It is built for text nobody here wrote. HTML in the
  * source is shown as code and never becomes an element, links open in a new tab, and images are
- * not loaded. There is no underline: HTML `<u>` is shown as code, and links are the only underlined
- * thing, by a bottom border. The hub tool descriptions (server/modules/claude/tools/ownerText.ts)
- * tell agents this.
+ * not loaded. There is no underline: HTML `<u>` is shown as code. An agent shows an image with the
+ * share_image tool, in the session chat, never inside this text. The hub tool descriptions
+ * (server/modules/claude/tools/ownerText.ts) tell agents this.
  */
 export const Markdown = ({ source, size = 'answer' }: MarkdownProps): ReactElement => (
   <div
