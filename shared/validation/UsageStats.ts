@@ -6,18 +6,27 @@ import { verdicts } from './Verification';
 
 /*
  * The Usage page's REST contract (docs/mockups/usage.html): where the signed-in user's tokens and
- * time went, per agent, chat, task and plan. Every answer is the caller's own data only, read from
- * the usage rows of their own accounts.
+ * time went, per agent, chat, task and plan, on one of their Claude accounts at a time. Every
+ * answer is the caller's own data only.
  *
- *   GET /api/v1/usage/summary?range=&tz=            UsageSummary: the page header and the tiles
- *   GET /api/v1/usage/rows?lens=&range=&tz=         UsageRows: one lens's table
- *   GET /api/v1/usage/agents/:agentId?range=&tz=    AgentUsageDetail: one agent's runs and findings
- *   GET /api/v1/usage/chats/:sessionId?range=&tz=   ChatUsageDetail: a chat's dispatch tree
- *   GET /api/v1/usage/tasks/:taskId?range=&tz=      TaskUsageDetail: a task's worker and rounds
- *   GET /api/v1/usage/plans/:planId?range=&tz=      PlanUsageDetail: a plan's chats and tasks
+ *   GET /api/v1/usage/accounts                                UsageAccounts: the accounts to switch between
+ *   GET /api/v1/usage/summary?range=&tz=&accountId=           UsageSummary: the page header and the tiles
+ *   GET /api/v1/usage/rows?lens=&range=&tz=&accountId=        UsageRows: one lens's table
+ *   GET /api/v1/usage/agents/:agentId?range=&tz=&accountId=   AgentUsageDetail: one agent's runs and findings
+ *   GET /api/v1/usage/chats/:sessionId?range=&tz=&accountId=  ChatUsageDetail: a chat's dispatch tree
+ *   GET /api/v1/usage/tasks/:taskId?range=&tz=&accountId=     TaskUsageDetail: a task's worker and rounds
+ *   GET /api/v1/usage/plans/:planId?range=&tz=&accountId=     PlanUsageDetail: a plan's chats and tasks
+ *
+ * The account: each Claude account has its own plan limits, so every figure counts the usage rows
+ * of one account (usage.accountId) and no other. `accountId` is optional on every read but the
+ * accounts list; left out, it is the caller's default account. A malformed one is a 400; one that
+ * does not exist or is another user's is a 404, the same answer for both. A caller with no default
+ * account (none at all) gets every figure as zero. A session whose runs moved between accounts
+ * counts on each with the rows of that account; so a card whose worker ran on one account and
+ * whose verifiers ran on the other is a row on each, with that account's part.
  *
  * Read-only: nothing here changes, so no answer is pushed; the page reads again on load, on a
- * range change and after every reconnect.
+ * range or account change and after every reconnect.
  *
  * Figures, the same in every answer:
  *  - tokens      input + output + cache reads + cache writes of each usage row. Thinking tokens
@@ -32,10 +41,10 @@ import { verdicts } from './Verification';
  *
  * Ranges, each half open [from, to), `to` being the time of the request for the open ones:
  *  - today  since local midnight in `tz`; compared with yesterday from midnight to the same time
- *  - week   the current weekly limit window: the resetsAt of the newest weekly report that has
- *           one, read by now, across all of the user's accounts, minus 7 days (a reset already
- *           past rolls forward by whole weeks), up to now; with no such report, the last
- *           7 days. Compared with the same stretch of the window before.
+ *  - week   the account's current weekly limit window: the resetsAt of the account's newest
+ *           weekly report that has one, read by now, minus 7 days (a reset already past rolls
+ *           forward by whole weeks), up to now; with no such report, the last 7 days. Compared
+ *           with the same stretch of the window before.
  *  - last   the 7 days before `week`'s start; compared with the 7 days before that
  *  - all    everything; compared with nothing
  */
@@ -54,17 +63,31 @@ const TimeZoneSchema = v.pipe(
   v.maxLength(64, 'Must be an IANA time zone, such as Europe/London'),
 );
 
-// ?range=&tz= on the summary and every detail
+const ACCOUNT_ID_MESSAGE = 'Must be the id of one of your accounts, a positive whole number';
+
+// ?accountId=: one of the caller's accounts (UsageAccounts lists them); left out, the default one.
+const AccountIdQuerySchema = v.optional(
+  v.pipe(
+    v.string(),
+    v.regex(/^[1-9]\d*$/, ACCOUNT_ID_MESSAGE),
+    v.transform(Number),
+    v.safeInteger(ACCOUNT_ID_MESSAGE),
+  ),
+);
+
+// ?range=&tz=&accountId= on the summary and every detail
 export const UsageQuerySchema = v.object({
   range: v.picklist(usageRanges, 'Must be one of today, week, last, all'),
   tz: TimeZoneSchema,
+  accountId: AccountIdQuerySchema,
 });
 
-// ?lens=&range=&tz= on the rows
+// ?lens=&range=&tz=&accountId= on the rows
 export const UsageRowsQuerySchema = v.object({
   lens: v.picklist(usageLenses, 'Must be one of agents, chats, tasks, plans'),
   range: v.picklist(usageRanges, 'Must be one of today, week, last, all'),
   tz: TimeZoneSchema,
+  accountId: AccountIdQuerySchema,
 });
 
 export type UsageQuery = v.InferOutput<typeof UsageQuerySchema>;
@@ -93,10 +116,34 @@ export const UsageTotalsSchema = v.object({
 export type UsageRange = v.InferOutput<typeof UsageRangeSchema>;
 export type UsageTotals = v.InferOutput<typeof UsageTotalsSchema>;
 
+/* ---------- the accounts ---------- */
+
+/*
+ * One of the caller's Claude accounts, for the page's account switch and its account line:
+ *  - isDefault     whether it is the default account (the one a read without accountId counts)
+ *  - weekResetsAt  ISO, when its current weekly window ends: the end of the `week` range the
+ *                  summary would give for it now; null while no weekly report of it has given a
+ *                  reset (its week is then the last 7 days)
+ * Read once when the page opens and after a reconnect; it changes only when an account is added,
+ * renamed or made the default, or a week resets.
+ */
+export const UsageAccountSchema = v.object({
+  id: v.number(),
+  name: v.string(),
+  isDefault: v.boolean(),
+  weekResetsAt: v.nullable(v.string()),
+});
+
+// What GET /usage/accounts answers: every account of the caller, oldest first; empty with none.
+export const UsageAccountsSchema = v.object({ accounts: v.array(UsageAccountSchema) });
+
+export type UsageAccount = v.InferOutput<typeof UsageAccountSchema>;
+export type UsageAccounts = v.InferOutput<typeof UsageAccountsSchema>;
+
 /* ---------- the summary ---------- */
 
 /*
- * One plan-limit window as the newest report among the user's accounts gave it:
+ * One plan-limit window as the account's newest report gave it:
  *  - percent     0 to 100
  *  - resetsAt    ISO, null when the report did not say
  *  - measuredAt  ISO time the hub read the report
@@ -113,7 +160,7 @@ export const UsageWindowSchema = v.object({
 });
 
 /*
- * How many tokens 1% of the weekly window holds, for the user's default account
+ * How many tokens 1% of the account's weekly window holds, learned from that account's own reports
  * (modules/claude/planLimitHistory.ts tokensPerPercent; PlanLimits.ts TokensPerPercent).
  */
 export const TokensPerPercentSchema = v.object({
@@ -125,7 +172,7 @@ export const TokensPerPercentSchema = v.object({
 });
 
 /*
- * A weekly report of the default account, newest first, with what the estimator reads from it:
+ * A weekly report of the account, newest first, with what the estimator reads from it:
  *  - tokens      the account's tokens from its window's start (resetsAt minus 7 days) to
  *                measuredAt; null with no resetsAt
  *  - tokensPer1  tokens over percent; null with no tokens or a percent of 0
@@ -148,10 +195,11 @@ export const UsageTileSchema = v.object({ value: v.number(), previous: v.nullabl
 export const UsagePointSchema = v.object({ hour: v.number(), tokens: v.number() });
 
 /*
- * What GET /usage/summary answers:
- *  - fiveHour, sevenDay  null until a run reported that window
- *  - perPercent          null when the user has no default account
- *  - reports             the default account's last 14 weekly reports
+ * What GET /usage/summary answers, for the one account:
+ *  - fiveHour, sevenDay  the account's latest report of each window; null until a run on it
+ *                        reported that window
+ *  - perPercent          null when the caller has no account to count
+ *  - reports             the account's last 14 weekly reports
  *  - tiles               tokens, secs and runs over every run; findings over finished
  *                        verifications (verdict given), and reviews counts those verifications
  *  - weekly              the weekly chart: `start` is the current window's start (the `week`
@@ -198,7 +246,7 @@ const rowBase = {
 
 /*
  * A reviewer's figures over its verifications of tasks (taskVerifications) whose sessions ran in
- * the range. Finished means a verdict was given ('none' included); a verification still running
+ * the range on the account. Finished means a verdict was given ('none' included); a verification still running
  * counts in no figure.
  *  - findings  findings across finished verifications
  *  - finished  finished verifications
@@ -206,7 +254,7 @@ const rowBase = {
  *  - foundAny  the share (0 to 1) of finished verifications with at least one finding; null with
  *              none finished
  *  - rounds    over the tasks it verified in the range, the average number of verifications of
- *              that task it ran (every round, in any range); null with no task
+ *              that task it ran (every round, in any range, on any account); null with no task
  */
 export const ReviewerFiguresSchema = v.object({
   findings: v.number(),
@@ -238,7 +286,7 @@ export const AgentUsageRowSchema = v.object({
 });
 
 // The sparkline's buckets: `count` of them, each an hour (today) or a day (every other range),
-// starting at `start` (the range's from; for `all`, the user's first usage row, or now with none).
+// starting at `start` (the range's from; for `all`, the account's first usage row, or now with none).
 export const UsageBucketsSchema = v.object({
   size: v.picklist(['hour', 'day']),
   start: v.string(),
@@ -272,8 +320,9 @@ export const ChatUsageRowSchema = v.object({
  * falls in [that move, the card's next event). A session that worked several cards in turn is split
  * between them, and its rows outside every interval are outside any task.
  *  - plan       the plan's title, null for a card of no plan
- *  - rounds     verification rounds started (taskVerifications, in any range), 0 with none
- *  - findings   findings across its finished verifications (in any range)
+ *  - rounds     verification rounds started (taskVerifications, in any range, on any account), 0
+ *               with none
+ *  - findings   findings across its finished verifications (in any range, on any account)
  *  - worker     the name of the agent of its newest worker session, null with none
  *  - status, blockedBy  the card's own (Board.ts); the chips: done is Done, needsReview and
  *               inReview are In review, blocked by patrick is Needs you, the rest show their name

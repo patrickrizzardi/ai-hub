@@ -18,7 +18,7 @@ import { IN_SPAN, TOKENS, count, spanBinds } from './sql';
 /*
  * The Agents lens of the Usage page and one agent's detail (shared/validation/UsageStats.ts). A run
  * is a session with usage in the range, and it belongs to the agent in sessions.agentId; sessions
- * with no agent make the lens's noAgent figures. Every figure is a GROUP BY over the user's usage
+ * with no agent make the lens's noAgent figures. Every figure is a GROUP BY over the account's usage
  * rows, one query per kind of figure, whatever the number of agents.
  */
 
@@ -64,7 +64,7 @@ const figures = async (userId: number, bounds: Bounds): Promise<Array<FigureRow>
 const sparks = async (userId: number, bounds: Bounds): Promise<Map<number, Array<number>>> => {
   const { size, start, count: buckets } = bounds.bucket;
   const rows = await sequelize.query<{ agentId: string; bucket: number; runs: string }>(
-    `SELECT "agentId", floor(extract(epoch FROM "at" - $4::timestamptz) / $5)::int AS "bucket",
+    `SELECT "agentId", floor(extract(epoch FROM "at" - $5::timestamptz) / $6)::int AS "bucket",
             count(*) AS "runs"
        FROM (SELECT s."agentId", min(u."createdAt") AS "at"
                FROM "usage" u JOIN "sessions" s ON s."id" = u."sessionId"
@@ -251,11 +251,11 @@ const runsOf = async (
          SELECT u."sessionId", min(u."createdAt") AS "at", sum(${TOKENS}) AS "tokens",
                 sum(u."durationMs") AS "ms"
            FROM "usage" u JOIN "sessions" s ON s."id" = u."sessionId"
-          WHERE ${IN_SPAN} AND s."agentId" = $4
+          WHERE ${IN_SPAN} AND s."agentId" = $5
           GROUP BY u."sessionId"),
        "page" AS (
          SELECT "r".*, count(*) OVER () AS "total" FROM "r"
-          ORDER BY "at" DESC, "sessionId" LIMIT $5),
+          ORDER BY "at" DESC, "sessionId" LIMIT $6),
        "up" AS (
          SELECT p."sessionId" AS "start", s."id", s."parentSessionId", s."title", 0 AS "depth"
            FROM "page" p JOIN "sessions" s ON s."id" = p."sessionId"
@@ -308,7 +308,7 @@ const findingsOf = async (
   const rows = await sequelize.query<{ text: string; count: string }>(
     `SELECT f AS "text", count(*) AS "count"
        FROM "taskVerifications" tv CROSS JOIN LATERAL unnest(tv."findings") AS f
-      WHERE tv."userId" = $1 AND tv."agentId" = $4 AND tv."verdict" IS NOT NULL
+      WHERE tv."userId" = $1 AND tv."agentId" = $5 AND tv."verdict" IS NOT NULL
         AND tv."sessionId" IN (SELECT DISTINCT u."sessionId" FROM "usage" u WHERE ${IN_SPAN})
       GROUP BY f
       ORDER BY count(*) DESC, f`,

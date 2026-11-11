@@ -1,10 +1,10 @@
-import type { UsageRangeName } from '@shared/validation/UsageStats';
 import type { ReactElement } from 'react';
 
 import { cx } from '@/lib/cx';
 import type { SortState } from '@/lib/sort';
 import { nextSort } from '@/lib/sort';
 
+import type { UsageScope } from '../api/queries';
 import type { ExpandableRow } from '../api/useExpansion';
 import { useExpansion } from '../api/useExpansion';
 import type { CardModel, SortOption } from '../logic/cards';
@@ -112,14 +112,13 @@ const CardLine = ({ line }: { readonly line: ExpansionLine }): ReactElement => (
 /** What an open card holds: its lines under their headings, or the line saying why it has none. */
 const CardOpen = ({
   open,
-  range,
-  timeZone,
+  scope,
 }: {
   readonly open: ExpandableRow;
-  readonly range: UsageRangeName;
-  readonly timeZone: string;
+  /** What the open cards' details are read for. */
+  readonly scope: UsageScope;
 }): ReactElement => {
-  const expansion = useExpansion(open, range, timeZone);
+  const expansion = useExpansion(open, scope);
   if (expansion.phase !== 'ready') {
     return (
       <div className="px-3.5 pb-3 text-label text-dim">
@@ -182,8 +181,8 @@ interface LensCardsProps {
   readonly openKeys: ReadonlySet<string>;
   /** A tap on a card: expand it, or open the agent. */
   readonly onActivate: (key: string) => void;
-  readonly range: UsageRangeName;
-  readonly timeZone: string;
+  /** What the open cards' details are read for. */
+  readonly scope: UsageScope;
 }
 
 export const LensCards = ({
@@ -196,8 +195,7 @@ export const LensCards = ({
   outside,
   openKeys,
   onActivate,
-  range,
-  timeZone,
+  scope,
 }: LensCardsProps): ReactElement => (
   <>
     <SortRow options={sortOptions} sort={sort} onSortChange={onSortChange} />
@@ -234,9 +232,7 @@ export const LensCards = ({
                 />
               )}
             </button>
-            {open && expand !== null ? (
-              <CardOpen open={expand} range={range} timeZone={timeZone} />
-            ) : null}
+            {open && expand !== null ? <CardOpen open={expand} scope={scope} /> : null}
           </li>
         );
       })}

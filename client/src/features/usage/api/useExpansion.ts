@@ -1,14 +1,10 @@
-import type {
-  ChatUsageRow,
-  PlanUsageRow,
-  TaskUsageRow,
-  UsageRangeName,
-} from '@shared/validation/UsageStats';
+import type { ChatUsageRow, PlanUsageRow, TaskUsageRow } from '@shared/validation/UsageStats';
 
 import { inBackground } from '@/lib/background';
 
 import type { ExpansionSection } from '../logic/expansion';
 import { chatSections, planSections, taskSections } from '../logic/expansion';
+import type { UsageScope } from './queries';
 import { readFailure, useChatUsage, usePlanUsage, useTaskUsage } from './queries';
 
 /** The row an expansion belongs to, with the lens it is a row of. */
@@ -26,15 +22,11 @@ export type Expansion =
  * What an open row shows: its detail while it loads, why it could not be read (with the retry that
  * reads it again), or its lines. The row mounts this only while open.
  */
-export const useExpansion = (
-  open: ExpandableRow,
-  range: UsageRangeName,
-  timeZone: string,
-): Expansion => {
+export const useExpansion = (open: ExpandableRow, scope: UsageScope): Expansion => {
   const { key } = open.row;
-  const chat = useChatUsage(key, range, timeZone, open.lens === 'chats');
-  const task = useTaskUsage(key, range, timeZone, open.lens === 'tasks');
-  const plan = usePlanUsage(key, range, timeZone, open.lens === 'plans');
+  const chat = useChatUsage(key, scope, open.lens === 'chats');
+  const task = useTaskUsage(key, scope, open.lens === 'tasks');
+  const plan = usePlanUsage(key, scope, open.lens === 'plans');
   const answer = { chats: chat, tasks: task, plans: plan }[open.lens];
   if (answer.error !== null) {
     return {

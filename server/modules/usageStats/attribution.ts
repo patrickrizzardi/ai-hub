@@ -6,7 +6,8 @@ import { IN_SPAN, TOKENS, count } from './sql';
 /*
  * Where each usage row of the range belongs, for the Chats, Tasks and Plans lenses: one row of the
  * CTE "a" per usage row in the span, never more, so every lens's column and its outside total add
- * up to the summary's Tokens tile exactly. Binds $1 the user, $2 and $3 the span (sql.ts).
+ * up to the summary's Tokens tile exactly. Binds $1 the user, $2 and $3 the span and $4 the account
+ * (sql.ts); a query's own binds start at $5.
  *
  * "a" carries, for each usage row (u."id"):
  *  - sessionId, agentId, tokens, ms, cost, createdAt

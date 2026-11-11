@@ -19,6 +19,8 @@ export interface Span {
 }
 
 export interface Bounds {
+  // the account every figure counts (accounts.ts usageAccountId); null for a user with none
+  accountId: number | null;
   name: UsageRangeName;
   // the caller's IANA time zone, which passed checkTimeZone
   tz: string;
@@ -27,7 +29,7 @@ export interface Bounds {
   to: Date;
   // what the tiles compare with; null for `all`
   previous: Span | null;
-  // the start of the current weekly limit window, which the weekly chart is drawn from
+  // the start of the account's current weekly limit window, which the weekly chart is drawn from
   weekStart: Date;
   // the sparkline's buckets
   bucket: { size: 'hour' | 'day'; start: Date; count: number };
@@ -85,13 +87,24 @@ interface Anchors {
 }
 
 /*
- * The range's bounds for the user at `now`. Local midnight, and the same time a day before, are
+ * The newest weekly reset an account's reports gave, read by a time, as an SQL subquery: `account`
+ * and `now` are the expressions for the account's id and the time. Null with none.
+ */
+export const newestReset = (account: string, now: string): string =>
+  `(SELECT r."resetsAt" FROM "planLimitReports" r
+     WHERE r."accountId" = ${account} AND r."window" = 'sevenDay' AND r."resetsAt" IS NOT NULL
+       AND r."measuredAt" <= ${now}
+     ORDER BY r."measuredAt" DESC, r."id" DESC LIMIT 1)`;
+
+/*
+ * The range's bounds for the account at `now`. Local midnight, and the same time a day before, are
  * worked out by the database in `tz` (a day across a clock change is 23 or 25 hours long). The
- * weekly reset is the newest weekly report's among the user's accounts that was read by `now` and
- * gave one. `tz` must have passed checkTimeZone.
+ * weekly reset is the account's newest weekly report's that was read by `now` and gave one.
+ * `accountId` must be the caller's (accounts.ts usageAccountId), and `tz` must have passed
+ * checkTimeZone.
  */
 export const resolveRange = async (
-  userId: number,
+  accountId: number | null,
   name: UsageRangeName,
   tz: string,
   now: Date,
@@ -103,16 +116,11 @@ export const resolveRange = async (
               AT TIME ZONE $3::text AS "yesterday",
             (($2::timestamptz AT TIME ZONE $3::text) - interval '1 day') AT TIME ZONE $3::text
               AS "dayAgo",
-            (SELECT r."resetsAt" FROM "planLimitReports" r
-              WHERE r."accountId" IN (SELECT "id" FROM "accounts" WHERE "userId" = $1)
-                AND r."window" = 'sevenDay' AND r."resetsAt" IS NOT NULL
-                AND r."measuredAt" <= $2::timestamptz
-              ORDER BY r."measuredAt" DESC, r."id" DESC LIMIT 1) AS "resetsAt",
+            ${newestReset('$1::bigint', '$2::timestamptz')} AS "resetsAt",
             CASE WHEN $4::boolean THEN
-              (SELECT min(u."createdAt") FROM "usage" u
-                WHERE u."accountId" IN (SELECT "id" FROM "accounts" WHERE "userId" = $1))
+              (SELECT min(u."createdAt") FROM "usage" u WHERE u."accountId" = $1::bigint)
             END AS "first"`,
-    { bind: [userId, now.toISOString(), tz, name === 'all'], type: QueryTypes.SELECT },
+    { bind: [accountId, now.toISOString(), tz, name === 'all'], type: QueryTypes.SELECT },
   );
   if (anchors === undefined) throw new Error('The range query returned no row');
   const weekStart = weeklyWindowStart(anchors.resetsAt, now);
@@ -121,6 +129,7 @@ export const resolveRange = async (
     Math.max(1, Math.ceil((to.getTime() - from.getTime()) / DAY));
   if (name === 'today') {
     return {
+      accountId,
       name,
       tz,
       from: anchors.midnight,
@@ -136,6 +145,7 @@ export const resolveRange = async (
   }
   if (name === 'week') {
     return {
+      accountId,
       name,
       tz,
       from: weekStart,
@@ -148,6 +158,7 @@ export const resolveRange = async (
   if (name === 'last') {
     const from = shift(weekStart, WEEK);
     return {
+      accountId,
       name,
       tz,
       from,
@@ -159,6 +170,7 @@ export const resolveRange = async (
   }
   const start = anchors.first ?? now;
   return {
+    accountId,
     name,
     tz,
     from: null,

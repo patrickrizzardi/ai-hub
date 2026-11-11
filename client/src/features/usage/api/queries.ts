@@ -5,6 +5,7 @@ import type {
   ChatUsageDetail,
   PlanUsageDetail,
   TaskUsageDetail,
+  UsageAccounts,
   UsageLens,
   UsageRangeName,
   UsageRows,
@@ -15,6 +16,7 @@ import {
   ChatUsageDetailSchema,
   PlanUsageDetailSchema,
   TaskUsageDetailSchema,
+  UsageAccountsSchema,
   usageLenses,
   UsageRowsSchema,
   UsageSummarySchema,
@@ -28,10 +30,12 @@ import { useReconnectingSocket } from '../../library/api/useReconnectingSocket';
 
 /*
  * The Usage page's reads (server/transport/http/usageStats.ts, shared/validation/UsageStats.ts).
- * Every answer is read-only and nothing pushes it: the page reads on arrival, on every lens or
- * range change (each is its own key), and again after its socket reconnects. Every request carries
- * the browser's time zone, which sets where today starts and how days are bucketed. An answer that
- * does not match the contract fails the read instead of drawing wrong figures.
+ * Every answer is read-only and nothing pushes it: the page reads the user's accounts on arrival,
+ * then the figures of the account in view, again on every lens, range or account change (each is
+ * its own key), and everything again after its socket reconnects. Every request carries the
+ * browser's time zone, which sets where today starts and how days are bucketed, and the account it
+ * counts. An answer that does not match the contract fails the read instead of drawing wrong
+ * figures.
  */
 
 /** Why a read failed: the hub's own refusal, or that the answer could not be read. */
@@ -43,29 +47,62 @@ export const readFailure = (error: Error): string =>
 /** The browser's IANA time zone, such as "Europe/London". */
 export const browserTimeZone = (): string => new Intl.DateTimeFormat().resolvedOptions().timeZone;
 
+/**
+ * What every figure read is for: the account it counts (null for a user with no account, whose
+ * reads name none), the range and the browser's time zone. `ready` is false until the accounts
+ * have been read and the account chosen, and no figure is read before then.
+ */
+export interface UsageScope {
+  readonly accountId: number | null;
+  readonly range: UsageRangeName;
+  readonly tz: string;
+  readonly ready: boolean;
+}
+
+/** A scope's part of a cache key: one key per account, range and zone. */
+const scopeKey = ({ accountId, range, tz }: UsageScope) =>
+  [accountId ?? 'none', range, tz] as const;
+
 export const usageKeys = {
   all: ['usage'] as const,
-  summary: (range: UsageRangeName, tz: string) => ['usage', 'summary', range, tz] as const,
-  rows: (lens: UsageLens, range: UsageRangeName, tz: string) =>
-    ['usage', 'rows', lens, range, tz] as const,
-  agent: (agentId: number, range: UsageRangeName, tz: string) =>
-    ['usage', 'agent', agentId, range, tz] as const,
-  detail: (lens: DetailLens, key: string, range: UsageRangeName, tz: string) =>
-    ['usage', 'detail', lens, key, range, tz] as const,
+  accounts: ['usage', 'accounts'] as const,
+  summary: (scope: UsageScope) => ['usage', 'summary', ...scopeKey(scope)] as const,
+  rows: (lens: UsageLens, scope: UsageScope) =>
+    ['usage', 'rows', lens, ...scopeKey(scope)] as const,
+  agent: (agentId: number, scope: UsageScope) =>
+    ['usage', 'agent', agentId, ...scopeKey(scope)] as const,
+  detail: (lens: DetailLens, key: string, scope: UsageScope) =>
+    ['usage', 'detail', lens, key, ...scopeKey(scope)] as const,
 };
 
-const query = (params: Record<string, string>): string => new URLSearchParams(params).toString();
+/** A read's query string: its own parameters, the range and zone, and the account when there is one. */
+export const usageQuery = (scope: UsageScope, params: Record<string, string> = {}): string =>
+  new URLSearchParams({
+    ...params,
+    range: scope.range,
+    tz: scope.tz,
+    ...(scope.accountId === null ? {} : { accountId: String(scope.accountId) }),
+  }).toString();
+
+/** The user's accounts, for the account switch and the account line (GET /usage/accounts). */
+export const useUsageAccounts = (): UseQueryResult<UsageAccounts, ApiError | Error> => {
+  const request = useRequest();
+  return useQuery({
+    queryKey: usageKeys.accounts,
+    queryFn: async () => v.parse(UsageAccountsSchema, await request('GET', '/usage/accounts')),
+  });
+};
 
 /** The header and the tiles (GET /usage/summary). */
 export const useUsageSummary = (
-  range: UsageRangeName,
-  tz: string,
+  scope: UsageScope,
 ): UseQueryResult<UsageSummary, ApiError | Error> => {
   const request = useRequest();
   return useQuery({
-    queryKey: usageKeys.summary(range, tz),
+    queryKey: usageKeys.summary(scope),
+    enabled: scope.ready,
     queryFn: async () =>
-      v.parse(UsageSummarySchema, await request('GET', `/usage/summary?${query({ range, tz })}`)),
+      v.parse(UsageSummarySchema, await request('GET', `/usage/summary?${usageQuery(scope)}`)),
   });
 };
 
@@ -74,15 +111,18 @@ export const useUsageSummary = (
  * all four are read; the open lens draws its own from the same cache.
  */
 export const useUsageRows = (
-  range: UsageRangeName,
-  tz: string,
+  scope: UsageScope,
 ): Record<UsageLens, UseQueryResult<UsageRows, ApiError | Error>> => {
   const request = useRequest();
   const results = useQueries({
     queries: usageLenses.map((lens) => ({
-      queryKey: usageKeys.rows(lens, range, tz),
+      queryKey: usageKeys.rows(lens, scope),
+      enabled: scope.ready,
       queryFn: async (): Promise<UsageRows> =>
-        v.parse(UsageRowsSchema, await request('GET', `/usage/rows?${query({ lens, range, tz })}`)),
+        v.parse(
+          UsageRowsSchema,
+          await request('GET', `/usage/rows?${usageQuery(scope, { lens })}`),
+        ),
     })),
   });
   const [agents, chats, tasks, plans] = results;
@@ -95,17 +135,16 @@ export const useUsageRows = (
 /** One agent's runs and findings in the range (GET /usage/agents/:id); idle with no agent open. */
 export const useAgentUsage = (
   agentId: number | null,
-  range: UsageRangeName,
-  tz: string,
+  scope: UsageScope,
 ): UseQueryResult<AgentUsageDetail, ApiError | Error> => {
   const request = useRequest();
   return useQuery({
-    queryKey: usageKeys.agent(agentId ?? 0, range, tz),
-    enabled: agentId !== null,
+    queryKey: usageKeys.agent(agentId ?? 0, scope),
+    enabled: agentId !== null && scope.ready,
     queryFn: async () =>
       v.parse(
         AgentUsageDetailSchema,
-        await request('GET', `/usage/agents/${agentId ?? 0}?${query({ range, tz })}`),
+        await request('GET', `/usage/agents/${agentId ?? 0}?${usageQuery(scope)}`),
       ),
   });
 };
@@ -117,8 +156,7 @@ interface DetailRead<Schema extends v.GenericSchema> {
   readonly schema: Schema;
   readonly lens: DetailLens;
   readonly key: string;
-  readonly range: UsageRangeName;
-  readonly tz: string;
+  readonly scope: UsageScope;
   readonly enabled: boolean;
 }
 
@@ -126,18 +164,17 @@ const useDetail = <Schema extends v.GenericSchema>({
   schema,
   lens,
   key,
-  range,
-  tz,
+  scope,
   enabled,
 }: DetailRead<Schema>): UseQueryResult<v.InferOutput<Schema>, ApiError | Error> => {
   const request = useRequest();
   return useQuery({
-    queryKey: usageKeys.detail(lens, key, range, tz),
-    enabled,
+    queryKey: usageKeys.detail(lens, key, scope),
+    enabled: enabled && scope.ready,
     queryFn: async () =>
       v.parse(
         schema,
-        await request('GET', `/usage/${lens}/${encodeURIComponent(key)}?${query({ range, tz })}`),
+        await request('GET', `/usage/${lens}/${encodeURIComponent(key)}?${usageQuery(scope)}`),
       ),
   });
 };
@@ -150,27 +187,24 @@ const useDetail = <Schema extends v.GenericSchema>({
  */
 export const useChatUsage = (
   key: string,
-  range: UsageRangeName,
-  tz: string,
+  scope: UsageScope,
   enabled: boolean,
 ): UseQueryResult<ChatUsageDetail, ApiError | Error> =>
-  useDetail({ schema: ChatUsageDetailSchema, lens: 'chats', key, range, tz, enabled });
+  useDetail({ schema: ChatUsageDetailSchema, lens: 'chats', key, scope, enabled });
 
 export const useTaskUsage = (
   key: string,
-  range: UsageRangeName,
-  tz: string,
+  scope: UsageScope,
   enabled: boolean,
 ): UseQueryResult<TaskUsageDetail, ApiError | Error> =>
-  useDetail({ schema: TaskUsageDetailSchema, lens: 'tasks', key, range, tz, enabled });
+  useDetail({ schema: TaskUsageDetailSchema, lens: 'tasks', key, scope, enabled });
 
 export const usePlanUsage = (
   key: string,
-  range: UsageRangeName,
-  tz: string,
+  scope: UsageScope,
   enabled: boolean,
 ): UseQueryResult<PlanUsageDetail, ApiError | Error> =>
-  useDetail({ schema: PlanUsageDetailSchema, lens: 'plans', key, range, tz, enabled });
+  useDetail({ schema: PlanUsageDetailSchema, lens: 'plans', key, scope, enabled });
 
 /**
  * Reads the page again after the user's socket comes back from a gap, as every page does

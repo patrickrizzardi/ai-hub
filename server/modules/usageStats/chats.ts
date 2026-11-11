@@ -51,7 +51,7 @@ export const chatUsageRows = async (userId: number, bounds: Bounds): Promise<Cha
           WHERE "openUp"."depth" < 64),
        "liveRoot" AS (
          SELECT DISTINCT ON ("start") "id" FROM "openUp" ORDER BY "start", "depth" DESC)
-     SELECT g.*, ${chatName('$4')} AS "name",
+     SELECT g.*, ${chatName('$5')} AS "name",
             (SELECT ps."sequence" FROM "planSessions" ps
               WHERE ps."sessionId" = g."chatId" AND ps."userId" = $1
               ORDER BY ps."id" DESC LIMIT 1) AS "sequence",
@@ -159,7 +159,7 @@ export const chatUsageDetail = async (
        JOIN "sessions" s ON s."id" = a."sessionId"
        LEFT JOIN "agents" ag ON ag."id" = s."agentId" AND ag."userId" = $1
        ${cardOf('a."sessionId"')}
-      WHERE a."chatId" = $4
+      WHERE a."chatId" = $5
       GROUP BY a."sessionId", s."id", ag."id", tv."id", t."id"`,
     { bind: [...spanBinds(userId, bounds), session.id], type: QueryTypes.SELECT },
   );

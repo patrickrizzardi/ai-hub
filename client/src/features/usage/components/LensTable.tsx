@@ -1,5 +1,5 @@
 import type { TokensPerPercent } from '@shared/validation/PlanLimits';
-import type { UsageRangeName, UsageTotals } from '@shared/validation/UsageStats';
+import type { UsageTotals } from '@shared/validation/UsageStats';
 import type { KeyboardEvent, ReactElement, ReactNode } from 'react';
 
 import { SortableTableHeader } from '@/components/ui/SortableTableHeader';
@@ -8,6 +8,7 @@ import { cx } from '@/lib/cx';
 import { formatUsdMicros } from '@/lib/duration';
 import type { SortKind, SortState } from '@/lib/sort';
 
+import type { UsageScope } from '../api/queries';
 import type { ExpandableRow } from '../api/useExpansion';
 import { useExpansion } from '../api/useExpansion';
 import type { ExpansionLine } from '../logic/expansion';
@@ -135,17 +136,16 @@ const SubRow = ({
 const OpenRows = ({
   open,
   columns,
-  range,
-  timeZone,
+  scope,
   per,
 }: {
   readonly open: ExpandableRow;
   readonly columns: ReadonlyArray<TableColumn<never>>;
-  readonly range: UsageRangeName;
-  readonly timeZone: string;
+  /** What the open rows' details are read for. */
+  readonly scope: UsageScope;
   readonly per: TokensPerPercent | null;
 }): ReactElement => {
-  const expansion = useExpansion(open, range, timeZone);
+  const expansion = useExpansion(open, scope);
   if (expansion.phase !== 'ready') {
     return (
       <tr>
@@ -236,8 +236,8 @@ interface LensTableProps<Row extends TableRow> {
   readonly onToggle: (key: string) => void;
   /** The row as an expansion reads it. */
   readonly expandable: (row: Row) => ExpandableRow;
-  readonly range: UsageRangeName;
-  readonly timeZone: string;
+  /** What the open rows' details are read for. */
+  readonly scope: UsageScope;
 }
 
 export const LensTable = <Row extends TableRow>({
@@ -254,8 +254,7 @@ export const LensTable = <Row extends TableRow>({
   openKeys,
   onToggle,
   expandable,
-  range,
-  timeZone,
+  scope,
 }: LensTableProps<Row>): ReactElement => {
   const onRowKey = (event: KeyboardEvent<HTMLTableRowElement>, key: string): void => {
     if (event.key === 'Enter' || event.key === ' ') {
@@ -325,8 +324,7 @@ export const LensTable = <Row extends TableRow>({
                 onRowKey={onRowKey}
                 expandable={expandable}
                 per={per}
-                range={range}
-                timeZone={timeZone}
+                scope={scope}
               />
             );
           })}
@@ -367,8 +365,7 @@ const RowAndOpen = <Row extends TableRow>({
   onRowKey,
   expandable,
   per,
-  range,
-  timeZone,
+  scope,
 }: {
   readonly row: Row;
   readonly open: boolean;
@@ -377,8 +374,8 @@ const RowAndOpen = <Row extends TableRow>({
   readonly onRowKey: (event: KeyboardEvent<HTMLTableRowElement>, key: string) => void;
   readonly expandable: (row: Row) => ExpandableRow;
   readonly per: TokensPerPercent | null;
-  readonly range: UsageRangeName;
-  readonly timeZone: string;
+  /** What the open rows' details are read for. */
+  readonly scope: UsageScope;
 }): ReactElement => (
   <>
     <tr
@@ -403,15 +400,7 @@ const RowAndOpen = <Row extends TableRow>({
         </td>
       ))}
     </tr>
-    {open ? (
-      <OpenRows
-        open={expandable(row)}
-        columns={columns}
-        range={range}
-        timeZone={timeZone}
-        per={per}
-      />
-    ) : null}
+    {open ? <OpenRows open={expandable(row)} columns={columns} scope={scope} per={per} /> : null}
   </>
 );
 

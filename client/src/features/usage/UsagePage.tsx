@@ -1,4 +1,10 @@
-import type { UsageLens, UsageRangeName, UsageSummary } from '@shared/validation/UsageStats';
+import type { PlanWindow } from '@shared/validation/PlanLimits';
+import type {
+  UsageAccount,
+  UsageLens,
+  UsageRangeName,
+  UsageSummary,
+} from '@shared/validation/UsageStats';
 import { usageLenses, usageRanges } from '@shared/validation/UsageStats';
 import type { UseQueryResult } from '@tanstack/react-query';
 import type { ReactElement } from 'react';
@@ -10,31 +16,36 @@ import { cx } from '@/lib/cx';
 import { useMediaQuery } from '@/lib/useMediaQuery';
 
 import { usePlanLimits } from '../../app/planLimits';
+import type { UsageScope } from './api/queries';
 import {
   browserTimeZone,
   readFailure,
   useAgentUsage,
+  useUsageAccounts,
   useUsageReconnect,
   useUsageRows,
   useUsageSummary,
 } from './api/queries';
 import { LensList } from './components/LensList';
 import { Loading, Note } from './components/Notes';
-import { UsageHeader } from './components/UsageHeader';
+import { AccountLine, UsageHeader } from './components/UsageHeader';
 import { AgentDetail, EstimatePanel } from './components/UsageSide';
 import { UsageTiles } from './components/UsageTiles';
 import { UsageToolbar } from './components/UsageToolbar';
+import { accountParamOf, chooseAccount } from './logic/account';
 import { useLensViews } from './logic/useLensViews';
 
 /*
- * The Usage page (docs/mockups/usage.html): where the user's tokens and time go, with each one's
- * share of the weekly limit. The header and tiles sit over a list switched between four lenses; the
- * Agents lens adds the reviewers' scatter, and its rows open an agent's detail in the right-hand
- * column, which otherwise explains the estimate behind every "of week" figure. Chats, Tasks and
- * Plans expand a row in place into the agents beneath it. The lens, the range and the open agent
- * live in the address (?lens=agents&range=week&agent=12), so a link or a reload opens the same
- * view. At 700px and under the right-hand column goes, an agent's detail takes the list's place,
- * and the tables become cards.
+ * The Usage page (docs/mockups/usage.html): where the user's tokens and time go on one Claude
+ * account at a time, with each one's share of that account's weekly limit. The account line, the
+ * header and the tiles sit over a list switched between four lenses; the Agents lens adds the
+ * reviewers' scatter, and its rows open an agent's detail in the right-hand column, which otherwise
+ * explains the estimate behind every "of week" figure. Chats, Tasks and Plans expand a row in place
+ * into the agents beneath it. The page opens on the default account; the account (when it is not
+ * the default), the lens, the range and the open agent live in the address
+ * (?account=3&lens=agents&range=week&agent=12), so a link or a reload opens the same view. Another
+ * account reads everything again, closes the open agent and every expanded row. At 700px and under
+ * the right-hand column goes, an agent's detail takes the list's place, and the tables become cards.
  */
 
 /** The width at and under which the page is laid out for a phone (the mockup's media query). */
@@ -51,8 +62,9 @@ const agentOf = (word: string | null): number | null => {
   return word !== null && Number.isSafeInteger(id) && id > 0 ? id : null;
 };
 
-/** The lens, the range and the open agent, read from and written to the address. */
+/** The account, the lens, the range and the open agent, read from and written to the address. */
 const useUsageAddress = (): {
+  readonly accountId: number | null;
   readonly range: UsageRangeName;
   readonly lens: UsageLens;
   readonly openId: number | null;
@@ -61,6 +73,7 @@ const useUsageAddress = (): {
   const [params, setParams] = useSearchParams();
   const lens = lensOf(params.get('lens'));
   return {
+    accountId: accountParamOf(params.get('account')),
     range: rangeOf(params.get('range')),
     lens,
     openId: lens === 'agents' ? agentOf(params.get('agent')) : null,
@@ -85,14 +98,35 @@ const useUsageAddress = (): {
 
 const SummaryArea = ({
   summary,
+  account,
+  live,
   timeZone,
   now,
 }: {
   readonly summary: UseQueryResult<UsageSummary>;
+  readonly account: UsageAccount | null;
+  /** The account's own live plan-limit windows, null until a run on it reported them. */
+  readonly live: { readonly fiveHour: PlanWindow | null; readonly sevenDay: PlanWindow | null };
+  readonly timeZone: string;
+  readonly now: number;
+}): ReactElement => (
+  <>
+    {account === null ? null : <AccountLine account={account} timeZone={timeZone} />}
+    <SummaryFigures summary={summary} live={live} timeZone={timeZone} now={now} />
+  </>
+);
+
+const SummaryFigures = ({
+  summary,
+  live,
+  timeZone,
+  now,
+}: {
+  readonly summary: UseQueryResult<UsageSummary>;
+  readonly live: { readonly fiveHour: PlanWindow | null; readonly sevenDay: PlanWindow | null };
   readonly timeZone: string;
   readonly now: number;
 }): ReactElement => {
-  const live = usePlanLimits().data?.limits ?? null;
   if (summary.data === undefined) {
     return summary.error === null ? (
       <Loading label="Loading usage" />
@@ -102,12 +136,7 @@ const SummaryArea = ({
   }
   return (
     <>
-      <UsageHeader
-        summary={summary.data}
-        live={{ fiveHour: live?.fiveHour ?? null, sevenDay: live?.sevenDay ?? null }}
-        timeZone={timeZone}
-        now={now}
-      />
+      <UsageHeader summary={summary.data} live={live} timeZone={timeZone} now={now} />
       <UsageTiles summary={summary.data} timeZone={timeZone} />
     </>
   );
@@ -131,9 +160,40 @@ const useEscape = (active: boolean, onEscape: () => void): void => {
   });
 };
 
+interface AccountInView {
+  /** Why the accounts could not be read, null while they read or once they have. */
+  readonly failed: string | null;
+  readonly accounts: ReadonlyArray<UsageAccount>;
+  readonly account: UsageAccount | null;
+  readonly scope: UsageScope;
+  /** The account's own live plan-limit windows (the plan-limits source carries each account's). */
+  readonly live: { readonly fiveHour: PlanWindow | null; readonly sevenDay: PlanWindow | null };
+}
+
+/** The account the page shows (the one the address wants, else the default) and what it reads. */
+const useAccountInView = (
+  wanted: number | null,
+  range: UsageRangeName,
+  timeZone: string,
+): AccountInView => {
+  const answer = useUsageAccounts();
+  const limits = usePlanLimits().data?.accounts;
+  const accounts = answer.data?.accounts ?? [];
+  const account = chooseAccount(accounts, wanted);
+  const accountId = account === null ? null : account.id;
+  const own = limits?.find((one) => one.id === accountId)?.limits ?? null;
+  return {
+    failed: answer.error === null ? null : readFailure(answer.error),
+    accounts,
+    account,
+    scope: { accountId, range, tz: timeZone, ready: answer.data !== undefined },
+    live: { fiveHour: own?.fiveHour ?? null, sevenDay: own?.sevenDay ?? null },
+  };
+};
+
 export const UsagePage = (): ReactElement => {
   useUsageReconnect();
-  const { range, lens, openId, set } = useUsageAddress();
+  const { accountId: wanted, range, lens, openId, set } = useUsageAddress();
   const [timeZone] = useState(browserTimeZone);
   const now = useNow();
   const phone = useMediaQuery(phoneQuery);
@@ -141,9 +201,11 @@ export const UsagePage = (): ReactElement => {
   const [focusSignal, setFocusSignal] = useState(0);
   const views = useLensViews();
 
-  const summary = useUsageSummary(range, timeZone);
-  const lenses = useUsageRows(range, timeZone);
-  const detail = useAgentUsage(openId, range, timeZone);
+  const { failed, accounts, account, scope, live } = useAccountInView(wanted, range, timeZone);
+  const accountName = account === null ? null : account.name;
+  const summary = useUsageSummary(scope);
+  const lenses = useUsageRows(scope);
+  const detail = useAgentUsage(openId, scope);
   const per = summary.data?.perPercent ?? null;
   const agentRows = lenses.agents.data?.lens === 'agents' ? lenses.agents.data.rows : [];
   const openName = agentRows.find((row) => Number(row.key) === openId)?.name ?? 'Agent';
@@ -166,7 +228,17 @@ export const UsagePage = (): ReactElement => {
           openId !== null && 'max-[700px]:hidden',
         )}
       >
-        <SummaryArea summary={summary} timeZone={timeZone} now={now} />
+        {failed === null ? (
+          <SummaryArea
+            summary={summary}
+            account={account}
+            live={live}
+            timeZone={timeZone}
+            now={now}
+          />
+        ) : (
+          <Note>{failed}</Note>
+        )}
         <UsageToolbar
           lens={lens}
           onLensChange={(next) => {
@@ -181,6 +253,13 @@ export const UsagePage = (): ReactElement => {
           }}
           range={range}
           onRangeChange={(next) => set({ range: next === 'week' ? null : next })}
+          accounts={accounts}
+          accountId={scope.accountId}
+          onAccountChange={(next) => {
+            views.closeAll();
+            const isDefault = accounts.some((one) => one.id === next && one.isDefault);
+            set({ account: isDefault ? null : String(next), agent: null });
+          }}
           query={query}
           onQueryChange={setQuery}
         />
@@ -188,8 +267,8 @@ export const UsagePage = (): ReactElement => {
           lens={lens}
           answer={lenses[lens]}
           per={per}
-          range={range}
-          timeZone={timeZone}
+          scope={scope}
+          accountName={accountName}
           query={query}
           sort={views.sort(lens)}
           onSortChange={(sort) => views.setSort(lens, sort)}
@@ -216,6 +295,7 @@ export const UsagePage = (): ReactElement => {
         {openId === null ? (
           <EstimatePanel
             lens={lens}
+            accountName={accountName}
             per={per}
             reports={summary.data?.reports ?? []}
             timeZone={timeZone}

@@ -5,6 +5,7 @@ import type {
   AgentUsageRow,
   TaskUsageDetail,
   TaskUsageRow,
+  UsageAccounts,
   UsageRangeName,
   UsageRows,
   UsageSummary,
@@ -29,10 +30,27 @@ afterEach(cleanup);
 
 /*
  * The Usage page's flow, with the network mocked at the HTTP boundary: the injected fetch answers
- * GET /usage/summary, /usage/rows and /usage/agents/:id as server/transport/http/usageStats.ts does,
- * on a small world whose figures differ by range, and records each request's query. The page is
- * rendered in the app shell, which reads the plan meters and the Inbox's counts.
+ * GET /usage/accounts, /usage/summary, /usage/rows and /usage/agents/:id as
+ * server/transport/http/usageStats.ts does, on a small world of two accounts whose figures differ
+ * by account and range, and records each request's query. The page is rendered in the app shell,
+ * which reads the plan meters and the Inbox's counts.
  */
+
+// Claude is the default; VPM Solutions ran a little this week and nothing today.
+const accounts: UsageAccounts = {
+  accounts: [
+    { id: 1, name: 'Claude', isDefault: true, weekResetsAt: '2026-11-16T00:00:00.000Z' },
+    { id: 2, name: 'VPM Solutions', isDefault: false, weekResetsAt: '2026-11-18T18:00:00.000Z' },
+  ],
+};
+
+const vpmPer: TokensPerPercent = {
+  state: 'learning',
+  tokensPer1: null,
+  spread: null,
+  reports: 2,
+  needed: 5,
+};
 
 const owner = { id: 1, name: 'Grace Hopper', email: 'grace@example.com' };
 
@@ -198,6 +216,97 @@ const taskDetail: TaskUsageDetail = {
   ],
 };
 
+/** What one read is for: VPM Solutions (account 2) ran a little this week and nothing today. */
+interface ReadOf {
+  readonly range: UsageRangeName;
+  readonly vpm: boolean;
+  readonly idle: boolean;
+}
+
+const readOf = (url: URL): ReadOf => {
+  const range = (url.searchParams.get('range') ?? 'week') as UsageRangeName;
+  const vpm = url.searchParams.get('accountId') === '2';
+  return { range, vpm, idle: vpm && range === 'today' };
+};
+
+const summaryAnswer = ({ range, vpm, idle }: ReadOf, per: TokensPerPercent): UsageSummary => {
+  if (!vpm) {
+    return summaryOf(range, per);
+  }
+  const summary = summaryOf(range, vpmPer);
+  return {
+    ...summary,
+    tiles: {
+      ...summary.tiles,
+      tokens: { value: idle ? 0 : 600_000, previous: 0 },
+      runs: { value: idle ? 0 : 3, previous: 0 },
+    },
+  };
+};
+
+const agentRowsOf = ({ range, vpm, idle }: ReadOf): Array<AgentUsageRow> => {
+  if (vpm) {
+    return idle ? [] : [agentRow(4, 'planner', { runs: 3, tokens: 600_000, share: 1 })];
+  }
+  return range === 'today' ? todayRows : weekRows;
+};
+
+const taskRowsOf = ({ vpm, idle }: ReadOf): Array<TaskUsageRow> => {
+  if (!vpm) {
+    return [taskRow];
+  }
+  return idle ? [] : [{ ...taskRow, tokens: 200_000 }];
+};
+
+const rowsAnswer = (lens: string | null, read: ReadOf): UsageRows => {
+  const { vpm, idle } = read;
+  const range = rangeOf(read.range);
+  const total = vpm
+    ? { runs: idle ? 0 : 3, tokens: idle ? 0 : 600_000, secs: 0, costMicros: 0 }
+    : { runs: 12, tokens: 5_000_000, secs: 3_600, costMicros: 3_000_000 };
+  const outside = vpm
+    ? { ...total, runs: 0, tokens: idle ? 0 : 400_000 }
+    : { runs: 9, tokens: 3_800_000, secs: 2_700, costMicros: 2_300_000 };
+  if (lens === 'agents') {
+    return {
+      lens: 'agents',
+      range,
+      buckets: { size: 'day', start: '2026-11-09T00:00:00.000Z', count: 3 },
+      total,
+      noAgent: { runs: 0, tokens: 0, secs: 0, costMicros: 0 },
+      rows: agentRowsOf(read),
+    };
+  }
+  if (lens === 'tasks') {
+    return { lens: 'tasks', range, total, outside, rows: taskRowsOf(read) };
+  }
+  return { lens: 'chats', range, total, outside: total, rows: [] };
+};
+
+// Each account's live figures; VPM Solutions reported last, so the newest report is its own.
+const vpmLimits = {
+  fiveHour: { percent: 0, resetsAt: null },
+  sevenDay: { percent: 11, resetsAt: '2026-11-18T18:00:00.000Z' },
+  measuredAt: '2026-11-13T14:55:00.000Z',
+};
+
+const planLimitsAnswer = {
+  limits: vpmLimits,
+  accounts: [
+    {
+      id: 1,
+      name: 'Claude',
+      isDefault: true,
+      limits: {
+        fiveHour: { percent: 41, resetsAt: null },
+        sevenDay: { percent: 46, resetsAt: '2026-11-16T00:00:00.000Z' },
+        measuredAt: '2026-11-13T14:50:00.000Z',
+      },
+    },
+    { id: 2, name: 'VPM Solutions', isDefault: false, limits: vpmLimits },
+  ],
+};
+
 const fakeUsage = (
   per: TokensPerPercent,
 ): { readonly transport: Transport; readonly reads: Array<string> } => {
@@ -208,37 +317,17 @@ const fakeUsage = (
   const answer = (input: string): Response | undefined => {
     const url = new URL(input, 'http://localhost');
     const path = url.pathname.replace(/^\/api\/v1/, '');
-    const range = (url.searchParams.get('range') ?? 'week') as UsageRangeName;
     if (path.startsWith('/usage/')) {
       reads.push(`${path}${url.search}`);
     }
+    if (path === '/usage/accounts') {
+      return json(accounts);
+    }
     if (path === '/usage/summary') {
-      return json(summaryOf(range, per));
+      return json(summaryAnswer(readOf(url), per));
     }
     if (path === '/usage/rows') {
-      const lens = url.searchParams.get('lens');
-      const total = { runs: 12, tokens: 5_000_000, secs: 3_600, costMicros: 3_000_000 };
-      const total2 = { runs: 9, tokens: 3_800_000, secs: 2_700, costMicros: 2_300_000 };
-      let rows: UsageRows = {
-        lens: 'chats',
-        range: rangeOf(range),
-        total,
-        outside: total,
-        rows: [],
-      };
-      if (lens === 'agents') {
-        rows = {
-          lens: 'agents',
-          range: rangeOf(range),
-          buckets: { size: 'day', start: '2026-11-09T00:00:00.000Z', count: 3 },
-          total,
-          noAgent: { runs: 0, tokens: 0, secs: 0, costMicros: 0 },
-          rows: range === 'today' ? todayRows : weekRows,
-        };
-      } else if (lens === 'tasks') {
-        rows = { lens: 'tasks', range: rangeOf(range), total, outside: total2, rows: [taskRow] };
-      }
-      return json(rows);
+      return json(rowsAnswer(url.searchParams.get('lens'), readOf(url)));
     }
     if (path === '/usage/tasks/7') {
       taskReads += 1;
@@ -250,14 +339,7 @@ const fakeUsage = (
       return json(reviewerDetail);
     }
     if (path === '/plan-limits') {
-      return json({
-        limits: {
-          fiveHour: { percent: 41, resetsAt: null },
-          sevenDay: { percent: 46, resetsAt: '2026-11-16T00:00:00.000Z' },
-          measuredAt: '2026-11-13T14:50:00.000Z',
-        },
-        accounts: [],
-      });
+      return json(planLimitsAnswer);
     }
     // the shell's other reads: nothing waits in the Inbox
     if (path === '/library-changes' || path === '/board/waiting' || path === '/lessons') {
@@ -284,7 +366,13 @@ const fakeUsage = (
   };
 };
 
-const Harness = ({ transport }: { readonly transport: Transport }): ReactElement => {
+const Harness = ({
+  transport,
+  at = '/usage',
+}: {
+  readonly transport: Transport;
+  readonly at?: string;
+}): ReactElement => {
   const [client] = useState(
     () => new QueryClient({ defaultOptions: { queries: { retry: false } } }),
   );
@@ -292,7 +380,7 @@ const Harness = ({ transport }: { readonly transport: Transport }): ReactElement
     <QueryClientProvider client={client}>
       <TooltipProvider>
         <TransportProvider transport={transport}>
-          <MemoryRouter initialEntries={['/usage']}>
+          <MemoryRouter initialEntries={[at]}>
             <Routes>
               <Route
                 element={
@@ -320,10 +408,11 @@ const calibrated: TokensPerPercent = {
 };
 
 // Medium tier (the Agents lens's flow). Catches: the page not reading the summary and rows with
-// the browser's time zone, a range change not reading again, a row not opening the agent's detail
-// (its runs and findings), Escape not returning to the estimate's panel, the header showing a
-// percentage other than the top bar's live one, focus left on the row behind the opened panel, and
-// a table with no name.
+// the browser's time zone and the default account, a range change not reading again, a row not
+// opening the agent's detail (its runs and findings), Escape not returning to the estimate's panel,
+// the header showing a percentage other than the account's own live one (the summary's, or the
+// newest report's, which is the other account's), focus left on the row behind the opened panel,
+// and a table with no name.
 test('the Agents lens loads, a range change reads again, and a row opens its detail', async () => {
   const server = fakeUsage(calibrated);
   const user = userEvent.setup();
@@ -335,8 +424,8 @@ test('the Agents lens loads, a range change reads again, and a row opens its det
   );
   expect(await screen.findByRole('row', { name: 'code-reviewer, open details' })).toBeTruthy();
   const zone = encodeURIComponent(new Intl.DateTimeFormat().resolvedOptions().timeZone);
-  expect(server.reads).toContain(`/usage/summary?range=week&tz=${zone}`);
-  expect(server.reads).toContain(`/usage/rows?lens=agents&range=week&tz=${zone}`);
+  expect(server.reads).toContain(`/usage/summary?range=week&tz=${zone}&accountId=1`);
+  expect(server.reads).toContain(`/usage/rows?lens=agents&range=week&tz=${zone}&accountId=1`);
   const week = screen.getByRole('region', { name: 'This week' }).textContent;
   expect(week).toContain('46%');
   expect(week).not.toContain('52%');
@@ -353,8 +442,8 @@ test('the Agents lens loads, a range change reads again, and a row opens its det
   await waitFor(() => {
     expect(screen.queryByRole('row', { name: 'code-reviewer, open details' })).toBeNull();
   });
-  expect(server.reads).toContain(`/usage/summary?range=today&tz=${zone}`);
-  expect(server.reads).toContain(`/usage/rows?lens=agents&range=today&tz=${zone}`);
+  expect(server.reads).toContain(`/usage/summary?range=today&tz=${zone}&accountId=1`);
+  expect(server.reads).toContain(`/usage/rows?lens=agents&range=today&tz=${zone}&accountId=1`);
 
   await user.click(screen.getByRole('radio', { name: 'This week' }));
   await user.click(await screen.findByRole('row', { name: 'code-reviewer, open details' }));
@@ -463,4 +552,68 @@ test('on a phone, the Sort row says its direction and opening an agent focuses t
   } finally {
     globalThis.matchMedia = original;
   }
+});
+
+// Medium tier (the account switch's flow). Catches: the page opening on an account other than the
+// default, a switch that does not read the other account's figures (or reads them under the first
+// account's cache), an agent left open or a row left expanded from the other account, the header
+// keeping the first account's percentages or estimate, the empty state missing when the account ran
+// nothing, and an account in the address not opening on a reload.
+test('the account switch shows one account at a time, with its learning and empty states', async () => {
+  const server = fakeUsage(calibrated);
+  const user = userEvent.setup();
+  const { unmount } = render(<Harness transport={server.transport} />);
+
+  expect(await screen.findByRole('row', { name: 'code-reviewer, open details' })).toBeTruthy();
+  const switcher = screen.getByRole('radiogroup', { name: 'Account' });
+  expect(
+    within(switcher)
+      .getByRole('radio', { name: /^Claude/ })
+      .getAttribute('aria-checked'),
+  ).toBe('true');
+  expect(screen.getByText('Week resets Monday 00:00')).toBeTruthy();
+  await user.click(screen.getByRole('row', { name: 'code-reviewer, open details' }));
+  await screen.findByRole('complementary', { name: 'code-reviewer details' });
+
+  await user.click(within(switcher).getByRole('radio', { name: /^VPM Solutions/ }));
+  expect(await screen.findByRole('row', { name: 'planner, open details' })).toBeTruthy();
+  expect(screen.queryByRole('row', { name: 'code-reviewer, open details' })).toBeNull();
+  expect(
+    screen.getByRole('complementary', { name: 'How the share of the week is worked out' }),
+  ).toBeTruthy();
+  expect(
+    server.reads.some((read) => read.startsWith('/usage/summary?') && read.endsWith('accountId=2')),
+  ).toBe(true);
+  const week = screen.getByRole('region', { name: 'This week' }).textContent;
+  expect(week).toContain('11%');
+  expect(week).not.toContain('46%');
+  expect(screen.getByRole('region', { name: '5-hour window' }).textContent).toContain(
+    'No window open. The next run on this account starts one.',
+  );
+  const header = screen.getByRole('region', { name: 'Tokens per 1% of the week' });
+  expect(within(header).getByText('Learning')).toBeTruthy();
+  expect(within(header).getByText(/2 of 5 reports needed/)).toBeTruthy();
+  expect(screen.getByText(/This is the estimate for VPM Solutions\./)).toBeTruthy();
+
+  // a row expanded on this account is closed by going back to the other
+  await user.click(screen.getByRole('radio', { name: /^Tasks/ }));
+  await user.click(await screen.findByRole('row', { name: 'Save returns the full row' }));
+  await user.click(within(switcher).getByRole('radio', { name: /^Claude/ }));
+  await waitFor(() => {
+    expect(
+      screen.getByRole('row', { name: 'Save returns the full row' }).getAttribute('aria-expanded'),
+    ).toBe('false');
+  });
+
+  await user.click(within(switcher).getByRole('radio', { name: /^VPM Solutions/ }));
+  await user.click(screen.getByRole('radio', { name: 'Today' }));
+  expect(await screen.findByText('VPM Solutions ran nothing today.')).toBeTruthy();
+  expect(screen.queryByRole('table', { name: 'Tasks' })).toBeNull();
+  unmount();
+
+  // the account in the address opens again on a reload
+  const reloaded = fakeUsage(calibrated);
+  render(<Harness transport={reloaded.transport} at="/usage?account=2" />);
+  expect(await screen.findByRole('row', { name: 'planner, open details' })).toBeTruthy();
+  expect(reloaded.reads.filter((read) => read.includes('accountId=1'))).toEqual([]);
 });

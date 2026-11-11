@@ -113,14 +113,14 @@ export const planUsageDetail = async (
       `WITH ${ATTRIBUTED},
          "f" AS (
            SELECT a."planningId", sum(a."tokens") AS "tokens", sum(a."ms") AS "ms"
-             FROM "a" WHERE a."planId" = $4 AND a."planningId" IS NOT NULL
+             FROM "a" WHERE a."planId" = $5 AND a."planningId" IS NOT NULL
             GROUP BY a."planningId"),
          "ps" AS (
            SELECT DISTINCT ON (ps."sessionId") ps."sessionId", ps."sequence"
              FROM "planSessions" ps
-            WHERE ps."planId" = $4 AND ps."userId" = $1 AND ps."sessionId" IS NOT NULL
+            WHERE ps."planId" = $5 AND ps."userId" = $1 AND ps."sessionId" IS NOT NULL
             ORDER BY ps."sessionId", ps."id" DESC)
-       SELECT ps."sessionId", ps."sequence", ${chatName('$5')} AS "name",
+       SELECT ps."sessionId", ps."sequence", ${chatName('$6')} AS "name",
               coalesce(f."tokens", 0) AS "tokens", coalesce(f."ms", 0) AS "ms"
          FROM "ps"
          JOIN "sessions" s ON s."id" = ps."sessionId"
@@ -136,7 +136,7 @@ export const planUsageDetail = async (
               (SELECT count(DISTINCT v."round") FROM "taskVerifications" v
                 WHERE v."taskId" = t."id" AND v."userId" = $1) AS "rounds"
          FROM "a" JOIN "tasks" t ON t."id" = a."planTaskId" AND t."userId" = $1
-        WHERE a."planId" = $4
+        WHERE a."planId" = $5
         GROUP BY t."id"
         ORDER BY sum(a."tokens") DESC, t."title"`,
       { bind: binds, type: QueryTypes.SELECT },

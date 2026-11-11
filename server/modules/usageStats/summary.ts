@@ -2,7 +2,6 @@ import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../database/models';
 import Account from '../../database/models/Account';
 import { listWeeklyReports, tokensPerPercent } from '../claude/planLimitHistory';
-import { findPlanLimits } from '../claude/planLimits';
 import type { PlanWindow } from '../../../shared/validation/PlanLimits';
 import type { UsagePoint, UsageSummary, UsageWindow } from '../../../shared/validation/UsageStats';
 import type { Bounds, Span } from './range';
@@ -10,9 +9,9 @@ import { HOUR, WEEK, rangeOf } from './range';
 import { IN_SPAN, TOKENS, count, spanBinds } from './sql';
 
 /*
- * The Usage page's header and tiles (shared/validation/UsageStats.ts UsageSummary): the plan-limit
- * windows with their pace, the tokens-per-1% estimate and the reports it learns from, the four
- * tiles against the previous range, and the weekly chart.
+ * The Usage page's header and tiles (shared/validation/UsageStats.ts UsageSummary), for the account
+ * the bounds count: its plan-limit windows with their pace, its tokens-per-1% estimate and the
+ * reports it learns from, the four tiles against the previous range, and the weekly chart.
  */
 
 const FIVE_HOURS = 5 * HOUR;
@@ -55,8 +54,13 @@ interface TileFigures {
   reviews: number;
 }
 
-// Every run's figures in the span, and the findings of the finished verifications among them.
-export const spanTotals = async (userId: number, span: Bounds | Span): Promise<TileFigures> => {
+// Every run's figures in the span (the range's own unless given), and the findings of the
+// finished verifications among them.
+export const spanTotals = async (
+  userId: number,
+  bounds: Bounds,
+  span: Bounds | Span = bounds,
+): Promise<TileFigures> => {
   const [row] = await sequelize.query<TotalsRow>(
     `WITH "u" AS (
        SELECT u."sessionId", ${TOKENS} AS "tokens", u."durationMs" FROM "usage" u
@@ -71,7 +75,7 @@ export const spanTotals = async (userId: number, span: Bounds | Span): Promise<T
             (SELECT coalesce(sum("durationMs"), 0) FROM "u") AS "ms",
             (SELECT coalesce(sum(cardinality("findings")), 0) FROM "done") AS "findings",
             (SELECT count(*) FROM "done") AS "reviews"`,
-    { bind: spanBinds(userId, span), type: QueryTypes.SELECT },
+    { bind: spanBinds(userId, bounds, span), type: QueryTypes.SELECT },
   );
   if (row === undefined) throw new Error('An aggregate query returned no row');
   return {
@@ -89,9 +93,10 @@ export const spanTotals = async (userId: number, span: Bounds | Span): Promise<T
  */
 const weeklyChart = async (
   userId: number,
-  weekStart: Date,
+  bounds: Bounds,
   now: Date,
 ): Promise<UsageSummary['weekly']> => {
+  const { weekStart } = bounds;
   const from = new Date(weekStart.getTime() - WEEK);
   const steps = await sequelize.query<{ step: number; tokens: string }>(
     `SELECT floor(extract(epoch FROM u."createdAt" - $2::timestamptz) / ${STEP_HOURS * 3600})::int
@@ -99,7 +104,7 @@ const weeklyChart = async (
             sum(${TOKENS}) AS "tokens"
        FROM "usage" u WHERE ${IN_SPAN}
       GROUP BY 1`,
-    { bind: spanBinds(userId, { from, to: now }), type: QueryTypes.SELECT },
+    { bind: spanBinds(userId, bounds, { from, to: now }), type: QueryTypes.SELECT },
   );
   const perStep = new Map(steps.map(({ step, tokens }) => [step, Number(tokens)]));
   const weekSteps = (7 * 24) / STEP_HOURS;
@@ -129,18 +134,18 @@ export const usageSummary = async (
   bounds: Bounds,
   now: Date,
 ): Promise<UsageSummary> => {
-  const account = await Account.findOne({
-    where: { userId, isDefault: true },
-    attributes: ['id'],
-  });
-  const [limits, perPercent, reports, current, previous, weekly] = await Promise.all([
-    findPlanLimits(userId),
-    account === null ? null : tokensPerPercent(account.id, now),
-    account === null ? [] : listWeeklyReports(account.id, REPORTS_SHOWN, now),
+  const { accountId } = bounds;
+  const [account, perPercent, reports, current, previous, weekly] = await Promise.all([
+    accountId === null
+      ? null
+      : Account.findOne({ where: { id: accountId, userId }, attributes: ['planLimits'] }),
+    accountId === null ? null : tokensPerPercent(accountId, now),
+    accountId === null ? [] : listWeeklyReports(accountId, REPORTS_SHOWN, now),
     spanTotals(userId, bounds),
-    bounds.previous === null ? null : spanTotals(userId, bounds.previous),
-    weeklyChart(userId, bounds.weekStart, now),
+    bounds.previous === null ? null : spanTotals(userId, bounds, bounds.previous),
+    weeklyChart(userId, bounds, now),
   ]);
+  const limits = account?.planLimits ?? null;
   const tile = (key: keyof TileFigures): { value: number; previous: number | null } => ({
     value: current[key],
     previous: previous === null ? null : previous[key],

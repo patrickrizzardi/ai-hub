@@ -49,7 +49,7 @@ const newWorld = async (): Promise<World> => worldOf(h);
 
 const bounds = async (world: World, range: UsageRangeName, tz = 'UTC', now = NOW) => {
   const { resolveRange } = await import('../modules/usageStats/range');
-  return resolveRange(world.userId, range, tz, now);
+  return resolveRange(world.accountId, range, tz, now);
 };
 
 const rows = async (world: World, range: UsageRangeName = 'week') => {

@@ -26,9 +26,9 @@ const pointsOf = (rows: ReadonlyArray<AgentUsageRow>): Array<Point> =>
       : [{ row, perRun: row.reviewer.perRun }],
   );
 
-/** Whether the scatter has anything to compare: two reviewers or more with finished runs. */
+/** Whether the scatter has anything to draw: a reviewer with finished runs. */
 export const hasScatter = (rows: ReadonlyArray<AgentUsageRow>): boolean =>
-  pointsOf(rows).length >= 2;
+  pointsOf(rows).length > 0;
 
 const overlaps = (a: DOMRect, b: DOMRect): boolean =>
   a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
@@ -84,7 +84,7 @@ export const ReviewerScatter = ({
       declutter(plot.current);
     }
   });
-  if (points.length < 2) {
+  if (points.length === 0) {
     return null;
   }
   let maxX = 0;
@@ -232,13 +232,20 @@ export const ReviewerScatter = ({
         <span className="text-ui leading-[1.2] font-medium text-dim">
           Reviewers, {rangeLabel.toLowerCase()}
         </span>
-        {best === undefined ? null : (
+        {/* with one reviewer there is nothing to rank, so the reading names it and its rate */}
+        {best !== undefined && points.length === 1 ? (
+          <span>
+            Only <b>{best.row.name}</b> reviewed here, {perMillion(best).toFixed(1)} findings per
+            million tokens.
+          </span>
+        ) : null}
+        {best === undefined || points.length === 1 ? null : (
           <span>
             Most findings for the tokens: <b>{best.row.name}</b>, {Math.round(perMillion(best))} per
             million tokens.
           </span>
         )}
-        {worst === undefined ? null : (
+        {worst === undefined || points.length === 1 ? null : (
           <span>
             Fewest: <b>{worst.row.name}</b>, {perMillion(worst).toFixed(1)} per million tokens.
           </span>

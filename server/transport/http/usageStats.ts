@@ -1,5 +1,6 @@
 import * as v from 'valibot';
 import type { RouteGroup } from 'yinzerflow';
+import { usageAccountId, usageAccounts } from '../../modules/usageStats/accounts';
 import { agentUsageDetail, agentUsageRows } from '../../modules/usageStats/agents';
 import { chatUsageDetail, chatUsageRows } from '../../modules/usageStats/chats';
 import { planUsageDetail, planUsageRows } from '../../modules/usageStats/plans';
@@ -13,6 +14,7 @@ import type {
   ChatUsageDetail,
   PlanUsageDetail,
   TaskUsageDetail,
+  UsageAccounts,
   UsageLens,
   UsageRows,
   UsageSummary,
@@ -20,14 +22,17 @@ import type {
 import type { AuthedContext } from '../hooks/auth';
 import { idParam } from './params';
 
-// The range the query names, for the caller at the time of the request. A bad range or tz is a 400.
+// The range the query names, on the account it names (the caller's default when it names none),
+// for the caller at the time of the request. A bad range, tz or accountId is a 400; an account that
+// is not the caller's is a 404.
 const boundsOf = async (
   ctx: AuthedContext,
-  query: { range: Bounds['name']; tz: string },
+  query: { range: Bounds['name']; tz: string; accountId?: number | undefined },
   now: Date,
 ): Promise<Bounds> => {
   await checkTimeZone(query.tz);
-  return resolveRange(ctx.state.userId, query.range, query.tz, now);
+  const accountId = await usageAccountId(ctx.state.userId, query.accountId);
+  return resolveRange(accountId, query.range, query.tz, now);
 };
 
 const lenses: Record<UsageLens, (userId: number, bounds: Bounds) => Promise<UsageRows>> = {
@@ -43,8 +48,13 @@ const detailBounds = async (ctx: AuthedContext): Promise<Bounds> =>
 
 // /usage: read only, the signed-in user's own usage summed for the Usage page
 // (shared/validation/UsageStats.ts, modules/usageStats). Nothing here is pushed; the page reads again.
-// Each detail answers 404 for another user's item, or for none.
+// Each detail answers 404 for another user's item, or for none, and every read but the accounts
+// list answers 404 for another user's account.
 export const registerUsageStatsRoutes = (api: RouteGroup): void => {
+  api.get('/usage/accounts', async (ctx: AuthedContext): Promise<UsageAccounts> =>
+    usageAccounts(ctx.state.userId, new Date()),
+  );
+
   api.get('/usage/summary', async (ctx: AuthedContext): Promise<UsageSummary> => {
     const now = new Date();
     const query = v.parse(UsageQuerySchema, ctx.request.query);

@@ -108,6 +108,10 @@ const weekday = (iso: string, timeZone: string): string =>
 export const dayAndTime = (iso: string, timeZone: string): string =>
   `${weekday(iso, timeZone)} ${clock(iso, timeZone)}`;
 
+/** "Monday 00:00" in the user's time zone. */
+export const weekdayAndTime = (iso: string, timeZone: string): string =>
+  `${new Intl.DateTimeFormat('en-GB', { timeZone, weekday: 'long' }).format(new Date(iso))} ${clock(iso, timeZone)}`;
+
 /** "11 Nov" in the user's time zone. */
 export const dayMonth = (iso: string, timeZone: string): string =>
   new Intl.DateTimeFormat('en-GB', { timeZone, day: 'numeric', month: 'short' }).format(

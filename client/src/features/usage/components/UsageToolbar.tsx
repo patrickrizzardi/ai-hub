@@ -1,4 +1,4 @@
-import type { UsageLens, UsageRangeName } from '@shared/validation/UsageStats';
+import type { UsageAccount, UsageLens, UsageRangeName } from '@shared/validation/UsageStats';
 import { usageLenses, usageRanges } from '@shared/validation/UsageStats';
 import type { ReactElement } from 'react';
 
@@ -9,8 +9,9 @@ import { rangeLabels } from '../logic/format';
 
 /*
  * The toolbar over the list (docs/mockups/usage.html, `.tools`): which lens the list is, with each
- * lens's count, the range, and the search box. On a phone each switch scrolls sideways inside its
- * own row, the search box fills a row, and every target is 40px tall.
+ * lens's count, the range, the Claude account (the default one tagged), and the search box. The
+ * account switch shows only with two accounts or more. On a phone each switch scrolls sideways
+ * inside its own row, the search box fills a row, and every target is 40px tall.
  */
 
 const switchOnPhone =
@@ -30,6 +31,11 @@ interface UsageToolbarProps {
   readonly counts: Readonly<Record<UsageLens, number | undefined>>;
   readonly range: UsageRangeName;
   readonly onRangeChange: (range: UsageRangeName) => void;
+  /** The user's accounts, oldest first; empty while they load. */
+  readonly accounts: ReadonlyArray<UsageAccount>;
+  /** The account in view. */
+  readonly accountId: number | null;
+  readonly onAccountChange: (accountId: number) => void;
   readonly query: string;
   readonly onQueryChange: (query: string) => void;
 }
@@ -40,6 +46,9 @@ export const UsageToolbar = ({
   counts,
   range,
   onRangeChange,
+  accounts,
+  accountId,
+  onAccountChange,
   query,
   onQueryChange,
 }: UsageToolbarProps): ReactElement => (
@@ -70,6 +79,26 @@ export const UsageToolbar = ({
       onValueChange={onRangeChange}
       segments={usageRanges.map((one) => ({ value: one, label: rangeLabels[one] }))}
     />
+    {accounts.length < 2 ? null : (
+      <SegmentedControl
+        aria-label="Account"
+        framed
+        className={switchOnPhone}
+        value={String(accountId)}
+        onValueChange={(next) => onAccountChange(Number(next))}
+        segments={accounts.map((account) => ({
+          value: String(account.id),
+          label: (
+            <>
+              {account.name}
+              {account.isDefault ? (
+                <em className="ml-1.5 font-mono text-micro text-faint not-italic">default</em>
+              ) : null}
+            </>
+          ),
+        }))}
+      />
+    )}
     <span className="flex-1 max-[700px]:hidden" />
     <SearchBox
       aria-label={`Search ${lens}`}

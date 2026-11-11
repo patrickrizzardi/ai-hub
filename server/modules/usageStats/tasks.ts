@@ -112,18 +112,18 @@ export const taskUsageDetail = async (
     `WITH ${ATTRIBUTED},
        "f" AS (
          SELECT a."sessionId", sum(a."tokens") AS "tokens", sum(a."ms") AS "ms"
-           FROM "a" WHERE a."taskId" = $4 GROUP BY a."sessionId"),
+           FROM "a" WHERE a."taskId" = $5 GROUP BY a."sessionId"),
        "lines" AS (
          SELECT 'worker' AS "kind", e."actorSessionId" AS "sessionId", NULL::int AS "round",
                 NULL::text AS "verdict", NULL::text[] AS "findings", s."agentId",
                 min(e."at") AS "at", 0::bigint AS "id"
            FROM "taskEvents" e JOIN "sessions" s ON s."id" = e."actorSessionId"
-          WHERE e."taskId" = $4 AND e."userId" = $1 AND e."toStatus" = 'inProgress'
+          WHERE e."taskId" = $5 AND e."userId" = $1 AND e."toStatus" = 'inProgress'
           GROUP BY e."actorSessionId", s."agentId"
          UNION ALL
          SELECT 'verifier', v."sessionId", v."round", v."verdict", v."findings", v."agentId",
                 v."createdAt", v."id"
-           FROM "taskVerifications" v WHERE v."taskId" = $4 AND v."userId" = $1)
+           FROM "taskVerifications" v WHERE v."taskId" = $5 AND v."userId" = $1)
      SELECT r."kind", r."sessionId", r."round", r."verdict", r."findings",
             ag."name" AS "agentName", ag."defaultModel" AS "model", ag."defaultEffort" AS "effort",
             coalesce(f."tokens", 0) AS "tokens", coalesce(f."ms", 0) AS "ms",

@@ -4,7 +4,6 @@ import type {
   PlanUsageRow,
   TaskUsageRow,
   UsageLens,
-  UsageRangeName,
   UsageRows,
   UsageTotals,
 } from '@shared/validation/UsageStats';
@@ -13,8 +12,10 @@ import type { ReactElement } from 'react';
 
 import type { SortState } from '@/lib/sort';
 
-import type { ExpandableRow } from '../api/useExpansion';
+import type { UsageScope } from '../api/queries';
 import { readFailure } from '../api/queries';
+import type { ExpandableRow } from '../api/useExpansion';
+import { nothingRan } from '../logic/account';
 import type { AgentFilter } from '../logic/agents';
 import { agentFilterOf, filterAgentRows, sortAgentRows } from '../logic/agents';
 import type { CardModel } from '../logic/cards';
@@ -42,7 +43,7 @@ import { AgentChips, LensChips } from './FilterChips';
 import { LensCards } from './LensCards';
 import type { TableColumn, TableRow } from './LensTable';
 import { LensTable } from './LensTable';
-import { Loading, Note } from './Notes';
+import { LiveRegion, Loading, Note } from './Notes';
 import { ShareLegend } from './PlanShare';
 import { hasScatter, ReviewerScatter } from './ReviewerScatter';
 import { chatTableColumns, planTableColumns, taskTableColumns } from './lensColumns';
@@ -57,8 +58,10 @@ export interface LensListProps {
   readonly lens: UsageLens;
   readonly answer: UseQueryResult<UsageRows>;
   readonly per: TokensPerPercent | null;
-  readonly range: UsageRangeName;
-  readonly timeZone: string;
+  /** The account, range and zone the list is read for. */
+  readonly scope: UsageScope;
+  /** The account's name, for the line shown when it ran nothing in the range. */
+  readonly accountName: string | null;
   readonly query: string;
   readonly sort: SortState;
   readonly onSortChange: (sort: SortState) => void;
@@ -100,7 +103,7 @@ const RowsLens = <Row extends TableRow & UsageTotals, Column extends string>({
   beforeTable,
   shared,
 }: RowsLensProps<Row, Column>): ReactElement => {
-  const { per, range, timeZone, sort, onSortChange, filter, phone } = shared;
+  const { per, scope, sort, onSortChange, filter, phone } = shared;
   const view: LensView = { sort, filter, query: shared.query };
   const shown = assembleLens(spec, rows, outside, view);
   const emptyText =
@@ -129,8 +132,7 @@ const RowsLens = <Row extends TableRow & UsageTotals, Column extends string>({
           }
           openKeys={shared.openKeys}
           onActivate={shared.onToggle}
-          range={range}
-          timeZone={timeZone}
+          scope={scope}
         />
       ) : (
         <>
@@ -149,8 +151,7 @@ const RowsLens = <Row extends TableRow & UsageTotals, Column extends string>({
             openKeys={shared.openKeys}
             onToggle={shared.onToggle}
             expandable={expandable}
-            range={range}
-            timeZone={timeZone}
+            scope={scope}
           />
         </>
       )}
@@ -167,7 +168,7 @@ const AgentsLens = ({
   readonly rows: Extract<UsageRows, { lens: 'agents' }>['rows'];
   readonly buckets: Extract<UsageRows, { lens: 'agents' }>['buckets'];
 }): ReactElement => {
-  const { per, range, timeZone, sort, onSortChange, phone, openAgent, onOpenAgent } = shared;
+  const { per, scope, sort, onSortChange, phone, openAgent, onOpenAgent } = shared;
   const filter: AgentFilter = agentFilterOf(shared.filter);
   const shown = sortAgentRows(filterAgentRows(rows, filter, shared.query), sort);
   return (
@@ -176,7 +177,7 @@ const AgentsLens = ({
       {hasScatter(shown) ? (
         <ReviewerScatter
           rows={shown}
-          rangeLabel={rangeLabels[range]}
+          rangeLabel={rangeLabels[scope.range]}
           openId={openAgent}
           onOpen={onOpenAgent}
         />
@@ -196,8 +197,7 @@ const AgentsLens = ({
           outside={null}
           openKeys={new Set()}
           onActivate={(key) => onOpenAgent(Number(key))}
-          range={range}
-          timeZone={timeZone}
+          scope={scope}
         />
       ) : (
         <AgentsTable
@@ -205,7 +205,7 @@ const AgentsLens = ({
           total={rows.length}
           buckets={buckets}
           per={per}
-          timeZone={timeZone}
+          timeZone={scope.tz}
           sort={sort}
           onSortChange={onSortChange}
           openId={openAgent}
@@ -224,6 +224,14 @@ export const LensList = (shared: LensListProps): ReactElement => {
   const { data } = answer;
   if (data === undefined || data.lens !== lens) {
     return <Loading label={`Loading ${lens}`} />;
+  }
+  // an account that ran nothing in the range has nothing to list or filter
+  if (data.total.runs === 0) {
+    return (
+      <LiveRegion role="status">
+        <Note>{nothingRan(shared.accountName, shared.scope.range)}</Note>
+      </LiveRegion>
+    );
   }
   if (data.lens === 'agents') {
     return <AgentsLens shared={shared} rows={data.rows} buckets={data.buckets} />;

@@ -1,23 +1,42 @@
 import type { PlanWindow, TokensPerPercent } from '@shared/validation/PlanLimits';
-import type { UsageSummary } from '@shared/validation/UsageStats';
+import type { UsageAccount, UsageSummary } from '@shared/validation/UsageStats';
 import type { ReactElement, ReactNode } from 'react';
 
+import { Badge } from '@/components/ui/Badge';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { clamp } from '@/lib/clamp';
 import { cx } from '@/lib/cx';
 import { formatUntil } from '@/lib/duration';
 
+import { weekResetLine } from '../logic/account';
 import { estimateMethod } from '../logic/estimate';
 import { dayAndTime, formatPerPercent, formatUsageTokens, perPercentOf } from '../logic/format';
 import { weeklyChart } from '../logic/weekly';
 import { WeeklyChart } from './WeeklyChart';
 
 /*
- * The page header (docs/mockups/usage.html, its header block): the 5-hour window, this week with its chart,
- * and the tokens-per-1% estimate. The two percentages are the top bar's own live figures (the
- * plan-limits source), so the header and the meters never disagree; the pace, the chart and the
- * estimate come from the summary.
+ * The page header (docs/mockups/usage.html, its header block): first the account line, whose
+ * figures every number below is, then the 5-hour window, this week with its chart, and the
+ * tokens-per-1% estimate. The two percentages are the live figures of the account in view (the
+ * plan-limits source, which carries each account's), so the header and that account's own report
+ * never disagree; the pace, the chart and the estimate come from the summary.
  */
+
+/** The page header's first line: "Account · VPM Solutions · Week resets Wednesday 18:00". */
+export const AccountLine = ({
+  account,
+  timeZone,
+}: {
+  readonly account: UsageAccount;
+  readonly timeZone: string;
+}): ReactElement => (
+  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 border-b border-line px-[18px] py-2.5 text-label leading-[1.2] text-dim max-[700px]:px-3.5">
+    <span>Account</span>
+    <b className="text-row leading-[1.2] font-semibold text-fg">{account.name}</b>
+    {account.isDefault ? <Badge size="sm">Default</Badge> : null}
+    <span className="text-faint">{weekResetLine(account.weekResetsAt, timeZone)}</span>
+  </div>
+);
 
 export const Label = ({ children }: { readonly children: ReactNode }): ReactElement => (
   <div className="flex items-baseline justify-between gap-2 text-label leading-[1.2] font-medium text-dim">
@@ -67,6 +86,63 @@ export const Sub = ({ children }: { readonly children: ReactNode }): ReactElemen
 const cell =
   'grid min-w-0 content-start gap-1.5 px-[18px] py-4 max-[700px]:px-3.5 max-[700px]:py-3';
 
+/*
+ * Whether no 5-hour window is open: the account's last report has one that has since reset, or
+ * says 0% with no reset (the window starts with the next request). Either way the account has
+ * used nothing of a window now.
+ */
+const noFiveHourWindow = (live: PlanWindow, now: number): boolean =>
+  live.resetsAt === null ? live.percent === 0 : Date.parse(live.resetsAt) <= now;
+
+const FiveHourBody = ({
+  live,
+  pace,
+  now,
+}: {
+  readonly live: PlanWindow | null;
+  readonly pace: number | null;
+  readonly now: number;
+}): ReactElement => {
+  if (live === null) {
+    return (
+      <>
+        <Huge className="text-dim">—</Huge>
+        <Sub>No run on this account has reported this window yet.</Sub>
+      </>
+    );
+  }
+  if (noFiveHourWindow(live, now)) {
+    return (
+      <>
+        <Huge>
+          0<Unit>%</Unit>
+        </Huge>
+        <Bar percent={0} />
+        <Sub>No window open. The next run on this account starts one.</Sub>
+      </>
+    );
+  }
+  return (
+    <>
+      <Huge>
+        {live.percent}
+        <Unit>%</Unit>
+      </Huge>
+      <Bar percent={live.percent} />
+      <Sub>
+        {live.resetsAt === null ? null : (
+          <>
+            Resets in <b>{formatUntil(Date.parse(live.resetsAt) - now)}</b>
+          </>
+        )}
+        {pace === null
+          ? null
+          : `${live.resetsAt === null ? 'On' : ', on'} pace for ${Math.round(pace)}%`}
+      </Sub>
+    </>
+  );
+};
+
 const FiveHour = ({
   live,
   pace,
@@ -80,30 +156,7 @@ const FiveHour = ({
     <Label>
       <span>5-hour window</span>
     </Label>
-    {live === null ? (
-      <>
-        <Huge className="text-dim">—</Huge>
-        <Sub>No run has reported this window yet.</Sub>
-      </>
-    ) : (
-      <>
-        <Huge>
-          {live.percent}
-          <Unit>%</Unit>
-        </Huge>
-        <Bar percent={live.percent} />
-        <Sub>
-          {live.resetsAt === null ? null : (
-            <>
-              Resets in <b>{formatUntil(Date.parse(live.resetsAt) - now)}</b>
-            </>
-          )}
-          {pace === null
-            ? null
-            : `${live.resetsAt === null ? 'On' : ', on'} pace for ${Math.round(pace)}%`}
-        </Sub>
-      </>
-    )}
+    <FiveHourBody live={live} pace={pace} now={now} />
   </section>
 );
 
@@ -145,7 +198,7 @@ const ThisWeek = ({
         {live === null ? (
           <>
             <Huge className="text-dim">—</Huge>
-            <Sub>No run has reported the weekly window yet.</Sub>
+            <Sub>No run on this account has reported the weekly window yet.</Sub>
           </>
         ) : (
           <>
@@ -199,7 +252,7 @@ const NoAccount = (): ReactElement => (
   <>
     <Huge className="pt-1.5 text-[24px] text-dim">No account</Huge>
     <Sub>
-      The estimate learns from your default Claude account&apos;s reports; set one in Settings ›
+      The estimate learns from each Claude account&apos;s own reports; add one in Settings ›
       Secrets.
     </Sub>
   </>
@@ -276,7 +329,7 @@ const PerPercent = ({ per }: { readonly per: TokensPerPercent | null }): ReactEl
 
 interface UsageHeaderProps {
   readonly summary: UsageSummary;
-  /** The top bar's live windows: null until a run has reported them. */
+  /** The live windows of the account in view: null until a run on it has reported them. */
   readonly live: { readonly fiveHour: PlanWindow | null; readonly sevenDay: PlanWindow | null };
   readonly timeZone: string;
   readonly now: number;

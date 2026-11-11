@@ -16,7 +16,7 @@ import { Tooltip } from '@/components/ui/Tooltip';
 import { cx } from '@/lib/cx';
 import { formatUsdMicros } from '@/lib/duration';
 
-import { estimateMethod, stoppedRunsNote, weekShareTip } from '../logic/estimate';
+import { estimateIntro, estimateMethod, stoppedRunsNote, weekShareTip } from '../logic/estimate';
 import {
   dayAndTime,
   dayMonth,
@@ -110,6 +110,8 @@ const ReportRow = ({
 
 interface EstimatePanelProps {
   readonly lens: UsageLens;
+  /** The account in view, whose estimate and reports these are. */
+  readonly accountName: string | null;
   readonly per: TokensPerPercent | null;
   readonly reports: ReadonlyArray<UsageReport>;
   readonly timeZone: string;
@@ -119,7 +121,7 @@ interface EstimatePanelProps {
 /** What the estimate stands at: no account, still learning, or its figure. */
 const EstimateStanding = ({ per }: { readonly per: TokensPerPercent | null }): ReactElement => {
   if (per === null) {
-    return <>It learns from your default Claude account, and you have none set.</>;
+    return <>You have no Claude account for it to learn from.</>;
   }
   const perPercent = perPercentOf(per);
   if (perPercent === null && per.reports >= per.needed) {
@@ -144,6 +146,7 @@ const EstimateStanding = ({ per }: { readonly per: TokensPerPercent | null }): R
 /** The column with no agent open: how the estimate works, and its reports. */
 export const EstimatePanel = ({
   lens,
+  accountName,
   per,
   reports,
   timeZone,
@@ -154,13 +157,16 @@ export const EstimatePanel = ({
     <div className={panel}>
       <Section title="How the share of the week is worked out">
         <Hint>
-          Claude does not say how many tokens 1% of the weekly limit is, so the hub learns it.{' '}
-          {estimateMethod} <EstimateStanding per={per} /> {stoppedRunsNote}
+          {estimateIntro(accountName)} {estimateMethod} <EstimateStanding per={per} />{' '}
+          {stoppedRunsNote}
         </Hint>
       </Section>
       <Section title={`Plan-limit reports${learning ? `, ${per.reports} of ${per.needed}` : ''}`}>
         {reports.length === 0 ? (
-          <Hint>No weekly report yet. A run reports one with every request it makes.</Hint>
+          <Hint>
+            No weekly report from this account yet. A run on it reports one with every request it
+            makes.
+          </Hint>
         ) : (
           <div className="grid font-mono text-small leading-none">
             <div className="grid grid-cols-[86px_1fr_auto_auto] gap-2.5 border-b border-line py-[7px] font-sans text-micro font-medium text-faint">
