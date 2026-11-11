@@ -1,6 +1,6 @@
 import type { UsageLens, UsageRangeName } from '@shared/validation/UsageStats';
 import { usageLenses, usageRanges } from '@shared/validation/UsageStats';
-import type { ReactElement, ReactNode } from 'react';
+import type { ReactElement } from 'react';
 
 import { SearchBox } from '@/components/ui/SearchBox';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
@@ -9,8 +9,12 @@ import { rangeLabels } from '../logic/format';
 
 /*
  * The toolbar over the list (docs/mockups/usage.html, `.tools`): which lens the list is, with each
- * lens's count, the range, and the search box. The filter chips sit under it, in `chips`.
+ * lens's count, the range, and the search box. On a phone each switch scrolls sideways inside its
+ * own row, the search box fills a row, and every target is 40px tall.
  */
+
+const switchOnPhone =
+  'max-[700px]:max-w-full max-[700px]:flex-nowrap max-[700px]:overflow-x-auto max-[700px]:[scrollbar-width:none] max-[700px]:[&>button]:min-h-10 max-[700px]:[&>button]:flex-none';
 
 const lensLabels: Readonly<Record<UsageLens, string>> = {
   agents: 'Agents',
@@ -28,7 +32,6 @@ interface UsageToolbarProps {
   readonly onRangeChange: (range: UsageRangeName) => void;
   readonly query: string;
   readonly onQueryChange: (query: string) => void;
-  readonly chips: ReactNode;
 }
 
 export const UsageToolbar = ({
@@ -39,43 +42,41 @@ export const UsageToolbar = ({
   onRangeChange,
   query,
   onQueryChange,
-  chips,
 }: UsageToolbarProps): ReactElement => (
-  <>
-    <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2.5 px-[18px] py-3">
-      <SegmentedControl
-        aria-label="View by"
-        framed
-        value={lens}
-        onValueChange={onLensChange}
-        segments={usageLenses.map((one) => ({
-          value: one,
-          label: (
-            <>
-              {lensLabels[one]}
-              <em className="ml-1.5 font-mono text-micro text-faint not-italic">
-                {counts[one] ?? '·'}
-              </em>
-            </>
-          ),
-        }))}
-      />
-      <SegmentedControl
-        aria-label="Range"
-        framed
-        value={range}
-        onValueChange={onRangeChange}
-        segments={usageRanges.map((one) => ({ value: one, label: rangeLabels[one] }))}
-      />
-      <span className="flex-1" />
-      <SearchBox
-        aria-label={`Search ${lens}`}
-        placeholder={`Search ${lens}`}
-        value={query}
-        onValueChange={onQueryChange}
-        className="w-60"
-      />
-    </div>
-    {chips}
-  </>
+  <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2.5 px-[18px] py-3 max-[700px]:gap-2 max-[700px]:px-3.5 max-[700px]:pt-3 max-[700px]:pb-2">
+    <SegmentedControl
+      aria-label="View by"
+      framed
+      className={switchOnPhone}
+      value={lens}
+      onValueChange={onLensChange}
+      segments={usageLenses.map((one) => ({
+        value: one,
+        label: (
+          <>
+            {lensLabels[one]}
+            <em className="ml-1.5 font-mono text-micro text-faint not-italic">
+              {counts[one] ?? '·'}
+            </em>
+          </>
+        ),
+      }))}
+    />
+    <SegmentedControl
+      aria-label="Range"
+      framed
+      className={switchOnPhone}
+      value={range}
+      onValueChange={onRangeChange}
+      segments={usageRanges.map((one) => ({ value: one, label: rangeLabels[one] }))}
+    />
+    <span className="flex-1 max-[700px]:hidden" />
+    <SearchBox
+      aria-label={`Search ${lens}`}
+      placeholder={`Search ${lens}`}
+      value={query}
+      onValueChange={onQueryChange}
+      className="w-60 max-[700px]:w-full max-[700px]:py-0 max-[700px]:[&_input]:min-h-10"
+    />
+  </div>
 );

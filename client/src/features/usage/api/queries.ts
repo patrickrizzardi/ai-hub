@@ -2,6 +2,9 @@ import type { UseQueryResult } from '@tanstack/react-query';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   AgentUsageDetail,
+  ChatUsageDetail,
+  PlanUsageDetail,
+  TaskUsageDetail,
   UsageLens,
   UsageRangeName,
   UsageRows,
@@ -9,6 +12,9 @@ import type {
 } from '@shared/validation/UsageStats';
 import {
   AgentUsageDetailSchema,
+  ChatUsageDetailSchema,
+  PlanUsageDetailSchema,
+  TaskUsageDetailSchema,
   usageLenses,
   UsageRowsSchema,
   UsageSummarySchema,
@@ -17,8 +23,7 @@ import * as v from 'valibot';
 
 import { inBackground } from '@/lib/background';
 
-import type { ApiError } from '../../library/api/http';
-import { useRequest } from '../../library/api/http';
+import { ApiError, useRequest } from '../../library/api/http';
 import { useReconnectingSocket } from '../../library/api/useReconnectingSocket';
 
 /*
@@ -28,6 +33,12 @@ import { useReconnectingSocket } from '../../library/api/useReconnectingSocket';
  * the browser's time zone, which sets where today starts and how days are bucketed. An answer that
  * does not match the contract fails the read instead of drawing wrong figures.
  */
+
+/** Why a read failed: the hub's own refusal, or that the answer could not be read. */
+export const readFailure = (error: Error): string =>
+  error instanceof ApiError
+    ? error.message
+    : 'The hub’s answer could not be read. Reload the page to try again.';
 
 /** The browser's IANA time zone, such as "Europe/London". */
 export const browserTimeZone = (): string => new Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -39,6 +50,8 @@ export const usageKeys = {
     ['usage', 'rows', lens, range, tz] as const,
   agent: (agentId: number, range: UsageRangeName, tz: string) =>
     ['usage', 'agent', agentId, range, tz] as const,
+  detail: (lens: DetailLens, key: string, range: UsageRangeName, tz: string) =>
+    ['usage', 'detail', lens, key, range, tz] as const,
 };
 
 const query = (params: Record<string, string>): string => new URLSearchParams(params).toString();
@@ -96,6 +109,68 @@ export const useAgentUsage = (
       ),
   });
 };
+
+/** The three lenses whose rows open into a detail. */
+export type DetailLens = 'chats' | 'tasks' | 'plans';
+
+interface DetailRead<Schema extends v.GenericSchema> {
+  readonly schema: Schema;
+  readonly lens: DetailLens;
+  readonly key: string;
+  readonly range: UsageRangeName;
+  readonly tz: string;
+  readonly enabled: boolean;
+}
+
+const useDetail = <Schema extends v.GenericSchema>({
+  schema,
+  lens,
+  key,
+  range,
+  tz,
+  enabled,
+}: DetailRead<Schema>): UseQueryResult<v.InferOutput<Schema>, ApiError | Error> => {
+  const request = useRequest();
+  return useQuery({
+    queryKey: usageKeys.detail(lens, key, range, tz),
+    enabled,
+    queryFn: async () =>
+      v.parse(
+        schema,
+        await request('GET', `/usage/${lens}/${encodeURIComponent(key)}?${query({ range, tz })}`),
+      ),
+  });
+};
+
+/*
+ * What an open row expands into (GET /usage/chats/:id, /usage/tasks/:id, /usage/plans/:id). A row
+ * mounts its read only while it is open, so a closed row reads nothing; `refetch` is the error
+ * line's retry. `enabled` is false for the lenses a row is not of (a row calls all three, because
+ * hooks cannot be called by condition).
+ */
+export const useChatUsage = (
+  key: string,
+  range: UsageRangeName,
+  tz: string,
+  enabled: boolean,
+): UseQueryResult<ChatUsageDetail, ApiError | Error> =>
+  useDetail({ schema: ChatUsageDetailSchema, lens: 'chats', key, range, tz, enabled });
+
+export const useTaskUsage = (
+  key: string,
+  range: UsageRangeName,
+  tz: string,
+  enabled: boolean,
+): UseQueryResult<TaskUsageDetail, ApiError | Error> =>
+  useDetail({ schema: TaskUsageDetailSchema, lens: 'tasks', key, range, tz, enabled });
+
+export const usePlanUsage = (
+  key: string,
+  range: UsageRangeName,
+  tz: string,
+  enabled: boolean,
+): UseQueryResult<PlanUsageDetail, ApiError | Error> =>
+  useDetail({ schema: PlanUsageDetailSchema, lens: 'plans', key, range, tz, enabled });
 
 /**
  * Reads the page again after the user's socket comes back from a gap, as every page does

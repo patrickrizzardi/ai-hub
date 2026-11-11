@@ -36,7 +36,7 @@ const Huge = ({
 }): ReactElement => (
   <div
     className={cx(
-      'text-[36px] leading-none font-semibold tracking-[-0.035em] tabular-nums',
+      'text-[36px] leading-none font-semibold tracking-[-0.035em] tabular-nums max-[700px]:text-[30px]',
       hot && 'text-warn',
       className,
     )}
@@ -64,7 +64,8 @@ export const Sub = ({ children }: { readonly children: ReactNode }): ReactElemen
   </div>
 );
 
-const cell = 'grid min-w-0 content-start gap-1.5 px-[18px] py-4';
+const cell =
+  'grid min-w-0 content-start gap-1.5 px-[18px] py-4 max-[700px]:px-3.5 max-[700px]:py-3';
 
 const FiveHour = ({
   live,
@@ -130,9 +131,14 @@ const ThisWeek = ({
   return (
     <section
       aria-label="This week"
-      className={cx(cell, 'grid-cols-[auto_minmax(0,1fr)] gap-x-[22px] border-l border-line')}
+      className={cx(
+        cell,
+        'grid-cols-[auto_minmax(0,1fr)] gap-x-[22px] border-l border-line',
+        // on a phone the week takes the first row on its own, over the 5-hour and estimate cells
+        'max-[700px]:col-span-full max-[700px]:row-start-1 max-[700px]:grid-cols-[minmax(0,1fr)] max-[700px]:border-b max-[700px]:border-l-0',
+      )}
     >
-      <div className="grid w-[150px] content-start gap-1.5">
+      <div className="grid w-[150px] content-start gap-1.5 max-[700px]:w-auto">
         <Label>
           <span>This week</span>
         </Label>
@@ -277,7 +283,7 @@ interface UsageHeaderProps {
 }
 
 export const UsageHeader = ({ summary, live, timeZone, now }: UsageHeaderProps): ReactElement => (
-  <div className="grid grid-cols-[170px_minmax(0,1fr)_250px] border-b border-line">
+  <div className="grid grid-cols-[170px_minmax(0,1fr)_250px] border-b border-line max-[700px]:grid-cols-2">
     <FiveHour live={live.fiveHour} pace={summary.fiveHour?.pace ?? null} now={now} />
     <ThisWeek summary={summary} live={live.sevenDay} timeZone={timeZone} now={now} />
     <PerPercent per={summary.perPercent} />

@@ -1,50 +1,44 @@
-import type { TokensPerPercent } from '@shared/validation/PlanLimits';
-import type {
-  AgentUsageRows,
-  UsageLens,
-  UsageRangeName,
-  UsageRows,
-  UsageSummary,
-} from '@shared/validation/UsageStats';
+import type { UsageLens, UsageRangeName, UsageSummary } from '@shared/validation/UsageStats';
 import { usageLenses, usageRanges } from '@shared/validation/UsageStats';
 import type { UseQueryResult } from '@tanstack/react-query';
 import type { ReactElement } from 'react';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 
-import { FilterChip } from '@/components/ui/FilterChip';
-import { Spinner } from '@/components/ui/Spinner';
 import { useNow } from '@/lib/clock';
 import { cx } from '@/lib/cx';
-import type { SortState } from '@/lib/sort';
+import { useMediaQuery } from '@/lib/useMediaQuery';
 
 import { usePlanLimits } from '../../app/planLimits';
-import { ApiError } from '../library/api/http';
 import {
   browserTimeZone,
+  readFailure,
   useAgentUsage,
   useUsageReconnect,
   useUsageRows,
   useUsageSummary,
 } from './api/queries';
-import { AgentsTable } from './components/AgentsTable';
-import { hasScatter, ReviewerScatter } from './components/ReviewerScatter';
+import { LensList } from './components/LensList';
+import { Loading, Note } from './components/Notes';
 import { UsageHeader } from './components/UsageHeader';
 import { AgentDetail, EstimatePanel } from './components/UsageSide';
 import { UsageTiles } from './components/UsageTiles';
 import { UsageToolbar } from './components/UsageToolbar';
-import type { AgentFilter } from './logic/agents';
-import { filterAgentRows, passesAgentFilter, sortAgentRows } from './logic/agents';
-import { rangeLabels } from './logic/format';
+import { useLensViews } from './logic/useLensViews';
 
 /*
  * The Usage page (docs/mockups/usage.html): where the user's tokens and time go, with each one's
  * share of the weekly limit. The header and tiles sit over a list switched between four lenses; the
  * Agents lens adds the reviewers' scatter, and its rows open an agent's detail in the right-hand
- * column, which otherwise explains the estimate behind every "of week" figure. The lens, the range
- * and the open agent live in the address (?lens=agents&range=week&agent=12), so a link or a
- * reload opens the same view.
+ * column, which otherwise explains the estimate behind every "of week" figure. Chats, Tasks and
+ * Plans expand a row in place into the agents beneath it. The lens, the range and the open agent
+ * live in the address (?lens=agents&range=week&agent=12), so a link or a reload opens the same
+ * view. At 700px and under the right-hand column goes, an agent's detail takes the list's place,
+ * and the tables become cards.
  */
+
+/** The width at and under which the page is laid out for a phone (the mockup's media query). */
+const phoneQuery = '(max-width: 700px)';
 
 const rangeOf = (word: string | null): UsageRangeName =>
   usageRanges.find((range) => range === word) ?? 'week';
@@ -56,35 +50,6 @@ const agentOf = (word: string | null): number | null => {
   const id = Number(word);
   return word !== null && Number.isSafeInteger(id) && id > 0 ? id : null;
 };
-
-const modelChips: ReadonlyArray<{ value: AgentFilter; label: string; tip?: string }> = [
-  { value: 'all', label: 'All' },
-  {
-    value: 'reviewers',
-    label: 'Reviewers and verifiers',
-    tip: 'Only the agents that review work and report findings',
-  },
-  { value: 'opus', label: 'Opus' },
-  { value: 'sonnet', label: 'Sonnet' },
-  { value: 'haiku', label: 'Haiku' },
-  { value: 'fable', label: 'Fable' },
-];
-
-/** Why a read failed: the hub's own refusal, or that the answer could not be read. */
-const readFailure = (error: Error): string =>
-  error instanceof ApiError
-    ? error.message
-    : 'The hub’s answer could not be read. Reload the page to try again.';
-
-const Note = ({ children }: { readonly children: string }): ReactElement => (
-  <p className="m-0 px-[18px] py-10 text-center text-ui text-dim">{children}</p>
-);
-
-const Loading = ({ label }: { readonly label: string }): ReactElement => (
-  <div className="grid place-items-center py-10">
-    <Spinner label={label} />
-  </div>
-);
 
 /** The lens, the range and the open agent, read from and written to the address. */
 const useUsageAddress = (): {
@@ -116,98 +81,6 @@ const useUsageAddress = (): {
       );
     },
   };
-};
-
-const AgentChips = ({
-  rows,
-  filter,
-  onFilterChange,
-}: {
-  readonly rows: AgentUsageRows['rows'];
-  readonly filter: AgentFilter;
-  readonly onFilterChange: (filter: AgentFilter) => void;
-}): ReactElement => (
-  <div role="group" aria-label="Filter" className="flex flex-wrap gap-0.5 px-[18px] pb-2.5">
-    {modelChips.map((chip) => {
-      const count = rows.filter((row) => passesAgentFilter(row, chip.value)).length;
-      // Fable is offered only once an agent runs on it
-      if (chip.value === 'fable' && count === 0 && filter !== 'fable') {
-        return null;
-      }
-      return (
-        <FilterChip
-          key={chip.value}
-          pressed={filter === chip.value}
-          onPressedChange={(pressed) => onFilterChange(pressed ? chip.value : 'all')}
-          count={count}
-          {...(chip.tip === undefined ? {} : { tip: chip.tip })}
-        >
-          {chip.label}
-        </FilterChip>
-      );
-    })}
-  </div>
-);
-
-interface ListProps {
-  readonly lens: UsageLens;
-  readonly answer: UseQueryResult<UsageRows>;
-  readonly per: TokensPerPercent | null;
-  readonly range: UsageRangeName;
-  readonly timeZone: string;
-  readonly query: string;
-  readonly filter: AgentFilter;
-  readonly openId: number | null;
-  readonly onOpen: (agentId: number) => void;
-}
-
-/** The list under the toolbar: the Agents lens's scatter and table. */
-const LensList = ({
-  lens,
-  answer,
-  per,
-  range,
-  timeZone,
-  query,
-  filter,
-  openId,
-  onOpen,
-}: ListProps): ReactElement => {
-  const [sort, setSort] = useState<SortState>({ key: 'tokens', direction: 'desc' });
-  if (lens !== 'agents') {
-    return <Note>{`The ${lens} lens arrives in the next change.`}</Note>;
-  }
-  if (answer.error !== null) {
-    return <Note>{readFailure(answer.error)}</Note>;
-  }
-  if (answer.data?.lens !== 'agents') {
-    return <Loading label="Loading agents" />;
-  }
-  const all = answer.data;
-  const rows = sortAgentRows(filterAgentRows(all.rows, filter, query), sort);
-  return (
-    <>
-      {hasScatter(rows) ? (
-        <ReviewerScatter
-          rows={rows}
-          rangeLabel={rangeLabels[range]}
-          openId={openId}
-          onOpen={onOpen}
-        />
-      ) : null}
-      <AgentsTable
-        rows={rows}
-        total={all.rows.length}
-        buckets={all.buckets}
-        per={per}
-        timeZone={timeZone}
-        sort={sort}
-        onSortChange={setSort}
-        openId={openId}
-        onOpen={onOpen}
-      />
-    </>
-  );
 };
 
 const SummaryArea = ({
@@ -263,8 +136,9 @@ export const UsagePage = (): ReactElement => {
   const { range, lens, openId, set } = useUsageAddress();
   const [timeZone] = useState(browserTimeZone);
   const now = useNow();
+  const phone = useMediaQuery(phoneQuery);
   const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState<AgentFilter>('all');
+  const views = useLensViews();
 
   const summary = useUsageSummary(range, timeZone);
   const lenses = useUsageRows(range, timeZone);
@@ -307,11 +181,6 @@ export const UsagePage = (): ReactElement => {
           onRangeChange={(next) => set({ range: next === 'week' ? null : next })}
           query={query}
           onQueryChange={setQuery}
-          chips={
-            lens === 'agents' ? (
-              <AgentChips rows={agentRows} filter={filter} onFilterChange={setFilter} />
-            ) : null
-          }
         />
         <LensList
           lens={lens}
@@ -320,9 +189,15 @@ export const UsagePage = (): ReactElement => {
           range={range}
           timeZone={timeZone}
           query={query}
-          filter={filter}
-          openId={openId}
-          onOpen={(agentId) => set({ agent: openId === agentId ? null : String(agentId) })}
+          sort={views.sort(lens)}
+          onSortChange={(sort) => views.setSort(lens, sort)}
+          filter={views.filter(lens)}
+          onFilterChange={(filter) => views.setFilter(lens, filter)}
+          phone={phone}
+          openAgent={openId}
+          onOpenAgent={(agentId) => set({ agent: openId === agentId ? null : String(agentId) })}
+          openKeys={views.openKeys(lens)}
+          onToggle={(key) => views.toggle(lens, key)}
         />
       </div>
       <aside
@@ -333,6 +208,7 @@ export const UsagePage = (): ReactElement => {
       >
         {openId === null ? (
           <EstimatePanel
+            lens={lens}
             per={per}
             reports={summary.data?.reports ?? []}
             timeZone={timeZone}

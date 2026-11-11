@@ -3,6 +3,8 @@ import type { TokensPerPercent } from '@shared/validation/PlanLimits';
 import type {
   AgentUsageDetail,
   AgentUsageRow,
+  TaskUsageDetail,
+  TaskUsageRow,
   UsageRangeName,
   UsageRows,
   UsageSummary,
@@ -131,11 +133,77 @@ const reviewerDetail: AgentUsageDetail = {
   findings: [{ text: 'Missing await on a db call', count: 4 }],
 };
 
+const taskRow: TaskUsageRow = {
+  key: '7',
+  name: 'Save returns the full row',
+  runs: 3,
+  tokens: 1_200_000,
+  secs: 900,
+  costMicros: 700_000,
+  plan: 'Board polish',
+  rounds: 2,
+  findings: 2,
+  worker: 'executor',
+  status: 'inReview',
+  blockedBy: null,
+};
+
+const taskDetail: TaskUsageDetail = {
+  key: '7',
+  workers: [
+    {
+      sessionId: 'w-1',
+      agentName: 'executor',
+      model: 'opus',
+      effort: 'high',
+      tokens: 900_000,
+      secs: 600,
+      live: false,
+    },
+  ],
+  rounds: [
+    {
+      round: 1,
+      runs: [
+        {
+          sessionId: 'v-1',
+          agentName: 'code-reviewer',
+          model: 'sonnet',
+          effort: 'high',
+          tokens: 200_000,
+          secs: 200,
+          live: false,
+          verdict: 'fail',
+          findings: ['Missing await on a db call', 'Error swallowed in a catch'],
+        },
+      ],
+    },
+    {
+      round: 2,
+      runs: [
+        {
+          sessionId: 'v-2',
+          agentName: 'code-reviewer',
+          model: 'sonnet',
+          effort: 'high',
+          tokens: 100_000,
+          secs: 100,
+          live: false,
+          verdict: 'pass',
+          findings: [],
+        },
+      ],
+    },
+  ],
+};
+
 const fakeUsage = (
   per: TokensPerPercent,
 ): { readonly transport: Transport; readonly reads: Array<string> } => {
   const library = fakeServer();
   const reads: Array<string> = [];
+  // the first read of a task's detail fails, so the open row's retry has something to answer
+  let taskReads = 0;
   const answer = (input: string): Response | undefined => {
     const url = new URL(input, 'http://localhost');
     const path = url.pathname.replace(/^\/api\/v1/, '');
@@ -149,18 +217,33 @@ const fakeUsage = (
     if (path === '/usage/rows') {
       const lens = url.searchParams.get('lens');
       const total = { runs: 12, tokens: 5_000_000, secs: 3_600, costMicros: 3_000_000 };
-      const rows: UsageRows =
-        lens === 'agents'
-          ? {
-              lens: 'agents',
-              range: rangeOf(range),
-              buckets: { size: 'day', start: '2026-11-09T00:00:00.000Z', count: 3 },
-              total,
-              noAgent: { runs: 0, tokens: 0, secs: 0, costMicros: 0 },
-              rows: range === 'today' ? todayRows : weekRows,
-            }
-          : { lens: 'chats', range: rangeOf(range), total, outside: total, rows: [] };
+      const total2 = { runs: 9, tokens: 3_800_000, secs: 2_700, costMicros: 2_300_000 };
+      let rows: UsageRows = {
+        lens: 'chats',
+        range: rangeOf(range),
+        total,
+        outside: total,
+        rows: [],
+      };
+      if (lens === 'agents') {
+        rows = {
+          lens: 'agents',
+          range: rangeOf(range),
+          buckets: { size: 'day', start: '2026-11-09T00:00:00.000Z', count: 3 },
+          total,
+          noAgent: { runs: 0, tokens: 0, secs: 0, costMicros: 0 },
+          rows: range === 'today' ? todayRows : weekRows,
+        };
+      } else if (lens === 'tasks') {
+        rows = { lens: 'tasks', range: rangeOf(range), total, outside: total2, rows: [taskRow] };
+      }
       return json(rows);
+    }
+    if (path === '/usage/tasks/7') {
+      taskReads += 1;
+      return taskReads === 1
+        ? json({ error: 'The usage database is busy' }, 500)
+        : json(taskDetail);
     }
     if (path === '/usage/agents/2') {
       return json(reviewerDetail);
@@ -297,4 +380,39 @@ test('while the estimate learns, no share of the week is shown anywhere', async 
   expect(within(page).getByText('Learning')).toBeTruthy();
   expect(within(page).getByText(/2 of 5 reports needed/)).toBeTruthy();
   expect(screen.getByRole('img', { name: /tokens$/ })).toBeTruthy();
+});
+
+// Medium tier (the Tasks and Chats lenses' flow). Catches: a task row that does not expand into its
+// worker and its verifier rounds, an expansion error with no way to retry, an "outside" row missing
+// (so the column no longer adds up to the Tokens tile), and the outside row staying when a search
+// narrows the list.
+test('Tasks expands a row into its worker and rounds, and each lens ends with its outside row', async () => {
+  const server = fakeUsage(calibrated);
+  const user = userEvent.setup();
+  render(<Harness transport={server.transport} />);
+
+  await user.click(await screen.findByRole('radio', { name: /^Tasks/ }));
+  const row = await screen.findByRole('row', { name: 'Save returns the full row' });
+  expect(row.getAttribute('aria-expanded')).toBe('false');
+  // 1.2M of 5M tokens, and the rest outside any task: the column adds up to the tile
+  expect(screen.getByText('Outside any task')).toBeTruthy();
+  expect(screen.getByText('3.80M')).toBeTruthy();
+
+  await user.click(row);
+  expect(row.getAttribute('aria-expanded')).toBe('true');
+  await user.click(await screen.findByRole('button', { name: 'Try again' }));
+  expect(await screen.findByText('Worker')).toBeTruthy();
+  expect(screen.getByText('one session across 2 rounds')).toBeTruthy();
+  expect(screen.getByText('Round 1')).toBeTruthy();
+  expect(screen.getByText('Round 2')).toBeTruthy();
+  expect(screen.getByText('2 findings')).toBeTruthy();
+  expect(screen.getByText('Passed')).toBeTruthy();
+  expect(server.reads.filter((read) => read.startsWith('/usage/tasks/7'))).toHaveLength(2);
+
+  await user.type(screen.getByRole('searchbox', { name: 'Search tasks' }), 'nothing');
+  expect(screen.queryByText('Outside any task')).toBeNull();
+  await user.clear(screen.getByRole('searchbox', { name: 'Search tasks' }));
+
+  await user.click(screen.getByRole('radio', { name: /^Chats/ }));
+  expect(await screen.findByText('Outside any chat')).toBeTruthy();
 });

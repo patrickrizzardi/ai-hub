@@ -13,6 +13,7 @@ import { weekShareTip } from '../logic/estimate';
 import type { AgentColumn } from '../logic/agents';
 import { agentColumnKind } from '../logic/agents';
 import { formatUsageSecs, formatUsageTokens, formatWeekShare } from '../logic/format';
+import { cellSpacing, headCell } from './tableStyles';
 
 /*
  * The Agents lens's table (docs/mockups/usage.html, `table.t` with the agents' columns): one row per
@@ -32,12 +33,10 @@ export const ModelChip = ({
   </Tooltip>
 );
 
-const spacing = 'px-2 first:pl-[18px] last:pr-[18px]';
+const spacing = cellSpacing;
 const reviewerHead = 'bg-acc-rev-head';
 const reviewerCell = 'bg-acc-rev';
 const groupEdge = 'shadow-[inset_1px_0_0_var(--color-acc-hair)]';
-const headCell =
-  'sticky top-[19px] z-[1] border-b border-line bg-region py-[9px] text-left text-small leading-[1.2] font-medium whitespace-nowrap text-dim';
 
 const NotAReviewer = ({ tip = false }: { readonly tip?: boolean }): ReactElement => {
   const dot = <span className="text-faint">·</span>;
@@ -289,7 +288,13 @@ export const AgentsTable = ({
         </tr>
         <tr>
           {columns.map((column, index) => {
-            const placed = cx(headCell, spacing, column.reviewer && reviewerHead, edge(index));
+            const placed = cx(
+              headCell,
+              'top-[19px]',
+              spacing,
+              column.reviewer && reviewerHead,
+              edge(index),
+            );
             if (column.key === 'spark') {
               return (
                 <th key={column.key} scope="col" className={placed}>

@@ -109,13 +109,13 @@ export const ReviewerScatter = ({
     <div
       aria-label="Reviewers: tokens per run against findings per run"
       role="group"
-      className="grid grid-cols-[minmax(0,1fr)_250px] gap-x-6 border-b border-line px-[18px] pt-1.5 pb-4"
+      className="grid grid-cols-[minmax(0,1fr)_250px] gap-x-6 border-b border-line px-[18px] pt-1.5 pb-4 max-[700px]:grid-cols-[minmax(0,1fr)] max-[700px]:px-3.5 max-[700px]:pt-1 max-[700px]:pb-3"
     >
       <div
         ref={plot}
         // re-run the declutter when the plot changes size
         data-width={size.width}
-        className="relative mt-[22px] mr-2.5 mb-[26px] ml-10 h-[200px]"
+        className="relative mt-[22px] mr-2.5 mb-[26px] ml-10 h-[200px] max-[700px]:mr-1.5 max-[700px]:ml-[34px] max-[700px]:h-[190px]"
       >
         <svg
           viewBox="0 0 100 100"
@@ -228,7 +228,7 @@ export const ReviewerScatter = ({
             ];
           })}
       </div>
-      <div className="grid gap-2.5 self-center text-label leading-normal text-dim [&_b]:font-medium [&_b]:text-fg">
+      <div className="grid gap-2.5 self-center text-label leading-normal text-dim max-[700px]:hidden [&_b]:font-medium [&_b]:text-fg">
         <span className="text-ui leading-[1.2] font-medium text-dim">
           Reviewers, {rangeLabel.toLowerCase()}
         </span>

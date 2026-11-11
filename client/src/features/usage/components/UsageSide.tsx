@@ -3,12 +3,12 @@ import type {
   AgentUsageDetail,
   AgentUsageRow,
   AgentUsageRun,
+  UsageLens,
   UsageRangeName,
   UsageReport,
 } from '@shared/validation/UsageStats';
 import type { ReactElement, ReactNode } from 'react';
 
-import { Badge } from '@/components/ui/Badge';
 import { Icon } from '@/components/ui/Icon';
 import { IconButton } from '@/components/ui/IconButton';
 import { Spinner } from '@/components/ui/Spinner';
@@ -27,8 +27,10 @@ import {
   perPercentOf,
   rangeWords,
   runTime,
+  verificationChip,
 } from '../logic/format';
 import { ModelChip } from './AgentsTable';
+import { StatusBadge } from './StatusBadge';
 
 /*
  * The right-hand column (docs/mockups/usage.html, `.side`): with no agent open, how the share of the
@@ -106,6 +108,7 @@ const ReportRow = ({
 };
 
 interface EstimatePanelProps {
+  readonly lens: UsageLens;
   readonly per: TokensPerPercent | null;
   readonly reports: ReadonlyArray<UsageReport>;
   readonly timeZone: string;
@@ -134,6 +137,7 @@ const EstimateStanding = ({ per }: { readonly per: TokensPerPercent | null }): R
 
 /** The column with no agent open: how the estimate works, and its reports. */
 export const EstimatePanel = ({
+  lens,
   per,
   reports,
   timeZone,
@@ -165,7 +169,11 @@ export const EstimatePanel = ({
           </div>
         )}
       </Section>
-      <Hint>Pick an agent to see its runs and the findings it reports most.</Hint>
+      <Hint>
+        {lens === 'agents'
+          ? 'Pick an agent to see its runs and the findings it reports most.'
+          : 'Open a row to see the agents beneath it.'}
+      </Hint>
     </div>
   );
 };
@@ -176,34 +184,6 @@ const chatName = (run: AgentUsageRun, agentName: string): string => {
     return run.chat.title;
   }
   return run.chat.sessionId === run.sessionId ? `Chat with ${agentName}` : 'Untitled chat';
-};
-
-const VerdictChip = ({ run }: { readonly run: AgentUsageRun }): ReactElement | null => {
-  const verdict = run.verification?.verdict ?? null;
-  if (run.live && verdict === null) {
-    return (
-      <Badge size="sm" tone="accent">
-        <i className="size-1.5 animate-pulse-dot rounded-round bg-ok" />
-        Running
-      </Badge>
-    );
-  }
-  if (run.verification === null || verdict === null || verdict === 'none') {
-    return null;
-  }
-  if (verdict === 'pass') {
-    return (
-      <Badge size="sm" tone="ok">
-        Passed
-      </Badge>
-    );
-  }
-  const { findings } = run.verification;
-  return (
-    <Badge size="sm" tone="warn">
-      {findings === 0 ? 'Failed' : `${findings} finding${findings === 1 ? '' : 's'}`}
-    </Badge>
-  );
 };
 
 const RunRow = ({
@@ -217,6 +197,11 @@ const RunRow = ({
   readonly timeZone: string;
   readonly now: number;
 }): ReactElement => {
+  const chip = verificationChip(
+    run.live,
+    run.verification?.verdict ?? null,
+    run.verification?.findings ?? 0,
+  );
   const what =
     run.task === null
       ? chatName(run, agentName)
@@ -224,7 +209,7 @@ const RunRow = ({
   return (
     <li className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2.5 gap-y-[3px] border-b border-line py-2 text-label">
       <span className="truncate">{what}</span>
-      <VerdictChip run={run} />
+      {chip === null ? null : <StatusBadge chip={chip} />}
       <div className="col-span-full flex items-center gap-2.5 font-mono text-meta leading-none text-faint">
         <span>{runTime(run.at, timeZone, now)}</span>
         <span className="flex-1" />

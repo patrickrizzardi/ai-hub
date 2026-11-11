@@ -66,6 +66,19 @@ export const sortAgentRows = (
 /** The filter chips: everything, the reviewers, or one model. */
 export type AgentFilter = 'all' | 'reviewers' | AgentUsageRow['model'];
 
+const agentFilters: ReadonlyArray<AgentFilter> = [
+  'all',
+  'reviewers',
+  'opus',
+  'sonnet',
+  'haiku',
+  'fable',
+];
+
+/** A stored chip name as a filter; anything unknown is "all". */
+export const agentFilterOf = (word: string): AgentFilter =>
+  agentFilters.find((filter) => filter === word) ?? 'all';
+
 /** Whether a row passes the chip: a reviewer is an agent with reviewer figures. */
 export const passesAgentFilter = (row: AgentUsageRow, filter: AgentFilter): boolean => {
   if (filter === 'all') {

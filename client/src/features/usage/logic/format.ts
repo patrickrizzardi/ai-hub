@@ -1,6 +1,11 @@
 import type { TaskStatus } from '@shared/validation/Board';
 import type { TokensPerPercent } from '@shared/validation/PlanLimits';
-import type { UsageRange, UsageRangeName } from '@shared/validation/UsageStats';
+import type {
+  ChatUsageRow,
+  UsageRange,
+  UsageRangeName,
+  UsageVerification,
+} from '@shared/validation/UsageStats';
 
 import { statusLabels } from '@/lib/cards';
 
@@ -162,7 +167,7 @@ export const rangeLabels: Readonly<Record<UsageRangeName, string>> = {
   all: 'All time',
 };
 
-export type ChipTone = 'neutral' | 'accent' | 'warn';
+export type ChipTone = 'neutral' | 'accent' | 'ok' | 'warn';
 
 export interface StatusChip {
   readonly label: string;
@@ -193,4 +198,59 @@ export const taskStatusChip = (
     return { label: 'Needs you', tone: 'warn', live: false, tip: 'It waits for you to unblock it' };
   }
   return { label: statusLabels[status], tone: 'neutral', live: false };
+};
+
+/** A chat's status chip; an idle chat shows none (the hub never ends a session, so there is no "Done"). */
+export const chatStatusChip = (status: ChatUsageRow['status']): StatusChip | null => {
+  if (status === 'running') {
+    return { label: 'Running', tone: 'accent', live: true, tip: 'Agents are working in it now' };
+  }
+  if (status === 'stopped') {
+    return {
+      label: 'Stopped',
+      tone: 'warn',
+      live: false,
+      tip: 'You stopped it before it finished',
+    };
+  }
+  return null;
+};
+
+/**
+ * A plan's status chip (UsageStats.ts, PlanUsageRow): done is Done and anything open is Active; a
+ * cancelled or parked plan is neither open nor done, so it shows its board name.
+ */
+export const planStatusChip = (status: TaskStatus): StatusChip => {
+  if (status === 'done') {
+    return { label: 'Done', tone: 'neutral', live: false };
+  }
+  if (status === 'cancelled' || status === 'parked') {
+    return { label: statusLabels[status], tone: 'neutral', live: false };
+  }
+  return { label: 'Active', tone: 'accent', live: false, tip: 'Tasks still open' };
+};
+
+/**
+ * The chip a run carries for the verification it was: Running while it works, Passed, or its
+ * findings. A run that verified nothing, or ended without a verdict, has none.
+ */
+export const verificationChip = (
+  live: boolean,
+  verdict: UsageVerification['verdict'],
+  findings: number,
+): StatusChip | null => {
+  if (live && verdict === null) {
+    return { label: 'Running', tone: 'accent', live: true };
+  }
+  if (verdict === null || verdict === 'none') {
+    return null;
+  }
+  if (verdict === 'pass') {
+    return { label: 'Passed', tone: 'ok', live: false };
+  }
+  return {
+    label: findings === 0 ? 'Failed' : `${findings} finding${findings === 1 ? '' : 's'}`,
+    tone: 'warn',
+    live: false,
+  };
 };

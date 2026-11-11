@@ -84,7 +84,7 @@ export const WeeklyChart = ({
     <div
       role="img"
       aria-label={percent ? `${summary}, of the weekly limit` : `${summary} tokens`}
-      className="relative mt-3.5 mr-24 mb-[18px] ml-[30px] h-[104px]"
+      className="relative mt-3.5 mr-24 mb-[18px] ml-[30px] h-[104px] max-[700px]:mt-4 max-[700px]:mr-[92px] max-[700px]:ml-7"
     >
       <svg
         viewBox="0 0 100 100"
@@ -200,7 +200,7 @@ export const WeeklyChart = ({
           key={label.key}
           aria-hidden="true"
           className={cx(
-            'absolute left-[calc(100%+10px)] flex -translate-y-1/2 items-center gap-[5px] text-meta leading-none font-medium whitespace-nowrap',
+            'absolute left-[calc(100%+10px)] flex -translate-y-1/2 items-center gap-[5px] text-meta leading-none font-medium whitespace-nowrap max-[700px]:text-micro',
           )}
           style={{ top: `${y(placed.get(label.key) ?? label.value)}%`, color: label.colour }}
         >
