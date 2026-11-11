@@ -78,6 +78,10 @@ export const weeklyWindowStart = (resetsAt: Date | null, now: Date): Date => {
   return new Date(start + weeks * WEEK);
 };
 
+/** The whole days from `from` to `to`, rounded up, at least 1: how many sparkline buckets it takes. */
+export const daysIn = (from: Date, to: Date): number =>
+  Math.max(1, Math.ceil((to.getTime() - from.getTime()) / DAY));
+
 interface Anchors {
   midnight: Date;
   yesterday: Date;
@@ -125,8 +129,6 @@ export const resolveRange = async (
   if (anchors === undefined) throw new Error('The range query returned no row');
   const weekStart = weeklyWindowStart(anchors.resetsAt, now);
   const shift = (date: Date, ms: number): Date => new Date(date.getTime() - ms);
-  const days = (from: Date, to: Date): number =>
-    Math.max(1, Math.ceil((to.getTime() - from.getTime()) / DAY));
   if (name === 'today') {
     return {
       accountId,
@@ -152,7 +154,7 @@ export const resolveRange = async (
       to: now,
       previous: { from: shift(weekStart, WEEK), to: shift(now, WEEK) },
       weekStart,
-      bucket: { size: 'day', start: weekStart, count: days(weekStart, now) },
+      bucket: { size: 'day', start: weekStart, count: daysIn(weekStart, now) },
     };
   }
   if (name === 'last') {
@@ -177,7 +179,7 @@ export const resolveRange = async (
     to: now,
     previous: null,
     weekStart,
-    bucket: { size: 'day', start, count: days(start, now) },
+    bucket: { size: 'day', start, count: daysIn(start, now) },
   };
 };
 

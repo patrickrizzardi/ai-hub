@@ -18,7 +18,7 @@ import { IN_SPAN, RESULT_MS, TOKENS, spanBinds } from './sql';
  * GROUP BY that places its rows with width_bucket over the buckets' starts.
  */
 
-interface BucketSql {
+export interface BucketSql {
   from: Date;
   to: Date;
   earlierFrom: Date;
@@ -27,7 +27,7 @@ interface BucketSql {
 
 // The range's buckets: local days in `tz` (an hour each for `today`), cut to the range, each with
 // the same stretch 7 local days earlier.
-const bucketsOf = async (bounds: Bounds): Promise<Array<BucketSql>> => {
+export const bucketsOf = async (bounds: Bounds): Promise<Array<BucketSql>> => {
   const start = bounds.from ?? bounds.bucket.start;
   const earlier = (expr: string): string =>
     `((${expr}) AT TIME ZONE $3::text - interval '7 days') AT TIME ZONE $3::text`;

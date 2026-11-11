@@ -496,22 +496,23 @@ not reach` line; (2) a slow `bun install` or `git clone` inside a session, fixed
 
 ## The relevance picker's numbers need a place on the dashboard or an analysis tab
 
-- **What** — The Haiku relevance picker records one row per call in `modelCalls` (migration 21),
-  and `GET /api/v1/model-calls/summary` sums them per user: tokens (input, cache write, cache read, output), latency, outcome
-  (ok, timeout, error), the timeout in force, the rule ids it picked, and the SDK's estimated
-  dollars. When the UI is built, show them on the dashboard or an analysis tab: calls, tokens,
-  estimated dollars, average and p95 latency, the timeout rate, picks per message and the
-  empty-answer rate.
-- **Why deferred** — No UI exists yet. The table and the summary endpoint are built with the
-  picker, so the data is collected from the first call and the view can come later without losing
-  history.
+- **What** — The server side is built: `GET /api/v1/usage/tabs/rules?range=&tz=&purpose=`
+  (`shared/validation/UsagePicker.ts`, `server/modules/usageStats/picker.ts` and `ruleEffect.ts`)
+  answers the picker's calls (outcomes, the cap in force and where it changed, latency, tokens, the
+  SDK's estimated dollars, picks per call, per agent) and each rule's picks, injections, reach and
+  tokens added, as the Rules and picker tab of `docs/mockups/usage.html` shows them. The view is
+  owed: the Usage page's Rules and picker tab in the client, which reads that endpoint.
+  `GET /api/v1/model-calls/summary` stays for scripts.
+- **Why deferred** — The usage-tabs plan builds the server phases first and the client page after
+  them; the page needs all the tabs' endpoints before it is built once.
 - **Cost later** — Without the view the numbers fill a table nobody reads: the owner cannot tell how
-  often the picker times out (and so whether to raise its 2.5 s cap), whether it over-picks rules the
-  agent did not need (the scope creep it exists to prevent), or whether to switch it to another model
-  or remove it. The dollar figure is the SDK's estimate from a bundled price table, not a bill, so
-  the view must label it so; tokens are the hard numbers.
-- **Trigger** — The first dashboard or analysis page being built, or the picker serving a week of
-  real traffic, whichever comes first.
+  often the picker times out (so whether the 4 s cap, raised from 2.5 s on 11 November, is enough),
+  whether it over-picks rules the agent did not need, or what each rule costs and earns. The dollar
+  figure is the SDK's estimate from a bundled price table, not a bill, so the view must label it so;
+  tokens are the hard numbers.
+- **Trigger** — The client phase of the usage-tabs plan landing the Rules and picker tab, which
+  closes this entry in its commit; or the picker serving a week of real traffic with the tab still
+  unbuilt, whichever comes first.
 
 ## A message dropped by the CLI is still reported delivered
 

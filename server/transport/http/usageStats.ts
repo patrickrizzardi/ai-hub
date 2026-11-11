@@ -5,6 +5,8 @@ import { agentUsageDetail, agentUsageRows } from '../../modules/usageStats/agent
 import { chatUsageDetail, chatUsageRows } from '../../modules/usageStats/chats';
 import { usageEfficiency } from '../../modules/usageStats/efficiency';
 import { planUsageDetail, planUsageRows } from '../../modules/usageStats/plans';
+import { usagePicker } from '../../modules/usageStats/picker';
+import { resolvePickerRange } from '../../modules/usageStats/pickerRange';
 import { usageQuality } from '../../modules/usageStats/quality';
 import { checkTimeZone, resolveRange } from '../../modules/usageStats/range';
 import type { Bounds } from '../../modules/usageStats/range';
@@ -28,6 +30,8 @@ import {
   UsageWaitingQuerySchema,
 } from '../../../shared/validation/UsageCards';
 import type { UsageQuality, UsageWaiting } from '../../../shared/validation/UsageCards';
+import { UsagePickerQuerySchema } from '../../../shared/validation/UsagePicker';
+import type { UsagePicker } from '../../../shared/validation/UsagePicker';
 import { UsageQuerySchema, UsageRowsQuerySchema } from '../../../shared/validation/UsageStats';
 import type {
   AgentUsageDetail,
@@ -67,7 +71,7 @@ const detailBounds = async (ctx: AuthedContext): Promise<Bounds> =>
   boundsOf(ctx, v.parse(UsageQuerySchema, ctx.request.query), new Date());
 
 // /usage: read only, the signed-in user's own usage summed for the Usage page
-// (shared/validation/UsageStats.ts, UsageTabs.ts and UsageCards.ts, modules/usageStats). Nothing here is pushed; the page reads again.
+// (shared/validation/UsageStats.ts, UsageTabs.ts, UsageCards.ts and UsagePicker.ts, modules/usageStats). Nothing here is pushed; the page reads again.
 // Each detail answers 404 for another user's item, or for none, and every read but the accounts
 // list answers 404 for another user's account.
 export const registerUsageStatsRoutes = (api: RouteGroup): void => {
@@ -113,6 +117,19 @@ export const registerUsageStatsRoutes = (api: RouteGroup): void => {
     const now = new Date();
     const query = v.parse(UsageWaitingQuerySchema, ctx.request.query);
     return usageWaiting(ctx.state.userId, await boundsOf(ctx, query, now), now);
+  });
+
+  // The user's own picker calls and rule injections, which belong to no account: no accountId.
+  api.get('/usage/tabs/rules', async (ctx: AuthedContext): Promise<UsagePicker> => {
+    const query = v.parse(UsagePickerQuerySchema, ctx.request.query);
+    await checkTimeZone(query.tz);
+    const bounds = await resolvePickerRange(
+      { userId: ctx.state.userId, purpose: query.purpose },
+      query.range,
+      query.tz,
+      new Date(),
+    );
+    return usagePicker(ctx.state.userId, query.purpose, bounds);
   });
 
   api.get('/usage/agents/:agentId', async (ctx: AuthedContext): Promise<AgentUsageDetail> => {
