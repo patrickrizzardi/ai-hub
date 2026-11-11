@@ -4,10 +4,7 @@ import { Icon } from '@/components/ui/Icon';
 
 import type { BoardScope } from './logic/state';
 import { BoardUiProvider } from './components/BoardContext';
-import { BoardLoad, ListBoard, PanelBody } from './components/BoardViews';
-import { Columns } from './components/Columns';
-import { InlineComposer } from './components/Composer';
-import { AgentFilter, AttentionBanner } from './components/Toolbar';
+import { BoardLoad, ColumnsBoard, ListBoard, PanelBody } from './components/BoardViews';
 import type { BoardPageModel } from './useBoardPage';
 import { useAddressSelection, useBoardPage } from './useBoardPage';
 import { useIsPhone } from './useIsPhone';
@@ -49,42 +46,7 @@ const Header = ({ model }: { readonly model: BoardPageModel }): ReactElement => 
 const DesktopBoard = ({ model }: { readonly model: BoardPageModel }): ReactElement => (
   // the panel narrows with the window, from 400px down to 320px, before the columns have to give
   <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_clamp(320px,28vw,400px)]">
-    <main className="flex min-h-0 min-w-0 flex-col gap-2.5 overflow-hidden px-3.5 py-3">
-      <AttentionBanner
-        tasks={model.visible}
-        selectedId={model.selected?.id ?? null}
-        compact={false}
-        onOpen={model.open}
-      />
-      <AgentFilter
-        tasks={model.data.tasks}
-        agentId={model.agentId}
-        onAgent={model.setAgentId}
-        linksMode={model.linksMode}
-        onLinksMode={model.setLinksMode}
-      />
-      <Columns
-        lanes={model.lanes}
-        composerGroup={model.compose}
-        composer={
-          model.compose === null ? null : (
-            <InlineComposer
-              status={model.compose}
-              agents={model.agents}
-              projects={model.projects}
-              projectId={model.newCardProject}
-              onCreated={model.created}
-              onClose={() => model.setCompose(null)}
-            />
-          )
-        }
-        allTasks={model.visible}
-        linksMode={model.linksMode}
-        onCompose={(group) => model.setCompose(group === 'queued' ? 'queued' : 'backlog')}
-        onOpenClosed={model.openClosed}
-        onDropTo={model.dropTo}
-      />
-    </main>
+    <ColumnsBoard model={model} />
     <aside
       aria-label="Card"
       className="min-h-0 min-w-0 overflow-x-hidden overflow-y-auto border-l border-line bg-surface px-[18px] py-4"

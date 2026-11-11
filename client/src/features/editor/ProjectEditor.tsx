@@ -12,7 +12,7 @@ import type { WorktreeView } from '@shared/validation/Worktree';
 
 import type { ApiError } from '../library/api/http';
 import type { Project } from '../library/api/types';
-import { CentreNote } from '../projects/ProjectCentre';
+import { CentreNote } from '../projects/CentreNote';
 import { shortPlace } from '../projects/ProjectRail';
 import {
   useCreateOwnerWorktree,

@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -15,6 +15,7 @@ import { Conversation } from './components/Conversation';
 import { SessionList } from './components/SessionList';
 import { StartPanel } from './components/StartPanel';
 import { createLiveStore, useLiveSession } from './logic/liveStore';
+import type { SessionRow } from './logic/sessionList';
 import { rowOf, sessionColumns } from './logic/sessionList';
 import type { ProjectChoice } from './logic/startSession';
 import { NO_PROJECT } from './logic/startSession';
@@ -70,6 +71,55 @@ const workedIn = (session: SessionView | undefined): ProjectChoice => {
   return session?.projectId ?? undefined;
 };
 
+/**
+ * The list's rows: every session, or those of `projectId` only, and the one opened by default, the
+ * newest not set aside.
+ */
+const rowsOf = (
+  listed: ReadonlyArray<SessionView>,
+  names: ReturnType<typeof useNames>,
+  projectId: number | undefined,
+): { rows: Array<SessionRow>; newest: SessionRow | undefined } => {
+  const rows = listed
+    .filter((session) => projectId === undefined || session.projectId === projectId)
+    .map((session) =>
+      rowOf(
+        session,
+        names.agentName(session),
+        names.projectName(session),
+        names.handedToName(session),
+      ),
+    );
+  const [newest] = sortedBy(
+    rows.filter((row) => !row.session.retired),
+    sessionColumns,
+    { key: 'recent', direction: 'desc' },
+  );
+  return { rows, newest };
+};
+
+/**
+ * Whether the middle has finished loading what it was asked to show: the start panel once the
+ * agents and projects are in, the open session once it loaded or failed, and, with none picked, once
+ * the list has answered. A Talk to lead request is carried out, or dropped, at that point.
+ */
+const middleSettled = (state: {
+  readonly drafting: boolean;
+  readonly startReady: boolean;
+  readonly selectedId: string | null;
+  readonly listPending: boolean;
+  readonly opened: boolean;
+}): boolean => {
+  if (state.drafting) {
+    return state.startReady;
+  }
+  return state.selectedId === null ? !state.listPending : state.opened;
+};
+
+/** The page's columns: beside a project's own rail the agent column gives way before the conversation does. */
+const columnsOf = (projectId: number | undefined): string =>
+  `260px minmax(0,1fr) ${projectId === undefined ? '540px' : 'clamp(380px,38%,540px)'}`;
+
 /** What the middle shows while no session is open: nothing picked, the open one failed, or loading. */
 const NoSession = ({
   selectedId,
@@ -94,18 +144,35 @@ const NoSession = ({
   );
 };
 
+interface SessionsPageProps {
+  /**
+   * Scopes the page to one project (its Sessions tab): the list holds that project's sessions only,
+   * and New session starts one in it with one of the agents attached to it.
+   */
+  readonly projectId?: number;
+  /**
+   * The owner pressed Talk to lead and is waiting for the message box: it takes focus as soon as
+   * it is on screen, after the start panel is opened first when `start` is set. `onTalked` is
+   * called once, when the box has the focus, so the request is not carried out again.
+   */
+  readonly talk?: { readonly start: boolean };
+  readonly onTalked?: () => void;
+}
+
 /**
  * The Sessions page: your sessions on the left, the open one's conversation in the middle, and
  * the dispatch tree with the selected agent's stream on the right. The server is the source of
  * truth: the page reads everything over GET on load and after a socket reconnect, a pushed
  * session row swaps into the list and tree, and the socket's events fill in what is being written.
  * New session drafts a row at the top of the list and puts the start panel where the conversation
- * is; the hub's answer to the first message turns the draft into the session it created.
+ * is; the hub's answer to the first message turns the draft into the session it created. On a
+ * project's page (`projectId`) the same page lists only that project's sessions.
  */
-export const SessionsPage = (): ReactElement => {
+export const SessionsPage = ({ projectId, talk, onTalked }: SessionsPageProps): ReactElement => {
   const [params, setParams] = useSearchParams();
   const sessions = useSessions();
   const agents = useAgents();
+  const projectList = useProjects();
   const names = useNames();
   const [store] = useState(createLiveStore);
   const [pickedAgent, setPickedAgent] = useState<{ root: string; id: string } | null>(null);
@@ -113,21 +180,11 @@ export const SessionsPage = (): ReactElement => {
   // each draft has its own id, which a start carries so its answer finds the draft that asked
   const [draft, setDraft] = useState<{ id: number; lastOpened: ProjectChoice } | null>(null);
   const draftCount = useRef(0);
+  const middleRegion = useRef<HTMLElement>(null);
+  // Talk to lead: the start panel first when there is no lead to talk to, then the focus
+  const talkStarted = useRef(false);
 
-  const rows = (sessions.data ?? []).map((session) =>
-    rowOf(
-      session,
-      names.agentName(session),
-      names.projectName(session),
-      names.handedToName(session),
-    ),
-  );
-  // the session opened by default is the newest one not set aside
-  const [newest] = sortedBy(
-    rows.filter((row) => !row.session.retired),
-    sessionColumns,
-    { key: 'recent', direction: 'desc' },
-  );
+  const { rows, newest } = rowsOf(sessions.data ?? [], names, projectId);
   const shownId = params.get('id') ?? newest?.session.id ?? null;
   // while a draft is open no session is
   const selectedId = draft === null ? shownId : null;
@@ -154,6 +211,34 @@ export const SessionsPage = (): ReactElement => {
     }
   };
 
+  // every render until what the middle shows has settled: the conversation or the start panel may
+  // still be loading, and the request ends there whether or not a message box came of it
+  useEffect(() => {
+    if (talk === undefined) {
+      talkStarted.current = false;
+      return;
+    }
+    if (talk.start && !talkStarted.current) {
+      talkStarted.current = true;
+      if (draft === null) {
+        draftCount.current += 1;
+        setDraft({ id: draftCount.current, lastOpened: workedIn(session) });
+      }
+      return;
+    }
+    const settled = middleSettled({
+      drafting: draft !== null,
+      startReady: !agents.isPending && !projectList.isPending,
+      selectedId,
+      listPending: sessions.isPending,
+      opened: session !== undefined || failure !== null,
+    });
+    if (settled) {
+      middleRegion.current?.querySelector('textarea')?.focus();
+      onTalked?.();
+    }
+  });
+
   /** The middle: the start panel while drafting, else the open session's conversation. */
   const middle = (): ReactElement => {
     if (draft !== null) {
@@ -161,6 +246,7 @@ export const SessionsPage = (): ReactElement => {
         <StartPanel
           starting={actions.starting}
           lastOpened={draft.lastOpened}
+          {...(projectId === undefined ? {} : { projectId })}
           onStart={(input) =>
             actions.startSession(input, (id) => {
               setDraft(null);
@@ -191,7 +277,7 @@ export const SessionsPage = (): ReactElement => {
   };
 
   return (
-    <Regions columns="260px minmax(0,1fr) 540px" className="max-lg:h-auto max-lg:grid-cols-1">
+    <Regions columns={columnsOf(projectId)} className="max-lg:h-auto max-lg:grid-cols-1">
       <Panel tone="rail" aria-label="Sessions" className="max-lg:max-h-[50vh]">
         <SessionList
           rows={rows}
@@ -213,6 +299,7 @@ export const SessionsPage = (): ReactElement => {
         />
       </Panel>
       <Panel
+        ref={middleRegion}
         aria-label={draft === null ? 'Conversation' : 'New session'}
         className="max-lg:h-[760px]"
       >

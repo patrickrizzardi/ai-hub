@@ -1536,6 +1536,20 @@
         color: var(--faint);
         white-space: normal;
       }
+      /* a tool call's label in full, wrapping where it must */
+      .lst > div > span.cmd {
+        grid-column: 1 / -1;
+        overflow: visible;
+        font: 11.5px/1.45 var(--f-mono);
+        color: var(--text);
+        text-align: left;
+        white-space: normal;
+        overflow-wrap: anywhere;
+      }
+      .lst b.err {
+        color: var(--crit);
+        font-weight: 500;
+      }
       .wks {
         display: inline-flex;
         align-items: flex-end;
@@ -1889,6 +1903,17 @@
           right: auto;
           left: 0;
           width: min(360px, calc(100vw - 48px));
+        }
+        /* in a tab's section the button can sit anywhere along the row, so the menu opens from the row's left edge */
+        .gtools {
+          position: relative;
+        }
+        .gtools .colsw {
+          position: static;
+        }
+        .gtools .colmenu {
+          left: 14px;
+          top: calc(100% - 2px);
         }
         .cm-r,
         .cm-r label {
@@ -3236,7 +3261,463 @@
           });
         });
 
+        /* ---------- tool calls: every call of every session, as its transcript holds it ---------- */
+        // A third random stream, so everything above stays exactly as it was. A call has the tool's name as
+        // the CLI knows it, the one-line label the hub makes from its input (for Bash the command's first
+        // line, secrets redacted, cut to 120 characters), when it started, how long it took from the call
+        // to its result, and whether the result was an error. A run's calls never take longer than its wall
+        // time less its API time; the rest of that gap is the hub's own handling and time between steps.
+        var seed3 = 7319;
+        function rnd3() {
+          seed3 = (seed3 + 0x6d2b79f5) | 0;
+          var t = Math.imul(seed3 ^ (seed3 >>> 15), 1 | seed3);
+          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        }
+        // a duration around mean (ms), with one call in twenty running long
+        function dur3(mean, spread) {
+          var x = mean * (1 - spread + 2 * spread * rnd3());
+          return Math.max(1, Math.round(rnd3() < 0.05 ? x * 1.7 : x));
+        }
+        function one3(a) {
+          return a[Math.floor(rnd3() * a.length)];
+        }
+        var LABEL_MAX = 120;
+        function cutLabel(s) {
+          return s.length > LABEL_MAX ? s.slice(0, LABEL_MAX - 1) + '…' : s;
+        }
+        // the project a session belongs to: a plan's chats are its project's, a loose chat names its own
+        var PROJ_OF_PLAN = {
+          'vpm-intake': 'vpm-crm',
+          'vpm-quote': 'vpm-crm',
+          'vpm-invoice': 'vpm-crm',
+          'vpm-portal': 'vpm-portal',
+        };
+        var PROJ_OF_CHAT = {
+          'Seccomp profile: drop unused syscalls': 'claude-v3',
+          'Which rules does executor load on every turn?': 'claude-v3',
+          'Recon: yinzerflow 0.10 websocket API': 'yinzerflow',
+          "Review today's merges": 'yinzerflow',
+          'Plan the spring rollout': 'vpm-portal',
+        };
+        ALL.chats.forEach(function (c) {
+          c.proj = c.plan
+            ? PROJ_OF_PLAN[c.plan] || 'ai-hub'
+            : PROJ_OF_CHAT[c.title] || (c.acct === 'vpm' ? 'vpm-crm' : 'ai-hub');
+        });
+        // per project: files read and edited, Grep and Glob patterns, everyday Bash commands
+        // [command, mean ms, spread, error chance, weight], and its test commands [command, mean ms, spread, error chance]
+        var GIT = [
+          ['git status', 150, 0.6, 0, 5],
+          ['git diff --stat', 220, 0.5, 0, 3],
+          ['git diff main...HEAD', 380, 0.6, 0, 2],
+          ['git log --oneline -10', 120, 0.5, 0, 1],
+        ];
+        var PJ = {
+          'ai-hub': {
+            files: [
+              'server/modules/usageStats/agents.ts',
+              'client/src/features/usage/UsagePage.tsx',
+              'server/modules/claude/toolEvents.ts',
+              'shared/validation/Run.ts',
+              'server/database/migrations/97-plan-limit-reports.ts',
+              'client/src/components/ui/SortableTableHeader.tsx',
+              'server/modules/claude/tools/dispatchAgent.ts',
+              'docs/mockups/usage.html',
+              'compose.yml',
+              '.claude/plans/parked.md',
+            ],
+            greps: ['durationMs', 'useSessionSocket', 'planLimitReports', 'HubToolName'],
+            globs: ['**/*.test.ts', 'client/src/features/**/*.tsx', 'server/modules/usageStats/*'],
+            bash: GIT.concat([
+              ['ls server/modules/usageStats', 30, 0.5, 0, 1],
+              ['grep -rn "startedAt" server/modules/claude', 240, 0.7, 0.2, 2],
+              [
+                'grep -rn "durationMs\\|startedAt\\|toolUse" server/modules/claude server/modules/usageStats shared/validation client/src/features/usage --include=*.ts',
+                520,
+                0.6,
+                0.15,
+                1,
+              ],
+              ['docker compose exec server bun run validate', 46000, 0.35, 0.09, 2],
+              ['docker compose ps', 900, 0.4, 0, 1],
+              ['docker compose logs server --tail 80', 1400, 0.5, 0, 1],
+              [
+                'docker compose exec server bunx tsc --noEmit -p server/tsconfig.json && docker compose exec client bunx tsc --noEmit -p client/tsconfig.json',
+                38000,
+                0.3,
+                0.12,
+                1,
+              ],
+            ]),
+            tests: {
+              suite: ['docker compose exec server bun run test', 150000, 0.4, 0.12],
+              file: [
+                'docker compose exec server bun run test server/modules/usageStats/agents.test.ts server/modules/usageStats/plans.test.ts server/modules/claude/toolEvents.test.ts',
+                52000,
+                0.4,
+                0.15,
+              ],
+              gate: ['bash ~/.claude/scripts/green-check.sh .', 410000, 0.2, 0.14],
+              lane: ['bash ~/.claude/scripts/green-check.sh --lane validate .', 62000, 0.35, 0.1],
+            },
+          },
+          'claude-v3': {
+            files: [
+              'rules/testing.md',
+              'scripts/green-check.sh',
+              'hooks/worktree-ask-gate.sh',
+              'templates/executor.md',
+              'scripts/parked-gate.sh',
+            ],
+            greps: ['seccomp', 'ALWAYS', 'relevance'],
+            globs: ['rules/*.md', 'hooks/*.sh'],
+            bash: GIT.concat([
+              ['ls rules', 20, 0.5, 0, 1],
+              ['bun install', 3500, 0.5, 0, 1],
+            ]),
+            tests: {
+              suite: ['bun test', 14000, 0.6, 0.08],
+              file: ['bun test tests/worktree-ask-gate.test.ts', 2600, 0.5, 0.1],
+              gate: ['bash ~/.claude/scripts/green-check.sh .', 41000, 0.35, 0.1],
+            },
+          },
+          yinzerflow: {
+            files: [
+              'src/websocket/server.ts',
+              'src/router/match.ts',
+              'test/websocket.test.ts',
+              'src/index.ts',
+              'package.json',
+            ],
+            greps: ['upgrade', 'onMessage', 'ws.close'],
+            globs: ['src/websocket/*.ts', 'test/*.test.ts'],
+            bash: GIT.concat([
+              ['ls src/websocket', 20, 0.5, 0, 1],
+              ['bun install', 3200, 0.5, 0, 1],
+            ]),
+            tests: {
+              suite: ['bun run test', 31000, 0.5, 0.1],
+              file: ['bun test test/websocket.test.ts', 6200, 0.5, 0.15],
+              gate: ['bash ~/.claude/scripts/green-check.sh .', 54000, 0.3, 0.1],
+            },
+          },
+          'vpm-crm': {
+            files: [
+              'src/intake/form.ts',
+              'src/quotes/total.ts',
+              'src/invoices/export.ts',
+              'test/quotes.test.js',
+              'package.json',
+            ],
+            greps: ['roundTo', 'exportInvoice', 'webhook'],
+            globs: ['src/**/*.ts', 'test/*.test.js'],
+            bash: GIT.concat([
+              ['ls src', 20, 0.5, 0, 1],
+              ['npm run build', 9000, 0.4, 0.05, 1],
+            ]),
+            tests: {
+              suite: ['npm test', 8200, 0.5, 0.08],
+              file: ['npm test -- test/quotes.test.js', 3100, 0.5, 0.12],
+            },
+          },
+          'vpm-portal': {
+            files: [
+              'src/auth/emailLink.ts',
+              'src/pages/Quotes.tsx',
+              'src/api/client.ts',
+              'vitest.config.ts',
+            ],
+            greps: ['signInLink', 'clientId'],
+            globs: ['src/**/*.tsx'],
+            bash: GIT.concat([['ls src/pages', 20, 0.5, 0, 1]]),
+            tests: {
+              suite: ['npx vitest run', 6600, 0.5, 0.1],
+              file: ['npx vitest run src/auth', 2500, 0.5, 0.12],
+            },
+          },
+        };
+        // [mean ms, spread, error chance] for every tool but Bash, whose commands carry their own
+        var TDUR = {
+          Read: [45, 0.8, 0.012],
+          Grep: [140, 0.8, 0.004],
+          Glob: [45, 0.7, 0],
+          Edit: [150, 0.6, 0.03],
+          Write: [190, 0.6, 0.01],
+          TodoWrite: [14, 0.5, 0],
+          WebSearch: [2700, 0.5, 0.02],
+          WebFetch: [4300, 0.7, 0.07],
+          mcp__hub__dispatch_agent: [380, 0.5, 0.01],
+          mcp__hub__wait_for_agents: [26000, 0.9, 0],
+          mcp__hub__read_board: [190, 0.5, 0],
+          mcp__hub__move_task: [150, 0.5, 0.02],
+          mcp__hub__read_plan: [220, 0.5, 0],
+          mcp__hub__edit_plan: [280, 0.5, 0.03],
+          mcp__hub__read_task: [160, 0.5, 0],
+          mcp__hub__create_task: [240, 0.5, 0.01],
+        };
+        // each agent's calls in a run of its usual length: [tool, count]; dispatches are counted from the runs it started
+        var MIX = {
+          conductor: [
+            ['mcp__hub__read_board', 2],
+            ['mcp__hub__read_plan', 1],
+            ['Read', 3],
+            ['Grep', 1],
+            ['TodoWrite', 2],
+          ],
+          planner: [
+            ['Read', 16],
+            ['Grep', 7],
+            ['Glob', 3],
+            ['WebSearch', 1],
+            ['WebFetch', 1],
+            ['mcp__hub__read_plan', 1],
+            ['mcp__hub__edit_plan', 3],
+            ['Write', 1],
+          ],
+          recon: [
+            ['WebSearch', 4],
+            ['WebFetch', 6],
+            ['Read', 8],
+            ['Grep', 4],
+            ['Glob', 1],
+            ['Bash', 2],
+          ],
+          executor: [
+            ['Read', 24],
+            ['Grep', 9],
+            ['Glob', 3],
+            ['Edit', 15],
+            ['Write', 3],
+            ['Bash', 9],
+            ['TodoWrite', 4],
+            ['mcp__hub__read_task', 1],
+          ],
+          tessa: [
+            ['Read', 14],
+            ['Grep', 6],
+            ['Glob', 2],
+            ['Edit', 8],
+            ['Write', 4],
+            ['Bash', 6],
+            ['TodoWrite', 2],
+          ],
+          author: [
+            ['Read', 10],
+            ['Grep', 3],
+            ['Glob', 1],
+            ['Edit', 6],
+            ['Write', 2],
+            ['Bash', 2],
+          ],
+          'code-reviewer': [
+            ['Read', 14],
+            ['Grep', 7],
+            ['Glob', 2],
+            ['Bash', 3],
+          ],
+          'test-quality': [
+            ['Read', 10],
+            ['Grep', 5],
+            ['Glob', 2],
+            ['Bash', 1],
+          ],
+          security: [
+            ['Read', 16],
+            ['Grep', 9],
+            ['Bash', 2],
+          ],
+          'plan-adherence': [
+            ['Read', 6],
+            ['Grep', 2],
+            ['Bash', 1],
+            ['mcp__hub__read_plan', 1],
+          ],
+          ux: [
+            ['Read', 10],
+            ['Grep', 3],
+            ['Glob', 1],
+          ],
+          a11y: [
+            ['Read', 7],
+            ['Grep', 3],
+          ],
+          'doc-auditor': [
+            ['Read', 9],
+            ['Grep', 5],
+            ['Glob', 1],
+          ],
+          'green-check': [
+            ['Read', 1],
+            ['Bash', 1],
+          ],
+        };
+        var AGID = {};
+        Object.keys(AG).forEach(function (a, i) {
+          AGID[a] = i + 3;
+        });
+        var KIDS = {};
+        ALL.runs.forEach(function (r) {
+          if (r.parent) (KIDS[r.parent] = KIDS[r.parent] || []).push(r.agent);
+        });
+        // a test run is a Bash call whose command runs a test suite or the project's checks
+        var TEST_RE =
+          /(^|[\s;&|])(bun (run )?test|npm (run )?test|yarn (run )?test|pytest|jest|vitest|cargo test|go test)(\s|$)|green-check\.sh/;
+        function isTestCmd(cmd) {
+          return TEST_RE.test(cmd);
+        }
+        // a Bash call's group: the program and its subcommand (git status, docker compose exec, bun run test)
+        function bashGroup(cmd) {
+          var w = cmd.replace(/…$/, '').trim().split(/\s+/);
+          if ((w[0] === 'bash' || w[0] === 'sh') && w[1]) return w[1].split('/').pop();
+          if (w[0] === 'docker' && w[1] === 'compose') return 'docker compose ' + (w[2] || '');
+          if (['bun', 'npm', 'yarn'].indexOf(w[0]) >= 0 && w[1] === 'run' && w[2])
+            return w.slice(0, 3).join(' ');
+          if (['git', 'bun', 'npm', 'yarn', 'npx', 'cargo', 'go'].indexOf(w[0]) >= 0 && w[1])
+            return w[0] + ' ' + w[1];
+          return w[0];
+        }
+        // a test command without the files or folders it names, so runs of one suite group together
+        function testKey(cmd) {
+          var w = cmd.replace(/…$/, '').trim().split(/\s+/);
+          return w
+            .filter(function (x, i) {
+              return !i || w[i - 1] === 'bash' || !/[/.]/.test(x);
+            })
+            .filter(function (x) {
+              return x !== '--';
+            })
+            .join(' ');
+        }
+        ALL.runs.forEach(function (r) {
+          var a = AG[r.agent],
+            ag = r.agent,
+            c = CHATBY[r.chat],
+            pj = PJ[c.proj];
+          var budget = Math.max(0, (r.sec - r.u.api) * 1000 * (0.55 + 0.3 * rnd3())),
+            used = 0,
+            tests = [],
+            rest = [];
+          var add = function (into, name, label, ms, errP) {
+            if (used + ms > budget) return;
+            used += ms;
+            into.push({
+              run: r,
+              acct: r.acct,
+              proj: c.proj,
+              agent: ag,
+              name: name,
+              label: cutLabel(label),
+              ms: ms,
+              err: rnd3() < errP,
+              test: name === 'Bash' && isTestCmd(label),
+            });
+          };
+          var test = function (k) {
+            var x = pj.tests[k];
+            if (!x) return;
+            add(tests, 'Bash', x[0], dur3(x[1], x[2]), x[3]);
+          };
+          var i;
+          // test runs first, so the run's time goes to them before the small calls
+          if (ag === 'executor' || ag === 'tessa') {
+            var nf = ag === 'tessa' ? 1 + Math.floor(rnd3() * 3) : Math.floor(rnd3() * 3),
+              ns = ag === 'tessa' ? 1 + Math.floor(rnd3() * 3) : 1 + (rnd3() < 0.4 ? 1 : 0);
+            for (i = 0; i < nf; i++) test('file');
+            for (i = 0; i < ns; i++) test('suite');
+            if (ag === 'executor' && rnd3() < 0.8) test('gate');
+          } else if (ag === 'green-check') test(pj.tests.lane ? 'lane' : 'suite');
+          // on ai-hub a reviewer runs the suite now and then; where the suite takes seconds, a reviewer or
+          // recon runs it every time, after the one test file it cares about
+          else if (c.proj !== 'ai-hub' && (REVIEWERS.indexOf(ag) >= 0 || ag === 'recon')) {
+            test('file');
+            test('suite');
+          } else if (['code-reviewer', 'test-quality', 'security'].indexOf(ag) >= 0) {
+            if (rnd3() < 0.3) test('suite');
+          }
+          var scale = clamp(r.sec / (a.min * 60), 0.35, 3),
+            want = [];
+          MIX[ag].forEach(function (m) {
+            if (m[0] === 'mcp__hub__read_plan' && !r.plan) return;
+            var k = Math.round(m[1] * scale * (0.7 + 0.6 * rnd3()));
+            for (var j = 0; j < k; j++) want.push(m[0]);
+          });
+          var kids = KIDS[r.id] || [];
+          kids.forEach(function (k) {
+            want.push('dispatch:' + k);
+          });
+          for (i = 0; i < Math.ceil(kids.length / 2); i++) want.push('mcp__hub__wait_for_agents');
+          if (ag === 'conductor' && c.kind === 'run')
+            for (i = 0; i < kids.length / 3; i++) want.push('mcp__hub__move_task');
+          if (ag === 'conductor' && !kids.length) want.push('Read', 'Read', 'Grep', 'Bash');
+          for (i = want.length - 1; i > 0; i--) {
+            var j = Math.floor(rnd3() * (i + 1)),
+              s = want[i];
+            want[i] = want[j];
+            want[j] = s;
+          }
+          want.forEach(function (w) {
+            if (w.indexOf('dispatch:') === 0) {
+              var d = TDUR.mcp__hub__dispatch_agent;
+              add(
+                rest,
+                'mcp__hub__dispatch_agent',
+                'dispatch_agent agent ' + AGID[w.slice(9)],
+                dur3(d[0], d[1]),
+                d[2],
+              );
+              return;
+            }
+            if (w === 'Bash') {
+              var b = pj.bash,
+                sw = 0;
+              b.forEach(function (x) {
+                sw += x[4];
+              });
+              var y = rnd3() * sw,
+                pickB = b[0];
+              for (var q = 0; q < b.length; q++) {
+                y -= b[q][4];
+                if (y <= 0) {
+                  pickB = b[q];
+                  break;
+                }
+              }
+              add(rest, 'Bash', pickB[0], dur3(pickB[1], pickB[2]), pickB[3]);
+              return;
+            }
+            var t = TDUR[w],
+              label =
+                w === 'Read' || w === 'Edit' || w === 'Write'
+                  ? w + ' ' + one3(pj.files)
+                  : w === 'Grep'
+                    ? 'Grep ' + one3(pj.greps)
+                    : w === 'Glob'
+                      ? 'Glob ' + one3(pj.globs)
+                      : w.indexOf('mcp__hub__') === 0
+                        ? w.slice(10)
+                        : w;
+            add(rest, w, label, dur3(t[0], t[1]), t[2]);
+          });
+          // in the order they ran: the small calls, then the test runs, with the run's other time between them
+          var calls = rest.concat(tests),
+            gap = (r.sec * 1000 - used) / (calls.length + 1),
+            cur = r.t * 3.6e6 + gap;
+          calls.forEach(function (x) {
+            x.t = cur / 3.6e6;
+            cur += x.ms + gap;
+            x.grp = x.name === 'Bash' ? bashGroup(x.label) : '';
+          });
+          r.calls = calls;
+          r.toolMs = used;
+        });
+
         /* ---------- formatting ---------- */
+        function fTd(ms) {
+          if (ms < 1000) return Math.round(ms) + ' ms';
+          if (ms < 60000) return (ms / 1000).toFixed(ms < 10000 ? 1 : 0) + ' s';
+          return fDur(ms / 1000);
+        }
         function fTok(n) {
           if (n >= 1e7) return (n / 1e6).toFixed(1) + 'M';
           if (n >= 1e6) return (n / 1e6).toFixed(2) + 'M';
@@ -3363,6 +3844,7 @@
           ['spend', 'Spend'],
           ['quality', 'Quality'],
           ['efficiency', 'Efficiency'],
+          ['tools', 'Tools'],
           ['reliability', 'Reliability'],
           ['rules', 'Rules and picker'],
           ['waiting', 'Waiting'],
@@ -3632,7 +4114,8 @@
             '</span>'
           );
         }
-        function spark(b, total) {
+        // what and fmt name and format the figure when it is not a count of runs
+        function spark(b, total, what, fmt) {
           var w = 60,
             h = 18,
             n = b.length,
@@ -3640,12 +4123,13 @@
             bw = w / n;
           var lab = state.range === 'today' ? 'hour' : 'day';
           var tip =
-            'Runs per ' +
+            (what || 'Runs') +
+            ' per ' +
             lab +
             ': ' +
             b
               .map(function (v, i) {
-                return (lab === 'hour' ? i + ':00 ' : DAYS[i % 7] + ' ') + v;
+                return (lab === 'hour' ? i + ':00 ' : DAYS[i % 7] + ' ') + (fmt ? fmt(v) : v);
               })
               .join(', ');
           return (
@@ -5542,6 +6026,7 @@
           if (fmt === 'hrs') return fDur(x * 3600);
           if (fmt === 'rate') return fRate(x);
           if (fmt === 'ms') return fMs(x);
+          if (fmt === 'td') return fTd(x);
           if (fmt === 'usd') return '$' + (x < 1 ? x.toFixed(3) : x.toFixed(2));
           if (fmt === 'n1') return x.toFixed(1);
           if (fmt === 'n2') return x.toFixed(2);
@@ -5910,6 +6395,14 @@
         }
         function prevRange(rg) {
           return rg.prev ? { from: rg.prev[0], to: rg.prev[1] } : null;
+        }
+        // the time a list of runs spent in tool calls, in seconds: the figure the Tools tab and Efficiency share
+        function toolSec(L) {
+          var s = 0;
+          L.forEach(function (r) {
+            s += r.toolMs;
+          });
+          return s / 1000;
         }
         function runsIn(list, rg) {
           return list.filter(function (r) {
@@ -6797,6 +7290,57 @@
         }
 
         /* ---------- Efficiency: cache, requests, time on the API, first token, context ---------- */
+        // where the wall time of a list of runs went: on the API, in tools, and the rest
+        var WALLCOL = { api: '#4fd1ff', tools: '#3ecf8e', other: '#5b6472' };
+        function wallPanel(R) {
+          var w = 0,
+            api = 0;
+          R.forEach(function (r) {
+            w += r.sec;
+            api += r.u.api;
+          });
+          var tl = toolSec(R),
+            parts = [
+              ['api', 'On the API', api],
+              ['tools', 'In tools', tl],
+              ['other', 'Other waiting', w - api - tl],
+            ];
+          return (
+            '<div class="pnl"><span class="h2" data-tip="Wall time of every run in the range, split three ways">Where wall time went</span>' +
+            (w
+              ? '<div class="mix" role="img" aria-label="Wall time: on the API, in tools, other waiting">' +
+                parts
+                  .map(function (p) {
+                    return (
+                      '<i style="width:' +
+                      ((p[2] / w) * 100).toFixed(2) +
+                      '%;background:' +
+                      WALLCOL[p[0]] +
+                      '"></i>'
+                    );
+                  })
+                  .join('') +
+                '</div><div class="lst">' +
+                parts
+                  .map(function (p) {
+                    return (
+                      '<div><span><i style="display:inline-block;width:8px;height:8px;margin-right:6px;background:' +
+                      WALLCOL[p[0]] +
+                      '"></i>' +
+                      p[1] +
+                      '</span><span>' +
+                      fDur(p[2]) +
+                      ' · ' +
+                      Math.round((p[2] / w) * 100) +
+                      '%</span></div>'
+                    );
+                  })
+                  .join('') +
+                '</div>'
+              : '<p class="hint">Nothing ran in this range.</p>') +
+            '</div>'
+          );
+        }
         var MISS = [
           ['firstRequest', 'First request', 'A session’s first request has nothing cached yet'],
           ['modelChanged', 'Model changed', 'The previous request ran on another model'],
@@ -6883,7 +7427,7 @@
               fRate(apiOf(R)),
               'of wall time',
               P ? gdelta(apiOf(R) || 0, apiOf(P), rg, 1) : gdelta(0, null, rg),
-              'API time against wall time. The rest is waiting on tools, approvals and you',
+              'API time against wall time. The rest is time in tools and other waiting',
             ],
             [
               'First token',
@@ -6912,7 +7456,8 @@
               th = sumU(L, function (r) {
                 return r.u.think;
               });
-            var al = alarms(L);
+            var al = alarms(L),
+              tl2 = toolSec(L);
             return {
               key: g.key,
               name: g.key,
@@ -6938,6 +7483,8 @@
               think: out ? th / out : null,
               api: w ? api / w : null,
               waitS: w - api,
+              toolS: tl2,
+              otherS: w - api - tl2,
               nudged: L.filter(function (r) {
                 return r.u.nudged;
               }).length,
@@ -7085,7 +7632,7 @@
                   ml: 'API time over wall time',
                   n: 1,
                   fmt: 'rate',
-                  tip: 'API time against wall time. The rest is waiting on tools, approvals and you',
+                  tip: 'API time against wall time. The rest is time in tools and other waiting',
                 },
                 {
                   id: 'waitS',
@@ -7093,7 +7640,21 @@
                   n: 1,
                   fmt: 'dur',
                   def: 0,
-                  tip: 'Wall time minus API time: tools, approvals and you',
+                  tip: 'Wall time minus API time: In tools and Other waiting together',
+                },
+                {
+                  id: 'toolS',
+                  l: 'In tools',
+                  n: 1,
+                  fmt: 'dur',
+                  tip: 'The sum of the agent’s tool call times, each from the call to its result. It includes any wait for your approval of a call.',
+                },
+                {
+                  id: 'otherS',
+                  l: 'Other waiting',
+                  n: 1,
+                  fmt: 'dur',
+                  tip: 'Wall time less API time and tool time: the hub’s own handling and the time between steps',
                 },
               ])
               .concat(
@@ -7316,7 +7877,9 @@
                 return '<div><span>' + b[0] + '</span><span>' + n + ' sessions</span></div>';
               })
               .join('') +
-            '</div></div></div>';
+            '</div></div>' +
+            wallPanel(R) +
+            '</div>';
           return {
             html:
               tl +
@@ -7331,11 +7894,511 @@
                   state.eview,
                 ),
               ) +
+              '<p class="note">Time in tools includes any wait for your approval of a call.</p>' +
               pn +
               t1 +
               t2,
             about:
-              '<p class="hint">Cache figures come from each API request of a session (sessionRequests): its cache reads, its 5 minute and 1 hour cache writes, and the cache-miss detector’s verdict. Time, first token, turns, thinking and web searches come from each result’s usage row.</p><p class="hint">“Not on the API” is one figure: the hub stores API time and wall time, not how the rest splits between tools, approvals and you.</p>',
+              '<p class="hint">Cache figures come from each API request of a session (sessionRequests): its cache reads, its 5 minute and 1 hour cache writes, and the cache-miss detector’s verdict. Time, first token, turns, thinking and web searches come from each result’s usage row.</p><p class="hint">“Not on the API” is wall time less API time, in two parts. “In tools” is the sum of the session’s tool call times, each from the call to its result, the same sum as the Tools tab’s Time in tools. “Other waiting” is what is left: the hub’s own handling and the time between steps.</p>',
+          };
+        }
+
+        /* ---------- Tools: test runs by project, time per tool, Bash commands ---------- */
+        // every call of a list of runs; a call counts in the range its run started in, like every figure here
+        function callsOf(L) {
+          var out = [];
+          L.forEach(function (r) {
+            out = out.concat(r.calls);
+          });
+          return out;
+        }
+        function isHub(name) {
+          return name.indexOf('mcp__hub__') === 0;
+        }
+        function msList(L) {
+          return L.map(function (x) {
+            return x.ms;
+          });
+        }
+        function errRate(L) {
+          return L.length
+            ? L.filter(function (x) {
+                return x.err;
+              }).length / L.length
+            : null;
+        }
+        // a call as one line of a side panel: who and when, how long, and its label in full
+        function callLine(x, withProj) {
+          return (
+            '<div><span>' +
+            when(x.t) +
+            ' · ' +
+            x.agent +
+            (withProj ? ' · ' + esc(x.proj) : '') +
+            '</span><span>' +
+            fTd(x.ms) +
+            (x.err ? ' · <b class="err">error</b>' : '') +
+            '</span><span class="cmd">' +
+            esc(x.label) +
+            '</span></div>'
+          );
+        }
+        var TESTS_SUB =
+          'A test run is a Bash call whose command runs a test suite or the project’s checks: <span class="mono">bun test</span> and <span class="mono">bun run test</span> (on their own or inside <span class="mono">docker compose exec</span> or <span class="mono">run</span>), <span class="mono">pytest</span>, <span class="mono">jest</span>, <span class="mono">vitest</span>, <span class="mono">cargo test</span>, <span class="mono">go test</span>, <span class="mono">npm test</span>, <span class="mono">yarn test</span> and <span class="mono">green-check.sh</span>. It counts for the project of the session it ran in, and failed when the command ended in an error.';
+        function tabToolCalls(rg) {
+          var R = inRange(rg),
+            pr = prevRange(rg),
+            P = pr ? inRange(pr) : null;
+          var C = callsOf(R),
+            PC = P ? callsOf(P) : null;
+          var wall = function (L) {
+            var s = 0;
+            L.forEach(function (r) {
+              s += r.sec;
+            });
+            return s;
+          };
+          var allMs = tot(msList(C));
+          // per tool
+          var trows = byKey(C, function (x) {
+            return x.name;
+          }).map(function (g) {
+            var L = g.items;
+            return {
+              key: g.key,
+              name: g.key,
+              L: L,
+              n: L.length,
+              ms: msList(L),
+              err: errRate(L),
+              share: allMs ? tot(msList(L)) / allMs : null,
+            };
+          });
+          var slow = trows
+            .filter(function (r) {
+              return r.n >= 5;
+            })
+            .sort(function (a, b) {
+              return qtl(b.ms, 0.95) - qtl(a.ms, 0.95);
+            })[0];
+          var tl = gtiles([
+            [
+              'Tool calls',
+              C.length.toLocaleString('en-US'),
+              '',
+              PC ? gdelta(C.length, PC.length, rg) : gdelta(0, null, rg),
+              'Every tool call of the runs that started in this range',
+            ],
+            [
+              'Time in tools',
+              C.length ? fDur(allMs / 1000) : '·',
+              R.length ? fRate(allMs / 1000 / wall(R)) + ' of wall time' : '',
+              PC ? gdelta(allMs, tot(msList(PC)), rg) : gdelta(0, null, rg),
+              'The sum of every call’s time, from the call to its result, including any wait for your approval. Efficiency’s In tools is the same sum.',
+            ],
+            [
+              'Slowest tool',
+              slow ? esc(slow.name.replace('mcp__hub__', '')) : '·',
+              slow ? 'p95 ' + fTd(qtl(slow.ms, 0.95)) : '',
+              plain(slow ? slow.n.toLocaleString('en-US') + ' calls' : 'No tool with 5 calls yet'),
+              'The tool with the highest 95th percentile among tools with at least 5 calls',
+            ],
+            [
+              'Error rate',
+              fRate(errRate(C)),
+              '',
+              PC && PC.length && C.length
+                ? gdelta(errRate(C), errRate(PC), rg, 1)
+                : gdelta(0, null, rg),
+              'Calls whose result was an error. For Bash that is a command that exited with an error, a grep that found nothing included.',
+            ],
+          ]);
+
+          // tests by project
+          var tests = C.filter(function (x) {
+            return x.test;
+          });
+          var projMs = {};
+          C.forEach(function (x) {
+            projMs[x.proj] = (projMs[x.proj] || 0) + x.ms;
+          });
+          var hourly = state.range === 'today',
+            size = hourly ? 1 : 24,
+            nb = Math.ceil((rg.to - rg.from) / size);
+          var prows = byKey(tests, function (x) {
+            return x.proj;
+          }).map(function (g) {
+            var L = g.items,
+              day = [];
+            for (var i = 0; i < nb; i++) day.push(0);
+            L.forEach(function (x) {
+              day[Math.min(nb - 1, Math.floor((x.run.t - rg.from) / size))] += x.ms;
+            });
+            return {
+              key: g.key,
+              name: g.key,
+              L: L,
+              runs: L.length,
+              ms: msList(L),
+              max: Math.max.apply(null, msList(L)),
+              fail: errRate(L),
+              share: projMs[g.key] ? tot(msList(L)) / projMs[g.key] : null,
+              day: day,
+            };
+          });
+          var mono = function (r) {
+            return '<span class="nm"><b class="mono">' + esc(r.name) + '</b></span>';
+          };
+          var t1 = gtable({
+            id: 'x-tests',
+            title: 'Tests by project',
+            sub: TESTS_SUB,
+            rows: prows,
+            ph: 'Search projects',
+            empty: 'No test ran in this range.',
+            sort: { c: 'tt_m', dir: 'desc' },
+            cardName: mono,
+            chips: [
+              ['all', 'All', null, ''],
+              [
+                'slow',
+                'Slow',
+                function (r) {
+                  return qtl(r.ms, 0.95) > 60000;
+                },
+                'Projects whose 95th percentile test run takes over a minute',
+              ],
+            ],
+            cols: [
+              { id: 'name', l: 'Project', f: mono },
+              { id: 'runs', l: 'Runs', ml: 'Test runs', n: 1, fmt: 'n0' },
+            ]
+              .concat(
+                dcols(
+                  'tt',
+                  'Test time',
+                  function (r) {
+                    return r.ms;
+                  },
+                  'td',
+                  'tmp',
+                  'one test run, from the call to its result',
+                ),
+              )
+              .concat([
+                { id: 'max', l: 'Slowest', ml: 'Slowest run', n: 1, fmt: 'td' },
+                {
+                  id: 'fail',
+                  l: 'Failed',
+                  ml: 'Failure rate',
+                  n: 1,
+                  fmt: 'rate',
+                  tip: 'Test runs whose command ended in an error',
+                },
+                {
+                  id: 'share',
+                  l: 'Of tool time',
+                  ml: 'Share of the project’s tool time',
+                  n: 1,
+                  fmt: 'rate',
+                  tip: 'Test time over all the time the project’s sessions spent in tools',
+                },
+                {
+                  id: 'day',
+                  l: 'Per ' + (hourly ? 'hour' : 'day'),
+                  nosort: 1,
+                  f: function (r) {
+                    return spark(r.day, 0, 'Test time', fTd);
+                  },
+                },
+              ]),
+            extra: function (r) {
+              var cmds = byKey(r.L, function (x) {
+                return testKey(x.label);
+              })
+                .map(function (g) {
+                  return {
+                    k: g.key,
+                    n: g.items.length,
+                    med: qtl(msList(g.items), 0.5),
+                    max: Math.max.apply(null, msList(g.items)),
+                  };
+                })
+                .sort(function (a, b) {
+                  return b.med - a.med;
+                });
+              var slowest = r.L.slice()
+                .sort(function (a, b) {
+                  return b.ms - a.ms;
+                })
+                .slice(0, 8)
+                .sort(function (a, b) {
+                  return b.t - a.t;
+                });
+              var trend = buckets2(rg).map(function (b) {
+                var s = 0;
+                r.L.forEach(function (x) {
+                  if (x.run.t >= b.from && x.run.t < b.to) s += x.ms;
+                });
+                return { x: b.x, tip: b.tip, parts: [['Test time', s]] };
+              });
+              return (
+                '<div class="sect"><span class="h2">Its test commands, slowest median first</span><div class="lst">' +
+                cmds
+                  .map(function (c) {
+                    return (
+                      '<div><span class="cmd">' +
+                      esc(c.k) +
+                      '</span><span class="m">' +
+                      c.n +
+                      (c.n > 1 ? ' runs' : ' run') +
+                      ' · median ' +
+                      fTd(c.med) +
+                      ' · slowest ' +
+                      fTd(c.max) +
+                      '</span></div>'
+                    );
+                  })
+                  .join('') +
+                '</div></div><div class="sect"><span class="h2">Its slowest runs, newest first</span><div class="lst">' +
+                slowest
+                  .map(function (x) {
+                    return (
+                      '<div><span>' +
+                      esc(where(x.run)) +
+                      '</span><span>' +
+                      fTd(x.ms) +
+                      (x.err ? ' · <b class="err">failed</b>' : '') +
+                      '</span><span class="m">' +
+                      when(x.t) +
+                      ' · ' +
+                      x.agent +
+                      '</span><span class="cmd">' +
+                      esc(x.label) +
+                      '</span></div>'
+                    );
+                  })
+                  .join('') +
+                '</div></div><div class="sect"><span class="h2">Test time per ' +
+                (hourly ? 'hour' : 'day') +
+                '</span>' +
+                bars(
+                  trend,
+                  function () {
+                    return '#4fd1ff';
+                  },
+                  function (v) {
+                    return v ? fTd(v) : '0';
+                  },
+                  'Test time per ' + (hourly ? 'hour' : 'day'),
+                ) +
+                '</div>'
+              );
+            },
+          });
+
+          // per tool
+          var tname = function (r) {
+            return (
+              '<span class="nm"><b class="mono">' +
+              esc(r.name) +
+              '</b>' +
+              (isHub(r.name) ? '<span class="chip sm">Hub</span>' : '') +
+              '</span>'
+            );
+          };
+          var t2 = gtable({
+            id: 'x-tool',
+            title: 'Per tool',
+            sub: 'Every tool the agents called, by its name as the CLI knows it. The hub’s own tools start with mcp__hub__.',
+            rows: trows,
+            ph: 'Search tools',
+            sort: { c: 'd_t', dir: 'desc' },
+            cardName: tname,
+            chips: [
+              ['all', 'All', null, ''],
+              [
+                'hub',
+                'Hub tools',
+                function (r) {
+                  return isHub(r.name);
+                },
+                'The hub’s own tools: dispatching agents, the board, plans',
+              ],
+              [
+                'cli',
+                'Built-in tools',
+                function (r) {
+                  return !isHub(r.name);
+                },
+                'The tools the Claude CLI brings: Bash, Read, Edit, Grep and the rest',
+              ],
+            ],
+            cols: [
+              { id: 'name', l: 'Tool', f: tname },
+              { id: 'n', l: 'Calls', n: 1, fmt: 'int' },
+            ]
+              .concat(
+                dcols(
+                  'd',
+                  'Time',
+                  function (r) {
+                    return r.ms;
+                  },
+                  'td',
+                  'tamp',
+                  'one call, from the call to its result',
+                ),
+              )
+              .concat([
+                {
+                  id: 'err',
+                  l: 'Errors',
+                  ml: 'Error rate',
+                  n: 1,
+                  fmt: 'rate',
+                  tip: 'Calls whose result was an error',
+                },
+                {
+                  id: 'share',
+                  l: 'Of tool time',
+                  ml: 'Share of all tool time',
+                  n: 1,
+                  fmt: 'rate',
+                },
+              ]),
+            extra: function (r) {
+              var slowest = r.L.slice()
+                .sort(function (a, b) {
+                  return b.ms - a.ms;
+                })
+                .slice(0, 8);
+              var per = byKey(r.L, function (x) {
+                return x.agent;
+              })
+                .map(function (g) {
+                  return { a: g.key, n: g.items.length, ms: tot(msList(g.items)) };
+                })
+                .sort(function (a, b) {
+                  return b.ms - a.ms;
+                });
+              return (
+                '<div class="sect"><span class="h2">Its slowest calls</span><div class="lst">' +
+                slowest
+                  .map(function (x) {
+                    return callLine(x, true);
+                  })
+                  .join('') +
+                '</div></div><div class="sect"><span class="h2">Per agent</span><div class="lst">' +
+                per
+                  .map(function (p) {
+                    return (
+                      '<div><span>' +
+                      p.a +
+                      '</span><span>' +
+                      fTd(p.ms) +
+                      '</span><span class="m">' +
+                      p.n.toLocaleString('en-US') +
+                      (p.n > 1 ? ' calls' : ' call') +
+                      '</span></div>'
+                    );
+                  })
+                  .join('') +
+                '</div></div>'
+              );
+            },
+          });
+
+          // Bash commands, grouped by program and subcommand
+          var brows = byKey(
+            C.filter(function (x) {
+              return x.name === 'Bash';
+            }),
+            function (x) {
+              return x.grp;
+            },
+          ).map(function (g) {
+            var L = g.items,
+              top = L.slice().sort(function (a, b) {
+                return b.ms - a.ms;
+              })[0];
+            return {
+              key: g.key,
+              name: g.key,
+              L: L,
+              slow: top.label,
+              n: L.length,
+              ms: msList(L),
+              err: errRate(L),
+            };
+          });
+          var t3 = gtable({
+            id: 'x-bash',
+            title: 'Bash commands',
+            sub: 'Commands grouped by the program and its subcommand, with the command text of each group’s slowest call. Commands are stored as the hub labels them: the first line, secrets redacted, cut to 120 characters.',
+            rows: brows,
+            ph: 'Search commands',
+            sort: { c: 'd_t', dir: 'desc' },
+            cardName: mono,
+            text: function (r) {
+              return r.name + ' ' + r.slow;
+            },
+            cols: [
+              { id: 'name', l: 'Command', f: mono },
+              {
+                id: 'slow',
+                l: 'Slowest call',
+                cls: 'rsn mono',
+                wide: 1,
+                f: function (r) {
+                  return '<span class="mono">' + esc(r.slow) + '</span>';
+                },
+              },
+              { id: 'n', l: 'Calls', n: 1, fmt: 'int' },
+            ]
+              .concat(
+                dcols(
+                  'd',
+                  'Time',
+                  function (r) {
+                    return r.ms;
+                  },
+                  'td',
+                  'tmp',
+                  'one call, from the call to its result',
+                ),
+              )
+              .concat([
+                {
+                  id: 'err',
+                  l: 'Errors',
+                  ml: 'Error rate',
+                  n: 1,
+                  fmt: 'rate',
+                  tip: 'Commands that exited with an error',
+                },
+              ]),
+            extra: function (r) {
+              var L = r.L.slice().sort(function (a, b) {
+                return b.t - a.t;
+              });
+              return (
+                '<div class="sect"><span class="h2">Its calls, newest first' +
+                (L.length > 40 ? ', the latest 40 of ' + L.length.toLocaleString('en-US') : '') +
+                '</span><div class="lst">' +
+                L.slice(0, 40)
+                  .map(function (x) {
+                    return callLine(x, true);
+                  })
+                  .join('') +
+                '</div></div>'
+              );
+            },
+          });
+          return {
+            html: tl + tabTools() + t1 + t2 + t3,
+            about:
+              '<p class="hint">Every figure comes from the tool calls in each session’s transcript: the tool’s name, the label the hub makes from its input (for Bash the command’s first line, secrets redacted, cut to 120 characters), when it started, how long it took from the call to its result, and whether the result was an error.</p><p class="hint">A call’s time includes any wait for your approval. A call counts in the range its run started in, so Time in tools here is the same figure as Efficiency’s In tools.</p>',
           };
         }
 
@@ -8959,13 +10022,15 @@
               ? tabQuality(rg)
               : state.tab === 'efficiency'
                 ? tabEfficiency(rg)
-                : state.tab === 'reliability'
-                  ? tabReliability(rg)
-                  : state.tab === 'rules'
-                    ? tabRules(rg)
-                    : state.tab === 'waiting'
-                      ? tabWaiting(rg)
-                      : tabTrends(rg);
+                : state.tab === 'tools'
+                  ? tabToolCalls(rg)
+                  : state.tab === 'reliability'
+                    ? tabReliability(rg)
+                    : state.tab === 'rules'
+                      ? tabRules(rg)
+                      : state.tab === 'waiting'
+                        ? tabWaiting(rg)
+                        : tabTrends(rg);
           state.about = T.about;
           if (state.colsOpenFirst) {
             state.colsOpenFirst = false;
@@ -9363,7 +10428,9 @@
           tab_quality:
             'Rework per worker, reviewer yield and recurring findings, from the same tasks and runs.',
           tab_efficiency:
-            'Cache, requests, time on the API, first token and context, per agent or per model.',
+            'Cache, requests, time on the API, in tools and waiting, first token and context, per agent or per model.',
+          tab_tools:
+            'Test runs by project, every tool’s time and errors, and Bash commands grouped by program.',
           tab_reliability: 'How runs ended, error kinds and terminal reasons.',
           tab_rules: 'The relevance picker and what each rule costs; covers both accounts.',
           tab_waiting: 'Time in each board status, and what waits on you.',

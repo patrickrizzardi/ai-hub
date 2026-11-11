@@ -1,6 +1,7 @@
 import type { ReactElement, ReactNode, Ref } from 'react';
 
 import { Icon } from '@/components/ui/Icon';
+import { Markdown } from '@/components/ui/Markdown';
 import { useNow } from '@/lib/clock';
 import { cx } from '@/lib/cx';
 
@@ -59,6 +60,13 @@ export const Quote = ({
     )}
   >
     {children}
+  </blockquote>
+);
+
+/** Markdown an agent wrote to the owner (a request for approval): set off by the same left rule as a Quote. */
+export const QuotedMarkdown = ({ source }: { readonly source: string }): ReactElement => (
+  <blockquote className="m-0 max-w-[90ch] border-l-2 border-line-strong py-0.5 pl-3.5 text-body leading-[1.6] text-prose">
+    <Markdown source={source} />
   </blockquote>
 );
 

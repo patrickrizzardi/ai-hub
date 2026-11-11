@@ -6,7 +6,8 @@ import { Spinner } from '@/components/ui/Spinner';
 import type { BoardPageModel } from '../useBoardPage';
 import { CardPanel } from './CardPanel';
 import { ClosedList } from './ClosedList';
-import { NewCardSheet } from './Composer';
+import { Columns } from './Columns';
+import { InlineComposer, NewCardSheet } from './Composer';
 import { PhoneList, Sheet } from './Phone';
 import { AgentFilter, AttentionBanner } from './Toolbar';
 
@@ -49,20 +50,61 @@ export const PanelBody = ({ model }: { readonly model: BoardPageModel }): ReactE
 };
 
 /**
+ * The desktop board's main part: the waiting banner, the agent filter and link switch, and the
+ * six columns with the inline composer. /board puts the card panel beside it, and a project's
+ * board over it.
+ */
+export const ColumnsBoard = ({ model }: { readonly model: BoardPageModel }): ReactElement => (
+  <main className="flex min-h-0 min-w-0 flex-1 flex-col gap-2.5 overflow-hidden px-3.5 py-3">
+    <AttentionBanner
+      tasks={model.visible}
+      selectedId={model.selected?.id ?? null}
+      compact={false}
+      onOpen={model.open}
+    />
+    <AgentFilter
+      tasks={model.data.tasks}
+      agentId={model.agentId}
+      onAgent={model.setAgentId}
+      linksMode={model.linksMode}
+      onLinksMode={model.setLinksMode}
+    />
+    <Columns
+      lanes={model.lanes}
+      composerGroup={model.compose}
+      composer={
+        model.compose === null ? null : (
+          <InlineComposer
+            status={model.compose}
+            agents={model.agents}
+            projects={model.projects}
+            projectId={model.newCardProject}
+            onCreated={model.created}
+            onClose={() => model.setCompose(null)}
+          />
+        )
+      }
+      allTasks={model.visible}
+      linksMode={model.linksMode}
+      onCompose={(group) => model.setCompose(group === 'queued' ? 'queued' : 'backlog')}
+      onOpenClosed={model.openClosed}
+      onDropTo={model.dropTo}
+    />
+  </main>
+);
+
+/**
  * The board one group at a time: the waiting banner, the group chips, that group's cards, and a
  * New card button, with the open card, the closed list or the new-card form in a sheet over it. A
- * phone shows /board this way, and the project page always does, in its narrow right-hand column
- * (`column`). `strip` goes between the banner and the group chips; the project page puts its plan
- * strip there.
+ * phone shows both boards this way; a project's (`column`) has its card's sheet rise higher, with
+ * no grab handle.
  */
 export const ListBoard = ({
   model,
   column = false,
-  strip = null,
 }: {
   readonly model: BoardPageModel;
   readonly column?: boolean;
-  readonly strip?: ReactNode;
 }): ReactElement => {
   const dismiss = (): void => {
     model.setNewCardOpen(false);
@@ -114,7 +156,6 @@ export const ListBoard = ({
               compact
               onOpen={model.open}
             />
-            {strip}
           </>
         }
       />

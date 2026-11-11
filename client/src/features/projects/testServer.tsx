@@ -16,6 +16,7 @@ import { DEFAULT_GIT_APPROVALS } from '@shared/validation/Project';
 import type { AttachmentView } from '@shared/validation/ServiceAttachment';
 import type { WorktreeChangesView, WorktreeView } from '@shared/validation/Worktree';
 
+import type { SessionsServer } from '../sessions/testServer';
 import type { SocketLike, Transport } from '../library/api/http';
 import { TransportProvider } from '../library/api/http';
 import type { Project } from '../library/api/types';
@@ -500,6 +501,19 @@ export const fakeProjectsServer = (seed: ProjectsSeed = {}): ProjectsServer => {
       }),
   };
 };
+
+/**
+ * One transport for a page that reads both hubs: the sessions routes go to the sessions hub
+ * (features/sessions/testServer.tsx), everything else to the projects hub, whose stand-in sockets
+ * the page opens.
+ */
+export const joinHubs = (projects: ProjectsServer, sessions: SessionsServer): Transport => ({
+  fetch: async (input, init) => {
+    const path = new URL(input, 'http://localhost').pathname.replace(/^\/api\/v1/, '');
+    return (path.startsWith('/sessions') ? sessions : projects).transport.fetch(input, init);
+  },
+  openSocket: projects.transport.openSocket,
+});
 
 /**
  * The Projects page at `entry`, wired to `transport`, with retries off so a failure shows at once.

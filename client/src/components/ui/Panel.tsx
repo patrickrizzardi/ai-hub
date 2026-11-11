@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactElement, ReactNode } from 'react';
+import type { CSSProperties, ReactElement, ReactNode, Ref } from 'react';
 
 import { cx } from '@/lib/cx';
 
@@ -39,6 +39,8 @@ interface PanelProps {
   readonly 'aria-label'?: string;
   readonly children: ReactNode;
   readonly className?: string;
+  /** The region's element, for a page that moves focus into it. */
+  readonly ref?: Ref<HTMLElement>;
 }
 
 /**
@@ -50,9 +52,11 @@ export const Panel = ({
   tone = 'work',
   children,
   className,
+  ref,
   ...rest
 }: PanelProps): ReactElement => (
   <section
+    ref={ref}
     aria-label={rest['aria-label']}
     className={cx(
       'relative flex min-h-0 min-w-0 flex-col overflow-hidden',

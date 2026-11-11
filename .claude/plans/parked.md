@@ -2382,19 +2382,6 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
 - **Trigger** — The first plan or user delete path, a new plan write path, or running migration 62
   against a database with live sessions.
 
-## The Projects page opens a second session socket
-
-- **What** — The page calls `useRunning` twice (the rail in `ProjectsPage.tsx`, the centre in
-  `ProjectCentre.tsx`), so it holds two session sockets and two copies of the running state. The fix
-  is one running state made by the page and passed down to the rail and the centre.
-- **Why deferred** — Both sockets carry the same pushes and nothing a user sees differs; the change
-  reshapes how the centre gets its sessions (`useRunning(project.id, { chiefs: false })` filters by
-  project), which is its own small change, not part of the Library tab's.
-- **Cost later** — Twice the socket traffic and reconnect work for the page; any third caller adds a
-  third socket.
-- **Trigger** — The next edit to how `ProjectCentre.tsx` or `ProjectsPage.tsx` reads `useRunning`,
-  or a third view on the page that needs running sessions.
-
 ## The Projects page's leftovers: stat strip, branch tag, rename and remove, accessibility, tests
 
 - **What** — (1) The Library tab has no Project / Global / Available stat strip, and none of the
@@ -2405,11 +2392,11 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
   one has Remove, and there is no update hook in the client. (4) Accessibility, all should-fix for one
   owner on a mouse: an invalid focused `TextInput` shows no focus ring (`ui/TextInput.tsx`), the
   attach-failed strip is not a live region when it arrives, focus drops to the page when the
-  attach strip buttons or the lead chat unmount, `text-faint` body text is about 3:1 on the rail and
+  attach strip buttons unmount, `text-faint` body text is about 3:1 on the rail and
   dialog (extends the contrast note above), the dialog's first focus lands on Close. (5) Test notes:
-  `cache.ts` wiring beyond `upsertLatestRow` and an unparsable `updatedAt` are untested, the centre
-  column's project filter has a negative assertion with no positive control, `activityByProject` and
-  the form's refusal paths have no test. (6) Talk to lead steals focus again when the chat remounts.
+  `cache.ts` wiring beyond `upsertLatestRow` and an unparsable `updatedAt` are untested,
+  `activityByProject` and the form's refusal paths have no test. (6) Closed: Talk to lead's focus
+  went with the lead chat, and the Sessions tab takes it once and forgets the request.
   (7) The Inbox's `upsertEntry` has the same unguarded replace the library cache had. (8)
   `projects/createProject.ts` keeps every settled attach mutation in the query cache for the
   session, because its observer pins it; only a refusal needs to stay, so a successful attach
@@ -2417,21 +2404,13 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
   never answers, as the request has no timeout (a timeout in `makeRequest`, or an unlock after a
   delay). (10) A 5xx on the attach reads "not confirmed, check before trying again" beside a Try
   again button, although retrying an attach is safe; and the composer hint "Enter new line · Ctrl +
-  Enter sends" is hidden in a centre column under 700 px. (11) Small looks the third visual review
-  left against `docs/mockups/project-page.html`: the chat's Pause button has no border; the header
-  forces Open in Editor onto a second row above 520 px, where the mockup wraps naturally, so at 2560
-  px the design's one-row header is a row taller; no minimap on the phone's org chart and extra key
-  text above the chart at 400 px; an unlisted "Attach agents in the Library" link beside Talk to
-  lead in the ready panel. The final-build screenshots were taken about a minute before the last save of
-  `LeadChat.tsx` (the shots already show the committed chat sizing, so the save was probably the
-  validate run's formatter, not proven); `final-tools/final.mjs` sits in the session scratchpad and
-  goes with it, so a later re-shoot needs the script rebuilt. (12) Two older grips are still
+  Enter sends" is hidden in a centre column under 700 px. (11) A small look the third visual review
+  left against `docs/mockups/project-page.html`: the header forces Open in Editor onto a second row
+  above 520 px, where the mockup wraps naturally, so at 2560 px the design's one-row header is a row
+  taller. (12) Two older grips are still
   hand-written beside the shared `ui/Splitter`: the session pane's tree grip
   (`sessions/components/AgentPane.tsx` SplitGrip, in percent) and the text box grip
-  (`ui/TextArea.tsx`). Beside Activity the chat opens at 620 px where the column leaves the chart
-  480 px, which gives the agent list's splitter 119 px of travel at 2560 x 1440; at 1920 x 1080 it
-  keeps the old 412 px, where the list sits at its floor with no travel and Activity's Pause and Stop
-  sit below the fold, until the chat's own grip makes it taller. (13) The Library's bulk role edit
+  (`ui/TextArea.tsx`); `ui/Splitter` has no user until one of them moves onto it. (13) The Library's bulk role edit
   of rules or runbooks still lets a project
   item be ticked; adding a role to it is refused by the server (409, its own message shown in the
   review), where the list could leave project items unticked.
@@ -2440,12 +2419,12 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
   regression in the cache wiring or the rail's state priority passes the suite; a long session
   holds one small cached mutation per attach; a POST that hangs leaves the dialog shut only by a
   reload; a 5xx attach reads as riskier than it is; two grips drift from the shared splitter's
-  keys and look, and at 1080p the agent list cannot resize until the chat is dragged taller; a bulk
+  keys and look; a bulk
   role edit that includes a project item is refused whole.
 - **Trigger** — The first request to rename or remove a project, a second user, or the next edit to
   `projects/NewProjectDialog.tsx`, `projects/projectActivity.ts`, `projects/createProject.ts` or
   `makeRequest` in `library/api/http.tsx`; for (12), the next edit to `AgentPane.tsx` or
-  `TextArea.tsx`'s grips, or a report that the agent list cannot be resized at 1920 x 1080; for
+  `TextArea.tsx`'s grips; for
   (13), the next edit to `BulkItemEditor.tsx`.
 
 ## Decided lessons filter on the client
@@ -2620,12 +2599,9 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
   canvas remounts with that saved view, stops refitting, and a window resize leaves it stale until
   Fit is pressed. (2) A pan or zoom made on an empty or loading canvas disarms the refit, so the
   first fit when items arrive is never followed by a refit. (3) The fit-or-keep state machine
-  (`fitted`, `follows`, `framedAt`, `initialView`) has no test. Also seen, older than this work: a
-  first measured column height of 160 px or less is stored as the chat's permanent height
-  (`ProjectCentre.tsx` seeding), so the chat sits at its 200 px floor until dragged.
-- **Why deferred** — None ships wrong on the Projects page, where the canvas is not remounted and
-  the empty state replaces the chart; (1) shows only on the Org page after switching views and
-  resizing, and Fit fixes it. Fixing (1) means deciding what a saved view stores (a fitted flag), a
+  (`fitted`, `follows`, `framedAt`, `initialView`) has no test.
+- **Why deferred** — (1) shows only on the Org page after switching views and resizing, and Fit
+  fixes it. Fixing (1) means deciding what a saved view stores (a fitted flag), a
   change to what `OrgPage` persists.
 - **Cost later** — A chart left at an old size after a window resize on the Org page; an unnoticed
   regression of which actions count as a user move.
@@ -2977,9 +2953,7 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
   account card or in the account dialog's live sessions), the reload of the projects list after a
   socket gap (`useSecretsSocket`; the harness's socket cannot close and reopen inside one second),
   the Library deep link and the unknown-section
-  redirect on the Projects page, the `/settings` redirect to Limits, and the phone-switch
-  assertion in `ProjectRight.test.tsx`, which sees the Org button appear but not the board and the
-  org flow swap. The new account push is tested at both ends; the plan meters' account names after an
+  redirect on the Projects page, and the `/settings` redirect to Limits. The new account push is tested at both ends; the plan meters' account names after an
   account write are not.
 - **Why deferred** — Each guards a path with no seen defect; the flows that carry the money and the
   secrets are covered.
@@ -4442,6 +4416,45 @@ https://example.com` was not tried. The prompt says so (`definitions/playwright.
   surprises the person running it. (4) A rolled-back migration under a concurrent project delete.
 - **Trigger** — The next edit to migration 96 or its step, the first rehearsal that reports a name
   clash on those variables, or the first rollback of 96.
+
+## A project's Sessions tab opens any session its address names
+
+- **What** — `SessionsPage` takes `?id=` from the address and opens that session whatever project it
+  belongs to, so `/projects/1/sessions?id=<a session of project 2>` shows project 2's session under
+  project 1's tab, with no row of the list selected.
+- **Why deferred** — The sessions are the owner's own, so nothing is exposed, and the UI never builds
+  such an address (every link into the tab is made from a session of that project).
+- **Cost later** — A pasted or stale address reads as a project's session that is not its own;
+  closing it means checking the opened session's `projectId` against the tab's and showing the
+  not-found state, or redirecting to the right project's tab.
+- **Trigger** — The next edit to how `SessionsPage` reads `?id=`, or a link into the tab built from
+  anything but a session of the project.
+
+## The Sessions tab's list and the links into it use different session sets
+
+- **What** — The tab's list is `useSessions()` (`topLevel=true`: what the owner started), while
+  `newestLead` (`projects/leadSession.ts`, Talk to lead) and the Overview's dock tiles read every
+  session, dispatched ones included. A dock tile for a dispatched agent, or a lead a chief dispatched,
+  opens that session in the tab although the tab's list does not show it, so no row is highlighted.
+- **Why deferred** — The conversation and the agents pane open correctly from `?id=`; only the list
+  highlight is missing, and the global Sessions page has the same gap for `/sessions?id=<agent>`.
+- **Cost later** — A link lands on a conversation with nothing selected in the list. The fix is to
+  highlight the row of the session's top-level ancestor (and select the agent in the tree), or to make
+  the tile and Talk to lead link to that ancestor with the agent picked.
+- **Trigger** — The next edit to `SessionsPage.tsx`'s selection, `leadSession.ts` or the dock's link,
+  or a report of a tile that opens an unselected list.
+
+## The Sessions tab holds a second session socket while it shows
+
+- **What** — `SessionsPage` runs `useSessionActions`, which opens its own session socket (it follows
+  the open tree and carries the live store), beside the project page's one running-state socket. The
+  tab shows two sockets while it is open and one again when it hides, as the tab is not kept mounted.
+- **Why deferred** — It is how `useSessionSocket` works for the global page too, the two carry
+  different subscriptions, and nothing a user sees differs. Sharing one connection means a socket
+  provider above both pages.
+- **Cost later** — Twice the reconnect work and subscriptions while the tab shows.
+- **Trigger** — A third view on the project page that needs a session socket, or the next edit to
+  `useSessionSocket.ts` or `useReconnectingSocket.ts`.
 
 ## The Usage page's reviewer query scans taskVerifications for the user's reviewers
 

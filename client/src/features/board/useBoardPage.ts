@@ -150,12 +150,15 @@ const laneViews = (
  * Everything a board reads and does: its cards, kept live over the socket, the filters and what is
  * open. The global board at /board and one project's board on the project page both run on it;
  * `scope` says which cards, `selection` where the open card is kept, and `list` whether the board is
- * drawn one group at a time (a phone, or a narrow column), where cards are not dragged.
+ * drawn one group at a time (a phone, or a narrow column), where cards are not dragged. `only`
+ * narrows the cards drawn to those ids (a project page's picked plan); the chain between cards and
+ * the open card still read the whole board.
  */
 export const useBoardPage = (
   scope: BoardScope,
   selection: CardSelection,
   list: boolean,
+  only: ReadonlySet<number> | null = null,
 ): BoardPageModel => {
   useBoardSocket();
   const projectsQuery = useProjects();
@@ -191,8 +194,12 @@ export const useBoardPage = (
   );
   const visible = useMemo(
     () =>
-      agentId === null ? data.tasks : data.tasks.filter((task) => task.assignedAgentId === agentId),
-    [data.tasks, agentId],
+      data.tasks.filter(
+        (task) =>
+          (agentId === null || task.assignedAgentId === agentId) &&
+          (only === null || only.has(task.id)),
+      ),
+    [data.tasks, agentId, only],
   );
   const selected = selection.cardId === null ? null : (data.cards.get(selection.cardId) ?? null);
   const chain = useMemo(() => {

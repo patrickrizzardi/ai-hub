@@ -4,6 +4,7 @@ import { VERIFY_FAIL_LIMIT } from '@shared/validation/Board';
 import type { ReactElement } from 'react';
 import { Link } from 'react-router';
 
+import { Markdown } from '@/components/ui/Markdown';
 import { isWaiting, statusLabels } from '@/lib/cards';
 import { cx } from '@/lib/cx';
 
@@ -151,7 +152,7 @@ const BlockedBox = ({ card }: { readonly card: TaskView }): ReactElement | null 
           {mine ? 'Needs you: only you can unblock it' : 'Blocked on its leader'}
         </span>
         {card.blockedReason === null ? null : (
-          <p className="m-0 text-ui leading-[1.5] whitespace-pre-line">{card.blockedReason}</p>
+          <Markdown source={card.blockedReason} size="bubble" />
         )}
         {card.failedVerifications > 0 && !mine ? (
           <p className="m-0 text-label text-dim">

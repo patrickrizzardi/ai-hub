@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 
 import { Button } from '@/components/ui/Button';
+import { Markdown } from '@/components/ui/Markdown';
 
 import { askedByName } from '../logic/askedBy';
 import { sinceLabel } from '../logic/time';
@@ -67,7 +68,7 @@ export const WaitingBlock = ({
           Waiting on you · {sinceLabel(task.statusChangedAt)}
         </b>
       </div>
-      <p className="m-0 text-row leading-normal text-fg">{task.blockedReason}</p>
+      {task.blockedReason === null ? null : <Markdown source={task.blockedReason} size="bubble" />}
       <small className="text-meta leading-[1.4] text-faint">
         Asked by {askedBy}
         {task.links.length > 0 ? ' · its links are under Links below' : ''}

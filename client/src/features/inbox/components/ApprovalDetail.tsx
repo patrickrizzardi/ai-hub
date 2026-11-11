@@ -16,7 +16,7 @@ import { useAnswerCard, usePlanTitle } from '../api/queries';
 import type { Answered } from '../logic/waiting';
 import { askerName, cardRef, statusWord } from '../logic/waiting';
 import { ApprovalDecision } from './DecisionBlock';
-import { Ago, DetailHeader, linkClass, Quote, Section } from './DetailParts';
+import { Ago, DetailHeader, linkClass, QuotedMarkdown, Section } from './DetailParts';
 import { DetailFooter } from './DetailFooter';
 
 /** What the owner just did to the card open on screen, confirmed above its body. */
@@ -216,7 +216,7 @@ export const ApprovalDetail = ({
         )}
         {answered === null ? null : <ApprovalDecision answered={answered} />}
         <Section title={`Request from ${who}`} label="Request">
-          <Quote>{task.blockedReason ?? 'No question was left on the card.'}</Quote>
+          <QuotedMarkdown source={task.blockedReason ?? 'No question was left on the card.'} />
         </Section>
         {task.links.length === 0 ? null : (
           <Section title="Links on the card" label="Links">

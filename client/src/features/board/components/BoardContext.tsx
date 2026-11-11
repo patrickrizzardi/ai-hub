@@ -33,6 +33,11 @@ export interface BoardUi {
   readonly onOpen: (id: number) => void;
   readonly onDragStart: (id: number) => void;
   readonly onDragEnd: () => void;
+  /**
+   * What the open card's panel shows under its head, such as a link to the session working the
+   * card; a board that has nothing to add leaves it out.
+   */
+  readonly sessionLink?: (task: TaskView) => ReactNode;
 }
 
 const BoardUiContext = createContext<BoardUi | null>(null);

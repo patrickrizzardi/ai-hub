@@ -1,5 +1,4 @@
 import type { TaskView } from '@shared/validation/Board';
-import { taskStatuses } from '@shared/validation/Board';
 import type { ReactElement } from 'react';
 
 import { Button } from '@/components/ui/Button';
@@ -7,9 +6,8 @@ import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { cx } from '@/lib/cx';
 import { isWaiting } from '@/lib/cards';
 
-import { cardNumber, isListedPlan, planProgress } from '../logic/model';
-import type { BoardData } from './BoardContext';
-import { AgentMark, statusStyle } from './Atoms';
+import { cardNumber } from '../logic/model';
+import { AgentMark } from './Atoms';
 import { BoardIcon } from './BoardIcon';
 
 export interface AgentChip {
@@ -104,58 +102,6 @@ export const AgentFilter = ({
   </div>
 );
 
-/**
- * One bar per plan that is not cancelled: how many of its cards are done out of those that count
- * (cancelled cards do not), and where the rest stand. Nothing when the board has no such plans. The plans wrap onto another row
- * rather than squeeze below a readable width, so the strip fits the project page's narrow column.
- */
-export const PlanStrip = ({ data }: { readonly data: BoardData }): ReactElement | null => {
-  const listed = data.plans.filter(isListedPlan);
-  if (listed.length === 0) {
-    return null;
-  }
-  const progress = planProgress(listed, data.tasks);
-  return (
-    <div className="flex flex-wrap gap-2" role="group" aria-label="Plans">
-      <div className="grid flex-[0_0_92px] content-center rounded-control bg-surface px-2.5 py-2 text-small text-dim ring-1 ring-line-strong ring-inset">
-        All plans
-      </div>
-      {progress.map(({ plan, cards, done, total }) => (
-        <div
-          key={plan.id}
-          role="group"
-          aria-label={plan.title}
-          className="grid min-w-0 flex-[1_1_180px] gap-1.5 rounded-control bg-surface px-2.5 py-2 ring-1 ring-line-strong ring-inset"
-        >
-          <div className="flex min-w-0 justify-between gap-2 text-label font-medium">
-            <span className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">
-              {plan.title}
-            </span>
-            <span className="font-mono text-meta leading-[1.4] whitespace-nowrap text-faint">
-              {done}/{total} done
-            </span>
-          </div>
-          <div
-            className="flex h-[5px] gap-px overflow-hidden rounded-[2px] bg-hover"
-            aria-hidden="true"
-          >
-            {taskStatuses.map((status) => {
-              const count = cards.filter((card) => card.status === status).length;
-              return count === 0 ? null : (
-                <i
-                  key={status}
-                  className="block bg-(--c)"
-                  style={{ ...statusStyle(status), flex: count }}
-                />
-              );
-            })}
-          </div>
-        </div>
-      ))}
-    </div>
-  );
-};
-
 /** The amber strip over the board while cards wait on Patrick: how many, the first's ask, and a way in. */
 export const AttentionBanner = ({
   tasks,
@@ -181,10 +127,8 @@ export const AttentionBanner = ({
       <span className="min-w-0">
         <b className="font-semibold text-warn">{waiting.length} waiting on you.</b>{' '}
         {compact
-          ? `${cardNumber(first.id)} ${first.blockedReason}`
-          : waiting
-              .map((task) => `${cardNumber(task.id)} ${task.title}: ${task.blockedReason}`)
-              .join(' · ')}
+          ? `${cardNumber(first.id)} ${first.title}`
+          : waiting.map((task) => `${cardNumber(task.id)} ${task.title}`).join(' · ')}
       </span>
       <button
         type="button"

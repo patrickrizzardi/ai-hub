@@ -3,13 +3,12 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test } from 'bun:test';
 
 import type { Project, Rule, Runbook } from '../library/api/types';
-import { makeTask } from '../board/fixtures';
 import { fakeProjectsServer, ProjectsHarness } from './testServer';
 import { DEFAULT_GIT_APPROVALS } from '@shared/validation/Project';
 
 afterEach(cleanup);
 
-const tab = (name: 'Overview' | 'Library' | 'Credentials'): HTMLElement =>
+const tab = (name: 'Library'): HTMLElement =>
   screen.getByRole('tab', { name: new RegExp(`^${name}`) });
 
 const project = (id: number, name: string): Project => ({
@@ -26,17 +25,6 @@ const project = (id: number, name: string): Project => ({
   updatedAt: '2026-10-29T12:00:00.000Z',
 });
 
-/** Overview: the board alone in its column, with no tab strip of its own and a way to the Board. */
-const expectOverviewBoard = async (): Promise<void> => {
-  expect(await screen.findByText('Board schema')).toBeDefined();
-  expect(tab('Overview').getAttribute('aria-selected')).toBe('true');
-  const board = screen.getByRole('region', { name: 'ai-hub board' });
-  expect(within(board).queryByRole('tablist')).toBeNull();
-  expect(within(board).getByRole('link', { name: 'Open on Board' }).getAttribute('href')).toBe(
-    '/board',
-  );
-};
-
 /** A project item copied from a seeded global one, under a new id, name and project. */
 const own = <Item extends Rule | Runbook>(
   from: Item | undefined,
@@ -50,7 +38,7 @@ const own = <Item extends Rule | Runbook>(
   return { ...from, id, name, projectId, roleIds: [] };
 };
 
-/** Two other projects, and a rule and a runbook of ai-hub's own, with ai-hub's open and closed cards. */
+/** Two other projects, and a rule and a runbook of ai-hub's own. */
 const projectSeed = (): Parameters<typeof fakeProjectsServer>[0] => ({
   library: (library) => {
     library.projects.push(project(2, 'scratch'), project(3, 'docs'));
@@ -60,34 +48,12 @@ const projectSeed = (): Parameters<typeof fakeProjectsServer>[0] => ({
     );
     library.runbooks.push(own(library.runbooks[0], 400, 'rotate-staging-credential', 1));
   },
-  tasks: [
-    makeTask(1, { title: 'Board schema', status: 'inProgress', projectId: 1 }),
-    makeTask(2, { title: 'Shipped work', status: 'done', projectId: 1 }),
-    makeTask(3, { title: 'Scratch work', status: 'backlog', projectId: 2 }),
-  ],
 });
 
-// Medium tier (the project page's Overview). Catches: the Overview's board column growing back a tab
-// strip or losing its way to the whole Board; a Library count that counts global items or another
-// project's; the old per-agent reads coming back; and the phone's Org / Board switch not switching.
-test("the Overview shows the project's board alone, counts only its own library items, and the phone switch works", async () => {
-  const server = fakeProjectsServer(projectSeed());
-  const user = userEvent.setup({ delay: null });
-  render(<ProjectsHarness transport={server.transport} entry="/projects/1" />);
-
-  await expectOverviewBoard();
-  // its one rule and one runbook; the global ones and docs' rule are not counted
-  await waitFor(() => expect(tab('Library').textContent).toBe('Library2'));
-  expect(server.sent('GET', '/agents/1')).toEqual([]);
-
-  // the phone's switch inside Overview picks the org flow or the board
-  await user.click(screen.getByRole('button', { name: 'Board', pressed: false }));
-  expect(screen.getByRole('button', { name: 'Org', pressed: false })).toBeDefined();
-});
-
-// Medium tier (the project page's Library section). Catches: a Library section that lists global
-// items or another project's, or what agents get by role; a section lost when another project is
-// picked in the rail; and an empty project showing the last project's Library.
+// Medium tier (the project page's Library section). Catches: a Library section or tab count that
+// lists or counts global items or another project's, or the old per-agent reads coming back; what
+// agents get by role; a section lost when another project is picked in the rail; and an empty
+// project showing the last project's Library.
 test("the Library section lists only the project's own items", async () => {
   const server = fakeProjectsServer(projectSeed());
   const user = userEvent.setup({ delay: null });
@@ -95,6 +61,9 @@ test("the Library section lists only the project's own items", async () => {
 
   const rules = await screen.findByRole('list', { name: 'Rules' });
   expect(tab('Library').getAttribute('aria-selected')).toBe('true');
+  // its one rule and one runbook; the global ones and docs' rule are not counted
+  await waitFor(() => expect(tab('Library').textContent).toBe('Library2'));
+  expect(server.sent('GET', '/agents/1')).toEqual([]);
   expect(
     within(rules)
       .getAllByRole('button')

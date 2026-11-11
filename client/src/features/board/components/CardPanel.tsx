@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
+import { Markdown } from '@/components/ui/Markdown';
 import { inBackground } from '@/lib/background';
 import { isWaiting } from '@/lib/cards';
 
@@ -14,6 +15,7 @@ import type { CardDrafts } from '../useCardDrafts';
 import { useCardActions } from '../useCardActions';
 import { BoardIcon } from './BoardIcon';
 import type { BoardData } from './BoardContext';
+import { useBoardUi } from './BoardContext';
 import { Alert } from './Controls';
 import { BlockedForm, ParkForm } from './MoveForms';
 import { NotesDoc } from './NotesDoc';
@@ -49,8 +51,11 @@ const StateNote = ({
 }): ReactElement | null => {
   if (task.status === 'blocked' && !isWaiting(task)) {
     return (
-      <div className="border-l-2 border-st-blocked py-px pl-2 text-small leading-[1.4] text-dim">
-        <b className="font-medium text-fg">A lead</b> unblocks · {task.blockedReason}
+      <div className="grid gap-1 border-l-2 border-st-blocked py-px pl-2 text-small leading-[1.4] text-dim">
+        <b className="font-medium text-fg">A lead unblocks</b>
+        {task.blockedReason === null ? null : (
+          <Markdown source={task.blockedReason} size="bubble" />
+        )}
       </div>
     );
   }
@@ -100,6 +105,7 @@ export const CardPanel = ({
   readonly onOpen: (id: number) => void;
   readonly onClose: () => void;
 }): ReactElement => {
+  const { sessionLink } = useBoardUi();
   const actions = useCardActions(task);
   const history = useHistory(task.id);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -165,6 +171,7 @@ export const CardPanel = ({
         onMenu={setMenuOpen}
         onPick={pick}
       />
+      {sessionLink?.(task)}
       {isWaiting(task) ? (
         <WaitingBlock
           task={task}
