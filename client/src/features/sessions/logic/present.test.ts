@@ -1,6 +1,38 @@
 import { expect, test } from 'bun:test';
 
-import { contextLabel, previewOf } from './present';
+import type { SessionView } from '../api/types';
+import { contextLabel, previewOf, treeNodes } from './present';
+
+const uuid = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+
+/** A session row: `id` 1..n, dispatched by `parent`, listed in id order like the server lists them. */
+const session = (id: number, parent: number | null, title: string): SessionView => ({
+  id: uuid(id),
+  agentId: 1,
+  projectId: null,
+  title,
+  parentSessionId: parent === null ? null : uuid(parent),
+  contextTokens: null,
+  contextWindow: null,
+  mode: 'work',
+  createdAt: `2026-11-10T12:00:${String(id).padStart(2, '0')}.000Z`,
+  updatedAt: '2026-11-10T12:00:00.000Z',
+  state: 'idle',
+  lastOutcome: 'finished',
+  lastRunAt: null,
+  runCount: 1,
+  asking: false,
+  askingOwner: false,
+  pause: 'none',
+  handedTo: null,
+  verifiesTaskId: null,
+  noProject: false,
+  retired: false,
+  pinnedAccountId: null,
+  accountId: 1,
+  accountName: 'Claude',
+  accountSource: 'default',
+});
 
 // Bug: a folded row's preview shows markdown's marks ("## Plan", "- **step**") or a blank first line, so the one line the pane shows reads as noise or nothing. Tier: High (a formatter).
 test.each([
@@ -23,4 +55,40 @@ test.each([
   ['a small count stays whole', { percent: 0.4, used: 812, max: 200_000 }, '0% · 812 / 200k'],
 ])('contextLabel: %s', (_, fill, label) => {
   expect(contextLabel(fill)).toBe(label);
+});
+
+// Bug: the tree arrives in creation order, so an agent dispatched late by an early agent was drawn under another agent's children, reading as that agent's dispatch. Tier: Medium (the sidebar's tree).
+test('treeNodes draws each agent under the one that dispatched it, whatever order the rows arrive in', () => {
+  const rows = [
+    session(1, null, 'Software Architect'),
+    session(2, 1, 'Library Architect'),
+    session(3, 2, 'Rule Author'),
+    session(4, 1, 'Backend Engineer'),
+  ];
+  const nodes = treeNodes(
+    rows,
+    0,
+    (row) => row.title ?? '',
+    () => undefined,
+  );
+  expect(nodes.map((node) => [node.task, node.depth])).toEqual([
+    ['Software Architect', 0],
+    ['Library Architect', 1],
+    ['Rule Author', 2],
+    ['Backend Engineer', 1],
+  ]);
+
+  const lateChild = treeNodes(
+    [...rows, session(5, 2, 'Rule Reviewer')],
+    0,
+    (row) => row.title ?? '',
+    () => undefined,
+  );
+  expect(lateChild.map((node) => node.task)).toEqual([
+    'Software Architect',
+    'Library Architect',
+    'Rule Author',
+    'Rule Reviewer',
+    'Backend Engineer',
+  ]);
 });

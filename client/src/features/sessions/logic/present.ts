@@ -120,17 +120,48 @@ export const previewOf = (text: string): string => {
     .trim();
 };
 
-/** The tree's rows, parent first, with each one's depth below the session the pane is rooted at. */
+/**
+ * The tree's rows in the order they are drawn: each session directly under its parent, a parent's
+ * children in the order `tree` lists them. `tree` itself is in creation order (the server's order,
+ * and the order a live dispatch is appended in), which puts a later dispatch of an earlier agent
+ * below the sessions another agent started in between. A session whose parent is not in `tree`
+ * is drawn as a child of the first row.
+ */
+const drawOrder = (
+  tree: ReadonlyArray<SessionView>,
+): Array<{ readonly entry: SessionView; readonly depth: number }> => {
+  const [root] = tree;
+  if (root === undefined) {
+    return [];
+  }
+  const ids = new Set(tree.map((entry) => entry.id));
+  const childrenOf = new Map<string, Array<SessionView>>();
+  for (const entry of tree.slice(1)) {
+    const parent =
+      entry.parentSessionId !== null && ids.has(entry.parentSessionId)
+        ? entry.parentSessionId
+        : root.id;
+    childrenOf.set(parent, [...(childrenOf.get(parent) ?? []), entry]);
+  }
+  const drawn: Array<{ readonly entry: SessionView; readonly depth: number }> = [];
+  const place = (entry: SessionView, depth: number): void => {
+    drawn.push({ entry, depth });
+    for (const child of childrenOf.get(entry.id) ?? []) {
+      place(child, depth + 1);
+    }
+  };
+  place(root, 0);
+  return drawn;
+};
+
+/** The tree's rows, each under its parent, with each one's depth below the session the pane is rooted at. */
 export const treeNodes = (
   tree: ReadonlyArray<SessionView>,
   now: number,
   nameOf: (session: SessionView) => string,
   liveOf: (id: string) => LiveSession | undefined,
-): Array<AgentNode> => {
-  const depths = new Map<string, number>();
-  return tree.map((entry, position) => {
-    const depth = position === 0 ? 0 : (depths.get(entry.parentSessionId ?? '') ?? 0) + 1;
-    depths.set(entry.id, depth);
+): Array<AgentNode> =>
+  drawOrder(tree).map(({ entry, depth }) => {
     const runningChildren = tree.filter(
       (other) => other.parentSessionId === entry.id && other.state !== 'idle',
     ).length;
@@ -144,7 +175,6 @@ export const treeNodes = (
       elapsed: clockOf(entry, now),
     };
   });
-};
 
 /** How many sessions sit below `id`, at any depth. */
 export const descendants = (tree: ReadonlyArray<SessionTreeEntry>, id: string): number => {
