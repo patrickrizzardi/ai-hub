@@ -506,7 +506,8 @@ not reach` line; (2) a slow `bun install` or `git clone` inside a session, fixed
   picker, so the data is collected from the first call and the view can come later without losing
   history.
 - **Cost later** — Without the view the numbers fill a table nobody reads: the owner cannot tell how
-  often the picker times out (and so whether to raise its 2.5 s cap), whether it over-picks rules the
+  often the picker times out (the cap was raised from 2.5 s to 4 s on 11 November 2026 after 46% of
+  758 calls timed out; the dashboard view is still owed), whether it over-picks rules the
   agent did not need (the scope creep it exists to prevent), or whether to switch it to another model
   or remove it. The dollar figure is the SDK's estimate from a bundled price table, not a bill, so
   the view must label it so; tokens are the hard numbers.
