@@ -12,6 +12,7 @@ import type { HubToolSet } from '../claude/tools';
 import { hubToolLimits } from '../claude/tools/settings';
 import { findAgent } from '../library/agents';
 import { LibraryError } from '../library/errors';
+import { unwrapNote } from '../notes/errors';
 import { resolveLaunchProject } from '../projects/launch';
 import { sessionPlace } from './sessionPlace';
 import { makeChildWorktree } from './childWorktree';
@@ -443,11 +444,9 @@ const startSession = async (
   const title = sessionTitle((await loadRedactor(userId)).text(givenTitle ?? given));
   const consult = mode === 'consult';
   // what the agent is served and told now; every later message works both out again
-  const { granted, lineContext, rows, items } = await readLibrary(
-    agent,
-    userId,
-    consult,
-    projectId,
+  // a failed read is thrown as the database's own error, which the socket logs (ws/sessions.ts)
+  const { granted, lineContext, rows, items } = unwrapNote(
+    await readLibrary(agent, userId, consult, projectId),
   );
   const hubTools = consult
     ? null
@@ -564,7 +563,7 @@ const continueSession = async (
       lineContext,
       rows,
       items: now,
-    } = await readLibrary(agent, userId, consult, session.projectId);
+    } = unwrapNote(await readLibrary(agent, userId, consult, session.projectId));
     await refreshSeat(session, granted, lineContext);
     const rules = await loadRelevanceRules(agent, session.projectId);
     const emit = attach(session.id);
@@ -582,7 +581,7 @@ const continueSession = async (
       const turnRows =
         current.projectId === session.projectId
           ? rows
-          : await loadContextRows(agent, current.projectId);
+          : unwrapNote(await loadContextRows(agent, current.projectId));
       return turnStarter(
         {
           sessionId: session.id,

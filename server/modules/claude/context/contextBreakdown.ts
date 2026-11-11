@@ -3,6 +3,7 @@ import Project from '../../../database/models/Project';
 import type { AgentView } from '../../../../shared/validation/Agent';
 import { isHubTool } from '../../../../shared/validation/Claude';
 import type { HubToolName } from '../../../../shared/validation/Claude';
+import type { NoteAttributes } from '../../../../shared/validation/Note';
 import type {
   ContextBreakdown,
   ContextItem,
@@ -46,6 +47,8 @@ import type { MeasuredTexts } from './contextConstants';
 import { isGlobRule } from './globRules';
 import { hubToolsText } from './hubToolsText';
 import { buildLineContext } from './lineContext';
+import { succeed } from '../../notes/errors';
+import type { NoteResult } from '../../notes/errors';
 import { loadAudienceNotes, loadContextRows } from './loadContext';
 import type { ContextPiece } from './piece';
 import { isRelevanceRule, RULES_BLOCK_JOINS, RULES_BLOCK_TEXTS } from './relevanceRules';
@@ -486,8 +489,10 @@ const buildAssembled = async (
   agent: AgentView,
   granted: Array<HubToolName>,
   { projectId, lineContext, scratchFolder }: BreakdownScope,
-): Promise<Assembled> => {
-  const { runbooks, rules, notes } = await loadContextRows(agent, projectId);
+): Promise<NoteResult<Assembled>> => {
+  const rows = await loadContextRows(agent, projectId);
+  if (!rows.ok) return rows;
+  const { runbooks, rules, notes } = rows.value;
   const sources = {
     runbooks,
     rules,
@@ -503,14 +508,21 @@ const buildAssembled = async (
     measureFixed(composed.texts, agent.userId),
     measureHubTools(granted, hubToolLimits(settings), agent.userId),
   ]);
-  return assemble(agent, { sources, composed, measured, granted, hubToolTokens, settings });
+  return succeed(
+    assemble(agent, { sources, composed, measured, granted, hubToolTokens, settings }),
+  );
 };
 
+// The agent's or a session's breakdown, or the refusal of a failed read of its rules, runbooks or
+// notes (loadContext.ts): never a breakdown missing the notes it could not read.
 export const buildContextBreakdown = async (
   agent: AgentView,
   granted: Array<HubToolName>,
   scope: BreakdownScope,
-): Promise<ContextBreakdown> => (await buildAssembled(agent, granted, scope)).breakdown;
+): Promise<NoteResult<ContextBreakdown>> => {
+  const assembled = await buildAssembled(agent, granted, scope);
+  return assembled.ok ? succeed(assembled.value.breakdown) : assembled;
+};
 
 /*
  * The agent's breakdown items with the text behind each (shared/validation/PromptText.ts), for the
@@ -521,16 +533,18 @@ export const buildContextBreakdown = async (
 export const buildPromptText = async (
   agent: AgentView,
   granted: Array<HubToolName>,
-): Promise<PromptText> => {
+): Promise<NoteResult<PromptText>> => {
   // the agent's own prompt, in no session: no project's items
-  const { breakdown, texts } = await buildAssembled(agent, granted, { projectId: null });
-  return {
+  const assembled = await buildAssembled(agent, granted, { projectId: null });
+  if (!assembled.ok) return assembled;
+  const { breakdown, texts } = assembled.value;
+  return succeed({
     items: breakdown.items.map(({ kind, label, tokens, note }, i) => {
       const { text, textNote } = texts[i] ?? { text: null };
       const shownNote = textNote ?? note;
       return { kind, label, tokens, text, ...(shownNote === undefined ? {} : { note: shownNote }) };
     }),
-  };
+  });
 };
 
 /*
@@ -547,8 +561,8 @@ export const buildPromptText = async (
 export const promptTotals = async (
   userId: number,
   agents: Array<AgentView>,
-): Promise<Map<number, { tokens: number; complete: boolean }>> => {
-  if (agents.length === 0) return new Map();
+): Promise<NoteResult<Map<number, { tokens: number; complete: boolean }>>> => {
+  if (agents.length === 0) return succeed(new Map());
   const library = await loadLibrary(userId);
   const attached = agents.map((agent) => ({
     agent,
@@ -572,7 +586,7 @@ export const promptTotals = async (
 
   // What the agents' lines in the chart give them, per agent: the granted hub tools and the line
   // context blocks, as a session started now would get them.
-  const seats = await Promise.all(
+  const read = await Promise.all(
     agents.map(async (agent) => ({
       granted: await grantedHubTools(userId, agent.id),
       lineContext: await buildLineContext(agent),
@@ -580,6 +594,13 @@ export const promptTotals = async (
       notes: await loadAudienceNotes(agent, null),
     })),
   );
+  // one agent's failed notes read fails the totals: a total with its notes left out would be
+  // shown as the agent's real up-front size
+  const seats: Array<Omit<(typeof read)[number], 'notes'> & { notes: Array<NoteAttributes> }> = [];
+  for (const { granted, lineContext, notes } of read) {
+    if (!notes.ok) return notes;
+    seats.push({ granted, lineContext, notes: notes.value });
+  }
 
   const prepared = attached.map(({ agent, ruleIds, runbookIds }, i) => {
     const seat = seats[i];
@@ -607,17 +628,19 @@ export const promptTotals = async (
       ),
     ),
   ]);
-  return new Map(
-    prepared.map(({ agent, granted, sources, composed }, i) => {
-      const { breakdown } = assemble(agent, {
-        sources,
-        composed,
-        measured,
-        granted,
-        hubToolTokens: hubTools[i] ?? null,
-        settings,
-      });
-      return [agent.id, { tokens: breakdown.upFrontTokens, complete: breakdown.complete }];
-    }),
+  return succeed(
+    new Map(
+      prepared.map(({ agent, granted, sources, composed }, i) => {
+        const { breakdown } = assemble(agent, {
+          sources,
+          composed,
+          measured,
+          granted,
+          hubToolTokens: hubTools[i] ?? null,
+          settings,
+        });
+        return [agent.id, { tokens: breakdown.upFrontTokens, complete: breakdown.complete }];
+      }),
+    ),
   );
 };

@@ -4,7 +4,7 @@ import type { LineContextBlock } from '../../../shared/validation/ContextBreakdo
 import type { SessionMode } from '../../../shared/validation/Session';
 import { composeContext } from '../claude/context/composeContext';
 import { globRules } from '../claude/context/globRules';
-import type { loadContextRows } from '../claude/context/loadContext';
+import type { ContextRows } from '../claude/context/loadContext';
 import type { RunOptions } from '../claude/execute';
 import { modeHooks } from '../claude/modeHook';
 import type { HubToolSet } from '../claude/tools';
@@ -55,7 +55,7 @@ export const buildRunOptions = (
     lineContext: Array<LineContextBlock>;
     mode: SessionMode;
     // the session's runbooks, rules and always-on notes (loadContextRows, read for the session's project)
-    rows: Awaited<ReturnType<typeof loadContextRows>>;
+    rows: ContextRows;
     // set when cwd is the session's git worktree, or a project's shared folder that is the hub's
     // checkout: the repository it is checked out of, mounted read-only beside it (claude/confine.ts)
     gitDir?: string | undefined;

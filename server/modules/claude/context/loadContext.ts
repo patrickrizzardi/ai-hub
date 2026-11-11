@@ -6,7 +6,8 @@ import Runbook from '../../../database/models/Runbook';
 import type { NoteAttributes } from '../../../../shared/validation/Note';
 import { effectiveRuleIds, effectiveRunbookIds, reachesSession } from '../../library/agentLibrary';
 import { findAudienceNotes } from '../../notes/audience';
-import { unwrapNote } from '../../notes/errors';
+import { attempt, succeed } from '../../notes/errors';
+import type { NoteResult } from '../../notes/errors';
 import { isRelevanceRule } from './relevanceRules';
 
 /*
@@ -16,6 +17,10 @@ import { isRelevanceRule } from './relevanceRules';
  * decided item by item by reachesSession. `projectId` is the session's project, null for a session
  * with no project and for anything that is not a session (an agent's own breakdown): every caller
  * names it, so none can forget the project's items or hand them to another project's session.
+ *
+ * Neither read throws: a failed one is answered as a NoteResult (notes/errors.ts) whose 'failed'
+ * refusal holds the database's own error in `cause`, for the caller to log and to surface, never
+ * to turn into an empty list (a prompt built without its notes would silently drop them).
  *
  * The always-on notes of the session's audience come with them (loadAudienceNotes), read for the
  * session's own agent, owner and project: a caller passes those from the session's stored record
@@ -53,20 +58,19 @@ const reaching = async <Row extends { id: number; projectId: number | null }>(
 const findRules = async (where: ReachWhere): Rows<Rule> => Rule.findAll({ where });
 const findRunbooks = async (where: ReachWhere): Rows<Runbook> => Runbook.findAll({ where });
 
-// The ALWAYS notes in the audience of one agent's session (notes/audience.ts), oldest first. The
-// notes module answers a failed read as a value; here it is thrown (a failed read as the
-// database's own error, so onError logs it), since a prompt built without the notes would silently
-// drop them and a caller of this file has no value path for it.
+// The ALWAYS notes in the audience of one agent's session (notes/audience.ts), oldest first, or
+// the refusal of a failed read, as the notes module answers it.
 export const loadAudienceNotes = async (
   agent: Pick<AgentView, 'id' | 'userId'>,
   projectId: number | null,
-): Promise<Array<NoteAttributes>> =>
-  unwrapNote(
-    await findAudienceNotes(
-      { userId: agent.userId, agentId: agent.id, projectId },
-      { trigger: 'ALWAYS' },
-    ),
-  );
+): Promise<NoteResult<Array<NoteAttributes>>> =>
+  findAudienceNotes({ userId: agent.userId, agentId: agent.id, projectId }, { trigger: 'ALWAYS' });
+
+export interface ContextRows {
+  runbooks: Array<Runbook>;
+  rules: Array<Rule>;
+  notes: Array<NoteAttributes>;
+}
 
 export const loadContextRows = async (
   agent: Pick<
@@ -80,15 +84,24 @@ export const loadContextRows = async (
     | 'excludedRunbookIds'
   >,
   projectId: number | null,
-): Promise<{ runbooks: Array<Runbook>; rules: Array<Rule>; notes: Array<NoteAttributes> }> => {
-  const [runbooks, rules, notes] = await Promise.all([
-    effectiveRunbookIds(agent).then(async (ids) =>
-      reaching(findRunbooks, agent.userId, ids, projectId),
+): Promise<NoteResult<ContextRows>> => {
+  const [library, notes] = await Promise.all([
+    attempt(async () =>
+      Promise.all([
+        effectiveRunbookIds(agent).then(async (ids) =>
+          reaching(findRunbooks, agent.userId, ids, projectId),
+        ),
+        effectiveRuleIds(agent).then(async (ids) =>
+          reaching(findRules, agent.userId, ids, projectId),
+        ),
+      ]),
     ),
-    effectiveRuleIds(agent).then(async (ids) => reaching(findRules, agent.userId, ids, projectId)),
     loadAudienceNotes(agent, projectId),
   ]);
-  return { runbooks, rules, notes };
+  if (!library.ok) return library;
+  if (!notes.ok) return notes;
+  const [runbooks, rules] = library.value;
+  return succeed({ runbooks, rules, notes: notes.value });
 };
 
 // The session's RELEVANCE rules alone, in one query, as its agent's owner's own rows: what the

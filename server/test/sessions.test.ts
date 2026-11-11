@@ -28,6 +28,7 @@ import { TranscriptSchema } from '../../shared/validation/Transcript';
 import { freePort, openSocket, startHarness, TEST_ORIGIN, upgradeStatus } from './harness';
 import type { Harness, SocketClient } from './harness';
 import { standInSession } from './signInStandIn';
+import { unwrapNote } from '../modules/notes/errors';
 import { textOf } from '../modules/claude/turnInput';
 import type { Message } from '../modules/claude/turnInput';
 
@@ -579,7 +580,7 @@ describe("one user's session, reached by another", () => {
       hubTools: null,
       lineContext: [],
       mode: 'work',
-      rows: await loadContextRows(forgedAgent, a.projectId),
+      rows: unwrapNote(await loadContextRows(forgedAgent, a.projectId)),
     });
     expect(forged.context).toEqual([]);
     expect(forged.hooks).toBeUndefined();
@@ -589,7 +590,7 @@ describe("one user's session, reached by another", () => {
       hubTools: null,
       lineContext: [],
       mode: 'work',
-      rows: await loadContextRows(ownAgent, a.projectId),
+      rows: unwrapNote(await loadContextRows(ownAgent, a.projectId)),
     });
     expect(own.context.map((part) => part.source)).toEqual(['runbookIndex', 'alwaysRules']);
     expect(own.context.find((part) => part.source === 'alwaysRules')?.text).toContain(

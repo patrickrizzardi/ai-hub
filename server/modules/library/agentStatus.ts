@@ -1,6 +1,7 @@
 import Agent from '../../database/models/Agent';
 import type { AgentListView, AgentView } from '../../../shared/validation/Agent';
 import { promptTotals } from '../claude/context/contextBreakdown';
+import { unwrapNote } from '../notes/errors';
 import { isAgentLive, onLiveChange } from '../sessions/liveAgents';
 import { findAgent, viewsOf } from './agents';
 import { hasListener, publishRowUpdated } from './rowUpdated';
@@ -33,7 +34,8 @@ export const withStatus = async (
   userId: number,
   views: Array<AgentView>,
 ): Promise<Array<AgentListView>> => {
-  const totals = await promptTotals(userId, views);
+  // a failed notes read is thrown as the database's own error, which the route's onError logs
+  const totals = unwrapNote(await promptTotals(userId, views));
   return views.map((view) => ({ ...view, ...statusOf(view.id, totals.get(view.id)) }));
 };
 

@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
+import { unwrapNote } from '../modules/notes/errors';
 
 /*
  * Roles, role links, exclusions, the agent's resolved rules and runbooks, bulk edit, the tool
@@ -449,9 +450,8 @@ describe('the rules and runbooks an agent gets', () => {
     });
 
     const { loadContextRows } = await import('../modules/claude/context/loadContext');
-    const { rules, runbooks } = await loadContextRows(
-      (await h.api(user, 'GET', `/api/v1/agents/${worker}`)).json,
-      null,
+    const { rules, runbooks } = unwrapNote(
+      await loadContextRows((await h.api(user, 'GET', `/api/v1/agents/${worker}`)).json, null),
     );
     expect(rules.map((r) => r.id).sort()).toEqual([viaRole, hand].sort());
     expect(runbooks.map((r) => r.id)).toEqual([book]);
@@ -1021,7 +1021,7 @@ describe('project rules and runbooks', () => {
     async (_where, project, expected) => {
       const { loadContextRows, loadRelevanceRules } =
         await import('../modules/claude/context/loadContext');
-      const { rules, runbooks } = await loadContextRows(w.agent, project());
+      const { rules, runbooks } = unwrapNote(await loadContextRows(w.agent, project()));
       const names = (rows: Array<{ name: string }>): Array<string> =>
         rows.map((row) => row.name).sort();
       const triggered = (by: string): Array<string> =>

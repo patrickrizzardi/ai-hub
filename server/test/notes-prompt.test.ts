@@ -473,3 +473,30 @@ describe('a note whose text tries to forge a prompt section', () => {
     }
   });
 });
+
+describe('a failed read of the context rows', () => {
+  // Bug caught (High tier, data integrity of the prompt): a failed database read of the notes or
+  // of the library rows thrown out of the context module, or answered as an empty list, so a
+  // session's prompt would be built silently without its notes. It must be a 'failed' refusal
+  // holding the database's own error, for the caller to log.
+  test('is answered as a failed value holding the cause, never as empty rows', async () => {
+    const w = await world();
+    await noteFor(w.user, w.agent);
+    const { loadAudienceNotes, loadContextRows } =
+      await import('../modules/claude/context/loadContext');
+    const agent = (await h.api(w.user, 'GET', `/api/v1/agents/${w.agent}`)).json;
+    // a project id the database cannot read as a number makes the query itself fail
+    const broken = 'not-a-project' as unknown as number;
+    for (const result of [
+      await loadAudienceNotes(agent, broken),
+      await loadContextRows(agent, broken),
+    ]) {
+      expect(result.ok).toBe(false);
+      if (result.ok) continue;
+      expect(result.error.kind).toBe('failed');
+      expect(result.error.cause).toBeInstanceOf(Error);
+    }
+    const fine = await loadContextRows(agent, w.home);
+    expect(fine.ok).toBe(true);
+  });
+});

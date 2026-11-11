@@ -14,6 +14,9 @@ import {
 } from '../claude/context/libraryNote';
 import type { CurrentLibraryItem } from '../claude/context/libraryNote';
 import { loadContextRows } from '../claude/context/loadContext';
+import type { ContextRows } from '../claude/context/loadContext';
+import { succeed } from '../notes/errors';
+import type { NoteResult } from '../notes/errors';
 import { grantedHubTools } from '../org/reach';
 
 /*
@@ -102,7 +105,7 @@ export interface SessionLibrary {
   granted: Array<HubToolName>;
   lineContext: Array<LineContextBlock>;
   // the agent's runbooks and rules, which the turn's options are built from as well
-  rows: Awaited<ReturnType<typeof loadContextRows>>;
+  rows: ContextRows;
   items: Array<CurrentLibraryItem>;
 }
 
@@ -116,19 +119,22 @@ export interface SessionLibrary {
  * moved to another project (change_project) is read with the project it
  * is in now, so the note tells it the old project's items no longer apply and quotes the new one's.
  * A consult session is served no hub tools and told nothing about its lines, since it can use
- * neither.
+ * neither. A failed read of the rows (database error) is answered as the refusal `loadContextRows`
+ * gives, never as a library missing its notes.
  */
 export const readLibrary = async (
   agent: AgentView,
   userId: number,
   consult: boolean,
   projectId: number | null,
-): Promise<SessionLibrary> => {
-  const [granted, lineContext, rows] = await Promise.all([
+): Promise<NoteResult<SessionLibrary>> => {
+  const [granted, lineContext, read] = await Promise.all([
     consult ? [] : grantedHubTools(userId, agent.id),
     consult ? [] : buildLineContext(agent),
     loadContextRows(agent, projectId),
   ]);
+  if (!read.ok) return read;
+  const rows = read.value;
   const items = libraryItems({
     definition: agent.definition,
     rules: rows.rules,
@@ -136,7 +142,7 @@ export const readLibrary = async (
     lineContext,
     notes: rows.notes,
   });
-  return { granted, lineContext, rows, items };
+  return succeed({ granted, lineContext, rows, items });
 };
 
 /*

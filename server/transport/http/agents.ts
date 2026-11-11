@@ -6,6 +6,7 @@ import {
 } from '../../modules/claude/context/contextBreakdown';
 import { pushAgents, statusOf, withStatus } from '../../modules/library/agentStatus';
 import { bulkPreview, bulkSave } from '../../modules/library/bulkAgents';
+import { unwrapNote } from '../../modules/notes/errors';
 import { grantedHubTools } from '../../modules/org/reach';
 import {
   deleteAgent,
@@ -45,7 +46,9 @@ export const registerAgentRoutes = (api: RouteGroup): void => {
     const agent = await findAgent(ctx.state.userId, idParam(ctx));
     const granted = await grantedHubTools(agent.userId, agent.id);
     // the agent's own prompt, in no session: no project's items
-    const contextBreakdown = await buildContextBreakdown(agent, granted, { projectId: null });
+    const contextBreakdown = unwrapNote(
+      await buildContextBreakdown(agent, granted, { projectId: null }),
+    );
     return {
       ...agent,
       // the list's figure is this breakdown's total, so the two cannot differ
@@ -64,7 +67,7 @@ export const registerAgentRoutes = (api: RouteGroup): void => {
   // agent's own, scoped like the GET: another user's agent answers 404.
   api.get('/agents/:id/prompt', async (ctx: AuthedContext): Promise<PromptText> => {
     const agent = await findAgent(ctx.state.userId, idParam(ctx));
-    return buildPromptText(agent, await grantedHubTools(agent.userId, agent.id));
+    return unwrapNote(await buildPromptText(agent, await grantedHubTools(agent.userId, agent.id)));
   });
 
   api.post('/agents', async (ctx: AuthedContext) => {
