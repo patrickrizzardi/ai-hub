@@ -1,4 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import Agent from '../database/models/Agent';
+import Rule from '../database/models/Rules';
+import Runbook from '../database/models/Runbook';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
 
@@ -22,6 +25,25 @@ afterAll(async () => {
 // every response here is whatever the endpoint answered; tests read fields off it directly
 // oxlint-disable-next-line typescript/no-explicit-any -- see above
 type Json = any;
+
+/*
+ * Runs the count worker's pass on the notes alone. measureMissing walks every unmeasured row of
+ * the file's database, and every test here leaves agents behind, so late in the file one pass
+ * measured dozens of agents and overran the suite's 1 second limit under load; the test body then
+ * ran on after afterAll had stopped the hub (a refused fetch, a closed connection). The other
+ * rows go in the pass's own skip set, so the notes' part of the pass runs as the worker runs it.
+ * A note that fails to measure fails the test here: the pass itself only logs it.
+ */
+const measureNotes = async (): Promise<void> => {
+  const { measureMissing } = await import('../modules/library/tokenCounts');
+  const otherRows = new Set([
+    ...(await Agent.findAll({ attributes: ['id'] })).map((row) => `agents:${row.id}`),
+    ...(await Rule.findAll({ attributes: ['id'] })).map((row) => `rules:${row.id}`),
+    ...(await Runbook.findAll({ attributes: ['id'] })).map((row) => `runbooks:${row.id}`),
+  ]);
+  const { failed } = await measureMissing(otherRows);
+  expect(failed).toEqual([]);
+};
 
 const DAY_MS = 86_400_000;
 const past = (): string => new Date(Date.now() - DAY_MS).toISOString();
@@ -60,22 +82,29 @@ const world = async (): Promise<{
   p1: number;
   p2: number;
 }> => {
-  const user = await h.newUser();
-  const [roleA, roleB, p1, p2] = [
-    await h.newRole(user, 'A'),
-    await h.newRole(user, 'B'),
-    await h.newProject(user, 'One'),
-    await h.newProject(user, 'Two'),
-  ];
+  // the seeds share no state, so they are made together: one request's wait is not added to the
+  // next's, which keeps a test inside the suite's 1 second limit when the machine is loaded
+  const [user, other] = await Promise.all([h.newUser(), h.newUser()]);
+  const [roleA, roleB, p1, p2] = await Promise.all([
+    h.newRole(user, 'A'),
+    h.newRole(user, 'B'),
+    h.newProject(user, 'One'),
+    h.newProject(user, 'Two'),
+  ]);
+  const [viewer, peer, holding] = await Promise.all([
+    // holds roleA
+    h.newAgent(user, { name: 'Viewer', roleIds: [roleA] }),
+    // holds nothing
+    h.newAgent(user, { name: 'Peer' }),
+    // holds roleB only
+    h.newAgent(user, { name: 'Holding', roleIds: [roleB] }),
+  ]);
   return {
     user,
-    // holds roleA
-    viewer: await h.newAgent(user, { name: 'Viewer', roleIds: [roleA] }),
-    // holds nothing
-    peer: await h.newAgent(user, { name: 'Peer' }),
-    // holds roleB only
-    holding: await h.newAgent(user, { name: 'Holding', roleIds: [roleB] }),
-    other: await h.newUser(),
+    viewer,
+    peer,
+    holding,
+    other,
     roleA,
     roleB,
     p1,
@@ -232,27 +261,31 @@ describe('budget use', () => {
   // another project, or reporting use as complete while a header is not measured.
   test("used tokens are the summed header tokens of the always-on notes a session loads, and a project's override replaces the hub budget for that project only", async () => {
     const w = await world();
-    const { measureMissing } = await import('../modules/library/tokenCounts');
     const alwaysOn = (title: string, extra: object = {}): Promise<Json> =>
       createNote(w.user, w.viewer, { trigger: 'ALWAYS', title, ...extra });
-    await alwaysOn('Own');
-    await createNote(w.user, w.peer, {
-      trigger: 'ALWAYS',
-      title: 'Shared by role',
-      share: 'role',
-      roleIds: [w.roleA],
-    });
-    await createNote(w.user, w.peer, {
-      trigger: 'ALWAYS',
-      title: 'Everyone',
-      share: 'all',
-    });
-    await alwaysOn('In one', { projectId: w.p1 });
-    // not loaded: another agent's private note, a RELEVANCE note, an archived one, another project's
-    await createNote(w.user, w.peer, { trigger: 'ALWAYS', title: 'Private to peer' });
-    await alwaysOn('Relevance only', { trigger: 'RELEVANCE' });
-    await alwaysOn('Elsewhere', { projectId: w.p2 });
-    const archived = await alwaysOn('Archived');
+    // made together (see world): the notes are independent, and a test that waits on each request
+    // in turn overruns the 1 second limit on a loaded machine
+    const [archived] = await Promise.all([
+      alwaysOn('Archived'),
+      alwaysOn('Own'),
+      createNote(w.user, w.peer, {
+        trigger: 'ALWAYS',
+        title: 'Shared by role',
+        share: 'role',
+        roleIds: [w.roleA],
+      }),
+      createNote(w.user, w.peer, {
+        trigger: 'ALWAYS',
+        title: 'Everyone',
+        share: 'all',
+      }),
+      alwaysOn('In one', { projectId: w.p1 }),
+      // not loaded: another agent's private note, a RELEVANCE note, another project's
+      createNote(w.user, w.peer, { trigger: 'ALWAYS', title: 'Private to peer' }),
+      alwaysOn('Relevance only', { trigger: 'RELEVANCE' }),
+      alwaysOn('Elsewhere', { projectId: w.p2 }),
+    ]);
+    // not loaded: an archived one
     await h.api(w.user, 'POST', `/api/v1/notes/${archived.id}/archive`);
     // unmeasured until the worker has run
     const query = (project: number | 'none'): string =>
@@ -263,17 +296,21 @@ describe('budget use', () => {
       alwaysOnNotes: 4,
     });
 
-    await measureMissing();
+    await measureNotes();
     const header = (title: string): number => `- **${title}**: Read when testing`.length;
     const globalNotes = header('Own') + header('Shared by role') + header('Everyone');
-    expect((await h.api(w.user, 'GET', query(w.p1))).json).toEqual({
+    const [inProject, withoutProject] = await Promise.all([
+      h.api(w.user, 'GET', query(w.p1)),
+      h.api(w.user, 'GET', query('none')),
+    ]);
+    expect(inProject.json).toEqual({
       budgetTokens: 2000,
       budgetSource: 'hub',
       usedTokens: globalNotes + header('In one'),
       unmeasuredNotes: 0,
       alwaysOnNotes: 4,
     });
-    expect((await h.api(w.user, 'GET', query('none'))).json.usedTokens).toBe(globalNotes);
+    expect(withoutProject.json.usedTokens).toBe(globalNotes);
 
     const override = await h.api(w.user, 'PUT', `/api/v1/notes/budget/projects/${w.p1}`, {
       tokens: 77,
@@ -508,14 +545,13 @@ describe('token counts', () => {
   // stays after the text it measured changed, or an edit of the body wiping the header's count.
   test("the count worker fills a note's counts, an edit nulls only the counts of the text it changed", async () => {
     const w = await world();
-    const { measureMissing } = await import('../modules/library/tokenCounts');
     const note = await createNote(w.user, w.viewer, {
       title: 'Counted',
       body: 'Four words in body.',
     });
     expect([note.headerTokens, note.contentTokens]).toEqual([null, null]);
 
-    await measureMissing();
+    await measureNotes();
     const read = async (): Promise<Json> =>
       (await h.api(w.user, 'GET', `/api/v1/notes/${note.id}`)).json;
     const measured = await read();
@@ -536,14 +572,14 @@ describe('token counts', () => {
       measured.headerTokens,
       null,
     ]);
-    await measureMissing();
+    await measureNotes();
     const titleEdit = await put({
       title: 'Renamed',
       body: 'A new body.',
       version: bodyEdit.json.version,
     });
     expect([titleEdit.json.headerTokens, titleEdit.json.contentTokens]).toEqual([null, null]);
-    await measureMissing();
+    await measureNotes();
     expect(await read()).toMatchObject({
       headerTokens: '- **Renamed**: Read when testing'.length,
       contentTokens: '### Renamed\n\nA new body.'.length,
