@@ -345,3 +345,32 @@ describe('the recorder', () => {
     });
   }
 });
+
+// Bug caught: a listed report's tokens counted from a different start than the estimator's sample
+// (so the list and the estimate disagree), a report with no reset given tokens it cannot place, or
+// a report marked as a sample that the estimator leaves out (under 5%, no reset, read after now).
+test('the listed weekly reports carry the tokens and sample flag the estimator reads', async () => {
+  const { listWeeklyReports } = await import('../modules/claude/planLimitHistory');
+  const account = await newAccount();
+  await weekly(account.id, after(START, 0.5), 2);
+  await week(account, [
+    { hour: 1, tokens: 1000, percent: 5 },
+    { hour: 2, tokens: 3000, percent: 10 },
+  ]);
+  await weekly(account.id, after(START, 3), 12, null);
+  await weekly(account.id, after(NOW, 1), 50);
+  const listed = await listWeeklyReports(account.id, 10, NOW);
+  expect(
+    listed.map(({ percent, tokens, tokensPer1, sample }) => ({
+      percent,
+      tokens,
+      tokensPer1,
+      sample,
+    })),
+  ).toEqual([
+    { percent: 12, tokens: null, tokensPer1: null, sample: false },
+    { percent: 10, tokens: 4000, tokensPer1: 400, sample: true },
+    { percent: 5, tokens: 1000, tokensPer1: 200, sample: true },
+    { percent: 2, tokens: 0, tokensPer1: 0, sample: false },
+  ]);
+});

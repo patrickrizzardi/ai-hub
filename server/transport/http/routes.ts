@@ -23,6 +23,7 @@ import { registerSessionRoutes } from './sessions';
 import { registerSettingsRoutes } from './settings';
 import { registerToolchainRoutes } from './toolchains';
 import { registerToolRoutes } from './tools';
+import { registerUsageStatsRoutes } from './usageStats';
 import { registerWorktreeRoutes } from './worktrees';
 
 // Every resource mounts under one group so the API shares a prefix. Authentication is not the
@@ -43,6 +44,7 @@ export const registerRoutes = (app: YinzerFlow, auth: AuthRouteOptions): void =>
     registerQuestionRoutes(api);
     registerModelCallRoutes(api);
     registerPlanLimitRoutes(api);
+    registerUsageStatsRoutes(api);
     registerSettingsRoutes(api);
     registerSecretRoutes(api);
     registerAccountRoutes(api);

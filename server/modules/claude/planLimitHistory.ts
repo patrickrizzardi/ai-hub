@@ -6,6 +6,7 @@ import type {
   PlanWindowName,
   TokensPerPercent,
 } from '../../../shared/validation/PlanLimits';
+import type { UsageReport } from '../../../shared/validation/UsageStats';
 
 /*
  * The history of an account's plan-limit windows (table planLimitReports, migration 97) and what
@@ -73,6 +74,16 @@ export const listReports = async (
 
 const NEEDED = 5;
 
+// A weekly report's tokens, in SQL over a report aliased r: the account's usage from the start of
+// the report's own window (resetsAt minus 7 days) to when it was read; 0 for a report with no
+// resetsAt, which places no window.
+const SAMPLE_TOKENS = `(SELECT coalesce(sum(u."inputTokens"::bigint + u."outputTokens"
+                                            + u."cacheReadTokens" + u."cacheCreationTokens"), 0)
+                          FROM "usage" u
+                         WHERE u."accountId" = r."accountId"
+                           AND u."createdAt" >= r."resetsAt" - interval '7 days'
+                           AND u."createdAt" <= r."measuredAt")`;
+
 // The CLI reports a whole percent, so a report under this is mostly rounding and is no sample.
 const MIN_PERCENT = 5;
 
@@ -91,13 +102,7 @@ const MIN_PERCENT = 5;
  */
 export const tokensPerPercent = async (accountId: number, now: Date): Promise<TokensPerPercent> => {
   const samples = await sequelize.query<{ percent: number; tokens: string }>(
-    `SELECT r."percent",
-            (SELECT coalesce(sum(u."inputTokens"::bigint + u."outputTokens" + u."cacheReadTokens"
-                                 + u."cacheCreationTokens"), 0)
-               FROM "usage" u
-              WHERE u."accountId" = r."accountId"
-                AND u."createdAt" >= r."resetsAt" - interval '7 days'
-                AND u."createdAt" <= r."measuredAt") AS "tokens"
+    `SELECT r."percent", ${SAMPLE_TOKENS} AS "tokens"
        FROM "planLimitReports" r
       WHERE r."accountId" = $1 AND r."window" = 'sevenDay' AND r."percent" >= $2
         AND r."resetsAt" IS NOT NULL AND r."measuredAt" <= $3`,
@@ -124,4 +129,35 @@ export const tokensPerPercent = async (accountId: number, now: Date): Promise<To
     reports,
     needed: NEEDED,
   };
+};
+
+/*
+ * The account's newest `limit` weekly reports, newest first, each with the tokens the estimator
+ * reads for it (see SAMPLE_TOKENS) and whether it is one of its samples, for the Usage page's list
+ * of reports. A report read after `now` is left out, as the estimator leaves it out.
+ */
+export const listWeeklyReports = async (
+  accountId: number,
+  limit: number,
+  now: Date,
+): Promise<Array<UsageReport>> => {
+  const rows = await sequelize.query<Omit<ReportRow, 'window'> & { tokens: string }>(
+    `SELECT r."id", r."percent", r."resetsAt", r."measuredAt", ${SAMPLE_TOKENS} AS "tokens"
+       FROM "planLimitReports" r
+      WHERE r."accountId" = $1 AND r."window" = 'sevenDay' AND r."measuredAt" <= $3
+      ORDER BY r."measuredAt" DESC, r."id" DESC LIMIT $2`,
+    { bind: [accountId, limit, now.toISOString()], type: QueryTypes.SELECT },
+  );
+  return rows.map(({ id, percent, resetsAt, measuredAt, tokens }) => {
+    const counted = resetsAt === null ? null : Number(tokens);
+    return {
+      id: Number(id),
+      percent,
+      resetsAt: resetsAt === null ? null : resetsAt.toISOString(),
+      measuredAt: measuredAt.toISOString(),
+      tokens: counted,
+      tokensPer1: counted === null || percent === 0 ? null : counted / percent,
+      sample: resetsAt !== null && percent >= MIN_PERCENT,
+    };
+  });
 };
