@@ -61,11 +61,13 @@ const learning: TokensPerPercent = {
 };
 
 // Bug: a share shows while the estimate is still learning (a guessed number read as fact), a tiny
-// share reads as 0.0%, or a share past the whole week reads as a percent over 100. Tier: High
+// share reads as 0.0%, a share past the whole week reads as a percent over 100, or an estimate of
+// zero tokens per 1% turns every share into infinity or a vanished one. Tier: High
 // (formatter).
 test.each<[number, TokensPerPercent | null, string | null]>([
   [5_000_000, learning, null],
   [5_000_000, null, null],
+  [5_000_000, { ...calibrated, tokensPer1: 0 }, null],
   [0, calibrated, '0%'],
   [50_000, calibrated, '≈ <0.1%'],
   [100_000, calibrated, '≈ 0.1%'],

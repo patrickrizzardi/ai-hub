@@ -20,6 +20,9 @@ export const weekShareTip = (per: TokensPerPercent | null): string => {
   if (per === null) {
     return 'Shown once the hub has plan-limit reports from your default Claude account to learn from.';
   }
+  if (per.state === 'learning' && per.reports >= per.needed) {
+    return `The hub has ${per.reports} plan-limit reports, but their weeks hold no counted tokens yet, so it has no estimate to show.`;
+  }
   if (per.state === 'learning' || per.tokensPer1 === null) {
     return `Shown once the hub has ${per.needed} plan-limit reports to learn from; it has ${per.reports} so far.`;
   }

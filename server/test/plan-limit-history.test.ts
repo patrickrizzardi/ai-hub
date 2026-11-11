@@ -10,7 +10,7 @@ import type { PlanLimitReport, TokensPerPercent } from '../../shared/validation/
  * writes them. High tier: the estimator is a calculation every share on the Usage page is divided
  * by, and the recorder decides which reports become its samples.
  *
- * The estimator has nine cases where High tier gets about eight per unit: each is one boundary of
+ * The estimator has ten cases where High tier gets about eight per unit: each is one boundary of
  * its definition (the sample count on each side of five, each of the two exclusions, each of the
  * two ways tokens are scoped, and the two degenerate ratios), and none repeats another's contract.
  */
@@ -149,8 +149,8 @@ describe('tokensPerPercent', () => {
    * a population spread; a sub-5% report counted, whose rounding would swamp it; a report with no
    * reset counted against a window it cannot place; identical samples given a spread; a report from
    * an earlier week counted from the current week's start (or the current week's reports counted
-   * from the earlier one's); another account's usage counted; a week with no usage dividing by
-   * zero or reading as learning.
+   * from the earlier one's); another account's usage counted; a week with no usage calibrating to zero
+   * (every share on the page divided by nothing); a report read after `now` counted.
    */
   const cases: Array<{
     name: string;
@@ -226,13 +226,21 @@ describe('tokensPerPercent', () => {
       answer: calibrated(1000, 0),
     },
     {
-      name: 'a week with no usage calibrates to zero',
+      name: 'a week with no usage is no calibration',
       build: async (a) =>
         week(
           a,
           even.map((step) => ({ ...step, tokens: 0 })),
         ),
-      answer: calibrated(0, 0),
+      answer: learning(5),
+    },
+    {
+      name: 'a report read after now is not counted',
+      build: async (a) => {
+        await week(a, even.slice(0, 4));
+        await weekly(a.id, after(NOW, 1), 50);
+      },
+      answer: learning(4),
     },
   ];
 
@@ -264,7 +272,7 @@ describe('the recorder', () => {
    * Bug caught, one per case: a window missing from the first report's history; a row per API
    * request instead of per change (an unchanged report written again); a percent change, or a new
    * week whose percent happens to match, not recorded; a row invented for a window the report did
-   * not name; reports landing out of the order they were noted.
+   * not name; a report with two windows writing a row per window each time it is sent again; reports landing out of the order they were noted.
    */
   const cases: Array<{
     name: string;
@@ -316,6 +324,23 @@ describe('the recorder', () => {
       ],
     },
     {
+      name: 'a two-window report sent twice writes one row per window',
+      reports: [
+        report(
+          { utilization: 0.3, resetsAt: WEEK_RESET },
+          { utilization: 0.1, resetsAt: FIVE_RESET },
+        ),
+        report(
+          { utilization: 0.3, resetsAt: WEEK_RESET },
+          { utilization: 0.1, resetsAt: FIVE_RESET },
+        ),
+      ],
+      stored: [
+        { window: 'sevenDay', percent: 30, resetsAt: '2026-11-05T09:00:00.000Z' },
+        { window: 'fiveHour', percent: 10, resetsAt: '2026-11-01T12:00:00.000Z' },
+      ],
+    },
+    {
       name: 'a window absent from the report writes nothing for it',
       reports: [report(null, { utilization: 0.1, resetsAt: FIVE_RESET })],
       stored: [{ window: 'fiveHour', percent: 10, resetsAt: '2026-11-01T12:00:00.000Z' }],
@@ -348,7 +373,8 @@ describe('the recorder', () => {
 
 // Bug caught: a listed report's tokens counted from a different start than the estimator's sample
 // (so the list and the estimate disagree), a report with no reset given tokens it cannot place, or
-// a report marked as a sample that the estimator leaves out (under 5%, no reset, read after now).
+// a report marked as a sample that the estimator leaves out (under 5%, no reset, read after now), or
+// a 0% report divided by.
 test('the listed weekly reports carry the tokens and sample flag the estimator reads', async () => {
   const { listWeeklyReports } = await import('../modules/claude/planLimitHistory');
   const account = await newAccount();
@@ -359,6 +385,7 @@ test('the listed weekly reports carry the tokens and sample flag the estimator r
   ]);
   await weekly(account.id, after(START, 3), 12, null);
   await weekly(account.id, after(NOW, 1), 50);
+  await weekly(account.id, after(START, 0.2), 0);
   const listed = await listWeeklyReports(account.id, 10, NOW);
   expect(
     listed.map(({ percent, tokens, tokensPer1, sample }) => ({
@@ -372,5 +399,6 @@ test('the listed weekly reports carry the tokens and sample flag the estimator r
     { percent: 10, tokens: 4000, tokensPer1: 400, sample: true },
     { percent: 5, tokens: 1000, tokensPer1: 200, sample: true },
     { percent: 2, tokens: 0, tokensPer1: 0, sample: false },
+    { percent: 0, tokens: 0, tokensPer1: null, sample: false },
   ]);
 });

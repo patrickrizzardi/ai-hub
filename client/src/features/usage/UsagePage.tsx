@@ -138,6 +138,7 @@ export const UsagePage = (): ReactElement => {
   const now = useNow();
   const phone = useMediaQuery(phoneQuery);
   const [query, setQuery] = useState('');
+  const [focusSignal, setFocusSignal] = useState(0);
   const views = useLensViews();
 
   const summary = useUsageSummary(range, timeZone);
@@ -148,6 +149,7 @@ export const UsagePage = (): ReactElement => {
   const openName = agentRows.find((row) => Number(row.key) === openId)?.name ?? 'Agent';
 
   const close = (): void => {
+    setFocusSignal(0);
     set({ agent: null });
     // focus goes back to the row the detail came from
     requestAnimationFrame(() => {
@@ -195,7 +197,12 @@ export const UsagePage = (): ReactElement => {
           onFilterChange={(filter) => views.setFilter(lens, filter)}
           phone={phone}
           openAgent={openId}
-          onOpenAgent={(agentId) => set({ agent: openId === agentId ? null : String(agentId) })}
+          onOpenAgent={(agentId) => {
+            if (openId !== agentId) {
+              setFocusSignal((count) => count + 1);
+            }
+            set({ agent: openId === agentId ? null : String(agentId) });
+          }}
           openKeys={views.openKeys(lens)}
           onToggle={(key) => views.toggle(lens, key)}
         />
@@ -224,6 +231,8 @@ export const UsagePage = (): ReactElement => {
             timeZone={timeZone}
             now={now}
             onClose={close}
+            phone={phone}
+            focusSignal={focusSignal}
           />
         )}
       </aside>

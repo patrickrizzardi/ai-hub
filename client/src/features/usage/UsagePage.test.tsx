@@ -83,9 +83,10 @@ const rangeOf = (name: UsageRangeName): UsageSummary['range'] => ({
 
 const summaryOf = (range: UsageRangeName, per: TokensPerPercent): UsageSummary => ({
   range: rangeOf(range),
-  fiveHour: { percent: 41, resetsAt: null, measuredAt: '2026-11-13T14:50:00.000Z', pace: 64 },
+  // not the live plan limits' 41% and 46%, so a header that reads these shows the wrong figure
+  fiveHour: { percent: 33, resetsAt: null, measuredAt: '2026-11-13T14:50:00.000Z', pace: 64 },
   sevenDay: {
-    percent: 46,
+    percent: 52,
     resetsAt: '2026-11-16T00:00:00.000Z',
     measuredAt: '2026-11-13T14:50:00.000Z',
     pace: 70,
@@ -321,7 +322,8 @@ const calibrated: TokensPerPercent = {
 // Medium tier (the Agents lens's flow). Catches: the page not reading the summary and rows with
 // the browser's time zone, a range change not reading again, a row not opening the agent's detail
 // (its runs and findings), Escape not returning to the estimate's panel, the header showing a
-// percentage other than the top bar's live one.
+// percentage other than the top bar's live one, focus left on the row behind the opened panel, and
+// a table with no name.
 test('the Agents lens loads, a range change reads again, and a row opens its detail', async () => {
   const server = fakeUsage(calibrated);
   const user = userEvent.setup();
@@ -335,7 +337,13 @@ test('the Agents lens loads, a range change reads again, and a row opens its det
   const zone = encodeURIComponent(new Intl.DateTimeFormat().resolvedOptions().timeZone);
   expect(server.reads).toContain(`/usage/summary?range=week&tz=${zone}`);
   expect(server.reads).toContain(`/usage/rows?lens=agents&range=week&tz=${zone}`);
-  expect(screen.getByRole('region', { name: 'This week' }).textContent).toContain('46%');
+  const week = screen.getByRole('region', { name: 'This week' }).textContent;
+  expect(week).toContain('46%');
+  expect(week).not.toContain('52%');
+  const fiveHour = screen.getByRole('region', { name: '5-hour window' }).textContent;
+  expect(fiveHour).toContain('41%');
+  expect(fiveHour).not.toContain('33%');
+  expect(screen.getByRole('table', { name: 'Agents' })).toBeTruthy();
   // 3M tokens at 1M per 1%
   expect(
     within(screen.getByRole('row', { name: 'executor, open details' })).getByText('≈ 3.0%'),
@@ -351,6 +359,10 @@ test('the Agents lens loads, a range change reads again, and a row opens its det
   await user.click(screen.getByRole('radio', { name: 'This week' }));
   await user.click(await screen.findByRole('row', { name: 'code-reviewer, open details' }));
   const detail = await screen.findByRole('complementary', { name: 'code-reviewer details' });
+  // opening an agent moves focus into its panel
+  expect(document.activeElement).toBe(
+    within(detail).getByRole('heading', { name: 'code-reviewer' }),
+  );
   expect(await within(detail).findByText('Save returns the full row, round 2')).toBeTruthy();
   expect(within(detail).getByText('3 findings')).toBeTruthy();
   expect(within(detail).getByText('Missing await on a db call')).toBeTruthy();
@@ -383,7 +395,7 @@ test('while the estimate learns, no share of the week is shown anywhere', async 
 });
 
 // Medium tier (the Tasks and Chats lenses' flow). Catches: a task row that does not expand into its
-// worker and its verifier rounds, an expansion error with no way to retry, an "outside" row missing
+// worker and its verifier rounds, an expansion error with no way to retry (or one no screen reader is told of), an "outside" row missing
 // (so the column no longer adds up to the Tokens tile), and the outside row staying when a search
 // narrows the list.
 test('Tasks expands a row into its worker and rounds, and each lens ends with its outside row', async () => {
@@ -400,7 +412,10 @@ test('Tasks expands a row into its worker and rounds, and each lens ends with it
 
   await user.click(row);
   expect(row.getAttribute('aria-expanded')).toBe('true');
-  await user.click(await screen.findByRole('button', { name: 'Try again' }));
+  // the failure is announced, with its retry inside the announcement
+  const failure = await screen.findByRole('alert');
+  expect(failure.textContent).toContain('The usage database is busy');
+  await user.click(within(failure).getByRole('button', { name: 'Try again' }));
   expect(await screen.findByText('Worker')).toBeTruthy();
   expect(screen.getByText('one session across 2 rounds')).toBeTruthy();
   expect(screen.getByText('Round 1')).toBeTruthy();
@@ -411,8 +426,41 @@ test('Tasks expands a row into its worker and rounds, and each lens ends with it
 
   await user.type(screen.getByRole('searchbox', { name: 'Search tasks' }), 'nothing');
   expect(screen.queryByText('Outside any task')).toBeNull();
+  // the empty list is announced
+  expect(screen.getAllByRole('status').map((region) => region.textContent)).toContain(
+    'Nothing matches. Clear the search or pick another filter.',
+  );
   await user.clear(screen.getByRole('searchbox', { name: 'Search tasks' }));
 
   await user.click(screen.getByRole('radio', { name: /^Chats/ }));
   expect(await screen.findByText('Outside any chat')).toBeTruthy();
+});
+
+// Medium tier (the phone layout's flow). Catches: an agent opened on a phone leaving focus on a list
+// that is hidden behind its detail, and a Sort button that does not say which way it sorts.
+test('on a phone, the Sort row says its direction and opening an agent focuses the way back', async () => {
+  const original = globalThis.matchMedia;
+  globalThis.matchMedia = ((query: string) => ({
+    matches: query.includes('700px'),
+    media: query,
+    addEventListener: (): void => undefined,
+    removeEventListener: (): void => undefined,
+  })) as unknown as typeof globalThis.matchMedia;
+  try {
+    const server = fakeUsage(calibrated);
+    const user = userEvent.setup();
+    render(<Harness transport={server.transport} />);
+
+    const sort = await screen.findByRole('group', { name: 'Sort by' });
+    await user.click(within(sort).getByRole('button', { name: 'Runs' }));
+    expect(within(sort).getByRole('button', { name: 'Runs, descending' })).toBeTruthy();
+    await user.click(within(sort).getByRole('button', { name: 'Runs, descending' }));
+    expect(within(sort).getByRole('button', { name: 'Runs, ascending' })).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'code-reviewer, open details' }));
+    const detail = await screen.findByRole('complementary', { name: 'code-reviewer details' });
+    expect(document.activeElement).toBe(within(detail).getByRole('button', { name: 'Agents' }));
+  } finally {
+    globalThis.matchMedia = original;
+  }
 });

@@ -3,6 +3,7 @@ import { sequelize } from '../../database/models';
 import type {
   PlanLimitReport,
   PlanLimits,
+  PlanWindow,
   PlanWindowName,
   TokensPerPercent,
 } from '../../../shared/validation/PlanLimits';
@@ -21,27 +22,44 @@ import type { UsageReport } from '../../../shared/validation/UsageStats';
 
 const WINDOWS: ReadonlyArray<PlanWindowName> = ['fiveHour', 'sevenDay'];
 
-/** Stores each window of the report whose figures changed since the account's newest one. */
+const storeWindow = async (
+  accountId: number,
+  window: PlanWindowName,
+  figures: PlanWindow,
+  measuredAt: string,
+): Promise<void> => {
+  await sequelize.query(
+    `INSERT INTO "planLimitReports" ("accountId", "window", "percent", "resetsAt", "measuredAt")
+     SELECT $1, $2, $3, $4::timestamptz, $5
+      WHERE NOT EXISTS (
+        SELECT 1 FROM (
+          SELECT "percent", "resetsAt" FROM "planLimitReports"
+           WHERE "accountId" = $1 AND "window" = $2
+           ORDER BY "measuredAt" DESC, "id" DESC LIMIT 1
+        ) AS "newest"
+        WHERE "newest"."percent" = $3 AND "newest"."resetsAt" IS NOT DISTINCT FROM $4::timestamptz
+      )`,
+    {
+      bind: [accountId, window, figures.percent, figures.resetsAt, measuredAt],
+      type: QueryTypes.INSERT,
+    },
+  );
+};
+
+/*
+ * Stores each window of the report whose figures changed since the account's newest one. Each
+ * window is written under its own guard: a failed write is logged with the account and the window
+ * and the other window still writes.
+ */
 export const recordReport = async (accountId: number, limits: PlanLimits): Promise<void> => {
   for (const window of WINDOWS) {
     const figures = limits[window];
     if (figures === null) continue;
-    await sequelize.query(
-      `INSERT INTO "planLimitReports" ("accountId", "window", "percent", "resetsAt", "measuredAt")
-       SELECT $1, $2, $3, $4::timestamptz, $5
-        WHERE NOT EXISTS (
-          SELECT 1 FROM (
-            SELECT "percent", "resetsAt" FROM "planLimitReports"
-             WHERE "accountId" = $1 AND "window" = $2
-             ORDER BY "measuredAt" DESC, "id" DESC LIMIT 1
-          ) AS "newest"
-          WHERE "newest"."percent" = $3 AND "newest"."resetsAt" IS NOT DISTINCT FROM $4::timestamptz
-        )`,
-      {
-        bind: [accountId, window, figures.percent, figures.resetsAt, limits.measuredAt],
-        type: QueryTypes.INSERT,
-      },
-    );
+    try {
+      await storeWindow(accountId, window, figures, limits.measuredAt);
+    } catch (error: unknown) {
+      console.error(`Recording the ${window} window for account ${accountId} failed`, error);
+    }
   }
 };
 
@@ -109,8 +127,15 @@ export const tokensPerPercent = async (accountId: number, now: Date): Promise<To
     { bind: [accountId, MIN_PERCENT, now.toISOString()], type: QueryTypes.SELECT },
   );
   const reports = samples.length;
+  const learning: TokensPerPercent = {
+    state: 'learning',
+    tokensPer1: null,
+    spread: null,
+    reports,
+    needed: NEEDED,
+  };
   if (reports < NEEDED) {
-    return { state: 'learning', tokensPer1: null, spread: null, reports, needed: NEEDED };
+    return learning;
   }
   let tokens = 0;
   let percents = 0;
@@ -120,6 +145,11 @@ export const tokensPerPercent = async (accountId: number, now: Date): Promise<To
     percents += sample.percent;
     return sampleTokens / sample.percent;
   });
+  // Samples whose windows hold no usage at all are no calibration: a zero estimate would divide
+  // every row's tokens by nothing.
+  if (tokens === 0) {
+    return learning;
+  }
   const mean = ratios.reduce((sum, ratio) => sum + ratio, 0) / reports;
   const variance = ratios.reduce((sum, ratio) => sum + (ratio - mean) ** 2, 0) / (reports - 1);
   return {

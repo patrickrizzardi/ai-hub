@@ -8,10 +8,10 @@ import type {
   UsageReport,
 } from '@shared/validation/UsageStats';
 import type { ReactElement, ReactNode } from 'react';
+import { useEffect, useRef } from 'react';
 
 import { Icon } from '@/components/ui/Icon';
 import { IconButton } from '@/components/ui/IconButton';
-import { Spinner } from '@/components/ui/Spinner';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { cx } from '@/lib/cx';
 import { formatUsdMicros } from '@/lib/duration';
@@ -30,6 +30,7 @@ import {
   verificationChip,
 } from '../logic/format';
 import { ModelChip } from './AgentsTable';
+import { LiveRegion, LoadingLine } from './Notes';
 import { StatusBadge } from './StatusBadge';
 
 /*
@@ -121,6 +122,11 @@ const EstimateStanding = ({ per }: { readonly per: TokensPerPercent | null }): R
     return <>It learns from your default Claude account, and you have none set.</>;
   }
   const perPercent = perPercentOf(per);
+  if (perPercent === null && per.reports >= per.needed) {
+    return (
+      <>{`It has ${per.reports} such reports, but their weeks hold no counted tokens yet, so it shows no share.`}</>
+    );
+  }
   if (perPercent === null) {
     return (
       <>{`It needs ${per.needed} such reports before it shows any share; it has ${per.reports}.`}</>
@@ -248,43 +254,69 @@ interface AgentDetailProps {
   readonly timeZone: string;
   readonly now: number;
   readonly onClose: () => void;
+  /** Whether the page is laid out for a phone, where the list is hidden behind the detail. */
+  readonly phone: boolean;
+  /** Counts the times the user opened an agent; each one moves focus into the panel. */
+  readonly focusSignal: number;
 }
 
 const DetailHead = ({
   name,
   model,
   onClose,
+  phone,
+  focusSignal,
 }: {
   readonly name: string;
   readonly model: AgentUsageDetail['agent'] | null;
   readonly onClose: () => void;
-}): ReactElement => (
-  <div className="flex items-start justify-between gap-2.5">
-    <div className="grid gap-2">
-      <button
-        type="button"
+  readonly phone: boolean;
+  readonly focusSignal: number;
+}): ReactElement => {
+  const heading = useRef<HTMLHeadingElement>(null);
+  const back = useRef<HTMLButtonElement>(null);
+  // Opening an agent puts focus in its panel: the heading, or on a phone, where the list is hidden,
+  // the control that returns to it. A detail opened by the address (a reload, a link) leaves focus alone.
+  useEffect(() => {
+    if (focusSignal > 0) {
+      (phone ? back : heading).current?.focus();
+    }
+  }, [focusSignal]);
+  return (
+    <div className="flex items-start justify-between gap-2.5">
+      <div className="grid gap-2">
+        <button
+          ref={back}
+          type="button"
+          onClick={onClose}
+          className="hidden min-h-10 items-center gap-1.5 border-0 bg-transparent p-0 text-ui text-dim max-[700px]:inline-flex"
+        >
+          <Icon name="left" size={16} />
+          Agents
+        </button>
+        <h2
+          ref={heading}
+          tabIndex={-1}
+          className="m-0 text-title leading-[1.25] font-semibold tracking-[-0.015em]"
+        >
+          {name}
+        </h2>
+        {model === null ? null : (
+          <span>
+            <ModelChip row={model} />
+          </span>
+        )}
+      </div>
+      <IconButton
+        aria-label="Close details"
         onClick={onClose}
-        className="hidden min-h-10 items-center gap-1.5 border-0 bg-transparent p-0 text-ui text-dim max-[700px]:inline-flex"
+        className="size-[30px] max-[700px]:hidden"
       >
-        <Icon name="left" size={16} />
-        Agents
-      </button>
-      <h2 className="m-0 text-title leading-[1.25] font-semibold tracking-[-0.015em]">{name}</h2>
-      {model === null ? null : (
-        <span>
-          <ModelChip row={model} />
-        </span>
-      )}
+        <Icon name="close" size={16} />
+      </IconButton>
     </div>
-    <IconButton
-      aria-label="Close details"
-      onClick={onClose}
-      className="size-[30px] max-[700px]:hidden"
-    >
-      <Icon name="close" size={16} />
-    </IconButton>
-  </div>
-);
+  );
+};
 
 /** One agent opened from its row or its dot. */
 export const AgentDetail = ({
@@ -296,22 +328,36 @@ export const AgentDetail = ({
   timeZone,
   now,
   onClose,
+  phone,
+  focusSignal,
 }: AgentDetailProps): ReactElement => {
   const words = rangeWords[range];
   const inRange = range === 'week' || range === 'last' ? `in ${words}` : words;
   const head = (
-    <DetailHead name={detail?.agent.name ?? name} model={detail?.agent ?? null} onClose={onClose} />
+    <DetailHead
+      name={detail?.agent.name ?? name}
+      model={detail?.agent ?? null}
+      onClose={onClose}
+      phone={phone}
+      focusSignal={focusSignal}
+    />
   );
-  let body: ReactElement = <Spinner label={`Loading ${name}`} />;
-  if (failed !== null) {
-    body = <Hint>{failed}</Hint>;
-  } else if (detail?.row === null) {
-    body = (
+  // The panel's own live regions: loading and "did not run" are polite, a failure interrupts.
+  let status: ReactElement | null = null;
+  let body: ReactElement | null = null;
+  if (failed === null && detail === undefined) {
+    status = (
+      <span className="flex items-center gap-2 text-label text-dim">
+        <LoadingLine name={name} />
+      </span>
+    );
+  } else if (failed === null && detail?.row === null) {
+    status = (
       <Hint>
         {detail.agent.name} did not run {inRange}.
       </Hint>
     );
-  } else if (detail !== undefined) {
+  } else if (failed === null && detail !== undefined && detail.row !== null) {
     body = (
       <AgentFigures
         detail={detail}
@@ -326,6 +372,8 @@ export const AgentDetail = ({
   return (
     <div className={panel}>
       {head}
+      <LiveRegion role="status">{status}</LiveRegion>
+      <LiveRegion role="alert">{failed === null ? null : <Hint>{failed}</Hint>}</LiveRegion>
       {body}
     </div>
   );
@@ -407,7 +455,7 @@ const AgentFigures = ({
               {detail.findings.map((finding) => (
                 <li
                   key={finding.text}
-                  className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-[3px] text-label"
+                  className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-[3px] text-label leading-[1.5]"
                 >
                   <span>{finding.text}</span>
                   <span className="font-mono text-dim">

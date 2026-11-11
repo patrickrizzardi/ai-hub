@@ -14,7 +14,7 @@ import {
   verify,
   newWorld as worldOf,
 } from './usageWorld';
-import type { World } from './usageWorld';
+import type { Spend, World } from './usageWorld';
 
 /*
  * The Chats, Tasks and Plans lenses of the Usage page and their details (modules/usageStats,
@@ -81,6 +81,10 @@ const planDetail = async (world: World, planId: number) => {
   const { planUsageDetail } = await import('../modules/usageStats/plans');
   return planUsageDetail(world.userId, planId, await bounds(world, 'all'));
 };
+
+// A usage row of `tokens` tokens that took 1.5 ms a token (so its seconds differ from its tokens,
+// and from its durationApiMs, which usageWorld sets to half the duration plus one).
+const timed = (tokens: number): Spend => ({ input: tokens, ms: tokens * 1500 });
 
 const tokensByKey = (rows: Array<{ key: string; tokens: number }>): Record<string, number> =>
   Object.fromEntries(rows.map((row) => [row.key, row.tokens]));
@@ -157,58 +161,58 @@ describe("a chat's tree", () => {
   const cases: Array<{
     name: string;
     spend: (t: Tree) => Promise<void>;
-    row: { tokens: number; runs: number; subAgents: number };
-    lines: (t: Tree) => Array<{ sessionId: string; depth: number; tokens: number }>;
+    row: { tokens: number; secs: number; runs: number; subAgents: number };
+    lines: (t: Tree) => Array<{ sessionId: string; depth: number; tokens: number; secs: number }>;
   }> = [
     {
       name: 'three levels deep roll up into the chat',
       spend: async (t) => {
-        await spend(t.world, t.root, before(NOW, HOUR), 1);
-        await spend(t.world, t.child, before(NOW, HOUR), 10);
-        await spend(t.world, t.grandchild, before(NOW, HOUR), 100);
+        await spend(t.world, t.root, before(NOW, HOUR), timed(1));
+        await spend(t.world, t.child, before(NOW, HOUR), timed(10));
+        await spend(t.world, t.grandchild, before(NOW, HOUR), timed(100));
       },
-      row: { tokens: 111, runs: 3, subAgents: 2 },
+      row: { tokens: 111, secs: 166.5, runs: 3, subAgents: 2 },
       lines: (t) => [
-        { sessionId: t.root, depth: 0, tokens: 1 },
-        { sessionId: t.child, depth: 1, tokens: 10 },
-        { sessionId: t.grandchild, depth: 2, tokens: 100 },
+        { sessionId: t.root, depth: 0, tokens: 1, secs: 1.5 },
+        { sessionId: t.child, depth: 1, tokens: 10, secs: 15 },
+        { sessionId: t.grandchild, depth: 2, tokens: 100, secs: 150 },
       ],
     },
     {
       name: 'a descendant that ran before the range is left out',
       spend: async (t) => {
-        await spend(t.world, t.root, before(NOW, HOUR), 1);
-        await spend(t.world, t.child, before(NOW, HOUR), 10);
-        await spend(t.world, t.grandchild, before(NOW, 8 * DAY), 100);
+        await spend(t.world, t.root, before(NOW, HOUR), timed(1));
+        await spend(t.world, t.child, before(NOW, HOUR), timed(10));
+        await spend(t.world, t.grandchild, before(NOW, 8 * DAY), timed(100));
       },
-      row: { tokens: 11, runs: 2, subAgents: 1 },
+      row: { tokens: 11, secs: 16.5, runs: 2, subAgents: 1 },
       lines: (t) => [
-        { sessionId: t.root, depth: 0, tokens: 1 },
-        { sessionId: t.child, depth: 1, tokens: 10 },
+        { sessionId: t.root, depth: 0, tokens: 1, secs: 1.5 },
+        { sessionId: t.child, depth: 1, tokens: 10, secs: 15 },
       ],
     },
     {
       name: 'a sub-agent with no usage still carries the one below it',
       spend: async (t) => {
-        await spend(t.world, t.root, before(NOW, HOUR), 1);
-        await spend(t.world, t.grandchild, before(NOW, HOUR), 100);
+        await spend(t.world, t.root, before(NOW, HOUR), timed(1));
+        await spend(t.world, t.grandchild, before(NOW, HOUR), timed(100));
       },
-      row: { tokens: 101, runs: 2, subAgents: 1 },
+      row: { tokens: 101, secs: 151.5, runs: 2, subAgents: 1 },
       lines: (t) => [
-        { sessionId: t.root, depth: 0, tokens: 1 },
-        { sessionId: t.grandchild, depth: 1, tokens: 100 },
+        { sessionId: t.root, depth: 0, tokens: 1, secs: 1.5 },
+        { sessionId: t.grandchild, depth: 1, tokens: 100, secs: 150 },
       ],
     },
     {
       name: 'a chat whose root spent nothing in the range counts every run as a sub-agent',
       spend: async (t) => {
-        await spend(t.world, t.child, before(NOW, HOUR), 10);
-        await spend(t.world, t.grandchild, before(NOW, HOUR), 100);
+        await spend(t.world, t.child, before(NOW, HOUR), timed(10));
+        await spend(t.world, t.grandchild, before(NOW, HOUR), timed(100));
       },
-      row: { tokens: 110, runs: 2, subAgents: 2 },
+      row: { tokens: 110, secs: 165, runs: 2, subAgents: 2 },
       lines: (t) => [
-        { sessionId: t.child, depth: 1, tokens: 10 },
-        { sessionId: t.grandchild, depth: 2, tokens: 100 },
+        { sessionId: t.child, depth: 1, tokens: 10, secs: 15 },
+        { sessionId: t.grandchild, depth: 2, tokens: 100, secs: 150 },
       ],
     },
   ];
@@ -220,7 +224,12 @@ describe("a chat's tree", () => {
       expect(answer.rows).toMatchObject([{ key: t.root, name: 'Ship it', ...c.row }]);
       const detail = await chatDetail(t.world, t.root, 'week');
       expect(
-        detail.lines.map(({ sessionId, depth, tokens }) => ({ sessionId, depth, tokens })),
+        detail.lines.map(({ sessionId, depth, tokens, secs }) => ({
+          sessionId,
+          depth,
+          tokens,
+          secs,
+        })),
       ).toEqual(c.lines(t));
     });
   }
@@ -325,7 +334,7 @@ test('a card with several verifier rounds lists its worker and each round', asyn
   const worker = await newSession(world, coder);
   await move(world, task, 'inProgress', { by: first, at: before(NOW, 6 * HOUR) });
   await move(world, task, 'inProgress', { by: worker, at: before(NOW, 5 * HOUR) });
-  await spend(world, worker, before(NOW, 4 * HOUR), 1000);
+  await spend(world, worker, before(NOW, 4 * HOUR), { input: 1000, ms: 2500 });
   const verifiers: Array<[number, number, 'pass' | 'fail' | null, Array<string>, number]> = [
     [1, ux, 'fail', ['No empty state', 'Vague label'], 10],
     [1, tests, 'pass', [], 20],
@@ -333,19 +342,32 @@ test('a card with several verifier rounds lists its worker and each round', asyn
   ];
   const sessions: Array<string> = [];
   for (const [round, agent, verdict, findings, tokens] of verifiers) {
-    const sessionId = await run(world, agent, before(NOW, HOUR), tokens);
+    const sessionId = await run(world, agent, before(NOW, HOUR), {
+      input: tokens,
+      ms: tokens * 100,
+    });
     await verify(world, task, sessionId, { agent, round, verdict, findings });
     sessions.push(sessionId);
   }
   const answer = await tasks(world);
   expect(answer.rows).toMatchObject([
-    { key: String(task), name: 'Inbox', tokens: 1060, runs: 4, rounds: 2, findings: 2 },
+    {
+      key: String(task),
+      name: 'Inbox',
+      tokens: 1060,
+      secs: 8.5,
+      runs: 4,
+      rounds: 2,
+      findings: 2,
+    },
   ]);
   expect(answer.rows[0]).toMatchObject({ worker: 'coder', status: 'inReview', plan: null });
   const detail = await taskDetail(world, task);
-  expect(detail.workers.map(({ sessionId, tokens }) => ({ sessionId, tokens }))).toEqual([
-    { sessionId: first, tokens: 0 },
-    { sessionId: worker, tokens: 1000 },
+  expect(
+    detail.workers.map(({ sessionId, tokens, secs }) => ({ sessionId, tokens, secs })),
+  ).toEqual([
+    { sessionId: first, tokens: 0, secs: 0 },
+    { sessionId: worker, tokens: 1000, secs: 2.5 },
   ]);
   expect(detail.rounds).toMatchObject([
     {
@@ -357,11 +379,19 @@ test('a card with several verifier rounds lists its worker and each round', asyn
           verdict: 'fail',
           findings: ['No empty state', 'Vague label'],
           tokens: 10,
+          secs: 1,
         },
-        { sessionId: sessions[1], agentName: 'tests', verdict: 'pass', findings: [], tokens: 20 },
+        {
+          sessionId: sessions[1],
+          agentName: 'tests',
+          verdict: 'pass',
+          findings: [],
+          tokens: 20,
+          secs: 2,
+        },
       ],
     },
-    { round: 2, runs: [{ sessionId: sessions[2], verdict: null, tokens: 30 }] },
+    { round: 2, runs: [{ sessionId: sessions[2], verdict: null, tokens: 30, secs: 3 }] },
   ]);
 });
 
@@ -376,17 +406,17 @@ test("a plan holds its planning chat's tree and its cards", async () => {
   const chat = await newSession(world, planner, { title: 'Plan the inbox' });
   const recon = await newSession(world, null, { parent: chat });
   await planned(world, plan, chat, 'rapid');
-  await spend(world, chat, before(NOW, 3 * HOUR), 100);
-  await spend(world, recon, before(NOW, 3 * HOUR), 50);
+  await spend(world, chat, before(NOW, 3 * HOUR), { input: 100, ms: 2000 });
+  await spend(world, recon, before(NOW, 3 * HOUR), { input: 50, ms: 500 });
   const ofPlan = await newTask(world, 'List', { planId: plan, status: 'done' });
   const ofNone = await newTask(world, 'Loose');
-  for (const [task, tokens] of [
-    [ofPlan, 400],
-    [ofNone, 9],
+  for (const [task, tokens, ms] of [
+    [ofPlan, 400, 1500],
+    [ofNone, 9, 3000],
   ] as const) {
     const worker = await newSession(world, coder);
     await move(world, task, 'inProgress', { by: worker, at: before(NOW, 2 * HOUR) });
-    await spend(world, worker, before(NOW, HOUR), tokens);
+    await spend(world, worker, before(NOW, HOUR), { input: tokens, ms });
   }
   const answer = await plans(world);
   expect(answer.rows).toEqual([
@@ -395,7 +425,7 @@ test("a plan holds its planning chat's tree and its cards", async () => {
       name: 'Inbox',
       runs: 3,
       tokens: 550,
-      secs: 0,
+      secs: 4,
       costMicros: 0,
       tasks: 1,
       byAgent: [
@@ -406,12 +436,14 @@ test("a plan holds its planning chat's tree and its cards", async () => {
       status: 'backlog',
     },
   ]);
-  expect(answer.outside.tokens).toBe(9);
+  expect(answer.outside).toMatchObject({ tokens: 9, secs: 3 });
   const detail = await planDetail(world, plan);
   expect(detail.chats).toEqual([
-    { sessionId: chat, name: 'Plan the inbox', sequence: 'rapid', tokens: 150, secs: 0 },
+    { sessionId: chat, name: 'Plan the inbox', sequence: 'rapid', tokens: 150, secs: 2.5 },
   ]);
-  expect(detail.tasks).toMatchObject([{ id: ofPlan, title: 'List', tokens: 400, status: 'done' }]);
+  expect(detail.tasks).toMatchObject([
+    { id: ofPlan, title: 'List', tokens: 400, secs: 1.5, status: 'done' },
+  ]);
   expect((await chats(world)).rows.find((row) => row.key === chat)).toMatchObject({
     sequence: 'rapid',
     tokens: 150,
@@ -448,8 +480,10 @@ test('every lens adds up to the Tokens tile', async () => {
   const planning = await run(world, coder, before(NOW, HOUR), 600_000);
   await planned(world, plan, planning, 'brainstorm');
   const { usageSummary } = await import('../modules/usageStats/summary');
-  const tile = (await usageSummary(world.userId, await bounds(world, 'all'), NOW)).tiles.tokens;
+  const tiles = (await usageSummary(world.userId, await bounds(world, 'all'), NOW)).tiles;
+  const tile = { ...tiles.tokens, secs: tiles.secs.value };
   expect(tile.value).toBe(654_321);
+  expect(tile.secs).toBe(4.5);
   const lenses = [await chats(world), await tasks(world), await plans(world)];
   for (const lens of lenses) {
     const column = lens.rows.reduce((sum, row) => sum + row.tokens, lens.outside.tokens);
@@ -460,6 +494,8 @@ test('every lens adds up to the Tokens tile', async () => {
       cost: 15,
     });
     expect(lens.total.tokens).toBe(tile.value);
+    const secs = lens.rows.reduce((sum, row) => sum + row.secs, lens.outside.secs);
+    expect({ lens: lens.lens, secs }).toEqual({ lens: lens.lens, secs: tile.secs });
   }
   expect(tokensByKey(lenses[1]?.rows ?? [])).toEqual({ [a]: 50_020, [b]: 300 });
   expect(tokensByKey(lenses[2]?.rows ?? [])).toEqual({ [plan]: 650_020 });

@@ -1,7 +1,6 @@
 import type { UsageRangeName } from '@shared/validation/UsageStats';
 import type { ReactElement } from 'react';
 
-import { Spinner } from '@/components/ui/Spinner';
 import { cx } from '@/lib/cx';
 import type { SortState } from '@/lib/sort';
 import { nextSort } from '@/lib/sort';
@@ -13,6 +12,7 @@ import type { ExpansionLine } from '../logic/expansion';
 import { formatUsageSecs, formatUsageTokens } from '../logic/format';
 import { ModelChip } from './AgentsTable';
 import { Chevron } from './LensTable';
+import { EmptyAnnouncement, LiveRegion, LoadingLine } from './Notes';
 import { StatusBadge } from './StatusBadge';
 
 /*
@@ -22,6 +22,7 @@ import { StatusBadge } from './StatusBadge';
  */
 
 const arrows = { asc: '↑', desc: '↓' } as const;
+const directionWords = { asc: 'ascending', desc: 'descending' } as const;
 
 const SortRow = ({
   options,
@@ -45,6 +46,9 @@ const SortRow = ({
           key={option.key}
           type="button"
           aria-pressed={active}
+          {...(active
+            ? { 'aria-label': `${option.label}, ${directionWords[sort.direction]}` }
+            : {})}
           onClick={() =>
             onSortChange(nextSort(sort, option.key, option.key === 'name' ? 'text' : 'number'))
           }
@@ -116,26 +120,27 @@ const CardOpen = ({
   readonly timeZone: string;
 }): ReactElement => {
   const expansion = useExpansion(open, range, timeZone);
-  if (expansion.phase === 'loading') {
+  if (expansion.phase !== 'ready') {
     return (
-      <p className="m-0 flex items-center gap-2 px-3.5 pb-3 text-label text-dim">
-        <Spinner size={14} label={`Loading ${open.row.name}`} />
-        Loading…
-      </p>
-    );
-  }
-  if (expansion.phase === 'failed') {
-    return (
-      <p className="m-0 grid justify-items-start gap-2 px-3.5 pb-3 text-label text-dim">
-        {expansion.message}
-        <button
-          type="button"
-          onClick={expansion.retry}
-          className="min-h-10 cursor-pointer rounded-control border-0 bg-surface-2 px-3 text-label text-fg"
-        >
-          Try again
-        </button>
-      </p>
+      <div className="px-3.5 pb-3 text-label text-dim">
+        <LiveRegion role="status" className="flex items-center gap-2">
+          {expansion.phase === 'loading' ? <LoadingLine name={open.row.name} /> : null}
+        </LiveRegion>
+        <LiveRegion role="alert" className="grid justify-items-start gap-2">
+          {expansion.phase === 'failed' ? (
+            <>
+              {expansion.message}
+              <button
+                type="button"
+                onClick={expansion.retry}
+                className="min-h-10 cursor-pointer rounded-control border-0 bg-surface-2 px-3 text-label text-fg"
+              >
+                Try again
+              </button>
+            </>
+          ) : null}
+        </LiveRegion>
+      </div>
     );
   }
   return (
@@ -165,6 +170,8 @@ export interface CardEntry {
 }
 
 interface LensCardsProps {
+  /** The list's accessible name: the lens. */
+  readonly label: string;
   readonly sortOptions: ReadonlyArray<SortOption>;
   readonly sort: SortState;
   readonly onSortChange: (sort: SortState) => void;
@@ -180,6 +187,7 @@ interface LensCardsProps {
 }
 
 export const LensCards = ({
+  label,
   sortOptions,
   sort,
   onSortChange,
@@ -193,9 +201,11 @@ export const LensCards = ({
 }: LensCardsProps): ReactElement => (
   <>
     <SortRow options={sortOptions} sort={sort} onSortChange={onSortChange} />
-    <ul className="m-0 grid list-none p-0">
+    <ul aria-label={label} className="m-0 grid list-none p-0">
       {entries.length === 0 ? (
-        <li className="px-[18px] py-10 text-center text-ui text-dim">{emptyText}</li>
+        <li aria-hidden="true" className="px-[18px] py-10 text-center text-ui text-dim">
+          {emptyText}
+        </li>
       ) : null}
       {entries.map(({ card, expand }) => {
         const open = openKeys.has(card.key);
@@ -237,5 +247,6 @@ export const LensCards = ({
         </li>
       )}
     </ul>
+    <EmptyAnnouncement text={entries.length === 0 ? emptyText : null} />
   </>
 );

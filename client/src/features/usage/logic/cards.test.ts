@@ -29,7 +29,7 @@ const agent: AgentUsageRow = {
   reviewer: { findings: 12, finished: 5, perRun: 2.4, foundAny: 0.8, rounds: null },
 };
 
-// High tier (the phone's card model): the card is the only place a phone shows an agent's figures,
+// Low tier (the phone's card model, presentation mapping): the card is the only place a phone shows an agent's figures,
 // so a figure in the wrong slot or a reviewer line on a non-reviewer would mislead. Catches: the
 // reviewer figures missing or in the wrong order, "learning" replaced by a made-up share, and a
 // figure an agent lacks printed as a number.

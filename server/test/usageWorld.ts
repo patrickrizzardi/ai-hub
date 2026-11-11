@@ -61,7 +61,8 @@ export interface Spend {
   cost?: number;
 }
 
-// One usage row; with only a number given, its tokens are all input.
+// One usage row; with only a number given, its tokens are all input. The row's durationApiMs is
+// half its durationMs plus one, so a total that reads the wrong one of the two cannot match.
 export const spend = async (
   world: World,
   sessionId: string,
@@ -73,7 +74,7 @@ export const spend = async (
     `INSERT INTO "usage" ("accountId", "sessionId", "model", "resultUuid", "inputTokens",
        "outputTokens", "cacheReadTokens", "cacheCreationTokens", "costMicros", "thinkingTokens",
        "webSearchRequests", "durationMs", "durationApiMs", "numTurns", "isError", "createdAt")
-     VALUES ($1, $2, 'sonnet', $3, $4, $5, $6, $7, $8, $9, 0, $10, 1, 1, false, $11)`,
+     VALUES ($1, $2, 'sonnet', $3, $4, $5, $6, $7, $8, $9, 0, $10, $11, 1, false, $12)`,
     [
       world.accountId,
       sessionId,
@@ -85,6 +86,7 @@ export const spend = async (
       f.cost ?? 0,
       f.thinking ?? 0,
       f.ms ?? 0,
+      Math.floor((f.ms ?? 0) / 2) + 1,
       when,
     ],
   );
@@ -191,14 +193,14 @@ export const runOf = async (
   });
 };
 
-// A session of the agent with one usage row of `tokens` at `when`.
+// A session of the agent with one usage row at `when`: `figures` tokens (all input), or the spend.
 export const run = async (
   world: World,
   agentId: number | null,
   when: Date,
-  tokens: number,
+  figures: Spend | number,
 ): Promise<string> => {
   const sessionId = await newSession(world, agentId);
-  await spend(world, sessionId, when, tokens);
+  await spend(world, sessionId, when, figures);
   return sessionId;
 };

@@ -32,8 +32,9 @@ import { verdicts } from './Verification';
  *
  * Ranges, each half open [from, to), `to` being the time of the request for the open ones:
  *  - today  since local midnight in `tz`; compared with yesterday from midnight to the same time
- *  - week   the current weekly limit window: the newest weekly report's resetsAt minus 7 days (a
- *           reset already past rolls forward by whole weeks), up to now; with no report, the last
+ *  - week   the current weekly limit window: the resetsAt of the newest weekly report that has
+ *           one, read by now, across all of the user's accounts, minus 7 days (a reset already
+ *           past rolls forward by whole weeks), up to now; with no such report, the last
  *           7 days. Compared with the same stretch of the window before.
  *  - last   the 7 days before `week`'s start; compared with the 7 days before that
  *  - all    everything; compared with nothing
@@ -101,7 +102,8 @@ export type UsageTotals = v.InferOutput<typeof UsageTotalsSchema>;
  *  - measuredAt  ISO time the hub read the report
  *  - pace        the percent the window reaches at reset if use goes on at the same rate: percent
  *                times the window's length over the part of it that had passed when the report was
- *                read. Null with no resetsAt, or once the window has reset (the report is stale).
+ *                read. Null with no resetsAt, with no time elapsed since the window began, or once
+ *                the window has reset (the report is stale).
  */
 export const UsageWindowSchema = v.object({
   percent: v.number(),

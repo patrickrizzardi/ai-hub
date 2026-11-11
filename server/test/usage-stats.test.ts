@@ -2,7 +2,16 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
 import type { UsageRangeName } from '../../shared/validation/UsageStats';
-import { newSession, newTask, run, spend, verify, weekly, newWorld as worldOf } from './usageWorld';
+import {
+  newSession,
+  newTask,
+  run,
+  spend,
+  sql,
+  verify,
+  weekly,
+  newWorld as worldOf,
+} from './usageWorld';
 import type { World } from './usageWorld';
 
 /*
@@ -294,26 +303,27 @@ describe('the summary', () => {
   /*
    * Bug caught, one per case: the tiles compared with the whole previous week instead of the same
    * stretch of it (or not at all), findings counted from unfinished verifications; a comparison
-   * invented for all time.
+   * invented for all time; agent time summed from the wrong duration or divided by the wrong
+   * unit (usageWorld gives each row a durationApiMs unlike its durationMs).
    */
   test('tiles compare with the same stretch of the previous range', async () => {
     const world = await newWorld();
     await weekly(world, before(NOW, HOUR), RESETS);
     const reviewer = await h.newAgent(world.userId, { name: 'ux' });
     const task = await newTask(world, 'Empty state');
-    const now = await run(world, reviewer, before(NOW, HOUR), 500);
+    const now = await run(world, reviewer, before(NOW, HOUR), { input: 500, ms: 4000 });
     await verify(world, task, now, {
       agent: reviewer,
       round: 1,
       verdict: 'fail',
       findings: ['No next step', 'Vague label'],
     });
-    await run(world, null, at('2026-11-03T00:00:00.000Z'), 200);
-    await run(world, null, at('2026-11-05T00:00:00.000Z'), 999);
+    await run(world, null, at('2026-11-03T00:00:00.000Z'), { input: 200, ms: 2500 });
+    await run(world, null, at('2026-11-05T00:00:00.000Z'), { input: 999, ms: 9000 });
     const { tiles } = await summary(world, 'week');
     expect(tiles).toEqual({
       tokens: { value: 500, previous: 200 },
-      secs: { value: 0, previous: 0 },
+      secs: { value: 4, previous: 2.5 },
       runs: { value: 1, previous: 1 },
       findings: { value: 2, previous: 0 },
       reviews: { value: 1, previous: 0 },
@@ -376,6 +386,129 @@ describe('the pace of a window', () => {
         NOW,
       );
       expect(answer?.pace ?? null).toBe(c.pace);
+    });
+  }
+});
+
+describe("an agent's detail", () => {
+  const detail = async (world: World, agentId: number, range: UsageRangeName = 'week') => {
+    const { agentUsageDetail } = await import('../modules/usageStats/agents');
+    return agentUsageDetail(world.userId, agentId, await bounds(world, range));
+  };
+
+  // Bug caught: cache reads and cache writes swapped in the breakdown (both are large and look
+  // alike), thinking added to output, or the per-run figures divided by sessions' rows instead of
+  // runs or by the wrong unit; runs not newest first with their own seconds.
+  test('the breakdown keeps each kind apart and the per-run figures divide by runs', async () => {
+    const world = await newWorld();
+    await weekly(world, before(NOW, HOUR), RESETS);
+    const agentId = await h.newAgent(world.userId, { name: 'executor' });
+    await run(world, agentId, before(NOW, 2 * HOUR), {
+      input: 1,
+      output: 20,
+      cacheRead: 300,
+      cacheWrite: 4000,
+      thinking: 7,
+      ms: 6000,
+    });
+    await run(world, agentId, before(NOW, HOUR), {
+      input: 10,
+      output: 200,
+      cacheRead: 3000,
+      cacheWrite: 40_000,
+      thinking: 70,
+      ms: 2000,
+    });
+    const answer = await detail(world, agentId);
+    expect(answer.breakdown).toEqual({
+      input: 11,
+      output: 220,
+      cacheRead: 3300,
+      cacheWrite: 44_000,
+      thinking: 77,
+    });
+    expect(answer.row).toMatchObject({
+      runs: 2,
+      tokens: 47_531,
+      secs: 8,
+      tokensPerRun: 23_765.5,
+      secsPerRun: 4,
+    });
+    expect(answer.runs.map(({ tokens, secs }) => ({ tokens, secs }))).toEqual([
+      { tokens: 43_210, secs: 2 },
+      { tokens: 4321, secs: 6 },
+    ]);
+  });
+
+  // Bug caught: the list of runs unbounded, or its cap dropping the newest instead of the oldest,
+  // or moreRuns not counting what the cap hid.
+  test('runs stop at the newest 100 and moreRuns counts the rest', async () => {
+    const world = await newWorld();
+    await weekly(world, before(NOW, HOUR), RESETS);
+    const agentId = await h.newAgent(world.userId, { name: 'executor' });
+    await sql(
+      `INSERT INTO "sessions" ("id", "accountId", "userId", "agentId", "createdAt", "updatedAt")
+       SELECT gen_random_uuid(), $1, $2, $3, $4::timestamptz - n * interval '1 minute', now()
+         FROM generate_series(1, 105) AS n`,
+      [world.accountId, world.userId, agentId, NOW],
+    );
+    await sql(
+      `INSERT INTO "usage" ("accountId", "sessionId", "model", "resultUuid", "inputTokens",
+         "outputTokens", "cacheReadTokens", "cacheCreationTokens", "costMicros", "thinkingTokens",
+         "webSearchRequests", "durationMs", "durationApiMs", "numTurns", "isError", "createdAt")
+       SELECT $1, s."id", 'sonnet', gen_random_uuid(), 1, 0, 0, 0, 0, 0, 0, 0, 1, 1, false,
+              s."createdAt"
+         FROM "sessions" s WHERE s."agentId" = $2`,
+      [world.accountId, agentId],
+    );
+    const answer = await detail(world, agentId);
+    expect(answer.row?.runs).toBe(105);
+    expect(answer.runs).toHaveLength(100);
+    expect(answer.moreRuns).toBe(5);
+    expect(answer.runs[0]?.at).toBe(before(NOW, 60_000).toISOString());
+    expect(answer.runs[99]?.at).toBe(before(NOW, 100 * 60_000).toISOString());
+  });
+});
+
+describe('the sparkline', () => {
+  /*
+   * Bug caught, one per case: a run at the very start of the range in the bucket before it, a run
+   * in the last instant before now put past the last bucket, a run before the range counted, or a
+   * run's day taken from the wrong end of its bucket.
+   */
+  const cases: Array<{
+    name: string;
+    range: UsageRangeName;
+    spends: Array<string>;
+    spark: Array<number>;
+  }> = [
+    {
+      name: 'a day-bucketed week counts a run in the bucket of its first row',
+      range: 'week',
+      spends: [
+        '2026-11-08T23:59:59.999Z',
+        '2026-11-09T00:00:00.000Z',
+        '2026-11-09T23:59:59.999Z',
+        '2026-11-10T00:00:00.000Z',
+        '2026-11-11T15:59:59.999Z',
+      ],
+      spark: [2, 1, 1],
+    },
+    {
+      name: 'an hour-bucketed today runs from midnight to the last hour before now',
+      range: 'today',
+      spends: ['2026-11-10T23:59:59.999Z', '2026-11-11T00:00:00.000Z', '2026-11-11T15:59:59.999Z'],
+      spark: [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+    },
+  ];
+  for (const c of cases) {
+    test(c.name, async () => {
+      const world = await newWorld();
+      await weekly(world, before(NOW, HOUR), RESETS);
+      const agentId = await h.newAgent(world.userId, { name: 'executor' });
+      for (const when of c.spends) await run(world, agentId, at(when), 1);
+      const [row] = (await rows(world, c.range)).rows;
+      expect(row?.spark).toEqual(c.spark);
     });
   }
 });

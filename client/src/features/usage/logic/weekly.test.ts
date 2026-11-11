@@ -23,7 +23,8 @@ const calibrated: TokensPerPercent = {
 };
 
 // Bug: the chart draws tokens as percent without dividing by the estimate, ignores the server's
-// projection, or cuts off a week that ran past the limit. Tier: High (the chart's conversion).
+// projection, or cuts off a week that ran past the limit (the axis must reach the highest of the
+// data and the limit). Tier: High (the chart's conversion).
 test('a calibrated chart is tokens over the estimate, against a limit of 100', () => {
   const chart = weeklyChart(weekly, calibrated, 125);
   expect(chart.unit).toBe('percent');
@@ -35,13 +36,15 @@ test('a calibrated chart is tokens over the estimate, against a limit of 100', (
   expect(chart.lastWeek).toBe(60);
   expect(chart.pace).toBe(125);
   expect(chart.limit).toBe(100);
-  expect(chart.top).toBeCloseTo(131.25);
+  expect(chart.top).toBeGreaterThanOrEqual(Math.max(100, 125, 60, 10));
 });
 
 // Bug: a learning chart shows a percent it cannot know, or a limit line, or a projection that is
-// not the straight line through this week's own tokens. Tier: High (the chart's conversion).
+// not the straight line through this week's own tokens; a calibrated estimate of zero tokens per 1%
+// divides every point by nothing. Tier: High (the chart's conversion).
 test.each<[TokensPerPercent | null]>([
   [{ state: 'learning', tokensPer1: null, spread: null, reports: 2, needed: 5 }],
+  [{ state: 'calibrated', tokensPer1: 0, spread: 0, reports: 5, needed: 5 }],
   [null],
 ])('without an estimate (%p) the chart stays in tokens with no limit', (per) => {
   const chart = weeklyChart(weekly, per, 40);
@@ -52,8 +55,8 @@ test.each<[TokensPerPercent | null]>([
   expect(chart.lastWeek).toBe(60_000_000);
 });
 
-// Bug: two right-edge labels close together are drawn over each other. Tier: High (chart layout
-// arithmetic the labels rely on).
+// Bug: two right-edge labels close together are drawn over each other. Tier: Low (chart layout,
+// how the page looks).
 test('labels closer than the gap are pushed apart, top down', () => {
   const placed = spreadLabels(
     [

@@ -2,7 +2,6 @@ import type { TokensPerPercent } from '@shared/validation/PlanLimits';
 import type { UsageRangeName, UsageTotals } from '@shared/validation/UsageStats';
 import type { KeyboardEvent, ReactElement, ReactNode } from 'react';
 
-import { Spinner } from '@/components/ui/Spinner';
 import { SortableTableHeader } from '@/components/ui/SortableTableHeader';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { cx } from '@/lib/cx';
@@ -14,6 +13,7 @@ import { useExpansion } from '../api/useExpansion';
 import type { ExpansionLine } from '../logic/expansion';
 import { formatUsageSecs, formatUsageTokens, formatWeekShare } from '../logic/format';
 import { ModelChip } from './AgentsTable';
+import { EmptyAnnouncement, LiveRegion, LoadingLine } from './Notes';
 import { StatusBadge } from './StatusBadge';
 import { cellSpacing, headCell } from './tableStyles';
 
@@ -151,23 +151,23 @@ const OpenRows = ({
       <tr>
         <td colSpan={columns.length} className={cx(subCell, cellSpacing, 'text-dim')}>
           <span className="flex items-center gap-2 pl-[22px]">
-            {expansion.phase === 'loading' ? (
-              <>
-                <Spinner size={14} label={`Loading ${open.row.name}`} />
-                Loading…
-              </>
-            ) : (
-              <>
-                {expansion.message}
-                <button
-                  type="button"
-                  onClick={expansion.retry}
-                  className="cursor-pointer rounded-control border-0 bg-surface-2 px-2 py-1 text-label text-fg hover:bg-hover"
-                >
-                  Try again
-                </button>
-              </>
-            )}
+            <LiveRegion role="status" className="flex items-center gap-2">
+              {expansion.phase === 'loading' ? <LoadingLine name={open.row.name} /> : null}
+            </LiveRegion>
+            <LiveRegion role="alert" className="flex items-center gap-2">
+              {expansion.phase === 'failed' ? (
+                <>
+                  {expansion.message}
+                  <button
+                    type="button"
+                    onClick={expansion.retry}
+                    className="cursor-pointer rounded-control border-0 bg-surface-2 px-2 py-1 text-label text-fg hover:bg-hover"
+                  >
+                    Try again
+                  </button>
+                </>
+              ) : null}
+            </LiveRegion>
           </span>
         </td>
       </tr>
@@ -220,6 +220,8 @@ const SectionRows = ({
 );
 
 interface LensTableProps<Row extends TableRow> {
+  /** The table's accessible name: the lens. */
+  readonly label: string;
   readonly columns: ReadonlyArray<TableColumn<Row>>;
   readonly kindOf: (key: string) => SortKind;
   readonly rows: ReadonlyArray<Row>;
@@ -239,6 +241,7 @@ interface LensTableProps<Row extends TableRow> {
 }
 
 export const LensTable = <Row extends TableRow>({
+  label,
   columns,
   kindOf,
   rows,
@@ -276,80 +279,83 @@ export const LensTable = <Row extends TableRow>({
     return null;
   };
   return (
-    <table className="w-full border-collapse text-ui">
-      <thead>
-        <tr>
-          {columns.map((column) =>
-            column.sortable ? (
-              <SortableTableHeader
-                key={column.key}
-                as="th"
-                label={column.label}
-                sortKey={column.key}
-                kind={kindOf(column.key)}
-                sort={sort}
-                onSortChange={onSortChange}
-                align={column.number === true ? 'end' : 'start'}
-                {...(column.tip === undefined ? {} : { tip: column.tip })}
-                className={cx(headCell, 'top-0', cellSpacing)}
-              />
-            ) : (
-              <th key={column.key} scope="col" className={cx(headCell, 'top-0', cellSpacing)}>
-                {column.label}
-              </th>
-            ),
-          )}
-        </tr>
-      </thead>
-      <tbody>
-        {rows.length === 0 ? (
+    <>
+      <table aria-label={label} className="w-full border-collapse text-ui">
+        <thead>
           <tr>
-            <td colSpan={columns.length} className="px-[18px] py-10 text-center text-ui text-dim">
-              {emptyText}
-            </td>
+            {columns.map((column) =>
+              column.sortable ? (
+                <SortableTableHeader
+                  key={column.key}
+                  as="th"
+                  label={column.label}
+                  sortKey={column.key}
+                  kind={kindOf(column.key)}
+                  sort={sort}
+                  onSortChange={onSortChange}
+                  align={column.number === true ? 'end' : 'start'}
+                  {...(column.tip === undefined ? {} : { tip: column.tip })}
+                  className={cx(headCell, 'top-0', cellSpacing)}
+                />
+              ) : (
+                <th key={column.key} scope="col" className={cx(headCell, 'top-0', cellSpacing)}>
+                  {column.label}
+                </th>
+              ),
+            )}
           </tr>
-        ) : null}
-        {rows.map((row) => {
-          const open = openKeys.has(row.key);
-          return (
-            <RowAndOpen
-              key={row.key}
-              row={row}
-              open={open}
-              columns={columns}
-              onToggle={onToggle}
-              onRowKey={onRowKey}
-              expandable={expandable}
-              per={per}
-              range={range}
-              timeZone={timeZone}
-            />
-          );
-        })}
-        {outside === null ? null : (
-          <tr>
-            {columns.map((column, index) => (
-              <td
-                key={column.key}
-                className={cx(
-                  cellSpacing,
-                  'border-t border-b border-t-line-solid border-b-line py-2 whitespace-nowrap text-dim',
-                  column.number === true && 'text-right font-mono tabular-nums',
-                )}
-              >
-                {index === 0 ? (
-                  <Tooltip content={outsideRow.tip}>
-                    <span tabIndex={0}>{outsideRow.label}</span>
-                  </Tooltip>
-                ) : (
-                  outsideCell(column, outside)
-                )}
+        </thead>
+        <tbody>
+          {rows.length === 0 ? (
+            <tr>
+              <td colSpan={columns.length} className="px-[18px] py-10 text-center text-ui text-dim">
+                <span aria-hidden="true">{emptyText}</span>
               </td>
-            ))}
-          </tr>
-        )}
-      </tbody>
-    </table>
+            </tr>
+          ) : null}
+          {rows.map((row) => {
+            const open = openKeys.has(row.key);
+            return (
+              <RowAndOpen
+                key={row.key}
+                row={row}
+                open={open}
+                columns={columns}
+                onToggle={onToggle}
+                onRowKey={onRowKey}
+                expandable={expandable}
+                per={per}
+                range={range}
+                timeZone={timeZone}
+              />
+            );
+          })}
+          {outside === null ? null : (
+            <tr>
+              {columns.map((column, index) => (
+                <td
+                  key={column.key}
+                  className={cx(
+                    cellSpacing,
+                    'border-t border-b border-t-line-solid border-b-line py-2 whitespace-nowrap text-dim',
+                    column.number === true && 'text-right font-mono tabular-nums',
+                  )}
+                >
+                  {index === 0 ? (
+                    <Tooltip content={outsideRow.tip}>
+                      <span tabIndex={0}>{outsideRow.label}</span>
+                    </Tooltip>
+                  ) : (
+                    outsideCell(column, outside)
+                  )}
+                </td>
+              ))}
+            </tr>
+          )}
+        </tbody>
+      </table>
+      <EmptyAnnouncement text={rows.length === 0 ? emptyText : null} />
+    </>
   );
 };
 

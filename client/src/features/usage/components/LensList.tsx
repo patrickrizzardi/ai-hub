@@ -87,6 +87,7 @@ interface RowsLensProps<Row extends TableRow & UsageTotals, Column extends strin
 }
 
 const noneWord = { chats: 'chat', tasks: 'task', plans: 'plan' } as const;
+const lensLabels = { agents: 'Agents', chats: 'Chats', tasks: 'Tasks', plans: 'Plans' } as const;
 
 const RowsLens = <Row extends TableRow & UsageTotals, Column extends string>({
   lens,
@@ -117,6 +118,7 @@ const RowsLens = <Row extends TableRow & UsageTotals, Column extends string>({
       />
       {phone ? (
         <LensCards
+          label={lensLabels[lens]}
           sortOptions={phoneSortOptions[lens]}
           sort={sort}
           onSortChange={onSortChange}
@@ -134,6 +136,7 @@ const RowsLens = <Row extends TableRow & UsageTotals, Column extends string>({
         <>
           {beforeTable?.(shown.rows)}
           <LensTable
+            label={lensLabels[lens]}
             columns={columns}
             kindOf={(key) => sortKindOf(spec, key)}
             rows={shown.rows}
@@ -180,6 +183,7 @@ const AgentsLens = ({
       ) : null}
       {phone ? (
         <LensCards
+          label={lensLabels.agents}
           sortOptions={phoneSortOptions.agents}
           sort={sort}
           onSortChange={onSortChange}

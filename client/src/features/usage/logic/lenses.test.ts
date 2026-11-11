@@ -45,7 +45,7 @@ const tasks = [
 
 const keys = (rows: ReadonlyArray<{ key: string }>): string => rows.map((row) => row.key).join('');
 
-// High tier (row assembly): a wrong chip, search or order shows the user figures that do not add up
+// Medium tier (row assembly, the sort and filter of three lenses): a wrong chip, search or order shows the user figures that do not add up
 // to the Tokens tile, or hides the row they are looking for. Catches: the outside row surviving a
 // filter or search (so the column no longer matches what is listed), a missing figure sorting first,
 // and a chip counting only what the search left.

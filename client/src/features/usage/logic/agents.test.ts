@@ -42,7 +42,7 @@ const names = (sorted: ReadonlyArray<AgentUsageRow>): Array<string> =>
 
 // Bug: numbers sort as text (980 above 1,900), a click on a reviewer column puts the agents that
 // never reviewed (or reviewed with nothing finished) on top in one direction, or text sorts by
-// case. Tier: High (sort logic, ui-standards).
+// case. Tier: Medium (the table's sort, a feature of the Agents lens).
 test.each<[SortState, Array<string>]>([
   [{ key: 'tokens', direction: 'desc' }, ['code-reviewer', 'executor', 'Security', 'a11y']],
   [{ key: 'ofWeek', direction: 'asc' }, ['a11y', 'Security', 'executor', 'code-reviewer']],
@@ -55,7 +55,7 @@ test.each<[SortState, Array<string>]>([
 });
 
 // Bug: the reviewers chip keeps an agent that never reviewed, a model chip keeps another model, or
-// the search is case sensitive. Tier: High (filter logic).
+// the search is case sensitive. Tier: Medium (the table's filter, a feature of the Agents lens).
 test.each<[AgentFilter, string, Array<string>]>([
   ['all', '', ['executor', 'code-reviewer', 'a11y', 'Security']],
   ['reviewers', '', ['code-reviewer', 'a11y', 'Security']],
