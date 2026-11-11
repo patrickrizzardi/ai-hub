@@ -2,7 +2,8 @@
  * What an agent is told about text the owner reads. The client shows it through its one markdown
  * renderer (client/src/components/ui/Markdown.tsx): task notes, a blocked card's reason (the
  * Approve request included), a plan's paragraphs and body, and the body of a pull request or
- * issue that waits for approval. Shared by the descriptions of the tools that write those fields.
+ * issue that waits for approval, and the question of an ask_user_question card (its options and the
+ * owner's answer too, inline). Shared by the descriptions of the tools that write those fields.
  */
 
 // The writing guidance for a tool description.

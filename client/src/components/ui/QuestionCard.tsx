@@ -1,9 +1,10 @@
 import type { KeyboardEvent, ReactElement } from 'react';
-import { useEffect, useId, useRef, useState } from 'react';
+import { Fragment, useEffect, useId, useRef, useState } from 'react';
 
 import { cx } from '@/lib/cx';
 
 import { Button } from './Button';
+import { Markdown } from './Markdown';
 
 /** Pick one, pick any, or write an answer. */
 export type QuestionKind = 'choice' | 'multi' | 'open';
@@ -56,6 +57,9 @@ export const WaitPulse = (): ReactElement => (
 
 const textBoxClass =
   'w-full resize-y rounded-control border border-line bg-bg px-2.5 py-[9px] font-sans text-body leading-normal text-fg placeholder:text-faint focus-visible:border-acc-edge focus-visible:shadow-[0_0_0_2px_var(--color-acc-soft)] focus-visible:outline-none';
+
+// The question above the options or the box: the agent's markdown at the card's reading weight.
+const openQuestionClass = 'block w-full px-3 pt-2 font-medium text-pretty text-fg';
 
 /** One option row: a native radio or checkbox, drawn as the mockup's round dot or square tick. */
 const OptionRow = ({
@@ -219,12 +223,9 @@ const OpenCard = ({
       </div>
       {kind === 'open' ? (
         <>
-          <p
-            id={textId}
-            className="m-0 block w-full px-3 pt-2 leading-[1.45] font-medium text-pretty text-fg text-prose"
-          >
-            {question}
-          </p>
+          <div id={textId} className={openQuestionClass}>
+            <Markdown source={question} size="bubble" />
+          </div>
           <div className="grid gap-1.5 p-3">
             <label htmlFor={boxId} className="text-small leading-none font-medium text-dim">
               Your answer
@@ -241,77 +242,76 @@ const OpenCard = ({
           </div>
         </>
       ) : (
-        <fieldset className="m-0 min-w-0 border-0 p-0">
-          <legend
-            id={textId}
-            className="float-none block w-full px-3 pt-2 leading-[1.45] font-medium text-pretty text-fg text-prose"
-          >
-            {question}
-          </legend>
-          <div className="grid gap-1.5 p-3">
-            {options.map((option, index) => (
+        <>
+          <div id={textId} className={openQuestionClass}>
+            <Markdown source={question} size="bubble" />
+          </div>
+          <fieldset aria-labelledby={textId} className="m-0 min-w-0 border-0 p-0">
+            <div className="grid gap-1.5 p-3">
+              {options.map((option, index) => (
+                <OptionRow
+                  // the hub refuses two options that read the same, so each one's words are its own
+                  key={option}
+                  type={type}
+                  name={name}
+                  checked={picked.includes(index)}
+                  onChange={(checked) => {
+                    if (kind === 'choice') {
+                      setPicked([index]);
+                      // another pick hides the box; what was typed stays, in case Other comes back
+                      setOther(false);
+                    } else {
+                      setPicked(
+                        checked ? [...picked, index] : picked.filter((held) => held !== index),
+                      );
+                    }
+                  }}
+                >
+                  <Markdown source={option} size="inline" />
+                </OptionRow>
+              ))}
               <OptionRow
-                // the hub refuses two options that read the same, so each one's words are its own
-                key={option}
                 type={type}
                 name={name}
-                checked={picked.includes(index)}
+                checked={other}
+                controls={otherId}
                 onChange={(checked) => {
                   if (kind === 'choice') {
-                    setPicked([index]);
-                    // another pick hides the box; what was typed stays, in case Other comes back
-                    setOther(false);
+                    setPicked([]);
+                  }
+                  if (checked) {
+                    openOther();
                   } else {
-                    setPicked(
-                      checked ? [...picked, index] : picked.filter((held) => held !== index),
-                    );
+                    setOther(false);
                   }
                 }}
               >
-                {option}
+                <>
+                  Other <span className="ml-0.5 text-small text-faint">write your own</span>
+                </>
               </OptionRow>
-            ))}
-            <OptionRow
-              type={type}
-              name={name}
-              checked={other}
-              controls={otherId}
-              onChange={(checked) => {
-                if (kind === 'choice') {
-                  setPicked([]);
-                }
-                if (checked) {
-                  openOther();
-                } else {
-                  setOther(false);
-                }
-              }}
-            >
-              <>
-                Other <span className="ml-0.5 text-small text-faint">write your own</span>
-              </>
-            </OptionRow>
-            <div
-              id={otherId}
-              hidden={!other}
-              className="grid gap-1.5 py-0.5 pl-9 @max-[480px]:pl-0"
-            >
-              <label htmlFor={boxId} className="text-small leading-none font-medium text-dim">
-                Your answer
-              </label>
-              <textarea
-                ref={box}
-                id={boxId}
-                rows={2}
-                placeholder="Type your answer"
-                value={typed}
-                onChange={(event) => setTyped(event.currentTarget.value)}
-                onKeyDown={onKeyDown}
-                className={cx(textBoxClass, 'min-h-16')}
-              />
+              <div
+                id={otherId}
+                hidden={!other}
+                className="grid gap-1.5 py-0.5 pl-9 @max-[480px]:pl-0"
+              >
+                <label htmlFor={boxId} className="text-small leading-none font-medium text-dim">
+                  Your answer
+                </label>
+                <textarea
+                  ref={box}
+                  id={boxId}
+                  rows={2}
+                  placeholder="Type your answer"
+                  value={typed}
+                  onChange={(event) => setTyped(event.currentTarget.value)}
+                  onKeyDown={onKeyDown}
+                  className={cx(textBoxClass, 'min-h-16')}
+                />
+              </div>
             </div>
-          </div>
-        </fieldset>
+          </fieldset>
+        </>
       )}
       <div className="flex flex-wrap items-center gap-2.5 border-t border-line px-3 py-2.5">
         <span
@@ -333,7 +333,10 @@ const OpenCard = ({
   );
 };
 
-/** The answer on one line: the options picked, then Other with the owner's words, set in italics. */
+/**
+ * The answer on one line: the options picked, then Other with the owner's words, set in italics.
+ * The options and the words are markdown set inline; `plain` is the same answer as written.
+ */
 const answerLine = ({
   kind,
   options,
@@ -344,7 +347,14 @@ const answerLine = ({
   readonly shown: ReactElement;
 } => {
   if (kind === 'open') {
-    return { plain: text ?? '', shown: <i className="text-prose">{text}</i> };
+    return {
+      plain: text ?? '',
+      shown: (
+        <i className="text-prose">
+          <Markdown source={text ?? ''} size="inline" />
+        </i>
+      ),
+    };
   }
   const named = picked.map((index) => options[index] ?? '');
   const parts = text === null ? named : [...named, `Other: ${text}`];
@@ -352,10 +362,19 @@ const answerLine = ({
     plain: parts.join(', '),
     shown: (
       <>
-        {named.join(', ')}
+        {named.map((name, index) => (
+          // two picks can never share words (the hub refuses duplicate options), so the words key it
+          <Fragment key={name}>
+            {index > 0 ? ', ' : ''}
+            <Markdown source={name} size="inline" />
+          </Fragment>
+        ))}
         {text === null ? null : (
           <>
-            {named.length > 0 ? ', ' : ''}Other: <i className="text-prose">{text}</i>
+            {named.length > 0 ? ', ' : ''}Other:{' '}
+            <i className="text-prose">
+              <Markdown source={text} size="inline" />
+            </i>
           </>
         )}
       </>
@@ -373,6 +392,10 @@ const DoneCard = ({
 }: Omit<QuestionCardProps, 'onSubmit' | 'status'> & {
   readonly status: Exclude<QuestionStatus, { state: 'open' }>;
 }): ReactElement => {
+  const id = useId();
+  const askedId = `${id}-asked`;
+  const textId = `${id}-text`;
+  const stateId = `${id}-state`;
   const answered = status.state === 'answered';
   const line =
     status.state === 'answered'
@@ -381,7 +404,7 @@ const DoneCard = ({
   return (
     <div
       role="group"
-      aria-label={`${agent} asked: ${question} ${answered ? 'Answered.' : 'Not answered.'}`}
+      aria-labelledby={`${askedId} ${textId} ${stateId}`}
       className="ml-6 grid min-w-0 rounded-control border border-line bg-transparent @max-[480px]:ml-0"
     >
       <div className={headClass}>
@@ -391,15 +414,19 @@ const DoneCard = ({
               <span className="h-[7px] w-[3.5px] -translate-y-px rotate-45 border-r-[1.5px] border-b-[1.5px] border-ok" />
             </span>
           ) : null}
-          {answered ? 'Answered' : 'Not answered'}
+          <span id={stateId}>{answered ? 'Answered' : 'Not answered'}</span>
         </span>
-        <span className={fromClass}>{agent} asked</span>
+        <span id={askedId} className={fromClass}>
+          {agent} asked
+        </span>
         <span className="ml-auto text-faint">{kindLabels[kind]}</span>
         <time className="ml-auto font-mono text-micro font-normal tracking-normal text-faint normal-case">
           {status.at}
         </time>
       </div>
-      <p className="m-0 px-3 pt-[7px] text-ui leading-[1.45] text-dim">{question}</p>
+      <div id={textId} className="px-3 pt-[7px] text-dim">
+        <Markdown source={question} size="bubble" />
+      </div>
       <p
         className="m-0 truncate px-3 pt-1 pb-2.5 text-row leading-normal text-fg"
         title={line.plain}
