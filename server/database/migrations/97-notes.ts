@@ -66,6 +66,8 @@ export const up = async (transaction: Transaction): Promise<void> => {
   );
   // "an agent's notes" and the owner's list, and the cascade from agents
   await run(transaction, `CREATE INDEX "notes_agentId_idx" ON "notes" ("agentId")`);
+  // "a user's notes": the audience read (notes/audience.ts) and the cascade from users
+  await run(transaction, `CREATE INDEX "notes_userId_idx" ON "notes" ("userId")`);
   // "this project's notes" and the cascade from projects
   await run(
     transaction,
@@ -156,6 +158,7 @@ export const down = async (transaction: Transaction): Promise<void> => {
   await run(transaction, `DROP TABLE "projectNoteBudgets"`);
   await run(transaction, `DROP TABLE "sessionNoteInjections"`);
   await run(transaction, `DROP TABLE "noteRoles"`);
+  await run(transaction, `DROP INDEX "notes_userId_idx"`);
   await run(transaction, `DROP TABLE "notes"`);
   await run(transaction, `DROP FUNCTION reset_note_token_counts()`);
 };
