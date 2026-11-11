@@ -3,7 +3,9 @@ import type { WhereOptions } from 'sequelize';
 import type { AgentView } from '../../../../shared/validation/Agent';
 import Rule from '../../../database/models/Rules';
 import Runbook from '../../../database/models/Runbook';
+import type { NoteAttributes } from '../../../../shared/validation/Note';
 import { effectiveRuleIds, effectiveRunbookIds, reachesSession } from '../../library/agentLibrary';
+import { findAudienceNotes } from '../../notes/audience';
 import { isRelevanceRule } from './relevanceRules';
 
 /*
@@ -14,9 +16,13 @@ import { isRelevanceRule } from './relevanceRules';
  * with no project and for anything that is not a session (an agent's own breakdown): every caller
  * names it, so none can forget the project's items or hand them to another project's session.
  *
+ * The always-on notes of the session's audience come with them (loadAudienceNotes), read for the
+ * session's own agent, owner and project: a caller passes those from the session's stored record
+ * and never from anything a model or tool supplied.
+ *
  * A turn (sessions/runOptions.ts), the library note (sessions/libraryDelivery.ts), the relevance
  * picker (sessions/dispatch.ts) and the context breakdown (contextBreakdown.ts) all load through
- * here, so they start from the same rows. One query per kind.
+ * here, so they start from the same rows. One query per kind (the notes' audience is one query).
  */
 
 type Rows<Row> = Promise<Array<Row>>;
@@ -46,20 +52,42 @@ const reaching = async <Row extends { id: number; projectId: number | null }>(
 const findRules = async (where: ReachWhere): Rows<Rule> => Rule.findAll({ where });
 const findRunbooks = async (where: ReachWhere): Rows<Runbook> => Runbook.findAll({ where });
 
+// The ALWAYS notes in the audience of one agent's session (notes/audience.ts), oldest first. The
+// notes module answers a failed read as a value; here it is thrown, since a prompt built without
+// the notes would silently drop them and a caller of this file has no value path for it.
+export const loadAudienceNotes = async (
+  agent: Pick<AgentView, 'id' | 'userId'>,
+  projectId: number | null,
+): Promise<Array<NoteAttributes>> => {
+  const found = await findAudienceNotes(
+    { userId: agent.userId, agentId: agent.id, projectId },
+    { trigger: 'ALWAYS' },
+  );
+  if (!found.ok) throw found.error;
+  return found.value;
+};
+
 export const loadContextRows = async (
   agent: Pick<
     AgentView,
-    'userId' | 'roleIds' | 'runbookIds' | 'ruleIds' | 'excludedRuleIds' | 'excludedRunbookIds'
+    | 'id'
+    | 'userId'
+    | 'roleIds'
+    | 'runbookIds'
+    | 'ruleIds'
+    | 'excludedRuleIds'
+    | 'excludedRunbookIds'
   >,
   projectId: number | null,
-): Promise<{ runbooks: Array<Runbook>; rules: Array<Rule> }> => {
-  const [runbooks, rules] = await Promise.all([
+): Promise<{ runbooks: Array<Runbook>; rules: Array<Rule>; notes: Array<NoteAttributes> }> => {
+  const [runbooks, rules, notes] = await Promise.all([
     effectiveRunbookIds(agent).then(async (ids) =>
       reaching(findRunbooks, agent.userId, ids, projectId),
     ),
     effectiveRuleIds(agent).then(async (ids) => reaching(findRules, agent.userId, ids, projectId)),
+    loadAudienceNotes(agent, projectId),
   ]);
-  return { runbooks, rules };
+  return { runbooks, rules, notes };
 };
 
 // The session's RELEVANCE rules alone, in one query, as its agent's owner's own rows: what the

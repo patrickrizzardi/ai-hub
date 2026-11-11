@@ -1218,7 +1218,7 @@ describe("an agent's runbooks and rules in its system prompt", () => {
     const { claimLibrary } = await import('../modules/sessions/libraryDelivery');
     const { default: Session } = await import('../database/models/Session');
     const items = (definition: string) =>
-      libraryItems({ definition, rules: [], runbooks: [], lineContext: [] });
+      libraryItems({ definition, rules: [], runbooks: [], lineContext: [], notes: [] });
     const told = toDelivered(items('You are Helper.'));
     const now = items('You are Helper, edited.');
     const stored = async () => (await Session.findByPk(sessionId))?.deliveredLibrary;
@@ -2057,6 +2057,7 @@ describe("a session's transcript", () => {
         rules: [],
         runbooks: [],
         lineContext: [],
+        notes: [],
       }),
     ) ?? '';
   const at = (second: number): string => `2026-10-29T06:00:0${second}.000Z`;

@@ -38,6 +38,7 @@ const base: LibrarySources = {
   rules: [rule(1, 'Zeta', 'Be zeta.'), rule(2, 'Alpha', 'Be alpha.')],
   runbooks: [runbook(1, 'Deploy', 'How we ship')],
   lineContext: [block('delegate', 'You can dispatch', 'Worker (agentId 5)')],
+  notes: [],
 };
 
 const told = toDelivered(libraryItems(base));

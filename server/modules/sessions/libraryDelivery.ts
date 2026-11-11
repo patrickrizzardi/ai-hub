@@ -108,9 +108,12 @@ export interface SessionLibrary {
 
 /*
  * What a session's agent is served and told as everything stands now, read fresh: the hub tools its
- * org chart lines and attachments grant, the org chart text, and the definition, rules and runbooks,
- * the session's project's own items among them (`projectId`, the session's project, null for none:
- * loadContext.ts). A session moved to another project (change_project) is read with the project it
+ * org chart lines and attachments grant, the org chart text, and the definition, rules, runbooks and
+ * always-on notes, the session's project's own items among them (`projectId`, the session's project,
+ * null for none: loadContext.ts). The notes are the audience of `agent` (the session's own agent,
+ * read from its stored record) for `userId` and `projectId` (notes/audience.ts): a note created,
+ * edited or archived since the session began is an item that was added, changed or went. A session
+ * moved to another project (change_project) is read with the project it
  * is in now, so the note tells it the old project's items no longer apply and quotes the new one's.
  * A consult session is served no hub tools and told nothing about its lines, since it can use
  * neither.
@@ -131,6 +134,7 @@ export const readLibrary = async (
     rules: rows.rules,
     runbooks: rows.runbooks,
     lineContext,
+    notes: rows.notes,
   });
   return { granted, lineContext, rows, items };
 };

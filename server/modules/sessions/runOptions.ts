@@ -54,14 +54,14 @@ export const buildRunOptions = (
     hubTools: HubToolSet | null;
     lineContext: Array<LineContextBlock>;
     mode: SessionMode;
-    // the session's runbooks and rules (loadContextRows, read for the session's project)
+    // the session's runbooks, rules and always-on notes (loadContextRows, read for the session's project)
     rows: Awaited<ReturnType<typeof loadContextRows>>;
     // set when cwd is the session's git worktree, or a project's shared folder that is the hub's
     // checkout: the repository it is checked out of, mounted read-only beside it (claude/confine.ts)
     gitDir?: string | undefined;
   },
 ): RunOptions => {
-  const { runbooks, rules } = rows;
+  const { runbooks, rules, notes } = rows;
   const globHooks = globRules(rules, cwd, recordRuleInjections);
   const consult = mode === 'consult';
   const hooks = mode === 'work' ? globHooks : { ...globHooks, ...modeHooks(() => mode) };
@@ -75,7 +75,7 @@ export const buildRunOptions = (
     cwd,
     title,
     systemPrompt: agent.definition,
-    context: composeContext({ runbooks, rules, lineContext }).map((piece) => piece.part),
+    context: composeContext({ runbooks, rules, lineContext, notes }).map((piece) => piece.part),
     ...(hooks === null ? {} : { hooks }),
     ...(hubTools === null || consult ? {} : { hubTools }),
     ...(consult || isWorkspacePath(cwd) ? { readOnlyProject: true } : {}),

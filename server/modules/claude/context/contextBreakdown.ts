@@ -46,7 +46,7 @@ import type { MeasuredTexts } from './contextConstants';
 import { isGlobRule } from './globRules';
 import { hubToolsText } from './hubToolsText';
 import { buildLineContext } from './lineContext';
-import { loadContextRows } from './loadContext';
+import { loadAudienceNotes, loadContextRows } from './loadContext';
 import type { ContextPiece } from './piece';
 import { isRelevanceRule, RULES_BLOCK_JOINS, RULES_BLOCK_TEXTS } from './relevanceRules';
 
@@ -112,6 +112,7 @@ const systemItemKind = {
   runbookIndex: 'runbooks',
   alwaysRules: 'rules',
   lineContext: 'lineContext',
+  notes: 'notes',
 } as const;
 
 // The item for a part of the system prompt, with the part's text as sent.
@@ -301,6 +302,7 @@ const perUseItems = (
 interface Sources {
   runbooks: ContextInput['runbooks'];
   rules: ContextInput['rules'];
+  notes: ContextInput['notes'];
   lineContext: Array<LineContextBlock>;
   workspaces: Array<string>;
   scratch: boolean;
@@ -310,13 +312,13 @@ interface Sources {
 // measured to count them (what measureFixed is asked for).
 const compose = (
   agent: AgentView,
-  { runbooks, rules, lineContext, workspaces }: Sources,
+  { runbooks, rules, lineContext, notes, workspaces }: Sources,
 ): {
   pieces: Array<ContextPiece>;
   parts: Array<PromptPart>;
   texts: Array<string>;
 } => {
-  const pieces = composeContext({ runbooks, rules, lineContext });
+  const pieces = composeContext({ runbooks, rules, lineContext, notes });
   const { parts } = composeSystemPrompt(
     agent.definition,
     pieces.map((piece) => piece.part),
@@ -485,10 +487,11 @@ const buildAssembled = async (
   granted: Array<HubToolName>,
   { projectId, lineContext, scratchFolder }: BreakdownScope,
 ): Promise<Assembled> => {
-  const { runbooks, rules } = await loadContextRows(agent, projectId);
+  const { runbooks, rules, notes } = await loadContextRows(agent, projectId);
   const sources = {
     runbooks,
     rules,
+    notes,
     lineContext: lineContext ?? (await buildLineContext(agent)),
     workspaces:
       scratchFolder === undefined ? workspacesOf(await projectPaths(agent)) : [scratchFolder],
@@ -536,7 +539,7 @@ export const buildPromptText = async (
  * made once for all of them: the library (who gets which rule and runbook is resolved in memory by
  * agentLibrary.ts), the rows those agents get, their projects' folders and the settings. What each agent's lines in
  * the chart give it (its granted hub tools and line context blocks, as a session started now would
- * get them) is read for each agent in turn, as the GET reads it for one. The texts
+ * get them) and its always-on notes is read for each agent in turn, as the GET reads it for one. The texts
  * to measure are gathered across the agents and measured in one call, so a cold start boots the
  * meter once, not once per agent. `complete` is false while anything is unmeasured, and the total
  * is then a lower bound.
@@ -573,6 +576,8 @@ export const promptTotals = async (
     agents.map(async (agent) => ({
       granted: await grantedHubTools(userId, agent.id),
       lineContext: await buildLineContext(agent),
+      // outside any project, as the agent's own breakdown reads them
+      notes: await loadAudienceNotes(agent, null),
     })),
   );
 
@@ -582,6 +587,7 @@ export const promptTotals = async (
     const sources: Sources = {
       runbooks: runbooks.filter((row) => runbookIds.has(row.id)),
       rules: rules.filter((row) => ruleIds.has(row.id)),
+      notes: seat.notes,
       lineContext: seat.lineContext,
       workspaces: workspacesOf(
         agent.projectIds.flatMap((id) => (pathOf.has(id) ? [pathOf.get(id) ?? null] : [])),
