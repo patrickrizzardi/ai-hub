@@ -38,6 +38,8 @@ import {
  *                     conversations only.
  *  - runs             one row per run the hub started (Run.ts): outcome, error kind, start and end.
  *  - sessions         the agent (agentId), and the context fill after the latest response.
+ *  - toolCalls        one row per tool call of a session's main conversation (UsageTools.ts), for
+ *                     Efficiency's time in tools.
  *
  * Units, as in UsageStats.ts: a run of the Efficiency and Trends tabs is a session with usage in the
  * range on the account, and belongs to the agent in sessions.agentId; a run of the Reliability tab
@@ -146,9 +148,19 @@ export type MissReason = (typeof missReasons)[number];
  *                        result). The API time of requests made side by side adds up, so apiSecs
  *                        can pass secs.
  *  - apiShare            apiSecs over secs; null with no wall time
- *  - offApiSecs          secs less apiSecs: time in tools and every other wait together. The
- *                        mockup's "In tools" and "Other waiting" split it with the tool-call table
- *                        of a later phase, so neither is served here.
+ *  - offApiSecs          secs less apiSecs: time in tools and every other wait together
+ *  - toolSecs            time in tools ("In tools"): over the runs (the runs table) that started in
+ *                        the range on the account, per run the time at least one of its tool calls
+ *                        was running (the union of the calls' intervals, so calls side by side count
+ *                        once), added up; the same figure as the Tools tab's tiles.toolMs
+ *                        (UsageTools.ts). Per agent, a run's session's agent; per model, the model
+ *                        that spent most of the run's own tokens (its session's usage rows from its
+ *                        start to the next run's; the first by name on a tie), and a run with no
+ *                        usage row counts in no model's row.
+ *  - otherWaitSecs       "Other waiting": offApiSecs less toolSecs, never below 0. It reads 0 where
+ *                        the two units part (a run started before the range whose results land in
+ *                        it, or the other way), and where the API time of requests made side by
+ *                        side passes the wall time.
  *  - firstTokenMs        time to the first token of each result (ttftMs, once per result; a result
  *                        that failed reports none), spread over results; null with none
  *  - context             each run's session's context fill after its latest response
@@ -176,6 +188,8 @@ export const EfficiencyFiguresSchema = v.object({
   apiSecs: v.number(),
   apiShare: v.nullable(v.number()),
   offApiSecs: v.number(),
+  toolSecs: v.number(),
+  otherWaitSecs: v.number(),
   firstTokenMs: v.nullable(UsageSpreadSchema),
   context: v.nullable(UsageSpreadSchema),
   nudged: v.number(),
@@ -237,8 +251,8 @@ export const contextBands = ['under25', '25to50', '50to75', '75to85', '85up'] as
  *  - rows               per agent or per model by `view`, most tokens first
  *  - noAgent            (view agent) the runs of sessions with no agent, which no row holds, so
  *                       rows' tokens with noAgent's add up to the Tokens tile; null for view model
- *  - time               wall time and time on the API over every result: the "Where wall time
- *                       went" panel (its tool share comes with the tool-call table, a later phase)
+ *  - time               wall time and time on the API over every result, and time in tools over every
+ *                       run (toolSecs, as above): the "Where wall time went" panel
  *  - misses             every reason, the five expected ones in the detector's order, then
  *                       unexplained; cacheWrites is the share's whole
  *  - modelMix           tokens by usage row model, most first, with each one's share of the range
@@ -260,7 +274,7 @@ export const UsageEfficiencySchema = v.object({
   }),
   rows: v.array(EfficiencyRowSchema),
   noAgent: v.nullable(EfficiencyFiguresSchema),
-  time: v.object({ secs: v.number(), apiSecs: v.number() }),
+  time: v.object({ secs: v.number(), apiSecs: v.number(), toolSecs: v.number() }),
   misses: v.array(EfficiencyMissSchema),
   cacheWrites: v.number(),
   modelMix: v.array(

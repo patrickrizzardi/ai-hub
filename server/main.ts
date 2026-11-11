@@ -12,6 +12,7 @@ import { restorePauses } from './modules/sessions/pause';
 import { reconcileRuns } from './modules/sessions/runLog';
 import { activeKeyring } from './modules/secrets/crypto';
 import { startServicesReconcile } from './modules/services/services';
+import { startToolCallCapture } from './modules/usageStats/toolCapture';
 import { sweepToolchainStaging } from './modules/toolchains/install';
 import { refreshAllShared } from './modules/worktrees/fetch';
 import { startWorktreeReconcile } from './modules/worktrees/reconcile';
@@ -58,6 +59,9 @@ await sweepToolchainStaging()
 // and the scratch of the editors the last hub process ran, whose processes ended with it
 // (modules/editor/editors.ts)
 await sweepEditorScratch();
+// each run's tool calls, written into toolCalls once its row is closed, for the Usage page's Tools
+// tab (modules/usageStats/toolCapture.ts)
+startToolCallCapture();
 // HUB_TRUSTED_PROXY_HOST: the LAN front door whose X-Forwarded-For the rate limits believe
 // (transport/clientAddress.ts); compose.yml sets `caddy`
 const trustedProxyHost = Bun.env['HUB_TRUSTED_PROXY_HOST'];

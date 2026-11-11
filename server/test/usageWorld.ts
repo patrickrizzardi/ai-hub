@@ -187,6 +187,45 @@ export const request = async (
   );
 };
 
+export interface Call {
+  // Bash unless given; the label is the name unless given
+  name?: string;
+  label?: string;
+  at: Date;
+  ms: number;
+  isError?: boolean;
+}
+
+// One captured tool call of the session in the run (null for none), classified as the capture
+// classifies it.
+export const toolCall = async (
+  sessionId: string,
+  runId: string | null,
+  call: Call,
+): Promise<void> => {
+  const { bashColumns } = await import('../modules/usageStats/toolClass');
+  const name = call.name ?? 'Bash';
+  const label = call.label ?? name;
+  const { bashGroup, testKey } = bashColumns(name, label);
+  await sql(
+    `INSERT INTO "toolCalls" ("sessionId", "runId", "toolUseId", "name", "label", "startedAt",
+       "durationMs", "isError", "bashGroup", "testKey")
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+    [
+      sessionId,
+      runId,
+      crypto.randomUUID(),
+      name,
+      label,
+      call.at,
+      call.ms,
+      call.isError ?? false,
+      bashGroup,
+      testKey,
+    ],
+  );
+};
+
 export const weekly = async (world: World, measuredAt: Date, resetsAt: Date): Promise<void> => {
   await sql(
     `INSERT INTO "planLimitReports" ("accountId", "window", "percent", "resetsAt", "measuredAt")

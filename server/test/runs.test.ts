@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import type { Turn, TurnResult } from '../modules/claude/execute';
 import { TurnError } from '../modules/claude/runError';
 import { startScratchDatabase } from './harness';
@@ -17,8 +17,9 @@ import type { ScratchDatabase } from './harness';
  * table of the ways a run ends (ten cases), one test of the interrupt, which ends one run and
  * opens the next, and one of the start-up close: twelve in all, past the usual eight, because the
  * brief named each ending path and each one is a separate place the outcome and its kind are
- * decided. Run with the
- * compose stack up: see harness.ts.
+ * decided. Two more for the tool-call capture each closed run sets off (usageStats/toolCapture.ts):
+ * that it lands, and that one that fails leaves the run alone. Run with the compose stack up: see
+ * harness.ts.
  */
 
 let db: ScratchDatabase;
@@ -40,6 +41,7 @@ beforeAll(async () => {
   ({ default: Session } = await import('../database/models/Session'));
   turns = await import('../modules/sessions/turns');
   runLog = await import('../modules/sessions/runLog');
+  (await import('../modules/usageStats/toolCapture')).startToolCallCapture();
 });
 
 afterAll(async () => {
@@ -352,5 +354,87 @@ describe('the start-up close', () => {
     });
     expect(cutOff.endedAt?.getTime() ?? 0).toBeGreaterThanOrEqual(before);
     expect(await runLog.reconcileRuns()).toBe(0);
+  });
+});
+
+describe('the tool-call capture', () => {
+  const sql = async (query: string, bind: Array<unknown> = []): Promise<Array<unknown>> => {
+    const { sequelize } = await import('../database/models');
+    const [rows] = await sequelize.query(query, { bind });
+    return rows;
+  };
+
+  // A call and its result in the session's transcript, stored as the SDK mirrors them, now.
+  const storeCall = async (sessionId: string, id: string): Promise<void> => {
+    const { sessionStore } = await import('../modules/claude/sessionStore');
+    const now = Date.now();
+    await sessionStore.append({ projectKey: 'unused', sessionId }, [
+      {
+        type: 'assistant',
+        uuid: crypto.randomUUID(),
+        timestamp: new Date(now).toISOString(),
+        message: {
+          role: 'assistant',
+          content: [{ type: 'tool_use', id, name: 'Bash', input: { command: 'bun test' } }],
+        },
+      },
+      {
+        type: 'user',
+        uuid: crypto.randomUUID(),
+        timestamp: new Date(now + 1).toISOString(),
+        message: {
+          role: 'user',
+          content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }],
+        },
+      },
+    ]);
+  };
+
+  // The session's captured calls once there are `count`, polling the database itself.
+  const callsWhen = async (sessionId: string, count: number): Promise<Array<unknown>> => {
+    for (let i = 0; i < 500; i += 1) {
+      const rows = await sql(
+        `SELECT "toolUseId", "runId" FROM "toolCalls" WHERE "sessionId" = $1 ORDER BY "id"`,
+        [sessionId],
+      );
+      if (rows.length === count) return rows;
+    }
+    throw new Error('the calls never reached the expected count');
+  };
+
+  // High tier (data integrity). Bug caught: a run's calls never written when it ends (the Tools
+  // tab reads nothing for every new run), or written with no run or another run.
+  test("a run's calls are written once its row is closed", async () => {
+    const sessionId = await newSession();
+    const c = controlled();
+    const runId = startWith(sessionId, c.turn);
+    await runsWhen(sessionId, (rows) => rows.length === 1);
+    await storeCall(sessionId, 'call-1');
+    c.end(result());
+    expect(await callsWhen(sessionId, 1)).toEqual([{ toolUseId: 'call-1', runId }]);
+  });
+
+  // High tier. Bug caught: a capture that fails (here its table is missing) failing the run,
+  // leaving it open, or throwing out of the run's end.
+  test('a capture that fails leaves the run closed as it ended', async () => {
+    const sessionId = await newSession();
+    const c = controlled();
+    startWith(sessionId, c.turn);
+    await runsWhen(sessionId, (rows) => rows.length === 1);
+    await storeCall(sessionId, 'call-2');
+    const logged = spyOn(console, 'error').mockImplementation(() => undefined);
+    await sql('ALTER TABLE "toolCalls" RENAME TO "toolCallsAway"');
+    try {
+      c.end(result({ blocks: [{ kind: 'answer', text: 'done' }] }));
+      const [closed] = await runsWhen(sessionId, allClosed(1));
+      expect(closed).toMatchObject({ outcome: 'finished', error: null, reply: 'done' });
+      const failed = (): boolean =>
+        logged.mock.calls.some((call) => String(call[0]).includes('capturing the tool calls'));
+      for (let i = 0; i < 500 && !failed(); i += 1) await sql('SELECT 1');
+      expect(failed()).toBe(true);
+    } finally {
+      await sql('ALTER TABLE "toolCallsAway" RENAME TO "toolCalls"');
+      logged.mockRestore();
+    }
   });
 });

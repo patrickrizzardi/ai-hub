@@ -1629,6 +1629,11 @@ turn'`). Edits to a definition, ALWAYS rules and runbook lines now reach a runni
   row once (a MATERIALIZED CTE). Timed by the chat-images change on 4,000 entries of tool calls
   (4 KB results, 2 KB inputs): about 285 ms a page with the host at load 9, the same before and
   after that change, which made image-heavy rows cheaper only (`git log --grep=chat-images`).
+  Timed again when the tool-call capture moved the "stored" and "blocks" CTEs into
+  `sessions/transcriptSql.ts` (`git log --grep=toolCalls`): 480 to 495 ms a page on 4,000 entries
+  (2,000 calls, 2 KB commands, 4 KB results) at load 2.5, the same as the query before the move
+  (478 to 488 ms, both run side by side on the same rows). The tool calls now also have rows of
+  their own (`toolCalls`, migration 98), written at each run's end, which the reload does not read.
 - **Why deferred** — A personal hub's sessions are small, and the page size caps what a request
   returns; a number from a real long session is worth more than a guess at an index.
 - **Cost later** — A slow reload of a long session. The fix is a cheaper projection of the
@@ -4624,3 +4629,42 @@ https://example.com` was not tried. The prompt says so (`definitions/playwright.
   and the two queries' rewrite are about a day, with `usage-tabs-cards.test.ts` unchanged.
 - **Trigger** — A Quality or Waiting read (`/api/v1/usage/tabs/quality`, `/tabs/waiting`) on the
   real database taking over 300 ms on `week` or 3 s on `all`, or `tasks` passing 20,000 rows.
+
+## The Tools tab's `all` range sorts every call the account's runs made
+
+- **What** — The Usage page's Tools tab (`server/modules/usageStats/tools.ts`) and Efficiency's time
+  in tools (`efficiency.ts` `toolGroups`) read every call of the range's runs from `toolCalls` and
+  work out each run's time in tools (the union of its calls' intervals, `runToolMs`) with two window
+  functions over the calls sorted by run and start. Measured on a scratch database of 499,200 calls
+  over 2,400 runs (about 208 a run, 60 days): on `week` the Tools tab takes 250 to 290 ms and
+  Efficiency 180 to 190 ms; on `all` the Tools tab about 2.0 s and Efficiency about 1.3 s, of which
+  the union over every call is about 1.1 s. The fix is a run's time in tools stored once, when its
+  calls are captured (a column on `runs`, or a row per run, written by `toolCapture.ts` with a
+  backfill), so both tabs add stored figures; the per-call figures stay as they are.
+- **Why deferred** — `week`, the page's default, answers in under 300 ms on a history far longer
+  than the hub has; the stored figure needs a second migration and a backfill, and the union's
+  definition (calls side by side counted once) was decided in this order, so it is better stored
+  once the client has shown it is the figure wanted.
+- **Cost later** — An `all` read grows with every call, about 4 µs a call on the Tools tab. The
+  column, its write in the capture, the backfill and the two queries' rewrite are about half a day,
+  with `usage-tools.test.ts` unchanged.
+- **Trigger** — A Tools or Efficiency read (`/api/v1/usage/tabs/tools`, `/tabs/efficiency`) on the
+  real database taking over 3 s on `all` or 300 ms on `week`, or `toolCalls` passing 500,000 rows.
+
+## A run's tool calls that its own capture cannot see wait for the backfill
+
+- **What** — Each run's end captures the calls stored since the run started, less a minute
+  (`server/modules/usageStats/toolCapture.ts` `startToolCallCapture`). Two kinds of call are left
+  out until `bun run tools:capture --all` is run by hand: those of a run whose capture failed (it is
+  logged, "capturing the tool calls of run … failed"), and a call whose tool_use entry was stored
+  more than a minute before the run that stored its result started (a call left waiting across
+  runs). Both stay in the transcript, so `--all` takes them, and no call is ever written twice.
+- **Why deferred** — Neither has been seen: a capture fails only when the database does, and the CLI
+  writes an interrupted call's result in the same run. Reaching back further on every run's end
+  would re-read a session's whole transcript each time (300 ms on 4,000 entries against 3 ms for
+  one run's rows), work that grows with the session for calls that are not there.
+- **Cost later** — Until `--all` runs, the Tools tab and Efficiency's In tools read those calls as
+  never made. A retry of a failed capture at the next run's end (remembering the failed run's start)
+  is about an hour.
+- **Trigger** — The first "capturing the tool calls of run … failed" line in the hub's log, or a run
+  whose Tools figures miss a call its session view shows.

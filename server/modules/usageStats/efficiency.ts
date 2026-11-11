@@ -29,12 +29,14 @@ import {
   spreadOf,
 } from './sql';
 import type { SpreadColumns } from './sql';
+import { SPAN_RUNS, callSpan, runToolMs } from './tools';
 
 /*
  * The Usage page's Efficiency tab (shared/validation/UsageTabs.ts UsageEfficiency): cache use, API
  * requests, time on the API and context, per agent or per model. Three GROUP BY queries carry the
  * figures, one per source (usage rows, runs, API requests), each grouped by agent, by model and as a
- * whole at once; a fourth lists the unexpected misses. None runs per row.
+ * whole at once; a fourth lists the unexpected misses, and a fifth sums time in tools over the
+ * runs that started in the range (tools.ts, the Tools tab's runs). None runs per row.
  */
 
 type Model = (typeof claudeModel)[keyof typeof claudeModel];
@@ -267,6 +269,37 @@ const mostFrom = async (
   return new Map(rows.map((row) => [row.reason, { id: Number(row.agentId), name: row.agentName }]));
 };
 
+interface ToolGroupSql extends Grouped {
+  agentName: string | null;
+  toolMs: string | null;
+}
+
+/*
+ * Time in tools per agent, per model and in all, over the runs that started in the range on the
+ * account (tools.ts SPAN_RUNS): each run's union of its calls' intervals (runToolMs), the same
+ * figure as the Tools tab's tiles.toolMs. A run's model is the one that spent most of its own tokens
+ * (its session's usage rows from its start to the next run's start), the first by name on a tie.
+ */
+const toolGroups = async (userId: number, bounds: Bounds): Promise<Array<ToolGroupSql>> =>
+  sequelize.query<ToolGroupSql>(
+    `WITH RECURSIVE ${SPAN_RUNS},
+       "k" AS (SELECT c."runId", c."id", ${callSpan('c."startedAt"', 'c."durationMs"')}
+                 FROM "hr" JOIN "toolCalls" c ON c."runId" = hr."runId"),
+       ${runToolMs('"k"')}
+     SELECT ${groupings('ag."id"', 'rm."model"')}, max(ag."name") AS "agentName",
+            round(sum(rt."ms")) AS "toolMs"
+       FROM "rt"
+       JOIN "hr" ON hr."runId" = rt."runId"
+       LEFT JOIN "agents" ag ON ag."id" = hr."agentId" AND ag."userId" = $1
+       LEFT JOIN LATERAL (
+         SELECT u."model"::text AS "model" FROM "usage" u
+          WHERE u."sessionId" = hr."sessionId" AND u."createdAt" >= hr."startedAt"
+            AND (hr."next" IS NULL OR u."createdAt" < hr."next")
+          GROUP BY 1 ORDER BY sum(${TOKENS}) DESC, 1 LIMIT 1) rm ON true
+      ${groupedBy('ag."id"', 'rm."model"')}`,
+    { bind: spanBinds(userId, bounds), type: QueryTypes.SELECT },
+  );
+
 const ALARMS_SHOWN = 200;
 
 interface AlarmSql extends PlaceColumns {
@@ -327,19 +360,39 @@ const NO_REQUESTS: Omit<RequestGroupSql, keyof Grouped> = {
   ) as Record<`n_${MissExpected}` | `t_${MissExpected}`, string>),
 };
 
+// Where a group's wall time went, from its wall, API and tool time in ms.
+const timeOf = (
+  ms: number,
+  apiMs: number,
+  toolMs: number,
+): Pick<
+  EfficiencyFigures,
+  'secs' | 'apiSecs' | 'apiShare' | 'offApiSecs' | 'toolSecs' | 'otherWaitSecs'
+> => ({
+  secs: ms / 1000,
+  apiSecs: apiMs / 1000,
+  apiShare: rate(apiMs, ms),
+  offApiSecs: (ms - apiMs) / 1000,
+  toolSecs: toolMs / 1000,
+  otherWaitSecs: Math.max(0, ms - apiMs - toolMs) / 1000,
+});
+
 // One group's figures from its three sources; a source with no row for the group counts nothing.
 const figuresOf = (
   usage: UsageGroupSql | undefined,
   runs: RunGroupSql | undefined,
   requests: Omit<RequestGroupSql, keyof Grouped> = NO_REQUESTS,
+  // time in tools in ms (toolGroups), 0 for a group with none
+  toolMs = 0,
 ): EfficiencyFigures => {
   const n = (value: string | null | undefined): number => count(value ?? null);
   const input = n(usage?.input);
   const cacheRead = n(usage?.cacheRead);
   const cacheWrite = n(usage?.cacheWrite);
   const output = n(usage?.output);
-  const ms = n(usage?.ms);
-  const apiMs = n(usage?.apiMs);
+  // a spread over the group's runs; null with none
+  const perRun = (name: 'req' | 'tpq' | 'turns' | 'ctx'): EfficiencyFigures['context'] =>
+    runs === undefined ? null : spreadOf(runs, name);
   return {
     runs: n(runs?.runs),
     tokens: n(usage?.tokens),
@@ -354,20 +407,17 @@ const figuresOf = (
     ),
     requests: {
       total: n(runs?.requests),
-      perRun: runs === undefined ? null : spreadOf(runs, 'req'),
+      perRun: perRun('req'),
     },
-    tokensPerRequest: runs === undefined ? null : spreadOf(runs, 'tpq'),
+    tokensPerRequest: perRun('tpq'),
     turns: {
       total: n(runs?.turns),
-      perRun: runs === undefined ? null : spreadOf(runs, 'turns'),
+      perRun: perRun('turns'),
     },
     thinkingShare: rate(n(usage?.thinking), output),
-    secs: ms / 1000,
-    apiSecs: apiMs / 1000,
-    apiShare: rate(apiMs, ms),
-    offApiSecs: (ms - apiMs) / 1000,
+    ...timeOf(n(usage?.ms), n(usage?.apiMs), toolMs),
     firstTokenMs: usage === undefined ? null : spreadOf(usage, 'ttft'),
-    context: runs === undefined ? null : spreadOf(runs, 'ctx'),
+    context: perRun('ctx'),
     nudged: n(runs?.nudged),
     webSearches: n(usage?.web),
   };
@@ -406,24 +456,33 @@ const tilesOf = (
   };
 };
 
+// A group's time in tools in ms; 0 for a group whose runs made no call.
+const toolMsOf = (tools: Map<string, ToolGroupSql>, key: string): number =>
+  count(tools.get(key)?.toolMs ?? null);
+
 interface Groups {
   usage: Map<string, UsageGroupSql>;
   runs: Map<string, RunGroupSql>;
   requests: Map<string, RequestGroupSql>;
+  tools: Map<string, ToolGroupSql>;
 }
 
 // The rows of the view, most tokens first; a model with nothing in the range is left out.
-const rowsOf = (view: EfficiencyView, { usage, runs, requests }: Groups): Array<EfficiencyRow> => {
+const rowsOf = (
+  view: EfficiencyView,
+  { usage, runs, requests, tools }: Groups,
+): Array<EfficiencyRow> => {
   const keys = new Set<string>();
-  for (const key of [...usage.keys(), ...runs.keys()]) {
+  for (const key of [...usage.keys(), ...runs.keys(), ...tools.keys()]) {
     if (key.startsWith(`${view}:`) && key !== `${view}:`) keys.add(key);
   }
   const rows: Array<EfficiencyRow> = [];
   for (const key of keys) {
-    const own = figuresOf(usage.get(key), runs.get(key), requests.get(key));
-    if (own.tokens === 0 && own.runs === 0 && own.secs === 0) continue;
+    const own = figuresOf(usage.get(key), runs.get(key), requests.get(key), toolMsOf(tools, key));
+    if (own.tokens === 0 && own.runs === 0 && own.secs === 0 && own.toolSecs === 0) continue;
     const id = key.slice(view.length + 1);
-    rows.push({ key: id, name: view === 'agent' ? (usage.get(key)?.agentName ?? id) : id, ...own });
+    const name = usage.get(key)?.agentName ?? tools.get(key)?.agentName ?? id;
+    rows.push({ key: id, name: view === 'agent' ? name : id, ...own });
   }
   return rows.sort((a, b) => b.tokens - a.tokens || a.name.localeCompare(b.name));
 };
@@ -476,10 +535,11 @@ export const usageEfficiency = async (
   view: EfficiencyView,
 ): Promise<UsageEfficiency> => {
   const { previous } = bounds;
-  const [usage, runs, requests, most, { alarms, more }, before] = await Promise.all([
+  const [usage, runs, requests, tools, most, { alarms, more }, before] = await Promise.all([
     usageGroups(userId, bounds, bounds).then(byGroup),
     runGroups(userId, bounds).then(byGroup),
     requestGroups(userId, bounds, bounds).then(byGroup),
+    toolGroups(userId, bounds).then(byGroup),
     mostFrom(userId, bounds),
     alarmsOf(userId, bounds),
     previous === null
@@ -490,7 +550,7 @@ export const usageEfficiency = async (
         ]).then(([u, r]) => tilesOf(u.get('all'), r.get('all'))),
   ]);
   const now = tilesOf(usage.get('all'), requests.get('all'));
-  const whole = figuresOf(usage.get('all'), runs.get('all'));
+  const whole = figuresOf(usage.get('all'), runs.get('all'), undefined, toolMsOf(tools, 'all'));
   const allRuns = runs.get('all');
   return {
     view,
@@ -502,12 +562,17 @@ export const usageEfficiency = async (
       apiShare: tile(now.apiShare, before?.apiShare ?? null),
       firstTokenMs: tile(now.firstTokenMs, before?.firstTokenMs ?? null),
     },
-    rows: rowsOf(view, { usage, runs, requests }),
+    rows: rowsOf(view, { usage, runs, requests, tools }),
     noAgent:
       view === 'agent'
-        ? figuresOf(usage.get('agent:'), runs.get('agent:'), requests.get('agent:'))
+        ? figuresOf(
+            usage.get('agent:'),
+            runs.get('agent:'),
+            requests.get('agent:'),
+            toolMsOf(tools, 'agent:'),
+          )
         : null,
-    time: { secs: whole.secs, apiSecs: whole.apiSecs },
+    time: { secs: whole.secs, apiSecs: whole.apiSecs, toolSecs: whole.toolSecs },
     misses: missesOf(requests.get('all'), most),
     cacheWrites: count(requests.get('all')?.cacheWrites ?? null),
     modelMix: modelMixOf(usage),

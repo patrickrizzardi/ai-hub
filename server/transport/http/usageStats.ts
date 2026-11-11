@@ -13,6 +13,7 @@ import type { Bounds } from '../../modules/usageStats/range';
 import { usageReliability } from '../../modules/usageStats/reliability';
 import { usageSummary } from '../../modules/usageStats/summary';
 import { taskUsageDetail, taskUsageRows } from '../../modules/usageStats/tasks';
+import { usageTools } from '../../modules/usageStats/tools';
 import { usageTrends } from '../../modules/usageStats/trends';
 import { usageWaiting } from '../../modules/usageStats/waiting';
 import {
@@ -31,6 +32,8 @@ import {
 } from '../../../shared/validation/UsageCards';
 import type { UsageQuality, UsageWaiting } from '../../../shared/validation/UsageCards';
 import { UsagePickerQuerySchema } from '../../../shared/validation/UsagePicker';
+import { UsageToolsQuerySchema } from '../../../shared/validation/UsageTools';
+import type { UsageTools } from '../../../shared/validation/UsageTools';
 import type { UsagePicker } from '../../../shared/validation/UsagePicker';
 import { UsageQuerySchema, UsageRowsQuerySchema } from '../../../shared/validation/UsageStats';
 import type {
@@ -71,7 +74,8 @@ const detailBounds = async (ctx: AuthedContext): Promise<Bounds> =>
   boundsOf(ctx, v.parse(UsageQuerySchema, ctx.request.query), new Date());
 
 // /usage: read only, the signed-in user's own usage summed for the Usage page
-// (shared/validation/UsageStats.ts, UsageTabs.ts, UsageCards.ts and UsagePicker.ts, modules/usageStats). Nothing here is pushed; the page reads again.
+// (shared/validation/UsageStats.ts, UsageTabs.ts, UsageCards.ts, UsagePicker.ts and UsageTools.ts,
+// modules/usageStats). Nothing here is pushed; the page reads again.
 // Each detail answers 404 for another user's item, or for none, and every read but the accounts
 // list answers 404 for another user's account.
 export const registerUsageStatsRoutes = (api: RouteGroup): void => {
@@ -117,6 +121,11 @@ export const registerUsageStatsRoutes = (api: RouteGroup): void => {
     const now = new Date();
     const query = v.parse(UsageWaitingQuerySchema, ctx.request.query);
     return usageWaiting(ctx.state.userId, await boundsOf(ctx, query, now), now);
+  });
+
+  api.get('/usage/tabs/tools', async (ctx: AuthedContext): Promise<UsageTools> => {
+    const query = v.parse(UsageToolsQuerySchema, ctx.request.query);
+    return usageTools(ctx.state.userId, await boundsOf(ctx, query, new Date()));
   });
 
   // The user's own picker calls and rule injections, which belong to no account: no accountId.
