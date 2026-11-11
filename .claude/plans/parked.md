@@ -4375,3 +4375,39 @@ https://example.com` was not tried. The prompt says so (`definitions/playwright.
   replaces the text parse. (4): an owner picks a plan that is hidden everywhere else.
 - **Trigger** — The first card found under a cancelled plan, the next edit to the plan PATCH or to
   card create and move, or the next migration that touches `boardPlans`.
+
+## An agent that changes its instance's admin password breaks the instance, and the advice says retry
+
+- **What** — Every attachment hands its project the instance's admin login, and the instance's
+  health check signs in with the password it read from the container's own environment
+  (`definitions/mysql.ts` `healthcheck`, `definitions/dragonfly.ts`). An agent that changes MySQL
+  root's or Dragonfly's default password makes the container unhealthy at its next start, the
+  instance goes to `failed`, and every launch of that project fails with a `service` turn error. The
+  agent-facing cure text for a provision failure (`attachmentProvision.ts` `cureOf`, kind
+  `provision`) tells the agent that `services_start` tries again, which cannot cure it. The only cure
+  is a wipe. Postgres is unaffected, since `pg_isready` needs no password.
+- **Why deferred** — The tool descriptions and `docs/services.md` already tell agents not to change
+  the admin password. A fix has to choose between a health check that does not need the password
+  (a TCP or protocol ping), a hub-side reset of the admin password, or a refusal the instance can
+  give before the change; none was chosen, and a wipe loses only testing data.
+- **Cost later** — An agent that ignores the warning loses a project's services until the owner
+  wipes them, and is told a retry will help. Fix: a password-free health check per definition and
+  a `cureOf` line that says the owner must wipe the instance.
+- **Trigger** — The first session or review that finds an agent changed an admin password, or the
+  next edit to `healthcheck` in any definition or to `cureOf`.
+
+## A Postgres or MySQL admin in a service container can run code in the services daemon's network
+
+- **What** — The admin login is a superuser on its own instance. On Postgres that includes
+  `COPY ... FROM PROGRAM`, which runs a command inside the service container, outside the sandbox's
+  per-instance relay limits. `docs/services.md` says a rule in the daemon's network namespace drops
+  new connections from the container bridge to the hub and the host. What that container can still
+  reach on the daemon's network (other projects' published service ports) was not checked.
+- **Why deferred** — The owner chose admin access on a dedicated instance deliberately, and every
+  other instance's admin password is a random 32-character value, so what is open is network reach,
+  not credential reach. Testing it needs a run inside the real services daemon.
+- **Cost later** — If a service container can open connections to another project's instance, an
+  agent with `COPY ... FROM PROGRAM` can try that instance's users from inside it. Fix: a drop rule
+  between service containers on the daemon bridge, proven by one container dialling another.
+- **Trigger** — The next change to the daemon's network rules or to what a service container's
+  bridge can reach, or the first project whose agent runs shell commands from inside a service.
