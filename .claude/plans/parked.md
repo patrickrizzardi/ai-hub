@@ -4411,3 +4411,28 @@ https://example.com` was not tried. The prompt says so (`definitions/playwright.
   between service containers on the daemon bridge, proven by one container dialling another.
 - **Trigger** — The next change to the daemon's network rules or to what a service container's
   bridge can reach, or the first project whose agent runs shell commands from inside a service.
+
+## Migration 96: a name clash on the renamed admin variable, an untested down branch, and a down header that leaves out two facts
+
+- **What** — Four loose ends in `server/database/migrations/96-own-instances.ts` and its step.
+  (1) A renamed admin variable (`DB_ADMIN_USER_<attachment id>`, lines 176-179) is never checked
+  against the names the project already holds. A project with a typed secret `DB_ADMIN_USER` and a
+  variable already named `DB_ADMIN_USER_<id>` makes the insert violate
+  `serviceEnvEntries_project_envName_key`; the migration rolls back and the deploy waits for a hand
+  edit. (2) The step's down only runs while the shared row still exists, so the branch that makes a
+  new shared row (lines 270-281, the one a real rollback takes after the hub's first start has reaped
+  the old one) never runs in the test. (3) The down's header does not say that after the first hub
+  start a rollback hands each attachment an empty shared server (reconcile already deleted the data),
+  or that it must run with the hub stopped. (4) The migration locks the service tables before the
+  `projects` row, the reverse of migration 76's order, so a project delete during a migration with the
+  hub up could deadlock; the 10 s `lock_timeout` makes it fail loudly and roll back.
+- **Why deferred** — None ships wrong or breaks the build. (1) needs a name no hub makes; the rehearsal
+  fails before the real migrate, and nothing is lost when it rolls back. (2) reads correctly. (3) and
+  (4) are comments and a lock order that only matters with the hub up, which the deploy order rules out.
+- **Cost later** — (1) A stuck deploy until someone renames a variable by hand; fix: loop until the
+  suffixed name is free, or fail naming it. Before a live migrate, check no `secrets.envName` or
+  `serviceEnvEntries.envName` matches `^(DB|REDIS)_ADMIN_(USER|PASSWORD)(_[0-9]+)?$`. (2) A wrong down
+  found at the first real rollback; fix: a `beforeDown` that deletes the shared row. (3) A rollback that
+  surprises the person running it. (4) A rolled-back migration under a concurrent project delete.
+- **Trigger** — The next edit to migration 96 or its step, the first rehearsal that reports a name
+  clash on those variables, or the first rollback of 96.
