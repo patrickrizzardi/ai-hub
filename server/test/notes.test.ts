@@ -385,6 +385,26 @@ describe('REST', () => {
     await socket.close();
   });
 
+  // Bug caught (High tier, data integrity): a check-then-write on the version that lets two edits
+  // of the same version both land, the second silently overwriting the first.
+  test('two simultaneous edits of one version: one lands, the other is a conflict', async () => {
+    const w = await world();
+    const created = await createNote(w.user, w.viewer);
+    const edit = (title: string): Promise<Awaited<ReturnType<Harness['api']>>> =>
+      h.api(w.user, 'PUT', `/api/v1/notes/${created.id}`, {
+        title,
+        readWhen: 'Read when testing',
+        body: 'Remember this.',
+        trigger: 'RELEVANCE',
+        version: 1,
+      });
+    const results = await Promise.all(Array.from({ length: 6 }, (_, i) => edit(`Edit ${i}`)));
+    expect(results.map((res) => res.status).toSorted()).toEqual([200, 409, 409, 409, 409, 409]);
+    const landed = results.find((res) => res.status === 200);
+    const stored = (await h.api(w.user, 'GET', `/api/v1/notes/${created.id}`)).json;
+    expect(stored).toMatchObject({ version: 2, title: landed?.json.title });
+  });
+
   // Bug caught (High tier, authorization): one user reading, editing, archiving, restoring or
   // listing another user's note (an IDOR), or learning that it exists.
   test("another user's note answers not found on every route, and is not listed", async () => {
@@ -435,6 +455,8 @@ describe('REST', () => {
     ['a body past the storage bound', { body: 'x'.repeat(60_001) }, 'body'],
     ['a trigger that is not offered', { trigger: 'GLOB' }, 'trigger'],
     ['an expiry that is not a time', { expiresAt: 'tomorrow' }, 'expiresAt'],
+    // Postgres has no year 0: without the check this reached the insert and answered a 500
+    ['an expiry in year 0000', { expiresAt: '0000-01-01T00:00:00Z' }, 'expiresAt'],
   ])('is refused as invalid input: %s', async (_name, extra, field) => {
     const w = await world();
     const res = await h.api(w.user, 'POST', '/api/v1/notes', noteBody(w.viewer, extra));
