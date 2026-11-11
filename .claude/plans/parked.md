@@ -673,11 +673,15 @@ not reach` line; (2) a slow `bun install` or `git clone` inside a session, fixed
   and the cost event under-report every stopped generation by what it had produced, about 120 output
   tokens per second of generation at that rate.
 - **Why deferred** — The hub has no number to record: the SDK does not report the partial call, and
-  estimating it from the streamed deltas would be an invented figure in a table read as tokens.
+  estimating it from the streamed deltas would be an invented figure in a table read as tokens. The
+  Usage page's tokens-per-1% estimate (`claude/planLimitHistory.ts`) was the "budget or quota
+  feature reading the usage table" this entry waited for; when it came, the answer was to document
+  the gap there, since there is still nothing to record.
 - **Cost later** — Session totals, the dashboard and any budget built on them read low for sessions
-  that interrupt often; the plan limit is still spent.
-- **Trigger** — A budget or quota feature reading the usage table, or an SDK release that reports
-  an aborted call's usage.
+  that interrupt often; the plan limit is still spent. The Usage page reads the usage table, so its
+  tokens-per-1% estimate inherits the under-count: the estimate runs low in weeks with many
+  interrupts, and every share of the week divided by it reads slightly high.
+- **Trigger** — An SDK release that reports an aborted call's usage.
 
 ## An interrupted command can leave half-done changes
 

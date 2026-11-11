@@ -4,6 +4,7 @@ import Account from '../../database/models/Account';
 import { planLimitsOf, sameWindows } from '../../../shared/validation/PlanLimits';
 import type { AccountPlanLimits, PlanLimits } from '../../../shared/validation/PlanLimits';
 import { publishRowUpdated } from '../library/rowUpdated';
+import { recordReport } from './planLimitHistory';
 
 /*
  * The Claude plan's usage windows for the top bar's meters (shared/validation/PlanLimits.ts). A
@@ -15,6 +16,11 @@ import { publishRowUpdated } from '../library/rowUpdated';
  * Nothing here can fail a run: the write happens in the background, and a failure is logged with
  * the account id and dropped; the next report tries again. Reports are written one after another
  * per process, so an older report never lands after a newer one.
+ *
+ * Each report is also handed to the history (planLimitHistory.ts), which keeps one row per change
+ * of a window's figures for the Usage page's tokens-per-1% estimate. It runs after the account's
+ * write in the same queue, and fails on its own: a failed history write leaves the account's figures
+ * and push as they were, and the other way round.
  */
 
 let queue: Promise<void> = Promise.resolve();
@@ -39,6 +45,10 @@ export const notePlanLimits = (accountId: number, info: unknown): void => {
     .then(async () => store(accountId, limits))
     .catch((error: unknown) => {
       console.error(`Recording plan limits for account ${accountId} failed`, error);
+    })
+    .then(async () => recordReport(accountId, limits))
+    .catch((error: unknown) => {
+      console.error(`Recording plan limit history for account ${accountId} failed`, error);
     });
 };
 
