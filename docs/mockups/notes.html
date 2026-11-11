@@ -690,7 +690,7 @@
       }
       .tr {
         display: grid;
-        grid-template-columns: 24px minmax(0, 2.6fr) 140px 150px 84px 96px 156px 112px;
+        grid-template-columns: minmax(0, 2.6fr) 140px 150px 84px 96px 156px 112px;
         gap: 12px;
         align-items: center;
         padding: 9px 8px;
@@ -814,7 +814,7 @@
       /* the table folds into two-line rows when its own column is narrow (panel open, phone) */
       @container list (max-width: 900px) {
         .tr {
-          grid-template-columns: 24px minmax(0, 1fr) auto;
+          grid-template-columns: minmax(0, 1fr) auto;
           gap: 4px 10px;
           align-items: start;
           padding: 10px 6px;
@@ -827,11 +827,11 @@
           padding-top: 2px;
         }
         .tr > .trig {
-          grid-column: 3;
+          grid-column: 2;
           grid-row: 1;
         }
         .tr > .nt {
-          grid-column: 2;
+          grid-column: 1;
           grid-row: 1;
         }
         .tr > .col {
@@ -841,7 +841,7 @@
           display: flex;
           flex-wrap: wrap;
           gap: 4px 12px;
-          grid-column: 2 / -1;
+          grid-column: 1 / -1;
           font-size: 12px;
           color: var(--dim);
         }
@@ -2247,7 +2247,7 @@
       <button data-s="conflict">Edit: changed since opened</button>
       <button data-s="saveerr">Edit: save refused</button>
       <button data-s="saved">Saved</button>
-      <button data-s="undo">Archived: undo, 2 of 3</button>
+      <button data-s="undo">Archived: undo</button>
       <button data-s="loading">Loading</button>
       <button data-s="error">Load failed</button>
       <button data-s="empty">No notes yet</button>
@@ -2498,7 +2498,7 @@
           var list = NOTES.filter(function (n) {
             if (FILTER.status === 'archived') return !!n.arch;
             if (n.arch) return false;
-            if (FILTER.status === 'look') return n.conf >= 90 || (n.expIn != null && n.expIn <= 7);
+            if (FILTER.status === 'look') return n.conf >= 90;
             return true;
           });
           if (FILTER.agent)
@@ -2549,7 +2549,6 @@
         }
         function expCell(n) {
           if (!n.exp) return '<span class="num" aria-label="No expiry">—</span>';
-          if (n.expIn <= 7) return '<span class="flag" title="Archived on ' + n.exp + '">' + ic('clock') + n.exp + ' · ' + n.expIn + ' d</span>';
           return '<span class="num">' + n.exp + '<small>in ' + n.expIn + ' d</small></span>';
         }
         function trigTag(n) {
@@ -2567,11 +2566,10 @@
           var picked = S.picked.indexOf(n.id) >= 0;
           var meta =
             '<div class="ml"><span>' + esc(n.owner) + '</span><span>' + shareText(n) + ' · ' + whereText(n) + '</span><span><span class="mono">' + n.tok + '</span> tok ' + (n.trig === 'always' ? 'every session' : 'when picked') + '</span>' +
-            (n.arch ? '<span>' + n.arch + '</span>' : (n.conf >= 90 ? confCell(n) : '<span>confirmed ' + age(n.conf) + '</span>') + (n.exp ? (n.expIn <= 7 ? expCell(n) : '<span>expires ' + n.exp + '</span>') : '')) +
+            (n.arch ? '<span>' + n.arch + '</span>' : (n.conf >= 90 ? confCell(n) : '<span>confirmed ' + age(n.conf) + '</span>') + (n.exp ? (false ? expCell(n) : '<span>expires ' + n.exp + '</span>') : '')) +
             '</div>';
           return (
             '<div class="tr' + (on ? ' on' : '') + (n.arch ? ' archived' : '') + '" role="row" data-id="' + n.id + '" tabindex="0">' +
-            '<span class="cb" role="cell"><button class="cbox" role="checkbox" aria-checked="' + picked + '" aria-label="Select ' + esc(n.title) + '" data-pick="' + n.id + '"></button></span>' +
             '<span class="nt" role="cell"><b>' + esc(n.title) + '</b><span>Read when <i>' + esc(n.when) + '</i></span></span>' +
             '<span class="c2 col" role="cell">' + esc(n.owner) + '</span>' +
             '<span class="c2 col" role="cell">' + shareText(n) + '<small>' + whereText(n) + '</small></span>' +
@@ -2594,7 +2592,7 @@
           });
           var some = S.picked.length && !all;
           return (
-            '<div class="tr th" role="row"><span role="columnheader"><button class="cbox' + (some ? ' part' : '') + '" role="checkbox" aria-checked="' + (all ? 'true' : some ? 'mixed' : 'false') + '" aria-label="Select all shown" data-pickall="1"></button></span>' +
+            '<div class="tr th" role="row">' +
             '<span role="columnheader">' + h('title', 'Note') + '</span><span role="columnheader">' + h('owner', 'Owner') + '</span><span role="columnheader">' + h('scope', 'Shared with') + '</span><span role="columnheader">' + h('trig', 'Trigger') + '</span>' +
             '<span role="columnheader" title="Always: the header tokens every session it reaches carries. Relevance: the whole note, only when picked.">' + h('tok', 'Tokens') + '</span><span role="columnheader" title="Last read or updated by an agent, or edited by you">' + h('conf', 'Confirmed') + '</span><span role="columnheader">' + h('exp', 'Expires') + '</span></div>'
           );
@@ -2608,7 +2606,7 @@
             return !n.arch;
           });
           var look = act.filter(function (n) {
-            return n.conf >= 90 || (n.expIn != null && n.expIn <= 7);
+            return n.conf >= 90;
           }).length;
           var arch = NOTES.length - act.length;
           var opt = function (v, l, cur) {
@@ -2656,11 +2654,11 @@
           }).length;
           var sum = '<div class="sum"><span><b>' + vis.length + '</b> notes</span><span>' + always + ' always-on · ' + (vis.length - always) + ' relevance</span>' + (FILTER.status === 'archived' ? '<span>Archived notes reach no session. Restore puts one back as it was.</span>' : '<span>Sorted by ' + { conf: 'oldest confirmation first', tok: 'tokens', exp: 'soonest expiry', title: 'title', owner: 'owner', scope: 'sharing', trig: 'trigger' }[S.sort] + '</span>') + '</div>';
           var sel = S.picked.length
-            ? '<div class="selbar" role="region" aria-label="Selection"><b class="mono">' + S.picked.length + '</b> selected<span class="sp"></span>' + (FILTER.status === 'archived' ? '<button class="btn ghost">' + ic('restore') + 'Restore</button>' : '<button class="btn ghost">' + ic('archive') + 'Archive</button>') + '<button class="link" data-act="unpick">Clear</button></div>'
+            ? ''
             : '';
           var notice =
             S.s === 'undo'
-              ? '<div style="padding:0 18px 8px"><div class="banner ok" role="status">' + ic('check') + '<span class="t"><b>Archived 2 of 3 notes.</b> “The Vite proxy strips /api for the dev server only” changed since you selected it (Frontend Engineer, 14:02), so it was left as it is.</span><button class="btn ghost">' + ic('restore') + 'Undo</button><button class="link" aria-label="Dismiss">' + ic('x') + '</button></div></div>'
+              ? '<div style="padding:0 18px 8px"><div class="banner ok" role="status">' + ic('check') + '<span class="t"><b>Archived “The router lazy-loads every page except Hub”.</b> It reaches no session now; Undo puts it back as it was.</span><button class="btn ghost">' + ic('restore') + 'Undo</button><button class="link" aria-label="Dismiss">' + ic('x') + '</button></div></div>'
               : '';
           return sum + notice + sel + '<div class="tbl" role="table" aria-label="Notes">' + th() + vis.map(row).join('') + '</div>';
         }
@@ -2728,8 +2726,8 @@
               '<div class="cfopt" role="radio" aria-checked="true" tabindex="0"><span class="radio"></span><span class="who">Yours</span><span class="val">' + 'an API call works in dev but returns 404 in the build <ins>or preview</ins>' + '</span></div>' +
               '<div class="cfopt" role="radio" aria-checked="false" tabindex="0"><span class="radio"></span><span class="who">Frontend Engineer, 14:02</span><span class="val">an API call works in <ins>vite dev</ins> but returns 404 in the build</span></div></div></div>' +
               '<div class="cfrow"><div class="ch"><b>Body</b><span class="st">you both changed it</span></div><div class="cfpair">' +
-              '<div class="cfopt" role="radio" aria-checked="false" tabindex="0"><span class="radio"></span><span class="who">Yours</span><span class="val code">The dev server proxies /api and strips the prefix.\nThe build calls /api directly, so a route that only exists\nwithout the prefix 404s there.\n\n<ins>Check the route in server/http/routes.ts first.</ins></span></div>' +
-              '<div class="cfopt" role="radio" aria-checked="true" tabindex="0"><span class="radio"></span><span class="who">Frontend Engineer, 14:02</span><span class="val code">The dev server proxies /api and strips the prefix.\nThe build calls /api directly, so a route that only exists\nwithout the prefix 404s there.\n\n<ins>Fixed for /api/notes in #241; the rest still strip.</ins></span></div></div></div>' +
+              '<div class="cfopt" role="radio" aria-checked="true" tabindex="0"><span class="radio"></span><span class="who">Yours</span><span class="val code">The dev server proxies /api and strips the prefix.\nThe build calls /api directly, so a route that only exists\nwithout the prefix 404s there.\n\n<ins>Check the route in server/http/routes.ts first.</ins></span></div>' +
+              '<div class="cfopt" role="radio" aria-checked="false" tabindex="0"><span class="radio"></span><span class="who">Frontend Engineer, 14:02</span><span class="val code">The dev server proxies /api and strips the prefix.\nThe build calls /api directly, so a route that only exists\nwithout the prefix 404s there.\n\n<ins>Fixed for /api/notes in #241; the rest still strip.</ins></span></div></div></div>' +
               '<div class="cfrow"><div class="ch"><b>Title, sharing, trigger, expiry</b><span class="st">only one side changed them</span></div><div class="cfsame">Kept as they are now: Frontend Engineer changed none of them, and your change to Trigger (Always → Relevance) stays.</div></div>' +
               '<p class="opt">The fields below show the result. Edit them further if neither side is right; picking an option above replaces that field.</p></div>';
           }
@@ -2755,7 +2753,7 @@
             '<div class="fld"><label for="f-when">Read when line <span class="cnt">' + ('Read when '.length + w.length) + ' / 300</span></label><div class="prefix' + (err ? ' bad' : '') + '"><span aria-hidden="true">Read when</span><input id="f-when" value="' + esc(w) + '" aria-describedby="h-when' + (err ? ' e-when" aria-invalid="true"' : '"') + ' /></div>' +
             (err ? '<span class="err" id="e-when">' + ic('alert') + 'Finish the line after “Read when” with the situation in which to read the note, e.g. “a test fails with connection refused”.</span>' : '') +
             '<span class="help" id="h-when">The line always starts with “Read when”, and the 300 characters include those two words. Name the situation, not the topic: agents see this line and decide from it whether to open the note.</span></div>';
-          var body = isNew ? (err ? 'Run `bun run routes` after adding a page. The build compares the file times and stops with "route types are stale".' : '') : conflict ? 'The dev server proxies /api and strips the prefix.\nThe build calls /api directly, so a route that only exists\nwithout the prefix 404s there.\n\nFixed for /api/notes in #241; the rest still strip.' : yoursBody;
+          var body = isNew ? (err ? 'Run `bun run routes` after adding a page. The build compares the file times and stops with "route types are stale".' : '') : yoursBody;
           f +=
             '<div class="fld"><div class="fl"><label for="f-body">Body <span class="cnt">markdown · about ' + Math.round(body.length / 4) + ' tokens</span></label><span class="mdtabs" role="tablist"><button role="tab" aria-selected="true">Write</button><button role="tab" aria-selected="false">Preview</button></span></div><textarea id="f-body" class="field-in" aria-describedby="h-body">' + esc(body) + '</textarea><span class="help" id="h-body">What happened, what to do, and how to tell it still holds.</span></div>';
           var trig = conflict || mode === 'saveerr' ? 'rel' : n.trig;
@@ -2811,16 +2809,16 @@
           var cells =
             '<div class="sgrid"><div role="cell"><div class="sname">Always-on note budget</div><div class="sdesc">The most tokens of always-on note titles and Read when lines one agent may receive in one project. Agents can’t add always-on notes past it.</div></div>' +
             '<div role="cell"><div class="sval mono">400 <small>tokens</small></div><div class="ssub">per agent</div></div>' +
-            '<div role="cell"><span class="schip">Default</span><div class="ssub">Built in</div></div>' +
+            '<div role="cell"><span class="schip">Stored</span><div class="ssub">Saved here · built-in <span class="mono">2,000</span></div></div>' +
             '<div role="cell" class="sact">' + (mode === 'view' ? '<button class="btn ghost" aria-label="Edit Always-on note budget">Edit</button>' : mode === 'err' ? '<span style="color:var(--crit);font-size:13px;font-weight:500">Not saved</span>' : '') + '</div></div>';
           if (mode === 'view') return '<div class="srow" role="row">' + cells + '</div>';
           var bad = mode === 'err';
           return (
             '<div class="srow editing" role="row">' + cells +
             '<div class="sedit"><div class="seg" role="radiogroup" aria-label="Always-on note budget"><button role="radio" aria-checked="true">On</button><button role="radio" aria-checked="false">Off</button></div>' +
-            '<div style="display:grid;gap:6px"><div style="display:flex;align-items:center;gap:10px"><label for="' + idp + '-bud" style="font-size:13px;color:var(--dim)">Budget</label><input id="' + idp + '-bud" class="field-in num-in' + (bad ? ' bad' : '') + '" inputmode="numeric" value="' + (bad ? '40000' : '400') + '" aria-describedby="' + idp + '-hint' + (bad ? ' ' + idp + '-err" aria-invalid="true"' : '"') + ' /><span class="u">tokens</span></div>' +
-            (bad ? '<div class="err" id="' + idp + '-err" role="alert" style="font-size:13px;color:var(--crit)">Must be a whole number from 50 to 20,000, or Off</div>' : '') + '</div>' +
-            '<div class="ssub" id="' + idp + '-hint" style="padding-top:6px;display:grid;gap:2px"><span>Allowed 50 to 20,000 · Off saves 0, so no agent has an always-on budget</span><span>Still in force: <span class="mono" style="color:var(--prose)">400</span></span></div>' +
+            '<div style="display:grid;gap:6px"><div style="display:flex;align-items:center;gap:10px"><label for="' + idp + '-bud" style="font-size:13px;color:var(--dim)">Budget</label><input id="' + idp + '-bud" class="field-in num-in' + (bad ? ' bad' : '') + '" inputmode="numeric" value="' + (bad ? '250000' : '400') + '" aria-describedby="' + idp + '-hint' + (bad ? ' ' + idp + '-err" aria-invalid="true"' : '"') + ' /><span class="u">tokens</span></div>' +
+            (bad ? '<div class="err" id="' + idp + '-err" role="alert" style="font-size:13px;color:var(--crit)">Must be a whole number from 1 to 200,000, or Off</div>' : '') + '</div>' +
+            '<div class="ssub" id="' + idp + '-hint" style="padding-top:6px;display:grid;gap:2px"><span>Allowed 1 to 200,000 · Off saves 0, so no agent has an always-on budget</span><span>Still in force: <span class="mono" style="color:var(--prose)">400</span> (built-in default 2,000)</span></div>' +
             '<div style="margin-left:auto;display:flex;gap:8px"><button class="btn ghost">Cancel</button><button class="btn">Save</button></div></div></div>'
           );
         }

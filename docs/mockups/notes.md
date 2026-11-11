@@ -6,7 +6,7 @@ Mockup: `docs/mockups/notes.html` (plan #14, cards #238 and #239). Use the strip
 
 The owner wants to know what his agents carry from one session to the next. He needs to see whether it is still true and what it costs, fix it when it is wrong, and let an agent tidy its own notes without losing control. The common tasks are:
 
-1. Scan every note and spot the ones that need a look (unconfirmed for 90 days, expiring soon).
+1. Scan every note and spot the ones that need a look (unconfirmed for 90 days).
 2. Read, edit, archive or restore a note, or write one for an agent.
 3. See which agent is over its always-on budget, and why.
 4. Approve or reject that agent's cleanup proposal.
@@ -56,7 +56,7 @@ Without colour and type, this is the default admin template: a filter bar, a dat
   - Search covers title, Read when and owner.
   - **Agent** select. Once an agent is picked, an **owns / receives** switch appears. "Receives" lists every note that reaches that agent (its own, its roles', every agent's), and with a project picked it also includes global notes.
   - **Project** select: every project, global only, or one project.
-  - Status chips **Active / Needs a look / Archived**. Needs a look means unconfirmed for 90+ days or expiring within 7 days, and its count is amber.
+  - Status chips **Active / Needs a look / Archived**. Needs a look means unconfirmed for 90+ days (plan #14), and its count is amber.
   - Scope chips **Private / Role / Every agent** and trigger chips **Always / Relevance**. These are multi-select.
 - **Columns** (all sortable, with an arrow on the active one; number columns start high to low):
   - Note: the title, with "Read when …" under it.
@@ -67,9 +67,8 @@ Without colour and type, this is the default admin template: a filter bar, a dat
     - Always: the header tokens, labelled "every session".
     - Relevance: the body tokens, labelled "when picked".
   - Confirmed: an age. At 90 days or more it becomes an amber flag with a clock icon and "unconfirmed".
-  - Expires: a date with "in N d". Within 7 days it becomes an amber flag. With no expiry it shows "—".
+  - Expires: a date with "in N d". With no expiry it shows "—".
 - **Default sort:** Confirmed, oldest first, so the notes that need a look come up first.
-- **Bulk:** row checkboxes and a select-all with a mixed state. The selection bar offers Archive, or Restore in the Archived view (house rule: bulk edit wherever a list is editable).
 - **Archived rows** are dimmed, show why they were archived, and carry an inline Restore.
 
 ### 2. Note panel and form
@@ -97,10 +96,10 @@ Without colour and type, this is the default admin template: a filter bar, a dat
 - **Validation:** the counters update as he types. Error messages appear **on submit** only, all at once, each under its field, with an **error summary** at the top linking to each field. Drawn: no agent, a title over 80 ("Shorten it by N…"), and an empty Read when line. A refusal from the hub shows in a red banner, with the error under the field it concerns, and keeps everything typed (drawn: a project that no longer exists).
 - **Saved:** a green inline notice in the panel, "Saved as version 3".
 - **Unsaved changes:** closing the panel with unsaved changes asks whether to discard them. This is not drawn; it follows the house rule of one save model per form.
-- **Archive:** archiving is reversible, so there is no confirm dialog. A green notice with **Undo** appears over the list instead. A bulk archive that partly fails reads "Archived 2 of 3 notes", names the note left alone and says why (it changed since it was selected).
+- **Archive:** archiving is reversible, so there is no confirm dialog. A green notice with **Undo** appears over the list instead.
 - **Version conflict** (the note changed since it was opened):
   - An amber banner names who changed it, when, and the versions (2 → 3), and says nothing typed is lost.
-  - For each field **both** sides changed, Yours and Theirs sit side by side with the changed words marked, and the owner picks one with radios. Yours is picked by default for fields he changed after the other side's edit, theirs for the body here; the defaults are an open question (OQ 7).
+  - For each field **both** sides changed, Yours and Theirs sit side by side with the changed words marked, and the owner picks one with radios. **Yours** is always picked by default (decided, plan #14).
   - Fields only one side changed are listed as kept.
   - The form below shows the result. Actions: **Discard mine**, and **Save as version 4** (solid).
 
@@ -109,7 +108,7 @@ Without colour and type, this is the default admin template: a filter bar, a dat
 - **Always-on budget card:**
   - The hub-wide budget is **the hub setting itself**, drawn with the Settings page's own row: Setting · In force · Source · Edit. Edit opens On / Off, the number in tokens, and the allowed range with "Off saves 0, so no agent has an always-on budget", "Still in force", Cancel and Save. A line under it says it is the same setting as Settings › Agent notes and links there.
   - Project overrides, each with Edit and Remove, plus "Add a project override" (sample: ai-hub 500).
-  - An invalid value is drawn the way Settings draws one: a red border, "Not saved" in the row, and "Must be a whole number from 50 to 20,000, or Off" under the field.
+  - An invalid value is drawn the way Settings draws one: a red border, "Not saved" in the row, and "Must be a whole number from 1 to 200,000, or Off" under the field.
 - **Use by agent card:**
   - A project select, defaulting to the project with the most over-budget agents. It includes "No project", which means global notes only.
   - A legend.
@@ -119,7 +118,7 @@ Without colour and type, this is the default admin template: a filter bar, a dat
 
 ### 3a. Settings › Agent notes (foundation build)
 
-The Settings page gains a group, **Agent notes**, with one row: **Always-on note budget**. The value is in tokens, the source is "Default · Built in" (sample: 400), and an **Off** switch saves 0. It is rendered by the existing settings row, collapsed and in edit. The other groups are unchanged and not drawn. A line under the table points to the Notes › Budget tab for project overrides and each agent's use. The Budget tab draws this same row, so either page edits the one setting.
+The Settings page gains a group, **Agent notes**, with one row: **Always-on note budget**. The value is in tokens, the source is "Stored · Saved here · built-in 2,000" (stored value 400 is sample; built-in default 2,000 and range 1 to 200,000 or 0 = Off are the foundation's), and an **Off** switch saves 0. It is rendered by the existing settings row, collapsed and in edit. The other groups are unchanged and not drawn. A line under the table points to the Notes › Budget tab for project overrides and each agent's use. The Budget tab draws this same row, so either page edits the one setting.
 
 ### 4. Inbox item: cleanup proposal (card #239)
 
@@ -159,7 +158,7 @@ It ends with an **optional starter rule** in a copyable block: Copy (with "Copie
 
 | Surface      | States                                                                                                                       |
 | ------------ | ---------------------------------------------------------------------------------------------------------------------------- |
-| Notes list   | default, loading (static skeleton + "Loading notes…"), load failed (red banner + Try again), no notes yet, no match, selection, archived with Undo (2 of 3) |
+| Notes list   | default, loading (static skeleton + "Loading notes…"), load failed (red banner + Try again), no notes yet, no match, archived with Undo |
 | Note panel   | read, archived, editing, new, new with errors, version conflict, save refused, saved                                                                       |
 | Budget       | two agents over, cleanup started (step, elapsed, Open, Stop), invalid value                                                                                |
 | Settings     | Agent notes group, editing the budget                                                                                                                      |
@@ -194,15 +193,25 @@ Hover, focus and active states use the house styles: a 2 px cyan focus ring, a r
 
 ## Open questions
 
-1. **Nav placement.** Notes is drawn as a top-bar section after Lessons, which makes 10 items (the nav already scrolls on phone). The alternative is a fourth kind in the Library sidebar, beside Agents, Rules and Runbooks.
-2. **One budget for every agent.** Drawn as one hub-wide number with per-project overrides, and no per-agent override. Is a per-agent override wanted?
-3. **The owner over budget.** Drawn as: the owner can save an always-on note that pushes agents over, after a warning, because only the agents' create is refused. Confirm.
-4. **Restore and confirmation.** Does a restore refresh "last confirmed"? Drawn as no: only agent reads and updates, and owner edits, refresh it.
-5. **Relevance colour.** Here it is neutral, so amber stays "needs a look". Should the Library's Relevance tone follow (found item below), or should Notes use the Library's amber?
-6. **Reject.** Drawn as recording the rejection, then opening the quick chat. The existing Inbox asks "Why? The agent reads this". Here the chat replaces that note box. Confirm.
-7. **Conflict defaults.** For fields both sides changed, the default pick is drawn as Yours for the Read when line and Theirs for the body. A simpler rule is "always Yours". Pick one.
-8. **"Needs a look"** includes notes expiring within 7 days. The 7 days is my choice, not from the plan.
-9. **Bulk archive and restore** are drawn under the house bulk-edit rule. Is that in scope for plan #14, or later?
-10. **One cleanup session per agent per project at a time.** Drawn as the button becoming "Cleanup session running · Open". What happens if the owner presses it again on another tab is not drawn.
-11. **What Off means.** Drawn as "Off saves 0, so no agent has an always-on budget": no limit, nobody is over, and the Budget tab draws no line. This follows how Off reads on the existing Settings rows. If 0 instead means "no always-on notes allowed", the hint and the explainer change.
-12. **Allowed range and default.** "50 to 20,000" and the built-in 400 are sample values. The foundation build sets the real ones.
+1. **Nav placement** (open, for Chief). Notes is drawn as a top-bar section after Lessons, which makes 10 items (the nav already scrolls on phone). The alternative is a fourth kind in the Library sidebar. Default: top bar after Lessons.
+
+## Decided (plan #14 and the foundation)
+
+- **One budget for every agent:** one hub-wide number with per-project overrides, no per-agent override.
+- **The owner over budget:** he can save an always-on note that pushes agents over, after a warning; only agents' create is refused.
+- **Restore and confirmation:** a restore does not refresh "last confirmed".
+- **Relevance colour:** neutral in Notes; amber stays "needs a look".
+- **Reject:** records the rejection, then opens the quick chat with the session.
+- **Conflict defaults:** always Yours.
+- **Needs a look:** unconfirmed for 90 days only; expiry shows in its own column, not flagged.
+- **One cleanup session per agent per project at a time:** the button becomes "Cleanup session running · Open".
+- **Off:** saves 0, meaning no limit.
+- **Range and default:** 1 to 200,000 tokens, or 0 = Off; built-in default 2,000.
+
+## Not in this plan
+
+- Bulk archive and restore (row checkboxes, select-all, selection bar). Removed from the mockup.
+
+## Found items
+
+- The Library shows Relevance in amber, which elsewhere means "warning". Changing it to match Notes is outside plan #14.
