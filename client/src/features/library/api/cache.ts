@@ -257,6 +257,9 @@ export const applyRowUpdated = async (client: QueryClient, message: RowUpdated):
     case 'role':
       swapRole(client, message.row);
       break;
+    case 'note':
+      // the Notes feature (#238) owns its cache; the library holds no notes
+      break;
     case 'project':
       swapProject(client, message.row);
       break;

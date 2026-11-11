@@ -75,6 +75,14 @@ export const settingTexts: Readonly<Record<HubSettingName, SettingText>> = {
     fieldLabel: 'Remove after',
     offPhrase: 'Off saves 0, so an idle worktree is never removed for that',
   },
+  noteBudgetTokens: {
+    label: 'Always-on note budget',
+    description:
+      "How many tokens of always-on agent notes (each note's title and when to read it) one agent's session may load up front in a project. A project can set its own budget, which replaces this one for that project only.",
+    unit: 'tokens',
+    fieldLabel: 'Budget',
+    offPhrase: 'Off saves 0, so no always-on note is loaded up front',
+  },
 };
 
 export interface ChoiceText {
@@ -96,7 +104,7 @@ export interface SettingGroup {
   readonly choices: ReadonlyArray<HubChoiceName>;
 }
 
-/** The five groups the ledger is split into, top to bottom; every setting sits in exactly one. */
+/** The groups the ledger is split into, top to bottom; every setting sits in exactly one. */
 export const settingGroups: ReadonlyArray<SettingGroup> = [
   { title: 'Capacity', numbers: ['maxRunningSessions'], choices: [] },
   {
@@ -106,6 +114,7 @@ export const settingGroups: ReadonlyArray<SettingGroup> = [
   },
   { title: 'Prompt cache', numbers: ['cacheMissTokens'], choices: [] },
   { title: 'Worktrees', numbers: ['worktreeIdleDays'], choices: [] },
+  { title: 'Agent notes', numbers: ['noteBudgetTokens'], choices: [] },
   { title: 'Board', numbers: [], choices: ['taskDependencyGate'] },
 ];
 
