@@ -4410,3 +4410,42 @@ https://example.com` was not tried. The prompt says so (`definitions/playwright.
   surprises the person running it. (4) A rolled-back migration under a concurrent project delete.
 - **Trigger** — The next edit to migration 96 or its step, the first rehearsal that reports a name
   clash on those variables, or the first rollback of 96.
+
+## A project's Sessions tab opens any session its address names
+
+- **What** — `SessionsPage` takes `?id=` from the address and opens that session whatever project it
+  belongs to, so `/projects/1/sessions?id=<a session of project 2>` shows project 2's session under
+  project 1's tab, with no row of the list selected.
+- **Why deferred** — The sessions are the owner's own, so nothing is exposed, and the UI never builds
+  such an address (every link into the tab is made from a session of that project).
+- **Cost later** — A pasted or stale address reads as a project's session that is not its own;
+  closing it means checking the opened session's `projectId` against the tab's and showing the
+  not-found state, or redirecting to the right project's tab.
+- **Trigger** — The next edit to how `SessionsPage` reads `?id=`, or a link into the tab built from
+  anything but a session of the project.
+
+## The Sessions tab's list and the links into it use different session sets
+
+- **What** — The tab's list is `useSessions()` (`topLevel=true`: what the owner started), while
+  `newestLead` (`projects/leadSession.ts`, Talk to lead) and the Overview's dock tiles read every
+  session, dispatched ones included. A dock tile for a dispatched agent, or a lead a chief dispatched,
+  opens that session in the tab although the tab's list does not show it, so no row is highlighted.
+- **Why deferred** — The conversation and the agents pane open correctly from `?id=`; only the list
+  highlight is missing, and the global Sessions page has the same gap for `/sessions?id=<agent>`.
+- **Cost later** — A link lands on a conversation with nothing selected in the list. The fix is to
+  highlight the row of the session's top-level ancestor (and select the agent in the tree), or to make
+  the tile and Talk to lead link to that ancestor with the agent picked.
+- **Trigger** — The next edit to `SessionsPage.tsx`'s selection, `leadSession.ts` or the dock's link,
+  or a report of a tile that opens an unselected list.
+
+## The Sessions tab holds a second session socket while it shows
+
+- **What** — `SessionsPage` runs `useSessionActions`, which opens its own session socket (it follows
+  the open tree and carries the live store), beside the project page's one running-state socket. The
+  tab shows two sockets while it is open and one again when it hides, as the tab is not kept mounted.
+- **Why deferred** — It is how `useSessionSocket` works for the global page too, the two carry
+  different subscriptions, and nothing a user sees differs. Sharing one connection means a socket
+  provider above both pages.
+- **Cost later** — Twice the reconnect work and subscriptions while the tab shows.
+- **Trigger** — A third view on the project page that needs a session socket, or the next edit to
+  `useSessionSocket.ts` or `useReconnectingSocket.ts`.

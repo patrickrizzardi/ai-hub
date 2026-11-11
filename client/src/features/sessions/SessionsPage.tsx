@@ -98,6 +98,24 @@ const rowsOf = (
   return { rows, newest };
 };
 
+/**
+ * Whether the middle has finished loading what it was asked to show: the start panel once the
+ * agents and projects are in, the open session once it loaded or failed, and, with none picked, once
+ * the list has answered. A Talk to lead request is carried out, or dropped, at that point.
+ */
+const middleSettled = (state: {
+  readonly drafting: boolean;
+  readonly startReady: boolean;
+  readonly selectedId: string | null;
+  readonly listPending: boolean;
+  readonly opened: boolean;
+}): boolean => {
+  if (state.drafting) {
+    return state.startReady;
+  }
+  return state.selectedId === null ? !state.listPending : state.opened;
+};
+
 /** The page's columns: beside a project's own rail the agent column gives way before the conversation does. */
 const columnsOf = (projectId: number | undefined): string =>
   `260px minmax(0,1fr) ${projectId === undefined ? '540px' : 'clamp(380px,38%,540px)'}`;
@@ -154,6 +172,7 @@ export const SessionsPage = ({ projectId, talk, onTalked }: SessionsPageProps): 
   const [params, setParams] = useSearchParams();
   const sessions = useSessions();
   const agents = useAgents();
+  const projectList = useProjects();
   const names = useNames();
   const [store] = useState(createLiveStore);
   const [pickedAgent, setPickedAgent] = useState<{ root: string; id: string } | null>(null);
@@ -192,7 +211,8 @@ export const SessionsPage = ({ projectId, talk, onTalked }: SessionsPageProps): 
     }
   };
 
-  // every render until the box is on screen: the conversation or the start panel may still be loading
+  // every render until what the middle shows has settled: the conversation or the start panel may
+  // still be loading, and the request ends there whether or not a message box came of it
   useEffect(() => {
     if (talk === undefined) {
       talkStarted.current = false;
@@ -206,9 +226,15 @@ export const SessionsPage = ({ projectId, talk, onTalked }: SessionsPageProps): 
       }
       return;
     }
-    const box = middleRegion.current?.querySelector('textarea');
-    if (box !== null && box !== undefined) {
-      box.focus();
+    const settled = middleSettled({
+      drafting: draft !== null,
+      startReady: !agents.isPending && !projectList.isPending,
+      selectedId,
+      listPending: sessions.isPending,
+      opened: session !== undefined || failure !== null,
+    });
+    if (settled) {
+      middleRegion.current?.querySelector('textarea')?.focus();
       onTalked?.();
     }
   });

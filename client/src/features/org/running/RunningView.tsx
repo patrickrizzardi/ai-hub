@@ -24,8 +24,6 @@ interface RunningViewProps {
   /** The camera as the person left it, so coming back to Running finds the chart where it was. */
   readonly savedView: View | null;
   readonly onSaveView: (view: View) => void;
-  /** Shows only this project's trees: the Projects page's variant of the same view. */
-  readonly projectId?: number;
 }
 
 /**
@@ -72,9 +70,8 @@ export const RunningView = ({
   onViewChange,
   savedView,
   onSaveView,
-  projectId,
 }: RunningViewProps): ReactElement => {
-  const running = useRunning(projectId);
+  const running = useRunning();
   const canvas = useRef<CanvasApi>(null);
   const [picked, setPicked] = useState<string | null>(null);
   const selectedId = picked !== null && running.sessions.has(picked) ? picked : null;

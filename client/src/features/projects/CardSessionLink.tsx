@@ -2,8 +2,9 @@ import type { TaskEventView, TaskView } from '@shared/validation/Board';
 import type { ReactElement } from 'react';
 import { Link } from 'react-router';
 
-import { ATTENTION } from '@/features/org/running/runStates';
+import { ATTENTION, stateInfo } from '@/features/org/running/runStates';
 import { SessionGlyph } from '@/features/org/running/SessionGlyph';
+import type { RunState } from '@/features/org/running/sessionTrees';
 import type { Running } from '@/features/org/running/useRunning';
 import { isWaiting } from '@/lib/cards';
 import { cx } from '@/lib/cx';
@@ -31,6 +32,23 @@ export const sessionOnCard = (
 };
 
 /**
+ * What the session is doing on the card, in the state words the Running view uses: only a session
+ * that needs the owner, or one whose card waits on them, is asking them something.
+ */
+export const wordsOf = (state: RunState, cardWaits: boolean): string => {
+  if (state === 'need' || cardWaits) {
+    return 'is asking you a question on this card';
+  }
+  if (state === 'fail') {
+    return `${stateInfo.fail.label.toLowerCase()} on this card`;
+  }
+  if (state === 'stall') {
+    return `${stateInfo.stall.label.toLowerCase()} on this card`;
+  }
+  return 'is working on this card';
+};
+
+/**
  * Under the open card's head: a link into the Sessions tab on the session working the card, or
  * asking the owner a question on it. Nothing when no such session is live.
  */
@@ -52,21 +70,21 @@ export const CardSessionLink = ({
   ) {
     return null;
   }
-  const asking = ATTENTION.has(node.state) || isWaiting(task);
+  const words = wordsOf(node.state, isWaiting(task));
+  const urgent = ATTENTION.has(node.state) || isWaiting(task);
   return (
     <Link
       to={sessionPath(projectId, node.id)}
       className={cx(
         'flex items-center gap-2 rounded-control border px-3 py-2 text-ui text-fg no-underline',
-        asking ? 'border-warn-hair bg-warn-wash' : 'border-acc-dash bg-acc-wash',
+        urgent ? 'border-warn-hair bg-warn-wash' : 'border-acc-dash bg-acc-wash',
       )}
     >
       <SessionGlyph state={node.state} />
       <span className="min-w-0">
-        {node.agentName}{' '}
-        {asking ? 'is asking you a question on this card' : 'is working on this card'}
+        {node.agentName} {words}
       </span>
-      <span className={cx('ml-auto whitespace-nowrap', asking ? 'text-warn' : 'text-acc')}>
+      <span className={cx('ml-auto whitespace-nowrap', urgent ? 'text-warn' : 'text-acc')}>
         Open in Sessions ›
       </span>
     </Link>

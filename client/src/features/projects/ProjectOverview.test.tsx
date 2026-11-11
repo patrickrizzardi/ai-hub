@@ -4,6 +4,7 @@ import { afterEach, expect, test } from 'bun:test';
 
 import { makePlan, makeTask } from '../board/fixtures';
 import { fakeSessionsServer, rootId, sessionEntry } from '../sessions/testServer';
+import { wordsOf } from './CardSessionLink';
 import { fakeProjectsServer, joinHubs, ProjectsHarness } from './testServer';
 
 afterEach(cleanup);
@@ -130,4 +131,18 @@ test("Talk to lead opens the Sessions tab on the project's lead with the message
   const box = await screen.findByRole('textbox', { name: 'Message planner' });
   await waitFor(() => expect(document.activeElement).toBe(box));
   expect(tab('Sessions').getAttribute('aria-selected')).toBe('true');
+});
+
+// Low tier (wording on the card panel's session link; the Overview test above covers the link
+// itself, not this branch). Catches: a failed or stalled session read as "asking you a question",
+// which tells the owner something is theirs to answer when it is not.
+test.each([
+  ['run', false, 'is working on this card'],
+  ['wait', false, 'is working on this card'],
+  ['need', false, 'is asking you a question on this card'],
+  ['run', true, 'is asking you a question on this card'],
+  ['fail', false, 'failed on this card'],
+  ['stall', false, 'stalled on this card'],
+] as const)('a %s session (card waiting on the owner: %p) reads "%s"', (state, waits, words) => {
+  expect(wordsOf(state, waits)).toBe(words);
 });
