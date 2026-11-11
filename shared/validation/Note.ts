@@ -4,8 +4,8 @@ import { IdListSchema, IdSchema } from './IdList';
 import {
   ItemProjectSchema,
   LibraryContentSchema,
-  LibraryDescriptionSchema,
   LibraryNameSchema,
+  singleLine,
 } from './LibraryItem';
 
 /*
@@ -16,7 +16,7 @@ import {
  * `trigger` says how it reaches the agent: ALWAYS puts its header (title and readWhen) in the
  * prompt up front and counts against the always-on budget; RELEVANCE sends the full text when a
  * model judges it applies, from its title and readWhen alone. `readWhen` is that judgement's
- * input: it says WHEN to read the note, not what it says.
+ * input: it says WHEN to read the note (and starts with "Read when"), not what it says.
  *
  * A note is archived by the owner, or by the hub once `expiresAt` has passed, and an archived or
  * expired note reaches no session. `version` starts at 1 and rises with every write; an update
@@ -29,12 +29,32 @@ export type NoteTrigger = (typeof noteTriggers)[number];
 export const noteShares = ['none', 'role', 'all'] as const;
 export type NoteShare = (typeof noteShares)[number];
 
-export const NOTE_BODY_MAX = 20_000;
+// Hard limits shared by the owner's Notes page and the agent's note tools.
+export const NOTE_TITLE_MAX = 80;
+export const NOTE_READ_WHEN_MAX = 300;
+export const NOTE_READ_WHEN_PREFIX = 'Read when';
 
-export const NoteTitleSchema = LibraryNameSchema;
+// The binding limit on a body is 10,000 tokens, which the create_note tool enforces (plan #14,
+// card #237) because only a measurement can. This character cap is a storage bound clearly above
+// that (10,000 tokens is at most about 40,000 characters of English), so it never refuses a body
+// the token limit allows.
+export const NOTE_BODY_MAX = 60_000;
 
-// One line, 1 to 255 characters: situations, not content (see above).
-export const NoteReadWhenSchema = LibraryDescriptionSchema;
+export const NoteTitleSchema = v.pipe(LibraryNameSchema, v.maxLength(NOTE_TITLE_MAX));
+
+// One line, 1 to 300 characters, starting with 'Read when': the situation that tells the pick
+// when to read the note, not what the note says.
+export const NoteReadWhenSchema = v.pipe(
+  v.string(),
+  v.trim(),
+  v.minLength(1),
+  v.maxLength(NOTE_READ_WHEN_MAX),
+  singleLine,
+  v.startsWith(
+    NOTE_READ_WHEN_PREFIX,
+    `Must start with "${NOTE_READ_WHEN_PREFIX}" and name the situation that calls for the note, such as "${NOTE_READ_WHEN_PREFIX} deploying the API"`,
+  ),
+);
 
 export const NoteBodySchema = v.pipe(LibraryContentSchema, v.maxLength(NOTE_BODY_MAX));
 

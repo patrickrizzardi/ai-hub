@@ -30,7 +30,7 @@ const future = (): string => new Date(Date.now() + DAY_MS).toISOString();
 const noteBody = (agentId: number, extra: object = {}): object => ({
   agentId,
   title: `Note ${crypto.randomUUID().slice(0, 8)}`,
-  readWhen: 'Applies when testing',
+  readWhen: 'Read when testing',
   body: 'Remember this.',
   trigger: 'RELEVANCE',
   ...extra,
@@ -264,7 +264,7 @@ describe('budget use', () => {
     });
 
     await measureMissing();
-    const header = (title: string): number => `- **${title}**: Applies when testing`.length;
+    const header = (title: string): number => `- **${title}**: Read when testing`.length;
     const globalNotes = header('Own') + header('Shared by role') + header('Everyone');
     expect((await h.api(w.user, 'GET', query(w.p1))).json).toEqual({
       budgetTokens: 2000,
@@ -355,7 +355,7 @@ describe('REST', () => {
     const edit = (title: string, version: number): Promise<Awaited<ReturnType<Harness['api']>>> =>
       h.api(w.user, 'PUT', `/api/v1/notes/${created.id}`, {
         title,
-        readWhen: 'Applies when testing',
+        readWhen: 'Read when testing',
         body: 'Remember this.',
         trigger: 'RELEVANCE',
         version,
@@ -393,7 +393,7 @@ describe('REST', () => {
     const path = `/api/v1/notes/${mine.id}`;
     const edit = {
       title: 'Hijack',
-      readWhen: 'Applies when hijacking',
+      readWhen: 'Read when hijacking',
       body: 'x',
       trigger: 'ALWAYS',
       version: 1,
@@ -425,6 +425,14 @@ describe('REST', () => {
     ['roles on a note that is not role-shared', { share: 'all', roleIds: [1] }, 'roleIds'],
     ['an unknown field', { owner: 1 }, 'owner'],
     ['a blank title', { title: '   ' }, 'title'],
+    ['a title of 81 characters', { title: 'x'.repeat(81) }, 'title'],
+    ['a read-when of 301 characters', { readWhen: `Read when ${'x'.repeat(291)}` }, 'readWhen'],
+    [
+      'a read-when that does not start with Read when',
+      { readWhen: 'Applies when testing' },
+      'readWhen',
+    ],
+    ['a body past the storage bound', { body: 'x'.repeat(60_001) }, 'body'],
     ['a trigger that is not offered', { trigger: 'GLOB' }, 'trigger'],
     ['an expiry that is not a time', { expiresAt: 'tomorrow' }, 'expiresAt'],
   ])('is refused as invalid input: %s', async (_name, extra, field) => {
@@ -432,6 +440,31 @@ describe('REST', () => {
     const res = await h.api(w.user, 'POST', '/api/v1/notes', noteBody(w.viewer, extra));
     expect(res.status).toBe(400);
     expect(res.json.issues.map((issue: Json) => issue.path)).toContain(field);
+  });
+
+  test('the limits are inclusive: 80-character title, 300-character read-when, 60,000-character body', async () => {
+    const w = await world();
+    const created = await createNote(w.user, w.viewer, {
+      title: 'x'.repeat(80),
+      readWhen: `Read when ${'x'.repeat(290)}`,
+      body: 'x'.repeat(60_000),
+    });
+    expect([created.title.length, created.readWhen.length, created.body.length]).toEqual([
+      80, 300, 60_000,
+    ]);
+  });
+
+  test('a read-when without the prefix is refused with a message naming the prefix', async () => {
+    const w = await world();
+    const res = await h.api(
+      w.user,
+      'POST',
+      '/api/v1/notes',
+      noteBody(w.viewer, { readWhen: 'Applies when testing' }),
+    );
+    expect(res.json.issues).toEqual([
+      { path: 'readWhen', message: expect.stringContaining('Must start with "Read when"') },
+    ]);
   });
 
   test("another user's agent, project and role cannot be named", async () => {
@@ -464,13 +497,13 @@ describe('token counts', () => {
     const read = async (): Promise<Json> =>
       (await h.api(w.user, 'GET', `/api/v1/notes/${note.id}`)).json;
     const measured = await read();
-    expect(measured.headerTokens).toBe('- **Counted**: Applies when testing'.length);
+    expect(measured.headerTokens).toBe('- **Counted**: Read when testing'.length);
     expect(measured.contentTokens).toBe('### Counted\n\nFour words in body.'.length);
 
     const put = (extra: object): Promise<Awaited<ReturnType<Harness['api']>>> =>
       h.api(w.user, 'PUT', `/api/v1/notes/${note.id}`, {
         title: 'Counted',
-        readWhen: 'Applies when testing',
+        readWhen: 'Read when testing',
         body: 'Four words in body.',
         trigger: 'RELEVANCE',
         version: measured.version,
@@ -490,7 +523,7 @@ describe('token counts', () => {
     expect([titleEdit.json.headerTokens, titleEdit.json.contentTokens]).toEqual([null, null]);
     await measureMissing();
     expect(await read()).toMatchObject({
-      headerTokens: '- **Renamed**: Applies when testing'.length,
+      headerTokens: '- **Renamed**: Read when testing'.length,
       contentTokens: '### Renamed\n\nA new body.'.length,
     });
   });

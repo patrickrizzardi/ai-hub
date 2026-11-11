@@ -96,7 +96,8 @@ const step: Step = {
       expect(await insertNote(q, { share: 'team' })).toBe('notes_share_check');
       expect(await insertNote(q, { trigger: 'GLOB' })).toBe('notes_trigger_check');
       expect(await insertNote(q, { title: '' })).toBe('notes_title_check');
-      expect(await insertNote(q, { readWhen: 'x'.repeat(256) })).toBe('notes_readWhen_check');
+      expect(await insertNote(q, { title: 'x'.repeat(81) })).toBe('notes_title_check');
+      expect(await insertNote(q, { readWhen: 'x'.repeat(301) })).toBe('notes_readWhen_check');
       expect(await insertNote(q, { version: 0 })).toBe('notes_version_check');
     });
 
