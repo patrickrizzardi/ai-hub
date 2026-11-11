@@ -1209,6 +1209,374 @@
         cursor: pointer;
       }
 
+      /* sub-navigation: the page's tabs, styled as the project page's section tabs */
+      .utabs {
+        display: flex;
+        gap: 2px;
+        padding: 0 10px;
+        border-bottom: 1px solid var(--border);
+        overflow-x: auto;
+        scrollbar-width: none;
+      }
+      .app .utabs button {
+        padding: 13px 11px 12px;
+        margin-bottom: -1px;
+        font: 500 13px/1 var(--f-body);
+        color: var(--dim);
+        border-bottom: 2px solid transparent;
+        white-space: nowrap;
+        flex: none;
+      }
+      .app .utabs button:hover {
+        background: var(--surface2);
+        color: var(--text);
+      }
+      .app .utabs button[aria-selected='true'] {
+        color: var(--text);
+        background: var(--hover);
+        border-bottom-color: var(--acc);
+      }
+      .scope {
+        padding: 9px 18px;
+        border-bottom: 1px solid var(--border);
+        font: 12.5px/1.4 var(--f-body);
+        color: var(--dim);
+      }
+      .scope b {
+        color: var(--text);
+        font-weight: 500;
+      }
+      .seg2.off button {
+        opacity: 0.45;
+        cursor: not-allowed;
+      }
+      .note {
+        margin: 0;
+        padding: 9px 18px;
+        font: 12.5px/1.5 var(--f-body);
+        color: var(--dim);
+        border-bottom: 1px solid var(--border);
+        box-shadow: inset 2px 0 0 var(--warn);
+        background: rgba(245, 165, 36, 0.04);
+      }
+
+      /* a tab's sections: heading, tools (search, chips, Columns), then the table */
+      .gsec {
+        border-top: 1px solid var(--border);
+      }
+      .ghead {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 4px 12px;
+        padding: 14px 18px 2px;
+      }
+      .ghead h3 {
+        font: 600 14px/1.3 var(--f-body);
+        margin: 0;
+      }
+      .ghead p {
+        margin: 0;
+        font: 12.5px/1.45 var(--f-body);
+        color: var(--dim);
+      }
+      .gtools {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px 10px;
+        padding: 8px 18px;
+      }
+      .gtools .search {
+        width: 220px;
+      }
+      .gtools .fchips {
+        padding: 0;
+      }
+      /* a tab's wide tables scroll sideways inside their section, never the page */
+      .gsec .tablewrap {
+        overflow-x: auto;
+      }
+      table.t td.wrap {
+        white-space: normal;
+        min-width: 240px;
+        max-width: 420px;
+      }
+      table.t td.rsn {
+        white-space: normal;
+        min-width: 220px;
+        max-width: 360px;
+        color: var(--dim);
+      }
+      table.t tbody tr.row.on td {
+        background-color: var(--hover);
+      }
+
+      /* the Columns control: which figures a table shows */
+      .colsw {
+        position: relative;
+        margin-left: auto;
+      }
+      .app button.colbtn {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+        padding: 6px 10px;
+        font: 500 12.5px/1 var(--f-body);
+        color: var(--dim);
+        border-radius: var(--r-sm);
+        box-shadow: inset 0 0 0 1px var(--border);
+        background: var(--bg);
+        white-space: nowrap;
+      }
+      .app button.colbtn:hover,
+      .app button.colbtn[aria-expanded='true'] {
+        color: var(--text);
+      }
+      .colbtn em {
+        font: normal 11px var(--f-mono);
+        color: var(--faint);
+      }
+      .colmenu {
+        position: absolute;
+        right: 0;
+        top: calc(100% + 6px);
+        z-index: 6;
+        width: 360px;
+        max-height: 380px;
+        overflow: auto;
+        background: var(--surface);
+        border-radius: var(--r-sm);
+        box-shadow:
+          0 10px 30px rgba(0, 0, 0, 0.55),
+          0 0 0 1px var(--border-solid);
+        padding: 8px 12px 10px;
+        display: grid;
+        gap: 2px;
+      }
+      .cm-h,
+      .cm-r {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) repeat(4, 50px);
+        align-items: center;
+        gap: 2px;
+        min-height: 30px;
+        font-size: 12.5px;
+        color: var(--dim);
+      }
+      .cm-h {
+        min-height: 22px;
+        font: 500 10.5px/1 var(--f-mono);
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--faint);
+      }
+      .cm-h span + span {
+        text-align: center;
+      }
+      .cm-r label {
+        display: grid;
+        place-items: center;
+        height: 30px;
+        cursor: pointer;
+        border-radius: var(--r-sm);
+      }
+      .cm-r label:hover {
+        background: var(--surface2);
+      }
+      .cm-r label.one {
+        grid-column: 2;
+      }
+      .cm-r input {
+        accent-color: var(--acc);
+        margin: 0;
+        width: 15px;
+        height: 15px;
+        cursor: pointer;
+      }
+      .cm-f {
+        display: flex;
+        justify-content: space-between;
+        gap: 10px;
+        padding-top: 8px;
+        margin-top: 4px;
+        border-top: 1px solid var(--border);
+        font-size: 12px;
+        color: var(--faint);
+      }
+      .app .cm-f button {
+        color: var(--acc);
+        font-size: 12px;
+      }
+
+      /* charts: day bars with a tick for the same day a week earlier, and small panels */
+      .chart {
+        padding: 8px 18px 16px;
+      }
+      .bars {
+        position: relative;
+        display: flex;
+        align-items: flex-end;
+        gap: 2px;
+        height: 170px;
+        margin-left: 40px;
+        border-bottom: 1px solid var(--border-solid);
+      }
+      .bars .gl {
+        position: absolute;
+        left: 0;
+        right: 0;
+        border-top: 1px dashed var(--border);
+        pointer-events: none;
+      }
+      .bars .gl span {
+        position: absolute;
+        right: calc(100% + 6px);
+        transform: translateY(-50%);
+        font: 10.5px/1 var(--f-mono);
+        color: var(--faint);
+        white-space: nowrap;
+      }
+      .bars .col {
+        flex: 1;
+        min-width: 0;
+        height: 100%;
+        display: flex;
+        flex-direction: column-reverse;
+        position: relative;
+      }
+      .bars .col i {
+        display: block;
+        width: 100%;
+        flex: none;
+      }
+      .bars .col i + i {
+        box-shadow: inset 0 -1px 0 var(--region);
+      }
+      .bars .col b {
+        position: absolute;
+        left: 0;
+        right: 0;
+        height: 0;
+        border-top: 2px solid var(--text);
+        opacity: 0.55;
+      }
+      .bars .col:hover i {
+        filter: brightness(1.2);
+      }
+      .bars .mark {
+        position: absolute;
+        top: -2px;
+        bottom: 0;
+        border-left: 1px dashed var(--warn);
+        pointer-events: none;
+      }
+      .bars .mark span {
+        position: absolute;
+        top: -16px;
+        left: 5px;
+        font: 500 11px/1 var(--f-body);
+        color: var(--warn);
+        white-space: nowrap;
+      }
+      .xlabs {
+        display: flex;
+        gap: 2px;
+        margin-left: 40px;
+        padding-top: 6px;
+        font: 10.5px/1 var(--f-mono);
+        color: var(--faint);
+      }
+      .xlabs span {
+        flex: 1;
+        min-width: 0;
+        text-align: center;
+        overflow: hidden;
+        white-space: nowrap;
+      }
+      .panels {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+        gap: 1px;
+        background: var(--border);
+        border-top: 1px solid var(--border);
+      }
+      .pnl {
+        background: var(--region);
+        padding: 12px 18px 14px;
+        display: grid;
+        gap: 8px;
+        align-content: start;
+        min-width: 0;
+      }
+      .lst {
+        display: grid;
+      }
+      .lst > div {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 2px 10px;
+        padding: 6px 0;
+        border-bottom: 1px solid var(--border);
+        font-size: 12.5px;
+      }
+      .lst > div > span:first-child {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .lst > div > span + span {
+        font-family: var(--f-mono);
+        color: var(--dim);
+        text-align: right;
+      }
+      .lst .m {
+        grid-column: 1 / -1;
+        font-size: 11.5px;
+        color: var(--faint);
+        white-space: normal;
+      }
+      .wks {
+        display: inline-flex;
+        align-items: flex-end;
+        gap: 2px;
+        height: 18px;
+        vertical-align: middle;
+      }
+      .wks i {
+        display: block;
+        width: 9px;
+        background: var(--acc);
+        opacity: 0.75;
+      }
+      .wks i.z {
+        background: var(--surface2);
+        opacity: 1;
+      }
+      .wks i.fx {
+        box-shadow: -2px 0 0 var(--warn);
+      }
+      .mix {
+        display: flex;
+        height: 10px;
+        border-radius: 1px;
+        overflow: hidden;
+        background: var(--surface2);
+      }
+      .mix i {
+        display: block;
+        height: 100%;
+      }
+      .pnl.wide2 {
+        grid-column: span 2;
+      }
+      .ttk {
+        display: block;
+        font-size: 11.5px;
+        color: var(--faint);
+        white-space: normal;
+      }
+
       @media (prefers-reduced-motion: reduce) {
         .app *,
         .app *::before,
@@ -1485,6 +1853,93 @@
         }
         .side {
           padding: 6px 14px 24px;
+        }
+        .utabs {
+          padding: 0 4px;
+        }
+        .app .utabs button {
+          padding: 14px 10px 13px;
+        }
+        .scope,
+        .note {
+          padding: 9px 14px;
+        }
+        .ghead {
+          padding: 14px 14px 2px;
+        }
+        .gtools {
+          padding: 8px 14px;
+          gap: 8px;
+        }
+        .gtools .search {
+          width: 100%;
+        }
+        .gtools .fchips {
+          flex-wrap: nowrap;
+          overflow-x: auto;
+          max-width: 100%;
+        }
+        .colsw {
+          margin-left: 0;
+        }
+        .app button.colbtn {
+          min-height: 40px;
+        }
+        .colmenu {
+          right: auto;
+          left: 0;
+          width: min(360px, calc(100vw - 48px));
+        }
+        .cm-r,
+        .cm-r label {
+          min-height: 40px;
+          height: 40px;
+        }
+        .fchip,
+        .seg2 button {
+          min-height: 34px;
+        }
+        .chart {
+          padding: 8px 14px 14px;
+        }
+        .bars {
+          height: 140px;
+          margin-left: 34px;
+        }
+        .xlabs {
+          margin-left: 34px;
+        }
+        .pnl {
+          padding: 12px 14px;
+        }
+        .pnl.wide2 {
+          grid-column: auto;
+        }
+        .card .cg {
+          display: grid;
+          grid-template-columns: repeat(3, minmax(0, 1fr));
+          gap: 10px 8px;
+        }
+        .card .cg > span {
+          display: grid;
+          gap: 3px;
+          font: 500 13.5px/1.1 var(--f-mono);
+          font-variant-numeric: tabular-nums;
+          min-width: 0;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+        .card .cg em {
+          font: normal 11px/1.2 var(--f-body);
+          color: var(--faint);
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+        .card .cw {
+          font-size: 12.5px;
+          color: var(--dim);
+          line-height: 1.45;
         }
       }
     </style>
@@ -2243,6 +2698,544 @@
           FIVE = ACCT.five;
         }
 
+        /* ---------- what else the hub stores per run, for the other tabs ---------- */
+        // A second random stream, so the run list above stays exactly as it was. Each run is one session.
+        var seed2 = 4471;
+        function rnd2() {
+          seed2 = (seed2 + 0x6d2b79f5) | 0;
+          var t = Math.imul(seed2 ^ (seed2 >>> 15), 1 | seed2);
+          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        }
+        function vary2(mean, spread) {
+          return mean * (1 - spread + 2 * spread * rnd2());
+        }
+        function clamp(x, a, b) {
+          return Math.max(a, Math.min(b, x));
+        }
+        function pick2(pool) {
+          var s = 0;
+          pool.forEach(function (p) {
+            s += p[1];
+          });
+          var x = rnd2() * s;
+          for (var i = 0; i < pool.length; i++) {
+            x -= pool[i][1];
+            if (x <= 0) return pool[i][0];
+          }
+          return pool[0][0];
+        }
+        var CTXWIN = 200000;
+        // hit: cache reads over everything read; req: API requests in a typical run; api: the share of
+        // wall time spent waiting on the API; think: thinking's share of output; ctx: context at the end
+        var PROF = {
+          conductor: { hit: 0.9, req: 16, api: 0.34, think: 0.2, web: 0, ctx: 0.5, h1: 0.85 },
+          executor: { hit: 0.94, req: 64, api: 0.52, think: 0.24, web: 0.1, ctx: 0.72, h1: 0.9 },
+          planner: { hit: 0.87, req: 36, api: 0.6, think: 0.32, web: 0.8, ctx: 0.6, h1: 0.85 },
+          recon: { hit: 0.8, req: 24, api: 0.68, think: 0.12, web: 3.4, ctx: 0.42, h1: 0.4 },
+          'code-reviewer': {
+            hit: 0.83,
+            req: 13,
+            api: 0.78,
+            think: 0.28,
+            web: 0,
+            ctx: 0.33,
+            h1: 0.3,
+          },
+          'test-quality': { hit: 0.8, req: 10, api: 0.77, think: 0.22, web: 0, ctx: 0.28, h1: 0.3 },
+          security: { hit: 0.85, req: 17, api: 0.74, think: 0.36, web: 0.2, ctx: 0.4, h1: 0.3 },
+          'plan-adherence': { hit: 0.77, req: 6, api: 0.8, think: 0.2, web: 0, ctx: 0.2, h1: 0.2 },
+          ux: { hit: 0.79, req: 11, api: 0.72, think: 0.2, web: 0, ctx: 0.3, h1: 0.3 },
+          a11y: { hit: 0.7, req: 7, api: 0.82, think: 0.08, web: 0, ctx: 0.18, h1: 0.2 },
+          'doc-auditor': { hit: 0.78, req: 9, api: 0.76, think: 0.18, web: 0, ctx: 0.26, h1: 0.3 },
+          author: { hit: 0.74, req: 14, api: 0.6, think: 0.1, web: 0, ctx: 0.3, h1: 0.5 },
+          tessa: { hit: 0.89, req: 34, api: 0.5, think: 0.2, web: 0, ctx: 0.55, h1: 0.8 },
+          'green-check': { hit: 0.6, req: 5, api: 0.18, think: 0.05, web: 0, ctx: 0.12, h1: 0.2 },
+        };
+        var TTFT = { opus: 2400, sonnet: 1500, haiku: 700 };
+        var WORKERS = ['executor', 'author', 'tessa'];
+        // the hub's run outcomes and error kinds (shared/validation/Run.ts), in its words
+        var KINDS = {
+          overloaded: 'The API answered overloaded (529)',
+          rate_limit: 'The API rate limit or the plan’s usage limit stopped it',
+          auth: 'The API refused the account’s credentials',
+          context_overflow: 'The conversation no longer fit the model’s context window',
+          max_turns: 'The run hit its turn limit',
+          api_error: 'Another error the API or the model returned',
+          tool_error: 'The model’s tool calls kept failing',
+          crash: 'The agent process exited or was killed',
+          restart: 'The hub restarted while the run was going',
+          stall: 'The hub’s stall watchdog stopped it',
+          no_result: 'The agent’s stream ended without a result',
+          service: 'A service the project attaches would not start or could not be reached',
+          unknown: 'Anything else',
+        };
+        var TERM = {
+          completed: 'The agent finished its turn',
+          aborted_streaming: 'Stopped while the model was writing',
+          aborted_tools: 'Stopped while a tool was running',
+          api_error: 'The API returned an error',
+          blocking_limit: 'A usage limit blocked the request',
+          prompt_too_long: 'The prompt no longer fit the context window',
+          malformed_tool_use_exhausted: 'The model’s tool calls kept coming back malformed',
+          max_turns: 'The run hit its turn limit',
+          none: 'No result was reported, so the usage table has no row for the run’s last call',
+        };
+        // when the hub restarted the CLI on a new version: every session's next request misses the cache
+        var CLI_AT = [22 * 24 + 8, 22 * 24 + 10];
+        // One definition fix is in the library's history (an approved change to executor, two weeks ago) for
+        // the finding it targets. After it, code-reviewer raises that finding on executor's cards about a fifth
+        // as often; the other times its finding is one of its other usual ones, so every count stays as it was.
+        var FIX = {
+          agent: 'executor',
+          t: 14 * 24 + 10,
+          finding: 'Missing await on a db call',
+          reason: 'Added: await every database call, and check it before asking for review.',
+        };
+        var OTHER = POOL['code-reviewer'].filter(function (x) {
+          return x[0] !== FIX.finding;
+        });
+        ALL.runs.forEach(function (r) {
+          if (r.agent !== 'code-reviewer' || r.t < FIX.t || !r.task) return;
+          if (RUNBY[TASKBY[r.task].worker].agent !== FIX.agent) return;
+          r.finds = r.finds.map(function (f) {
+            return f === FIX.finding && rnd2() < 0.82 ? pick2(OTHER) : f;
+          });
+        });
+
+        ALL.runs.forEach(function (r) {
+          var p = PROF[r.agent],
+            a = AG[r.agent],
+            task = r.task ? TASKBY[r.task] : null;
+          var oth = r.tok * vary2(0.07, 0.3),
+            think = Math.round(oth * vary2(p.think, 0.3)),
+            out = Math.round(oth) - think,
+            prompt = r.tok - out - think,
+            hit = clamp(vary2(p.hit, 0.04), 0.3, 0.985),
+            cr = Math.round(prompt * hit),
+            cw = Math.round((prompt - cr) * 0.72),
+            inp = prompt - cr - cw,
+            cw1h = Math.min(cw, Math.round(cw * vary2(p.h1, 0.15)));
+          var req = Math.max(2, Math.round(p.req * Math.pow(r.tok / a.tok, 0.8) * vary2(1, 0.15)));
+          var retries = rnd2() < 0.06 ? 1 : 0;
+          var ctx = clamp(
+            vary2(p.ctx, 0.3) +
+              (task && WORKERS.indexOf(r.agent) >= 0 && task.rounds > 2 ? 0.14 : 0),
+            0.06,
+            0.97,
+          );
+          var miss = { firstRequest: Math.round(vary2(16000, 0.25)) };
+          var exp =
+            r.agent === 'conductor'
+              ? 0.25
+              : r.agent === 'executor'
+                ? 0.3
+                : r.agent === 'tessa'
+                  ? 0.2
+                  : 0.04;
+          if (rnd2() < exp) miss.cacheExpired = Math.round(vary2(55000, 0.4));
+          if (ctx >= 0.85) miss.compacted = Math.round(vary2(30000, 0.3));
+          if (rnd2() < 0.015) miss.modelChanged = Math.round(vary2(40000, 0.3));
+          if (r.t >= CLI_AT[0] && r.t < CLI_AT[1]) miss.cliChanged = Math.round(vary2(25000, 0.3));
+          var alarm =
+            rnd2() <
+            (r.agent === 'executor' || r.agent === 'conductor'
+              ? 0.09
+              : r.agent === 'tessa'
+                ? 0.06
+                : 0.025)
+              ? Math.round(vary2(70000, 0.5))
+              : 0;
+          // what a miss re-writes is part of the cache writes, so the misses never add up to more
+          var mt = alarm;
+          Object.keys(miss).forEach(function (k) {
+            mt += miss[k];
+          });
+          if (mt > cw * 0.9) {
+            var f = (cw * 0.9) / mt;
+            Object.keys(miss).forEach(function (k) {
+              miss[k] = Math.round(miss[k] * f);
+            });
+            alarm = Math.round(alarm * f);
+          }
+          r.u = {
+            inp: inp,
+            out: out,
+            think: think,
+            cr: cr,
+            cw: cw,
+            cw1h: cw1h,
+            cw5m: cw - cw1h,
+            req: req,
+            turns: req - retries,
+            api: Math.round(r.sec * clamp(vary2(p.api, 0.15), 0.05, 0.97)),
+            ttft: Math.round(TTFT[a.model] * vary2(1, 0.35) * (rnd2() < 0.06 ? 2.8 : 1)),
+            web: p.web ? Math.round(p.web * vary2(1, 0.9)) : 0,
+            ctx: ctx,
+            nudged: ctx >= 0.85,
+            miss: miss,
+            alarm: alarm,
+          };
+          // how the run ended (runs.outcome), its error kind, and the result's terminal reason (usage)
+          var outc = 'finished',
+            kind = null,
+            x = rnd2();
+          var stoppable =
+            ['conductor', 'executor', 'planner', 'recon', 'tessa'].indexOf(r.agent) >= 0;
+          if (r.running) outc = null;
+          else if (CHATBY[r.chat].status === 'stopped') outc = 'stopped';
+          else if (x < 0.02) {
+            outc = 'failed';
+            kind = pick2(
+              [
+                ['overloaded', 6],
+                ['rate_limit', 2],
+                ['api_error', 2],
+                ['tool_error', 1.5],
+                ['crash', 1],
+                ['restart', 1],
+                ['no_result', 1],
+                ['max_turns', 0.6],
+              ].concat(
+                WORKERS.indexOf(r.agent) >= 0 || r.agent === 'planner'
+                  ? [
+                      ['context_overflow', 2.5],
+                      ['service', 1.5],
+                    ]
+                  : [],
+              ),
+            );
+          } else if (x < 0.028) {
+            outc = 'stalled';
+            kind = 'stall';
+          } else if (stoppable && x < 0.075) outc = 'stopped';
+          else if (r.agent === 'conductor' && x < 0.12) outc = 'interrupted';
+          r.outcome = outc;
+          r.kind = kind;
+          r.term =
+            outc === 'finished'
+              ? 'completed'
+              : outc === 'stopped' || outc === 'interrupted'
+                ? rnd2() < 0.6
+                  ? 'aborted_streaming'
+                  : 'aborted_tools'
+                : outc === 'failed'
+                  ? {
+                      overloaded: 'api_error',
+                      api_error: 'api_error',
+                      rate_limit: 'blocking_limit',
+                      context_overflow: 'prompt_too_long',
+                      tool_error: 'malformed_tool_use_exhausted',
+                      max_turns: 'max_turns',
+                    }[kind] || 'none'
+                  : outc === null
+                    ? ''
+                    : 'none';
+        });
+
+        // rules, as the Library has them: trigger, size as sent (contentTokens) and the agents that carry them
+        var EVERY = Object.keys(AG);
+        var RULES = [
+          ['no-duct-tape', 'ALWAYS', 612, EVERY],
+          ['sop', 'ALWAYS', 1480, EVERY],
+          ['reporting', 'ALWAYS', 820, ['conductor', 'planner']],
+          ['worktree', 'ALWAYS', 540, ['executor', 'tessa', 'author']],
+          ['transport-and-state', 'ALWAYS', 388, ['executor', 'code-reviewer', 'planner']],
+          ['running-checks', 'ALWAYS', 1260, ['executor', 'tessa', 'green-check']],
+          ['testing', 'GLOB', 1900, ['executor', 'tessa', 'test-quality'], '**/*.test.ts'],
+          [
+            'migrations',
+            'GLOB',
+            740,
+            ['executor', 'code-reviewer'],
+            'server/database/migrations/**',
+          ],
+          ['frontend', 'GLOB', 1300, ['executor', 'ux', 'a11y'], 'client/**/*.tsx'],
+          ['design-fidelity', 'GLOB', 880, ['executor', 'ux'], 'client/**/*.tsx, docs/mockups/**'],
+          ['devops', 'GLOB', 980, ['executor', 'security'], '**/Dockerfile, compose.yml'],
+          [
+            'tool-descriptions',
+            'GLOB',
+            640,
+            ['executor', 'doc-auditor'],
+            'server/modules/claude/tools/**',
+          ],
+          [
+            'root-cause',
+            'RELEVANCE',
+            930,
+            ['executor', 'conductor', 'code-reviewer', 'tessa', 'planner'],
+            0.34,
+          ],
+          ['coding', 'RELEVANCE', 1100, ['executor', 'tessa', 'author', 'code-reviewer'], 0.46],
+          ['delivery', 'RELEVANCE', 1240, ['conductor', 'planner'], 0.28],
+          ['foundation-first', 'RELEVANCE', 1380, ['planner', 'conductor'], 0.22],
+          ['ambiguity', 'RELEVANCE', 790, ['planner', 'recon', 'conductor'], 0.18],
+          ['reader', 'RELEVANCE', 540, ['author', 'doc-auditor', 'planner'], 0.31],
+          ['tooling', 'RELEVANCE', 480, ['executor', 'recon', 'tessa'], 0.2],
+          ['parked', 'RELEVANCE', 720, ['conductor', 'planner', 'recon'], 0.15],
+          [
+            'no-yes-sir',
+            'RELEVANCE',
+            610,
+            ['conductor', 'planner', 'code-reviewer', 'security'],
+            0.12,
+          ],
+          ['decision-records', 'RELEVANCE', 420, ['executor', 'conductor', 'author'], 0.09],
+          ['reviewer-seats', 'RELEVANCE', 560, ['conductor'], 0.03],
+          ['model-selection', 'RELEVANCE', 880, ['conductor'], 0],
+          ['voice-mode', 'RELEVANCE', 650, ['conductor', 'planner'], 0],
+        ].map(function (x, i) {
+          return {
+            id: i + 1,
+            name: x[0],
+            trig: x[1],
+            tok: x[2],
+            agents: x[3],
+            glob: x[1] === 'GLOB' ? x[4] : '',
+            p: x[1] === 'RELEVANCE' ? x[4] : 0,
+          };
+        });
+        var RULEBY = {};
+        RULES.forEach(function (r) {
+          RULEBY[r.id] = r;
+        });
+        function relRules(agent) {
+          return RULES.filter(function (r) {
+            return r.trig === 'RELEVANCE' && r.agents.indexOf(agent) >= 0;
+          });
+        }
+
+        // the relevance picker (modelCalls): one call per message to an agent with relevance rules. Its cap
+        // went from 2.5 s to 4 s yesterday morning; each call keeps the cap that was in force.
+        var CAP_AT = 24 * 24 + 9;
+        var CALLS = [],
+          INJ = [];
+        ALL.runs.forEach(function (r) {
+          var rules = relRules(r.agent),
+            seen = {};
+          var task = r.task ? TASKBY[r.task] : null;
+          var n =
+            1 +
+            (r.agent === 'executor' && task ? task.rounds - 1 : 0) +
+            (r.agent === 'conductor' ? Math.round(vary2(2, 0.8)) : 0);
+          if (rules.length) {
+            for (var i = 0; i < n; i++) {
+              var t = r.t + i * 0.4,
+                cap = t < CAP_AT ? 2500 : 4000,
+                lat = Math.round(vary2(1350 + 70 * rules.length, 0.45) * (rnd2() < 0.16 ? 2.1 : 1)),
+                outc = 'ok';
+              if (rnd2() < 0.012) {
+                outc = 'error';
+                lat = Math.round(vary2(420, 0.4));
+              } else if (lat >= cap) {
+                outc = 'timeout';
+                lat = cap;
+              }
+              var picked = [];
+              if (outc === 'ok')
+                rules.forEach(function (ru) {
+                  if (rnd2() < ru.p * (i ? 0.7 : 1)) picked.push(ru.id);
+                });
+              var inj = picked.filter(function (id) {
+                return !seen[id];
+              });
+              inj.forEach(function (id) {
+                seen[id] = 1;
+                INJ.push({ run: r, rule: id, t: t, by: 'RELEVANCE' });
+              });
+              var inT = outc === 'ok' ? Math.round(vary2(2100 + 90 * rules.length, 0.1)) : null,
+                rdT = outc === 'ok' ? (i || rnd2() < 0.5 ? Math.round(vary2(1800, 0.1)) : 0) : null,
+                wrT = outc === 'ok' ? (rdT ? 0 : Math.round(vary2(1800, 0.1))) : null,
+                outT = outc === 'ok' ? 12 + 9 * picked.length : null;
+              CALLS.push({
+                run: r,
+                agent: r.agent,
+                t: t,
+                cap: cap,
+                lat: lat,
+                outcome: outc,
+                inT: inT,
+                rdT: rdT,
+                wrT: wrT,
+                outT: outT,
+                usd: outc === 'ok' ? (inT * 0.8 + wrT * 1 + rdT * 0.08 + outT * 4) / 1e6 : null,
+                ruleCount: rules.length,
+                picked: picked,
+                injected: inj,
+              });
+            }
+          }
+          // glob rules fire when the agent touches a matching file; each counts once per session
+          var g = function (name, pr) {
+            var ru = RULES.filter(function (x) {
+              return x.name === name;
+            })[0];
+            if (ru.agents.indexOf(r.agent) >= 0 && rnd2() < pr)
+              INJ.push({ run: r, rule: ru.id, t: r.t + 0.05, by: 'GLOB' });
+          };
+          var kind = task ? task.kind : '';
+          g('testing', kind === 'test' ? 0.95 : kind ? 0.7 : 0.15);
+          g('frontend', kind === 'ui' ? 0.9 : 0.05);
+          g('design-fidelity', kind === 'ui' ? 0.55 : 0);
+          g('migrations', kind === 'server' ? 0.35 : 0);
+          g('devops', r.plan === 'own' ? 0.6 : 0.03);
+          g('tool-descriptions', kind === 'docs' || kind === 'server' ? 0.18 : 0);
+        });
+
+        // quality: each task's rounds, findings and the time from its first review to its pass
+        ALL.tasks.forEach(function (k) {
+          var vs = ALL.runs.filter(function (r) {
+            return r.task === k.id && r.round;
+          });
+          var start = Infinity,
+            ends = {},
+            starts = {};
+          k.finds = 0;
+          vs.forEach(function (r) {
+            start = Math.min(start, r.t);
+            starts[r.round] = Math.min(starts[r.round] || Infinity, r.t);
+            ends[r.round] = Math.max(ends[r.round] || 0, r.t + r.sec / 3600);
+            k.finds += r.finds.length;
+          });
+          k.wAgent = RUNBY[k.worker].agent;
+          k.reviewAt = start;
+          k.roundStart = starts;
+          k.roundEnd = ends;
+          k.passAt = k.status === 'done' ? ends[k.rounds] : null;
+          k.firstPass = k.status === 'done' && k.rounds === 1;
+        });
+
+        // the board's history (taskEvents): every status change, who made it, and a block's reason
+        // [task title, hours it waited, on you (an owner decision ended it) or on the lead, the reason given]
+        var BLOCKS = [
+          [
+            'Move shared instances to their projects',
+            41,
+            'you',
+            'The migration drops the shared MySQL user. Approve it before the card starts.',
+          ],
+          [
+            'Send a quote for signature',
+            30,
+            'you',
+            'Which e-signature service should quotes go to? The plan names none.',
+          ],
+          [
+            'Hand the project its admin',
+            26,
+            'you',
+            'Which email should the project’s admin user get?',
+          ],
+          [
+            'Save picks per plan',
+            14,
+            'you',
+            'Should a plan’s picks carry into the plans below it?',
+          ],
+          ['Plan approval gate', 9, 'you', 'Approve the plan before its cards can start.'],
+          [
+            'Intake confirmation email',
+            6.5,
+            'you',
+            'Needs the CRM’s sender address and its API key in Secrets.',
+          ],
+          [
+            'Reconnect with backoff and resubscribe',
+            5,
+            'lead',
+            'Waits on the server’s socket ping interval from the card before it.',
+          ],
+          [
+            'Sign out every other browser',
+            3,
+            'lead',
+            'Waits on the session table change in Sign in and create account.',
+          ],
+          ['Drag to re-parent an agent', 2.2, 'lead', 'Waits on the Org chart endpoint card.'],
+        ];
+        var EVENTS = [];
+        function ev(k, at, from, to, actor, note, on) {
+          EVENTS.push({
+            task: k,
+            at: at,
+            from: from,
+            to: to,
+            actor: actor,
+            note: note || '',
+            on: on || '',
+          });
+        }
+        ALL.tasks.forEach(function (k) {
+          var t0 = RUNBY[k.worker].t,
+            made = CHATBY[k.chat].t - 0.1,
+            b = BLOCKS.filter(function (x) {
+              return x[0] === k.title;
+            })[0];
+          var bEnd = b ? t0 - 0.2 : 0,
+            bStart = b ? bEnd - b[1] : 0;
+          if (b && bStart < made + 0.1) made = bStart - 0.2;
+          k.created = made;
+          ev(k, made, null, 'backlog', 'agent');
+          ev(k, made + 0.05, 'backlog', 'queued', 'agent');
+          if (b) {
+            ev(k, bStart, 'queued', 'blocked', 'agent', b[3], b[2]);
+            ev(
+              k,
+              bEnd,
+              'blocked',
+              'queued',
+              b[2] === 'you' ? 'owner' : 'agent',
+              b[2] === 'you' ? 'Approved' : '',
+              b[2],
+            );
+          }
+          ev(k, t0, 'queued', 'inProgress', 'agent');
+          for (var rd = 1; rd <= k.rounds; rd++) {
+            if (!k.roundStart[rd]) continue;
+            ev(k, k.roundStart[rd] - 0.03, 'inProgress', 'needsReview', 'agent');
+            ev(k, k.roundStart[rd], 'needsReview', 'inReview', 'hub');
+            if (k.status === 'review' && rd === k.rounds) break;
+            if (rd < k.rounds) ev(k, k.roundEnd[rd], 'inReview', 'inProgress', 'hub');
+            else if (k.status === 'done') {
+              ev(k, k.roundEnd[rd], 'inReview', 'done', 'hub');
+              k.doneAt = k.roundEnd[rd];
+            } else if (k.status === 'stuck')
+              ev(
+                k,
+                k.roundEnd[rd],
+                'inReview',
+                'blocked',
+                'hub',
+                'Still had findings after 4 rounds.',
+                'you',
+              );
+          }
+        });
+        EVENTS.sort(function (a, b) {
+          return a.at - b.at;
+        });
+        // each card's time in each status, as intervals; an open one runs to now
+        var SPANS = [];
+        ALL.tasks.forEach(function (k) {
+          var es = EVENTS.filter(function (e) {
+            return e.task === k;
+          });
+          es.forEach(function (e, i) {
+            var nx = es[i + 1];
+            if (e.to === 'done') return;
+            SPANS.push({
+              task: k,
+              st: e.to,
+              from: e.at,
+              to: nx ? nx.at : NOW,
+              open: !nx,
+              on: e.to === 'blocked' ? (nx ? nx.on || e.on : e.on) : '',
+              note: e.note,
+            });
+          });
+        });
+
         /* ---------- formatting ---------- */
         function fTok(n) {
           if (n >= 1e7) return (n / 1e6).toFixed(1) + 'M';
@@ -2301,6 +3294,43 @@
           });
           return s;
         }
+        // average, nearest-rank percentile and sum; null for an empty list, so the cell shows a dot
+        function avg(a) {
+          if (!a.length) return null;
+          var t = 0;
+          a.forEach(function (x) {
+            t += x;
+          });
+          return t / a.length;
+        }
+        function qtl(a, p) {
+          if (!a.length) return null;
+          var s = a.slice().sort(function (x, y) {
+            return x - y;
+          });
+          return s[Math.min(s.length - 1, Math.max(0, Math.ceil(p * s.length) - 1))];
+        }
+        function tot(a) {
+          var t = 0;
+          a.forEach(function (x) {
+            t += x;
+          });
+          return t;
+        }
+        function fMs(ms) {
+          return ms >= 1000
+            ? (ms / 1000).toFixed(ms >= 10000 ? 0 : 1) + ' s'
+            : Math.round(ms) + ' ms';
+        }
+        function fRate(x) {
+          if (x === null || x === undefined) return '<span class="na">·</span>';
+          var p = x * 100;
+          return (p > 0 && p < 10 ? p.toFixed(1) : Math.round(p)) + '%';
+        }
+        function fNum(x, d) {
+          if (x === null || x === undefined) return '<span class="na">·</span>';
+          return d ? x.toFixed(d) : String(Math.round(x));
+        }
 
         /* ---------- state ---------- */
         var state = {
@@ -2319,10 +3349,38 @@
             plans: { col: 'tok', dir: 'desc' },
           },
           open: {},
+          // the sub-navigation's tab, each table's Columns choice, search, chip and sort, and the row open in the side panel
+          tab: 'spend',
+          cols: {},
+          tv: {},
+          sel: null,
+          colsOpen: '',
+          eview: 'agent',
+          tmetric: 'tok',
+          tsplit: 'agent',
         };
-        // the lab's state can come from the address, so a state can be linked: ?account=vpm&lens=tasks&range=all&cal=learn&detail=open
+        var TABS = [
+          ['spend', 'Spend'],
+          ['quality', 'Quality'],
+          ['efficiency', 'Efficiency'],
+          ['reliability', 'Reliability'],
+          ['rules', 'Rules and picker'],
+          ['waiting', 'Waiting'],
+          ['trends', 'Trends'],
+        ];
+        // the lab's state can come from the address, so a state can be linked: ?tab=quality&account=vpm&lens=tasks&range=all&cal=learn&detail=open
+        // cols=median,p95 turns on the median and 95th-percentile columns of every table; columns=open opens the first Columns menu
         (function () {
           var u = new URLSearchParams(location.search);
+          if (
+            TABS.some(function (t) {
+              return t[0] === u.get('tab');
+            })
+          )
+            state.tab = u.get('tab');
+          if (u.get('cols')) state.colPreset = u.get('cols').split(',');
+          if (u.get('columns') === 'open') state.colsOpenFirst = true;
+          if (u.get('view') === 'model') state.eview = 'model';
           if (ACCTS[u.get('account')]) state.acct = u.get('account');
           if (u.get('lens')) state.lens = u.get('lens');
           if (u.get('range')) state.range = u.get('range');
@@ -3026,6 +4084,115 @@
           ],
         };
 
+        // the Columns control's variants: per-run average, median and 95th percentile of tokens and time,
+        // hidden until picked. dist names the row of the Columns menu each column sits in.
+        (function () {
+          var na = '<span class="na">·</span>';
+          var tokV = function (k, l, tip) {
+            return {
+              k: k,
+              l: l,
+              n: 1,
+              hide: 1,
+              tip: tip,
+              cell: function (r) {
+                return r[k] === null ? na : fTok(r[k]);
+              },
+            };
+          };
+          var secV = function (k, l, tip) {
+            return {
+              k: k,
+              l: l,
+              n: 1,
+              hide: 1,
+              tip: tip,
+              cell: function (r) {
+                return r[k] === null ? na : fDur(r[k]);
+              },
+            };
+          };
+          var med = 'Half the runs used less, half more',
+            p95 = '95 runs in 100 used less than this';
+          Object.keys(COLS).forEach(function (lens) {
+            var cols = COLS[lens],
+              at = cols.length - 1;
+            cols.forEach(function (c, i) {
+              if (c.k === 'usd') at = i;
+            });
+            var add = [
+              tokV(lens === 'agents' ? 'tpr' : 'tokA', 'Tokens/run', 'Average tokens of one run'),
+              tokV('tokM', 'Tokens/run med', 'Median tokens of one run. ' + med),
+              tokV('tokP', 'Tokens/run p95', '95th percentile of tokens per run. ' + p95),
+            ];
+            if (lens !== 'agents')
+              add.push(secV('secA', 'Time/run', 'Average wall time of one run'));
+            add.push(secV('secM', 'Time/run med', 'Median wall time of one run. ' + med));
+            add.push(
+              secV('secP', 'Time/run p95', '95th percentile of one run’s wall time. ' + p95),
+            );
+            cols.splice.apply(cols, [at, 0].concat(add));
+            var D = {
+              tok: ['Tokens', 't'],
+              tpr: ['Tokens', 'a'],
+              tokA: ['Tokens', 'a'],
+              tokM: ['Tokens', 'm'],
+              tokP: ['Tokens', 'p'],
+              sec: ['Time', 't'],
+              per: ['Time', 'a'],
+              secA: ['Time', 'a'],
+              secM: ['Time', 'm'],
+              secP: ['Time', 'p'],
+            };
+            cols.forEach(function (c) {
+              if (D[c.k] && !c.id) c.dist = D[c.k];
+              // the Columns menu's name for a header that leans on its neighbours
+              c.ml = { spark: 'Runs per day', fpr: 'Findings per run', rounds: 'Rounds to pass' }[
+                c.k
+              ];
+            });
+          });
+        })();
+        function withDist(rows) {
+          rows.forEach(function (r) {
+            if (!r.list) return;
+            var tk = r.list.map(function (x) {
+                return x.tok;
+              }),
+              sc = r.list.map(function (x) {
+                return x.sec;
+              });
+            r.tokA = avg(tk);
+            r.tokM = qtl(tk, 0.5);
+            r.tokP = qtl(tk, 0.95);
+            r.secA = avg(sc);
+            r.secM = qtl(sc, 0.5);
+            r.secP = qtl(sc, 0.95);
+          });
+          return rows;
+        }
+        // whether a table shows a column: what you picked in its Columns menu, else its default
+        var PRESET = { avg: 'a', median: 'm', p95: 'p' };
+        function colOn(tid, c, def) {
+          var s = state.cols[tid],
+            id = c.id || c.k;
+          if (s && Object.prototype.hasOwnProperty.call(s, id)) return s[id];
+          if (
+            state.colPreset &&
+            c.dist &&
+            state.colPreset.some(function (p) {
+              return PRESET[p] === c.dist[1];
+            })
+          )
+            return true;
+          return def;
+        }
+        function spendCols(lens) {
+          return COLS[lens].filter(function (c) {
+            return c.k === 'name' || colOn('spend-' + lens, c, !c.hide);
+          });
+        }
+
         /* ---------- filters ---------- */
         var CHIPS = {
           agents: [
@@ -3155,13 +4322,15 @@
         };
 
         function rowsFor(lens, rg) {
-          return lens === 'agents'
-            ? agentRows(rg)
-            : lens === 'chats'
-              ? chatRows(rg)
-              : lens === 'tasks'
-                ? taskRows(rg)
-                : planRows(rg);
+          return withDist(
+            lens === 'agents'
+              ? agentRows(rg)
+              : lens === 'chats'
+                ? chatRows(rg)
+                : lens === 'tasks'
+                  ? taskRows(rg)
+                  : planRows(rg),
+          );
         }
         function shown(lens, rows) {
           var f = CHIPS[lens].filter(function (c) {
@@ -3748,8 +4917,96 @@
             state.lens +
             '" value="' +
             esc(state.q) +
-            '" /></label></div>' +
+            '" /></label>' +
+            colsControl(
+              'spend-' + state.lens,
+              COLS[state.lens].filter(function (c) {
+                return c.k !== 'name';
+              }),
+              function (c) {
+                return colOn('spend-' + state.lens, c, !c.hide);
+              },
+            ) +
+            '</div>' +
             fchips
+          );
+        }
+
+        // the Columns control: a button with a menu of checkboxes, a figure's total, average, median and
+        // 95th percentile on one row, and a figure with no variants on a row of its own
+        function colsControl(tid, cols, on) {
+          var open = state.colsOpen === tid,
+            n = cols.filter(on).length;
+          var h =
+            '<div class="colsw"><button type="button" class="colbtn" data-act="cols" data-v="' +
+            tid +
+            '" aria-expanded="' +
+            open +
+            '" aria-controls="cm-' +
+            tid +
+            '" data-tip="Pick the figures this table shows">Columns<em>' +
+            n +
+            ' of ' +
+            cols.length +
+            '</em></button>';
+          if (!open) return h + '</div>';
+          var groups = {},
+            order = [];
+          cols.forEach(function (c) {
+            var key = c.dist ? 'd:' + c.dist[0] : 's:' + (c.id || c.k);
+            if (!groups[key]) {
+              groups[key] = [];
+              order.push(key);
+            }
+            groups[key].push(c);
+          });
+          var box = function (c, label) {
+            var id = c.id || c.k;
+            return (
+              '<label' +
+              (c.dist ? '' : ' class="one"') +
+              '><input type="checkbox" data-act="col" data-t="' +
+              tid +
+              '" data-c="' +
+              id +
+              '" aria-label="' +
+              esc(label) +
+              '"' +
+              (on(c) ? ' checked' : '') +
+              ' /></label>'
+            );
+          };
+          h +=
+            '<div class="colmenu" id="cm-' +
+            tid +
+            '" role="group" aria-label="Columns to show"><div class="cm-h"><span>Figure</span><span>Total</span><span>Avg</span><span>Median</span><span>p95</span></div>';
+          order.forEach(function (key) {
+            var cs = groups[key];
+            if (key[0] === 'd') {
+              h += '<div class="cm-r"><span>' + cs[0].dist[0] + '</span>';
+              ['t', 'a', 'm', 'p'].forEach(function (v, i) {
+                var c = cs.filter(function (x) {
+                  return x.dist[1] === v;
+                })[0];
+                h += c
+                  ? box(
+                      c,
+                      cs[0].dist[0] + ', ' + ['total', 'average', 'median', '95th percentile'][i],
+                    )
+                  : '<span></span>';
+              });
+              h += '</div>';
+            } else {
+              var c = cs[0],
+                lab = c.ml || c.l;
+              h += '<div class="cm-r"><span>' + lab + '</span>' + box(c, lab) + '</div>';
+            }
+          });
+          return (
+            h +
+            '<div class="cm-f"><span>Escape closes</span><button type="button" data-act="colsreset" data-v="' +
+            tid +
+            '">Back to the defaults</button></div></div></div>'
           );
         }
 
@@ -3941,7 +5198,7 @@
         }
 
         function table(lens, rows, rest) {
-          var cols = COLS[lens],
+          var cols = spendCols(lens),
             hasRv = cols.some(function (c) {
               return c.rv;
             });
@@ -4008,7 +5265,7 @@
               h += '<td class="' + cls + '">' + c.cell(r) + '</td>';
             });
             h += '</tr>';
-            if (open) h += subRows(lens, r, cols.length);
+            if (open) h += subRows(lens, r, cols);
           });
           if (rest && rest.runs) {
             h += '<tr class="rest" data-tip="' + rest.tip + '"><td>' + rest.name + '</td>';
@@ -4032,18 +5289,27 @@
           h += '</tbody></table></div>';
           return h;
         }
-        function subRows(lens, r, ncol) {
+        function subRows(lens, r, cols) {
           var lines = subLines(lens, r),
+            ncol = cols.length,
             h = '';
           var tokI = -1,
             pctI = -1,
             secI = -1,
-            stI = -1;
-          COLS[lens].forEach(function (c, i) {
+            stI = -1,
+            span = ncol;
+          cols.forEach(function (c, i) {
             if (c.k === 'tok' && !c.id) tokI = i;
             if (c.id === 'pct') pctI = i;
             if (c.k === 'sec') secI = i;
             if (c.k === 'status') stI = i;
+            // the name spans every column before the first figure a sub-line has
+            if (
+              i &&
+              span === ncol &&
+              (c.k === 'tok' || c.k === 'sec' || c.dist || c.k === 'status' || c.k === 'usd')
+            )
+              span = i;
           });
           lines.forEach(function (l) {
             if (l.head) {
@@ -4060,7 +5326,7 @@
               if (i === 0)
                 h +=
                   '<td colspan="' +
-                  tokI +
+                  span +
                   '"><span class="nm" style="padding-left:22px"><span class="tree" style="--d:' +
                   l.d +
                   '">' +
@@ -4072,7 +5338,7 @@
                   (l.note ? '<span class="faint">' + esc(l.note) + '</span>' : '') +
                   (l.v && lens !== 'plans' ? l.v : '') +
                   '</span></td>';
-              else if (i < tokI) continue;
+              else if (i < span) continue;
               else if (i === tokI) h += '<td class="n">' + fTok(l.tok) + '</td>';
               else if (i === pctI) h += '<td class="n pct">' + pctCell(l.tok) + '</td>';
               else if (i === secI) h += '<td class="n">' + fDur(l.sec) + '</td>';
@@ -4086,8 +5352,12 @@
 
         // phone: every row as a card, with the reviewer figures on their own line
         function cards(lens, rows, rest) {
-          var cols = COLS[lens].filter(function (c) {
+          var cols = spendCols(lens).filter(function (c) {
             return !c.nosort;
+          });
+          // the per-run variants picked in the Columns menu get a line of their own on each card
+          var extra = cols.filter(function (c) {
+            return c.hide;
           });
           var h =
             '<div class="psort" role="group" aria-label="Sort by"><span>Sort</span>' +
@@ -4144,6 +5414,15 @@
                 '%</span><span><em>Rounds</em>' +
                 (r.rounds !== null ? r.rounds.toFixed(1) : '·') +
                 '</span></div>';
+            if (extra.length)
+              h +=
+                '<div class="cg">' +
+                extra
+                  .map(function (c) {
+                    return '<span><em>' + c.l + '</em>' + c.cell(r) + '</span>';
+                  })
+                  .join('') +
+                '</div>';
             if (open) {
               h += '<div class="c4">';
               subLines(lens, r).forEach(function (l) {
@@ -4217,7 +5496,3564 @@
           );
         }
 
+        /* ---------- the sub-navigation ---------- */
+        function tabStrip() {
+          return (
+            '<div class="utabs" role="tablist" aria-label="Usage views">' +
+            TABS.map(function (t) {
+              var on = state.tab === t[0];
+              return (
+                '<button type="button" role="tab" id="tab-' +
+                t[0] +
+                '" aria-controls="tabpanel" aria-selected="' +
+                on +
+                '" tabindex="' +
+                (on ? 0 : -1) +
+                '" data-act="tab" data-v="' +
+                t[0] +
+                '">' +
+                t[1] +
+                '</button>'
+              );
+            }).join('') +
+            '</div>'
+          );
+        }
+        // the picker's calls and the rules it injects belong to you, not to an account: that tab covers both,
+        // with weeks from Monday 00:00
+        var URANGES = mkRanges(21 * 24);
+        function userTab() {
+          return state.tab === 'rules';
+        }
+        function tabRange() {
+          return userTab() ? URANGES[state.range] : RANGES[state.range];
+        }
+
+        /* ---------- a tab's tables: search, filter chips, Columns, sortable headers, phone cards ---------- */
+        var SPECS = {};
+        function gtv(id) {
+          return state.tv[id] || (state.tv[id] = { q: '', flt: 'all', sort: null });
+        }
+        var NA = '<span class="na">·</span>';
+        function fmtv(fmt, x) {
+          if (x === null || x === undefined || (typeof x === 'number' && isNaN(x))) return NA;
+          if (fmt === 'tok') return fTok(x);
+          if (fmt === 'dur') return fDur(x);
+          if (fmt === 'hrs') return fDur(x * 3600);
+          if (fmt === 'rate') return fRate(x);
+          if (fmt === 'ms') return fMs(x);
+          if (fmt === 'usd') return '$' + (x < 1 ? x.toFixed(3) : x.toFixed(2));
+          if (fmt === 'n1') return x.toFixed(1);
+          if (fmt === 'n2') return x.toFixed(2);
+          if (fmt === 'n0') return String(Math.round(x));
+          if (fmt === 'int') return Math.round(x).toLocaleString('en-US');
+          if (fmt === 'when') return when(x);
+          return esc(x);
+        }
+        // a figure with its total, average, median and 95th percentile; def lists the ones shown at first
+        function dcols(id, label, list, fmt, def, tip, noTotal) {
+          var out = [];
+          [
+            ['t', 'Total', tot, ''],
+            ['a', 'avg', avg, 'Average'],
+            [
+              'm',
+              'med',
+              function (a) {
+                return qtl(a, 0.5);
+              },
+              'Median',
+            ],
+            [
+              'p',
+              'p95',
+              function (a) {
+                return qtl(a, 0.95);
+              },
+              '95th percentile',
+            ],
+          ].forEach(function (v) {
+            if (noTotal && v[0] === 't') return;
+            out.push({
+              id: id + '_' + v[0],
+              l: v[0] === 't' ? label : label + ' ' + v[1],
+              ml: label + (v[0] === 't' ? '' : ', ' + v[3].toLowerCase()),
+              n: 1,
+              // a count's total is a whole number even when its average carries decimals
+              fmt: v[0] === 't' && (fmt === 'n1' || fmt === 'n2') ? 'n0' : fmt,
+              def: def.indexOf(v[0]) >= 0 ? 1 : 0,
+              dist: [label, v[0]],
+              tip: (v[3] ? v[3] + ': ' : '') + tip,
+              v: (function (fn) {
+                return function (r) {
+                  var a = list(r);
+                  return a.length ? fn(a) : null;
+                };
+              })(v[2]),
+            });
+          });
+          return out;
+        }
+        function cval(c, r) {
+          return c.v ? c.v(r) : r[c.id];
+        }
+        function ccell(c, r) {
+          return c.f ? c.f(r) : fmtv(c.fmt, cval(c, r));
+        }
+        function gtable(s) {
+          SPECS[s.id] = s;
+          s.key =
+            s.key ||
+            function (r) {
+              return r.key;
+            };
+          s.all = s.rows;
+          var tv = gtv(s.id);
+          if (!tv.sort) tv.sort = s.sort || { c: s.cols[1].id, dir: 'desc' };
+          var on = function (c) {
+            return colOn(s.id, c, c.def !== 0);
+          };
+          var cols = s.cols.filter(function (c, i) {
+            return !i || on(c);
+          });
+          var chips = s.chips || [['all', 'All', null, '']];
+          var f =
+            chips.filter(function (c) {
+              return c[0] === tv.flt;
+            })[0] || chips[0];
+          var q = tv.q.trim().toLowerCase();
+          var rows = s.rows.filter(function (r) {
+            return (
+              (!f[2] || f[2](r)) &&
+              (!q || (s.text ? s.text(r) : r.name).toLowerCase().indexOf(q) >= 0)
+            );
+          });
+          var sc =
+              s.cols.filter(function (c) {
+                return c.id === tv.sort.c;
+              })[0] || s.cols[1],
+            dir = tv.sort.dir === 'asc' ? 1 : -1;
+          rows.sort(function (a, b) {
+            var x = cval(sc, a),
+              y = cval(sc, b);
+            if (x === null || x === undefined) return 1;
+            if (y === null || y === undefined) return -1;
+            if (typeof x === 'string') return x.localeCompare(y) * dir;
+            return (x - y) * dir;
+          });
+          var sbtn = function (c, right) {
+            var act = tv.sort.c === c.id,
+              tip = c.tip;
+            return (
+              '<button type="button" class="sh' +
+              (right ? ' r' : '') +
+              '" data-act="gsort" data-t="' +
+              s.id +
+              '" data-c="' +
+              c.id +
+              '" data-n="' +
+              (c.n ? 1 : 0) +
+              '" aria-sort="' +
+              (act ? (tv.sort.dir === 'asc' ? 'ascending' : 'descending') : 'none') +
+              '"' +
+              (tip ? ' data-tip="' + esc(tip) + '"' : '') +
+              '>' +
+              c.l +
+              '<i aria-hidden="true">' +
+              (act ? (tv.sort.dir === 'asc' ? '↑' : '↓') : '↕') +
+              '</i></button>'
+            );
+          };
+          var h =
+            '<section class="gsec" aria-labelledby="h-' +
+            s.id +
+            '"><div class="ghead"><h3 id="h-' +
+            s.id +
+            '">' +
+            s.title +
+            '</h3>' +
+            (s.sub ? '<p>' + s.sub + '</p>' : '') +
+            '</div><div class="gtools">' +
+            (s.search === false
+              ? ''
+              : '<label class="search">' +
+                IC.search +
+                '<input type="search" data-t="' +
+                s.id +
+                '" placeholder="' +
+                esc(s.ph || 'Search') +
+                '" aria-label="' +
+                esc(s.ph || 'Search') +
+                '" value="' +
+                esc(tv.q) +
+                '" /></label>') +
+            (chips.length > 1
+              ? '<div class="fchips" role="group" aria-label="Filter ' +
+                esc(s.title) +
+                '">' +
+                chips
+                  .map(function (c) {
+                    var n = c[2] ? s.rows.filter(c[2]).length : s.rows.length;
+                    return (
+                      '<button type="button" class="fchip" data-act="gflt" data-t="' +
+                      s.id +
+                      '" data-v="' +
+                      c[0] +
+                      '" aria-pressed="' +
+                      (f[0] === c[0]) +
+                      '"' +
+                      (c[3] ? ' data-tip="' + esc(c[3]) + '"' : '') +
+                      '>' +
+                      c[1] +
+                      '<em>' +
+                      n +
+                      '</em></button>'
+                    );
+                  })
+                  .join('') +
+                '</div>'
+              : '') +
+            colsControl(s.id, s.cols.slice(1), on) +
+            '</div>';
+          // a column group header when the table names groups (grp), as the Agents lens does for reviewers
+          var grouped = cols.some(function (c) {
+            return c.grp;
+          });
+          h += '<div class="tablewrap"><table class="t"><thead>';
+          if (grouped) {
+            h += '<tr class="grp">';
+            var i = 0;
+            while (i < cols.length) {
+              var g = cols[i].grp || '',
+                j = i;
+              while (j < cols.length && (cols[j].grp || '') === g) j++;
+              h +=
+                '<th colspan="' +
+                (j - i) +
+                '"' +
+                (g ? ' class="rg rv rv1"' : '') +
+                '>' +
+                g +
+                '</th>';
+              i = j;
+            }
+            h += '</tr>';
+          }
+          h += '<tr>';
+          cols.forEach(function (c, i) {
+            var cls =
+              (c.n ? 'n' : '') +
+              (c.grp ? ' rv' : '') +
+              (c.grp && (!i || cols[i - 1].grp !== c.grp) ? ' rv1' : '');
+            h +=
+              '<th class="' +
+              cls +
+              '" scope="col">' +
+              (c.nosort
+                ? '<span class="sh"' +
+                  (c.tip ? ' data-tip="' + esc(c.tip) + '"' : '') +
+                  '>' +
+                  c.l +
+                  '</span>'
+                : sbtn(c, c.n)) +
+              '</th>';
+          });
+          h += '</tr></thead><tbody>';
+          if (!rows.length)
+            h +=
+              '<tr><td colspan="' +
+              cols.length +
+              '" class="empty">' +
+              (s.rows.length
+                ? 'Nothing matches. Clear the search or pick another filter.'
+                : s.empty || 'Nothing in this range.') +
+              '</td></tr>';
+          rows.forEach(function (r) {
+            var k = s.key(r),
+              sel = state.sel && state.sel.t === s.id && state.sel.k === k;
+            h +=
+              '<tr class="row' +
+              (sel ? ' on' : '') +
+              '" tabindex="0" data-act="gsel" data-t="' +
+              s.id +
+              '" data-v="' +
+              esc(k) +
+              '" aria-label="' +
+              esc(r.name) +
+              ', open details">';
+            cols.forEach(function (c, i) {
+              var cls =
+                (c.n ? 'n' : '') +
+                (c.cls ? ' ' + c.cls : '') +
+                (c.grp ? ' rv' : '') +
+                (c.grp && (!i || cols[i - 1].grp !== c.grp) ? ' rv1' : '');
+              h += '<td class="' + cls + '">' + ccell(c, r) + '</td>';
+            });
+            h += '</tr>';
+          });
+          h += '</tbody></table></div>';
+          // phone: a Sort row, then one card per row with every figure shown as a label and value
+          h +=
+            '<div class="psort" role="group" aria-label="Sort ' +
+            esc(s.title) +
+            '"><span>Sort</span>' +
+            cols
+              .filter(function (c) {
+                return !c.nosort;
+              })
+              .map(function (c) {
+                return sbtn(c, false);
+              })
+              .join('') +
+            '</div><div class="cards">';
+          if (!rows.length)
+            h +=
+              '<div class="empty">' +
+              (s.rows.length
+                ? 'Nothing matches. Clear the search or pick another filter.'
+                : s.empty || 'Nothing in this range.') +
+              '</div>';
+          rows.forEach(function (r) {
+            var k = s.key(r),
+              sel = state.sel && state.sel.t === s.id && state.sel.k === k;
+            h +=
+              '<div class="card' +
+              (sel ? ' on' : '') +
+              '" tabindex="0" role="button" data-act="gsel" data-t="' +
+              s.id +
+              '" data-v="' +
+              esc(k) +
+              '"><div class="c1">' +
+              (s.cardName ? s.cardName(r) : '<b>' + esc(r.name) + '</b>') +
+              '<span class="sp"></span>' +
+              (s.chip ? s.chip(r) : '') +
+              '</div>';
+            var wide = cols.filter(function (c, i) {
+                return i && c.wide;
+              }),
+              grid = cols.filter(function (c, i) {
+                return i && !c.wide && !c.nocard;
+              });
+            wide.forEach(function (c) {
+              h += '<div class="cw">' + ccell(c, r) + '</div>';
+            });
+            if (grid.length)
+              h +=
+                '<div class="cg">' +
+                grid
+                  .map(function (c) {
+                    return (
+                      '<span><em>' +
+                      (c.dist ? c.l : c.ml || c.l) +
+                      '</em>' +
+                      ccell(c, r) +
+                      '</span>'
+                    );
+                  })
+                  .join('') +
+                '</div>';
+            h += '</div>';
+          });
+          return h + '</div></section>';
+        }
+
+        // summary tiles: label, figure, small unit, and the change on the range before (or a plain line)
+        function gtiles(list) {
+          return (
+            '<div class="tiles">' +
+            list
+              .map(function (t) {
+                return (
+                  '<div><span class="h2">' +
+                  t[0] +
+                  '</span><span class="big"' +
+                  (t[4] ? ' data-tip="' + esc(t[4]) + '"' : '') +
+                  '>' +
+                  t[1] +
+                  (t[2] ? '<small>' + t[2] + '</small>' : '') +
+                  '</span>' +
+                  t[3] +
+                  '</div>'
+                );
+              })
+              .join('') +
+            '</div>'
+          );
+        }
+        // the change on the range before; lower says a fall is the good direction, for the reader's sake only
+        function gdelta(cur, prev, rg, pts) {
+          if (!rg.prev) return '<span class="delta">No earlier range to compare</span>';
+          if (prev === null || prev === undefined)
+            return '<span class="delta">None ' + rg.cmp + '</span>';
+          if (pts)
+            return (
+              '<span class="delta"><b>' +
+              (cur >= prev ? '+' : '−') +
+              Math.abs(Math.round((cur - prev) * 100)) +
+              ' pts</b> on ' +
+              rg.cmp +
+              '</span>'
+            );
+          if (!prev) return '<span class="delta">None ' + rg.cmp + '</span>';
+          var ch = Math.round(((cur - prev) / prev) * 100);
+          return (
+            '<span class="delta"><b>' +
+            (ch >= 0 ? '+' : '−') +
+            Math.abs(ch) +
+            '%</b> on ' +
+            rg.cmp +
+            '</span>'
+          );
+        }
+        function plain(s) {
+          return '<span class="delta">' + s + '</span>';
+        }
+        function prevRange(rg) {
+          return rg.prev ? { from: rg.prev[0], to: rg.prev[1] } : null;
+        }
+        function runsIn(list, rg) {
+          return list.filter(function (r) {
+            return r.t >= rg.from && r.t < rg.to;
+          });
+        }
+
+        // the range and account switches every tab shares, plus a tab's own switches
+        function tabTools(extra) {
+          var u = userTab();
+          return (
+            '<div class="tools"><div class="seg2" role="group" aria-label="Range">' +
+            Object.keys(RANGES)
+              .map(function (k) {
+                return (
+                  '<button type="button" data-act="range" data-v="' +
+                  k +
+                  '" aria-pressed="' +
+                  (state.range === k) +
+                  '">' +
+                  RANGES[k].label +
+                  '</button>'
+                );
+              })
+              .join('') +
+            '</div><div class="seg2' +
+            (u ? ' off' : '') +
+            '" role="group" aria-label="Account"' +
+            (u
+              ? ' data-tip="Picker calls and rule injections belong to you, not to one account"'
+              : '') +
+            '>' +
+            Object.keys(ACCTS)
+              .map(function (id) {
+                var a = ACCTS[id];
+                return (
+                  '<button type="button" ' +
+                  (u
+                    ? 'aria-disabled="true" tabindex="-1"'
+                    : 'data-act="acct" data-v="' + id + '"') +
+                  ' aria-pressed="' +
+                  (!u && state.acct === id) +
+                  '">' +
+                  esc(a.name) +
+                  (a.def ? '<em>default</em>' : '') +
+                  '</button>'
+                );
+              })
+              .join('') +
+            '</div>' +
+            (extra || '') +
+            '</div>'
+          );
+        }
+        function seg(label, act, items, cur) {
+          return (
+            '<div class="seg2" role="group" aria-label="' +
+            label +
+            '">' +
+            items
+              .map(function (it) {
+                return (
+                  '<button type="button" data-act="' +
+                  act +
+                  '" data-v="' +
+                  it[0] +
+                  '" aria-pressed="' +
+                  (cur === it[0]) +
+                  '">' +
+                  it[1] +
+                  '</button>'
+                );
+              })
+              .join('') +
+            '</div>'
+          );
+        }
+        function nameCell(r) {
+          return (
+            '<span class="nm"><b>' +
+            esc(r.name) +
+            '</b>' +
+            (AG[r.name] ? modelChip(r.name) : '') +
+            '</span>'
+          );
+        }
+        function agentChips() {
+          return [
+            ['all', 'All', null, ''],
+            [
+              'work',
+              'Workers',
+              function (r) {
+                return WORKERS.indexOf(r.key) >= 0;
+              },
+              'executor, author and tessa: the agents that do a card’s work',
+            ],
+            [
+              'rev',
+              'Reviewers and verifiers',
+              function (r) {
+                return REVIEWERS.indexOf(r.key) >= 0 || r.key === 'green-check';
+              },
+              '',
+            ],
+            [
+              'opus',
+              'Opus',
+              function (r) {
+                return AG[r.key] && AG[r.key].model === 'opus';
+              },
+              '',
+            ],
+            [
+              'sonnet',
+              'Sonnet',
+              function (r) {
+                return AG[r.key] && AG[r.key].model === 'sonnet';
+              },
+              '',
+            ],
+            [
+              'haiku',
+              'Haiku',
+              function (r) {
+                return AG[r.key] && AG[r.key].model === 'haiku';
+              },
+              '',
+            ],
+          ];
+        }
+        function where(r) {
+          return r.task
+            ? TASKBY[r.task].title + (r.round ? ', round ' + r.round : '')
+            : CHATBY[r.chat].title;
+        }
+        function byKey(list, keyf) {
+          var g = {},
+            order = [];
+          list.forEach(function (x) {
+            var k = keyf(x);
+            if (!g[k]) {
+              g[k] = [];
+              order.push(k);
+            }
+            g[k].push(x);
+          });
+          return order.map(function (k) {
+            return { key: k, items: g[k] };
+          });
+        }
+
+        // bars: one column per day (per hour on Today), stacked by part, with a tick at the same day a week earlier
+        function bars(cols, color, fmt, label, mark) {
+          var max = 0;
+          cols.forEach(function (c) {
+            var s = 0;
+            c.parts.forEach(function (p) {
+              s += p[1];
+            });
+            c.sum = s;
+            max = Math.max(max, s, c.prev || 0);
+          });
+          max = max || 1;
+          var every = Math.ceil(cols.length / 14);
+          var h =
+            '<div class="chart"><div class="bars" role="img" aria-label="' +
+            esc(label) +
+            '">' +
+            [0.5, 1]
+              .map(function (f) {
+                return (
+                  '<span class="gl" style="bottom:' +
+                  f * 100 +
+                  '%"><span>' +
+                  fmt(max * f) +
+                  '</span></span>'
+                );
+              })
+              .join('');
+          cols.forEach(function (c, i) {
+            var tip =
+              c.tip +
+              ': ' +
+              fmt(c.sum) +
+              (c.prev !== undefined && c.prev !== null ? ', a week earlier ' + fmt(c.prev) : '') +
+              (c.parts.length > 1
+                ? ' (' +
+                  c.parts
+                    .filter(function (p) {
+                      return p[1];
+                    })
+                    .map(function (p) {
+                      return p[0] + ' ' + fmt(p[1]);
+                    })
+                    .join(', ') +
+                  ')'
+                : '');
+            h += '<span class="col" data-tip="' + esc(tip) + '">';
+            c.parts.forEach(function (p) {
+              if (p[1])
+                h +=
+                  '<i style="height:' +
+                  ((p[1] / max) * 100).toFixed(2) +
+                  '%;background:' +
+                  color(p[0]) +
+                  '"></i>';
+            });
+            if (c.prev !== undefined && c.prev !== null)
+              h += '<b style="bottom:' + ((c.prev / max) * 100).toFixed(2) + '%"></b>';
+            h += '</span>';
+          });
+          if (mark && mark.i >= 0)
+            h +=
+              '<span class="mark" style="left:' +
+              ((mark.i / cols.length) * 100).toFixed(2) +
+              '%"><span>' +
+              mark.l +
+              '</span></span>';
+          h += '</div><div class="xlabs" aria-hidden="true">';
+          cols.forEach(function (c, i) {
+            h += '<span>' + (i % every ? '' : c.x) + '</span>';
+          });
+          return h + '</div></div>';
+        }
+        // the buckets of a range: days, or hours on Today
+        function buckets2(rg) {
+          var hourly = rg.to - rg.from <= 24,
+            size = hourly ? 1 : 24,
+            start = hourly ? rg.from : Math.floor(rg.from / 24) * 24,
+            out = [];
+          for (var t = start; t < rg.to; t += size) {
+            var d = Math.floor(t / 24);
+            out.push({
+              from: t,
+              to: t + size,
+              x: hourly
+                ? String(t - d * 24)
+                : DAYS[d % 7].slice(0, 2) + ' ' + (d <= 12 ? d + 19 : d - 12),
+              tip: hourly
+                ? (t - d * 24 < 10 ? '0' : '') + (t - d * 24) + ':00'
+                : when(t).slice(0, -6),
+            });
+          }
+          return out;
+        }
+        var MODCOL = { opus: '#4fd1ff', sonnet: '#3ecf8e', haiku: '#f5a524' };
+        function legendOf(keys, color) {
+          return (
+            '<div class="legend" style="display:flex">' +
+            keys
+              .map(function (k) {
+                return '<span><i style="background:' + color(k) + '"></i>' + esc(k) + '</span>';
+              })
+              .join('') +
+            '</div>'
+          );
+        }
+
+        /* ---------- Quality: rework per worker, reviewer yield, recurring findings ---------- */
+        function tabQuality(rg) {
+          var inT = function (r) {
+            return function (k) {
+              return k.reviewAt >= r.from && k.reviewAt < r.to;
+            };
+          };
+          var T = tasks.filter(inT(rg)),
+            pr = prevRange(rg),
+            P = pr ? tasks.filter(inT(pr)) : null;
+          var q = function (L) {
+            var done = L.filter(function (k) {
+              return k.status === 'done';
+            });
+            return {
+              fp: done.length
+                ? done.filter(function (k) {
+                    return k.firstPass;
+                  }).length / done.length
+                : null,
+              rounds: avg(
+                L.map(function (k) {
+                  return k.rounds;
+                }),
+              ),
+              fpt: avg(
+                L.map(function (k) {
+                  return k.finds;
+                }),
+              ),
+              pass: qtl(
+                done.map(function (k) {
+                  return k.passAt - k.reviewAt;
+                }),
+                0.5,
+              ),
+            };
+          };
+          var c = q(T),
+            p = P ? q(P) : null;
+          var tl = gtiles([
+            [
+              'First-pass rate',
+              c.fp === null ? '·' : Math.round(c.fp * 100) + '%',
+              'of ' +
+                T.filter(function (k) {
+                  return k.status === 'done';
+                }).length +
+                ' done',
+              p && p.fp !== null && c.fp !== null ? gdelta(c.fp, p.fp, rg, 1) : gdelta(0, null, rg),
+              'Done tasks whose first review round passed, with no findings and a green check',
+            ],
+            [
+              'Rounds per task',
+              c.rounds === null ? '·' : c.rounds.toFixed(1),
+              '',
+              p ? gdelta(c.rounds || 0, p.rounds, rg) : gdelta(0, null, rg),
+              'Review rounds a task took, on average; each round is a fix by the worker and a pass by its verifiers',
+            ],
+            [
+              'Findings per task',
+              c.fpt === null ? '·' : c.fpt.toFixed(1),
+              '',
+              p ? gdelta(c.fpt || 0, p.fpt, rg) : gdelta(0, null, rg),
+              'Problems the verifiers reported on a task, every round counted',
+            ],
+            [
+              'Review to pass',
+              c.pass === null ? '·' : fDur(c.pass * 3600),
+              'median',
+              p && p.pass !== null && c.pass !== null
+                ? gdelta(c.pass, p.pass, rg)
+                : gdelta(0, null, rg),
+              'From a task’s first review to the round that passed it',
+            ],
+          ]);
+          // worker rework
+          var wrows = WORKERS.map(function (w) {
+            var L = T.filter(function (k) {
+              return k.wAgent === w;
+            });
+            var done = L.filter(function (k) {
+              return k.status === 'done';
+            });
+            return {
+              key: w,
+              name: w,
+              L: L,
+              tasks: L.length,
+              done: done.length,
+              fp: done.length
+                ? done.filter(function (k) {
+                    return k.firstPass;
+                  }).length / done.length
+                : null,
+              by2: done.length
+                ? done.filter(function (k) {
+                    return k.rounds <= 2;
+                  }).length / done.length
+                : null,
+              stuck: L.filter(function (k) {
+                return k.status === 'stuck';
+              }).length,
+              rounds: L.map(function (k) {
+                return k.rounds;
+              }),
+              finds: L.map(function (k) {
+                return k.finds;
+              }),
+              pass: done.map(function (k) {
+                return k.passAt - k.reviewAt;
+              }),
+              wtok: L.map(function (k) {
+                return RUNBY[k.worker].tok;
+              }),
+            };
+          }).filter(function (r) {
+            return r.tasks;
+          });
+          var t1 = gtable({
+            id: 'q-work',
+            title: 'Rework per worker',
+            sub: 'How often each worker’s cards come back from review. A low first-pass rate or many findings per task points at the worker’s definition.',
+            rows: wrows,
+            ph: 'Search workers',
+            chips: [
+              ['all', 'All', null, ''],
+              [
+                'stuck',
+                'Has cards waiting on you',
+                function (r) {
+                  return r.stuck > 0;
+                },
+                'Cards that still had findings after 4 rounds',
+              ],
+            ],
+            sort: { c: 'tasks', dir: 'desc' },
+            cardName: nameCell,
+            cols: [
+              { id: 'name', l: 'Worker', f: nameCell },
+              {
+                id: 'tasks',
+                l: 'Tasks',
+                n: 1,
+                fmt: 'n0',
+                tip: 'Tasks whose first review fell in this range',
+              },
+              { id: 'done', l: 'Done', n: 1, fmt: 'n0', def: 0 },
+              {
+                id: 'fp',
+                l: 'First pass',
+                n: 1,
+                fmt: 'rate',
+                tip: 'Share of its done tasks that passed their first review round',
+              },
+              {
+                id: 'by2',
+                l: 'By round 2',
+                n: 1,
+                fmt: 'rate',
+                tip: 'Share of its done tasks that passed in one or two rounds',
+              },
+              {
+                id: 'stuck',
+                l: 'Needs you',
+                n: 1,
+                fmt: 'n0',
+                tip: 'Its cards that still had findings after 4 rounds and wait on you',
+              },
+            ]
+              .concat(
+                dcols(
+                  'rounds',
+                  'Rounds',
+                  function (r) {
+                    return r.rounds;
+                  },
+                  'n1',
+                  'a',
+                  'review rounds per task',
+                  true,
+                ),
+              )
+              .concat(
+                dcols(
+                  'finds',
+                  'Findings',
+                  function (r) {
+                    return r.finds;
+                  },
+                  'n1',
+                  'ta',
+                  'findings per task, every round counted',
+                ),
+              )
+              .concat(
+                dcols(
+                  'pass',
+                  'To pass',
+                  function (r) {
+                    return r.pass;
+                  },
+                  'hrs',
+                  'mp',
+                  'time from the first review to the round that passed',
+                  true,
+                ),
+              )
+              .concat(
+                dcols(
+                  'wtok',
+                  'Worker tokens',
+                  function (r) {
+                    return r.wtok;
+                  },
+                  'tok',
+                  'a',
+                  'the worker’s own tokens per task, every round of fixes included',
+                ),
+              ),
+            extra: function (r) {
+              return (
+                '<div class="sect"><span class="h2">Its tasks, most rounds first</span><div class="lst">' +
+                r.L.slice()
+                  .sort(function (a, b) {
+                    return b.rounds - a.rounds || b.finds - a.finds;
+                  })
+                  .map(function (k) {
+                    return (
+                      '<div><span>' +
+                      esc(k.title) +
+                      '</span><span>' +
+                      k.rounds +
+                      ' rd · ' +
+                      k.finds +
+                      ' found</span><span class="m">' +
+                      esc(PLANBY[k.plan].name) +
+                      (k.status === 'stuck'
+                        ? ' · waits on you'
+                        : k.status === 'review'
+                          ? ' · in review'
+                          : '') +
+                      '</span></div>'
+                    );
+                  })
+                  .join('') +
+                '</div></div>'
+              );
+            },
+          });
+          // reviewer yield: the Agents lens's reviewer figures, per lens, with what they cost
+          var R = inRange(rg);
+          var rrows = REVIEWERS.concat(['green-check'])
+            .map(function (a) {
+              var L = R.filter(function (r) {
+                return r.agent === a;
+              });
+              var fin = L.filter(function (r) {
+                return !r.running;
+              });
+              var fs = 0,
+                found = 0,
+                r1 = 0,
+                red = 0,
+                tk = 0,
+                per = {};
+              fin.forEach(function (r) {
+                fs += r.finds.length;
+                if (r.finds.length) found++;
+                if (r.round === 1) r1 += r.finds.length;
+                if (r.verdict === 'red') red++;
+                if (r.task) per[r.task] = (per[r.task] || 0) + 1;
+              });
+              L.forEach(function (r) {
+                tk += r.tok;
+              });
+              var isG = a === 'green-check';
+              return {
+                key: a,
+                name: a,
+                L: L,
+                runs: L.length,
+                finds: isG ? null : fs,
+                fpr: isG || !fin.length ? null : fs / fin.length,
+                found: isG || !fin.length ? null : found / fin.length,
+                red: isG && fin.length ? red / fin.length : null,
+                rounds: Object.keys(per).length
+                  ? avg(
+                      Object.keys(per).map(function (k) {
+                        return per[k];
+                      }),
+                    )
+                  : null,
+                r1: isG || !fs ? null : r1 / fs,
+                tpf: isG || !fs ? null : tk / fs,
+                fpm: isG || !tk ? null : fs / (tk / 1e6),
+                tok: tk,
+                sec: tot(
+                  L.map(function (r) {
+                    return r.sec;
+                  }),
+                ),
+              };
+            })
+            .filter(function (r) {
+              return r.runs;
+            });
+          var t2 = gtable({
+            id: 'q-rev',
+            title: 'Reviewer yield',
+            sub: 'Each verifier lens: how often it finds something, what a finding costs, and how much of what it finds is caught in the first round.',
+            rows: rrows,
+            ph: 'Search reviewers',
+            chips: agentChips().filter(function (c) {
+              return c[0] !== 'work' && c[0] !== 'rev';
+            }),
+            sort: { c: 'finds', dir: 'desc' },
+            cardName: nameCell,
+            cols: [
+              { id: 'name', l: 'Lens', f: nameCell },
+              { id: 'runs', l: 'Runs', n: 1, fmt: 'n0' },
+              {
+                id: 'finds',
+                l: 'Findings',
+                n: 1,
+                fmt: 'n0',
+                tip: 'Problems the reviewer reported, every round counted',
+              },
+              {
+                id: 'fpr',
+                l: 'Per run',
+                ml: 'Findings per run',
+                n: 1,
+                fmt: 'n2',
+                tip: 'Findings divided by finished runs',
+              },
+              {
+                id: 'found',
+                l: 'Found any',
+                n: 1,
+                fmt: 'rate',
+                tip: 'Share of finished runs that reported at least one finding',
+              },
+              {
+                id: 'rounds',
+                l: 'Rounds',
+                n: 1,
+                fmt: 'n1',
+                tip: 'On the tasks it reviewed, how many rounds it ran before it passed, on average',
+              },
+              {
+                id: 'r1',
+                l: 'In round 1',
+                n: 1,
+                fmt: 'rate',
+                tip: 'Share of its findings raised in a task’s first round; the rest it raised only on a later round',
+              },
+              {
+                id: 'tpf',
+                l: 'Tokens per finding',
+                n: 1,
+                fmt: 'tok',
+                tip: 'Its tokens divided by its findings',
+              },
+              {
+                id: 'fpm',
+                l: 'Per M tokens',
+                ml: 'Findings per million tokens',
+                n: 1,
+                fmt: 'n1',
+                def: 0,
+              },
+              {
+                id: 'red',
+                l: 'Red',
+                ml: 'Red checks',
+                n: 1,
+                fmt: 'rate',
+                tip: 'green-check only: share of its runs that came back red',
+              },
+              { id: 'tok', l: 'Tokens', n: 1, fmt: 'tok', def: 0 },
+              { id: 'sec', l: 'Time', n: 1, fmt: 'dur', def: 0 },
+            ],
+            extra: function (r) {
+              var g = {};
+              r.L.forEach(function (x) {
+                x.finds.forEach(function (f) {
+                  g[f] = (g[f] || 0) + 1;
+                });
+              });
+              var ks = Object.keys(g).sort(function (a, b) {
+                return g[b] - g[a];
+              });
+              return ks.length
+                ? '<div class="sect"><span class="h2">Most common findings</span>' +
+                    ks
+                      .map(function (f) {
+                        return (
+                          '<div class="fnd"><span>' +
+                          esc(f) +
+                          '</span><span>' +
+                          g[f] +
+                          '</span><span class="bar"><i style="width:' +
+                          (g[f] / g[ks[0]]) * 100 +
+                          '%"></i></span></div>'
+                        );
+                      })
+                      .join('') +
+                    '</div>'
+                : '';
+            },
+          });
+          // recurring findings, counted per week over the whole history so a definition fix shows as a fall
+          var weeks = [0, 1, 2, 3];
+          var groups = {};
+          runs.forEach(function (r) {
+            if (!r.finds.length || !r.task) return;
+            var w = TASKBY[r.task].wAgent;
+            r.finds.forEach(function (f) {
+              var k = f + '|' + r.agent + '|' + w;
+              var g =
+                groups[k] || (groups[k] = { key: k, name: f, rev: r.agent, worker: w, all: [] });
+              g.all.push(r);
+            });
+          });
+          var frows = Object.keys(groups)
+            .map(function (k) {
+              var g = groups[k],
+                L = runsIn(g.all, rg);
+              g.L = L;
+              g.times = L.length;
+              g.tasks = Object.keys(
+                L.reduce(function (o, r) {
+                  o[r.task] = 1;
+                  return o;
+                }, {}),
+              ).length;
+              g.first = L.length ? L[0].t : null;
+              g.last = L.length ? L[L.length - 1].t : null;
+              g.wk = weeks.map(function (w) {
+                return g.all.filter(function (r) {
+                  return Math.floor(r.t / 168) === w;
+                }).length;
+              });
+              g.change = g.wk[2] + g.wk[3] - (g.wk[0] + g.wk[1]);
+              g.fix = FIX.finding === g.name && FIX.agent === g.worker;
+              return g;
+            })
+            .filter(function (g) {
+              return g.times >= 2;
+            });
+          var t3 = gtable({
+            id: 'q-rec',
+            title: 'Recurring findings',
+            sub: 'The same finding raised more than once, by one reviewer against one worker’s cards. Per week runs over the whole history, so a change to an agent’s definition shows as a fall.',
+            rows: frows,
+            ph: 'Search findings',
+            text: function (r) {
+              return r.name + ' ' + r.rev + ' ' + r.worker;
+            },
+            chips: [
+              ['all', 'All', null, ''],
+              [
+                'executor',
+                'executor',
+                function (r) {
+                  return r.worker === 'executor';
+                },
+                'Raised against executor’s cards',
+              ],
+              [
+                'author',
+                'author',
+                function (r) {
+                  return r.worker === 'author';
+                },
+                '',
+              ],
+              [
+                'tessa',
+                'tessa',
+                function (r) {
+                  return r.worker === 'tessa';
+                },
+                '',
+              ],
+              [
+                'fall',
+                'Falling',
+                function (r) {
+                  return r.change < 0;
+                },
+                'Fewer in the last two weeks than the two before',
+              ],
+              [
+                'rise',
+                'Rising',
+                function (r) {
+                  return r.change > 0;
+                },
+                'More in the last two weeks than the two before',
+              ],
+              [
+                'fix',
+                'After a definition change',
+                function (r) {
+                  return r.fix;
+                },
+                'Findings a change to the worker’s definition was made for',
+              ],
+            ],
+            sort: { c: 'times', dir: 'desc' },
+            cols: [
+              {
+                id: 'name',
+                l: 'Finding',
+                cls: 'wrap',
+                f: function (r) {
+                  return esc(r.name);
+                },
+              },
+              { id: 'rev', l: 'Raised by', fmt: 'text' },
+              {
+                id: 'worker',
+                l: 'Against',
+                fmt: 'text',
+                tip: 'The worker whose card it was raised on',
+              },
+              { id: 'times', l: 'Times', n: 1, fmt: 'n0' },
+              { id: 'tasks', l: 'Tasks', n: 1, fmt: 'n0', tip: 'Different tasks it was raised on' },
+              { id: 'first', l: 'First seen', fmt: 'when', def: 0, n: 1 },
+              { id: 'last', l: 'Last seen', fmt: 'when', n: 1 },
+              {
+                id: 'wk',
+                l: 'Per week',
+                nosort: 1,
+                tip: 'Times raised in each of the last four weeks, oldest first; this week so far',
+                f: function (r) {
+                  var mx = Math.max.apply(null, r.wk.concat([1]));
+                  var fw = Math.floor(FIX.t / 168);
+                  return (
+                    '<span class="wks" role="img" aria-label="Per week: ' +
+                    r.wk.join(', ') +
+                    '" data-tip="Per week, oldest first: ' +
+                    r.wk.join(', ') +
+                    (r.fix
+                      ? '. The line marks ' +
+                        FIX.agent +
+                        '’s definition change on ' +
+                        when(FIX.t).slice(0, -6)
+                      : '') +
+                    '">' +
+                    r.wk
+                      .map(function (v, i) {
+                        return (
+                          '<i class="' +
+                          (v ? '' : 'z') +
+                          (r.fix && i === fw ? ' fx' : '') +
+                          '" style="height:' +
+                          (v ? Math.max(3, (v / mx) * 18) : 2) +
+                          'px"></i>'
+                        );
+                      })
+                      .join('') +
+                    '</span>'
+                  );
+                },
+              },
+              {
+                id: 'change',
+                l: 'Change',
+                n: 1,
+                tip: 'The last two weeks against the two before',
+                f: function (r) {
+                  return (
+                    (r.change > 0 ? '+' : r.change < 0 ? '−' : '') +
+                    Math.abs(r.change) +
+                    (r.fix ? '<span class="ttk">definition changed</span>' : '')
+                  );
+                },
+              },
+            ],
+            chip: function (r) {
+              return '<span class="chip sm">' + r.times + '×</span>';
+            },
+            extra: function (r) {
+              return (
+                (r.fix
+                  ? '<div class="dline">' +
+                    esc(FIX.agent) +
+                    '’s definition changed ' +
+                    when(FIX.t) +
+                    ' (an approved library change): “' +
+                    esc(FIX.reason) +
+                    '” Before it, ' +
+                    (r.wk[0] + r.wk[1]) +
+                    ' in two weeks; since, ' +
+                    (r.wk[2] + r.wk[3]) +
+                    '.</div>'
+                  : '') +
+                '<div class="sect"><span class="h2">Where it was raised, newest first</span><div class="lst">' +
+                r.all
+                  .slice()
+                  .reverse()
+                  .map(function (x) {
+                    return (
+                      '<div><span>' +
+                      esc(TASKBY[x.task].title) +
+                      '</span><span>round ' +
+                      x.round +
+                      '</span><span class="m">' +
+                      when(x.t) +
+                      '</span></div>'
+                    );
+                  })
+                  .join('') +
+                '</div></div>'
+              );
+            },
+          });
+          return {
+            html: tl + tabTools() + t1 + t2 + t3,
+            about:
+              '<p class="hint">Tasks count in the range their first review falls in. Rounds, verdicts and findings are the verifiers’ own records (taskVerifications), the worker is the agent the card was assigned to, and the definition change comes from the library’s history of approved changes.</p><p class="hint">Findings are grouped by their exact text, so the same problem worded two ways counts twice.</p>',
+          };
+        }
+
+        /* ---------- Efficiency: cache, requests, time on the API, first token, context ---------- */
+        var MISS = [
+          ['firstRequest', 'First request', 'A session’s first request has nothing cached yet'],
+          ['modelChanged', 'Model changed', 'The previous request ran on another model'],
+          [
+            'cacheExpired',
+            'Cache expired',
+            'Longer since the previous request than its cache lives (1 hour, or 5 minutes)',
+          ],
+          [
+            'cliChanged',
+            'CLI changed',
+            'The Claude CLI version changed since the previous request',
+          ],
+          [
+            'compacted',
+            'Compacted',
+            'The CLI compacted the conversation since the previous request',
+          ],
+        ];
+        function tabEfficiency(rg) {
+          var R = inRange(rg),
+            pr = prevRange(rg),
+            P = pr ? inRange(pr) : null,
+            byModel = state.eview === 'model';
+          var sumU = function (L, f) {
+            var s = 0;
+            L.forEach(function (r) {
+              s += f(r);
+            });
+            return s;
+          };
+          var hitOf = function (L) {
+            var rd = sumU(L, function (r) {
+              return r.u.cr;
+            });
+            var all =
+              rd +
+              sumU(L, function (r) {
+                return r.u.inp + r.u.cw;
+              });
+            return all ? rd / all : null;
+          };
+          var apiOf = function (L) {
+            var w = sumU(L, function (r) {
+              return r.sec;
+            });
+            return w
+              ? sumU(L, function (r) {
+                  return r.u.api;
+                }) / w
+              : null;
+          };
+          var alarms = function (L) {
+            return L.filter(function (r) {
+              return r.u.alarm;
+            });
+          };
+          var ttfts = function (L) {
+            return L.map(function (r) {
+              return r.u.ttft;
+            });
+          };
+          var tl = gtiles([
+            [
+              'Cache hit rate',
+              fRate(hitOf(R)),
+              '',
+              P ? gdelta(hitOf(R) || 0, hitOf(P), rg, 1) : gdelta(0, null, rg),
+              'Cache reads over input, cache reads and cache writes',
+            ],
+            [
+              'Unexpected misses',
+              String(alarms(R).length),
+              fTok(
+                sumU(alarms(R), function (r) {
+                  return r.u.alarm;
+                }),
+              ) + ' re-written',
+              P ? gdelta(alarms(R).length, alarms(P).length, rg) : gdelta(0, null, rg),
+              'Requests that missed the cache with no reason the hub knows of (missAlarm), and the tokens they wrote again',
+            ],
+            [
+              'Time on the API',
+              fRate(apiOf(R)),
+              'of wall time',
+              P ? gdelta(apiOf(R) || 0, apiOf(P), rg, 1) : gdelta(0, null, rg),
+              'API time against wall time. The rest is waiting on tools, approvals and you',
+            ],
+            [
+              'First token',
+              R.length ? fMs(qtl(ttfts(R), 0.5)) : '·',
+              'median',
+              P && P.length && R.length
+                ? gdelta(qtl(ttfts(R), 0.5), qtl(ttfts(P), 0.5), rg)
+                : gdelta(0, null, rg),
+              'Time to the first token of a result',
+            ],
+          ]);
+          var groups = byKey(R, function (r) {
+            return byModel ? AG[r.agent].model : r.agent;
+          });
+          var rows = groups.map(function (g) {
+            var L = g.items;
+            var w = sumU(L, function (r) {
+                return r.sec;
+              }),
+              api = sumU(L, function (r) {
+                return r.u.api;
+              });
+            var out = sumU(L, function (r) {
+                return r.u.out + r.u.think;
+              }),
+              th = sumU(L, function (r) {
+                return r.u.think;
+              });
+            var al = alarms(L);
+            return {
+              key: g.key,
+              name: g.key,
+              L: L,
+              runs: L.length,
+              tok: sumU(L, function (r) {
+                return r.tok;
+              }),
+              hit: hitOf(L),
+              cr: sumU(L, function (r) {
+                return r.u.cr;
+              }),
+              cw5: sumU(L, function (r) {
+                return r.u.cw5m;
+              }),
+              cw1: sumU(L, function (r) {
+                return r.u.cw1h;
+              }),
+              alarms: al.length,
+              alarmTok: sumU(al, function (r) {
+                return r.u.alarm;
+              }),
+              think: out ? th / out : null,
+              api: w ? api / w : null,
+              waitS: w - api,
+              nudged: L.filter(function (r) {
+                return r.u.nudged;
+              }).length,
+              web: sumU(L, function (r) {
+                return r.u.web;
+              }),
+              reqs: L.map(function (r) {
+                return r.u.req;
+              }),
+              tpq: L.map(function (r) {
+                return r.tok / r.u.req;
+              }),
+              turns: L.map(function (r) {
+                return r.u.turns;
+              }),
+              ttft: ttfts(L),
+              ctx: L.map(function (r) {
+                return r.u.ctx;
+              }),
+            };
+          });
+          var nm = byModel
+            ? function (r) {
+                return '<span class="nm"><b>' + r.name + '</b></span>';
+              }
+            : nameCell;
+          var t1 = gtable({
+            id: byModel ? 'e-model' : 'e-agent',
+            title: byModel ? 'Per model' : 'Per agent',
+            sub: 'Cache use, requests, time on the API and context, from each request’s record and each result’s usage row.',
+            rows: rows,
+            ph: byModel ? 'Search models' : 'Search agents',
+            chips: byModel
+              ? null
+              : agentChips().concat([
+                  [
+                    'alarm',
+                    'With unexpected misses',
+                    function (r) {
+                      return r.alarms > 0;
+                    },
+                    '',
+                  ],
+                ]),
+            sort: { c: 'tok', dir: 'desc' },
+            cardName: nm,
+            cols: [
+              { id: 'name', l: byModel ? 'Model' : 'Agent', f: nm },
+              { id: 'runs', l: 'Runs', n: 1, fmt: 'n0' },
+              { id: 'tok', l: 'Tokens', n: 1, fmt: 'tok', def: 0 },
+              {
+                id: 'hit',
+                l: 'Cache hit',
+                n: 1,
+                fmt: 'rate',
+                grp: 'Cache',
+                tip: 'Cache reads over input, cache reads and cache writes',
+              },
+              { id: 'cr', l: 'Reads', ml: 'Cache reads', n: 1, fmt: 'tok', grp: 'Cache', def: 0 },
+              {
+                id: 'cw5',
+                l: 'Writes 5m',
+                ml: 'Cache writes, 5 minute',
+                n: 1,
+                fmt: 'tok',
+                grp: 'Cache',
+                tip: 'Cache written to live 5 minutes',
+              },
+              {
+                id: 'cw1',
+                l: 'Writes 1h',
+                ml: 'Cache writes, 1 hour',
+                n: 1,
+                fmt: 'tok',
+                grp: 'Cache',
+                tip: 'Cache written to live 1 hour',
+              },
+              {
+                id: 'alarms',
+                l: 'Misses',
+                ml: 'Unexpected misses',
+                n: 1,
+                fmt: 'n0',
+                grp: 'Cache',
+                tip: 'Requests that missed the cache with no reason the hub knows of',
+              },
+              {
+                id: 'alarmTok',
+                l: 'Miss cost',
+                ml: 'Tokens the unexpected misses wrote again',
+                n: 1,
+                fmt: 'tok',
+                grp: 'Cache',
+              },
+            ]
+              .concat(
+                dcols(
+                  'tpq',
+                  'Tokens/request',
+                  function (r) {
+                    return r.tpq;
+                  },
+                  'tok',
+                  'a',
+                  'tokens of one API request, averaged per run',
+                  true,
+                ),
+              )
+              .concat(
+                dcols(
+                  'reqs',
+                  'Requests/run',
+                  function (r) {
+                    return r.reqs;
+                  },
+                  'n0',
+                  'a',
+                  'API requests in one run (total: every request)',
+                ),
+              )
+              .concat(
+                dcols(
+                  'turns',
+                  'Turns/run',
+                  function (r) {
+                    return r.turns;
+                  },
+                  'n0',
+                  '',
+                  'turns the result reported (numTurns); requests a retry repeated are not turns',
+                ),
+              )
+              .concat([
+                {
+                  id: 'think',
+                  l: 'Thinking',
+                  ml: 'Thinking share of output',
+                  n: 1,
+                  fmt: 'rate',
+                  tip: 'Thinking tokens over output and thinking tokens',
+                },
+                {
+                  id: 'api',
+                  l: 'On the API',
+                  ml: 'API time over wall time',
+                  n: 1,
+                  fmt: 'rate',
+                  tip: 'API time against wall time. The rest is waiting on tools, approvals and you',
+                },
+                {
+                  id: 'waitS',
+                  l: 'Not on the API',
+                  n: 1,
+                  fmt: 'dur',
+                  def: 0,
+                  tip: 'Wall time minus API time: tools, approvals and you',
+                },
+              ])
+              .concat(
+                dcols(
+                  'ttft',
+                  'First token',
+                  function (r) {
+                    return r.ttft;
+                  },
+                  'ms',
+                  'mp',
+                  'time to the first token of a result',
+                  true,
+                ),
+              )
+              .concat(
+                dcols(
+                  'ctx',
+                  'Context',
+                  function (r) {
+                    return r.ctx;
+                  },
+                  'rate',
+                  'p',
+                  'how full the session’s context was when it last ran, of a 200k window',
+                  true,
+                ),
+              )
+              .concat([
+                {
+                  id: 'nudged',
+                  l: 'Nudged',
+                  n: 1,
+                  fmt: 'n0',
+                  tip: 'Sessions the hub nudged to hand over as their context filled',
+                },
+                { id: 'web', l: 'Web searches', n: 1, fmt: 'n0', def: 0 },
+              ]),
+            extra: function (r) {
+              var al = alarms(r.L);
+              var ms = {};
+              r.L.forEach(function (x) {
+                Object.keys(x.u.miss).forEach(function (k) {
+                  ms[k] = (ms[k] || 0) + 1;
+                });
+              });
+              return (
+                '<div class="sect"><span class="h2">Expected misses</span><div class="lst">' +
+                MISS.filter(function (m) {
+                  return ms[m[0]];
+                })
+                  .map(function (m) {
+                    return '<div><span>' + m[1] + '</span><span>' + ms[m[0]] + '</span></div>';
+                  })
+                  .join('') +
+                '</div></div><div class="sect"><span class="h2">Unexpected misses</span>' +
+                (al.length
+                  ? '<div class="lst">' +
+                    al
+                      .map(function (x) {
+                        return (
+                          '<div><span>' +
+                          esc(where(x)) +
+                          '</span><span>' +
+                          fTok(x.u.alarm) +
+                          '</span><span class="m">' +
+                          x.agent +
+                          ' · ' +
+                          when(x.t) +
+                          '</span></div>'
+                        );
+                      })
+                      .join('') +
+                    '</div>'
+                  : '<p class="hint">None in this range.</p>') +
+                '</div>'
+              );
+            },
+          });
+          // misses by reason, the expected ones by the detector's own reasons and the unexplained ones last
+          var allCw = sumU(R, function (r) {
+            return r.u.cw;
+          });
+          var mrows = MISS.map(function (m) {
+            var L = R.filter(function (r) {
+              return r.u.miss[m[0]];
+            });
+            var by = byKey(L, function (r) {
+              return r.agent;
+            }).sort(function (a, b) {
+              return b.items.length - a.items.length;
+            });
+            return {
+              key: m[0],
+              name: m[1],
+              what: m[2],
+              n: L.length,
+              tok: sumU(L, function (r) {
+                return r.u.miss[m[0]];
+              }),
+              most: by.length ? by[0].key : null,
+              L: L,
+            };
+          }).concat([
+            (function () {
+              var L = alarms(R),
+                by = byKey(L, function (r) {
+                  return r.agent;
+                }).sort(function (a, b) {
+                  return b.items.length - a.items.length;
+                });
+              return {
+                key: 'alarm',
+                name: 'Unexplained',
+                what: 'Above the cache-miss threshold with none of the reasons above',
+                n: L.length,
+                tok: sumU(L, function (r) {
+                  return r.u.alarm;
+                }),
+                most: by.length ? by[0].key : null,
+                L: L,
+              };
+            })(),
+          ]);
+          mrows.forEach(function (m) {
+            m.per = m.n ? m.tok / m.n : null;
+            m.share = allCw ? m.tok / allCw : null;
+          });
+          var t2 = gtable({
+            id: 'e-miss',
+            title: 'Cache misses by reason',
+            sub: 'Every request that wrote the cache again, by the reason the hub’s detector gave.',
+            rows: mrows,
+            search: false,
+            sort: { c: 'tok', dir: 'desc' },
+            chip: function (r) {
+              return r.key === 'alarm' ? '<span class="chip sm w">Unexpected</span>' : '';
+            },
+            cols: [
+              {
+                id: 'name',
+                l: 'Reason',
+                f: function (r) {
+                  return (
+                    '<span class="nm"><b>' +
+                    r.name +
+                    '</b>' +
+                    (r.key === 'alarm' ? '<span class="chip sm w">Unexpected</span>' : '') +
+                    '</span>'
+                  );
+                },
+              },
+              { id: 'what', l: 'What it means', cls: 'rsn', wide: 1, fmt: 'text' },
+              { id: 'n', l: 'Requests', n: 1, fmt: 'n0' },
+              { id: 'tok', l: 'Tokens written again', n: 1, fmt: 'tok' },
+              { id: 'per', l: 'Per miss', n: 1, fmt: 'tok' },
+              { id: 'share', l: 'Of cache writes', n: 1, fmt: 'rate' },
+              { id: 'most', l: 'Most from', fmt: 'text' },
+            ],
+          });
+          // model mix and context fill
+          var mt = {};
+          R.forEach(function (r) {
+            mt[AG[r.agent].model] = (mt[AG[r.agent].model] || 0) + r.tok;
+          });
+          var all = tot(
+            Object.keys(mt).map(function (k) {
+              return mt[k];
+            }),
+          );
+          var bands = [
+            ['Under 25%', 0, 0.25],
+            ['25 to 50%', 0.25, 0.5],
+            ['50 to 75%', 0.5, 0.75],
+            ['75 to 85%', 0.75, 0.85],
+            ['85% and over, nudged', 0.85, 2],
+          ];
+          var pn =
+            '<div class="panels"><div class="pnl"><span class="h2">Model mix, tokens</span>' +
+            (all
+              ? '<div class="mix" role="img" aria-label="Tokens by model">' +
+                Object.keys(mt)
+                  .map(function (k) {
+                    return (
+                      '<i style="width:' +
+                      ((mt[k] / all) * 100).toFixed(2) +
+                      '%;background:' +
+                      MODCOL[k] +
+                      '"></i>'
+                    );
+                  })
+                  .join('') +
+                '</div><div class="lst">' +
+                Object.keys(mt)
+                  .sort(function (a, b) {
+                    return mt[b] - mt[a];
+                  })
+                  .map(function (k) {
+                    return (
+                      '<div><span><i style="display:inline-block;width:8px;height:8px;margin-right:6px;background:' +
+                      MODCOL[k] +
+                      '"></i>' +
+                      k +
+                      '</span><span>' +
+                      fTok(mt[k]) +
+                      ' · ' +
+                      Math.round((mt[k] / all) * 100) +
+                      '%</span></div>'
+                    );
+                  })
+                  .join('') +
+                '</div>'
+              : '<p class="hint">Nothing ran in this range.</p>') +
+            '</div><div class="pnl"><span class="h2" data-tip="How full each session’s context was when it last ran, of a 200k window">Context at the end of a session</span><div class="lst">' +
+            bands
+              .map(function (b) {
+                var n = R.filter(function (r) {
+                  return r.u.ctx >= b[1] && r.u.ctx < b[2];
+                }).length;
+                return '<div><span>' + b[0] + '</span><span>' + n + ' sessions</span></div>';
+              })
+              .join('') +
+            '</div></div></div>';
+          return {
+            html:
+              tl +
+              tabTools(
+                seg(
+                  'Show',
+                  'eview',
+                  [
+                    ['agent', 'Per agent'],
+                    ['model', 'Per model'],
+                  ],
+                  state.eview,
+                ),
+              ) +
+              pn +
+              t1 +
+              t2,
+            about:
+              '<p class="hint">Cache figures come from each API request of a session (sessionRequests): its cache reads, its 5 minute and 1 hour cache writes, and the cache-miss detector’s verdict. Time, first token, turns, thinking and web searches come from each result’s usage row.</p><p class="hint">“Not on the API” is one figure: the hub stores API time and wall time, not how the rest splits between tools, approvals and you.</p>',
+          };
+        }
+
+        /* ---------- Reliability: outcomes, error kinds, terminal reasons ---------- */
+        var OUTC = [
+          ['finished', 'Finished', 'The agent wrote its closing reply'],
+          ['failed', 'Failed', 'An error ended it'],
+          ['stalled', 'Stalled', 'The hub’s stall watchdog stopped it'],
+          ['stopped', 'Stopped', 'A cancel stopped it: yours, or stop_agent'],
+          ['interrupted', 'Interrupted', 'An interrupt stopped it to start the next run'],
+        ];
+        function tabReliability(rg) {
+          var R = inRange(rg),
+            pr = prevRange(rg),
+            P = pr ? inRange(pr) : null;
+          var rate = function (L, outs) {
+            var closed = L.filter(function (r) {
+              return r.outcome;
+            });
+            return closed.length
+              ? closed.filter(function (r) {
+                  return outs.indexOf(r.outcome) >= 0;
+                }).length / closed.length
+              : null;
+          };
+          var durs = function (L) {
+            return L.filter(function (r) {
+              return r.outcome;
+            }).map(function (r) {
+              return r.sec;
+            });
+          };
+          var closedN = R.filter(function (r) {
+            return r.outcome;
+          }).length;
+          var tl = gtiles([
+            [
+              'Runs ended',
+              String(closedN),
+              R.length - closedN ? R.length - closedN + ' running' : '',
+              P
+                ? gdelta(
+                    closedN,
+                    P.filter(function (r) {
+                      return r.outcome;
+                    }).length,
+                    rg,
+                  )
+                : gdelta(0, null, rg),
+              '',
+            ],
+            [
+              'Error rate',
+              fRate(rate(R, ['failed', 'stalled'])),
+              '',
+              P
+                ? gdelta(rate(R, ['failed', 'stalled']) || 0, rate(P, ['failed', 'stalled']), rg, 1)
+                : gdelta(0, null, rg),
+              'Failed and stalled runs over every run that ended',
+            ],
+            [
+              'Stop rate',
+              fRate(rate(R, ['stopped', 'interrupted'])),
+              '',
+              P
+                ? gdelta(
+                    rate(R, ['stopped', 'interrupted']) || 0,
+                    rate(P, ['stopped', 'interrupted']),
+                    rg,
+                    1,
+                  )
+                : gdelta(0, null, rg),
+              'Stopped and interrupted runs over every run that ended',
+            ],
+            [
+              'Run time',
+              R.length ? fDur(qtl(durs(R), 0.95)) : '·',
+              '95th percentile',
+              P && P.length && R.length
+                ? gdelta(qtl(durs(R), 0.95), qtl(durs(P), 0.95), rg)
+                : gdelta(0, null, rg),
+              'From a run’s start to its end',
+            ],
+          ]);
+          var note =
+            '<p class="note">Runs you stop part-way report no tokens for the call they stopped, so their tokens and cost read low.</p>';
+          var rows = byKey(R, function (r) {
+            return r.agent;
+          }).map(function (g) {
+            var L = g.items,
+              o = { key: g.key, name: g.key, L: L, runs: L.length };
+            OUTC.forEach(function (x) {
+              o[x[0]] = L.filter(function (r) {
+                return r.outcome === x[0];
+              }).length;
+            });
+            o.open = L.filter(function (r) {
+              return !r.outcome;
+            }).length;
+            o.err = rate(L, ['failed', 'stalled']);
+            o.stop = rate(L, ['stopped', 'interrupted']);
+            o.durs = durs(L);
+            var ks = byKey(
+              L.filter(function (r) {
+                return r.kind;
+              }),
+              function (r) {
+                return r.kind;
+              },
+            ).sort(function (a, b) {
+              return b.items.length - a.items.length;
+            });
+            o.kind = ks.length ? ks[0].key + (ks.length > 1 ? ' +' + (ks.length - 1) : '') : null;
+            return o;
+          });
+          var t1 = gtable({
+            id: 'r-agent',
+            title: 'Per agent',
+            sub: 'How each agent’s runs ended (runs.outcome) and how long they took.',
+            rows: rows,
+            ph: 'Search agents',
+            chips: agentChips().concat([
+              [
+                'err',
+                'With errors',
+                function (r) {
+                  return r.failed + r.stalled > 0;
+                },
+                '',
+              ],
+            ]),
+            sort: { c: 'runs', dir: 'desc' },
+            cardName: nameCell,
+            cols: [
+              { id: 'name', l: 'Agent', f: nameCell },
+              { id: 'runs', l: 'Runs', n: 1, fmt: 'n0' },
+            ]
+              .concat(
+                OUTC.map(function (x) {
+                  return { id: x[0], l: x[1], n: 1, fmt: 'n0', grp: 'Ended', tip: x[2] };
+                }),
+              )
+              .concat([
+                { id: 'open', l: 'Running', n: 1, fmt: 'n0', def: 0, tip: 'Runs still open' },
+                {
+                  id: 'err',
+                  l: 'Error rate',
+                  n: 1,
+                  fmt: 'rate',
+                  tip: 'Failed and stalled over every run that ended',
+                },
+                {
+                  id: 'stop',
+                  l: 'Stop rate',
+                  n: 1,
+                  fmt: 'rate',
+                  tip: 'Stopped and interrupted over every run that ended',
+                },
+              ])
+              .concat(
+                dcols(
+                  'dur',
+                  'Run time',
+                  function (r) {
+                    return r.durs;
+                  },
+                  'dur',
+                  'amp',
+                  'from a run’s start to its end',
+                ),
+              )
+              .concat([
+                {
+                  id: 'kind',
+                  l: 'Main error kind',
+                  fmt: 'text',
+                  tip: 'Its most common error kind; +n counts the others',
+                },
+              ]),
+            extra: function (r) {
+              var bad = r.L.filter(function (x) {
+                return x.outcome && x.outcome !== 'finished';
+              });
+              return (
+                '<div class="sect"><span class="h2">Runs that did not finish</span>' +
+                (bad.length
+                  ? '<div class="lst">' +
+                    bad
+                      .slice()
+                      .reverse()
+                      .map(function (x) {
+                        return (
+                          '<div><span>' +
+                          esc(where(x)) +
+                          '</span><span>' +
+                          x.outcome +
+                          '</span><span class="m">' +
+                          when(x.t) +
+                          (x.kind ? ' · ' + x.kind + ': ' + esc(KINDS[x.kind]) : '') +
+                          '</span></div>'
+                        );
+                      })
+                      .join('') +
+                    '</div>'
+                  : '<p class="hint">Every run in this range finished.</p>') +
+                '</div>'
+              );
+            },
+          });
+          var krows = byKey(
+            R.filter(function (r) {
+              return r.kind;
+            }),
+            function (r) {
+              return r.kind;
+            },
+          ).map(function (g) {
+            return {
+              key: g.key,
+              name: g.key,
+              what: KINDS[g.key],
+              L: g.items,
+              n: g.items.length,
+              agents: byKey(g.items, function (r) {
+                return r.agent;
+              })
+                .map(function (x) {
+                  return x.key;
+                })
+                .join(', '),
+              last: g.items[g.items.length - 1].t,
+              stalled: g.items[0].outcome === 'stalled',
+            };
+          });
+          var t2 = gtable({
+            id: 'r-kind',
+            title: 'Error kinds',
+            sub: 'Why failed and stalled runs ended, as the hub classifies them (runs.errorKind).',
+            rows: krows,
+            ph: 'Search error kinds',
+            empty: 'No run failed or stalled in this range.',
+            sort: { c: 'n', dir: 'desc' },
+            text: function (r) {
+              return r.name + ' ' + r.what + ' ' + r.agents;
+            },
+            cols: [
+              {
+                id: 'name',
+                l: 'Kind',
+                f: function (r) {
+                  return '<span class="nm"><b class="mono">' + r.name + '</b></span>';
+                },
+              },
+              { id: 'what', l: 'What it means', cls: 'rsn', wide: 1, fmt: 'text' },
+              { id: 'n', l: 'Runs', n: 1, fmt: 'n0' },
+              { id: 'agents', l: 'Agents', cls: 'rsn', fmt: 'text' },
+              { id: 'last', l: 'Last', n: 1, fmt: 'when' },
+            ],
+            extra: function (r) {
+              return (
+                '<div class="sect"><span class="h2">Its runs, newest first</span><div class="lst">' +
+                r.L.slice()
+                  .reverse()
+                  .map(function (x) {
+                    return (
+                      '<div><span>' +
+                      esc(where(x)) +
+                      '</span><span>' +
+                      x.agent +
+                      '</span><span class="m">' +
+                      when(x.t) +
+                      '</span></div>'
+                    );
+                  })
+                  .join('') +
+                '</div></div>'
+              );
+            },
+          });
+          var trows = byKey(
+            R.filter(function (r) {
+              return r.outcome;
+            }),
+            function (r) {
+              return r.term;
+            },
+          ).map(function (g) {
+            return {
+              key: g.key,
+              name: g.key === 'none' ? 'No result' : g.key,
+              what: TERM[g.key],
+              n: g.items.length,
+              share: closedN ? g.items.length / closedN : null,
+              agents: byKey(g.items, function (r) {
+                return r.agent;
+              }).length,
+              L: g.items,
+            };
+          });
+          var t3 = gtable({
+            id: 'r-term',
+            title: 'Terminal reasons',
+            sub: 'How each run’s last result says it ended (usage.terminalReason). A run with no result has no usage row for its last call.',
+            rows: trows,
+            search: false,
+            sort: { c: 'n', dir: 'desc' },
+            cols: [
+              {
+                id: 'name',
+                l: 'Reason',
+                f: function (r) {
+                  return '<span class="nm"><b class="mono">' + esc(r.name) + '</b></span>';
+                },
+              },
+              { id: 'what', l: 'What it means', cls: 'rsn', wide: 1, fmt: 'text' },
+              { id: 'n', l: 'Runs', n: 1, fmt: 'n0' },
+              { id: 'share', l: 'Share', n: 1, fmt: 'rate' },
+              { id: 'agents', l: 'Agents', n: 1, fmt: 'n0' },
+            ],
+          });
+          return {
+            html: tl + tabTools() + note + t1 + t2 + t3,
+            about:
+              '<p class="hint">Outcomes, error kinds and the short error text come from the hub’s run log (runs). Terminal reasons come from each run’s last usage row. Run time is from a run’s start to its end; a run still going counts in Running and not in the times.</p>',
+          };
+        }
+
+        /* ---------- Rules and picker: the relevance picker's calls, then what each rule costs and earns ---------- */
+        function tabRules(rg) {
+          var C = runsIn(CALLS, rg),
+            pr = prevRange(rg),
+            PC = pr ? runsIn(CALLS, pr) : null;
+          var st = function (L) {
+            var ok = L.filter(function (c) {
+                return c.outcome === 'ok';
+              }),
+              to = L.filter(function (c) {
+                return c.outcome === 'timeout';
+              }).length;
+            var lat = L.map(function (c) {
+              return c.lat;
+            });
+            return {
+              n: L.length,
+              ok: ok.length,
+              to: to,
+              err: L.length - ok.length - to,
+              tor: L.length ? to / L.length : null,
+              lat: avg(lat),
+              p95: qtl(lat, 0.95),
+              ppc: ok.length
+                ? avg(
+                    ok.map(function (c) {
+                      return c.picked.length;
+                    }),
+                  )
+                : null,
+              none: ok.length
+                ? ok.filter(function (c) {
+                    return !c.picked.length;
+                  }).length / ok.length
+                : null,
+              tok: ok.map(function (c) {
+                return c.inT + c.rdT + c.wrT + c.outT;
+              }),
+              usd: tot(
+                ok.map(function (c) {
+                  return c.usd;
+                }),
+              ),
+              offered: tot(
+                ok.map(function (c) {
+                  return c.ruleCount;
+                }),
+              ),
+              pickedN: tot(
+                ok.map(function (c) {
+                  return c.picked.length;
+                }),
+              ),
+            };
+          };
+          var s = st(C),
+            p = PC ? st(PC) : null;
+          var caps = byKey(C, function (c) {
+            return c.cap;
+          }).sort(function (a, b) {
+            return a.key - b.key;
+          });
+          var capLine = caps
+            .map(function (g) {
+              return (
+                fMs(+g.key) +
+                ' cap: ' +
+                fRate(
+                  g.items.filter(function (c) {
+                    return c.outcome === 'timeout';
+                  }).length / g.items.length,
+                )
+              );
+            })
+            .join(', ');
+          var tl = gtiles([
+            [
+              'Picker calls',
+              String(s.n),
+              s.n ? Math.round((s.ok / s.n) * 100) + '% answered' : '',
+              p ? gdelta(s.n, p.n, rg) : gdelta(0, null, rg),
+              'One call per message to an agent with relevance rules',
+            ],
+            [
+              'Timed out',
+              fRate(s.tor),
+              '',
+              caps.length > 1
+                ? plain(capLine)
+                : p
+                  ? gdelta(s.tor || 0, p.tor, rg, 1)
+                  : gdelta(0, null, rg),
+              'Calls that hit the cap in force; the message went with no rules picked',
+            ],
+            [
+              'Latency',
+              s.n ? fMs(s.lat) : '·',
+              s.n ? 'p95 ' + fMs(s.p95) : '',
+              p && p.n && s.n ? gdelta(s.lat, p.lat, rg) : gdelta(0, null, rg),
+              'Average over every call, timeouts included (they wait the full cap)',
+            ],
+            [
+              'Picks per call',
+              s.ppc === null ? '·' : s.ppc.toFixed(2),
+              s.none === null ? '' : fRate(s.none) + ' pick none',
+              p && p.ppc !== null && s.ppc !== null
+                ? gdelta(s.ppc, p.ppc, rg)
+                : gdelta(0, null, rg),
+              'Rules picked per answered call, and the share of answered calls that picked none',
+            ],
+          ]);
+          // the trend per day (per hour on Today), with the cap change marked
+          var bk = buckets2(rg);
+          var markI = -1;
+          var cols = bk.map(function (b, i) {
+            var L = runsIn(CALLS, b);
+            if (CAP_AT >= b.from && CAP_AT < b.to) markI = i;
+            return {
+              x: b.x,
+              tip: b.tip,
+              parts: [
+                [
+                  'answered',
+                  L.filter(function (c) {
+                    return c.outcome === 'ok';
+                  }).length,
+                ],
+                [
+                  'timed out',
+                  L.filter(function (c) {
+                    return c.outcome === 'timeout';
+                  }).length,
+                ],
+                [
+                  'errored',
+                  L.filter(function (c) {
+                    return c.outcome === 'error';
+                  }).length,
+                ],
+              ],
+            };
+          });
+          var PCOL = { answered: '#2f7fa6', 'timed out': '#f5a524', errored: '#f2555a' };
+          var pcol = function (k) {
+            return PCOL[k];
+          };
+          var hourly = bk.length && bk[0].to - bk[0].from === 1;
+          var panel =
+            '<div class="panels"><div class="pnl"><span class="h2">The picker, ' +
+            RANGES[state.range].label.toLowerCase() +
+            '</span><dl class="kv"><dt>Calls</dt><dd>' +
+            s.n +
+            '</dd><dt>Answered</dt><dd>' +
+            s.ok +
+            '</dd><dt>Timed out</dt><dd>' +
+            s.to +
+            '</dd><dt>Errored</dt><dd>' +
+            s.err +
+            '</dd>' +
+            caps
+              .map(function (g) {
+                return (
+                  '<dt>Timed out at the ' +
+                  fMs(+g.key) +
+                  ' cap</dt><dd>' +
+                  fRate(
+                    g.items.filter(function (c) {
+                      return c.outcome === 'timeout';
+                    }).length / g.items.length,
+                  ) +
+                  ' of ' +
+                  g.items.length +
+                  '</dd>'
+                );
+              })
+              .join('') +
+            '<dt>Latency, average and p95</dt><dd>' +
+            (s.n ? fMs(s.lat) + ' · ' + fMs(s.p95) : '·') +
+            '</dd><dt>Tokens per answered call</dt><dd>' +
+            (s.ok ? fTok(tot(s.tok) / s.ok) : '·') +
+            '</dd><dt>Tokens, every call</dt><dd>' +
+            fTok(tot(s.tok)) +
+            '</dd><dt data-tip="Rules picked over rules offered, across every answered call">Offered rules picked</dt><dd>' +
+            (s.offered ? fRate(s.pickedN / s.offered) : '·') +
+            '</dd><dt data-tip="The SDK’s estimate from a price table bundled with it, not a bill">Estimated dollars</dt><dd class="usd">$' +
+            s.usd.toFixed(2) +
+            '</dd></dl></div><div class="pnl wide2"><span class="h2">Calls per ' +
+            (hourly ? 'hour' : 'day') +
+            '</span>' +
+            legendOf(['answered', 'timed out', 'errored'], pcol) +
+            bars(
+              cols,
+              pcol,
+              function (v) {
+                return String(Math.round(v));
+              },
+              'Picker calls per ' + (hourly ? 'hour' : 'day') + ': answered, timed out and errored',
+              markI >= 0 ? { i: markI, l: 'Cap 2.5 s → 4 s' } : null,
+            ) +
+            '</div></div>';
+          // per agent
+          var arows = byKey(C, function (c) {
+            return c.agent;
+          }).map(function (g) {
+            var x = st(g.items);
+            x.key = g.key;
+            x.name = g.key;
+            x.L = g.items;
+            x.lats = g.items.map(function (c) {
+              return c.lat;
+            });
+            x.rules = g.items[0].ruleCount;
+            return x;
+          });
+          var t1 = gtable({
+            id: 'p-agent',
+            title: 'Picker calls per agent',
+            sub: 'Each call reads the message and the agent’s relevance rules, names and descriptions only, and picks the ones that apply.',
+            rows: arows,
+            ph: 'Search agents',
+            chips: agentChips().filter(function (c) {
+              return c[0] !== 'haiku';
+            }),
+            sort: { c: 'n', dir: 'desc' },
+            cardName: nameCell,
+            cols: [
+              { id: 'name', l: 'Agent', f: nameCell },
+              { id: 'n', l: 'Calls', n: 1, fmt: 'n0' },
+              { id: 'ok', l: 'Answered', n: 1, fmt: 'n0', def: 0 },
+              { id: 'to', l: 'Timed out', n: 1, fmt: 'n0' },
+              { id: 'err', l: 'Errored', n: 1, fmt: 'n0' },
+              { id: 'tor', l: 'Timeout rate', n: 1, fmt: 'rate' },
+            ]
+              .concat(
+                dcols(
+                  'lat',
+                  'Latency',
+                  function (r) {
+                    return r.lats;
+                  },
+                  'ms',
+                  'ap',
+                  'every call, timeouts included',
+                  true,
+                ),
+              )
+              .concat(
+                dcols(
+                  'tok',
+                  'Tokens',
+                  function (r) {
+                    return r.tok;
+                  },
+                  'tok',
+                  'a',
+                  'per answered call: input, cache write, cache read and output',
+                ),
+              )
+              .concat([
+                {
+                  id: 'ppc',
+                  l: 'Picks/call',
+                  n: 1,
+                  fmt: 'n2',
+                  tip: 'Rules picked per answered call',
+                },
+                {
+                  id: 'none',
+                  l: 'Picked none',
+                  n: 1,
+                  fmt: 'rate',
+                  tip: 'Share of answered calls that picked no rule',
+                },
+                {
+                  id: 'rules',
+                  l: 'Rules offered',
+                  n: 1,
+                  fmt: 'n0',
+                  tip: 'The agent’s relevance rules, offered on every call',
+                },
+                {
+                  id: 'usd',
+                  l: 'Est. $',
+                  n: 1,
+                  fmt: 'usd',
+                  cls: 'usd',
+                  tip: 'The SDK’s estimate from a price table bundled with it, not a bill',
+                },
+              ]),
+            extra: function (r) {
+              var g = {};
+              r.L.forEach(function (c) {
+                c.picked.forEach(function (id) {
+                  g[id] = (g[id] || 0) + 1;
+                });
+              });
+              return (
+                '<div class="sect"><span class="h2">Its relevance rules, most picked first</span><div class="lst">' +
+                relRules(r.key)
+                  .sort(function (a, b) {
+                    return (g[b.id] || 0) - (g[a.id] || 0);
+                  })
+                  .map(function (ru) {
+                    return (
+                      '<div><span>' + ru.name + '</span><span>' + (g[ru.id] || 0) + '</span></div>'
+                    );
+                  })
+                  .join('') +
+                '</div></div>'
+              );
+            },
+          });
+          // rule effectiveness: picks from the picker's calls, injections from each session's record
+          var I = runsIn(INJ, rg);
+          var URuns = runsIn(ALL.runs, rg);
+          var rrows = RULES.map(function (ru) {
+            var picked = 0,
+              inj = I.filter(function (x) {
+                return x.rule === ru.id;
+              });
+            C.forEach(function (c) {
+              if (c.picked.indexOf(ru.id) >= 0) picked++;
+            });
+            var sessions =
+              ru.trig === 'ALWAYS'
+                ? URuns.filter(function (r) {
+                    return ru.agents.indexOf(r.agent) >= 0;
+                  }).length
+                : inj.length;
+            return {
+              key: String(ru.id),
+              name: ru.name,
+              ru: ru,
+              trig: ru.trig,
+              tok: ru.tok,
+              agents: ru.agents.length,
+              picked: ru.trig === 'RELEVANCE' ? picked : null,
+              inj: ru.trig === 'ALWAYS' ? null : inj.length,
+              again: ru.trig === 'RELEVANCE' ? picked - inj.length : null,
+              sessions: sessions,
+              sent: sessions * ru.tok,
+              injL: inj,
+            };
+          });
+          var TRG = {
+            ALWAYS: [
+              'a',
+              'Always',
+              'In the prompt from the start of every session of the agents that carry it',
+            ],
+            GLOB: ['', 'Glob', 'Sent once a session touches a matching file'],
+            RELEVANCE: [
+              'w',
+              'Relevance',
+              'Sent with a message the picker judges it applies to, once per session',
+            ],
+          };
+          var trg = function (r) {
+            var t = TRG[r.trig];
+            return '<span class="chip sm ' + t[0] + '" data-tip="' + t[2] + '">' + t[1] + '</span>';
+          };
+          var t2 = gtable({
+            id: 'p-rule',
+            title: 'Rule effectiveness',
+            sub: 'How often each rule reaches an agent and what it adds. Picked counts the picker’s choices; injected counts the sessions it was sent into, once each.',
+            rows: rrows,
+            ph: 'Search rules',
+            chips: [
+              ['all', 'All', null, ''],
+              [
+                'rel',
+                'Relevance',
+                function (r) {
+                  return r.trig === 'RELEVANCE';
+                },
+                '',
+              ],
+              [
+                'glob',
+                'Glob',
+                function (r) {
+                  return r.trig === 'GLOB';
+                },
+                '',
+              ],
+              [
+                'always',
+                'Always',
+                function (r) {
+                  return r.trig === 'ALWAYS';
+                },
+                '',
+              ],
+              [
+                'never',
+                'Never picked',
+                function (r) {
+                  return r.trig === 'RELEVANCE' && !r.picked;
+                },
+                'Relevance rules the picker did not pick once in this range',
+              ],
+            ],
+            sort: { c: 'sent', dir: 'desc' },
+            chip: trg,
+            cols: [
+              {
+                id: 'name',
+                l: 'Rule',
+                f: function (r) {
+                  return '<span class="nm"><b>' + r.name + '</b>' + trg(r) + '</span>';
+                },
+              },
+              { id: 'trig', l: 'Trigger', fmt: 'text', def: 0 },
+              {
+                id: 'tok',
+                l: 'Tokens each',
+                n: 1,
+                fmt: 'int',
+                tip: 'The rule as it is sent (contentTokens)',
+              },
+              { id: 'agents', l: 'Agents', n: 1, fmt: 'n0', tip: 'Agents that carry it now' },
+              { id: 'picked', l: 'Picked', n: 1, fmt: 'n0', tip: 'Picker calls that picked it' },
+              {
+                id: 'again',
+                l: 'Already sent',
+                n: 1,
+                fmt: 'n0',
+                tip: 'Picks for a session that already had it, so nothing was sent again',
+              },
+              { id: 'inj', l: 'Injected', n: 1, fmt: 'n0', tip: 'Sessions it was sent into' },
+              {
+                id: 'sessions',
+                l: 'Sessions',
+                n: 1,
+                fmt: 'n0',
+                def: 0,
+                tip: 'Sessions it reached; for an Always rule, every session of the agents that carry it',
+              },
+              {
+                id: 'sent',
+                l: 'Tokens added',
+                n: 1,
+                fmt: 'tok',
+                tip: 'Its tokens times the sessions it reached; after a session’s first request they are mostly cache reads',
+              },
+            ],
+            extra: function (r) {
+              var by = byKey(r.injL, function (x) {
+                return x.run.agent;
+              }).sort(function (a, b) {
+                return b.items.length - a.items.length;
+              });
+              return (
+                '<div class="sect"><span class="h2">' +
+                (r.ru.glob ? 'Fires on ' + esc(r.ru.glob) + ', for' : 'Carried by') +
+                '</span><p class="hint">' +
+                r.ru.agents.join(', ') +
+                '</p></div>' +
+                (by.length
+                  ? '<div class="sect"><span class="h2">Injected into, by agent</span><div class="lst">' +
+                    by
+                      .map(function (g) {
+                        return (
+                          '<div><span>' + g.key + '</span><span>' + g.items.length + '</span></div>'
+                        );
+                      })
+                      .join('') +
+                    '</div></div>'
+                  : '')
+              );
+            },
+          });
+          var never = rrows.filter(function (r) {
+            return r.trig === 'RELEVANCE' && !r.picked;
+          });
+          var always = rrows
+            .filter(function (r) {
+              return r.trig === 'ALWAYS';
+            })
+            .sort(function (a, b) {
+              return b.sent - a.sent;
+            });
+          var lists =
+            '<div class="panels"><div class="pnl"><span class="h2">Never picked, ' +
+            RANGES[state.range].label.toLowerCase() +
+            '</span>' +
+            (never.length
+              ? '<div class="lst">' +
+                never
+                  .map(function (r) {
+                    return (
+                      '<div><span>' +
+                      r.name +
+                      '</span><span>' +
+                      r.tok.toLocaleString('en-US') +
+                      '</span><span class="m">Offered to ' +
+                      r.ru.agents.join(', ') +
+                      '. Its description may not say when it applies.</span></div>'
+                    );
+                  })
+                  .join('') +
+                '</div>'
+              : '<p class="hint">Every relevance rule was picked at least once.</p>') +
+            '</div><div class="pnl"><span class="h2">Always in the prompt</span><div class="lst">' +
+            always
+              .map(function (r) {
+                return (
+                  '<div><span>' +
+                  r.name +
+                  '</span><span>' +
+                  fTok(r.sent) +
+                  '</span><span class="m">' +
+                  r.tok.toLocaleString('en-US') +
+                  ' in each of ' +
+                  r.sessions +
+                  ' sessions, ' +
+                  r.agents +
+                  ' agents</span></div>'
+                );
+              })
+              .join('') +
+            '</div></div></div>';
+          return {
+            html: tl + tabTools() + panel + t1 + t2 + lists,
+            about:
+              '<p class="hint">The picker’s calls are its own records (modelCalls): outcome, the cap in force, latency, tokens, the SDK’s estimated dollars, how many rules it was offered and which it picked. Injections are each session’s record of the rules sent into it (sessionRuleInjections), relevance and glob rules alike. Rule sizes are the rules’ own token counts.</p><p class="hint">A call records how many rules it was offered, not which, so a rule’s own pick rate is not shown.</p>',
+          };
+        }
+
+        /* ---------- Waiting: where cards spend their time, and what waits on you ---------- */
+        var STN = [
+          ['queued', 'Queued', 'waiting for its turn or for a card it depends on'],
+          ['inProgress', 'In progress', 'with the worker on it'],
+          ['needsReview', 'Needs review', 'done by the worker, verifiers not started'],
+          ['inReview', 'In review', 'with the verifiers reading the round'],
+          ['you', 'Blocked on you', 'blocked until you decide'],
+          ['lead', 'Blocked on the lead', 'blocked on another card or the lead agent'],
+        ];
+        function tabWaiting(rg) {
+          var mine = function (sp) {
+            return sp.task.acct === ACCT.id;
+          };
+          var clip = function (sp, r) {
+            return Math.max(0, Math.min(sp.to, r.to) - Math.max(sp.from, r.from));
+          };
+          var stKey = function (sp) {
+            return sp.st === 'blocked' ? sp.on || 'lead' : sp.st;
+          };
+          var S = SPANS.filter(mine);
+          var cardsIn = function (r) {
+            return tasks.filter(function (k) {
+              return S.some(function (sp) {
+                return sp.task === k && clip(sp, r) > 0;
+              });
+            });
+          };
+          var doneIn = function (r) {
+            return tasks.filter(function (k) {
+              return k.doneAt && k.doneAt >= r.from && k.doneAt < r.to;
+            });
+          };
+          var pr = prevRange(rg);
+          var D = doneIn(rg),
+            PD = pr ? doneIn(pr) : null;
+          var cyc = function (L) {
+            return L.map(function (k) {
+              return k.doneAt - k.created;
+            });
+          };
+          var onYou = function (r) {
+            return tot(
+              S.filter(function (sp) {
+                return stKey(sp) === 'you';
+              }).map(function (sp) {
+                return clip(sp, r);
+              }),
+            );
+          };
+          var now = S.filter(function (sp) {
+            return sp.open && stKey(sp) === 'you';
+          }).sort(function (a, b) {
+            return a.from - b.from;
+          });
+          var tl = gtiles([
+            [
+              'Waiting on you now',
+              String(now.length),
+              now.length ? 'longest ' + fDur((NOW - now[0].from) * 3600) : '',
+              plain(now.length ? esc(now[0].task.title) : 'Nothing waits on you'),
+              'Cards blocked until you decide',
+            ],
+            [
+              'Blocked on you',
+              fDur(onYou(rg) * 3600),
+              'card time',
+              pr ? gdelta(onYou(rg), onYou(pr), rg) : gdelta(0, null, rg),
+              'Time cards spent blocked on your decision in this range, added up',
+            ],
+            [
+              'Cycle time',
+              D.length ? fDur(qtl(cyc(D), 0.5) * 3600) : '·',
+              'median',
+              PD && PD.length && D.length
+                ? gdelta(qtl(cyc(D), 0.5), qtl(cyc(PD), 0.5), rg)
+                : gdelta(0, null, rg),
+              'From a card’s creation to done, for cards done in this range',
+            ],
+            [
+              'Cards finished',
+              String(D.length),
+              '',
+              PD ? gdelta(D.length, PD.length, rg) : gdelta(0, null, rg),
+              'Cards that reached done in this range',
+            ],
+          ]);
+          // time per card in each status, grouped by worker or by plan
+          var group = function (keyf, label) {
+            return byKey(cardsIn(rg), keyf).map(function (g) {
+              var o = { key: g.key, name: label(g.key), L: g.items, cards: g.items.length };
+              var done = g.items.filter(function (k) {
+                return k.doneAt && k.doneAt >= rg.from && k.doneAt < rg.to;
+              });
+              o.done = done.length;
+              o.cyc = cyc(done);
+              STN.forEach(function (s) {
+                o['s_' + s[0]] = g.items.map(function (k) {
+                  return tot(
+                    S.filter(function (sp) {
+                      return sp.task === k && stKey(sp) === s[0];
+                    }).map(function (sp) {
+                      return clip(sp, rg);
+                    }),
+                  );
+                });
+              });
+              return o;
+            });
+          };
+          var stCols = function () {
+            var out = dcols(
+              'cyc',
+              'Cycle',
+              function (r) {
+                return r.cyc;
+              },
+              'hrs',
+              'amp',
+              'from creation to done, cards done in this range',
+              true,
+            );
+            STN.forEach(function (s) {
+              out = out.concat(
+                dcols(
+                  's_' + s[0],
+                  s[1],
+                  (function (k) {
+                    return function (r) {
+                      return r['s_' + k];
+                    };
+                  })(s[0]),
+                  'hrs',
+                  s[0] === 'lead' ? '' : s[0] === 'you' ? 'ta' : 'a',
+                  'time per card ' + s[2] + ', within this range',
+                ),
+              );
+            });
+            return out;
+          };
+          var cardList = function (r) {
+            return (
+              '<div class="sect"><span class="h2">Its cards</span><div class="lst">' +
+              r.L.map(function (k) {
+                return (
+                  '<div><span>' +
+                  esc(k.title) +
+                  '</span><span>' +
+                  (k.doneAt
+                    ? fDur((k.doneAt - k.created) * 3600)
+                    : k.status === 'stuck'
+                      ? 'waits on you'
+                      : 'in review') +
+                  '</span></div>'
+                );
+              }).join('') +
+              '</div></div>'
+            );
+          };
+          var t1 = gtable({
+            id: 'w-worker',
+            title: 'Per worker',
+            sub: 'Time per card in each status, for the cards each worker was assigned.',
+            rows: group(
+              function (k) {
+                return k.wAgent;
+              },
+              function (k) {
+                return k;
+              },
+            ),
+            ph: 'Search workers',
+            sort: { c: 'cards', dir: 'desc' },
+            cardName: nameCell,
+            cols: [
+              { id: 'name', l: 'Worker', f: nameCell },
+              { id: 'cards', l: 'Cards', n: 1, fmt: 'n0', tip: 'Cards with time in this range' },
+              { id: 'done', l: 'Done', n: 1, fmt: 'n0' },
+            ].concat(stCols()),
+            extra: cardList,
+          });
+          var t2 = gtable({
+            id: 'w-plan',
+            title: 'Per plan',
+            sub: 'The same, for each plan’s cards.',
+            rows: group(
+              function (k) {
+                return k.plan;
+              },
+              function (k) {
+                return PLANBY[k].name;
+              },
+            ),
+            ph: 'Search plans',
+            chips: [
+              ['all', 'All', null, ''],
+              [
+                'active',
+                'Active',
+                function (r) {
+                  return !!ACTIVE[r.key];
+                },
+                '',
+              ],
+              [
+                'done',
+                'Done',
+                function (r) {
+                  return !ACTIVE[r.key];
+                },
+                '',
+              ],
+            ],
+            sort: { c: 'cyc_a', dir: 'desc' },
+            cols: [
+              {
+                id: 'name',
+                l: 'Plan',
+                f: function (r) {
+                  return '<span class="nm"><b class="ttl">' + esc(r.name) + '</b></span>';
+                },
+              },
+              { id: 'cards', l: 'Cards', n: 1, fmt: 'n0' },
+              { id: 'done', l: 'Done', n: 1, fmt: 'n0' },
+            ].concat(stCols()),
+            extra: cardList,
+          });
+          // every block, longest first: whom it waited on and why
+          var brows = S.filter(function (sp) {
+            return sp.st === 'blocked' && clip(sp, rg) > 0;
+          }).map(function (sp) {
+            return {
+              key: sp.task.id + ':' + sp.from.toFixed(3),
+              name: sp.task.title,
+              sp: sp,
+              plan: PLANBY[sp.task.plan].name,
+              on: sp.on === 'you' ? 'You' : 'The lead',
+              reason: sp.note,
+              from: sp.from,
+              waited: (sp.to - sp.from) * 3600,
+              open: sp.open,
+            };
+          });
+          var waitChip = function (r) {
+            return r.open ? '<span class="chip sm w">Waiting now</span>' : '';
+          };
+          var t3 = gtable({
+            id: 'w-block',
+            title: 'Blocks, longest first',
+            sub: 'Every time a card was blocked, whom it waited on, and the reason given when it was blocked.',
+            rows: brows,
+            ph: 'Search blocks',
+            empty: 'No card was blocked in this range.',
+            text: function (r) {
+              return r.name + ' ' + r.plan + ' ' + r.reason;
+            },
+            chips: [
+              ['all', 'All', null, ''],
+              [
+                'you',
+                'On you',
+                function (r) {
+                  return r.on === 'You';
+                },
+                '',
+              ],
+              [
+                'lead',
+                'On the lead',
+                function (r) {
+                  return r.on !== 'You';
+                },
+                '',
+              ],
+              [
+                'now',
+                'Waiting now',
+                function (r) {
+                  return r.open;
+                },
+                '',
+              ],
+            ],
+            sort: { c: 'waited', dir: 'desc' },
+            chip: waitChip,
+            cols: [
+              {
+                id: 'name',
+                l: 'Card',
+                f: function (r) {
+                  return (
+                    '<span class="nm"><b class="ttl">' +
+                    esc(r.name) +
+                    '</b>' +
+                    waitChip(r) +
+                    '</span>'
+                  );
+                },
+              },
+              { id: 'plan', l: 'Plan', fmt: 'text' },
+              {
+                id: 'on',
+                l: 'On',
+                fmt: 'text',
+                tip: 'You, when your decision ended it or it waits on you now',
+              },
+              { id: 'reason', l: 'Reason', cls: 'rsn', wide: 1, fmt: 'text' },
+              { id: 'from', l: 'Blocked', n: 1, fmt: 'when' },
+              {
+                id: 'waited',
+                l: 'Waited',
+                n: 1,
+                fmt: 'dur',
+                tip: 'Until it was unblocked, or until now',
+              },
+            ],
+            extra: function (r) {
+              var es = EVENTS.filter(function (e) {
+                return e.task === r.sp.task;
+              });
+              return (
+                '<div class="sect"><span class="h2">The card’s history</span><div class="lst">' +
+                es
+                  .map(function (e) {
+                    return (
+                      '<div><span>' +
+                      (e.from ? e.from + ' → ' : '') +
+                      e.to +
+                      '</span><span>' +
+                      e.actor +
+                      '</span><span class="m">' +
+                      when(e.at) +
+                      (e.note ? ' · ' + esc(e.note) : '') +
+                      '</span></div>'
+                    );
+                  })
+                  .join('') +
+                '</div></div>'
+              );
+            },
+          });
+          // cards finished per week, over the whole history
+          var wk = [0, 1, 2, 3].map(function (w) {
+            var d = w * 7;
+            return {
+              x: 'w/c ' + (d <= 12 ? d + 19 + ' Oct' : d - 12 + ' Nov'),
+              tip:
+                'Week from Monday ' +
+                (d <= 12 ? d + 19 + ' Oct' : d - 12 + ' Nov') +
+                (w === 3 ? ', so far' : ''),
+              parts: [
+                [
+                  'finished',
+                  tasks.filter(function (k) {
+                    return k.doneAt && Math.floor(k.doneAt / 168) === w;
+                  }).length,
+                ],
+              ],
+            };
+          });
+          var nowList = now.length
+            ? '<div class="lst">' +
+              now
+                .map(function (sp) {
+                  return (
+                    '<div><span>' +
+                    esc(sp.task.title) +
+                    '</span><span>' +
+                    fDur((NOW - sp.from) * 3600) +
+                    '</span><span class="m">' +
+                    esc(PLANBY[sp.task.plan].name) +
+                    ' · ' +
+                    esc(sp.note) +
+                    '</span></div>'
+                  );
+                })
+                .join('') +
+              '</div>'
+            : '<p class="hint">Nothing waits on you.</p>';
+          var pn =
+            '<div class="panels"><div class="pnl"><span class="h2">Longest waits on you now</span>' +
+            nowList +
+            '</div><div class="pnl"><span class="h2">Cards finished per week</span>' +
+            bars(
+              wk,
+              function () {
+                return 'var(--acc)';
+              },
+              function (v) {
+                return String(Math.round(v));
+              },
+              'Cards finished per week',
+            ) +
+            '</div></div>';
+          return {
+            html: tl + tabTools() + pn + t1 + t2 + t3,
+            about:
+              '<p class="hint">Every figure here comes from the board’s history (taskEvents): each status change, when, and who made it. A block counts as on you when your decision ended it, or when the card waits on you now.</p><p class="hint">Cycle time runs from a card’s creation to done, so it includes the time it sat queued behind earlier cards.</p>',
+          };
+        }
+
+        /* ---------- Trends: day by day, against the same day a week earlier ---------- */
+        var METRICS = [
+          [
+            'tok',
+            'Tokens',
+            function (r) {
+              return r.tok;
+            },
+            fTok,
+          ],
+          [
+            'sec',
+            'Agent-hours',
+            function (r) {
+              return r.sec / 3600;
+            },
+            function (v) {
+              return v.toFixed(v >= 10 ? 0 : 1) + 'h';
+            },
+          ],
+          [
+            'runs',
+            'Runs',
+            function () {
+              return 1;
+            },
+            function (v) {
+              return String(Math.round(v));
+            },
+          ],
+          [
+            'finds',
+            'Findings',
+            function (r) {
+              return REVIEWERS.indexOf(r.agent) >= 0 && !r.running ? r.finds.length : 0;
+            },
+            function (v) {
+              return String(Math.round(v));
+            },
+          ],
+        ];
+        function pctChange(r) {
+          return r.change === null || r.change === undefined
+            ? NA
+            : (r.change >= 0 ? '+' : '−') + Math.abs(Math.round(r.change * 100)) + '%';
+        }
+        function tabTrends(rg) {
+          var m = METRICS.filter(function (x) {
+              return x[0] === state.tmetric;
+            })[0],
+            val = m[2],
+            fmt = m[3],
+            byModel = state.tsplit === 'model';
+          var keyOf = byModel
+            ? function (r) {
+                return AG[r.agent].model;
+              }
+            : function (r) {
+                return r.agent;
+              };
+          var color = byModel
+            ? function (k) {
+                return MODCOL[k];
+              }
+            : function (k) {
+                return AGCOL[k];
+              };
+          var sumOf = function (L) {
+            var s = 0;
+            L.forEach(function (r) {
+              s += val(r);
+            });
+            return s;
+          };
+          var R = inRange(rg),
+            pr = prevRange(rg),
+            P = pr ? inRange(pr) : null;
+          var keys = byKey(R, keyOf)
+            .map(function (g) {
+              return { k: g.key, v: sumOf(g.items) };
+            })
+            .filter(function (x) {
+              return x.v > 0;
+            })
+            .sort(function (a, b) {
+              return b.v - a.v;
+            })
+            .map(function (x) {
+              return x.k;
+            });
+          var bk = buckets2(rg),
+            hourly = bk.length && bk[0].to - bk[0].from === 1;
+          var cols = bk.map(function (b) {
+            var L = runsIn(runs, b),
+              prevL =
+                b.from - 168 >= 0 ? runsIn(runs, { from: b.from - 168, to: b.to - 168 }) : null;
+            return {
+              x: b.x,
+              tip: b.tip,
+              b: b,
+              L: L,
+              v: sumOf(L),
+              parts: keys.map(function (k) {
+                return [
+                  k,
+                  sumOf(
+                    L.filter(function (r) {
+                      return keyOf(r) === k;
+                    }),
+                  ),
+                ];
+              }),
+              prev: prevL ? sumOf(prevL) : null,
+            };
+          });
+          var total = sumOf(R),
+            ptotal = P ? sumOf(P) : null;
+          var busiest = cols.slice().sort(function (a, b) {
+            return b.v - a.v;
+          })[0];
+          var wow = (function () {
+            var a = 0,
+              b = 0;
+            cols.forEach(function (c) {
+              if (c.prev !== null) {
+                a += c.v;
+                b += c.prev;
+              }
+            });
+            return b ? (a - b) / b : null;
+          })();
+          var unit = hourly ? 'hour' : 'day';
+          var tl = gtiles([
+            [m[1], fmt(total), '', P ? gdelta(total, ptotal, rg) : gdelta(0, null, rg), ''],
+            [
+              'Per ' + unit,
+              fmt(total / Math.max(1, bk.length)),
+              'average',
+              plain('Over ' + bk.length + ' ' + unit + 's'),
+              '',
+            ],
+            [
+              'Busiest ' + unit,
+              busiest && busiest.v ? fmt(busiest.v) : '·',
+              '',
+              plain(busiest && busiest.v ? busiest.tip : 'Nothing ran'),
+              '',
+            ],
+            [
+              'Week over week',
+              wow === null ? '·' : pctChange({ change: wow }),
+              '',
+              plain('Each ' + unit + ' against the same ' + unit + ' a week earlier'),
+              'The range’s ' + unit + 's added up, against the same ' + unit + 's a week before',
+            ],
+          ]);
+          var chart =
+            '<div class="gsec"><div class="ghead"><h3>' +
+            m[1] +
+            ' per ' +
+            unit +
+            ', by ' +
+            state.tsplit +
+            '</h3><p>The line on each bar is the same ' +
+            unit +
+            ' a week earlier.</p></div>' +
+            legendOf(keys, color) +
+            bars(cols, color, fmt, m[1] + ' per ' + unit + ' by ' + state.tsplit) +
+            '</div>';
+          // per agent or model: this range against the one before
+          var srows = keys.map(function (k) {
+            var cur = sumOf(
+                R.filter(function (r) {
+                  return keyOf(r) === k;
+                }),
+              ),
+              prv = P
+                ? sumOf(
+                    P.filter(function (r) {
+                      return keyOf(r) === k;
+                    }),
+                  )
+                : null;
+            return {
+              key: k,
+              name: k,
+              cur: cur,
+              prev: prv,
+              change: prv ? (cur - prv) / prv : null,
+              share: total ? cur / total : null,
+              days: cols.map(function (c) {
+                return sumOf(
+                  c.L.filter(function (r) {
+                    return keyOf(r) === k;
+                  }),
+                );
+              }),
+            };
+          });
+          var plainName = function (r) {
+            return '<span class="nm"><b>' + esc(r.name) + '</b></span>';
+          };
+          var t1 = gtable({
+            id: 't-split-' + state.tsplit,
+            title: (byModel ? 'Per model' : 'Per agent') + ', against the range before',
+            sub: rg.prev
+              ? 'The range before is ' + rg.cmp + '.'
+              : 'All time has no earlier range to compare.',
+            rows: srows,
+            ph: byModel ? 'Search models' : 'Search agents',
+            chips: byModel ? null : agentChips(),
+            sort: { c: 'cur', dir: 'desc' },
+            cardName: byModel ? plainName : nameCell,
+            cols: [
+              { id: 'name', l: byModel ? 'Model' : 'Agent', f: byModel ? plainName : nameCell },
+              {
+                id: 'cur',
+                l: m[1],
+                n: 1,
+                f: function (r) {
+                  return fmt(r.cur);
+                },
+              },
+              {
+                id: 'prev',
+                l: 'Range before',
+                n: 1,
+                f: function (r) {
+                  return r.prev === null ? NA : fmt(r.prev);
+                },
+              },
+              { id: 'change', l: 'Change', n: 1, f: pctChange },
+              { id: 'share', l: 'Share', n: 1, fmt: 'rate' },
+              {
+                id: 'days',
+                l: 'Per ' + unit,
+                nosort: 1,
+                nocard: 1,
+                f: function (r) {
+                  var mx = Math.max.apply(null, r.days.concat([1e-9]));
+                  var tip = r.days
+                    .map(function (v, i) {
+                      return cols[i].tip + ' ' + fmt(v);
+                    })
+                    .join(', ');
+                  return (
+                    '<span class="wks" role="img" aria-label="' +
+                    esc(tip) +
+                    '" data-tip="' +
+                    esc(tip) +
+                    '">' +
+                    r.days
+                      .map(function (v) {
+                        return (
+                          '<i class="' +
+                          (v ? '' : 'z') +
+                          '" style="width:' +
+                          Math.max(2, Math.min(9, Math.floor(130 / r.days.length))) +
+                          'px;height:' +
+                          (v ? Math.max(2, (v / mx) * 18) : 2) +
+                          'px"></i>'
+                        );
+                      })
+                      .join('') +
+                    '</span>'
+                  );
+                },
+              },
+            ],
+          });
+          // day by day, with a column per agent or model to add
+          var drows = cols.map(function (c, i) {
+            var o = { key: String(i), name: c.tip, t: c.b.from, cur: c.v, prev: c.prev };
+            o.change = c.prev ? (c.v - c.prev) / c.prev : null;
+            keys.forEach(function (k, j) {
+              o['k_' + k] = c.parts[j][1];
+            });
+            return o;
+          });
+          var t2 = gtable({
+            id: 't-day-' + state.tsplit,
+            title: hourly ? 'Hour by hour' : 'Day by day',
+            sub:
+              'Each ' +
+              unit +
+              ' against the same ' +
+              unit +
+              ' a week earlier. Columns adds one per ' +
+              state.tsplit +
+              '.',
+            rows: drows,
+            search: false,
+            sort: { c: 't', dir: 'desc' },
+            cols: [
+              { id: 'name', l: hourly ? 'Hour' : 'Day', fmt: 'text' },
+              { id: 't', l: 'Order', ml: 'Date order', n: 1, def: 0, nocard: 1, fmt: 'when' },
+              {
+                id: 'cur',
+                l: m[1],
+                n: 1,
+                f: function (r) {
+                  return fmt(r.cur);
+                },
+              },
+              {
+                id: 'prev',
+                l: 'A week earlier',
+                n: 1,
+                f: function (r) {
+                  return r.prev === null ? NA : fmt(r.prev);
+                },
+              },
+              { id: 'change', l: 'Change', n: 1, f: pctChange },
+            ].concat(
+              keys.map(function (k, i) {
+                return {
+                  id: 'k_' + k,
+                  l: k,
+                  n: 1,
+                  def: i < 3 ? 1 : 0,
+                  f: (function (key) {
+                    return function (r) {
+                      return r[key] ? fmt(r[key]) : NA;
+                    };
+                  })('k_' + k),
+                };
+              }),
+            ),
+          });
+          return {
+            html:
+              tl +
+              tabTools(
+                seg(
+                  'Metric',
+                  'tmetric',
+                  METRICS.map(function (x) {
+                    return [x[0], x[1]];
+                  }),
+                  state.tmetric,
+                ) +
+                  seg(
+                    'Split by',
+                    'tsplit',
+                    [
+                      ['agent', 'By agent'],
+                      ['model', 'By model'],
+                    ],
+                    state.tsplit,
+                  ),
+              ) +
+              chart +
+              t1 +
+              t2,
+            about:
+              '<p class="hint">Every series sums the same run list as the Spend tab, so a day’s tokens here add up to that day there. Findings count reviewer runs that finished.</p>',
+          };
+        }
+
+        function tabMain() {
+          SPECS = {};
+          var rg = tabRange();
+          var T =
+            state.tab === 'quality'
+              ? tabQuality(rg)
+              : state.tab === 'efficiency'
+                ? tabEfficiency(rg)
+                : state.tab === 'reliability'
+                  ? tabReliability(rg)
+                  : state.tab === 'rules'
+                    ? tabRules(rg)
+                    : state.tab === 'waiting'
+                      ? tabWaiting(rg)
+                      : tabTrends(rg);
+          state.about = T.about;
+          if (state.colsOpenFirst) {
+            state.colsOpenFirst = false;
+            var first = Object.keys(SPECS)[0];
+            if (first) {
+              state.colsOpen = first;
+              return tabMain();
+            }
+          }
+          return (
+            '<div class="pw main-p"><div class="scroll">' +
+            acctLine() +
+            tabStrip() +
+            '<div id="tabpanel" role="tabpanel" aria-labelledby="tab-' +
+            state.tab +
+            '">' +
+            (userTab()
+              ? '<div class="scope" data-tip="Picker calls and rule injections belong to you, not to one Claude account. Weeks run from Monday 00:00."><b>Covers both accounts.</b></div>'
+              : '') +
+            T.html +
+            '</div></div></div>'
+          );
+        }
+        function tabSide() {
+          var tl = TABS.filter(function (t) {
+            return t[0] === state.tab;
+          })[0][1];
+          if (state.sel && SPECS[state.sel.t]) {
+            var s = SPECS[state.sel.t],
+              r = s.all.filter(function (x) {
+                return s.key(x) === state.sel.k;
+              })[0];
+            var top =
+              '<div class="hd"><div><button type="button" class="back" data-act="gclose">' +
+              IC.chevl +
+              tl +
+              '</button><span class="h2">' +
+              esc(s.title) +
+              '</span><h2 class="h1">' +
+              (r ? esc(r.name) : 'Not in this range') +
+              '</h2></div><button type="button" class="x" data-act="gclose" aria-label="Close details">' +
+              IC.close +
+              '</button></div>';
+            if (!r)
+              return (
+                '<div class="pw side-p"><div class="scroll"><div class="side">' +
+                top +
+                '<p class="hint">It has nothing in ' +
+                (state.range === 'today' ? 'today' : RANGES[state.range].label.toLowerCase()) +
+                '.</p></div></div></div>'
+              );
+            var kv = s.cols
+              .slice(1)
+              .filter(function (c) {
+                return !c.wide && !c.nosort;
+              })
+              .map(function (c) {
+                return '<dt>' + (c.ml || c.l) + '</dt><dd>' + ccell(c, r) + '</dd>';
+              })
+              .join('');
+            var wide = s.cols
+              .filter(function (c) {
+                return c.wide;
+              })
+              .map(function (c) {
+                return '<div class="dline">' + ccell(c, r) + '</div>';
+              })
+              .join('');
+            return (
+              '<div class="pw side-p"><div class="scroll"><div class="side">' +
+              top +
+              wide +
+              '<dl class="kv">' +
+              kv +
+              '</dl>' +
+              (s.extra ? s.extra(r) : '') +
+              '</div></div></div>'
+            );
+          }
+          return (
+            '<div class="pw side-p"><div class="scroll"><div class="side"><div class="sect"><span class="h2">Where these figures come from</span>' +
+            (state.about || '') +
+            '</div><p class="hint">Pick a row for everything it holds, the columns the table hides included.</p></div></div></div>'
+          );
+        }
+
         function main(rg) {
+          if (state.tab !== 'spend') return tabMain();
           var all = rowsFor(state.lens, rg),
             rows = shown(state.lens, all),
             rest = null,
@@ -4244,6 +9080,7 @@
           return (
             '<div class="pw main-p"><div class="scroll">' +
             acctLine() +
+            tabStrip() +
             head() +
             tiles(rg) +
             toolbar(rg, all, none) +
@@ -4271,6 +9108,7 @@
         }
 
         function side(rg) {
+          if (state.tab !== 'spend') return tabSide();
           if (state.detail === 'open' && state.agent)
             return '<div class="pw side-p"><div class="scroll">' + detail(rg) + '</div></div>';
           var reps = (learning() ? REPORTS.slice(-2) : REPORTS.slice()).reverse();
@@ -4479,6 +9317,7 @@
 
         /* ---------- lab controls ---------- */
         var OPTS = {
+          tab: { label: 'Tab', items: TABS },
           acct: {
             label: 'Account',
             items: [
@@ -4520,6 +9359,15 @@
           },
         };
         var NOTES = {
+          tab_spend: 'The page as approved, with a Columns control on each lens’s table.',
+          tab_quality:
+            'Rework per worker, reviewer yield and recurring findings, from the same tasks and runs.',
+          tab_efficiency:
+            'Cache, requests, time on the API, first token and context, per agent or per model.',
+          tab_reliability: 'How runs ended, error kinds and terminal reasons.',
+          tab_rules: 'The relevance picker and what each rule costs; covers both accounts.',
+          tab_waiting: 'Time in each board status, and what waits on you.',
+          tab_trends: 'Day by day against the same day a week earlier, split by agent or model.',
           agents: 'One row per agent. Click a row or a dot for its runs and most common findings.',
           chats: 'Open a chat for the tree of agents it dispatched.',
           tasks: 'Open a task for its worker and its verifier runs by round.',
@@ -4565,6 +9413,12 @@
             state.agent = state.agent || 'code-reviewer';
           }
           if (b.dataset.k === 'lens' && b.dataset.v !== 'agents') state.detail = 'closed';
+          if (b.dataset.k === 'tab' || b.dataset.k === 'acct') {
+            state.sel = null;
+            state.colsOpen = '';
+          }
+          if (b.dataset.k === 'detail' || b.dataset.k === 'lens') state.tab = 'spend';
+          if (b.dataset.k === 'tab') setAddress();
           update();
         });
 
@@ -4604,6 +9458,16 @@
         }
 
         var appEl = document.getElementById('app');
+        function setAddress() {
+          try {
+            var u = new URL(location.href);
+            if (state.tab === 'spend') u.searchParams.delete('tab');
+            else u.searchParams.set('tab', state.tab);
+            history.replaceState(null, '', u.toString());
+          } catch (err) {
+            // a page opened from a file may refuse to change its address; the tab still switches
+          }
+        }
         function update(focusSel) {
           document.querySelectorAll('.seg button').forEach(function (b) {
             b.setAttribute('aria-pressed', String(state[b.dataset.k] === b.dataset.v));
@@ -4611,7 +9475,10 @@
           var rg = RANGES[state.range];
           appEl.innerHTML =
             '<div class="app' +
-            (state.detail === 'open' && state.agent ? ' detail-on' : '') +
+            ((state.tab === 'spend' && state.detail === 'open' && state.agent) ||
+            (state.tab !== 'spend' && state.sel)
+              ? ' detail-on'
+              : '') +
             '">' +
             topbar() +
             main(rg) +
@@ -4630,6 +9497,12 @@
             })[0][1] +
             '</b> ' +
             NOTES[state.lens] +
+            '</span><span><b>' +
+            TABS.filter(function (t) {
+              return t[0] === state.tab;
+            })[0][1] +
+            '</b> ' +
+            NOTES['tab_' + state.tab] +
             '</span><span><b>' +
             (learning() ? 'Learning' : 'Calibrated') +
             '</b> ' +
@@ -4664,6 +9537,7 @@
           }
           if (a === 'acct') {
             state.acct = v;
+            state.sel = null;
             useAccount(v);
             focus = '[data-act="acct"][data-v="' + v + '"]';
           }
@@ -4693,6 +9567,77 @@
               '"]' +
               (id ? '[data-id="' + id + '"]' : ':not([data-id])');
           }
+          if (a === 'tab') {
+            state.tab = v;
+            state.sel = null;
+            state.colsOpen = '';
+            setAddress();
+            focus = '[data-act="tab"][data-v="' + v + '"]';
+          }
+          if (a === 'cols') {
+            state.colsOpen = state.colsOpen === v ? '' : v;
+            focus = '[data-act="cols"][data-v="' + v + '"]';
+          }
+          if (a === 'col') {
+            var t = el.dataset.t;
+            state.cols[t] = state.cols[t] || {};
+            state.cols[t][el.dataset.c] = el.checked;
+            focus = 'input[data-act="col"][data-t="' + t + '"][data-c="' + el.dataset.c + '"]';
+          }
+          if (a === 'colsreset') {
+            state.cols[v] = {};
+            state.colPreset = null;
+            focus = '[data-act="cols"][data-v="' + v + '"]';
+            state.colsOpen = '';
+          }
+          if (a === 'gsort') {
+            var tv = gtv(el.dataset.t),
+              same2 = tv.sort && tv.sort.c === el.dataset.c;
+            tv.sort = {
+              c: el.dataset.c,
+              dir: same2
+                ? tv.sort.dir === 'asc'
+                  ? 'desc'
+                  : 'asc'
+                : el.dataset.n === '1'
+                  ? 'desc'
+                  : 'asc',
+            };
+            focus =
+              (el.closest('.psort') ? '.psort ' : 'th ') +
+              '[data-act="gsort"][data-t="' +
+              el.dataset.t +
+              '"][data-c="' +
+              el.dataset.c +
+              '"]';
+          }
+          if (a === 'gflt') {
+            gtv(el.dataset.t).flt = v;
+            focus = '.fchip[data-act="gflt"][data-t="' + el.dataset.t + '"][data-v="' + v + '"]';
+          }
+          if (a === 'gsel') {
+            var same3 = state.sel && state.sel.t === el.dataset.t && state.sel.k === v;
+            state.sel = same3 ? null : { t: el.dataset.t, k: v };
+            focus =
+              !same3 && window.matchMedia('(max-width: 700px)').matches
+                ? '.back'
+                : (el.classList.contains('card') ? '.card' : 'tr') +
+                  '[data-act="gsel"][data-t="' +
+                  el.dataset.t +
+                  '"][data-v="' +
+                  v +
+                  '"]';
+          }
+          if (a === 'gclose') {
+            var was2 = state.sel;
+            state.sel = null;
+            if (was2) focus = '[data-act="gsel"][data-t="' + was2.t + '"][data-v="' + was2.k + '"]';
+          }
+          if (a === 'eview' || a === 'tmetric' || a === 'tsplit') {
+            state[a] = v;
+            state.sel = null;
+            focus = '[data-act="' + a + '"][data-v="' + v + '"]';
+          }
           if (a === 'tog') {
             var key = state.lens + ':' + v;
             state.open[key] = !state.open[key];
@@ -4717,12 +9662,47 @@
         }
         appEl.addEventListener('click', function (e) {
           var el = e.target.closest('[data-act]');
+          if (state.colsOpen && !e.target.closest('.colsw')) {
+            state.colsOpen = '';
+            if (!el) update();
+          }
           if (el) act(el);
         });
         appEl.addEventListener('keydown', function (e) {
-          if (e.key === 'Escape' && state.detail === 'open') {
+          if (e.key === 'Escape' && state.colsOpen) {
+            var was = state.colsOpen;
+            state.colsOpen = '';
+            update('[data-act="cols"][data-v="' + was + '"]');
+            return;
+          }
+          if (e.key === 'Escape' && state.tab !== 'spend' && state.sel) {
+            act({ dataset: { act: 'gclose' } });
+            return;
+          }
+          if (e.key === 'Escape' && state.tab === 'spend' && state.detail === 'open') {
             act({ dataset: { act: 'close' } });
             return;
+          }
+          if (e.target.getAttribute('role') === 'tab') {
+            var ids = TABS.map(function (t) {
+                return t[0];
+              }),
+              i = ids.indexOf(state.tab),
+              to =
+                e.key === 'ArrowRight'
+                  ? (i + 1) % ids.length
+                  : e.key === 'ArrowLeft'
+                    ? (i + ids.length - 1) % ids.length
+                    : e.key === 'Home'
+                      ? 0
+                      : e.key === 'End'
+                        ? ids.length - 1
+                        : -1;
+            if (to >= 0) {
+              e.preventDefault();
+              act({ dataset: { act: 'tab', v: ids[to] } });
+              return;
+            }
           }
           if (
             (e.key === 'Enter' || e.key === ' ') &&
@@ -4733,6 +9713,15 @@
           }
         });
         appEl.addEventListener('input', function (e) {
+          if (e.target.dataset && e.target.dataset.t && e.target.type === 'search') {
+            var t = e.target.dataset.t,
+              at = e.target.selectionStart;
+            gtv(t).q = e.target.value;
+            update('input[type="search"][data-t="' + t + '"]');
+            var box = appEl.querySelector('input[type="search"][data-t="' + t + '"]');
+            if (box) box.setSelectionRange(at, at);
+            return;
+          }
           if (e.target.id !== 'q') return;
           state.q = e.target.value;
           var pos = e.target.selectionStart;
