@@ -195,21 +195,45 @@ export const weekly = async (world: World, measuredAt: Date, resetsAt: Date): Pr
   );
 };
 
+// A card as it stands now: its status (a blocked one with blockedBy, lead unless given, and a
+// reason), when
+// it was created, its last status change, and its failed verification rounds.
 export const newTask = async (
   world: World,
   title: string,
-  fields: { planId?: number; status?: TaskStatus } = {},
+  fields: {
+    planId?: number;
+    status?: TaskStatus;
+    blockedBy?: 'lead' | 'patrick';
+    createdAt?: Date;
+    changedAt?: Date;
+    failed?: number;
+  } = {},
 ): Promise<number> => {
+  const status = fields.status ?? 'backlog';
   const [row] = await sql(
-    `INSERT INTO "tasks" ("userId", "title", "planId", "status")
-     VALUES ($1, $2, $3, $4) RETURNING "id"`,
-    [world.userId, title, fields.planId ?? null, fields.status ?? 'backlog'],
+    `INSERT INTO "tasks" ("userId", "title", "planId", "status", "blockedBy", "blockedReason",
+       "failedVerifications", "createdAt", "statusChangedAt")
+     VALUES ($1, $2, $3, $4, $5, CASE WHEN $5::text IS NOT NULL THEN 'Blocked' END, $6,
+             coalesce($7::timestamptz, now()), coalesce($8::timestamptz, $7::timestamptz, now()))
+     RETURNING "id"`,
+    [
+      world.userId,
+      title,
+      fields.planId ?? null,
+      status,
+      status === 'blocked' ? (fields.blockedBy ?? 'lead') : null,
+      fields.failed ?? 0,
+      fields.createdAt ?? null,
+      fields.changedAt ?? null,
+    ],
   );
   return Number(row?.['id']);
 };
 
-// The verification `sessionId` ran of the card: its agent, round, verdict (null while it runs) and
-// findings.
+// The verification `sessionId` ran of the card: its agent, lens (code unless given), round, verdict
+// (null while it runs) and findings, started at `at` (now unless given) and decided at `decidedAt`
+// (at `at` unless given; never while it runs).
 export const verify = async (
   world: World,
   task: number,
@@ -219,35 +243,64 @@ export const verify = async (
     round,
     verdict,
     findings = [],
+    lens = 'code',
+    at,
+    decidedAt,
   }: {
     agent: number;
     round: number;
     verdict: 'pass' | 'fail' | 'none' | null;
     findings?: Array<string>;
+    lens?: string;
+    at?: Date;
+    decidedAt?: Date;
   },
 ): Promise<void> => {
+  const started = at ?? new Date();
   await sql(
     `INSERT INTO "taskVerifications" ("userId", "taskId", "round", "agentId", "lens", "sessionId",
-       "verdict", "findings")
-     VALUES ($1, $2, $3, $4, 'code', $5, $6, $7::text[])`,
-    [world.userId, task, round, agent, sessionId, verdict, findings],
+       "verdict", "findings", "createdAt", "decidedAt")
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8::text[], $9, $10)`,
+    [
+      world.userId,
+      task,
+      round,
+      agent,
+      lens,
+      sessionId,
+      verdict,
+      findings,
+      started,
+      verdict === null ? null : (decidedAt ?? started),
+    ],
   );
 };
 
-// A move of the card to `to` at `at`, by the session (an agent's move) or by the owner (null).
+// A move of the card to `to` at `at`, by the session (an agent's move), the owner (null) or the
+// hub ('hub'), from the status it left (`from`, none unless given) with the history line's note.
 export const move = async (
   world: World,
   task: number,
   to: TaskStatus,
-  { by, at }: { by: string | null; at: Date },
+  {
+    by,
+    at,
+    from = null,
+    note = null,
+  }: { by: string | null; at: Date; from?: TaskStatus | null; note?: string | null },
 ): Promise<void> => {
   const { default: TaskEvent } = await import('../database/models/TaskEvent');
+  let actorKind: 'owner' | 'agent' | 'hub' = 'agent';
+  if (by === null) actorKind = 'owner';
+  else if (by === 'hub') actorKind = 'hub';
   await TaskEvent.create({
     taskId: task,
     userId: world.userId,
+    fromStatus: from,
     toStatus: to,
-    actorKind: by === null ? 'owner' : 'agent',
-    actorSessionId: by,
+    actorKind,
+    actorSessionId: actorKind === 'agent' ? by : null,
+    note,
     at,
   });
 };

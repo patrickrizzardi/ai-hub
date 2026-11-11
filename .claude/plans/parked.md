@@ -4602,3 +4602,24 @@ https://example.com` was not tried. The prompt says so (`definitions/playwright.
   queries is about the same, with the tests in `usage-tabs.test.ts` unchanged.
 - **Trigger** — Any `/api/v1/usage/*` read on the real database taking over 3 s, or `usage`
   passing 500,000 rows.
+
+## The Quality and Waiting tabs work out each card's account from usage on every read
+
+- **What** — A card has no account, so the Usage page's Quality and Waiting tabs
+  (`server/modules/usageStats/quality.ts`, `waiting.ts`) place each card on the account holding most
+  of its workers' tokens, read on every request from the usage rows its worker sessions wrote while
+  they held it (`cards.ts` `cardWork`). Measured on a scratch database of 6,000 cards (about 100 a
+  day), 49,800 card events, 21,600 verifier runs and 428,000 usage rows: on `week` Quality takes
+  about 400 ms (two statements of about 225 ms each, the first resolving the accounts of the 4 weeks
+  of cards its recurring findings read) and Waiting 220 ms; on `all` Quality 1.3 s and Waiting
+  0.6 s. The fix is a stored card account: a column on `tasks` written as worker usage is recorded
+  (`claude/usage.ts` `recordUsage` knows the session; the card is the one it holds in inProgress),
+  with a backfill from the usage rows and its chain-test step, after which both tabs read the column.
+- **Why deferred** — The usage-tabs work order forbids a migration unless a query cannot run without
+  one, and these run; `week`, the page's default, answers in under half a second on a board far
+  busier than today's.
+- **Cost later** — Each read grows with the cards in the range and the four weeks before it, about
+  0.15 ms a card on Quality. The column, its write in `recordUsage`, the backfill with its rehearsal
+  and the two queries' rewrite are about a day, with `usage-tabs-cards.test.ts` unchanged.
+- **Trigger** — A Quality or Waiting read (`/api/v1/usage/tabs/quality`, `/tabs/waiting`) on the
+  real database taking over 300 ms on `week` or 3 s on `all`, or `tasks` passing 20,000 rows.

@@ -20,6 +20,8 @@ import {
  *   GET /api/v1/usage/tabs/reliability?range=&tz=&accountId=                UsageReliability
  *   GET /api/v1/usage/tabs/trends?metric=&split=&range=&tz=&accountId=      UsageTrends
  *
+ * The Quality and Waiting tabs, which count cards rather than usage rows, are in UsageCards.ts.
+ *
  * A bad view, metric, split, range, tz or accountId is a 400; another user's account, or none, is a
  * 404 (UsageStats.ts, "The account").
  *
@@ -63,7 +65,7 @@ export type EfficiencyView = (typeof efficiencyViews)[number];
 export type TrendMetric = (typeof trendMetrics)[number];
 export type TrendSplit = (typeof trendSplits)[number];
 
-const RANGE_MESSAGE = 'Must be one of today, week, last, all';
+export const RANGE_MESSAGE = 'Must be one of today, week, last, all';
 
 // ?view=&range=&tz=&accountId= on Efficiency
 export const UsageEfficiencyQuerySchema = v.object({
@@ -100,7 +102,7 @@ export const UsageRateTileSchema = v.object({
 });
 
 // A tile with a count: value and previous as UsageTileSchema in UsageStats.ts.
-const CountTileSchema = v.object({ value: v.number(), previous: v.nullable(v.number()) });
+export const CountTileSchema = v.object({ value: v.number(), previous: v.nullable(v.number()) });
 
 /*
  * Where a run or a request happened, for a side panel's list: its session, the card it worked on

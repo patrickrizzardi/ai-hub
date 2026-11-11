@@ -5,12 +5,14 @@ import { agentUsageDetail, agentUsageRows } from '../../modules/usageStats/agent
 import { chatUsageDetail, chatUsageRows } from '../../modules/usageStats/chats';
 import { usageEfficiency } from '../../modules/usageStats/efficiency';
 import { planUsageDetail, planUsageRows } from '../../modules/usageStats/plans';
+import { usageQuality } from '../../modules/usageStats/quality';
 import { checkTimeZone, resolveRange } from '../../modules/usageStats/range';
 import type { Bounds } from '../../modules/usageStats/range';
 import { usageReliability } from '../../modules/usageStats/reliability';
 import { usageSummary } from '../../modules/usageStats/summary';
 import { taskUsageDetail, taskUsageRows } from '../../modules/usageStats/tasks';
 import { usageTrends } from '../../modules/usageStats/trends';
+import { usageWaiting } from '../../modules/usageStats/waiting';
 import {
   UsageEfficiencyQuerySchema,
   UsageReliabilityQuerySchema,
@@ -21,6 +23,11 @@ import type {
   UsageReliability,
   UsageTrends,
 } from '../../../shared/validation/UsageTabs';
+import {
+  UsageQualityQuerySchema,
+  UsageWaitingQuerySchema,
+} from '../../../shared/validation/UsageCards';
+import type { UsageQuality, UsageWaiting } from '../../../shared/validation/UsageCards';
 import { UsageQuerySchema, UsageRowsQuerySchema } from '../../../shared/validation/UsageStats';
 import type {
   AgentUsageDetail,
@@ -60,7 +67,7 @@ const detailBounds = async (ctx: AuthedContext): Promise<Bounds> =>
   boundsOf(ctx, v.parse(UsageQuerySchema, ctx.request.query), new Date());
 
 // /usage: read only, the signed-in user's own usage summed for the Usage page
-// (shared/validation/UsageStats.ts and UsageTabs.ts, modules/usageStats). Nothing here is pushed; the page reads again.
+// (shared/validation/UsageStats.ts, UsageTabs.ts and UsageCards.ts, modules/usageStats). Nothing here is pushed; the page reads again.
 // Each detail answers 404 for another user's item, or for none, and every read but the accounts
 // list answers 404 for another user's account.
 export const registerUsageStatsRoutes = (api: RouteGroup): void => {
@@ -94,6 +101,18 @@ export const registerUsageStatsRoutes = (api: RouteGroup): void => {
     const query = v.parse(UsageTrendsQuerySchema, ctx.request.query);
     const bounds = await boundsOf(ctx, query, new Date());
     return usageTrends(ctx.state.userId, bounds, query.metric, query.split);
+  });
+
+  api.get('/usage/tabs/quality', async (ctx: AuthedContext): Promise<UsageQuality> => {
+    const now = new Date();
+    const query = v.parse(UsageQualityQuerySchema, ctx.request.query);
+    return usageQuality(ctx.state.userId, await boundsOf(ctx, query, now), now);
+  });
+
+  api.get('/usage/tabs/waiting', async (ctx: AuthedContext): Promise<UsageWaiting> => {
+    const now = new Date();
+    const query = v.parse(UsageWaitingQuerySchema, ctx.request.query);
+    return usageWaiting(ctx.state.userId, await boundsOf(ctx, query, now), now);
   });
 
   api.get('/usage/agents/:agentId', async (ctx: AuthedContext): Promise<AgentUsageDetail> => {
