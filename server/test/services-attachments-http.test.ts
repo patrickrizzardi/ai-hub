@@ -72,6 +72,8 @@ describe('attaching through the routes', () => {
       ['DB_PASSWORD', null],
       ['DB_NAME', 'storefront'],
       ['DATABASE_URL', `postgres://hub_p${project}:••••@127.0.0.1:5432/storefront`],
+      ['DB_ADMIN_USER', 'postgres'],
+      ['DB_ADMIN_PASSWORD', null],
     ]);
     const made = await h.api(owner, 'POST', `/api/v1/projects/${project}/service-attachments`, {
       service: 'postgres',
@@ -120,6 +122,8 @@ describe('attaching through the routes', () => {
       'DB_PASSWORD',
       'DB_NAME',
       'DATABASE_URL',
+      'DB_ADMIN_USER',
+      'DB_ADMIN_PASSWORD',
       'TEST_DATABASE_URL',
     ]);
     expect(
@@ -136,25 +140,17 @@ describe('an attach whose service does not start', () => {
   // first attach whose instance fails to start losing the container's last log lines from its body
   // once the attach removes the instance it made, so the dialog has nothing to show; that instance
   // left behind; the body not saying whether the instance is still there, so the dialog points the
-  // owner at a Settings row that is gone, or hides the one that is (a shared instance another
-  // project attaches, which stays failed).
+  // owner at a Settings row that is gone, or hides the one that is (the project's own instance a
+  // crash left with no attachment, which stays failed).
   test.each([
     ['its first, which goes with it', 'postgres', false],
-    ['a shared one another project attaches, which stays', 'mysql', true],
+    ['one a crash left, which stays', 'mysql', true],
   ] as const)('on an instance that is %s', async (_case, service, kept) => {
     const project = await h.newProject(owner, `Cold Start ${service}`);
     if (kept) {
       await h.api(owner, 'PATCH', `/api/v1/services/${service}`, { enabled: true });
-      const other = await h.newProject(owner, 'Warm Start');
-      const first = await h.api(owner, 'POST', `/api/v1/projects/${other}/service-attachments`, {
-        service,
-        databases: ['warm'],
-      });
-      expect(first.status).toBe(201);
-      // its container gone behind the hub, so the next attach starts it again
-      for (const container of fake.containers.values()) {
-        if (container.name.includes(service)) container.status = 'exited';
-      }
+      const { serviceInstances } = await import('../modules/services/services');
+      await serviceInstances().findOrCreate({ service, version: '9.7', projectId: project });
     }
     fake.behaviour.health = 'unhealthy';
     fake.behaviour.logs = ['FATAL: data directory has wrong ownership'];
@@ -177,8 +173,8 @@ describe('an attach whose service does not start', () => {
     const instances = await h.api(owner, 'GET', '/api/v1/service-instances');
     expect(
       instances.json.filter(
-        (row: { service: string; projectId: number | null }) =>
-          row.service === service && (row.projectId === project || row.projectId === null),
+        (row: { service: string; projectId: number }) =>
+          row.service === service && row.projectId === project,
       ).length,
     ).toBe(kept ? 1 : 0);
   });
@@ -209,6 +205,8 @@ describe('the variables on the Secrets page', () => {
       ['service', 'REDIS_URL', true],
       ['service', 'REDIS_HOST', true],
       ['service', 'REDIS_PORT', true],
+      ['service', 'REDIS_ADMIN_USER', true],
+      ['service', 'REDIS_ADMIN_PASSWORD', true],
     ]);
     const typed = await h.api(owner, 'GET', `/api/v1/secrets?projectId=${project}`);
     expect(typed.json).toEqual([]);
@@ -286,8 +284,16 @@ describe('removing', () => {
         projectId: project,
         databases: ['ledger'],
         user: `hub_p${project}`,
-        variables: ['DB_HOST', 'DB_PORT', 'DB_USER', 'DB_PASSWORD', 'DB_NAME', 'DATABASE_URL'],
-        instanceRemoved: true,
+        variables: [
+          'DB_HOST',
+          'DB_PORT',
+          'DB_USER',
+          'DB_PASSWORD',
+          'DB_NAME',
+          'DATABASE_URL',
+          'DB_ADMIN_USER',
+          'DB_ADMIN_PASSWORD',
+        ],
       },
     ]);
     await socket.next((m) => m.type === 'rowUpdated' && m.kind === 'serviceAttachmentRemoved');
@@ -304,5 +310,81 @@ describe('removing', () => {
       instances.json.filter((row: { id: number }) => row.id === again.json.instance.id),
     ).toEqual([]);
     expect(dragonflies()).toBe(before - 1);
+  });
+});
+
+describe('the admin variables', () => {
+  /*
+   * High tier (credentials handed to an agent). Bug caught: a launch of an attached project missing
+   * DB_ADMIN_USER or DB_ADMIN_PASSWORD, or carrying a password other than the one its own instance's
+   * container was made with; the admin password left out of the launch's redactor, so a transcript
+   * or a log keeps it; the admin password in any answer of the routes (an attachment, the list, a
+   * preview, the Secrets page's variables, the instances); a wipe, which makes a new container and
+   * password, leaving the next launch the old one.
+   */
+  test("a launch carries its own instance's admin, redacted, and no route answers it", async () => {
+    const { serviceRuntime } = await import('../modules/services/services');
+    const { default: ServiceInstance } = await import('../database/models/ServiceInstance');
+    const { containerName } = await import('../modules/services/containers');
+    const { createRedactor } = await import('../modules/secrets/redact');
+    await h.api(owner, 'PATCH', '/api/v1/services/mysql', { enabled: true });
+    const project = await h.newProject(owner, 'Reporting');
+    const made = await h.api(owner, 'POST', `/api/v1/projects/${project}/service-attachments`, {
+      service: 'mysql',
+      databases: ['reporting'],
+    });
+    expect(made.status).toBe(201);
+    const instanceId: number = made.json.instance.id;
+    // the root password the instance's container was made with, as the daemon holds it
+    const rootPassword = async (): Promise<string> => {
+      const row = await ServiceInstance.findByPk(instanceId);
+      const container = fake.containers.get(row === null ? '' : containerName(row));
+      return (
+        container?.env
+          .find((entry) => entry.startsWith('MYSQL_ROOT_PASSWORD='))
+          ?.slice('MYSQL_ROOT_PASSWORD='.length) ?? ''
+      );
+    };
+    const before = await rootPassword();
+    const launch = await serviceRuntime().projectRuntimeEnv(project, {
+      consumer: 'hub',
+      sessionId: null,
+    });
+    launch.release();
+    const redact = createRedactor(launch.secretsForRedaction).text;
+    const answers = await Promise.all([
+      h.api(owner, 'GET', `/api/v1/projects/${project}/service-attachments`),
+      h.api(owner, 'GET', '/api/v1/service-attachments'),
+      h.api(owner, 'POST', `/api/v1/projects/${project}/service-attachments/preview`, {
+        service: 'mysql',
+      }),
+      h.api(owner, 'GET', `/api/v1/secrets/service-variables?projectId=${project}`),
+      h.api(owner, 'GET', '/api/v1/service-instances'),
+    ]);
+    expect([
+      before.length > 0,
+      launch.env['DB_ADMIN_USER'],
+      launch.env['DB_ADMIN_PASSWORD'] === before,
+      redact(`root signs in with ${before}`).includes(before),
+      [made.json, ...answers.map(({ json }) => json)].some((json) =>
+        JSON.stringify(json).includes(before),
+      ),
+    ]).toEqual([true, 'root', true, false, false]);
+    const wiped = await h.api(owner, 'POST', `/api/v1/service-instances/${instanceId}/wipe`);
+    expect(wiped.status).toBe(202);
+    await socket.next(
+      (m) =>
+        m.type === 'rowUpdated' &&
+        m.kind === 'serviceInstance' &&
+        m.row.id === instanceId &&
+        m.row.wipedAt !== null,
+    );
+    const next = await serviceRuntime().projectRuntimeEnv(project, {
+      consumer: 'hub',
+      sessionId: null,
+    });
+    next.release();
+    const after = await rootPassword();
+    expect([after === before, next.env['DB_ADMIN_PASSWORD'] === after]).toEqual([false, true]);
   });
 });

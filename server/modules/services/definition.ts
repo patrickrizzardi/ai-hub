@@ -1,17 +1,19 @@
 import type { HealthcheckConfig } from './daemon';
 import type { ImageRegistry } from './imageTags';
 import type { EnvValueKind } from '../../../shared/validation/ServiceAttachment';
-import type { ServiceIsolation } from '../../../shared/validation/Services';
 
 /*
  * What a service is to the hub (docs/services.md, "The catalog and the settings"): one definition
  * per service, in definitions/, listed once in registry.ts. Everything that differs between
  * Postgres, MySQL and Dragonfly lives here, so the instance lifecycle (instances.ts) never names a
  * service. A fourth service is one file implementing this interface and one line in the registry.
+ * Every service runs one container per project, service and version, so nothing a project's users
+ * (or its admin variables) do on an instance reaches another project.
  *
  * The instance's admin password is generated when its container is created and lives only in that
  * container's environment, which only the hub can read (the daemon's socket is the hub's alone);
- * a wipe makes a new container and a new password with the new volume. A project's users and
+ * a wipe makes a new container and a new password with the new volume. A launch reads it from
+ * there for the project's admin variables (runtimeEnv.ts). A project's users and
  * passwords (one per database) are not the instance's: the caller (the attachments,
  * docs/services.md) passes each to provision on every start, so a wiped volume comes back with the
  * project's users and empty databases.
@@ -33,19 +35,7 @@ export interface AdminTarget {
  * statement uses them.
  *  - user: unique to it on the instance and never made from a database name (the attachments
  *    derive it from the project id and the database row's id), since provision brings an existing
- *    user's password up to date: two databases or projects that reached one name would share a
- *    user.
- *  - reserved: the databases other grants own on the same instance (only a shared-instance service
- *    has any; the attachments pass the rest none). Provision refuses a database that collides with
- *    one (namesCollide in definitions/mysql.ts), and deprovision never drops one, nor a scratch
- *    database of one.
- *  - startOver: set by an attach, when no attachment owns the user yet. A user that exists then is
- *    a crash's orphan, and once the new grants are in place every other grant it holds is revoked,
- *    so a grant on a database the project no longer owns (a scratch pattern among them) never comes
- *    back to life with the new password and reaches a name another project attaches later. The
- *    revoke comes last so a provision that fails midway leaves the orphan its old grants, and its
- *    data stays the project's to take back. A shared-instance service honours it; on an instance of
- *    the project's own there is no other project to reach.
+ *    user's password up to date: two databases that reached one name would share a user.
  *
  * Provision converges on that state from any state, on every call: the user exists with this
  * password and its rights, each database exists and is this user's alone. A database another role
@@ -59,19 +49,6 @@ export interface ProjectGrant {
   user: string;
   password: string;
   databases: ReadonlyArray<string>;
-  reserved: ReadonlyArray<string>;
-  startOver?: boolean;
-}
-
-/*
- * What a shared server's detach drops: every database of the attachment (with its scratch databases
- * and session copies, by databasesToDrop's rule; none of `reserved`, nor one that extends one of
- * them) and every user of the attachment.
- */
-export interface Deprovision {
-  users: ReadonlyArray<string>;
-  databases: ReadonlyArray<string>;
-  reserved: ReadonlyArray<string>;
 }
 
 /*
@@ -82,14 +59,11 @@ export interface Deprovision {
  *    One of them is never dropped, and neither is a database whose most specific owner among
  *    `databases` and `keep` is one of them: removing `shop` from [shop, shop_test] keeps shop_test
  *    and shop_test_t1 and drops shop_t1, and removing `shop_test` from it drops shop_test_t1.
- *  - reserved: the databases other attachments own on the instance; none is dropped, nor any that
- *    extends one, a name to drop included.
  */
 export interface DropGrant {
   user: string;
   databases: ReadonlyArray<string>;
   keep: ReadonlyArray<string>;
-  reserved: ReadonlyArray<string>;
 }
 
 // Whether `name` is `base` or one of its scratch databases (`base` plus `_` and more).
@@ -98,19 +72,17 @@ export const isOrExtends = (name: string, base: string): boolean =>
 
 /*
  * Of `candidates` (the databases a server holds that the drop could reach), the ones it drops, by
- * the rule DropGrant describes: a name another attachment owns or extends is spared, and the rest
- * go to their most specific owner (the longest of `databases` and `keep` they are or extend), so
- * one is dropped only when that owner is a name being dropped. Pure, so the rule is tested without
- * a server; every definition's dropDatabases, and MySQL's deprovision (the only one), decide with
- * it. What a server offers as candidates is the definition's: every schema on MySQL, and on
- * Postgres the named databases that exist plus the ones the project's role owns.
+ * the rule DropGrant describes: each goes to its most specific owner (the longest of `databases`
+ * and `keep` it is or extends), so one is dropped only when that owner is a name being dropped.
+ * Pure, so the rule is tested without a server; every definition's dropDatabases decides with it.
+ * What a server offers as candidates is the definition's: every schema on MySQL, and on Postgres
+ * the named databases that exist plus the ones the project's role owns.
  */
 export const databasesToDrop = (
-  grant: Pick<DropGrant, 'databases' | 'keep' | 'reserved'>,
+  grant: Pick<DropGrant, 'databases' | 'keep'>,
   candidates: ReadonlyArray<string>,
 ): Array<string> =>
   [...new Set(candidates)].filter((name) => {
-    if (grant.reserved.some((other) => isOrExtends(name, other))) return false;
     const owner = [...grant.databases, ...grant.keep]
       .filter((base) => isOrExtends(name, base))
       .reduce<string | null>(
@@ -162,8 +134,8 @@ export interface ServerSnapshot {
 /*
  * What one failed attempt takes back (madeByAttempt.ts): exactly these databases, each by its own
  * name and never a scratch database of one (on Postgres only one the project's role owns), these
- * grants revoked and these given back (an attach's startOver revoked them), then the user dropped
- * when `dropUser` is set. Missing ones are skipped.
+ * grants revoked and these given back (a provision that moved a database to its own user revoked
+ * them), then the user dropped when `dropUser` is set. Missing ones are skipped.
  */
 export interface Reversal {
   user: string;
@@ -183,7 +155,8 @@ export interface DefaultEnvEntry {
   envName: string;
 }
 
-// The six variables a service with databases gets by default (docs/services.md).
+// The variables a service with databases gets by default (docs/services.md): the project's
+// connection, and the instance's admin (its superuser) for a test suite that makes users.
 export const DATABASE_ENV: ReadonlyArray<DefaultEnvEntry> = [
   { carries: 'host', envName: 'DB_HOST' },
   { carries: 'port', envName: 'DB_PORT' },
@@ -191,7 +164,24 @@ export const DATABASE_ENV: ReadonlyArray<DefaultEnvEntry> = [
   { carries: 'password', envName: 'DB_PASSWORD' },
   { carries: 'database', envName: 'DB_NAME' },
   { carries: 'url', envName: 'DATABASE_URL' },
+  { carries: 'adminUser', envName: 'DB_ADMIN_USER' },
+  { carries: 'adminPassword', envName: 'DB_ADMIN_PASSWORD' },
 ];
+
+/*
+ * The value one variable carries. The connection kinds come from exposedValues; the admin kinds
+ * are the instance's own superuser, the same for every database of the attachment: its name, and
+ * the password its container was made with (null where the caller has none to give, a preview).
+ */
+export const valueOf = (
+  values: ExposedValues,
+  admin: { user: string; password: string | null },
+  carries: EnvValueKind,
+): string | null => {
+  if (carries === 'adminUser') return admin.user;
+  if (carries === 'adminPassword') return admin.password;
+  return String(values[carries]);
+};
 
 export interface ServiceDefinition {
   // the catalog key, stored in serviceSettings and serviceInstances: lowercase, no spaces
@@ -212,12 +202,12 @@ export interface ServiceDefinition {
   // whether a client of this version must connect over TLS (MySQL 8 and later: a first login under
   // caching_sha2_password fails without it); the admin connection and the exposed values follow it
   clientTls: (version: string) => boolean;
-  isolation: ServiceIsolation;
   // the memory the service is sized for, through its own flags (the daemon cannot cap a container)
   memoryMb: number;
   // the container's command: the sizing flags and anything else the service needs
   command: (memoryMb: number) => Array<string>;
-  // the admin user the image makes, and the environment variable it reads its password from
+  // the admin user the image makes (the superuser a project's admin variables carry), and the
+  // environment variable it reads its password from
   adminUser: string;
   adminPasswordEnv: string;
   healthcheck: HealthcheckConfig;
@@ -226,10 +216,6 @@ export interface ServiceDefinition {
   // creates the project's user and databases, or brings them up to date; safe to call any number of
   // times, and called on every start
   provision: (admin: AdminTarget, grant: ProjectGrant) => Promise<ProvisionReport>;
-  // a shared server's: drops the attachment's databases, their scratch databases and every one of
-  // its users (Deprovision); missing ones are skipped. A detach from an instance of the project's
-  // own removes the instance whole, so those services have none.
-  deprovision?: (admin: AdminTarget, grant: Deprovision) => Promise<void>;
   // what the server holds that an attempt could change (ServerSnapshot); reads only
   snapshot: (admin: AdminTarget, user: string) => Promise<ServerSnapshot>;
   // takes back exactly what a failed attempt made (Reversal); also how a removed database's user
@@ -241,27 +227,15 @@ export interface ServiceDefinition {
   ) => ExposedValues;
   // whether a project names databases on it (Dragonfly has none to name)
   hasDatabases: boolean;
-  // whether two database names on one instance overlap, so one grant or drop would reach the other
+  // whether two database names of one attachment overlap, so one database user's grant would reach
+  // another's database (MySQL's scratch grant `<name>\_%`)
   namesCollide: (a: string, b: string) => boolean;
-  // every database the server holds, system ones included: what a shared server already has
+  // every database the server holds, system ones included (the sweep of ended sessions' copies)
   listDatabases: (admin: AdminTarget) => Promise<Array<string>>;
-  // a shared server's: per database named, the users a database-level grant reaches it for (one
-  // that names it, or a pattern that matches it), so an attach can tell its own project's orphan
-  // (a crash between the provision and the rows) from another's leftover
-  granteesOf?: (
-    admin: AdminTarget,
-    databases: ReadonlyArray<string>,
-  ) => Promise<Map<string, Array<string>>>;
   // drops these databases of the user (a session's copies, a database an edit removes) and their
-  // scratch databases, by databasesToDrop's rule, and on a shared server revokes every grant of the
-  // user on each name and on any name that extends it, whether its database is still there or not
-  // (so a name another project attaches later is not reached); the user stays. Missing ones are
-  // skipped. Answers the names it dropped.
+  // scratch databases, by databasesToDrop's rule; the user stays. Missing ones are skipped. Answers
+  // the names it dropped.
   dropDatabases: (admin: AdminTarget, grant: DropGrant) => Promise<Array<string>>;
-  // a shared server's: the names the user holds a database-level grant on, scratch patterns read as
-  // their name (`shop\_%` as shop), whether the database exists or not; for a sweep that must reach
-  // the grants of a copy its agent already dropped
-  grantedTo?: (admin: AdminTarget, user: string) => Promise<Array<string>>;
   // the variables an attachment gets by default, in the order the dialog lists them
   defaultEnv: ReadonlyArray<DefaultEnvEntry>;
   // what a client library must be told to connect to this version, as sentences

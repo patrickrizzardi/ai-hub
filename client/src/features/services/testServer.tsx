@@ -42,15 +42,9 @@ const json = (body: unknown, status = 200): Response =>
 
 const stamp = '2026-11-01T12:00:00.000Z';
 
-const setting = (
-  service: string,
-  label: string,
-  isolation: ServiceSettingsView['isolation'],
-  versions: Array<string>,
-): ServiceSettingsView => ({
+const setting = (service: string, label: string, versions: Array<string>): ServiceSettingsView => ({
   service,
   label,
-  isolation,
   repository: service,
   enabled: { value: true, source: 'stored', stored: true, fallback: false },
   allowedVersions: { value: versions, source: 'stored', stored: versions, fallback: versions },
@@ -93,14 +87,13 @@ const attachmentOn = ({
   readonly sessions: Array<string>;
 }): AttachmentView => ({
   id,
-  projectId: instance.projectId ?? 0,
+  projectId: instance.projectId,
   projectName,
   service: instance.service,
   label: 'Postgres',
   version: instance.version,
-  isolation: 'instance-per-project',
   scope: 'project',
-  user: `hub_p${instance.projectId ?? 0}`,
+  user: `hub_p${instance.projectId}`,
   databases,
   env: [],
   notes: [],
@@ -149,27 +142,18 @@ const stateOf = (table: Readonly<Record<string, TagState>>, tag: string): TagSta
  */
 export const fakeServicesServer = ({
   attachmentsFail = false,
-  sharedMysql = false,
 }: {
   /** GET /service-attachments answers 500, as a hub that cannot read them would. */
   readonly attachmentsFail?: boolean;
-  /** MySQL too, with one shared 8.4 instance that Storefront and ai-hub both attach. */
-  readonly sharedMysql?: boolean;
 } = {}): ServicesServer => {
   const requests: Array<Recorded> = [];
   const holds = new Map<string, Promise<void>>();
   let attachmentsHeld: Promise<void> | undefined = undefined;
   const sockets: Array<SocketLike> = [];
-  let services: Array<ServiceSettingsView> = [
-    setting('postgres', 'Postgres', 'instance-per-project', ['17', '16']),
-    ...(sharedMysql ? [setting('mysql', 'MySQL', 'shared-instance', ['8.4'])] : []),
-  ];
+  let services: Array<ServiceSettingsView> = [setting('postgres', 'Postgres', ['17', '16'])];
   let instances: Array<ServiceInstanceView> = [
     instanceOf(1, 1, { leases: 2 }),
     instanceOf(2, 2, { idleStopAt: '2026-11-04T12:30:00.000Z' }),
-    ...(sharedMysql
-      ? [instanceOf(3, 0, { service: 'mysql', version: '8.4', projectId: null })]
-      : []),
   ];
   const instanceAt = (id: number): ServiceInstanceView => {
     const found = instances.find((instance) => instance.id === id);
@@ -193,34 +177,6 @@ export const fakeServicesServer = ({
       databases: ['ai_hub', 'ai_hub_test'],
       sessions: [],
     }),
-    ...(sharedMysql
-      ? [
-          {
-            ...attachmentOn({
-              id: 13,
-              projectName: 'Storefront',
-              instance: instanceAt(3),
-              databases: ['shop'],
-              sessions: [],
-            }),
-            projectId: 1,
-            label: 'MySQL',
-            isolation: 'shared-instance' as const,
-          },
-          {
-            ...attachmentOn({
-              id: 14,
-              projectName: 'ai-hub',
-              instance: instanceAt(3),
-              databases: ['hub_app'],
-              sessions: [],
-            }),
-            projectId: 2,
-            label: 'MySQL',
-            isolation: 'shared-instance' as const,
-          },
-        ]
-      : []),
   ];
   const view = (): ServicesView => ({
     idleMinutes: { value: 30, source: 'default', stored: null, fallback: 30 },

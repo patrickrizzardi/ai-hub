@@ -1,5 +1,5 @@
 import { checkNames, databasesToDrop } from '../modules/services/definition';
-import type { AdminTarget, Deprovision, ServiceDefinition } from '../modules/services/definition';
+import type { AdminTarget, ServiceDefinition } from '../modules/services/definition';
 import { dragonfly } from '../modules/services/definitions/dragonfly';
 import { mysql } from '../modules/services/definitions/mysql';
 import { postgres } from '../modules/services/definitions/postgres';
@@ -11,8 +11,8 @@ import type { Registry } from '../modules/services/registry';
  * The database servers behind the services, faked at their wire: the suite runs no MySQL or
  * Dragonfly and cannot reach an instance's published port, so each catalog definition keeps its
  * names, patterns, defaults and exposed values but provisions into an in-memory server per
- * published port, with what the real ones do (users with passwords, databases, IF NOT EXISTS, a
- * shared server's collision refusal, the drop's rule, definition.ts databasesToDrop, which every
+ * published port, with what the real ones do (users with passwords, databases, IF NOT EXISTS, the
+ * drop's rule, definition.ts databasesToDrop, which every
  * real definition decides with, over the candidates the real one offers it: every schema on MySQL,
  * and on Postgres only the named databases that exist and those the project's role owns, so a
  * database the admin made, `owners` unset, is never a Postgres drop's; the snapshot and the revert
@@ -26,21 +26,17 @@ import type { Registry } from '../modules/services/registry';
  * grant would, so what a failed attach leaves on the server is seen. `failFor` makes every
  * provision of one user throw, standing for a server that keeps refusing one project;
  * `afterProvision`, once set, runs once after the next provision succeeds (a change another writer
- * makes between an attach's provision and its rows), and `beforeDeprovision` once before the next
- * drop of a user (what runs while a detach holds its locks), `beforeDrop` once before the next
- * drop of databases that keeps the user, and `failDrop` names databases whose drop, or whose
- * user's drop, throws (a client holding a lock on it), the ones before it in the drop's order
- * already gone. `failCreate` names databases whose creation throws (a lock wait), the ones
+ * makes between an attach's provision and its rows), `beforeDrop` once before the next drop of
+ * databases that keeps the user, and `failDrop` names databases whose drop throws (a client holding
+ * a lock on it), the ones before it in the drop's order already gone. `failCreate` names databases whose creation throws (a lock wait), the ones
  * before it in the provision made and granted, as a real provision that stops midway leaves them.
  * `ownedBy` records a database as one the project's role made (an agent's scratch database on
  * Postgres). `wipe`
  * empties one server, standing for a wiped volume or Dragonfly's restart. Each server keeps the
  * grants a provision made (`grants`), as MySQL's mysql.db does: each on a database name, and like
- * the real scratch grant reaching that name's scratch databases too (`reaches`). A grant outlives
- * the drop of its database, as MySQL's does; it goes with its user's drop, with a provision that
- * starts the user over (`startOver`, once the new grants are made, as MySQL's provision revokes
- * last), or with a drop of the name that owns it (the drop's rule), as MySQL's dropDatabases
- * revokes them.
+ * the real scratch grant reaching that name's scratch databases too (granteesOn). A grant outlives
+ * the drop of its database, as MySQL's does; it goes with its user's drop, or with a drop of the
+ * name that owns it (the drop's rule), as MySQL's dropDatabases revokes them.
  */
 
 export interface FakeServer {
@@ -99,7 +95,6 @@ export interface FakeServers {
   failNext: { message: string | null; after?: boolean };
   failFor: Set<string>;
   afterProvision: { run: (() => Promise<void>) | null };
-  beforeDeprovision: { run: (() => Promise<void>) | null };
   beforeDrop: { run: (() => Promise<void>) | null };
   failDrop: Set<string>;
   failCreate: Set<string>;
@@ -111,7 +106,6 @@ export const createFakeServers = (): FakeServers => {
   const failNext: FakeServers['failNext'] = { message: null };
   const failFor = new Set<string>();
   const afterProvision: FakeServers['afterProvision'] = { run: null };
-  const beforeDeprovision: FakeServers['beforeDeprovision'] = { run: null };
   const beforeDrop: FakeServers['beforeDrop'] = { run: null };
   const failDrop = new Set<string>();
   const failCreate = new Set<string>();
@@ -141,10 +135,6 @@ export const createFakeServers = (): FakeServers => {
         throw new Error(message);
       };
       if (failNext.after !== true) refuse();
-      for (const database of grant.databases) {
-        const other = grant.reserved.find((name) => definition.namesCollide(database, name));
-        if (other !== undefined) throw new Error(`"${database}" overlaps "${other}"`);
-      }
       const server = at(admin.port);
       provisions.push({ port: admin.port, user: grant.user, databases: [...grant.databases] });
       const userCreated = !server.users.has(grant.user);
@@ -158,37 +148,11 @@ export const createFakeServers = (): FakeServers => {
       }
       refuse();
       serveDatabases(server, grant);
-      // an orphan's other grants go once the new ones are in place
-      if (!userCreated && grant.startOver === true) {
-        for (const [name, users] of server.grants) {
-          if (!grant.databases.includes(name)) users.delete(grant.user);
-        }
-      }
       const after = afterProvision.run;
       afterProvision.run = null;
       if (after !== null) await after();
       return { userCreated, databasesCreated };
     },
-    ...(definition.deprovision === undefined
-      ? {}
-      : {
-          deprovision: async (admin: AdminTarget, grant: Deprovision) => {
-            const before = beforeDeprovision.run;
-            beforeDeprovision.run = null;
-            if (before !== null) await before();
-            const server = at(admin.port);
-            for (const name of databasesToDrop({ ...grant, keep: [] }, [...server.databases])) {
-              if (failDrop.has(name)) throw new Error(`"${name}" is locked`);
-              server.databases.delete(name);
-              server.grants.delete(name);
-            }
-            for (const user of grant.users) {
-              server.users.delete(user);
-              for (const users of server.grants.values()) users.delete(user);
-            }
-            return Promise.resolve();
-          },
-        }),
     dropDatabases: async (admin, grant) => {
       const before = beforeDrop.run;
       beforeDrop.run = null;
@@ -209,7 +173,7 @@ export const createFakeServers = (): FakeServers => {
         server.owners.delete(name);
       }
       // the user stays, its grants on every name a dropped one owns revoked, database or not
-      const owner = { databases: grant.databases, keep: grant.keep, reserved: [] };
+      const owner = { databases: grant.databases, keep: grant.keep };
       for (const [name, users] of server.grants) {
         if (databasesToDrop(owner, [name]).length > 0) users.delete(grant.user);
       }
@@ -220,8 +184,9 @@ export const createFakeServers = (): FakeServers => {
       return Promise.resolve({
         databases: definition.hasDatabases ? [...server.databases] : [],
         userExists: server.users.has(user),
+        // MySQL's database-level grants; Postgres's role owns its databases, Dragonfly has none
         grants:
-          definition.isolation === 'shared-instance'
+          definition.name === 'mysql'
             ? [...server.grants].flatMap(([name, users]) =>
                 users.has(user) ? [{ on: name, name }] : [],
               )
@@ -253,20 +218,6 @@ export const createFakeServers = (): FakeServers => {
       return Promise.resolve();
     },
     listDatabases: async (admin) => Promise.resolve([...at(admin.port).databases]),
-    ...(definition.granteesOf === undefined
-      ? {}
-      : {
-          granteesOf: async (admin: AdminTarget, databases: ReadonlyArray<string>) =>
-            Promise.resolve(
-              new Map(databases.map((name) => [name, granteesOn(at(admin.port), name)])),
-            ),
-          grantedTo: async (admin: AdminTarget, user: string) =>
-            Promise.resolve(
-              [...at(admin.port).grants].flatMap(([name, users]) =>
-                users.has(user) ? [name] : [],
-              ),
-            ),
-        }),
   });
   return {
     registry: createRegistry([fake(postgres), fake(mysql), fake(dragonfly)]),
@@ -275,7 +226,6 @@ export const createFakeServers = (): FakeServers => {
     failNext,
     failFor,
     afterProvision,
-    beforeDeprovision,
     beforeDrop,
     failDrop,
     failCreate,

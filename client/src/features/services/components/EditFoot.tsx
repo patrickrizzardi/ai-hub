@@ -48,7 +48,6 @@ const scratchOf = (databases: ReadonlyArray<string>): ReactNode => (
 
 /** What Remove takes with it, for the confirm: the databases, the user, the variables, the instance. */
 const goneLine = (attachment: AttachmentView): ReactNode => {
-  const own = attachment.isolation === 'instance-per-project';
   const { databases } = attachment;
   return (
     <>
@@ -65,11 +64,9 @@ const goneLine = (attachment: AttachmentView): ReactNode => {
         </>
       )}{' '}
       the user <span className={mono}>{attachment.user}</span> and the{' '}
-      {plural(attachment.env.length, 'variable')} it gives.{' '}
-      {own
-        ? `${attachment.projectName}’s own ${attachment.label} instance goes too, with its container and volume. `
-        : ''}
-      Every {attachment.projectName} session loses them. This can’t be undone.
+      {plural(attachment.env.length, 'variable')} it gives. {attachment.projectName}’s own{' '}
+      {attachment.label} instance goes too, with its container and volume. Every{' '}
+      {attachment.projectName} session loses them. This can’t be undone.
     </>
   );
 };
@@ -157,16 +154,9 @@ export const RemoveControl = ({
   );
 };
 
-/**
- * While a removal waits: a shared instance that is not running is started first to drop what the
- * attachment made, which can take a while (a project's own instance goes whole, with nothing to
- * start). A failure shows only in this dialog, so closing it is said to hide one.
- */
-const removingLine = (attachment: AttachmentView): string => {
-  const starts =
-    attachment.isolation === 'shared-instance' && attachment.instance.state !== 'running';
-  return `${starts ? `Starting ${attachment.label} ${attachment.version} to drop what the attachment made. This can take a minute. ` : ''}If the removal fails, the reason shows here; closing this lets the hub carry on but hides it.`;
-};
+/** While a removal waits: a failure shows only in this dialog, so closing it is said to hide one. */
+const removingLine = (): string =>
+  'If the removal fails, the reason shows here; closing this lets the hub carry on but hides it.';
 
 /**
  * The warnings and refusals under the buttons, each its own line: what Remove would take, what Save
@@ -241,7 +231,7 @@ export const EditStatus = ({
 }): ReactElement | undefined =>
   joinNotices(
     removePending ? (
-      <p className="m-0 text-small leading-[1.45] text-dim">{removingLine(attachment)}</p>
+      <p className="m-0 text-small leading-[1.45] text-dim">{removingLine()}</p>
     ) : null,
     dropped === null ? null : (
       <p id={savedId} className="m-0 text-small leading-[1.45] text-ok">

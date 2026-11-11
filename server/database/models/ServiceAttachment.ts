@@ -17,7 +17,8 @@ export interface ServiceAttachmentAttributes {
   userId: number;
   projectId: number;
   instanceId: number;
-  // the instance's project, or 0 for a shared instance: the database ties it to the instance's own
+  // the instance's project, which the database holds equal to projectId (migration 96): the key
+  // that ties the attachment to an instance of its own project
   instanceProjectId: number;
   service: string;
   version: string;

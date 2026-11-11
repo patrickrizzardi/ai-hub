@@ -1,5 +1,4 @@
 import * as v from 'valibot';
-import { sequelize } from '../../database/models';
 import type Project from '../../database/models/Project';
 import ServiceAttachment from '../../database/models/ServiceAttachment';
 import ServiceInstance from '../../database/models/ServiceInstance';
@@ -13,22 +12,18 @@ import type {
 } from '../../../shared/validation/ServiceAttachment';
 import { publishRowUpdated } from '../library/rowUpdated';
 import { updateAttachment } from './attachmentEdit';
-import { adoptableOf, leftoverRefusals, planAttach, refuseOnServer } from './attachmentPlan';
+import { planAttach } from './attachmentPlan';
 import type { Plan } from './attachmentPlan';
-import { provisionOnStart, storeFailure } from './attachmentProvision';
+import { provisionOnStart } from './attachmentProvision';
 import {
-  alsoGoneOf,
-  credentialsOf,
   deleteRows,
   fail,
-  guarded,
   holderOf,
   loadAll,
   ownAttachment,
   ownProject,
   reasonOf,
   reserveDatabaseIds,
-  reservedOn,
   scrubberOf,
   throwRefusals,
   WORK_HOLDER,
@@ -39,12 +34,10 @@ import { databaseUserOf } from './names';
 import { refuseLeased } from './attachmentLeases';
 import { previewOf, publishViews, variableViews, viewsOf } from './attachmentViews';
 import { generatePassword } from './definition';
-import type { AdminTarget } from './definition';
-import { namesOf, plainCause, sentenceOf, ServicesError } from './errors';
-import { beginAttempt, beginAttempts } from './madeByAttempt';
-import type { Attempt } from './madeByAttempt';
+import { plainCause, sentenceOf, ServicesError } from './errors';
+import { beginAttempts } from './madeByAttempt';
 import { ServiceStartError } from './startError';
-import { publishInstance, publishInstanceLeft } from './instanceAccess';
+import { publishInstance } from './instanceAccess';
 import { createLocks } from './instances';
 import type { Instances } from './instances';
 import type { Registry } from './registry';
@@ -53,41 +46,37 @@ import type { Refusal } from './settings';
 /*
  * Service attachments (docs/services.md, "Attachments, databases and credentials"; migration 76;
  * shared/validation/ServiceAttachment.ts for every route and shape). An attachment is a project's
- * use of one service version: the instance it runs on (the project's own for an
- * instance-per-project service, the version's shared one for MySQL), the databases it names, each
- * with a user and a generated password of its own sealed as a secret of kind `service` (the first
- * database's are the attachment's own, `hub_p<project id>`, names.ts userOf; every other's
- * `hub_p<project id>_d<id>`, databaseUserOf), and the environment variables its sessions get.
+ * use of one service version: the instance it runs on (the project's own, one per project, service
+ * and version, so an instance holds one attachment), the databases it names, each with a user and
+ * a generated password of its own sealed as a secret of kind `service` (the first database's are
+ * the attachment's own, `hub_p<project id>`, names.ts userOf; every other's
+ * `hub_p<project id>_d<id>`, databaseUserOf), and the environment variables its sessions get,
+ * the instance's admin among them (runtimeEnv.ts).
  *
  * Attaching: the service must be on and the version allowed; every name is checked
- * (attachmentPlan.ts: the service's pattern, another attachment's database on the same shared
- * server, a database the shared server holds that no attachment owns unless only this project's own
- * user is granted it, a variable a typed secret or another attachment has, a reserved variable);
- * the instance is found or made, leased and started (ensureRunning, whose start hook provisions
- * every attachment already on it), outside the project's lock; then under the project's lock and
- * the instance's the names are checked again, the user and the databases are provisioned, and only
+ * (attachmentPlan.ts: the service's pattern, names of one list that overlap, a variable a typed
+ * secret or another attachment has, a reserved variable); the instance is found or made, leased
+ * and started (ensureRunning), outside the project's lock; then under the project's lock and the
+ * instance's the names are checked again, the user and the databases are provisioned, and only
  * then are the rows written, in one transaction that checks the variable names and the settings
  * again (attachmentRows.ts writeRows). All or nothing: the server is read before the provision
  * (madeByAttempt.ts), and a provision or rows that fail take back exactly what this attempt made
  * there (the databases and user it created, the grants it added or revoked), and an instance this
  * attach made is removed with them, so a failed attach leaves nothing behind in the hub or on the
  * service that was not there before it, and drops nothing that was: the project's own data an
- * earlier crash left (an orphan it took back) stays, with the user granted it. A first attach
- * whose instance does not start says whether that instance is kept (ServiceStartError
- * instanceKept). A failure's text is scrubbed of the new password and the admin password before it
- * is thrown.
+ * earlier crash left on its instance stays. A first attach whose instance does not start says
+ * whether that instance is kept (ServiceStartError instanceKept). A failure's text is scrubbed of
+ * the new password and the admin password before it is thrown.
  *
- * The start hook (attachmentProvision.ts) provisions every attachment of the instance being
- * started, on every start, each on its own: one that fails is recorded on its row and the start
- * goes on, so one project's broken attachment never stops a shared server for the others.
+ * The start hook (attachmentProvision.ts) provisions the attachment of the instance being started,
+ * on every start: one that fails is recorded on its row and the start goes on, so its removal
+ * (which needs no running server) still works.
  *
- * Detaching is refused while a session of the project holds a lease on the instance (any holder,
- * for a per-project instance). Otherwise a per-project instance is removed whole (its container,
- * its data, its row), since its data was the attachment's; on a shared instance the attachment's
- * databases, their scratch and session copies and its users are dropped, never another
- * attachment's (`reserved`). Then its rows and its secret go, in one transaction. A project's
- * delete detaches every attachment first and removes every instance of its own nothing attaches,
- * all refused if any is leased.
+ * Detaching is refused while anything holds a lease on the instance. Otherwise the instance is
+ * removed whole (its container, its data, its row), since its data was the attachment's, and its
+ * rows and its secrets go in the same transaction as the instance's row. A project's delete
+ * detaches every attachment first and removes every instance of its own nothing attaches, all
+ * refused if any is leased.
  *
  * Locks, always in this order: the project's, the instance's, the attachment's (attachmentRows.ts
  * AttachmentCtx). Nothing waits for an instance's start while holding the attachment's.
@@ -132,7 +121,7 @@ export interface Attachments {
   ctx: AttachmentCtx;
 }
 
-export { holderOf, reservedOn } from './attachmentRows';
+export { holderOf } from './attachmentRows';
 
 const oneView = async (ctx: AttachmentCtx, id: number): Promise<AttachmentView> => {
   const rows = await loadAll({ id });
@@ -143,10 +132,10 @@ const oneView = async (ctx: AttachmentCtx, id: number): Promise<AttachmentView> 
 };
 
 /*
- * Removes an instance nothing attaches (one a failed attach made), under the instance's lock, so an
- * attach of another project to the same new shared instance either has its rows written first (and
- * the count keeps the instance) or waits; one that has not reached the lock yet holds a lease, which
- * makes the removal refuse. A failure is logged, never thrown over the attach's own error.
+ * Removes an instance nothing attaches (one a failed attach made), under the instance's lock, so
+ * another attach of the same project and version either has its rows written first (and the count
+ * keeps the instance) or waits; one that has not reached the lock yet holds a lease, which makes the
+ * removal refuse. A failure is logged, never thrown over the attach's own error.
  */
 const removeUnused = async (ctx: AttachmentCtx, instanceId: number): Promise<void> =>
   ctx
@@ -197,14 +186,6 @@ const provisionAndWrite = async (
     users.map(({ password: own }) => own),
     `${definition.label} ${version} password`,
   );
-  await refuseOnServer(definition, admin, instanceId, {
-    list: p.databases,
-    path: 'databases',
-    except: null,
-    user: p.user,
-    viewer: userId,
-  });
-  const reserved = await reservedOn(instanceId, null);
   const failed = (error: unknown): ServicesError =>
     new ServicesError(
       `${definition.label} ${version} would not make the project's users or databases: ${plainCause(error)}. Nothing was attached.`,
@@ -214,10 +195,9 @@ const provisionAndWrite = async (
     );
   /*
    * The server read before anything is made, once per user (madeByAttempt.ts), so a failed attempt
-   * takes back what it made and nothing else: never the project's own data an earlier crash left
-   * (an orphan refuseOnServer let it take back, or a per-project instance's databases under other
-   * names), nor the user that orphan belongs to, nor its grants, which the MySQL provision revokes
-   * only once the new ones are in place and the undo gives back.
+   * takes back what it made and nothing else: never the project's own data an earlier crash left on
+   * its instance (databases under other names, or the ones it names, which the provision takes
+   * over), nor the grants a provision revokes, which the undo gives back.
    */
   const attempt = await beginAttempts(
     definition,
@@ -238,14 +218,11 @@ const provisionAndWrite = async (
     });
   };
   try {
-    // no attachment owns these users yet: an orphan's other grants are revoked once these are made
     for (const { user, password: own, names } of users) {
       await definition.provision(admin, {
         user,
         password: own,
         databases: p.scope === 'project' ? names : [],
-        reserved,
-        startOver: true,
       });
     }
   } catch (error) {
@@ -283,7 +260,7 @@ const attachWith = async (
   const instance = await ctx.instances.findOrCreate({
     service: first.definition.name,
     version: first.version,
-    projectId: first.definition.isolation === 'shared-instance' ? null : projectId,
+    projectId,
   });
   const lease = ctx.instances.holdLeases([instance.id], holderOf(projectId, WORK_HOLDER));
   try {
@@ -318,38 +295,6 @@ const previewWith = async (
   const body = v.parse(AttachInputSchema, input);
   const project = await ownProject(userId, projectId);
   const p = await planAttach(ctx.registry, project, body);
-  // a running shared server is asked what it already holds; a stopped one is not started for a
-  // preview, and the attach asks it then (the preview says it skipped the check)
-  let leftoverCheck: 'done' | 'skipped' = 'done';
-  if (p.instanceId !== null && p.definition.isolation === 'shared-instance') {
-    const instance = await ctx.instances.find(p.instanceId);
-    leftoverCheck = 'skipped';
-    if (instance.state === 'running') {
-      try {
-        const admin = await ctx.instances.adminTarget(p.instanceId);
-        const onServer = await p.definition.listDatabases(admin);
-        const owned = await reservedOn(p.instanceId, null);
-        const adoptable = await adoptableOf(p.definition, admin, {
-          user: p.user,
-          names: p.databases,
-          onServer,
-          owned,
-        });
-        p.refusals.push(
-          ...leftoverRefusals(
-            p.definition,
-            { names: p.databases, path: 'databases' },
-            { onServer, owned, adoptable },
-          ),
-        );
-        leftoverCheck = 'done';
-      } catch (error) {
-        console.warn(
-          `A preview could not list the ${p.definition.label} databases: ${reasonOf(error)}`,
-        );
-      }
-    }
-  }
   const refusalAt = (path: string): Refusal | null =>
     p.refusals.find((found: FieldRefusal) => found.path === path)?.refusal ?? null;
   const at = { version: p.version, user: p.user, scope: p.scope };
@@ -357,10 +302,8 @@ const previewWith = async (
     service: p.definition.name,
     label: p.definition.label,
     version: p.version,
-    isolation: p.definition.isolation,
     scope: p.scope,
     user: p.user,
-    sharedWith: p.sharedWith,
     refusal: p.whole,
     databases: p.databases.map((name, index) => ({
       name,
@@ -373,125 +316,7 @@ const previewWith = async (
       refusal: refusalAt(`env.${carries}`),
     })),
     notes: p.definition.notes(p.version),
-    leftoverCheck,
   };
-};
-
-/*
- * The answer to a shared detach whose drop failed, leading with what happened to the data, read off
- * the server against what it held before the drop (madeByAttempt.ts): the attachment's databases it
- * no longer holds, which mark the attachment broken so the project's next launch makes them again,
- * empty, before its agent runs, and any scratch database or session copy the drop took, which are
- * not made again (a session's copies come back empty at its next start); or that none was lost.
- * When the server cannot be asked, it says some may be gone, and marks it too.
- */
-const detachFailed = async (
-  ctx: AttachmentCtx,
-  {
-    attachment,
-    databases,
-    admin,
-    attempt,
-  }: {
-    attachment: ServiceAttachment;
-    databases: Array<string>;
-    admin: AdminTarget;
-    attempt: Attempt | null;
-  },
-  error: unknown,
-): Promise<ServicesError> => {
-  const definition = ctx.registry.get(attachment.service);
-  const label = `${definition.label} ${attachment.version}`;
-  const scrub = scrubberOf(admin, []);
-  // no record: the server could not be read before the drop, so nothing was dropped
-  const gone = attempt === null ? [] : ((await attempt.compare().catch(() => null))?.gone ?? null);
-  const own = attachment.scope === 'project' ? databases : [];
-  const lost = gone?.filter((name) => own.includes(name)) ?? null;
-  const others = gone?.filter((name) => !own.includes(name)) ?? [];
-  const cause = `${label} did not finish dropping the attachment's databases and user (${plainCause(error)})`;
-  const quoted = (names: ReadonlyArray<string>): string =>
-    namesOf(names.map((name) => `"${name}"`));
-  const also = alsoGoneOf(attachment.scope, others);
-  if (lost !== null && lost.length === 0) {
-    const message =
-      others.length === 0
-        ? `Nothing was removed and no database lost its data: ${cause}. The attachment is kept; remove it again to finish.`
-        : `${quoted(others)} lost ${others.length === 1 ? 'its' : 'their'} data: ${cause}. The attachment is kept with its databases; remove it again to finish.${also}`;
-    return new ServicesError(message, 'conflict', 'detachFailed', {
-      detail: scrub(reasonOf(error)),
-    });
-  }
-  const what =
-    lost === null
-      ? 'Some of its databases may be gone'
-      : `${quoted(lost)} lost ${lost.length === 1 ? 'its' : 'their'} data`;
-  await storeFailure(ctx, attachment.id, {
-    kind: 'provision',
-    cause:
-      lost === null
-        ? `removing the attachment stopped partway (${plainCause(error)}), and some of its databases may be gone.`
-        : `removing the attachment stopped partway (${plainCause(error)}), and ${quoted(lost)} ${lost.length === 1 ? 'is' : 'are'} gone.`,
-  });
-  return new ServicesError(
-    `${what}: ${cause}. The attachment is kept and marked broken, so the next session start makes its databases again, empty; remove it again to finish.${also}`,
-    'conflict',
-    'detachFailed',
-    { detail: scrub(reasonOf(error)) },
-  );
-};
-
-/*
- * Drops an attachment from a shared instance (its user, its databases and their copies), then its
- * rows, holding a lease on the instance (so the idle timer cannot stop it under the statements) and
- * then the instance's lock and the attachment's: a start hook that loaded the attachment before
- * this waits, and finds no row once it holds the lock (attachmentProvision.ts). The instance is
- * started first if it is not running; one broken attachment of another project does not stop that.
- */
-const detachShared = async (
-  ctx: AttachmentCtx,
-  attachment: ServiceAttachment,
-  databases: Array<string>,
-  users: Array<string>,
-): Promise<void> => {
-  const definition = ctx.registry.get(attachment.service);
-  const lease = ctx.instances.holdLeases(
-    [attachment.instanceId],
-    holderOf(attachment.projectId, WORK_HOLDER),
-  );
-  try {
-    await ctx.instances.ensureRunning(attachment.instanceId);
-    await ctx.withInstance(attachment.instanceId, async () =>
-      ctx.withAttachment(attachment.id, async () => {
-        const admin = await ctx.instances.adminTarget(attachment.instanceId);
-        const reserved = await reservedOn(attachment.instanceId, attachment.id);
-        const { deprovision } = definition;
-        if (deprovision === undefined) {
-          throw new Error(`${definition.label} is a shared service with no deprovision`);
-        }
-        // read first, so a drop that fails partway can say what it took
-        let attempt: Attempt | null = null;
-        try {
-          attempt = await beginAttempt(definition, admin, {
-            user: attachment.dbUser,
-            databases: [],
-            dropsUser: false,
-          });
-          await deprovision(admin, { users, databases, reserved });
-        } catch (error) {
-          throw await detachFailed(ctx, { attachment, databases, admin, attempt }, error);
-        }
-        await guarded(async () =>
-          sequelize.transaction(async (transaction) => deleteRows(transaction, attachment)),
-        );
-      }),
-    );
-  } finally {
-    lease.release();
-  }
-  const instance = await ctx.instances.find(attachment.instanceId).catch(() => null);
-  if (instance !== null) {
-    publishInstanceLeft(instance, attachment.userId);
-  }
 };
 
 // Detaches under the project's lock (the caller holds it).
@@ -502,25 +327,15 @@ const detachLocked = async (
   await refuseLeased(ctx, [attachment]);
   const [loaded] = await loadAll({ id: attachment.id });
   const databases = loaded?.databases.map(({ name }) => name) ?? [];
-  const perProject = ctx.registry.get(attachment.service).isolation === 'instance-per-project';
-  if (perProject) {
-    // the instance and its data were this attachment's alone: removed whole, which needs no
-    // running server and refuses while anything leases it
-    // (not under the attachment's lock: remove waits for the instance's own lock, which a start
-    // holds while its hook waits for the attachment's; remove runs after that start instead)
-    await ctx.withInstance(attachment.instanceId, async () =>
-      ctx.instances.remove(attachment.instanceId, async (transaction) =>
-        deleteRows(transaction, attachment),
-      ),
-    );
-  } else {
-    await detachShared(
-      ctx,
-      attachment,
-      databases,
-      loaded === undefined ? [attachment.dbUser] : credentialsOf(loaded).map(({ user }) => user),
-    );
-  }
+  // the instance and its data were this attachment's alone: removed whole, which needs no running
+  // server and refuses while anything leases it (not under the attachment's lock: remove waits for
+  // the instance's own lock, which a start holds while its hook waits for the attachment's; remove
+  // runs after that start instead)
+  await ctx.withInstance(attachment.instanceId, async () =>
+    ctx.instances.remove(attachment.instanceId, async (transaction) =>
+      deleteRows(transaction, attachment),
+    ),
+  );
   publishRowUpdated(attachment.userId, {
     type: 'rowUpdated',
     kind: 'serviceAttachmentRemoved',
@@ -532,7 +347,6 @@ const detachLocked = async (
     databases,
     user: attachment.dbUser,
     variables: loaded?.entries.map(({ envName }) => envName) ?? [],
-    instanceRemoved: perProject,
   };
 };
 
@@ -549,10 +363,7 @@ const removeProject = async (ctx: AttachmentCtx, projectId: number): Promise<voi
       order: [['id', 'ASC']],
     });
     const own = await ServiceInstance.findAll({ where: { projectId }, order: [['id', 'ASC']] });
-    await refuseLeased(ctx, [
-      ...rows,
-      ...own.map(({ id, service }) => ({ instanceId: id, projectId, service })),
-    ]);
+    await refuseLeased(ctx, [...rows, ...own.map(({ id }) => ({ instanceId: id }))]);
     for (const attachment of rows) await detachLocked(ctx, attachment);
     for (const { id } of own) {
       await ctx.withInstance(id, async () => {

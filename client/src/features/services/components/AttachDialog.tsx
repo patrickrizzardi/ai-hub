@@ -43,14 +43,8 @@ import { passwordLine, VariablesTable } from './VariablesTable';
 const MAX_DATABASES = 8;
 
 /** What the line under the service choice says about where the project's data lives. */
-const isolationLine = (preview: AttachPreview, projectName: string): string =>
-  preview.isolation === 'shared-instance'
-    ? `${preview.label} is shared: ${projectName} gets its own user on the ${preview.label} ${preview.version} instance${
-        preview.sharedWith.length === 0
-          ? ''
-          : `, which ${listNames(preview.sharedWith)} ${preview.sharedWith.length === 1 ? 'also uses' : 'also use'}`
-      }. Neither can see the other’s databases.`
-    : `${projectName} gets a ${preview.label} ${preview.version} instance of its own: nothing else runs on it.`;
+const instanceLine = (preview: AttachPreview, projectName: string): string =>
+  `${projectName} gets a ${preview.label} ${preview.version} instance of its own: nothing else runs on it.`;
 
 const linkButton =
   'flex w-fit cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-label font-medium text-acc hover:text-acc-2 max-sm:min-h-11';
@@ -61,14 +55,11 @@ const DatabasesField = ({
   onChange,
   errorAt,
   scratchOf,
-  skipped,
 }: {
   readonly names: ReadonlyArray<string>;
   readonly onChange: (names: Array<string>) => void;
   readonly errorAt: (index: number) => string | null;
   readonly scratchOf: string;
-  /** The shared server was not asked what it holds (it is stopped): say a refusal may come later. */
-  readonly skipped: string | null;
 }): ReactElement => {
   const list = useRef<HTMLDivElement>(null);
   const errorBase = useId();
@@ -142,7 +133,6 @@ const DatabasesField = ({
             <code className="font-mono">{scratchOf === '' ? '<first database>' : scratchOf}_*</code>
             , for test suites that make one per file.
           </Hint>
-          {skipped === null ? null : <Hint>{skipped}</Hint>}
         </>
       )}
     </Field>
@@ -184,7 +174,7 @@ const previewRefuses = (preview: AttachPreview): boolean =>
   preview.env.some((entry) => entry.refusal !== null);
 
 // the paths the dialog's fields show a refusal at; any other refusal shows in the foot
-const FIELD_PATH = /^(?:databases\.\d+|env\.[a-z]+)$/;
+const FIELD_PATH = /^(?:databases\.\d+|env\.[A-Za-z]+)$/;
 
 /**
  * The foot's refusal: the attach's own when it names no field, else the preview's whole one. A
@@ -235,7 +225,7 @@ export const NoServices = ({
   );
 };
 
-/** The instance an attach goes to: the shared one of its version, or the project's own. */
+/** The instance an attach goes to: the project's own of that service and version. */
 const useAttachInstance = (
   preview: AttachPreview | undefined,
   projectId: number,
@@ -247,9 +237,7 @@ const useAttachInstance = (
         (held) =>
           held.service === preview.service &&
           held.version === preview.version &&
-          (preview.isolation === 'shared-instance'
-            ? held.projectId === null
-            : held.projectId === projectId),
+          held.projectId === projectId,
       );
 };
 
@@ -418,10 +406,6 @@ const AttachBody = ({
   // a service with no databases (Dragonfly) has none to name and no scope to choose
   const hasDatabases =
     preview === undefined || preview.env.some(({ carries }) => carries === 'database');
-  const skipped =
-    preview?.leftoverCheck === 'skipped'
-      ? `${preview.label} ${preview.version} isn’t running, so these names were not checked against the databases it already holds. If one is a leftover, the attach says so once it has started.`
-      : null;
   return (
     <>
       <Field label="Service" group>
@@ -437,7 +421,7 @@ const AttachBody = ({
                 update({ service, version: null, databases: null, env: {} })
               }
             />
-            {preview === undefined ? null : <Hint>{isolationLine(preview, projectName)}</Hint>}
+            {preview === undefined ? null : <Hint>{instanceLine(preview, projectName)}</Hint>}
             <SwitchedOff services={services} />
           </>
         )}
@@ -465,7 +449,6 @@ const AttachBody = ({
           onChange={(names) => update({ databases: names })}
           scratchOf={databases[0] ?? ''}
           errorAt={(index) => fieldRefusal(`databases.${index}`) ?? previewAt(index)}
-          skipped={skipped}
         />
       ) : null}
       {hasDatabases ? (

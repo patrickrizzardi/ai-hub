@@ -15,6 +15,7 @@ import { join } from 'node:path';
 import type { ServiceState } from '../../shared/validation/Services';
 import { serviceStates } from '../../shared/validation/Services';
 import { serverConfig, withAdmin } from '../database/admin';
+import { containerName } from '../modules/services/containers';
 import { createDaemon } from '../modules/services/daemon';
 import type { DaemonOptions } from '../modules/services/daemon';
 import { generatePassword } from '../modules/services/definition';
@@ -333,17 +334,17 @@ describe('the one door', () => {
     );
     fake.behaviour.pullError = 'manifest unknown';
     fake.images.clear();
-    const shared = await instances.findOrCreate({
+    const mysql = await instances.findOrCreate({
       service: 'mysql',
       version: '9.7',
-      projectId: null,
+      projectId: modules.project,
     });
-    const pulled = await errorOf(instances.ensureRunning(shared.id));
+    const pulled = await errorOf(instances.ensureRunning(mysql.id));
     expect((pulled as Error).message).toBe(
       'MySQL 9.7 did not start: Pulling mysql:9.7 failed: manifest unknown',
     );
     fake.behaviour.pullBody = '{"status":"Pulling"}\n{"status":"Downlo';
-    const broken = await errorOf(instances.ensureRunning(shared.id));
+    const broken = await errorOf(instances.ensureRunning(mysql.id));
     expect((broken as Error).message).toBe(
       'MySQL 9.7 did not start: Pulling mysql:9.7 ended without the image',
     );
@@ -392,7 +393,8 @@ describe('the one door', () => {
   // High tier (what runs in the daemon after a start has failed). Bug caught: a start whose
   // deadline passes while a daemon call is in flight carrying on once that call answers (the
   // create, then a start sent after the failed start's stop), so a container runs under its
-  // restart policy behind a failed row with no idle timer.
+  // restart policy behind a failed row with no idle timer; its reason saying it was not healthy
+  // when the start never got past making its container.
   test('a deadline that passes during the create leaves no container running, and its stop is the last call', async () => {
     const instances = make({ startTimeoutMs: 50 });
     const instance = await instances.findOrCreate(postgres18());
@@ -410,7 +412,7 @@ describe('the one door', () => {
       fake.calls.at(-1),
       (await instances.find(instance.id)).state,
     ]).toEqual([
-      'Postgres 18 did not start: It was not healthy after 0.05 s',
+      'Postgres 18 did not start: Its container was not up after 0.05 s',
       'created',
       `POST /containers/${onlyContainer().name}/stop`,
       'failed',
@@ -418,8 +420,8 @@ describe('the one door', () => {
   });
 
   // High tier (authorization of what may run). Bug caught: an instance made or started for a
-  // service switched off, a version the owner no longer allows, or the wrong isolation.
-  test('a switched-off service, an unlisted version and the wrong isolation are refused', async () => {
+  // service switched off, a version the owner no longer allows, or a service not in the catalog.
+  test('a switched-off service, an unlisted version and an unknown service are refused', async () => {
     const instances = make();
     const instance = await instances.findOrCreate({
       service: 'dragonfly',
@@ -439,15 +441,11 @@ describe('the one door', () => {
         instances.findOrCreate({ service: 'postgres', version: '16', projectId: modules.project }),
       ),
       errorOf(
-        instances.findOrCreate({ service: 'mysql', version: '9.7', projectId: modules.project }),
+        instances.findOrCreate({ service: 'redis', version: '7', projectId: modules.project }),
       ),
-      errorOf(instances.findOrCreate({ service: 'postgres', version: '18', projectId: null })),
-      errorOf(instances.findOrCreate({ service: 'redis', version: '7', projectId: null })),
     ]);
     expect(refused.map((error) => (error as Error).message)).toEqual([
       'Postgres 16 is not an allowed version; allow it in Settings › Services',
-      'MySQL is shared: its instance has no project',
-      'Postgres runs one instance per project: name the project',
       'No service "redis"',
     ]);
     expect(starts()).toBe(0);
@@ -491,7 +489,7 @@ describe('the one door', () => {
     expect([a.id, a.port]).toEqual([b.id, 20_500]);
     expect(await modules.model.count()).toBe(1);
     const full = await errorOf(
-      instances.findOrCreate({ service: 'mysql', version: '9.7', projectId: null }),
+      instances.findOrCreate({ service: 'mysql', version: '9.7', projectId: modules.project }),
     );
     expect(full).toBeInstanceOf(modules.errors.ServicesError);
     expect([(full as Error).message, (full as { kind: string }).kind]).toEqual([
@@ -518,9 +516,13 @@ describe('start hooks', () => {
     blank.onStarted(async () => {
       throw new Error('');
     });
-    const shared = await blank.findOrCreate({ service: 'mysql', version: '9.7', projectId: null });
-    await errorOf(blank.ensureRunning(shared.id));
-    expect((await blank.find(shared.id)).failure).toBe('The start failed and gave no reason');
+    const mysql = await blank.findOrCreate({
+      service: 'mysql',
+      version: '9.7',
+      projectId: modules.project,
+    });
+    await errorOf(blank.ensureRunning(mysql.id));
+    expect((await blank.find(mysql.id)).failure).toBe('The start failed and gave no reason');
   });
 
   // High tier (the wiped-volume path). Bug caught: the hooks not run on the start after a wipe, so
@@ -564,7 +566,7 @@ describe('start hooks', () => {
     const instance = await instances.findOrCreate(postgres18());
     await instances.ensureRunning(instance.id);
     expect(await login()).toBe(true);
-    await instances.wipe(instance.id, 'hub').done;
+    await instances.wipe(instance.id).done;
     await withAdmin(async (client) => {
       await client.query(`DROP ROLE "${grant.user}"`);
     });
@@ -623,7 +625,7 @@ describe('stops, leases, the idle timer, wipe and reconcile', () => {
     );
     expect((await instances.stop(instance.id).done).state).toBe('stopped');
     // a wipe of a stopped instance (it never ran) still records that its data was wiped
-    const wiped = await instances.wipe(instance.id, 'hub').done;
+    const wiped = await instances.wipe(instance.id).done;
     expect([wiped.state, wiped.wipedAt !== null]).toEqual(['stopped', true]);
   });
 
@@ -819,12 +821,12 @@ describe('stops, leases, the idle timer, wipe and reconcile', () => {
     const instance = await instances.findOrCreate(postgres18());
     await instances.ensureRunning(instance.id);
     const lease = instances.acquireLease(instance.id, 'session-a');
-    expect(((await errorOf(instances.wipe(instance.id, 'hub').done)) as Error).message).toBe(
+    expect(((await errorOf(instances.wipe(instance.id).done)) as Error).message).toBe(
       'A running session holds this instance; wipe it once the session has ended',
     );
     expect([onlyContainer().status, fake.volumes.size]).toEqual(['running', 1]);
     lease.release();
-    const wiped = await instances.wipe(instance.id, 'hub').done;
+    const wiped = await instances.wipe(instance.id).done;
     expect([
       wiped.state,
       wiped.wipedAt !== null,
@@ -832,7 +834,7 @@ describe('stops, leases, the idle timer, wipe and reconcile', () => {
     ]).toEqual(['stopped', true, wiped.wipedAt]);
     expect([fake.containers.size, fake.volumes.size]).toEqual([0, 0]);
     // a second wipe, of a stopped instance, is safe and is the latest
-    const again = await instances.wipe(instance.id, 'hub').done;
+    const again = await instances.wipe(instance.id).done;
     expect([again.state, (again.wipedAt ?? '') >= (wiped.wipedAt ?? '')]).toEqual([
       'stopped',
       true,
@@ -851,11 +853,22 @@ describe('stops, leases, the idle timer, wipe and reconcile', () => {
   // gone, misses a container still running (no idle timer, so it never stops), leaves a container
   // that is up but not healthy yet unmanaged instead of waiting for it, or, with the daemon down,
   // keeps rows reading running, or stores (and so answers clients) a failure naming the socket's
-  // file path.
-  test('reconcile adopts running containers, waits for unhealthy ones, marks lost ones stopped, and fails all when the daemon is down', async () => {
+  // file path; a retired shared instance (a row with no project, migration 96) left running with
+  // its data volume, or its row kept once both are gone.
+  test('reconcile adopts running containers, waits for unhealthy ones, marks lost ones stopped, retires shared ones, and fails all when the daemon is down', async () => {
+    await modules.settings.updateServiceSettings('mysql', { allowedVersions: ['9.7', '8.4'] });
     const before = make();
     const kept = await before.findOrCreate(postgres18());
-    const gone = await before.findOrCreate({ service: 'mysql', version: '9.7', projectId: null });
+    const gone = await before.findOrCreate({
+      service: 'mysql',
+      version: '9.7',
+      projectId: modules.project,
+    });
+    const shared = await before.findOrCreate({
+      service: 'mysql',
+      version: '8.4',
+      projectId: modules.project,
+    });
     const late = await before.findOrCreate({
       service: 'dragonfly',
       version: '1.38.0',
@@ -864,17 +877,37 @@ describe('stops, leases, the idle timer, wipe and reconcile', () => {
     await before.ensureRunning(kept.id);
     await before.ensureRunning(gone.id);
     await before.ensureRunning(late.id);
+    await before.ensureRunning(shared.id);
     before.close();
-    const goneName = [...fake.containers.keys()].find((name) => name.startsWith('hub-svc-mysql-'));
-    fake.containers.delete(goneName ?? '');
+    const named = async (id: number): Promise<string> => {
+      const row = await modules.model.findByPk(id);
+      return row === null ? '' : containerName(row);
+    };
+    const [goneName, sharedName] = [await named(gone.id), await named(shared.id)];
+    fake.containers.delete(goneName);
+    // what migration 96 leaves of a shared instance: a row with no project
+    await modules.model.update({ projectId: null }, { where: { id: shared.id } });
     const lateContainer = [...fake.containers.values()].find((c) =>
       c.name.startsWith('hub-svc-dragonfly-'),
     );
     if (lateContainer !== undefined) lateContainer.health = 'starting';
     const after = make();
-    await after.reconcile();
+    const retired = spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      await after.reconcile();
+    } finally {
+      retired.mockRestore();
+    }
     const [k, g] = await Promise.all([after.find(kept.id), after.find(gone.id)]);
-    expect([k.state, k.idleStopAt === null, g.state]).toEqual(['running', false, 'stopped']);
+    expect([
+      k.state,
+      k.idleStopAt === null,
+      g.state,
+      await modules.model.count({ where: { id: shared.id } }),
+      fake.containers.has(sharedName),
+      fake.volumes.has(`${sharedName}-data`),
+    ]).toEqual(['running', false, 'stopped', 0, false, false]);
+    await modules.settings.updateServiceSettings('mysql', { allowedVersions: null });
     // the one door takes it over, and waits on its health check
     const waiting = await eventually(
       async () => after.find(late.id),
@@ -906,7 +939,11 @@ describe('stops, leases, the idle timer, wipe and reconcile', () => {
   test('reconcile judges every row when one row fails', async () => {
     const before = make();
     const first = await before.findOrCreate(postgres18());
-    const second = await before.findOrCreate({ service: 'mysql', version: '9.7', projectId: null });
+    const second = await before.findOrCreate({
+      service: 'mysql',
+      version: '9.7',
+      projectId: modules.project,
+    });
     await before.ensureRunning(first.id);
     await before.ensureRunning(second.id);
     before.close();

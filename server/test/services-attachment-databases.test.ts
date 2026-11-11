@@ -46,7 +46,6 @@ let m: {
 };
 let user = 0;
 let shop = 0;
-let blog = 0;
 
 interface World {
   servers: FakeServers;
@@ -102,8 +101,8 @@ const projectDatabases = (server: FakeServer): Array<string> =>
   [...server.databases].filter((name) => name !== 'mysql' && name !== 'sys').sort();
 
 /*
- * Shop on the shared MySQL with shop, shop2 and shop3, an extra SHOP2_URL carrying shop2, and on the
- * server shop2's scratch database and a session copy; Blog beside it with blog.
+ * Shop on its MySQL with shop, shop2 and shop3, an extra SHOP2_URL carrying shop2, and on the
+ * server shop2's scratch database and a session copy.
  */
 const shopWorld = async (): Promise<{
   w: World;
@@ -116,7 +115,6 @@ const shopWorld = async (): Promise<{
     service: 'mysql',
     databases: ['shop', 'shop2', 'shop3'],
   });
-  await w.attachments.attach(user, blog, { service: 'mysql', databases: ['blog'] });
   const view = await w.attachments.update(user, first.id, {
     add: [{ envName: 'SHOP2_URL', carries: 'url', database: 'shop2', label: 'Second shop' }],
   });
@@ -154,7 +152,6 @@ beforeAll(async () => {
       })
     ).id;
   shop = await project('Shop');
-  blog = await project('Blog');
   m = {
     attachments: await import('../modules/services/attachments'),
     instances: await import('../modules/services/instances'),
@@ -276,13 +273,12 @@ describe("removing an attachment's database", () => {
       server.users.has(removedRow?.dbUser ?? ''),
       await m.Secret.count({ where: { id: removedRow?.secretId ?? 0 } }),
     ]).toEqual([false, 0]);
-    // shop2's scratch database goes with it; another attachment's name is never one (the collision
-    // rule refuses it, and databasesToDrop's own tests show the drop spares a reserved name)
+    // shop2's scratch database and its session copy go with it
     expect([result.databases, [...result.dropped].sort()]).toEqual([
       ['shop', 'shop3'],
       ['shop2', 'shop2_s0123456789ab', 'shop2_test'],
     ]);
-    expect(projectDatabases(server)).toEqual(['blog', 'shop', 'shop3']);
+    expect(projectDatabases(server)).toEqual(['shop', 'shop3']);
     expect([
       [...(server.grants.get('shop2') ?? [])],
       [...(server.grants.get('shop2_s99999999999a') ?? [])],
@@ -648,8 +644,8 @@ describe("each database's own user and password", () => {
   // High tier (a migrated attachment edited before any launch). Bug caught: an edit that removes a
   // database migration 89 left on the attachment's user acting through a per-database user the
   // server does not have, or leaving the attachment's user granted the name and its scratch pattern
-  // (`reports`, `reports\_%`), which would reach a database another account attaches under that
-  // name later; an edit that adds a database leaving the migrated one with no user of its own.
+  // (`reports`, `reports\_%`), which would reach a database of that name made later for another of
+  // the project's users; an edit that adds a database leaving the migrated one with no user of its own.
   test('an edit of a migrated attachment makes its users first, and a removal leaves no grant behind', async () => {
     const w = world();
     const view = await w.attachments.attach(user, shop, {
@@ -720,8 +716,7 @@ describe('a failed edit takes back only what it made', () => {
    * High tier (data loss: the server's own data dropped by a failed edit while the answer says none
    * was lost; madeByAttempt.ts). An edit names a database that is already on the server and removes
    * another: on Postgres the agent's own `analytics` (its role has CREATEDB) with its scratch
-   * database `analytics_t1`; on the shared MySQL an orphan of the project's own that the edit takes
-   * back. Bug caught, one per row: the put-back dropping that database (with its scratch database,
+   * database `analytics_t1`; on MySQL an orphan of the project's own that the edit takes back. Bug caught, one per row: the put-back dropping that database (with its scratch database,
    * by the scratch rule) or revoking its grant, because it was "added" by name, when the drop fails
    * or when the rows fail after it.
    */

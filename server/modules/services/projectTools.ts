@@ -31,10 +31,11 @@ import { databasesFor } from './runtimeEnv';
  * admin password and the project user's when they were stored, and every one is scrubbed again
  * here (scrubberFor): with the user's whole redactor (the sealed service passwords among the
  * values it holds), then of the services host, the published ports of the project's instances, any
- * IPv4 address, every `hub_p<number>` user name (the project's own, and another project's), and,
- * on a shared server, every other project's database names. What is NOT scrubbed: whatever else a
- * service prints about itself in its log lines (its admin user's name, its container's own port
- * and hostname).
+ * IPv4 address, and every `hub_p<number>` user name (the project's own, and another project's).
+ * What is NOT scrubbed: whatever else a service prints about itself in its log lines (its admin
+ * user's name, its container's own port and hostname). The admin password is not in the user's
+ * redactor (it is not sealed: it lives in the container); a stored text was scrubbed of it before
+ * it was stored (containers.ts instanceRedactor).
  *
  * Starting goes through the one door, Instances.ensureRunning, the call a launch makes for each
  * instance (runtimeEnv.ts projectRuntimeEnv), and takes no lease: the running step already holds a
@@ -143,32 +144,21 @@ interface Scrubbed {
   // the published ports of the instances this answer is about
   ports: ReadonlyArray<number>;
   projectId: number;
-  // other projects' users and database names on the shared servers this answer is about
-  others: ReadonlyArray<string>;
 }
 
 /*
- * The scrub of an answer's free text (see the header): the user's redactor first, then the names
- * `others` hold (another project's database names and users on a shared server), longest first,
- * whole words only (a name followed by `_` and more, a scratch database or a session copy, is
- * caught; one inside a longer name is not), then user names `hub_p<id>` and `hub_p<id>_d<n>`
- * (this project's own, any other as another project's), IPv4 addresses, the services host and this project's instances'
- * published ports.
+ * The scrub of an answer's free text (see the header): the user's redactor first, then user names
+ * `hub_p<id>` and `hub_p<id>_d<n>` (this project's own, any other as another project's), IPv4
+ * addresses, the services host and this project's instances' published ports.
  */
 const scrubberFor = (
   redact: (text: string) => string,
-  { host, ports, projectId, others }: Scrubbed,
+  { host, ports, projectId }: Scrubbed,
 ): ((text: string) => string) => {
-  const names = [...new Set(others)].toSorted((a, b) => b.length - a.length);
-  const named =
-    names.length === 0
-      ? null
-      : new RegExp(`(?<![A-Za-z0-9_])(?:${names.map(escaped).join('|')})(?![A-Za-z0-9])`, 'g');
   const hosted = new RegExp(escaped(host), 'gi');
   const ported = ports.length === 0 ? null : new RegExp(`\\b(?:${ports.join('|')})\\b`, 'g');
   return (text) => {
     let out = redact(text);
-    if (named !== null) out = out.replaceAll(named, ANOTHER_PROJECT);
     // a project's users: its attachment's own, `hub_p<id>`, and each database's, `hub_p<id>_d<n>`
     out = replaceProjectUsers(out, (id) =>
       id === projectId ? "[this project's user]" : ANOTHER_PROJECT,
@@ -210,32 +200,6 @@ export const createProjectTools = (
     return found === null ? null : { id: found.id, name: found.name };
   };
 
-  // Other projects' users and database names on the shared servers these rows attach, for scrubbing.
-  const othersOn = async (
-    projectId: number,
-    rows: ReadonlyArray<Loaded>,
-  ): Promise<Array<string>> => {
-    const shared = [
-      ...new Set(
-        rows
-          .filter(
-            ({ attachment }) =>
-              ctx.registry.find(attachment.service)?.isolation === 'shared-instance',
-          )
-          .map(({ attachment }) => attachment.instanceId),
-      ),
-    ];
-    if (shared.length === 0) return [];
-    const own = new Set(rows.flatMap(({ databases }) => databases.map(({ name }) => name)));
-    return (await loadAll({ instanceId: shared }))
-      .filter(({ attachment }) => attachment.projectId !== projectId)
-      .flatMap(({ attachment, databases }) => [
-        attachment.dbUser,
-        ...databases.map(({ dbUser }) => dbUser),
-        ...databases.map(({ name }) => name).filter((name) => !own.has(name)),
-      ]);
-  };
-
   const entriesOf = async (
     { userId, sessionId }: Target,
     project: { id: number },
@@ -243,16 +207,11 @@ export const createProjectTools = (
     problems: ReadonlyMap<number, string>,
   ): Promise<Array<ServiceEntry>> => {
     if (rows.length === 0) return [];
-    const [views, redactor, others] = await Promise.all([
-      viewsOf(ctx, rows),
-      loadRedactor(userId),
-      othersOn(project.id, rows),
-    ]);
+    const [views, redactor] = await Promise.all([viewsOf(ctx, rows), loadRedactor(userId)]);
     const scrub = scrubberFor(redactor.text, {
       host: instances.host,
       ports: views.map(({ instance }) => instance.port),
       projectId: project.id,
-      others,
     });
     return views.map((view) => {
       const loaded = rows.find(({ attachment }) => attachment.id === view.id);

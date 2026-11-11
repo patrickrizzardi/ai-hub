@@ -26,8 +26,8 @@ import { scratchName } from './template-database';
  * Postgres runs against the real compose Postgres the suite uses (its admin, a scratch-named role
  * and databases the suite's sweep drops later, template-database.ts); MySQL and Dragonfly
  * provisioning runs for real in scripts/services-smoke.ts, against services-host, which the suite
- * does not start, so MySQL's rules for a shared server are tested here as the pure functions its
- * provision and deprovision call. The name and password checks below run before any statement, for
+ * does not start, so MySQL's rules are tested here as the pure functions its provision and drop
+ * call. The name and password checks below run before any statement, for
  * all three. That a wiped volume comes back with the hook-provisioned user is shown through the
  * lifecycle, in services-instances.test.ts.
  */
@@ -76,7 +76,6 @@ describe('Postgres provisioning', () => {
       user,
       password: generatePassword(),
       databases: [user],
-      reserved: [],
     };
     expect(await postgres.provision(admin(), grant)).toEqual({
       userCreated: true,
@@ -98,7 +97,7 @@ describe('Postgres provisioning', () => {
   // sealed one changed), so the project's environment carries one the server refuses.
   test('a changed password replaces the old one', async () => {
     const user = scratchName();
-    const first: ProjectGrant = { user, password: generatePassword(), databases: [], reserved: [] };
+    const first: ProjectGrant = { user, password: generatePassword(), databases: [] };
     await postgres.provision(admin(), first);
     const second = { ...first, password: generatePassword() };
     expect(await postgres.provision(admin(), second)).toEqual({
@@ -122,7 +121,6 @@ describe('Postgres provisioning', () => {
       user,
       password: generatePassword(),
       databases: [user],
-      reserved: [],
     };
     await postgres.provision(admin(), grant);
     const listed = await postgres.listDatabases(admin());
@@ -139,7 +137,7 @@ describe('Postgres provisioning', () => {
   // shows that what the server got was a verifier, and the login above that it is a working one.
   test('the server is sent a SCRAM verifier, never the password', async () => {
     const user = scratchName();
-    const grant: ProjectGrant = { user, password: generatePassword(), databases: [], reserved: [] };
+    const grant: ProjectGrant = { user, password: generatePassword(), databases: [] };
     await postgres.provision(admin(), grant);
     const stored = await withAdmin(async (client) =>
       client.query<{ rolpassword: string }>(
@@ -187,7 +185,7 @@ describe('Postgres: a role per database', () => {
   test('each role reaches its own database and no other, and is no admin', async () => {
     const grants: Array<ProjectGrant> = [0, 1, 2].map(() => {
       const user = scratchName();
-      return { user, password: generatePassword(), databases: [user], reserved: [] };
+      return { user, password: generatePassword(), databases: [user] };
     });
     await Promise.all(grants.map(async (grant) => postgres.provision(admin(), grant)));
     const [own, sibling, other] = grants as [ProjectGrant, ProjectGrant, ProjectGrant];
@@ -249,7 +247,6 @@ describe('Postgres: a role per database', () => {
       user: scratchName(),
       password: generatePassword(),
       databases: [],
-      reserved: [],
     };
     const database = old.user;
     const unrelated = scratchName();
@@ -259,7 +256,6 @@ describe('Postgres: a role per database', () => {
       user: scratchName(),
       password: generatePassword(),
       databases: [database],
-      reserved: [],
     };
     await postgres.provision(admin(), own);
     expect(await postgres.provision(admin(), own)).toEqual({
@@ -283,7 +279,6 @@ describe('Postgres: a role per database', () => {
       user: scratchName(),
       password: generatePassword(),
       databases: [],
-      reserved: [],
     };
     const sibling: ProjectGrant = { ...first, user: scratchName(), password: generatePassword() };
     const database = first.user;
@@ -310,40 +305,33 @@ describe("Postgres's drop of some of an attachment's databases", () => {
    * the role unless listed as the admin's. Bug caught, one per row: a database the attachment keeps
    * taken for a scratch database of the removed one because its name extends it (`shop_test`
    * beside `shop`), with its own scratch database; a database the admin made taken for the role's
-   * scratch, or a named one the server lacks answered as dropped; another attachment's database or
-   * its scratch taken; the scratch databases of a removed `shop_test` left behind because `shop`
-   * stays.
+   * scratch, or a named one the server lacks answered as dropped; the scratch databases of a
+   * removed `shop_test` left behind because `shop` stays.
    */
   test.each<
     [
       string,
       { role: Array<string>; admin: Array<string> },
-      { databases: Array<string>; keep: Array<string>; reserved: Array<string> },
+      { databases: Array<string>; keep: Array<string> },
       Array<string>,
     ]
   >([
     [
       'a kept name that extends it',
       { role: ['shop', 'shop_test', 'shop_t1'], admin: [] },
-      { databases: ['shop'], keep: ['shop_test'], reserved: [] },
+      { databases: ['shop'], keep: ['shop_test'] },
       ['shop', 'shop_t1'],
     ],
     [
       "the admin's database",
       { role: ['x', 'x_t1'], admin: ['x_admin'] },
-      { databases: ['x', 'x_gone'], keep: [], reserved: [] },
+      { databases: ['x', 'x_gone'], keep: [] },
       ['x', 'x_t1'],
-    ],
-    [
-      'a reserved name',
-      { role: ['shop', 'shop_test'], admin: [] },
-      { databases: ['shop'], keep: [], reserved: ['shop_test'] },
-      ['shop'],
     ],
     [
       'a removed name that extends a kept one',
       { role: ['shop', 'shop_test', 'shop_test_t1'], admin: [] },
-      { databases: ['shop_test'], keep: ['shop'], reserved: [] },
+      { databases: ['shop_test'], keep: ['shop'] },
       ['shop_test', 'shop_test_t1'],
     ],
   ])('%s', async (_case, made, grant, dropped) => {
@@ -362,7 +350,6 @@ describe("Postgres's drop of some of an attachment's databases", () => {
       user: role,
       databases: grant.databases.map(name),
       keep: grant.keep.map(name),
-      reserved: grant.reserved.map(name),
     });
     expect(chosen.map((full) => full.slice(prefix.length + 1)).sort()).toEqual(dropped);
   });
@@ -469,7 +456,6 @@ describe('names and passwords', () => {
     user,
     password,
     databases: [database],
-    reserved: [],
   });
   test.each([
     ['postgres', 'shop', 'shop', true],
@@ -526,16 +512,14 @@ describe('names and passwords', () => {
     await expect(mysql.provision(unreachable, grant('shop', 'x`y'))).rejects.toThrow(
       'MySQL cannot use the name "x`y"',
     );
-    await expect(
-      mysql.provision(unreachable, { ...grant('p_12', 'shop'), reserved: ['shop_test'] }),
-    ).rejects.toThrow('MySQL database "shop" overlaps another project\'s database on this server');
   });
 });
 
-describe("MySQL's names on a shared server", () => {
-  // High tier (one project's grants and drops reaching another's databases). Bug caught: a name
-  // that equals, extends or is extended by another project's with `_` let through, so one's
-  // scratch grant `<name>\_%` covers the other's; or a name that merely shares a start refused.
+describe("MySQL's names, grants and drops", () => {
+  // High tier (one database user's grant reaching a sibling database of its attachment). Bug
+  // caught: two names of one attachment where one equals, extends or is extended by the other with
+  // `_` let through, so one's user's scratch grant `<name>\_%` covers the other's database; or a
+  // name that merely shares a start refused.
   test.each([
     ['shop', 'shop', true],
     ['shop', 'shop_test', true],
@@ -566,24 +550,18 @@ describe("MySQL's names on a shared server", () => {
   });
 
   // High tier (data loss; definition.ts databasesToDrop, which every definition's drop decides
-  // with). Bug caught: a drop that takes another project's database because it matches this one's
-  // scratch pattern, a database its own scratch pattern does not cover (`_` read as any character,
-  // so `shopX1` for `shop`), or a system schema; one that leaves its own database or a scratch one
-  // behind; one that takes a database the attachment keeps because its name extends the removed one
-  // (`shop_test` beside `shop`), or keeps the scratch databases of a removed name that extends a
-  // kept one (`shop_test_2` once `shop_test` goes and `shop` stays).
-  test.each<
-    [ReadonlyArray<string>, ReadonlyArray<string>, ReadonlyArray<string>, ReadonlyArray<string>]
-  >([
-    [['shop'], [], [], ['shop', 'shop_1', 'shop_test', 'shop_test_2']],
-    [['shop'], [], ['shop_test'], ['shop', 'shop_1']],
-    [['shop_test'], [], ['shop'], []],
-    [['shop', 'blog'], [], ['blog_x'], ['shop', 'shop_1', 'shop_test', 'shop_test_2', 'blog']],
-    [['information'], [], [], []],
-    [['shop'], ['shop_test'], [], ['shop', 'shop_1']],
-    [['shop_test'], ['shop'], [], ['shop_test', 'shop_test_2']],
-    [['shop'], ['shop'], [], []],
-  ])('drops %p, keeps %p, reserved %p -> drops %p', (databases, keep, reserved, dropped) => {
+  // with). Bug caught: a drop that takes a database its own scratch pattern does not cover (`_`
+  // read as any character, so `shopX1` for `shop`), or a system schema; one that leaves its own
+  // database or a scratch one behind; one that takes a database the attachment keeps because its
+  // name extends the removed one (`shop_test` beside `shop`), or keeps the scratch databases of a
+  // removed name that extends a kept one (`shop_test_2` once `shop_test` goes and `shop` stays).
+  test.each<[ReadonlyArray<string>, ReadonlyArray<string>, ReadonlyArray<string>]>([
+    [['shop'], [], ['shop', 'shop_1', 'shop_test', 'shop_test_2']],
+    [['information'], [], []],
+    [['shop'], ['shop_test'], ['shop', 'shop_1']],
+    [['shop_test'], ['shop'], ['shop_test', 'shop_test_2']],
+    [['shop'], ['shop'], []],
+  ])('drops %p, keeps %p -> drops %p', (databases, keep, dropped) => {
     const existing = [
       'shop',
       'shop_1',
@@ -598,12 +576,13 @@ describe("MySQL's names on a shared server", () => {
       'information_schema',
       'performance_schema',
     ];
-    expect(schemasToDrop({ databases, keep, reserved }, existing)).toEqual([...dropped]);
+    expect(schemasToDrop({ databases, keep }, existing)).toEqual([...dropped]);
   });
 
-  // High tier (a grant reaching another project's database). Bug caught: a revoke that reads a
-  // grant's name wrong, so a session copy's own grant or its scratch pattern (`shop\_s0123\_%`)
-  // outlives its name's removal, or a wildcard grant no hub statement writes is taken for a name.
+  // High tier (a grant reaching a database made later under a removed name). Bug caught: a revoke
+  // that reads a grant's name wrong, so a session copy's own grant or its scratch pattern
+  // (`shop\_s0123\_%`) outlives its name's removal, or a wildcard grant no hub statement writes is
+  // taken for a name.
   test.each([
     ['shop', 'shop'],
     ['shop\\_%', 'shop'],

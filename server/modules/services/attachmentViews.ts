@@ -12,8 +12,8 @@ import type { ServiceInstanceView } from '../../../shared/validation/Services';
 import { publishRowUpdated } from '../library/rowUpdated';
 import { holdersFor, sessionOf } from './attachmentRows';
 import type { AttachmentCtx, Loaded } from './attachmentRows';
+import { valueOf } from './definition';
 import type { ServiceDefinition } from './definition';
-import { viewFor } from './instanceAccess';
 import type { Instances } from './instances';
 import type { Registry } from './registry';
 
@@ -21,7 +21,8 @@ import type { Registry } from './registry';
  * What the attachments look like to a client (shared/validation/ServiceAttachment.ts): an
  * attachment with its instance, databases, variables and the sessions holding it; a variable's
  * preview, which is what it reads in a session's sandbox with the service's usual port and no
- * password; and the variables the Secrets page lists beside typed secrets.
+ * password (the admin's neither: it is never read for a view); and the variables the Secrets page
+ * lists beside typed secrets.
  */
 
 const SECRET_MASK = '••••';
@@ -44,7 +45,7 @@ export const previewOf = (
     { host: SANDBOX_HOST, port: definition.containerPort, version: at.version },
     { user: at.user, password: SECRET_MASK, database: shown },
   );
-  return String(values[carries]);
+  return valueOf(values, { user: definition.adminUser, password: null }, carries);
 };
 
 // The default variables a new attachment gets, renamed as the input asks.
@@ -123,17 +124,10 @@ export const viewsOf = async (
     ]),
   );
   const titles = await sessionTitles([...new Set([...holding.values()].flat())]);
-  // each instance as the attachment's owner may see it (another account's names scrubbed)
-  const seen = await Promise.all(
-    rows.map(async ({ attachment }) => {
-      const found = views.get(attachment.instanceId);
-      return found === undefined ? undefined : viewFor(attachment.userId, found);
-    }),
-  );
-  return rows.map((loaded, index) => {
+  return rows.map((loaded) => {
     const { attachment, databases } = loaded;
     const definition = registry.get(attachment.service);
-    const instance = seen[index];
+    const instance = views.get(attachment.instanceId);
     if (instance === undefined) throw new Error(`Attachment ${attachment.id} has no instance`);
     return {
       id: attachment.id,
@@ -142,7 +136,6 @@ export const viewsOf = async (
       service: attachment.service,
       label: definition.label,
       version: attachment.version,
-      isolation: definition.isolation,
       scope: attachment.scope,
       user: attachment.dbUser,
       databases: databases.map(({ name }) => name),

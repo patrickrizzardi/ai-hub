@@ -161,6 +161,8 @@ test.each([
   { carries: 'database', database: 'shop', scope: 'project', expected: 'shop' },
   { carries: 'host', database: 'no database', scope: 'project', expected: '127.0.0.1' },
   { carries: 'password', database: 'no database', scope: 'project', expected: 'no value' },
+  { carries: 'adminUser', database: 'no database', scope: 'project', expected: 'postgres' },
+  { carries: 'adminPassword', database: 'no database', scope: 'project', expected: 'no value' },
 ] as const)(
   'a $carries variable of $database in a $scope attachment reads $expected',
   ({ carries, database, scope, expected }) => {
@@ -182,13 +184,29 @@ test('a database named like the user is swapped only where the URL ends', () => 
 
 test('a service with no database adds no database or password-less kinds that it lacks', () => {
   const attachment = attached();
-  expect(addableKinds(attachment)).toEqual(['host', 'port', 'user', 'password', 'database', 'url']);
+  expect(addableKinds(attachment)).toEqual([
+    'host',
+    'port',
+    'user',
+    'password',
+    'database',
+    'url',
+    'adminUser',
+    'adminPassword',
+  ]);
   const noDatabase: AttachmentView = {
     ...attachment,
     databases: [],
     env: attachment.env.filter((entry) => entry.carries !== 'database' && entry.carries !== 'url'),
   };
-  expect(addableKinds(noDatabase)).toEqual(['host', 'port', 'user', 'password']);
+  expect(addableKinds(noDatabase)).toEqual([
+    'host',
+    'port',
+    'user',
+    'password',
+    'adminUser',
+    'adminPassword',
+  ]);
 });
 
 // Tier: High (it puts the hub's refusal at the control that caused it).

@@ -11,18 +11,18 @@ import { TextInput } from '@/components/ui/TextInput';
 import { cx } from '@/lib/cx';
 
 import { FieldError } from '../../secrets/components/dialogParts';
-import { carriesLabel } from '../logic/variables';
+import { carriesLabel, isPassword } from '../logic/variables';
 
 /*
  * The variables of an attachment as a table (docs/mockups/services/AttachDialog and
  * EditAttachment): what each carries, its name to change, and what it reads in a session. The
- * password row has no value to show: the hub makes it and seals it. A row can offer a remove button
+ * password rows (the project's and the instance's admin) have no value to show: the hub makes it and seals it. A row can offer a remove button
  * (an extra variable in the edit dialog), kept in the value column so every row's input lines up.
  */
 
-/** What the password row's value means, as the attach and edit dialogs say it under the table. */
+/** What the password rows' value means, as the attach and edit dialogs say it under the table. */
 export const passwordLine =
-  'The password is made by the hub: you won’t see it again. The agent can read it in its session; it is masked in transcripts and logs.';
+  'The passwords are made by the hub: you won’t see them again. The agent can read them in its session; they are masked in transcripts and logs.';
 
 export interface VariableRow {
   readonly key: string;
@@ -52,7 +52,7 @@ const SessionValue = ({
   readonly carries: EnvValueKind;
   readonly preview: string | null;
 }): ReactElement =>
-  carries === 'password' ? (
+  isPassword(carries) ? (
     <span className="flex items-center gap-2 text-label text-prose">
       <Icon name="lock" size={12} className="text-dim" />
       Made by the hub
@@ -66,7 +66,7 @@ const SessionValue = ({
     </span>
   );
 
-const tableColumns = 'grid-cols-[76px_minmax(0,1fr)_minmax(0,1fr)] max-[760px]:grid-cols-1';
+const tableColumns = 'grid-cols-[96px_minmax(0,1fr)_minmax(0,1fr)] max-[760px]:grid-cols-1';
 
 const Row = ({ row }: { readonly row: VariableRow }): ReactElement => {
   const errorId = useId();

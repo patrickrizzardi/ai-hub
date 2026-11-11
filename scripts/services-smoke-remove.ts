@@ -7,13 +7,13 @@ import type { Attached } from './services-smoke';
 
 /*
  * Removing one database from an attachment (PATCH removeDatabases, attachmentEdit.ts) in
- * scripts/services-smoke.ts, against the same real services-host. On the shared MySQL 8.4: Smoke
- * Shop adds smoke_extra, the server gets its scratch database, and the user a session copy's grants
- * whose database its agent already dropped; the first database and a database a variable carries
- * are refused, then the removal drops smoke_extra and its scratch database, revokes every grant of
- * the project user on those names and on the session copy's, and leaves Smoke Blog's databases and
- * Smoke Shop's first. On Smoke Shop's own Postgres 18, which lets one attachment hold a name and one
- * that extends it: the removal is refused while a launch holds the instance, then drops the added
+ * scripts/services-smoke.ts, against the same real services-host. On Smoke Shop's own MySQL 8.4:
+ * Smoke Shop adds smoke_extra, the server gets its scratch database, and the user a session copy's
+ * grants whose database its agent already dropped; the first database and a database a variable
+ * carries are refused, then the removal drops smoke_extra and its scratch database, revokes every
+ * grant of the project user on those names and on the session copy's, and leaves Smoke Shop's
+ * first. On Smoke Shop's own Postgres 18, which lets one attachment hold a name and one that
+ * extends it: the removal is refused while a launch holds the instance, then drops the added
  * smoke_pg_extra and the scratch database the project's role made from it, and keeps
  * smoke_pg_extra_test (the attachment's, extending it) with its own scratch database, and one the
  * admin made under a name that extends it; then removing an added `smoke` keeps smoke_shop, the
@@ -95,8 +95,6 @@ const mysqlRemove = async (
     left.includes('smoke_extra') ||
     left.includes('smoke_extra_t1') ||
     !left.includes('smoke_shop') ||
-    !left.includes('smoke_blog') ||
-    !left.includes('smoke_blog_t1') ||
     kept.some((db) => db.startsWith('smoke\\_extra')) ||
     !kept.includes('smoke\\_shop')
   ) {

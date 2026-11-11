@@ -12,14 +12,14 @@ import { changeThenFocus, namedIn } from '@/lib/focus';
 import { Hint } from '../../secrets/components/dialogParts';
 import type { EditDraft, Placed } from '../logic/edit';
 import { addableKinds, nameOf, previewFor, takesDatabase } from '../logic/edit';
-import { carriesLabel } from '../logic/variables';
+import { carriesLabel, isPassword } from '../logic/variables';
 import type { VariableRow } from './VariablesTable';
 import { passwordLine, VariablesTable } from './VariablesTable';
 
 /*
  * The variables of an attachment in the edit dialog (docs/mockups/services/EditAttachment): each
- * one's name can change; the attachment's own six (or three) cannot be removed or change what they
- * carry, and the extras (the ones the Secrets page's "From a service" adds) can be removed. A new
+ * one's name can change; the attachment's own default variables cannot be removed or change what
+ * they carry, and the extras (the ones the Secrets page's "From a service" adds) can be removed. A new
  * extra is added from the form under the table, and sits in the table, removable, until the edit is
  * saved.
  */
@@ -51,7 +51,7 @@ const AddForm = ({
   }) => void;
   readonly onCancel: () => void;
 }): ReactElement => {
-  const kinds = addableKinds(attachment).filter((kind) => kind !== 'password');
+  const kinds = addableKinds(attachment).filter((kind) => !isPassword(kind));
   const databases = databasesOf(attachment, draft);
   const [envName, setEnvName] = useState('');
   const [carries, setCarries] = useState<EnvValueKind>(

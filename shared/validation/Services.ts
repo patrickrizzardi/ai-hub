@@ -28,10 +28,10 @@ import * as v from 'valibot';
  * POST  /api/v1/services/:service/check-version  VersionCheckInput; answers the VersionCheck, and
  *                                        changes nothing (the Add version dialog asks as the owner
  *                                        types)
- * Instances are shared between accounts (one MySQL container serves every project that attaches
- * its version), but an account sees and acts on an instance only when one of its projects attaches
- * it or it is the instance of one of its projects (projectId). An instance it may not see answers
- * exactly as one that does not exist (404), and its pushes never reach that account's clients.
+ * Every instance is one project's (projectId): one container per project, service and version.
+ * An account sees and acts on an instance only when it owns that project. An instance it may not
+ * see answers exactly as one that does not exist (404), and its pushes never reach that account's
+ * clients.
  *
  * GET   /api/v1/service-instances        ServiceInstanceView[], the instances the caller sees,
  *                                        oldest first
@@ -41,23 +41,16 @@ import * as v from 'valibot';
  *   instance, which keeps its failure until it has stopped), and the end (running, failed, stopped)
  *   arrives as a rowUpdated message of kind serviceInstance. Each is safe to send twice. A start of
  *   a disabled service or of a version no longer allowed answers 409; a wipe while a session holds
- *   a lease on the instance answers 409; a wipe of an instance a project of another account
- *   attaches answers 409 `instanceShared` (a stop is allowed: the next session start brings it
- *   back); the daemon not answering, or not in time, answers 409; an unknown instance, or one the
- *   caller may not see, answers 404.
+ *   a lease on the instance answers 409; the daemon not answering, or not in time, answers 409; an
+ *   unknown instance, or one the caller may not see, answers 404.
  * A settings change reaches every client as a rowUpdated of kind serviceSettings (one service) or
  * services (the idle timeout): the settings are the hub's, not a user's. An instance change reaches
- * the clients of each account that sees the instance as one of kind serviceInstance, its `failure`
- * with other accounts' user and database names replaced.
+ * the clients of the account that owns its project as one of kind serviceInstance.
  */
 
 export const serviceStates = ['stopped', 'starting', 'running', 'stopping', 'failed'] as const;
 
 export type ServiceState = (typeof serviceStates)[number];
-
-export const serviceIsolations = ['instance-per-project', 'shared-instance'] as const;
-
-export type ServiceIsolation = (typeof serviceIsolations)[number];
 
 // A service's catalog key (a definition's name).
 export const SERVICE_NAME = /^[a-z][a-z0-9-]{0,31}$/;
@@ -97,7 +90,6 @@ const source = v.picklist(['stored', 'default']);
 export const ServiceSettingsViewSchema = v.object({
   service: v.string(),
   label: v.string(),
-  isolation: v.picklist(serviceIsolations),
   // the official image repository every version is pulled from
   repository: v.string(),
   enabled: v.object({
@@ -201,8 +193,8 @@ export const ServiceInstanceViewSchema = v.object({
   id: v.number(),
   service: v.string(),
   version: v.string(),
-  // the project an instance-per-project instance is for; null for a shared instance
-  projectId: v.nullable(v.number()),
+  // the project the instance is for: every instance is one project's
+  projectId: v.number(),
   // the port the daemon publishes it on, stable for the instance's life
   port: v.number(),
   state: v.picklist(serviceStates),

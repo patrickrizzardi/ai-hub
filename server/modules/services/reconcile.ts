@@ -1,5 +1,5 @@
 import ServiceInstance from '../../database/models/ServiceInstance';
-import { CONTAINER_LABEL, containerName, isUp, sameStart, sleep } from './containers';
+import { CONTAINER_LABEL, containerName, isUp, sameStart, sleep, volumeName } from './containers';
 import { DaemonError } from './daemon';
 import type { Daemon } from './daemon';
 import type { Clock } from './keeper';
@@ -22,6 +22,11 @@ import type { InstanceEvent, TransitionFields } from './state';
  *  - its container running but not up (its health check still starting, or unhealthy): the one
  *    door starts it, which waits for the health check and fails the start when it fails;
  *  - no running container: a row that was up reads stopped.
+ * A row with no project is retired instead: a shared instance (MySQL's, one per version) that
+ * migration 96 left when every service became one instance per project. Nothing attaches it and no
+ * account sees it, so its container is removed (stopped by force), then its data volume, then its
+ * row, and nothing is pushed; its data was test data the projects' own migrations make again, empty,
+ * on their new instances. A daemon that refuses leaves the row, retired at the next start.
  * A row whose judging fails (the daemon refusing its inspect) is logged and left as it was, and the
  * rows after it are judged all the same. A container with the hub's label and no row is logged and
  * left.
@@ -68,6 +73,18 @@ export const createReconcile = (deps: ReconcileDeps): (() => Promise<void>) => {
     }
     if (!isSettled(row.state)) await transition(row, 'lost', { startedAt: null });
     return false;
+  };
+
+  // Removes a row with no project, its container and its volume, in that order (see the header).
+  const retireLocked = async (id: number): Promise<void> => {
+    const row = await ServiceInstance.findByPk(id);
+    if (row === null || row.projectId !== null) return;
+    await daemon.removeContainer(containerName(row));
+    await daemon.removeVolume(volumeName(row));
+    await ServiceInstance.destroy({ where: { id } });
+    console.warn(
+      `Services: retired shared ${row.service} ${row.version} instance ${id}: container ${containerName(row)} and volume ${volumeName(row)} removed`,
+    );
   };
 
   // Marks a row that was up failed, the daemon not having answered.
@@ -125,7 +142,8 @@ export const createReconcile = (deps: ReconcileDeps): (() => Promise<void>) => {
     if (answer === 'closed') return;
     const rows = await ServiceInstance.findAll({ order: [['id', 'ASC']] });
     if (answer !== 'answered') {
-      for (const { id } of rows) {
+      // a row with no project waits for a start whose daemon answers, to be retired then
+      for (const { id } of rows.filter(({ projectId }) => projectId !== null)) {
         if (deps.closing.aborted) return;
         await judged(id, async () => markUnreachable(id, answer.message));
       }
@@ -133,8 +151,12 @@ export const createReconcile = (deps: ReconcileDeps): (() => Promise<void>) => {
       return;
     }
     await logOrphans(rows);
-    for (const { id } of rows) {
+    for (const { id, projectId } of rows) {
       if (deps.closing.aborted) return;
+      if (projectId === null) {
+        await judged(id, retireLocked);
+        continue;
+      }
       if ((await judged(id, reconcileLocked)) === true) {
         deps.start(id).catch((error: unknown) => {
           console.error(`Services: instance ${id} did not come back`, error);

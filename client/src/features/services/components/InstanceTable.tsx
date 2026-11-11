@@ -1,9 +1,8 @@
 import type { ReactElement } from 'react';
 
 import type { AttachmentView } from '@shared/validation/ServiceAttachment';
-import type { ServiceInstanceView, ServiceIsolation } from '@shared/validation/Services';
+import type { ServiceInstanceView } from '@shared/validation/Services';
 
-import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { CodeBlock } from '@/components/ui/CodeBlock';
 import { Icon } from '@/components/ui/Icon';
@@ -23,8 +22,8 @@ const columns =
 const phoneButton = 'max-sm:min-h-11 max-sm:flex-1 max-sm:text-ui';
 
 export interface InstanceUse {
-  /** The projects on the instance, by name: one for a per-project instance. */
-  readonly projects: ReadonlyArray<string>;
+  /** The name of the project the instance is for; undefined until the projects are read. */
+  readonly project: string | undefined;
   /** The names of the sessions that hold it now, as its attachments report them. */
   readonly sessions: ReadonlyArray<string>;
   /** Each project's attachment on it, for the wipe's list of what goes. */
@@ -152,7 +151,6 @@ const RowActions = ({
 const InstanceRow = ({
   instance,
   use,
-  isolation,
   onAction,
   onWipe,
   busy,
@@ -160,7 +158,6 @@ const InstanceRow = ({
 }: {
   readonly instance: ServiceInstanceView;
   readonly use: InstanceUse;
-  readonly isolation: ServiceIsolation;
   readonly onAction: (instance: ServiceInstanceView, verb: 'start' | 'stop') => void;
   readonly onWipe: (instance: ServiceInstanceView) => void;
   readonly busy: boolean;
@@ -169,7 +166,7 @@ const InstanceRow = ({
 }): ReactElement => {
   const now = useNow();
   const summary = instanceSummary(instance, use.sessions, now);
-  const name = use.projects.length === 0 ? `instance ${instance.id}` : use.projects.join(' · ');
+  const name = use.project ?? `instance ${instance.id}`;
   const running = instance.state === 'running' || instance.state === 'starting';
   const memory = running ? memoryLabel(instance.memoryMb) : 'none';
   const failed = instance.state === 'failed' && instance.failure !== null;
@@ -191,25 +188,7 @@ const InstanceRow = ({
         role="cell"
         className="min-w-0 max-sm:order-1 max-sm:flex max-sm:items-baseline max-sm:gap-1.5"
       >
-        {isolation === 'shared-instance' ? (
-          <span className="flex flex-wrap gap-1">
-            {use.projects.length === 0 ? (
-              <span className="text-small text-dim">No project yet</span>
-            ) : (
-              <>
-                {/* chips on a wide screen, the names in a line on a phone (the boards) */}
-                {use.projects.map((project) => (
-                  <Badge key={project} tone="strong" size="sm" className="max-sm:hidden">
-                    {project}
-                  </Badge>
-                ))}
-                <span className="text-row font-medium sm:hidden">{name}</span>
-              </>
-            )}
-          </span>
-        ) : (
-          <span className="text-row font-medium">{name}</span>
-        )}
+        <span className="text-row font-medium">{name}</span>
         <span className="font-mono text-label text-acc-2 sm:hidden">{instance.version}</span>
       </span>
       <span role="cell" className="font-mono text-label text-acc-2 max-sm:hidden">
@@ -240,9 +219,9 @@ const InstanceRow = ({
   }
   // a turn of a project on it fails with a service error until it runs (turnAccess.ts)
   const fails =
-    use.projects.length === 0
+    use.project === undefined
       ? 'Nothing attaches it yet.'
-      : `Until it runs, a turn in ${use.projects.join(' or ')} fails: no agent turn runs without its database.`;
+      : `Until it runs, a turn in ${use.project} fails: no agent turn runs without its database.`;
   return (
     <div
       id={anchor}
@@ -274,7 +253,6 @@ const InstanceRow = ({
  */
 export const InstanceTable = ({
   label,
-  isolation,
   instances,
   usageOf,
   onAction,
@@ -283,7 +261,6 @@ export const InstanceTable = ({
   errorOf,
 }: {
   readonly label: string;
-  readonly isolation: ServiceIsolation;
   readonly instances: ReadonlyArray<ServiceInstanceView>;
   readonly usageOf: (instance: ServiceInstanceView) => InstanceUse;
   readonly onAction: (instance: ServiceInstanceView, verb: 'start' | 'stop') => void;
@@ -292,41 +269,37 @@ export const InstanceTable = ({
   readonly busyId: number | null;
   /** Why the last Start or Stop pressed on an instance failed, or null. */
   readonly errorOf: (instance: ServiceInstanceView) => string | null;
-}): ReactElement => {
-  const shared = isolation === 'shared-instance';
-  return (
-    <div role="table" aria-label={`${label} instances`} className="border-t border-line">
-      <div
-        role="row"
-        className={cx(
-          'grid h-[30px] items-center px-4 text-meta leading-none font-medium text-dim max-sm:hidden',
-          columns,
-        )}
-      >
-        <span role="columnheader">{shared ? 'Projects on it' : 'Project'}</span>
-        <span role="columnheader">Version</span>
-        <span role="columnheader">State</span>
-        <span role="columnheader">Port</span>
-        <span role="columnheader">Memory</span>
-        <span role="columnheader" className="sr-only">
-          Actions
-        </span>
-      </div>
-      <div className="flex h-[34px] items-center border-b border-line px-4 text-label font-medium text-dim sm:hidden">
-        {shared ? 'Projects share one instance per version' : 'One instance per project'}
-      </div>
-      {instances.map((instance) => (
-        <InstanceRow
-          key={instance.id}
-          instance={instance}
-          use={usageOf(instance)}
-          isolation={isolation}
-          onAction={onAction}
-          onWipe={onWipe}
-          busy={busyId === instance.id}
-          error={errorOf(instance)}
-        />
-      ))}
+}): ReactElement => (
+  <div role="table" aria-label={`${label} instances`} className="border-t border-line">
+    <div
+      role="row"
+      className={cx(
+        'grid h-[30px] items-center px-4 text-meta leading-none font-medium text-dim max-sm:hidden',
+        columns,
+      )}
+    >
+      <span role="columnheader">Project</span>
+      <span role="columnheader">Version</span>
+      <span role="columnheader">State</span>
+      <span role="columnheader">Port</span>
+      <span role="columnheader">Memory</span>
+      <span role="columnheader" className="sr-only">
+        Actions
+      </span>
     </div>
-  );
-};
+    <div className="flex h-[34px] items-center border-b border-line px-4 text-label font-medium text-dim sm:hidden">
+      One instance per project
+    </div>
+    {instances.map((instance) => (
+      <InstanceRow
+        key={instance.id}
+        instance={instance}
+        use={usageOf(instance)}
+        onAction={onAction}
+        onWipe={onWipe}
+        busy={busyId === instance.id}
+        error={errorOf(instance)}
+      />
+    ))}
+  </div>
+);

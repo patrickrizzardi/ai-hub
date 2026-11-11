@@ -48,12 +48,12 @@ const pressed = (button: HTMLElement): boolean => (button as HTMLButtonElement).
 // picker with no reason (or lets it be picked), the refusal shows nowhere near the name or is lost
 // on the next try, a first attach whose start failed points at Settings (where the removed instance
 // is gone) instead of showing its log lines or, with none, saying nothing was attached, a refusal on a running instance hides the
-// server's line or points at Settings, the password row shows or asks for a value, the attach
+// server's line or points at Settings, a password row (the project's or the admin's) shows or asks for a value, the attach
 // re-reads the list instead of swapping the answer in, or the new attachment is missing from the
 // Services group. Tier: Medium (the attach flow, through the real HTTP calls).
-test('attach shows the preview, refuses a taken name at its field, shows a failed start with its lines and a refusal with its detail, then adds the row', async () => {
+test('attach shows the preview, refuses an invalid name at its field, shows a failed start with its lines and a refusal with its detail, then adds the row', async () => {
   const user = userEvent.setup({ delay: null });
-  const server = credentials({ taken: ['taken_shop'], dragonflyOff: true });
+  const server = credentials({ invalid: ['Bad-Shop'], dragonflyOff: true });
   render(<ProjectsHarness transport={server.transport} entry="/projects/7/credentials" />);
 
   expect(await screen.findByText(/No services yet/)).toBeDefined();
@@ -70,19 +70,35 @@ test('attach shows the preview, refuses a taken name at its field, shows a faile
   expect(
     within(table).getByText('postgresql://hub_p7:••••@127.0.0.1:5432/storefront'),
   ).toBeDefined();
-  // the password has a variable name to change and a sealed row, never a value to read or type
-  const password = within(table).getByRole('row', { name: /Password/ });
-  expect(within(password).getByText('Made by the hub')).toBeDefined();
-  expect(within(password).getByText('Sealed')).toBeDefined();
-  expect(within(password).getAllByRole('textbox')).toHaveLength(1);
+  // each password (the project's, the instance's admin) has a variable name to change and a sealed
+  // row, never a value to read or type; the admin user reads its name
+  const passwords = ['Password', 'Admin password'].map((name) =>
+    within(table).getByRole('row', { name: new RegExp(`^${name}`) }),
+  );
+  expect([
+    passwords.map((row) => [
+      within(row).queryByText('Made by the hub') !== null,
+      within(row).queryByText('Sealed') !== null,
+      within(row).getAllByRole('textbox').length,
+    ]),
+    within(table).getByLabelText<HTMLInputElement>('Admin user variable').value,
+    within(table).queryByText('postgres') !== null,
+  ]).toEqual([
+    [
+      [true, true, 1],
+      [true, true, 1],
+    ],
+    'DB_ADMIN_USER',
+    true,
+  ]);
 
   fireEvent.change(within(dialog).getByLabelText('Database 1'), {
-    target: { value: 'taken_shop' },
+    target: { value: 'Bad-Shop' },
   });
-  const taken = await within(dialog).findByText(/"taken_shop" is in use by another project/);
+  const invalid = await within(dialog).findByText(/"Bad-Shop" is not a name Postgres accepts/);
   // the message is the input's description, so a screen reader hears it at the field
   expect(within(dialog).getByLabelText('Database 1').getAttribute('aria-describedby')).toBe(
-    taken.id,
+    invalid.id,
   );
   const attach = within(dialog).getByRole('button', { name: /^Attach Postgres/ });
   expect(pressed(attach)).toBe(true);
@@ -148,7 +164,7 @@ test('attach shows the preview, refuses a taken name at its field, shows a faile
   expect(server.sent('GET', '/service-attachments')).toHaveLength(1);
 });
 
-// Bug: a second Postgres in a project is refused on all six default names with nothing suggested
+// Bug: a second Postgres in a project is refused on all eight default names with nothing suggested
 // (both versions default to DB_HOST and the rest), the dialog fires an alert per name that the
 // suggestion makes false a moment later, the rewrite is not announced, the suggested names are
 // not what is sent, or a

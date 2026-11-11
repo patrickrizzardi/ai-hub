@@ -23,17 +23,17 @@ import type { Refusal } from './settings';
 
 /*
  * The rows of service attachments (migration 76) and what every part of attachments.ts shares:
- * loading an attachment with its databases and variables, the project's taken variable names, the
- * reserved databases of an instance, writing and deleting an attachment's rows, turning a database
- * error into a refusal that holds nothing of the statement, and the lease holders' names.
+ * loading an attachment with its databases and variables, the project's taken variable names,
+ * writing and deleting an attachment's rows, turning a database error into a refusal that holds
+ * nothing of the statement, and the lease holders' names.
  */
 
 /*
  * What each part of the attachments is given: the instances, the catalog, and three locks, the
  * project's, the instance's and the attachment's, always taken in that order. The attachment's is
  * the one the start hook takes, and the only one it takes, so a provision of an attachment and its
- * detach never interleave. A start can run while the project's and the instance's are held (an edit,
- * a shared detach and an attach's second ensureRunning start the instance under them), and its hook
+ * detach never interleave. A start can run while the project's and the instance's are held (an edit
+ * and an attach's second ensureRunning start the instance under them), and its hook
  * then waits only for attachment locks; nothing waits for an instance's start while holding the
  * attachment's, so the start always finishes.
  */
@@ -46,8 +46,8 @@ export interface AttachmentCtx {
 }
 
 /*
- * The holder name of the leases the hub's own work takes (an attach, an edit, a detach of a shared
- * instance's attachment), so the idle timer cannot stop an instance under its statements.
+ * The holder name of the leases the hub's own work takes (an attach, an edit), so the idle timer
+ * cannot stop an instance under its statements.
  */
 export const WORK_HOLDER = 'services';
 
@@ -96,55 +96,6 @@ export const ownAttachment = async (userId: number, id: number): Promise<Service
   const row = await ServiceAttachment.findOne({ where: { id, userId } });
   if (row === null) throw new ServicesError('No such service attachment', 'notFound');
   return row;
-};
-
-// The databases of every other attachment on the instance: what a grant there must never reach.
-export const reservedOn = async (
-  instanceId: number,
-  except: number | null,
-): Promise<Array<string>> =>
-  (
-    await ServiceDatabase.findAll({
-      where: {
-        instanceId,
-        ...(except === null ? {} : { attachmentId: { [Op.ne]: except } }),
-      },
-      attributes: ['name'],
-    })
-  ).map(({ name }) => name);
-
-/*
- * reservedOn, each name with the project that owns it, for a refusal to name: the project's name
- * when it is `viewer`'s, and "another account's project" when it is not, so a refusal never names
- * another account's project (instanceAccess.ts).
- */
-export const reservedOwnersOn = async (
-  instanceId: number,
-  except: number | null,
-  viewer: number,
-): Promise<Array<{ name: string; project: string }>> => {
-  const rows = await ServiceDatabase.findAll({
-    where: {
-      instanceId,
-      ...(except === null ? {} : { attachmentId: { [Op.ne]: except } }),
-    },
-    attributes: ['name', 'attachmentId'],
-  });
-  const attachments = await ServiceAttachment.findAll({
-    where: { id: [...new Set(rows.map(({ attachmentId }) => attachmentId))] },
-    attributes: ['id', 'projectId'],
-  });
-  const projects = await Project.findAll({
-    where: { id: [...new Set(attachments.map(({ projectId }) => projectId))] },
-    attributes: ['id', 'name', 'userId'],
-  });
-  const projectOf = (attachmentId: number): string => {
-    const projectId = attachments.find(({ id }) => id === attachmentId)?.projectId;
-    const project = projects.find(({ id }) => id === projectId);
-    if (project === undefined) return 'another project';
-    return project.userId === viewer ? project.name : "another account's project";
-  };
-  return rows.map(({ name, attachmentId }) => ({ name, project: projectOf(attachmentId) }));
 };
 
 /*
@@ -362,10 +313,6 @@ const UNIQUE_REFUSALS: Readonly<Record<string, Refusal>> = {
     code: 'alreadyAttached',
     message: 'This project already attaches this service version',
   },
-  serviceDatabases_instance_name_key: {
-    code: 'databaseNameCollides',
-    message: 'Another project took one of these database names on this server meanwhile',
-  },
   serviceEnvEntries_project_envName_key: {
     code: 'envNameAttachment',
     message: 'Another attachment of this project has one of these variable names',
@@ -498,7 +445,7 @@ export const writeRows = async (fields: NewAttachment, registry: Registry): Prom
           userId,
           projectId: project.id,
           instanceId,
-          instanceProjectId: definition.isolation === 'shared-instance' ? 0 : project.id,
+          instanceProjectId: project.id,
           service: definition.name,
           version,
           scope: fields.scope,

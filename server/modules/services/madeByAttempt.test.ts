@@ -5,7 +5,7 @@ import type { AttemptScope } from './madeByAttempt';
 
 /*
  * What a failed attach or edit takes back (madeByAttempt.ts outcomeOf and reversalOf), from two
- * reads of the server. High tier (data loss and grants on a shared server): the undo drops and
+ * reads of the server. High tier (data loss and grants): the undo drops and
  * revokes exactly this. The real snapshot SQL is read against the real Postgres in
  * services-provision.test.ts, and the flows that use it in services-attachments.test.ts and
  * services-attachment-databases.test.ts.
@@ -47,7 +47,7 @@ describe('what a failed attempt takes back', () => {
    * project's agent made meanwhile under another name taken for the attempt's; a user an attach made
    * left behind, or dropped by an edit, whose attachment owns it; an orphan's user (there before the
    * attach) dropped with its data's grant; an own name's grant the edit's provision put back revoked;
-   * the grants an attach's startOver revoked not given back, stranding the orphan's data; and a drop
+   * the grants a provision revoked not given back, stranding the orphan's data; and a drop
    * that took databases before it failed not reported as such.
    */
   test.each<

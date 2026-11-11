@@ -11,12 +11,14 @@ import type { AdminTarget, ProjectGrant } from '../server/modules/services/defin
 import { createAttachments } from '../server/modules/services/attachments';
 import { createInstances } from '../server/modules/services/instances';
 import { createRuntimeEnv } from '../server/modules/services/runtimeEnv';
+import type { RuntimeEnv } from '../server/modules/services/runtimeEnv';
 import { registry } from '../server/modules/services/registry';
+import type { AttachmentView } from '../shared/validation/ServiceAttachment';
 import type { ServiceInstanceView } from '../shared/validation/Services';
 import { failureChecks } from './services-smoke-failures';
 import { removeDatabaseChecks } from './services-smoke-remove';
 
-// cspell:words nopass REPLICAOF PGHOST PGUSER PGDATABASE
+// cspell:words nopass REPLICAOF PGHOST PGUSER PGDATABASE rolsuper
 
 /*
  * The services' end-to-end proof against a real services-host (compose.yml), not part of
@@ -27,34 +29,38 @@ import { removeDatabaseChecks } from './services-smoke-remove';
  *   docker compose exec server bun scripts/services-smoke.ts
  *
  * Through the real daemon client and instance lifecycle it starts Postgres 18, MySQL 8.4, MySQL 5.7
- * (side by side) and Dragonfly at once, each with a generated admin password and its sizing flags,
- * with two concurrent callers on the Postgres start; provisions one project's user (named from the
- * project id, apart from its database) and database on each, twice, to show the second changes
- * nothing; writes a table (a key in Dragonfly) as the project's user, MySQL 8.4 over TLS and 5.7
- * without, and connects to MySQL 8.4 with the exposed URL alone; shows the Dragonfly project user
- * runs a cache's commands, KEYS, the flushes, PUBLISH and a short SUBSCRIBE, and is refused ACL,
- * CONFIG, DEBUG, REPLICAOF and SHUTDOWN; prints the answer to each CLIENT command (LIST, SETNAME,
- * PAUSE, and KILL of the hub's admin connection), which its rules leave open (definitions/dragonfly.ts)
- * for the libraries that name their connection; shows a failing
- * Postgres statement leaves its text (a password in it) out of the server's log, and whether
- * Dragonfly's log names its requirepass; wipes Postgres, MySQL 8.4 and Dragonfly,
- * starts them again and provisions again, to show the user and an empty database come back; and
- * stops everything. Then the attachments (modules/services/attachments.ts, runtimeEnv.ts) end to end:
- * two projects on one MySQL 8.4, the second refused a name that extends the first's and a name the
- * server holds that nobody attaches, then attached beside it; the first's variables for the sandbox
- * and for the hub, each connection made as the project's user with the hub's values; one database
- * removed from an attachment on MySQL and on Postgres, with its scratch database and the user's
- * grants on it, and nothing else (services-smoke-remove.ts); the first detached, dropping only its own database and user while the second's and its scratch database
- * survive; a drop under another client's table lock giving up within its deadline; one project's
- * attachment whose password will not open leaving the shared server running for the other project,
- * reported on the broken project's launch, and still detachable; a project's own orphan (its rows
- * gone after the provision) taken back by its next attach, and, orphaned again, refused to a name
- * that only extends it and its grants revoked by the attach of another; Postgres dropping a database a client is
- * connected to; Dragonfly restarted behind the hub's back, and the project's user back on the next
- * launch. It leaves nothing behind: the containers, volumes, instance rows, service
- * settings, project and user it made are removed at the end, pass or fail, and it says how many
- * containers with the hub's label the daemon still holds (none, on a clean run). Exit 0 means all
- * of that held.
+ * (side by side) and Dragonfly at once for one project, each one an instance of its own, each with a generated admin password and its sizing flags, with two
+ * concurrent callers on the Postgres start; provisions one project's user (named from the project
+ * id, apart from its database) and database on each, twice, to show the second changes nothing;
+ * writes a table (a key in Dragonfly) as the project's user, MySQL 8.4 over TLS and 5.7 without,
+ * and connects to MySQL 8.4 with the exposed URL alone; shows the Dragonfly project user runs a
+ * cache's commands, KEYS, the flushes, PUBLISH and a short SUBSCRIBE, and is refused ACL, CONFIG,
+ * DEBUG, REPLICAOF and SHUTDOWN; prints the answer to each CLIENT command (LIST, SETNAME, PAUSE,
+ * and KILL of the hub's admin connection), which its rules leave open (definitions/dragonfly.ts)
+ * for the libraries that name their connection; shows a failing Postgres statement leaves its
+ * text (a password in it) out of the server's log, and whether Dragonfly's log names its
+ * requirepass; wipes Postgres, MySQL 8.4 and Dragonfly, starts them again and provisions again, to
+ * show the user and an empty database come back; and stops everything.
+ *
+ * Then the attachments (modules/services/attachments.ts, runtimeEnv.ts) end to end: a project
+ * attaches MySQL 8.4, Postgres 18 and Dragonfly; two names of one MySQL attachment that extend each
+ * other are refused; a second project's MySQL 8.4 gets a container, port and data volume of its
+ * own, and the first project's server does not hold its database; the first project's variables
+ * for the sandbox and for the hub, each connection made as the project's user with the hub's
+ * values; the hub's admin variables (DB_ADMIN_USER and DB_ADMIN_PASSWORD, and the Postgres
+ * attachment's renamed pair) connecting as each instance's superuser, which on MySQL makes a login
+ * that reads one view and is refused the table under it, the admin passwords being among the
+ * launch's secrets for redaction; one database removed from an attachment on MySQL and on
+ * Postgres, with its scratch database and the user's grants on it, and nothing else
+ * (services-smoke-remove.ts); the failure paths (services-smoke-failures.ts: a drop under another
+ * client's table lock giving up within its deadline, a broken attachment reported on its own
+ * project's launch and still detachable, with its whole instance gone and the other project's
+ * untouched, Postgres dropping a database a client is connected to, and edits that fail partway
+ * keeping the databases that were there); and Dragonfly restarted behind the hub's back, the
+ * project's user back on the next launch. It leaves nothing behind: the containers, volumes,
+ * instance rows, service settings, projects and users it made are removed at the end, pass or fail,
+ * and it says how many containers with the hub's label the daemon still holds (none, on a clean
+ * run). Exit 0 means all of that held.
  */
 
 const socket = Bun.env['SERVICES_SOCKET'] ?? '/services-sock/docker.sock';
@@ -160,8 +166,8 @@ const prepare = async (): Promise<number> => {
 const makeInstances = async (projectId: number): Promise<Array<Made>> => {
   const requests = [
     { service: 'postgres', version: '18', projectId },
-    { service: 'mysql', version: '8.4', projectId: null },
-    { service: 'mysql', version: '5.7', projectId: null },
+    { service: 'mysql', version: '8.4', projectId },
+    { service: 'mysql', version: '5.7', projectId },
     { service: 'dragonfly', version: '1.38.0', projectId },
   ];
   const made: Array<Made> = [];
@@ -170,7 +176,7 @@ const makeInstances = async (projectId: number): Promise<Array<Made>> => {
     const databases = instance.service === 'dragonfly' ? [] : ['smoke_app'];
     made.push({
       instance,
-      grant: { user: `smoke_p${projectId}`, password: generatePassword(), databases, reserved: [] },
+      grant: { user: `smoke_p${projectId}`, password: generatePassword(), databases },
     });
     log(
       `instance ${instance.id}: ${instance.service} ${instance.version} on port ${instance.port}`,
@@ -178,7 +184,7 @@ const makeInstances = async (projectId: number): Promise<Array<Made>> => {
   }
   cleanup.push(async () => {
     for (const { instance } of made) {
-      await instances.wipe(instance.id, 'hub').done.catch((error: unknown) => {
+      await instances.wipe(instance.id).done.catch((error: unknown) => {
         log(`cleanup: wiping instance ${instance.id} failed: ${String(error)}`);
       });
     }
@@ -390,7 +396,7 @@ const mysqlByUrl = async ({ instance, grant }: Made): Promise<void> => {
 
 const wipeAndRestart = async (made: Array<Made>): Promise<void> => {
   for (const { instance } of made) {
-    const view = await instances.wipe(instance.id, 'hub').done;
+    const view = await instances.wipe(instance.id).done;
     log(`wiped instance ${instance.id} (${instance.service} ${instance.version}): ${view.state}`);
   }
   for (const { instance } of made) {
@@ -432,9 +438,6 @@ const masked = (env: Record<string, string>, secrets: ReadonlyArray<{ value: str
     })
     .join(' ');
 
-const mysqlSchemas = async (instanceId: number): Promise<Array<string>> =>
-  registry.get('mysql').listDatabases(await instances.adminTarget(instanceId));
-
 export interface Attached {
   userId: number;
   shop: number;
@@ -444,7 +447,15 @@ export interface Attached {
   dragonflyId: number;
 }
 
-// A user with two projects; the first attaches MySQL 8.4, Postgres 18 and Dragonfly.
+// The second project's MySQL 8.4 attachment and the instance it runs on.
+export interface Blog {
+  attachmentId: number;
+  instanceId: number;
+}
+
+// A user with two projects; the first attaches MySQL 8.4, Postgres 18 and Dragonfly. The Postgres
+// attachment renames its admin variables too: MySQL's keep DB_ADMIN_USER and DB_ADMIN_PASSWORD, and
+// a project's variable names are unique.
 const attachShop = async (): Promise<Attached> => {
   const user = await User.create({
     email: `services-smoke-attach-${crypto.randomUUID()}@smoke.local`,
@@ -486,6 +497,8 @@ const attachShop = async (): Promise<Attached> => {
       password: 'PGPASSWORD',
       database: 'PGDATABASE',
       url: 'PG_URL',
+      adminUser: 'PG_ADMIN_USER',
+      adminPassword: 'PG_ADMIN_PASSWORD',
     },
   });
   const df = await attachments.attach(user.id, shop, { service: 'dragonfly' });
@@ -502,26 +515,106 @@ const attachShop = async (): Promise<Attached> => {
   };
 };
 
-// The second project refused a name extending the first's and a leftover, then attached beside it.
-const attachBlog = async (root: SQL, at: Attached): Promise<void> => {
-  await root.unsafe('CREATE DATABASE IF NOT EXISTS `smoke_left`');
-  const attach = async (databases: Array<string>): Promise<string> =>
-    refusalOf(
-      attachments.attach(at.userId, at.blog, { service: 'mysql', version: '8.4', databases }),
-    );
-  const refusals = {
-    extends: await attach(['smoke_shop_test']),
-    leftover: await attach(['smoke_left']),
-  };
-  log(
-    `attach refused: smoke_shop_test beside smoke_shop -> ${refusals.extends}; leftover smoke_left -> ${refusals.leftover}`,
-  );
-  if (refusals.extends !== 'databaseNameCollides' || refusals.leftover !== 'databaseNameLeftover') {
-    throw new Error('A colliding or leftover database name was not refused');
+// Two names of one attachment that extend each other are refused; then the second project attaches
+// MySQL 8.4 on a container, port and data volume of its own, and the first project's server does
+// not hold its database.
+const attachBlog = async (at: Attached, shopInstance: ServiceInstanceView): Promise<Blog> => {
+  const attach = async (databases: Array<string>): Promise<AttachmentView> =>
+    attachments.attach(at.userId, at.blog, { service: 'mysql', version: '8.4', databases });
+  const overlap = await refusalOf(attach(['smoke_blog', 'smoke_blog_test']));
+  log(`attach refused: smoke_blog beside smoke_blog_test on one attachment -> ${overlap}`);
+  if (overlap !== 'databaseNamesOverlap') {
+    throw new Error('Two overlapping database names of one attachment were not refused');
   }
-  log(`attach: Smoke Blog beside it -> ${await attach(['smoke_blog'])}`);
-  await root.unsafe('CREATE DATABASE IF NOT EXISTS `smoke_blog_t1`');
-  await root.unsafe('CREATE DATABASE IF NOT EXISTS `smoke_shop_t1`');
+  const { id, instance } = await attach(['smoke_blog']);
+  const shopServer = await instances.adminTarget(shopInstance.id);
+  const onShop = (await registry.get('mysql').listDatabases(shopServer)).includes('smoke_blog');
+  log(
+    `attach: Smoke Blog on MySQL 8.4 as instance ${instance.id} on port ${instance.port}, beside Smoke Shop's instance ${shopInstance.id} on port ${shopInstance.port}; Smoke Shop's server holds smoke_blog: ${onShop}`,
+  );
+  if (instance.id === shopInstance.id || instance.port === shopInstance.port || onShop) {
+    throw new Error("The second project's MySQL did not get an instance of its own");
+  }
+  return { attachmentId: id, instanceId: instance.id };
+};
+
+/*
+ * The hub's admin variables are the instance's own superuser. On MySQL, as DB_ADMIN_USER: make a
+ * login that may SELECT one view and nothing else, show it reads the view and the server refuses it
+ * the table under the view, and drop it. On Postgres, as PG_ADMIN_USER: the role is a superuser.
+ * The admin passwords are among the launch's secrets for redaction.
+ */
+const adminVariables = async (hub: RuntimeEnv): Promise<void> => {
+  const need = (name: string): string => {
+    const value = hub.env[name];
+    if (value === undefined || value === '') throw new Error(`The hub env has no ${name}`);
+    return value;
+  };
+  for (const name of ['DB_ADMIN_PASSWORD', 'PG_ADMIN_PASSWORD']) {
+    if (!hub.secretsForRedaction.some(({ value }) => value === need(name))) {
+      throw new Error(`${name} is not among the secrets for redaction`);
+    }
+  }
+  const database = `\`${need('DB_NAME')}\``;
+  const login = 'smoke_reader';
+  const loginPassword = generatePassword();
+  const connectMysql = (username: string, password: string): SQL =>
+    new SQL({
+      adapter: 'mysql',
+      hostname: need('DB_HOST'),
+      port: Number(need('DB_PORT')),
+      username,
+      password,
+      max: 1,
+      tls: { rejectUnauthorized: false },
+    });
+  const admin = connectMysql(need('DB_ADMIN_USER'), need('DB_ADMIN_PASSWORD'));
+  let reader: SQL | null = null;
+  try {
+    await admin.unsafe(`CREATE TABLE ${database}.ledger (id INT PRIMARY KEY, note VARCHAR(20))`);
+    await admin.unsafe(`INSERT INTO ${database}.ledger VALUES (1, 'private')`);
+    await admin.unsafe(`CREATE VIEW ${database}.ledger_ids AS SELECT id FROM ${database}.ledger`);
+    await admin.unsafe(`CREATE USER '${login}'@'%' IDENTIFIED BY '${loginPassword}'`);
+    await admin.unsafe(`GRANT SELECT ON ${database}.ledger_ids TO '${login}'@'%'`);
+    reader = connectMysql(login, loginPassword);
+    const viewed = await reader.unsafe<Array<{ id: number }>>(
+      `SELECT id FROM ${database}.ledger_ids`,
+    );
+    const table = await reader.unsafe(`SELECT note FROM ${database}.ledger`).then(
+      () => 'read',
+      (error: unknown) =>
+        (error as { errno?: number }).errno === 1142 ? 'refused' : String(error),
+    );
+    log(
+      `admin variables: ${need('DB_ADMIN_USER')} made ${login}, which reads the view (${viewed.length} row) and the table under it is ${table}`,
+    );
+    if (viewed.length !== 1 || table !== 'refused') {
+      throw new Error('The read-only login did not read the view and get refused the table');
+    }
+  } finally {
+    await reader?.close();
+    await admin.unsafe(`DROP USER IF EXISTS '${login}'@'%'`).catch(() => undefined);
+    await admin.unsafe(`DROP VIEW IF EXISTS ${database}.ledger_ids`).catch(() => undefined);
+    await admin.unsafe(`DROP TABLE IF EXISTS ${database}.ledger`).catch(() => undefined);
+    await admin.close();
+  }
+  const pg = new SQL({
+    adapter: 'postgres',
+    hostname: need('PGHOST'),
+    port: Number(need('PGPORT')),
+    username: need('PG_ADMIN_USER'),
+    password: need('PG_ADMIN_PASSWORD'),
+    database: 'postgres',
+    max: 1,
+  });
+  try {
+    const [row] = await pg<Array<{ rolsuper: boolean }>>`
+      SELECT rolsuper FROM pg_roles WHERE rolname = current_user`;
+    log(`admin variables: Postgres ${need('PG_ADMIN_USER')} is a superuser: ${row?.rolsuper}`);
+    if (row?.rolsuper !== true) throw new Error('PG_ADMIN_USER is not a superuser');
+  } finally {
+    await pg.close();
+  }
 };
 
 // The first project's variables for both consumers, each hub value connecting as the project user.
@@ -556,29 +649,7 @@ const connectWithEnv = async (shop: number): Promise<void> => {
     `connect with the hub values: Dragonfly PING as the project user -> ${String(await redis.send('PING', []))}`,
   );
   redis.close();
-};
-
-// The first project detached from MySQL: only its own database, scratch database and user go.
-const detachShop = async (root: SQL, at: Attached, instanceId: number): Promise<void> => {
-  const gone = await attachments.detach(at.userId, at.mysqlId);
-  const left = await mysqlSchemas(instanceId);
-  const users = await root<
-    Array<{ user: string }>
-  >`SELECT user FROM mysql.user WHERE user LIKE 'hub_p%'`;
-  log(
-    `detach Smoke Shop from MySQL: dropped ${gone.databases.join(', ')} and ${gone.user}; the server keeps ${left
-      .filter((name) => name.startsWith('smoke_'))
-      .sort()
-      .join(', ')}; users ${users.map(({ user: name }) => name).join(', ')}`,
-  );
-  if (
-    left.includes('smoke_shop') ||
-    left.includes('smoke_shop_t1') ||
-    !left.includes('smoke_blog') ||
-    !left.includes('smoke_blog_t1')
-  ) {
-    throw new Error('Detach dropped the wrong databases');
-  }
+  await adminVariables(hub);
 };
 
 // Dragonfly restarted without the hub: its ACL user lives in memory only, and the next launch
@@ -618,19 +689,17 @@ const attachmentsFlow = async (): Promise<void> => {
     tls: { rejectUnauthorized: false },
   });
   try {
-    await attachBlog(root, at);
+    const blog = await attachBlog(at, view.instance);
     await connectWithEnv(at.shop);
     await removeDatabaseChecks(
       { instances, attachments, runtime, log },
       { root, at, mysqlInstanceId: view.instance.id },
     );
-    await detachShop(root, at, view.instance.id);
     await failureChecks(
       { instances, attachments, runtime, log },
-      { root, at, mysqlInstanceId: view.instance.id },
+      { root, at, mysqlInstanceId: view.instance.id, blog },
     );
   } finally {
-    await root.unsafe('DROP DATABASE IF EXISTS `smoke_left`').catch(() => undefined);
     await root.close();
   }
   await restartDragonfly(at.shop, at.dragonflyId);

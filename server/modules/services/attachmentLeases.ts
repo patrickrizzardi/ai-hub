@@ -30,23 +30,16 @@ const holderNames = async (holders: ReadonlyArray<string>): Promise<Array<string
 };
 
 /*
- * Refused while a session (or, for a per-project instance, anything) holds an instance of these.
+ * Refused while anything (a session, a terminal, the hub's own work) holds an instance of these.
  * `then` ends the message: what the owner can do once the sessions end.
  */
 export const refuseLeased = async (
   ctx: AttachmentCtx,
-  rows: ReadonlyArray<{ instanceId: number; projectId: number; service: string }>,
+  rows: ReadonlyArray<{ instanceId: number }>,
   then = 'Remove it',
 ): Promise<void> => {
   const holders = [
-    ...new Set(
-      rows.flatMap((row) =>
-        holdersFor(
-          ctx.instances.leaseHolders(row.instanceId),
-          ctx.registry.get(row.service).isolation === 'shared-instance' ? row.projectId : null,
-        ),
-      ),
-    ),
+    ...new Set(rows.flatMap((row) => holdersFor(ctx.instances.leaseHolders(row.instanceId), null))),
   ];
   if (holders.length === 0) return;
   throw new ServicesError(

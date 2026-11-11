@@ -14,8 +14,8 @@ import type { AdminTarget, DropGrant, Reversal, ServiceDefinition } from '../def
 // cspell:words NOBYPASSRLS NOCREATEROLE NOREPLICATION NOSUPERUSER rolsuper SASLprep
 
 /*
- * Postgres, one container per project (instance-per-project). The official image's `postgres`
- * superuser is the admin. Each database an attachment names has a role of its own (the first the
+ * Postgres, one container per project. The official image's `postgres` superuser is the admin, and
+ * the project's admin variables carry it. Each database an attachment names has a role of its own (the first the
  * attachment's, definition.ts ProjectGrant) that owns it, and CONNECT and TEMPORARY are taken from
  * PUBLIC on each, so a database's role cannot connect to a sibling database of the same attachment.
  * A role is never a superuser and cannot create roles, replicate or bypass row security; it keeps
@@ -34,8 +34,8 @@ import type { AdminTarget, DropGrant, Reversal, ServiceDefinition } from '../def
  * started with log_min_error_statement=panic, so a statement that fails is not written to its log,
  * whose last lines the hub keeps when a start fails.
  *
- * There is no deprovision: a detach removes the project's instance whole (attachments.ts), and a
- * failed attach takes back only what it made (madeByAttempt.ts, revert). postgresChoicesForTests,
+ * A detach removes the project's instance whole (attachments.ts), and a failed attach takes back
+ * only what it made (madeByAttempt.ts, revert). postgresChoicesForTests,
  * at the end, is for the tests alone.
  */
 
@@ -255,7 +255,6 @@ export const postgres: ServiceDefinition = {
   dataPath: (version) =>
     major(version) >= 18 ? '/var/lib/postgresql' : '/var/lib/postgresql/data',
   clientTls: () => false,
-  isolation: 'instance-per-project',
   memoryMb: 512,
   command: (memoryMb) => [
     'postgres',

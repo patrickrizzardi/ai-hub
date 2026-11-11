@@ -150,7 +150,7 @@ export const carriedLine = (database: string, carriers: ReadonlyArray<string>): 
  * What a variable of `carries` reads in a session when it names `database`, from the attachment's own
  * default variable of that kind: the same text with the database it carries swapped (a URL ends with
  * its database; a session-scoped one keeps its `_s…`). Null for a kind the attachment has no
- * default for, and for the password, which has no value to show.
+ * default for, and for the passwords, which have no value to show.
  */
 export const previewFor = (
   attachment: AttachmentView,

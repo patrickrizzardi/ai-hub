@@ -38,9 +38,6 @@ export const nextSteps: Record<ServicesErrorCode, NextStep> = {
     link: null,
   },
   databaseNameInvalid: none,
-  databaseNameCollides: none,
-  // the hub's message says to pick another name and how the leftover can go
-  databaseNameLeftover: none,
   envNameInvalid: none,
   envNameReserved: none,
   envNameSecret: none,
@@ -62,8 +59,6 @@ export const nextSteps: Record<ServicesErrorCode, NextStep> = {
   databaseFixed: none,
   databaseCarried: none,
   versionNotFound: none,
-  // a wipe of an instance another account attaches: the message says what to do instead
-  instanceShared: none,
 };
 
 /** The text as a sentence: a message the hub ends with no full stop gets one before the next step. */

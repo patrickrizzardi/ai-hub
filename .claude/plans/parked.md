@@ -408,21 +408,20 @@ not reach` line; (2) a slow `bun install` or `git clone` inside a session, fixed
 - **Trigger** — The first observed start timeout in real use, or a periodic reconcile being built
   (see "Reconcile runs once, at the hub's start").
 
-## Services lifecycle: three small review notes
+## Services lifecycle: two small review notes
 
-- **What** — (1) A start whose deadline passes during the inspect, create or start still stores
-  "It was not healthy after N s" (`start.ts`, `phase` starts as `health`); the test asserts that
-  wording. (2) `Instances.close()`, the module's close, wired to nothing but tests today
+- **What** — (1) `Instances.close()`, the module's close, wired to nothing but tests today
   (`reconcile.ts`, `services.ts`): called during a start in flight it makes `failStart` write
-  `failed` and stop a healthy container, so the hub's shutdown does not call it yet. (3) The
+  `failed` and stop a healthy container, so the hub's shutdown does not call it yet. (2) The
   deadline can hold the instance lock for about 130 s: the call in flight plus the failure path's
   own bounded calls.
-- **Why deferred** — Each is cosmetic, brief, latent or bounded by the number of rows; none loses
-  data or leaves a container unmanaged.
-- **Cost later** — (1) a misleading failure reason; (2) a wrong `failed` row on shutdown once
-  `close()` is wired; (3) a slow Stop or Wipe behind a stuck start.
-- **Trigger** — (2) wiring `close()` into the hub's shutdown; (1) and (3) the next edit of
-  `start.ts` beyond a hook's redaction.
+- **Why deferred** — Each is latent or bounded; neither loses data or leaves a container unmanaged.
+  (2) was looked at again when start.ts last changed: shortening it means shorter deadlines on the
+  failure path's daemon calls, which nothing has measured.
+- **Cost later** — (1) a wrong `failed` row on shutdown once `close()` is wired; (2) a slow Stop or
+  Wipe behind a stuck start.
+- **Trigger** — (1) wiring `close()` into the hub's shutdown; (2) an observed Stop or Wipe waiting
+  behind a failing start.
 
 ## A clone has no size limit
 
@@ -800,7 +799,7 @@ not reach` line; (2) a slow `bun install` or `git clone` inside a session, fixed
 - **What** — A launch of a project with a session-scoped attachment runs the sweep of ended
   sessions' copies (`server/modules/services/runtimeEnv.ts sweepSessionDatabases`) inside the
   launch, under the project's lock: per session-scoped attachment one admin connection that lists
-  every database on the server (a second, on MySQL, for the user's grants: `grantedTo`), one query
+  every database on the server, one query
   for the project's live sessions, and a drop only when a copy is dead. Each admin connection is bounded (`definition.ts ADMIN_WORK_MS`), so it cannot hang a
   launch.
 - **Why deferred** — The sweep's correctness rests on the project's lock that launches take their
@@ -813,46 +812,19 @@ not reach` line; (2) a slow `bun install` or `git clone` inside a session, fixed
 - **Trigger** — A measured launch where the sweep takes more than 500 ms, or a project with more
   than 200 session copies on one server.
 
-## A shared MySQL's refusals still name other accounts' databases and projects
+## The settings guards' refusals name every account's projects
 
-- **What** — With accounts sharing the MySQL server, the instance's log lines (Settings ›
-  Services, the pushes, an attachment's view) read `[another account]` for another account's users
-  and databases, and an attach refusal calls another account's project "another account's project"
-  (`server/modules/services/instanceAccess.ts viewFor`, `attachmentRows.ts reservedOwnersOn`). What
-  still names another account's things: the collision and leftover refusals name the other database
-  (`attachmentPlan.ts overlapOf`, `leftoverRefusals`), and the settings guards' refusals name every
-  project that attaches a service or a version, any account's (`settings.ts`). The start hook's log
-  line names a project id, in the hub's log only.
-- **Why deferred** — The collision refusal is how a user learns which name to avoid: hiding the
-  other name leaves "pick another name" with nothing to go on. It does reveal something the asker
-  did not type: asking for the shorter name (`shop`) answers with another account's full longer
-  name (`shop_<anything>`), so one account can probe for another's database names by their
-  prefixes. The settings guards run in routes any account may call today, whose
-  fix belongs with roles (see "Any signed-in user may change the hub's settings"), and the settings
-  routes carry no caller to judge by.
-- **Cost later** — One account learns another account's database names that overlap its own (any
-  name extending one it types), and,
-  by switching a service off, the names of the projects that attach it. The fix is a refusal that
-  says "a database of another account" with only the conflicting part named, and a settings guard
-  that counts other accounts' projects instead of naming them, once the routes pass the caller.
+- **What** — Switching a service off, or taking a version off its allowed list, while projects
+  attach it is refused (`server/modules/services/settings.ts`, `serviceInUse`, `versionInUse`), and
+  the refusal names every project that attaches it, any account's. The start hook's log line names
+  a project id, in the hub's log only.
+- **Why deferred** — The settings routes are open to any signed-in account today and carry no
+  caller to judge by; who may change the hub's settings belongs with roles (see "Any signed-in user
+  may change the hub's settings").
+- **Cost later** — By switching a service off, one account learns the names of the projects
+  another account attaches it to. The fix is a guard that counts other accounts' projects instead of
+  naming them, once the routes pass the caller.
 - **Trigger** — Roles being added, or a third account on one hub.
-
-## Any account that sees a shared MySQL can stop it under another account's session
-
-- **What** — `POST /service-instances/:id/stop` (`server/transport/http/services.ts`,
-  `server/modules/services/instances.ts stop`) is allowed to every account attached to a shared
-  instance, and does not look at leases: one account can stop the MySQL container while another
-  account's session is using it, and that session's queries fail until its next turn starts the
-  instance again. A wipe is refused in that case; a stop is not.
-- **Why deferred** — A stop loses no data and the next session start of any project brings the
-  instance back (the one door, `ensureRunning`), and every account on the hub today is the owner's
-  own. Refusing a stop while another account's lease holds the instance needs the lease holders
-  read per account, which the lease keeper names by project, not by account.
-- **Cost later** — A second real user, or a guest, can interrupt another account's running agents
-  at will, once per click, and each interruption costs that agent a failed turn. The fix is a stop
-  refused (409) while a lease of another account's project holds the instance, read from the
-  holders' project ids (`attachmentRows.ts holdersFor`) against `serviceAttachments.userId`.
-- **Trigger** — The day a guest is on the network, or a second real user on the hub.
 
 ## A Postgres role that cannot be dropped is left NOLOGIN for good
 
@@ -888,19 +860,6 @@ dropRole`); a role that still owns something (a database its agent made under a 
 - **Trigger** — The first removal of a database that existed before migration 89 whose owner
   reports leftover scratch databases, or a per-project instance near its disk.
 
-## Every instance change runs a query per account that sees it
-
-- **What** — `server/modules/services/instanceAccess.ts publishInstance` reads the accounts that see
-  an instance, then for each one the instance's attachments and other accounts' database names to
-  scrub its failure (only when it has one), on every state change of the instance.
-- **Why deferred** — An instance changes state a few times a start or a stop, and has a handful of
-  attachments; nothing measured shows it costing anything.
-- **Cost later** — On a shared instance with many accounts attached, each start or stop costs one
-  read of the viewers plus one scrub read per account with a failure. The fix is one read of the
-  attachments and their databases per change, shared by every viewer's scrub.
-- **Trigger** — A measured push of one instance change taking more than 50 ms, or a shared instance
-  with more than 20 accounts attached.
-
 ## A lease that expires mid-turn leaves the sandbox's routes up
 
 - **What** — A turn's routes into the sandbox (`server/modules/claude/turnAccess.ts`,
@@ -918,74 +877,54 @@ dropRole`); a role that still owns something (a database its agent made under a 
 - **Trigger** — Any lease-expiry event observed in a log (`had expired; taking it again`), or a
   change that hands a port out again without a removal.
 
-## An edit, a shared detach and an attach start a cold instance under the project's lock
+## serviceInstances.projectId stays nullable until every shared row is retired
+
+- **What** — Every instance is one project's, but `serviceInstances.projectId` stays nullable, and
+  with it the generated `projectKey`, the `UNIQUE NULLS NOT DISTINCT` key and
+  `serviceAttachments.instanceProjectId` (now held equal to `projectId`). A row with no project is
+  a shared MySQL instance migration 96 left for reconcile to retire (`reconcile.ts retireLocked`),
+  and `instances.ts viewOf` throws on one.
+- **Why deferred** — The migration cannot reach the services daemon, so a shared row it deleted
+  would leave its container and volume with no row naming them; the hub's start removes the
+  container, the volume and the row, in that order. Until every hub has started once with its
+  daemon answering, the column must accept the rows waiting to be retired.
+- **Cost later** — One migration: `projectId` SET NOT NULL, drop `projectKey` and
+  `instanceProjectId`, and point the attachments' instance key at (`id`, `service`, `version`,
+  `projectId`); then delete `retireLocked`, the null guard in `viewOf` and the model's `| null`.
+- **Trigger** — The next migration that touches `serviceInstances` or `serviceAttachments`, once
+  the live hub holds no row with `projectId` NULL (`SELECT count(*) FROM "serviceInstances" WHERE
+"projectId" IS NULL` is 0).
+
+## An edit and an attach start a cold instance under the project's lock
 
 - **What** — Adding databases to an attachment (`server/modules/services/attachmentEdit.ts
-editOnServer`), detaching from a shared instance (`attachments.ts`), and the attach's second
-  `ensureRunning` inside `provisionAndWrite` start the instance while they hold the project's lock
-  (and the instance's). A cold start takes up to 60 s plus an image pull, and every launch of that
-  project waits for the same lock to take its leases.
+editOnServer`) and the attach's second `ensureRunning` inside `provisionAndWrite`
+  (`attachments.ts`) start the instance while they hold the project's lock (and the instance's). A
+  cold start takes up to 60 s plus an image pull, and every launch of that project waits for the
+  same lock to take its leases.
 - **Why deferred** — It is a stall, never a deadlock: the start hook takes only attachment locks,
   which nothing holds while waiting for a start (attachmentRows.ts AttachmentCtx), and a launch's
-  Stop now ends its wait for the lock at once. Moving the starts out from under the lock means
+  Stop ends its wait for the lock at once. Moving the starts out from under the lock means
   re-planning each operation after the start, as the attach's first start already does, which is a
-  restructuring of three paths with no observed stall to measure it against.
-- **Cost later** — An owner who edits or detaches while the instance is stopped holds that
-  project's turns for up to a minute (longer with a pull), each showing as starting.
+  restructuring of two paths with no observed stall to measure it against.
+- **Cost later** — An owner who edits while the instance is stopped holds that project's turns for
+  up to a minute (longer with a pull), each showing as starting.
 - **Trigger** — The first observed stall of a launch behind one of these, or the next restructuring
   of the locks in `attachments.ts` or `attachmentEdit.ts`.
 
-## A detach whose admin connection times out can report its databases kept while MySQL drops them
-
-- **What** — Every admin connection has a 30 s deadline (`definition.ts adminDeadline`). When it
-  fires during a detach's `DROP DATABASE` on MySQL (`definitions/mysql.ts dropOwn`), the hub closes
-  its client, but the server does not kill a statement already running: the drop can finish after
-  the hub has answered that the detach failed and kept the attachment, leaving it with some or all of
-  its databases gone.
-- **Why deferred** — A retry of the detach recovers (every drop is `IF EXISTS`). A detach that fails
-  reads what the server still holds and marks the attachment failed when one of its databases is
-  gone or cannot be checked (`attachments.ts detachFailed`), so the project's next launch makes it
-  again, empty, before its agent runs; a drop that finishes after that read is the gap left. Killing
-  the statement needs a second admin connection that finds and `KILL QUERY`s the first one's
-  thread, which nothing has measured the need for; the spike saw drops in milliseconds.
-- **Cost later** — After a deadline mid-drop, an attachment that reads as kept and unmarked while a
-  database the drop finished afterwards is gone, until the owner retries or a launch's agent finds
-  it missing.
-- **Trigger** — Any observed half-detach (a detach failing on its deadline while its databases
-  disappear), or a drop measured over 10 s.
-
-## A failed attach can remove the shared instance another attach has just found
+## A failed attach can remove the instance a second attach of the same version has just found
 
 - **What** — An attach finds or makes its instance (`attachments.ts attachWith`, `findOrCreate`) and
-  only then takes its lease (`holdLeases`). In that gap, another attach of the same new shared
-  instance that failed runs `removeUnused`, which sees no attachment and no lease and removes the
+  only then takes its lease (`holdLeases`). In that gap, a second attach of the same project and
+  version that failed runs `removeUnused`, which sees no attachment and no lease and removes the
   instance; the first attach then fails with "No service instance N".
 - **Why deferred** — Nothing leaks and nothing is lost: the first attach fails cleanly and a retry
-  makes the instance again. It needs two attaches of a version nobody attached yet, one failing,
-  inside a gap of one database round trip. Closing it means taking the lease inside `findOrCreate`'s
-  transaction or having `removeUnused` take the instance's lock before the count, which changes
-  `removeUnused`'s contract.
+  makes the instance again. It needs the same project to attach the same version twice at once, one
+  failing, inside a gap of one database round trip; the dialog sends one. Closing it means taking
+  the lease inside `findOrCreate`'s transaction or having `removeUnused` take the instance's lock
+  before the count, which changes `removeUnused`'s contract.
 - **Cost later** — A rare spurious attach failure the owner retries.
-- **Trigger** — The next change to `removeUnused` or to how an attach takes its lease.
-
-## An edit's crash window leaves a live user granted a database with no row
-
-- **What** — Adding a database to a MySQL attachment (`attachmentEdit.ts editOnServer`) makes it
-  and grants it (and its `\_%` scratch pattern) before the rows are written. A hub crash between the
-  two leaves the database granted to the project's live user with no row. Its agent can drop it, and
-  then another project's attach of a name the scratch pattern reaches (`x_y` under `x\_%`) is
-  accepted, and the first project's password reaches it. An attach no longer has this window for an
-  orphan user, since it revokes an existing user's grants first (`ProjectGrant.startOver`).
-- **Why deferred** — It needs a process crash inside one edit's few milliseconds between provision
-  and rows, then an agent that drops the database and another project attaching a name under it. The
-  full fix is to refuse a new name any other user's grant reaches, which reads the server's whole
-  grant table (`mysql.db`) per attach and changes the definition contract (`granteesOf` to a grant
-  listing), or to write an edit's rows before its provision, which changes its all-or-nothing order.
-- **Cost later** — After that crash, one project's agent can read and write a database another
-  project attaches later under the stale pattern.
-- **Trigger** — A second user on one hub, any observed hub crash during an
-  edit, or the next change to how an attach checks names on the server (`attachmentPlan.ts
-refuseOnServer`).
+- **Trigger** — The next change to `removeUnused`'s behaviour or to how an attach takes its lease.
 
 ## Migration 76's EXCLUSIVE lock on projects has no test
 
@@ -1108,14 +1047,12 @@ refuseOnServer`).
 ## The real DROP loop, MySQL's REVOKE and the record's revert run only in the smoke script
 
 - **What** — The statements that drop a project's databases and revoke its grants on a real server
-  (`definitions/postgres.ts` and `mysql.ts` `dropDatabases`, `revert`, MySQL's `deprovision`, and its
-  `provision` revoking an orphan's other grants) are proven only by `scripts/services-smoke.ts` with
-  `services-smoke-remove.ts` and `services-smoke-failures.ts`, against a real `services-host`. The
-  suite reads Postgres's choices from the real catalog (`postgresChoicesForTests`) and runs the
-  flows against `server/test/fakeServiceServers.ts`; nothing in any lane runs the smoke. That MySQL's
-  provision revokes an orphan's grants only after the new ones are in place is proven by neither:
-  the smoke cannot make a real CREATE DATABASE fail midway, and in the suite the undo's regrant
-  covers the same failure, so only the code says it.
+  (`definitions/postgres.ts` and `mysql.ts` `dropDatabases`, `revert`, and MySQL's `provision`
+  revoking a sibling user's grants) are proven only by `scripts/services-smoke.ts` with
+  `services-smoke-remove.ts` and `services-smoke-failures.ts`, against a real `services-host`, and
+  so is the admin variables' reach (a read-only login made as `DB_ADMIN_USER`). The suite reads
+  Postgres's choices from the real catalog (`postgresChoicesForTests`) and runs the flows against
+  `server/test/fakeServiceServers.ts`; nothing in any lane runs the smoke.
 - **Why deferred** — The smoke needs the rootless services daemon and real MySQL and Postgres
   images, which no hook or CI lane can start today; a Postgres DROP DATABASE also waits for a
   checkpoint, longer than the suite's 1 s limit.
@@ -1128,7 +1065,7 @@ refuseOnServer`).
 ## On Postgres, a removed name's session copy can outlive it when the attachment keeps a name that extends it
 
 - **What** — Postgres lets one attachment hold `shop` and `shop_s<12 hex>` (a name that extends
-  another is refused only on the shared MySQL). Removing `shop` then keeps `shop_s<12 hex>`, since
+  another is refused only on MySQL). Removing `shop` then keeps `shop_s<12 hex>`, since
   the drop gives each database to its most specific owner among the names
   (`definition.ts databasesToDrop`), and a session copy of the removed `shop` that shares that name
   is kept as the other database; nothing later sweeps it, since the attachment owns the name.
@@ -1139,21 +1076,6 @@ refuseOnServer`).
   fix is refusing a database name of the form `<other>_s<12 hex>` beside `<other>` at attach and
   edit (`attachmentPlan.ts databaseRefusals`).
 - **Trigger** — Any report of an unswept copy, or the next change to the session suffix.
-
-## The record of what an attempt made lists the whole shared MySQL server
-
-- **What** — An attach, an edit that adds or removes databases, and a shared detach read the
-  server before they change it and again when they fail (`madeByAttempt.ts`,
-  `definitions/mysql.ts snapshot`): every schema, and the project user's grants. On a shared MySQL
-  with very many databases each read lists them all, under the project's lock.
-- **Why deferred** — A list of tens of schemas is milliseconds; reading only the names an attempt
-  asks for would miss a database it did not name but a drop reached (the detach's scratch
-  databases), which the answer now reports. Nothing has measured a slow read.
-- **Cost later** — With thousands of schemas, every attach, edit and detach on that server, and the
-  launches queued behind the project's lock, wait for two full listings. The fix is a snapshot that
-  lists only the schemas matching the attempt's names and their scratch pattern (`LIKE` on
-  `information_schema.schemata`).
-- **Trigger** — A snapshot measured over 500 ms.
 
 ## An acceptance check gets no services, and a consultant gets them read-write
 
@@ -4208,39 +4130,19 @@ https://example.com` was not tried. The prompt says so (`definitions/playwright.
 - **Trigger** — (1) Any hub crash seen during an edit, or a user on a server that no row names.
   (2) A launch measured over 500 ms in provisioning, or a project with more than 20 databases.
 
-## Service tests: gaps and noise left by the ownership rewrite
+## Service tests: noise and an unproven double move left by the ownership rewrite
 
-- **What** — (1) The test that removing a database through one attachment leaves another
-  attachment's databases on the same instance alone was lost when the tests were rewritten, and
-  was not put back. Not verified here: which file held it. (2) After the access tests, closed
-  connections write noise to the log. Not verified: which test or connection. (3) That a Postgres
-  database moved twice reaches the same end state is proven against the test double and not against
-  a real instance that ran the unreleased partial build of migration 89.
-- **Why deferred** — (1) The review that found it parked it, and no regression has been seen. (2) Noise only. (3) Only an instance that ran the partial build can show it,
-  and `scripts/services-smoke.ts` (which needs the services daemon) is the place for a
-  real-server run.
-- **Cost later** — (1) A change to the drop rule (`definition.ts databasesToDrop`) that reaches a
-  sibling attachment's database passes the suite. (2) Real errors hide among it. (3) A database
-  left half-moved by the partial build stays so, found by its owner losing access.
-- **Trigger** — (1) The next edit to `databasesToDrop` or to a detach or removal path. (2) The next
-  time a log is read to find a failure. (3) Running `bun run migrate` on the database that ran the
-  partial build, which is the moment to run the smoke on it first.
-
-## Another account's database names are scrubbed from the "anyone" text only when a row lists them
-
-- **What** — `server/modules/services/instanceAccess.ts scrubberForViewer` replaces another
-  account's database names only when a `serviceDatabases` row lists them (line 131); users are
-  replaced by pattern (`replaceProjectUsers`). The text anyone may read (a failed start's, for
-  `userId` null) is scrubbed the same way. No current path leaves a database on a shared server
-  with no row: a failed deprovision keeps its rows, and a project delete refuses while rows
-  remain. The comment at lines 105 to 107 ("every project's names are replaced") overstates this.
-- **Why deferred** — Not exploitable now, and a pattern for every database name needs a naming
-  rule the databases do not have: an agent chooses them.
-- **Cost later** — A path that drops a row while the database remains would show that database's
-  name to anyone in a failed start's text. The fix is to scrub every database name the
-  "anyone" text sees, by pattern, and to correct the comment.
-- **Trigger** — Any new path that can drop a `serviceDatabases` row while the database still exists
-  on the server.
+- **What** — (1) After the access tests, closed connections write noise to the log. Not verified:
+  which test or connection. (2) That a Postgres database moved twice reaches the same end state is
+  proven against the test double and not against a real instance that ran the unreleased partial
+  build of migration 89.
+- **Why deferred** — (1) Noise only. (2) Only an instance that ran the partial build can show it,
+  and `scripts/services-smoke.ts` (which needs the services daemon) is the place for a real-server
+  run.
+- **Cost later** — (1) Real errors hide among it. (2) A database left half-moved by the partial
+  build stays so, found by its owner losing access.
+- **Trigger** — (1) The next time a log is read to find a failure. (2) Running `bun run migrate` on
+  the database that ran the partial build, which is the moment to run the smoke on it first.
 
 ## The hub, services and toolchain settings are global, not per account
 

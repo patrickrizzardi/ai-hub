@@ -401,8 +401,8 @@ const assertNoPlans = async (
  * done (worktrees/lifecycle.ts), so a worktree made since clearWorktrees looked is counted here and
  * refuses the delete, rather than losing its row to the cascade while its folder stays. That check
  * comes first, so a delete it refuses has dropped nothing. Then the project's services go, while
- * their rows still say what to drop: each per-project instance with its container and data, its user
- * and databases on every shared server, and any instance of its own nothing attaches; refused, with
+ * their rows still say what to drop: each attachment's instance with its container and data, and
+ * any instance of its own nothing attaches; refused, with
  * nothing dropped, while a session holds one (attachments.ts). The transaction refuses again if any
  * attachment or instance row is left, so none is lost to the cascade with its container still
  * running and its port handed out again. Once the row is gone, so are the project's toolchain caches

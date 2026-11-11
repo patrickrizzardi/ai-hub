@@ -2,8 +2,8 @@ import type { ServiceSettingsView } from '@shared/validation/Services';
 
 /*
  * The words the Services page says about each catalog service beyond what its settings carry: a
- * few example tags, an image the field refuses, where the tags are listed, and how the service
- * keeps projects apart. A service the hub adds later reads the generic lines until it gets its own.
+ * few example tags, an image the field refuses, where the tags are listed, and what it runs
+ * per project. A service the hub adds later reads the generic lines until it gets its own.
  */
 
 interface CatalogText {
@@ -18,7 +18,7 @@ interface CatalogText {
    * lookup's answer names it itself).
    */
   readonly registry: string;
-  /** What it is beyond its image, before how it keeps projects apart. */
+  /** What it is beyond its image, before its one container per project. */
   readonly speaks?: string;
 }
 
@@ -56,12 +56,9 @@ export const catalogText = (setting: ServiceSettingsView): CatalogText =>
     registry: 'Docker Hub',
   };
 
-/** How the service keeps projects apart, as the card's switch line ends. */
-export const isolationText = (setting: ServiceSettingsView): string => {
+/** What the service runs per project, as the card's switch line ends. */
+export const instanceText = (setting: ServiceSettingsView): string => {
   const { speaks } = catalogText(setting);
-  if (setting.isolation === 'shared-instance') {
-    return 'one container per version, shared. Each project gets its own user, which sees only its own databases';
-  }
   return speaks === undefined
     ? "one container per project, so no project can see another's databases"
     : `${speaks} · one container per project`;

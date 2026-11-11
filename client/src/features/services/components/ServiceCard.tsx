@@ -12,7 +12,7 @@ import { useFocusFallback } from '@/lib/focus';
 import { useProjects } from '../../library/api/queries';
 import { refusalText } from '../../settings/logic/settingsText';
 import { useUpdateService } from '../api/queries';
-import { catalogText, imageName, isolationText } from '../logic/catalogText';
+import { catalogText, imageName, instanceText } from '../logic/catalogText';
 import { AddVersionDialog, VersionChip } from './AddVersionDialog';
 import type { InstanceUse } from './InstanceTable';
 import { InstanceTable } from './InstanceTable';
@@ -119,7 +119,7 @@ export const ServiceCard = ({
             enabled ? (
               <>
                 Official <span className={`${mono} [overflow-wrap:anywhere]`}>{image}</span> image ·{' '}
-                {isolationText(setting)}
+                {instanceText(setting)}
               </>
             ) : (
               "Off: projects can't attach it, and it runs nothing."
@@ -194,7 +194,6 @@ export const ServiceCard = ({
       {count > 0 ? (
         <InstanceTable
           label={setting.label}
-          isolation={setting.isolation}
           instances={instances}
           usageOf={usageOf}
           onAction={onAction}

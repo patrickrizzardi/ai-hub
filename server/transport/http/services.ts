@@ -17,7 +17,7 @@ import type {
   DetachResult,
   ServiceVariableView,
 } from '../../../shared/validation/ServiceAttachment';
-import { refuseUnseen, viewFor } from '../../modules/services/instanceAccess';
+import { refuseUnseen } from '../../modules/services/instanceAccess';
 import { serviceAttachments, serviceInstances } from '../../modules/services/services';
 import {
   checkVersion,
@@ -121,11 +121,9 @@ export const registerServiceRoutes = (api: RouteGroup): void => {
     },
   );
 
-  api.get('/service-instances', async (ctx: AuthedContext): Promise<Array<ServiceInstanceView>> => {
-    const { userId } = ctx.state;
-    const views = await serviceInstances().listFor(userId);
-    return Promise.all(views.map(async (view) => viewFor(userId, view)));
-  });
+  api.get('/service-instances', async (ctx: AuthedContext): Promise<Array<ServiceInstanceView>> =>
+    serviceInstances().listFor(ctx.state.userId),
+  );
 
   for (const verb of ['start', 'stop', 'wipe'] as const) {
     api.post(
@@ -135,7 +133,7 @@ export const registerServiceRoutes = (api: RouteGroup): void => {
         const id = idParam(ctx);
         const { userId } = ctx.state;
         await refuseUnseen(userId, id);
-        const { begun, done } = verb === 'wipe' ? instances.wipe(id, userId) : instances[verb](id);
+        const { begun, done } = instances[verb](id);
         // how it ends reaches the clients as a rowUpdated; a failure after the action began is on
         // the row and logged here, and a refusal before it began is this request's answer
         let began = false;
@@ -150,7 +148,7 @@ export const registerServiceRoutes = (api: RouteGroup): void => {
         });
         const view = await begun;
         ctx.response.setStatusCode(httpStatusCode.accepted);
-        return viewFor(userId, view);
+        return view;
       },
     );
   }

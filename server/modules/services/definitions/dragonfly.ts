@@ -5,8 +5,8 @@ import type { AdminTarget, ServiceDefinition } from '../definition';
 // cspell:words nopass REPLICAOF
 
 /*
- * Dragonfly (the Redis protocol), one container per project (instance-per-project), so nothing a
- * project's user does reaches another project. It has no databases to create: provision makes the
+ * Dragonfly (the Redis protocol), one container per project, so nothing a project's user does
+ * reaches another project. It has no databases to create: provision makes the
  * project's ACL user, with every command on every key and every pub/sub channel except the @admin
  * and @dangerous categories, so the user cannot change the ACL (and lock the hub out with
  * `ACL SETUSER default nopass`), the server's configuration, replication or its life (CONFIG,
@@ -27,7 +27,9 @@ import type { AdminTarget, ServiceDefinition } from '../definition';
  * redis-py, Bun's client and go-redis (`git log --grep=dragonfly-acl`). Dragonfly
  * keeps ACL users in memory only, so the user is gone after every restart, and provision, which runs
  * on every start, makes it again (instances.ts runs the start hooks again after a restart the hub
- * did not make). The admin is the default user with the instance's requirepass.
+ * did not make). The admin is the default user with the instance's requirepass, and the project's
+ * admin variables carry it (REDIS_ADMIN_USER is `default`): with it an agent can change the ACL,
+ * the configuration and the server's life, its own instance's only.
  *
  * Dragonfly needs 256 MiB of --maxmemory per thread, so the thread count follows the memory.
  */
@@ -80,7 +82,6 @@ export const dragonfly: ServiceDefinition = {
   containerPort: 6379,
   dataPath: () => '/data',
   clientTls: () => false,
-  isolation: 'instance-per-project',
   memoryMb: 256,
   command: (memoryMb) => [
     `--maxmemory=${memoryMb}mb`,
@@ -128,8 +129,7 @@ export const dragonfly: ServiceDefinition = {
     });
   },
 
-  // no databases and no grants: only whether the user exists (a detach removes the instance whole,
-  // so there is no deprovision)
+  // no databases and no grants: only whether the user exists
   snapshot: async (admin, user) => {
     checkNames(dragonfly, [user]);
     return withAdmin(admin, async (client) => ({
@@ -163,11 +163,14 @@ export const dragonfly: ServiceDefinition = {
   listDatabases: async () => Promise.resolve([]),
   hasDatabases: false,
   namesCollide: (a, b) => a === b,
-  // the approved mockup's three (ProjectCredentials); the URL carries the user and the password
+  // the approved mockup's three (ProjectCredentials), whose URL carries the user and the password,
+  // and the instance's admin
   defaultEnv: [
     { carries: 'url', envName: 'REDIS_URL' },
     { carries: 'host', envName: 'REDIS_HOST' },
     { carries: 'port', envName: 'REDIS_PORT' },
+    { carries: 'adminUser', envName: 'REDIS_ADMIN_USER' },
+    { carries: 'adminPassword', envName: 'REDIS_ADMIN_PASSWORD' },
   ],
   notes: () => ["BullMQ's QueueEvents needs its ioredis connection made with `protocol: 2`."],
 };

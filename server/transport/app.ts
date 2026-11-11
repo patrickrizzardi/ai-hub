@@ -99,9 +99,7 @@ export const createApp = async (options: AppOptions = {}): Promise<YinzerFlow> =
     if (!isExpectedError(error)) {
       log.error(`${ctx.request.method} ${ctx.request.path} failed`, error);
     }
-    // the signed-in user, when the request got that far: a failed start answers with their text
-    const reader = (ctx.state as Record<string, unknown> | undefined)?.['userId'];
-    const { status, body } = toErrorResponse(error, typeof reader === 'number' ? reader : null);
+    const { status, body } = toErrorResponse(error);
     ctx.response.setStatusCode(status);
     return body;
   });

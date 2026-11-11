@@ -27,7 +27,7 @@ import { WipeDialog } from './components/WipeDialog';
 import { TESTING_ONLY } from './logic/catalogText';
 import { instanceCounts } from './logic/instances';
 
-/** Who uses each instance, from the attachments on it and, for a per-project one, its project. */
+/** Whose each instance is (its project) and what holds it, from the attachments on it. */
 const instanceUsages =
   (
     attachments: ReadonlyArray<AttachmentView>,
@@ -35,10 +35,8 @@ const instanceUsages =
   ): ((instance: ServiceInstanceView) => InstanceUse) =>
   (instance) => {
     const on = attachments.filter((attachment) => attachment.instance.id === instance.id);
-    const names = on.map((attachment) => attachment.projectName);
-    const own = instance.projectId === null ? undefined : projectName(instance.projectId);
     return {
-      projects: [...new Set(own === undefined || names.includes(own) ? names : [own, ...names])],
+      project: projectName(instance.projectId) ?? on[0]?.projectName,
       sessions: on.flatMap((attachment) => attachment.sessionsUsing.map((session) => session.name)),
       attachments: on,
     };

@@ -8,8 +8,9 @@ Reader: an engineer building or changing the Services feature, and the one who m
 > lost volume erases it. The Services page and the attach dialog say the same at their top.
 
 Services are the databases and caches the hub runs for its sandboxed agents so a project's tests and
-dev server have something to talk to. The hub starts them as real containers, creates each
-project's users and databases, and hands the agent connection details as environment variables.
+dev server have something to talk to. The hub starts them as real containers, one per project, creates each
+project's users and databases, and hands the agent connection details as environment variables,
+with the superuser of the project's own instance among them.
 The agent never touches Docker. Postgres, MySQL and Dragonfly (the Redis protocol) ship first; a
 fourth service is one definition file and one registry line.
 
@@ -34,8 +35,11 @@ volume is not mounted into any agent sandbox.
   `SERVICES_HOST_MEMORY` in compose, 3 GB when unset. A cap on one service container is ignored
   under rootless, so each service is sized through its own configuration: Postgres for 512 MB
   (`shared_buffers` 128 MB), MySQL for 768 MB (`innodb_buffer_pool_size` 256 MB) and Dragonfly for
-  256 MB (`--maxmemory`). The hub never reads `OOMKilled` from this daemon, since a container-wide
-  kill marks every service.
+  256 MB (`--maxmemory`). Every instance is one project's, so the cap is shared by every instance
+  running at once: three MySQL instances (2,304 MB) and one Postgres (512 MB) fill 3 GB. The idle
+  timer stops an instance no session holds, so what counts is the instances in use at the same
+  time. The hub never reads `OOMKilled` from this daemon, since a container-wide kill marks every
+  service.
 - Services are created with `--restart unless-stopped`. The daemon's stop grace period is 60
   seconds so databases are not killed mid-write.
 - Service containers must not open new connections to the hub or the host. A rule inside the
@@ -46,17 +50,13 @@ volume is not mounted into any agent sandbox.
 The catalog is code: a registry of service definitions. A definition declares the official image
 repository, the default port, how a version maps to an image tag, the health check, the
 configuration flags that size it, the values it exposes (host, port, user, password, database,
-URL), and how it provisions and removes a project's user and database. It also declares its
-isolation:
+URL, and the admin), and how it provisions and removes a project's user and database.
 
-- `instance-per-project` (Postgres, Dragonfly): each project gets its own container, so no project
-  can see another's databases and a flush or a drop affects only that project.
-- `shared-instance` (MySQL): one container per version, shared by every project of every account
-  that attaches it, and a user per database whose grants cover only that database and its scratch
-  databases named `<database>_*`. The oldest MySQL
-  it works with is 5.7.6 (`CREATE USER IF NOT EXISTS`); a read's own time limit
-  (`max_execution_time`, from 5.7.8) is set only on a server that has it, and every other
-  statement is bounded by its lock wait and the connection's deadline alone.
+Every service runs one container per project, service and version, so no project can see
+another's databases, a flush or a drop affects only that project, and the instance's superuser is
+safe to hand to the project (below). The oldest MySQL it works with is 5.7.6 (`CREATE USER IF NOT
+EXISTS`); a read's own time limit (`max_execution_time`, from 5.7.8) is set only on a server that
+has it, and every other statement is bounded by its lock wait and the connection's deadline alone.
 
 Settings › Services is global. Each catalog row has an on or off switch, off until the owner
 switches it on, and a list of allowed versions. A version is a tag of the official image repository, chosen by the owner; no other
@@ -73,48 +73,28 @@ is followed, and an answer is kept 10 minutes (exists) or 1 minute (not found). 
 value, else `HUB_SERVICE_IDLE_MINUTES`, else 30) and shows the instances the signed-in account sees
 (below) with their state, version, port and memory. A service's switch cannot be turned off while any project attaches it, and a
 version cannot be removed from the list while an attachment uses it. Wipe data is blocked while any
-lease holds the instance (a session's, but also an attach or an edit under way, and, on the shared
-MySQL instance, any project's); Stop stays allowed, since the next turn starts it again. A wipe
-deletes every database on the instance: on the shared MySQL instance, every project's, so it is
-refused while a project of another account attaches it (below). The approved mockups are in
+lease holds the instance (a session's, but also an attach or an edit under way); Stop stays
+allowed, since the next turn starts it again. A wipe deletes every database on the instance, which
+is the project's alone, and gives it a new admin password. The approved mockups are in
 `docs/mockups/services/`.
 
 ## Who sees an instance
 
-Containers are shared between accounts (one MySQL container serves every project that attaches its
-version), but access is the account's (`server/modules/services/instanceAccess.ts`). An account sees
-and acts on an instance only when one of its projects attaches it, or when it is the instance of one
-of its projects (`serviceInstances.projectId`, a Postgres or Dragonfly instance). Nothing is stored
-for this: it is read from the attachments and the projects each time.
+Every instance is one project's (`serviceInstances.projectId`), and an account sees and acts on an
+instance only when it owns that project (`server/modules/services/instanceAccess.ts`). Nothing is
+stored for this: it is read from the projects each time.
 
 - `GET /service-instances` lists only those instances, and start, stop and wipe check the same rule
   first. An instance the account may not see answers exactly as one that does not exist (404,
   `No service instance <id>`), so an id never tells another account's instance from a missing one.
-- A shared instance's start and stop are allowed to any account attached to it: a stop loses
-  nothing, and the next session start of any project brings it back.
-- A wipe deletes the whole volume, so it is refused with `instanceShared` while any attachment on
-  the instance is another account's; the refusal says to remove the project's own attachment (which
-  drops only that project's databases) or to wait. It is judged under the instance's lock, after the
-  lease check: an attach holds a lease until its rows are written, so one that finishes between the
-  two checks is seen by the second.
-- Pushes go to the accounts that see the instance, one change after another in order; an account
-  whose last attachment on a shared instance goes is told the instance is gone from its view
-  (`serviceInstanceRemoved`). The instance's `failure` (the container's last log lines) is scrubbed
-  for each account of every other account's database names (and the names that extend them) and
-  database users, which read `[another account]`, in the list, the pushes, and the instance an
-  attachment's view carries (`instanceAccess.ts scrubberForViewer`, the one scrub of another
-  account's names). A failed start never carries its raw lines: the start that fails makes the text
-  each account that sees the instance may read, and the text anyone else may (every project's
-  names replaced), and the error answer of any route (`transport/errors.ts`) and a launch hand the
-  requesting account its own (`startError.ts`). A refusal that names another
-  attachment's database on a shared server
-  calls its project "another account's project" when it is not the caller's.
-- A shared instance nothing attaches is no account's: nobody sees it, and it stops on its idle
-  timer. A leftover database on it (what a deleted project left) can only be cleared by a wipe,
-  which needs an owner or admin role the hub does not have yet (`.claude/plans/parked.md`, "Any
-  signed-in user may change the hub's settings").
+- Pushes go to the account that owns the instance's project, one change after another in order.
+  The instance's `failure` (the container's last log lines) names only that project's users and
+  databases.
 - The hub tools reach an instance only through the calling session's project's own attachments, and
   the hub's own work (a launch, an attach, the idle timer) acts by ids it read from rows it owns.
+- A row with no project is a shared MySQL instance (one per version) from before every service ran
+  one instance per project; migration 96 moved its attachments to instances of their own projects
+  and left the row to the hub's start, whose reconcile retires it (below). Nobody sees it.
 
 ## Instances, leases and the one door
 
@@ -184,7 +164,9 @@ On start the hub reconciles: it pings the daemon, with waits between the pings
 two may come up in either order), and a ping the daemon takes and never answers waits
 `PING_TIMEOUT_MS`, so the whole wait stays about a minute at most. Then it
 adopts running service containers, runs the start hooks again where a container restarted, and
-starts the idle timers. Each row is judged under its own lock, since the routes already serve, and
+starts the idle timers. A row with no project (a retired shared instance) is removed instead: its
+container, by force, then its data volume, then its row; a daemon that refuses leaves the row for
+the next start. Its data was test data the projects' migrations make again on their own instances. Each row is judged under its own lock, since the routes already serve, and
 a row the daemon fails on is logged and left while the rest are judged. Closing the module
 (`Instances.close()`, which nothing calls at the hub's shutdown yet) while reconcile waits marks
 nothing.
@@ -215,12 +197,26 @@ What each user can reach:
 - **MySQL**: database-level `ALL` on its one database and on its scratch pattern `<database>\_%`,
   never `GRANT OPTION`, never a global privilege, and nothing on another database.
 - **Dragonfly** has no databases: the attachment keeps its one ACL user, limited as the definition
-  says (no `@admin`, no `@dangerous` beyond `KEYS`, `FLUSHDB`, `FLUSHALL` and `INFO`), on an
-  instance of the project's own.
+  says (no `@admin`, no `@dangerous` beyond `KEYS`, `FLUSHDB`, `FLUSHALL` and `INFO`).
+
+These limits are the project's ordinary login. Beside it, every attachment carries the instance's
+own superuser in two variables, `adminUser` and `adminPassword`: Postgres's `postgres`, MySQL's
+`root` and Dragonfly's `default`. A test suite uses them for privileged work on the project's own
+instance, such as making a read-only login, granting it `SELECT` on views and checking that it
+reads nothing else. The instance is the project's alone, so the superuser reaches nothing of
+another project. Its password is the one the instance's container was made with; a launch reads it
+from that container's environment (`Instances.adminTarget`, the daemon's inspect), which is the
+one place it lives, so a wipe (a new container and a new password) reaches the next launch with no
+other step. It is not sealed and not in any answer: an attachment's view, the preview, the Secrets
+page's list and the hub tools name the variables and never the value. An agent that changes or
+removes the admin's password locks the hub out of the instance: provisioning fails, the attachment
+is marked broken, and a wipe or removing the attachment cures it, losing the data; the tool
+descriptions tell the agent not to.
 
 A variable that names a database (a `url`, a `database`) carries that database's user and password;
-`host`, `port`, `user` and `password` variables carry the first database's. Every password of the
-attachment joins a launch's redactor. A session's copy of a database is made by and for that
+`host`, `port`, `user` and `password` variables carry the first database's, and `adminUser` and
+`adminPassword` the instance's admin. Every password of the attachment, the admin's included,
+joins a launch's redactor. A session's copy of a database is made by and for that
 database's own user, and the sweep drops each database's ended copies with it.
 
 Provisioning is one step that converges on what the rows say from any state, run by everything
@@ -241,18 +237,14 @@ Removing a database drops it, then its user, and the edit's rows delete its seal
 Postgres role that still owns a database its agent made under a name no attachment names cannot be
 dropped, and is kept `NOLOGIN` with no password, its data left in place. A failed edit that added a
 database gives back to the attachment's own user what the new user was given (an agent's own
-database the edit named), and drops the new user. On the shared MySQL instance the database names must not overlap: a scratch grant
-`<database>_*` would otherwise cover another project's databases, and removing it would drop
-them. So attaching refuses a new database name that, on the same instance, equals another
-attachment's name, extends one with `_` and more (`shop_test` beside `shop`), or is extended by one
-(`shop` beside `shop_test`); the definition's `namesCollide` is that rule, and provisioning refuses
-a collision the same way. The refusal names the project that owns the other database and says the
-rule in plain words. The preview asks a running shared server what it already holds; a stopped one
-is not started for it, and the preview says the leftover check was skipped (`leftoverCheck`), so a
-leftover refusal can still come from the attach. Removing an attachment never drops a database another attachment owns
-or one of its scratch databases, and never a system schema; names that are, or whose scratch names
-could be, a system schema (`mysql`, `sys`, `information`, `performance` and the schemas themselves)
-are refused. Postgres refuses its template databases and the role names it reserves. A Postgres
+database the edit named), and drops the new user. On MySQL two names of one attachment must not
+overlap: a database's scratch grant `<database>\_%` would otherwise reach a sibling database,
+which has a user of its own. So attaching and editing refuse a name that equals another of the
+attachment's, extends one with `_` and more (`shop_test` beside `shop`), or is extended by one
+(`databaseNamesOverlap`; the definition's `namesCollide`); Postgres refuses equal names only. A drop
+never takes a system schema; names that are, or whose scratch names could be, a system schema
+(`mysql`, `sys`, `information`, `performance` and the schemas themselves) are refused. Postgres
+refuses its template databases and the role names it reserves. A Postgres
 user's password reaches the server only as a SCRAM verifier the hub computes, and the server does
 not log the text of a failing statement.
 
@@ -264,17 +256,10 @@ three rules:
   holds that user's password, and a server's error text can echo it (a failed `ALTER ROLE`, a
   refused `ACL SETUSER`), so the hook hands each password it uses to the start's redactor before
   its error can leave the hook.
-- **A name nobody owns is refused, not adopted.** On the shared MySQL server, attaching a database
-  name that already exists there and that no live attachment owns is refused. Such a database is
-  what a deleted project leaves behind, and provisioning over it would hand its data to the new
-  project. The one exception is the project's own: a database whose only grantees are this
-  project's own users (`hub_p<id>`, and its per-database `hub_p<id>_d<n>`) is what a crash between
-  an attach's provisioning and its rows left, and the project's next attach takes it back when the new attachment will own it (one of its names, or a
-  scratch database of one); one the new names only reach (an orphan `shop` beside a new
-  `shop_test`) stays a leftover. Attaching also revokes whatever an existing project user was
-  granted before (the orphan's grants, its scratch pattern among them), once the new grants are in
-  place, so an old grant never comes back to life with the new password and reaches a name another
-  project attaches later, and an attach that fails midway leaves the orphan granted its data.
+- **What a crash left is the project's own.** An instance holds one project's data only, so a
+  database a crash between an attach's provisioning and its rows left on it is that project's: the
+  next attach of the same version finds the instance and provisions over what is there, and a name
+  it attaches is its own again.
 - **A failure takes back what this attempt made, and nothing else.** An attach and an edit that
   adds databases read the server before they provision (its databases, whether the project's user
   exists, the user's grants: `definition.ts snapshot`), and when they fail they read it again and
@@ -282,22 +267,19 @@ three rules:
   exact names (on Postgres only ones the project's role owns), the user if it created it (an
   attach's), the grants it added, and the grants it revoked given back. A database that was there
   before is never dropped, nor a scratch database beside it: an agent's own `analytics` on its
-  project's Postgres, which an edit then names, survives the edit failing, and so does an orphan an
-  attach or an edit took back, with its grant. A Postgres instance a crash left with an earlier
-  attempt's databases keeps them and the role when a new attach fails.
-- **One attachment's failure is its own.** The hook provisions each attachment on its own. One whose
-  password will not open with the hub's key, or whose user the service refuses, is recorded on the
-  attachment (`failure`, scrubbed, shown with it and logged: the cause alone, a clause the
-  interface puts after "could not be made:", with `failureKind`, `password` for one trying again
-  cannot cure and `provision` for one the next launch retries), and the start goes on: the instance
-  runs and serves every other attachment, so one project's broken attachment never stops a shared
-  server for the others, and removing it (which needs the server) still works. Every launch of the
-  project provisions it again and, when it fails, fails with the code `attachmentBroken` naming the
-  attachment and why; the agent does not run. The message says what removing the attachment
-  deletes. Other projects'
-  launches are unaffected.
-- **Two runs of the hook at once are safe.** The hook runs on every start, and starts of two
-  instances, a restart's re-run and an attach can overlap, so creating a user or a database that
+  project's Postgres, which an edit then names, survives the edit failing, and so does what a crash
+  left that an attach or an edit took back, with its grant. An instance a crash left with an earlier
+  attempt's databases keeps them and the user when a new attach fails.
+- **A broken attachment does not stop its instance.** An attachment whose password will not open
+  with the hub's key, or whose user the service refuses, is recorded on the attachment (`failure`,
+  scrubbed, shown with it and logged: the cause alone, a clause the interface puts after "could not
+  be made:", with `failureKind`, `password` for one trying again cannot cure and `provision` for one
+  the next launch retries), and the start goes on: the instance runs, so the owner can look at it,
+  stop it or wipe it, and removing the attachment works. Every launch of the project provisions it
+  again and, when it fails, fails with the code `attachmentBroken` naming the attachment and why;
+  the agent does not run. The message says what removing the attachment deletes.
+- **Two runs of the hook at once are safe.** The hook runs on every start, and a restart's re-run
+  and an attach can overlap, so creating a user or a database that
   another run is creating at the same moment ends with the user or database made once, never an
   error and never a second grant.
 
@@ -324,11 +306,10 @@ so its idle timer cannot stop it under their statements, and every statement the
 as its admin has a deadline (a wait for a lock, `ADMIN_LOCK_WAIT_SECONDS`, and one for the whole
 connection, `ADMIN_WORK_MS`, both in `definition.ts`), so a
 client holding a table lock cannot make a removal, and the project's launches queued behind it,
-hang. Removing one deletes what the service keeps for it, after a confirmation that says so. On the
-shared MySQL that is the attachment's databases, their scratch databases and every one of its users.
-On Postgres and Dragonfly it is the project's whole instance, its container and data volume,
-including any database or key the attachment does not list (an agent's own `analytics`, every
-Dragonfly key). An attachment owns its environment variables, so they go with it.
+hang. Removing one deletes what the service keeps for it, after a confirmation that says so: the
+project's whole instance, its container and data volume, including any database or key the
+attachment does not list (an agent's own `analytics`, every Dragonfly key). An attachment owns its
+environment variables, so they go with it.
 
 One database can be removed from an attachment without the rest (`removeDatabases` in the edit).
 The first database cannot, since the default variables carry it, so an attachment always keeps
@@ -339,11 +320,11 @@ dropped with its scratch databases and session copies (on Postgres, the database
 role made under a name that extends it with `_`), never another attachment's and never one the
 attachment keeps or the same edit adds: Postgres lets one attachment hold `shop` and `shop_test`,
 and a database goes to its most specific owner among the names (`definition.ts databasesToDrop`),
-so removing `shop` keeps `shop_test` and its scratch databases. On the shared MySQL every grant of
-the project user that a removed name owns is revoked (its own, its scratch pattern, and each session
-copy's, whether or not the agent dropped that copy itself), since MySQL keeps a grant after its
-database goes and it would reach a database another project attaches under that name later; the
-sweep of ended sessions' copies revokes the same way. The drop comes first and the rows after it;
+so removing `shop` keeps `shop_test` and its scratch databases. On MySQL every grant of the
+database's user that a removed name owns is revoked (its own, its scratch pattern, and each session
+copy's), since MySQL keeps a grant after its database goes and it would reach a database of that
+name made later for another of the project's users; the sweep of ended sessions' copies revokes the
+same way for the copies it drops. The drop comes first and the rows after it;
 when the provision, the drop or the rows fail, the attachment's databases are provisioned again
 once a drop began, and the added databases this edit made are taken back (the rule above), so its
 rows never name a database the server lost and the server never keeps one this edit made that no
@@ -352,13 +333,15 @@ names any scratch database or session copy the drop took first, or says none los
 the rows were refused, `issues` names the fields and the message still says what happened to the
 data. When making them again fails too, or the hub dies between the drop and the rows, the
 attachment is left marked failed, so the project's next launch makes them again before its agent
-runs; a failure a start of the instance recorded while the edit waited is kept. A detach from a
-shared server whose drop fails partway is marked the same way when a database is gone, read
-against what the server held before the drop, and names the scratch databases it took. These
-refusals say the cause in plain words; the database server's own line, scrubbed, is the error
+runs; a failure a start of the instance recorded while the edit waited is kept. These refusals say
+the cause in plain words; the database server's own line, scrubbed, is the error
 body's `detail`. The answer lists every database dropped. The variable names
-default to `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` and `DATABASE_URL`
-(Dragonfly's to `REDIS_URL`, `REDIS_HOST` and `REDIS_PORT`), and the owner can rename them. A
+default to `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `DATABASE_URL`,
+`DB_ADMIN_USER` and `DB_ADMIN_PASSWORD` (Dragonfly's to `REDIS_URL`, `REDIS_HOST`, `REDIS_PORT`,
+`REDIS_ADMIN_USER` and `REDIS_ADMIN_PASSWORD`), and the owner can rename them; a project that
+attaches two services renames one's, since a name is unique in a project. Migration 96 gave each
+attachment made before the admin variables existed its two, under these names, or the name with
+`_<attachment id>` added where the project already had it. A
 project's delete checks its worktrees first, then removes its attachments, each as above, and any
 instance of its own that nothing attaches; it is refused, with nothing dropped, while a session holds
 one, and refused again if any attachment or instance of the project is still there.
@@ -425,9 +408,10 @@ and these carry none either: the descriptions are all the agent is told.
   (`stopped`, `starting`, `running`, `stopping`, `failed`); for a failed instance, the stored
   reason and the container's last log lines; the databases as this session reaches them (a
   session-scoped attachment shows its `_s<tag>` copies); the variable names with the kind of value
-  each carries (host, port, user, password, database, url) and never a value; the notes a client
+  each carries (host, port, user, password, database, url, adminUser, adminPassword) and never a
+  value; the notes a client
   library needs; the attachment's failure and its kind; how many of the project's own sessions
-  hold the instance (never the count of another project's, which a shared MySQL instance would add)
+  hold the instance
   and whether this session's step does; and how to start it. A session with no project, or a
   project with no attachment, is told so and that the owner attaches services in the project's
   Credentials tab. An attachment that gives the step no variable is told so. A step that does not hold the
@@ -479,11 +463,10 @@ and these carry none either: the descriptions are all the agent is told.
   free text (the instance's failure and log lines, an attachment's failure, a refusal) was scrubbed
   of the instance's admin password and the project user's when it was stored, and is scrubbed again
   before it is returned: with the user's redactor, which holds every sealed service password; and of
-  the services host, the published ports of the project's instances, any IPv4 address, every
+  the services host, the published ports of the project's instances, any IPv4 address, and every
   `hub_p<number>` and `hub_p<number>_d<number>` user name (the project's own, and another
-  project's) and, on a shared server, every other project's database names, scratch databases and
-  session copies included; another account's names already read `[another account]` in the
-  instance's lines (Who sees an instance). Not
+  project's). The admin password is not sealed, so the user's redactor does not hold it; a stored
+  text was scrubbed of it before it was stored. Not
   scrubbed: whatever else a service prints about itself in its log lines (its admin user's name, its
   container's own port and hostname). An attachment's stored failure is the plain cause alone
   (`attachmentProvision.ts`); the server's own line, with any address or user in it, stays in the

@@ -247,47 +247,40 @@ test('Add version shows no answer under a tag the field has not held still on ye
   }
 });
 
-// Bug: the shared instance's wipe confirm says "all 0 projects that use it" while the list of who
-// uses it is loading or could not be read, or lets the owner wipe before it knows whose data goes,
-// or says nothing when the list failed. Tier: Medium (the wipe confirm's gate).
-test('the shared wipe confirm holds Wipe and names no count until the list is in, then names both projects', async () => {
+// Bug: the wipe confirm lets the owner wipe before it knows which databases go, or says nothing
+// while the list of attachments is loading. Tier: Medium (the wipe confirm's gate).
+test('the wipe confirm holds Wipe until the list of databases is in, then names them', async () => {
   const user = userEvent.setup({ delay: null });
-  const server = fakeServicesServer({ sharedMysql: true });
+  const server = fakeServicesServer();
   const release = server.holdAttachments();
   render(<ServicesHarness transport={server.transport} />);
-  await screen.findByRole('article', { name: 'MySQL' });
-  await user.click(screen.getByRole('button', { name: 'Wipe data instance 3' }));
-  const confirm = screen.getByRole('dialog', { name: 'Wipe the data in MySQL 8.4?' });
-  expect(spoken(confirm)).toBe('Reading which projects use it. Wipe waits until the list is here.');
-  // the sentence stops where it would count whose data goes
-  expect(within(confirm).getByText(/^This deletes every database/).textContent).toBe(
-    'This deletes every database in the shared MySQL 8.4 instance.',
+  await postgres();
+  await user.click(screen.getByRole('button', { name: 'Wipe data instance 2' }));
+  const confirm = screen.getByRole('dialog', { name: /^Wipe the data in .*Postgres 17\?$/ });
+  expect(spoken(confirm)).toBe(
+    'Reading which databases it holds. Wipe waits until the list is here.',
   );
-  const wipe = within(confirm).getByRole('button', { name: 'Wipe MySQL 8.4' });
+  const wipe = within(confirm).getByRole('button', { name: 'Wipe Postgres 17' });
   expect(wipe.getAttribute('aria-disabled')).toBe('true');
   await user.click(wipe);
   expect(server.requests.some((request) => request.path.endsWith('/wipe'))).toBe(false);
 
   release();
-  await waitFor(() => expect(confirm.textContent).toContain('for both projects that use it:'));
+  await waitFor(() => expect(confirm.textContent).toContain('ai_hub, ai_hub_test'));
   expect([spoken(confirm), wipe.getAttribute('aria-disabled')]).toEqual(['', 'false']);
 });
 
-// Bug: a list of attachments that could not be read leaves the wipe confirm counting nobody, or
+// Bug: a list of attachments that could not be read leaves the wipe confirm naming no databases, or
 // lets Wipe go without saying why it waits. Tier: Medium (the wipe confirm's failed read).
-test('the wipe confirm says when the list of projects could not be read, and keeps Wipe held', async () => {
+test('the wipe confirm says when the list of databases could not be read, and keeps Wipe held', async () => {
   const user = userEvent.setup({ delay: null });
-  const server = fakeServicesServer({ attachmentsFail: true, sharedMysql: true });
+  const server = fakeServicesServer({ attachmentsFail: true });
   render(<ServicesHarness transport={server.transport} />);
-  await screen.findByRole('article', { name: 'MySQL' });
-  await user.click(screen.getByRole('button', { name: 'Wipe data instance 3' }));
-  const confirm = screen.getByRole('dialog', { name: 'Wipe the data in MySQL 8.4?' });
+  await postgres();
+  await user.click(screen.getByRole('button', { name: 'Wipe data instance 2' }));
+  const confirm = screen.getByRole('dialog', { name: /^Wipe the data in .*Postgres 17\?$/ });
   await waitFor(() => expect(spoken(confirm)).toContain('could not be read'));
-  // the sentence stops where it would count whose data goes
-  expect(within(confirm).getByText(/^This deletes every database/).textContent).toBe(
-    'This deletes every database in the shared MySQL 8.4 instance.',
-  );
-  const wipe = within(confirm).getByRole('button', { name: 'Wipe MySQL 8.4' });
+  const wipe = within(confirm).getByRole('button', { name: 'Wipe Postgres 17' });
   expect(wipe.getAttribute('aria-disabled')).toBe('true');
   await user.click(wipe);
   expect(server.requests.some((request) => request.path.endsWith('/wipe'))).toBe(false);

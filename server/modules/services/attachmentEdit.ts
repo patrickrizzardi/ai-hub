@@ -8,7 +8,7 @@ import { AttachmentPatchSchema } from '../../../shared/validation/ServiceAttachm
 import type { AttachmentPatch } from '../../../shared/validation/ServiceAttachment';
 import { lockProjectEnv } from '../secrets/projectEnvNames';
 import { refuseLeased } from './attachmentLeases';
-import { databaseRefusals, refuseOnServer } from './attachmentPlan';
+import { databaseRefusals } from './attachmentPlan';
 import {
   failureColumns,
   failureOf,
@@ -28,8 +28,6 @@ import {
   ownProject,
   reasonOf,
   reserveDatabaseIds,
-  reservedOn,
-  reservedOwnersOn,
   scrubberOf,
   takenNames,
   throwRefusals,
@@ -56,7 +54,7 @@ import { beginAttempts } from './madeByAttempt';
  * order is the server first, then the rows, so a row never names a database the server lost:
  * new databases are made, each with its own new user and password (sealed with the rows), removed
  * ones dropped with their own users (with their scratch databases and session copies,
- * never another attachment's nor one the attachment keeps), then the rows are written. When the
+ * never one the attachment keeps), then the rows are written. When the
  * provision, the drop or the rows fail, the server is put back as the rows still have it: the
  * attachment's databases provisioned again once a drop began, and the added databases this edit
  * made taken back (madeByAttempt.ts, read before the provision: one that was on the server before
@@ -235,12 +233,9 @@ const judge = async (
     refusals: [
       ...databaseRefusals(
         definition,
-        { version: attachment.version, scope: attachment.scope, path: 'addDatabases' },
+        { scope: attachment.scope, path: 'addDatabases' },
         added,
-        {
-          own,
-          reserved: await reservedOwnersOn(attachment.instanceId, attachment.id, attachment.userId),
-        },
+        own,
       ),
       ...envRefusals(names, taken, project.name).filter(({ path }) => path !== ''),
       ...extraRefusals(definition, patch, [...own, ...added]),
@@ -366,16 +361,6 @@ const editOnServer = async (
         ...passwords.values(),
         ...adding.map(({ password }) => password),
       ]);
-      if (added.length > 0) {
-        await refuseOnServer(definition, admin, attachment.instanceId, {
-          list: added,
-          path: 'addDatabases',
-          except: attachment.id,
-          user: attachment.dbUser,
-          viewer: attachment.userId,
-        });
-      }
-      const reserved = await reservedOn(attachment.instanceId, attachment.id);
       const own = databases.map(({ name }) => name);
       // a session-scoped attachment's databases are made per session, at its launch
       const made = (list: ReadonlyArray<string>): ReadonlyArray<string> =>
@@ -427,8 +412,8 @@ const editOnServer = async (
           try {
             back.gone = (await attempt.undo()).gone;
           } catch (error) {
-            // left on the server with no row: .claude/plans/parked.md, "An edit's crash window
-            // leaves a live user granted a database with no row"
+            // left on the project's own instance with no row, with the new user: an edit that
+            // names it again takes it over (definition.ts ProjectGrant), and a wipe clears it
             console.error(
               `Taking back a failed edit's new databases failed: ${scrub(reasonOf(error))}`,
             );
@@ -450,7 +435,6 @@ const editOnServer = async (
                   user: database.user,
                   password: database.password,
                   databases: made([database.name]),
-                  reserved,
                 });
               }
             } catch (error) {
@@ -474,7 +458,6 @@ const editOnServer = async (
                     user: dbUser,
                     databases: [name],
                     keep: [...keep, ...removed.filter((other) => other !== name)],
-                    reserved,
                   })),
                 );
                 if (dbUser !== attachment.dbUser) {

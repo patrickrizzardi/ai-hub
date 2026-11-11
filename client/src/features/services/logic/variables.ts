@@ -18,7 +18,13 @@ export const carriesLabel: Record<EnvValueKind, string> = {
   password: 'Password',
   database: 'Database',
   url: 'URL',
+  adminUser: 'Admin user',
+  adminPassword: 'Admin password',
 };
+
+/** Whether the kind is a password: the hub makes it and never shows it, so there is no value. */
+export const isPassword = (carries: EnvValueKind): boolean =>
+  carries === 'password' || carries === 'adminPassword';
 
 const differs = (before: ServiceVariableView, entry: AttachmentView['env'][number]): boolean =>
   before.envName !== entry.envName ||

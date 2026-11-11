@@ -100,14 +100,13 @@ const questionStatus: Record<QuestionError['kind'], InternalHttpStatusCode> = {
   conflict: httpStatusCode.conflict,
 };
 
-// A services refusal's answer; a failed start answers with the text `reader` may read
-// (startError.ts textFor), never the raw log lines.
-const servicesResponse = (error: ServicesError, reader: number | null): ErrorResponse => {
-  const started = error instanceof ServiceStartError ? error.textFor(reader) : null;
+// A services refusal's answer; a failed start answers with its scrubbed log lines too.
+const servicesResponse = (error: ServicesError): ErrorResponse => {
+  const started = error instanceof ServiceStartError ? error : null;
   return {
     status: servicesStatus[error.kind],
     body: {
-      error: started?.message ?? error.message,
+      error: error.message,
       ...(error.code === undefined ? {} : { code: error.code }),
       ...(error.issues.length === 0 ? {} : { issues: [...error.issues] }),
       ...(error.detail === null ? {} : { detail: error.detail }),
@@ -119,9 +118,7 @@ const servicesResponse = (error: ServicesError, reader: number | null): ErrorRes
   };
 };
 
-// `reader` is the signed-in user the answer goes to, or null: a failed service start answers with
-// the text that user may read (startError.ts textFor), never the raw log lines.
-export const toErrorResponse = (error: unknown, reader: number | null = null): ErrorResponse => {
+export const toErrorResponse = (error: unknown): ErrorResponse => {
   if (error instanceof v.ValiError) {
     const issues: ReadonlyArray<v.BaseIssue<unknown>> = error.issues;
     return {
@@ -168,7 +165,7 @@ export const toErrorResponse = (error: unknown, reader: number | null = null): E
       },
     };
   }
-  if (error instanceof ServicesError) return servicesResponse(error, reader);
+  if (error instanceof ServicesError) return servicesResponse(error);
   if (error instanceof ToolchainsError) {
     return {
       status: toolchainsStatus[error.kind],

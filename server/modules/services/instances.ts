@@ -10,10 +10,9 @@ import type { AdminTarget } from './definition';
 import { ServicesError } from './errors';
 import {
   instanceNotFound,
+  ownerOf,
   publishInstance,
   publishInstanceRemoved,
-  refuseWipe,
-  viewersOf,
   visibleInstanceIds,
 } from './instanceAccess';
 import { createKeeper, LEASE_TTL_MS, realClock } from './keeper';
@@ -30,13 +29,14 @@ import type { InstanceEvent, TransitionFields } from './state';
  * Service instances (docs/services.md, "Instances, leases and the one door"): one container each in
  * the services daemon, with its data in a named volume of its own (containers.ts). Everything that
  * runs, stops or removes one goes through the functions here; every state change goes through the
- * state machine (state.ts) and reaches the clients of every account that sees the instance as a
- * serviceInstance rowUpdated (instanceAccess.ts publishInstance).
+ * state machine (state.ts) and reaches the clients of the account that owns the instance's
+ * project as a serviceInstance rowUpdated (instanceAccess.ts publishInstance). Every instance is
+ * one project's: one per project, service and version.
  *
  * The functions here act on an instance by id and check no caller: the hub's own work (an attach,
  * a launch, the idle timer) calls them with ids it took from rows it owns. A user's request goes
- * through instanceAccess.ts first (refuseUnseen, and refuseWipe for a wipe), and lists with
- * listFor, which reads only the instances that user sees.
+ * through instanceAccess.ts first (refuseUnseen), and lists with listFor, which reads only the
+ * instances that user sees.
  *
  * ensureRunning is the one door: a running instance returns at once; a stopped or failed one is
  * started (start.ts), and the call waits for its image (pulled when the daemon lacks it, within the
@@ -104,8 +104,8 @@ export interface Action {
 export interface InstanceRequest {
   service: string;
   version: string;
-  // the project, for an instance-per-project service; null for a shared one
-  projectId: number | null;
+  // the project the instance is for
+  projectId: number;
 }
 
 export interface Instances {
@@ -118,11 +118,9 @@ export interface Instances {
   ensureRunning: (id: number) => Promise<ServiceInstanceView>;
   start: (id: number) => Action;
   stop: (id: number) => Action;
-  // stops it and deletes its container and its data; refused while a lease holds it, and, for a
-  // user's wipe (`by` that user's id), while a project of another account attaches it
-  // (refuseWipe), both judged under the instance's lock, the lease first; `by` is 'hub' for the
-  // hub's own work, which checks no account
-  wipe: (id: number, by: number | 'hub') => Action;
+  // stops it and deletes its container and its data; refused while a lease holds it, judged under
+  // the instance's lock
+  wipe: (id: number) => Action;
   /*
    * Deletes the instance for good, under its lock: refused while a lease holds it; then its
    * container and its data go, then, in one transaction, whatever `alongside` deletes (the
@@ -244,6 +242,9 @@ export const createInstances = (options: InstancesOptions): Instances => {
   let armIdle: (id: number) => Promise<void> = async () => Promise.resolve();
 
   const viewOf = (row: ServiceInstance): ServiceInstanceView => {
+    // a row with no project is a retired shared instance, which reconcile removes and nothing
+    // else reads
+    if (row.projectId === null) throw new Error(`Service instance ${row.id} has no project`);
     const stopAt = keeper.idleStopAt(row.id);
     return {
       id: row.id,
@@ -401,30 +402,18 @@ export const createInstances = (options: InstancesOptions): Instances => {
 
   const findOrCreate: Instances['findOrCreate'] = async (request) => {
     const definition = registry.get(request.service);
-    const shared = definition.isolation === 'shared-instance';
-    if (shared !== (request.projectId === null)) {
-      throw new ServicesError(
-        shared
-          ? `${definition.label} is shared: its instance has no project`
-          : `${definition.label} runs one instance per project: name the project`,
-        'invalid',
-      );
-    }
     await refuseStart(definition, request.version);
     return viewOf(await allocate({ ...request, service: definition.name }, portRange));
   };
 
-  const wipe = (id: number, by: number | 'hub'): Action =>
+  const wipe = (id: number): Action =>
     action(id, async (began) => {
-      // the lease first: an attach holds one until its rows are written, so one that finished
-      // between the two checks is seen by the second, never let through by the first
       if (keeper.count(id) > 0) {
         throw new ServicesError(
           'A running session holds this instance; wipe it once the session has ended',
           'conflict',
         );
       }
-      if (by !== 'hub') await refuseWipe(by, id);
       return stopLocked(id, began, true);
     });
 
@@ -437,14 +426,14 @@ export const createInstances = (options: InstancesOptions): Instances => {
         );
       }
       await stopLocked(id, () => undefined, true);
-      // read before the rows that say who sees it go
-      const viewers = await viewersOf(id);
+      // read before the row that says whose it is goes
+      const owner = await ownerOf(id);
       await sequelize.transaction(async (transaction) => {
         await alongside(transaction);
         await ServiceInstance.destroy({ where: { id }, transaction });
       });
       keeper.cancelIdle(id);
-      publishInstanceRemoved(id, viewers);
+      publishInstanceRemoved(id, owner);
     });
 
   const adminTarget: Instances['adminTarget'] = async (id) => {

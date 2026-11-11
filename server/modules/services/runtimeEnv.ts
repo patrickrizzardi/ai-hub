@@ -4,7 +4,7 @@ import { ENV_NAME_PATTERN, isReservedEnvName } from '../../../shared/validation/
 import type { ServiceRoute } from '../sandbox/egress';
 import type { RedactionEntry } from '../secrets/redact';
 import type { Attachments, Loaded, RuntimeEnvOptions } from './attachments';
-import { holderOf, reservedOn } from './attachments';
+import { holderOf } from './attachments';
 import { ensureServed, missingPassword, passwordsOf } from './attachmentProvision';
 import {
   credentialsOf,
@@ -16,8 +16,8 @@ import {
 } from './attachmentRows';
 import { publishViews } from './attachmentViews';
 import { untilAborted } from './containers';
-import { ServiceStartError } from './startError';
-import type { ServiceDefinition } from './definition';
+import { valueOf } from './definition';
+import type { AdminTarget, ServiceDefinition } from './definition';
 import { plainCause, ServicesError } from './errors';
 import { SESSION_TAG_LENGTH, sessionDatabase, sessionTag } from './names';
 import { allocateSandboxPorts, checkRoute } from './sandboxPorts';
@@ -41,9 +41,15 @@ import { allocateSandboxPorts, checkRoute } from './sandboxPorts';
  *   hub      the services host and the published port; no routes
  * Each database has its own user and password (attachmentRows.ts credentialsOf): a variable that
  * names a database (a url, a database name) carries that database's user and password, and the
- * others (host, port, user, password) the first database's, the attachment's own. Every password of
- * the attachment is in secretsForRedaction, the one the password variable carries labelled with it,
- * and so is every other value that holds one (a URL), under its own variable, so it is scrubbed whole. A variable whose name is
+ * others (host, port, user, password) the first database's, the attachment's own. The admin
+ * variables (adminUser, adminPassword) carry the instance's superuser: its name from the definition,
+ * and its password read from the instance's container at this launch (Instances.adminTarget, the
+ * daemon's inspect of the container's environment, the one place the password lives), so a wipe,
+ * which makes a new container and password, reaches the next launch with no other step, and the
+ * instance is the project's own, so a launch never carries another project's admin. Every password
+ * of the attachment, the admin's included whether or not a variable carries it, is in
+ * secretsForRedaction, the one a password variable carries labelled with it, and so is every other
+ * value that holds one (a URL), under its own variable, so it is scrubbed whole. A variable whose name is
  * reserved now (a name a later reserved list took, shared/validation/Secret.ts) is left out and
  * logged, as the typed secrets' are. The leases are beaten from the moment they are taken until
  * release (keeper.ts hold), so a start that takes minutes keeps them; release is the caller's, when
@@ -86,9 +92,10 @@ export const databasesFor = (loaded: Loaded, sessionId: string | null): Map<numb
 };
 
 /*
- * One attachment's variables at an address, and what the redactor takes from them: the password
- * under the variable that carries it (else the service's name for it), and each other value that
- * holds the password (a URL) whole under its own variable.
+ * One attachment's variables at an address, and what the redactor takes from them: each password
+ * (the project's users' and the instance admin's) under the variable that carries it (else the
+ * service's name for it), and each other value that holds a password (a URL) whole under its own
+ * variable.
  */
 const variablesOf = (
   loaded: Loaded,
@@ -97,10 +104,12 @@ const variablesOf = (
     address,
     names,
     passwords,
+    admin,
   }: {
     address: { host: string; port: number; version: string };
     names: Map<number, string>;
     passwords: ReadonlyMap<string, string>;
+    admin: AdminTarget;
   },
 ): { env: Record<string, string>; redaction: Array<RedactionEntry> } => {
   const { attachment, entries, databases } = loaded;
@@ -128,16 +137,22 @@ const variablesOf = (
     const user = userOfDatabase(entry.databaseId);
     const own = passwordOfUser(user);
     const values = definition.exposedValues(address, { user, password: own, database });
-    const value = String(values[entry.carries]);
+    const value =
+      valueOf(values, { user: admin.user, password: admin.password }, entry.carries) ?? '';
     env[entry.envName] = value;
-    if (entry.carries !== 'password' && value.includes(own)) {
+    if (
+      entry.carries !== 'password' &&
+      entry.carries !== 'adminPassword' &&
+      (value.includes(own) || value.includes(admin.password))
+    ) {
       redaction.push({ label: entry.envName, value });
     }
   }
-  const label =
-    entries.find(({ carries }) => carries === 'password')?.envName ??
-    `${definition.label} ${attachment.version} password`;
-  redaction.push({ label, value: password });
+  const labelOf = (carries: 'password' | 'adminPassword', fallback: string): string =>
+    entries.find((entry) => entry.carries === carries)?.envName ??
+    `${definition.label} ${attachment.version} ${fallback}`;
+  redaction.push({ label: labelOf('password', 'password'), value: password });
+  redaction.push({ label: labelOf('adminPassword', 'admin password'), value: admin.password });
   for (const { user, database } of credentialsOf(loaded)) {
     if (user === attachment.dbUser) continue;
     redaction.push({
@@ -180,7 +195,6 @@ export const createRuntimeEnv = (attachments: Attachments): RuntimeEnvs => {
       }
     }
     const admin = await instances.adminTarget(attachment.instanceId);
-    const others = await reservedOn(attachment.instanceId, attachment.id);
     const scrub = scrubberOf(admin, passwords.values());
     try {
       for (const { user, database } of credentialsOf(loaded)) {
@@ -190,7 +204,7 @@ export const createRuntimeEnv = (attachments: Attachments): RuntimeEnvs => {
         if (password === undefined) {
           throw missingPassword(definition, `${definition.label} ${attachment.version}`);
         }
-        await definition.provision(admin, { user, password, databases: [copy], reserved: others });
+        await definition.provision(admin, { user, password, databases: [copy] });
       }
     } catch (error) {
       // a password that is missing is the attachment's own failure (attachmentBroken), not the copy's
@@ -222,8 +236,7 @@ export const createRuntimeEnv = (attachments: Attachments): RuntimeEnvs => {
   /*
    * Drops the session copies whose session is over: on each running instance of the project's
    * session-scoped attachments, every database named `<one of its databases>_s<12 hex>` whose tag
-   * is no live session's (liveTags), and on a shared server the user's grants on every such name,
-   * its database there or not (definition.ts grantedTo). Run by every launch of a project with such an attachment, so a
+   * is no live session's (liveTags). Run by every launch of a project with such an attachment, so a
    * session that was retired or moved to another project loses its copies at the project's next
    * launch, whatever happened in between (a hub crash, a service that was down). Under the
    * project's lock, which every launch takes its leases under, and the server's list is read before
@@ -243,14 +256,11 @@ export const createRuntimeEnv = (attachments: Attachments): RuntimeEnvs => {
           const admin = await instances.adminTarget(attachment.instanceId);
           const listed = await definition.listDatabases(admin);
           const live = await liveTags(projectId, attachment.instanceId);
-          const reserved = await reservedOn(attachment.instanceId, attachment.id);
           // each database's copies, with the user that made them and holds their grants
           for (const { name: base, dbUser } of databases) {
-            // a copy its agent dropped itself leaves only its grants, which go too
-            const onServer = [...listed, ...((await definition.grantedTo?.(admin, dbUser)) ?? [])];
             const dead = [
               ...new Set(
-                onServer.filter((name) => {
+                listed.filter((name) => {
                   const tag = name.slice(base.length + 2);
                   return name.startsWith(`${base}_s`) && SESSION_TAG.test(tag) && !live.has(tag);
                 }),
@@ -261,7 +271,6 @@ export const createRuntimeEnv = (attachments: Attachments): RuntimeEnvs => {
               user: dbUser,
               databases: dead,
               keep: databases.map(({ name }) => name),
-              reserved,
             });
           }
         } catch (error) {
@@ -372,7 +381,10 @@ export const createRuntimeEnv = (attachments: Attachments): RuntimeEnvs => {
           consumer === 'sandbox'
             ? { host: SANDBOX_HOST, port: sandboxPort ?? 0, version: attachment.version }
             : { host: instances.host, port: instance.port, version: attachment.version };
-        const resolved = variablesOf(loaded, definition, { address, names, passwords });
+        // read at this launch from the instance's container, so a wipe's new password is the one
+        // given (definition.ts)
+        const admin = await instances.adminTarget(attachment.instanceId);
+        const resolved = variablesOf(loaded, definition, { address, names, passwords, admin });
         Object.assign(env, resolved.env);
         secretsForRedaction.push(...resolved.redaction);
         notes.set(attachment.id, definition.notes(attachment.version));
@@ -382,9 +394,6 @@ export const createRuntimeEnv = (attachments: Attachments): RuntimeEnvs => {
       return { env, secretsForRedaction, routes, notes, release: held.release };
     } catch (error) {
       held.release();
-      // the project's owner reads the failed start with its own names kept (startError.ts)
-      const owner = rows[0]?.attachment.userId;
-      if (error instanceof ServiceStartError && owner !== undefined) throw error.forReader(owner);
       throw error;
     }
   };

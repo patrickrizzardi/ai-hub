@@ -16,7 +16,7 @@ import type { ApiError } from '../../library/api/http';
 import { useEditAttachment } from '../../services/api/attachments';
 import { useAllAttachments } from '../../services/api/queries';
 import { addableKinds, previewFor, takesDatabase } from '../../services/logic/edit';
-import { carriesLabel } from '../../services/logic/variables';
+import { carriesLabel, isPassword } from '../../services/logic/variables';
 import { Hint } from './dialogParts';
 
 /*
@@ -131,7 +131,7 @@ export const useFromService = (projectId: number | null): FromService => {
 /** The line under what a session reads: when it is looked up, what the suffix and the seal mean. */
 const readsHint = (from: FromService): string => {
   const suffix = from.attachment?.scope === 'session' && takesDatabase(from.carries);
-  const sealed = from.carries === 'url' || from.carries === 'password';
+  const sealed = from.carries === 'url' || isPassword(from.carries);
   const first = 'Looked up each time a session starts.';
   const closing = 'No expiry: the service owns the value.';
   if (suffix && sealed) {
@@ -158,7 +158,7 @@ const Reads = ({ from }: { readonly from: FromService }): ReactElement => (
             'block min-h-[40px] px-3 py-[9px] font-mono text-ui leading-normal [overflow-wrap:anywhere] text-prose',
           )}
         >
-          {from.carries === 'password' ? (
+          {isPassword(from.carries) ? (
             <span className="flex items-center gap-2 font-sans">
               <Icon name="lock" size={12} className="text-dim" />
               Made by the hub
@@ -236,7 +236,7 @@ export const FromServiceFields = ({
                   from.setKind(from.kinds.find((kind) => kind === next) ?? from.carries)
                 }
               />
-              <Hint>Host, port, user, password, database or URL.</Hint>
+              <Hint>Host, port, user, password, database, URL, admin user or admin password.</Hint>
             </>
           )}
         </Field>

@@ -3,9 +3,11 @@ import { sequelize } from '.';
 import type { ServiceState } from '../../../shared/validation/Services';
 
 /*
- * One service container the hub runs (migration 75). Only modules/services writes it. What a client
- * sees is shared/validation/Services.ts ServiceInstanceView; containerKey is the hub's own: it
- * names the container and the volume in the services daemon (modules/services/instances.ts).
+ * One service container the hub runs (migration 75), one per project, service and version. Only
+ * modules/services writes it. What a client sees is shared/validation/Services.ts
+ * ServiceInstanceView; containerKey is the hub's own: it names the container and the volume in the
+ * services daemon (modules/services/instances.ts). projectId is null only on a shared instance
+ * migration 96 retired, which reconcile removes at the hub's start (modules/services/reconcile.ts).
  */
 export interface ServiceInstanceAttributes {
   id: number;

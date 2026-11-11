@@ -7,11 +7,8 @@ import { cx } from '@/lib/cx';
 /** What happens next, by why it failed: the hub's `failure` is the cause alone. */
 const nextOf = (attachment: AttachmentView): string => {
   if (attachment.failureKind === 'password') {
-    // a service with its own instance per project loses the whole instance, whatever it lists
-    const loses =
-      attachment.isolation === 'instance-per-project'
-        ? `removing it removes ${attachment.projectName}’s whole ${attachment.label} instance, its container and data volume, including ${attachment.databases.length === 0 ? 'every key' : 'any database not listed on it'}`
-        : 'removing it drops its databases, their scratch databases and its user';
+    // the project's whole instance goes, whatever the attachment lists
+    const loses = `removing it removes ${attachment.projectName}’s whole ${attachment.label} instance, its container and data volume, including ${attachment.databases.length === 0 ? 'every key' : 'any database not listed on it'}`;
     return `Trying again will not help. To go on, remove the attachment and attach it again; ${loses}.`;
   }
   return `The next ${attachment.projectName} session start tries once to make it again; sessions fail to start until that works.`;

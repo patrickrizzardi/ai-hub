@@ -92,26 +92,15 @@ export const namesOf = (names: ReadonlyArray<string>): string =>
 /*
  * What removing an attachment deletes, as a clause that follows a colon or a semicolon in a message
  * written for one attachment of a service: the one place the wording lives, so a refusal, a launch
- * error and a tool never say less than what the removal does (attachments.ts detachLocked). A
- * service that runs one instance per project loses the whole instance, container and data volume,
- * including any database (or, with no databases, any key) the attachment does not list; a shared
- * server loses the attachment's databases, their scratch databases and its users.
+ * error and a tool never say less than what the removal does (attachments.ts detachLocked): the
+ * project's whole instance, container and data volume, including any database (or, with no
+ * databases, any key) the attachment does not list.
  */
 export const removalEffect = (
-  definition: Pick<ServiceDefinition, 'label' | 'isolation' | 'hasDatabases'>,
+  definition: Pick<ServiceDefinition, 'label' | 'hasDatabases'>,
 ): string =>
-  definition.isolation === 'instance-per-project'
-    ? `removing an attachment removes the project's whole ${definition.label} instance, its container and data volume, including ${definition.hasDatabases ? 'any database the attachment does not list' : 'every key'}`
-    : `removing an attachment drops its databases, their scratch databases and its users from the shared ${definition.label} server`;
+  `removing an attachment removes the project's whole ${definition.label} instance, its container and data volume, including ${definition.hasDatabases ? 'any database the attachment does not list' : 'every key'}`;
 
-// removalEffect for a message that is not about one service: the catalog's own services named.
-export const removalEffectOfAll = (
-  definitions: ReadonlyArray<Pick<ServiceDefinition, 'label' | 'isolation'>>,
-): string => {
-  const whole = definitions
-    .filter(({ isolation }) => isolation === 'instance-per-project')
-    .map(({ label }) => label);
-  return whole.length === 0
-    ? 'removing an attachment deletes its databases'
-    : `removing an attachment deletes its databases; for ${namesOf(whole)} it removes the project's whole instance, container and data volume, including any database or key the attachment does not list`;
-};
+// removalEffect for a message that is not about one service.
+export const REMOVAL_EFFECT_OF_ANY =
+  "removing an attachment removes the project's whole instance of that service, its container and data volume, including any database or key the attachment does not list";

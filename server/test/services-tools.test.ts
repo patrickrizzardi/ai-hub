@@ -26,7 +26,7 @@ import type { Harness } from './harness';
  * after a failure, and a call that cannot wait. Fifteen tests for the two tools: past the usual
  * eight for a High-tier unit, since each is a separate contract with its own setup and its own
  * shipped-bug risk (the refusals, the retry, the share, the order, the cooldown, the scrub of a
- * shared server's lines, the stored cause), and the cases of one contract are rows of one table.
+ * failed start's lines, the stored cause), and the cases of one contract are rows of one table.
  * The answers' wording by state is in services-tools-answers.test.ts.
  */
 
@@ -807,48 +807,33 @@ describe('several instances in one call', () => {
   });
 });
 
-describe('what a shared server’s answer may name', () => {
-  // High tier (another project's names). Bug caught: a failed shared MySQL instance's last log
-  // lines going to every project that attaches it, and naming another project's user and databases
-  // (and their scratch copies) while the spec says nothing of another project is reachable. The
-  // lines echo both projects' names, the server's address and the services host and port; each
-  // project's answer keeps its own database and names the others '[another project]'.
-  test('a failed shared MySQL instance’s lines name no other project, address or port', async () => {
+describe('what an answer may name', () => {
+  // High tier (addresses and users in a failed start's lines). Bug caught: a failed instance's last
+  // log lines handed to the agent with the server's address, the services host, the instance's
+  // published port or a project's user name in them, or with its own database names taken out.
+  test('a failed instance’s lines name no address, host, port or user', async () => {
     const alpha = await h.newProject(owner, 'Alpha');
-    const beta = await h.newProject(stranger, 'Beta');
     const mine = await attach(owner, alpha, 'mysql', ['alpha_data']);
-    const theirs = await attach(stranger, beta, 'mysql', ['beta_data']);
-    expect(theirs.instance.id).toBe(mine.instance.id);
     const { port } = mine.instance;
     const door = await instances();
     await door.stop(mine.instance.id).done;
     fake.behaviour.health = 'unhealthy';
     fake.behaviour.logs = [
-      `Access denied for user 'hub_p${beta}'@'172.18.0.5'`,
-      `Unknown database beta_data on services-host:${port}`,
-      'scratch beta_data_t1 dropped',
-      `Access denied for user 'hub_p${alpha}'`,
+      `Access denied for user 'hub_p${alpha}'@'172.18.0.5'`,
+      `Unknown database alpha_data on services-host:${port}`,
       'alpha_data_t2 is ours',
     ];
     const inAlpha = await caller(owner, agent, alpha);
-    const inBeta = await caller(stranger, strangerAgent, beta);
     const started = await inAlpha.call('mcp__hub__services_start');
-    const seenByBeta = await inBeta.call('mcp__hub__services_status');
-    const absent = (text: string, parts: Array<string>): Array<string> =>
-      parts.filter((part) => text.includes(part));
     expect(started.error).toBe(true);
     expect(started.text).toContain('alpha_data_t2 is ours');
-    expect(started.text).toContain("Access denied for user '[this project's user]'");
-    // Beta is another account's: the instance's lines name its user and databases, scratch copies
-    // whole, as another account's before the tool's own scrub runs (instanceAccess.ts viewFor)
-    expect(started.text).toContain("Access denied for user '[another account]'@'[address]'");
-    expect(started.text).toContain('Unknown database [another account] on [services host]:[port]');
-    expect(started.text).toContain('scratch [another account] dropped');
+    expect(started.text).toContain("Access denied for user '[this project's user]'@'[address]'");
+    expect(started.text).toContain('Unknown database alpha_data on [services host]:[port]');
     expect(
-      absent(started.text, [`hub_p${beta}`, 'beta_data', '172.18.0.5', 'services-host', `${port}`]),
+      [`hub_p${alpha}`, '172.18.0.5', 'services-host', `${port}`].filter((part) =>
+        started.text.includes(part),
+      ),
     ).toEqual([]);
-    expect(seenByBeta.text).toContain('beta_data_t1 dropped');
-    expect(absent(seenByBeta.text, [`hub_p${alpha}`, 'alpha_data'])).toEqual([]);
   });
 
   // High tier (secrets and addresses). Bug caught: an attachment's stored failure holding the

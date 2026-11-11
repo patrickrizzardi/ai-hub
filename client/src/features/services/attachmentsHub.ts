@@ -45,6 +45,8 @@ const defaults: Record<EnvValueKind, string> = {
   password: 'DB_PASSWORD',
   database: 'DB_NAME',
   url: 'DATABASE_URL',
+  adminUser: 'DB_ADMIN_USER',
+  adminPassword: 'DB_ADMIN_PASSWORD',
 };
 
 const slug = (name: string): string => name.toLowerCase().replaceAll(/[^a-z0-9]+/g, '_');
@@ -64,6 +66,8 @@ const previewOf = (
     password: null,
     database: shown,
     url: `postgresql://${user}:••••@127.0.0.1:5432/${shown}`,
+    adminUser: 'postgres',
+    adminPassword: null,
   };
   return previews[carries];
 };
@@ -90,7 +94,7 @@ export const instance = (
   ...over,
 });
 
-/** A Postgres attachment with its six default variables, as GET /service-attachments lists it. */
+/** A Postgres attachment with its eight default variables, as GET /service-attachments lists it. */
 export const postgresAttachment = ({
   id,
   projectId,
@@ -132,7 +136,6 @@ export const postgresAttachment = ({
     service: 'postgres',
     label: 'Postgres',
     version,
-    isolation: 'instance-per-project',
     scope,
     user,
     databases: [...databases],
@@ -165,8 +168,8 @@ export interface AttachmentsSeed {
   readonly attachments?: ReadonlyArray<AttachmentView>;
   /** The projects' names by id, for a new attachment's default database and the lists. */
   readonly projects?: Readonly<Record<number, string>>;
-  /** Database names another project holds on the shared server: attaching one is refused. */
-  readonly taken?: ReadonlyArray<string>;
+  /** Database names the server does not accept: the preview and the attach refuse each. */
+  readonly invalid?: ReadonlyArray<string>;
   /** Dragonfly is in the catalog too, switched off. */
   readonly dragonflyOff?: boolean;
   /**
@@ -187,12 +190,10 @@ const servicesView = (dragonflyOff: boolean): ServicesView => {
   const setting = (
     service: string,
     label: string,
-    isolation: 'instance-per-project' | 'shared-instance',
     versions: Array<string>,
   ): ServicesView['services'][number] => ({
     service,
     label,
-    isolation,
     repository: service,
     enabled: { value: true, source: 'stored', stored: true, fallback: false },
     allowedVersions: { value: versions, source: 'stored', stored: versions, fallback: versions },
@@ -201,11 +202,11 @@ const servicesView = (dragonflyOff: boolean): ServicesView => {
   return {
     idleMinutes: { value: 30, source: 'default', stored: null, fallback: 30 },
     services: [
-      setting('postgres', 'Postgres', 'instance-per-project', ['17', '16']),
+      setting('postgres', 'Postgres', ['17', '16']),
       ...(dragonflyOff
         ? [
             {
-              ...setting('dragonfly', 'Dragonfly', 'instance-per-project', ['v1.34']),
+              ...setting('dragonfly', 'Dragonfly', ['v1.34']),
               enabled: { value: false, source: 'stored' as const, stored: false, fallback: false },
             },
           ]
@@ -317,7 +318,7 @@ export const attachmentsHub = (seed: AttachmentsSeed = {}): AttachmentsHub => {
   let held: Array<AttachmentView> = [...(seed.attachments ?? [])];
   let nextId = Math.max(0, ...held.map((attachment) => attachment.id)) + 100;
   const names = seed.projects ?? {};
-  const taken = new Set(seed.taken ?? []);
+  const invalid = new Set(seed.invalid ?? []);
   const reply = (body: unknown, status = 200): Response =>
     json(seed.leak === undefined ? body : leaking(body, seed.leak), status);
   const attachmentAt = (id: number): AttachmentView | undefined =>
@@ -337,11 +338,8 @@ export const attachmentsHub = (seed: AttachmentsSeed = {}): AttachmentsHub => {
       service: input.service,
       label: 'Postgres',
       version,
-      isolation: 'instance-per-project',
       scope: input.scope,
       user,
-      sharedWith: [],
-      leftoverCheck: 'done',
       refusal: already
         ? {
             code: 'alreadyAttached',
@@ -350,10 +348,10 @@ export const attachmentsHub = (seed: AttachmentsSeed = {}): AttachmentsHub => {
         : null,
       databases: databases.map((name) => ({
         name,
-        refusal: taken.has(name)
+        refusal: invalid.has(name)
           ? {
-              code: 'databaseNameCollides',
-              message: `"${name}" is in use by another project's database on this server.`,
+              code: 'databaseNameInvalid',
+              message: `"${name}" is not a name Postgres accepts for a database.`,
             }
           : null,
       })),
@@ -520,7 +518,6 @@ export const attachmentsHub = (seed: AttachmentsSeed = {}): AttachmentsHub => {
       databases: found.databases,
       user: found.user,
       variables: found.env.map((entry) => entry.envName),
-      instanceRemoved: true,
     });
   };
 

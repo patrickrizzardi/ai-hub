@@ -4,14 +4,7 @@ import ServiceAttachment from '../../database/models/ServiceAttachment';
 import ServiceDatabase from '../../database/models/ServiceDatabase';
 import type { AttachmentFailureKind } from '../../../shared/validation/ServiceAttachment';
 import type { RedactionEntry } from '../secrets/redact';
-import {
-  credentialsOf,
-  loadAll,
-  passwordEntries,
-  reasonOf,
-  reservedOn,
-  scrubberOf,
-} from './attachmentRows';
+import { credentialsOf, loadAll, passwordEntries, reasonOf, scrubberOf } from './attachmentRows';
 import type { AttachmentCtx, Loaded } from './attachmentRows';
 import { publishViews } from './attachmentViews';
 import type { AdminTarget, ServiceDefinition } from './definition';
@@ -26,10 +19,9 @@ import type { StartedInstance } from './instances';
  * again at every launch of the project and every services_start (ensureServed). One attachment that
  * cannot be made (its password will not open with the hub's key, the service refuses its user) is
  * recorded on its row as `failure`, scrubbed of its password and the admin password, logged, and
- * pushed, and the start goes on: the instance runs and serves every other attachment, so one
- * project's broken attachment never stops a shared server for the rest, and detaching it (which
- * needs the server running) still works. A launch of the broken attachment's project tries it again
- * and fails with its reason (attachmentBroken); other projects' launches are unaffected.
+ * pushed, and the start goes on: the instance runs, and its owner can still read it, start, stop
+ * and wipe it or remove the attachment. A launch of the broken attachment's project tries it again
+ * and fails with its reason (attachmentBroken).
  *
  * Every database has a user and a password of its own (attachmentRows.ts credentialsOf), each
  * provisioned to reach that database alone; a database whose password was never sealed (a row
@@ -63,7 +55,7 @@ const PASSWORD_CAUSE =
  * message says less than the removal does.
  */
 export const cureOf = (
-  definition: Pick<ServiceDefinition, 'label' | 'isolation' | 'hasDatabases'>,
+  definition: Pick<ServiceDefinition, 'label' | 'hasDatabases'>,
   kind: AttachmentFailureKind,
   reader: 'launch' | 'agent',
 ): string => {
@@ -218,7 +210,7 @@ const reload = async (attachmentId: number): Promise<Loaded | null | 'unreadable
  * made, or the scrubbed failure they were not (AttachmentFailure), which is stored on the row
  * either way. A reason the row could not even be read is answered as a provision failure. `redact` takes
  * the password before any statement holds it (a start's redactor). Under the attachment's lock.
- * Never throws, so one attachment's database error does not fail a shared server's start.
+ * Never throws, so an attachment's database error does not fail its instance's start.
  */
 export const provisionAttachment = async (
   ctx: AttachmentCtx,
@@ -285,7 +277,6 @@ export const provisionUsers = async (
 ): Promise<Array<string>> => {
   const { attachment } = loaded;
   const created: Array<string> = [];
-  const reserved = await reservedOn(attachment.instanceId, attachment.id);
   for (const { user, database } of credentialsOf(loaded)) {
     const password = passwords.get(user);
     if (password === undefined) {
@@ -296,14 +287,13 @@ export const provisionUsers = async (
       user,
       password,
       databases: attachment.scope === 'project' ? own : [],
-      reserved,
     });
     created.push(...report.databasesCreated);
   }
   return created;
 };
 
-// The start hook: every attachment of the starting instance made again, each on its own.
+// The start hook: the starting instance's attachment made again (one per instance).
 export const provisionOnStart = async (
   ctx: AttachmentCtx,
   { instance, admin, signal, redact }: StartedInstance,

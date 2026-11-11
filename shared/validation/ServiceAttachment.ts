@@ -1,6 +1,6 @@
 import * as v from 'valibot';
 import { EnvNameSchema, SecretNameSchema } from './Secret';
-import { serviceIsolations, ServiceInstanceViewSchema, ServiceVersionSchema } from './Services';
+import { ServiceInstanceViewSchema, ServiceVersionSchema } from './Services';
 
 /*
  * Service attachments (docs/services.md, "Attachments, databases and credentials";
@@ -22,9 +22,8 @@ import { serviceIsolations, ServiceInstanceViewSchema, ServiceVersionSchema } fr
  * GET    /api/v1/secrets/service-variables?projectId=      ServiceVariableView[]: the variables
  *        that come from services, for the Secrets page to list read-only beside typed secrets
  * Every change to an attachment reaches the owner's clients as a rowUpdated of kind
- * serviceAttachment, a removal as serviceAttachmentRemoved, and a removed instance (the last
- * attachment of a per-project service detached) as serviceInstanceRemoved to the clients of every
- * account that could see it (Services.ts says who sees an instance).
+ * serviceAttachment, a removal as serviceAttachmentRemoved, and its instance, which goes with it,
+ * as serviceInstanceRemoved (Services.ts says who sees an instance).
  */
 
 export const attachmentScopes = ['project', 'session'] as const;
@@ -34,8 +33,21 @@ export type AttachmentScope = (typeof attachmentScopes)[number];
 export const attachmentFailureKinds = ['password', 'provision'] as const;
 export type AttachmentFailureKind = (typeof attachmentFailureKinds)[number];
 
-// Which value an environment variable carries.
-export const envValueKinds = ['host', 'port', 'user', 'password', 'database', 'url'] as const;
+/*
+ * Which value an environment variable carries. adminUser and adminPassword are the instance's own
+ * superuser (Postgres's postgres, MySQL's root, Dragonfly's default user), on the project's own
+ * instance only: what a test suite needs to make users, grant them and check what they reach.
+ */
+export const envValueKinds = [
+  'host',
+  'port',
+  'user',
+  'password',
+  'database',
+  'url',
+  'adminUser',
+  'adminPassword',
+] as const;
 export type EnvValueKind = (typeof envValueKinds)[number];
 
 /*
@@ -45,10 +57,6 @@ export type EnvValueKind = (typeof envValueKinds)[number];
  *   alreadyAttached      the project already attaches this service and version
  *   databaseNameInvalid  a name the service does not accept (its pattern, a system schema, too long
  *                        to take a session's suffix)
- *   databaseNameCollides a name that equals, extends or is extended by another project's database
- *                        on the same shared server
- *   databaseNameLeftover a name the shared server already holds and no attachment owns (what a
- *                        deleted project left), or one whose scratch names would cover such a name
  *   envNameInvalid       not capital letters, digits and `_`, or listed twice
  *   envNameReserved      a name the sandbox or the CLI owns (shared/validation/Secret.ts)
  *   envNameSecret        a typed project secret already has the name
@@ -82,16 +90,12 @@ export type EnvValueKind = (typeof envValueKinds)[number];
  *   versionNotFound      settings: a version added to the allowed list has no tag on the image's
  *                        registry; the message names the tag and the registry, and `issues` the
  *                        version's place in the list
- *   instanceShared       wipe: a project of another account attaches the instance, and a wipe
- *                        would delete its databases too
  */
 export const servicesErrorCodes = [
   'serviceDisabled',
   'versionNotAllowed',
   'alreadyAttached',
   'databaseNameInvalid',
-  'databaseNameCollides',
-  'databaseNameLeftover',
   'envNameInvalid',
   'envNameReserved',
   'envNameSecret',
@@ -111,7 +115,6 @@ export const servicesErrorCodes = [
   'databaseFixed',
   'databaseCarried',
   'versionNotFound',
-  'instanceShared',
 ] as const;
 export type ServicesErrorCode = (typeof servicesErrorCodes)[number];
 
@@ -120,7 +123,7 @@ const DatabaseNameInputSchema = v.pipe(v.string('Must be text'), v.maxLength(64,
 /*
  * What attaching takes. version: one of the service's allowed versions; left out, the first allowed
  * (the newest major by default). databases: 1 to 8 names, the first the default; left out, a slug
- * of the project's name. scope: project (left out) or session. env: new names for the six default
+ * of the project's name. scope: project (left out) or session. env: new names for the default
  * variables, by the value each carries; a kind left out keeps its default name (Dragonfly carries no
  * database, so it has no `database` variable).
  */
@@ -143,6 +146,8 @@ export const AttachInputSchema = v.strictObject({
       password: v.optional(v.string()),
       database: v.optional(v.string()),
       url: v.optional(v.string()),
+      adminUser: v.optional(v.string()),
+      adminPassword: v.optional(v.string()),
     }),
     {},
   ),
@@ -189,7 +194,8 @@ export const EnvNameInputSchema = EnvNameSchema;
 /*
  * One variable of an attachment. preview is what it reads inside a session's sandbox, with the
  * sandbox port each service usually takes (a launch moves one only when two services want the same
- * port) and the password shown as •••• inside a URL; the password variable itself has none.
+ * port) and the password shown as •••• inside a URL; a password or admin password variable itself
+ * has none.
  * For a session-scoped attachment the database ends with `_s<session>`, shown as `_s…`.
  */
 export const EnvEntryViewSchema = v.object({
@@ -210,7 +216,6 @@ export const AttachmentViewSchema = v.object({
   service: v.string(),
   label: v.string(),
   version: v.string(),
-  isolation: v.picklist(serviceIsolations),
   scope: v.picklist(attachmentScopes),
   // the project's user on the instance, hub_p<project id>: not a secret
   user: v.string(),
@@ -256,11 +261,8 @@ export const AttachPreviewSchema = v.object({
   service: v.string(),
   label: v.string(),
   version: v.string(),
-  isolation: v.picklist(serviceIsolations),
   scope: v.picklist(attachmentScopes),
   user: v.string(),
-  // the caller's other projects on the same shared instance
-  sharedWith: v.array(v.string()),
   // a refusal of the whole attach (service off, version not allowed, already attached)
   refusal: RefusalSchema,
   databases: v.array(v.object({ name: v.string(), refusal: RefusalSchema })),
@@ -273,21 +275,17 @@ export const AttachPreviewSchema = v.object({
     }),
   ),
   notes: v.array(v.string()),
-  // whether the shared server was asked which databases it already holds: `skipped` when it is not
-  // running (a preview does not start it) or did not answer, so a leftover refusal
-  // (databaseNameLeftover) can still come from the attach, once the server runs
-  leftoverCheck: v.picklist(['done', 'skipped']),
 });
 export type AttachPreview = v.InferOutput<typeof AttachPreviewSchema>;
 
-// DELETE /service-attachments/:id: what went, for the confirmation to report.
+// DELETE /service-attachments/:id: what went, for the confirmation to report. The attachment's
+// instance, its container and its data volume always go with it.
 export const DetachResultSchema = v.object({
   id: v.number(),
   projectId: v.number(),
   databases: v.array(v.string()),
   user: v.string(),
   variables: v.array(v.string()),
-  instanceRemoved: v.boolean(),
 });
 export type DetachResult = v.InferOutput<typeof DetachResultSchema>;
 

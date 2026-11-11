@@ -56,7 +56,6 @@ const settingView = (
   return {
     service: definition.name,
     label: definition.label,
-    isolation: definition.isolation,
     repository: definition.repository,
     enabled: {
       value: enabled ?? false,

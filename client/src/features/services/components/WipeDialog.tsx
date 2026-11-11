@@ -7,18 +7,10 @@ import { Dialog } from '@/components/ui/Dialog';
 import { Icon } from '@/components/ui/Icon';
 import { describeFailure } from '@/lib/failure';
 
-import { listNames } from '../../secrets/logic/format';
 import { useInstanceAction } from '../api/queries';
 import type { InstanceUse } from './InstanceTable';
 
-const howMany = (count: number): string => {
-  if (count === 2) {
-    return 'both projects that use it';
-  }
-  return count === 1 ? 'the project that uses it' : `all ${count} projects that use it`;
-};
-
-/** The foot's result line: the wipe on its way, or why Wipe waits for the list of projects. */
+/** The foot's result line: the wipe on its way, or why Wipe waits for the list of databases. */
 const wipeStatus = (
   pending: boolean,
   listState: 'ready' | 'loading' | 'failed',
@@ -30,12 +22,12 @@ const wipeStatus = (
     return undefined;
   }
   return listState === 'loading'
-    ? 'Reading which projects use it. Wipe waits until the list is here.'
-    : 'The projects that use it could not be read, so this cannot say whose data goes. Close and try again.';
+    ? 'Reading which databases it holds. Wipe waits until the list is here.'
+    : 'Its databases could not be read, so this cannot say what goes. Close and try again.';
 };
 
 /**
- * The confirm before an instance's data goes: which projects lose which databases, what is kept,
+ * The confirm before an instance's data goes: which databases the project loses, what is kept,
  * and that it cannot be undone. The wipe stops the instance and deletes its volume; how it ends
  * arrives as a pushed instance, so the dialog closes once the hub has begun.
  */
@@ -54,21 +46,11 @@ export const WipeDialog = ({
   readonly onClose: () => void;
 }): ReactElement => {
   const wipe = useInstanceAction();
-  // the confirm names whose data goes; until the list is read it cannot, so Wipe waits
+  // the confirm names the databases that go; until the list is read it cannot, so Wipe waits
   const waits = wipe.isPending || listState !== 'ready';
   const line = wipe.isError ? undefined : wipeStatus(wipe.isPending, listState);
-  const shared = setting.isolation === 'shared-instance';
   const name = `${setting.label} ${instance.version}`;
-  const owner = use.projects[0] ?? 'This project';
-  const title = shared ? `Wipe the data in ${name}?` : `Wipe the data in ${owner}'s ${name}?`;
-  // who uses a shared one is said once the list is read: before, "no project" would be wrong
-  let usedBy = '';
-  if (shared && listState === 'ready') {
-    usedBy = ` · used by ${use.projects.length === 0 ? 'no project' : listNames(use.projects)}`;
-  }
-  const description = shared
-    ? `Shared instance${usedBy} · port ${instance.port}`
-    : `${owner}'s own instance · port ${instance.port}`;
+  const owner = use.project ?? 'This project';
   return (
     <Dialog
       open
@@ -77,8 +59,8 @@ export const WipeDialog = ({
           onClose();
         }
       }}
-      title={title}
-      description={description}
+      title={`Wipe the data in ${owner}'s ${name}?`}
+      description={`${owner}'s own instance · port ${instance.port}`}
       busy={wipe.isPending}
       footer={
         <>
@@ -112,22 +94,7 @@ export const WipeDialog = ({
       }
     >
       <p className="m-0 text-ui leading-normal text-prose">
-        {shared ? (
-          <>
-            This deletes every database in the shared {name} instance
-            {listState === 'ready' ? (
-              <>
-                , for <b className="font-semibold text-fg">{howMany(use.attachments.length)}</b>:
-              </>
-            ) : (
-              '.'
-            )}
-          </>
-        ) : (
-          <>
-            This deletes every database in {owner}&apos;s {name} instance:
-          </>
-        )}
+        This deletes every database in {owner}&apos;s {name} instance:
       </p>
       {use.attachments.length === 0 ? null : (
         <div className="overflow-hidden rounded-control bg-panel ring-1 ring-line ring-inset">
@@ -141,11 +108,6 @@ export const WipeDialog = ({
                 {attachment.databases.length === 0
                   ? 'every key it holds'
                   : attachment.databases.join(', ')}
-                {shared && attachment.databases[0] !== undefined ? (
-                  <span className="block font-sans text-small text-dim">
-                    and its scratch databases, {attachment.databases[0]}_*
-                  </span>
-                ) : null}
               </span>
             </div>
           ))}
@@ -154,9 +116,9 @@ export const WipeDialog = ({
       <div className="grid gap-[7px]">
         <div className="text-label leading-none font-medium text-dim">Kept</div>
         <span className="text-ui leading-normal text-prose">
-          The service settings, each project&apos;s attachment and its connection details. On the
-          next start the hub makes the databases again, empty, and each project&apos;s own
-          migrations fill them.
+          The service settings, the project&apos;s attachment and its connection details. On the
+          next start the hub makes the databases again, empty, and the project&apos;s own migrations
+          fill them.
         </span>
       </div>
       <div className="flex items-start gap-2.5 rounded-control bg-crit-wash px-3 py-2.5 text-ui leading-normal text-crit ring-1 ring-crit-edge ring-inset">

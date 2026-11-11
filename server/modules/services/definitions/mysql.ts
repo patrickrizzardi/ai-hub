@@ -13,21 +13,19 @@ import type { AdminTarget, DropGrant, ServiceDefinition } from '../definition';
 import { projectOfUser } from '../names';
 
 /*
- * MySQL, one container per version shared by every project (shared-instance): each database an
- * attachment names gets a user of its own (the first the attachment's, definition.ts ProjectGrant)
- * whose grants cover only that database and its scratch databases named `<database>_*`, which a
- * test suite may create for itself: database-level ALL, never GRANT OPTION, never a global
- * privilege. The official image's root is the admin.
+ * MySQL, one container per project (like every service): each database an attachment names gets a
+ * user of its own (the first the attachment's, definition.ts ProjectGrant) whose grants cover only
+ * that database and its scratch databases named `<database>_*`, which a test suite may create for
+ * itself: database-level ALL, never GRANT OPTION, never a global privilege. The official image's
+ * root (`root`@`%`) is the admin, and the project's admin variables carry it, for a test suite
+ * that makes users and grants them (a read-only reporting login).
  *
- * Projects share the server, so their names must not overlap. A scratch grant `shop\_%` would also
- * cover another project's `shop_test`, so the attachments refuse a database name that collides with
- * one another grant on the instance owns (namesCollide: equal, or one is the other plus `_` and
- * more), provision refuses one that collides with `reserved` all the same, and deprovision drops
- * none of `reserved`, none that extends one of them, and never a system schema. Names that are, or
- * whose scratch names could be, a system schema (mysql, sys, information_schema and
- * performance_schema, so information and performance too) are refused outright. A project's user
- * is named apart from its databases (definition.ts ProjectGrant), so one project's provision never
- * resets another's password.
+ * One attachment's names must not overlap: a scratch grant `shop\_%` would also cover a sibling
+ * `shop_test`, which has a user of its own, so the attachments refuse two names of one attachment
+ * where one is the other plus `_` and more (namesCollide). A drop never takes a system schema, and
+ * names that are, or whose scratch names could be, a system schema (mysql, sys,
+ * information_schema and performance_schema, so information and performance too) are refused
+ * outright.
  *
  * MySQL 8 and later authenticate a new user with caching_sha2_password, whose first login fails
  * without TLS (ERR_MYSQL_PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED); 5.7 uses mysql_native_password and
@@ -51,20 +49,20 @@ const NAME =
 const SYSTEM_SCHEMAS = new Set(['mysql', 'sys', 'information_schema', 'performance_schema']);
 
 /*
- * Whether two database names on one shared instance overlap: equal, or one is the other followed by
- * `_` and more, so the first one's scratch grant (`<name>\_%`) or its deprovision would reach the
- * other. The attachments refuse a new name that collides with one already attached to the instance.
+ * Whether two database names of one attachment overlap: equal, or one is the other followed by `_`
+ * and more, so the first one's user's scratch grant (`<name>\_%`) would reach the other's database.
+ * The attachments refuse a new name that collides with one the attachment already has.
  */
 export const namesCollide = (a: string, b: string): boolean =>
   a === b || a.startsWith(`${b}_`) || b.startsWith(`${a}_`);
 
 /*
  * The schemas a drop takes among those the server holds: definition.ts databasesToDrop's rule
- * (each named database and each scratch database of one, minus what another grant owns or the
- * attachment keeps), never a system schema.
+ * (each named database and each scratch database of one, minus what the attachment keeps), never a
+ * system schema.
  */
 export const schemasToDrop = (
-  grant: Pick<DropGrant, 'databases' | 'keep' | 'reserved'>,
+  grant: Pick<DropGrant, 'databases' | 'keep'>,
   existing: ReadonlyArray<string>,
 ): Array<string> =>
   databasesToDrop(
@@ -110,11 +108,11 @@ const schemata = async (sql: SQL): Promise<Array<string>> =>
     await sql<Array<{ name: string }>>`SELECT schema_name AS name FROM information_schema.schemata`
   ).map(({ name }) => name);
 
-// Drops the grant's databases and their scratch databases, minus what another grant owns or the
-// attachment keeps; answers the names it dropped.
+// Drops the grant's databases and their scratch databases, minus what the attachment keeps;
+// answers the names it dropped.
 const dropOwn = async (
   sql: SQL,
-  grant: Pick<DropGrant, 'databases' | 'keep' | 'reserved'>,
+  grant: Pick<DropGrant, 'databases' | 'keep'>,
 ): Promise<Array<string>> => {
   const names = schemasToDrop(grant, await schemata(sql));
   for (const name of names) {
@@ -159,8 +157,7 @@ const grantName = (database: string): string => database.replaceAll(/[_%]/g, (c)
  * Each database is its own user's alone: a grant on it (or on a scratch database or session copy of
  * it) that another user of the same project holds goes. That is the attachment's own user before
  * each database had its own (migration 89), or a user a crashed attach left, whose password nobody
- * holds. Another project's user is never granted these names (the attachments refuse names that
- * overlap), so only this project's are looked at.
+ * holds. The instance is the project's own, so only this project's users are looked at.
  */
 const revokeSiblings = async (
   sql: SQL,
@@ -196,7 +193,6 @@ export const mysql: ServiceDefinition = {
   containerPort: 3306,
   dataPath: () => '/var/lib/mysql',
   clientTls,
-  isolation: 'shared-instance',
   memoryMb: 768,
   command: (memoryMb) => [
     `--innodb-buffer-pool-size=${Math.max(64, Math.floor(memoryMb / 3))}M`,
@@ -220,14 +216,6 @@ export const mysql: ServiceDefinition = {
 
   provision: async (admin, grant) => {
     checkNames(mysql, [grant.user, ...grant.databases]);
-    for (const database of grant.databases) {
-      const other = grant.reserved.find((name) => namesCollide(database, name));
-      if (other !== undefined) {
-        throw new Error(
-          `MySQL database "${database}" overlaps another project's database on this server`,
-        );
-      }
-    }
     const password = passwordLiteral(grant.password);
     return withAdmin(admin, async (sql) => {
       const [found] = await sql<
@@ -237,7 +225,6 @@ export const mysql: ServiceDefinition = {
       // brings the password up to date on a user that existed
       await sql.unsafe(`ALTER USER '${grant.user}'@'%' IDENTIFIED BY ${password}`);
       const databasesCreated: Array<string> = [];
-      const wanted = new Set<string>();
       for (const database of grant.databases) {
         const [exists] = await sql<
           Array<{ found: number }>
@@ -247,22 +234,6 @@ export const mysql: ServiceDefinition = {
         await sql.unsafe(`GRANT ALL ON \`${grantName(database)}\`.* TO '${grant.user}'@'%'`);
         // and its scratch databases, <database>_<anything>
         await sql.unsafe(`GRANT ALL ON \`${grantName(database)}\\_%\`.* TO '${grant.user}'@'%'`);
-        wanted.add(grantName(database)).add(`${grantName(database)}\\_%`);
-      }
-      /*
-       * An attach's user that existed is an orphan: none of its old grants outlives the attach. Its
-       * other grants are revoked only now, once the new ones are in place, so a provision that
-       * failed above left the orphan's data granted to it and still the project's to take back. The
-       * hub grants a project's user database-level privileges only, never GRANT OPTION, so the
-       * user's mysql.db rows are every grant it can hold.
-       */
-      if (found !== undefined && grant.startOver === true) {
-        for (const { db } of await grantsOf(sql, grant.user)) {
-          if (wanted.has(db)) continue;
-          await sql.unsafe(
-            `REVOKE ALL PRIVILEGES ON \`${db.replaceAll('`', '``')}\`.* FROM '${grant.user}'@'%'`,
-          );
-        }
       }
       await revokeSiblings(sql, grant);
       return { userCreated: found === undefined, databasesCreated };
@@ -308,26 +279,18 @@ export const mysql: ServiceDefinition = {
     });
   },
 
-  deprovision: async (admin, grant) => {
-    checkNames(mysql, [...grant.users, ...grant.databases]);
-    await withAdmin(admin, async (sql) => {
-      await dropOwn(sql, { ...grant, keep: [] });
-      for (const user of grant.users) await sql.unsafe(`DROP USER IF EXISTS '${user}'@'%'`);
-    });
-  },
-
   /*
    * The user stays, so every grant of its that a dropped name owns is revoked (the same rule as the
    * drop's, read on the name the grant is on): the name's own and its scratch pattern, and a session
    * copy's own and its pattern, whether its database is still there or its agent dropped it. MySQL
-   * keeps a grant after its database goes, and it would reach a database another project attaches
-   * under that name later. Grants on what the attachment keeps stay.
+   * keeps a grant after its database goes, and it would reach a database of that name made later
+   * for another of the project's users. Grants on what the attachment keeps stay.
    */
   dropDatabases: async (admin, grant) => {
     checkNames(mysql, [grant.user, ...grant.databases]);
     return withAdmin(admin, async (sql) => {
       const dropped = await dropOwn(sql, grant);
-      const owner = { databases: grant.databases, keep: grant.keep, reserved: [] };
+      const owner = { databases: grant.databases, keep: grant.keep };
       for (const { db, name } of await grantsOf(sql, grant.user)) {
         if (name === null || databasesToDrop(owner, [name]).length === 0) continue;
         await sql.unsafe(
@@ -338,29 +301,7 @@ export const mysql: ServiceDefinition = {
     });
   },
 
-  grantedTo: async (admin, user) =>
-    withAdmin(admin, async (sql) =>
-      (await grantsOf(sql, user)).flatMap(({ name }) => (name === null ? [] : [name])),
-    ),
-
   listDatabases: async (admin) => withAdmin(admin, async (sql) => schemata(sql)),
-
-  // mysql.db holds each database-level grant with its name as GRANT read it, a LIKE pattern (`_`
-  // and `%` escaped for a plain name, `shop\_%` for the scratch grant), so a name is matched with LIKE
-  granteesOf: async (admin, databases) =>
-    withAdmin(admin, async (sql) => {
-      const out = new Map<string, Array<string>>();
-      for (const database of databases) {
-        const rows = await sql<
-          Array<{ user: string }>
-        >`SELECT DISTINCT User AS user FROM mysql.db WHERE ${database} LIKE Db`;
-        out.set(
-          database,
-          rows.map(({ user }) => user),
-        );
-      }
-      return out;
-    }),
 
   hasDatabases: true,
   namesCollide,

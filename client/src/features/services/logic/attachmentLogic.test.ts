@@ -17,7 +17,6 @@ const attachment = (id: number, env: AttachmentView['env'], updatedAt = stamp): 
   service: 'postgres',
   label: 'Postgres',
   version: '17',
-  isolation: 'instance-per-project',
   scope: 'project',
   user: 'hub_p7',
   databases: ['ai_hub'],
