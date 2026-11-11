@@ -9,8 +9,8 @@ import type { ToolCatalog, ToolGroup } from '../../../shared/validation/ToolCata
  * lives only here; the CLI name stays the tool's identity everywhere else (the agent's stored
  * tools, its prompt). The two records below are exhaustive over the name lists, so adding a tool
  * to shared/validation/Claude.ts fails the build here until it has a category, a label and a
- * description; the always-on hub tools (alwaysOnHubTools) are the exception, since every agent
- * has them and no one picks them. Token costs are not part of the catalog.
+ * description; the always-on hub tools (alwaysOnHubTools: share_image and the note tools) are the
+ * exception, since every agent has them and no one picks them. Token costs are not part of the catalog.
  */
 
 type Category = (typeof toolCategory)[number];
@@ -98,6 +98,12 @@ const CUSTOM: Record<
     category: 'board',
     label: 'Board Create Task',
     description: 'Adds a card to the backlog',
+  },
+  mcp__hub__read_archived_notes: {
+    category: 'work',
+    label: 'Read Archived Notes',
+    description:
+      "Lists and reads the agent's own archived notes of its project and the global ones; the live note tools every agent has do not reach them",
   },
   mcp__hub__record_lesson: {
     category: 'board',

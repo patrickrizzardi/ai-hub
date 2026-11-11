@@ -55,11 +55,13 @@ export const claudeTools = [
  * wait_for_checks, ci_rerun_failed; server/modules/worktrees/), and see and start the databases and
  * caches their project attaches (services_status, services_start; server/modules/services/
  * projectTools.ts), and read a project's code at one commit and get citations pinned to it (recon;
- * server/modules/recon/). Each
+ * server/modules/recon/), and keep notes for themselves and other agents (create_note, update_note,
+ * delete_note, read_note, list_notes, which every agent has, and read_archived_notes, which is
+ * attached; server/modules/sessions/hubNotes.ts over server/modules/notes/). Each
  * is granted one of three ways (server/modules/org/reach.ts grantedHubTools): the ones in
  * attachedHubTools by naming them in the agent's own tool list, and every other one by the agent's
  * org chart lines alone, where a name in the tool list grants nothing; share_image (see
- * alwaysOnHubTools) is the exception to both: every agent has it. The agent's board settings
+ * alwaysOnHubTools) and the five note tools are the exception to both: every agent has them. The agent's board settings
  * also grant read_board, read_task and move_task, on top of its tool list (Board.ts boardHeldTools),
  * and a verifierLens on the agent grants submit_verdict (Agent.ts).
  */
@@ -74,8 +76,10 @@ export const hubTools = [
   'mcp__hub__ci_logs',
   'mcp__hub__ci_rerun_failed',
   'mcp__hub__consult_agent',
+  'mcp__hub__create_note',
   'mcp__hub__create_task',
   'mcp__hub__delete_agent',
+  'mcp__hub__delete_note',
   'mcp__hub__delete_role',
   'mcp__hub__delete_rule',
   'mcp__hub__delete_runbook',
@@ -94,6 +98,7 @@ export const hubTools = [
   'mcp__hub__issue_list',
   'mcp__hub__issue_read',
   'mcp__hub__list_agents',
+  'mcp__hub__list_notes',
   'mcp__hub__list_projects',
   'mcp__hub__move_task',
   'mcp__hub__pause_agent',
@@ -112,8 +117,10 @@ export const hubTools = [
   'mcp__hub__pr_update',
   'mcp__hub__read_aar_pack',
   'mcp__hub__read_agent',
+  'mcp__hub__read_archived_notes',
   'mcp__hub__read_board',
   'mcp__hub__read_cancelled_plans',
+  'mcp__hub__read_note',
   'mcp__hub__read_plan',
   'mcp__hub__read_role',
   'mcp__hub__read_rule',
@@ -132,6 +139,7 @@ export const hubTools = [
   'mcp__hub__submit_aar',
   'mcp__hub__submit_verdict',
   'mcp__hub__unwatch',
+  'mcp__hub__update_note',
   'mcp__hub__update_task',
   'mcp__hub__view_org',
   'mcp__hub__wait_for_agents',
@@ -204,6 +212,7 @@ export const attachedHubTools = [
   'mcp__hub__pr_update',
   'mcp__hub__read_aar_pack',
   'mcp__hub__read_agent',
+  'mcp__hub__read_archived_notes',
   'mcp__hub__read_board',
   'mcp__hub__read_cancelled_plans',
   'mcp__hub__read_plan',
@@ -237,13 +246,21 @@ export const attachedHubTools = [
 
 /*
  * The hub tools every agent has, whatever its tool list, its seat or its org lines say: share_image,
- * which shows the owner an image in the session's chat. It is on the agent's Tools tab for no one
- * (the catalog, library/toolCatalog.ts, leaves it out) and no tool list needs to name it: a list
- * that still does (an agent saved when it was attach-granted) stays valid and the name does
- * nothing. Reach is not widened: the tool only reads the session's own folders (images/share.ts).
+ * which shows the owner an image in the session's chat, and the note tools (create_note,
+ * update_note, delete_note, read_note, list_notes), which keep notes the agent writes for itself
+ * and for the agents its audience reaches (server/modules/notes/audience.ts). They are on the
+ * agent's Tools tab for no one (the catalog, library/toolCatalog.ts, leaves them out) and no tool
+ * list needs to name them: a list that still does stays valid and the name does nothing. Reach is
+ * not widened: share_image only reads the session's own folders (images/share.ts), and a note tool
+ * only reads and writes the calling agent's own notes and the audience's.
  */
 export const alwaysOnHubTools = [
+  'mcp__hub__create_note',
+  'mcp__hub__delete_note',
+  'mcp__hub__list_notes',
+  'mcp__hub__read_note',
   'mcp__hub__share_image',
+  'mcp__hub__update_note',
 ] as const satisfies ReadonlyArray<HubToolName>;
 
 /*

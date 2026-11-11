@@ -29,6 +29,45 @@ export const findUnmeasuredNoteIds = async (): Promise<NoteResult<Array<number>>
   );
 
 /*
+ * Stores the counts measured on this text of a note (a null count is left as it is) and pushes the
+ * fresh row to the owner once. A count lands only where the note still has the text it was measured
+ * on, so a measurement of old text never stores on an edited note. Answers true when a count
+ * landed. A failed push does not fail the store: the counts are stored.
+ */
+export const storeNoteCounts = async (
+  measuredOn: { id: number; title: string; readWhen: string; body: string },
+  counts: { headerTokens: number | null; contentTokens: number | null },
+): Promise<boolean> => {
+  const { id, title, readWhen, body } = measuredOn;
+  const [headerStored, contentStored] = await Promise.all([
+    counts.headerTokens === null
+      ? false
+      : Note.update(
+          { headerTokens: counts.headerTokens },
+          {
+            where: { id, title, readWhen },
+            // a count is bookkeeping, not an edit: updatedAt stays put
+            silent: true,
+          },
+        ).then(([count]) => count === 1),
+    counts.contentTokens === null
+      ? false
+      : Note.update(
+          { contentTokens: counts.contentTokens },
+          { where: { id, title, body }, silent: true },
+        ).then(([count]) => count === 1),
+  ]);
+  if (!headerStored && !contentStored) return false;
+  try {
+    const fresh = await Note.findByPk(id);
+    if (fresh !== null) publishNotes(await viewsOfNotes([fresh]));
+  } catch (error) {
+    console.error(`Pushing note ${id} after its count landed failed`, error);
+  }
+  return true;
+};
+
+/*
  * Measures whichever of the note's two counts is null and stores them. A note that no longer
  * exists, or whose counts are both present, is left alone. Answers true when a count landed. The
  * measurement boots a throwaway session (seconds); when it fails the counts stay null and the
@@ -46,31 +85,8 @@ export const measureNote = async (id: number): Promise<NoteResult<boolean>> =>
       [needHeader ? renderPromptNoteHeader(note) : '', needContent ? renderNoteFull(note) : ''],
       note.userId,
     );
-    const [headerStored, contentStored] = await Promise.all([
-      needHeader
-        ? Note.update(
-            { headerTokens: header },
-            {
-              where: { id, title: note.title, readWhen: note.readWhen },
-              // a count is bookkeeping, not an edit: updatedAt stays put
-              silent: true,
-            },
-          ).then(([count]) => count === 1)
-        : false,
-      needContent
-        ? Note.update(
-            { contentTokens: content },
-            { where: { id, title: note.title, body: note.body }, silent: true },
-          ).then(([count]) => count === 1)
-        : false,
-    ]);
-    if (!headerStored && !contentStored) return false;
-    // the counts are stored: a failed push must not fail the measurement
-    try {
-      const fresh = await Note.findByPk(id);
-      if (fresh !== null) publishNotes(await viewsOfNotes([fresh]));
-    } catch (error) {
-      console.error(`Pushing note ${id} after its count landed failed`, error);
-    }
-    return true;
+    return storeNoteCounts(
+      note,
+      { headerTokens: needHeader ? header : null, contentTokens: needContent ? content : null },
+    );
   });

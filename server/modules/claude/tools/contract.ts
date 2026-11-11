@@ -18,6 +18,7 @@ import type { PlanEditOps } from './planEditOps';
 import type { PlanReadOps } from './planReadOps';
 import type { ReconOps } from './reconOps';
 import type { ExecutionOps } from './executionOps';
+import type { NoteOps } from './noteOps';
 import type { OwnerQuestionOps } from './ownerQuestionOps';
 import type { TodoChanges } from '../../board/todos';
 import type { ProjectServices, StartResult } from '../../services/projectTools';
@@ -455,7 +456,7 @@ export interface ServicesOps {
 }
 
 export interface HubOps
-  extends ExecutionOps, AarOps, PlanEditOps, PlanReadOps, ReconOps, OwnerQuestionOps {
+  extends ExecutionOps, AarOps, PlanEditOps, PlanReadOps, ReconOps, OwnerQuestionOps, NoteOps {
   // starts the run and answers once the message is handed over, with the session it went to
   dispatch: (request: DispatchRequest) => Promise<{ sessionId: string }>;
   // the same, for a read-only consultant run in the caller's project, or in a scratch folder of its
@@ -595,7 +596,7 @@ export interface HubOps
 // (hubAgents.ts), pause and resume (pause.ts), stop (stop.ts), a question to the owner (ownerQuestions.ts),
 // the org chart (hubOrg.ts), the library reads roles and projects (hubLibrary.ts), the library change
 // proposals (hubLibraryWrite.ts), the task board (hubBoard.ts), guided planning (hubPlan.ts), the session's own project (hubProject.ts), its
-// git worktree and GitHub repository (hubGit.ts), its project's services (hubServices.ts), its code (hubRecon.ts).
+// git worktree and GitHub repository (hubGit.ts), its project's services (hubServices.ts), its code (hubRecon.ts), its notes (hubNotes.ts).
 export type OpsMadeElsewhere =
   | 'agents'
   | 'pause'
@@ -645,7 +646,8 @@ export type OpsMadeElsewhere =
   | 'taskUnwatch'
   | 'watchHeld'
   | 'git'
-  | 'services';
+  | 'services'
+  | keyof NoteOps;
 
 // What a tool hands back to the CLI: text only. The index signature is the MCP result type's,
 // which allows fields of its own beside these.

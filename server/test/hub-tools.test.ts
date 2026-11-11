@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { hubTools, isLineGrantedHubTool } from '../../shared/validation/Claude';
+import { alwaysOnHubTools, hubTools, isLineGrantedHubTool } from '../../shared/validation/Claude';
 import type { ContextBreakdown } from '../../shared/validation/ContextBreakdown';
 import type { OrgChartView } from '../../shared/validation/Org';
 import type { LibraryChangeEntry } from '../../shared/validation/LibraryChange';
@@ -549,13 +549,13 @@ describe('what the org chart lets a dispatcher reach', () => {
 });
 
 describe('which hub tools an agent is served', () => {
-  // High tier (authorization: which tools an agent may use). Bug caught: share_image still needing
-  // the owner's tick, so an agent with an empty tool list and no seat cannot show a screenshot; or
-  // the always-on grant opening more than that one tool (the dispatch and attach-granted tools
-  // stay with the lines and the tool list).
+  // High tier (authorization: which tools an agent may use). Bug caught: share_image or a note tool
+  // still needing the owner's tick, so an agent with an empty tool list and no seat cannot show a
+  // screenshot or keep a note; or the always-on grant opening more than those tools (the dispatch
+  // and attach-granted tools stay with the lines and the tool list, read_archived_notes included).
   // A third bug: an agent saved while share_image was ticked, whose list still names it, refused by
   // validation or served the tool twice.
-  test('an agent with an empty tool list and no seat is served share_image and nothing else', async () => {
+  test('an agent with an empty tool list and no seat is served the always-on tools and nothing else', async () => {
     const w = await setUp();
     const [empty, legacy] = await Promise.all([
       extraAgent(w, 'Empty', []),
@@ -568,8 +568,8 @@ describe('which hub tools an agent is served', () => {
       );
       const read = await h.api(w.user, 'GET', `/api/v1/agents/${agentId}`);
 
-      expect(served).toEqual(['mcp__hub__share_image']);
-      expect(read.json.grantedHubTools).toEqual(['mcp__hub__share_image']);
+      expect(served).toEqual([...alwaysOnHubTools]);
+      expect(read.json.grantedHubTools).toEqual([...alwaysOnHubTools]);
     }
   });
 
@@ -639,6 +639,7 @@ describe('which hub tools an agent is served', () => {
       'mcp__hub__plan_status',
       'mcp__hub__read_aar_pack',
       'mcp__hub__read_agent',
+      'mcp__hub__read_archived_notes',
       'mcp__hub__read_board',
       'mcp__hub__read_cancelled_plans',
       'mcp__hub__read_plan',
@@ -691,8 +692,8 @@ describe('which hub tools an agent is served', () => {
       'mcp__hub__services_start',
       'mcp__hub__services_status',
     ].toSorted();
-    // every agent has share_image, whatever its tool list and lines say
-    const always = ['mcp__hub__share_image'];
+    // every agent has share_image and the note tools, whatever its tool list and lines say
+    const always: Array<string> = [...alwaysOnHubTools];
     const rows = [
       [w.manager, [...dispatcher, ...always].toSorted()],
       [w.worker, ['mcp__hub__ask_agent', 'mcp__hub__consult_agent', ...always].toSorted()],
@@ -802,8 +803,8 @@ describe('which hub tools an agent is served', () => {
       'House',
     ]);
     const read = await h.api(w.user, 'GET', `/api/v1/agents/${viewer}`);
-    // only the tool every agent has is left
-    expect(read.json.grantedHubTools).toEqual(['mcp__hub__share_image']);
+    // only the tools every agent has are left
+    expect(read.json.grantedHubTools).toEqual([...alwaysOnHubTools]);
   });
 
   /*
@@ -1013,7 +1014,7 @@ describe('which hub tools an agent is served', () => {
       `May be dispatched by:\n- Manager (agentId ${w.manager})\n`,
       'May dispatch:\n- none\n',
       `Consults, or is consulted by:\n- Analyst (agentId ${analyst}): Reads the chart\n`,
-      'Hub tools: mcp__hub__ask_agent, mcp__hub__consult_agent, mcp__hub__share_image\n',
+      `Hub tools: ${['mcp__hub__ask_agent', 'mcp__hub__consult_agent', ...alwaysOnHubTools].toSorted().join(', ')}\n`,
     ]) {
       expect(place).toContain(section);
     }
@@ -1165,7 +1166,7 @@ describe('which hub tools an agent is served', () => {
         'Model: haiku',
         'Effort: low',
         'Tools: Read, mcp__hub__list_projects, mcp__hub__read_agent, mcp__hub__read_role, mcp__hub__read_rule, mcp__hub__read_runbook',
-        'Hub tools it has: mcp__hub__list_projects, mcp__hub__read_agent, mcp__hub__read_role, mcp__hub__read_rule, mcp__hub__read_runbook, mcp__hub__share_image',
+        `Hub tools it has: ${['mcp__hub__list_projects', 'mcp__hub__read_agent', 'mcp__hub__read_role', 'mcp__hub__read_rule', 'mcp__hub__read_runbook', ...alwaysOnHubTools].toSorted().join(', ')}`,
         `Projects: alpha (projectId ${w.alpha})`,
         `Roles: engineering (roleId ${role})`,
         `Rules attached by hand: Zeta rule (ruleId ${zeta.id})`,
@@ -2532,7 +2533,7 @@ describe('library changes wait for the owner', () => {
     );
     expect(pushed.row).toEqual(after);
     expect((await h.api(w.user, 'GET', `/api/v1/agents/${reviewer}`)).json.grantedHubTools).toEqual(
-      ['mcp__hub__ask_agent', 'mcp__hub__share_image'],
+      ['mcp__hub__ask_agent', ...alwaysOnHubTools],
     );
     expect(await toldOf(run.sessionId, `Your change ${id} to the org chart`)).toContain(
       'was approved and applied. This message is from the hub',
@@ -3517,10 +3518,14 @@ describe("the hub tools in an agent's context breakdown", () => {
     expect(items.find((item) => item.kind === 'hubTools')?.tokens).toBe(
       777 + HUB_TOOLS_REQUEST_TOKENS,
     );
-    // each set is measured once per process, so the dispatcher's eight and share_image, which
-    // every agent has, may have been measured by an earlier test, beside other sets of nine
+    // each set is measured once per process, so the dispatcher's eight and the always-on tools,
+    // which every agent has, may have been measured by an earlier test, beside other sets of the
+    // same size
     expect(
-      measuredHubTools.some((set) => set.length === 9 && set.includes(DISPATCH_AGENT_DESCRIPTION)),
+      measuredHubTools.some(
+        (set) =>
+          set.length === 8 + alwaysOnHubTools.length && set.includes(DISPATCH_AGENT_DESCRIPTION),
+      ),
     ).toBe(true);
     expect(perUse.map((item) => item.kind)).toEqual([
       'interruptNote',
@@ -3539,12 +3544,12 @@ describe("the hub tools in an agent's context breakdown", () => {
     ]);
 
     // line-granted hub tools named on a definition with no seat grant nothing, so the breakdown has
-    // only the one tool every agent has: a set of one
+    // only the tools every agent has: a set of just those
     const loner = await extraAgent(w, 'Loner', ['Read', ...HUB_TOOLS]);
     const unseated = await h.api(w.user, 'GET', `/api/v1/agents/${loner}`);
     const plain = unseated.json.contextBreakdown as typeof manager.json.contextBreakdown;
     expect(plain.items.some((item: { kind: string }) => item.kind === 'hubTools')).toBe(true);
-    expect(measuredHubTools.some((set) => set.length === 1)).toBe(true);
+    expect(measuredHubTools.some((set) => set.length === alwaysOnHubTools.length)).toBe(true);
     expect(plain.perUse.map((item: { kind: string }) => item.kind)).toEqual([
       'interruptNote',
       'runNudge',

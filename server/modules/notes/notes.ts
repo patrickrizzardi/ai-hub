@@ -276,3 +276,23 @@ export const findNotes = async (
     ),
   );
 };
+
+/*
+ * Records that the owner agent still stands by the note's text, as reading it does (lastConfirmedAt
+ * becomes now), and answers the note. The text, the version and updatedAt stay as they are, so a
+ * confirmation never makes a concurrent editor's version out of date. One statement, no lock: it
+ * writes a single timestamp, and the latest confirmation wins. The note is the user's, archived or
+ * not; an agent's access to it is the caller's to check (the audience).
+ */
+export const confirmNote = async (userId: number, id: number): Promise<NoteResult<NoteView>> => {
+  const result = await attempt(async () => {
+    const [, [updated]] = await Note.update(
+      { lastConfirmedAt: new Date() },
+      { where: { id, userId }, returning: true, silent: true },
+    );
+    if (updated === undefined) throw noSuchNote();
+    return viewOfNote(updated);
+  });
+  if (result.ok) publishNotes([result.value]);
+  return result;
+};
