@@ -1,11 +1,13 @@
 import {
   haikuPicker,
+  MAX_NOTE_PICKS,
   MAX_PICKS,
+  noteTag,
   PICKER_MODEL,
   pickerSystemPrompt,
 } from '../server/modules/relevance/haikuPicker';
 import { runPick } from '../server/modules/relevance/picker';
-import type { IndexedRule } from '../server/modules/relevance/picker';
+import type { IndexedNote, IndexedRule } from '../server/modules/relevance/picker';
 
 /*
  * Measures the relevance picker against a fixed library of situational rules and prompts, with
@@ -22,23 +24,30 @@ import type { IndexedRule } from '../server/modules/relevance/picker';
  * session, a rule missed costs correctness. The exit code is non-zero only when a must-fire rule
  * is missed (or a call times out or fails, which misses it too).
  *
- * Spike S1 (card #232): the same index can also carry agent-style notes next to the owner's
- * rules, in the format the picker already uses (`[id] title: description`). A situational note's
- * description is its "Read when ..." line; a vague note has a topic title and no description, so
- * its index line ends in `title: `. Nothing in the picker changes; this only measures.
+ * Card #232 / #236: the same call also carries the agent's RELEVANCE notes, in a list of their own
+ * after the rules, with ids of their own (`[n101] title: Read when ...`, answered as "n101") and a
+ * cap of their own: at most MAX_PICKS rules and at most MAX_NOTE_PICKS notes. A situational note's
+ * reading condition is its "Read when ..." line; a vague note has a topic title and none, so its
+ * index line ends in `title: `.
  *   bun run eval:relevance                  12 rules + 12 notes; the 30 rule prompts + the note prompts
- *   bun run eval:relevance -- --rules-only  12 rules and the 30 rule prompts: the baseline
+ *   bun run eval:relevance -- --rules-only  12 rules and the 30 rule prompts: the baseline, whose
+ *                                           system prompt is the rules-only one, byte for byte
  *   bun run eval:relevance -- --runs=3      repeat the whole set, to see variance
  *   bun run eval:relevance -- --print-index print the system prompt for the set; no model call
- * The picker cuts every answer to MAX_PICKS and hides what the model named beyond it, so an
- * answer exactly MAX_PICKS long is marked CAP, and a must-fire item missing from a CAP answer is
- * reported as cap-dropped: the cap may be the reason, or the model may have left it out anyway.
+ * The picker cuts rules to MAX_PICKS and notes to MAX_NOTE_PICKS and hides what the model named
+ * beyond them, so an answer with exactly that many rules or notes is marked CAP, and a must-fire
+ * item of that kind missing from a CAP answer is reported as cap-dropped: the cap may be the
+ * reason, or the model may have left it out anyway.
  */
 
 type ItemKind = 'rule' | 'situational note' | 'vague note';
 
 interface EvalRule extends IndexedRule {
   content: string;
+  kind: ItemKind;
+}
+
+interface EvalNote extends IndexedNote {
   kind: ItemKind;
 }
 
@@ -139,17 +148,17 @@ const rules: Array<EvalRule> = [
   },
 ];
 
-// Agent-style notes, ids from 101 so they never collide with a rule. Half have a situational
-// "Read when ..." line as their description; half have a vague topic title and no description.
-const note = (id: number, name: string, readWhen: string | null): EvalRule => ({
+// Agent-style notes. Their ids are a namespace of their own (the picker names them n101, ...), but
+// are kept from 101 so a rule's id and a note's never look alike in this file. Half have a
+// situational "Read when ..." line; half have a vague topic title and none.
+const note = (id: number, title: string, readWhen: string | null): EvalNote => ({
   id,
-  name,
-  description: readWhen === null ? '' : `Read when ${readWhen}`,
-  content: `(note body of "${name}": never read, the picker sees the index line only)`,
+  title,
+  readWhen: readWhen === null ? '' : `Read when ${readWhen}`,
   kind: readWhen === null ? 'vague note' : 'situational note',
 });
 
-const notes: Array<EvalRule> = [
+const notes: Array<EvalNote> = [
   note(
     101,
     'Stripe webhook handler is not idempotent',
@@ -296,7 +305,7 @@ if (!Number.isInteger(runCount) || runCount < 1) {
   throw new Error(`--runs needs a whole number of at least 1, got ${runsArg ?? ''}`);
 }
 
-const items: Array<EvalRule> = rulesOnly ? rules : [...rules, ...notes];
+const offeredNotes: Array<EvalNote> = rulesOnly ? [] : notes;
 const prompts: Array<Prompt> = rulesOnly ? rulePrompts : [...rulePrompts, ...notePrompts];
 
 const token = async (): Promise<string> => {
@@ -305,9 +314,13 @@ const token = async (): Promise<string> => {
   return Promise.resolve(value);
 };
 
-const nameOf = (id: number): string => items.find((item) => item.id === id)?.name ?? `#${id}`;
+const ruleNameOf = (id: number): string => rules.find((rule) => rule.id === id)?.name ?? `#${id}`;
+const noteNameOf = (id: number): string =>
+  offeredNotes.find((item) => item.id === id)?.title ?? `#${noteTag(id)}`;
 const kindOf = (name: string): ItemKind | undefined =>
-  items.find((item) => item.name === name)?.kind;
+  [...rules, ...offeredNotes.map(({ title, kind }) => ({ name: title, kind }))].find(
+    (item) => item.name === name,
+  )?.kind;
 
 // Names a must-fire item with no match in the index would silently never be picked.
 for (const [prompt, mustFire] of prompts) {
@@ -351,18 +364,25 @@ const runOnce = async (runNumber: number): Promise<RunTotals> => {
     missedLines: [],
   };
   console.log(
-    `\nrun ${runNumber}/${runCount}: ${PICKER_MODEL}, ${items.length} index items (${rules.length} rules), ${prompts.length} prompts`,
+    `\nrun ${runNumber}/${runCount}: ${PICKER_MODEL}, ${rules.length} rules + ${offeredNotes.length} notes, ${prompts.length} prompts`,
   );
   for (const [prompt, mustFire] of prompts) {
-    const pick = await runPick(haikuPicker, prompt, items, token);
+    const pick = await runPick(haikuPicker, prompt, rules, token, offeredNotes);
     totals.latencies.push(pick.latencyMs);
-    const picked = pick.ruleIds.map(nameOf);
+    const picked = [...pick.ruleIds.map(ruleNameOf), ...pick.noteIds.map(noteNameOf)];
     const missed = mustFire.filter((name) => !picked.includes(name));
     const extra = picked.filter((name) => !mustFire.includes(name));
-    const capped = picked.length === MAX_PICKS;
+    const ruleCapped = pick.ruleIds.length === MAX_PICKS;
+    const noteCapped = pick.noteIds.length === MAX_NOTE_PICKS;
+    const capped = ruleCapped || noteCapped;
     totals.picksPerPrompt.push(picked.length);
     if (capped) totals.capAnswers += 1;
-    if (capped) totals.capDropped += missed.length;
+    if (capped) {
+      // a missed item is cap-dropped only when the cap of its own kind was reached
+      totals.capDropped += missed.filter((name) =>
+        kindOf(name) === 'rule' ? ruleCapped : noteCapped,
+      ).length;
+    }
     for (const name of mustFire) {
       const kind = kindOf(name) ?? 'rule';
       totals.mustFireByKind[kind] += 1;
@@ -377,7 +397,7 @@ const runOnce = async (runNumber: number): Promise<RunTotals> => {
       mark.padEnd(5),
       `${pick.latencyMs} ms`.padStart(8),
       pick.outcome === 'ok' ? '' : `(${pick.outcome})`,
-      capped ? 'CAP' : '',
+      [ruleCapped ? 'CAP(rules)' : '', noteCapped ? 'CAP(notes)' : ''].filter(Boolean).join(' '),
       `${picked.length} picks`,
       JSON.stringify(prompt),
       '->',
@@ -401,7 +421,7 @@ const summarize = (all: Array<RunTotals>): number => {
   console.log('\nper run:');
   all.forEach((totals, index) => {
     const missed = totals.missedByKind;
-    const histogram = [0, 1, 2, 3, 4, 5]
+    const histogram = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
       .map((count) => `${count}:${totals.picksPerPrompt.filter((n) => n === count).length}`)
       .join(' ');
     console.log(
@@ -430,7 +450,7 @@ const runAll = async (): Promise<number> => {
 
 if (args.includes('--print-index')) {
   // no model call: shows the exact system prompt the picker would send for this set
-  console.log(pickerSystemPrompt(items));
+  console.log(pickerSystemPrompt(rules, offeredNotes));
   console.log(`\n${prompts.length} prompts`);
 } else {
   process.exitCode = await runAll();
