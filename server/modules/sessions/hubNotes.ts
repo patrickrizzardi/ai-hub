@@ -91,6 +91,7 @@ import { ownedSession } from './sessions';
 const orRefuse = <T>(result: NoteResult<T>): T => {
   if (result.ok) return result.value;
   const { error } = result;
+  if (error.kind === 'notFound') throw noSuchNote();
   if (error.kind === 'failed') throw error.cause ?? error;
   if (error.kind === 'invalid' && error.issues.length > 0) {
     throw new HubToolError(
@@ -100,7 +101,11 @@ const orRefuse = <T>(result: NoteResult<T>): T => {
   throw new HubToolError(error.message);
 };
 
-const noSuchNote = (): HubToolError => new HubToolError('No such note');
+// The same text for a note that does not exist and one outside the caller's reach, so it reveals neither.
+const noSuchNote = (): HubToolError =>
+  new HubToolError(
+    'No such note. Check the id: list_notes shows the notes you can see (read_archived_notes, if you have it, the archived ones).',
+  );
 
 type Caller = HubCaller & { agentId: number };
 
@@ -281,11 +286,8 @@ const checkBudget = async (
 // Stores the measured counts on the written note. The write already stands, so a failure to store
 // is logged and the counts stay for the count worker, which measures any note left null.
 const storeCounts = async (view: NoteView, cost: NoteCost): Promise<void> => {
-  try {
-    await storeNoteCounts(view, cost);
-  } catch (error) {
-    console.error(`Storing the counts of note ${view.id} failed`, error);
-  }
+  const stored = await storeNoteCounts(view, cost);
+  if (!stored.ok) console.error(`Storing the counts of note ${view.id} failed`, stored.error);
 };
 
 const noteCreate =

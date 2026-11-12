@@ -32,9 +32,10 @@ export const findUnmeasuredNoteIds = async (): Promise<NoteResult<Array<number>>
  * Stores the counts measured on this text of a note (a null count is left as it is) and pushes the
  * fresh row to the owner once. A count lands only where the note still has the text it was measured
  * on, so a measurement of old text never stores on an edited note. Answers true when a count
- * landed. A failed push does not fail the store: the counts are stored.
+ * landed. A failed push does not fail the store: the counts are stored. Throws a database failure;
+ * the exported storeNoteCounts and measureNote answer it as a result.
  */
-export const storeNoteCounts = async (
+const landCounts = async (
   measuredOn: { id: number; title: string; readWhen: string; body: string },
   counts: { headerTokens: number | null; contentTokens: number | null },
 ): Promise<boolean> => {
@@ -67,6 +68,12 @@ export const storeNoteCounts = async (
   return true;
 };
 
+// landCounts for a caller outside the module: a database failure is a 'failed' result, never a throw.
+export const storeNoteCounts = async (
+  measuredOn: { id: number; title: string; readWhen: string; body: string },
+  counts: { headerTokens: number | null; contentTokens: number | null },
+): Promise<NoteResult<boolean>> => attempt(async () => landCounts(measuredOn, counts));
+
 /*
  * Measures whichever of the note's two counts is null and stores them. A note that no longer
  * exists, or whose counts are both present, is left alone. Answers true when a count landed. The
@@ -85,7 +92,7 @@ export const measureNote = async (id: number): Promise<NoteResult<boolean>> =>
       [needHeader ? renderPromptNoteHeader(note) : '', needContent ? renderNoteFull(note) : ''],
       note.userId,
     );
-    return storeNoteCounts(note, {
+    return landCounts(note, {
       headerTokens: needHeader ? header : null,
       contentTokens: needContent ? content : null,
     });

@@ -28,10 +28,10 @@ import type { NoteDetail, NoteShown, NoteWritten } from './noteOps';
  */
 
 const NOTE_MODEL = `A note is something you write down to know again later, kept by the hub. It belongs to you (its owner agent); only you can change or archive it. Three choices decide where it goes:
-- **Scope.** A note belongs to one project (this session's current project) or to none (a global note, seen in every project). A note of one project never reaches a session in another.
-- **Who sees it.** Only you (private), the agents that hold a role you hold (role-shared), or every agent of the owner.
+- **Scope.** A note belongs to one project (this session's current project) or to none (a global note, seen in every project). A note of one project never reaches a session in another. Use one project for what is true of that project alone (its commands, layout, decisions); global for what holds in every project (your own working habits, facts about the owner's setup).
+- **Who sees it.** Only you (private), the agents that hold a role you hold (role-shared), or every agent of the owner. Keep a note private when only you would act on it; share it with your role when agents doing the same job would; with every agent only when all of them would.
 - **How it reaches you.** An always-on note puts its title and readWhen into every session's prompt, up front, and counts against an always-on token budget; a relevance note stays out of the prompt, and its full text is sent when a model judges, from its title and readWhen alone, that it applies. An always-on note is for what must never be missed; everything else is relevance.
-A note can expire: an expired note is gone from every session at that moment and is archived soon after.`;
+- **Expiry.** A note that is true only until something happens (a freeze, a migration, a deadline) is short-lived and takes an expiry; a lasting note has none. An expired note is gone from every session at that moment and is archived soon after.`;
 
 const STYLE = `Write the body as the next reader needs it: answer first, then only what that reader cannot look up; compressed (short sentences, no filler); structured markdown (a heading or list where it helps scanning, code in fences). State facts that stay true, not a diary of what you did. Keep what does not belong in a note out of it: secrets and credentials, what the project's files or git history already say, and anything only people need.`;
 
@@ -42,7 +42,7 @@ export const CREATE_NOTE_DESCRIPTION = `Write a note for yourself and, if you ch
 ${NOTE_MODEL}
 
 You do not pick scope, share or trigger directly: you answer these questions and the hub maps them.
-1. neededBy: who needs it? "people" is refused (put it in the project's files, or propose a rule to the owner); "agents" goes on.
+1. neededBy: who needs it? "people" is refused (put it in the project's own files, such as a README or the docs); "agents" goes on.
 2. howLongTrue: "lasting", or "short-lived", which needs expiresAt (an ISO time in the future).
 3. appliesTo: "this-project" (this session's current project; refused when the session has none) or "any-project" (a global note).
 4. whoElseActs: who else would act on it? "only-me" is private; "agents-sharing-my-role" shares it with agents that hold one of your roles; "every-agent" shares it with every agent. If you hold exactly one role, "agents-sharing-my-role" uses it. If you hold several, name one in role. If you hold none, it is refused.

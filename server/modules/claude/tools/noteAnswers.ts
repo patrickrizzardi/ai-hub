@@ -42,9 +42,8 @@ export interface NoteSharing {
 
 const PEOPLE_REFUSAL =
   'Notes are for agents only, not for people. What people need to know belongs in the ' +
-  "project's own files (a README or the docs folder, committed with the work), or, when it is a " +
-  'standing instruction for how agents work, in a rule proposed to the owner (write_rule, if ' +
-  'you have that tool). Nothing was saved.';
+  "project's own files (a README or the docs folder, committed with the work). If agents need it too, " +
+  'answer neededBy "agents" and write it for them. Nothing was saved.';
 
 // 'people' is refused; 'agents' goes on.
 export const checkNeededBy = (neededBy: NeededBy): NoteResult<null> =>

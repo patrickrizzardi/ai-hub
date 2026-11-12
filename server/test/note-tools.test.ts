@@ -253,7 +253,7 @@ describe('create_note refusals', () => {
         'people',
         withProject,
         answers({ neededBy: 'people' }),
-        /for agents only.*project's own files.*rule/s,
+        /for agents only.*project's own files.*neededBy "agents"/s,
       ],
       [
         'short-lived without expiresAt',
@@ -480,7 +480,7 @@ describe('ownership and audience', () => {
     ];
     for (const result of await Promise.all(outside)) {
       expect(result.error).toBe(true);
-      expect(result.text).toMatch(/No such note$/);
+      expect(result.text).toMatch(/No such note\. Check the id/);
     }
     expect((await outsider.call('list_notes')).text).not.toContain(`Note ${privId} `);
 
