@@ -41,6 +41,15 @@ export const OWNER_MARKDOWN =
 export const OWNER_MARKDOWN_FIELD =
   'Markdown the owner reads rendered (no underline; show an image with share_image, not here): concise with nothing lost, worded for clarity, ordered for readability (answer, decision or ask first, then reasons, then detail), structured for readability (short paragraphs, lists for parallel facts, code blocks for commands and paths)';
 
+// For text the owner reads as typed, with no markdown (the plan viewer's reading of the intent and
+// its questions): the four properties without the kit.
+export const OWNER_PLAIN_FIELD =
+  'Plain text with no markdown marks, because the plan viewer shows it as typed: concise with nothing lost, worded for clarity, ordered for readability (the answer or the choice first), structured for readability (one idea to a paragraph)';
+
+// Where a plan is written (its paragraphs and body): the shape the owner scans.
+export const PLAN_SHAPE =
+  'Shape a plan for the owner: the decision or verdict first; a heading per section (a paragraph sits under its section heading already, so it needs none of its own); steps as a numbered list; exit criteria as a bullet list; risks as a table with the risk, how likely, and what you do about it.';
+
 // For text that asks the owner to decide.
 export const OWNER_ASK =
   'For an ask or approval request, state what is being decided first, then list the options with the recommended one first.';
