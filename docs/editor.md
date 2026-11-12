@@ -329,11 +329,16 @@ re-reads them.
 ## The owner's own worktrees
 
 A worktree row of kind `owner` (migration 86) is the owner's: it has no session, ever. The picker's
-"New worktree from <base>" (or, in a project with no worktree, the section's "New worktree from the
-default branch") calls `POST /api/v1/projects/:id/worktrees`, which makes it the way an agent's is
+"New worktree from <base>", "New worktree from the default branch" (one row with the first when the
+base is the default branch) and a row with a field for a typed base branch (Enter or its Create
+button; an empty field makes nothing), or, in a project with no worktree, the section's "New
+worktree from the default branch", call `POST /api/v1/projects/:id/worktrees`, which makes it the way an agent's is
 made (`worktrees/lifecycle.ts createOwnerWorktree`, under the project's lock, after a fetch) as a new
 branch at the base's tip: the base the picker names (the first row's), or the project's default
-branch. The hub names the branch after the owner's first name and the project
+branch. The default branch sends no `base`; the others send it, and the hub's validation of it
+answers a malformed name, a base missing on GitHub (409) or, in a project with no GitHub
+repository, any base but its default as an error naming the branch, which the Editor shows and
+makes nothing else. The hub names the branch after the owner's first name and the project
 (`patrick-shop-front`), adding `-2`, `-3` and on while that name is taken by a local branch, a branch
 on GitHub, or a live worktree. The section then opens it.
 

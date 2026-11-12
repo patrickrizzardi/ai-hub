@@ -38,11 +38,63 @@ const changes = (worktreeId: number, paths: ReadonlyArray<string>): WorktreeChan
   token: `token-${worktreeId}`,
 });
 
+type Server = ReturnType<typeof fakeProjectsServer>;
+
+// the picker's other two ways to make a worktree, run from the one of yours the editor has open
+const makeFromOtherBases = async (
+  user: ReturnType<typeof userEvent.setup>,
+  editor: HTMLElement,
+  server: Server,
+): Promise<void> => {
+  // from the default branch it posts no base; from a typed one it posts that base, trimmed, and an
+  // empty field makes nothing; a base the hub refuses shows its error and makes nothing else
+  const openPicker = async (): Promise<void> => {
+    await user.click(within(editor).getByRole('button', { name: /^Worktree: yours/ }));
+  };
+  await openPicker();
+  await user.click(
+    within(editor).getByRole('option', { name: /New worktree from the default branch/ }),
+  );
+  await waitFor(() =>
+    expect(server.sent('POST', '/projects/1/worktrees')).toEqual([{ base: 'dev' }, {}]),
+  );
+  await waitFor(() =>
+    expect(server.sent('POST', '/projects/1/editor').at(-1)).toEqual({ worktreeId: 103 }),
+  );
+
+  await openPicker();
+  const typed = within(editor).getByRole('textbox', {
+    name: 'New worktree from a branch you type',
+  });
+  await user.type(typed, '{Enter}');
+  expect(server.sent('POST', '/projects/1/worktrees')).toHaveLength(2);
+  server.failNext('POST', '/projects/1/worktrees', 409, {
+    error: 'The base branch nope does not exist on GitHub.',
+  });
+  await user.type(typed, ' nope {Enter}');
+  expect((await within(editor).findByRole('alert')).textContent).toContain(
+    'The base branch nope does not exist on GitHub.',
+  );
+  expect(server.sent('POST', '/projects/1/worktrees').at(-1)).toEqual({ base: 'nope' });
+
+  await user.click(within(editor).getByRole('button', { name: 'Dismiss' }));
+  await openPicker();
+  const retyped = within(editor).getByRole('textbox', {
+    name: 'New worktree from a branch you type',
+  });
+  await user.clear(retyped);
+  await user.type(retyped, 'release/2');
+  await user.click(within(editor).getByRole('button', { name: 'Create' }));
+  await waitFor(() =>
+    expect(server.sent('POST', '/projects/1/worktrees').at(-1)).toEqual({ base: 'release/2' }),
+  );
+};
+
 // Medium tier (the Editor tab's flow). Catches: the tab not opening the editor of the worktree it
 // shows, a frame that never takes the url the ready push carries or loads it without its sign-in
 // ticket, a frame mounted again that reuses a spent ticket or never asks again after a refusal, the amber band missing over a running agent's worktree or shown over a waiting one, a
 // switch that does not open the other worktree's editor, Keep for later stopping the editor or dropping the flag on the tab, and "New
-// worktree from <base>" not asking the hub for one from the base it names, or not opening it.
+// worktree from <base>" not asking the hub for one from the base it names, or not opening it, and the default-branch and typed-branch options sending a base they should not (or none), making one from an empty or refused name, or a refusal that does not name the branch.
 test('the Editor opens a running agent’s worktree under the band, switches to a waiting one, keeps its files for later, and makes a worktree of yours', async () => {
   const server = fakeProjectsServer({
     secrets: {
@@ -126,4 +178,6 @@ test('the Editor opens a running agent’s worktree under the band, switches to 
   await within(editor).findByRole('button', { name: 'Worktree: yours · patrick-1' });
   expect(server.sent('POST', '/projects/1/worktrees')).toEqual([{ base: 'dev' }]);
   expect(server.sent('POST', '/projects/1/editor').at(-1)).toEqual({ worktreeId: 102 });
+
+  await makeFromOtherBases(user, editor, server);
 });

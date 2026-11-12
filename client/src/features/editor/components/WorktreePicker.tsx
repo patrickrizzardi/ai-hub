@@ -1,6 +1,8 @@
 import type { KeyboardEvent, ReactElement } from 'react';
 import { useEffect, useRef, useState } from 'react';
 
+import { Button } from '@/components/ui/Button';
+import { TextInput } from '@/components/ui/TextInput';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { cx } from '@/lib/cx';
 
@@ -33,10 +35,11 @@ const optionStatus =
 
 /**
  * The hub bar's worktree picker: a button naming the open worktree, and under it a listbox of the
- * project's worktrees, yours first, each with whose it is and what its agent is doing, then "New
- * worktree from <base>", and, when the open one is yours, its removal. Arrow keys move through the
- * options (wrapping), Enter or Space picks one, and Escape, Tab or a click outside closes it, focus
- * back on the button.
+ * project's worktrees, yours first, each with whose it is and what its agent is doing, then three
+ * ways to make one of yours: from <base> (the first worktree's), from the default branch, and from a
+ * branch typed into the last of them (Enter or its button; nothing is made from an empty one), and,
+ * when the open one is yours, its removal. Arrow keys move through the options (wrapping), Enter or
+ * Space picks one, and Escape, Tab or a click outside closes it, focus back on the button.
  */
 export const WorktreePicker = ({
   rows,
@@ -49,19 +52,22 @@ export const WorktreePicker = ({
 }: {
   readonly rows: ReadonlyArray<WorktreeRow>;
   readonly open: WorktreeRow;
-  /** The branch "New worktree from" names; null names the project's default branch. */
+  /** The branch the first "New worktree from" names; null when that is the default branch itself. */
   readonly base: string | null;
   /** A new worktree of yours is being made: "New worktree" waits for it. */
   readonly creating: boolean;
   readonly onPick: (worktreeId: number) => void;
-  /** Makes a worktree of yours from `base`. */
-  readonly onNew: () => void;
+  /** Makes a worktree of yours from `from`; null is the project's default branch. */
+  readonly onNew: (from: string | null) => void;
   /** Asks to remove the open worktree, which is yours. */
   readonly onRemove: () => void;
 }): ReactElement => {
   const [expanded, setExpanded] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const box = useRef<HTMLDivElement>(null);
+  const customInput = useRef<HTMLInputElement>(null);
+  const [custom, setCustom] = useState('');
+  const customBase = custom.trim();
 
   useEffect(() => {
     if (!expanded) {
@@ -90,6 +96,19 @@ export const WorktreePicker = ({
     }
   };
 
+  const makeFrom = (from: string | null): void => {
+    if (!creating) {
+      close();
+      onNew(from);
+    }
+  };
+  // the text stays after a refusal, so a mistyped name is corrected rather than typed again
+  const makeFromTyped = (): void => {
+    if (customBase !== '') {
+      makeFrom(customBase);
+    }
+  };
+
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     if (event.key === 'Escape' || event.key === 'Tab') {
       event.preventDefault();
@@ -97,8 +116,16 @@ export const WorktreePicker = ({
       return;
     }
     const all = [...(box.current?.querySelectorAll<HTMLElement>('[role="option"]') ?? [])];
-    const at = all.indexOf(document.activeElement as HTMLElement);
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    const focused = document.activeElement;
+    // focus may sit on the typed-branch field or its button, inside an option: they keep their own
+    // typing, Home, End, Enter and Space, and only the arrows leave them for the next option
+    const insideOption = focused instanceof HTMLElement && !all.includes(focused);
+    const at = all.findIndex((candidate) => candidate.contains(focused));
+    const arrow = event.key === 'ArrowDown' || event.key === 'ArrowUp';
+    if (insideOption && !arrow) {
+      return;
+    }
+    if (arrow) {
       event.preventDefault();
       const step = event.key === 'ArrowDown' ? 1 : -1;
       all[(at + step + all.length) % all.length]?.focus();
@@ -182,12 +209,7 @@ export const WorktreePicker = ({
             tabIndex={-1}
             aria-selected={false}
             aria-disabled={creating}
-            onClick={() => {
-              if (!creating) {
-                close();
-                onNew();
-              }
-            }}
+            onClick={() => makeFrom(base)}
             className={cx(
               option,
               'mt-1 rounded-t-none border-t border-line',
@@ -199,6 +221,59 @@ export const WorktreePicker = ({
             </span>
             <span className="text-row">New worktree from {base ?? 'the default branch'}</span>
             <span className={optionStatus}>{creating ? 'making it…' : 'your own, separate'}</span>
+          </div>
+          {base === null ? null : (
+            <div
+              role="option"
+              tabIndex={-1}
+              aria-selected={false}
+              aria-disabled={creating}
+              onClick={() => makeFrom(null)}
+              className={cx(option, creating && 'cursor-progress')}
+            >
+              <span aria-hidden="true" className="text-small text-ok">
+                +
+              </span>
+              <span className="text-row">New worktree from the default branch</span>
+              <span className={optionStatus}>your own, separate</span>
+            </div>
+          )}
+          <div
+            role="option"
+            tabIndex={-1}
+            aria-selected={false}
+            aria-disabled={creating}
+            onClick={() => customInput.current?.focus()}
+            className={cx(option, creating && 'cursor-progress')}
+          >
+            <span aria-hidden="true" className="text-small text-ok">
+              +
+            </span>
+            <TextInput
+              ref={customInput}
+              aria-label="New worktree from a branch you type"
+              placeholder="New worktree from another branch…"
+              value={custom}
+              disabled={creating}
+              spellCheck={false}
+              autoComplete="off"
+              onChange={(event) => setCustom(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  makeFromTyped();
+                }
+              }}
+              className="px-2 py-1 font-mono text-label"
+            />
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={creating || customBase === ''}
+              onClick={makeFromTyped}
+            >
+              Create
+            </Button>
           </div>
           {current.mine ? (
             <div

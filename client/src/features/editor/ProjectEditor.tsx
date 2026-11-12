@@ -155,7 +155,7 @@ const HubBar = ({
   readonly uncommitted: number;
   readonly creating: boolean;
   readonly onPick: (worktreeId: number) => void;
-  readonly onNew: () => void;
+  readonly onNew: (base: string | null) => void;
   readonly onRemove: () => void;
   readonly onCommit: () => void;
   readonly onClose: () => void;
@@ -248,13 +248,7 @@ const RunningBand = ({ row }: { readonly row: WorktreeRow }): ReactElement => (
 );
 
 /** A worktree of the owner's being made, or why it was not; nothing once it is made. */
-const CreateBand = ({
-  create,
-  base,
-}: {
-  readonly create: CreateOwn;
-  readonly base: string | null;
-}): ReactElement | null => {
+const CreateBand = ({ create }: { readonly create: CreateOwn }): ReactElement | null => {
   if (create.isPending) {
     return (
       <div
@@ -262,7 +256,7 @@ const CreateBand = ({
         className="flex flex-none items-center gap-2 border-b border-line-solid bg-rail px-3.5 py-[7px] text-label leading-[1.4] text-dim max-[760px]:px-3"
       >
         <Spinner size={12} label="Making it" />
-        <span>Making a worktree of yours from {base ?? 'the default branch'}…</span>
+        <span>Making a worktree of yours from {create.variables ?? 'the default branch'}…</span>
       </div>
     );
   }
@@ -299,7 +293,7 @@ const OpenEditor = ({
   readonly row: WorktreeRow;
   readonly visible: boolean;
   readonly create: CreateOwn;
-  readonly onNew: () => void;
+  readonly onNew: (base: string | null) => void;
   readonly onPick: (worktreeId: number) => void;
   readonly onLeave: () => void;
 }): ReactElement => {
@@ -334,7 +328,7 @@ const OpenEditor = ({
           }
         }}
       />
-      <CreateBand create={create} base={baseOf(rows)} />
+      <CreateBand create={create} />
       {row.running ? <RunningBand row={row} /> : null}
       <Frame
         project={project}
@@ -465,7 +459,7 @@ export const ProjectEditor = ({
       row={open}
       visible={visible}
       create={create}
-      onNew={() => newWorktree(baseOf(rows))}
+      onNew={newWorktree}
       onPick={onPick}
       onLeave={onLeave}
     />
