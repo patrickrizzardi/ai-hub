@@ -45,6 +45,16 @@ import type { EditorWorktrees } from './useEditorWorktrees';
 /** Making a worktree of the owner's: the base it starts from (null: the default branch). */
 type CreateOwn = UseMutationResult<WorktreeView, ApiError, string | null>;
 
+/**
+ * Why a worktree of the owner's was not made. A base the hub's schema refuses answers 400 with only
+ * "Invalid input" as its message and the reason, naming the base, in its issues, so those are read
+ * first; any other refusal's message is already the words to show.
+ */
+const createFailureText = (error: ApiError): string => {
+  const reasons = error.issues.map((issue) => issue.message).join(' ');
+  return reasons === '' ? describeFailure(error).message : reasons;
+};
+
 const IFRAME_SANDBOX =
   'allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals';
 
@@ -266,7 +276,7 @@ const CreateBand = ({ create }: { readonly create: CreateOwn }): ReactElement | 
   return (
     <div className="flex flex-none items-center gap-3 border-b border-line-solid bg-rail px-3.5 py-[7px] text-label leading-[1.4] max-[760px]:px-3">
       <span role="alert" className="min-w-0 flex-1 text-crit">
-        Your worktree was not made: {describeFailure(create.error).message}
+        Your worktree was not made: {createFailureText(create.error)}
       </span>
       <Button variant="secondary" onClick={() => create.reset()}>
         Dismiss
@@ -443,7 +453,7 @@ export const ProjectEditor = ({
             </Button>
             {create.isError ? (
               <span role="alert" className="basis-full text-small leading-[1.4] text-crit">
-                Your worktree was not made: {describeFailure(create.error).message}
+                Your worktree was not made: {createFailureText(create.error)}
               </span>
             ) : null}
           </>

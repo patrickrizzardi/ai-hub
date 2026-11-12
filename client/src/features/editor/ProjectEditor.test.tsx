@@ -77,6 +77,20 @@ const makeFromOtherBases = async (
   );
   expect(server.sent('POST', '/projects/1/worktrees').at(-1)).toEqual({ base: 'nope' });
 
+  // a base the hub's schema refuses answers 400: the reason in its issues names the branch
+  server.failNext('POST', '/projects/1/worktrees', 400, {
+    error: 'Invalid input',
+    issues: [{ path: 'base', message: 'base must be a branch name, but "bad..name" is not one.' }],
+  });
+  await user.click(within(editor).getByRole('button', { name: 'Dismiss' }));
+  await openPicker();
+  const malformed = within(editor).getByRole('textbox', {
+    name: 'New worktree from a branch you type',
+  });
+  await user.clear(malformed);
+  await user.type(malformed, 'bad..name{Enter}');
+  expect((await within(editor).findByRole('alert')).textContent).toContain('"bad..name"');
+
   await user.click(within(editor).getByRole('button', { name: 'Dismiss' }));
   await openPicker();
   const retyped = within(editor).getByRole('textbox', {
