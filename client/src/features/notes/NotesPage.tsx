@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 
 import { Banner } from '@/components/ui/Banner';
@@ -90,6 +90,17 @@ export const NotesPage = (): ReactElement => {
   const notes = notesQuery.data;
   const now = useMemo(() => new Date(), [notes]);
   const names = useMemo(() => makeNames(agents, projects, roles), [agents, projects, roles]);
+  const panelOpen = selection !== null && notesQuery.isSuccess;
+  /** The row or button that opened the panel: closing it gives focus back there. */
+  const opener = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!panelOpen && opener.current?.isConnected === true) {
+      opener.current.focus();
+    }
+    if (!panelOpen) {
+      opener.current = null;
+    }
+  }, [panelOpen]);
 
   const setParam = useCallback(
     (changes: Record<string, string | null>): void => {
@@ -144,6 +155,10 @@ export const NotesPage = (): ReactElement => {
 
   const open = (id: number | 'new' | null): void => {
     setSaved(null);
+    if (id !== null && !panelOpen) {
+      opener.current =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    }
     setParam({ note: id === null ? null : String(id) });
   };
 
@@ -181,7 +196,6 @@ export const NotesPage = (): ReactElement => {
     );
   }
 
-  const panelOpen = selection !== null && notesQuery.isSuccess;
   const everyNote = notes ?? [];
   const alwaysOn = shown.filter((note) => note.trigger === 'ALWAYS').length;
 

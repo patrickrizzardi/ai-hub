@@ -65,9 +65,7 @@ export const NotesHeader = ({
           >
             {tab.label}
             {tab.section === 'notes' && noteCount !== undefined ? (
-              <em className="font-mono text-micro leading-none text-faint not-italic">
-                {noteCount}
-              </em>
+              <em className="font-mono text-micro leading-none text-dim not-italic">{noteCount}</em>
             ) : null}
             {tab.section === 'budget' && overCount > 0 ? (
               <em className="rounded-chip bg-warn-soft px-1.5 py-[3px] font-mono text-micro leading-none font-medium text-warn not-italic">

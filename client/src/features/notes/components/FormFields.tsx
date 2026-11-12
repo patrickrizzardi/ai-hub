@@ -164,9 +164,15 @@ export const BodyField = ({ draft, errors, change }: FieldProps): ReactElement =
         ))}
       </div>
       {preview ? (
-        <div className="min-h-[180px] rounded-control px-3 py-[9px] text-body ring-1 ring-line ring-inset">
+        <div
+          id={fieldIds.body}
+          tabIndex={-1}
+          role="region"
+          aria-label="Body preview"
+          className="min-h-[180px] rounded-control px-3 py-[9px] text-body ring-1 ring-line outline-none ring-inset"
+        >
           {draft.body.trim() === '' ? (
-            <span className="text-faint">Nothing to preview yet.</span>
+            <span className="text-dim">Nothing to preview yet.</span>
           ) : (
             <Markdown source={draft.body} size="bubble" />
           )}

@@ -86,37 +86,42 @@ const Choice = ({
   readonly onPick: (side: Side) => void;
   readonly children: ReactElement;
   readonly code: boolean;
-}): ReactElement => (
-  <label
-    className={cx(
-      'grid cursor-pointer grid-cols-[18px_minmax(0,1fr)] content-start gap-x-2 gap-y-1 px-2.5 py-[9px] text-ui text-prose has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-acc has-[:focus-visible]:ring-inset',
-      checked && 'bg-acc-soft',
-      side === 'theirs' && 'border-l border-line max-[640px]:border-t max-[640px]:border-l-0',
-    )}
-  >
-    <input
-      type="radio"
-      name={name}
-      checked={checked}
-      onChange={() => onPick(side)}
-      aria-label={who}
-      className="peer sr-only"
-    />
-    <span
-      aria-hidden="true"
-      className="mt-px grid size-[15px] place-items-center rounded-round border-[1.5px] border-dim peer-checked:border-acc peer-checked:after:size-[7px] peer-checked:after:rounded-round peer-checked:after:bg-acc peer-checked:after:content-['']"
-    />
-    <span className="col-start-2 text-small text-dim">{who}</span>
-    <span
+}): ReactElement => {
+  const valueId = useId();
+  return (
+    <label
       className={cx(
-        'col-start-2 [overflow-wrap:anywhere] whitespace-pre-wrap',
-        code && 'font-mono text-small leading-[1.5]',
+        'grid cursor-pointer grid-cols-[18px_minmax(0,1fr)] content-start gap-x-2 gap-y-1 px-2.5 py-[9px] text-ui text-prose has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-acc has-[:focus-visible]:ring-inset',
+        checked && 'bg-acc-soft',
+        side === 'theirs' && 'border-l border-line max-[640px]:border-t max-[640px]:border-l-0',
       )}
     >
-      {children}
-    </span>
-  </label>
-);
+      <input
+        type="radio"
+        name={name}
+        checked={checked}
+        onChange={() => onPick(side)}
+        aria-label={who}
+        aria-describedby={valueId}
+        className="peer sr-only"
+      />
+      <span
+        aria-hidden="true"
+        className="mt-px grid size-[15px] place-items-center rounded-round border-[1.5px] border-dim peer-checked:border-acc peer-checked:after:size-[7px] peer-checked:after:rounded-round peer-checked:after:bg-acc peer-checked:after:content-['']"
+      />
+      <span className="col-start-2 text-small text-dim">{who}</span>
+      <span
+        id={valueId}
+        className={cx(
+          'col-start-2 [overflow-wrap:anywhere] whitespace-pre-wrap',
+          code && 'font-mono text-small leading-[1.5]',
+        )}
+      >
+        {children}
+      </span>
+    </label>
+  );
+};
 
 export const ConflictPanel = ({
   state,
