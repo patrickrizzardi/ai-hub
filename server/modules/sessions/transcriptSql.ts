@@ -8,6 +8,20 @@ import { LABEL_FIELD_MAX, LABEL_FIELDS } from '../claude/toolEvents';
  */
 
 /*
+ * A stored payload as jsonb with every NUL dropped. The payload column is `json`, the text exactly
+ * as the CLI wrote it (migration 32), so a tool result that printed binary is stored with the
+ * escape \u0000 in a string, and jsonb accepts that escape but `->>` cannot turn it into text
+ * ("unsupported Unicode escape sequence"), which failed every read of the session. The stored copy
+ * is left as written (a resume sends it back to the API byte for byte, and the NUL can still arrive
+ * on a new row); the read drops it. Only the escape is a NUL: it counts when an even number of
+ * backslashes precede it, so `\\u0000` (a backslash and the text u0000) is kept as written. The
+ * pairs before it are captured and put back, and the lookbehind lets back-to-back escapes match.
+ */
+const NUL_FREE_JSONB = String.raw`(CASE WHEN strpos("payload"::text, '\u0000') > 0
+    THEN regexp_replace("payload"::text, '(?<!\\)((?:\\\\)*)\\u0000', '\1', 'g')
+    ELSE "payload"::text END)::jsonb`;
+
+/*
  * The CTE "stored": the main transcript's user, assistant and attachment rows, each payload parsed
  * into jsonb once, with the entry's timestamp (the CLI's, else the row's createdAt). `where` narrows
  * the rows read before any payload is parsed; it is SQL written by the caller, never input.
@@ -17,7 +31,7 @@ export const storedCte = (where = 'true'): string => `"stored" AS MATERIALIZED (
     COALESCE("payload"->>'timestamp',
       to_char("createdAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) AS "timestamp"
   FROM (
-    SELECT "id", "createdAt", "type", "fromSessionId", "payload"::jsonb AS "payload"
+    SELECT "id", "createdAt", "type", "fromSessionId", ${NUL_FREE_JSONB} AS "payload"
     FROM "sessionMessages"
     WHERE "sessionId" = $1 AND "subpath" = '' AND "type" IN ('user', 'assistant', 'attachment')
       AND ${where}
