@@ -4669,3 +4669,31 @@ https://example.com` was not tried. The prompt says so (`definitions/playwright.
   is about an hour.
 - **Trigger** — The first "capturing the tool calls of run … failed" line in the hub's log, or a run
   whose Tools figures miss a call its session view shows.
+
+## Owner-facing agent text is still plain text on several hub surfaces
+
+- **What** — Agent-written text the owner reads that the client shows as plain text, so markdown
+  marks arrive literal and a long reason reads as one block. (A) Inbox change-request reasons
+  (git, library, org, project and service requests): `client/src/features/inbox/components/ChangeDetail.tsx`
+  renders `detail.reason` through `Quote` (`white-space: pre-wrap`), while a blocked card's approval
+  request already uses `QuotedMarkdown`. (B) Plan viewer fields: a card's `exitTest`, a claim's
+  criterion and evidence, and a check's findings (`client/src/features/plan/components/ItemPanes.tsx`),
+  and `exitTest` in `client/src/features/board/components/Properties.tsx`. (C) The older planning
+  waits (R3 intent, S1 mission, S2 spend cap, E4 round, R5 hard-to-undo, filed in
+  `server/modules/planning/record.ts`) got the new chat footer from `chatQuestionOf` but not an
+  "On this card" list, because their reason and detail are single sentences built there. (D) Not
+  checked: lesson fields, the `report_understanding` restatement and unclear points, and board
+  history reasons. The tool descriptions for A's reasons (`reasonField`, the library, org, project
+  and service `reason` fields) carry no markdown guidance, because the client would show it literal.
+- **Why deferred** — Patrick approved markdown for the `ask_user_question` card and for the plan
+  viewer's reading of the intent and its questions only (`git log --grep=readable-owner-text`).
+  The rest are separate surfaces he has not approved, and each needs the render change and the
+  matching description change together, or an agent is told to write markup the screen shows as marks.
+- **Cost later** — A long agent-written reason, exit test or finding on these surfaces reads as one
+  mashed block with literal markdown marks, the complaint that started the owner-text work. Each
+  surface is a small change (swap the component for `Markdown`, add the shared four-property text to
+  the tool description, one assertion in its existing test), about an hour each; D also needs a
+  first look at how each field renders.
+- **Trigger** — The next edit to `ChangeDetail.tsx`, `ItemPanes.tsx` or `Properties.tsx`, or to
+  the intent, mission, cap, round or hard-to-undo asks in `record.ts`, or Patrick reporting any one
+  of these unreadable.
