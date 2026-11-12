@@ -8,6 +8,8 @@ import {
   move,
   newSession,
   newTask,
+  STRANGER,
+  seedStranger,
   spend,
   sql,
   verify,
@@ -201,7 +203,8 @@ describe('Quality', () => {
    * One card still in review and one past the review loop, waiting on the owner. Bug caught: a card
    * not done counted in the first-pass rate's whole (or as a pass), a missing pass time read as 0,
    * a card waiting on the owner before the loop gave out counted as needing him, or a 'none' run's
-   * reason counted as a finding.
+   * reason counted as a finding or the run counted as finished (it reviewed nothing, so it would
+   * dilute findings per run and the share that found something).
    */
   test('cards not done yet', async () => {
     const world = await newWorld();
@@ -263,8 +266,9 @@ describe('Quality', () => {
       ['reviewing', false],
       ['asked early', true],
     ]);
-    expect([answer.reviewers[0]?.runs, answer.reviewers[0]?.finished]).toEqual([6, 5]);
+    expect([answer.reviewers[0]?.runs, answer.reviewers[0]?.finished]).toEqual([6, 4]);
     expect(answer.reviewers[0]?.findings).toBe(4);
+    expect([answer.reviewers[0]?.perRun, answer.reviewers[0]?.foundAny]).toEqual([1, 1]);
   });
 
   /*
@@ -588,9 +592,12 @@ describe('Waiting', () => {
   });
 
   /*
-   * A card through every status, created before the range and done inside it, and one still open.
-   * Bug caught: a status left out of the figures (so the parts fall short of the card's life), time
-   * after done counted, or the same stretch counted under two statuses.
+   * A card through every status, created before the range and done inside it, with a block the
+   * owner's approval ended and one the hub ended, and one card still open. Bug caught: a status left
+   * out of the figures (so the parts fall short of the card's life), time after done counted, the
+   * same stretch counted under two statuses, or an event dropped or merged with its neighbour, which
+   * moves its stretch into the status before it (each status's total is asserted, so the stretch
+   * shows up where it went); and a block put on the wrong party.
    */
   test("a card's status times add up to its life inside the range", async () => {
     const world = await newWorld();
@@ -599,13 +606,15 @@ describe('Waiting', () => {
     const steps: Array<[TaskStatus, number, string | null]> = [
       ['backlog', 10, null],
       ['queued', 8, null],
-      ['inProgress', 7.5, worker],
+      ['inProgress', 6.75, worker],
       ['blocked', 6, worker],
       ['inProgress', 5, null],
       ['needsReview', 4, worker],
       ['inReview', 3.5, 'hub'],
       ['parked', 3, null],
       ['backlog', 2.5, null],
+      ['blocked', 2, worker],
+      ['queued', 1.5, 'hub'],
       ['done', 1, null],
     ];
     const card = await newTask(world, 'through', { status: 'done', createdAt: ago(10 * DAY) });
@@ -617,12 +626,68 @@ describe('Waiting', () => {
     const open = await newTask(world, 'open', { status: 'queued', createdAt: ago(3 * DAY) });
     await move(world, open, 'queued', { by: null, at: ago(3 * DAY) });
     const answer = await waiting(world, 'week');
-    const lifeOf = (figures: { statuses: Record<string, { total: number }> } | null | undefined) =>
-      Object.values(figures?.statuses ?? {}).reduce((sum, status) => sum + status.total, 0);
-    expect(lifeOf(answer.workers[0])).toBe((6 * DAY) / 1000);
-    expect(answer.workers[0]?.statuses.blockedOwner.total).toBe(DAY / 1000);
-    expect(lifeOf(answer.noWorker)).toBe((3 * DAY) / 1000);
+    const totals = (figures: { statuses: Record<string, { total: number }> } | null | undefined) =>
+      Object.fromEntries(
+        Object.entries(figures?.statuses ?? {}).map(([status, time]) => [
+          status,
+          time.total / (DAY / 1000),
+        ]),
+      );
+    // the week starts 7 days ago: queued from 7 to 6.75 and 1.5 to 1, in progress 6.75 to 6 and 5 to
+    // 4, and the rest one stretch each; 6 days in all
+    expect(totals(answer.workers[0])).toEqual({
+      queued: 0.75,
+      inProgress: 1.75,
+      needsReview: 0.5,
+      inReview: 0.5,
+      blockedOwner: 1,
+      blockedLead: 0.5,
+      backlog: 0.5,
+      parked: 0.5,
+    });
+    expect(totals(answer.noWorker)).toEqual({
+      queued: 3,
+      inProgress: 0,
+      needsReview: 0,
+      inReview: 0,
+      blockedOwner: 0,
+      blockedLead: 0,
+      backlog: 0,
+      parked: 0,
+    });
   });
+});
+
+/*
+ * Another user's cards, card moves, blocks with reasons, verifications with findings, runs, sessions
+ * and usage, in the same hours as the caller's own card. Bug caught: a query of Quality or Waiting
+ * joining a table without the caller's user, so another user's cards, card titles, block reasons,
+ * findings or worker tokens join the caller's (a stranger with no data, as the endpoint tests seed,
+ * proves only the 404).
+ */
+test("another user's data reaches neither Quality nor Waiting", async () => {
+  const world = await newWorld();
+  const coder = await h.newAgent(world.userId, { name: 'coder' });
+  const reviewer = await h.newAgent(world.userId, { name: 'checker' });
+  await reviewedCard(world, {
+    worker: await newSession(world, coder),
+    reviewer,
+    start: ago(4 * HOUR),
+    tokens: 100,
+    rounds: [{ verdict: 'fail', findings: ['Mine'], at: ago(3 * HOUR) }],
+    status: 'blocked',
+    blockedBy: 'patrick',
+    failed: 1,
+  });
+  const read = async () => ({ quality: await quality(world), waiting: await waiting(world) });
+  const alone = await read();
+  const stranger = await seedStranger(h, ago(4 * HOUR));
+  const withStranger = await read();
+  expect(withStranger).toEqual(alone);
+  // the stranger's own tabs show what was seeded, so the comparison above has something to miss
+  const own = { quality: await quality(stranger), waiting: await waiting(stranger) };
+  expect([own.quality.workers[0]?.tasks, own.waiting.blocks.length]).toEqual([2, 3]);
+  expect(JSON.stringify(withStranger)).not.toContain(STRANGER);
 });
 
 describe('the endpoints', () => {

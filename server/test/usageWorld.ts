@@ -380,6 +380,99 @@ export const runOf = async (
   });
 };
 
+/*
+ * Another user with a full board and usage around `at`, for the cross-user tests: agents, a chat and
+ * a worker session, runs (finished, failed and open), API requests with an unexpected miss, usage
+ * rows, cards taken into inProgress, sent to review, verified with findings and blocked on the owner
+ * and the lead with reasons. Every title, name, reason and finding holds STRANGER, so a tab that
+ * reads any of it shows a figure that is not the caller's or that word.
+ */
+export const STRANGER = 'stranger';
+
+export const seedStranger = async (h: Harness, at: Date): Promise<World> => {
+  const world = await newWorld(h);
+  const coder = await h.newAgent(world.userId, { name: `${STRANGER} coder` });
+  const checker = await h.newAgent(world.userId, { name: `${STRANGER} checker` });
+  const chat = await newSession(world, coder, { title: `${STRANGER} chat` });
+  const worker = await newSession(world, coder, { parent: chat, title: `${STRANGER} worker` });
+  const minutes = (n: number): Date => new Date(at.getTime() + n * 60_000);
+  const ran = await hubRun(world, worker, {
+    startedAt: at,
+    endedAt: minutes(30),
+    outcome: 'finished',
+  });
+  await hubRun(world, chat, {
+    startedAt: minutes(1),
+    endedAt: minutes(2),
+    outcome: 'failed',
+    errorKind: 'overloaded',
+    error: STRANGER,
+  });
+  await hubRun(world, chat, { startedAt: minutes(40) });
+  await request(worker, ran, minutes(5), {
+    input: 5000,
+    cacheWrite: 7000,
+    cacheWrite5m: 7000,
+    missTokens: 7000,
+    missAlarm: true,
+  });
+  await spend(world, worker, minutes(10), {
+    input: 5000,
+    output: 900,
+    cacheRead: 30_000,
+    cacheWrite: 7000,
+    thinking: 300,
+    ms: 60_000,
+    cost: 4000,
+    ttftMs: 900,
+    web: 2,
+  });
+  await spend(world, chat, minutes(2), { input: 800, ms: 1000, model: 'opus' });
+  const card = async (title: string): Promise<number> => {
+    const task = await newTask(world, `${STRANGER} ${title}`, {
+      status: 'blocked',
+      blockedBy: 'patrick',
+      createdAt: minutes(-60),
+      failed: 1,
+    });
+    await move(world, task, 'queued', { by: null, at: minutes(-60) });
+    await move(world, task, 'inProgress', { by: worker, at: minutes(1), from: 'queued' });
+    await move(world, task, 'needsReview', { by: worker, at: minutes(20), from: 'inProgress' });
+    const review = await newSession(world, checker, { title: `${STRANGER} review` });
+    await spend(world, review, minutes(25), 600);
+    await verify(world, task, review, {
+      agent: checker,
+      round: 1,
+      verdict: 'fail',
+      findings: [`${STRANGER} finding`, `${STRANGER} finding`],
+      at: minutes(21),
+      decidedAt: minutes(25),
+    });
+    await move(world, task, 'blocked', {
+      by: 'hub',
+      at: minutes(26),
+      from: 'needsReview',
+      note: `${STRANGER} reason`,
+    });
+    return task;
+  };
+  await card('card one');
+  await card('card two');
+  const lead = await newTask(world, `${STRANGER} lead block`, {
+    status: 'done',
+    createdAt: minutes(-30),
+  });
+  await move(world, lead, 'inProgress', { by: worker, at: minutes(-30) });
+  await move(world, lead, 'blocked', {
+    by: worker,
+    at: minutes(-20),
+    from: 'inProgress',
+    note: `${STRANGER} lead reason`,
+  });
+  await move(world, lead, 'done', { by: null, at: minutes(-10), from: 'blocked' });
+  return world;
+};
+
 // A session of the agent with one usage row at `when`: `figures` tokens (all input), or the spend.
 export const run = async (
   world: World,

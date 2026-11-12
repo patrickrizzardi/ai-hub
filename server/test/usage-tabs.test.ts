@@ -7,7 +7,9 @@ import {
   hubRun,
   newSession,
   newTask,
+  STRANGER,
   request,
+  seedStranger,
   spend,
   sql,
   verify,
@@ -540,6 +542,37 @@ describe('Trends', () => {
       }
     });
   }
+});
+
+/*
+ * Another user's runs, requests, usage, sessions, agents and verifications, in the same hours as the
+ * caller's own run. Bug caught: a query of Efficiency, Reliability or Trends joining a table without
+ * the caller's user, so another user's figures, agent names or error text join the caller's (a
+ * stranger with no data, as the endpoint tests seed, proves only the 404).
+ */
+test("another user's data reaches none of Efficiency, Reliability and Trends", async () => {
+  const world = await newWorld();
+  const agent = await h.newAgent(world.userId, { name: 'coder' });
+  const session = await newSession(world, agent);
+  await runWith(world, session, before(NOW, 2 * HOUR), [{ input: 100, ms: 2000 }], [{ input: 90 }]);
+  const read = async () => ({
+    byAgent: await efficiency(world),
+    byModel: await efficiency(world, 'model'),
+    reliability: await reliability(world),
+    trends: await Promise.all(
+      (['tokens', 'time', 'runs', 'findings'] as const).map(async (metric) =>
+        trends(world, metric, metric === 'tokens' ? 'model' : 'agent'),
+      ),
+    ),
+  });
+  const alone = await read();
+  const stranger = await seedStranger(h, before(NOW, 3 * HOUR));
+  const withStranger = await read();
+  expect(withStranger).toEqual(alone);
+  // the stranger's own tabs show what was seeded, so the comparison above has something to miss
+  const own = [await efficiency(stranger), await reliability(stranger)] as const;
+  expect([own[0].tiles.misses.value, own[1].errorKinds.length]).toEqual([1, 1]);
+  expect(JSON.stringify(withStranger)).not.toContain(STRANGER);
 });
 
 describe('the endpoints', () => {

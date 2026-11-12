@@ -2,8 +2,8 @@ import type { Transaction } from 'sequelize';
 import { sequelize } from '../models';
 
 /*
- * The history of the Claude plan's usage windows (modules/claude/planLimits.ts records it,
- * modules/claude/planLimitHistory.ts reads it). accounts.planLimits keeps only the latest report;
+ * The history of the Claude plan's usage windows (modules/claude/planLimitHistory.ts writes it, in
+ * recordReport, which modules/claude/planLimits.ts calls with each report, and reads it). accounts.planLimits keeps only the latest report;
  * this table keeps one row each time a window's figures change, which is what the Usage page's
  * tokens-per-1% estimate learns from.
  *

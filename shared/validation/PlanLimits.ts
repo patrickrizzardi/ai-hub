@@ -66,7 +66,9 @@ export interface PlanLimitReport {
 
 /*
  * How many tokens one percent of an account's weekly window holds, learned from its history:
- *  - state       calibrated once `reports` reaches `needed`, learning before
+ *  - state       calibrated once `reports` reaches `needed`, learning before; also learning when
+ *                `reports` has reached `needed` but the samples' windows hold no usage at all (a
+ *                zero estimate would divide every row's tokens by nothing)
  *  - tokensPer1  the pooled ratio (the samples' tokens over their percents), null while learning
  *  - spread      the standard deviation of the samples' own ratios, null while learning
  *  - reports     how many weekly reports count as samples (5% or more, with a known reset)

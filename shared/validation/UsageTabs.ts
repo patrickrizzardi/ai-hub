@@ -50,10 +50,13 @@ import {
  * A stopped generation records no usage (.claude/plans/parked.md, "A stopped generation's tokens
  * and cost are reported as zero"), so the token figures of stopped and interrupted runs read low.
  *
- * Per model: the model of a usage row is its own; of a result, its lead row's; of a request, the
- * family its model id names (a request whose id names none counts in no model's row); of a run,
- * the model that spent most of its tokens in the range (the first by name on a tie). So the token
- * figures of the model rows add up to the whole, and so do the run figures, each run counted once.
+ * Per model: the model of a usage row is its own; of a result, its lead row's; of a run, the model
+ * that spent most of its tokens in the range (the first by name on a tie). A request's own model
+ * (the family its id names; one naming none counts in no model's row) places only the cache figures
+ * read per request: cache writes by lifetime, misses and expected misses. The per-run figures
+ * (requests, tokensPerRequest, turns, context, nudged) go by the run, so every request of a run
+ * counts on its run's model's row, whichever family the request itself names. So the token figures
+ * of the model rows add up to the whole, and so do the run figures, each run counted once.
  *
  * A tile is { value, previous }: the figure in the range and in the range before (null for `all`,
  * and null where a rate or median has nothing to count).
@@ -139,9 +142,10 @@ export type MissReason = (typeof missReasons)[number];
  *  - expected            requests that missed for each reason the detector gives
  *                        (sessionRequests.missExpected, counted as in UsageEfficiency.misses)
  *  - requests            API requests: total, and per run over the runs that made at least one
- *                        (sessionRequests)
+ *                        (sessionRequests); per model, on the run's model's row (see the header)
  *  - tokensPerRequest    each run's request tokens over its requests, spread over those runs
- *                        (sessionRequests: input + output + cache reads + cache writes)
+ *                        (sessionRequests: input + output + cache reads + cache writes); per model,
+ *                        as requests
  *  - turns               turns the results reported (numTurns, once per result): total, and per run
  *  - thinkingShare       thinking tokens over output tokens (usage); null with no output
  *  - secs, apiSecs       wall time and time on the API (durationMs, durationApiMs, once per

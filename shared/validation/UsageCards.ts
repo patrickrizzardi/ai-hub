@@ -40,9 +40,12 @@ import { CountTileSchema, RANGE_MESSAGE, UsageRateTileSchema } from './UsageTabs
  * A worker of a card is every agent whose session moved the card into inProgress (taskEvents), so
  * a card two agents worked counts in both workers' rows; a card nobody worked has no worker.
  *
- * A finding is one entry of the findings of a verifier run that gave a verdict, pass or fail. A run
- * that ended without one ('none') records why it ended in its findings, which is not a finding and
- * is left out everywhere on these tabs. Findings are grouped by their exact text, so the same
+ * A verifier run is finished when it gave a verdict, pass or fail; a pass with no findings is a run
+ * that found nothing. A run that ended without a verdict ('none': it failed, stopped or could not
+ * start) reviewed nothing: it is not finished, and the reason it records in its findings is not a
+ * finding, so it counts in no finding figure and in no rate over finished runs. It still counts
+ * among a lens's runs, and its tokens and time in the lens's, since it spent them. A finding is one
+ * entry of the findings of a finished run. Findings are grouped by their exact text, so the same
  * problem worded two ways counts as two.
  *
  * The last four weeks: the account's current weekly window (as the `week` range) and the three
@@ -117,7 +120,8 @@ export const QualityWorkerSchema = v.object({
  * One verifier lens (taskVerifications.lens), over its runs that started in the range on the
  * account's cards:
  *  - lens, agents     the lens and the names of the agents that ran it, by name
- *  - runs             its runs; finished those that ended (with a verdict, or 'none')
+ *  - runs             its runs, whatever their verdict; finished those that gave a verdict, pass
+ *                     or fail (a 'none' run, or one still going, is not finished)
  *  - findings         its findings
  *  - perRun           findings over finished runs; null with none finished
  *  - foundAny         finished runs with at least one finding over finished runs; null with none

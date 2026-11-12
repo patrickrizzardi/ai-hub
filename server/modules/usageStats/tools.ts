@@ -60,12 +60,19 @@ export const runToolMs = (calls: string): string => `"rt" AS (
            GROUP BY x."runId", x."stretch") i
    GROUP BY i."runId")`;
 
-// A call's start and end in epoch milliseconds, for runToolMs: `startedAt` and `ms` are the
-// expressions for its start and its duration. In float8, which holds an epoch millisecond exactly
-// and sorts a fifth faster than numeric (measured over 500,000 calls).
-export const callSpan = (startedAt: string, ms: string): string =>
-  `extract(epoch FROM ${startedAt})::float8 * 1000 AS "s",
-   extract(epoch FROM ${startedAt})::float8 * 1000 + ${ms} AS "e"`;
+/*
+ * A call's start and end in epoch milliseconds, for runToolMs: `startedAt` and `ms` are the
+ * expressions for its start and its duration, `runEnd` its run's end (null while the run is open,
+ * which then ends at the range's end, $3, as the Tools tab's wallMs does). Both are cut at the run's
+ * end: a call is placed in the run its start falls in, and a call whose result came after its run
+ * ended would otherwise carry the run's time in tools past its wall time. In float8, which holds an
+ * epoch millisecond exactly and sorts a fifth faster than numeric (measured over 500,000 calls).
+ */
+export const callSpan = (startedAt: string, ms: string, runEnd: string): string => {
+  const start = `extract(epoch FROM ${startedAt})::float8 * 1000`;
+  const end = `extract(epoch FROM coalesce(${runEnd}, $3::timestamptz))::float8 * 1000`;
+  return `least(${start}, ${end}) AS "s", least(${start} + ${ms}, ${end}) AS "e"`;
+};
 
 /*
  * "c": the calls of "hr"'s runs, with the run's start, and the session's agent and project when they
@@ -74,6 +81,7 @@ export const callSpan = (startedAt: string, ms: string): string =>
 const CALLS = `"c" AS MATERIALIZED (
   SELECT c."id", c."runId", c."sessionId", c."name", c."durationMs" AS "ms", c."isError",
          c."bashGroup", c."testKey", c."startedAt", hr."startedAt" AS "runStart",
+         hr."endedAt" AS "runEnd",
          ag."id" AS "agentId", ag."name" AS "agentName", p."id" AS "projectId",
          p."name" AS "projectName"
     FROM "hr"
@@ -104,7 +112,7 @@ const tilesOver = async (
 ): Promise<TilesSql> => {
   const [row] = await sequelize.query<TilesSql>(
     `WITH ${BASE},
-       "k" AS (SELECT c."runId", c."id", ${callSpan('c."startedAt"', 'c."ms"')} FROM "c"),
+       "k" AS (SELECT c."runId", c."id", ${callSpan('c."startedAt"', 'c."ms"', 'c."runEnd"')} FROM "c"),
        ${runToolMs('"k"')}
      SELECT (SELECT count(*) FROM "c") AS "calls",
             (SELECT coalesce(sum("ms"), 0) FROM "c") AS "callMs",

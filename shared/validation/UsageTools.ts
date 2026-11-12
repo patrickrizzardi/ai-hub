@@ -51,8 +51,10 @@ import { CountTileSchema, RANGE_MESSAGE, UsagePlaceSchema, UsageRateTileSchema }
  * their times overlap. Every per-call figure (a tool's, a project's, a command's time) is each
  * call's own, so those add up to callMs, the plain sum. toolMs, the time in tools, is per run the
  * time at least one of its calls was running (the union of the calls' intervals), summed over
- * runs: it never passes the runs' wall time, and it is at most callMs, equal to it when no two
- * calls of a run overlap.
+ * runs. A call belongs to the run its start falls in, and its interval is cut at that run's end
+ * (the range's end for a run still open), so a call whose result came after its run ended counts
+ * only up to the end: toolMs never passes the runs' wall time (tiles.wallMs), and it is at most
+ * callMs, equal to it when no two calls of a run overlap and none outlasts its run.
  */
 
 export const UsageToolsQuerySchema = v.object({

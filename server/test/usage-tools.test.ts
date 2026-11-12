@@ -82,9 +82,10 @@ describe('time in tools', () => {
   /*
    * Bug caught, one per case: calls side by side added up (time in tools past the run's wall
    * time), a nested call counted on top of the one around it, a zero-length call or two calls that
-   * touch counted wrong, a run with no calls making the figure null or NaN; and Efficiency's In
-   * tools disagreeing with the Tools tab's tile. Spans are [start, end) in seconds from the run's
-   * start; callMs is the plain sum.
+   * touch counted wrong, a run with no calls making the figure null or NaN, a call whose result
+   * came after its run ended carrying the run's time in tools past its wall time; and Efficiency's
+   * In tools disagreeing with the Tools tab's tile. Spans are [start, end) in seconds from the run's
+   * start, which lasts 600; callMs is the plain sum.
    */
   const cases: Array<{ name: string; spans: Array<[number, number]>; union: number; sum: number }> =
     [
@@ -135,6 +136,15 @@ describe('time in tools', () => {
         ],
         union: 5,
         sum: 5,
+      },
+      {
+        name: "past the run's end",
+        spans: [
+          [580, 590],
+          [595, 700],
+        ],
+        union: 15,
+        sum: 115,
       },
     ];
   for (const c of cases) {

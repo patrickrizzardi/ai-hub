@@ -4516,12 +4516,13 @@ https://example.com` was not tried. The prompt says so (`definitions/playwright.
 - **What** — Three reconciliation gaps in the usage endpoints (`server/modules/usageStats`). (1) The
   summary and each lens are separate requests with their own `now`, so while a run is writing the
   Tokens tile and a lens total can differ by a few rows. (2) The Agents lens answer carries `total`
-  and `noAgent`, which the client never renders, so its column cannot be reconciled with the tile the
-  way the other three lenses' outside rows can. (3) `agentUsageDetail` runs the whole Agents lens
+  and `noAgent`; the client reads only `total.runs` (`LensList.tsx`, to show "nothing ran" for an
+  empty range) and never renders `noAgent` or the total's figures, so its column cannot be reconciled
+  with the tile the way the other three lenses' outside rows can. (3) `agentUsageDetail` runs the whole Agents lens
   to build one agent's row.
 - **Why deferred** — (1) settles on the next read and no figure is wrong for more than a few seconds;
   fixing it means one endpoint answering everything at one `now`, a contract change for the client.
-  (2) is unused data, not a wrong figure. (3) is one extra query set per detail open, on a table the
+  (2) is data the page does not show, not a wrong figure. (3) is one extra query set per detail open, on a table the
   indexes serve.
 - **Cost later** — (1) A user comparing two numbers mid-run sees a small mismatch and reports a bug.
   (2) Showing a "No agent" row in the Agents lens needs the client to render `noAgent`, about an
@@ -4648,3 +4649,149 @@ https://example.com` was not tried. The prompt says so (`definitions/playwright.
   is about an hour.
 - **Trigger** — The first "capturing the tool calls of run … failed" line in the hub's log, or a run
   whose Tools figures miss a call its session view shows.
+
+## The Tools tab shows tool labels as they were scrubbed when the run closed
+
+- **What** — A tool call's label is scrubbed once, with the session owner's redactor as it stood
+  when the call was captured (`server/modules/usageStats/toolCapture.ts`, where `toolLabel` runs
+  with `loadRedactor` and the labels are written), and the Tools tab returns it as stored
+  (`server/modules/usageStats/tools.ts`: a group's `slowestLabel`, a call's `label`, a test
+  command's `testKey`, which is derived from the label). The session view scrubs on every read
+  (`server/modules/secrets/redact.ts` says so), so a secret the owner registers after a call was
+  captured shows in plain text on the Tools tab and nowhere else. Only the owner can read his Tools
+  tab. Beside it: a session whose `userId` is null is captured with no redaction at all
+  (`NO_REDACTION`), since it has no owner whose secrets could be loaded.
+- **Why deferred** — Patrick ruled it parked, not fixed, in the Usage review's fix round
+  (`git log --grep=usage-review`): the exposure is to the owner alone, of a secret he typed into a command
+  before registering it, and the fix touches every Tools read path.
+- **Cost later** — Scrubbing with the current redactor in the Tools read paths (the slowest label,
+  the call lists and the test commands' keys), plus a test that seeds a label holding a secret
+  registered after the capture: about an hour. A `testKey` grouped before the scrub would also need
+  the grouping to run on the scrubbed text.
+- **Trigger** — The owner registering a secret that already appears in a Bash command, or any change
+  to the Tools tab's read paths, whichever comes first.
+
+## The plan-limit estimate re-sums usage once per weekly report
+
+- **What** — `tokensPerPercent` (`server/modules/claude/planLimitHistory.ts`) reads every sevenDay
+  report of the account with no LIMIT, and for each one sums the account's usage over that report's
+  window (`SAMPLE_TOKENS`, a correlated subquery per report). Reports land about 96 times a week,
+  so each read of the Usage summary sums a week of usage once per report ever stored, and the cost
+  grows every week.
+- **Why deferred** — The history is weeks old, so the read is a few dozen sums over the (accountId,
+  createdAt) index, which the index's INCLUDE columns answer without the table; nothing has
+  measured it as slow.
+- **Cost later** — The summary's read grows linearly with weeks of history. The fix is to keep only
+  each window's last report as a sample (one per reset), or to cap the samples at the newest N
+  windows, with the estimator's tests rerun: about two hours.
+- **Trigger** — The Usage summary read (`/api/v1/usage/summary`) over 300 ms, or 20 weeks of
+  reports on one account.
+
+## The picker tab's cap changes read every call before the range's end
+
+- **What** — `capChangesOver` (`server/modules/usageStats/picker.ts`) runs `lag()` over all of the
+  user's picker calls of the purpose from the first one up to the range's end, to find where the
+  timeout cap changed, whatever the range.
+- **Why deferred** — Picker calls are one per message sent, so the table is small, and the window
+  needs every earlier call to know the cap before the range's first one.
+- **Cost later** — Every Rules and picker read sorts the whole history of calls. The fix is a
+  lateral read of the one call before the range's start plus the range's own calls, about an hour
+  with `usage-picker.test.ts` unchanged.
+- **Trigger** — A Rules or picker tab read over 300 ms, or 20,000 picker calls for one user.
+
+## The rules' effect reads sessionRuleInjections by time with no index on it
+
+- **What** — `sessionRuleInjections` is indexed on `ruleId` alone (migration 19), while the Rules
+  tab's effect query (`server/modules/usageStats/ruleEffect.ts`) filters it by `createdAt` over
+  the range, so Postgres reads the whole table on every Rules read.
+- **Why deferred** — An injection is a rule sent into a session, a few per session, so the table
+  is small; an index is a migration with its chain-test step and a rehearsal before the next live
+  migrate, for a scan nobody has measured.
+- **Cost later** — The scan grows with every injection of every user. The fix is one additive index
+  migration on `("userId", "createdAt")` (or `("createdAt")`) with its step file, about an hour.
+- **Trigger** — 50,000 rows in `sessionRuleInjections`, or the Rules read over 300 ms.
+
+## runs has no index for a user's runs by start
+
+- **What** — The Usage tabs read a user's runs started in the range (`server/modules/usageStats/tools.ts`
+  `SPAN_RUNS`, Reliability, Efficiency's tool time) with `"userId" = $1 AND "startedAt"` in the
+  range, and `runs` is indexed on `("sessionId", "id")` and its open rows only, so each read scans
+  the table.
+- **Why deferred** — The table is one row per run, tens of thousands a year, and the scan is
+  cheap at that size; an index is a migration and a rehearsal.
+- **Cost later** — Every such read grows with all runs of all users. The fix is one additive index
+  on `("userId", "startedAt")` with its step file, about an hour.
+- **Trigger** — 50,000 rows in `runs`, or any `/api/v1/usage/*` read over 300 ms.
+
+## The Chats, Tasks and Plans lenses answer every row at once
+
+- **What** — The Spend tab's Chats, Tasks and Plans lenses (`server/modules/usageStats/chats.ts`,
+  `tasks.ts`, `plans.ts`) return every row of the range in one answer, with no page or cap, and the
+  client filters and sorts them in memory.
+- **Why deferred** — The rows are a few dozen to a few hundred a week; paging needs the client's
+  search and sort to move to the server.
+- **Cost later** — A long range on a busy account sends thousands of rows and a search keystroke
+  re-filters them all. Paging with server-side search and sort is about a day across both sides.
+- **Trigger** — A lens answering over about 1,000 rows, or a search keystroke visibly lagging.
+
+## A replaced token keeps learning from the old plan's reports
+
+- **What** — Removing an account's token (`server/modules/secrets/accounts.ts` `removeToken`)
+  keeps the account and its `planLimitReports`. A token for another plan added to the same account
+  then calibrates the tokens-per-1% estimate (`planLimitHistory.ts` `tokensPerPercent`) from the old
+  plan's samples pooled with its own, so a share of the weekly limit reads against the wrong plan
+  for as long as the old reports are kept, and nothing prunes them.
+- **Why deferred** — An account's token is replaced for a different plan rarely, and the hub has no
+  record of which plan a report came from to tell the samples apart.
+- **Cost later** — Weeks of wrong weekly-limit shares after such a change. The fix is to delete the
+  account's reports when its token is removed (or to stamp each report with the token's plan and
+  read only the current one's), with a test, about two hours.
+- **Trigger** — An account's token replaced with one for a different plan.
+
+## A tool call's run is matched on runId alone
+
+- **What** — `toolCalls.runId` references `runs ("runId")` alone, not `("runId", "sessionId")`, so
+  the schema lets a call name a run of another session; only the capture
+  (`server/modules/usageStats/toolCapture.ts`, which picks the run among the call's own session's)
+  keeps a call and its run in one session.
+- **Why deferred** — The capture is the only writer, and it cannot name another session's run. A
+  composite key is a migration (a unique key on runs over both columns, and the new foreign key)
+  with its step file and rehearsal.
+- **Cost later** — A second writer that gets the run wrong would put one session's calls on another
+  session's run, and the Tools tab would read them under the wrong agent and project. The migration
+  is about two hours.
+- **Trigger** — A second writer of `toolCalls`.
+
+## Client test debts the Usage review found
+
+- **What** — From the Usage page's review, in `client/src/features/usage`: (1) tests with no line
+  naming the bug they catch and their tier; (2) date-dependent tests that assume the host's time
+  zone; (3) the per-tab flow tests repeat the same render-and-switch setup in each file; (4) no
+  test joins a real server answer to the client's valibot schemas, so the two sides' shapes are
+  checked only against hand-written fixtures.
+- **Why deferred** — None is a wrong figure on the page; each is suite hygiene, and (4) needs a
+  fixture pipeline from server answers to client tests that nobody has designed.
+- **Cost later** — (1) Tests no reviewer can grade for tier; (2) a red suite on a machine in
+  another zone; (3) every flow change edited in each file; (4) a server answer that drifts from the
+  client schema fails only in the browser. (1) to (3) are about half a day; (4) about a day.
+- **Trigger** — The first shape drift between a server answer and its client schema, or the next
+  edit to the usage feature's tests.
+
+## The Spend tab counts a verifier run with no verdict as finished
+
+- **What** — The Quality tab now counts a verifier run as finished only when it gave a verdict,
+  pass or fail (`shared/validation/UsageCards.ts`); a run that ended without one (`'none'`: it
+  failed, stopped or could not start) is not finished and its recorded reason is no finding. The
+  Spend tab still counts `'none'` as finished, as its contract says (`shared/validation/UsageStats.ts`,
+  the Agents lens: "Finished means a verdict was given ('none' included)"): the Agents lens's
+  finished, findings, perRun and foundAny (`server/modules/usageStats/agents.ts`), the summary's
+  findings tile (`summary.ts`), the Tasks lens's findings (`tasks.ts`) and Trends' findings
+  (`trends.ts`) all test `verdict IS NOT NULL`, so a `'none'` run's reason ("The session could not
+  start") counts as a finding there.
+- **Why deferred** — The Usage review's fix round scoped the definition to the Quality tab; the
+  Spend tab's is a stated contract, so changing it is a decision for the owner, not a fix.
+- **Cost later** — The two tabs give different findings counts for the same reviewer, and the Spend
+  tab's read high by every run that could not start. Aligning them is one shared condition in
+  `sql.ts` used by the five queries, the contract line, and their tests: about an hour.
+- **Trigger** — The client order writing the finished definition into the page's text, or the
+  owner comparing a reviewer's findings across the two tabs.

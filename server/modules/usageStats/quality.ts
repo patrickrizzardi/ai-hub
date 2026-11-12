@@ -162,7 +162,7 @@ const QUALITY = `WITH
       FROM "vy" v CROSS JOIN LATERAL unnest(v."findings") AS f("text")
      WHERE ${FOUND} GROUP BY 1, 2),
   "lensRows" AS (
-    SELECT v."lens", count(*) AS "runs", count(*) FILTER (WHERE v."verdict" IS NOT NULL) AS "finished",
+    SELECT v."lens", count(*) AS "runs", count(*) FILTER (WHERE ${FOUND}) AS "finished",
            coalesce(sum(cardinality(v."findings")) FILTER (WHERE ${FOUND}), 0) AS "findings",
            count(*) FILTER (WHERE ${FOUND} AND cardinality(v."findings") > 0) AS "foundAny",
            coalesce(sum(cardinality(v."findings")) FILTER (WHERE ${FOUND} AND v."round" = 1), 0)

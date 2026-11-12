@@ -33,10 +33,13 @@ import { SPAN_RUNS, callSpan, runToolMs } from './tools';
 
 /*
  * The Usage page's Efficiency tab (shared/validation/UsageTabs.ts UsageEfficiency): cache use, API
- * requests, time on the API and context, per agent or per model. Three GROUP BY queries carry the
- * figures, one per source (usage rows, runs, API requests), each grouped by agent, by model and as a
- * whole at once; a fourth lists the unexpected misses, and a fifth sums time in tools over the
- * runs that started in the range (tools.ts, the Tools tab's runs). None runs per row.
+ * requests, time on the API and context, per agent or per model. Four GROUP BY queries carry the
+ * figures, each grouped by agent, by model and as a whole at once: one per source (usage rows, runs,
+ * API requests), and one summing time in tools over the runs that started in the range (tools.ts,
+ * the Tools tab's runs). Two more find the agent each miss reason came most from (mostFrom) and list
+ * the unexpected misses (alarmsOf); the range before reruns the usage and request queries for the
+ * tiles' previous figures. Seven queries on a range with one before it, five on `all`. None runs
+ * per row.
  */
 
 type Model = (typeof claudeModel)[keyof typeof claudeModel];
@@ -283,7 +286,7 @@ interface ToolGroupSql extends Grouped {
 const toolGroups = async (userId: number, bounds: Bounds): Promise<Array<ToolGroupSql>> =>
   sequelize.query<ToolGroupSql>(
     `WITH RECURSIVE ${SPAN_RUNS},
-       "k" AS (SELECT c."runId", c."id", ${callSpan('c."startedAt"', 'c."durationMs"')}
+       "k" AS (SELECT c."runId", c."id", ${callSpan('c."startedAt"', 'c."durationMs"', 'hr."endedAt"')}
                  FROM "hr" JOIN "toolCalls" c ON c."runId" = hr."runId"),
        ${runToolMs('"k"')}
      SELECT ${groupings('ag."id"', 'rm."model"')}, max(ag."name") AS "agentName",

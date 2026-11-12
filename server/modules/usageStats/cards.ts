@@ -2,8 +2,10 @@ import { heldCards } from './attribution';
 import { TOKENS } from './sql';
 
 /*
- * SQL the Quality and Waiting tabs share (shared/validation/UsageCards.ts): which account a card belongs to, what its workers spent on it, and who its workers
- * are. Binds as sql.ts: $1 the user and $4 the page's account.
+ * SQL the Quality and Waiting tabs share (shared/validation/UsageCards.ts): which account a card
+ * belongs to, what its workers spent on it, and who its workers are. Every piece binds $1 the user;
+ * accountCards takes the placeholder the page's account is bound at (Quality's statement binds it at
+ * $4, as sql.ts does, Waiting's at $2), and inRange reads the range at $2 and $3.
  */
 
 /*
