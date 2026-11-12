@@ -74,6 +74,27 @@ const paths = {
       <path d="M12 6v13.5" />
     </>
   ),
+  // a sheet with a folded corner and two lines of text: an agent's note
+  notes: (
+    <>
+      <path d="M4.5 3.75h11.25L19.5 7.5v12.75h-15Z" />
+      <path d="M15.75 3.75V7.5h3.75M8.25 11.25h7.5M8.25 15h5.25" />
+    </>
+  ),
+  // a lidded box: archive a note, which is kept and can be restored
+  archive: (
+    <>
+      <rect x="3" y="4.5" width="18" height="4.5" rx="0.9" />
+      <path d="M4.5 9v10.5h15V9M9.75 13.5h4.5" />
+    </>
+  ),
+  // an arrow turning back: bring an archived note back
+  restore: (
+    <>
+      <path d="M4.5 12a7.5 7.5 0 1 0 2.4-5.55" />
+      <path d="M4.5 3.75v4.5h4.5" />
+    </>
+  ),
   board: (
     <>
       <path d="M4 4h16v16H4z" />

@@ -15,7 +15,8 @@ import * as v from 'valibot';
 
 // What an item is: the agent's tool schemas, the hub's own tools' schemas, the CLI's own system
 // line, a block of hub text, the agent's definition, the runbook index, the always-on rules, a block
-// of org chart line context, and the CLI's environment block.
+// of org chart line context, the always-on notes (the private ones and the shared ones are an item
+// each), and the CLI's environment block.
 export const contextItemKind = [
   'tools',
   'hubTools',
@@ -25,6 +26,7 @@ export const contextItemKind = [
   'runbooks',
   'rules',
   'lineContext',
+  'notes',
   'environment',
 ] as const;
 

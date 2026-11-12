@@ -31,6 +31,10 @@ export interface ModelCallRow {
   ruleCount: number;
   pickedRuleIds: Array<number>;
   injectedRuleIds: Array<number>;
+  // the RELEVANCE notes the agent had in its audience, and the note ids picked and injected
+  noteCount: number;
+  pickedNoteIds: Array<number>;
+  injectedNoteIds: Array<number>;
 }
 
 // Writes the row; throws when the insert fails, which the caller logs (a usage row never fails
@@ -39,9 +43,10 @@ export const recordModelCall = async (row: ModelCallRow): Promise<void> => {
   await sequelize.query(
     `INSERT INTO "modelCalls" ("purpose", "userId", "agentId", "sessionId", "model", "outcome",
        "timeoutMs", "latencyMs", "inputTokens", "cacheWriteTokens", "cacheReadTokens",
-       "outputTokens", "estimatedUsd", "ruleCount", "pickedRuleIds", "injectedRuleIds")
+       "outputTokens", "estimatedUsd", "ruleCount", "pickedRuleIds", "injectedRuleIds",
+       "noteCount", "pickedNoteIds", "injectedNoteIds")
      VALUES ($1, $2, $3, $4::uuid, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15::bigint[],
-       $16::bigint[])`,
+       $16::bigint[], $17, $18::bigint[], $19::bigint[])`,
     {
       bind: [
         row.purpose,
@@ -60,6 +65,9 @@ export const recordModelCall = async (row: ModelCallRow): Promise<void> => {
         row.ruleCount,
         row.pickedRuleIds,
         row.injectedRuleIds,
+        row.noteCount,
+        row.pickedNoteIds,
+        row.injectedNoteIds,
       ],
       type: QueryTypes.INSERT,
     },

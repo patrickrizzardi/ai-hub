@@ -9,8 +9,8 @@ import { OWNER_KIT, OWNER_NOT, OWNER_PROPERTIES } from '../../../shared/ownerTex
  * toolchains its project picks, toolchains/prompt.ts), worked out as the turn starts. The agent's
  * own prompt, written by the agent's owner and stored
  * with the agent definition. Then what the hub injects for this agent (composeContext,
- * context/composeContext.ts): the index of the agent's runbooks, its always-on rules, and the hub's
- * blocks about the agent's lines in the org chart. The
+ * context/composeContext.ts): the index of the agent's runbooks, its always-on rules, the hub's
+ * blocks about the agent's lines in the org chart, and last the headers of its always-on notes. The
  * hub's blocks always come first, so nothing a user writes can sit in front of, or be mistaken
  * for, them. Glob-triggered and relevance-triggered rules are not here: they reach the
  * conversation as they are triggered, a glob rule through a hook after the tool call that touched
@@ -33,6 +33,8 @@ import { OWNER_KIT, OWNER_NOT, OWNER_PROPERTIES } from '../../../shared/ownerTex
  * session starts with, never by what this text says.
  */
 
+import { PROMPT_TAGS } from './promptTags';
+
 // A part's markdown body inside the tag that names it.
 export const wrapPart = (tag: string, body: string): string => `<${tag}>\n${body}\n</${tag}>`;
 
@@ -44,13 +46,16 @@ export type PromptPart =
   // the always-on rules section (context/alwaysRules.ts): the rules it holds, by id in the order sent
   | { source: 'alwaysRules'; version: number; ruleIds: Array<number>; text: string }
   // one block of the hub's text about the agent's place in the org chart (context/lineContext.ts)
-  | { source: 'lineContext'; kind: string; text: string };
+  | { source: 'lineContext'; kind: string; text: string }
+  // an always-on notes section (context/noteIndex.ts): the notes it lists by id in the order listed;
+  // `shared` tells the private section (notes) from the shared one (shared_notes)
+  | { source: 'notes'; version: number; shared: boolean; noteIds: Array<number>; text: string };
 
 // The tag each hub block is wrapped in, by block id. A block added to hubBlocks adds its tag here.
 const HUB_BLOCK_TAGS = {
-  midTurnMessages: 'mid-turn-messages',
-  writingForTheOwner: 'writing-for-the-owner',
-  toolchains: 'toolchains',
+  midTurnMessages: PROMPT_TAGS.midTurnMessages,
+  writingForTheOwner: PROMPT_TAGS.writingForTheOwner,
+  toolchains: PROMPT_TAGS.toolchains,
 } as const;
 
 const hubBlock = (
@@ -65,7 +70,7 @@ const hubBlock = (
 });
 
 // The tag the agent's own prompt is wrapped in.
-export const AGENT_TAG = 'agent-definition';
+export const AGENT_TAG = PROMPT_TAGS.agentDefinition;
 
 // Bump a block's version whenever its text changes, so a stored `parts` list names the exact text.
 export const hubBlocks: Array<Extract<PromptPart, { source: 'hub' }>> = [

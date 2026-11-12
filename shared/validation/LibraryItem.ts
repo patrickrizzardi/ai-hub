@@ -7,7 +7,7 @@ import { normalizeMarkdown } from '../utils/libraryText';
  * The limits match the varchar(255) the columns are.
  */
 
-const singleLine = v.regex(/^[^\n\r]*$/, 'Must be a single line');
+export const singleLine = v.regex(/^[^\n\r]*$/, 'Must be a single line');
 
 export const LibraryNameSchema = v.pipe(
   v.string(),

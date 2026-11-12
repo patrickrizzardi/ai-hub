@@ -223,7 +223,7 @@ const planOnGithub = async (
     unpublished === null ? await repoInfo(token, github.slug) : { defaultBranch: unpublished };
   if (unpublished !== null && givenBase !== undefined && givenBase !== unpublished) {
     throw new WorktreeError(
-      `The project's ${unpublished} is not on GitHub yet, so a worktree starts from ${unpublished}, the hub's own default branch, which the first git_push publishes to GitHub; leave base out or name ${unpublished}.`,
+      `The base branch ${givenBase} cannot be used: the project's ${unpublished} is not on GitHub yet, so a worktree starts from ${unpublished}, the hub's own default branch, which the first git_push publishes to GitHub; leave base out or name ${unpublished}.`,
     );
   }
   return { base: givenBase ?? defaultBranch, defaultBranch, token };
@@ -246,7 +246,7 @@ const planInHub = async (
   }
   if (givenBase !== undefined && givenBase !== base) {
     throw new WorktreeError(
-      `In a project with no GitHub repository a worktree starts from the default branch ${base}, where git_merge lands its work; leave base out or name ${base}.`,
+      `The base branch ${givenBase} cannot be used: in a project with no GitHub repository a worktree starts from the default branch ${base}, where git_merge lands its work; leave base out or name ${base}.`,
     );
   }
   return { base, defaultBranch: base, token: null };

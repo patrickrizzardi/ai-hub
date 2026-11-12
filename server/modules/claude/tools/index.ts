@@ -36,6 +36,15 @@ import { gitOpNames, HubToolError } from './contract';
 import type { GitOps, HubOps } from './contract';
 import { dispatchAgentTool } from './dispatchAgent';
 import { listAgentsTool } from './listAgents';
+import {
+  createNoteTool,
+  deleteNoteTool,
+  listNotesTool,
+  readArchivedNotesTool,
+  readNoteTool,
+  updateNoteTool,
+} from './notes';
+import { notesCleanupTool } from './notesCleanup';
 import { listProjectsTool } from './listProjects';
 import { pauseAgentTool, resumeAgentTool } from './pauseAgent';
 import { readAgentTool } from './readAgent';
@@ -144,7 +153,14 @@ const registry: Record<HubToolName, ToolBuilder> = {
   mcp__hub__change_project: (ops) => asMember(changeProjectTool(ops)),
   mcp__hub__share_image: (ops) => asMember(shareImageTool(ops)),
   mcp__hub__consult_agent: (ops) => asMember(consultAgentTool(ops)),
+  mcp__hub__create_note: (ops) => asMember(createNoteTool(ops)),
   mcp__hub__create_task: (ops) => asMember(createTaskTool(ops)),
+  mcp__hub__delete_note: (ops) => asMember(deleteNoteTool(ops)),
+  mcp__hub__list_notes: (ops) => asMember(listNotesTool(ops)),
+  mcp__hub__propose_notes_cleanup: (ops) => asMember(notesCleanupTool(ops)),
+  mcp__hub__read_archived_notes: (ops) => asMember(readArchivedNotesTool(ops)),
+  mcp__hub__read_note: (ops) => asMember(readNoteTool(ops)),
+  mcp__hub__update_note: (ops) => asMember(updateNoteTool(ops)),
   mcp__hub__dispatch_agent: (ops) => asMember(dispatchAgentTool(ops)),
   mcp__hub__edit_plan: (ops) => asMember(editPlanTool(ops)),
   mcp__hub__list_agents: (ops) => asMember(listAgentsTool(ops)),
@@ -322,6 +338,13 @@ export const hubToolsToMeasure = (granted: Array<HubToolName>, limits: HubToolLi
       watchHeld: notForUse,
       git: Object.fromEntries(gitOpNames.map((name) => [name, notForUse])) as unknown as GitOps,
       services: { status: notForUse, start: notForUse },
+      noteCreate: notForUse,
+      noteUpdate: notForUse,
+      noteArchive: notForUse,
+      noteRead: notForUse,
+      noteList: notForUse,
+      archivedNotesRead: notForUse,
+      notesCleanupPropose: notForUse,
     },
     limits,
   );

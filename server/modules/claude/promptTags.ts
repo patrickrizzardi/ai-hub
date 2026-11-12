@@ -1,0 +1,41 @@
+/*
+ * The tag names the hub, and the CLI that carries its messages, use to mark trusted text: one
+ * list, so the code that builds a block and the code that keeps untrusted text from forging one
+ * read the same names. A builder takes its tag from here, never writes the name again, and a
+ * marker added to this list is neutralised in note bodies at once (notes/promptText.ts
+ * neutralizePromptTags). Leaf module: it imports nothing, so any builder can import it.
+ */
+export const PROMPT_TAGS = {
+  // system prompt parts (claude/platformPrompt.ts wrapPart)
+  agentDefinition: 'agent-definition', // AGENT_TAG, platformPrompt.ts
+  midTurnMessages: 'mid-turn-messages', // hub block, platformPrompt.ts HUB_BLOCK_TAGS
+  writingForTheOwner: 'writing-for-the-owner', // hub block, platformPrompt.ts HUB_BLOCK_TAGS
+  toolchains: 'toolchains', // hub block, platformPrompt.ts HUB_BLOCK_TAGS
+  runbooks: 'runbooks', // context/runbookIndex.ts
+  alwaysRules: 'always-rules', // context/alwaysRules.ts
+  notes: 'notes', // context/noteIndex.ts and the relevance block, context/relevanceNotes.ts
+  sharedNotes: 'shared_notes', // context/noteIndex.ts and context/relevanceNotes.ts
+  // the org chart blocks (context/lineContext.ts BLOCKS)
+  reportsTo: 'reports-to',
+  chainOfCommand: 'chain-of-command',
+  canDispatch: 'can-dispatch',
+  backBriefsToApprove: 'back-briefs-to-approve',
+  canConsult: 'can-consult',
+  canAsk: 'can-ask',
+  yourBackBrief: 'your-back-brief',
+  questionsFromAgents: 'questions-from-agents',
+  closingReply: 'closing-reply',
+  // blocks appended to a user message
+  rules: 'rules', // relevance rules, context/relevanceRules.ts
+  libraryUpdate: 'library-update', // context/libraryNote.ts
+  hubMessage: 'hub-message', // sessions/hubMessage.ts, also named by claude/tools/*.ts
+  hubNote: 'hub-note', // sessions/interruptNote.ts
+  // the CLI's own wrappers: the hub reads them (sessions/transcript.ts TASK_NOTIFICATION) or names
+  // them to the agent (platformPrompt.ts midTurnMessages), and the model treats both as trusted
+  taskNotification: 'task-notification',
+  systemReminder: 'system-reminder',
+} as const;
+
+export type PromptTag = (typeof PROMPT_TAGS)[keyof typeof PROMPT_TAGS];
+
+export const PROMPT_TAG_NAMES: ReadonlyArray<PromptTag> = Object.values(PROMPT_TAGS);

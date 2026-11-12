@@ -143,7 +143,13 @@ export const OwnerWorktreeCreateSchema = v.object({
   base: v.optional(
     v.pipe(
       v.string('base must be a branch name'),
-      v.check(isBranchName, `base must be a branch name: ${BRANCH_NAME_RULE}`),
+      // names the typed value: the Editor shows this message and nothing else about the base, so
+      // without it the owner would not see which base was refused
+      v.check(
+        isBranchName,
+        (issue) =>
+          `base must be a branch name, but "${issue.input}" is not one: ${BRANCH_NAME_RULE}`,
+      ),
     ),
   ),
 });

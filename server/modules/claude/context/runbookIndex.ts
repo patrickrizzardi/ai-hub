@@ -1,5 +1,6 @@
 import { renderHeader } from '../../../../shared/utils/libraryText';
 import { wrapPart } from '../platformPrompt';
+import { PROMPT_TAGS } from '../promptTags';
 import type { ContextPiece } from './piece';
 
 /*
@@ -18,7 +19,7 @@ import type { ContextPiece } from './piece';
 // Bump whenever the introduction, the line layout or the tag changes, so a stored part names its text.
 const VERSION = 2;
 
-const TAG = 'runbooks';
+const TAG = PROMPT_TAGS.runbooks;
 
 const INTRODUCTION =
   'These are the runbooks you have, each given by its name and description. Only the names ' +

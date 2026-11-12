@@ -8,6 +8,7 @@ import { HubPage } from '@/features/hub/HubPage';
 import { InboxPage } from '@/features/inbox/InboxPage';
 import { LessonsPage } from '@/features/lessons/LessonsPage';
 import { LibraryPage } from '@/features/library/LibraryPage';
+import { NotesPage } from '@/features/notes/NotesPage';
 import { OrgPage } from '@/features/org/OrgPage';
 import { ProjectsPage } from '@/features/projects/ProjectsPage';
 import { SecretsPage } from '@/features/secrets/SecretsPage';
@@ -30,6 +31,9 @@ export const router = createBrowserRouter(
       { path: 'board', element: <BoardPage /> },
       { path: 'inbox', element: <InboxPage /> },
       { path: 'lessons', element: <LessonsPage /> },
+      { path: 'notes', element: <NotesPage /> },
+      // the Budget and How notes work tabs; the open note is ?note=ID
+      { path: 'notes/:section', element: <NotesPage /> },
       { path: 'sessions', element: <SessionsPage /> },
       { path: 'library', element: <LibraryPage /> },
       { path: 'org', element: <OrgPage /> },
