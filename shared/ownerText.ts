@@ -9,6 +9,30 @@
  * write those fields and by the questions a planning session asks its planner.
  */
 
+// Patrick's four properties, in his words, each with a gloss that can be checked. The one place
+// the wording lives: the system prompt's writing block, the tool texts and the planner's questions
+// all build on it.
+export const OWNER_PROPERTIES: ReadonlyArray<readonly [name: string, gloss: string]> = [
+  [
+    'Concise with nothing lost',
+    'compress the wording, never drop a fact, number, condition or decision',
+  ],
+  ['Worded for clarity', 'plain words, name the thing, one meaning per sentence'],
+  ['Ordered for readability', 'the answer, decision or ask first, then the reasons, then detail'],
+  [
+    'Structured for readability',
+    'one idea per paragraph, none over about four sentences; parallel facts as a list or table; headings past about 40 lines',
+  ],
+];
+
+// What each piece of the markdown kit is for.
+export const OWNER_KIT =
+  'headings for sections to jump between, a blockquote for a quoted line or caveat, a fenced code block for commands, paths and exact strings, bold for the one thing a skimmer must not miss, italics for a term, a table for options compared on the same axes';
+
+// What the owner's screen does not do.
+export const OWNER_NOT =
+  'No underline and no raw HTML. An image in the markdown is not loaded: show one with share_image, which puts it in the session chat, not inside this text.';
+
 // For a tool's description: the markdown that works, and the four properties in full.
 export const OWNER_MARKDOWN =
   'Write for the owner, who reads it rendered as markdown: headings, bold, italics, lists, tables, blockquotes, code blocks and links work; underline and raw HTML do not (HTML shows as code), and an image written in the markdown is not loaded: to show one, use share_image, which shows it in the session chat, not inside this text. Concise with nothing lost: compress the wording, never drop a fact, number, condition or decision. Worded for clarity: plain words, one meaning to a sentence. Ordered for readability: the answer, decision or ask first, then the reasons, then detail. Structured for readability: one idea per paragraph, none over about four sentences; parallel facts as a list or table; headings once it runs past about 40 lines; commands, paths and exact strings in a fenced code block; bold for the one thing a skimmer must not miss; a quoted line as a blockquote.';
