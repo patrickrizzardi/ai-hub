@@ -40,7 +40,7 @@ export const Panel = ({
     <section
       aria-label={title}
       className={cx(
-        'grid min-w-0 content-start gap-2 bg-region px-[18px] pt-3 pb-3.5',
+        'grid min-w-0 content-start gap-2 bg-region px-[18px] pt-3 pb-3.5 max-[700px]:px-3.5',
         wide && 'col-span-2 max-[700px]:col-auto',
       )}
     >
@@ -59,7 +59,7 @@ export const PanelRow = ({
   readonly figure: string;
   readonly swatch?: string;
 }): ReactElement => (
-  <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2.5 border-b border-line py-1.5 text-label">
+  <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2.5 border-b border-line py-1.5 text-label leading-normal">
     <span className="flex items-center overflow-hidden text-ellipsis whitespace-nowrap">
       {swatch === undefined ? null : (
         <i aria-hidden="true" className={cx('mr-1.5 inline-block size-2 flex-none', swatch)} />

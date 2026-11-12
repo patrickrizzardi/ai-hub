@@ -46,6 +46,30 @@ const AXIS_LABELS = 14;
 /** Every how many columns the axis carries a label (the first is always labelled). */
 export const axisEvery = (columns: number): number => Math.max(1, Math.ceil(columns / AXIS_LABELS));
 
+/** What a character of the axis (10.5px, mono) is wide, in pixels. */
+const AXIS_CHAR_PX = 6.4;
+
+/**
+ * Which columns carry an axis label. The count rule (`axisEvery`) holds at any width; once the
+ * axis's width in pixels is known, labels also thin out until the widest one fits in the room
+ * between two of them, and the last one is dropped where it would run past the chart's edge, so
+ * on a phone the labels neither run together nor clip. `width` 0 means not measured yet.
+ */
+export const axisLabelled = (
+  count: number,
+  width: number,
+  widestChars: number,
+): ((index: number) => boolean) => {
+  const every = axisEvery(count);
+  if (width <= 0 || count === 0) {
+    return (index) => index % every === 0;
+  }
+  const pitch = width / count;
+  const label = widestChars * AXIS_CHAR_PX + 8;
+  const step = Math.max(every, Math.ceil(label / pitch));
+  return (index) => index % step === 0 && (index + 0.5) * pitch + label / 2 <= width;
+};
+
 /** The tallest a small chart's bar is, in pixels. */
 const SPARK_HEIGHT = 18;
 

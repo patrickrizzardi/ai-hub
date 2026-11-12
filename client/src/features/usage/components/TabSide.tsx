@@ -60,7 +60,7 @@ export const Lines = ({ lines }: { readonly lines: ReadonlyArray<Line> }): React
     {lines.map((line) => (
       <div
         key={line.key}
-        className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2.5 gap-y-0.5 border-b border-line py-1.5 text-label"
+        className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2.5 gap-y-0.5 border-b border-line py-1.5 text-label leading-normal"
       >
         <span
           className={
@@ -81,7 +81,9 @@ export const Lines = ({ lines }: { readonly lines: ReadonlyArray<Line> }): React
           )}
         </span>
         {line.more === undefined ? null : (
-          <span className="col-span-full text-meta text-faint">{line.more}</span>
+          <span className="col-span-full text-right font-mono text-meta leading-normal text-faint">
+            {line.more}
+          </span>
         )}
         {line.code === undefined ? null : (
           <span className="col-span-full font-mono text-meta leading-[1.45] [overflow-wrap:anywhere]">
@@ -103,9 +105,13 @@ export interface Fact {
   readonly muted?: boolean;
 }
 
+/** The look of a list of labelled figures (the mockup's `.kv`): rows 1.5 lines of 13px and 7px apart. */
+export const factsClass =
+  'm-0 grid grid-cols-[1fr_auto] gap-x-3 gap-y-[7px] text-ui leading-normal [&_dd]:m-0 [&_dd]:text-right [&_dd]:font-mono [&_dd]:tabular-nums [&_dt]:text-dim';
+
 /** A list of labelled figures (the mockup's `.kv`): a side panel's columns, a panel's figures. */
 export const Facts = ({ facts }: { readonly facts: ReadonlyArray<Fact> }): ReactElement => (
-  <dl className="m-0 grid grid-cols-[1fr_auto] gap-x-3 gap-y-[7px] text-ui [&_dd]:m-0 [&_dd]:text-right [&_dd]:font-mono [&_dd]:tabular-nums [&_dt]:text-dim">
+  <dl className={factsClass}>
     {facts.map((fact) => (
       <div key={fact.key} className="contents">
         <dt>
@@ -200,9 +206,7 @@ export const TabSide = <Row,>({
             <Icon name="left" size={16} />
             {tabName}
           </button>
-          <span className="font-mono text-micro leading-none font-medium tracking-[0.06em] text-faint uppercase">
-            {spec.title}
-          </span>
+          <span className="text-ui leading-[1.2] font-medium text-dim">{spec.title}</span>
           <h2
             ref={heading}
             tabIndex={-1}

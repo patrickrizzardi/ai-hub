@@ -66,7 +66,7 @@ const Card = <Row,>({
               <span
                 key={column.key}
                 className={cx(
-                  'text-label leading-normal text-dim',
+                  'text-label leading-[1.45] text-dim',
                   column.mono === true && 'font-mono',
                 )}
               >
@@ -75,16 +75,16 @@ const Card = <Row,>({
             );
           })}
           {figures.length === 0 ? null : (
-            <span className="grid grid-cols-3 gap-2">
+            <span className="grid grid-cols-3 gap-x-2 gap-y-2.5">
               {figures.map((column) => (
                 <span
                   key={column.key}
                   className={cx(
-                    'grid gap-[3px] font-mono text-body leading-none font-medium tabular-nums',
+                    'grid min-w-0 gap-[3px] overflow-hidden font-mono text-row leading-[1.1] font-medium text-ellipsis tabular-nums',
                     column.muted === true && 'text-faint',
                   )}
                 >
-                  <em className="font-sans text-micro font-normal text-faint not-italic">
+                  <em className="truncate font-sans text-micro leading-[1.2] font-normal text-faint not-italic">
                     {cardLabel(column)}
                   </em>{' '}
                   {column.cell === undefined

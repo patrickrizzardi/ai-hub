@@ -1,15 +1,16 @@
 import type { ReactElement } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { Tooltip } from '@/components/ui/Tooltip';
 import { cx } from '@/lib/cx';
 
 import type { BarColumn, BarMarker } from '../logic/bars';
-import { axisEvery, barMax } from '../logic/bars';
+import { axisLabelled, barMax } from '../logic/bars';
 
 /*
  * The bar chart a tab draws (docs/mockups/usage.html, `bars`, `.chart` and `.legend`): one column per
  * bucket, each stacked from its parts in their colours, two dashed guide lines labelled on the left
- * (the half and the whole of the tallest), a label under every few columns, and an optional tick
+ * (the half and the whole of the tallest), a label under the columns the width has room for (the count rule and what fits, `axisLabelled`), and an optional tick
  * across a column for the same bucket a week earlier. Waiting's cards finished per week is one part
  * per column; Trends' per day is one part per agent or model. A column says what it holds in a
  * tooltip. A marker (the picker's cap changes) is a dashed amber line at the left of its column with a
@@ -35,7 +36,26 @@ export const BarChart = ({
   readonly markers?: ReadonlyArray<BarMarker>;
 }): ReactElement => {
   const max = barMax(columns);
-  const every = axisEvery(columns.length);
+  const axis = useRef<HTMLDivElement>(null);
+  const [axisWidth, setAxisWidth] = useState(0);
+  useEffect(() => {
+    const row = axis.current;
+    if (row === null) {
+      return undefined;
+    }
+    const measure = (): void => setAxisWidth(row.clientWidth);
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(row);
+    return (): void => {
+      watch.disconnect();
+    };
+  }, []);
+  const labelled = axisLabelled(
+    columns.length,
+    axisWidth,
+    Math.max(0, ...columns.map((column) => column.axis.length)),
+  );
   const body = (
     <>
       {[0.5, 1].map((fraction) => (
@@ -107,13 +127,13 @@ export const BarChart = ({
           {body}
         </div>
       )}
-      <div aria-hidden="true" className={axisClass}>
+      <div ref={axis} aria-hidden="true" className={axisClass}>
         {columns.map((column, index) => (
           <span
             key={column.key}
-            className="min-w-0 flex-1 overflow-hidden text-center font-mono text-micro leading-none whitespace-nowrap text-faint"
+            className="flex min-w-0 flex-1 justify-center font-mono text-micro leading-none whitespace-nowrap text-faint"
           >
-            {index % every === 0 ? column.axis : ''}
+            {labelled(index) ? column.axis : ''}
           </span>
         ))}
       </div>

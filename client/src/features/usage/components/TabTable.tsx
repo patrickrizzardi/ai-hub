@@ -81,7 +81,7 @@ export const SectionHead = ({
   readonly title: string;
   readonly sub?: ReactNode | undefined;
 }): ReactElement => (
-  <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-[18px] pt-3.5 pb-0.5">
+  <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-[18px] pt-3.5 pb-0.5 max-[700px]:px-3.5">
     <h3 id={id} className="m-0 text-body leading-[1.3] font-semibold">
       {title}
     </h3>

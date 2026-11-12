@@ -32,33 +32,13 @@ import {
 import { ModelChip } from './ModelChip';
 import { LiveRegion, LoadingLine } from './Notes';
 import { StatusBadge } from './StatusBadge';
+import { factsClass, Hint, panel, Section } from './TabSide';
 
 /*
  * The right-hand column (docs/mockups/usage.html, `.side`): with no agent open, how the share of the
  * week is worked out and the plan-limit reports it learns from; with one open, that agent's figures,
  * its most common findings and its runs, newest first.
  */
-
-const Section = ({
-  title,
-  children,
-}: {
-  readonly title: string;
-  readonly children: ReactNode;
-}): ReactElement => (
-  <section aria-label={title} className="grid gap-2">
-    <h3 className="m-0 text-ui leading-[1.2] font-medium text-dim">{title}</h3>
-    {children}
-  </section>
-);
-
-const Hint = ({ children }: { readonly children: ReactNode }): ReactElement => (
-  <p className="m-0 text-label leading-normal text-dim [&_b]:font-medium [&_b]:text-fg">
-    {children}
-  </p>
-);
-
-const panel = 'grid content-start gap-[18px] px-4 pt-4 pb-6';
 
 /** "Fri 14:36" within the last week, "6 Nov" before it. */
 const reportTime = (iso: string, timeZone: string, now: number): string =>
@@ -219,7 +199,7 @@ const RunRow = ({
       ? chatName(run, agentName)
       : `${run.task.title}${run.verification === null ? '' : `, round ${run.verification.round}`}`;
   return (
-    <li className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2.5 gap-y-[3px] border-b border-line py-2 text-label">
+    <li className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2.5 gap-y-[3px] border-b border-line py-2 text-label leading-normal">
       <span className="truncate">{what}</span>
       {chip === null ? null : <StatusBadge chip={chip} />}
       <div className="col-span-full flex items-center gap-2.5 font-mono text-meta leading-none text-faint">
@@ -233,9 +213,7 @@ const RunRow = ({
 };
 
 const Figures = ({ children }: { readonly children: ReactNode }): ReactElement => (
-  <dl className="m-0 grid grid-cols-[1fr_auto] gap-x-3 gap-y-[7px] text-ui [&_dd]:m-0 [&_dd]:text-right [&_dd]:font-mono [&_dd]:tabular-nums [&_dt]:text-dim">
-    {children}
-  </dl>
+  <dl className={factsClass}>{children}</dl>
 );
 
 const Tipped = ({
