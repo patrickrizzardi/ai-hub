@@ -211,7 +211,7 @@ export const TabTable = <Row,>({
           }
           choice={choice}
           onChange={onChoice}
-          className="ml-auto"
+          {...(phone ? {} : { className: 'ml-auto' })}
         />
       </div>
       {phone ? (

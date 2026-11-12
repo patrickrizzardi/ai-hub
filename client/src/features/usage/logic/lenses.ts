@@ -301,7 +301,7 @@ export const outsideRows: Readonly<
   },
   tasks: {
     label: 'Outside any task',
-    tip: 'Conductors, planning and chats, and the turns of a worker that held no card while its run lasted. A worker’s turn counts for the card it held during its run, even when that turn sent the card to review. With this row the column adds up to the Tokens tile.',
+    tip: 'Conductors, leaders (a leader’s own usage is the leader’s, not its cards’), planning and chats, and the turns of a worker that held no card in inProgress while its run lasted, a session that works a card without ever moving it among them, since the hub records nothing for it. A card’s worker is the agent whose session first moved it into inProgress while it stayed in work (inProgress, needsReview, inReview or blocked); a move by you, the hub, a leader or a conductor never makes the mover the worker. A worker’s turn counts for the card it held in inProgress during its run, even when that turn sent the card to review. With this row the column adds up to the Tokens tile.',
   },
   plans: {
     label: 'Outside any plan',

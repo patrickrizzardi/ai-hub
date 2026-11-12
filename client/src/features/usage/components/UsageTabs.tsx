@@ -35,6 +35,9 @@ export const UsageTabs = ({
         </TabsTrigger>
       ))}
     </TabsList>
-    <TabsContent value={tab}>{children}</TabsContent>
+    {/* the panel fills the scrolling column, so its focus ring sits inside the edge or the column clips it */}
+    <TabsContent value={tab} className="focus-visible:-outline-offset-2">
+      {children}
+    </TabsContent>
   </Tabs>
 );
