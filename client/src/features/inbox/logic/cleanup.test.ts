@@ -90,13 +90,13 @@ const carOf = (id: number, agentId: number): Car => ({
 // proposing agent's reach (another agent's note made private, or shared with a role the agent does
 // not hold) while the figure beside it had dropped its tokens, so strip and number disagreed; a
 // narrowing to a project must still keep the note. Tier: High (the strip the owner approves on).
-test.each([
+test.each<[string, number, Partial<Extract<NoteCleanupChange, { kind: 'narrow' }>>, boolean]>([
   ['made private, held by another agent', 2, { share: 'none' }, false],
   ['shared with a role the agent does not hold', 2, { share: 'role', roleIds: [20] }, false],
   ['shared with a role the agent holds', 2, { share: 'role', roleIds: [10] }, true],
   ['narrowed to a project, held by another agent', 2, { projectId: 5 }, true],
   ['made private, held by the agent itself', 1, { share: 'none' }, true],
-] as const)('carsAfter, a note %s', (_name, ownerId, narrowing, kept) => {
+])('carsAfter, a note %s', (_name, ownerId, narrowing, kept) => {
   const change: NoteCleanupChange = { kind: 'narrow', noteId: 7, reason: 'r', ...narrowing };
   const proposal = { changes: [change], agentId: 1, createdAt: '2026-11-01T00:00:00Z' };
   const after = carsAfter([carOf(7, ownerId)], proposal as never, 100, agent(1, [10]));

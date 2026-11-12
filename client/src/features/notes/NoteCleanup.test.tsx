@@ -15,10 +15,16 @@ import { fakeNotesServer, makeNote } from './testServer';
 
 afterEach(cleanup);
 
+const daysAgo = (days: number): string => new Date(Date.now() - days * 86_400_000).toISOString();
+
 // Frontend Engineer's always-on notes in ai-hub: 9 x 30 = 270 tokens against a budget of 100
 const seed = (): Array<ReturnType<typeof makeNote>> =>
   Array.from({ length: 9 }, (_, index) =>
-    makeNote(index + 1, { projectId: 5, title: `Always-on note ${index + 1}` }),
+    makeNote(index + 1, {
+      projectId: 5,
+      title: `Always-on note ${index + 1}`,
+      lastConfirmedAt: index === 0 ? daysAgo(118) : daysAgo(1),
+    }),
   );
 
 const reason = 'Out of date.';
@@ -47,7 +53,7 @@ const secondProposal: Array<NoteCleanupChange> = [
 const thirdProposal: Array<NoteCleanupChange> = [{ kind: 'archive', noteId: 7, reason }];
 
 const startName = 'Start a cleanup session for Frontend Engineer in ai-hub';
-const runningName = 'Cleanup session running for Frontend Engineer in ai-hub. Open';
+const runningName = 'Cleanup session running · Open, for Frontend Engineer in ai-hub';
 
 interface Rig {
   readonly user: ReturnType<typeof userEvent.setup>;
@@ -82,7 +88,9 @@ const readProposal = async (rig: Rig): Promise<HTMLElement> => {
   expect(within(row).getByText(/3 changes · 120 → 60 of 100 tokens/)).toBeDefined();
   const detail = screen.getByRole('region', { name: 'Selected item' });
   await within(detail).findByText('“I am 20 tokens over.”');
-  expect(within(detail).getByRole('region', { name: 'Archive: Always-on note 1' })).toBeDefined();
+  const archive = within(detail).getByRole('region', { name: 'Archive: Always-on note 1' });
+  // the archive block carries the notes list's amber flag, as the mockup draws it (118 d · unconfirmed)
+  expect(await within(archive).findByText('118 d · unconfirmed')).toBeDefined();
   const merge = within(detail).getByRole('region', { name: 'Merge: 2 notes into one' });
   expect(within(merge).getAllByText(/Always-on note [23]/)).toHaveLength(2);
   expect(within(merge).getByText('Notes two and three, together')).toBeDefined();
@@ -98,6 +106,8 @@ const approveRefused = async ({ user, notesServer }: Rig, detail: HTMLElement): 
   expect(refusal.textContent).toContain('Always-on note 4, reworded');
   expect(notesServer.notes.get(1)?.archivedAt).toBeNull();
   expect(within(detail).queryByRole('button', { name: 'Approve' })).toBeNull();
+  // the buttons are gone: the keyboard focus must not fall to the page
+  expect(document.activeElement?.tagName).toBe('H1');
 };
 
 const approveWhole = async (rig: Rig): Promise<void> => {
