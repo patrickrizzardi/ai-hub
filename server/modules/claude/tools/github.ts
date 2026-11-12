@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { signalOf } from './contract';
 import type { HubOps } from './contract';
 import { FENCED, gatedText, ON_GITHUB, OWN_WORKTREE, reasonField, runGitTool, TOKEN } from './git';
-import { OWNER_MARKDOWN, OWNER_MARKDOWN_FIELD } from './ownerText';
+import { OWNER_MARKDOWN, OWNER_MARKDOWN_FIELD } from '../../../../shared/ownerText';
 
 /*
  * The GitHub tools: pull requests (pr_create, pr_read, pr_comment, pr_update, pr_merge), issues

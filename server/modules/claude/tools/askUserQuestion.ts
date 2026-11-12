@@ -13,7 +13,7 @@ import { durationText } from './agentReportText';
 import { failure, signalOf, toolText } from './contract';
 import type { HubOps, ToolText } from './contract';
 import type { OwnerAskOutcome } from './ownerQuestionOps';
-import { OWNER_ASK, OWNER_MARKDOWN, OWNER_MARKDOWN_FIELD } from './ownerText';
+import { OWNER_ASK, OWNER_MARKDOWN, OWNER_MARKDOWN_FIELD } from '../../../../shared/ownerText';
 
 /*
  * ask_user_question: an agent the owner talks to directly asks the owner a question in its own
@@ -53,7 +53,7 @@ const inputSchema = {
     .max(QUESTION_OPTIONS_MAX)
     .optional()
     .describe(
-      `For choice and multi: ${QUESTION_OPTIONS_MIN} to ${QUESTION_OPTIONS_MAX} options, each one line of 1 to ${QUESTION_OPTION_MAX} characters (inline markdown works), unique ignoring case, in the order to show them, the recommended one first. Never "${OTHER_OPTION}": the hub adds it. Leave it out for open`,
+      `For choice and multi: ${QUESTION_OPTIONS_MIN} to ${QUESTION_OPTIONS_MAX} options, each one line of 1 to ${QUESTION_OPTION_MAX} characters, unique ignoring case. Each is a clear phrase naming the choice with nothing lost, structured as one line where inline markdown such as bold or code works, and ordered as shown with the recommended one first. Never "${OTHER_OPTION}": the hub adds it. Leave it out for open`,
     ),
 };
 

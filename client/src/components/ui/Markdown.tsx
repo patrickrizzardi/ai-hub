@@ -106,7 +106,7 @@ interface MarkdownProps {
  * source is shown as code and never becomes an element, links open in a new tab, and images are
  * not loaded. There is no underline: HTML `<u>` is shown as code. An agent shows an image with the
  * share_image tool, in the session chat, never inside this text. The hub tool descriptions
- * (server/modules/claude/tools/ownerText.ts) tell agents this.
+ * (shared/ownerText.ts) tell agents this.
  */
 export const Markdown = ({ source, size = 'answer' }: MarkdownProps): ReactElement =>
   size === 'inline' ? (
