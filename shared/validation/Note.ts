@@ -263,6 +263,20 @@ export const NoteBudgetUseSchema = v.object({
 
 export type NoteBudgetUse = v.InferOutput<typeof NoteBudgetUseSchema>;
 
+/*
+ * GET /api/v1/notes/budget/overview: the budget use of every agent of the caller in every session
+ * scope the Notes page shows: each of the caller's projects, and `projectId` null for a session
+ * with no project. One row per (agent, project) pair, each exactly what GET /notes/budget answers
+ * for that pair, so the Budget tab, its banner and its "over" count read one call, not one per pair.
+ */
+export const NoteBudgetOverviewRowSchema = v.object({
+  ...NoteBudgetUseSchema.entries,
+  agentId: v.number(),
+  projectId: v.nullable(v.number()),
+});
+
+export type NoteBudgetOverviewRow = v.InferOutput<typeof NoteBudgetOverviewRowSchema>;
+
 // PUT /api/v1/notes/budget/projects/:projectId: the project's own budget in tokens, or null to
 // remove it so the hub-wide budget applies again. Bounds: HubSettings.ts noteBudgetTokens.
 export const ProjectNoteBudgetInputSchema = v.strictObject({

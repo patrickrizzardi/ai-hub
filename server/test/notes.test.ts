@@ -335,6 +335,65 @@ describe('budget use', () => {
   });
 });
 
+describe('budget overview', () => {
+  // Bug caught (High tier, authorization): the overview listing another user's agents or projects,
+  // or counting their notes toward the caller's agents.
+  test("never returns another user's agents or projects", async () => {
+    const w = await world();
+    const [strangerAgent, strangerProject] = await Promise.all([
+      h.newAgent(w.other, { name: 'Stranger agent' }),
+      h.newProject(w.other, 'Stranger project'),
+    ]);
+    await createNote(w.other, strangerAgent, {
+      trigger: 'ALWAYS',
+      title: 'Stranger everyone',
+      share: 'all',
+      projectId: strangerProject,
+    });
+    const res = await h.api(w.user, 'GET', '/api/v1/notes/budget/overview');
+    expect(res.status).toBe(200);
+    const rows: Array<Json> = res.json;
+    expect(rows.some((row) => row.agentId === strangerAgent)).toBe(false);
+    expect(rows.some((row) => row.projectId === strangerProject)).toBe(false);
+    const ownAgents = new Set([w.viewer, w.peer, w.holding]);
+    expect(rows.every((row) => ownAgents.has(row.agentId))).toBe(true);
+  });
+
+  // Bug caught (Medium tier, contract): the page's per-agent numbers drifting from the single-pair
+  // route the agent tools' rule is built on, or a (agent, project) pair missing from the answer.
+  test('answers every agent in every project and in none, each as the single-pair route does', async () => {
+    const w = await world();
+    await Promise.all([
+      createNote(w.user, w.viewer, { trigger: 'ALWAYS', title: 'Own' }),
+      createNote(w.user, w.peer, { trigger: 'ALWAYS', title: 'Everyone', share: 'all' }),
+      createNote(w.user, w.viewer, { trigger: 'ALWAYS', title: 'In one', projectId: w.p1 }),
+    ]);
+    await measureNotes();
+    await h.api(w.user, 'PUT', `/api/v1/notes/budget/projects/${w.p1}`, { tokens: 77 });
+    const res = await h.api(w.user, 'GET', '/api/v1/notes/budget/overview');
+    expect(res.status).toBe(200);
+    const rows: Array<Json> = res.json;
+    expect(rows).toHaveLength(3 * 3);
+    await Promise.all(
+      rows.map(async (row) => {
+        const { agentId, projectId, ...use } = row;
+        const single = await h.api(
+          w.user,
+          'GET',
+          `/api/v1/notes/budget?agentId=${agentId}&projectId=${projectId ?? 'none'}`,
+        );
+        expect(use).toEqual(single.json);
+      }),
+    );
+    const viewerInOne = rows.find((row) => row.agentId === w.viewer && row.projectId === w.p1);
+    expect(viewerInOne).toMatchObject({
+      budgetTokens: 77,
+      budgetSource: 'project',
+      alwaysOnNotes: 3,
+    });
+  });
+});
+
 describe('expiry pass', () => {
   // Bug caught (High tier, data integrity): the pass archiving a note with no or a future expiry,
   // missing one that is due, or a restored note being archived again at the next pass.

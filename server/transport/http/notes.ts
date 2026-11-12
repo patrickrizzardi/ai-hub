@@ -1,6 +1,10 @@
 import type { RouteGroup } from 'yinzerflow';
 import { httpStatusCode } from 'yinzerflow';
-import { findNoteBudgetUse, setProjectNoteBudget } from '../../modules/notes/budget';
+import {
+  findNoteBudgetOverview,
+  findNoteBudgetUse,
+  setProjectNoteBudget,
+} from '../../modules/notes/budget';
 import { unwrapNote } from '../../modules/notes/errors';
 import {
   archiveNote,
@@ -33,6 +37,11 @@ export const registerNoteRoutes = (api: RouteGroup): void => {
   // ?agentId=<id>&projectId=<id>|none. Registered before /notes/:id so "budget" is never an id.
   api.get('/notes/budget', async (ctx: AuthedContext) =>
     unwrapNote(await findNoteBudgetUse(ctx.state.userId, ctx.request.query)),
+  );
+
+  // every agent of the caller in each project and in none. Registered before /notes/:id too.
+  api.get('/notes/budget/overview', async (ctx: AuthedContext) =>
+    unwrapNote(await findNoteBudgetOverview(ctx.state.userId)),
   );
 
   api.put('/notes/budget/projects/:projectId', async (ctx: AuthedContext) =>
