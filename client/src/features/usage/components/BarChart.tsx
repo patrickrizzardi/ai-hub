@@ -3,7 +3,7 @@ import type { ReactElement } from 'react';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { cx } from '@/lib/cx';
 
-import type { BarColumn } from '../logic/bars';
+import type { BarColumn, BarMarker } from '../logic/bars';
 import { axisEvery, barMax } from '../logic/bars';
 
 /*
@@ -12,7 +12,8 @@ import { axisEvery, barMax } from '../logic/bars';
  * (the half and the whole of the tallest), a label under every few columns, and an optional tick
  * across a column for the same bucket a week earlier. Waiting's cards finished per week is one part
  * per column; Trends' per day is one part per agent or model. A column says what it holds in a
- * tooltip. With `focusable` each column is an image of its own that the keyboard reaches (a few
+ * tooltip. A marker (the picker's cap changes) is a dashed amber line at the left of its column with a
+ * word above it; what it says is also in that column's tooltip, since the line is not read out. With `focusable` each column is an image of its own that the keyboard reaches (a few
  * columns); without it the whole chart is one image and its numbers are in the table beside it (a
  * column per day of a long range).
  */
@@ -22,6 +23,7 @@ export const BarChart = ({
   label,
   format,
   focusable,
+  markers = [],
 }: {
   readonly columns: ReadonlyArray<BarColumn>;
   /** The chart's name, for a screen reader. */
@@ -29,6 +31,8 @@ export const BarChart = ({
   /** How a guide line's figure reads. */
   readonly format: (value: number) => string;
   readonly focusable: boolean;
+  /** Dashed lines across the chart at a column's left edge, with a label above. */
+  readonly markers?: ReadonlyArray<BarMarker>;
 }): ReactElement => {
   const max = barMax(columns);
   const every = axisEvery(columns.length);
@@ -75,13 +79,25 @@ export const BarChart = ({
           </div>
         </Tooltip>
       ))}
+      {markers.map((marker) => (
+        <span
+          key={marker.index}
+          aria-hidden="true"
+          style={{ left: `${((marker.index / columns.length) * 100).toFixed(2)}%` }}
+          className="pointer-events-none absolute -top-0.5 bottom-0 border-l border-dashed border-warn"
+        >
+          <span className="absolute -top-4 left-[5px] text-micro leading-none font-medium whitespace-nowrap text-warn">
+            {marker.label}
+          </span>
+        </span>
+      ))}
     </>
   );
   const barsClass =
     'relative ml-10 flex h-[170px] items-end gap-0.5 border-b border-line-solid max-[700px]:ml-[34px] max-[700px]:h-[140px]';
   const axisClass = 'ml-10 flex gap-0.5 pt-1.5 max-[700px]:ml-[34px]';
   return (
-    <div className="px-0 pt-2 pb-1">
+    <div className={cx('px-0 pb-1', markers.length === 0 ? 'pt-2' : 'pt-6')}>
       {focusable ? (
         <div role="group" aria-label={label} className={barsClass}>
           {body}

@@ -35,7 +35,8 @@ export interface TabTableSpec<Row> {
   /** Names the table in the page's memory of it (`useTableViews`) and in the side panel. */
   readonly id: string;
   readonly title: string;
-  readonly sub?: string;
+  /** The line beside the heading: text, with any code in it set in the mono face. */
+  readonly sub?: ReactNode;
   /** The rows' plural, for the search box ("Search agents"); null for a table with no search. */
   readonly searchNoun: string | null;
   readonly columns: ReadonlyArray<DataColumn<Row>>;
@@ -77,7 +78,7 @@ export const SectionHead = ({
 }: {
   readonly id: string;
   readonly title: string;
-  readonly sub?: string | undefined;
+  readonly sub?: ReactNode | undefined;
 }): ReactElement => (
   <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-[18px] pt-3.5 pb-0.5">
     <h3 id={id} className="m-0 text-body leading-[1.3] font-semibold">
@@ -332,6 +333,8 @@ export const TabTable = <Row,>({
                             ? 'max-w-[360px] min-w-[220px] text-dim'
                             : 'whitespace-nowrap',
                           column.format !== 'text' && 'text-right font-mono tabular-nums',
+                          column.mono === true && 'font-mono',
+                          column.muted === true && 'text-faint',
                           on
                             ? 'bg-hover'
                             : cx(

@@ -23,6 +23,3 @@ export const tabOf = (word: string | null): UsageTabId =>
 
 /** The address's `tab` value for a tab: null (absent) for Spend. */
 export const tabParam = (tab: UsageTabId): string | null => (tab === 'spend' ? null : tab);
-
-export const tabLabel = (tab: UsageTabId): string =>
-  usageTabs.find((one) => one.id === tab)?.label ?? 'Spend';

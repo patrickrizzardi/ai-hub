@@ -7,7 +7,7 @@ import { cx } from '@/lib/cx';
  * The panels a tab draws over its tables (docs/mockups/usage.html, `.panels` and `.pnl`): a row of
  * boxes on hairlines that wraps as the width falls, each with a heading (a tooltip when the heading
  * could be read two ways) and its own content; `PanelRow` is a label with a figure on the right.
- * The Efficiency and Waiting tabs draw theirs with these.
+ * The Efficiency, Waiting, Tools and Rules and picker tabs draw theirs with these.
  */
 
 export const PanelGrid = ({ children }: { readonly children: ReactNode }): ReactElement => (
@@ -19,10 +19,13 @@ export const PanelGrid = ({ children }: { readonly children: ReactNode }): React
 export const Panel = ({
   title,
   tip,
+  wide = false,
   children,
 }: {
   readonly title: string;
   readonly tip?: string;
+  /** Two columns of the grid wide (a chart), one on a phone. */
+  readonly wide?: boolean;
   readonly children: ReactNode;
 }): ReactElement => {
   const heading = (
@@ -36,7 +39,10 @@ export const Panel = ({
   return (
     <section
       aria-label={title}
-      className="grid min-w-0 content-start gap-2 bg-region px-[18px] pt-3 pb-3.5"
+      className={cx(
+        'grid min-w-0 content-start gap-2 bg-region px-[18px] pt-3 pb-3.5',
+        wide && 'col-span-2 max-[700px]:col-auto',
+      )}
     >
       {tip === undefined ? heading : <Tooltip content={tip}>{heading}</Tooltip>}
       {children}

@@ -124,11 +124,23 @@ export const formatRate = (rate: number): string => {
 
 /** Milliseconds: "640 ms", "1.5 s", "12 s". */
 export const formatMs = (ms: number): string => {
-  if (ms < 1000) {
+  // 999.5 and 9,950 are where "1000 ms" and "10.0 s" would be written
+  if (ms < 999.5) {
     return `${Math.round(ms)} ms`;
   }
-  return `${(ms / 1000).toFixed(ms >= 10_000 ? 0 : 1)} s`;
+  return `${(ms / 1000).toFixed(ms >= 9_950 ? 0 : 1)} s`;
 };
+
+/**
+ * The time of one call or run, in milliseconds: "640 ms", "1.5 s", "12 s", and from a minute on as
+ * agent time ("1m 5s", "14m", "2h 7m"). 59.5 s is where "60 s" would be written.
+ */
+export const formatTd = (ms: number): string =>
+  ms >= 59_500 ? formatUsageSecs(ms / 1000) : formatMs(ms);
+
+/** Estimated dollars: "$0.004" under a dollar, "$1.24" from a dollar up; 0.9995 is where "$1.000" would be written. */
+export const formatUsd = (dollars: number): string =>
+  Math.round(dollars * 1000) / 1000 < 1 ? `$${dollars.toFixed(3)}` : `$${dollars.toFixed(2)}`;
 
 /** A count with thousands separators: "1,204". */
 export const formatCount = (count: number): string => Math.round(count).toLocaleString('en-US');

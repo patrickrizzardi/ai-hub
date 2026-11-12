@@ -11,8 +11,10 @@ import {
   formatMs,
   formatRate,
   formatSigned,
+  formatTd,
   formatUsageSecs,
   formatUsageTokens,
+  formatUsd,
   runTime,
 } from './format';
 
@@ -132,7 +134,8 @@ export const checkName = (column: ColumnMeta): string =>
  * How a cell's number reads. `when` is a moment, held as epoch milliseconds so it sorts as a number
  * and reads as `runTime`; `n1` and `n2` are a figure with one or two decimals ("2.5"); `signed` is a
  * change in a count ("+3", "−2"), `change` a change as a share of what it was (0.12 is "+12%");
- * `hours` is agent time in hours ("3.2h").
+ * `hours` is agent time in hours ("3.2h"); `td` is the time of one call in milliseconds ("1.5 s",
+ * "2m 5s"), `usd` an estimate in dollars ("$0.004").
  */
 export type CellFormat =
   | 'text'
@@ -146,7 +149,9 @@ export type CellFormat =
   | 'n2'
   | 'signed'
   | 'change'
-  | 'hours';
+  | 'hours'
+  | 'td'
+  | 'usd';
 
 /** What a moment reads against: the user's time zone and the present ("Today 14:02"). */
 export interface Clock {
@@ -181,6 +186,8 @@ export const formatCell = (
     signed: formatSigned,
     change: formatChangeRatio,
     hours: formatHours,
+    td: formatTd,
+    usd: formatUsd,
   };
   return formatters[format](number);
 };
@@ -207,8 +214,14 @@ export interface DataColumn<Row> extends ColumnMeta {
   readonly cell?: (row: Row) => ReactNode;
   /** False: the header does not sort (a chart has no order). */
   readonly sortable?: boolean;
+  /** Set in the mono face, for a text that is code (a command). */
+  readonly mono?: boolean;
+  /** Drawn faint, for a figure that is only an estimate (dollars). */
+  readonly muted?: boolean;
   /** Drawn in the table only, left out of the phone card and the side panel (a small chart the panel's own lists replace). */
   readonly tableOnly?: boolean;
+  /** Drawn in the table and on a phone card, left out of the side panel (a small chart the panel draws larger itself). */
+  readonly noPanel?: boolean;
 }
 
 /**

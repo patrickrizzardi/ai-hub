@@ -11,8 +11,10 @@ import {
   formatMs,
   formatRate,
   formatSigned,
+  formatTd,
   formatUsageSecs,
   formatUsageTokens,
+  formatUsd,
   formatWeekShare,
   runTime,
   taskStatusChip,
@@ -135,11 +137,42 @@ test.each<[number, string]>([
 test.each<[number, string]>([
   [640, '640 ms'],
   [999.4, '999 ms'],
+  [999.6, '1.0 s'],
   [1000, '1.0 s'],
   [1540, '1.5 s'],
+  [9_940, '9.9 s'],
+  [9_960, '10 s'],
   [12_400, '12 s'],
 ])('formatMs(%p) is %s', (ms, shown) => {
   expect(formatMs(ms)).toBe(shown);
+});
+
+// Bug: a call or run time reads "60 s" at the edge of a minute, stays in seconds past it ("70 s",
+// "300 s"), or an hour-long run reads in minutes. Tier: High (formatter).
+test.each<[number, string]>([
+  [0, '0 ms'],
+  [420, '420 ms'],
+  [1_540, '1.5 s'],
+  [59_400, '59 s'],
+  [59_600, '1m 0s'],
+  [65_000, '1m 5s'],
+  [844_000, '14m'],
+  [7_620_000, '2h 7m'],
+])('formatTd(%p) is %s', (ms, shown) => {
+  expect(formatTd(ms)).toBe(shown);
+});
+
+// Bug: an estimate under a cent reads "$0.00" and looks free, or one just under a dollar reads
+// "$1.000". Tier: High (formatter).
+test.each<[number, string]>([
+  [0, '$0.000'],
+  [0.004, '$0.004'],
+  [0.0996, '$0.100'],
+  [0.9996, '$1.00'],
+  [1, '$1.00'],
+  [12.346, '$12.35'],
+])('formatUsd(%p) is %s', (dollars, shown) => {
+  expect(formatUsd(dollars)).toBe(shown);
 });
 
 const rangeOf = (name: UsageRange['name'], previousTo: string | null): UsageRange => ({

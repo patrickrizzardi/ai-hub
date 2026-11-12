@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react';
 
+import { cx } from '@/lib/cx';
 import type { SortState } from '@/lib/sort';
 
 import type { SortOption } from '../logic/cards';
@@ -73,7 +74,13 @@ export const TabCards = <Row,>({
                 {texts.map((column) => {
                   const text = formatCell(column.format, column.value(row), clock);
                   return text === null ? null : (
-                    <span key={column.key} className="text-label leading-normal text-dim">
+                    <span
+                      key={column.key}
+                      className={cx(
+                        'text-label leading-normal text-dim',
+                        column.mono === true && 'font-mono',
+                      )}
+                    >
                       {text}
                     </span>
                   );
@@ -83,7 +90,10 @@ export const TabCards = <Row,>({
                     {figures.map((column) => (
                       <span
                         key={column.key}
-                        className="grid gap-[3px] font-mono text-body leading-none font-medium tabular-nums"
+                        className={cx(
+                          'grid gap-[3px] font-mono text-body leading-none font-medium tabular-nums',
+                          column.muted === true && 'text-faint',
+                        )}
                       >
                         <em className="font-sans text-micro font-normal text-faint not-italic">
                           {cardLabel(column)}

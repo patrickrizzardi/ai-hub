@@ -10,9 +10,10 @@ import { EfficiencyView } from './components/EfficiencyView';
 import type { ViewProps } from './components/pageParts';
 import { QualityView } from './components/QualityView';
 import { ReliabilityView } from './components/ReliabilityView';
+import { RulesView } from './components/RulesView';
 import { SpendView } from './components/SpendView';
+import { ToolsView } from './components/ToolsView';
 import { TrendsView } from './components/TrendsView';
-import { UnbuiltView } from './components/UnbuiltView';
 import { UsageFrame } from './components/UsageFrame';
 import { WaitingView } from './components/WaitingView';
 import type { UsageTabId } from './logic/tabs';
@@ -25,14 +26,14 @@ import { useUsageAddress } from './logic/useUsageAddress';
 /*
  * The Usage page (docs/mockups/usage.html): where the user's tokens, time and cache go, on one Claude
  * account at a time. An account line and a strip of eight tabs head it; Spend is the page as it began
- * (SpendView.tsx), Quality, Efficiency, Reliability, Waiting and Trends are built (QualityView.tsx,
- * EfficiencyView.tsx, ReliabilityView.tsx, WaitingView.tsx, TrendsView.tsx), and every other tab
- * says it is not built yet (UnbuiltView.tsx). The tab, the account (when it is not the default), the
- * range and the rest of what a tab keeps live in the address (?tab=efficiency&account=3&range=last),
- * so a link or a reload
- * opens the same view; the account and range follow every built tab. Another account reads
- * everything again and closes the open row, agent and every expanded row. The top bar's meters stay
- * global. At 700px and under the right-hand column goes and the tables become cards.
+ * (SpendView.tsx) and every other tab has a view of its own (QualityView.tsx, EfficiencyView.tsx,
+ * ToolsView.tsx, ReliabilityView.tsx, RulesView.tsx, WaitingView.tsx, TrendsView.tsx). The tab, the
+ * account (when it is not the default), the range and the rest of what a tab keeps live in the
+ * address (?tab=efficiency&account=3&range=last), so a link or a reload opens the same view; the
+ * account and range follow every tab but Rules and picker, whose figures are the user's own and
+ * which follows the range alone (the account stays in the address for the other tabs). Another
+ * account reads everything again and closes the open row, agent and every expanded row. The top
+ * bar's meters stay global. At 700px and under the right-hand column goes and the tables become cards.
  */
 
 /** The width at and under which the page is laid out for a phone (the mockup's media query). */
@@ -73,22 +74,25 @@ export const UsagePage = (): ReactElement => {
   );
 };
 
-/** The view of a tab; each part that builds a tab adds its branch and loses that tab's line below. */
+/** The view of a tab. */
 const view = (tab: UsageTabId, shared: ViewProps, views: LensViews): ReactElement => {
-  if (tab === 'spend') {
-    return <SpendView {...shared} views={views} />;
+  switch (tab) {
+    case 'quality':
+      return <QualityView {...shared} />;
+    case 'efficiency':
+      return <EfficiencyView {...shared} />;
+    case 'tools':
+      return <ToolsView {...shared} />;
+    case 'reliability':
+      return <ReliabilityView {...shared} />;
+    case 'rules':
+      return <RulesView {...shared} />;
+    case 'waiting':
+      return <WaitingView {...shared} />;
+    case 'trends':
+      return <TrendsView {...shared} />;
+    case 'spend':
+    default:
+      return <SpendView {...shared} views={views} />;
   }
-  if (tab === 'quality') {
-    return <QualityView {...shared} />;
-  }
-  if (tab === 'efficiency') {
-    return <EfficiencyView {...shared} />;
-  }
-  if (tab === 'trends') {
-    return <TrendsView {...shared} />;
-  }
-  if (tab === 'reliability') {
-    return <ReliabilityView {...shared} />;
-  }
-  return tab === 'waiting' ? <WaitingView {...shared} /> : <UnbuiltView {...shared} />;
 };

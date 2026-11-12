@@ -11,7 +11,8 @@ import { rangeLabels } from '../logic/format';
  * The toolbar over the list (docs/mockups/usage.html, `.tools`): which lens the list is, with each
  * lens's count, the range, the Claude account (the default one tagged), the search box and the
  * Columns control. A tab other than Spend has the range and the account switch and its own
- * switches after them (`TabToolbar`). The account switch shows only with two accounts or more. On a
+ * switches after them (`TabToolbar`). The account switch shows only with two accounts or more; on
+ * the tab that covers both accounts it is dimmed and chooses nothing. On a
  * phone each switch scrolls sideways inside its own row, the search box fills a row, and every
  * target is 40px tall.
  */
@@ -34,6 +35,11 @@ interface PlaceProps {
   /** The account in view. */
   readonly accountId: number | null;
   readonly onAccountChange: (accountId: number) => void;
+  /**
+   * True on a tab whose figures belong to the user and not to one account (Rules and picker): the
+   * account switch stays in place, dimmed, with no account chosen and none choosable.
+   */
+  readonly accountOff?: boolean;
 }
 
 const Row = ({ children }: { readonly children: ReactNode }): ReactElement => (
@@ -49,6 +55,7 @@ const RangeAndAccount = ({
   accounts,
   accountId,
   onAccountChange,
+  accountOff = false,
 }: PlaceProps): ReactElement => (
   <>
     <SegmentedControl
@@ -64,10 +71,11 @@ const RangeAndAccount = ({
         aria-label="Account"
         framed
         className={switchOnPhone}
-        value={String(accountId)}
+        value={accountOff ? '' : String(accountId)}
         onValueChange={(next) => onAccountChange(Number(next))}
         segments={accounts.map((account) => ({
           value: String(account.id),
+          disabled: accountOff,
           label: (
             <>
               {account.name}

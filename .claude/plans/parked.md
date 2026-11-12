@@ -494,27 +494,6 @@ not reach` line; (2) a slow `bun install` or `git clone` inside a session, fixed
   tool's description or schema changing, a nudge's text changing (`sessions/hubMessage.ts`), or
   the first manager agent on a model other than haiku.
 
-## The relevance picker's numbers need a place on the dashboard or an analysis tab
-
-- **What** — The server side is built: `GET /api/v1/usage/tabs/rules?range=&tz=&purpose=`
-  (`shared/validation/UsagePicker.ts`, `server/modules/usageStats/picker.ts` and `ruleEffect.ts`)
-  answers the picker's calls (outcomes, the cap in force and where it changed, latency, tokens, the
-  SDK's estimated dollars, picks per call, per agent) and each rule's picks, injections, reach and
-  tokens added, as the Rules and picker tab of `docs/mockups/usage.html` shows them. The view is
-  owed: the Usage page's Rules and picker tab in the client, which reads that endpoint.
-  `GET /api/v1/model-calls/summary` stays for scripts.
-- **Why deferred** — The usage-tabs plan builds the server phases first and the client page after
-  them; the page needs all the tabs' endpoints before it is built once.
-- **Cost later** — Without the view the numbers fill a table nobody reads: the owner cannot tell how
-  often the picker times out (the cap was raised from 2.5 s to 4 s on 11 November 2026 after 46% of
-  758 calls timed out, so whether 4 s is enough), whether it over-picks rules the agent did not need
-  (the scope creep it exists to prevent), what each rule costs and earns, or whether to switch it to
-  another model or remove it. The dollar figure is the SDK's estimate from a bundled price table, not
-  a bill, so the view must label it so; tokens are the hard numbers.
-- **Trigger** — The client phase of the usage-tabs plan landing the Rules and picker tab, which
-  closes this entry in its commit; or the picker serving a week of real traffic with the tab still
-  unbuilt, whichever comes first.
-
 ## A message dropped by the CLI is still reported delivered
 
 - **What** — `trackDelivery` in `server/modules/claude/execute.ts` emits `messageDelivered` for a

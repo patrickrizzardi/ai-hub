@@ -28,6 +28,30 @@ export const agentInfosOf = (rows: ReadonlyArray<AgentUsageRow>): ReadonlyMap<st
     ]),
   );
 
+/**
+ * Every agent in the Library, by key (the agent's id), for a tab that covers the user and not one
+ * account: the Agents lens only lists the agents that ran on one account in the range. An agent
+ * counts as a reviewer when it is set up as a verifier (it has a verifier lens).
+ */
+export const agentInfosOfLibrary = (
+  agents: ReadonlyArray<{
+    readonly id: number;
+    readonly defaultModel: AgentInfo['model'];
+    readonly defaultEffort: AgentInfo['effort'];
+    readonly verifierLens: string | null;
+  }>,
+): ReadonlyMap<string, AgentInfo> =>
+  new Map(
+    agents.map((agent) => [
+      String(agent.id),
+      {
+        model: agent.defaultModel,
+        effort: agent.defaultEffort,
+        reviewer: agent.verifierLens !== null,
+      },
+    ]),
+  );
+
 /** The models of an Agents lens answer, by the agent's name, for rows that name their agents rather than hold their ids. */
 export const agentModelsByName = (
   rows: ReadonlyArray<AgentUsageRow>,

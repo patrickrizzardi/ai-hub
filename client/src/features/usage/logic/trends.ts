@@ -3,14 +3,8 @@ import type { ReactNode } from 'react';
 
 import { NO_AGENT_KEY, NO_AGENT_NAME } from './agentInfos';
 import type { BarColumn } from './bars';
-import {
-  formatCount,
-  formatHours,
-  formatUsageTokens,
-  shortDay,
-  timeOfDay,
-  weekdayDayMonth,
-} from './format';
+import { bucketAxis, bucketTitle } from './buckets';
+import { formatCount, formatHours, formatUsageTokens } from './format';
 import { agentColours, modelColours } from './shares';
 import type { CellFormat, DataColumn } from './tableColumns';
 
@@ -98,7 +92,7 @@ const partOf = (bucket: UsageTrends['buckets'][number], key: string): number =>
 
 /** What a bucket is called: an hour for Today ("14:00"), else the day ("Mon 9 Nov"). */
 export const bucketName = (data: UsageTrends, from: string, timeZone: string): string =>
-  data.size === 'hour' ? timeOfDay(from, timeZone) : weekdayDayMonth(from, timeZone);
+  bucketTitle(data.size, from, timeZone);
 
 /** The chart's columns: one per bucket, stacked by series, with the same bucket a week earlier as its tick. */
 export const trendColumns = (
@@ -122,10 +116,7 @@ export const trendColumns = (
         : '';
     return {
       key: bucket.from,
-      axis:
-        data.size === 'hour'
-          ? String(Number(timeOfDay(bucket.from, timeZone).slice(0, 2)))
-          : shortDay(bucket.from, timeZone),
+      axis: bucketAxis(data.size, bucket.from, timeZone),
       tip: `${bucketName(data, bucket.from, timeZone)}: ${show(bucket.value)}${earlier}${split}`,
       parts,
       tick: bucket.weekEarlier,
@@ -176,20 +167,6 @@ export const trendTableRows = (data: UsageTrends): Array<TrendTableRow> => {
     },
   ];
 };
-
-/** The longest run of buckets whose small chart lists each one in its tooltip. */
-const SPARK_LIST_LIMIT = 31;
-
-/** What a row's small chart says: each bucket and its figure, or for a long range only the most. */
-export const sparkLabel = (
-  names: ReadonlyArray<string>,
-  values: ReadonlyArray<number>,
-  show: (value: number) => string,
-  unit: 'hour' | 'day',
-): string =>
-  values.length > SPARK_LIST_LIMIT
-    ? `${values.length} ${unit}s, the most ${show(Math.max(0, ...values))}`
-    : values.map((value, index) => `${names[index] ?? ''} ${show(value)}`).join(', ');
 
 /** The columns of the per-agent or per-model table, in the mockup's order. */
 export const splitColumns = (

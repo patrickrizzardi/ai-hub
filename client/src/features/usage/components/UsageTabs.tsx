@@ -25,7 +25,11 @@ export const UsageTabs = ({
   <Tabs value={tab} onValueChange={(next) => onTabChange(tabOf(next))}>
     <TabsList aria-label="Usage views" className="gap-0.5 px-2.5">
       {usageTabs.map((one) => (
-        <TabsTrigger key={one.id} value={one.id} className="px-[11px] pt-[13px] pb-3">
+        <TabsTrigger
+          key={one.id}
+          value={one.id}
+          className="shrink-0 px-[11px] pt-[13px] pb-3 whitespace-nowrap"
+        >
           {one.label}
         </TabsTrigger>
       ))}

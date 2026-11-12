@@ -1,7 +1,8 @@
 import type { TrendBucket, UsageTrends } from '@shared/validation/UsageTabs';
 import { expect, test } from 'bun:test';
 
-import { dayRows, sparkLabel, trendColumns, trendSeries, trendTableRows } from './trends';
+import { sparkLabel } from './buckets';
+import { dayRows, trendColumns, trendSeries, trendTableRows } from './trends';
 
 const bucket = (day: number, over: Partial<TrendBucket>): TrendBucket => ({
   from: `2026-11-${String(day).padStart(2, '0')}T00:00:00.000Z`,

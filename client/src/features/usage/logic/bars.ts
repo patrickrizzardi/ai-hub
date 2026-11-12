@@ -1,7 +1,8 @@
 /*
  * What a bar chart is drawn from (docs/mockups/usage.html, `bars`): columns, each a stack of coloured
  * parts with an optional tick for the same bucket a week earlier, and the scale they share. The
- * component is components/BarChart.tsx.
+ * component is components/BarChart.tsx. A chart can also carry markers: a dashed line at the left of
+ * a column with a label, for a change that happened in that bucket.
  */
 
 export interface BarPart {
@@ -20,6 +21,13 @@ export interface BarColumn {
   readonly parts: ReadonlyArray<BarPart>;
   /** The same bucket a week earlier, drawn as a tick across the column; null or absent for none. */
   readonly tick?: number | null;
+}
+
+/** A dashed line down the chart at the left edge of a column, with a word at its top (a rule changed here). */
+export interface BarMarker {
+  /** The index of the column the line sits at the left edge of. */
+  readonly index: number;
+  readonly label: string;
 }
 
 /** The height every column is measured against: the tallest stack or tick; 1 when everything is 0. */

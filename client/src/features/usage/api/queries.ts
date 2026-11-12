@@ -21,6 +21,7 @@ import {
   UsageRowsSchema,
   UsageSummarySchema,
 } from '@shared/validation/UsageStats';
+import { modelCallPurpose } from '@shared/validation/ModelCall';
 import type { UsageQuality, UsageWaiting } from '@shared/validation/UsageCards';
 import { UsageQualitySchema, UsageWaitingSchema } from '@shared/validation/UsageCards';
 import type {
@@ -36,6 +37,10 @@ import {
   UsageReliabilitySchema,
   UsageTrendsSchema,
 } from '@shared/validation/UsageTabs';
+import type { UsagePicker } from '@shared/validation/UsagePicker';
+import { UsagePickerSchema } from '@shared/validation/UsagePicker';
+import type { UsageTools } from '@shared/validation/UsageTools';
+import { UsageToolsSchema } from '@shared/validation/UsageTools';
 import * as v from 'valibot';
 
 import { inBackground } from '@/lib/background';
@@ -50,7 +55,7 @@ import { useReconnectingSocket } from '../../library/api/useReconnectingSocket';
  * then the figures of the account in view, again on every lens, range or account change (each is
  * its own key), and everything again after its socket reconnects. Every request carries the
  * browser's time zone, which sets where today starts and how days are bucketed, and the account it
- * counts. An answer that does not match the contract fails the read instead of drawing wrong
+ * counts; the Rules and picker tab counts the user's own records and names no account. An answer that does not match the contract fails the read instead of drawing wrong
  * figures.
  */
 
@@ -96,6 +101,10 @@ export const usageKeys = {
   quality: (scope: UsageScope) => ['usage', 'quality', ...scopeKey(scope)] as const,
   trends: (metric: TrendMetric, split: TrendSplit, scope: UsageScope) =>
     ['usage', 'trends', metric, split, ...scopeKey(scope)] as const,
+  tools: (scope: UsageScope) => ['usage', 'tools', ...scopeKey(scope)] as const,
+  // the user's own figures: no account in the key, so another account finds the same entry
+  rules: (purpose: string, range: UsageRangeName, tz: string) =>
+    ['usage', 'rules', purpose, range, tz] as const,
 };
 
 /** A read's query string: its own parameters, the range and zone, and the account when there is one. */
@@ -263,6 +272,43 @@ export const useTrends = (
       v.parse(
         UsageTrendsSchema,
         await request('GET', `/usage/tabs/trends?${usageQuery(scope, { metric, split })}`),
+      ),
+  });
+};
+
+/** The Tools tab (GET /usage/tabs/tools), one key per account, range and zone. */
+export const useTools = (scope: UsageScope): UseQueryResult<UsageTools, ApiError | Error> => {
+  const request = useRequest();
+  return useQuery({
+    queryKey: usageKeys.tools(scope),
+    enabled: scope.ready,
+    queryFn: async () =>
+      v.parse(UsageToolsSchema, await request('GET', `/usage/tabs/tools?${usageQuery(scope)}`)),
+  });
+};
+
+/**
+ * The Rules and picker tab (GET /usage/tabs/rules). Its figures are the user's own, whichever
+ * account a session ran on, so the request names no account and nothing waits for the accounts to be
+ * read. The purpose of call defaults to relevance, the only one the hub makes, and is named in the
+ * request only when it is another.
+ */
+export const useRules = (
+  range: UsageRangeName,
+  tz: string,
+  purpose: string = modelCallPurpose.RELEVANCE,
+): UseQueryResult<UsagePicker, ApiError | Error> => {
+  const request = useRequest();
+  const scope: UsageScope = { accountId: null, range, tz, ready: true };
+  return useQuery({
+    queryKey: usageKeys.rules(purpose, range, tz),
+    queryFn: async () =>
+      v.parse(
+        UsagePickerSchema,
+        await request(
+          'GET',
+          `/usage/tabs/rules?${usageQuery(scope, purpose === modelCallPurpose.RELEVANCE ? {} : { purpose })}`,
+        ),
       ),
   });
 };

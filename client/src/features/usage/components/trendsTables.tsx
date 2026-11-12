@@ -2,9 +2,10 @@ import type { UsageTrends } from '@shared/validation/UsageTabs';
 
 import type { AgentInfos } from '../logic/agentInfos';
 import { agentChips } from '../logic/agentInfos';
+import { sparkLabel } from '../logic/buckets';
 import { compareLabel } from '../logic/format';
 import type { DayRow, TrendSeries, TrendTableRow } from '../logic/trends';
-import { bucketName, dayColumns, metricInfo, sparkLabel, splitColumns } from '../logic/trends';
+import { bucketName, dayColumns, metricInfo, splitColumns } from '../logic/trends';
 import { AgentName } from './ModelChip';
 import { Spark } from './Spark';
 import type { TabTableSpec } from './TabTable';
