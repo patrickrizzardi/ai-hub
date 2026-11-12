@@ -71,8 +71,9 @@ audience. `server/modules/sessions/hubNotes.ts:57-62,112-120`
   write accepts any ISO time, a past one included; a day that does not exist (`2027-02-29`) is
   refused. `server/modules/claude/tools/noteAnswers.ts:56-83`; `shared/validation/Note.ts:64-89`
 - **Archive.** An archived note reaches no session and the expiry pass leaves it alone. Notes are
-  never deleted: `delete_note` archives. Archiving an archived note changes nothing.
-  `server/modules/notes/notes.ts:229-265`
+  never deleted by a tool or route: `delete_note` archives. Only deleting the note's agent or project
+  deletes its notes, by database cascade. Archiving an archived note changes nothing.
+  `server/modules/notes/notes.ts:229-265`; `server/database/migrations/97-notes.ts:62-64`
 - **Restore.** Owner only. Restoring a note the expiry archived clears its expiry (a past date would
   archive it again at the next pass); the owner sets a new date with an update. Restoring a live note
   changes nothing. `server/modules/notes/notes.ts:267-295`
@@ -102,7 +103,8 @@ project come from the calling session, never from tool input. A note outside the
 
 ### create_note
 
-Input: `title`, `body`, `readWhen`, and six guiding answers the hub maps to the stored fields.
+Input: `title`, `body`, `readWhen`, and five guiding answers the hub maps to the stored fields (with
+`expiresAt` and `role` beside two of them).
 `server/modules/claude/tools/notes.ts:84-133`; `server/modules/claude/tools/noteAnswers.ts:21-24`
 
 | Answer | Values | Maps to |
@@ -292,7 +294,7 @@ from growing the use. `server/modules/notes/budget.ts:19-29`
   `server/modules/notes/budget.ts:43-59`
 - **Hub-wide budget**: the setting `noteBudgetTokens`, per agent. Whole number 1 to 200,000, or
   **0 = Off: no limit**. Value order: stored, environment variable `HUB_NOTE_BUDGET_TOKENS`, default 2,000. Set it with
-  `PATCH /api/v1/settings`; `null` clears the stored value. `shared/validation/HubSettings.ts:31-35,60-66,110-116,163-173`;
+  `PATCH /api/v1/settings`; `null` clears the stored value. `shared/validation/HubSettings.ts:31-35,110-116,140-146,163-173`;
   `server/modules/settings/hubSettings.ts:22-30`
 - **Per-project override**: replaces the hub-wide budget for that project only. `PUT /api/v1/notes/budget/projects/:projectId`
   with `{"tokens": 0..200000}` sets it; `{"tokens": null}` removes it (removing an unset one is not an
