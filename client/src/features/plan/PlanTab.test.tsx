@@ -63,8 +63,9 @@ test('opening the Plan tab and picking a step writes its chain to the trail and 
 // Bug: switching a plan to its own verifier list starts it empty (the plan silently loses the org's
 // verifiers), a tick sends a partial list or a stale version, an agent outside the plan's project
 // is offered without saying it would fail to start, or a card left with no allowed agent for its
-// lens finishes unchecked without the pane saying so. Tier: Medium (the Plan tab's one write, PATCH
-// /plans/:id verifierAgentIds, through its user flow).
+// lens finishes unchecked without the pane saying so, or the planner's reading of the intent shows
+// its markdown as literal marks. Tier: Medium (the Plan tab's one write, PATCH /plans/:id
+// verifierAgentIds, through its user flow).
 test("a plan's own verifier list starts from the org's, saves each tick, and says when a card goes unchecked", async () => {
   const server = fakeProjectsServer({
     library: (library) => {
@@ -76,6 +77,13 @@ test("a plan's own verifier list starts from the org's, saves each tick, and say
       library.agents = library.agents.map((agent) => ({ ...agent, ...lenses[agent.id] }));
     },
     orgVerifierIds: [1],
+    intentReadings: {
+      1: {
+        reading: 'I read this as **one export**, not two.',
+        unsure: ['Should it run nightly?'],
+        writtenAt: '2026-11-01T09:00:00.000Z',
+      },
+    },
     plans: [makePlan(1, { title: 'Export' })],
     tasks: [makeTask(10, { planId: 1, title: 'Endpoint', verifyLenses: ['security'] })],
   });
@@ -83,6 +91,8 @@ test("a plan's own verifier list starts from the org's, saves each tick, and say
   render(<ProjectsHarness transport={server.transport} entry="/projects/1/plan?item=plan-1" />);
 
   const pane = await screen.findByRole('complementary', { name: 'The picked item' });
+  // the reading is markdown: bold becomes an element, not literal asterisks
+  expect((await screen.findByText('one export')).tagName).toBe('STRONG');
   await user.click(await within(pane).findByRole('radio', { name: /This plan's own/ }));
   const consequence = await within(pane).findByRole('status');
   expect(consequence.textContent).toContain('No allowed agent carries security');

@@ -44,10 +44,6 @@ export const OWNER_MARKDOWN = `Write for the owner, who reads it rendered as mar
 // For a field's `describe`: the same four by name, in one sentence.
 export const OWNER_MARKDOWN_FIELD = `Markdown the owner reads rendered (no underline; show an image with share_image, not here): ${FOUR_NAMES}; the answer, decision or ask first, short paragraphs, lists for parallel facts, code blocks for commands and paths`;
 
-// For text the owner reads as typed, with no markdown (the plan viewer's reading of the intent and
-// its questions): the four properties without the kit.
-export const OWNER_PLAIN_FIELD = `Plain text with no markdown marks, because the plan viewer shows it as typed: ${FOUR_NAMES}; the answer or the choice first, one idea to a paragraph`;
-
 // Where a plan is written (its paragraphs and body): the shape the owner scans.
 export const PLAN_SHAPE =
   'Shape a plan for the owner: the decision or verdict first; a heading per section (a paragraph sits under its section heading already, so it needs none of its own); steps as a numbered list; exit criteria as a bullet list; risks as a table with the risk, how likely, and what you do about it.';
