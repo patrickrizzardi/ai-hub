@@ -6,7 +6,7 @@ import Runbook from '../../../database/models/Runbook';
 import type { NoteAttributes } from '../../../../shared/validation/Note';
 import { effectiveRuleIds, effectiveRunbookIds, reachesSession } from '../../library/agentLibrary';
 import { findAudienceNotes } from '../../notes/audience';
-import { attempt, succeed } from '../../notes/errors';
+import { attempt, succeed, unwrapNote } from '../../notes/errors';
 import type { NoteResult } from '../../notes/errors';
 import { isRelevanceRule } from './relevanceRules';
 
@@ -65,6 +65,21 @@ export const loadAudienceNotes = async (
   projectId: number | null,
 ): Promise<NoteResult<Array<NoteAttributes>>> =>
   findAudienceNotes({ userId: agent.userId, agentId: agent.id, projectId }, { trigger: 'ALWAYS' });
+
+// The RELEVANCE notes in the audience of one agent's session, for the relevance picker
+// (sessions/relevance.ts): the same audience as the always-on notes, so a note outside it is never
+// offered. The agent and the project come from the session, never from a message. A failed read is
+// thrown as the database's own error, as loadRelevanceRules' is.
+export const loadRelevanceNotes = async (
+  agent: Pick<AgentView, 'id' | 'userId'>,
+  projectId: number | null,
+): Promise<Array<NoteAttributes>> =>
+  unwrapNote(
+    await findAudienceNotes(
+      { userId: agent.userId, agentId: agent.id, projectId },
+      { trigger: 'RELEVANCE' },
+    ),
+  );
 
 export interface ContextRows {
   runbooks: Array<Runbook>;

@@ -2747,6 +2747,9 @@ describe('the model-call summary', () => {
       outputTokens: 5,
       estimatedUsd: 0.001,
       ruleCount: 4,
+      noteCount: 0,
+      pickedNoteIds: [],
+      injectedNoteIds: [],
       injectedRuleIds: [],
     };
     await recordModelCall({

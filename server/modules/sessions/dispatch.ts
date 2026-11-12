@@ -6,7 +6,11 @@ import type { SessionImage } from '../../../shared/validation/SessionImage';
 import type { Message, PromptImage } from '../claude/turnInput';
 import { handOverWithImages } from '../images/send';
 import { toDelivered } from '../claude/context/libraryNote';
-import { loadContextRows, loadRelevanceRules } from '../claude/context/loadContext';
+import {
+  loadContextRows,
+  loadRelevanceNotes,
+  loadRelevanceRules,
+} from '../claude/context/loadContext';
 import { hubToolsFor } from '../claude/tools';
 import type { HubToolSet } from '../claude/tools';
 import { hubToolLimits } from '../claude/tools/settings';
@@ -282,7 +286,10 @@ const handOver = async (
     from,
     library,
   }: Handover,
-  rules: Awaited<ReturnType<typeof loadRelevanceRules>>,
+  relevant: {
+    rules: Awaited<ReturnType<typeof loadRelevanceRules>>;
+    notes: Awaited<ReturnType<typeof loadRelevanceNotes>>;
+  },
   picker: RulePicker,
 ): Promise<void> => {
   // an interrupt with no text or images has no message to send (see the header)
@@ -293,7 +300,14 @@ const handOver = async (
   const stopping = next === null ? null : stopTurn(sessionId);
   const [picked, stopped] = await Promise.all([
     pickRelevantRules(
-      { userId, agentId, sessionId, text, rules, skip: skipRelevance || text === '' },
+      {
+        userId,
+        agentId,
+        sessionId,
+        text,
+        ...relevant,
+        skip: skipRelevance || text === '',
+      },
       picker,
     ),
     stopping,
@@ -456,7 +470,10 @@ const startSession = async (
         runner,
         picker,
       );
-  const rules = await loadRelevanceRules(agent, projectId);
+  const relevant = {
+    rules: await loadRelevanceRules(agent, projectId),
+    notes: await loadRelevanceNotes(agent, projectId),
+  };
   await Session.create({
     id,
     accountId,
@@ -510,7 +527,7 @@ const startSession = async (
         from: fromSessionId ?? null,
         library: null,
       },
-      rules,
+      relevant,
       picker,
     );
     return id;
@@ -565,7 +582,10 @@ const continueSession = async (
       items: now,
     } = unwrapNote(await readLibrary(agent, userId, consult, session.projectId));
     await refreshSeat(session, granted, lineContext);
-    const rules = await loadRelevanceRules(agent, session.projectId);
+    const relevant = {
+      rules: await loadRelevanceRules(agent, session.projectId),
+      notes: await loadRelevanceNotes(agent, session.projectId),
+    };
     const emit = attach(session.id);
     // A running turn ignores options, so they are built only for a message that starts a turn:
     // here when none is running, or after the pick if the running one ended meanwhile. The session's
@@ -638,7 +658,7 @@ const continueSession = async (
             from: fromSessionId ?? null,
             library: { told: session.deliveredLibrary, now },
           },
-          rules,
+          relevant,
           picker,
         ),
     );
