@@ -4797,3 +4797,56 @@ https://example.com` was not tried. The prompt says so (`definitions/playwright.
 - **Trigger** — The owner comparing a reviewer's findings across the two tabs, or any change to the
   Spend tab's findings queries. (The client copy now says the two tabs differ: the Quality tab's
   about text, its tooltips and `docs/design/ui-standards.md`.)
+
+## The Usage page finds each worker row's run with a sort per row
+
+- **What** — The row attribution (`server/modules/usageStats/attribution.ts` `heldCards`, the
+  `"<name>_r"` CTE) finds the run holding each usage row with a lateral `ORDER BY "startedAt" DESC
+LIMIT 1` over `runs`, served by the `("sessionId", "id")` index, so each row reads and sorts every
+  run of its session. An index on `runs ("sessionId", "startedAt")` would make it one backward probe.
+- **Why deferred** — A worker session has a few runs, so the per-row sort is over a handful of rows;
+  the index is a migration with its chain-test step and a rehearsal before the next live migrate,
+  for a cost nobody has measured.
+- **Cost later** — Every Tasks, Plans, Quality and Waiting read pays a sort per worker row that grows
+  with the session's runs. The index migration and its step file are about an hour, with no query
+  change.
+- **Trigger** — A worker session with a run count in the hundreds, or the Tasks or Plans lens taking
+  more than about a second at `all`.
+
+## The card-account read rejoins usage for columns it already read past
+
+- **What** — `cardWork` (`server/modules/usageStats/cards.ts`) reads the usage rows of its worker
+  sessions in `"cw_u"` with only id, session and time, then `"cw"` joins `usage` again by id for
+  `accountId` and the tokens. Selecting those in `"cw_u"` and dropping the rejoin reads each row
+  once.
+- **Why deferred** — The rejoin is by primary key over the rows the attribution kept, and the Quality
+  and Waiting reads are measured well under their budgets at today's size.
+- **Cost later** — A second index probe per worker row on every Quality and Waiting read. The change
+  is a few lines with `usage-tabs-cards.test.ts` unchanged, about half an hour.
+- **Trigger** — The Quality or Waiting read over 500 ms at `all`.
+
+## A run whose close write failed stays open until the next restart
+
+- **What** — When a run's close write fails, `finish` in `server/modules/sessions/runLog.ts` logs it
+  ("Session <id>: … run <runId> failed") and moves on, so the row keeps a null `endedAt` until the
+  next start's `reconcileRuns` closes it. Meanwhile a later usage row of the same session that no
+  newer run holds can take its start from that old open run (`attribution.ts` `heldCards` reads the
+  run whose start and end, or open end, hold the row), stretching the row's span back to the old
+  run's start.
+- **Why deferred** — It needs two failures in a row, the close write and the next run's row, and the
+  restart's `reconcileRuns` ends it; neither has been reported.
+- **Cost later** — Until a restart, such a row can be given to a card the session held earlier in the
+  old run's span. A retry of the close, or closing a session's older open runs when its next run
+  opens, is about an hour with a test in `runs.test.ts`.
+- **Trigger** — A second report of a run left open without a restart.
+
+## The Tools tab writes the epoch expression more than once per call
+
+- **What** — `callSpan` in `server/modules/usageStats/tools.ts` builds `extract(epoch FROM …)` for a
+  call's start and its run's end and repeats each inside `least(…)` twice, so Postgres works each out
+  more than once per call.
+- **Why deferred** — At about 27,000 calls the repeated arithmetic is noise against the reads around
+  it.
+- **Cost later** — A few redundant expressions per call on every Tools and Efficiency read. Computing
+  the two epochs once in a subquery is about half an hour with `usage-tools.test.ts` unchanged.
+- **Trigger** — `toolCalls` past a few million rows.

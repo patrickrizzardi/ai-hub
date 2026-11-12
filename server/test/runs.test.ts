@@ -17,9 +17,10 @@ import type { ScratchDatabase } from './harness';
  * table of the ways a run ends (ten cases), one test of the interrupt, which ends one run and
  * opens the next, and one of the start-up close: twelve in all, past the usual eight, because the
  * brief named each ending path and each one is a separate place the outcome and its kind are
- * decided. Three more for the tool-call capture each closed run sets off (usageStats/toolCapture.ts):
- * that it lands, that a run the start-up close ends is captured too, and that one that fails leaves
- * the run alone and names its session in the log. Run with the compose stack up: see
+ * decided. Four more for the tool-call capture each closed run sets off (usageStats/toolCapture.ts):
+ * that it lands, that every run of a burst the start-up close ends is captured too, that captures
+ * go four at a time in turn, and that one that fails leaves the run alone and names its session in
+ * the log. Run with the compose stack up: see
  * harness.ts.
  */
 
@@ -425,14 +426,54 @@ describe('the tool-call capture', () => {
   });
 
   // High tier (data integrity). Bug caught: a run the hub's restart cut off closed at start-up
-  // without its calls captured, so the Tools tab never reads the work it did before the restart.
-  test('a run the restart closes has its calls captured', async () => {
-    const sessionId = await newSession();
-    const runId = crypto.randomUUID();
-    await Run.create({ runId, sessionId, userId, startedAt: new Date(Date.now() - 1000) });
-    await storeCall(sessionId, 'call-3');
+  // without its calls captured, so the Tools tab never reads the work it did before the restart; or,
+  // with more runs closed at once than captures may run, the ones queued behind the first four
+  // never started (a slot not handed on).
+  test('every run of a burst the restart closes has its calls captured', async () => {
+    const runs = await Promise.all(
+      Array.from({ length: 6 }, async (_, index) => {
+        const sessionId = await newSession();
+        const runId = crypto.randomUUID();
+        await Run.create({ runId, sessionId, userId, startedAt: new Date(Date.now() - 1000) });
+        await storeCall(sessionId, `burst-${index}`);
+        return { sessionId, runId, index };
+      }),
+    );
     await runLog.reconcileRuns();
-    expect(await capturedCalls(sessionId)).toEqual([{ toolUseId: 'call-3', runId }]);
+    for (const { sessionId, runId, index } of runs) {
+      expect(await capturedCalls(sessionId)).toEqual([{ toolUseId: `burst-${index}`, runId }]);
+    }
+  });
+
+  // High tier. Bug caught: a restart's closed runs all captured at once, crowding the
+  // shared pool the boot queries need; or a queued capture jumping its turn or never run.
+  test('captures go four at a time, in the order their runs closed', async () => {
+    const { CAPTURES_AT_ONCE, inCaptureSlot } = await import('../modules/usageStats/toolCapture');
+    let running = 0;
+    let peak = 0;
+    const started: Array<number> = [];
+    const release: Array<() => void> = [];
+    const all = Array.from({ length: 10 }, async (_, index) =>
+      inCaptureSlot(async () => {
+        running += 1;
+        peak = Math.max(peak, running);
+        started.push(index);
+        await new Promise<void>((resolve) => {
+          release[index] = resolve;
+        });
+        running -= 1;
+        return index;
+      }),
+    );
+    for (let next = 0; next < 10; next += 1) {
+      // a job queued behind a slot starts a few microtasks after the slot is handed on
+      for (let tick = 0; release[next] === undefined && tick < 100; tick += 1) {
+        await Promise.resolve();
+      }
+      release[next]?.();
+    }
+    expect(await Promise.all(all)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect([CAPTURES_AT_ONCE, peak, started]).toEqual([4, 4, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]]);
   });
 
   // High tier. Bug caught: a capture that fails (here its table is missing) failing the run,

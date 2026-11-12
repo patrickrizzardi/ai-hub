@@ -195,7 +195,36 @@ export const backfillToolCalls = async ({
 
 let started = false;
 
-// The run captures still going, each settling once it has landed or been logged as failed.
+// How many run captures go at once, as the backfill's; the rest wait their turn in the order their
+// runs closed. Each is several queries on the shared pool, and a restart closes every run the last
+// process left open in one go (sessions/runLog.ts reconcileRuns), so with no limit those captures
+// would crowd the boot queries behind them out of the pool.
+export const CAPTURES_AT_ONCE = BACKFILL_AT_ONCE;
+
+let capturing = 0;
+const waiting: Array<() => void> = [];
+
+// Runs `work` once fewer than CAPTURES_AT_ONCE run captures are going; settles as it does.
+export const inCaptureSlot = async <T>(work: () => Promise<T>): Promise<T> => {
+  if (capturing >= CAPTURES_AT_ONCE) {
+    await new Promise<void>((resolve) => {
+      waiting.push(resolve);
+    });
+  } else {
+    capturing += 1;
+  }
+  try {
+    return await work();
+  } finally {
+    // the slot passes straight to the next in line, so a newcomer never jumps the queue
+    const next = waiting.shift();
+    if (next === undefined) capturing -= 1;
+    else next();
+  }
+};
+
+// The run captures still going or waiting for a slot, each settling once it has landed or been
+// logged as failed.
 const inFlight = new Set<Promise<void>>();
 
 // Settles once every run capture started before the call has landed or been logged as failed.
@@ -205,17 +234,17 @@ export const runCapturesSettled = async (): Promise<void> => {
 
 /*
  * Captures each run's calls once its row is closed (sessions/runLog.ts onRunClosed), in the
- * background; that includes the runs the hub closes at its start (reconcileRuns), so this has to
- * be started before them. A capture that fails is logged with the session and run and dropped: it
- * never touches the run. The calls it missed stay in the transcript (see the header for taking them).
+ * background, CAPTURES_AT_ONCE at a time; that includes the runs the hub closes at its start
+ * (reconcileRuns), so this has to be started before them. A capture that fails is logged with the
+ * session and run and dropped: it never touches the run. The calls it missed stay in the transcript
+ * (see the header for taking them).
  */
 export const startToolCallCapture = (): void => {
   if (started) return;
   started = true;
   onRunClosed(({ sessionId, runId, startedAt }) => {
-    const capture: Promise<void> = captureToolCalls(
-      sessionId,
-      new Date(startedAt.getTime() - RUN_MARGIN_MS),
+    const capture: Promise<void> = inCaptureSlot(async () =>
+      captureToolCalls(sessionId, new Date(startedAt.getTime() - RUN_MARGIN_MS)),
     ).then(
       () => {
         inFlight.delete(capture);
