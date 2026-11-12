@@ -3,7 +3,7 @@ import { newAccount, newSession, newUser } from '../seeds';
 import type { Step } from '../step';
 
 /*
- * Migration 98 (toolCalls: each tool call of a session's main conversation, for the Usage page's
+ * Migration 101 (toolCalls: each tool call of a session's main conversation, for the Usage page's
  * Tools tab), over a session and a run from before it. High tier (migration; data integrity): the
  * key is what keeps a call from being written twice by the run's capture and the backfill, the
  * checks keep a duration the figures can add and a label the page can show, and the foreign keys

@@ -4460,7 +4460,7 @@ https://example.com` was not tried. The prompt says so (`definitions/playwright.
 
 ## planLimitReports: a rollback drops the history uncounted, the no-duplicate guard rests on one queue, and nothing prunes
 
-- **What** — Three loose ends in the plan-limit history (`server/database/migrations/97-plan-limit-reports.ts`,
+- **What** — Three loose ends in the plan-limit history (`server/database/migrations/100-plan-limit-reports.ts`,
   `server/modules/claude/planLimitHistory.ts`). (1) The migration's `down` is `DROP TABLE` with no count
   of the rows it deletes, so a rollback silently resets the Usage page's tokens-per-1% estimate to
   learning. (2) `recordReport` writes a row only when the newest stored one differs, and that check
