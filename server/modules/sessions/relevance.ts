@@ -109,8 +109,10 @@ export const pickRelevantRules = async (
     text,
     rules.map(({ id, name, description }) => ({ id, name, description })),
     // the pick runs on the account the session's next turn would (account.ts)
-    async () => (await accountForTurn(input.userId, input.sessionId)).token,
-    notes.map(({ id, title, readWhen }) => ({ id, title, readWhen })),
+    {
+      token: async () => (await accountForTurn(input.userId, input.sessionId)).token,
+      notes: notes.map(({ id, title, readWhen }) => ({ id, title, readWhen })),
+    },
   );
   const picked = rules.filter((rule) => pick.ruleIds.includes(rule.id));
   const recorded = await recordFresh(input.sessionId, picked);

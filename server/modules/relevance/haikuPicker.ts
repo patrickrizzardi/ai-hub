@@ -6,7 +6,14 @@ import type { SDKResultMessage } from '@anthropic-ai/claude-agent-sdk';
 import * as v from 'valibot';
 import { cliSettings, withToken } from '../claude/settings';
 import { PickFailure } from './picker';
-import type { IndexedNote, IndexedRule, PickAnswer, PickUsage, RulePicker } from './picker';
+import type {
+  IndexedNote,
+  IndexedRule,
+  PickAnswer,
+  PickCall,
+  PickUsage,
+  RulePicker,
+} from './picker';
 
 /*
  * The relevance picker on Haiku, through the Claude Agent SDK: one call per message, no tools, one
@@ -242,8 +249,7 @@ const pick = async (
   message: string,
   rules: Array<IndexedRule>,
   signal: AbortSignal,
-  token: () => Promise<string>,
-  notes: Array<IndexedNote>,
+  { token, notes }: PickCall,
 ): Promise<PickAnswer> => {
   // the session's Claude token; this process runs no tool, so it travels in the CLI's environment
   const env = withToken(await token());

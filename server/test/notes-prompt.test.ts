@@ -4,6 +4,7 @@ import { composeSystemPrompt } from '../modules/claude/platformPrompt';
 import { textOf } from '../modules/claude/turnInput';
 import type { Message } from '../modules/claude/turnInput';
 import type { ContextBreakdown } from '../../shared/validation/ContextBreakdown';
+import type { RulePicker } from '../modules/relevance/picker';
 import { startHarness } from './harness';
 import type { Harness, SocketClient } from './harness';
 
@@ -61,11 +62,20 @@ const stubRunner: typeof startTurn = (prompt, session, options, { emit }) => {
   return { send: () => null, cancel: () => undefined, done };
 };
 
+// Agents here hold RELEVANCE notes, so every message runs the picker (card #236); it picks nothing,
+// instead of calling a model.
+const pickNothing: RulePicker = {
+  model: 'fake-picker',
+  timeoutMs: 500,
+  pick: async () => ({ ruleIds: [], noteIds: [], model: null, usage: null }),
+};
+
 let h: Harness;
 
 beforeAll(async () => {
   h = await startHarness({
     runner: stubRunner,
+    picker: pickNothing,
     measureTokens: async (texts) => texts.map((text) => text.length),
   });
 });

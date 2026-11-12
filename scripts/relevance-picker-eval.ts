@@ -367,7 +367,7 @@ const runOnce = async (runNumber: number): Promise<RunTotals> => {
     `\nrun ${runNumber}/${runCount}: ${PICKER_MODEL}, ${rules.length} rules + ${offeredNotes.length} notes, ${prompts.length} prompts`,
   );
   for (const [prompt, mustFire] of prompts) {
-    const pick = await runPick(haikuPicker, prompt, rules, token, offeredNotes);
+    const pick = await runPick(haikuPicker, prompt, rules, { token, notes: offeredNotes });
     totals.latencies.push(pick.latencyMs);
     const picked = [...pick.ruleIds.map(ruleNameOf), ...pick.noteIds.map(noteNameOf)];
     const missed = mustFire.filter((name) => !picked.includes(name));

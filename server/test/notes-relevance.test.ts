@@ -75,7 +75,7 @@ let answer: Answer = pickNothing;
 const fakePicker: RulePicker = {
   model: 'fake-picker',
   timeoutMs: 500,
-  pick: async (message, rules, _signal, _token, notes) => {
+  pick: async (message, rules, _signal, { notes }) => {
     const now = { message, rules, notes };
     shown.push(now);
     return answer(now);
