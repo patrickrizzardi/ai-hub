@@ -269,12 +269,12 @@ passes through one module. `server/modules/notes/promptText.ts:4-14`
 
 - **Header fields** (title, `readWhen`): `&`, `<` and `>` become entities, so a `</shared_notes>` in
   one cannot close the hub's tag. `promptText.ts:16-26`
-- **Body**: not escaped whole (it is markdown with code). Unicode format characters (category Cf: zero
-  width, joiners, direction marks, BOM) are removed, then each hub tag's opening `<` becomes `&lt;`.
+- **Body**: not escaped whole (it is markdown with code). Invisible characters (Unicode Default_Ignorable_Code_Point: all
+  of Cf, plus variation selectors, the combining grapheme joiner, Hangul fillers) are removed, then each hub tag's opening `<` becomes `&lt;`.
   The match ignores case, spaces inside the tag, a `/` or `\/`, and treats `-` and `_` alike
   (`</NOTES >`, `<shared-notes>`, `< / always-rules>`). Other text, such as `Array<string>`, is unchanged.
-  Lookalike characters that are not Cf (fullwidth `＜`) are not matched. The stored note is never
-  changed; only what is sent. `promptText.ts:28-63`
+  Visible lookalikes (fullwidth `＜`) are not matched. The stored note is never
+  changed; only what is sent. `promptText.ts:28-66`
 - **Tag list**: every tag in `PROMPT_TAGS`, so a tag added there is neutralised in bodies at once.
   `server/modules/claude/promptTags.ts:1-7,40`
 - **Picker index** and **library-update titles**: escaped and single-line. `server/modules/relevance/haikuPicker.ts:113-126`;

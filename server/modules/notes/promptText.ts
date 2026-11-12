@@ -39,23 +39,26 @@ const PROMPT_TAG_PATTERN = new RegExp(
   'gi',
 );
 
-// Unicode format characters (category Cf: zero-width space, joiners, soft hyphen, word joiner,
-// direction marks, BOM, tag characters). They render as nothing, so a model reads `</no\u200Btes>`
-// as the real tag, and a pattern that allowed them at every spot inside a tag would have to be
-// written around each letter. They are removed from the text before the tags are looked for.
-const FORMAT_CHARACTERS = /\p{Cf}/gu;
+// Unicode default-ignorable code points (the Default_Ignorable_Code_Point property: all format
+// characters Cf, plus variation selectors, the combining grapheme joiner, Hangul fillers and other
+// invisible characters outside Cf). They render as nothing, so a model reads `</no\u200Btes>` or
+// `</no\u034Ftes>` as the real tag, and a pattern that allowed them at every spot inside a tag
+// would have to be written around each letter. They are removed from the text before the tags are
+// looked for.
+const DEFAULT_IGNORABLE_CHARACTERS = /\p{Default_Ignorable_Code_Point}/gu;
 
 /*
- * A note body as it is sent, with the hub's prompt tags made inert. Format characters (Cf) are
+ * A note body as it is sent, with the hub's prompt tags made inert. Default-ignorable characters are
  * removed first, so none can hide a tag from the pattern; this changes only the sent text, never
- * the stored note. Cost: an emoji ZWJ sequence or a soft hyphen reaches the model as its separate
- * characters. Every other byte is left as written, so code (`Array<string>`, `a < b && c > d`,
- * `<div>`) reads unchanged. Each hub tag's `<` becomes `&lt;`, which the model reads as the same
- * text, but which can no longer close the block the body sits in or open one of the hub's own.
- * Lookalikes that are not Cf (fullwidth `＜`) are not matched. O(n) time and memory in the body.
+ * the stored note. Cost: an emoji ZWJ or variation-selector sequence, or a soft hyphen, reaches
+ * the model as its separate characters. Every other byte is left as written, so code
+ * (`Array<string>`, `a < b && c > d`, `<div>`) reads unchanged. Each hub tag's `<` becomes `&lt;`,
+ * which the model reads as the same text, but which can no longer close the block the body sits in
+ * or open one of the hub's own.
+ * Visible lookalikes (fullwidth `＜`) are not matched. O(n) time and memory in the body.
  */
 export const neutralizePromptTags = (body: string): string =>
-  body.replaceAll(FORMAT_CHARACTERS, '').replaceAll(PROMPT_TAG_PATTERN, '&lt;$1');
+  body.replaceAll(DEFAULT_IGNORABLE_CHARACTERS, '').replaceAll(PROMPT_TAG_PATTERN, '&lt;$1');
 
 // A note in full as it is sent: the title as a heading, fully escaped, then the body with only the
 // hub's tags neutralised. renderNoteFull of the escaped title and neutralised body.
