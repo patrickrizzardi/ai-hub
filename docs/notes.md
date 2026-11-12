@@ -29,7 +29,7 @@ Code: `server/modules/notes/` (store, audience, budget, expiry, cleanups), `serv
 | `trigger`                       | `ALWAYS`: header in the system prompt, counts against the budget. `RELEVANCE`: full text sent when picked. `shared/validation/Note.ts:26-27`                                                                                                                      |
 | `title`                         | One line, 1 to 80 characters. `shared/validation/Note.ts:33,43`                                                                                                                                                                                                   |
 | `readWhen`                      | One line, 1 to 300 characters, must start with `Read when`; names the situation that calls for the note, not what it says. It is the picker's input. `shared/validation/Note.ts:34-35,47-57`                                                                      |
-| `body`                          | Markdown, at least 1 character; stored whitespace-normalised. Storage cap 60,000 characters; the binding cap is 10,000 tokens, enforced by the agent tools (below). `shared/validation/Note.ts:37-41,59`; `server/modules/claude/tools/noteAnswers.ts:14`         |
+| `body`                          | Markdown, at least 1 character; stored whitespace-normalised. Storage cap 60,000 characters; the binding cap is 10,000 tokens, enforced by the agent tools (below). `shared/validation/Note.ts:37-41,59`; `server/modules/claude/tools/noteAnswers.ts:15`         |
 | `expiresAt`                     | `null`: lasts. A time: see [Expiry](#expiry-archive-and-last-confirmed). `shared/validation/Note.ts:64-89`                                                                                                                                                        |
 | `lastConfirmedAt`               | When the text was last written or confirmed. `shared/validation/Note.ts:103-104`                                                                                                                                                                                  |
 | `archivedAt`                    | Set when archived; `null` for a live note. `shared/validation/Note.ts:105-106`                                                                                                                                                                                    |
@@ -69,7 +69,7 @@ audience. `server/modules/sessions/hubNotes.ts:57-62,112-120`
   `server/modules/notes/expiry.ts:7-19,26-44,47-68`; `server/main.ts:78-79`
 - **Setting an expiry.** An agent must give a future time (a past time is refused). The owner's REST
   write accepts any ISO time, a past one included; a day that does not exist (`2027-02-29`) is
-  refused. `server/modules/claude/tools/noteAnswers.ts:56-83`; `shared/validation/Note.ts:64-89`
+  refused. `server/modules/claude/tools/noteAnswers.ts:57-84`; `shared/validation/Note.ts:64-89`
 - **Archive.** An archived note reaches no session and the expiry pass leaves it alone. Notes are
   never deleted by a tool or route: `delete_note` archives. Only deleting the note's agent or project
   deletes its notes, by database cascade. Archiving an archived note changes nothing.
@@ -105,7 +105,7 @@ project come from the calling session, never from tool input. A note outside the
 
 Input: `title`, `body`, `readWhen`, and five guiding answers the hub maps to the stored fields (with
 `expiresAt` and `role` beside two of them).
-`server/modules/claude/tools/notes.ts:84-133`; `server/modules/claude/tools/noteAnswers.ts:21-24`
+`server/modules/claude/tools/notes.ts:88-137`; `server/modules/claude/tools/noteAnswers.ts:22-25`
 
 | Answer                      | Values                                                                  | Maps to                                                                                                                                                                                                                     |
 | --------------------------- | ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -115,9 +115,9 @@ Input: `title`, `body`, `readWhen`, and five guiding answers the hub maps to the
 | `whoElseActs` + `role`      | `only-me`, `agents-sharing-my-role`, `every-agent`                      | `share` `none` / `role` / `all`. `role` shares with one role the caller holds: the only one, or the one named by `role` (case ignored) when it holds several. No role held: refused. `role` with any other answer: refused. |
 | `mustNeverBeMissed`         | true, false                                                             | `ALWAYS`, `RELEVANCE`                                                                                                                                                                                                       |
 
-`server/modules/claude/tools/noteAnswers.ts:43-141`. The answer lists id, scope, who sees it, trigger,
+`server/modules/claude/tools/noteAnswers.ts:44-142`. The answer lists id, scope, who sees it, trigger,
 expiry, token cost, and for an always-on note the use against the budget.
-`server/modules/claude/tools/notes.ts:220-231`
+`server/modules/claude/tools/notes.ts:230-241`
 
 Refusals, checked cheapest first; **a refused call saves nothing**.
 `server/modules/sessions/hubNotes.ts:75-81,306-350`
@@ -128,14 +128,14 @@ Refusals, checked cheapest first; **a refused call saves nothing**.
 4. **Near-duplicate title** among the notes the caller can see: the same words ignoring case, accents,
    punctuation and spacing, or at least 80% of the distinct words shared (shared over the union).
    The refusal names the existing note. It is a guard against a second copy, not a judge of meaning.
-   `server/modules/claude/tools/noteAnswers.ts:143-187`
+   `server/modules/claude/tools/noteAnswers.ts:144-188`
 5. **Token count unavailable**: the hub could not measure the note (meter failure, or no answer within
    the hub tool's time limit). Nothing is saved; try again later. `server/modules/sessions/hubNotes.ts:216-253`
-6. **Body over 10,000 tokens**, counted on the body alone. `server/modules/claude/tools/noteAnswers.ts:14,189-190`;
+6. **Body over 10,000 tokens**, counted on the body alone. `server/modules/claude/tools/noteAnswers.ts:15,190-191`;
    `server/modules/sessions/hubNotes.ts:268-271`
 7. **Over the always-on budget** (always-on notes only; see [Budget](#budget)). The refusal lists the ways out:
    make it relevance, narrow it, update or archive an always-on note, or ask the owner to raise the
-   budget. `server/modules/claude/tools/noteAnswers.ts:192-197`; `server/modules/sessions/hubNotes.ts:273-297`
+   budget. `server/modules/claude/tools/noteAnswers.ts:193-198`; `server/modules/sessions/hubNotes.ts:273-297`
 
 The budget check and the write run under one lock per owner, so two agents sharing a budget cannot
 both pass on the same headroom. The slow token measurement runs before the lock.
@@ -145,7 +145,7 @@ both pass on the same headroom. The slow token measurement runs before the lock.
 
 Input: `noteId`, `version`, and any of `title`, `readWhen`, `body`, `expiresAt` (a time sets it, `null`
 clears it), `appliesTo`, `whoElseActs` (+ `role`), `mustNeverBeMissed`; a field left out is kept.
-`server/modules/claude/tools/notes.ts:135-185`; `server/modules/sessions/hubNotes.ts:385-456`
+`server/modules/claude/tools/notes.ts:139-189`; `server/modules/sessions/hubNotes.ts:385-456`
 
 Refusals, in addition to the create limits (same order and meaning): a note not in the caller's
 audience (`No such note`); a note another agent wrote (readable, never changeable); a `version` that is
@@ -165,7 +165,7 @@ agent wrote and for a note outside the audience. `server/modules/sessions/hubNot
 `read_note` answers title, `readWhen`, scope, who sees it, trigger, expiry, version, last confirmed and
 body, and confirms the note. `list_notes` gives one line per note (id, title, `readWhen`, scope, who sees it,
 trigger, expiry, version, own or another agent's, token costs; no body). Both read only the audience:
-archived and expired notes are not listed. `server/modules/claude/tools/notes.ts:195-218,267-288`;
+archived and expired notes are not listed. `server/modules/claude/tools/notes.ts:199-228,277-298`;
 `server/modules/sessions/hubNotes.ts:523-536`
 
 ### read_archived_notes
@@ -174,7 +174,7 @@ Without `noteId`: lists the caller's **own** archived notes (archived by `delete
 by expiry) that are global or in the session's project. With `noteId`: reads one whole. A note that is
 not the caller's, not archived, or in another project answers `No such note`. It changes and restores
 nothing and does not confirm; the owner restores. Without the grant the call is refused.
-`server/modules/sessions/hubNotes.ts:538-559`; `server/modules/claude/tools/notes.ts:79-80,289-308`
+`server/modules/sessions/hubNotes.ts:538-559`; `server/modules/claude/tools/notes.ts:83-84,299-318`
 
 ## Where notes reach the agent
 
@@ -279,8 +279,14 @@ passes through one module. `server/modules/notes/promptText.ts:4-14`
   `server/modules/claude/promptTags.ts:1-7,40`
 - **Picker index** and **library-update titles**: escaped and single-line. `server/modules/relevance/haikuPicker.ts:113-126`;
   `server/modules/claude/context/libraryNote.ts:107-110`
-- **Tool results** (`read_note`, `list_notes`) are not escaped: a tool result is not a system-prompt
-  section. `server/modules/claude/tools/notes.ts:19-24`
+- **Tool results** (`read_note`, `list_notes`, `read_archived_notes`, and the title in the answers of
+  `create_note`, `update_note` and `delete_note`) get the same treatment, because another agent may have
+  written the note and a forged `</system-reminder>` or `<hub-message>` would pose as the hub's own
+  marker: title and `readWhen` escaped, body with the invisible characters removed and only the hub's
+  tags neutralised (code such as `Array<string>` reads unchanged). The same escaping covers a note's
+  title in a refusal: the near-duplicate refusal of `create_note` / `update_note` and of a merge in
+  `propose_notes_cleanup`. The stored note is unchanged. `server/modules/claude/tools/notes.ts:20-28,211-216`;
+  `server/modules/claude/tools/noteAnswers.ts:187-188`; `server/modules/notes/cleanupChanges.ts:183-189`
 
 ## Budget
 
@@ -383,7 +389,7 @@ decides); every touched note is recorded with the `version` it had. Refusals (no
   `toThisProject` on a project note or in a session with no project; a share that is not strictly
   narrower (all to role or private, role to private, role to fewer of its roles).
 
-`server/modules/notes/cleanupChanges.ts:18-30,66-152,154-260`; `server/modules/sessions/hubNoteCleanup.ts:20-94`
+`server/modules/notes/cleanupChanges.ts:19-31,67-153,155-261`; `server/modules/sessions/hubNoteCleanup.ts:20-94`
 
 Sending another proposal replaces an `open` one **in place** (same id) and moves `proposedAt` forward
 every time. After a decision, a new proposal from the same session makes a new cleanup row; if another
@@ -391,7 +397,7 @@ cleanup of that agent and project runs by then, the call is refused. `server/mod
 
 The proposal stores the changes, the recorded versions, merged notes' measured counts, and the agent's
 always-on use **before** and **after** the changes against its budget (`{tokens, before, after}`). The
-tool answers with the same figures. `server/modules/notes/cleanupChanges.ts:279-319`;
+tool answers with the same figures. `server/modules/notes/cleanupChanges.ts:280-320`;
 `server/modules/claude/tools/notesCleanup.ts:101-120`
 
 ### The Inbox item

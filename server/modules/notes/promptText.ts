@@ -10,7 +10,7 @@ import { PROMPT_TAG_NAMES } from '../claude/promptTags';
  * Every path that sends note text goes through here: the always-on sections
  * (claude/context/noteIndex.ts), the mid-session note (claude/context/libraryNote.ts), the
  * relevance block (claude/context/relevanceNotes.ts) and the counts that measure what is sent
- * (counts.ts).
+ * (counts.ts), and the tool results (claude/tools/notes.ts).
  */
 
 // O(n) time and memory in the text. `&` goes first so the entities it adds are not escaped again.

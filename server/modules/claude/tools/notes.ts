@@ -5,6 +5,7 @@ import {
   NOTE_READ_WHEN_PREFIX,
   NOTE_TITLE_MAX,
 } from '../../../../shared/validation/Note';
+import { escapePromptText, neutralizePromptTags } from '../../notes/promptText';
 import { failure, toolText } from './contract';
 import type { HubOps, ToolText } from './contract';
 import {
@@ -21,7 +22,10 @@ import type { NoteDetail, NoteShown, NoteWritten } from './noteOps';
  * agent has (shared/validation/Claude.ts alwaysOnHubTools), and read_archived_notes, which the
  * owner attaches. The ops behind them (sessions/hubNotes.ts) take the user, the agent and the
  * project from the calling session, so none of those is an input here. A note's text goes back to
- * the model in a tool result, which is not a system-prompt section, so it needs no escaping.
+ * the model in a tool result, and another agent may have written it, so a `</system-reminder>` or
+ * `<hub-message>` in it would pose as the hub's own marker. Every note text in these results goes
+ * through titleText, readWhenText or bodyText below (the escaping a prompt gets,
+ * notes/promptText.ts); the stored note is unchanged.
  *
  * The descriptions stand on their own: they assume the owner has written no rules and no
  * runbooks, and name no hub rule or role.
@@ -204,22 +208,28 @@ const placeText = (note: NoteShown): string =>
 const countText = (tokens: number | null): string =>
   tokens === null ? 'not measured yet' : `${tokens}`;
 
+// Title and reading condition: escaped whole, as in a prompt.
+const titleText = (note: { title: string }): string => escapePromptText(note.title);
+const readWhenText = (note: { readWhen: string }): string => escapePromptText(note.readWhen);
+// Body: markdown that holds code, so only the hub's own tags are neutralised.
+const bodyText = (note: { body: string }): string => neutralizePromptTags(note.body);
+
 const noteLine = (note: NoteShown): string =>
-  `- Note ${note.id} "${note.title}" (${note.trigger === 'ALWAYS' ? 'always-on' : 'relevance'}; ${placeText(note)}; ${note.ownNote ? 'yours' : "another agent's"}; expires ${note.expiresAt === null ? 'never' : note.expiresAt.toISOString()}; version ${note.version}; header tokens ${countText(note.headerTokens)}, content tokens ${countText(note.contentTokens)}): ${note.readWhen}`;
+  `- Note ${note.id} "${titleText(note)}" (${note.trigger === 'ALWAYS' ? 'always-on' : 'relevance'}; ${placeText(note)}; ${note.ownNote ? 'yours' : "another agent's"}; expires ${note.expiresAt === null ? 'never' : note.expiresAt.toISOString()}; version ${note.version}; header tokens ${countText(note.headerTokens)}, content tokens ${countText(note.contentTokens)}): ${readWhenText(note)}`;
 
 const detailText = (note: NoteDetail): string =>
   [
-    `Note ${note.id}: ${note.title}`,
-    note.readWhen,
+    `Note ${note.id}: ${titleText(note)}`,
+    readWhenText(note),
     `Where: ${placeText(note)}. Trigger: ${note.trigger === 'ALWAYS' ? 'always-on' : 'relevance'}. Expires: ${note.expiresAt === null ? 'never' : note.expiresAt.toISOString()}. ${note.ownNote ? 'Yours.' : "Another agent's: you cannot change it."}`,
     `Version ${note.version}; last confirmed ${note.lastConfirmedAt.toISOString()}.`,
     '',
-    note.body,
+    bodyText(note),
   ].join('\n');
 
 const writtenText = (verb: string, { note, cost, budget }: NoteWritten): string =>
   [
-    `${verb} note ${note.id} "${note.title}" (version ${note.version}): ${placeText(note)}; ${note.trigger === 'ALWAYS' ? 'always-on' : 'relevance'}; expires ${note.expiresAt === null ? 'never' : note.expiresAt.toISOString()}.`,
+    `${verb} note ${note.id} "${titleText(note)}" (version ${note.version}): ${placeText(note)}; ${note.trigger === 'ALWAYS' ? 'always-on' : 'relevance'}; expires ${note.expiresAt === null ? 'never' : note.expiresAt.toISOString()}.`,
     `Token cost: header ${countText(cost.headerTokens)}, content ${countText(cost.contentTokens)}.`,
     ...(budget === null
       ? []

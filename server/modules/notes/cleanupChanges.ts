@@ -13,6 +13,7 @@ import {
 } from '../claude/tools/noteAnswers';
 import type { AppliesTo, HeldRole, NoteSharing, WhoElseActs } from '../claude/tools/noteAnswers';
 import { fail, NoteError, parseInput, succeed } from './errors';
+import { escapePromptText } from './promptText';
 import type { NoteResult } from './errors';
 
 /*
@@ -184,7 +185,7 @@ const resolveMerge = (
     return refuse(
       position,
       'merge',
-      `a note you can see already has this title: note ${duplicate.id} "${duplicate.title}". Merge into that note by listing it in noteIds, or give the merged note a title that tells them apart.`,
+      `a note you can see already has this title: note ${duplicate.id} "${escapePromptText(duplicate.title)}". Merge into that note by listing it in noteIds, or give the merged note a title that tells them apart.`,
     );
   }
   return succeed({
