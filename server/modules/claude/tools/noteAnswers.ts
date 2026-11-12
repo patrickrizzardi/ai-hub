@@ -1,4 +1,5 @@
 import { fail, succeed, NoteError } from '../../notes/errors';
+import { escapePromptText } from '../../notes/promptText';
 import type { NoteResult } from '../../notes/errors';
 import type { NoteShare, NoteTrigger } from '../../../../shared/validation/Note';
 
@@ -184,7 +185,7 @@ export const findDuplicateTitle = <Visible extends { id: number; title: string }
     .find((note) => note.id !== exceptId && isNearDuplicate(title, note.title));
 
 export const duplicateRefusal = (title: string, existing: { id: number; title: string }): string =>
-  `A note you can see already has this title: note ${existing.id} "${existing.title}" (yours is "${title}"). Update that note instead (update_note, if it is yours) rather than writing a second copy, or give this one a title that tells them apart. Titles count as the same when they differ only in case, punctuation or spacing, or share at least 80% of their words. Nothing was saved.`;
+  `A note you can see already has this title: note ${existing.id} "${escapePromptText(existing.title)}" (yours is "${escapePromptText(title)}"). Update that note instead (update_note, if it is yours) rather than writing a second copy, or give this one a title that tells them apart. Titles count as the same when they differ only in case, punctuation or spacing, or share at least 80% of their words. Nothing was saved.`;
 
 export const bodyTokensRefusal = (bodyTokens: number): string =>
   `The note body is ${bodyTokens} tokens, over the limit of ${NOTE_BODY_TOKENS_MAX}. Compress it (answer first, drop what the reader can look up), or split it into several notes. Nothing was saved.`;
