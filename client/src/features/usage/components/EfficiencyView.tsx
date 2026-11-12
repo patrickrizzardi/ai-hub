@@ -6,13 +6,12 @@ import type {
 } from '@shared/validation/UsageTabs';
 import { efficiencyViews } from '@shared/validation/UsageTabs';
 import type { ReactElement } from 'react';
-import { useState } from 'react';
 
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 
 import { readFailure, useAgentRows, useEfficiency } from '../api/queries';
+import { agentInfosOf } from '../logic/agentInfos';
 import {
-  agentInfosOf,
   alarmsOf,
   alarmWhere,
   efficiencyAbout,
@@ -29,12 +28,14 @@ import {
   rangeWords,
   runTime,
 } from '../logic/format';
-import { useEscape } from '../logic/useEscape';
+import type { Picked } from '../logic/usePickedRow';
+import { usePickedRow } from '../logic/usePickedRow';
 import { efficiencySpec, missSpec } from './efficiencyTables';
 import { EfficiencyPanels } from './EfficiencyPanels';
 import { Loading, Note } from './Notes';
 import type { ViewProps } from './pageParts';
-import { Hint, Section, TabAbout, TabSide } from './TabSide';
+import type { SideContext } from './TabSide';
+import { Hint, Lines, Section, TabAbout, TabSide } from './TabSide';
 import type { TabTableSpec } from './TabTable';
 import { TabTable } from './TabTable';
 import { Tiles } from './Tiles';
@@ -51,37 +52,6 @@ import { TabToolbar } from './UsageToolbar';
  */
 
 const viewLabels: Readonly<Record<ViewName, string>> = { agent: 'Per agent', model: 'Per model' };
-
-/** A row of one of the tab's tables, picked for the side panel; the name is kept for a row that leaves the range. */
-interface Picked {
-  readonly table: string;
-  readonly key: string;
-  readonly name: string;
-}
-
-interface Line {
-  readonly key: string;
-  readonly name: string;
-  readonly figure: string;
-  readonly more?: string;
-}
-
-const Lines = ({ lines }: { readonly lines: ReadonlyArray<Line> }): ReactElement => (
-  <div className="grid">
-    {lines.map((line) => (
-      <div
-        key={line.key}
-        className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2.5 gap-y-0.5 border-b border-line py-1.5 text-label"
-      >
-        <span className="truncate">{line.name}</span>
-        <span className="text-right font-mono text-dim tabular-nums">{line.figure}</span>
-        {line.more === undefined ? null : (
-          <span className="col-span-full text-meta text-faint">{line.more}</span>
-        )}
-      </div>
-    ))}
-  </div>
-);
 
 /** What a row of the per-agent or per-model table adds to the side panel: its misses. */
 const RowMisses = ({
@@ -184,14 +154,6 @@ const EfficiencyTiles = ({
   );
 };
 
-interface SideProps {
-  readonly tabName: string;
-  readonly rangeWords: string;
-  readonly onClose: () => void;
-  readonly phone: boolean;
-  readonly focusSignal: number;
-}
-
 /** The right-hand column: where the figures come from, or what the picked row holds. */
 const EfficiencyAside = ({
   data,
@@ -208,7 +170,7 @@ const EfficiencyAside = ({
   readonly view: ViewName;
   readonly timeZone: string;
   readonly now: number;
-  readonly side: SideProps;
+  readonly side: SideContext;
 }): ReactElement => {
   if (picked === null) {
     return (
@@ -254,9 +216,9 @@ export const EfficiencyView = ({
   onAccountChange,
 }: ViewProps): ReactElement => {
   const { range, set, efficiencyView: view } = address;
+  const clock = { timeZone, now };
   const { failed, accounts, scope } = place;
-  const [picked, setPicked] = useState<Picked | null>(null);
-  const [focusSignal, setFocusSignal] = useState(0);
+  const { picked, focusSignal, pick, close } = usePickedRow();
   const answer = useEfficiency(view, scope);
   const agents = useAgentRows(scope);
   const { data } = answer;
@@ -264,19 +226,6 @@ export const EfficiencyView = ({
     view,
     agents.data?.lens === 'agents' ? agentInfosOf(agents.data.rows) : null,
   );
-
-  const close = (): void => {
-    setFocusSignal(0);
-    setPicked(null);
-  };
-  useEscape(picked !== null, close);
-  const pick = (table: string, key: string, name: string): void => {
-    const same = picked?.table === table && picked.key === key;
-    if (!same) {
-      setFocusSignal((count) => count + 1);
-    }
-    setPicked(same ? null : { table, key, name });
-  };
 
   return (
     <>
@@ -323,6 +272,7 @@ export const EfficiencyView = ({
               pick(rowSpec.id, key, data.rows.find((row) => row.key === key)?.name ?? key)
             }
             phone={phone}
+            clock={clock}
           />
           <TabTable<EfficiencyMiss>
             spec={missSpec}
@@ -337,6 +287,7 @@ export const EfficiencyView = ({
               pick(missSpec.id, key, miss === undefined ? key : missSpec.rowName(miss));
             }}
             phone={phone}
+            clock={clock}
           />
         </>
       )}
@@ -357,6 +308,7 @@ export const EfficiencyView = ({
             onClose: close,
             phone,
             focusSignal,
+            clock,
           }}
         />
       </AsideSlot>

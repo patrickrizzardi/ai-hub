@@ -3,7 +3,14 @@ import type { UsageSpread } from '@shared/validation/UsageStats';
 import type { SortKind, SortState } from '@/lib/sort';
 import { compareCells } from '@/lib/sort';
 
-import { formatCount, formatMs, formatRate, formatUsageSecs, formatUsageTokens } from './format';
+import {
+  formatCount,
+  formatMs,
+  formatRate,
+  formatUsageSecs,
+  formatUsageTokens,
+  runTime,
+} from './format';
 
 /*
  * What every Usage table shares (docs/mockups/usage.html, `gtable` and `colsControl`): a
@@ -117,10 +124,21 @@ export const checkName = (column: ColumnMeta): string =>
 
 /* ---------- cells ---------- */
 
-export type CellFormat = 'text' | 'count' | 'tokens' | 'secs' | 'rate' | 'ms';
+/** `when` is a moment, held as epoch milliseconds so it sorts as a number and reads as `runTime`. */
+export type CellFormat = 'text' | 'count' | 'tokens' | 'secs' | 'rate' | 'ms' | 'when';
+
+/** What a moment reads against: the user's time zone and the present ("Today 14:02"). */
+export interface Clock {
+  readonly timeZone: string;
+  readonly now: number;
+}
 
 /** A cell's text, or null for a figure the row does not have (drawn as a faint dot). */
-export const formatCell = (format: CellFormat, value: number | string | null): string | null => {
+export const formatCell = (
+  format: CellFormat,
+  value: number | string | null,
+  clock: Clock,
+): string | null => {
   if (value === null || (typeof value === 'number' && Number.isNaN(value))) {
     return null;
   }
@@ -128,7 +146,10 @@ export const formatCell = (format: CellFormat, value: number | string | null): s
     return String(value);
   }
   const number = Number(value);
-  const formatters: Record<Exclude<CellFormat, 'text'>, (figure: number) => string> = {
+  if (format === 'when') {
+    return runTime(new Date(number).toISOString(), clock.timeZone, clock.now);
+  }
+  const formatters: Record<Exclude<CellFormat, 'text' | 'when'>, (figure: number) => string> = {
     count: formatCount,
     tokens: formatUsageTokens,
     secs: formatUsageSecs,
@@ -151,6 +172,8 @@ export interface DataColumn<Row> extends ColumnMeta {
   readonly tip?: string;
   /** A long text: on its own line in a phone card and a side panel, not a figure beside the others. */
   readonly wide?: boolean;
+  /** A text that may run long: wrapped inside its cell in the table, still a figure beside the others elsewhere. */
+  readonly wrap?: boolean;
 }
 
 /**

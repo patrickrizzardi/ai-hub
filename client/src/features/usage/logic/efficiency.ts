@@ -1,4 +1,3 @@
-import type { AgentUsageRow } from '@shared/validation/UsageStats';
 import type {
   ContextBand,
   EfficiencyAlarm,
@@ -9,6 +8,9 @@ import type {
   UsageEfficiency,
 } from '@shared/validation/UsageTabs';
 
+import type { AgentInfos } from './agentInfos';
+import { agentChips } from './agentInfos';
+import { placeWhere } from './places';
 import type { Chip, DataColumn } from './tableColumns';
 import { figureColumns } from './tableColumns';
 
@@ -19,25 +21,6 @@ import { figureColumns } from './tableColumns';
  * server's (shared/validation/UsageTabs.ts, `UsageEfficiencySchema`); where the mockup's tooltip
  * described a figure differently from the server's definition, the text here follows the server.
  */
-
-/** What an agent is, beyond its name, for the chips and the model chip: read from the Agents lens. */
-export interface AgentInfo {
-  readonly model: AgentUsageRow['model'];
-  readonly effort: AgentUsageRow['effort'];
-  readonly reviewer: boolean;
-}
-
-/** The agents of an Agents lens answer, by key. */
-export const agentInfosOf = (rows: ReadonlyArray<AgentUsageRow>): ReadonlyMap<string, AgentInfo> =>
-  new Map(
-    rows.map((row) => [
-      row.key,
-      { model: row.model, effort: row.effort, reviewer: row.reviewer !== null },
-    ]),
-  );
-
-/** A row's agent info by its key (the agent's id), null until the Agents lens has been read. */
-export type AgentInfos = ReadonlyMap<string, AgentInfo> | null;
 
 const apiTip =
   'API time against wall time. The rest is time in tools and other waiting. Requests made side by side add up, so it can pass 100%';
@@ -255,54 +238,19 @@ export const missColumns: Array<DataColumn<EfficiencyMiss>> = [
   },
 ];
 
-const models = ['opus', 'sonnet', 'haiku', 'fable'] as const;
-
-const modelLabels: Readonly<Record<(typeof models)[number], string>> = {
-  opus: 'Opus',
-  sonnet: 'Sonnet',
-  haiku: 'Haiku',
-  fable: 'Fable',
-};
-
 /**
- * The per-agent table's chips: everything, the reviewers, one model (Fable only once an agent runs
- * on it), and the agents with unexpected misses. The reviewer and model chips need the Agents lens's
- * rows (`agents`); until they are read the table offers the first and last only. The per-model
- * table has no chips.
+ * The per-agent table's chips: the agent chips (`agentChips`), and the agents with unexpected misses.
+ * The per-model table has no chips.
  */
 export const efficiencyChips = (
   view: EfficiencyView,
   agents: AgentInfos,
 ): Array<Chip<EfficiencyRow>> => {
-  const all: Chip<EfficiencyRow> = { id: 'all', label: 'All' };
   if (view === 'model') {
-    return [all];
+    return [{ id: 'all', label: 'All' }];
   }
-  const infoOf = (row: EfficiencyRow): AgentInfo | undefined => agents?.get(row.key);
-  const known: Array<Chip<EfficiencyRow>> =
-    agents === null
-      ? []
-      : [
-          {
-            id: 'reviewers',
-            label: 'Reviewers and verifiers',
-            tip: 'Only the agents that review work and report findings',
-            keeps: (row) => infoOf(row)?.reviewer === true,
-          },
-          ...models
-            .filter(
-              (model) =>
-                model !== 'fable' || [...agents.values()].some((info) => info.model === 'fable'),
-            )
-            .map((model): Chip<EfficiencyRow> => ({
-              id: model,
-              label: modelLabels[model],
-              keeps: (row) => infoOf(row)?.model === model,
-            })),
-        ];
   return [
-    all,
-    ...known,
+    ...agentChips<EfficiencyRow>(agents),
     { id: 'misses', label: 'With unexpected misses', keeps: (row) => row.misses > 0 },
   ];
 };
@@ -320,13 +268,7 @@ export const alarmsOf = (
   );
 
 /** Where a request happened: the card and its round, else the chat. */
-export const alarmWhere = (alarm: EfficiencyAlarm): string => {
-  const { task, round, chat } = alarm.place;
-  if (task === null) {
-    return chat.title ?? 'Untitled chat';
-  }
-  return round === null ? task.title : `${task.title}, round ${round}`;
-};
+export const alarmWhere = (alarm: EfficiencyAlarm): string => placeWhere(alarm.place);
 
 /** The reasons a row's requests missed for, with their counts, in the detector's order; none at 0. */
 export const expectedMisses = (

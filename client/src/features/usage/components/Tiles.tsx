@@ -33,6 +33,7 @@ const Change = ({
 }): ReactElement => (
   <span className="text-small leading-[1.3] text-faint">
     {change.kind === 'none' ? 'No earlier range to compare' : null}
+    {change.kind === 'plain' ? change.text : null}
     {change.kind === 'empty' ? `None ${against}` : null}
     {change.kind === 'change' ? (
       <>

@@ -1,5 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import type { UsageAccounts } from '@shared/validation/UsageStats';
+import type {
+  AgentUsageRow,
+  UsageAccounts,
+  UsageRange,
+  UsageRangeName,
+  UsageRows,
+} from '@shared/validation/UsageStats';
 import type { ReactElement } from 'react';
 import { useState } from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router';
@@ -26,6 +32,52 @@ export const accounts: UsageAccounts = {
     { id: 2, name: 'VPM Solutions', isDefault: false, weekResetsAt: '2026-11-18T18:00:00.000Z' },
   ],
 };
+
+/** A spread (average, median, 95th percentile) around one average. */
+export const spread = (avg: number): { avg: number; median: number; p95: number } => ({
+  avg,
+  median: avg,
+  p95: avg * 2,
+});
+
+/** A range's answer: Friday 15:00 of the test week, with the week before it as the range to compare. */
+export const rangeOf = (name: UsageRangeName): UsageRange => ({
+  name,
+  from: '2026-11-09T00:00:00.000Z',
+  to: '2026-11-13T15:00:00.000Z',
+  previous: { from: '2026-11-02T00:00:00.000Z', to: '2026-11-06T15:00:00.000Z' },
+});
+
+export const agentRow = (
+  id: number,
+  name: string,
+  over: Partial<AgentUsageRow> = {},
+): AgentUsageRow => ({
+  key: String(id),
+  name,
+  runs: 4,
+  tokens: 2_000_000,
+  secs: 1_200,
+  costMicros: 1_240_000,
+  model: 'sonnet',
+  effort: 'medium',
+  share: 0.4,
+  spark: [1, 0, 3],
+  tokensPerRun: 500_000,
+  secsPerRun: 300,
+  reviewer: null,
+  ...over,
+});
+
+/** The Agents lens's answer, which gives a tab's per-agent table each agent's model and whether it reviews. */
+export const agentsLens = (rows: Array<AgentUsageRow>): UsageRows => ({
+  lens: 'agents',
+  range: rangeOf('week'),
+  buckets: { size: 'day', start: '2026-11-09T00:00:00.000Z', count: 3 },
+  total: { runs: 12, tokens: 5_000_000, secs: 3_600, costMicros: 3_000_000 },
+  noAgent: { runs: 0, tokens: 0, secs: 0, costMicros: 0 },
+  rows,
+});
 
 export const owner = { id: 1, name: 'Grace Hopper', email: 'grace@example.com' };
 

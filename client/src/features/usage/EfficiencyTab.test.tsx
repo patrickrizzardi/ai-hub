@@ -1,4 +1,3 @@
-import type { AgentUsageRow, UsageRangeName, UsageRows } from '@shared/validation/UsageStats';
 import type {
   EfficiencyAlarm,
   EfficiencyFigures,
@@ -9,7 +8,15 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test } from 'bun:test';
 
-import { Harness, json, usageTransport } from './usageTestKit';
+import {
+  agentRow,
+  agentsLens,
+  Harness,
+  json,
+  rangeOf,
+  spread,
+  usageTransport,
+} from './usageTestKit';
 
 afterEach(cleanup);
 
@@ -19,12 +26,6 @@ afterEach(cleanup);
  * account) and the Agents lens's rows (which give each agent its model and whether it reviews), and
  * records each request's query.
  */
-
-const spread = (avg: number): { avg: number; median: number; p95: number } => ({
-  avg,
-  median: avg,
-  p95: avg * 2,
-});
 
 const figures = (over: Partial<EfficiencyFigures> = {}): EfficiencyFigures => ({
   runs: 14,
@@ -57,13 +58,6 @@ const row = (key: string, name: string, over: Partial<EfficiencyFigures> = {}): 
   key,
   name,
   ...figures(over),
-});
-
-const rangeOf = (name: UsageRangeName): UsageEfficiency['range'] => ({
-  name,
-  from: '2026-11-09T00:00:00.000Z',
-  to: '2026-11-13T15:00:00.000Z',
-  previous: { from: '2026-11-02T00:00:00.000Z', to: '2026-11-06T15:00:00.000Z' },
 });
 
 const place = (title: string): EfficiencyAlarm['place'] => ({
@@ -166,32 +160,6 @@ const vpmAgents: UsageEfficiency = {
   alarms: [],
 };
 
-const agentRow = (id: number, name: string, over: Partial<AgentUsageRow> = {}): AgentUsageRow => ({
-  key: String(id),
-  name,
-  runs: 4,
-  tokens: 2_000_000,
-  secs: 1_200,
-  costMicros: 1_240_000,
-  model: 'sonnet',
-  effort: 'medium',
-  share: 0.4,
-  spark: [1, 0, 3],
-  tokensPerRun: 500_000,
-  secsPerRun: 300,
-  reviewer: null,
-  ...over,
-});
-
-const agentsLens = (rows: Array<AgentUsageRow>): UsageRows => ({
-  lens: 'agents',
-  range: rangeOf('week'),
-  buckets: { size: 'day', start: '2026-11-09T00:00:00.000Z', count: 3 },
-  total: { runs: 12, tokens: 5_000_000, secs: 3_600, costMicros: 3_000_000 },
-  noAgent: { runs: 0, tokens: 0, secs: 0, costMicros: 0 },
-  rows,
-});
-
 const fakeEfficiency = (): ReturnType<typeof usageTransport> =>
   usageTransport((path, url) => {
     const vpm = url.searchParams.get('accountId') === '2';
@@ -222,11 +190,9 @@ const fakeEfficiency = (): ReturnType<typeof usageTransport> =>
 const zone = encodeURIComponent(new Intl.DateTimeFormat().resolvedOptions().timeZone);
 
 // Medium tier (the Efficiency tab's flow). Catches: the tab not opening from the address or not
-// reading with the account, range, zone and view; the per-agent / per-model switch not reading the
-// other view; search and a chip not narrowing the table; a column turned on in the Columns menu not
-// appearing with the row's figure; a row not opening everything it holds with its unexpected
-// misses; and another account leaving the old account's figures or its open row on screen.
-test('Efficiency opens from the address, narrows, shows a column, opens a row and follows the view and account', async () => {
+// reading with the account, range, zone and view; and search, a chip or a column turned on in the
+// Columns menu not changing the table.
+test('Efficiency opens from the address, narrows and shows a column', async () => {
   const server = fakeEfficiency();
   const user = userEvent.setup();
   render(<Harness transport={server.transport} at="/usage?tab=efficiency" />);
@@ -270,6 +236,16 @@ test('Efficiency opens from the address, narrows, shows a column, opens a row an
     within(within(table).getByRole('row', { name: 'executor, open details' })).getByText('4.00M'),
   ).toBeTruthy();
   await user.keyboard('{Escape}');
+});
+
+// Medium tier (the Efficiency tab's side panel and switches). Catches: a row not opening everything
+// it holds with its unexpected misses; the per-agent / per-model switch not reading the other view;
+// and another account leaving the old account's figures or its open row on screen.
+test('Efficiency rows open their misses, and the view and account switches read again', async () => {
+  const server = fakeEfficiency();
+  const user = userEvent.setup();
+  render(<Harness transport={server.transport} at="/usage?tab=efficiency" />);
+  const table = await screen.findByRole('table', { name: 'Per agent' });
 
   // a row opens everything it holds, hidden columns included, and its unexpected misses
   await user.click(within(table).getByRole('row', { name: 'code-reviewer, open details' }));

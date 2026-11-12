@@ -16,3 +16,18 @@ export const ModelChip = ({
     </Badge>
   </Tooltip>
 );
+
+/** An agent's name with its model chip beside it, for the first cell of a tab's per-agent table. */
+export const AgentName = ({
+  name,
+  info,
+}: {
+  readonly name: string;
+  /** Null for a name that is not an agent, or an agent not read yet: the name stands alone. */
+  readonly info: Pick<AgentUsageRow, 'model' | 'effort'> | undefined;
+}): ReactElement => (
+  <span className="flex min-w-0 items-center gap-2">
+    <b className="truncate font-medium">{name}</b>
+    {info === undefined ? null : <ModelChip row={info} />}
+  </span>
+);

@@ -3,7 +3,7 @@ import type { ReactElement } from 'react';
 import type { SortState } from '@/lib/sort';
 
 import type { SortOption } from '../logic/cards';
-import type { DataColumn } from '../logic/tableColumns';
+import type { Clock, DataColumn } from '../logic/tableColumns';
 import { formatCell } from '../logic/tableColumns';
 import { SortRow } from './LensCards';
 import type { TabTableSpec } from './TabTable';
@@ -28,6 +28,7 @@ export const TabCards = <Row,>({
   emptyText,
   selectedKey,
   onSelect,
+  clock,
 }: {
   readonly spec: TabTableSpec<Row>;
   /** The columns shown, the name first. */
@@ -39,6 +40,7 @@ export const TabCards = <Row,>({
   readonly emptyText: string;
   readonly selectedKey: string | null;
   readonly onSelect: (key: string) => void;
+  readonly clock: Clock;
 }): ReactElement => {
   const figures = columns.slice(1).filter((column) => column.wide !== true);
   const texts = columns.slice(1).filter((column) => column.wide === true);
@@ -65,13 +67,16 @@ export const TabCards = <Row,>({
                 <span className="flex min-w-0 items-center gap-2">
                   {spec.nameCell(row)}
                   <span className="flex-1" />
-                  {spec.cardChip?.(row)}
+                  {spec.chip?.(row)}
                 </span>
-                {texts.map((column) => (
-                  <span key={column.key} className="text-label leading-normal text-dim">
-                    {formatCell(column.format, column.value(row))}
-                  </span>
-                ))}
+                {texts.map((column) => {
+                  const text = formatCell(column.format, column.value(row), clock);
+                  return text === null ? null : (
+                    <span key={column.key} className="text-label leading-normal text-dim">
+                      {text}
+                    </span>
+                  );
+                })}
                 {figures.length === 0 ? null : (
                   <span className="grid grid-cols-3 gap-2">
                     {figures.map((column) => (
@@ -82,7 +87,7 @@ export const TabCards = <Row,>({
                         <em className="font-sans text-micro font-normal text-faint not-italic">
                           {cardLabel(column)}
                         </em>
-                        {formatCell(column.format, column.value(row)) ?? (
+                        {formatCell(column.format, column.value(row), clock) ?? (
                           <span className="text-faint">·</span>
                         )}
                       </span>

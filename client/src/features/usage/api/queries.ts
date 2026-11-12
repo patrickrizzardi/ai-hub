@@ -21,8 +21,14 @@ import {
   UsageRowsSchema,
   UsageSummarySchema,
 } from '@shared/validation/UsageStats';
-import type { EfficiencyView, UsageEfficiency } from '@shared/validation/UsageTabs';
-import { UsageEfficiencySchema } from '@shared/validation/UsageTabs';
+import type { UsageWaiting } from '@shared/validation/UsageCards';
+import { UsageWaitingSchema } from '@shared/validation/UsageCards';
+import type {
+  EfficiencyView,
+  UsageEfficiency,
+  UsageReliability,
+} from '@shared/validation/UsageTabs';
+import { UsageEfficiencySchema, UsageReliabilitySchema } from '@shared/validation/UsageTabs';
 import * as v from 'valibot';
 
 import { inBackground } from '@/lib/background';
@@ -32,7 +38,7 @@ import { useReconnectingSocket } from '../../library/api/useReconnectingSocket';
 
 /*
  * The Usage page's reads (server/transport/http/usageStats.ts, shared/validation/UsageStats.ts and
- * UsageTabs.ts).
+ * UsageTabs.ts, UsageCards.ts).
  * Every answer is read-only and nothing pushes it: the page reads the user's accounts on arrival,
  * then the figures of the account in view, again on every lens, range or account change (each is
  * its own key), and everything again after its socket reconnects. Every request carries the
@@ -78,6 +84,8 @@ export const usageKeys = {
     ['usage', 'detail', lens, key, ...scopeKey(scope)] as const,
   efficiency: (view: EfficiencyView, scope: UsageScope) =>
     ['usage', 'efficiency', view, ...scopeKey(scope)] as const,
+  reliability: (scope: UsageScope) => ['usage', 'reliability', ...scopeKey(scope)] as const,
+  waiting: (scope: UsageScope) => ['usage', 'waiting', ...scopeKey(scope)] as const,
 };
 
 /** A read's query string: its own parameters, the range and zone, and the account when there is one. */
@@ -187,6 +195,33 @@ export const useEfficiency = (
         UsageEfficiencySchema,
         await request('GET', `/usage/tabs/efficiency?${usageQuery(scope, { view })}`),
       ),
+  });
+};
+
+/** The Reliability tab (GET /usage/tabs/reliability), one key per account, range and zone. */
+export const useReliability = (
+  scope: UsageScope,
+): UseQueryResult<UsageReliability, ApiError | Error> => {
+  const request = useRequest();
+  return useQuery({
+    queryKey: usageKeys.reliability(scope),
+    enabled: scope.ready,
+    queryFn: async () =>
+      v.parse(
+        UsageReliabilitySchema,
+        await request('GET', `/usage/tabs/reliability?${usageQuery(scope)}`),
+      ),
+  });
+};
+
+/** The Waiting tab (GET /usage/tabs/waiting), one key per account, range and zone. */
+export const useWaiting = (scope: UsageScope): UseQueryResult<UsageWaiting, ApiError | Error> => {
+  const request = useRequest();
+  return useQuery({
+    queryKey: usageKeys.waiting(scope),
+    enabled: scope.ready,
+    queryFn: async () =>
+      v.parse(UsageWaitingSchema, await request('GET', `/usage/tabs/waiting?${usageQuery(scope)}`)),
   });
 };
 

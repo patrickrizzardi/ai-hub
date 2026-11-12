@@ -8,9 +8,11 @@ import { browserTimeZone, useUsageReconnect } from './api/queries';
 import { useAccountInView } from './api/useAccountInView';
 import { EfficiencyView } from './components/EfficiencyView';
 import type { ViewProps } from './components/pageParts';
+import { ReliabilityView } from './components/ReliabilityView';
 import { SpendView } from './components/SpendView';
 import { UnbuiltView } from './components/UnbuiltView';
 import { UsageFrame } from './components/UsageFrame';
+import { WaitingView } from './components/WaitingView';
 import type { UsageTabId } from './logic/tabs';
 import { tabParam } from './logic/tabs';
 import type { LensViews } from './logic/useLensViews';
@@ -21,8 +23,8 @@ import { useUsageAddress } from './logic/useUsageAddress';
 /*
  * The Usage page (docs/mockups/usage.html): where the user's tokens, time and cache go, on one Claude
  * account at a time. An account line and a strip of eight tabs head it; Spend is the page as it began
- * (SpendView.tsx), Efficiency is built (EfficiencyView.tsx), and every other tab says it is not built
- * yet (UnbuiltView.tsx). The tab, the account (when it is not the default), the range and the rest of
+ * (SpendView.tsx), Efficiency, Reliability and Waiting are built (EfficiencyView.tsx, ReliabilityView.tsx,
+ * WaitingView.tsx), and every other tab says it is not built yet (UnbuiltView.tsx). The tab, the account (when it is not the default), the range and the rest of
  * what a tab keeps live in the address (?tab=efficiency&account=3&range=last), so a link or a reload
  * opens the same view; the account and range follow every built tab. Another account reads
  * everything again and closes the open row, agent and every expanded row. The top bar's meters stay
@@ -72,5 +74,11 @@ const view = (tab: UsageTabId, shared: ViewProps, views: LensViews): ReactElemen
   if (tab === 'spend') {
     return <SpendView {...shared} views={views} />;
   }
-  return tab === 'efficiency' ? <EfficiencyView {...shared} /> : <UnbuiltView {...shared} />;
+  if (tab === 'efficiency') {
+    return <EfficiencyView {...shared} />;
+  }
+  if (tab === 'reliability') {
+    return <ReliabilityView {...shared} />;
+  }
+  return tab === 'waiting' ? <WaitingView {...shared} /> : <UnbuiltView {...shared} />;
 };

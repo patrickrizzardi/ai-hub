@@ -1,11 +1,11 @@
 import type { UsageEfficiency } from '@shared/validation/UsageTabs';
-import type { ReactElement, ReactNode } from 'react';
+import type { ReactElement } from 'react';
 
-import { Tooltip } from '@/components/ui/Tooltip';
 import { cx } from '@/lib/cx';
 
 import { contextBandLabels, efficiencyTips, wallSlices } from '../logic/efficiency';
 import { formatUsageSecs, formatUsageTokens } from '../logic/format';
+import { Panel, PanelGrid, PanelRow } from './Panels';
 
 /*
  * The three panels over the Efficiency tables (docs/mockups/usage.html, `.panels`): the model mix by
@@ -22,54 +22,6 @@ const modelColours: Readonly<Record<string, string>> = {
 };
 
 const wallColours = { api: 'bg-acc', tools: 'bg-ok', other: 'bg-faint' } as const;
-
-const Panel = ({
-  title,
-  tip,
-  children,
-}: {
-  readonly title: string;
-  readonly tip?: string;
-  readonly children: ReactNode;
-}): ReactElement => {
-  const heading = (
-    <h3
-      className="m-0 w-fit text-ui leading-[1.2] font-medium text-dim"
-      {...(tip === undefined ? {} : { tabIndex: 0 })}
-    >
-      {title}
-    </h3>
-  );
-  return (
-    <section
-      aria-label={title}
-      className="grid min-w-0 content-start gap-2 bg-region px-[18px] pt-3 pb-3.5"
-    >
-      {tip === undefined ? heading : <Tooltip content={tip}>{heading}</Tooltip>}
-      {children}
-    </section>
-  );
-};
-
-const Row = ({
-  label,
-  figure,
-  swatch,
-}: {
-  readonly label: string;
-  readonly figure: string;
-  readonly swatch?: string;
-}): ReactElement => (
-  <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2.5 border-b border-line py-1.5 text-label">
-    <span className="flex items-center overflow-hidden text-ellipsis whitespace-nowrap">
-      {swatch === undefined ? null : (
-        <i aria-hidden="true" className={cx('mr-1.5 inline-block size-2 flex-none', swatch)} />
-      )}
-      {label}
-    </span>
-    <span className="text-right font-mono text-dim tabular-nums">{figure}</span>
-  </div>
-);
 
 const Bar = ({
   label,
@@ -106,7 +58,7 @@ const percent = (share: number): string => `${Math.round(share * 100)}%`;
 export const EfficiencyPanels = ({ data }: { readonly data: UsageEfficiency }): ReactElement => {
   const slices = wallSlices(data.time);
   return (
-    <div className="grid grid-cols-[repeat(auto-fit,minmax(260px,1fr))] gap-px border-t border-line bg-line">
+    <PanelGrid>
       <Panel title="Model mix, tokens">
         {data.modelMix.length === 0 ? (
           <Nothing />
@@ -122,7 +74,7 @@ export const EfficiencyPanels = ({ data }: { readonly data: UsageEfficiency }): 
             />
             <div>
               {data.modelMix.map((one) => (
-                <Row
+                <PanelRow
                   key={one.model}
                   label={one.model}
                   swatch={modelColours[one.model] ?? 'bg-faint'}
@@ -136,7 +88,7 @@ export const EfficiencyPanels = ({ data }: { readonly data: UsageEfficiency }): 
       <Panel title="Context at the end of a session" tip={efficiencyTips.context}>
         <div>
           {data.contextBands.map((one) => (
-            <Row
+            <PanelRow
               key={one.band}
               label={contextBandLabels[one.band]}
               figure={`${one.runs} session${one.runs === 1 ? '' : 's'}`}
@@ -159,7 +111,7 @@ export const EfficiencyPanels = ({ data }: { readonly data: UsageEfficiency }): 
             />
             <div>
               {slices.map((one) => (
-                <Row
+                <PanelRow
                   key={one.part}
                   label={one.label}
                   swatch={wallColours[one.part]}
@@ -170,6 +122,6 @@ export const EfficiencyPanels = ({ data }: { readonly data: UsageEfficiency }): 
           </>
         )}
       </Panel>
-    </div>
+    </PanelGrid>
   );
 };

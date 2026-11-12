@@ -8,7 +8,7 @@ import { cx } from '@/lib/cx';
 import type { SortState } from '@/lib/sort';
 
 import type { SortOption } from '../logic/cards';
-import type { Chip, ColumnChoice, DataColumn, TableView } from '../logic/tableColumns';
+import type { Chip, Clock, ColumnChoice, DataColumn, TableView } from '../logic/tableColumns';
 import {
   chipOf,
   filterRows,
@@ -42,12 +42,14 @@ export interface TabTableSpec<Row> {
   /** The order before the user picks one. */
   readonly sort: SortState;
   readonly rowKey: (row: Row) => string;
-  /** The row's name: what the search matches and what its row is called. */
+  /** The row's name: what its row is called, and what the search matches unless `searchText` says more. */
   readonly rowName: (row: Row) => string;
+  /** What the search matches, where more than the name should (a kind's meaning, a block's plan and reason). */
+  readonly searchText?: (row: Row) => string;
   /** The first cell: the name, with whatever sits beside it. */
   readonly nameCell: (row: Row) => ReactNode;
-  /** A chip after the name on a phone card. */
-  readonly cardChip?: (row: Row) => ReactNode;
+  /** A chip after the name in the table, and at the right edge of the name's line on a phone card. */
+  readonly chip?: (row: Row) => ReactNode;
   /** What an empty range says. */
   readonly empty: string;
 }
@@ -62,6 +64,8 @@ export interface TabTableProps<Row> {
   readonly selectedKey: string | null;
   readonly onSelect: (key: string) => void;
   readonly phone: boolean;
+  /** What a `when` figure reads against. */
+  readonly clock: Clock;
 }
 
 const chipClass =
@@ -71,15 +75,24 @@ const Cell = <Row,>({
   spec,
   column,
   row,
+  clock,
 }: {
   readonly spec: TabTableSpec<Row>;
   readonly column: DataColumn<Row>;
   readonly row: Row;
+  readonly clock: Clock;
 }): ReactNode => {
   if (column.key === 'name') {
-    return spec.nameCell(row);
+    return (
+      <span className="flex min-w-0 items-center gap-2">
+        {spec.nameCell(row)}
+        {spec.chip?.(row)}
+      </span>
+    );
   }
-  return formatCell(column.format, column.value(row)) ?? <span className="text-faint">·</span>;
+  return (
+    formatCell(column.format, column.value(row), clock) ?? <span className="text-faint">·</span>
+  );
 };
 
 export const TabTable = <Row,>({
@@ -92,12 +105,17 @@ export const TabTable = <Row,>({
   selectedKey,
   onSelect,
   phone,
+  clock,
 }: TabTableProps<Row>): ReactElement => {
   const headingId = useId();
   const chip = chipOf(spec.chips, view.chip);
   const sort = view.sort ?? spec.sort;
   const columns = visibleColumns(spec.columns, choice);
-  const rows = sortTableRows(filterRows(all, chip, view.query, spec.rowName), spec.columns, sort);
+  const rows = sortTableRows(
+    filterRows(all, chip, view.query, spec.searchText ?? spec.rowName),
+    spec.columns,
+    sort,
+  );
   const emptyText =
     all.length === 0 ? spec.empty : 'Nothing matches. Clear the search or pick another filter.';
   const grouped = columns.some((column) => column.group !== undefined);
@@ -186,6 +204,7 @@ export const TabTable = <Row,>({
           emptyText={emptyText}
           selectedKey={selectedKey}
           onSelect={onSelect}
+          clock={clock}
         />
       ) : (
         <div className="overflow-x-auto">
@@ -269,7 +288,7 @@ export const TabTable = <Row,>({
                         className={cx(
                           cellSpacing,
                           'border-b border-line py-2',
-                          column.wide === true
+                          column.wide === true || column.wrap === true
                             ? 'max-w-[360px] min-w-[220px] text-dim'
                             : 'whitespace-nowrap',
                           column.format !== 'text' && 'text-right font-mono tabular-nums',
@@ -283,7 +302,7 @@ export const TabTable = <Row,>({
                           on && index === 0 && 'shadow-[inset_2px_0_0_var(--color-acc)]',
                         )}
                       >
-                        <Cell spec={spec} column={column} row={row} />
+                        <Cell spec={spec} column={column} row={row} clock={clock} />
                       </td>
                     ))}
                   </tr>

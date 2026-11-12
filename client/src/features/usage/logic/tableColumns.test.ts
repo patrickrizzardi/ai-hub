@@ -144,6 +144,12 @@ test.each<[Parameters<typeof formatCell>[0], number | string | null, string | nu
   ['rate', 0.884, '88%'],
   ['ms', 1540, '1.5 s'],
   ['text', 'Cache expired', 'Cache expired'],
+  ['when', null, null],
+  ['when', Date.parse('2026-11-13T09:15:00.000Z'), 'Today 09:15'],
+  ['when', Date.parse('2026-11-12T23:30:00.000Z'), 'Yesterday 23:30'],
+  ['when', Date.parse('2026-11-04T09:00:00.000Z'), 'Wed 4 Nov 09:00'],
 ])('formatCell(%s, %p) is %p', (format, value, shown) => {
-  expect(formatCell(format, value)).toBe(shown);
+  expect(
+    formatCell(format, value, { timeZone: 'UTC', now: Date.parse('2026-11-13T15:00:00.000Z') }),
+  ).toBe(shown);
 });

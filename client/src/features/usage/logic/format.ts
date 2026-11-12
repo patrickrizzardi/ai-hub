@@ -79,7 +79,8 @@ export const formatWeekShare = (tokens: number, per: TokensPerPercent | null): s
 export type TileChange =
   | { readonly kind: 'none' } // nothing to compare with: all time
   | { readonly kind: 'empty' } // the earlier range had none
-  | { readonly kind: 'change'; readonly text: string };
+  | { readonly kind: 'change'; readonly text: string }
+  | { readonly kind: 'plain'; readonly text: string }; // a line in place of a change (a tile that compares with nothing)
 
 /** "+12%", "−8%" or "+0%", rounded to a whole percent; a fall carries a true minus sign. */
 export const tileChange = (value: number, previous: number | null): TileChange => {
@@ -169,17 +170,20 @@ const localDate = (time: number, timeZone: string): string =>
     day: '2-digit',
   }).format(new Date(time));
 
+/** "Mon 9 Nov 00:00" in the user's time zone. */
+export const dayDateTime = (iso: string, timeZone: string): string =>
+  `${weekday(iso, timeZone)} ${dayMonth(iso, timeZone)} ${clock(iso, timeZone)}`;
+
 /** When a run started: "Today 14:02", "Yesterday 09:15", "Wed 4 Nov 09:00", in the user's zone. */
 export const runTime = (iso: string, timeZone: string, now: number): string => {
-  const time = clock(iso, timeZone);
   const day = localDate(Date.parse(iso), timeZone);
   if (day === localDate(now, timeZone)) {
-    return `Today ${time}`;
+    return `Today ${clock(iso, timeZone)}`;
   }
   if (day === localDate(now - 86_400_000, timeZone)) {
-    return `Yesterday ${time}`;
+    return `Yesterday ${clock(iso, timeZone)}`;
   }
-  return `${weekday(iso, timeZone)} ${dayMonth(iso, timeZone)} ${time}`;
+  return dayDateTime(iso, timeZone);
 };
 
 /**

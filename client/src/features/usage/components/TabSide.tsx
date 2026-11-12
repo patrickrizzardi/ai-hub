@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react';
 import { Icon } from '@/components/ui/Icon';
 import { IconButton } from '@/components/ui/IconButton';
 
+import type { Clock } from '../logic/tableColumns';
 import { formatCell } from '../logic/tableColumns';
 import type { TabTableSpec } from './TabTable';
 
@@ -15,7 +16,7 @@ import type { TabTableSpec } from './TabTable';
  * tab sits above the name.
  */
 
-const panel = 'grid content-start gap-[18px] px-4 pt-4 pb-6';
+export const panel = 'grid content-start gap-[18px] px-4 pt-4 pb-6';
 
 export const Section = ({
   title,
@@ -34,6 +35,32 @@ export const Hint = ({ children }: { readonly children: ReactNode }): ReactEleme
   <p className="m-0 text-label leading-normal text-dim [&_b]:font-medium [&_b]:text-fg">
     {children}
   </p>
+);
+
+export interface Line {
+  readonly key: string;
+  readonly name: string;
+  readonly figure: string;
+  /** A second line under the name and figure. */
+  readonly more?: string;
+}
+
+/** A list in a side panel: each line a name and a figure, and under them what else is known of it. */
+export const Lines = ({ lines }: { readonly lines: ReadonlyArray<Line> }): ReactElement => (
+  <div className="grid">
+    {lines.map((line) => (
+      <div
+        key={line.key}
+        className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2.5 gap-y-0.5 border-b border-line py-1.5 text-label"
+      >
+        <span className="truncate">{line.name}</span>
+        <span className="text-right font-mono text-dim tabular-nums">{line.figure}</span>
+        {line.more === undefined ? null : (
+          <span className="col-span-full text-meta text-faint">{line.more}</span>
+        )}
+      </div>
+    ))}
+  </div>
 );
 
 /** With nothing picked: what the tab's figures are read from, and how to see a row's. */
@@ -58,7 +85,15 @@ interface TabSideProps<Row> {
   readonly phone: boolean;
   /** Counts the rows picked; each one moves focus into the panel. */
   readonly focusSignal: number;
+  /** What a `when` figure reads against. */
+  readonly clock: Clock;
 }
+
+/** What a view hands every TabSide it draws: the tab, the range, how to close, the layout and the clock. */
+export type SideContext = Pick<
+  TabSideProps<unknown>,
+  'tabName' | 'rangeWords' | 'onClose' | 'phone' | 'focusSignal' | 'clock'
+>;
 
 export const TabSide = <Row,>({
   spec,
@@ -70,6 +105,7 @@ export const TabSide = <Row,>({
   onClose,
   phone,
   focusSignal,
+  clock,
 }: TabSideProps<Row>): ReactElement => {
   const heading = useRef<HTMLHeadingElement>(null);
   const back = useRef<HTMLButtonElement>(null);
@@ -116,20 +152,23 @@ export const TabSide = <Row,>({
         <Hint>It has nothing {rangeWords}.</Hint>
       ) : (
         <>
-          {texts.map((column) => (
-            <p
-              key={column.key}
-              className="m-0 rounded-control bg-bg px-3 py-2.5 text-ui leading-normal shadow-[inset_2px_0_0_var(--color-acc)]"
-            >
-              {formatCell(column.format, column.value(row))}
-            </p>
-          ))}
+          {texts.map((column) => {
+            const text = formatCell(column.format, column.value(row), clock);
+            return text === null ? null : (
+              <p
+                key={column.key}
+                className="m-0 rounded-control bg-bg px-3 py-2.5 text-ui leading-normal shadow-[inset_2px_0_0_var(--color-acc)]"
+              >
+                {text}
+              </p>
+            );
+          })}
           <dl className="m-0 grid grid-cols-[1fr_auto] gap-x-3 gap-y-[7px] text-ui [&_dd]:m-0 [&_dd]:text-right [&_dd]:font-mono [&_dd]:tabular-nums [&_dt]:text-dim">
             {figures.map((column) => (
               <div key={column.key} className="contents">
                 <dt>{column.menuLabel ?? column.label}</dt>
                 <dd>
-                  {formatCell(column.format, column.value(row)) ?? (
+                  {formatCell(column.format, column.value(row), clock) ?? (
                     <span className="text-faint">·</span>
                   )}
                 </dd>

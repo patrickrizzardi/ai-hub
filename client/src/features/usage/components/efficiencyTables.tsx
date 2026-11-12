@@ -4,14 +4,14 @@ import type { ReactElement } from 'react';
 
 import { Badge } from '@/components/ui/Badge';
 
-import type { AgentInfos } from '../logic/efficiency';
+import type { AgentInfos } from '../logic/agentInfos';
 import {
   efficiencyChips,
   efficiencyColumns,
   missColumns,
   missReasonInfo,
 } from '../logic/efficiency';
-import { ModelChip } from './ModelChip';
+import { AgentName } from './ModelChip';
 import type { TabTableSpec } from './TabTable';
 
 /*
@@ -39,15 +39,9 @@ export const efficiencySpec = (
   sort: { key: 'tokens', direction: 'desc' },
   rowKey: (row) => row.key,
   rowName: (row) => row.name,
-  nameCell: (row) => {
-    const info = view === 'agent' ? agents?.get(row.key) : undefined;
-    return (
-      <span className="flex min-w-0 items-center gap-2">
-        <b className="truncate font-medium">{row.name}</b>
-        {info === undefined ? null : <ModelChip row={info} />}
-      </span>
-    );
-  },
+  nameCell: (row) => (
+    <AgentName name={row.name} info={view === 'agent' ? agents?.get(row.key) : undefined} />
+  ),
   empty: 'Nothing in this range.',
 });
 
@@ -61,12 +55,7 @@ export const missSpec: TabTableSpec<EfficiencyMiss> = {
   sort: { key: 'tokens', direction: 'desc' },
   rowKey: (row) => row.reason,
   rowName: (row) => missReasonInfo[row.reason].name,
-  nameCell: (row) => (
-    <span className="flex min-w-0 items-center gap-2">
-      <b className="font-medium">{missReasonInfo[row.reason].name}</b>
-      {row.reason === 'unexplained' ? <Unexpected /> : null}
-    </span>
-  ),
-  cardChip: (row) => (row.reason === 'unexplained' ? <Unexpected /> : null),
+  nameCell: (row) => <b className="font-medium">{missReasonInfo[row.reason].name}</b>,
+  chip: (row) => (row.reason === 'unexplained' ? <Unexpected /> : null),
   empty: 'Nothing in this range.',
 };

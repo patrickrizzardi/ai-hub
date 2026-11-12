@@ -1,7 +1,7 @@
 import type { EfficiencyAlarm, EfficiencyRow } from '@shared/validation/UsageTabs';
 import { expect, test } from 'bun:test';
 
-import type { AgentInfo } from './efficiency';
+import type { AgentInfo } from './agentInfos';
 import { alarmsOf, efficiencyChips, wallSlices } from './efficiency';
 
 const base = {

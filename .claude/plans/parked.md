@@ -4669,3 +4669,19 @@ https://example.com` was not tried. The prompt says so (`definitions/playwright.
   is about an hour.
 - **Trigger** — The first "capturing the tool calls of run … failed" line in the hub's log, or a run
   whose Tools figures miss a call its session view shows.
+
+## Efficiency's per-agent table has no row for the runs of sessions with no agent
+
+- **What** — `GET /usage/tabs/efficiency` answers `noAgent` (the figures of sessions with no agent) next
+  to the agents' rows, and the Efficiency tab draws no row for it
+  (`client/src/features/usage/components/efficiencyTables.tsx`), so its rows do not add up to its
+  tiles. The Reliability and Waiting tabs draw that row ("No agent", "No worker", "No plan"; their
+  `groupRows` and `reliabilityRows`), because their tiles count those runs and cards too.
+- **Why deferred** — The first part of the Usage tabs left it out because the mockup draws none; the
+  Efficiency view and its tests were not part of the Reliability and Waiting work, and whether the
+  owner wants the row on that tab is a call to make with the other two in view.
+- **Cost later** — Under half an hour: a row built from `data.noAgent` beside `data.rows` in
+  `EfficiencyView.tsx`, with the side panel finding it by its key, and one assertion in
+  `EfficiencyTab.test.tsx`.
+- **Trigger** — Any change to the Efficiency tab's table, or the owner seeing an Efficiency total
+  that is not the sum of its rows.
