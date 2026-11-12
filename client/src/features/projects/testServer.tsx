@@ -73,6 +73,10 @@ export interface ProjectsSeed {
   readonly changes?: Readonly<Record<number, WorktreeChangesView>>;
   /** The org's allowed verifier agents (GET /org/verifiers); none when left out. */
   readonly orgVerifierIds?: ReadonlyArray<number>;
+  /** Each seeded plan's reading of the intent, by plan id; none when left out. */
+  readonly intentReadings?: Readonly<
+    Record<number, NonNullable<BoardPlanPageView['intentReading']>>
+  >;
 }
 
 export interface ProjectsServer {
@@ -134,6 +138,7 @@ const later = (stamp: string): string => new Date(Date.parse(stamp) + 1_000).toI
 /** What the Plan section can change of a seeded plan: its own verifier list, and the version. */
 interface PlanEdits {
   readonly orgVerifierIds: ReadonlyArray<number>;
+  readonly readings: NonNullable<ProjectsSeed['intentReadings']>;
   readonly edits: Map<number, { version: number; verifierAgentIds: Array<number> | null }>;
 }
 
@@ -180,7 +185,7 @@ const planRoutes = (
       styleFields: null,
       measures: [],
       verifierAgentIds: now?.verifierAgentIds ?? null,
-      intentReading: null,
+      intentReading: state.readings[seededPlan.id] ?? null,
       aar: null,
       aarStartedAt: null,
     };
@@ -200,7 +205,11 @@ export const fakeProjectsServer = (seed: ProjectsSeed = {}): ProjectsServer => {
   seed.library?.(library);
   const tasks = seed.tasks ?? [];
   const plans = seed.plans ?? [];
-  const planEdits: PlanEdits = { orgVerifierIds: seed.orgVerifierIds ?? [], edits: new Map() };
+  const planEdits: PlanEdits = {
+    orgVerifierIds: seed.orgVerifierIds ?? [],
+    readings: seed.intentReadings ?? {},
+    edits: new Map(),
+  };
   const base = fakeServer(library);
   const secrets = secretsHub(library, seed.secrets);
   const { requests } = base;

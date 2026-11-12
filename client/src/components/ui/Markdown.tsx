@@ -87,29 +87,43 @@ const components: Components = {
   ),
 };
 
+// Inline: a paragraph is just its text, so the source sits in a line of other text.
+const inlineComponents: Components = { ...components, p: ({ children }) => <>{children} </> };
+
 interface MarkdownProps {
   readonly source: string;
-  /** `answer` is a final answer's full typography; `bubble` the tighter text in a message bubble. */
-  readonly size?: 'answer' | 'bubble';
+  /**
+   * `answer` is a final answer's full typography; `bubble` the tighter text in a message bubble;
+   * `inline` a short phrase set inside a line of other text (an option label), with no block
+   * wrapper or spacing of its own.
+   */
+  readonly size?: 'answer' | 'bubble' | 'inline';
 }
 
 /**
  * Renders an agent's or a user's markdown: headings, lists, tables, links, inline code and code
  * blocks (with a language label and Copy). It is built for text nobody here wrote. HTML in the
  * source is shown as code and never becomes an element, links open in a new tab, and images are
- * not loaded. There is no underline: HTML `<u>` is shown as code, and links are the only underlined
- * thing, by a bottom border. The hub tool descriptions (server/modules/claude/tools/ownerText.ts)
- * tell agents this.
+ * not loaded. There is no underline: HTML `<u>` is shown as code. An agent shows an image with the
+ * share_image tool, in the session chat, never inside this text. The hub tool descriptions
+ * (shared/ownerText.ts) tell agents this.
  */
-export const Markdown = ({ source, size = 'answer' }: MarkdownProps): ReactElement => (
-  <div
-    className={cx(
-      'grid min-w-0 grid-cols-[minmax(0,1fr)]',
-      size === 'answer' ? 'gap-2.5 text-prose' : 'gap-1.5 text-body leading-normal',
-    )}
-  >
-    <ReactMarkdown remarkPlugins={[remarkGfm, htmlAsCode]} components={components}>
-      {separateSectionTags(source)}
-    </ReactMarkdown>
-  </div>
-);
+export const Markdown = ({ source, size = 'answer' }: MarkdownProps): ReactElement =>
+  size === 'inline' ? (
+    <span>
+      <ReactMarkdown remarkPlugins={[remarkGfm, htmlAsCode]} components={inlineComponents}>
+        {separateSectionTags(source)}
+      </ReactMarkdown>
+    </span>
+  ) : (
+    <div
+      className={cx(
+        'grid min-w-0 grid-cols-[minmax(0,1fr)]',
+        size === 'answer' ? 'gap-2.5 text-prose' : 'gap-1.5 text-body leading-normal',
+      )}
+    >
+      <ReactMarkdown remarkPlugins={[remarkGfm, htmlAsCode]} components={components}>
+        {separateSectionTags(source)}
+      </ReactMarkdown>
+    </div>
+  );

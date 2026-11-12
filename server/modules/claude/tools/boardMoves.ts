@@ -9,7 +9,7 @@ import {
 import type { TaskView } from '../../../../shared/validation/Board';
 import { failure, toolText } from './contract';
 import type { HubOps } from './contract';
-import { OWNER_ASK, OWNER_MARKDOWN, OWNER_MARKDOWN_FIELD } from './ownerText';
+import { OWNER_ASK, OWNER_MARKDOWN, OWNER_MARKDOWN_FIELD } from '../../../../shared/ownerText';
 
 /*
  * accept_task, move_task, report_understanding and submit_verdict: an agent's work on a task board

@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { cardHeader } from './boardText';
 import { failure, toolText } from './contract';
 import type { HubOps } from './contract';
-import { OWNER_MARKDOWN, OWNER_MARKDOWN_FIELD } from './ownerText';
+import { OWNER_MARKDOWN, OWNER_MARKDOWN_FIELD } from '../../../../shared/ownerText';
 
 /*
  * update_task and create_task: an agent's edits to the task board. update_task works
