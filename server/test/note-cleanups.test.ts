@@ -384,9 +384,10 @@ describe('propose_notes_cleanup', () => {
   });
 
   // High tier (authorization). Bug caught: the proposal tool answering in a session that is not a
-  // cleanup session, and a cleanup session making note changes before approval by the note tools.
+  // cleanup session, and an agent in a cleanup session creating, changing or deleting notes with
+  // create_note, update_note or delete_note before the owner approves its proposal.
   test('is refused outside a cleanup session, and the note write tools are refused inside one', async () => {
-    const { sessionId, own } = await scene();
+    const { sessionId, own, agentId } = await scene();
     const { opsMadeElsewhere } = await import('../modules/sessions/hubOpsElsewhere');
     const { default: Session } = await import('../database/models/Session');
     const ordinaryAgent = await newCleanupAgent();
@@ -411,16 +412,38 @@ describe('propose_notes_cleanup', () => {
     ).rejects.toThrow('only available in a notes cleanup session');
 
     const run = runs.find((candidate) => candidate.sessionId === sessionId);
-    const deleteNote = (run?.options.hubTools?.tools ?? []).find(
-      (candidate: HubToolDefinition) => candidate.name === 'delete_note',
-    );
-    const result = (await deleteNote?.handler(
-      { noteId: own[0] },
-      { signal: new AbortController().signal },
-    )) as ToolText;
-    expect(result.isError).toBe(true);
-    expect(result.content[0]?.text).toContain('notes cleanup session');
-    expect((await noteRow(own[0] ?? 0)).archivedAt).toBeNull();
+    const { default: Note } = await import('../database/models/Note');
+    const noteCountBefore = await Note.count({ where: { agentId } });
+    const before = await noteRow(own[0] ?? 0);
+    const writes: Array<[string, Record<string, unknown>]> = [
+      ['delete_note', { noteId: own[0] }],
+      [
+        'create_note',
+        {
+          title: 'Made in a cleanup session',
+          body: 'Should never be stored.',
+          readWhen: 'Read when testing',
+          neededBy: 'agents',
+          howLongTrue: 'lasting',
+          appliesTo: 'this-project',
+          whoElseActs: 'only-me',
+          mustNeverBeMissed: false,
+        },
+      ],
+      ['update_note', { noteId: own[0], version: before.version, title: 'Changed in cleanup' }],
+    ];
+    for (const [name, input] of writes) {
+      const tool = (run?.options.hubTools?.tools ?? []).find(
+        (candidate: HubToolDefinition) => candidate.name === name,
+      );
+      const result = (await tool?.handler(input, {
+        signal: new AbortController().signal,
+      })) as ToolText;
+      expect(result.isError).toBe(true);
+      expect(result.content[0]?.text).toContain('notes cleanup session');
+    }
+    expect(await Note.count({ where: { agentId } })).toBe(noteCountBefore);
+    expect(await noteRow(own[0] ?? 0)).toEqual(before);
   });
 
   // Medium tier. Bug caught (shipped, 539730b): a session whose proposal was decided proposes
