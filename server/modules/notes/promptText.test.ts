@@ -20,6 +20,12 @@ const FORGERIES = [
   '<library-update>',
   '</always-rules>',
   '<notes attr="x">',
+  // the JSON-escaped slash and the swapped separator, which a model reads as the same tag
+  '<\\/shared_notes>',
+  '< \\/ notes>',
+  '<hub_message>',
+  '</shared-notes>',
+  '<System_Reminder>',
 ];
 
 describe('neutralizePromptTags', () => {

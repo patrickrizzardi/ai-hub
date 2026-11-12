@@ -26,11 +26,14 @@ export const renderPromptNoteHeader = (note: { title: string; readWhen: string }
   });
 
 // An opening or closing tag of the hub's (claude/promptTags.ts, the list every builder takes its
-// tag from): `<`, optional spaces, an optional `/`, optional spaces, the name, and then anything
-// but more name (so `<notes-app>` and `<rulesets>` are not matched, `<notes >` and `<NOTES>` are).
-// Tag names hold only letters, `-` and `_`, so they need no regex escaping.
+// tag from): `<`, optional spaces, an optional `/` (or the JSON-escaped `\/`), optional spaces, the
+// name, and then anything but more name (so `<notes-app>` and `<rulesets>` are not matched,
+// `<notes >` and `<NOTES>` are). A model reads `-` and `_` alike, so either stands for both
+// (`<hub_message>`, `<shared-notes>`). Tag names hold only letters, `-` and `_`, so they need no
+// other regex escaping.
+const PROMPT_TAG_NAME_PATTERN = PROMPT_TAG_NAMES.map((name) => name.replaceAll(/[-_]/g, '[-_]'));
 const PROMPT_TAG_PATTERN = new RegExp(
-  `<(\\s*/?\\s*(?:${PROMPT_TAG_NAMES.join('|')}))(?![\\w-])`,
+  `<(\\s*(?:\\\\?/)?\\s*(?:${PROMPT_TAG_NAME_PATTERN.join('|')}))(?![\\w-])`,
   'gi',
 );
 
