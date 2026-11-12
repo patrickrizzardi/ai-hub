@@ -62,17 +62,20 @@ test('the owner makes worktrees of their own from the default branch, and a base
   const second = await create({ base: 'main' });
   const refused = await create({ base: 'no-such-branch' });
   // refused at the edge, by the schema
-  const malformed = await Promise.all(['bad..name', '-x'].map((base) => create({ base })));
+  const malformedBases = ['bad..name', '-x', ''];
+  const malformed = await Promise.all(malformedBases.map((base) => create({ base })));
   const stranger = await create({}, await h.newUser());
 
   expect([first.status, second.status, refused.status, stranger.status]).toEqual([
     201, 201, 409, 404,
   ]);
   expect(refused.json.error).toContain('no-such-branch');
-  expect(malformed.map((answer) => answer.status)).toEqual([400, 400]);
-  expect(malformed.map((answer) => answer.json.issues[0].path)).toEqual(['base', 'base']);
-  for (const answer of malformed)
-    expect(answer.json.issues[0].message).toContain('must be a branch name');
+  expect(malformed.map((answer) => answer.status)).toEqual([400, 400, 400]);
+  expect(malformed.map((answer) => answer.json.issues[0].path)).toEqual(['base', 'base', 'base']);
+  // each refusal names the base typed (the Editor shows this message and nothing else about it)
+  malformed.forEach((answer, index) =>
+    expect(answer.json.issues[0].message).toContain(`"${malformedBases[index]}" is not one`),
+  );
   expect(first.json).toMatchObject({
     kind: 'owner',
     sessionId: null,

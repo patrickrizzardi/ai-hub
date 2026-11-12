@@ -74,7 +74,6 @@ const makeFromOtherBases = async (
     name: 'New worktree from a branch you type',
   });
   await user.type(typed, '{Enter}');
-  expect(server.sent('POST', '/projects/1/worktrees')).toHaveLength(2);
   server.failNext('POST', '/projects/1/worktrees', 409, {
     error: 'The base branch nope does not exist on GitHub.',
   });
@@ -82,7 +81,12 @@ const makeFromOtherBases = async (
   expect((await within(editor).findByRole('alert')).textContent).toContain(
     'The base branch nope does not exist on GitHub.',
   );
-  expect(server.sent('POST', '/projects/1/worktrees').at(-1)).toEqual({ base: 'nope' });
+  // the whole list, read once the refused post has answered: the empty Enter before it posted nothing
+  expect(server.sent('POST', '/projects/1/worktrees')).toEqual([
+    { base: 'dev' },
+    {},
+    { base: 'nope' },
+  ]);
 
   // a base the hub's schema refuses answers 400: the reason in its issues names the branch
   server.failNext('POST', '/projects/1/worktrees', 400, {
