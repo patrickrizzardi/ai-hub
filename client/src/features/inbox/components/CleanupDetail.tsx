@@ -22,6 +22,7 @@ import type { Names } from '../../notes/logic/names';
 import { makeNames } from '../../notes/logic/names';
 import {
   carsAfter,
+  changedSentence,
   changeCount,
   noteCount,
   notesNamed,
@@ -308,12 +309,12 @@ export const CleanupDetail = ({
         {stale || refused ? (
           <Banner tone="crit" role="alert">
             <b>Can’t be approved: a note changed since the proposal.</b>{' '}
-            {refused && cleanup.refusal !== null ? `${cleanup.refusal} ` : ''}
-            {changedNotes.length === 0
-              ? ''
-              : `Changed: ${changedNotes.map((note) => note.title).join(', ')}. `}
-            Nothing was changed. Reject it, or open the session, and it can propose again from the
-            notes as they are now.
+            {changedSentence(
+              cleanup,
+              changedNotes.map((note) => note.title),
+            )}{' '}
+            Nothing was changed. {refused ? 'Open the session' : 'Reject it'}, and it can propose
+            again from the notes as they are now.
           </Banner>
         ) : null}
         {problem === null ? null : (

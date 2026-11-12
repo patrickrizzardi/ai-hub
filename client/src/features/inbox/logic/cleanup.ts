@@ -161,3 +161,17 @@ export const carsAfter = (
     return { ...car, past: budgetTokens > 0 && car.tokens !== null && running > budgetTokens };
   });
 };
+
+/**
+ * The sentence that names the notes that changed since the proposal: the hub's own refusal once an
+ * approval was refused, else the titles of the notes whose version moved (`staleNoteIds`).
+ */
+export const changedSentence = (
+  cleanup: Pick<NoteCleanup, 'status' | 'refusal'>,
+  changedTitles: ReadonlyArray<string>,
+): string => {
+  if (cleanup.status === 'refused' && cleanup.refusal !== null) {
+    return cleanup.refusal;
+  }
+  return changedTitles.length === 0 ? '' : `Changed: ${changedTitles.join(', ')}.`;
+};
