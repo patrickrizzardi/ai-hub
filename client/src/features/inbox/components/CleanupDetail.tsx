@@ -263,11 +263,13 @@ export const CleanupDetail = ({
         },
         onError: (error) => {
           // a refusal is in the cache already, as the cleanup's own status; the banner shows it
+          // the refusal takes the buttons away, so focus moves to the title before they unmount
           if (cleanupRefusal(error) !== null) {
             onDecided();
             if (bodyRef.current !== null) {
               bodyRef.current.scrollTop = 0;
             }
+            titleRef.current?.focus();
             return;
           }
           setProblem(describeFailure(error).message);
