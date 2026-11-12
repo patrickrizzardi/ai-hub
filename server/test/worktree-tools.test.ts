@@ -397,6 +397,19 @@ describe('a session gets a worktree of its own', () => {
     expect(made.text).toContain(why);
   });
 
+  // Medium tier (the Editor's typed base branch, on the GitHub path). Bug caught: a base that is
+  // not on GitHub quietly replaced by the default branch, refused without naming it, or leaving a
+  // row behind.
+  test('the owner typing a base that is not on GitHub is refused, naming it, and nothing is made', async () => {
+    const refused = await h.api(world.user, 'POST', `/api/v1/projects/${world.project}/worktrees`, {
+      base: 'no-such-branch',
+    });
+    expect(refused.status).toBe(409);
+    expect(refused.json.error).toContain('The base branch no-such-branch does not exist on GitHub');
+    const { default: Worktree } = await import('../database/models/Worktree');
+    expect(await Worktree.count({ where: { projectId: world.project } })).toBe(0);
+  });
+
   // Bug caught: a turn of the session run outside its worktree, without its repository beside it,
   // or a session dispatched from it handed the parent's worktree.
   test("the session's turns run in its worktree; another session of the agent does not", async () => {

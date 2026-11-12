@@ -10,7 +10,7 @@ import { inBackground } from '@/lib/background';
 import type { EditorView } from '@shared/validation/Editor';
 import type { WorktreeView } from '@shared/validation/Worktree';
 
-import type { ApiError } from '../library/api/http';
+import { ApiError } from '../library/api/http';
 import type { Project } from '../library/api/types';
 import { CentreNote } from '../projects/CentreNote';
 import { shortPlace } from '../projects/ProjectRail';
@@ -44,6 +44,18 @@ import type { EditorWorktrees } from './useEditorWorktrees';
 
 /** Making a worktree of the owner's: the base it starts from (null: the default branch). */
 type CreateOwn = UseMutationResult<WorktreeView, ApiError, string | null>;
+
+/**
+ * Why a worktree of the owner's was not made. A base the hub's schema refuses answers 400 with only
+ * "Invalid input" as its message and the reason, naming the base, in its issues, so those are read
+ * first; any other refusal's message is already the words to show. The error is typed ApiError but
+ * a dropped connection rejects with fetch's TypeError, which has no issues, so the class is checked.
+ */
+const createFailureText = (error: unknown): string => {
+  const reasons =
+    error instanceof ApiError ? error.issues.map((issue) => issue.message).join(' ') : '';
+  return reasons === '' ? describeFailure(error).message : reasons;
+};
 
 const IFRAME_SANDBOX =
   'allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals';
@@ -155,7 +167,7 @@ const HubBar = ({
   readonly uncommitted: number;
   readonly creating: boolean;
   readonly onPick: (worktreeId: number) => void;
-  readonly onNew: () => void;
+  readonly onNew: (base: string | null) => void;
   readonly onRemove: () => void;
   readonly onCommit: () => void;
   readonly onClose: () => void;
@@ -248,13 +260,7 @@ const RunningBand = ({ row }: { readonly row: WorktreeRow }): ReactElement => (
 );
 
 /** A worktree of the owner's being made, or why it was not; nothing once it is made. */
-const CreateBand = ({
-  create,
-  base,
-}: {
-  readonly create: CreateOwn;
-  readonly base: string | null;
-}): ReactElement | null => {
+const CreateBand = ({ create }: { readonly create: CreateOwn }): ReactElement | null => {
   if (create.isPending) {
     return (
       <div
@@ -262,7 +268,7 @@ const CreateBand = ({
         className="flex flex-none items-center gap-2 border-b border-line-solid bg-rail px-3.5 py-[7px] text-label leading-[1.4] text-dim max-[760px]:px-3"
       >
         <Spinner size={12} label="Making it" />
-        <span>Making a worktree of yours from {base ?? 'the default branch'}…</span>
+        <span>Making a worktree of yours from {create.variables ?? 'the default branch'}…</span>
       </div>
     );
   }
@@ -272,7 +278,7 @@ const CreateBand = ({
   return (
     <div className="flex flex-none items-center gap-3 border-b border-line-solid bg-rail px-3.5 py-[7px] text-label leading-[1.4] max-[760px]:px-3">
       <span role="alert" className="min-w-0 flex-1 text-crit">
-        Your worktree was not made: {describeFailure(create.error).message}
+        Your worktree was not made: {createFailureText(create.error)}
       </span>
       <Button variant="secondary" onClick={() => create.reset()}>
         Dismiss
@@ -299,7 +305,7 @@ const OpenEditor = ({
   readonly row: WorktreeRow;
   readonly visible: boolean;
   readonly create: CreateOwn;
-  readonly onNew: () => void;
+  readonly onNew: (base: string | null) => void;
   readonly onPick: (worktreeId: number) => void;
   readonly onLeave: () => void;
 }): ReactElement => {
@@ -334,7 +340,7 @@ const OpenEditor = ({
           }
         }}
       />
-      <CreateBand create={create} base={baseOf(rows)} />
+      <CreateBand create={create} />
       {row.running ? <RunningBand row={row} /> : null}
       <Frame
         project={project}
@@ -449,7 +455,7 @@ export const ProjectEditor = ({
             </Button>
             {create.isError ? (
               <span role="alert" className="basis-full text-small leading-[1.4] text-crit">
-                Your worktree was not made: {describeFailure(create.error).message}
+                Your worktree was not made: {createFailureText(create.error)}
               </span>
             ) : null}
           </>
@@ -465,7 +471,7 @@ export const ProjectEditor = ({
       row={open}
       visible={visible}
       create={create}
-      onNew={() => newWorktree(baseOf(rows))}
+      onNew={newWorktree}
       onPick={onPick}
       onLeave={onLeave}
     />
