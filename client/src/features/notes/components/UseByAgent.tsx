@@ -147,7 +147,10 @@ export const UseByAgent = ({
               aria-label={name}
               className={cx(rowGrid, isOver(row) && 'bg-warn-wash')}
             >
-              <span role="cell" className="min-w-0">
+              <span
+                role="cell"
+                className="min-w-0 @max-[900px]:col-start-1 @max-[900px]:row-start-1"
+              >
                 <b className="block font-medium">{name}</b>
                 <small className="text-label text-dim">
                   {row.alwaysOnNotes} always-on {row.alwaysOnNotes === 1 ? 'note' : 'notes'} ·{' '}
@@ -158,7 +161,7 @@ export const UseByAgent = ({
               </span>
               <span
                 role="cell"
-                className="min-w-0 @max-[900px]:order-last @max-[900px]:col-span-full"
+                className="min-w-0 @max-[900px]:col-span-full @max-[900px]:row-start-2"
               >
                 <BudgetStrip
                   cars={cars}
@@ -168,7 +171,10 @@ export const UseByAgent = ({
                   names={names}
                 />
               </span>
-              <span role="cell" className="text-right font-mono text-ui text-prose">
+              <span
+                role="cell"
+                className="text-right font-mono text-ui text-prose @max-[900px]:col-start-2 @max-[900px]:row-start-1"
+              >
                 {hasBudget(row.budgetTokens)
                   ? `${row.usedTokens} / ${row.budgetTokens}`
                   : row.usedTokens}
@@ -185,7 +191,7 @@ export const UseByAgent = ({
               </span>
               <span
                 role="cell"
-                className="flex flex-wrap items-center justify-end gap-1.5 @max-[900px]:col-span-full @max-[900px]:justify-start"
+                className="flex flex-wrap items-center justify-end gap-1.5 @max-[900px]:col-span-full @max-[900px]:row-start-3 @max-[900px]:justify-start"
               >
                 <State row={row} />
               </span>

@@ -47,7 +47,7 @@ export const BudgetImpact = ({
     }
     return editing
       ? `Its header is about ${impact.headerTokens} tokens, for ${plural(impact.agentCount, 'agent')}.`
-      : `Adds about ${impact.headerTokens} tokens to each of ${plural(impact.agentCount, 'agent')}.`;
+      : `Adds about ${impact.headerTokens} tokens ${impact.agentCount === 1 ? 'to 1 agent' : `to each of ${impact.agentCount} agents`}.`;
   })();
   if (lead === null) {
     return null;
