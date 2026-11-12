@@ -30,10 +30,12 @@ export const renderPromptNoteHeader = (note: { title: string; readWhen: string }
 // name, and then anything but more name (so `<notes-app>` and `<rulesets>` are not matched,
 // `<notes >` and `<NOTES>` are). A model reads `-` and `_` alike, so either stands for both
 // (`<hub_message>`, `<shared-notes>`). Tag names hold only letters, `-` and `_`, so they need no
-// other regex escaping.
+// other regex escaping. The spaces after the slash sit inside its optional group, so no run of
+// spaces can be split between two `\s*` (that split backtracked quadratically: a 60k body of `<`
+// and spaces took seconds); each `<` is tried in time linear in the spaces after it.
 const PROMPT_TAG_NAME_PATTERN = PROMPT_TAG_NAMES.map((name) => name.replaceAll(/[-_]/g, '[-_]'));
 const PROMPT_TAG_PATTERN = new RegExp(
-  `<(\\s*(?:\\\\?/)?\\s*(?:${PROMPT_TAG_NAME_PATTERN.join('|')}))(?![\\w-])`,
+  `<(\\s*(?:\\\\?/\\s*)?(?:${PROMPT_TAG_NAME_PATTERN.join('|')}))(?![\\w-])`,
   'gi',
 );
 

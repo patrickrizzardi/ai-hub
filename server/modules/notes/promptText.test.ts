@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { NOTE_BODY_MAX } from '../../../shared/validation/Note';
 import { PROMPT_TAG_NAMES } from '../claude/promptTags';
 import { neutralizePromptTags, renderPromptNoteFull } from './promptText';
 
@@ -58,6 +59,16 @@ describe('neutralizePromptTags', () => {
       'a &lt; b stays and so does & alone',
     ].join('\n');
     expect(neutralizePromptTags(code)).toBe(code);
+  });
+
+  // Bug caught (High, ReDoS): two `\s*` around an optional slash backtrack quadratically, so a
+  // NOTE_BODY_MAX body of `<` and spaces held the event loop for seconds on every write and send.
+  // The bound is liveness (about 10x a quadratic-free run is far below it), not performance.
+  test('neutralises a maximal body of `<` and whitespace without backtracking blow-up', () => {
+    const body = `<${' '.repeat(NOTE_BODY_MAX - 1)}`;
+    const started = performance.now();
+    expect(neutralizePromptTags(body)).toBe(body);
+    expect(performance.now() - started).toBeLessThan(1000);
   });
 });
 
