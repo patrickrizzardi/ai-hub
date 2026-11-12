@@ -6,6 +6,8 @@ import { useAgents, useProjects } from '@/features/library/api/queries';
 import { useAllSessions, useSessionTrees } from '@/features/sessions/api/queries';
 import type { FlowMessage, SessionTreeEntry, SessionView } from '@/features/sessions/api/types';
 import { useSessionSocket } from '@/features/sessions/api/useSessionSocket';
+import { createLiveStore } from '@/features/sessions/logic/liveStore';
+import type { LiveStore } from '@/features/sessions/logic/liveStore';
 import { inBackground } from '@/lib/background';
 import { useNow } from '@/lib/clock';
 
@@ -66,6 +68,20 @@ export interface Running {
   readonly projectName: (projectId: number | null) => string;
   readonly flows: ReadonlyArray<FlowItem>;
   readonly endFlow: (key: number) => void;
+  /**
+   * What the sessions followed through `followProject` have streamed since this page subscribed;
+   * empty for a view that follows none.
+   */
+  readonly live: LiveStore;
+}
+
+export interface RunningOptions {
+  /**
+   * Follows the live events of this project's working sessions (a run or a wait) over the same
+   * socket, so a tile can say what the agent is doing now. Left out or null, no session is followed
+   * and only pushed rows arrive, which is all the Running view and the rail read.
+   */
+  readonly followProject?: number | null;
 }
 
 /** The sessions on the path from `id` back to the top of what it hangs off, itself included. */
@@ -113,7 +129,7 @@ const reducedMotion = (): boolean =>
  * started only sessions with no project is shown the same way, while it or one of those is. A
  * session with no project that a tree's session started is a node of that tree.
  */
-export const useRunning = (): Running => {
+export const useRunning = ({ followProject = null }: RunningOptions = {}): Running => {
   const all = useAllSessions();
   const agents = useAgents();
   const projects = useProjects();
@@ -141,7 +157,7 @@ export const useRunning = (): Running => {
   const endFlow = useCallback((key: number): void => {
     setFlows((held) => held.filter((flow) => flow.key !== key));
   }, []);
-  useSessionSocket({ follow: noSessions, onFlow: addFlow });
+  const [live] = useState(createLiveStore);
 
   const rows = all.data;
   const byId = useMemo(
@@ -245,6 +261,21 @@ export const useRunning = (): Running => {
     return out;
   }, [trees, chiefs, links, costed, byId, agentNames]);
 
+  // keyed by the ids themselves: a row update that changes nothing here must not resubscribe
+  const followKey =
+    followProject === null
+      ? ''
+      : [...sessions.values()]
+          .filter(
+            (node) =>
+              node.projectId === followProject && (node.state === 'run' || node.state === 'wait'),
+          )
+          .map((node) => node.id)
+          .sort()
+          .join(',');
+  const follow = useMemo(() => (followKey === '' ? noSessions : followKey.split(',')), [followKey]);
+  useSessionSocket({ store: live, follow, onFlow: addFlow });
+
   const layout = useMemo(() => layoutTrees(trees, chiefs, links), [trees, chiefs, links]);
   const scene = useMemo(
     () => routeScene(layout.boxes, layout, (id) => sessions.get(id)?.agentName ?? 'a session'),
@@ -282,5 +313,6 @@ export const useRunning = (): Running => {
     // never plays late when its line appears
     flows: flows.filter((flow) => now - flow.at < FLOW_KEEP_MS),
     endFlow,
+    live,
   };
 };

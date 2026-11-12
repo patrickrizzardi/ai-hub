@@ -1,12 +1,5 @@
 import type { UUID } from 'node:crypto';
-import { startup } from '@anthropic-ai/claude-agent-sdk';
-import type {
-  Options,
-  Query,
-  SDKResultMessage,
-  SessionStore,
-  WarmQuery,
-} from '@anthropic-ai/claude-agent-sdk';
+import type { Options, Query, SDKResultMessage, WarmQuery } from '@anthropic-ai/claude-agent-sdk';
 import Session from '../../database/models/Session';
 import { NO_REDACTION } from '../secrets/redact';
 import type { Redactor } from '../secrets/redact';
@@ -19,19 +12,19 @@ import {
   RUN_NUDGE_TEXT,
 } from '../sessions/hubMessage';
 import type { SessionEvent, SessionEventBody } from '../../../shared/validation/SessionEvent';
-import { confinedSpawn } from './confine';
 import { composeSystemPrompt, launchBlocks } from './platformPrompt';
 import type { PromptPart } from './platformPrompt';
 import { claimSession, markContextNudged } from './sessionRow';
 import { sessionStore } from './sessionStore';
+import { spawnCli } from './spawnCli';
 import { createBlockStream } from './blockStream';
 import type { BlockStream, TurnBlock } from './blockStream';
-import { cliEnv, defaultSettings } from './settings';
+import { cliEnv } from './settings';
 import { accessOf, NO_SERVICES, redactingStore, turnAccount } from './turnAccess';
 import { NO_TOOLCHAINS } from '../toolchains/launch';
 import type { LaunchToolchains } from '../toolchains/launch';
 import { projectOrStopped, stoppedBeforeSpawn } from './stopBeforeSpawn';
-import type { TurnAccess, TurnServices } from './turnAccess';
+import type { TurnServices } from './turnAccess';
 import type { ProjectSettings } from './settings';
 import { createTurnControl } from './turnControl';
 import type { TurnControl } from './turnControl';
@@ -51,7 +44,6 @@ import { createRequestLog } from './requestLog';
 import type { RequestLog } from './requestLog';
 import { createToolTracker } from './toolEvents';
 import type { ToolTracker } from './toolEvents';
-import { hubServer } from './tools';
 import type { HubToolSet } from './tools';
 import { toolchainsBlock } from '../toolchains/prompt';
 import { isCommandLifecycle } from './commandLifecycle';
@@ -115,10 +107,6 @@ export type RunOptions = Required<Pick<Options, 'model' | 'effort' | 'cwd' | 'ti
     // the injected pieces, sent after the agent's prompt in this order
     context: Array<PromptPart>;
   };
-
-// Not a caller option: the hub injects context through runbooks. Omitting `skills` is NOT "off"
-// (the CLI's own defaults still apply), so an empty list is pinned and spread last in spawn().
-const pinned: Pick<Options, 'skills'> = { skills: [] };
 
 const usd = (micros: number): number => micros / 1_000_000;
 
@@ -444,50 +432,6 @@ const readStream = async (response: Query, run: TurnRun): Promise<TurnResult> =>
   return finishTurn({ ...outcome, cancelled }, run, taken.list ?? []);
 };
 
-// startup spawns the subprocess ahead of the prompt so we do not pay a cold boot on first token.
-// Spread order: defaults, then caller. A key the caller leaves out falls back to the default;
-// a key the caller omits entirely never reaches the SDK as undefined.
-// The hub's tools ride in mcpServers as the server `hub`, next to any server the caller passed.
-const spawn = async (
-  session: SessionRef,
-  { hubTools, readOnlyProject = false, gitDir, ...options }: Omit<RunOptions, 'context'>,
-  settings: Partial<ProjectSettings>,
-  {
-    abortController,
-    store,
-    access,
-  }: { abortController: AbortController; store: SessionStore; access: TurnAccess },
-): Promise<WarmQuery> =>
-  startup({
-    options: {
-      ...defaultSettings,
-      ...settings,
-      env: access.env,
-      ...options,
-      ...(hubTools === undefined || hubTools.tools.length === 0
-        ? {}
-        : { mcpServers: { ...options.mcpServers, ...hubServer(hubTools) } }),
-      // allowedTools mirrors tools: what the session can see is also what runs without a prompt
-      allowedTools: options.tools,
-      abortController,
-      // resume replays the transcript from the store; otherwise the hub's id names the new one
-      ...(session.resume ? { resume: session.id } : { sessionId: session.id }),
-      sessionStore: store,
-      ...pinned,
-      // the agent process runs confined to its project directory (confine.ts), its account's token
-      // on a descriptor, its project's services on their sandbox ports, its toolchains mounted
-      spawnClaudeCodeProcess: confinedSpawn(options.cwd, {
-        readOnly: readOnlyProject,
-        token: access.token,
-        redactor: access.redactor,
-        services: access.routes,
-        toolchains: access.toolchains,
-        sessionId: session.id,
-        ...(gitDir === undefined ? {} : { gitDir }),
-      }),
-    },
-  });
-
 // Hands the prompt channel to the spawned subprocess. If that throws, the subprocess has no
 // query to close it, so it is closed here.
 const openQuery = (warmup: WarmQuery, input: TurnInput): Query => {
@@ -659,7 +603,7 @@ export const startTurn = (
         thresholdTokens: limits.cacheMissTokens,
       });
       const tracked = trackUsage(redactingStore(sessionStore, redactor));
-      const warmup = await spawn(
+      const warmup = await spawnCli(
         session,
         { ...sdkOptions, systemPrompt: launched.text },
         settings,

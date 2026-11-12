@@ -90,6 +90,42 @@ test('picking a plan narrows the board, a card opens its panel with its session,
   expect(await screen.findByRole('textbox', { name: 'Message planner' })).toBeDefined();
 });
 
+// Medium tier (the Overview's Activity dock, HTTP and the page's socket). Catches: the Activity tile
+// said Working for the whole run, because the Overview followed no session's stream, so the tool
+// call in progress never reached it and its clock counted from the start of the run.
+test('a working tile names the tool call its agent is on once the stream reports it', async () => {
+  const projects = fakeProjectsServer();
+  render(
+    <ProjectsHarness transport={joinHubs(projects, fakeSessionsServer())} entry="/projects/1" />,
+  );
+
+  const dock = await screen.findByRole('region', { name: 'Activity' });
+  const link = await within(dock).findByRole('link', { name: 'Open planner in Sessions' });
+  const tile = link.closest('li');
+  if (tile === null) {
+    throw new Error('The planner link is not in a dock tile');
+  }
+  expect(within(tile).getByText('▸ Working')).toBeDefined();
+  expect(within(tile).getByTitle('Since this run started')).toBeDefined();
+
+  await projects.openSockets();
+  const followed = projects.sentFrames
+    .filter((frame) => frame['type'] === 'subscribe')
+    .flatMap((frame) => frame['sessionIds'] as Array<string>);
+  expect(followed).toContain(rootId);
+
+  await projects.pushFrame({
+    type: 'toolUse',
+    sessionId: rootId,
+    id: 't0',
+    name: 'Bash',
+    label: 'bun run test',
+    startedAt: '2026-10-30T12:00:00.000Z',
+  });
+  expect(await within(tile).findByText('▸ bun run test')).toBeDefined();
+  expect(within(tile).getByTitle('Since its last activity')).toBeDefined();
+});
+
 // Medium tier (the project page's Sessions tab, HTTP). Catches: another project's session in this
 // project's list, and New session asking which project when it starts one here (so a session
 // starts in a project the tab does not show).

@@ -56,6 +56,15 @@ test('answer deltas join within a block and a new block number starts a new item
   expect(live.open).toBe(true);
 });
 
+// Bug: a working agent's tile counts quiet time from the start of the run, or from a clock the reducer read itself, so it shows an agent that is acting as long silent. Tier: High (reducer; every streamed event stamps the session with its own arrival time, and a reset forgets it).
+test('every event stamps the session with its arrival time, and a reset forgets it', () => {
+  expect(
+    run(answer('Hel'), event({ type: 'cost', turnUsd: 0.5, totalUsd: 1 }, 2_500)).lastEventAt,
+  ).toBe(2_500);
+  expect(emptyLive.lastEventAt).toBeNull();
+  expect(run(answer('Hel'), { type: 'reset' }).lastEventAt).toBeNull();
+});
+
 // Bug: a message sent mid-turn shows as sent at once (no queued state), or a delivery pairs it with the wrong bubble when the hub hands the queue over out of send order. Tier: High (reducer; queued bubbles match deliveries by the id of the `sent` ack).
 test('a message sent while the agent works queues, and its delivery is matched by the acked id', () => {
   const queued = run(
