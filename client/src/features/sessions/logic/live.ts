@@ -11,11 +11,11 @@ export type { CutState, LiveContext, LiveItem, QueuedItem } from './liveItems';
 
 /*
  * What a session streams over the socket, folded into what the page shows between two reloads of
- * the transcript. The transcript route holds a turn's words, tool calls and thinking once they are
- * stored and cannot be asked mid-turn for what is being written, so everything live (thinking, the
- * answer being written, notices, a message waiting to be delivered) is kept here and dropped once
- * the transcript holds it (`settle`): the stored copy then stands in for the live one, so neither
- * shows twice. Pure: the socket and the page's sends feed it actions, it never reads a clock.
+ * the transcript. The transcript route holds a turn's words, tool calls and thinking as the CLI
+ * stores them (each entry as it is written) and cannot be asked for what is being written right
+ * now, so everything live (thinking, the answer being written, notices, a message waiting to be
+ * delivered) is kept here and dropped once the turn has ended and the transcript holds it
+ * (`settle`): the stored copy then stands in for the live one, so neither shows twice. Pure: the socket and the page's sends feed it actions, it never reads a clock.
  */
 
 export interface LiveSession {
@@ -24,6 +24,12 @@ export interface LiveSession {
   /** A turn is running: events came in since the last terminal one, or a message started one. */
   readonly open: boolean;
   readonly openedAt: number | null;
+  /**
+   * When the last event streamed for this session arrived (the action's `at`), whatever it was; null
+   * until one has since this page subscribed or last reset. It shows how long the agent has been
+   * quiet, which a run's start time cannot.
+   */
+  readonly lastEventAt: number | null;
   /** What the agent last did, for its step line. */
   readonly activity: 'thinking' | 'writing' | null;
   readonly items: ReadonlyArray<LiveItem>;
@@ -65,6 +71,7 @@ export const emptyLive: LiveSession = {
   turn: 0,
   open: false,
   openedAt: null,
+  lastEventAt: null,
   activity: null,
   items: [],
   queued: [],
@@ -511,7 +518,7 @@ export const awaitsSettle = (s: LiveSession): boolean =>
 const reduceOne = (s: LiveSession, action: LiveAction): LiveSession => {
   switch (action.type) {
     case 'event':
-      return onEvent(s, action.event, action.at);
+      return { ...onEvent(s, action.event, action.at), lastEventAt: action.at };
     case 'reset':
       return s;
     case 'sent': {

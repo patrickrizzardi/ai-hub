@@ -4929,3 +4929,28 @@ LIMIT 1` over `runs`, served by the `("sessionId", "id")` index, so each row rea
 - **Trigger** — The next edit to `ChangeDetail.tsx`, `ItemPanes.tsx` or `Properties.tsx`, or to
   the intent, mission, cap, round or hard-to-undo asks in `record.ts`, or Patrick reporting any one
   of these unreadable.
+
+## Eager transcript flush writes one row per entry, and a mid-turn open can show a row twice
+
+- **What** — Two notes on `sessionStoreFlush: 'eager'` (`server/modules/claude/spawnCli.ts`).
+  (A) Each transcript entry is its own `sessionStore.append` (`server/modules/claude/sessionStore.ts`)
+  and so its own INSERT, where the SDK's default batches a turn's entries into a few. If that ever
+  measures slow, the move is a live feed that already exists (the session socket) plus batched
+  writes behind it, with Redis only if one process's batching is not enough. (B) The Sessions page
+  assumed the stored transcript never holds the open turn (`useTranscript` in
+  `client/src/features/sessions/api/queries.ts`), so a page opened mid-turn can show an entry twice
+  when it was stored between the page subscribing and its first transcript read; the live copy
+  drops at the turn's end, so it clears itself. (C) The Overview's Activity dock follows working
+  sessions through its own live store (`useRunning`), so at a turn's end a session's cached
+  transcript is re-read once by the dock's socket and once by the Sessions page's, and the dock
+  folds the full thinking and answer text it never shows.
+- **Why deferred** — (A) Patrick judged one small INSERT per entry cheap for Postgres, and no
+  measurement says otherwise. (B) Not seen yet, short-lived, and fixing it means the client merge
+  dedupes live items against stored ones by entry, which is a change to `live.ts` and
+  `transcript.ts` with nothing yet showing the need.
+- **Cost later** — (A) Longer turns and many agents at once raise insert count and lock traffic on
+  `sessionMessages`; moving to batched writes behind the feed is about a day. (B) A repeated
+  thinking or answer block on a page opened mid-turn until the turn ends; the dedupe is about half a day.
+- **Trigger** — (A) Append latency over 50 ms at p95, or more than 200 inserts a second sustained,
+  read from the server's logs. (B) Patrick or anyone seeing a row twice in a session opened
+  mid-turn, or the next edit to `useTranscript` or the live and stored merge.
