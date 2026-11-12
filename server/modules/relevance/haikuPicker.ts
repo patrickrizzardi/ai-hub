@@ -6,7 +6,7 @@ import type { SDKResultMessage } from '@anthropic-ai/claude-agent-sdk';
 import * as v from 'valibot';
 import { cliSettings, withToken } from '../claude/settings';
 import { PickFailure } from './picker';
-import type { IndexedRule, PickAnswer, PickUsage, RulePicker } from './picker';
+import type { IndexedNote, IndexedRule, PickAnswer, PickUsage, RulePicker } from './picker';
 
 /*
  * The relevance picker on Haiku, through the Claude Agent SDK: one call per message, no tools, one
@@ -34,6 +34,10 @@ export const PICKER_TIMEOUT_MS = 2_500;
 // The most rules one message can bring, however many the model names.
 export const MAX_PICKS = 5;
 
+// The most notes one message can bring, on top of its rules (Chief's call on card #232: "give it its
+// own cap of 5 notes. So 5 rules 5 notes"). The two are cut apart, so rules never crowd notes out.
+export const MAX_NOTE_PICKS = 5;
+
 // The model the picker runs on, an exact id rather than the `haiku` alias, which moves to a new
 // model on its own (it did, under the spike). Run `bun run eval:relevance` before changing it, and
 // after any SDK or CLI bump, and compare the table with the last run; the eval costs about 30 haiku
@@ -51,6 +55,18 @@ export const PICKER_INSTRUCTIONS =
   'about that. 5 is a ceiling, not a target. Answer with JSON only, {"rules":[ids]}, with an ' +
   'empty list when none apply.';
 
+// The instructions for an agent that has RELEVANCE notes, where today's would not say how to answer
+// for them: the same lines, with the notes' own list, id form, cap and answer. A note is named `n12`
+// and a rule `12`, in lists of their own, so an answer cannot name one for the other. An agent with
+// no notes gets PICKER_INSTRUCTIONS, unchanged. Run `bun run eval:relevance` before changing it.
+export const PICKER_INSTRUCTIONS_WITH_NOTES =
+  "You pick which of the rules and notes below apply to the user's message, which arrives inside " +
+  '<message> tags. A rule is named by its number and a note by its n-number, and each is listed ' +
+  'under its own heading. Most messages need 0 to 2 rules and 0 to 2 notes. Skip meta and process ' +
+  'rules unless the message is about that. 5 is a ceiling for rules and 5 for notes, not a ' +
+  'target. Answer with JSON only, {"rules":[ids],"notes":["nids"]}, with an empty list when none ' +
+  'apply.';
+
 // Given, the CLI spends no second call of its own on naming the session.
 const TITLE = 'Relevance pick';
 
@@ -64,10 +80,40 @@ export const ruleIndex = (rules: Array<IndexedRule>): string =>
     )
     .join('\n');
 
-export const pickerSystemPrompt = (rules: Array<IndexedRule>): string =>
-  `${PICKER_INSTRUCTIONS}\n\nRules:\n${ruleIndex(rules)}`;
+// How the picker names a note, and how it is read back from an answer.
+export const noteTag = (id: number): string => `n${id}`;
+const NOTE_TAG = /^n(\d+)$/;
+
+// One line per note, in id order: `[n12] title: when to read it`, a note with no reading condition
+// ending in `title: `.
+export const noteIndex = (notes: Array<IndexedNote>): string =>
+  [...notes]
+    .sort((a, b) => a.id - b.id)
+    .map(
+      ({ id, title, readWhen }) =>
+        `[${noteTag(id)}] ${title.replaceAll(/\s+/g, ' ')}: ${readWhen.replaceAll(/\s+/g, ' ')}`,
+    )
+    .join('\n');
+
+// With no note, exactly what it was before notes existed; with notes, their instructions and a
+// list of notes after the rules (a heading for the rules only when there are some).
+export const pickerSystemPrompt = (
+  rules: Array<IndexedRule>,
+  notes: Array<IndexedNote> = [],
+): string => {
+  if (notes.length === 0) return `${PICKER_INSTRUCTIONS}\n\nRules:\n${ruleIndex(rules)}`;
+  const lists = [
+    ...(rules.length === 0 ? [] : [`Rules:\n${ruleIndex(rules)}`]),
+    `Notes:\n${noteIndex(notes)}`,
+  ];
+  return `${PICKER_INSTRUCTIONS_WITH_NOTES}\n\n${lists.join('\n\n')}`;
+};
 
 const AnswerSchema = v.object({ rules: v.array(v.unknown()) });
+const AnswerWithNotesSchema = v.object({
+  rules: v.array(v.unknown()),
+  notes: v.array(v.unknown()),
+});
 
 // The JSON object in an answer: the whole text, or the span from its first { to its last } when
 // the model wrapped it in a code fence or a sentence.
@@ -98,6 +144,37 @@ export const parsePick = (answer: string, known: Array<number>): Array<number> |
     if (typeof id === 'number' && allowed.has(id) && !picked.includes(id)) picked.push(id);
   }
   return picked.slice(0, MAX_PICKS);
+};
+
+export interface PickedIds {
+  ruleIds: Array<number>;
+  noteIds: Array<number>;
+}
+
+// The ids an answer picks when the picker was shown notes too, in the order given, each once: the
+// rules by number, cut to MAX_PICKS, and the notes by `n12` tag, cut to MAX_NOTE_PICKS. Each list
+// takes only its own kind (a number in "notes" and an `n12` in "rules" are dropped), so a note id
+// and a rule id are never mixed up; null when the answer is not {"rules": [...], "notes": [...]}.
+export const parsePickWithNotes = (
+  answer: string,
+  knownRules: Array<number>,
+  knownNotes: Array<number>,
+): PickedIds | null => {
+  const parsed = v.safeParse(AnswerWithNotesSchema, jsonIn(answer));
+  if (!parsed.success) return null;
+  const allowedRules = new Set(knownRules);
+  const allowedNotes = new Set(knownNotes);
+  const ruleIds: Array<number> = [];
+  for (const id of parsed.output.rules) {
+    if (typeof id === 'number' && allowedRules.has(id) && !ruleIds.includes(id)) ruleIds.push(id);
+  }
+  const noteIds: Array<number> = [];
+  for (const tag of parsed.output.notes) {
+    const digits = typeof tag === 'string' ? NOTE_TAG.exec(tag)?.[1] : undefined;
+    const id = digits === undefined ? undefined : Number(digits);
+    if (id !== undefined && allowedNotes.has(id) && !noteIds.includes(id)) noteIds.push(id);
+  }
+  return { ruleIds: ruleIds.slice(0, MAX_PICKS), noteIds: noteIds.slice(0, MAX_NOTE_PICKS) };
 };
 
 let folder: string | null = null;
@@ -166,6 +243,7 @@ const pick = async (
   rules: Array<IndexedRule>,
   signal: AbortSignal,
   token: () => Promise<string>,
+  notes: Array<IndexedNote>,
 ): Promise<PickAnswer> => {
   // the session's Claude token; this process runs no tool, so it travels in the CLI's environment
   const env = withToken(await token());
@@ -179,7 +257,7 @@ const pick = async (
     prompt: `<message>\n${message}\n</message>`,
     options: {
       model: PICKER_MODEL,
-      systemPrompt: pickerSystemPrompt(rules),
+      systemPrompt: pickerSystemPrompt(rules, notes),
       tools: [],
       maxTurns: 1,
       effort: 'low',
@@ -200,12 +278,23 @@ const pick = async (
       if (m.subtype !== 'success') {
         throw new PickFailure(`The pick ended ${m.subtype}`, model, usage);
       }
-      const ruleIds = parsePick(
+      const knownRules = rules.map((rule) => rule.id);
+      if (notes.length === 0) {
+        const ruleIds = parsePick(m.result, knownRules);
+        if (ruleIds === null) {
+          throw new PickFailure('The pick was not {"rules":[...]}', model, usage);
+        }
+        return { ruleIds, model, usage };
+      }
+      const picked = parsePickWithNotes(
         m.result,
-        rules.map((rule) => rule.id),
+        knownRules,
+        notes.map((note) => note.id),
       );
-      if (ruleIds === null) throw new PickFailure('The pick was not {"rules":[...]}', model, usage);
-      return { ruleIds, model, usage };
+      if (picked === null) {
+        throw new PickFailure('The pick was not {"rules":[...],"notes":[...]}', model, usage);
+      }
+      return { ...picked, model, usage };
     }
     throw new PickFailure('The pick ended without a result', null, null);
   } finally {

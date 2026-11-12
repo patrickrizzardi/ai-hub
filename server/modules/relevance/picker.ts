@@ -1,12 +1,15 @@
 /*
- * Which of an agent's RELEVANCE rules a user's message calls for, decided by a model that reads
- * each rule's name and description (never its content) next to the message. The hub runs it
+ * Which of an agent's RELEVANCE rules and notes a user's message calls for, decided by one model
+ * call that reads each rule's name and description and each note's title and reading condition
+ * (never a content or a body) next to the message. An agent with no RELEVANCE note gets the call
+ * it always got, byte for byte; notes ride the same call, in a list of their own with ids of their
+ * own (`n12`), and are capped on their own. The hub runs it
  * before it hands a message to the agent, for a new turn and a mid-turn message alike
  * (sessions/relevance.ts sends what it picks).
  *
  * RulePicker is the seam: one model behind it (haikuPicker.ts), and a model swap rewrites only
- * that file. A picker answers with the ids it picked, every one of them among the rules it was
- * given, and with what the call used; it throws when it has no answer, and it stops when `signal`
+ * that file. A picker answers with the ids it picked, every one of them among the rules and notes
+ * it was given, and with what the call used; it throws when it has no answer, and it stops when `signal`
  * aborts.
  *
  * runPick wraps any picker the same way: a hard cap (the picker's own timeoutMs) on how long the
@@ -22,6 +25,14 @@ export interface IndexedRule {
   description: string;
 }
 
+// A RELEVANCE note as the picker sees it: its title and its reading condition, never its body. The
+// picker names it as `n<id>` (haikuPicker.ts), so a note id and a rule id can never be taken for each other.
+export interface IndexedNote {
+  id: number;
+  title: string;
+  readWhen: string;
+}
+
 // What one model call used, as the SDK reports it. estimatedUsd is the SDK's estimate from a
 // price table bundled with it, not a bill; null when the call reported none.
 export interface PickUsage {
@@ -34,6 +45,8 @@ export interface PickUsage {
 
 export interface PickAnswer {
   ruleIds: Array<number>;
+  // the notes picked, as note ids; absent when the call was given no notes
+  noteIds?: Array<number>;
   // the model id that answered, as the SDK names it; null when it named none
   model: string | null;
   usage: PickUsage | null;
@@ -63,6 +76,8 @@ export interface RulePicker {
     rules: Array<IndexedRule>,
     signal: AbortSignal,
     token: () => Promise<string>,
+    // the agent's RELEVANCE notes in its audience; empty for an agent with none
+    notes: Array<IndexedNote>,
   ) => Promise<PickAnswer>;
 }
 
@@ -72,6 +87,7 @@ export interface PickRecord {
   outcome: PickOutcome;
   // empty unless outcome is ok
   ruleIds: Array<number>;
+  noteIds: Array<number>;
   model: string;
   timeoutMs: number;
   latencyMs: number;
@@ -90,6 +106,7 @@ export const runPick = async (
   message: string,
   rules: Array<IndexedRule>,
   token: () => Promise<string>,
+  notes: Array<IndexedNote> = [],
 ): Promise<PickRecord> => {
   const started = performance.now();
   const abort = new AbortController();
@@ -101,19 +118,25 @@ export const runPick = async (
   const record = (outcome: PickOutcome, answer?: Partial<PickAnswer>): PickRecord => ({
     outcome,
     ruleIds: outcome === 'ok' ? (answer?.ruleIds ?? []) : [],
+    noteIds: outcome === 'ok' ? (answer?.noteIds ?? []) : [],
     model: answer?.model ?? picker.model,
     timeoutMs: picker.timeoutMs,
     latencyMs: Math.round(performance.now() - started),
     usage: answer?.usage ?? null,
   });
   try {
-    const picking = picker.pick(message, rules, abort.signal, token);
+    const picking = picker.pick(message, rules, abort.signal, token, notes);
     // a pick that loses the race still settles later; its rejection is nobody's to handle
     picking.catch(() => undefined);
     const answer = await Promise.race([picking, timedOut.promise]);
     if (answer === TIMED_OUT) return record('timeout');
-    const known = new Set(rules.map((rule) => rule.id));
-    return record('ok', { ...answer, ruleIds: answer.ruleIds.filter((id) => known.has(id)) });
+    const knownRules = new Set(rules.map((rule) => rule.id));
+    const knownNotes = new Set(notes.map((note) => note.id));
+    return record('ok', {
+      ...answer,
+      ruleIds: answer.ruleIds.filter((id) => knownRules.has(id)),
+      noteIds: (answer.noteIds ?? []).filter((id) => knownNotes.has(id)),
+    });
   } catch (error) {
     if (abort.signal.aborted) return record('timeout');
     console.error('Picking relevance rules failed', error);
