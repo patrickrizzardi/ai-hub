@@ -210,17 +210,13 @@ const ownInAudience = async (
 
 // The promise's value, or a rejection once `ms` have passed; the promise itself is left to finish.
 const withinTime = async <T>(promise: Promise<T>, ms: number): Promise<T> => {
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  // AbortSignal.timeout holds no timer open and needs no clearing
   const expired = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => {
+    AbortSignal.timeout(ms).addEventListener('abort', () => {
       reject(new Error(`The token meter did not answer within ${ms} ms`));
-    }, ms);
+    });
   });
-  try {
-    return await Promise.race([promise, expired]);
-  } finally {
-    clearTimeout(timer);
-  }
+  return Promise.race([promise, expired]);
 };
 
 /*
@@ -357,16 +353,15 @@ const keepShare = (
  * counts are missing, else the stored counts stand. The body limit is checked on a measured body.
  */
 const costOfUpdate = async (
-  userId: number,
+  meter: { userId: number; waitMs: number },
   current: NoteView,
   note: { title: string; readWhen: string; body: string },
   textChanged: boolean,
-  waitMs: number,
 ): Promise<NoteCost> => {
   if (!textChanged && current.headerTokens !== null && current.contentTokens !== null) {
     return { headerTokens: current.headerTokens, contentTokens: current.contentTokens };
   }
-  const { bodyTokens, ...cost } = await measured(userId, note, waitMs);
+  const { bodyTokens, ...cost } = await measured(meter.userId, note, meter.waitMs);
   assertBodyWithinLimit(bodyTokens);
   return cost;
 };
@@ -471,7 +466,12 @@ const noteUpdate =
       note.title !== current.title ||
       note.readWhen !== current.readWhen ||
       note.body !== current.body;
-    const cost = await costOfUpdate(caller.userId, current, note, textChanged, limits.waitMs);
+    const cost = await costOfUpdate(
+      { userId: caller.userId, waitMs: limits.waitMs },
+      current,
+      note,
+      textChanged,
+    );
     const replacing = current.trigger === 'ALWAYS' ? (current.headerTokens ?? 0) : 0;
     const write = async (): Promise<{ view: NoteView; budget: NoteBudgetAfter | null }> => {
       const budget =
