@@ -18,12 +18,14 @@ afterEach(cleanup);
 const daysAgo = (days: number): string => new Date(Date.now() - days * 86_400_000).toISOString();
 
 // Frontend Engineer's always-on notes in ai-hub: 9 x 30 = 270 tokens against a budget of 100
+// Note 1 is confirmed 118.5 days ago: the Inbox reads the time to the whole second (useNow), a moment
+// behind this seed, so an exact 118 days would read "117 d" until the clock's next 1 s tick.
 const seed = (): Array<ReturnType<typeof makeNote>> =>
   Array.from({ length: 9 }, (_, index) =>
     makeNote(index + 1, {
       projectId: 5,
       title: `Always-on note ${index + 1}`,
-      lastConfirmedAt: index === 0 ? daysAgo(118) : daysAgo(1),
+      lastConfirmedAt: index === 0 ? daysAgo(118.5) : daysAgo(1),
     }),
   );
 

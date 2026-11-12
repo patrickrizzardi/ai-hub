@@ -259,6 +259,7 @@ describe('budget use', () => {
   // Bug caught (High tier, economy): the always-on budget counting notes the session does not
   // load, missing ones it does, counting a RELEVANCE note, applying a project's override to
   // another project, or reporting use as complete while a header is not measured.
+  // Liveness timeout, 10x the 0.26 s run alone: a long HTTP flow that took over 1 s in the full run.
   test("used tokens are the summed header tokens of the always-on notes a session loads, and a project's override replaces the hub budget for that project only", async () => {
     const w = await world();
     const alwaysOn = (title: string, extra: object = {}): Promise<Json> =>
@@ -316,14 +317,12 @@ describe('budget use', () => {
       tokens: 77,
     });
     expect(override.json).toEqual({ projectId: w.p1, tokens: 77 });
-    expect((await h.api(w.user, 'GET', query(w.p1))).json).toMatchObject({
-      budgetTokens: 77,
-      budgetSource: 'project',
-    });
-    expect((await h.api(w.user, 'GET', query(w.p2))).json).toMatchObject({
-      budgetTokens: 2000,
-      budgetSource: 'hub',
-    });
+    const [overridden, other] = await Promise.all([
+      h.api(w.user, 'GET', query(w.p1)),
+      h.api(w.user, 'GET', query(w.p2)),
+    ]);
+    expect(overridden.json).toMatchObject({ budgetTokens: 77, budgetSource: 'project' });
+    expect(other.json).toMatchObject({ budgetTokens: 2000, budgetSource: 'hub' });
     // the hub-wide budget is a hub setting, and the override is removable
     await h.api(w.user, 'PATCH', '/api/v1/settings', { noteBudgetTokens: 500 });
     await h.api(w.user, 'PUT', `/api/v1/notes/budget/projects/${w.p1}`, { tokens: null });
@@ -332,7 +331,7 @@ describe('budget use', () => {
       budgetSource: 'hub',
     });
     await h.api(w.user, 'PATCH', '/api/v1/settings', { noteBudgetTokens: null });
-  });
+  }, 3_000);
 });
 
 describe('budget overview', () => {

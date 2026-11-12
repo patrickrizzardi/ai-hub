@@ -127,6 +127,7 @@ const archiveAndRestore = async (user: User): Promise<void> => {
 // whose draft is overwritten by a refetch; a 409 that loses what the owner typed, defaults to the
 // other side, or saves from the old version; an archive that asks for confirmation or cannot be
 // undone; an archived note that cannot be restored.
+// Liveness timeout, 10x the 0.65 s run alone: a long four-phase flow, all rendering and typing, no waits.
 test('the owner reads the list, creates a note, edits through a conflict, and archives and restores one', async () => {
   const user = userEvent.setup({ delay: null });
   const server = fakeNotesServer(seed());
@@ -141,4 +142,4 @@ test('the owner reads the list, creates a note, edits through a conflict, and ar
   }
   await editThroughConflict(user, server, client);
   await archiveAndRestore(user);
-});
+}, 10_000);
