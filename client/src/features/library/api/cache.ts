@@ -4,6 +4,7 @@ import type { WorktreeView } from '@shared/validation/Worktree';
 import { applyBoardPush } from '../../board/api/cache';
 import { swapEditor } from '../../editor/api/cache';
 import { applyPushedEntry } from '../../inbox/api/cache';
+import { swapNote } from '../../notes/api/cache';
 import type { Agent, AgentDetailView, Project, Role, RowUpdated, Rule, Runbook } from './types';
 
 /** Every key the Library caches under; one place, so a swap and a fetch never disagree. */
@@ -258,7 +259,7 @@ export const applyRowUpdated = async (client: QueryClient, message: RowUpdated):
       swapRole(client, message.row);
       break;
     case 'note':
-      // the Notes feature (#238) owns its cache; the library holds no notes
+      swapNote(client, message.row);
       break;
     case 'project':
       swapProject(client, message.row);
