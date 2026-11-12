@@ -13,7 +13,9 @@ import type { ExpandableRow } from '../api/useExpansion';
 import { useExpansion } from '../api/useExpansion';
 import type { ExpansionLine } from '../logic/expansion';
 import { formatUsageSecs, formatUsageTokens, formatWeekShare } from '../logic/format';
-import { ModelChip } from './AgentsTable';
+import type { ColumnChoice, ColumnMeta } from '../logic/tableColumns';
+import { visibleColumns } from '../logic/tableColumns';
+import { ModelChip } from './ModelChip';
 import { EmptyAnnouncement, LiveRegion, LoadingLine } from './Notes';
 import { StatusBadge } from './StatusBadge';
 import { cellSpacing, headCell } from './tableStyles';
@@ -22,14 +24,13 @@ import { cellSpacing, headCell } from './tableStyles';
  * The Chats, Tasks and Plans lenses' table (docs/mockups/usage.html, `table.t` with `subRows`): one
  * row per chat, task or plan, a click, Enter or Space on a row opening what it is made of beneath
  * it, and the "outside" row last, so the tokens, time and cost columns add up to the Tokens tile.
+ * The columns drawn are the ones the Columns menu leaves on (the name always).
  */
 
 /** The columns the open row's lines line up under, and the outside row fills. */
 export type Slot = 'tokens' | 'ofWeek' | 'secs' | 'cost' | 'status';
 
-export interface TableColumn<Row> {
-  readonly key: string;
-  readonly label: string;
+export interface TableColumn<Row> extends ColumnMeta {
   /** Whether a click on the header orders by it. */
   readonly sortable: boolean;
   readonly number?: boolean;
@@ -80,7 +81,9 @@ const SubRow = ({
   /** Plans put a task's chip in the status column; the others put it after the name. */
   readonly statusColumn: boolean;
 }): ReactElement => {
-  const first = columns.findIndex((column) => column.slot === 'tokens');
+  // the lines line up under the first column that holds a figure; with none shown, the name takes the row
+  const found = columns.findIndex((column) => column.slot !== undefined);
+  const first = found < 0 ? columns.length : found;
   const cell = (column: TableColumn<never>): ReactNode => {
     if (column.slot === 'tokens') {
       return formatUsageTokens(line.tokens);
@@ -222,7 +225,9 @@ const SectionRows = ({
 interface LensTableProps<Row extends TableRow> {
   /** The table's accessible name: the lens. */
   readonly label: string;
+  /** Every column the lens can draw, in order; the table draws the ones `choice` leaves on. */
   readonly columns: ReadonlyArray<TableColumn<Row>>;
+  readonly choice: ColumnChoice;
   readonly kindOf: (key: string) => SortKind;
   readonly rows: ReadonlyArray<Row>;
   /** Says why the list is empty. */
@@ -242,7 +247,8 @@ interface LensTableProps<Row extends TableRow> {
 
 export const LensTable = <Row extends TableRow>({
   label,
-  columns,
+  columns: all,
+  choice,
   kindOf,
   rows,
   emptyText,
@@ -256,6 +262,7 @@ export const LensTable = <Row extends TableRow>({
   expandable,
   scope,
 }: LensTableProps<Row>): ReactElement => {
+  const columns = visibleColumns(all, choice);
   const onRowKey = (event: KeyboardEvent<HTMLTableRowElement>, key: string): void => {
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();

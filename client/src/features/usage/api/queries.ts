@@ -21,6 +21,8 @@ import {
   UsageRowsSchema,
   UsageSummarySchema,
 } from '@shared/validation/UsageStats';
+import type { EfficiencyView, UsageEfficiency } from '@shared/validation/UsageTabs';
+import { UsageEfficiencySchema } from '@shared/validation/UsageTabs';
 import * as v from 'valibot';
 
 import { inBackground } from '@/lib/background';
@@ -29,7 +31,8 @@ import { ApiError, useRequest } from '../../library/api/http';
 import { useReconnectingSocket } from '../../library/api/useReconnectingSocket';
 
 /*
- * The Usage page's reads (server/transport/http/usageStats.ts, shared/validation/UsageStats.ts).
+ * The Usage page's reads (server/transport/http/usageStats.ts, shared/validation/UsageStats.ts and
+ * UsageTabs.ts).
  * Every answer is read-only and nothing pushes it: the page reads the user's accounts on arrival,
  * then the figures of the account in view, again on every lens, range or account change (each is
  * its own key), and everything again after its socket reconnects. Every request carries the
@@ -73,6 +76,8 @@ export const usageKeys = {
     ['usage', 'agent', agentId, ...scopeKey(scope)] as const,
   detail: (lens: DetailLens, key: string, scope: UsageScope) =>
     ['usage', 'detail', lens, key, ...scopeKey(scope)] as const,
+  efficiency: (view: EfficiencyView, scope: UsageScope) =>
+    ['usage', 'efficiency', view, ...scopeKey(scope)] as const,
 };
 
 /** A read's query string: its own parameters, the range and zone, and the account when there is one. */
@@ -106,6 +111,13 @@ export const useUsageSummary = (
   });
 };
 
+const readRows = async (
+  request: ReturnType<typeof useRequest>,
+  lens: UsageLens,
+  scope: UsageScope,
+): Promise<UsageRows> =>
+  v.parse(UsageRowsSchema, await request('GET', `/usage/rows?${usageQuery(scope, { lens })}`));
+
 /**
  * Every lens's rows for the range (GET /usage/rows): the lens switch shows each lens's count, so
  * all four are read; the open lens draws its own from the same cache.
@@ -118,11 +130,7 @@ export const useUsageRows = (
     queries: usageLenses.map((lens) => ({
       queryKey: usageKeys.rows(lens, scope),
       enabled: scope.ready,
-      queryFn: async (): Promise<UsageRows> =>
-        v.parse(
-          UsageRowsSchema,
-          await request('GET', `/usage/rows?${usageQuery(scope, { lens })}`),
-        ),
+      queryFn: async (): Promise<UsageRows> => readRows(request, lens, scope),
     })),
   });
   const [agents, chats, tasks, plans] = results;
@@ -130,6 +138,19 @@ export const useUsageRows = (
     throw new Error('one result per lens');
   }
   return { agents, chats, tasks, plans };
+};
+
+/**
+ * The Agents lens's rows alone, from the same cache entry as the page's: the Efficiency tab reads
+ * each agent's model, effort and whether it reviews from them, which its own rows do not carry.
+ */
+export const useAgentRows = (scope: UsageScope): UseQueryResult<UsageRows, ApiError | Error> => {
+  const request = useRequest();
+  return useQuery({
+    queryKey: usageKeys.rows('agents', scope),
+    enabled: scope.ready,
+    queryFn: async (): Promise<UsageRows> => readRows(request, 'agents', scope),
+  });
 };
 
 /** One agent's runs and findings in the range (GET /usage/agents/:id); idle with no agent open. */
@@ -145,6 +166,26 @@ export const useAgentUsage = (
       v.parse(
         AgentUsageDetailSchema,
         await request('GET', `/usage/agents/${agentId ?? 0}?${usageQuery(scope)}`),
+      ),
+  });
+};
+
+/**
+ * The Efficiency tab (GET /usage/tabs/efficiency): per agent or per model. Each view, account, range
+ * and zone is its own key, so switching one back finds it cached.
+ */
+export const useEfficiency = (
+  view: EfficiencyView,
+  scope: UsageScope,
+): UseQueryResult<UsageEfficiency, ApiError | Error> => {
+  const request = useRequest();
+  return useQuery({
+    queryKey: usageKeys.efficiency(view, scope),
+    enabled: scope.ready,
+    queryFn: async () =>
+      v.parse(
+        UsageEfficiencySchema,
+        await request('GET', `/usage/tabs/efficiency?${usageQuery(scope, { view })}`),
       ),
   });
 };

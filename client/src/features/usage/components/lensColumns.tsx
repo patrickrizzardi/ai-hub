@@ -3,6 +3,8 @@ import type { ChatUsageRow, PlanUsageRow, TaskUsageRow } from '@shared/validatio
 import { formatUsdMicros } from '@/lib/duration';
 
 import { weekShareTip } from '../logic/estimate';
+import type { HasSpread } from '../logic/perRun';
+import { perRunHeads, perRunKeys, perRunValue } from '../logic/perRun';
 import {
   chatStatusChip,
   formatUsageSecs,
@@ -34,6 +36,28 @@ const cost = <Row extends { readonly costMicros: number }>(): TableColumn<Row> =
   cell: (row) => formatUsdMicros(row.costMicros),
 });
 
+/** The six per-run columns every lens offers in its Columns menu, off until it turns them on. */
+const perRunColumns = <Row extends HasSpread>(): Array<TableColumn<Row>> =>
+  perRunKeys.map((key) => {
+    const head = perRunHeads[key];
+    return {
+      key,
+      label: head.label,
+      figure: head.figure,
+      defaultOn: false,
+      sortable: true,
+      number: true,
+      tip: head.tip,
+      cell: (row: Row) => {
+        const value = perRunValue(row, key);
+        if (value === null) {
+          return <span className="text-faint">·</span>;
+        }
+        return head.of === 'tokens' ? formatUsageTokens(value) : formatUsageSecs(value);
+      },
+    };
+  });
+
 /** The tokens, of week and time columns every lens has. */
 const figures = <Row extends { readonly tokens: number; readonly secs: number }>(
   per: TokensPerPercent | null,
@@ -43,6 +67,7 @@ const figures = <Row extends { readonly tokens: number; readonly secs: number }>
   {
     key: 'tokens',
     label: 'Tokens',
+    figure: { name: 'Tokens', stat: 'total' },
     sortable: true,
     number: true,
     slot: 'tokens',
@@ -62,6 +87,7 @@ const figures = <Row extends { readonly tokens: number; readonly secs: number }>
   {
     key: 'secs',
     label: 'Time',
+    figure: { name: 'Time', stat: 'total' },
     sortable: true,
     number: true,
     slot: 'secs',
@@ -101,6 +127,7 @@ export const chatTableColumns = (
       return status === null ? null : <StatusBadge chip={status} />;
     },
   },
+  ...perRunColumns<ChatUsageRow>(),
   cost<ChatUsageRow>(),
 ];
 
@@ -144,6 +171,7 @@ export const taskTableColumns = (
     slot: 'status',
     cell: (row) => <StatusBadge chip={taskStatusChip(row.status, row.blockedBy)} />,
   },
+  ...perRunColumns<TaskUsageRow>(),
   cost<TaskUsageRow>(),
 ];
 
@@ -188,6 +216,7 @@ export const planTableColumns = (
       slot: 'status',
       cell: (row) => <StatusBadge chip={planStatusChip(row.status)} />,
     },
+    ...perRunColumns<PlanUsageRow>(),
     cost<PlanUsageRow>(),
   ];
 };

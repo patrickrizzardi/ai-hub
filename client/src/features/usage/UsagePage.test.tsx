@@ -1,11 +1,9 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { TokensPerPercent } from '@shared/validation/PlanLimits';
 import type {
   AgentUsageDetail,
   AgentUsageRow,
   TaskUsageDetail,
   TaskUsageRow,
-  UsageAccounts,
   UsageRangeName,
   UsageRows,
   UsageSummary,
@@ -13,18 +11,9 @@ import type {
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test } from 'bun:test';
-import type { ReactElement } from 'react';
-import { useState } from 'react';
-import { MemoryRouter, Route, Routes } from 'react-router';
 
-import { AppShell } from '@/app/AppShell';
-import { TooltipProvider } from '@/components/ui/Tooltip';
-
-import { SignedInAs } from '../auth/AuthGate';
-import type { SocketLike, Transport } from '../library/api/http';
-import { TransportProvider } from '../library/api/http';
-import { fakeServer } from '../library/testServer';
-import { UsagePage } from './UsagePage';
+import type { Transport } from '../library/api/http';
+import { Harness, json, usageTransport } from './usageTestKit';
 
 afterEach(cleanup);
 
@@ -36,14 +25,6 @@ afterEach(cleanup);
  * which reads the plan meters and the Inbox's counts.
  */
 
-// Claude is the default; VPM Solutions ran a little this week and nothing today.
-const accounts: UsageAccounts = {
-  accounts: [
-    { id: 1, name: 'Claude', isDefault: true, weekResetsAt: '2026-11-16T00:00:00.000Z' },
-    { id: 2, name: 'VPM Solutions', isDefault: false, weekResetsAt: '2026-11-18T18:00:00.000Z' },
-  ],
-};
-
 const vpmPer: TokensPerPercent = {
   state: 'learning',
   tokensPer1: null,
@@ -51,11 +32,6 @@ const vpmPer: TokensPerPercent = {
   reports: 2,
   needed: 5,
 };
-
-const owner = { id: 1, name: 'Grace Hopper', email: 'grace@example.com' };
-
-const json = (body: unknown, status = 200): Response =>
-  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
 const agentRow = (id: number, name: string, over: Partial<AgentUsageRow> = {}): AgentUsageRow => ({
   key: String(id),
@@ -80,6 +56,10 @@ const weekRows: Array<AgentUsageRow> = [
     runs: 6,
     tokens: 1_500_000,
     tokensPerRun: 250_000,
+    spread: {
+      tokens: { avg: 250_000, median: 210_000, p95: 640_000 },
+      secs: { avg: 300, median: 240, p95: 900 },
+    },
     reviewer: { findings: 12, finished: 5, perRun: 2.4, foundAny: 0.8, rounds: 1.5 },
   }),
   agentRow(3, 'security', {
@@ -283,46 +263,12 @@ const rowsAnswer = (lens: string | null, read: ReadOf): UsageRows => {
   return { lens: 'chats', range, total, outside: total, rows: [] };
 };
 
-// Each account's live figures; VPM Solutions reported last, so the newest report is its own.
-const vpmLimits = {
-  fiveHour: { percent: 0, resetsAt: null },
-  sevenDay: { percent: 11, resetsAt: '2026-11-18T18:00:00.000Z' },
-  measuredAt: '2026-11-13T14:55:00.000Z',
-};
-
-const planLimitsAnswer = {
-  limits: vpmLimits,
-  accounts: [
-    {
-      id: 1,
-      name: 'Claude',
-      isDefault: true,
-      limits: {
-        fiveHour: { percent: 41, resetsAt: null },
-        sevenDay: { percent: 46, resetsAt: '2026-11-16T00:00:00.000Z' },
-        measuredAt: '2026-11-13T14:50:00.000Z',
-      },
-    },
-    { id: 2, name: 'VPM Solutions', isDefault: false, limits: vpmLimits },
-  ],
-};
-
 const fakeUsage = (
   per: TokensPerPercent,
 ): { readonly transport: Transport; readonly reads: Array<string> } => {
-  const library = fakeServer();
-  const reads: Array<string> = [];
   // the first read of a task's detail fails, so the open row's retry has something to answer
   let taskReads = 0;
-  const answer = (input: string): Response | undefined => {
-    const url = new URL(input, 'http://localhost');
-    const path = url.pathname.replace(/^\/api\/v1/, '');
-    if (path.startsWith('/usage/')) {
-      reads.push(`${path}${url.search}`);
-    }
-    if (path === '/usage/accounts') {
-      return json(accounts);
-    }
+  return usageTransport((path, url) => {
     if (path === '/usage/summary') {
       return json(summaryAnswer(readOf(url), per));
     }
@@ -338,65 +284,8 @@ const fakeUsage = (
     if (path === '/usage/agents/2') {
       return json(reviewerDetail);
     }
-    if (path === '/plan-limits') {
-      return json(planLimitsAnswer);
-    }
-    // the shell's other reads: nothing waits in the Inbox
-    if (path === '/library-changes' || path === '/board/waiting' || path === '/lessons') {
-      return json([]);
-    }
     return undefined;
-  };
-  return {
-    reads,
-    transport: {
-      fetch: async (input, init) => {
-        await Promise.resolve();
-        return answer(input) ?? library.transport.fetch(input, init);
-      },
-      openSocket: (): SocketLike => ({
-        onopen: null,
-        onmessage: null,
-        onclose: null,
-        readyState: 1,
-        send: () => undefined,
-        close: () => undefined,
-      }),
-    },
-  };
-};
-
-const Harness = ({
-  transport,
-  at = '/usage',
-}: {
-  readonly transport: Transport;
-  readonly at?: string;
-}): ReactElement => {
-  const [client] = useState(
-    () => new QueryClient({ defaultOptions: { queries: { retry: false } } }),
-  );
-  return (
-    <QueryClientProvider client={client}>
-      <TooltipProvider>
-        <TransportProvider transport={transport}>
-          <MemoryRouter initialEntries={[at]}>
-            <Routes>
-              <Route
-                element={
-                  <SignedInAs user={owner}>
-                    <AppShell />
-                  </SignedInAs>
-                }
-              >
-                <Route path="/usage" element={<UsagePage />} />
-              </Route>
-            </Routes>
-          </MemoryRouter>
-        </TransportProvider>
-      </TooltipProvider>
-    </QueryClientProvider>
-  );
+  });
 };
 
 const calibrated: TokensPerPercent = {
@@ -552,6 +441,30 @@ test('on a phone, the Sort row says its direction and opening an agent focuses t
   } finally {
     globalThis.matchMedia = original;
   }
+});
+
+// Medium tier (the Spend tables' Columns control). Catches: the per-run median and 95th percentile
+// columns showing before the menu turns them on, reading another figure of the row's spread, or
+// the menu's choice not reaching the table; a row sent without a spread drawing a number.
+test('the Agents table offers per-run percentiles from the Columns menu, off at first', async () => {
+  const server = fakeUsage(calibrated);
+  const user = userEvent.setup();
+  render(<Harness transport={server.transport} />);
+
+  const table = await screen.findByRole('table', { name: 'Agents' });
+  expect(within(table).queryByRole('columnheader', { name: /Tokens\/run/ })).toBeNull();
+  await user.click(screen.getByRole('button', { name: /Columns/ }));
+  await user.click(await screen.findByRole('checkbox', { name: 'Tokens, median' }));
+  await user.click(screen.getByRole('checkbox', { name: 'Time, 95th percentile' }));
+
+  expect(await within(table).findByRole('columnheader', { name: /Tokens\/run med/ })).toBeTruthy();
+  const reviewer = within(table).getByRole('row', { name: 'code-reviewer, open details' });
+  expect(within(reviewer).getByText('210k')).toBeTruthy();
+  // 900 s at the 95th percentile
+  expect(within(reviewer).getByText('15m')).toBeTruthy();
+  // an agent whose row came without a spread has no figure in them
+  const executor = within(table).getByRole('row', { name: 'executor, open details' });
+  expect(within(executor).getAllByText('·').length).toBeGreaterThanOrEqual(2);
 });
 
 // Medium tier (the account switch's flow). Catches: the page opening on an account other than the

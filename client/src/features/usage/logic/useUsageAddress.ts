@@ -1,0 +1,71 @@
+import type { UsageLens, UsageRangeName } from '@shared/validation/UsageStats';
+import { usageLenses, usageRanges } from '@shared/validation/UsageStats';
+import type { EfficiencyView } from '@shared/validation/UsageTabs';
+import { efficiencyViews } from '@shared/validation/UsageTabs';
+import { useSearchParams } from 'react-router';
+
+import { accountParamOf } from './account';
+import type { UsageTabId } from './tabs';
+import { tabOf } from './tabs';
+
+/*
+ * What the page keeps in its address (?tab=efficiency&view=model&account=3&range=last&lens=tasks&agent=12):
+ * the tab (absent for Spend), the account (absent for the default), the range (absent for this
+ * week), Efficiency's view (absent for per agent), and Spend's lens and open agent. A link or a
+ * reload opens the same view, and a word the page does not know falls back to the default.
+ * Changing one leaves the others where they are.
+ */
+
+export const rangeOf = (word: string | null): UsageRangeName =>
+  usageRanges.find((range) => range === word) ?? 'week';
+
+export const lensOf = (word: string | null): UsageLens =>
+  usageLenses.find((lens) => lens === word) ?? 'agents';
+
+export const efficiencyViewOf = (word: string | null): EfficiencyView =>
+  efficiencyViews.find((view) => view === word) ?? 'agent';
+
+export const agentOf = (word: string | null): number | null => {
+  const id = Number(word);
+  return word !== null && Number.isSafeInteger(id) && id > 0 ? id : null;
+};
+
+export interface UsageAddress {
+  readonly tab: UsageTabId;
+  readonly accountId: number | null;
+  readonly range: UsageRangeName;
+  readonly lens: UsageLens;
+  readonly efficiencyView: EfficiencyView;
+  readonly openId: number | null;
+  /** Sets or (with null) removes each named parameter, keeping the rest. */
+  readonly set: (changes: Record<string, string | null>) => void;
+}
+
+export const useUsageAddress = (): UsageAddress => {
+  const [params, setParams] = useSearchParams();
+  const lens = lensOf(params.get('lens'));
+  return {
+    tab: tabOf(params.get('tab')),
+    accountId: accountParamOf(params.get('account')),
+    range: rangeOf(params.get('range')),
+    lens,
+    efficiencyView: efficiencyViewOf(params.get('view')),
+    openId: lens === 'agents' ? agentOf(params.get('agent')) : null,
+    set: (changes) => {
+      setParams(
+        (held) => {
+          const next = new URLSearchParams(held);
+          for (const [key, value] of Object.entries(changes)) {
+            if (value === null) {
+              next.delete(key);
+            } else {
+              next.set(key, value);
+            }
+          }
+          return next;
+        },
+        { replace: true },
+      );
+    },
+  };
+};

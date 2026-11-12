@@ -3,6 +3,8 @@ import type { AgentUsageRow } from '@shared/validation/UsageStats';
 import type { SortKind, SortState } from '@/lib/sort';
 import { sortRows } from '@/lib/sort';
 
+import { perRunValue } from './perRun';
+
 /*
  * The Agents lens's list: which rows the search and the filter chip keep, and their order
  * (docs/design/ui-standards.md: numbers sort by value and start high to low, text A to Z). A figure
@@ -18,6 +20,12 @@ export const agentColumns = [
   'ofWeek',
   'secs',
   'secsPerRun',
+  // the per-run variants the Columns menu offers (perRun.ts); the average tokens are tokensPerRun
+  'tokensPerRun',
+  'tokensMedian',
+  'tokensP95',
+  'secsMedian',
+  'secsP95',
   'cost',
   'findings',
   'perRun',
@@ -37,6 +45,11 @@ const sortValues: Readonly<Record<AgentColumn, (row: AgentUsageRow) => number | 
   ofWeek: (row) => row.tokens,
   secs: (row) => row.secs,
   secsPerRun: (row) => row.secsPerRun,
+  tokensPerRun: (row) => row.tokensPerRun,
+  tokensMedian: (row) => perRunValue(row, 'tokensMedian'),
+  tokensP95: (row) => perRunValue(row, 'tokensP95'),
+  secsMedian: (row) => perRunValue(row, 'secsMedian'),
+  secsP95: (row) => perRunValue(row, 'secsP95'),
   cost: (row) => row.costMicros,
   findings: (row) => row.reviewer?.findings ?? null,
   perRun: (row) => row.reviewer?.perRun ?? null,

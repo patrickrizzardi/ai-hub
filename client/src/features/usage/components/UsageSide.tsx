@@ -29,7 +29,7 @@ import {
   runTime,
   verificationChip,
 } from '../logic/format';
-import { ModelChip } from './AgentsTable';
+import { ModelChip } from './ModelChip';
 import { LiveRegion, LoadingLine } from './Notes';
 import { StatusBadge } from './StatusBadge';
 

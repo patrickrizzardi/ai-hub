@@ -5,6 +5,9 @@ import { expect, test } from 'bun:test';
 
 import {
   compareLabel,
+  figureChange,
+  formatMs,
+  formatRate,
   formatUsageSecs,
   formatUsageTokens,
   formatWeekShare,
@@ -90,6 +93,50 @@ test.each<[number, number | null, ReturnType<typeof tileChange>]>([
   [100, 100, { kind: 'change', text: '+0%' }],
 ])('tileChange(%p, %p)', (value, previous, change) => {
   expect(tileChange(value, previous)).toEqual(change);
+});
+
+// Bug: a rate's change reads in percent instead of points, a fall in a rate shows a plus, a rate with
+// nothing to count in either range shows a change against nothing, or all time claims a comparison.
+// Tier: High (change calculation and its sign rule).
+test.each<
+  [number | null, number | null, boolean, 'points' | 'percent', ReturnType<typeof figureChange>]
+>([
+  [0.88, 0.89, true, 'points', { kind: 'change', text: '−1 pts' }],
+  [0.56, 0.55, true, 'points', { kind: 'change', text: '+1 pts' }],
+  [0.5, 0.5, true, 'points', { kind: 'change', text: '+0 pts' }],
+  [0.8459, 0.8464, true, 'points', { kind: 'change', text: '+0 pts' }],
+  [0.5, null, true, 'points', { kind: 'empty' }],
+  [null, 0.5, true, 'points', { kind: 'empty' }],
+  [0.5, 0.4, false, 'points', { kind: 'none' }],
+  [1500, 1550, true, 'percent', { kind: 'change', text: '−3%' }],
+  [1500, 0, true, 'percent', { kind: 'empty' }],
+  [null, 1500, true, 'percent', { kind: 'empty' }],
+])('figureChange(%p, %p, earlier %p, %s)', (value, previous, earlier, unit, change) => {
+  expect(figureChange(value, previous, earlier, unit)).toEqual(change);
+});
+
+// Bug: a rate under 10% loses its decimal ("4%" for 4.2%) or one just under 10 reads "10.0%";
+// a time at 1 s reads "1000 ms". Tier: High (formatter).
+test.each<[number, string]>([
+  [0, '0%'],
+  [0.042, '4.2%'],
+  [0.0994, '9.9%'],
+  [0.0999, '10%'],
+  [0.1, '10%'],
+  [0.884, '88%'],
+  [1.2, '120%'],
+])('formatRate(%p) is %s', (rate, shown) => {
+  expect(formatRate(rate)).toBe(shown);
+});
+
+test.each<[number, string]>([
+  [640, '640 ms'],
+  [999.4, '999 ms'],
+  [1000, '1.0 s'],
+  [1540, '1.5 s'],
+  [12_400, '12 s'],
+])('formatMs(%p) is %s', (ms, shown) => {
+  expect(formatMs(ms)).toBe(shown);
 });
 
 const rangeOf = (name: UsageRange['name'], previousTo: string | null): UsageRange => ({

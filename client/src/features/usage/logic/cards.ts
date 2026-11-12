@@ -9,6 +9,9 @@ import type {
 } from '@shared/validation/UsageStats';
 
 import type { LineAgent } from './expansion';
+import type { HasSpread, PerRunKey } from './perRun';
+import { perRunHeads, perRunKeys, perRunValue } from './perRun';
+import type { ColumnChoice } from './tableColumns';
 import type { StatusChip } from './format';
 import {
   chatStatusChip,
@@ -42,23 +45,73 @@ export interface CardModel {
   readonly reviewer: Array<CardFigure> | null;
 }
 
+/** A per-run column of a card: its table column's key, and the figure of the row's spread it reads. */
+type PerRunColumn = readonly [column: string, key: PerRunKey];
+
+/** The per-run columns of Chats, Tasks and Plans, as the Columns menu names them. */
+const lensPerRun: ReadonlyArray<PerRunColumn> = perRunKeys.map((key) => [key, key]);
+
+/** Agents' average tokens per run is their own figure (tokensPerRun), and its average time is the Per run column. */
+const agentPerRun: ReadonlyArray<PerRunColumn> = [
+  ['tokensPerRun', 'tokensAvg'],
+  ['tokensMedian', 'tokensMedian'],
+  ['tokensP95', 'tokensP95'],
+  ['secsMedian', 'secsMedian'],
+  ['secsP95', 'secsP95'],
+];
+
+const perRunFigures = (
+  row: HasSpread & { readonly tokensPerRun?: number },
+  columns: ReadonlyArray<PerRunColumn>,
+  choice: ColumnChoice,
+): Array<CardFigure> =>
+  columns
+    .filter(([column]) => choice[column] === true)
+    .map(([column, key]) => {
+      const head = perRunHeads[key];
+      const value = column === 'tokensPerRun' ? (row.tokensPerRun ?? null) : perRunValue(row, key);
+      if (value === null) {
+        return { label: head.label, value: '·' };
+      }
+      return {
+        label: head.label,
+        value: head.of === 'tokens' ? formatUsageTokens(value) : formatUsageSecs(value),
+      };
+    });
+
+/** Tokens, of week and time as the table shows them (a column the Columns menu hid is left off), then the per-run figures turned on. */
 const figuresOf = (
   totals: Pick<UsageTotals, 'tokens' | 'secs'>,
   per: TokensPerPercent | null,
+  choice: ColumnChoice = {},
+  extra: Array<CardFigure> = [],
 ): Array<CardFigure> => [
-  { label: 'Tokens', value: formatUsageTokens(totals.tokens) },
-  { label: 'Of week', value: formatWeekShare(totals.tokens, per) ?? 'learning' },
-  { label: 'Time', value: formatUsageSecs(totals.secs) },
+  ...[
+    { column: 'tokens', label: 'Tokens', value: formatUsageTokens(totals.tokens) },
+    {
+      column: 'ofWeek',
+      label: 'Of week',
+      value: formatWeekShare(totals.tokens, per) ?? 'learning',
+    },
+    { column: 'secs', label: 'Time', value: formatUsageSecs(totals.secs) },
+  ]
+    .filter((figure) => choice[figure.column] !== false)
+    .map(({ label, value }) => ({ label, value })),
+  ...extra,
 ];
 
-export const agentCard = (row: AgentUsageRow, per: TokensPerPercent | null): CardModel => {
+export const agentCard = (
+  row: AgentUsageRow,
+  per: TokensPerPercent | null,
+  choice: ColumnChoice = {},
+): CardModel => {
   const { reviewer } = row;
   return {
     key: row.key,
     name: row.name,
     agent: row,
     chip: null,
-    figures: figuresOf(row, per),
+    figures: figuresOf(row, per, choice, perRunFigures(row, agentPerRun, choice)),
     reviewer:
       reviewer === null
         ? null
@@ -74,30 +127,42 @@ export const agentCard = (row: AgentUsageRow, per: TokensPerPercent | null): Car
   };
 };
 
-export const chatCard = (row: ChatUsageRow, per: TokensPerPercent | null): CardModel => ({
+export const chatCard = (
+  row: ChatUsageRow,
+  per: TokensPerPercent | null,
+  choice: ColumnChoice = {},
+): CardModel => ({
   key: row.key,
   name: row.name,
   agent: null,
   chip: chatStatusChip(row.status),
-  figures: figuresOf(row, per),
+  figures: figuresOf(row, per, choice, perRunFigures(row, lensPerRun, choice)),
   reviewer: null,
 });
 
-export const taskCard = (row: TaskUsageRow, per: TokensPerPercent | null): CardModel => ({
+export const taskCard = (
+  row: TaskUsageRow,
+  per: TokensPerPercent | null,
+  choice: ColumnChoice = {},
+): CardModel => ({
   key: row.key,
   name: row.name,
   agent: null,
   chip: taskStatusChip(row.status, row.blockedBy),
-  figures: figuresOf(row, per),
+  figures: figuresOf(row, per, choice, perRunFigures(row, lensPerRun, choice)),
   reviewer: null,
 });
 
-export const planCard = (row: PlanUsageRow, per: TokensPerPercent | null): CardModel => ({
+export const planCard = (
+  row: PlanUsageRow,
+  per: TokensPerPercent | null,
+  choice: ColumnChoice = {},
+): CardModel => ({
   key: row.key,
   name: row.name,
   agent: null,
   chip: planStatusChip(row.status),
-  figures: figuresOf(row, per),
+  figures: figuresOf(row, per, choice, perRunFigures(row, lensPerRun, choice)),
   reviewer: null,
 });
 
@@ -118,6 +183,8 @@ export const outsideCard = (
 export interface SortOption {
   readonly key: string;
   readonly label: string;
+  /** Orders A to Z first, as the name does (a text column other than the name). */
+  readonly text?: boolean;
 }
 
 /**
@@ -159,4 +226,21 @@ export const phoneSortOptions: Readonly<Record<UsageLens, ReadonlyArray<SortOpti
     { key: 'cost', label: 'Cost' },
     { key: 'name', label: 'Plan' },
   ],
+};
+
+/**
+ * The Sort row for a lens with the per-run columns the Columns menu turned on: each is offered
+ * before Cost, as the table has it, so a figure shown on a card can be sorted by.
+ */
+export const sortOptionsFor = (
+  lens: UsageLens,
+  choice: ColumnChoice,
+): ReadonlyArray<SortOption> => {
+  const columns = lens === 'agents' ? agentPerRun : lensPerRun;
+  const turnedOn = columns
+    .filter(([column]) => choice[column] === true)
+    .map(([column, key]) => ({ key: column, label: perRunHeads[key].label }));
+  const base = phoneSortOptions[lens];
+  const at = base.findIndex((option) => option.key === 'cost');
+  return [...base.slice(0, at), ...turnedOn, ...base.slice(at)];
 };

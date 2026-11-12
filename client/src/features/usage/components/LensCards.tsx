@@ -10,7 +10,7 @@ import { useExpansion } from '../api/useExpansion';
 import type { CardModel, SortOption } from '../logic/cards';
 import type { ExpansionLine } from '../logic/expansion';
 import { formatUsageSecs, formatUsageTokens } from '../logic/format';
-import { ModelChip } from './AgentsTable';
+import { ModelChip } from './ModelChip';
 import { Chevron } from './LensTable';
 import { EmptyAnnouncement, LiveRegion, LoadingLine } from './Notes';
 import { StatusBadge } from './StatusBadge';
@@ -24,7 +24,7 @@ import { StatusBadge } from './StatusBadge';
 const arrows = { asc: '↑', desc: '↓' } as const;
 const directionWords = { asc: 'ascending', desc: 'descending' } as const;
 
-const SortRow = ({
+export const SortRow = ({
   options,
   sort,
   onSortChange,
@@ -50,7 +50,13 @@ const SortRow = ({
             ? { 'aria-label': `${option.label}, ${directionWords[sort.direction]}` }
             : {})}
           onClick={() =>
-            onSortChange(nextSort(sort, option.key, option.key === 'name' ? 'text' : 'number'))
+            onSortChange(
+              nextSort(
+                sort,
+                option.key,
+                option.key === 'name' || option.text === true ? 'text' : 'number',
+              ),
+            )
           }
           className={cx(
             'inline-flex min-h-10 flex-none cursor-pointer items-center gap-1.5 rounded-control border-0 bg-transparent px-2 whitespace-nowrap',

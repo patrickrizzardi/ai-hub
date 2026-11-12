@@ -9,6 +9,7 @@ import type { SortKind, SortState } from '@/lib/sort';
 import { compareCells } from '@/lib/sort';
 
 import { chatStatusChip, planStatusChip, taskStatusChip } from './format';
+import { isPerRunKey, perRunKeys, perRunValue } from './perRun';
 
 /*
  * The Chats, Tasks and Plans lenses' lists (docs/mockups/usage.html, `shown()` and `CHIPS`): which
@@ -51,6 +52,7 @@ export const chatColumns = [
   'ofWeek',
   'secs',
   'status',
+  ...perRunKeys,
   'cost',
 ] as const;
 export type ChatColumn = (typeof chatColumns)[number];
@@ -64,11 +66,21 @@ export const taskColumns = [
   'ofWeek',
   'secs',
   'status',
+  ...perRunKeys,
   'cost',
 ] as const;
 export type TaskColumn = (typeof taskColumns)[number];
 
-export const planColumns = ['name', 'tasks', 'tokens', 'ofWeek', 'secs', 'status', 'cost'] as const;
+export const planColumns = [
+  'name',
+  'tasks',
+  'tokens',
+  'ofWeek',
+  'secs',
+  'status',
+  ...perRunKeys,
+  'cost',
+] as const;
 export type PlanColumn = (typeof planColumns)[number];
 
 /** The figures every lens shares. "Of week" is tokens over the estimate, so it orders as tokens do. */
@@ -76,6 +88,9 @@ const shared = (
   row: ChatUsageRow | TaskUsageRow | PlanUsageRow,
   column: string,
 ): number | string | null => {
+  if (isPerRunKey(column)) {
+    return perRunValue(row, column);
+  }
   switch (column) {
     case 'name':
       return row.name;

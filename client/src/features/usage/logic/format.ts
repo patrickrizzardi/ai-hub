@@ -93,6 +93,49 @@ export const tileChange = (value: number, previous: number | null): TileChange =
   return { kind: 'change', text: `${change >= 0 ? '+' : '−'}${Math.abs(change)}%` };
 };
 
+/** A rate (0 to 1) as a percentage: "88%", with a decimal under 10% ("4.2%"); a rate of 0 is "0%". */
+export const formatRate = (rate: number): string => {
+  const percent = rate * 100;
+  // 9.95 is where one decimal would round up to "10.0"
+  return `${percent > 0 && percent < 9.95 ? percent.toFixed(1) : Math.round(percent)}%`;
+};
+
+/** Milliseconds: "640 ms", "1.5 s", "12 s". */
+export const formatMs = (ms: number): string => {
+  if (ms < 1000) {
+    return `${Math.round(ms)} ms`;
+  }
+  return `${(ms / 1000).toFixed(ms >= 10_000 ? 0 : 1)} s`;
+};
+
+/** A count with thousands separators: "1,204". */
+export const formatCount = (count: number): string => Math.round(count).toLocaleString('en-US');
+
+/**
+ * The change of a figure that can be missing (a rate over nothing, a median of nothing) on the range
+ * before: in whole percentage points for a rate ("+3 pts", "−1 pts"; rates are 0 to 1) or in percent
+ * for an amount. `earlier` is whether the range has an earlier one at all (all time has none); a
+ * figure missing in either range has no change to show.
+ */
+export const figureChange = (
+  value: number | null,
+  previous: number | null,
+  earlier: boolean,
+  unit: 'points' | 'percent',
+): TileChange => {
+  if (!earlier) {
+    return { kind: 'none' };
+  }
+  if (value === null || previous === null) {
+    return { kind: 'empty' };
+  }
+  if (unit === 'percent') {
+    return tileChange(value, previous);
+  }
+  const points = Math.round((value - previous) * 100);
+  return { kind: 'change', text: `${points >= 0 ? '+' : '−'}${Math.abs(points)} pts` };
+};
+
 const clock = (iso: string, timeZone: string): string =>
   new Intl.DateTimeFormat('en-GB', {
     timeZone,

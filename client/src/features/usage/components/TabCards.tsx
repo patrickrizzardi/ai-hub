@@ -1,0 +1,99 @@
+import type { ReactElement } from 'react';
+
+import type { SortState } from '@/lib/sort';
+
+import type { SortOption } from '../logic/cards';
+import type { DataColumn } from '../logic/tableColumns';
+import { formatCell } from '../logic/tableColumns';
+import { SortRow } from './LensCards';
+import type { TabTableSpec } from './TabTable';
+
+/*
+ * A tab table's phone layout (docs/mockups/usage.html, the Sort row and `.cards`): a Sort row where the
+ * column headers were, then a card per row: the name and its chip, any long text on a line of its
+ * own, and every other shown column as a label over its value. A figure that comes as an average, a
+ * median or a 95th percentile is labelled with its short header, the rest with their longer name.
+ */
+
+const cardLabel = <Row,>(column: DataColumn<Row>): string =>
+  column.figure === undefined ? (column.menuLabel ?? column.label) : column.label;
+
+export const TabCards = <Row,>({
+  spec,
+  columns,
+  rows,
+  sort,
+  sortOptions,
+  onSortChange,
+  emptyText,
+  selectedKey,
+  onSelect,
+}: {
+  readonly spec: TabTableSpec<Row>;
+  /** The columns shown, the name first. */
+  readonly columns: ReadonlyArray<DataColumn<Row>>;
+  readonly rows: ReadonlyArray<Row>;
+  readonly sort: SortState;
+  readonly sortOptions: ReadonlyArray<SortOption>;
+  readonly onSortChange: (sort: SortState) => void;
+  readonly emptyText: string;
+  readonly selectedKey: string | null;
+  readonly onSelect: (key: string) => void;
+}): ReactElement => {
+  const figures = columns.slice(1).filter((column) => column.wide !== true);
+  const texts = columns.slice(1).filter((column) => column.wide === true);
+  return (
+    <>
+      <SortRow options={sortOptions} sort={sort} onSortChange={onSortChange} />
+      <ul aria-label={spec.title} className="m-0 grid list-none p-0">
+        {rows.length === 0 ? (
+          <li aria-hidden="true" className="px-[18px] py-10 text-center text-ui text-dim">
+            {emptyText}
+          </li>
+        ) : null}
+        {rows.map((row) => {
+          const key = spec.rowKey(row);
+          return (
+            <li key={key} className="border-b border-line">
+              <button
+                type="button"
+                aria-label={`${spec.rowName(row)}, open details`}
+                {...(selectedKey === key ? { 'aria-current': 'true' as const } : {})}
+                onClick={() => onSelect(key)}
+                className="grid w-full cursor-pointer gap-2 border-0 bg-transparent px-3.5 py-3 text-left text-ui text-fg aria-[current=true]:bg-hover"
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  {spec.nameCell(row)}
+                  <span className="flex-1" />
+                  {spec.cardChip?.(row)}
+                </span>
+                {texts.map((column) => (
+                  <span key={column.key} className="text-label leading-normal text-dim">
+                    {formatCell(column.format, column.value(row))}
+                  </span>
+                ))}
+                {figures.length === 0 ? null : (
+                  <span className="grid grid-cols-3 gap-2">
+                    {figures.map((column) => (
+                      <span
+                        key={column.key}
+                        className="grid gap-[3px] font-mono text-body leading-none font-medium tabular-nums"
+                      >
+                        <em className="font-sans text-micro font-normal text-faint not-italic">
+                          {cardLabel(column)}
+                        </em>
+                        {formatCell(column.format, column.value(row)) ?? (
+                          <span className="text-faint">·</span>
+                        )}
+                      </span>
+                    ))}
+                  </span>
+                )}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </>
+  );
+};
