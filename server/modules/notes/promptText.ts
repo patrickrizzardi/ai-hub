@@ -28,29 +28,34 @@ export const renderPromptNoteHeader = (note: { title: string; readWhen: string }
 // An opening or closing tag of the hub's (claude/promptTags.ts, the list every builder takes its
 // tag from): `<`, optional spaces, an optional `/` (or the JSON-escaped `\/`), optional spaces, the
 // name, and then anything but more name (so `<notes-app>` and `<rulesets>` are not matched,
-// `<notes >` and `<NOTES>` are). "Spaces" are whitespace and Unicode format characters (`\p{Cf}`:
-// zero-width space, joiners, soft hyphen, BOM), which render as nothing, so a model may read
-// `<\u200B/notes>` as the real tag; fullwidth lookalikes (`＜`) are not matched. A model reads `-`
-// and `_` alike, so either stands for both (`<hub_message>`, `<shared-notes>`). Tag names hold only letters, `-` and `_`, so they need no
+// `<notes >` and `<NOTES>` are). A model reads `-` and `_` alike, so either stands for both
+// (`<hub_message>`, `<shared-notes>`). Tag names hold only letters, `-` and `_`, so they need no
 // other regex escaping. The spaces after the slash sit inside its optional group, so no run of
-// spaces can be split between two quantified runs (that split backtracked quadratically: a 60k
-// body of `<` and spaces took seconds); one combined class keeps it so, and each `<` is tried in
-// time linear in the spaces after it.
+// spaces can be split between two `\s*` (that split backtracked quadratically: a 60k body of `<`
+// and spaces took seconds); each `<` is tried in time linear in the spaces after it.
 const PROMPT_TAG_NAME_PATTERN = PROMPT_TAG_NAMES.map((name) => name.replaceAll(/[-_]/g, '[-_]'));
-const TAG_GAP = '[\\s\\p{Cf}]';
 const PROMPT_TAG_PATTERN = new RegExp(
-  `<(${TAG_GAP}*(?:\\\\?/${TAG_GAP}*)?(?:${PROMPT_TAG_NAME_PATTERN.join('|')}))(?![\\w-])`,
-  'giu',
+  `<(\\s*(?:\\\\?/\\s*)?(?:${PROMPT_TAG_NAME_PATTERN.join('|')}))(?![\\w-])`,
+  'gi',
 );
 
+// Unicode format characters (category Cf: zero-width space, joiners, soft hyphen, word joiner,
+// direction marks, BOM, tag characters). They render as nothing, so a model reads `</no\u200Btes>`
+// as the real tag, and a pattern that allowed them at every spot inside a tag would have to be
+// written around each letter. They are removed from the text before the tags are looked for.
+const FORMAT_CHARACTERS = /\p{Cf}/gu;
+
 /*
- * A note body with the hub's prompt tags made inert and every other byte left as written, so code
- * (`Array<string>`, `a < b && c > d`, `<div>`) reads unchanged. Each hub tag's `<` becomes `&lt;`,
- * which the model reads as the same text, but which can no longer close the block the body sits in
- * or open one of the hub's own. O(n) time and memory in the body.
+ * A note body as it is sent, with the hub's prompt tags made inert. Format characters (Cf) are
+ * removed first, so none can hide a tag from the pattern; this changes only the sent text, never
+ * the stored note. Cost: an emoji ZWJ sequence or a soft hyphen reaches the model as its separate
+ * characters. Every other byte is left as written, so code (`Array<string>`, `a < b && c > d`,
+ * `<div>`) reads unchanged. Each hub tag's `<` becomes `&lt;`, which the model reads as the same
+ * text, but which can no longer close the block the body sits in or open one of the hub's own.
+ * Lookalikes that are not Cf (fullwidth `＜`) are not matched. O(n) time and memory in the body.
  */
 export const neutralizePromptTags = (body: string): string =>
-  body.replaceAll(PROMPT_TAG_PATTERN, '&lt;$1');
+  body.replaceAll(FORMAT_CHARACTERS, '').replaceAll(PROMPT_TAG_PATTERN, '&lt;$1');
 
 // A note in full as it is sent: the title as a heading, fully escaped, then the body with only the
 // hub's tags neutralised. renderNoteFull of the escaped title and neutralised body.
