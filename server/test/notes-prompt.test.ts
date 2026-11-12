@@ -499,4 +499,24 @@ describe('a failed read of the context rows', () => {
     const fine = await loadContextRows(agent, w.home);
     expect(fine.ok).toBe(true);
   });
+
+  // Bug caught (High tier): a caller that turns the refusal into empty rules, runbooks or notes, so
+  // the session or the agent's breakdown goes out looking complete with nothing in it.
+  test('is passed on by the library read and the breakdown, never turned into an empty list', async () => {
+    const w = await world();
+    await noteFor(w.user, w.agent);
+    const { readLibrary } = await import('../modules/sessions/libraryDelivery');
+    const { buildContextBreakdown } = await import('../modules/claude/context/contextBreakdown');
+    const agent = (await h.api(w.user, 'GET', `/api/v1/agents/${w.agent}`)).json;
+    const broken = 'not-a-project' as unknown as number;
+    for (const result of [
+      await readLibrary(agent, w.user, false, broken),
+      await buildContextBreakdown(agent, [], { projectId: broken }),
+    ]) {
+      expect(result.ok).toBe(false);
+      if (result.ok) continue;
+      expect(result.error.kind).toBe('failed');
+      expect(result.error.cause).toBeInstanceOf(Error);
+    }
+  });
 });
