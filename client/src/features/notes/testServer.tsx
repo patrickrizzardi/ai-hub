@@ -1,6 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import * as v from 'valibot';
-import { NoteInputSchema, NoteUpdateSchema } from '@shared/validation/Note';
+import type { HubSettingsView } from '@shared/validation/HubSettings';
+import {
+  NoteInputSchema,
+  NoteUpdateSchema,
+  ProjectNoteBudgetInputSchema,
+} from '@shared/validation/Note';
 import type { ReactElement } from 'react';
 import { useState } from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router';
@@ -11,6 +16,9 @@ import type { Transport } from '../library/api/http';
 import { TransportProvider } from '../library/api/http';
 import type { Note } from './api/types';
 import { NotesPage } from './NotesPage';
+import { reaches } from './logic/notes';
+import { anAgent } from './testFixtures';
+import { fakeSettingsRoute } from '../settings/testServer';
 
 /*
  * A small in-memory hub for the Notes page's flow test. The network is mocked at the HTTP boundary
@@ -59,12 +67,12 @@ export const makeNote = (id: number, overrides: Partial<Note> = {}): Note => ({
 
 export const confirmedDaysAgo = daysAgo;
 
-const agents = [
+export const agents = [
   { id: 1, name: 'Frontend Engineer', roleIds: [10], projectIds: [] },
   { id: 2, name: 'Backend Engineer', roleIds: [], projectIds: [] },
 ];
 const roles = [{ id: 10, name: 'frontend' }];
-const projects = [{ id: 5, name: 'ai-hub' }];
+export const projects = [{ id: 5, name: 'ai-hub' }];
 
 export interface NotesServer {
   readonly transport: Transport;
@@ -79,8 +87,22 @@ const issuesOf = (issues: ReadonlyArray<v.BaseIssue<unknown>>): unknown => ({
   issues: issues.map((issue) => ({ path: v.getDotPath(issue) ?? '', message: issue.message })),
 });
 
-export const fakeNotesServer = (seed: ReadonlyArray<Note>): NotesServer => {
+export interface FakeHubOptions {
+  /** The hub-wide always-on budget stored at the start; the built-in default when left out. */
+  readonly hubBudget?: number;
+}
+
+export const fakeNotesServer = (
+  seed: ReadonlyArray<Note>,
+  { hubBudget }: FakeHubOptions = {},
+): NotesServer => {
   const notes = new Map(seed.map((note) => [note.id, note]));
+  const settings = fakeSettingsRoute();
+  if (hubBudget !== undefined) {
+    settings('/settings', 'PATCH', { noteBudgetTokens: hubBudget });
+  }
+  /** A project's own budget, set by PUT /notes/budget/projects/:id. */
+  const overrides = new Map<number, number | null>();
   const requests: Array<Recorded> = [];
   let nextId = Math.max(0, ...seed.map((note) => note.id)) + 1;
 
@@ -89,8 +111,49 @@ export const fakeNotesServer = (seed: ReadonlyArray<Note>): NotesServer => {
     return note;
   };
 
-  const answer = (path: string, method: string, body: unknown): Response => {
+  /** What the hub answers for GET /notes/budget/overview: every agent in every project it knows, plus no project. */
+  const overview = async (): Promise<Response> => {
+    const hub = ((await settings('/settings', 'GET', undefined)?.json()) as HubSettingsView)
+      .noteBudgetTokens.value;
+    const rows = agents.flatMap((agent) =>
+      [...projects.map((project) => project.id), null].map((projectId) => {
+        const own = projectId === null ? null : (overrides.get(projectId) ?? null);
+        const loaded = [...notes.values()].filter(
+          (note) =>
+            note.archivedAt === null &&
+            note.trigger === 'ALWAYS' &&
+            reaches(note, anAgent(agent)) &&
+            (note.projectId === null || note.projectId === projectId),
+        );
+        return {
+          agentId: agent.id,
+          projectId,
+          budgetTokens: own ?? hub,
+          budgetSource: own === null ? 'hub' : 'project',
+          usedTokens: loaded.reduce((sum, note) => sum + (note.headerTokens ?? 0), 0),
+          unmeasuredNotes: loaded.filter((note) => note.headerTokens === null).length,
+          alwaysOnNotes: loaded.length,
+        };
+      }),
+    );
+    return json(rows);
+  };
+
+  const answer = async (path: string, method: string, body: unknown): Promise<Response> => {
     requests.push({ method, path, body });
+    const settingsAnswer = settings(path, method, body);
+    if (settingsAnswer !== undefined) return settingsAnswer;
+    if (path === '/notes/budget/overview') return overview();
+    const [, projectWord] = /^\/notes\/budget\/projects\/(\d+)$/.exec(path) ?? [];
+    if (projectWord !== undefined && method === 'PUT') {
+      const parsed = v.safeParse(ProjectNoteBudgetInputSchema, body);
+      if (!parsed.success) return json(issuesOf(parsed.issues), 400);
+      if (!projects.some((project) => project.id === Number(projectWord))) {
+        return json({ error: 'No such project' }, 404);
+      }
+      overrides.set(Number(projectWord), parsed.output.tokens);
+      return json({ projectId: Number(projectWord), tokens: parsed.output.tokens });
+    }
     if (path === '/agents') return json(agents);
     if (path === '/roles') return json(roles);
     if (path === '/projects') return json(projects);
