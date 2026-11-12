@@ -8,6 +8,15 @@ export const verdicts = ['pass', 'fail'] as const;
 
 export type Verdict = (typeof verdicts)[number];
 
+/*
+ * Whether a verifier run is finished: it gave a verdict, pass or fail. A run that ended without
+ * one ('none': it failed, stopped or could not start) or is still going (null) is not finished.
+ * The Usage page's one definition: the SQL side builds its condition from `verdicts`
+ * (usageStats/sql.ts finishedRun).
+ */
+export const isFinishedRun = (verdict: Verdict | 'none' | null): verdict is Verdict =>
+  verdict !== null && verdict !== 'none';
+
 // One verifier session of a card's verification round (board/verify.ts). verdict is null while the
 // session runs, 'none' when it ended without one. agentName is null once the agent is deleted.
 export const TaskVerificationViewSchema = v.object({

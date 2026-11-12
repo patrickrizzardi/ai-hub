@@ -14,7 +14,7 @@ import { cardOf, liveOf, rowSpread, tookBy } from './attribution';
 import type { RunSpreadColumns } from './attribution';
 import type { Bounds } from './range';
 import { DAY, HOUR, rangeOf } from './range';
-import { IN_SPAN, RESULT_MS, TOKENS, count, spanBinds, spreadColumns } from './sql';
+import { IN_SPAN, RESULT_MS, TOKENS, count, finishedRun, spanBinds, spreadColumns } from './sql';
 
 /*
  * The Agents lens of the Usage page and one agent's detail (shared/validation/UsageStats.ts). A run
@@ -136,10 +136,10 @@ const reviewers = async (userId: number, bounds: Bounds): Promise<Map<number, Re
                      GROUP BY v."agentId", v."taskId") x
              GROUP BY x."agentId")
      SELECT r."agentId",
-            count("tv"."verdict") AS "finished",
-            coalesce(sum(cardinality("tv"."findings")) FILTER (WHERE "tv"."verdict" IS NOT NULL), 0)
+            count(*) FILTER (WHERE ${finishedRun('"tv"')}) AS "finished",
+            coalesce(sum(cardinality("tv"."findings")) FILTER (WHERE ${finishedRun('"tv"')}), 0)
               AS "findings",
-            count(*) FILTER (WHERE "tv"."verdict" IS NOT NULL AND cardinality("tv"."findings") > 0)
+            count(*) FILTER (WHERE ${finishedRun('"tv"')} AND cardinality("tv"."findings") > 0)
               AS "found",
             min(rd."rounds") AS "rounds"
        FROM (SELECT DISTINCT "agentId" FROM "taskVerifications" WHERE "userId" = $1) r
@@ -325,7 +325,7 @@ const runsOf = async (
   };
 };
 
-// The agent's findings across its finished verifications in the range, grouped by their text.
+// The agent's findings across its finished verifications (a pass or fail verdict) in the range, grouped by their text.
 const findingsOf = async (
   userId: number,
   agentId: number,
@@ -334,7 +334,7 @@ const findingsOf = async (
   const rows = await sequelize.query<{ text: string; count: string }>(
     `SELECT f AS "text", count(*) AS "count"
        FROM "taskVerifications" tv CROSS JOIN LATERAL unnest(tv."findings") AS f
-      WHERE tv."userId" = $1 AND tv."agentId" = $5 AND tv."verdict" IS NOT NULL
+      WHERE tv."userId" = $1 AND tv."agentId" = $5 AND ${finishedRun('tv')}
         AND tv."sessionId" IN (SELECT DISTINCT u."sessionId" FROM "usage" u WHERE ${IN_SPAN})
       GROUP BY f
       ORDER BY count(*) DESC, f`,

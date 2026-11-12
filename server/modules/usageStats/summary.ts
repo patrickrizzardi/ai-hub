@@ -6,7 +6,7 @@ import type { PlanWindow } from '../../../shared/validation/PlanLimits';
 import type { UsagePoint, UsageSummary, UsageWindow } from '../../../shared/validation/UsageStats';
 import type { Bounds, Span } from './range';
 import { HOUR, WEEK, rangeOf } from './range';
-import { IN_SPAN, RESULT_MS, TOKENS, count, spanBinds } from './sql';
+import { IN_SPAN, RESULT_MS, TOKENS, count, finishedRun, spanBinds } from './sql';
 
 /*
  * The Usage page's header and tiles (shared/validation/UsageStats.ts UsageSummary), for the account
@@ -69,7 +69,7 @@ export const spanTotals = async (
      "done" AS (
        SELECT tv."findings" FROM "taskVerifications" tv
          JOIN "runs" r ON r."sessionId" = tv."sessionId"
-        WHERE tv."userId" = $1 AND tv."verdict" IS NOT NULL)
+        WHERE tv."userId" = $1 AND ${finishedRun('tv')})
      SELECT (SELECT count(*) FROM "runs") AS "runs",
             (SELECT coalesce(sum("tokens"), 0) FROM "u") AS "tokens",
             (SELECT coalesce(sum("durationMs"), 0) FROM "u") AS "ms",

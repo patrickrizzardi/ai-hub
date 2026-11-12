@@ -6,6 +6,7 @@ import type {
   UsageRangeName,
   UsageVerification,
 } from '@shared/validation/UsageStats';
+import { isFinishedRun } from '@shared/validation/Verification';
 
 import { statusLabels } from '@/lib/cards';
 
@@ -343,7 +344,7 @@ export const verificationChip = (
   if (live && verdict === null) {
     return { label: 'Running', tone: 'accent', live: true };
   }
-  if (verdict === null || verdict === 'none') {
+  if (!isFinishedRun(verdict)) {
     return null;
   }
   if (verdict === 'pass') {

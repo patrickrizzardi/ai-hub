@@ -20,7 +20,7 @@ import {
 } from './cards';
 import type { Bounds } from './range';
 import { rangeOf } from './range';
-import { RESULT_MS, TOKENS, count, spanBinds, spreadColumns, spreadOf } from './sql';
+import { RESULT_MS, TOKENS, count, finishedRun, spanBinds, spreadColumns, spreadOf } from './sql';
 import type { SpreadColumns } from './sql';
 
 /*
@@ -42,7 +42,7 @@ const inPrevious = (expr: string): string => inBefore(expr, '$5', '$6');
 // Whether a raise falls in the recurring findings' history, which starts at the bind `start`.
 const inHistory = (expr: string, start: string): string =>
   `(${start}::timestamptz IS NULL OR ${expr} >= ${start}::timestamptz)`;
-const FOUND = `v."verdict" IN ('pass', 'fail')`;
+const FOUND = finishedRun('v');
 
 const WEEKS = [0, 1, 2, 3]
   .map(

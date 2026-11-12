@@ -4778,26 +4778,6 @@ https://example.com` was not tried. The prompt says so (`definitions/playwright.
 - **Trigger** — The first shape drift between a server answer and its client schema, or the next
   edit to the usage feature's tests.
 
-## The Spend tab counts a verifier run with no verdict as finished
-
-- **What** — The Quality tab now counts a verifier run as finished only when it gave a verdict,
-  pass or fail (`shared/validation/UsageCards.ts`); a run that ended without one (`'none'`: it
-  failed, stopped or could not start) is not finished and its recorded reason is no finding. The
-  Spend tab still counts `'none'` as finished, as its contract says (`shared/validation/UsageStats.ts`,
-  the Agents lens: "Finished means a verdict was given ('none' included)"): the Agents lens's
-  finished, findings, perRun and foundAny (`server/modules/usageStats/agents.ts`), the summary's
-  findings tile (`summary.ts`), the Tasks lens's findings (`tasks.ts`) and Trends' findings
-  (`trends.ts`) all test `verdict IS NOT NULL`, so a `'none'` run's reason ("The session could not
-  start") counts as a finding there.
-- **Why deferred** — The Usage review's fix round scoped the definition to the Quality tab; the
-  Spend tab's is a stated contract, so changing it is a decision for the owner, not a fix.
-- **Cost later** — The two tabs give different findings counts for the same reviewer, and the Spend
-  tab's read high by every run that could not start. Aligning them is one shared condition in
-  `sql.ts` used by the five queries, the contract line, and their tests: about an hour.
-- **Trigger** — The owner comparing a reviewer's findings across the two tabs, or any change to the
-  Spend tab's findings queries. (The client copy now says the two tabs differ: the Quality tab's
-  about text, its tooltips and `docs/design/ui-standards.md`.)
-
 ## The Usage page finds each worker row's run with a sort per row
 
 - **What** — The row attribution (`server/modules/usageStats/attribution.ts` `heldCards`, the

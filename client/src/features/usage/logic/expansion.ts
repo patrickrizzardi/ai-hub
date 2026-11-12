@@ -4,6 +4,7 @@ import type {
   PlanUsageDetail,
   TaskUsageDetail,
 } from '@shared/validation/UsageStats';
+import { isFinishedRun } from '@shared/validation/Verification';
 
 import type { StatusChip } from './format';
 import { taskStatusChip, verificationChip } from './format';
@@ -117,7 +118,7 @@ export const taskSections = (detail: TaskUsageDetail, rounds: number): Array<Exp
         chip: verificationChip(run.live, run.verdict, run.findings.length),
         // The verifier's own words, shown under the line so a keyboard, a screen reader and a touch
         // reach them. A run with no verdict records why it ended there, which is not a finding.
-        findings: run.verdict === 'none' ? [] : run.findings,
+        findings: isFinishedRun(run.verdict) ? run.findings : [],
         tokens: run.tokens,
         secs: run.secs,
       })),

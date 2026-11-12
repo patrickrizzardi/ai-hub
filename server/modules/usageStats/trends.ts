@@ -9,7 +9,7 @@ import type {
 } from '../../../shared/validation/UsageTabs';
 import type { Bounds, Span } from './range';
 import { rangeOf } from './range';
-import { IN_SPAN, RESULT_MS, TOKENS, spanBinds } from './sql';
+import { IN_SPAN, RESULT_MS, TOKENS, finishedRun, spanBinds } from './sql';
 
 /*
  * The Usage page's Trends tab (shared/validation/UsageTabs.ts UsageTrends): one metric per bucket of
@@ -74,7 +74,7 @@ const metricSql = (metric: TrendMetric, split: TrendSplit): string => {
   }
   // runs and findings: each run (a session with usage in the span) at its first usage row in the
   // span, with its model the one that spent most of its tokens there (the first by name on a tie)
-  // a run's findings: those of its finished verifications (a verdict given, 'none' included)
+  // a run's findings: those of its finished verifications (a pass or fail verdict; a 'none' run reviewed nothing)
   const value = metric === 'runs' ? '1' : 'coalesce(f."findings", 0)';
   const key = split === 'agent' ? 'ag."id"' : 'r."model"';
   return `WITH "per" AS (
@@ -89,7 +89,7 @@ const metricSql = (metric: TrendMetric, split: TrendSplit): string => {
             "f" AS (
               SELECT tv."sessionId", sum(cardinality(tv."findings")) AS "findings"
                 FROM "taskVerifications" tv
-               WHERE tv."userId" = $1 AND tv."verdict" IS NOT NULL
+               WHERE tv."userId" = $1 AND ${finishedRun('tv')}
                  AND tv."sessionId" IN (SELECT "sessionId" FROM "r")
                GROUP BY 1)
           SELECT width_bucket(r."at", $5::timestamptz[]) AS "bucket", ${key} AS "key",
