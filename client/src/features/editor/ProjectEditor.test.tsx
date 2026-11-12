@@ -51,6 +51,13 @@ const makeFromOtherBases = async (
   const openPicker = async (): Promise<void> => {
     await user.click(within(editor).getByRole('button', { name: /^Worktree: yours/ }));
   };
+  // Escape closes the picker with focus back on its button (which is mounted again as it closes)
+  await openPicker();
+  await user.keyboard('{Escape}');
+  expect(document.activeElement).toBe(
+    within(editor).getByRole('button', { name: /^Worktree: yours/ }),
+  );
+
   await openPicker();
   await user.click(
     within(editor).getByRole('option', { name: /New worktree from the default branch/ }),
