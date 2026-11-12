@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, spyOn, test } from 'bun:test';
 import { existsSync } from 'node:fs';
-import { writeFile } from 'node:fs/promises';
+import { readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { makeStandInRoot } from './editorStandIn';
 import { git } from './fakeGithub';
@@ -51,18 +51,28 @@ const create = async (body: unknown = {}, as = userId): Promise<ApiResponse> =>
 // writes no real checkout, starts anywhere but the base's tip, names its branch after anything but
 // the owner and the project, takes a name already in use instead of counting up, gives the row a
 // session or the agent kind, leaves a row or a folder behind for a base that is not there, or makes
-// one in another user's project (which answers as one that does not exist).
+// one in another user's project (which answers as one that does not exist); a typed base that is
+// missing or malformed refused without an error that names it (or the rule), or quietly taken for
+// the default branch (a worktree of another base than the one typed), or leaving a row, a folder or
+// a branch behind.
 test('the owner makes worktrees of their own from the default branch, and a base that is not there is refused', async () => {
   const mainTip = await git(repoDir, ['rev-parse', 'refs/heads/main']);
 
   const first = await create();
   const second = await create({ base: 'main' });
   const refused = await create({ base: 'no-such-branch' });
+  // refused at the edge, by the schema
+  const malformed = await Promise.all(['bad..name', '-x'].map((base) => create({ base })));
   const stranger = await create({}, await h.newUser());
 
   expect([first.status, second.status, refused.status, stranger.status]).toEqual([
     201, 201, 409, 404,
   ]);
+  expect(refused.json.error).toContain('no-such-branch');
+  expect(malformed.map((answer) => answer.status)).toEqual([400, 400]);
+  expect(malformed.map((answer) => answer.json.issues[0].path)).toEqual(['base', 'base']);
+  for (const answer of malformed)
+    expect(answer.json.issues[0].message).toContain('must be a branch name');
   expect(first.json).toMatchObject({
     kind: 'owner',
     sessionId: null,
@@ -78,6 +88,18 @@ test('the owner makes worktrees of their own from the default branch, and a base
   expect(await git(first.json.path, ['rev-parse', 'HEAD'])).toBe(mainTip);
   const live = await h.api(userId, 'GET', '/api/v1/worktrees');
   expect(live.json.map((row: { branch: string }) => row.branch).sort()).toEqual([
+    'patrick-shop-front',
+    'patrick-shop-front-2',
+  ]);
+  // the refusals left nothing: no row of any status, no folder, no branch beyond the two made
+  const everyRow = (await h.api(userId, 'GET', '/api/v1/worktrees?status=all')).json;
+  expect(everyRow).toHaveLength(2);
+  expect(everyRow.map((row: { baseBranch: string }) => row.baseBranch)).toEqual(['main', 'main']);
+  expect((await readdir(h.worktreeRoot)).filter((name) => name !== '.repos').sort()).toEqual(
+    everyRow.map((row: { path: string }) => row.path.split('/').pop()).sort(),
+  );
+  expect((await git(repoDir, ['branch', '--format=%(refname:short)'])).split('\n').sort()).toEqual([
+    'main',
     'patrick-shop-front',
     'patrick-shop-front-2',
   ]);
