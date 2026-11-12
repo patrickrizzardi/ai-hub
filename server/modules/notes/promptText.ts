@@ -28,15 +28,19 @@ export const renderPromptNoteHeader = (note: { title: string; readWhen: string }
 // An opening or closing tag of the hub's (claude/promptTags.ts, the list every builder takes its
 // tag from): `<`, optional spaces, an optional `/` (or the JSON-escaped `\/`), optional spaces, the
 // name, and then anything but more name (so `<notes-app>` and `<rulesets>` are not matched,
-// `<notes >` and `<NOTES>` are). A model reads `-` and `_` alike, so either stands for both
-// (`<hub_message>`, `<shared-notes>`). Tag names hold only letters, `-` and `_`, so they need no
+// `<notes >` and `<NOTES>` are). "Spaces" are whitespace and Unicode format characters (`\p{Cf}`:
+// zero-width space, joiners, soft hyphen, BOM), which render as nothing, so a model may read
+// `<\u200B/notes>` as the real tag; fullwidth lookalikes (`＜`) are not matched. A model reads `-`
+// and `_` alike, so either stands for both (`<hub_message>`, `<shared-notes>`). Tag names hold only letters, `-` and `_`, so they need no
 // other regex escaping. The spaces after the slash sit inside its optional group, so no run of
-// spaces can be split between two `\s*` (that split backtracked quadratically: a 60k body of `<`
-// and spaces took seconds); each `<` is tried in time linear in the spaces after it.
+// spaces can be split between two quantified runs (that split backtracked quadratically: a 60k
+// body of `<` and spaces took seconds); one combined class keeps it so, and each `<` is tried in
+// time linear in the spaces after it.
 const PROMPT_TAG_NAME_PATTERN = PROMPT_TAG_NAMES.map((name) => name.replaceAll(/[-_]/g, '[-_]'));
+const TAG_GAP = '[\\s\\p{Cf}]';
 const PROMPT_TAG_PATTERN = new RegExp(
-  `<(\\s*(?:\\\\?/\\s*)?(?:${PROMPT_TAG_NAME_PATTERN.join('|')}))(?![\\w-])`,
-  'gi',
+  `<(${TAG_GAP}*(?:\\\\?/${TAG_GAP}*)?(?:${PROMPT_TAG_NAME_PATTERN.join('|')}))(?![\\w-])`,
+  'giu',
 );
 
 /*
