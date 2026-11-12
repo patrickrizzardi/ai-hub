@@ -512,6 +512,106 @@ describe('the capture', () => {
   });
 });
 
+describe('a NUL in a stored message', () => {
+  const T = at('2026-11-09T09:00:00.000Z');
+  const NUL = String.fromCharCode(0);
+
+  // One call (Bash t1, answered) with the given command and result text, stored as the SDK mirrors
+  // it, plus the optional extra assistant blocks; read back through the session view and the capture.
+  const readBack = async (
+    command: string,
+    output: string,
+    extra: Array<Record<string, unknown>> = [],
+    before: Array<SessionStoreEntry> = [],
+  ) => {
+    const world = await newWorld();
+    const session = await newSession(world, null);
+    await hubRun(world, session, {
+      startedAt: T,
+      endedAt: after(T, MINUTE),
+      outcome: 'finished',
+    });
+    const entry = (type: string, ms: number, content: Array<Record<string, unknown>>) => ({
+      type,
+      uuid: crypto.randomUUID(),
+      timestamp: after(T, ms).toISOString(),
+      message: { role: type, content },
+    });
+    const { sessionStore } = await import('../modules/claude/sessionStore');
+    await sessionStore.append({ projectKey: 'unused', sessionId: session }, [
+      ...before,
+      entry('assistant', 1000, [
+        ...extra,
+        { type: 'tool_use', id: 't1', name: 'Bash', input: { command } },
+      ]),
+      entry('user', 2000, [{ type: 'tool_result', tool_use_id: 't1', content: output }]),
+    ] as Array<SessionStoreEntry>);
+    const { captureToolCalls } = await import('../modules/usageStats/toolCapture');
+    const captured = await captureToolCalls(session);
+    const { findTranscript } = await import('../modules/sessions/transcript');
+    const { messages } = await findTranscript(world.userId, session, {});
+    const labels = await sql(`SELECT "label" FROM "toolCalls" WHERE "sessionId" = $1`, [session]);
+    return { captured, messages, labels: labels.map((row) => row['label']) };
+  };
+
+  const outputs = (messages: Array<{ type: string }>): Array<unknown> =>
+    messages.flatMap((m) => (m.type === 'toolResult' ? [(m as { output?: unknown }).output] : []));
+
+  /*
+   * Bug caught: a tool that printed a NUL made the session's transcript and its tool-call capture
+   * fail with "unsupported Unicode escape sequence" (4 of 554 real sessions).
+   */
+  test('a tool result holding a NUL loads with the NUL gone', async () => {
+    const { captured, messages } = await readBack('cat bin', `ab${NUL}cd${NUL}${NUL}e`);
+    expect(captured).toBe(1);
+    expect(outputs(messages)).toEqual(['abcde']);
+  });
+
+  // Bug caught: the same failure through a call's command, which the label and the capture read.
+  test('a command holding a NUL gives its label and its captured row', async () => {
+    const { captured, labels } = await readBack(`echo a${NUL}b`, 'ok');
+    expect(captured).toBe(1);
+    expect(labels).toEqual(['echo ab']);
+  });
+
+  // Bug caught: the NUL cleanup eating the text backslash-u0000, or a backslash pair before a NUL.
+  test('a literal backslash-u0000 stays as written, and a NUL after a backslash goes', async () => {
+    const literal = `path\\u0000 and \\${NUL}x`;
+    const { messages } = await readBack('ls', literal);
+    expect(outputs(messages)).toEqual(['path\\u0000 and \\x']);
+  });
+
+  // Bug caught: the same failure through a thinking block.
+  test('a NUL in a thinking block loads', async () => {
+    const { messages } = await readBack('ls', 'ok', [
+      { type: 'thinking', thinking: `plan${NUL} it`, signature: 's' },
+    ]);
+    expect(messages.filter((m) => m.type === 'thinking')).toMatchObject([{ text: 'plan it' }]);
+  });
+
+  // Bug caught: one bad message failing the whole session; the good ones must load unchanged.
+  test('one bad message among good ones leaves the good ones unchanged', async () => {
+    const good = (text: string, ms: number): SessionStoreEntry =>
+      ({
+        type: 'user',
+        uuid: crypto.randomUUID(),
+        timestamp: after(T, ms).toISOString(),
+        message: { role: 'user', content: text },
+      }) as SessionStoreEntry;
+    const { messages } = await readBack(
+      'ls',
+      `x${NUL}y`,
+      [],
+      [good('first', 1), good('second', 2)],
+    );
+    expect(messages.filter((m) => m.type === 'message')).toMatchObject([
+      { text: 'first' },
+      { text: 'second' },
+    ]);
+    expect(outputs(messages)).toEqual(['xy']);
+  });
+});
+
 describe('the endpoint', () => {
   const path = (query: Record<string, string>): string =>
     `/api/v1/usage/tabs/tools?${new URLSearchParams({ range: 'all', tz: 'UTC', ...query }).toString()}`;
