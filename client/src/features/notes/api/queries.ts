@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ApiError } from '../../library/api/http';
 import { useRequest } from '../../library/api/http';
 import { loadNotes, notesKeys, swapNote } from './cache';
-import type { BudgetRow, Note, NoteCreateBody, NoteUpdateBody } from './types';
+import type { BudgetRow, Note, NoteCreateBody, NoteUpdateBody, ProjectBudget } from './types';
 
 /* The Notes page's reads and writes. Paths follow server/transport/http/notes.ts. */
 
@@ -21,6 +21,30 @@ export const useBudgetOverview = (): UseQueryResult<Array<BudgetRow>, ApiError> 
   return useQuery({
     queryKey: notesKeys.budget,
     queryFn: async () => request('GET', '/notes/budget/overview'),
+  });
+};
+
+export interface ProjectBudgetChange {
+  readonly projectId: number;
+  /** The project's own budget, or null to remove it so the hub-wide budget applies again. */
+  readonly tokens: number | null;
+}
+
+/**
+ * Sets or removes one project's own budget (PUT /notes/budget/projects/:projectId). The overview
+ * holds every use against it, so it is read again once the hub has taken the change.
+ */
+export const useProjectBudget = (): UseMutationResult<
+  ProjectBudget,
+  ApiError,
+  ProjectBudgetChange
+> => {
+  const request = useRequest();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ projectId, tokens }) =>
+      request<ProjectBudget>('PUT', `/notes/budget/projects/${projectId}`, { tokens }),
+    onSuccess: async () => client.invalidateQueries({ queryKey: notesKeys.budget }),
   });
 };
 

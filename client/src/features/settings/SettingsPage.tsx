@@ -1,4 +1,5 @@
 import type { ReactElement } from 'react';
+import { Link } from 'react-router';
 
 import type { HubSetting, HubSettingsView } from '@shared/validation/HubSettings';
 import { hubChoiceNames, hubSettingNames } from '@shared/validation/HubSettings';
@@ -145,6 +146,13 @@ export const SettingsPage = (): ReactElement => {
           </div>
         ))}
       </div>
+      <p className="m-0 text-label leading-normal text-dim">
+        Per-project overrides and each agent’s use are on the Notes page’s{' '}
+        <Link to="/notes/budget" className="text-acc hover:text-acc-2">
+          Budget
+        </Link>{' '}
+        tab.
+      </p>
     </div>
   );
 };

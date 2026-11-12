@@ -4,9 +4,12 @@ import { Banner } from '@/components/ui/Banner';
 import { Button } from '@/components/ui/Button';
 
 import type { Agent, Project, Role } from '../../library/api/types';
+import { useBudgetOverview } from '../api/queries';
 import type { Note } from '../api/types';
-import { fieldLabels } from '../logic/draft';
+import { impactOf } from '../logic/budget';
+import { fieldLabels, readWhenLine } from '../logic/draft';
 import type { Names } from '../logic/names';
+import { BudgetImpact } from './BudgetImpact';
 import { ConflictPanel } from './ConflictPanel';
 import {
   AgentField,
@@ -105,6 +108,15 @@ export const NoteForm = ({
 }: NoteFormProps): ReactElement => {
   const form = useNoteForm(target, onSaved);
   const { draft, errors, change, conflict } = form;
+  const overview = useBudgetOverview().data;
+  const impact = impactOf(
+    { ...draft, readWhenLine: readWhenLine(draft) },
+    form.base,
+    overview ?? [],
+    agents,
+  );
+  const wasAlwaysOn = form.base?.trigger === 'ALWAYS' && form.base.archivedAt === null;
+  const showsImpact = draft.trigger === 'ALWAYS' || wasAlwaysOn;
   const title = form.editing ? 'Edit note' : 'New note';
   return (
     <PanelFrame
@@ -168,6 +180,15 @@ export const NoteForm = ({
         <WhereField draft={draft} errors={errors} change={change} projects={projects} />
         <ExpiryField draft={draft} errors={errors} change={change} />
         <TriggerField draft={draft} errors={errors} change={change} />
+        {showsImpact ? (
+          <BudgetImpact
+            impact={impact}
+            editing={form.editing}
+            movesToRelevance={wasAlwaysOn && draft.trigger === 'RELEVANCE'}
+            hasHeaderText={draft.title.trim() !== '' || draft.readWhenText.trim() !== ''}
+            names={names}
+          />
+        ) : null}
       </form>
     </PanelFrame>
   );

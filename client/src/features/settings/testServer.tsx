@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactElement } from 'react';
 import { useState } from 'react';
+import { MemoryRouter } from 'react-router';
 import * as v from 'valibot';
 
 import type {
@@ -113,7 +114,9 @@ export const SettingsHarness = ({ transport }: { readonly transport: Transport }
   return (
     <QueryClientProvider client={client}>
       <TransportProvider transport={transport}>
-        <SettingsPage />
+        <MemoryRouter>
+          <SettingsPage />
+        </MemoryRouter>
       </TransportProvider>
     </QueryClientProvider>
   );

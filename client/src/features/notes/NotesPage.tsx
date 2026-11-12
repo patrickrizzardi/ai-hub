@@ -14,7 +14,7 @@ import type { SortState } from '@/lib/sort';
 
 import { useLibrarySocket } from '../library/api/useLibrarySocket';
 import { useAgents, useProjects, useRoles } from '../library/api/queries';
-import { useMoveNote, useNotes } from './api/queries';
+import { useBudgetOverview, useMoveNote, useNotes } from './api/queries';
 import type { Note } from './api/types';
 import type { Section } from './components/NotesHeader';
 import { NotesHeader } from './components/NotesHeader';
@@ -24,7 +24,8 @@ import { NoticeBar } from './components/NoticeBar';
 import type { SavedNotice } from './components/NotePanel';
 import { NotesFilters } from './components/NotesFilters';
 import { NotesTable } from './components/NotesTable';
-import { SectionPlaceholder } from './components/SectionPlaceholder';
+import { SectionBody } from './components/SectionBody';
+import { OverBanner } from './components/OverBanner';
 import { makeNames } from './logic/names';
 import type { NoteFilters } from './logic/notes';
 import {
@@ -70,6 +71,7 @@ export const NotesPage = (): ReactElement => {
     sectionWord === 'budget' || sectionWord === 'how' ? sectionWord : 'notes';
   const [params, setParams] = useSearchParams();
   const notesQuery = useNotes();
+  const overview = useBudgetOverview();
   const agents = useAgents().data;
   const roles = useRoles().data;
   const projects = useProjects().data;
@@ -154,6 +156,7 @@ export const NotesPage = (): ReactElement => {
     <NotesHeader
       section={section}
       noteCount={notes === undefined ? undefined : counts.active}
+      budgetRows={overview.data}
       canCreate={section === 'notes' && notesQuery.isSuccess}
       onTab={goTo}
       onNew={() => open('new')}
@@ -164,7 +167,14 @@ export const NotesPage = (): ReactElement => {
     return (
       <div className="flex min-h-0 flex-1 flex-col bg-bg">
         {header}
-        <SectionPlaceholder title={section === 'budget' ? 'Budget' : 'How notes work'} />
+        <SectionBody
+          section={section}
+          overview={overview}
+          notes={notes}
+          agents={agents ?? []}
+          projects={projects ?? []}
+          names={names}
+        />
       </div>
     );
   }
@@ -280,6 +290,7 @@ export const NotesPage = (): ReactElement => {
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-bg">
       {header}
+      <OverBanner rows={overview.data} names={names} onSeeBudget={() => goTo('/notes/budget')} />
       <div
         className={cx(
           'grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)]',
