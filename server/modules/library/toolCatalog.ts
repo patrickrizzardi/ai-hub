@@ -99,6 +99,12 @@ const CUSTOM: Record<
     label: 'Board Create Task',
     description: 'Adds a card to the backlog',
   },
+  mcp__hub__propose_notes_cleanup: {
+    category: 'work',
+    label: 'Propose Notes Cleanup',
+    description:
+      "Proposes archiving, merging or narrowing the notes the agent loads, for the owner to approve; served only in a notes cleanup session the owner starts, never granted by the agent's tool list",
+  },
   mcp__hub__read_archived_notes: {
     category: 'work',
     label: 'Read Archived Notes',

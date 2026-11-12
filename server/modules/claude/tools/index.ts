@@ -44,6 +44,7 @@ import {
   readNoteTool,
   updateNoteTool,
 } from './notes';
+import { notesCleanupTool } from './notesCleanup';
 import { listProjectsTool } from './listProjects';
 import { pauseAgentTool, resumeAgentTool } from './pauseAgent';
 import { readAgentTool } from './readAgent';
@@ -156,6 +157,7 @@ const registry: Record<HubToolName, ToolBuilder> = {
   mcp__hub__create_task: (ops) => asMember(createTaskTool(ops)),
   mcp__hub__delete_note: (ops) => asMember(deleteNoteTool(ops)),
   mcp__hub__list_notes: (ops) => asMember(listNotesTool(ops)),
+  mcp__hub__propose_notes_cleanup: (ops) => asMember(notesCleanupTool(ops)),
   mcp__hub__read_archived_notes: (ops) => asMember(readArchivedNotesTool(ops)),
   mcp__hub__read_note: (ops) => asMember(readNoteTool(ops)),
   mcp__hub__update_note: (ops) => asMember(updateNoteTool(ops)),
@@ -342,6 +344,7 @@ export const hubToolsToMeasure = (granted: Array<HubToolName>, limits: HubToolLi
       noteRead: notForUse,
       noteList: notForUse,
       archivedNotesRead: notForUse,
+      notesCleanupPropose: notForUse,
     },
     limits,
   );

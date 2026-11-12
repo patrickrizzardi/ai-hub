@@ -11,7 +11,12 @@ import {
   NoteListQuerySchema,
   NoteUpdateSchema,
 } from '../../../shared/validation/Note';
-import type { NoteAttributes, NoteView } from '../../../shared/validation/Note';
+import type {
+  NoteAttributes,
+  NoteInput,
+  NoteUpdate,
+  NoteView,
+} from '../../../shared/validation/Note';
 import { publishRowUpdated } from '../library/rowUpdated';
 import { attempt, invalidField, NoteError, noSuchNote, parseInput } from './errors';
 import type { NoteResult } from './errors';
@@ -45,6 +50,16 @@ const idsOf = (rows: ReadonlyArray<{ id: number }>): Array<number> => rows.map((
 export const viewsOfNotes = async (
   rows: ReadonlyArray<Note>,
   transaction?: Transaction,
+): Promise<Array<NoteView>> =>
+  viewsOfAttributes(
+    rows.map((row) => row.get({ plain: true })),
+    transaction,
+  );
+
+// The same for notes already read as plain attributes (the audience query's rows).
+export const viewsOfAttributes = async (
+  rows: ReadonlyArray<NoteAttributes>,
+  transaction?: Transaction,
 ): Promise<Array<NoteView>> => {
   if (rows.length === 0) return [];
   const links = await NoteRole.findAll({
@@ -52,7 +67,7 @@ export const viewsOfNotes = async (
     ...options(transaction),
   });
   return rows.map((row) => ({
-    ...row.get({ plain: true }),
+    ...row,
     roleIds: links
       .filter((link) => link.noteId === row.id)
       .map((link) => link.roleId)
@@ -127,20 +142,34 @@ const raiseVersion = literal('"version" + 1');
 export const createNote = async (userId: number, input: unknown): Promise<NoteResult<NoteView>> => {
   const parsed = parseInput(NoteInputSchema, input);
   if (!parsed.ok) return parsed;
-  const { roleIds, ...fields } = parsed.value;
   const result = await attempt(async () =>
-    sequelize.transaction(async (transaction) => {
-      await assertOwned(userId, { ...fields, roleIds }, transaction);
-      const created = await Note.create(
-        { ...fields, userId, lastConfirmedAt: new Date() },
-        { transaction },
-      );
-      await replaceRoles(userId, created.id, roleIds, transaction);
-      return viewOfNote(created, transaction);
-    }),
+    sequelize.transaction(async (transaction) =>
+      createNoteInTransaction(userId, parsed.value, transaction),
+    ),
   );
   if (result.ok) publishNotes([result.value]);
   return result;
+};
+
+/*
+ * The write of createNote inside the caller's transaction, for a caller that makes several note
+ * writes stand or fall together (notes/cleanups.ts). It takes the input already parsed (NoteInput),
+ * throws a NoteError to abandon the transaction, and publishes nothing: the caller publishes the
+ * views once its transaction has committed (publishNotes).
+ */
+export const createNoteInTransaction = async (
+  userId: number,
+  input: NoteInput,
+  transaction: Transaction,
+): Promise<NoteView> => {
+  const { roleIds, ...fields } = input;
+  await assertOwned(userId, { ...fields, roleIds }, transaction);
+  const created = await Note.create(
+    { ...fields, userId, lastConfirmedAt: new Date() },
+    { transaction },
+  );
+  await replaceRoles(userId, created.id, roleIds, transaction);
+  return viewOfNote(created, transaction);
 };
 
 /*
@@ -155,36 +184,46 @@ export const updateNote = async (
 ): Promise<NoteResult<NoteView>> => {
   const parsed = parseInput(NoteUpdateSchema, input);
   if (!parsed.ok) return parsed;
-  const { roleIds, version, projectId, expiresAt, ...fields } = parsed.value;
   const result = await attempt(async () =>
-    sequelize.transaction(async (transaction) => {
-      const current = await lockNote(userId, id, transaction);
-      if (current.version !== version) {
-        throw new NoteError(
-          `This note changed since you read it: your edit is of version ${version}, and it is now version ${current.version}. Reload it and make your edit again.`,
-          'conflict',
-          { current: await viewOfNote(current, transaction) },
-        );
-      }
-      const nextProjectId = projectId === undefined ? current.projectId : projectId;
-      await assertOwned(userId, { projectId: nextProjectId, roleIds }, transaction);
-      const [, [updated]] = await Note.update(
-        {
-          ...fields,
-          projectId: nextProjectId,
-          ...(expiresAt === undefined ? {} : { expiresAt }),
-          lastConfirmedAt: new Date(),
-          version: raiseVersion,
-        },
-        { where: { id, userId }, returning: true, transaction },
-      );
-      if (updated === undefined) throw noSuchNote();
-      await replaceRoles(userId, id, roleIds, transaction);
-      return viewOfNote(updated, transaction);
-    }),
+    sequelize.transaction(async (transaction) =>
+      updateNoteInTransaction(userId, id, parsed.value, transaction),
+    ),
   );
   if (result.ok) publishNotes([result.value]);
   return result;
+};
+
+// The write of updateNote inside the caller's transaction (see createNoteInTransaction).
+export const updateNoteInTransaction = async (
+  userId: number,
+  id: number,
+  input: NoteUpdate,
+  transaction: Transaction,
+): Promise<NoteView> => {
+  const { roleIds, version, projectId, expiresAt, ...fields } = input;
+  const current = await lockNote(userId, id, transaction);
+  if (current.version !== version) {
+    throw new NoteError(
+      `This note changed since you read it: your edit is of version ${version}, and it is now version ${current.version}. Reload it and make your edit again.`,
+      'conflict',
+      { current: await viewOfNote(current, transaction) },
+    );
+  }
+  const nextProjectId = projectId === undefined ? current.projectId : projectId;
+  await assertOwned(userId, { projectId: nextProjectId, roleIds }, transaction);
+  const [, [updated]] = await Note.update(
+    {
+      ...fields,
+      projectId: nextProjectId,
+      ...(expiresAt === undefined ? {} : { expiresAt }),
+      lastConfirmedAt: new Date(),
+      version: raiseVersion,
+    },
+    { where: { id, userId }, returning: true, transaction },
+  );
+  if (updated === undefined) throw noSuchNote();
+  await replaceRoles(userId, id, roleIds, transaction);
+  return viewOfNote(updated, transaction);
 };
 
 /*
@@ -195,19 +234,34 @@ export const archiveNote = async (userId: number, id: number): Promise<NoteResul
   const changed: { view: NoteView | null } = { view: null };
   const result = await attempt(async () =>
     sequelize.transaction(async (transaction) => {
-      const current = await lockNote(userId, id, transaction);
-      if (current.archivedAt !== null) return viewOfNote(current, transaction);
-      const [, [updated]] = await Note.update(
-        { archivedAt: new Date(), version: raiseVersion },
-        { where: { id, userId }, returning: true, transaction },
-      );
-      if (updated === undefined) throw noSuchNote();
-      changed.view = await viewOfNote(updated, transaction);
-      return changed.view;
+      const archived = await archiveNoteInTransaction(userId, id, transaction);
+      if (archived.written) changed.view = archived.view;
+      return archived.view;
     }),
   );
   if (changed.view !== null) publishNotes([changed.view]);
   return result;
+};
+
+/*
+ * The write of archiveNote inside the caller's transaction (see createNoteInTransaction).
+ * `written` is false for a note that was archived already, which changes nothing.
+ */
+export const archiveNoteInTransaction = async (
+  userId: number,
+  id: number,
+  transaction: Transaction,
+): Promise<{ view: NoteView; written: boolean }> => {
+  const current = await lockNote(userId, id, transaction);
+  if (current.archivedAt !== null) {
+    return { view: await viewOfNote(current, transaction), written: false };
+  }
+  const [, [updated]] = await Note.update(
+    { archivedAt: new Date(), version: raiseVersion },
+    { where: { id, userId }, returning: true, transaction },
+  );
+  if (updated === undefined) throw noSuchNote();
+  return { view: await viewOfNote(updated, transaction), written: true };
 };
 
 /*

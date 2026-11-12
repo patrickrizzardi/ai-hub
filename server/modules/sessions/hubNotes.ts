@@ -39,6 +39,7 @@ import type { AudienceScope } from '../notes/audience';
 import { noteBudgetUse } from '../notes/budget';
 import { withBudgetLock } from '../notes/budgetLock';
 import { storeNoteCounts } from '../notes/counts';
+import { isCleanupSession } from '../notes/cleanups';
 import { NoteError, parseInput } from '../notes/errors';
 import type { NoteResult } from '../notes/errors';
 import {
@@ -87,7 +88,7 @@ import { ownedSession } from './sessions';
  */
 
 // Throws the refusal an agent reads for a refused result; a 'failed' one throws its cause.
-const orRefuse = <T>(result: NoteResult<T>): T => {
+export const orRefuse = <T>(result: NoteResult<T>): T => {
   if (result.ok) return result.value;
   const { error } = result;
   if (error.kind === 'notFound') throw noSuchNote();
@@ -106,10 +107,10 @@ const noSuchNote = (): HubToolError =>
     'No such note. Check the id: list_notes shows the notes you can see (read_archived_notes, if you have it, the archived ones).',
   );
 
-type Caller = HubCaller & { agentId: number };
+export type Caller = HubCaller & { agentId: number };
 
 // The scope the session's audience is asked for: the session's own project, null for none.
-const scopeOf = async (caller: Caller): Promise<AudienceScope> => {
+export const scopeOf = async (caller: Caller): Promise<AudienceScope> => {
   const session = await ownedSession(caller.userId, caller.sessionId);
   return {
     userId: caller.userId,
@@ -119,7 +120,7 @@ const scopeOf = async (caller: Caller): Promise<AudienceScope> => {
 };
 
 // The roles the agent holds, by name.
-const rolesHeldBy = async ({ userId, agentId }: Caller): Promise<Array<HeldRole>> => {
+export const rolesHeldBy = async ({ userId, agentId }: Caller): Promise<Array<HeldRole>> => {
   const links = await AgentRole.findAll({ where: { agentId, userId } });
   if (links.length === 0) return [];
   const roles = await Role.findAll({
@@ -229,7 +230,7 @@ const withinTime = async <T>(promise: Promise<T>, ms: number): Promise<T> => {
  * thing when the owner has no usable Claude account; that failure is a named refusal and nothing is
  * guessed.
  */
-const measured = async (
+export const measured = async (
   userId: number,
   note: { title: string; readWhen: string; body: string },
   waitMs: number,
@@ -251,8 +252,21 @@ const measured = async (
   }
 };
 
+/*
+ * Refuses a note write in a notes cleanup session (notes/cleanups.ts): the cleanup's one way to
+ * change notes is the proposal the owner approves, so a session sent to propose changes cannot make
+ * them first. Reads are not refused.
+ */
+const refuseInCleanupSession = async (caller: Caller): Promise<void> => {
+  if (orRefuse(await isCleanupSession(caller.userId, caller.sessionId))) {
+    throw new HubToolError(
+      'This is a notes cleanup session: nothing changes until the owner approves your proposal, so create_note, update_note and delete_note are refused here. Propose the change with propose_notes_cleanup.',
+    );
+  }
+};
+
 // Refuses a body over the limit.
-const assertBodyWithinLimit = (bodyTokens: number): void => {
+export const assertBodyWithinLimit = (bodyTokens: number): void => {
   if (bodyTokens > NOTE_BODY_TOKENS_MAX) throw new HubToolError(bodyTokensRefusal(bodyTokens));
 };
 
@@ -293,6 +307,7 @@ const noteCreate =
   (caller: Caller, limits: HubToolLimits): NoteOps['noteCreate'] =>
   async (input) => {
     await stillGranted(caller, 'mcp__hub__create_note');
+    await refuseInCleanupSession(caller);
     orRefuse(checkNeededBy(input.neededBy));
     const scope = await scopeOf(caller);
     const expiresAt = orRefuse(expiryOfAnswers(input.howLongTrue, input.expiresAt, new Date()));
@@ -444,6 +459,7 @@ const noteUpdate =
   (caller: Caller, limits: HubToolLimits): NoteOps['noteUpdate'] =>
   async (input) => {
     await stillGranted(caller, 'mcp__hub__update_note');
+    await refuseInCleanupSession(caller);
     const scope = await scopeOf(caller);
     await ownInAudience(caller, scope, input.id);
     const current = orRefuse(await findNote(caller.userId, input.id));
@@ -492,6 +508,7 @@ const noteArchive =
   (caller: Caller): NoteOps['noteArchive'] =>
   async (id) => {
     await stillGranted(caller, 'mcp__hub__delete_note');
+    await refuseInCleanupSession(caller);
     const scope = await scopeOf(caller);
     await ownInAudience(caller, scope, id);
     const view = orRefuse(await archiveNote(caller.userId, id));

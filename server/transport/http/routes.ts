@@ -10,6 +10,7 @@ import { registerImageRoutes } from './images';
 import { registerLessonRoutes } from './lessons';
 import { registerLibraryChangeRoutes } from './libraryChanges';
 import { registerModelCallRoutes } from './modelCalls';
+import { registerNoteCleanupRoutes } from './noteCleanups';
 import { registerNoteRoutes } from './notes';
 import { registerPlanLimitRoutes } from './planLimits';
 import { registerOrgRoutes } from './org';
@@ -36,6 +37,7 @@ export const registerRoutes = (app: YinzerFlow, auth: AuthRouteOptions): void =>
     registerRuleRoutes(api);
     registerRunbookRoutes(api);
     registerNoteRoutes(api);
+    registerNoteCleanupRoutes(api);
     registerRoleRoutes(api);
     registerToolRoutes(api);
     registerAgentRoutes(api);

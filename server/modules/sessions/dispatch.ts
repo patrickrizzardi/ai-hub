@@ -31,7 +31,7 @@ import { opsMadeElsewhere } from './hubOpsElsewhere';
 import { createHubOps } from './hubOps';
 import type { HubContext } from './hubOps';
 import { inboxOf } from './inbox';
-import { carryingLibrary, readLibrary, refreshSeat } from './libraryDelivery';
+import { carryingLibrary, readLibrary, refreshSeat, sessionGranted } from './libraryDelivery';
 import type { LibraryAtMessage } from './libraryDelivery';
 import { pickRelevantRules } from './relevance';
 import { startInterrupted } from './startInterrupted';
@@ -460,7 +460,7 @@ const startSession = async (
   // what the agent is served and told now; every later message works both out again
   // a failed read is thrown as the database's own error, which the socket logs (ws/sessions.ts)
   const { granted, lineContext, rows, items } = unwrapNote(
-    await readLibrary(agent, userId, consult, projectId),
+    await readLibrary(agent, userId, consult, projectId, id),
   );
   const hubTools = consult
     ? null
@@ -580,7 +580,7 @@ const continueSession = async (
       lineContext,
       rows,
       items: now,
-    } = unwrapNote(await readLibrary(agent, userId, consult, session.projectId));
+    } = unwrapNote(await readLibrary(agent, userId, consult, session.projectId, session.id));
     await refreshSeat(session, granted, lineContext);
     const relevant = {
       rules: await loadRelevanceRules(agent, session.projectId),

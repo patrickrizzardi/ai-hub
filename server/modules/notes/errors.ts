@@ -1,5 +1,6 @@
 import * as v from 'valibot';
 import type { NoteView } from '../../../shared/validation/Note';
+import type { NoteCleanupView } from '../../../shared/validation/NoteCleanup';
 
 /*
  * How the notes module reports a refusal: as a value, never thrown across the module's boundary
@@ -7,7 +8,7 @@ import type { NoteView } from '../../../shared/validation/Note';
  * (transport/errors.ts): 'notFound' (404) covers a note that does not exist and one that belongs to
  * someone else, which are indistinguishable on purpose; 'invalid' (400) a body that is malformed or
  * names an agent, project or role the user does not have; 'conflict' (409) a write made on an
- * out-of-date copy, which carries `current`, the note as it is now, for the client to swap in; and
+ * out-of-date copy, which carries `current`, the note (for an approval of a notes cleanup, the cleanup) as it is now, for the client to swap in; and
  * 'failed' (500) a database or other error the user cannot act on, with the original in `cause` for
  * the transport to log, never to show.
  */
@@ -21,12 +22,16 @@ export interface NoteIssue {
 export class NoteError extends Error {
   readonly kind: NoteErrorKind;
   readonly issues: ReadonlyArray<NoteIssue>;
-  readonly current: NoteView | undefined;
+  readonly current: NoteView | NoteCleanupView | undefined;
 
   constructor(
     message: string,
     kind: NoteErrorKind,
-    extra: { issues?: ReadonlyArray<NoteIssue>; current?: NoteView; cause?: unknown } = {},
+    extra: {
+      issues?: ReadonlyArray<NoteIssue>;
+      current?: NoteView | NoteCleanupView;
+      cause?: unknown;
+    } = {},
   ) {
     super(message, extra.cause === undefined ? {} : { cause: extra.cause });
     this.kind = kind;

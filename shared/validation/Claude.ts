@@ -61,7 +61,9 @@ export const claudeTools = [
  * is granted one of three ways (server/modules/org/reach.ts grantedHubTools): the ones in
  * attachedHubTools by naming them in the agent's own tool list, and every other one by the agent's
  * org chart lines alone, where a name in the tool list grants nothing; share_image (see
- * alwaysOnHubTools) and the five note tools are the exception to both: every agent has them. The agent's board settings
+ * alwaysOnHubTools) and the five note tools are the exception to both: every agent has them.
+ * propose_notes_cleanup is granted by neither: only a notes cleanup session (shared/validation/
+ * NoteCleanup.ts) is served it, whatever the agent's tools say (sessions/libraryDelivery.ts). The agent's board settings
  * also grant read_board, read_task and move_task, on top of its tool list (Board.ts boardHeldTools),
  * and a verifierLens on the agent grants submit_verdict (Agent.ts).
  */
@@ -117,6 +119,7 @@ export const hubTools = [
   'mcp__hub__pr_update',
   'mcp__hub__read_aar_pack',
   'mcp__hub__read_agent',
+  'mcp__hub__propose_notes_cleanup',
   'mcp__hub__read_archived_notes',
   'mcp__hub__read_board',
   'mcp__hub__read_cancelled_plans',
@@ -261,6 +264,12 @@ export const alwaysOnHubTools = [
   'mcp__hub__read_note',
   'mcp__hub__share_image',
   'mcp__hub__update_note',
+] as const satisfies ReadonlyArray<HubToolName>;
+
+// The hub tools served only to a session of a kind, never granted by an agent's tool list or chart:
+// a notes cleanup session (shared/validation/NoteCleanup.ts) is served these.
+export const cleanupSessionHubTools = [
+  'mcp__hub__propose_notes_cleanup',
 ] as const satisfies ReadonlyArray<HubToolName>;
 
 /*

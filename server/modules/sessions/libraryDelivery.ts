@@ -1,6 +1,7 @@
 import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../database/models';
 import type Session from '../../database/models/Session';
+import { cleanupSessionHubTools, hubTools } from '../../../shared/validation/Claude';
 import type { HubToolName } from '../../../shared/validation/Claude';
 import type { LineContextBlock } from '../../../shared/validation/ContextBreakdown';
 import type { LibraryItem } from '../../../shared/validation/Session';
@@ -15,6 +16,7 @@ import {
 import type { CurrentLibraryItem } from '../claude/context/libraryNote';
 import { loadContextRows } from '../claude/context/loadContext';
 import type { ContextRows } from '../claude/context/loadContext';
+import { isCleanupSession } from '../notes/cleanups';
 import { succeed } from '../notes/errors';
 import type { NoteResult } from '../notes/errors';
 import { grantedHubTools } from '../org/reach';
@@ -122,6 +124,27 @@ export interface SessionLibrary {
  * neither. A failed read of the rows (database error) is answered as the refusal `loadContextRows`
  * gives, never as a library missing its notes.
  */
+/*
+ * The hub tools a session is served: those its agent is granted (`granted`, readLibrary's) and, in
+ * a notes cleanup session (notes/cleanups.ts), propose_notes_cleanup, which no agent's grant
+ * includes. A consult session is served none. In hubTools order.
+ */
+export const sessionGranted = async (
+  granted: Array<HubToolName>,
+  session: { userId: number; sessionId: string; agentId: number; consult: boolean },
+): Promise<NoteResult<Array<HubToolName>>> => {
+  if (session.consult) return succeed(granted);
+  const cleanup = await isCleanupSession(session.userId, session.sessionId, session.agentId);
+  if (!cleanup.ok) return cleanup;
+  if (!cleanup.value) return succeed(granted);
+  return succeed(
+    hubTools.filter(
+      (name) =>
+        granted.includes(name) || (cleanupSessionHubTools as ReadonlyArray<string>).includes(name),
+    ),
+  );
+};
+
 export const readLibrary = async (
   agent: AgentView,
   userId: number,

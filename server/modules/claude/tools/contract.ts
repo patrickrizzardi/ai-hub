@@ -18,7 +18,7 @@ import type { PlanEditOps } from './planEditOps';
 import type { PlanReadOps } from './planReadOps';
 import type { ReconOps } from './reconOps';
 import type { ExecutionOps } from './executionOps';
-import type { NoteOps } from './noteOps';
+import type { NoteCleanupOps, NoteOps } from './noteOps';
 import type { OwnerQuestionOps } from './ownerQuestionOps';
 import type { TodoChanges } from '../../board/todos';
 import type { ProjectServices, StartResult } from '../../services/projectTools';
@@ -456,7 +456,15 @@ export interface ServicesOps {
 }
 
 export interface HubOps
-  extends ExecutionOps, AarOps, PlanEditOps, PlanReadOps, ReconOps, OwnerQuestionOps, NoteOps {
+  extends
+    ExecutionOps,
+    AarOps,
+    PlanEditOps,
+    PlanReadOps,
+    ReconOps,
+    OwnerQuestionOps,
+    NoteOps,
+    NoteCleanupOps {
   // starts the run and answers once the message is handed over, with the session it went to
   dispatch: (request: DispatchRequest) => Promise<{ sessionId: string }>;
   // the same, for a read-only consultant run in the caller's project, or in a scratch folder of its
@@ -647,7 +655,8 @@ export type OpsMadeElsewhere =
   | 'watchHeld'
   | 'git'
   | 'services'
-  | keyof NoteOps;
+  | keyof NoteOps
+  | keyof NoteCleanupOps;
 
 // What a tool hands back to the CLI: text only. The index signature is the MCP result type's,
 // which allows fields of its own beside these.

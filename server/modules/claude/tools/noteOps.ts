@@ -1,4 +1,5 @@
 import type { NoteShare, NoteTrigger } from '../../../../shared/validation/Note';
+import type { ProposedChange } from '../../notes/cleanupChanges';
 import type { AppliesTo, HowLongTrue, NeededBy, WhoElseActs } from './noteAnswers';
 
 /*
@@ -95,4 +96,25 @@ export interface NoteOps {
   archivedNotesRead: (
     id: number | undefined,
   ) => Promise<{ kind: 'note'; note: NoteDetail } | { kind: 'list'; notes: Array<NoteShown> }>;
+}
+
+// propose_notes_cleanup's result: what was stored, and the agent's always-on use before and after.
+export interface NotesCleanupProposed {
+  cleanupId: number;
+  changeCount: number;
+  // distinct notes the changes touch
+  noteCount: number;
+  budget: { tokens: number; before: number; after: number };
+}
+
+/*
+ * The op behind propose_notes_cleanup (notesCleanup.ts; sessions/hubNoteCleanup.ts), part of HubOps.
+ * Bound to the calling session like the note ops: only a notes cleanup session may call it, and it
+ * writes the proposal and no note.
+ */
+export interface NoteCleanupOps {
+  notesCleanupPropose: (input: {
+    summary?: string | undefined;
+    changes: Array<ProposedChange>;
+  }) => Promise<NotesCleanupProposed>;
 }
