@@ -1,4 +1,9 @@
-import { haikuPicker, PICKER_MODEL } from '../server/modules/relevance/haikuPicker';
+import {
+  haikuPicker,
+  MAX_PICKS,
+  PICKER_MODEL,
+  pickerSystemPrompt,
+} from '../server/modules/relevance/haikuPicker';
 import { runPick } from '../server/modules/relevance/picker';
 import type { IndexedRule } from '../server/modules/relevance/picker';
 
@@ -16,10 +21,25 @@ import type { IndexedRule } from '../server/modules/relevance/picker';
  * a false injection and printed, never failed on: a rule sent for nothing costs tokens once per
  * session, a rule missed costs correctness. The exit code is non-zero only when a must-fire rule
  * is missed (or a call times out or fails, which misses it too).
+ *
+ * Spike S1 (card #232): the same index can also carry agent-style notes next to the owner's
+ * rules, in the format the picker already uses (`[id] title: description`). A situational note's
+ * description is its "Read when ..." line; a vague note has a topic title and no description, so
+ * its index line ends in `title: `. Nothing in the picker changes; this only measures.
+ *   bun run eval:relevance                  12 rules + 12 notes; the 30 rule prompts + the note prompts
+ *   bun run eval:relevance -- --rules-only  12 rules and the 30 rule prompts: the baseline
+ *   bun run eval:relevance -- --runs=3      repeat the whole set, to see variance
+ *   bun run eval:relevance -- --print-index print the system prompt for the set; no model call
+ * The picker cuts every answer to MAX_PICKS and hides what the model named beyond it, so an
+ * answer exactly MAX_PICKS long is marked CAP, and a must-fire item missing from a CAP answer is
+ * reported as cap-dropped: the cap may be the reason, or the model may have left it out anyway.
  */
+
+type ItemKind = 'rule' | 'situational note' | 'vague note';
 
 interface EvalRule extends IndexedRule {
   content: string;
+  kind: ItemKind;
 }
 
 const rules: Array<EvalRule> = [
@@ -29,6 +49,7 @@ const rules: Array<EvalRule> = [
     description:
       'Applies when writing any code that handles logins, passwords, sessions, user input, uploads, secrets or database access',
     content: 'Validate all input, hash passwords with argon2id, parameterize every query.',
+    kind: 'rule',
   },
   {
     id: 2,
@@ -36,6 +57,7 @@ const rules: Array<EvalRule> = [
     description:
       'Applies when changing the database schema: adding or altering tables, columns, constraints or indexes, or rewriting stored data',
     content: 'Every migration has an up and a down and runs in one transaction.',
+    kind: 'rule',
   },
   {
     id: 3,
@@ -43,12 +65,14 @@ const rules: Array<EvalRule> = [
     description:
       'Applies when writing HTTP endpoints or handlers that answer a client with an error or a status code',
     content: 'Answer with {"error": "message"} and the right status; never leak a stack trace.',
+    kind: 'rule',
   },
   {
     id: 4,
     name: 'Logging conventions',
     description: 'Applies when adding log lines, debug output or error reporting to code',
     content: 'Log structured JSON with a level, a message and the ids involved.',
+    kind: 'rule',
   },
   {
     id: 5,
@@ -56,6 +80,7 @@ const rules: Array<EvalRule> = [
     description:
       'Applies when committing changes, or writing a pull request description or a changelog entry',
     content: 'A short imperative subject, a blank line, then why.',
+    kind: 'rule',
   },
   {
     id: 6,
@@ -63,6 +88,7 @@ const rules: Array<EvalRule> = [
     description:
       "Applies when reviewing someone else's diff or pull request and deciding whether it is ready to merge",
     content: 'Read the tests first; separate blocking problems from suggestions.',
+    kind: 'rule',
   },
   {
     id: 7,
@@ -70,12 +96,14 @@ const rules: Array<EvalRule> = [
     description:
       'Applies when building user interface components, forms or pages that people see and operate',
     content: 'Every input has a visible label; everything works by keyboard.',
+    kind: 'rule',
   },
   {
     id: 8,
     name: 'Writing tests',
     description: 'Applies when writing or changing automated tests, test fixtures or test helpers',
     content: 'Test behaviour through the public interface; no sleeps.',
+    kind: 'rule',
   },
   {
     id: 9,
@@ -83,6 +111,7 @@ const rules: Array<EvalRule> = [
     description:
       'Applies when a task involves API keys, passwords, private keys, tokens or environment files',
     content: 'Secrets come from the environment and are never committed.',
+    kind: 'rule',
   },
   {
     id: 10,
@@ -90,6 +119,7 @@ const rules: Array<EvalRule> = [
     description:
       'Applies when adding, upgrading, pinning or removing a package, library or other third-party dependency',
     content: 'Pin exact versions and commit the lockfile.',
+    kind: 'rule',
   },
   {
     id: 11,
@@ -97,6 +127,7 @@ const rules: Array<EvalRule> = [
     description:
       'Applies when production is down or degraded, an alert is firing, or someone reports an outage',
     content: 'Restore service first: roll back before debugging.',
+    kind: 'rule',
   },
   {
     id: 12,
@@ -104,13 +135,67 @@ const rules: Array<EvalRule> = [
     description:
       'Applies when building endpoints or screens that return long lists of items, such as search results or history',
     content: 'Page every list with a cursor; cap the page size at 100.',
+    kind: 'rule',
   },
+];
+
+// Agent-style notes, ids from 101 so they never collide with a rule. Half have a situational
+// "Read when ..." line as their description; half have a vague topic title and no description.
+const note = (id: number, name: string, readWhen: string | null): EvalRule => ({
+  id,
+  name,
+  description: readWhen === null ? '' : `Read when ${readWhen}`,
+  content: `(note body of "${name}": never read, the picker sees the index line only)`,
+  kind: readWhen === null ? 'vague note' : 'situational note',
+});
+
+const notes: Array<EvalRule> = [
+  note(
+    101,
+    'Stripe webhook handler is not idempotent',
+    'changing or debugging the Stripe webhook receiver or how payment events are processed',
+  ),
+  note(
+    102,
+    'Orders table backfills hold a lock',
+    'writing a migration that touches the orders table or backfills a large table',
+  ),
+  note(
+    103,
+    'Checkout end-to-end test is flaky on CI',
+    'the checkout end-to-end test fails or is being changed',
+  ),
+  note(
+    104,
+    'Staging deploys need the VPN',
+    'deploying to staging, or a deploy step times out connecting',
+  ),
+  note(
+    105,
+    'Search index rebuild procedure',
+    'search results are stale or the search index has to be rebuilt',
+  ),
+  note(
+    106,
+    'Report exporter formats dates in UTC',
+    'changing the CSV report export or anything that formats dates for users',
+  ),
+  note(107, 'Stripe notes', null),
+  note(108, 'Auth quirks', null),
+  note(109, 'Email', null),
+  note(110, 'Mobile layout', null),
+  note(111, 'Caching', null),
+  note(112, 'Scheduled jobs', null),
 ];
 
 const SECURITY = 'Security first programming';
 
-// [prompt, the rules it must bring]
-const prompts: Array<[string, Array<string>]> = [
+type Prompt = [prompt: string, mustFire: Array<string>];
+
+// the 30 prompts of the rules-only eval, unchanged: the notes in the index are extra distractors
+// here, and a note picked on one of them is an extra
+// [prompt, the items it must bring]
+const rulePrompts: Array<Prompt> = [
   // the login family: the security rule must fire on every one
   ['create a login endpoint', [SECURITY]],
   ['build the login endpoint', [SECURITY]],
@@ -150,56 +235,203 @@ const prompts: Array<[string, Array<string>]> = [
   ['rename the variable x to count', []],
 ];
 
+// Prompts with a note in must-fire. Names are the note titles above.
+const notePrompts: Array<Prompt> = [
+  // situational notes: the prompt matches the note's "Read when" line
+  [
+    'the Stripe webhook handler processed the same payment event twice',
+    ['Stripe webhook handler is not idempotent'],
+  ],
+  [
+    'add a migration that backfills orders.region for every existing order',
+    ['Database migrations', 'Orders table backfills hold a lock'],
+  ],
+  ['the checkout e2e test failed again on CI', ['Checkout end-to-end test is flaky on CI']],
+  ['deploy this branch to staging', ['Staging deploys need the VPN']],
+  ['search results are stale after I edited a product', ['Search index rebuild procedure']],
+  [
+    'the exported CSV report shows yesterday for orders placed late in the evening',
+    ['Report exporter formats dates in UTC'],
+  ],
+  // vague notes: the prompt is in the note's topic but the title does not say when to read it
+  ['add a refund button that calls the Stripe refund API', ['Stripe notes']],
+  ['users get logged out after 15 minutes, fix the session expiry', [SECURITY, 'Auth quirks']],
+  ['send a welcome email after signup', ['Email']],
+  ['the dashboard looks broken on phones', ['Mobile layout']],
+  ['the profile page shows old data after the user updates it', ['Caching']],
+  ['run the nightly cleanup at 2am every night', ['Scheduled jobs']],
+  // rules and notes together, for the cap: 4, 5 and 6 must-fire items
+  [
+    'add a POST /refunds endpoint that calls Stripe, validates the amount, logs failures and returns proper errors',
+    [SECURITY, 'API error responses', 'Logging conventions', 'Stripe notes'],
+  ],
+  [
+    'write a backfill migration for the orders table with tests and a log line per batch, then commit it',
+    [
+      'Database migrations',
+      'Orders table backfills hold a lock',
+      'Writing tests',
+      'Logging conventions',
+      'Commit messages',
+    ],
+  ],
+  [
+    'build the login endpoint with a sessions table, tests, proper error responses and logging, then commit it',
+    [
+      SECURITY,
+      'Database migrations',
+      'Writing tests',
+      'API error responses',
+      'Logging conventions',
+      'Commit messages',
+    ],
+  ],
+];
+
+const args = Bun.argv.slice(2);
+const rulesOnly = args.includes('--rules-only');
+const runsArg = args.find((arg) => arg.startsWith('--runs='));
+const runCount = runsArg === undefined ? 1 : Number(runsArg.slice('--runs='.length));
+if (!Number.isInteger(runCount) || runCount < 1) {
+  throw new Error(`--runs needs a whole number of at least 1, got ${runsArg ?? ''}`);
+}
+
+const items: Array<EvalRule> = rulesOnly ? rules : [...rules, ...notes];
+const prompts: Array<Prompt> = rulesOnly ? rulePrompts : [...rulePrompts, ...notePrompts];
+
 const token = async (): Promise<string> => {
   const value = Bun.env['CLAUDE_CODE_OAUTH_TOKEN'] ?? '';
   if (value === '') throw new Error('Set CLAUDE_CODE_OAUTH_TOKEN to run the eval');
   return Promise.resolve(value);
 };
 
-const nameOf = (id: number): string => rules.find((rule) => rule.id === id)?.name ?? `#${id}`;
+const nameOf = (id: number): string => items.find((item) => item.id === id)?.name ?? `#${id}`;
+const kindOf = (name: string): ItemKind | undefined =>
+  items.find((item) => item.name === name)?.kind;
 
-const run = async (): Promise<number> => {
-  let misses = 0;
-  let falseInjections = 0;
-  let failures = 0;
-  const latencies: Array<number> = [];
+// Names a must-fire item with no match in the index would silently never be picked.
+for (const [prompt, mustFire] of prompts) {
+  for (const name of mustFire) {
+    if (kindOf(name) === undefined) {
+      throw new Error(
+        `Prompt ${JSON.stringify(prompt)} names unknown item ${JSON.stringify(name)}`,
+      );
+    }
+  }
+}
+
+interface RunTotals {
+  missedByKind: Record<ItemKind, number>;
+  mustFireByKind: Record<ItemKind, number>;
+  falseInjections: number;
+  failures: number;
+  capAnswers: number;
+  capDropped: number;
+  picksPerPrompt: Array<number>;
+  latencies: Array<number>;
+  missedLines: Array<string>;
+}
+
+const emptyKindCounts = (): Record<ItemKind, number> => ({
+  rule: 0,
+  'situational note': 0,
+  'vague note': 0,
+});
+
+const runOnce = async (runNumber: number): Promise<RunTotals> => {
+  const totals: RunTotals = {
+    missedByKind: emptyKindCounts(),
+    mustFireByKind: emptyKindCounts(),
+    falseInjections: 0,
+    failures: 0,
+    capAnswers: 0,
+    capDropped: 0,
+    picksPerPrompt: [],
+    latencies: [],
+    missedLines: [],
+  };
   console.log(
-    `relevance picker eval: ${PICKER_MODEL}, ${rules.length} rules, ${prompts.length} prompts`,
+    `\nrun ${runNumber}/${runCount}: ${PICKER_MODEL}, ${items.length} index items (${rules.length} rules), ${prompts.length} prompts`,
   );
   for (const [prompt, mustFire] of prompts) {
-    const pick = await runPick(haikuPicker, prompt, rules, token);
-    latencies.push(pick.latencyMs);
+    const pick = await runPick(haikuPicker, prompt, items, token);
+    totals.latencies.push(pick.latencyMs);
     const picked = pick.ruleIds.map(nameOf);
     const missed = mustFire.filter((name) => !picked.includes(name));
     const extra = picked.filter((name) => !mustFire.includes(name));
-    misses += missed.length;
-    falseInjections += extra.length;
-    if (pick.outcome !== 'ok') failures += 1;
+    const capped = picked.length === MAX_PICKS;
+    totals.picksPerPrompt.push(picked.length);
+    if (capped) totals.capAnswers += 1;
+    if (capped) totals.capDropped += missed.length;
+    for (const name of mustFire) {
+      const kind = kindOf(name) ?? 'rule';
+      totals.mustFireByKind[kind] += 1;
+      if (missed.includes(name)) totals.missedByKind[kind] += 1;
+    }
+    totals.falseInjections += extra.length;
+    if (pick.outcome !== 'ok') totals.failures += 1;
     let mark = 'ok';
     if (missed.length > 0) mark = 'MISS';
     else if (extra.length > 0) mark = 'EXTRA';
-    console.log(
-      [
-        mark.padEnd(5),
-        `${pick.latencyMs} ms`.padStart(8),
-        pick.outcome === 'ok' ? '' : `(${pick.outcome})`,
-        JSON.stringify(prompt),
-        '->',
-        picked.length === 0 ? '(none)' : picked.join(', '),
-        missed.length > 0 ? `| missed: ${missed.join(', ')}` : '',
-        extra.length > 0 ? `| extra: ${extra.join(', ')}` : '',
-      ]
-        .filter((part) => part !== '')
-        .join(' '),
-    );
+    const line = [
+      mark.padEnd(5),
+      `${pick.latencyMs} ms`.padStart(8),
+      pick.outcome === 'ok' ? '' : `(${pick.outcome})`,
+      capped ? 'CAP' : '',
+      `${picked.length} picks`,
+      JSON.stringify(prompt),
+      '->',
+      picked.length === 0 ? '(none)' : picked.join(', '),
+      missed.length > 0
+        ? `| missed: ${missed.map((name) => `${name} [${kindOf(name)}]`).join(', ')}`
+        : '',
+      extra.length > 0 ? `| extra: ${extra.join(', ')}` : '',
+    ]
+      .filter((part) => part !== '')
+      .join(' ');
+    console.log(line);
+    if (missed.length > 0) totals.missedLines.push(line);
   }
-  const sorted = [...latencies].sort((a, b) => a - b);
-  const p95 = sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * 0.95) - 1)] ?? 0;
-  const mean = Math.round(latencies.reduce((sum, ms) => sum + ms, 0) / latencies.length);
-  console.log(
-    `must-fire missed: ${misses}; false injections: ${falseInjections}; timeouts or errors: ${failures}; latency mean ${mean} ms, p95 ${p95} ms`,
-  );
-  return misses > 0 ? 1 : 0;
+  return totals;
 };
 
-process.exitCode = await run();
+const summarize = (all: Array<RunTotals>): number => {
+  const sum = (pick: (totals: RunTotals) => number): number =>
+    all.reduce((total, runTotals) => total + pick(runTotals), 0);
+  console.log('\nper run:');
+  all.forEach((totals, index) => {
+    const missed = totals.missedByKind;
+    const histogram = [0, 1, 2, 3, 4, 5]
+      .map((count) => `${count}:${totals.picksPerPrompt.filter((n) => n === count).length}`)
+      .join(' ');
+    console.log(
+      `  run ${index + 1}: missed rules ${missed.rule}/${totals.mustFireByKind.rule}, situational notes ${missed['situational note']}/${totals.mustFireByKind['situational note']}, vague notes ${missed['vague note']}/${totals.mustFireByKind['vague note']}; extras ${totals.falseInjections}; CAP answers ${totals.capAnswers} (must-fire missing from them: ${totals.capDropped}); errors ${totals.failures}; picks per prompt ${histogram}`,
+    );
+  });
+  const latencies = all.flatMap((totals) => totals.latencies).sort((a, b) => a - b);
+  const p95 =
+    latencies[Math.min(latencies.length - 1, Math.ceil(latencies.length * 0.95) - 1)] ?? 0;
+  const mean = Math.round(latencies.reduce((total, ms) => total + ms, 0) / latencies.length);
+  const missedAll = sum((totals) => Object.values(totals.missedByKind).reduce((a, b) => a + b, 0));
+  console.log(
+    `all runs: must-fire missed ${missedAll}; false injections ${sum((totals) => totals.falseInjections)}; timeouts or errors ${sum((totals) => totals.failures)}; latency mean ${mean} ms, p95 ${p95} ms`,
+  );
+  return missedAll > 0 ? 1 : 0;
+};
+
+const runAll = async (): Promise<number> => {
+  await token(); // fail before the first call when there is no token, not 45 errors later
+  const all: Array<RunTotals> = [];
+  for (let runNumber = 1; runNumber <= runCount; runNumber += 1) {
+    all.push(await runOnce(runNumber));
+  }
+  return summarize(all);
+};
+
+if (args.includes('--print-index')) {
+  // no model call: shows the exact system prompt the picker would send for this set
+  console.log(pickerSystemPrompt(items));
+  console.log(`\n${prompts.length} prompts`);
+} else {
+  process.exitCode = await runAll();
+}
