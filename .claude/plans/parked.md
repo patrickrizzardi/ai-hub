@@ -4850,3 +4850,77 @@ LIMIT 1` over `runs`, served by the `("sessionId", "id")` index, so each row rea
 - **Cost later** — A few redundant expressions per call on every Tools and Efficiency read. Computing
   the two epochs once in a subquery is about half an hour with `usage-tools.test.ts` unchanged.
 - **Trigger** — `toolCalls` past a few million rows.
+
+## BLOCKER: the Usage page's worker rule still names the mover as the worker when a leader opens a stretch or a card is reassigned mid-stretch
+
+- **What** — `holds` in `server/modules/usageStats/attribution.ts` (lines 43 to 49) takes the first
+  agent session that moves a card into inProgress in its working stretch as that stretch's worker; it
+  never checks that the move was the assignee's accept. Two inputs the board's rules allow
+  (`server/modules/board/permission.ts` lines 23 and 24: a leader may make any pair of statuses but
+  queued to inProgress; `assertMayAssign` and `escalateTask` reassign in any status) break it.
+  (1) A leader or an agent with a grant moves a card from backlog, done, parked or cancelled to
+  inProgress, then the worker works it: the mover holds the stretch, its turns go to the card and it
+  shows as the worker in the Tasks lens and Quality, while the real worker's turns count for no card.
+  (2) A lead reassigns a card from W to W2 without a requeue and sends it back to inProgress: W holds
+  the stretch and none of W2's work counts for the card. Also (3): deleting an agent sets
+  `taskEvents.actorAgentId` to null, so its accepts stop counting as moves and a leader's later
+  send-back becomes the holder. The fix is to take the worker from the accept (a move from queued, or
+  the card's assignee at that time) and not from whoever moves it first, with a fixture per input
+  (the reviewer's probe is `review3-holds.sql` in the session scratchpad).
+- **Why deferred** — It is the third finding of one class and the third review round is the cap. On
+  the real hub database it has not occurred: of 127 working stretches 100 began with an agent taking
+  the card and all 100 came from queued, none from another status, none by a leader. It ships wrong
+  only when a leader or a grant opens a stretch or a card is reassigned without a requeue.
+- **Cost later** — Until fixed, a stretch opened that way gives a leader's or the previous worker's
+  cost to the card and the real worker's to no card, in Tasks, Plans and Quality's worker rows;
+  every lens column still adds up to the Tokens tile, so nothing alerts. The Quality about text and
+  the contract comments say a mover never becomes the worker, which is false for these inputs. The
+  fix is about half a day with the fixtures and a re-run of `attribution-probe.sql`.
+- **Trigger** — Graded blocker, so it heads the next "what is next": fix it before any new work on
+  the Usage page's attribution, or the first time a leader moves a card straight to inProgress or a
+  card is reassigned without a requeue, whichever comes first.
+
+## The Usage page's per-card worker lookups rescan the computed holds once per card
+
+- **What** — Two statements in the attribution rule's users rescan an indexless CTE per row where
+  the rule it replaced used an index. `tasks.ts` (lines 52 and 59 to 62) reads each card's worker
+  from a correlated scalar subquery over the materialised holds (`wk`), so it runs once per card:
+  measured on a scratch database, 47 ms at 264 cards and 3,123 ms at 2,640, about 66 times slower for
+  10 times the cards. `attribution.ts` `cardOf` with `chats.ts` line 174 scans `worked_h` per usage
+  row of a chat detail. The side panels' `tookBy` reads have the same shape but are bounded by their
+  page limits.
+- **Why deferred** — About 264 cards and 805 events today, so the Tasks lens costs 30 to 50 ms and a
+  chat detail is a few hundred thousand comparisons; nothing is felt, and the review graded neither a
+  blocker.
+- **Cost later** — At about 10 times today's cards the Tasks lens takes seconds and at 100 times
+  minutes. Computing the worker once per card in a CTE (`DISTINCT ON ("taskId")` over `wk` where
+  `take`, newest first) and joining it, and aggregating a chat's usage per session before joining
+  `cardOf` once, is about two hours with the exactness tests unchanged.
+- **Trigger** — The Tasks lens taking more than 300 ms at `all`, or `tasks` passing about 1,000
+  cards, or the next change to `holds`, whichever comes first.
+
+## The Usage page's `until` frame and holds are computed twice and re-scan a long card
+
+- **What** — The `min() … ROWS BETWEEN 1 FOLLOWING AND UNBOUNDED FOLLOWING` window that gives a
+  hold's end has no inverse transition, so its cost is quadratic in one card's events, and the Tasks
+  lens (`worked_h` and `wk`) and Quality and Waiting (`cw_h` and `workers_h`) each compute `holds`
+  twice over overlapping card sets.
+- **Why deferred** — A card has about three events today; the doubled pass is a small multiple of a
+  few hundred rows.
+- **Cost later** — A card with several hundred events (a long block, unblock and take loop) makes its
+  own hold slow, and every read pays the second pass. Reusing one `holds` per statement and a bounded
+  frame is about an hour.
+- **Trigger** — A card with more than 100 events, or the next change to `holds`.
+
+## Two small notes from the Usage review's last round
+
+- **What** — (A) `client/src/features/usage/components/TabCards.tsx` lines 53 and 59 wrap the row's
+  name cell and its chip in one id, so a screen reader hears the name twice, once in the label and
+  again at the start of the description; `LensCards.tsx` gives each chip its own id and does it
+  right. (B) `server/modules/usageStats/agents.ts` line 284 (`runsOf`) keeps its own copy of
+  `placeWith`'s `"up"` and `"root"` next to `tookBy`; `placeWith('"page"')` covers it.
+- **Why deferred** — (A) is a repeated name on a phone card, not a lost control; (B) repeats a
+  duplication that was already there. Neither ships wrong.
+- **Cost later** — (A) one id per chip in `TabCards.tsx`, about 20 minutes with the card-description
+  test. (B) one call to `placeWith`, about 20 minutes.
+- **Trigger** — The next edit to `TabCards.tsx` or `agents.ts`.
