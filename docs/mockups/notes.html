@@ -2220,7 +2220,9 @@
       </symbol>
       <symbol id="i-users" viewBox="0 0 16 16">
         <circle cx="6" cy="6" r="2.3" />
-        <path d="M2 13c.4-2.2 2-3.4 4-3.4s3.6 1.2 4 3.4M10.5 4a2.2 2.2 0 0 1 0 4.2M12 9.8c1.2.5 1.9 1.6 2.1 3.2" />
+        <path
+          d="M2 13c.4-2.2 2-3.4 4-3.4s3.6 1.2 4 3.4M10.5 4a2.2 2.2 0 0 1 0 4.2M12 9.8c1.2.5 1.9 1.6 2.1 3.2"
+        />
       </symbol>
       <symbol id="i-chat" viewBox="0 0 16 16"><path d="M2.5 3.5h11v7.5H6l-3.5 3Z" /></symbol>
       <symbol id="i-open" viewBox="0 0 16 16">
@@ -2281,8 +2283,8 @@
       <ul>
         <li>
           Notes is a top-bar section after Lessons, with three tabs: <b>Notes</b>, <b>Budget</b>,
-          <b>How notes work</b>. The cleanup proposal is an Inbox item, drawn here in the Inbox's own
-          list and item layout.
+          <b>How notes work</b>. The cleanup proposal is an Inbox item, drawn here in the Inbox's
+          own list and item layout.
         </li>
         <li>
           The ownable element is the <b>budget strip</b>: each always-on note's header is a car, as
@@ -2290,14 +2292,14 @@
           amber, so you see which notes put an agent over, not only by how much.
         </li>
         <li>
-          Amber means "needs a look" only (unconfirmed 90 days, expiring within 7 days, over budget),
-          always with an icon and words. Always-on is the cyan tag because it is the one that costs
-          every session; Relevance is a neutral tag here.
+          Amber means "needs a look" only (unconfirmed 90 days, expiring within 7 days, over
+          budget), always with an icon and words. Always-on is the cyan tag because it is the one
+          that costs every session; Relevance is a neutral tag here.
         </li>
         <li>
-          The note list folds to two-line rows whenever its column is narrow: with the side panel open
-          and at phone width. At phone width the panel replaces the list, with a back button and its
-          actions pinned to the bottom.
+          The note list folds to two-line rows whenever its column is narrow: with the side panel
+          open and at phone width. At phone width the panel replaces the list, with a back button
+          and its actions pinned to the bottom.
         </li>
         <li>All agents, projects, notes and token counts are sample data.</li>
       </ul>
@@ -2310,10 +2312,20 @@
           return document.getElementById(id);
         };
         var ic = function (n, cls) {
-          return '<svg class="i' + (cls ? ' ' + cls : '') + '" aria-hidden="true"><use href="#i-' + n + '"/></svg>';
+          return (
+            '<svg class="i' +
+            (cls ? ' ' + cls : '') +
+            '" aria-hidden="true"><use href="#i-' +
+            n +
+            '"/></svg>'
+          );
         };
         var esc = function (s) {
-          return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+          return String(s)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
         };
         var fmt = function (n) {
           return n.toLocaleString('en-US');
@@ -2349,37 +2361,416 @@
         // share: own (private), role, all. where: global or a project. trig: always or rel.
         // tok: header tokens for always-on (what the prompt carries), body tokens for relevance.
         var NOTES = [
-          { id: 1, title: "The GitHub token can't push workflow files", when: 'changing anything under .github/workflows', owner: 'Chief of Staff', share: 'all', where: 'global', trig: 'always', tok: 31, body: 140, conf: 3, exp: '30 Nov', expIn: 19, v: 2 },
-          { id: 2, title: 'Approval requests read as one proposal Patrick can approve', when: 'asking Patrick to approve or reject something', owner: 'Chief of Staff', share: 'all', where: 'global', trig: 'always', tok: 34, body: 210, conf: 1, v: 3 },
-          { id: 3, title: 'The sandbox reaches the internet only through the egress proxy', when: 'a fetch, install or clone fails with a network error', owner: 'Backend Engineer', share: 'all', where: 'global', trig: 'always', tok: 38, body: 260, conf: 97, v: 1 },
-          { id: 4, title: 'The weekly limit resets Thursday 09:00 UTC', when: 'planning a long run near the end of the week', owner: 'Chief of Staff', share: 'all', where: 'global', trig: 'always', tok: 29, body: 90, conf: 22, v: 1 },
-          { id: 5, title: "bun test needs the project's services running", when: 'a test fails with connection refused on Postgres or Dragonfly', owner: 'Backend Engineer', share: 'role', role: 'engineering', where: 'ai-hub', trig: 'always', tok: 40, body: 310, conf: 2, v: 4 },
-          { id: 6, title: 'Staging deploys are frozen until the 18 Nov release', when: 'about to deploy, or to merge into dev', owner: 'Software Architect', share: 'role', role: 'engineering', where: 'ai-hub', trig: 'always', tok: 33, body: 120, conf: 6, exp: '18 Nov', expIn: 7, v: 1 },
-          { id: 7, title: 'Commit and push with the hub git tools; shell git is read-only', when: 'a commit, push or branch fails from the shell', owner: 'Code Fixer', share: 'role', role: 'engineering', where: 'ai-hub', trig: 'always', tok: 36, body: 180, conf: 14, v: 2 },
-          { id: 8, title: 'Design tokens come from client/src/styles/index.css', when: 'adding a colour, radius or font size to a component', owner: 'Frontend Engineer', share: 'role', role: 'frontend', where: 'ai-hub', trig: 'always', tok: 39, body: 230, conf: 5, v: 3,
-            md: '<p>Every colour, radius and font size comes from the Arc Graphite tokens in <code>client/src/styles/index.css</code>. Tailwind classes map onto them (<code>text-acc</code>, <code>bg-surface-2</code>).</p><ul><li>Never write a hex value in a component.</li><li>A new token goes in <code>index.css</code> first, with a comment saying what it is for.</li><li>Numbers in tables use Geist Mono with tabular figures.</li></ul>' },
-          { id: 9, title: 'Mockups are checked at 400 px before desktop', when: 'building or fixing a screen from a mockup', owner: 'UI/UX Designer', share: 'role', role: 'frontend', where: 'ai-hub', trig: 'always', tok: 32, body: 150, conf: 41, v: 1 },
-          { id: 10, title: 'Playwright screenshots differ by 1 px between CI and local Docker (hinting)', when: 'a visual diff fails in CI but passes locally, or the other way round', owner: 'Front End Fixer', share: 'role', role: 'frontend', where: 'ai-hub', trig: 'always', tok: 58, body: 420, conf: 104, v: 2 },
-          { id: 11, title: 'Geist Mono for every number in a table', when: 'rendering counts, tokens or money', owner: 'Frontend Engineer', share: 'role', role: 'frontend', where: 'ai-hub', trig: 'always', tok: 30, body: 80, conf: 12, v: 1 },
-          { id: 12, title: 'TanStack Query keys live in features/*/queries.ts', when: 'adding a fetch to a page', owner: 'Frontend Engineer', share: 'own', where: 'ai-hub', trig: 'always', tok: 35, body: 160, conf: 9, v: 2 },
-          { id: 13, title: 'The Inbox list and item share one selection hook', when: 'changing how the Inbox picks an item', owner: 'Frontend Engineer', share: 'own', where: 'ai-hub', trig: 'always', tok: 33, body: 140, conf: 30, v: 1 },
-          { id: 14, title: 'The router lazy-loads every page except Hub', when: 'a page flashes blank on first visit', owner: 'Frontend Engineer', share: 'own', where: 'ai-hub', trig: 'always', tok: 34, body: 120, conf: 118, v: 1 },
-          { id: 15, title: 'The Vite proxy strips /api for the dev server only', when: 'an API call works in dev but returns 404 in the build', owner: 'Frontend Engineer', share: 'own', where: 'ai-hub', trig: 'always', tok: 37, body: 190, conf: 64, v: 2 },
-          { id: 16, title: 'axe runs on the rendered mockup, not on the build', when: 'an accessibility check passes on the build but fails on the mockup', owner: 'Front End Fixer', share: 'own', where: 'ai-hub', trig: 'always', tok: 41, body: 200, conf: 20, v: 1 },
-          { id: 17, title: 'Compare builds at 1440 and 400 px only', when: 'choosing widths for a visual check', owner: 'Front End Fixer', share: 'own', where: 'ai-hub', trig: 'always', tok: 28, body: 70, conf: 20, v: 1 },
-          { id: 29, title: 'The fixer checks run headless in CI; headed runs only locally', when: 'a check opens a browser window in CI', owner: 'Front End Fixer', share: 'own', where: 'ai-hub', trig: 'always', tok: 36, body: 110, conf: 26, v: 1 },
-          { id: 30, title: 'Screenshot names carry the width: board-400.png', when: 'saving a comparison screenshot', owner: 'Front End Fixer', share: 'own', where: 'ai-hub', trig: 'always', tok: 31, body: 60, conf: 11, v: 1 },
-          { id: 18, title: 'Migrations are numbered; never renumber one that has merged', when: 'adding or editing a database migration', owner: 'Backend Engineer', share: 'role', role: 'backend', where: 'ai-hub', trig: 'always', tok: 36, body: 160, conf: 10, v: 1 },
-          { id: 19, title: 'Chief judges direction by looking: lead mockup notes with the concept', when: 'writing mockup notes', owner: 'UI/UX Designer', share: 'own', where: 'global', trig: 'always', tok: 36, body: 130, conf: 4, v: 1 },
-          { id: 20, title: 'Tidewater builds need the Godot 4.3 toolchain', when: 'building or running Tidewater', owner: 'Game Architect', share: 'all', where: 'tidewater', trig: 'always', tok: 32, body: 110, conf: 8, v: 1 },
-          { id: 21, title: 'The relevance picker gives up after 2.5 s', when: 'a relevance rule is missing from a turn', owner: 'Backend Engineer', share: 'own', where: 'ai-hub', trig: 'rel', tok: 340, body: 340, conf: 61, v: 1 },
-          { id: 22, title: 'Godot export templates are in /opt/godot/templates', when: "an export fails with 'no export template found'", owner: 'Game Architect', share: 'role', role: 'game', where: 'tidewater', trig: 'rel', tok: 220, body: 220, conf: 121, v: 1 },
-          { id: 23, title: 'Dragonfly, not Redis: MODULE commands are not there', when: 'a cache command errors with unknown command', owner: 'Backend Engineer', share: 'role', role: 'backend', where: 'ai-hub', trig: 'rel', tok: 260, body: 260, conf: 18, v: 1 },
-          { id: 24, title: 'Spike write-ups go in .claude/spikes/<name>-findings.md', when: 'finishing a spike', owner: 'Research Lead', share: 'own', where: 'global', trig: 'rel', tok: 180, body: 180, conf: 33, v: 1 },
-          { id: 25, title: 'Pricing page copy is approved only through a marketing PR', when: 'a change touches the pricing page text', owner: 'Software Architect', share: 'role', role: 'engineering', where: 'marketing-site', trig: 'rel', tok: 150, body: 150, conf: 45, v: 1 },
-          { id: 26, title: 'Vite 5 alias workaround for @shared', when: 'an import from @shared fails to resolve', owner: 'Frontend Engineer', share: 'own', where: 'ai-hub', trig: 'always', tok: 34, body: 160, conf: 70, v: 2, arch: 'Expired 3 Nov' },
-          { id: 27, title: 'Card #212 waits on the lessons migration', when: 'picking up card #212', owner: 'Software Architect', share: 'role', role: 'engineering', where: 'ai-hub', trig: 'rel', tok: 120, body: 120, conf: 15, v: 1, arch: 'Archived by you, 28 Oct' },
-          { id: 28, title: 'Use npm in the sandbox, bun is not installed', when: 'installing packages', owner: 'Backend Engineer', share: 'all', where: 'global', trig: 'always', tok: 30, body: 60, conf: 140, v: 1, arch: 'Archived by a cleanup you approved, 20 Oct' },
+          {
+            id: 1,
+            title: "The GitHub token can't push workflow files",
+            when: 'changing anything under .github/workflows',
+            owner: 'Chief of Staff',
+            share: 'all',
+            where: 'global',
+            trig: 'always',
+            tok: 31,
+            body: 140,
+            conf: 3,
+            exp: '30 Nov',
+            expIn: 19,
+            v: 2,
+          },
+          {
+            id: 2,
+            title: 'Approval requests read as one proposal Patrick can approve',
+            when: 'asking Patrick to approve or reject something',
+            owner: 'Chief of Staff',
+            share: 'all',
+            where: 'global',
+            trig: 'always',
+            tok: 34,
+            body: 210,
+            conf: 1,
+            v: 3,
+          },
+          {
+            id: 3,
+            title: 'The sandbox reaches the internet only through the egress proxy',
+            when: 'a fetch, install or clone fails with a network error',
+            owner: 'Backend Engineer',
+            share: 'all',
+            where: 'global',
+            trig: 'always',
+            tok: 38,
+            body: 260,
+            conf: 97,
+            v: 1,
+          },
+          {
+            id: 4,
+            title: 'The weekly limit resets Thursday 09:00 UTC',
+            when: 'planning a long run near the end of the week',
+            owner: 'Chief of Staff',
+            share: 'all',
+            where: 'global',
+            trig: 'always',
+            tok: 29,
+            body: 90,
+            conf: 22,
+            v: 1,
+          },
+          {
+            id: 5,
+            title: "bun test needs the project's services running",
+            when: 'a test fails with connection refused on Postgres or Dragonfly',
+            owner: 'Backend Engineer',
+            share: 'role',
+            role: 'engineering',
+            where: 'ai-hub',
+            trig: 'always',
+            tok: 40,
+            body: 310,
+            conf: 2,
+            v: 4,
+          },
+          {
+            id: 6,
+            title: 'Staging deploys are frozen until the 18 Nov release',
+            when: 'about to deploy, or to merge into dev',
+            owner: 'Software Architect',
+            share: 'role',
+            role: 'engineering',
+            where: 'ai-hub',
+            trig: 'always',
+            tok: 33,
+            body: 120,
+            conf: 6,
+            exp: '18 Nov',
+            expIn: 7,
+            v: 1,
+          },
+          {
+            id: 7,
+            title: 'Commit and push with the hub git tools; shell git is read-only',
+            when: 'a commit, push or branch fails from the shell',
+            owner: 'Code Fixer',
+            share: 'role',
+            role: 'engineering',
+            where: 'ai-hub',
+            trig: 'always',
+            tok: 36,
+            body: 180,
+            conf: 14,
+            v: 2,
+          },
+          {
+            id: 8,
+            title: 'Design tokens come from client/src/styles/index.css',
+            when: 'adding a colour, radius or font size to a component',
+            owner: 'Frontend Engineer',
+            share: 'role',
+            role: 'frontend',
+            where: 'ai-hub',
+            trig: 'always',
+            tok: 39,
+            body: 230,
+            conf: 5,
+            v: 3,
+            md: '<p>Every colour, radius and font size comes from the Arc Graphite tokens in <code>client/src/styles/index.css</code>. Tailwind classes map onto them (<code>text-acc</code>, <code>bg-surface-2</code>).</p><ul><li>Never write a hex value in a component.</li><li>A new token goes in <code>index.css</code> first, with a comment saying what it is for.</li><li>Numbers in tables use Geist Mono with tabular figures.</li></ul>',
+          },
+          {
+            id: 9,
+            title: 'Mockups are checked at 400 px before desktop',
+            when: 'building or fixing a screen from a mockup',
+            owner: 'UI/UX Designer',
+            share: 'role',
+            role: 'frontend',
+            where: 'ai-hub',
+            trig: 'always',
+            tok: 32,
+            body: 150,
+            conf: 41,
+            v: 1,
+          },
+          {
+            id: 10,
+            title: 'Playwright screenshots differ by 1 px between CI and local Docker (hinting)',
+            when: 'a visual diff fails in CI but passes locally, or the other way round',
+            owner: 'Front End Fixer',
+            share: 'role',
+            role: 'frontend',
+            where: 'ai-hub',
+            trig: 'always',
+            tok: 58,
+            body: 420,
+            conf: 104,
+            v: 2,
+          },
+          {
+            id: 11,
+            title: 'Geist Mono for every number in a table',
+            when: 'rendering counts, tokens or money',
+            owner: 'Frontend Engineer',
+            share: 'role',
+            role: 'frontend',
+            where: 'ai-hub',
+            trig: 'always',
+            tok: 30,
+            body: 80,
+            conf: 12,
+            v: 1,
+          },
+          {
+            id: 12,
+            title: 'TanStack Query keys live in features/*/queries.ts',
+            when: 'adding a fetch to a page',
+            owner: 'Frontend Engineer',
+            share: 'own',
+            where: 'ai-hub',
+            trig: 'always',
+            tok: 35,
+            body: 160,
+            conf: 9,
+            v: 2,
+          },
+          {
+            id: 13,
+            title: 'The Inbox list and item share one selection hook',
+            when: 'changing how the Inbox picks an item',
+            owner: 'Frontend Engineer',
+            share: 'own',
+            where: 'ai-hub',
+            trig: 'always',
+            tok: 33,
+            body: 140,
+            conf: 30,
+            v: 1,
+          },
+          {
+            id: 14,
+            title: 'The router lazy-loads every page except Hub',
+            when: 'a page flashes blank on first visit',
+            owner: 'Frontend Engineer',
+            share: 'own',
+            where: 'ai-hub',
+            trig: 'always',
+            tok: 34,
+            body: 120,
+            conf: 118,
+            v: 1,
+          },
+          {
+            id: 15,
+            title: 'The Vite proxy strips /api for the dev server only',
+            when: 'an API call works in dev but returns 404 in the build',
+            owner: 'Frontend Engineer',
+            share: 'own',
+            where: 'ai-hub',
+            trig: 'always',
+            tok: 37,
+            body: 190,
+            conf: 64,
+            v: 2,
+          },
+          {
+            id: 16,
+            title: 'axe runs on the rendered mockup, not on the build',
+            when: 'an accessibility check passes on the build but fails on the mockup',
+            owner: 'Front End Fixer',
+            share: 'own',
+            where: 'ai-hub',
+            trig: 'always',
+            tok: 41,
+            body: 200,
+            conf: 20,
+            v: 1,
+          },
+          {
+            id: 17,
+            title: 'Compare builds at 1440 and 400 px only',
+            when: 'choosing widths for a visual check',
+            owner: 'Front End Fixer',
+            share: 'own',
+            where: 'ai-hub',
+            trig: 'always',
+            tok: 28,
+            body: 70,
+            conf: 20,
+            v: 1,
+          },
+          {
+            id: 29,
+            title: 'The fixer checks run headless in CI; headed runs only locally',
+            when: 'a check opens a browser window in CI',
+            owner: 'Front End Fixer',
+            share: 'own',
+            where: 'ai-hub',
+            trig: 'always',
+            tok: 36,
+            body: 110,
+            conf: 26,
+            v: 1,
+          },
+          {
+            id: 30,
+            title: 'Screenshot names carry the width: board-400.png',
+            when: 'saving a comparison screenshot',
+            owner: 'Front End Fixer',
+            share: 'own',
+            where: 'ai-hub',
+            trig: 'always',
+            tok: 31,
+            body: 60,
+            conf: 11,
+            v: 1,
+          },
+          {
+            id: 18,
+            title: 'Migrations are numbered; never renumber one that has merged',
+            when: 'adding or editing a database migration',
+            owner: 'Backend Engineer',
+            share: 'role',
+            role: 'backend',
+            where: 'ai-hub',
+            trig: 'always',
+            tok: 36,
+            body: 160,
+            conf: 10,
+            v: 1,
+          },
+          {
+            id: 19,
+            title: 'Chief judges direction by looking: lead mockup notes with the concept',
+            when: 'writing mockup notes',
+            owner: 'UI/UX Designer',
+            share: 'own',
+            where: 'global',
+            trig: 'always',
+            tok: 36,
+            body: 130,
+            conf: 4,
+            v: 1,
+          },
+          {
+            id: 20,
+            title: 'Tidewater builds need the Godot 4.3 toolchain',
+            when: 'building or running Tidewater',
+            owner: 'Game Architect',
+            share: 'all',
+            where: 'tidewater',
+            trig: 'always',
+            tok: 32,
+            body: 110,
+            conf: 8,
+            v: 1,
+          },
+          {
+            id: 21,
+            title: 'The relevance picker gives up after 2.5 s',
+            when: 'a relevance rule is missing from a turn',
+            owner: 'Backend Engineer',
+            share: 'own',
+            where: 'ai-hub',
+            trig: 'rel',
+            tok: 340,
+            body: 340,
+            conf: 61,
+            v: 1,
+          },
+          {
+            id: 22,
+            title: 'Godot export templates are in /opt/godot/templates',
+            when: "an export fails with 'no export template found'",
+            owner: 'Game Architect',
+            share: 'role',
+            role: 'game',
+            where: 'tidewater',
+            trig: 'rel',
+            tok: 220,
+            body: 220,
+            conf: 121,
+            v: 1,
+          },
+          {
+            id: 23,
+            title: 'Dragonfly, not Redis: MODULE commands are not there',
+            when: 'a cache command errors with unknown command',
+            owner: 'Backend Engineer',
+            share: 'role',
+            role: 'backend',
+            where: 'ai-hub',
+            trig: 'rel',
+            tok: 260,
+            body: 260,
+            conf: 18,
+            v: 1,
+          },
+          {
+            id: 24,
+            title: 'Spike write-ups go in .claude/spikes/<name>-findings.md',
+            when: 'finishing a spike',
+            owner: 'Research Lead',
+            share: 'own',
+            where: 'global',
+            trig: 'rel',
+            tok: 180,
+            body: 180,
+            conf: 33,
+            v: 1,
+          },
+          {
+            id: 25,
+            title: 'Pricing page copy is approved only through a marketing PR',
+            when: 'a change touches the pricing page text',
+            owner: 'Software Architect',
+            share: 'role',
+            role: 'engineering',
+            where: 'marketing-site',
+            trig: 'rel',
+            tok: 150,
+            body: 150,
+            conf: 45,
+            v: 1,
+          },
+          {
+            id: 26,
+            title: 'Vite 5 alias workaround for @shared',
+            when: 'an import from @shared fails to resolve',
+            owner: 'Frontend Engineer',
+            share: 'own',
+            where: 'ai-hub',
+            trig: 'always',
+            tok: 34,
+            body: 160,
+            conf: 70,
+            v: 2,
+            arch: 'Expired 3 Nov',
+          },
+          {
+            id: 27,
+            title: 'Card #212 waits on the lessons migration',
+            when: 'picking up card #212',
+            owner: 'Software Architect',
+            share: 'role',
+            role: 'engineering',
+            where: 'ai-hub',
+            trig: 'rel',
+            tok: 120,
+            body: 120,
+            conf: 15,
+            v: 1,
+            arch: 'Archived by you, 28 Oct',
+          },
+          {
+            id: 28,
+            title: 'Use npm in the sandbox, bun is not installed',
+            when: 'installing packages',
+            owner: 'Backend Engineer',
+            share: 'all',
+            where: 'global',
+            trig: 'always',
+            tok: 30,
+            body: 60,
+            conf: 140,
+            v: 1,
+            arch: 'Archived by a cleanup you approved, 20 Oct',
+          },
         ];
         var BUDGET = { hub: 400, over: { 'ai-hub': 500 } };
         var projBudget = function (p) {
@@ -2398,7 +2789,12 @@
         // what an agent's session in a project carries: always-on headers, global plus that project
         var loads = function (agent, proj) {
           return NOTES.filter(function (n) {
-            return !n.arch && n.trig === 'always' && (n.where === 'global' || n.where === proj) && receives(n, agent);
+            return (
+              !n.arch &&
+              n.trig === 'always' &&
+              (n.where === 'global' || n.where === proj) &&
+              receives(n, agent)
+            );
           });
         };
         var used = function (agent, proj) {
@@ -2419,8 +2815,25 @@
         };
 
         /* ---------- state ---------- */
-        var S = { s: 'list', w: 'desk', sel: 8, sort: 'conf', dir: -1, tab: 'notes', copied: false, picked: [] };
-        var FILTER = { q: '', agent: '', mode: 'owns', proj: '', scope: [], trig: [], status: 'active' };
+        var S = {
+          s: 'list',
+          w: 'desk',
+          sel: 8,
+          sort: 'conf',
+          dir: -1,
+          tab: 'notes',
+          copied: false,
+          picked: [],
+        };
+        var FILTER = {
+          q: '',
+          agent: '',
+          mode: 'owns',
+          proj: '',
+          scope: [],
+          trig: [],
+          status: 'active',
+        };
 
         /* ---------- top bar ---------- */
         function topbar(on) {
@@ -2441,7 +2854,15 @@
             items
               .map(function (it) {
                 var cur = it[0] === on;
-                return '<a' + (cur ? ' class="on" aria-current="page"' : '') + '>' + ic(it[0]) + it[1] + (it[2] ? '<em>' + it[2] + '</em>' : '') + '</a>';
+                return (
+                  '<a' +
+                  (cur ? ' class="on" aria-current="page"' : '') +
+                  '>' +
+                  ic(it[0]) +
+                  it[1] +
+                  (it[2] ? '<em>' + it[2] + '</em>' : '') +
+                  '</a>'
+                );
               })
               .join('') +
             '</nav><span class="av" aria-label="Patrick Rizzardi">PR</span></header>'
@@ -2465,7 +2886,16 @@
           }).length;
           var ov = overAgents().length;
           var t = function (k, label, em, w) {
-            return '<button role="tab" data-tab="' + k + '" aria-selected="' + (tab === k) + '">' + label + (em != null ? '<em' + (w ? ' class="w"' : '') + '>' + em + '</em>' : '') + '</button>';
+            return (
+              '<button role="tab" data-tab="' +
+              k +
+              '" aria-selected="' +
+              (tab === k) +
+              '">' +
+              label +
+              (em != null ? '<em' + (w ? ' class="w"' : '') + '>' + em + '</em>' : '') +
+              '</button>'
+            );
           };
           var empty = S.s === 'empty';
           return (
@@ -2474,7 +2904,9 @@
             t('budget', 'Budget', ov && !empty ? ov + ' over' : null, true) +
             t('how', 'How notes work') +
             '</div><span class="sp"></span>' +
-            (tab === 'notes' && S.s !== 'error' && S.s !== 'loading' ? '<button class="btn new" data-act="new">' + ic('plus') + 'New note</button>' : '') +
+            (tab === 'notes' && S.s !== 'error' && S.s !== 'loading'
+              ? '<button class="btn new" data-act="new">' + ic('plus') + 'New note</button>'
+              : '') +
             '</div>'
           );
         }
@@ -2484,13 +2916,45 @@
           if (!ov.length) return '';
           var f = ov[0];
           var started = S.s === 'started';
-          var more = ov.length > 1 ? ' <span>and ' + (ov.length - 1) + ' more agent' + (ov.length > 2 ? 's' : '') + '.</span>' : '';
+          var more =
+            ov.length > 1
+              ? ' <span>and ' +
+                (ov.length - 1) +
+                ' more agent' +
+                (ov.length > 2 ? 's' : '') +
+                '.</span>'
+              : '';
           var txt = started
-            ? '<span class="t"><b>' + f.a + '</b> is reviewing its always-on notes in ' + f.p + ' (session <span class="mono">7c2e</span>), started 2 min ago. Now: reading its notes, 9 of 15. What it proposes reaches your Inbox; nothing changes until you approve it.</span><a class="link">' + ic('open') + 'Open session</a><button class="btn ghost">Stop</button>'
-            : '<span class="t"><b>' + f.a + '</b> is over its always-on budget in ' + f.p + ' by <b class="mono">' + (f.u - f.b) + '</b> tokens (<span class="mono">' + f.u + ' / ' + f.b + '</span>).' + more + ' Every note still loads; the budget stops it adding new always-on notes.</span>' +
+            ? '<span class="t"><b>' +
+              f.a +
+              '</b> is reviewing its always-on notes in ' +
+              f.p +
+              ' (session <span class="mono">7c2e</span>), started 2 min ago. Now: reading its notes, 9 of 15. What it proposes reaches your Inbox; nothing changes until you approve it.</span><a class="link">' +
+              ic('open') +
+              'Open session</a><button class="btn ghost">Stop</button>'
+            : '<span class="t"><b>' +
+              f.a +
+              '</b> is over its always-on budget in ' +
+              f.p +
+              ' by <b class="mono">' +
+              (f.u - f.b) +
+              '</b> tokens (<span class="mono">' +
+              f.u +
+              ' / ' +
+              f.b +
+              '</span>).' +
+              more +
+              ' Every note still loads; the budget stops it adding new always-on notes.</span>' +
               '<button class="btn amber" data-act="cleanup">Start a cleanup session</button>' +
               (full ? '' : '<a class="link" data-tab="budget">See budget</a>');
-          return '<div class="page-banner"><div class="banner' + (started ? ' info' : '') + '" role="status">' + (started ? '<span class="running"><i></i></span>' : ic('alert')) + txt + '</div></div>';
+          return (
+            '<div class="page-banner"><div class="banner' +
+            (started ? ' info' : '') +
+            '" role="status">' +
+            (started ? '<span class="running"><i></i></span>' : ic('alert')) +
+            txt +
+            '</div></div>'
+          );
         }
 
         /* ---------- Notes list ---------- */
@@ -2507,7 +2971,10 @@
             });
           if (FILTER.proj)
             list = list.filter(function (n) {
-              return FILTER.proj === 'global' ? n.where === 'global' : n.where === FILTER.proj || (FILTER.mode === 'receives' && FILTER.agent && n.where === 'global');
+              return FILTER.proj === 'global'
+                ? n.where === 'global'
+                : n.where === FILTER.proj ||
+                    (FILTER.mode === 'receives' && FILTER.agent && n.where === 'global');
             });
           if (FILTER.scope.length)
             list = list.filter(function (n) {
@@ -2537,14 +3004,36 @@
               y = b.expIn == null ? 999 : b.expIn;
               return (x - y) * dir;
             }
-            x = key === 'title' ? a.title : key === 'owner' ? a.owner : key === 'scope' ? shareText(a) : a.trig;
-            y = key === 'title' ? b.title : key === 'owner' ? b.owner : key === 'scope' ? shareText(b) : b.trig;
+            x =
+              key === 'title'
+                ? a.title
+                : key === 'owner'
+                  ? a.owner
+                  : key === 'scope'
+                    ? shareText(a)
+                    : a.trig;
+            y =
+              key === 'title'
+                ? b.title
+                : key === 'owner'
+                  ? b.owner
+                  : key === 'scope'
+                    ? shareText(b)
+                    : b.trig;
             return x.localeCompare(y) * dir;
           });
           return list;
         }
         function confCell(n) {
-          if (n.conf >= 90) return '<span class="flag" title="No agent has read or updated this note in ' + n.conf + ' days">' + ic('clock') + n.conf + ' d · unconfirmed</span>';
+          if (n.conf >= 90)
+            return (
+              '<span class="flag" title="No agent has read or updated this note in ' +
+              n.conf +
+              ' days">' +
+              ic('clock') +
+              n.conf +
+              ' d · unconfirmed</span>'
+            );
           return '<span class="num">' + age(n.conf) + '</span>';
         }
         function expCell(n) {
@@ -2565,18 +3054,64 @@
           var on = S.sel === n.id && S.panel;
           var picked = S.picked.indexOf(n.id) >= 0;
           var meta =
-            '<div class="ml"><span>' + esc(n.owner) + '</span><span>' + shareText(n) + ' · ' + whereText(n) + '</span><span><span class="mono">' + n.tok + '</span> tok ' + (n.trig === 'always' ? 'every session' : 'when picked') + '</span>' +
-            (n.arch ? '<span>' + n.arch + '</span>' : (n.conf >= 90 ? confCell(n) : '<span>confirmed ' + age(n.conf) + '</span>') + (n.exp ? (false ? expCell(n) : '<span>expires ' + n.exp + '</span>') : '')) +
+            '<div class="ml"><span>' +
+            esc(n.owner) +
+            '</span><span>' +
+            shareText(n) +
+            ' · ' +
+            whereText(n) +
+            '</span><span><span class="mono">' +
+            n.tok +
+            '</span> tok ' +
+            (n.trig === 'always' ? 'every session' : 'when picked') +
+            '</span>' +
+            (n.arch
+              ? '<span>' + n.arch + '</span>'
+              : (n.conf >= 90 ? confCell(n) : '<span>confirmed ' + age(n.conf) + '</span>') +
+                (n.exp ? (false ? expCell(n) : '<span>expires ' + n.exp + '</span>') : '')) +
             '</div>';
           return (
-            '<div class="tr' + (on ? ' on' : '') + (n.arch ? ' archived' : '') + '" role="row" data-id="' + n.id + '" tabindex="0">' +
-            '<span class="nt" role="cell"><b>' + esc(n.title) + '</b><span>Read when <i>' + esc(n.when) + '</i></span></span>' +
-            '<span class="c2 col" role="cell">' + esc(n.owner) + '</span>' +
-            '<span class="c2 col" role="cell">' + shareText(n) + '<small>' + whereText(n) + '</small></span>' +
-            '<span class="trig" role="cell">' + (n.arch ? '<span class="tag arch">' + ic('archive') + 'Archived</span>' : trigTag(n)) + '</span>' +
-            '<span class="col" role="cell">' + costCell(n) + '</span>' +
-            '<span class="col" role="cell">' + (n.arch ? '<span class="num" style="color:var(--dim)">' + n.arch.replace(/,.*/, '') + '</span>' : confCell(n)) + '</span>' +
-            '<span class="col" role="cell">' + (n.arch ? '<button class="link" data-restore="' + n.id + '">' + ic('restore') + 'Restore</button>' : expCell(n)) + '</span>' +
+            '<div class="tr' +
+            (on ? ' on' : '') +
+            (n.arch ? ' archived' : '') +
+            '" role="row" data-id="' +
+            n.id +
+            '" tabindex="0">' +
+            '<span class="nt" role="cell"><b>' +
+            esc(n.title) +
+            '</b><span>Read when <i>' +
+            esc(n.when) +
+            '</i></span></span>' +
+            '<span class="c2 col" role="cell">' +
+            esc(n.owner) +
+            '</span>' +
+            '<span class="c2 col" role="cell">' +
+            shareText(n) +
+            '<small>' +
+            whereText(n) +
+            '</small></span>' +
+            '<span class="trig" role="cell">' +
+            (n.arch ? '<span class="tag arch">' + ic('archive') + 'Archived</span>' : trigTag(n)) +
+            '</span>' +
+            '<span class="col" role="cell">' +
+            costCell(n) +
+            '</span>' +
+            '<span class="col" role="cell">' +
+            (n.arch
+              ? '<span class="num" style="color:var(--dim)">' +
+                n.arch.replace(/,.*/, '') +
+                '</span>'
+              : confCell(n)) +
+            '</span>' +
+            '<span class="col" role="cell">' +
+            (n.arch
+              ? '<button class="link" data-restore="' +
+                n.id +
+                '">' +
+                ic('restore') +
+                'Restore</button>'
+              : expCell(n)) +
+            '</span>' +
             meta +
             '</div>'
           );
@@ -2584,22 +3119,62 @@
         function th() {
           var h = function (k, label) {
             var on = S.sort === k;
-            return '<button class="' + (on ? 'sorted' : '') + '" data-sort="' + k + '" aria-sort="' + (on ? (S.dir > 0 ? 'ascending' : 'descending') : 'none') + '">' + label + (on ? ic(S.dir > 0 ? 'up' : 'down') : '') + '</button>';
+            return (
+              '<button class="' +
+              (on ? 'sorted' : '') +
+              '" data-sort="' +
+              k +
+              '" aria-sort="' +
+              (on ? (S.dir > 0 ? 'ascending' : 'descending') : 'none') +
+              '">' +
+              label +
+              (on ? ic(S.dir > 0 ? 'up' : 'down') : '') +
+              '</button>'
+            );
           };
           var vis = visible();
-          var all = vis.length && vis.every(function (n) {
-            return S.picked.indexOf(n.id) >= 0;
-          });
+          var all =
+            vis.length &&
+            vis.every(function (n) {
+              return S.picked.indexOf(n.id) >= 0;
+            });
           var some = S.picked.length && !all;
           return (
             '<div class="tr th" role="row">' +
-            '<span role="columnheader">' + h('title', 'Note') + '</span><span role="columnheader">' + h('owner', 'Owner') + '</span><span role="columnheader">' + h('scope', 'Shared with') + '</span><span role="columnheader">' + h('trig', 'Trigger') + '</span>' +
-            '<span role="columnheader" title="Always: the header tokens every session it reaches carries. Relevance: the whole note, only when picked.">' + h('tok', 'Tokens') + '</span><span role="columnheader" title="Last read or updated by an agent, or edited by you">' + h('conf', 'Confirmed') + '</span><span role="columnheader">' + h('exp', 'Expires') + '</span></div>'
+            '<span role="columnheader">' +
+            h('title', 'Note') +
+            '</span><span role="columnheader">' +
+            h('owner', 'Owner') +
+            '</span><span role="columnheader">' +
+            h('scope', 'Shared with') +
+            '</span><span role="columnheader">' +
+            h('trig', 'Trigger') +
+            '</span>' +
+            '<span role="columnheader" title="Always: the header tokens every session it reaches carries. Relevance: the whole note, only when picked.">' +
+            h('tok', 'Tokens') +
+            '</span><span role="columnheader" title="Last read or updated by an agent, or edited by you">' +
+            h('conf', 'Confirmed') +
+            '</span><span role="columnheader">' +
+            h('exp', 'Expires') +
+            '</span></div>'
           );
         }
         function chip(group, val, label, count, warn) {
           var on = group === 'status' ? FILTER.status === val : FILTER[group].indexOf(val) >= 0;
-          return '<button class="chipf' + (warn ? ' w' : '') + '" aria-pressed="' + on + '" data-chip="' + group + ':' + val + '">' + label + (count != null ? '<em>' + count + '</em>' : '') + '</button>';
+          return (
+            '<button class="chipf' +
+            (warn ? ' w' : '') +
+            '" aria-pressed="' +
+            on +
+            '" data-chip="' +
+            group +
+            ':' +
+            val +
+            '">' +
+            label +
+            (count != null ? '<em>' + count + '</em>' : '') +
+            '</button>'
+          );
         }
         function tools() {
           var act = NOTES.filter(function (n) {
@@ -2610,23 +3185,53 @@
           }).length;
           var arch = NOTES.length - act.length;
           var opt = function (v, l, cur) {
-            return '<option value="' + v + '"' + (cur === v ? ' selected' : '') + '>' + l + '</option>';
+            return (
+              '<option value="' + v + '"' + (cur === v ? ' selected' : '') + '>' + l + '</option>'
+            );
           };
           return (
             '<div class="tools">' +
-            '<label class="search"><span class="sr-only">Search notes</span>' + ic('search') + '<input class="field-in" type="search" placeholder="Search titles, Read when lines, owners" value="' + esc(FILTER.q) + '" data-q="1" /></label>' +
-            '<span class="fgrp"><select class="field-in" aria-label="Agent" data-f="agent">' + opt('', 'Every agent', FILTER.agent) + AGENTS.map(function (a) {
+            '<label class="search"><span class="sr-only">Search notes</span>' +
+            ic('search') +
+            '<input class="field-in" type="search" placeholder="Search titles, Read when lines, owners" value="' +
+            esc(FILTER.q) +
+            '" data-q="1" /></label>' +
+            '<span class="fgrp"><select class="field-in" aria-label="Agent" data-f="agent">' +
+            opt('', 'Every agent', FILTER.agent) +
+            AGENTS.map(function (a) {
               return opt(a, a, FILTER.agent);
-            }).join('') + '</select>' +
-            (FILTER.agent ? '<span class="seg" role="radiogroup" aria-label="Agent filter means"><button role="radio" aria-checked="' + (FILTER.mode === 'owns') + '" data-mode="owns" title="Notes this agent owns">owns</button><button role="radio" aria-checked="' + (FILTER.mode === 'receives') + '" data-mode="receives" title="Every note that reaches this agent: its own, its roles\' and every agent\'s">receives</button></span>' : '') +
+            }).join('') +
+            '</select>' +
+            (FILTER.agent
+              ? '<span class="seg" role="radiogroup" aria-label="Agent filter means"><button role="radio" aria-checked="' +
+                (FILTER.mode === 'owns') +
+                '" data-mode="owns" title="Notes this agent owns">owns</button><button role="radio" aria-checked="' +
+                (FILTER.mode === 'receives') +
+                '" data-mode="receives" title="Every note that reaches this agent: its own, its roles\' and every agent\'s">receives</button></span>'
+              : '') +
             '</span>' +
-            '<select class="field-in" aria-label="Project" data-f="proj">' + opt('', 'Every project', FILTER.proj) + opt('global', 'Global only', FILTER.proj) + PROJECTS.map(function (p) {
+            '<select class="field-in" aria-label="Project" data-f="proj">' +
+            opt('', 'Every project', FILTER.proj) +
+            opt('global', 'Global only', FILTER.proj) +
+            PROJECTS.map(function (p) {
               return opt(p, p, FILTER.proj);
-            }).join('') + '</select>' +
+            }).join('') +
+            '</select>' +
             '</div><div class="tools" style="padding-top:0">' +
-            '<span class="fgrp" role="group" aria-label="Status">' + chip('status', 'active', 'Active', act.length) + chip('status', 'look', 'Needs a look', look, true) + chip('status', 'archived', 'Archived', arch) + '</span>' +
-            '<span class="fgrp" role="group" aria-label="Shared with">' + chip('scope', 'own', 'Private') + chip('scope', 'role', 'Role') + chip('scope', 'all', 'Every agent') + '</span>' +
-            '<span class="fgrp" role="group" aria-label="Trigger">' + chip('trig', 'always', 'Always') + chip('trig', 'rel', 'Relevance') + '</span>' +
+            '<span class="fgrp" role="group" aria-label="Status">' +
+            chip('status', 'active', 'Active', act.length) +
+            chip('status', 'look', 'Needs a look', look, true) +
+            chip('status', 'archived', 'Archived', arch) +
+            '</span>' +
+            '<span class="fgrp" role="group" aria-label="Shared with">' +
+            chip('scope', 'own', 'Private') +
+            chip('scope', 'role', 'Role') +
+            chip('scope', 'all', 'Every agent') +
+            '</span>' +
+            '<span class="fgrp" role="group" aria-label="Trigger">' +
+            chip('trig', 'always', 'Always') +
+            chip('trig', 'rel', 'Relevance') +
+            '</span>' +
             '</div>'
           );
         }
@@ -2634,33 +3239,80 @@
           if (S.s === 'loading')
             return (
               '<div class="sum" role="status" aria-live="polite">Loading notes…</div><div class="tbl" aria-busy="true">' +
-              [1, 2, 3, 4, 5, 6].map(function () {
-                return '<div class="sk"><i style="height:16px;width:16px"></i><span><i></i><i class="l2"></i></span><i></i><i></i></div>';
-              }).join('') +
+              [1, 2, 3, 4, 5, 6]
+                .map(function () {
+                  return '<div class="sk"><i style="height:16px;width:16px"></i><span><i></i><i class="l2"></i></span><i></i><i></i></div>';
+                })
+                .join('') +
               '</div>'
             );
           if (S.s === 'error')
-            return '<div style="padding:12px 18px"><div class="banner crit" role="alert">' + ic('alert') + '<span class="t"><b>Couldn’t load notes.</b> The hub did not answer (timed out after 10 s). Nothing was changed.</span><button class="btn ghost" data-s-go="list">Try again</button></div></div>';
+            return (
+              '<div style="padding:12px 18px"><div class="banner crit" role="alert">' +
+              ic('alert') +
+              '<span class="t"><b>Couldn’t load notes.</b> The hub did not answer (timed out after 10 s). Nothing was changed.</span><button class="btn ghost" data-s-go="list">Try again</button></div></div>'
+            );
           if (S.s === 'empty')
             return (
-              '<div class="empty"><div><span class="ic">' + ic('notes') + '</span><h2>No notes yet</h2><p>Agents write a note when they learn something a later session would need: a command that works, a fact about a project, a mistake to avoid. Notes reach later sessions on their own. You can also write one for an agent.</p>' +
-              '<div class="acts"><button class="btn" data-act="new">' + ic('plus') + 'New note</button><button class="btn ghost" data-tab="how">How notes work</button></div></div></div>'
+              '<div class="empty"><div><span class="ic">' +
+              ic('notes') +
+              '</span><h2>No notes yet</h2><p>Agents write a note when they learn something a later session would need: a command that works, a fact about a project, a mistake to avoid. Notes reach later sessions on their own. You can also write one for an agent.</p>' +
+              '<div class="acts"><button class="btn" data-act="new">' +
+              ic('plus') +
+              'New note</button><button class="btn ghost" data-tab="how">How notes work</button></div></div></div>'
             );
           var vis = visible();
           if (S.s === 'nomatch' || !vis.length)
-            return '<div class="empty"><div><span class="ic">' + ic('search') + '</span><h2>No notes match</h2><p>No note fits every filter you set. Clear them, or remove one at a time.</p><div class="acts"><button class="btn ghost" data-act="clear">Clear filters</button></div></div></div>';
+            return (
+              '<div class="empty"><div><span class="ic">' +
+              ic('search') +
+              '</span><h2>No notes match</h2><p>No note fits every filter you set. Clear them, or remove one at a time.</p><div class="acts"><button class="btn ghost" data-act="clear">Clear filters</button></div></div></div>'
+            );
           var always = vis.filter(function (n) {
             return n.trig === 'always';
           }).length;
-          var sum = '<div class="sum"><span><b>' + vis.length + '</b> notes</span><span>' + always + ' always-on · ' + (vis.length - always) + ' relevance</span>' + (FILTER.status === 'archived' ? '<span>Archived notes reach no session. Restore puts one back as it was.</span>' : '<span>Sorted by ' + { conf: 'oldest confirmation first', tok: 'tokens', exp: 'soonest expiry', title: 'title', owner: 'owner', scope: 'sharing', trig: 'trigger' }[S.sort] + '</span>') + '</div>';
-          var sel = S.picked.length
-            ? ''
-            : '';
+          var sum =
+            '<div class="sum"><span><b>' +
+            vis.length +
+            '</b> notes</span><span>' +
+            always +
+            ' always-on · ' +
+            (vis.length - always) +
+            ' relevance</span>' +
+            (FILTER.status === 'archived'
+              ? '<span>Archived notes reach no session. Restore puts one back as it was.</span>'
+              : '<span>Sorted by ' +
+                {
+                  conf: 'oldest confirmation first',
+                  tok: 'tokens',
+                  exp: 'soonest expiry',
+                  title: 'title',
+                  owner: 'owner',
+                  scope: 'sharing',
+                  trig: 'trigger',
+                }[S.sort] +
+                '</span>') +
+            '</div>';
+          var sel = S.picked.length ? '' : '';
           var notice =
             S.s === 'undo'
-              ? '<div style="padding:0 18px 8px"><div class="banner ok" role="status">' + ic('check') + '<span class="t"><b>Archived “The router lazy-loads every page except Hub”.</b> It reaches no session now; Undo puts it back as it was.</span><button class="btn ghost">' + ic('restore') + 'Undo</button><button class="link" aria-label="Dismiss">' + ic('x') + '</button></div></div>'
+              ? '<div style="padding:0 18px 8px"><div class="banner ok" role="status">' +
+                ic('check') +
+                '<span class="t"><b>Archived “The router lazy-loads every page except Hub”.</b> It reaches no session now; Undo puts it back as it was.</span><button class="btn ghost">' +
+                ic('restore') +
+                'Undo</button><button class="link" aria-label="Dismiss">' +
+                ic('x') +
+                '</button></div></div>'
               : '';
-          return sum + notice + sel + '<div class="tbl" role="table" aria-label="Notes">' + th() + vis.map(row).join('') + '</div>';
+          return (
+            sum +
+            notice +
+            sel +
+            '<div class="tbl" role="table" aria-label="Notes">' +
+            th() +
+            vis.map(row).join('') +
+            '</div>'
+          );
         }
 
         /* ---------- side panel: read ---------- */
@@ -2670,60 +3322,151 @@
           })[0];
         }
         function panelHead(title) {
-          return '<div class="sh"><button class="back" data-act="close">' + ic('back') + 'Notes</button><h2>' + title + '</h2><button class="x" data-act="close" aria-label="Close">' + ic('x') + '</button></div>';
+          return (
+            '<div class="sh"><button class="back" data-act="close">' +
+            ic('back') +
+            'Notes</button><h2>' +
+            title +
+            '</h2><button class="x" data-act="close" aria-label="Close">' +
+            ic('x') +
+            '</button></div>'
+          );
         }
         function readPanel(n) {
           var aud = audience(n);
-          var md = n.md || '<p>' + esc(n.title) + '. The agent wrote this when it first ran into it; the body explains the case and what to do.</p>';
+          var md =
+            n.md ||
+            '<p>' +
+              esc(n.title) +
+              '. The agent wrote this when it first ran into it; the body explains the case and what to do.</p>';
           return (
             '<aside class="side" aria-label="Note">' +
             panelHead(n.arch ? 'Archived note' : 'Note') +
             '<div class="sbody">' +
-            (S.s === 'saved' ? '<div class="banner ok" role="status">' + ic('check') + '<span class="t"><b>Saved as version 3.</b> The next session that loads it gets this version.</span></div>' : '') +
-            (n.arch ? '<div class="banner info">' + ic('archive') + '<span class="t"><b>' + n.arch + '.</b> It reaches no session until you restore it.</span></div>' : '') +
-            '<div class="rd"><h3>' + esc(n.title) + '</h3><p class="when"><span>Read when </span>' + esc(n.when) + '</p></div>' +
-            '<div class="chips">' + (n.arch ? '<span class="tag arch">Archived</span>' : trigTag(n)) + '<span class="tag">' + shareText(n) + '</span><span class="tag">' + whereText(n) + '</span>' + (n.conf >= 90 && !n.arch ? confCell(n) : '') + '</div>' +
-            '<dl class="meta"><dt>Owner</dt><dd>' + esc(n.owner) + '</dd>' +
-            '<dt>Tokens</dt><dd><span class="mono">' + (n.trig === 'always' ? n.tok : n.body) + '</span> ' + (n.trig === 'always' ? 'in every session it reaches (title and Read when line). The body, <span class="mono">' + n.body + '</span>, is read only when needed.' : 'when a message is judged to need it') + '</dd>' +
-            '<dt>Last confirmed</dt><dd>' + age(n.conf) + ', when an agent last read or updated it</dd>' +
-            '<dt>Expires</dt><dd>' + (n.exp ? n.exp + ' 2026; archived that day' : 'Never') + '</dd>' +
-            '<dt>Version</dt><dd class="mono">' + n.v + '</dd></dl>' +
-            '<div class="whoload"><span class="lbl">Reaches <span class="mono">' + aud.length + '</span> agent' + (aud.length > 1 ? 's' : '') + ' · ' + (n.where === 'global' ? 'in every project' : 'in ' + n.where) + '</span><div class="row">' + aud.map(function (a) {
-              return '<span class="tag">' + a + '</span>';
-            }).join('') + '</div></div>' +
-            '<div class="md">' + md + '</div>' +
+            (S.s === 'saved'
+              ? '<div class="banner ok" role="status">' +
+                ic('check') +
+                '<span class="t"><b>Saved as version 3.</b> The next session that loads it gets this version.</span></div>'
+              : '') +
+            (n.arch
+              ? '<div class="banner info">' +
+                ic('archive') +
+                '<span class="t"><b>' +
+                n.arch +
+                '.</b> It reaches no session until you restore it.</span></div>'
+              : '') +
+            '<div class="rd"><h3>' +
+            esc(n.title) +
+            '</h3><p class="when"><span>Read when </span>' +
+            esc(n.when) +
+            '</p></div>' +
+            '<div class="chips">' +
+            (n.arch ? '<span class="tag arch">Archived</span>' : trigTag(n)) +
+            '<span class="tag">' +
+            shareText(n) +
+            '</span><span class="tag">' +
+            whereText(n) +
+            '</span>' +
+            (n.conf >= 90 && !n.arch ? confCell(n) : '') +
+            '</div>' +
+            '<dl class="meta"><dt>Owner</dt><dd>' +
+            esc(n.owner) +
+            '</dd>' +
+            '<dt>Tokens</dt><dd><span class="mono">' +
+            (n.trig === 'always' ? n.tok : n.body) +
+            '</span> ' +
+            (n.trig === 'always'
+              ? 'in every session it reaches (title and Read when line). The body, <span class="mono">' +
+                n.body +
+                '</span>, is read only when needed.'
+              : 'when a message is judged to need it') +
+            '</dd>' +
+            '<dt>Last confirmed</dt><dd>' +
+            age(n.conf) +
+            ', when an agent last read or updated it</dd>' +
+            '<dt>Expires</dt><dd>' +
+            (n.exp ? n.exp + ' 2026; archived that day' : 'Never') +
+            '</dd>' +
+            '<dt>Version</dt><dd class="mono">' +
+            n.v +
+            '</dd></dl>' +
+            '<div class="whoload"><span class="lbl">Reaches <span class="mono">' +
+            aud.length +
+            '</span> agent' +
+            (aud.length > 1 ? 's' : '') +
+            ' · ' +
+            (n.where === 'global' ? 'in every project' : 'in ' + n.where) +
+            '</span><div class="row">' +
+            aud
+              .map(function (a) {
+                return '<span class="tag">' + a + '</span>';
+              })
+              .join('') +
+            '</div></div>' +
+            '<div class="md">' +
+            md +
+            '</div>' +
             '</div>' +
             '<div class="sfoot">' +
             (n.arch
-              ? '<span class="note">Restored, it loads again where it did before.</span><button class="btn">' + ic('restore') + 'Restore</button>'
-              : '<span class="note">Archived notes stay here and can be restored.</span><button class="btn ghost">' + ic('archive') + 'Archive</button><button class="btn" data-s-go="edit">Edit</button>') +
+              ? '<span class="note">Restored, it loads again where it did before.</span><button class="btn">' +
+                ic('restore') +
+                'Restore</button>'
+              : '<span class="note">Archived notes stay here and can be restored.</span><button class="btn ghost">' +
+                ic('archive') +
+                'Archive</button><button class="btn" data-s-go="edit">Edit</button>') +
             '</div></aside>'
           );
         }
 
         /* ---------- side panel: the form ---------- */
         function seg(name, opts, cur) {
-          return '<div class="seg" role="radiogroup" aria-label="' + name + '">' + opts.map(function (o) {
-            return '<button role="radio" aria-checked="' + (o[0] === cur) + '">' + o[1] + '</button>';
-          }).join('') + '</div>';
+          return (
+            '<div class="seg" role="radiogroup" aria-label="' +
+            name +
+            '">' +
+            opts
+              .map(function (o) {
+                return (
+                  '<button role="radio" aria-checked="' + (o[0] === cur) + '">' + o[1] + '</button>'
+                );
+              })
+              .join('') +
+            '</div>'
+          );
         }
         function formPanel(mode) {
           var isNew = mode === 'new' || mode === 'newerr';
           var err = mode === 'newerr';
           var n = isNew
-            ? { title: err ? 'The client build fails when the generated route types are older than the router file in src' : '', when: '', owner: '', share: 'role', role: 'frontend', where: 'ai-hub', trig: 'always' }
+            ? {
+                title: err
+                  ? 'The client build fails when the generated route types are older than the router file in src'
+                  : '',
+                when: '',
+                owner: '',
+                share: 'role',
+                role: 'frontend',
+                where: 'ai-hub',
+                trig: 'always',
+              }
             : find(15);
           var conflict = mode === 'conflict';
           var title = isNew ? 'New note' : 'Edit note';
           var yoursWhen = 'an API call works in dev but returns 404 in the build or preview';
-          var yoursBody = 'The dev server proxies /api and strips the prefix.\nThe build calls /api directly, so a route that only exists\nwithout the prefix 404s there.\n\nCheck the route in server/http/routes.ts first.';
+          var yoursBody =
+            'The dev server proxies /api and strips the prefix.\nThe build calls /api directly, so a route that only exists\nwithout the prefix 404s there.\n\nCheck the route in server/http/routes.ts first.';
           var f = '';
           if (conflict) {
             f +=
-              '<div class="banner" role="alert">' + ic('alert') + '<span class="t"><b>This note changed since you opened it.</b> Frontend Engineer updated it at 14:02 (version 2 → 3). Nothing you typed is lost: pick what to keep below, then save as version 4.</span></div>' +
+              '<div class="banner" role="alert">' +
+              ic('alert') +
+              '<span class="t"><b>This note changed since you opened it.</b> Frontend Engineer updated it at 14:02 (version 2 → 3). Nothing you typed is lost: pick what to keep below, then save as version 4.</span></div>' +
               '<div class="cf"><span class="lbl">Resolve <span class="mono">2</span> fields</span>' +
               '<div class="cfrow"><div class="ch"><b>Read when</b><span class="st">you both changed it</span></div><div class="cfpair">' +
-              '<div class="cfopt" role="radio" aria-checked="true" tabindex="0"><span class="radio"></span><span class="who">Yours</span><span class="val">' + 'an API call works in dev but returns 404 in the build <ins>or preview</ins>' + '</span></div>' +
+              '<div class="cfopt" role="radio" aria-checked="true" tabindex="0"><span class="radio"></span><span class="who">Yours</span><span class="val">' +
+              'an API call works in dev but returns 404 in the build <ins>or preview</ins>' +
+              '</span></div>' +
               '<div class="cfopt" role="radio" aria-checked="false" tabindex="0"><span class="radio"></span><span class="who">Frontend Engineer, 14:02</span><span class="val">an API call works in <ins>vite dev</ins> but returns 404 in the build</span></div></div></div>' +
               '<div class="cfrow"><div class="ch"><b>Body</b><span class="st">you both changed it</span></div><div class="cfpair">' +
               '<div class="cfopt" role="radio" aria-checked="true" tabindex="0"><span class="radio"></span><span class="who">Yours</span><span class="val code">The dev server proxies /api and strips the prefix.\nThe build calls /api directly, so a route that only exists\nwithout the prefix 404s there.\n\n<ins>Check the route in server/http/routes.ts first.</ins></span></div>' +
@@ -2733,74 +3476,211 @@
           }
           if (err)
             f +=
-              '<div class="banner crit" role="alert" id="e-sum">' + ic('alert') + '<span class="t"><b>3 things to fix before this note can be created:</b> ' +
+              '<div class="banner crit" role="alert" id="e-sum">' +
+              ic('alert') +
+              '<span class="t"><b>3 things to fix before this note can be created:</b> ' +
               '<a class="link" href="#f-agent">Agent</a> · <a class="link" href="#f-title">Title</a> · <a class="link" href="#f-when">Read when</a></span></div>';
           if (mode === 'saveerr')
-            f += '<div class="banner crit" role="alert">' + ic('alert') + '<span class="t"><b>Not saved.</b> The hub refused it: the project “ai-hub-old” no longer exists. Pick another project or Global; everything else you typed is kept.</span></div>';
+            f +=
+              '<div class="banner crit" role="alert">' +
+              ic('alert') +
+              '<span class="t"><b>Not saved.</b> The hub refused it: the project “ai-hub-old” no longer exists. Pick another project or Global; everything else you typed is kept.</span></div>';
           if (isNew)
             f +=
-              '<div class="fld"><label for="f-agent">Agent <span class="cnt">who owns it</span></label><select id="f-agent" class="field-in' + (err ? ' bad' : '') + '"' + (err ? ' aria-invalid="true" aria-describedby="e-agent"' : '') + '><option>' + (err ? 'Pick an agent' : 'Frontend Engineer') + '</option>' + AGENTS.map(function (a) {
+              '<div class="fld"><label for="f-agent">Agent <span class="cnt">who owns it</span></label><select id="f-agent" class="field-in' +
+              (err ? ' bad' : '') +
+              '"' +
+              (err ? ' aria-invalid="true" aria-describedby="e-agent"' : '') +
+              '><option>' +
+              (err ? 'Pick an agent' : 'Frontend Engineer') +
+              '</option>' +
+              AGENTS.map(function (a) {
                 return '<option>' + a + '</option>';
-              }).join('') + '</select>' + (err ? '<span class="err" id="e-agent">' + ic('alert') + 'Pick the agent this note belongs to.</span>' : '<span class="help">The note is written as this agent’s. It can read, update and archive it like its own.</span>') + '</div>';
-          else f += '<dl class="meta"><dt>Owner</dt><dd>' + esc(n.owner) + '</dd><dt>Version</dt><dd class="mono">' + (conflict ? '3 (you opened 2)' : n.v) + '</dd></dl>';
+              }).join('') +
+              '</select>' +
+              (err
+                ? '<span class="err" id="e-agent">' +
+                  ic('alert') +
+                  'Pick the agent this note belongs to.</span>'
+                : '<span class="help">The note is written as this agent’s. It can read, update and archive it like its own.</span>') +
+              '</div>';
+          else
+            f +=
+              '<dl class="meta"><dt>Owner</dt><dd>' +
+              esc(n.owner) +
+              '</dd><dt>Version</dt><dd class="mono">' +
+              (conflict ? '3 (you opened 2)' : n.v) +
+              '</dd></dl>';
           var tLen = n.title.length;
           f +=
-            '<div class="fld"><label for="f-title">Title <span class="cnt' + (tLen > 80 ? ' bad' : '') + '">' + tLen + ' / 80' + (tLen > 80 ? ' · ' + (tLen - 80) + ' over' : '') + '</span></label><input id="f-title" class="field-in' + (tLen > 80 ? ' bad' : '') + '" value="' + esc(n.title) + '" aria-describedby="h-title' + (tLen > 80 ? ' e-title" aria-invalid="true"' : '"') + ' />' +
-            (tLen > 80 ? '<span class="err" id="e-title">' + ic('alert') + 'Shorten it by ' + (tLen - 80) + ' characters. Put the detail in the body.</span>' : '') +
+            '<div class="fld"><label for="f-title">Title <span class="cnt' +
+            (tLen > 80 ? ' bad' : '') +
+            '">' +
+            tLen +
+            ' / 80' +
+            (tLen > 80 ? ' · ' + (tLen - 80) + ' over' : '') +
+            '</span></label><input id="f-title" class="field-in' +
+            (tLen > 80 ? ' bad' : '') +
+            '" value="' +
+            esc(n.title) +
+            '" aria-describedby="h-title' +
+            (tLen > 80 ? ' e-title" aria-invalid="true"' : '"') +
+            ' />' +
+            (tLen > 80
+              ? '<span class="err" id="e-title">' +
+                ic('alert') +
+                'Shorten it by ' +
+                (tLen - 80) +
+                ' characters. Put the detail in the body.</span>'
+              : '') +
             '<span class="help" id="h-title">What to know, in one line.</span></div>';
           var w = conflict ? yoursWhen : mode === 'saveerr' ? yoursWhen : n.when;
           f +=
-            '<div class="fld"><label for="f-when">Read when line <span class="cnt">' + ('Read when '.length + w.length) + ' / 300</span></label><div class="prefix' + (err ? ' bad' : '') + '"><span aria-hidden="true">Read when</span><input id="f-when" value="' + esc(w) + '" aria-describedby="h-when' + (err ? ' e-when" aria-invalid="true"' : '"') + ' /></div>' +
-            (err ? '<span class="err" id="e-when">' + ic('alert') + 'Finish the line after “Read when” with the situation in which to read the note, e.g. “a test fails with connection refused”.</span>' : '') +
+            '<div class="fld"><label for="f-when">Read when line <span class="cnt">' +
+            ('Read when '.length + w.length) +
+            ' / 300</span></label><div class="prefix' +
+            (err ? ' bad' : '') +
+            '"><span aria-hidden="true">Read when</span><input id="f-when" value="' +
+            esc(w) +
+            '" aria-describedby="h-when' +
+            (err ? ' e-when" aria-invalid="true"' : '"') +
+            ' /></div>' +
+            (err
+              ? '<span class="err" id="e-when">' +
+                ic('alert') +
+                'Finish the line after “Read when” with the situation in which to read the note, e.g. “a test fails with connection refused”.</span>'
+              : '') +
             '<span class="help" id="h-when">The line always starts with “Read when”, and the 300 characters include those two words. Name the situation, not the topic: agents see this line and decide from it whether to open the note.</span></div>';
-          var body = isNew ? (err ? 'Run `bun run routes` after adding a page. The build compares the file times and stops with "route types are stale".' : '') : yoursBody;
+          var body = isNew
+            ? err
+              ? 'Run `bun run routes` after adding a page. The build compares the file times and stops with "route types are stale".'
+              : ''
+            : yoursBody;
           f +=
-            '<div class="fld"><div class="fl"><label for="f-body">Body <span class="cnt">markdown · about ' + Math.round(body.length / 4) + ' tokens</span></label><span class="mdtabs" role="tablist"><button role="tab" aria-selected="true">Write</button><button role="tab" aria-selected="false">Preview</button></span></div><textarea id="f-body" class="field-in" aria-describedby="h-body">' + esc(body) + '</textarea><span class="help" id="h-body">What happened, what to do, and how to tell it still holds.</span></div>';
+            '<div class="fld"><div class="fl"><label for="f-body">Body <span class="cnt">markdown · about ' +
+            Math.round(body.length / 4) +
+            ' tokens</span></label><span class="mdtabs" role="tablist"><button role="tab" aria-selected="true">Write</button><button role="tab" aria-selected="false">Preview</button></span></div><textarea id="f-body" class="field-in" aria-describedby="h-body">' +
+            esc(body) +
+            '</textarea><span class="help" id="h-body">What happened, what to do, and how to tell it still holds.</span></div>';
           var trig = conflict || mode === 'saveerr' ? 'rel' : n.trig;
           f +=
-            '<div class="fld"><span class="fl">Shared with</span>' + seg('Shared with', [['own', 'Only this agent'], ['role', 'A role'], ['all', 'Every agent']], n.share) +
-            (n.share === 'role' ? '<select class="field-in" aria-label="Role" style="max-width:280px"><option>frontend · 3 agents</option><option>backend · 2 agents</option><option>engineering · 6 agents</option><option>game · 1 agent</option></select><span class="help">Every agent with this role gets it, including agents given the role later.</span>' : '') + '</div>';
+            '<div class="fld"><span class="fl">Shared with</span>' +
+            seg(
+              'Shared with',
+              [
+                ['own', 'Only this agent'],
+                ['role', 'A role'],
+                ['all', 'Every agent'],
+              ],
+              n.share,
+            ) +
+            (n.share === 'role'
+              ? '<select class="field-in" aria-label="Role" style="max-width:280px"><option>frontend · 3 agents</option><option>backend · 2 agents</option><option>engineering · 6 agents</option><option>game · 1 agent</option></select><span class="help">Every agent with this role gets it, including agents given the role later.</span>'
+              : '') +
+            '</div>';
           f +=
-            '<div class="fld"><span class="fl">Where</span>' + seg('Where', [['global', 'Every project'], ['proj', 'One project']], n.where === 'global' ? 'global' : 'proj') +
-            '<select class="field-in' + (mode === 'saveerr' ? ' bad' : '') + '" aria-label="Project" style="max-width:280px">' + (mode === 'saveerr' ? '<option>ai-hub-old (gone)</option>' : '') + PROJECTS.map(function (p) {
-              return '<option' + (p === n.where && mode !== 'saveerr' ? ' selected' : '') + '>' + p + '</option>';
-            }).join('') + '</select>' +
-            (mode === 'saveerr' ? '<span class="err">' + ic('alert') + 'This project no longer exists. Pick another, or Every project.</span>' : '') + '</div>' +
+            '<div class="fld"><span class="fl">Where</span>' +
+            seg(
+              'Where',
+              [
+                ['global', 'Every project'],
+                ['proj', 'One project'],
+              ],
+              n.where === 'global' ? 'global' : 'proj',
+            ) +
+            '<select class="field-in' +
+            (mode === 'saveerr' ? ' bad' : '') +
+            '" aria-label="Project" style="max-width:280px">' +
+            (mode === 'saveerr' ? '<option>ai-hub-old (gone)</option>' : '') +
+            PROJECTS.map(function (p) {
+              return (
+                '<option' +
+                (p === n.where && mode !== 'saveerr' ? ' selected' : '') +
+                '>' +
+                p +
+                '</option>'
+              );
+            }).join('') +
+            '</select>' +
+            (mode === 'saveerr'
+              ? '<span class="err">' +
+                ic('alert') +
+                'This project no longer exists. Pick another, or Every project.</span>'
+              : '') +
+            '</div>' +
             '<div class="fld"><label for="f-exp">Expires (optional)</label><input id="f-exp" class="field-in" type="date" style="max-width:180px" aria-describedby="h-exp" /><span class="help" id="h-exp">On that day it is archived, and you can restore it. Leave empty to keep it until someone archives it.</span></div>';
           f +=
-            '<div class="fld"><span class="fl">Trigger</span>' + seg('Trigger', [['always', 'Always'], ['rel', 'Relevance']], trig) +
-            '<p class="opt">' + (trig === 'always' ? '<b>Always:</b> the title and Read when line go into every session it reaches; the agent opens the body when the line matches. Counts against the always-on budget.' : '<b>Relevance:</b> the whole note is sent with a message a model judges it applies to. Costs nothing until then and never counts against the budget.') + '</p></div>';
+            '<div class="fld"><span class="fl">Trigger</span>' +
+            seg(
+              'Trigger',
+              [
+                ['always', 'Always'],
+                ['rel', 'Relevance'],
+              ],
+              trig,
+            ) +
+            '<p class="opt">' +
+            (trig === 'always'
+              ? '<b>Always:</b> the title and Read when line go into every session it reaches; the agent opens the body when the line matches. Counts against the always-on budget.'
+              : '<b>Relevance:</b> the whole note is sent with a message a model judges it applies to. Costs nothing until then and never counts against the budget.') +
+            '</p></div>';
           if (isNew && trig === 'always')
             f +=
               '<div class="impact" role="status"><span class="lbl">Always-on budget in ai-hub</span>' +
-              (err ? '<div class="ln"><span>Adds about <b class="mono">52</b> tokens to each of the 3 frontend agents.</span></div>' : '') +
               (err
-                ? '<div class="ln w">' + ic('alert') + '<span>Frontend Engineer goes to <span class="mono">591 / 500</span> and Front End Fixer to <span class="mono">588 / 500</span>. You can still save it; the agents can’t add always-on notes until they are back under.</span></div>'
+                ? '<div class="ln"><span>Adds about <b class="mono">52</b> tokens to each of the 3 frontend agents.</span></div>'
+                : '') +
+              (err
+                ? '<div class="ln w">' +
+                  ic('alert') +
+                  '<span>Frontend Engineer goes to <span class="mono">591 / 500</span> and Front End Fixer to <span class="mono">588 / 500</span>. You can still save it; the agents can’t add always-on notes until they are back under.</span></div>'
                 : '<div class="ln">Type a title and Read when line to see what it adds.</div>') +
               '</div>';
           if (!isNew && trig === 'rel' && !err)
-            f += '<div class="impact" role="status"><span class="lbl">Always-on budget in ai-hub</span><div class="ln">Frontend Engineer: <span class="mono">539 → 502 / 500</span>. Moving it to Relevance takes <span class="mono">37</span> tokens off.</div></div>';
+            f +=
+              '<div class="impact" role="status"><span class="lbl">Always-on budget in ai-hub</span><div class="ln">Frontend Engineer: <span class="mono">539 → 502 / 500</span>. Moving it to Relevance takes <span class="mono">37</span> tokens off.</div></div>';
           var foot = isNew
-            ? '<span class="note">' + (err ? '3 things to fix: see the list at the top.' : 'Saved notes reach the next session that loads them.') + '</span><button class="btn ghost" data-act="close">Cancel</button><button class="btn">Create note</button>'
+            ? '<span class="note">' +
+              (err
+                ? '3 things to fix: see the list at the top.'
+                : 'Saved notes reach the next session that loads them.') +
+              '</span><button class="btn ghost" data-act="close">Cancel</button><button class="btn">Create note</button>'
             : conflict
               ? '<span class="note">Saves your picks as version 4.</span><button class="btn ghost" data-s-go="read">Discard mine</button><button class="btn">Save as version 4</button>'
-              : '<span class="note">' + (mode === 'saveerr' ? 'Fix the project, then save again.' : 'Unsaved changes') + '</span><button class="btn ghost" data-s-go="read">Cancel</button><button class="btn">Save</button>';
-          return '<aside class="side" aria-label="' + title + '">' + panelHead(title) + '<div class="sbody">' + f + '</div><div class="sfoot">' + foot + '</div></aside>';
+              : '<span class="note">' +
+                (mode === 'saveerr' ? 'Fix the project, then save again.' : 'Unsaved changes') +
+                '</span><button class="btn ghost" data-s-go="read">Cancel</button><button class="btn">Save</button>';
+          return (
+            '<aside class="side" aria-label="' +
+            title +
+            '">' +
+            panelHead(title) +
+            '<div class="sbody">' +
+            f +
+            '</div><div class="sfoot">' +
+            foot +
+            '</div></aside>'
+          );
         }
 
         function notesPage() {
           var panel = '';
           if (S.s === 'read' || S.s === 'saved') panel = readPanel(find(S.sel));
           if (S.s === 'archived') panel = readPanel(find(S.sel));
-          if (['edit', 'new', 'newerr', 'conflict', 'saveerr'].indexOf(S.s) >= 0) panel = formPanel(S.s);
+          if (['edit', 'new', 'newerr', 'conflict', 'saveerr'].indexOf(S.s) >= 0)
+            panel = formPanel(S.s);
           S.panel = !!panel;
           return (
             phead('notes') +
             (S.s === 'loading' || S.s === 'error' ? '' : overBanner(false)) +
-            '<div class="work' + (panel ? ' open' : '') + '"><div class="listwrap">' +
+            '<div class="work' +
+            (panel ? ' open' : '') +
+            '"><div class="listwrap">' +
             (S.s === 'empty' || S.s === 'loading' || S.s === 'error' ? '' : tools()) +
             listBody() +
-            '</div>' + panel + '</div>'
+            '</div>' +
+            panel +
+            '</div>'
           );
         }
 
@@ -2810,15 +3690,41 @@
             '<div class="sgrid"><div role="cell"><div class="sname">Always-on note budget</div><div class="sdesc">The most tokens of always-on note titles and Read when lines one agent may receive in one project. Agents can’t add always-on notes past it.</div></div>' +
             '<div role="cell"><div class="sval mono">400 <small>tokens</small></div><div class="ssub">per agent</div></div>' +
             '<div role="cell"><span class="schip">Stored</span><div class="ssub">Saved here · built-in <span class="mono">2,000</span></div></div>' +
-            '<div role="cell" class="sact">' + (mode === 'view' ? '<button class="btn ghost" aria-label="Edit Always-on note budget">Edit</button>' : mode === 'err' ? '<span style="color:var(--crit);font-size:13px;font-weight:500">Not saved</span>' : '') + '</div></div>';
+            '<div role="cell" class="sact">' +
+            (mode === 'view'
+              ? '<button class="btn ghost" aria-label="Edit Always-on note budget">Edit</button>'
+              : mode === 'err'
+                ? '<span style="color:var(--crit);font-size:13px;font-weight:500">Not saved</span>'
+                : '') +
+            '</div></div>';
           if (mode === 'view') return '<div class="srow" role="row">' + cells + '</div>';
           var bad = mode === 'err';
           return (
-            '<div class="srow editing" role="row">' + cells +
+            '<div class="srow editing" role="row">' +
+            cells +
             '<div class="sedit"><div class="seg" role="radiogroup" aria-label="Always-on note budget"><button role="radio" aria-checked="true">On</button><button role="radio" aria-checked="false">Off</button></div>' +
-            '<div style="display:grid;gap:6px"><div style="display:flex;align-items:center;gap:10px"><label for="' + idp + '-bud" style="font-size:13px;color:var(--dim)">Budget</label><input id="' + idp + '-bud" class="field-in num-in' + (bad ? ' bad' : '') + '" inputmode="numeric" value="' + (bad ? '250000' : '400') + '" aria-describedby="' + idp + '-hint' + (bad ? ' ' + idp + '-err" aria-invalid="true"' : '"') + ' /><span class="u">tokens</span></div>' +
-            (bad ? '<div class="err" id="' + idp + '-err" role="alert" style="font-size:13px;color:var(--crit)">Must be a whole number from 1 to 200,000, or Off</div>' : '') + '</div>' +
-            '<div class="ssub" id="' + idp + '-hint" style="padding-top:6px;display:grid;gap:2px"><span>Allowed 1 to 200,000 · Off saves 0, so no agent has an always-on budget</span><span>Still in force: <span class="mono" style="color:var(--prose)">400</span> (built-in default 2,000)</span></div>' +
+            '<div style="display:grid;gap:6px"><div style="display:flex;align-items:center;gap:10px"><label for="' +
+            idp +
+            '-bud" style="font-size:13px;color:var(--dim)">Budget</label><input id="' +
+            idp +
+            '-bud" class="field-in num-in' +
+            (bad ? ' bad' : '') +
+            '" inputmode="numeric" value="' +
+            (bad ? '250000' : '400') +
+            '" aria-describedby="' +
+            idp +
+            '-hint' +
+            (bad ? ' ' + idp + '-err" aria-invalid="true"' : '"') +
+            ' /><span class="u">tokens</span></div>' +
+            (bad
+              ? '<div class="err" id="' +
+                idp +
+                '-err" role="alert" style="font-size:13px;color:var(--crit)">Must be a whole number from 1 to 200,000, or Off</div>'
+              : '') +
+            '</div>' +
+            '<div class="ssub" id="' +
+            idp +
+            '-hint" style="padding-top:6px;display:grid;gap:2px"><span>Allowed 1 to 200,000 · Off saves 0, so no agent has an always-on budget</span><span>Still in force: <span class="mono" style="color:var(--prose)">400</span> (built-in default 2,000)</span></div>' +
             '<div style="margin-left:auto;display:flex;gap:8px"><button class="btn ghost">Cancel</button><button class="btn">Save</button></div></div></div>'
           );
         }
@@ -2828,7 +3734,9 @@
             '<div class="setp"><header><h1>Settings</h1><p>Hub-wide limits every agent runs under. A saved change applies the next time the hub uses the setting.</p></header>' +
             '<div class="stbl" role="table" aria-label="Hub settings"><div class="srow th" role="row"><div class="sgrid"><span role="columnheader">Setting</span><span role="columnheader">In force</span><span role="columnheader">Source</span><span role="columnheader" class="sact">Actions</span></div></div>' +
             '<div class="sgap" role="presentation">Capacity, Stop a stalled run, Prompt cache and the other groups: unchanged, not drawn</div>' +
-            '<div role="rowgroup"><div class="sgh" role="row">Agent notes</div>' + settingRow(edit ? 'edit' : 'view', 's') + '</div></div>' +
+            '<div role="rowgroup"><div class="sgh" role="row">Agent notes</div>' +
+            settingRow(edit ? 'edit' : 'view', 's') +
+            '</div></div>' +
             '<p class="opt" style="margin-top:12px">Per-project overrides and each agent’s use are on the Notes page’s <a class="link" data-tab="budget">Budget</a> tab.</p></div>'
           );
         }
@@ -2847,11 +3755,41 @@
               var start = run;
               run += n.tok;
               var past = run > budget;
-              var c = n.share === 'own' ? '--car-own' : n.share === 'role' ? '--car-role' : '--car-all';
-              return '<span class="car' + (past ? ' past' : '') + '" style="--c:var(' + c + ');width:' + ((n.tok / scale) * 100).toFixed(2) + '%" title="' + esc(n.title) + ' · ' + n.tok + ' tokens · ' + shareText(n) + (past ? ' · past the budget' : '') + '"></span>';
+              var c =
+                n.share === 'own' ? '--car-own' : n.share === 'role' ? '--car-role' : '--car-all';
+              return (
+                '<span class="car' +
+                (past ? ' past' : '') +
+                '" style="--c:var(' +
+                c +
+                ');width:' +
+                ((n.tok / scale) * 100).toFixed(2) +
+                '%" title="' +
+                esc(n.title) +
+                ' · ' +
+                n.tok +
+                ' tokens · ' +
+                shareText(n) +
+                (past ? ' · past the budget' : '') +
+                '"></span>'
+              );
             })
             .join('');
-          return '<div class="strip" role="img" aria-label="' + ns.length + ' always-on notes, ' + run + ' of ' + budget + ' tokens">' + cars + '<span class="end" data-l="' + budget + '" style="left:calc(' + ((budget / scale) * 100).toFixed(2) + '% - 1px)"></span></div>';
+          return (
+            '<div class="strip" role="img" aria-label="' +
+            ns.length +
+            ' always-on notes, ' +
+            run +
+            ' of ' +
+            budget +
+            ' tokens">' +
+            cars +
+            '<span class="end" data-l="' +
+            budget +
+            '" style="left:calc(' +
+            ((budget / scale) * 100).toFixed(2) +
+            '% - 1px)"></span></div>'
+          );
         }
         function budgetPage() {
           var proj = 'ai-hub';
@@ -2865,11 +3803,15 @@
           var bad = S.s === 'budgeterr';
           var hubCard =
             '<section class="card"><div class="ch"><h2>Always-on budget</h2><p>The most tokens of always-on titles and Read when lines one agent may receive in one project, counting its own notes, its roles’ and every agent’s. Each agent gets the full amount. An agent past it can’t add always-on notes; every note it has still loads.</p></div>' +
-            '<div class="stbl">' + settingRow(bad ? 'err' : 'view', 'b') + '</div>' +
+            '<div class="stbl">' +
+            settingRow(bad ? 'err' : 'view', 'b') +
+            '</div>' +
             '<div class="cb"><p class="opt">This is the hub setting <a class="link" data-s-go="settings">Settings › Agent notes</a>; a change made here or there is the same change.</p>' +
             '<div><span class="lbl" style="margin-bottom:6px">Project overrides</span><div class="ovr">' +
             '<div class="o"><span>ai-hub <small>· replaces the hub-wide budget for sessions in ai-hub</small></span><span class="mono" style="text-align:right">500 <small>tokens</small></span><span><button class="link">Edit</button> · <button class="link" aria-label="Remove the ai-hub override">Remove</button></span></div>' +
-            '</div><button class="link" style="margin-top:8px">' + ic('plus') + 'Add a project override</button></div></div></section>';
+            '</div><button class="link" style="margin-top:8px">' +
+            ic('plus') +
+            'Add a project override</button></div></div></section>';
           var ov = rows.filter(function (r) {
             return r.u > budget;
           });
@@ -2883,19 +3825,47 @@
                 var over = r.u > budget;
                 var st;
                 if (over) {
-                  if (S.s === 'started' && i === 0) st = '<span class="running"><i></i>Cleanup session running</span><a class="link">' + ic('open') + 'Open</a>';
-                  else st = '<span class="flag">' + ic('alert') + 'Over by ' + (r.u - budget) + '</span><button class="btn amber" data-act="cleanup">Start a cleanup session</button>';
+                  if (S.s === 'started' && i === 0)
+                    st =
+                      '<span class="running"><i></i>Cleanup session running</span><a class="link">' +
+                      ic('open') +
+                      'Open</a>';
+                  else
+                    st =
+                      '<span class="flag">' +
+                      ic('alert') +
+                      'Over by ' +
+                      (r.u - budget) +
+                      '</span><button class="btn amber" data-act="cleanup">Start a cleanup session</button>';
                 } else st = '<span class="ok">' + (budget - r.u) + ' left</span>';
                 return (
-                  '<div class="ar' + (over ? ' over' : '') + '" role="row"><span class="nm" role="cell"><b>' + r.a + '</b><small>' + r.n + ' notes · <a class="link" style="font-size:12px">see them</a></small></span>' +
-                  '<span role="cell">' + strip(r.a, proj, budget, scale) + '</span>' +
-                  '<span class="use" role="cell">' + r.u + ' / ' + budget + '<small>' + Math.round((r.u / budget) * 100) + '%</small></span>' +
-                  '<span class="st" role="cell">' + st + '</span></div>'
+                  '<div class="ar' +
+                  (over ? ' over' : '') +
+                  '" role="row"><span class="nm" role="cell"><b>' +
+                  r.a +
+                  '</b><small>' +
+                  r.n +
+                  ' notes · <a class="link" style="font-size:12px">see them</a></small></span>' +
+                  '<span role="cell">' +
+                  strip(r.a, proj, budget, scale) +
+                  '</span>' +
+                  '<span class="use" role="cell">' +
+                  r.u +
+                  ' / ' +
+                  budget +
+                  '<small>' +
+                  Math.round((r.u / budget) * 100) +
+                  '%</small></span>' +
+                  '<span class="st" role="cell">' +
+                  st +
+                  '</span></div>'
                 );
               })
               .join('') +
             '</div></section>';
-          return phead('budget') + overBanner(true) + '<div class="bud">' + hubCard + useCard + '</div>';
+          return (
+            phead('budget') + overBanner(true) + '<div class="bud">' + hubCard + useCard + '</div>'
+          );
         }
 
         /* ---------- How notes work ---------- */
@@ -2920,7 +3890,17 @@
             '<div><h3>The always-on budget</h3><p>Each agent may carry up to a set number of tokens of always-on titles and Read when lines in one project. Set it on the Budget tab or in Settings › Agent notes (one setting, with per-project overrides on the Budget tab); Off means no budget. An agent at its budget can’t add another always-on note, but every note it already has still loads. Shared notes count in full for each agent that gets them, so an agent can go over without writing anything. Then the Budget tab shows it, and you can start a cleanup session: the agent reviews its notes and sends you a proposal to approve or reject in the Inbox. Nothing changes until you approve.</p></div>' +
             '<div><h3>Keeping notes current</h3><ul><li>A note is <b>confirmed</b> whenever an agent reads or updates it, or you edit it. A note no agent has confirmed for 90 days is marked, because it may no longer be true.</li><li>A note with an <b>expiry</b> is archived on that day.</li><li><b>Archived</b> notes reach no session. They stay on this page and can be restored.</li><li>When you save an edit to a note that changed after you opened it, you choose what to keep. Nothing you typed is lost.</li></ul></div>' +
             '<div><h3>Optional: a starter rule</h3><p style="margin-bottom:10px">Agents follow their own judgement about what to write. If you want them to follow the guidance below, add it to your Library as a rule that is always on, and give it the roles of the agents that should follow it. Edit it to suit you.</p>' +
-            '<div class="starter"><div class="ch"><b>Notes: when and how to write them</b>' + (S.copied ? '<span class="copied" role="status">' + ic('check') + 'Copied</span>' : '') + '<button class="btn ghost" data-act="copy">' + ic('copy') + 'Copy</button><button class="btn ghost">' + ic('open') + 'Open Library</button></div><pre>' + esc(STARTER) + '</pre></div></div>' +
+            '<div class="starter"><div class="ch"><b>Notes: when and how to write them</b>' +
+            (S.copied
+              ? '<span class="copied" role="status">' + ic('check') + 'Copied</span>'
+              : '') +
+            '<button class="btn ghost" data-act="copy">' +
+            ic('copy') +
+            'Copy</button><button class="btn ghost">' +
+            ic('open') +
+            'Open Library</button></div><pre>' +
+            esc(STARTER) +
+            '</pre></div></div>' +
             '</div>'
           );
         }
@@ -2932,12 +3912,33 @@
           var approved = S.s === 'approved';
           var list =
             '<nav class="ilist" aria-label="Inbox list"><div class="fchips"><button class="chipf" aria-pressed="true">All<em>3</em></button><button class="chipf" aria-pressed="false">Library changes<em>2</em></button><button class="chipf" aria-pressed="false">Notes cleanup<em>1</em></button></div>' +
-            '<button class="irow" aria-selected="true"><span class="r1"><span class="k nc">Notes cleanup</span>Frontend Engineer<span class="age">' + (stale ? '41m' : '6m') + '</span></span><span class="tt">Cleanup of its always-on notes in ai-hub</span><span class="mm">3 changes · 539 → 443 of 500 tokens</span></button>' +
+            '<button class="irow" aria-selected="true"><span class="r1"><span class="k nc">Notes cleanup</span>Frontend Engineer<span class="age">' +
+            (stale ? '41m' : '6m') +
+            '</span></span><span class="tt">Cleanup of its always-on notes in ai-hub</span><span class="mm">3 changes · 539 → 443 of 500 tokens</span></button>' +
             '<button class="irow" aria-selected="false"><span class="r1"><span class="k">Library change</span>Agent Author<span class="age">2h</span></span><span class="tt">Give Code Fixer the git_sync tool</span><span class="mm">Agent · 1 tool added</span></button>' +
             '<button class="irow" aria-selected="false"><span class="r1"><span class="k">Library change</span>Chief of Staff<span class="age">1d</span></span><span class="tt">New rule: marketing copy review</span><span class="mm">Rule · always on</span></button></nav>';
           var op = function (o) {
             return (
-              '<div class="op' + (o.stale ? ' stale' : '') + '"><div class="oh"><span class="verb">' + o.verb + '</span><b>' + o.title + '</b><span class="sv">−' + o.saves + ' tok</span></div><div class="ob">' + o.body + '<p class="why">' + o.why + '</p>' + (o.also ? '<p class="also">' + ic('users') + o.also + '</p>' : '') + (o.stale ? '<div class="banner">' + ic('alert') + '<span class="t"><b>Changed since the proposal.</b> Frontend Engineer updated this note at 14:02, 22 minutes after proposing this. The proposal was written against version 2; it is now version 3.</span></div>' : '') + '</div></div>'
+              '<div class="op' +
+              (o.stale ? ' stale' : '') +
+              '"><div class="oh"><span class="verb">' +
+              o.verb +
+              '</span><b>' +
+              o.title +
+              '</b><span class="sv">−' +
+              o.saves +
+              ' tok</span></div><div class="ob">' +
+              o.body +
+              '<p class="why">' +
+              o.why +
+              '</p>' +
+              (o.also ? '<p class="also">' + ic('users') + o.also + '</p>' : '') +
+              (o.stale
+                ? '<div class="banner">' +
+                  ic('alert') +
+                  '<span class="t"><b>Changed since the proposal.</b> Frontend Engineer updated this note at 14:02, 22 minutes after proposing this. The proposal was written against version 2; it is now version 3.</span></div>'
+                : '') +
+              '</div></div>'
             );
           };
           var n8 = find(8),
@@ -2949,7 +3950,10 @@
               verb: 'Archive',
               title: esc(n14.title),
               saves: 34,
-              body: '<div class="src"><div><span class="tag">Private</span><span class="tag">ai-hub</span><span class="flag">' + ic('clock') + '118 d · unconfirmed</span></div></div>',
+              body:
+                '<div class="src"><div><span class="tag">Private</span><span class="tag">ai-hub</span><span class="flag">' +
+                ic('clock') +
+                '118 d · unconfirmed</span></div></div>',
               why: '“No longer true: since the router change in October every page loads lazily, Hub included.”',
             },
             {
@@ -2957,7 +3961,11 @@
               title: '2 notes into one',
               saves: 25,
               body:
-                '<div class="src"><div><span class="tag">Role · frontend</span>' + esc(n8.title) + ' <span class="mono" style="color:var(--dim)">39</span></div><div><span class="tag">Role · frontend</span>' + esc(n11.title) + ' <span class="mono" style="color:var(--dim)">30</span></div></div>' +
+                '<div class="src"><div><span class="tag">Role · frontend</span>' +
+                esc(n8.title) +
+                ' <span class="mono" style="color:var(--dim)">39</span></div><div><span class="tag">Role · frontend</span>' +
+                esc(n11.title) +
+                ' <span class="mono" style="color:var(--dim)">30</span></div></div>' +
                 '<span class="arrow">becomes one note, and both are archived</span><div class="newnote"><b>Design tokens and type styles come from client/src/styles/index.css</b><small>Read when adding a colour, size, font or number style to a component · Role · frontend · ai-hub · Always · <span class="mono">44</span> tokens</small></div>',
               why: '“Both say where a style comes from; the second is one line of the first.”',
               also: 'Shared with the frontend role: Front End Fixer and UI/UX Designer get the merged note instead (each −25 tokens).',
@@ -2972,33 +3980,85 @@
             },
           ];
           var bl = function (label, u) {
-            return '<div class="bl"><span>' + label + '</span>' + strip('Frontend Engineer', 'ai-hub', 500, 600) + '<span class="mono">' + u + ' / 500</span></div>';
+            return (
+              '<div class="bl"><span>' +
+              label +
+              '</span>' +
+              strip('Frontend Engineer', 'ai-hub', 500, 600) +
+              '<span class="mono">' +
+              u +
+              ' / 500</span></div>'
+            );
           };
           var detail =
-            '<section class="idet" aria-label="Selected item"><div class="ih"><button class="backrow">' + ic('back') + 'Inbox</button><h2>Cleanup of Frontend Engineer’s always-on notes in ai-hub</h2>' +
-            '<div class="mm"><span>From Frontend Engineer · cleanup session <a class="link" style="font-size:13px">7c2e</a></span><span>' + (stale ? '41 minutes ago' : '6 minutes ago') + '</span><span>3 changes</span></div></div>' +
+            '<section class="idet" aria-label="Selected item"><div class="ih"><button class="backrow">' +
+            ic('back') +
+            'Inbox</button><h2>Cleanup of Frontend Engineer’s always-on notes in ai-hub</h2>' +
+            '<div class="mm"><span>From Frontend Engineer · cleanup session <a class="link" style="font-size:13px">7c2e</a></span><span>' +
+            (stale ? '41 minutes ago' : '6 minutes ago') +
+            '</span><span>3 changes</span></div></div>' +
             '<div class="ib">' +
-            (stale ? '<div class="banner crit" role="alert">' + ic('alert') + '<span class="t"><b>Can’t be approved: a note changed since the proposal.</b> Approving would apply changes written against an older version. Reject it, and the session can propose again from the notes as they are now.</span></div>' : '') +
-            (approved ? '<div class="decision" role="status"><b style="font-weight:500">' + ic('check') + ' Approved by you, 14:31.</b><span style="color:var(--prose)">One note archived, two merged into one, one moved to Relevance. Frontend Engineer is at 443 of 500 tokens in ai-hub. The session was told.</span></div>' : '') +
+            (stale
+              ? '<div class="banner crit" role="alert">' +
+                ic('alert') +
+                '<span class="t"><b>Can’t be approved: a note changed since the proposal.</b> Approving would apply changes written against an older version. Reject it, and the session can propose again from the notes as they are now.</span></div>'
+              : '') +
+            (approved
+              ? '<div class="decision" role="status"><b style="font-weight:500">' +
+                ic('check') +
+                ' Approved by you, 14:31.</b><span style="color:var(--prose)">One note archived, two merged into one, one moved to Relevance. Frontend Engineer is at 443 of 500 tokens in ai-hub. The session was told.</span></div>'
+              : '') +
             '<div class="reason">“I’m 39 tokens over in ai-hub. Two of my notes are out of date or rarely needed, and two shared ones say the same thing. This brings me to 443 of 500 and leaves the rest as they are.”</div>' +
             '<dl class="facts"><dt>Asks</dt><dd>Change 4 of Frontend Engineer’s notes in ai-hub, 2 of them shared with the frontend role (below).</dd>' +
             '<dt>Undo</dt><dd>Yes. Archived notes, the merged originals included, can be restored from Notes; the merged note can then be archived.</dd>' +
             '<dt>Who approves</dt><dd>Only you. The session waits for your answer.</dd>' +
             '<dt>If you don’t answer</dt><dd>Nothing changes. The proposal stays here and Frontend Engineer stays over budget.</dd></dl>' +
-            '<div class="beforeafter"><span class="lbl">Always-on use, Frontend Engineer in ai-hub</span>' + bl('Now', 539) +
+            '<div class="beforeafter"><span class="lbl">Always-on use, Frontend Engineer in ai-hub</span>' +
+            bl('Now', 539) +
             '<div class="bl"><span>After</span><div class="strip" role="img" aria-label="After: 443 of 500 tokens">' +
-            [[132, 'all'], [109, 'role'], [134, 'role'], [68, 'own']].map(function (c) {
-              return '<span class="car" style="--c:var(' + (c[1] === 'own' ? '--car-own' : c[1] === 'role' ? '--car-role' : '--car-all') + ');width:' + ((c[0] / 600) * 100).toFixed(2) + '%"></span>';
-            }).join('') +
-            '<span class="end" data-l="500" style="left:calc(' + ((500 / 600) * 100).toFixed(2) + '% - 1px)"></span></div><span class="mono">443 / 500</span></div></div>' +
-            '<div class="ops"><span class="lbl">Changes <span class="mono">3</span> · applied together</span>' + ops.map(op).join('') + '</div>' +
+            [
+              [132, 'all'],
+              [109, 'role'],
+              [134, 'role'],
+              [68, 'own'],
+            ]
+              .map(function (c) {
+                return (
+                  '<span class="car" style="--c:var(' +
+                  (c[1] === 'own' ? '--car-own' : c[1] === 'role' ? '--car-role' : '--car-all') +
+                  ');width:' +
+                  ((c[0] / 600) * 100).toFixed(2) +
+                  '%"></span>'
+                );
+              })
+              .join('') +
+            '<span class="end" data-l="500" style="left:calc(' +
+            ((500 / 600) * 100).toFixed(2) +
+            '% - 1px)"></span></div><span class="mono">443 / 500</span></div></div>' +
+            '<div class="ops"><span class="lbl">Changes <span class="mono">3</span> · applied together</span>' +
+            ops.map(op).join('') +
+            '</div>' +
             '</div>' +
             (approved
               ? ''
-              : '<div class="ifoot"><span class="note">' + (stale ? 'Reject opens a chat with the session, so it can propose again.' : 'Approve applies all three at once. Reject opens a chat with the session to say why.') + '</span><button class="btn ghost" data-s-go="rejected">' + ic('chat') + 'Reject</button><button class="btn"' + (stale ? ' disabled aria-disabled="true" title="A note changed since the proposal"' : '') + ' data-s-go="approved">Approve</button></div>') +
+              : '<div class="ifoot"><span class="note">' +
+                (stale
+                  ? 'Reject opens a chat with the session, so it can propose again.'
+                  : 'Approve applies all three at once. Reject opens a chat with the session to say why.') +
+                '</span><button class="btn ghost" data-s-go="rejected">' +
+                ic('chat') +
+                'Reject</button><button class="btn"' +
+                (stale
+                  ? ' disabled aria-disabled="true" title="A note changed since the proposal"'
+                  : '') +
+                ' data-s-go="approved">Approve</button></div>') +
             '</section>';
           var chat = rejected
-            ? '<aside class="qchat" aria-label="Chat with the cleanup session"><div class="qh"><b>Frontend Engineer<small>cleanup session 7c2e · ai-hub · waiting for you</small></b><button class="btn ghost" aria-label="Open in Sessions">' + ic('open') + '</button><button class="btn ghost" aria-label="Close chat">' + ic('x') + '</button></div>' +
+            ? '<aside class="qchat" aria-label="Chat with the cleanup session"><div class="qh"><b>Frontend Engineer<small>cleanup session 7c2e · ai-hub · waiting for you</small></b><button class="btn ghost" aria-label="Open in Sessions">' +
+              ic('open') +
+              '</button><button class="btn ghost" aria-label="Close chat">' +
+              ic('x') +
+              '</button></div>' +
               '<div class="qb"><div class="agent"><small>Frontend Engineer</small>I’ve sent a cleanup proposal: archive one note, merge two shared ones, and move one to Relevance. It brings me to 443 of 500 tokens.</div><div class="sys">You rejected the proposal · 14:29</div></div>' +
               '<div class="comp"><textarea class="field-in" aria-label="Message to the session" placeholder="Say what to change, e.g. keep the merge but leave the router note as it is."></textarea><div class="r"><span>Ctrl+Enter to send</span><button class="btn">Send</button></div></div></aside>'
             : '';
@@ -3007,8 +4067,10 @@
 
         /* ---------- render ---------- */
         function page() {
-          if (['inbox', 'stale', 'rejected', 'approved'].indexOf(S.s) >= 0) return topbar('inbox') + inboxPage();
-          if (['budget', 'started', 'budgeterr'].indexOf(S.s) >= 0) return topbar('notes') + budgetPage();
+          if (['inbox', 'stale', 'rejected', 'approved'].indexOf(S.s) >= 0)
+            return topbar('inbox') + inboxPage();
+          if (['budget', 'started', 'budgeterr'].indexOf(S.s) >= 0)
+            return topbar('notes') + budgetPage();
           if (S.s === 'how') return topbar('notes') + howPage();
           if (S.s === 'settings' || S.s === 'settingsedit') return topbar('set') + settingsPage();
           return topbar('notes') + notesPage();
@@ -3017,19 +4079,46 @@
           $('app').innerHTML = page();
           $('stage').className = 'stage' + (S.w === 'phone' ? ' phone' : '');
           document.querySelectorAll('#mock button').forEach(function (b) {
-            b.setAttribute('aria-pressed', String(b.dataset.s ? b.dataset.s === S.s : b.dataset.w === S.w));
+            b.setAttribute(
+              'aria-pressed',
+              String(b.dataset.s ? b.dataset.s === S.s : b.dataset.w === S.w),
+            );
           });
         }
         function go(s) {
           S.s = s;
           S.copied = false;
           if (s === 'nomatch') {
-            FILTER = { q: '', agent: 'Research Lead', mode: 'owns', proj: '', scope: ['role'], trig: ['always'], status: 'active' };
+            FILTER = {
+              q: '',
+              agent: 'Research Lead',
+              mode: 'owns',
+              proj: '',
+              scope: ['role'],
+              trig: ['always'],
+              status: 'active',
+            };
           } else if (s === 'list' || s === 'read' || s === 'edit' || s === 'undo') {
-            FILTER = { q: '', agent: '', mode: 'owns', proj: '', scope: [], trig: [], status: 'active' };
+            FILTER = {
+              q: '',
+              agent: '',
+              mode: 'owns',
+              proj: '',
+              scope: [],
+              trig: [],
+              status: 'active',
+            };
           }
           if (s === 'archived') {
-            FILTER = { q: '', agent: '', mode: 'owns', proj: '', scope: [], trig: [], status: 'archived' };
+            FILTER = {
+              q: '',
+              agent: '',
+              mode: 'owns',
+              proj: '',
+              scope: [],
+              trig: [],
+              status: 'archived',
+            };
             S.sel = 26;
           }
           if (s === 'read') S.sel = 8;
@@ -3048,9 +4137,14 @@
           }
         });
         $('app').addEventListener('click', function (e) {
-          var t = e.target.closest('[data-tab],[data-act],[data-s-go],[data-sort],[data-chip],[data-pick],[data-pickall],[data-mode],[data-restore],.tr');
+          var t = e.target.closest(
+            '[data-tab],[data-act],[data-s-go],[data-sort],[data-chip],[data-pick],[data-pickall],[data-mode],[data-restore],.tr',
+          );
           if (!t) return;
-          if (t.dataset.tab) return go(t.dataset.tab === 'notes' ? 'list' : t.dataset.tab === 'budget' ? 'budget' : 'how');
+          if (t.dataset.tab)
+            return go(
+              t.dataset.tab === 'notes' ? 'list' : t.dataset.tab === 'budget' ? 'budget' : 'how',
+            );
           if (t.dataset.sGo) return go(t.dataset.sGo);
           if (t.dataset.restore) return;
           var a = t.dataset.act;
@@ -3063,7 +4157,15 @@
             return render();
           }
           if (a === 'clear') {
-            FILTER = { q: '', agent: '', mode: 'owns', proj: '', scope: [], trig: [], status: 'active' };
+            FILTER = {
+              q: '',
+              agent: '',
+              mode: 'owns',
+              proj: '',
+              scope: [],
+              trig: [],
+              status: 'active',
+            };
             S.s = 'list';
             return render();
           }
@@ -3131,7 +4233,11 @@
             e.preventDefault();
             t.click();
           }
-          if ((e.key === 'Enter' || e.key === ' ') && t.classList && t.classList.contains('cfopt')) {
+          if (
+            (e.key === 'Enter' || e.key === ' ') &&
+            t.classList &&
+            t.classList.contains('cfopt')
+          ) {
             e.preventDefault();
             t.parentNode.querySelectorAll('.cfopt').forEach(function (o) {
               o.setAttribute('aria-checked', String(o === t));

@@ -16,9 +16,9 @@ The owner wants to know what his agents carry from one session to the next. He n
 - **Concept:** a ledger of what each agent carries, with the budget drawn as cars on a platform.
 - **Mode:** productive. It extends the hub's existing design (`docs/design/ui-standards.md`), so it follows that record. No direction sketches were made, because this is an extension and not a new surface.
 - **Adjectives**, each with the decision it drives:
-  - *Accountable*: every number traces to notes. The budget strip has one car per note, each row has a "see them" link, and the proposal has a before/after strip.
-  - *Quiet*: amber means "needs a look" and nothing else. Relevance is a neutral tag, and only Always is cyan.
-  - *Reversible*: archive, never delete. Nothing changes until the owner approves. A conflict keeps what he typed.
+  - _Accountable_: every number traces to notes. The budget strip has one car per note, each row has a "see them" link, and the proposal has a before/after strip.
+  - _Quiet_: amber means "needs a look" and nothing else. Relevance is a neutral tag, and only Always is cyan.
+  - _Reversible_: archive, never delete. Nothing changes until the owner approves. A conflict keeps what he typed.
 - **Colour:** Arc Graphite as it is.
   - Cyan is the one action accent. It also marks Always, as the Library already does, and selection.
   - Amber is the warning status: needs a look, and over budget.
@@ -112,7 +112,7 @@ Without colour and type, this is the default admin template: a filter bar, a dat
 - **Use by agent card:**
   - A project select, defaulting to the project with the most over-budget agents. It includes "No project", which means global notes only.
   - A legend.
-  - One row per agent, sorted by use, high to low. Each row shows the name, the note count with "see them" (which opens the Notes tab filtered to *receives* + that project), the strip, used / budget and a percentage, then its state: "N left", or an amber "Over by N" flag with **Start a cleanup session**. Over rows get an amber wash.
+  - One row per agent, sorted by use, high to low. Each row shows the name, the note count with "see them" (which opens the Notes tab filtered to _receives_ + that project), the strip, used / budget and a percentage, then its state: "N left", or an amber "Over by N" flag with **Start a cleanup session**. Over rows get an amber wash.
 - **Budget use** = the sum of header tokens (title + Read when) of every active Always note the agent receives in that project: its own, its roles', every agent's, global plus that project. Shared notes count in full for each agent that receives them.
 - **Over budget:** nothing is dropped. Agents can't add always-on notes past the budget, but the owner can.
 
@@ -156,15 +156,15 @@ It ends with an **optional starter rule** in a copyable block: Copy (with "Copie
 
 ### States drawn
 
-| Surface      | States                                                                                                                       |
-| ------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| Surface      | States                                                                                                                                  |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
 | Notes list   | default, loading (static skeleton + "Loading notes…"), load failed (red banner + Try again), no notes yet, no match, archived with Undo |
-| Note panel   | read, archived, editing, new, new with errors, version conflict, save refused, saved                                                                       |
-| Budget       | two agents over, cleanup started (step, elapsed, Open, Stop), invalid value                                                                                |
-| Settings     | Agent notes group, editing the budget                                                                                                                      |
-| Inbox        | proposal, a note changed since, rejected → chat, approved                                                                    |
-| Explainer    | default, copied                                                                                                              |
-| Every screen | desktop and 400 px (Width toggle)                                                                                            |
+| Note panel   | read, archived, editing, new, new with errors, version conflict, save refused, saved                                                    |
+| Budget       | two agents over, cleanup started (step, elapsed, Open, Stop), invalid value                                                             |
+| Settings     | Agent notes group, editing the budget                                                                                                   |
+| Inbox        | proposal, a note changed since, rejected → chat, approved                                                                               |
+| Explainer    | default, copied                                                                                                                         |
+| Every screen | desktop and 400 px (Width toggle)                                                                                                       |
 
 Hover, focus and active states use the house styles: a 2 px cyan focus ring, a raised row fill with a cyan left edge for the selection, and a lighter button on hover. Disabled is drawn on Approve when stale. A loading state on Approve, Save and Start ("Approving…", "Saving…", "Starting…") is not drawn: it follows the house pattern of the button saying what is happening, with the fields held.
 
