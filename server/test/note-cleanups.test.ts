@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, setSystemTime, test } from 'bun:test';
 import type { RunOptions, startTurn, TurnPrompt } from '../modules/claude/execute';
 import type { HubToolDefinition } from '../modules/claude/tools';
 import type { ToolText } from '../modules/claude/tools/contract';
@@ -507,20 +507,28 @@ describe('approving a cleanup', () => {
   });
 
   // High tier (authorization). Bug caught: the agent swaps its open proposal in place after the
-  // owner read it, and the owner's approval of the id applies changes they were never shown.
+  // owner read it, and the owner's approval of the id applies changes they were never shown, also
+  // when the swap lands in the same millisecond, which left `proposedAt` unchanged.
   test('refuses an approval of a proposal the agent replaced since the owner read it', async () => {
     const made = await scene();
-    expect(
-      (
-        await proposeIn(made.sessionId, {
-          changes: [{ kind: 'archive', noteId: made.own[0] ?? 0, reason }],
-        })
-      ).error,
-    ).toBe(false);
-    const [read] = (await h.api(user, 'GET', '/api/v1/note-cleanups')).json.filter(
-      (entry: Json) => entry.agentId === made.agentId,
-    );
-    expect((await proposeIn(made.sessionId, proposal(made))).error).toBe(false);
+    // the clock stands still across the replacement: only a proposedAt that moves anyway refuses
+    setSystemTime(new Date('2026-11-12T04:00:00.000Z'));
+    let read: Json;
+    try {
+      expect(
+        (
+          await proposeIn(made.sessionId, {
+            changes: [{ kind: 'archive', noteId: made.own[0] ?? 0, reason }],
+          })
+        ).error,
+      ).toBe(false);
+      [read] = (await h.api(user, 'GET', '/api/v1/note-cleanups')).json.filter(
+        (entry: Json) => entry.agentId === made.agentId,
+      );
+      expect((await proposeIn(made.sessionId, proposal(made))).error).toBe(false);
+    } finally {
+      setSystemTime();
+    }
     const before = await Promise.all([made.shared, ...made.own].map(noteRow));
 
     const refused = await h.api(user, 'POST', `/api/v1/note-cleanups/${read.id}/approve`, {

@@ -289,6 +289,11 @@ const storeProposalRow = async (
       transaction,
     });
     if (latest === null) throw new NoteError('This is not a notes cleanup session', 'notFound');
+    // an approval names the proposal by proposedAt (approveCleanup), so a replacement must move it
+    // even within the same millisecond or after the clock stepped back; the row lock serializes this
+    const proposedAt = new Date(
+      Math.max(Date.now(), (latest.proposedAt?.getTime() ?? Number.NEGATIVE_INFINITY) + 1),
+    );
     const fields = {
       status: 'open' as const,
       summary: proposal.summary,
@@ -298,7 +303,7 @@ const storeProposalRow = async (
       budgetAfter: proposal.budget.after,
       budgetTokens: proposal.budget.tokens,
       refusal: null,
-      proposedAt: new Date(),
+      proposedAt,
       decidedAt: null,
     };
     const stored = (ACTIVE as ReadonlyArray<string>).includes(latest.status)
