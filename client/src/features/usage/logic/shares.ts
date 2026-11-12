@@ -24,6 +24,14 @@ const palette = [
   'bg-series-14',
 ] as const;
 
+/** The colours of the models, in the model mix and the Trends chart (written out for the stylesheet). */
+export const modelColours: Readonly<Record<string, string>> = {
+  opus: 'bg-acc',
+  sonnet: 'bg-ok',
+  haiku: 'bg-warn',
+  fable: 'bg-series-6',
+};
+
 /** Sessions with no agent have no colour of their own: the neutral grey, never a series colour. */
 const noAgentColour = 'bg-faint';
 

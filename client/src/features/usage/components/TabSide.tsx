@@ -63,6 +63,13 @@ export const Lines = ({ lines }: { readonly lines: ReadonlyArray<Line> }): React
   </div>
 );
 
+/** A sentence set apart on the panel by an accent rule: a long text of the row, or a note on it. */
+export const Callout = ({ children }: { readonly children: ReactNode }): ReactElement => (
+  <p className="m-0 rounded-control bg-bg px-3 py-2.5 text-ui leading-normal shadow-[inset_2px_0_0_var(--color-acc)]">
+    {children}
+  </p>
+);
+
 /** With nothing picked: what the tab's figures are read from, and how to see a row's. */
 export const TabAbout = ({ about }: { readonly about: ReactNode }): ReactElement => (
   <div className={panel}>
@@ -114,8 +121,9 @@ export const TabSide = <Row,>({
       (phone ? back : heading).current?.focus();
     }
   }, [focusSignal]);
-  const figures = spec.columns.slice(1).filter((column) => column.wide !== true);
-  const texts = spec.columns.slice(1).filter((column) => column.wide === true);
+  const shown = spec.columns.slice(1).filter((column) => column.tableOnly !== true);
+  const figures = shown.filter((column) => column.wide !== true);
+  const texts = shown.filter((column) => column.wide === true);
   return (
     <div className={panel}>
       <div className="flex items-start justify-between gap-2.5">
@@ -154,14 +162,7 @@ export const TabSide = <Row,>({
         <>
           {texts.map((column) => {
             const text = formatCell(column.format, column.value(row), clock);
-            return text === null ? null : (
-              <p
-                key={column.key}
-                className="m-0 rounded-control bg-bg px-3 py-2.5 text-ui leading-normal shadow-[inset_2px_0_0_var(--color-acc)]"
-              >
-                {text}
-              </p>
-            );
+            return text === null ? null : <Callout key={column.key}>{text}</Callout>;
           })}
           <dl className="m-0 grid grid-cols-[1fr_auto] gap-x-3 gap-y-[7px] text-ui [&_dd]:m-0 [&_dd]:text-right [&_dd]:font-mono [&_dd]:tabular-nums [&_dt]:text-dim">
             {figures.map((column) => (

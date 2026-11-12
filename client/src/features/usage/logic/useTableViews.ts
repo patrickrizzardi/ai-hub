@@ -2,6 +2,7 @@ import { useState } from 'react';
 
 import type { ColumnChoice, TableView } from './tableColumns';
 import { freshView } from './tableColumns';
+import type { Picked } from './usePickedRow';
 
 /*
  * What the user has done to each table of the page, by the table's id: its search, its chip, its
@@ -16,6 +17,23 @@ export interface TableViews {
   readonly choice: (id: string) => ColumnChoice;
   readonly setChoice: (id: string, choice: ColumnChoice) => void;
 }
+
+/** What a tab's `TabTable` takes from the page's memory of it, and whether the picked row is one of its own. */
+export interface TableState {
+  readonly view: TableView;
+  readonly onView: (change: Partial<TableView>) => void;
+  readonly choice: ColumnChoice;
+  readonly onChoice: (choice: ColumnChoice) => void;
+  readonly selectedKey: string | null;
+}
+
+export const tableState = (tables: TableViews, picked: Picked | null, id: string): TableState => ({
+  view: tables.view(id),
+  onView: (change: Partial<TableView>): void => tables.setView(id, change),
+  choice: tables.choice(id),
+  onChoice: (choice: ColumnChoice): void => tables.setChoice(id, choice),
+  selectedKey: picked?.table === id ? picked.key : null,
+});
 
 export const useTableViews = (): TableViews => {
   const [views, setViews] = useState<ReadonlyMap<string, TableView>>(new Map());

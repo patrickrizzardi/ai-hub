@@ -4,6 +4,7 @@ import { useId } from 'react';
 import { FilterChip } from '@/components/ui/FilterChip';
 import { SearchBox } from '@/components/ui/SearchBox';
 import { SortableTableHeader } from '@/components/ui/SortableTableHeader';
+import { Tooltip } from '@/components/ui/Tooltip';
 import { cx } from '@/lib/cx';
 import type { SortState } from '@/lib/sort';
 
@@ -68,6 +69,24 @@ export interface TabTableProps<Row> {
   readonly clock: Clock;
 }
 
+/** A section's heading and the line beside it (the mockup's section head), for a table and for a chart. */
+export const SectionHead = ({
+  id,
+  title,
+  sub,
+}: {
+  readonly id: string;
+  readonly title: string;
+  readonly sub?: string | undefined;
+}): ReactElement => (
+  <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-[18px] pt-3.5 pb-0.5">
+    <h3 id={id} className="m-0 text-body leading-[1.3] font-semibold">
+      {title}
+    </h3>
+    {sub === undefined ? null : <p className="m-0 text-label leading-[1.45] text-dim">{sub}</p>}
+  </div>
+);
+
 const chipClass =
   'max-[700px]:inline-flex max-[700px]:min-h-10 max-[700px]:flex-none max-[700px]:items-center';
 
@@ -89,6 +108,9 @@ const Cell = <Row,>({
         {spec.chip?.(row)}
       </span>
     );
+  }
+  if (column.cell !== undefined) {
+    return column.cell(row);
   }
   return (
     formatCell(column.format, column.value(row), clock) ?? <span className="text-faint">·</span>
@@ -141,21 +163,16 @@ export const TabTable = <Row,>({
     },
     [],
   );
-  const sortOptions: ReadonlyArray<SortOption> = columns.map((column) => ({
-    key: column.key,
-    label: column.label,
-    text: kindOfFormat(column.format) === 'text',
-  }));
+  const sortOptions: ReadonlyArray<SortOption> = columns
+    .filter((column) => column.sortable !== false)
+    .map((column) => ({
+      key: column.key,
+      label: column.label,
+      text: kindOfFormat(column.format) === 'text',
+    }));
   return (
     <section aria-labelledby={headingId} className="border-t border-line">
-      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-[18px] pt-3.5 pb-0.5">
-        <h3 id={headingId} className="m-0 text-body leading-[1.3] font-semibold">
-          {spec.title}
-        </h3>
-        {spec.sub === undefined ? null : (
-          <p className="m-0 text-label leading-[1.45] text-dim">{spec.sub}</p>
-        )}
-      </div>
+      <SectionHead id={headingId} title={spec.title} sub={spec.sub} />
       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2 px-[18px] py-2 max-[700px]:px-3.5">
         {spec.searchNoun === null ? null : (
           <SearchBox
@@ -187,7 +204,9 @@ export const TabTable = <Row,>({
           </div>
         )}
         <ColumnsControl
-          columns={spec.columns}
+          columns={
+            phone ? spec.columns.filter((column) => column.tableOnly !== true) : spec.columns
+          }
           choice={choice}
           onChange={onChoice}
           className="ml-auto"
@@ -237,25 +256,46 @@ export const TabTable = <Row,>({
                 </tr>
               ) : null}
               <tr>
-                {columns.map((column, index) => (
-                  <SortableTableHeader
-                    key={column.key}
-                    as="th"
-                    label={column.label}
-                    sortKey={column.key}
-                    kind={kindOfFormat(column.format)}
-                    sort={sort}
-                    onSortChange={(next) => onView({ sort: next })}
-                    align={column.format === 'text' ? 'start' : 'end'}
-                    {...(column.tip === undefined ? {} : { tip: column.tip })}
-                    className={cx(
-                      headBase,
-                      cellSpacing,
-                      column.group !== undefined && groupHead,
-                      edge(index) && groupEdge,
-                    )}
-                  />
-                ))}
+                {columns.map((column, index) =>
+                  column.sortable === false ? (
+                    <th
+                      key={column.key}
+                      scope="col"
+                      className={cx(
+                        headBase,
+                        cellSpacing,
+                        column.group !== undefined && groupHead,
+                        edge(index) && groupEdge,
+                      )}
+                    >
+                      {column.tip === undefined ? (
+                        column.label
+                      ) : (
+                        <Tooltip content={column.tip}>
+                          <span tabIndex={0}>{column.label}</span>
+                        </Tooltip>
+                      )}
+                    </th>
+                  ) : (
+                    <SortableTableHeader
+                      key={column.key}
+                      as="th"
+                      label={column.label}
+                      sortKey={column.key}
+                      kind={kindOfFormat(column.format)}
+                      sort={sort}
+                      onSortChange={(next) => onView({ sort: next })}
+                      align={column.format === 'text' ? 'start' : 'end'}
+                      {...(column.tip === undefined ? {} : { tip: column.tip })}
+                      className={cx(
+                        headBase,
+                        cellSpacing,
+                        column.group !== undefined && groupHead,
+                        edge(index) && groupEdge,
+                      )}
+                    />
+                  ),
+                )}
               </tr>
             </thead>
             <tbody>

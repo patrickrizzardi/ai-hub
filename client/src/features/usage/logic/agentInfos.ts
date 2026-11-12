@@ -9,6 +9,10 @@ import type { Chip } from './tableColumns';
  * are read a table offers no chip that needs them.
  */
 
+/** The key and name of the row that holds what sessions with no agent did, on any tab that has one. */
+export const NO_AGENT_KEY = 'no-agent';
+export const NO_AGENT_NAME = 'No agent';
+
 export interface AgentInfo {
   readonly model: AgentUsageRow['model'];
   readonly effort: AgentUsageRow['effort'];
@@ -24,17 +28,40 @@ export const agentInfosOf = (rows: ReadonlyArray<AgentUsageRow>): ReadonlyMap<st
     ]),
   );
 
+/** The models of an Agents lens answer, by the agent's name, for rows that name their agents rather than hold their ids. */
+export const agentModelsByName = (
+  rows: ReadonlyArray<AgentUsageRow>,
+): ReadonlyMap<string, AgentUsageRow['model']> => new Map(rows.map((row) => [row.name, row.model]));
+
 /** A row's agent info by its key, null until the Agents lens has been read. */
 export type AgentInfos = ReadonlyMap<string, AgentInfo> | null;
 
 const models = ['opus', 'sonnet', 'haiku', 'fable'] as const;
 
-const modelLabels: Readonly<Record<(typeof models)[number], string>> = {
+type Model = (typeof models)[number];
+
+const modelLabels: Readonly<Record<Model, string>> = {
   opus: 'Opus',
   sonnet: 'Sonnet',
   haiku: 'Haiku',
   fable: 'Fable',
 };
+
+/**
+ * One chip for each model (Fable only once something runs on it): a row stays when `modelsOf` names
+ * the model. `present` is every model that runs, for the Fable test.
+ */
+export const modelChips = <Row>(
+  present: ReadonlyArray<Model>,
+  modelsOf: (row: Row) => ReadonlyArray<Model>,
+): Array<Chip<Row>> =>
+  models
+    .filter((model) => model !== 'fable' || present.includes('fable'))
+    .map((model): Chip<Row> => ({
+      id: model,
+      label: modelLabels[model],
+      keeps: (row) => modelsOf(row).includes(model),
+    }));
 
 /**
  * The chips every per-agent table starts with: All, the reviewers and verifiers, and one for each
@@ -57,14 +84,12 @@ export const agentChips = <Row extends { readonly key: string }>(
       tip: 'Only the agents that review work and report findings',
       keeps: (row) => infoOf(row)?.reviewer === true,
     },
-    ...models
-      .filter(
-        (model) => model !== 'fable' || [...agents.values()].some((info) => info.model === 'fable'),
-      )
-      .map((model): Chip<Row> => ({
-        id: model,
-        label: modelLabels[model],
-        keeps: (row) => infoOf(row)?.model === model,
-      })),
+    ...modelChips<Row>(
+      [...agents.values()].map((info) => info.model),
+      (row) => {
+        const info = infoOf(row);
+        return info === undefined ? [] : [info.model];
+      },
+    ),
   ];
 };

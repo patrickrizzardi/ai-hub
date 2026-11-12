@@ -83,7 +83,7 @@ const claudeAgents: UsageEfficiency = {
     row('2', 'code-reviewer', { tokens: 5_000_000, misses: 1, missTokens: 36_000, cacheHit: 0.83 }),
     row('3', 'security', { tokens: 1_000_000, cacheRead: 750_000 }),
   ],
-  noAgent: null,
+  noAgent: figures({ runs: 3, tokens: 200_000, misses: 1, missTokens: 9_000 }),
   time: { secs: 10_800, apiSecs: 6_000, toolSecs: 2_700 },
   misses: [
     {
@@ -134,6 +134,13 @@ const claudeAgents: UsageEfficiency = {
       tokens: 36_000,
       place: place('Save returns the full row'),
     },
+    {
+      at: '2026-11-13T11:00:00.000Z',
+      agentId: null,
+      model: 'opus',
+      tokens: 9_000,
+      place: place('Plan the inbox'),
+    },
   ],
   moreAlarms: 0,
 };
@@ -141,6 +148,7 @@ const claudeAgents: UsageEfficiency = {
 const claudeModels: UsageEfficiency = {
   ...claudeAgents,
   view: 'model',
+  noAgent: null,
   rows: [
     row('opus', 'opus', { tokens: 14_000_000 }),
     row('sonnet', 'sonnet', { tokens: 1_000_000 }),
@@ -157,6 +165,7 @@ const vpmAgents: UsageEfficiency = {
     firstTokenMs: { value: null, previous: null },
   },
   rows: [row('4', 'planner', { tokens: 600_000, cacheHit: 0.7 })],
+  noAgent: null,
   alarms: [],
 };
 
@@ -211,6 +220,8 @@ test('Efficiency opens from the address, narrows and shows a column', async () =
     within(screen.getByRole('region', { name: 'Cache hit rate' })).getByText('−1 pts'),
   ).toBeTruthy();
   expect(within(table).getByRole('row', { name: 'executor, open details' })).toBeTruthy();
+  // the runs of sessions with no agent are a row of their own, so the rows add up to the tiles
+  expect(within(table).getByRole('row', { name: 'No agent, open details' })).toBeTruthy();
 
   // search, then the chip for agents with unexpected misses
   await user.click(screen.getByRole('searchbox', { name: 'Search agents' }));
@@ -253,6 +264,13 @@ test('Efficiency rows open their misses, and the view and account switches read 
   expect(within(side).getByText('Save returns the full row, round 2')).toBeTruthy();
   expect(within(side).getByText('Cache reads')).toBeTruthy();
   expect(within(side).getByText('Web searches')).toBeTruthy();
+
+  // the row of sessions with no agent lists the unexpected misses of runs that had none
+  await user.click(within(table).getByRole('row', { name: 'No agent, open details' }));
+  const none = await screen.findByRole('complementary', { name: 'No agent details' });
+  expect(within(none).getByText('Plan the inbox, round 2')).toBeTruthy();
+  expect(within(none).queryByText('Save returns the full row, round 2')).toBeNull();
+  await user.click(within(table).getByRole('row', { name: 'code-reviewer, open details' }));
 
   // per model reads the model view and closes the open row
   await user.click(screen.getByRole('radio', { name: 'Per model' }));
@@ -303,8 +321,14 @@ test('the tab strip moves by keyboard, and a tab not built yet says so', async (
     expect(screen.getByRole('tab', { name: 'Quality' }).getAttribute('aria-selected')).toBe('true');
   });
   expect(document.activeElement === screen.getByRole('tab', { name: 'Quality' })).toBe(true);
-  expect(screen.getByRole('tabpanel', { name: 'Quality' }).textContent).toContain(
-    'Quality is not built yet',
+  expect(screen.getByRole('tabpanel', { name: 'Quality' })).toBeTruthy();
+
+  await user.keyboard('{ArrowRight}{ArrowRight}');
+  await waitFor(() => {
+    expect(screen.getByRole('tab', { name: 'Tools' }).getAttribute('aria-selected')).toBe('true');
+  });
+  expect(screen.getByRole('tabpanel', { name: 'Tools' }).textContent).toContain(
+    'Tools is not built yet',
   );
 
   await user.keyboard('{End}');

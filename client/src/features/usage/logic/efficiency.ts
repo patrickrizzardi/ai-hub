@@ -9,7 +9,7 @@ import type {
 } from '@shared/validation/UsageTabs';
 
 import type { AgentInfos } from './agentInfos';
-import { agentChips } from './agentInfos';
+import { agentChips, NO_AGENT_KEY, NO_AGENT_NAME } from './agentInfos';
 import { placeWhere } from './places';
 import type { Chip, DataColumn } from './tableColumns';
 import { figureColumns } from './tableColumns';
@@ -255,17 +255,30 @@ export const efficiencyChips = (
   ];
 };
 
-/** The row's unexpected misses (the newest the server lists): its agent's, or its model's. */
+/**
+ * The per-agent or per-model table's rows: the answer's, then (per agent) the runs of sessions with
+ * no agent as a row of their own when there are any, so the rows add up to the tokens and runs the
+ * tiles count.
+ */
+export const efficiencyRows = (data: UsageEfficiency): Array<EfficiencyRow> => [
+  ...data.rows,
+  ...(data.noAgent !== null && data.noAgent.runs > 0
+    ? [{ key: NO_AGENT_KEY, name: NO_AGENT_NAME, ...data.noAgent }]
+    : []),
+];
+
+/** The row's unexpected misses (the newest the server lists): its agent's (or no agent's), or its model's. */
 export const alarmsOf = (
   view: EfficiencyView,
   row: EfficiencyRow,
   alarms: ReadonlyArray<EfficiencyAlarm>,
 ): Array<EfficiencyAlarm> =>
-  alarms.filter((alarm) =>
-    view === 'agent'
-      ? alarm.agentId !== null && String(alarm.agentId) === row.key
-      : alarm.model === row.key,
-  );
+  alarms.filter((alarm) => {
+    if (view === 'model') {
+      return alarm.model === row.key;
+    }
+    return row.key === NO_AGENT_KEY ? alarm.agentId === null : String(alarm.agentId) === row.key;
+  });
 
 /** Where a request happened: the card and its round, else the chat. */
 export const alarmWhere = (alarm: EfficiencyAlarm): string => placeWhere(alarm.place);

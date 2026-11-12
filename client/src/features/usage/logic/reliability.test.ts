@@ -7,9 +7,9 @@ import type {
 } from '@shared/validation/UsageTabs';
 import { expect, test } from 'bun:test';
 
+import { NO_AGENT_KEY } from './agentInfos';
 import {
   mainErrorKind,
-  NO_AGENT_KEY,
   reliabilityColumns,
   reliabilityRows,
   runsOfAgent,

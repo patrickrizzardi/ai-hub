@@ -42,8 +42,9 @@ export const TabCards = <Row,>({
   readonly onSelect: (key: string) => void;
   readonly clock: Clock;
 }): ReactElement => {
-  const figures = columns.slice(1).filter((column) => column.wide !== true);
-  const texts = columns.slice(1).filter((column) => column.wide === true);
+  const shown = columns.slice(1).filter((column) => column.tableOnly !== true);
+  const figures = shown.filter((column) => column.wide !== true);
+  const texts = shown.filter((column) => column.wide === true);
   return (
     <>
       <SortRow options={sortOptions} sort={sort} onSortChange={onSortChange} />
@@ -87,9 +88,11 @@ export const TabCards = <Row,>({
                         <em className="font-sans text-micro font-normal text-faint not-italic">
                           {cardLabel(column)}
                         </em>
-                        {formatCell(column.format, column.value(row), clock) ?? (
-                          <span className="text-faint">·</span>
-                        )}
+                        {column.cell === undefined
+                          ? (formatCell(column.format, column.value(row), clock) ?? (
+                              <span className="text-faint">·</span>
+                            ))
+                          : column.cell(row)}
                       </span>
                     ))}
                   </span>

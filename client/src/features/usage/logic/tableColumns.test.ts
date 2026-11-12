@@ -101,6 +101,21 @@ test('a figure with a total gets a total column headed by its own name', () => {
   expect(withTotal.map((column) => columnShown({}, column))).toEqual([false, true, false, false]);
 });
 
+// Bug: a count's total reads with a decimal ("12.0 findings") because it takes the format of its
+// average. Tier: High (formatter choice).
+test('a figure shown with decimals totals as a whole number', () => {
+  const found = figureColumns<Row>({
+    key: 'finds',
+    name: 'Findings',
+    spread: (row) => row.ttft,
+    total: (row) => row.runs,
+    format: 'n1',
+    on: ['total', 'avg'],
+    tip: 'findings per task',
+  });
+  expect(found.map((column) => column.format)).toEqual(['count', 'n1', 'n1', 'n1']);
+});
+
 // Bug: a row with no figure sorts first when the column is reversed, text sorts as numbers, or a
 // hidden column's sort is dropped. Tier: High (sort).
 test.each<[string, 'asc' | 'desc', Array<string>]>([
@@ -144,6 +159,11 @@ test.each<[Parameters<typeof formatCell>[0], number | string | null, string | nu
   ['rate', 0.884, '88%'],
   ['ms', 1540, '1.5 s'],
   ['text', 'Cache expired', 'Cache expired'],
+  ['n1', 2.54, '2.5'],
+  ['n2', 0.5, '0.50'],
+  ['signed', -3, '−3'],
+  ['change', 0.126, '+13%'],
+  ['hours', 3_600, '1.0h'],
   ['when', null, null],
   ['when', Date.parse('2026-11-13T09:15:00.000Z'), 'Today 09:15'],
   ['when', Date.parse('2026-11-12T23:30:00.000Z'), 'Yesterday 23:30'],

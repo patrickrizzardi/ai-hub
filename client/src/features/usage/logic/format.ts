@@ -82,6 +82,12 @@ export type TileChange =
   | { readonly kind: 'change'; readonly text: string }
   | { readonly kind: 'plain'; readonly text: string }; // a line in place of a change (a tile that compares with nothing)
 
+/** A change as a share of what it was (0.12 is "+12%", -0.08 is "−8%"), rounded to a whole percent; a fall carries a true minus sign. */
+export const formatChangeRatio = (ratio: number): string => {
+  const percent = Math.round(ratio * 100);
+  return `${percent >= 0 ? '+' : '−'}${Math.abs(percent)}%`;
+};
+
 /** "+12%", "−8%" or "+0%", rounded to a whole percent; a fall carries a true minus sign. */
 export const tileChange = (value: number, previous: number | null): TileChange => {
   if (previous === null) {
@@ -90,8 +96,23 @@ export const tileChange = (value: number, previous: number | null): TileChange =
   if (previous === 0) {
     return { kind: 'empty' };
   }
-  const change = Math.round(((value - previous) / previous) * 100);
-  return { kind: 'change', text: `${change >= 0 ? '+' : '−'}${Math.abs(change)}%` };
+  return { kind: 'change', text: formatChangeRatio((value - previous) / previous) };
+};
+
+/** A change in a count with its sign: "+3", "−2", "0"; a fall carries a true minus sign. */
+export const formatSigned = (change: number): string => {
+  const whole = Math.round(change);
+  if (whole === 0) {
+    return '0';
+  }
+  return `${whole > 0 ? '+' : '−'}${Math.abs(whole)}`;
+};
+
+/** Agent time in hours: "0.4h", "3.2h", "12h"; one decimal under 10 hours, none from there. */
+export const formatHours = (secs: number): string => {
+  const hours = secs / 3600;
+  // 9.95 is where one decimal would round up to "10.0"
+  return `${hours >= 9.95 ? Math.round(hours) : hours.toFixed(1)}h`;
 };
 
 /** A rate (0 to 1) as a percentage: "88%", with a decimal under 10% ("4.2%"); a rate of 0 is "0%". */
@@ -148,6 +169,13 @@ const clock = (iso: string, timeZone: string): string =>
 const weekday = (iso: string, timeZone: string): string =>
   new Intl.DateTimeFormat('en-GB', { timeZone, weekday: 'short' }).format(new Date(iso));
 
+/** "14:00" in the user's time zone. */
+export const timeOfDay = (iso: string, timeZone: string): string => clock(iso, timeZone);
+
+/** "Mo 9": a day along a chart's bottom edge, in the user's time zone. */
+export const shortDay = (iso: string, timeZone: string): string =>
+  `${weekday(iso, timeZone).slice(0, 2)} ${new Intl.DateTimeFormat('en-GB', { timeZone, day: 'numeric' }).format(new Date(iso))}`;
+
 /** "Fri 15:00" in the user's time zone. */
 export const dayAndTime = (iso: string, timeZone: string): string =>
   `${weekday(iso, timeZone)} ${clock(iso, timeZone)}`;
@@ -161,6 +189,10 @@ export const dayMonth = (iso: string, timeZone: string): string =>
   new Intl.DateTimeFormat('en-GB', { timeZone, day: 'numeric', month: 'short' }).format(
     new Date(iso),
   );
+
+/** "Mon 9 Nov" in the user's time zone. */
+export const weekdayDayMonth = (iso: string, timeZone: string): string =>
+  `${weekday(iso, timeZone)} ${dayMonth(iso, timeZone)}`;
 
 const localDate = (time: number, timeZone: string): string =>
   new Intl.DateTimeFormat('en-CA', {

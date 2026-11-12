@@ -5,6 +5,7 @@ import { cx } from '@/lib/cx';
 
 import { contextBandLabels, efficiencyTips, wallSlices } from '../logic/efficiency';
 import { formatUsageSecs, formatUsageTokens } from '../logic/format';
+import { modelColours } from '../logic/shares';
 import { Panel, PanelGrid, PanelRow } from './Panels';
 
 /*
@@ -13,14 +14,7 @@ import { Panel, PanelGrid, PanelRow } from './Panels';
  * stacked bar or a list of rows, a label on the left and a figure on the right.
  */
 
-/** The colours of the models and of the three parts of wall time (written out for the stylesheet). */
-const modelColours: Readonly<Record<string, string>> = {
-  opus: 'bg-acc',
-  sonnet: 'bg-ok',
-  haiku: 'bg-warn',
-  fable: 'bg-series-6',
-};
-
+/** The colours of the three parts of wall time (written out for the stylesheet). */
 const wallColours = { api: 'bg-acc', tools: 'bg-ok', other: 'bg-faint' } as const;
 
 const Bar = ({

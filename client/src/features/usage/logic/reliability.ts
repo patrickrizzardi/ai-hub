@@ -7,7 +7,7 @@ import type {
 } from '@shared/validation/UsageTabs';
 
 import type { AgentInfos } from './agentInfos';
-import { agentChips } from './agentInfos';
+import { agentChips, NO_AGENT_KEY, NO_AGENT_NAME } from './agentInfos';
 import type { Chip, DataColumn } from './tableColumns';
 import { figureColumns } from './tableColumns';
 
@@ -18,16 +18,13 @@ import { figureColumns } from './tableColumns';
  * mockup's wording differed from that contract's, the text here follows the contract.
  */
 
-/** The key and name of the row that holds the runs of sessions with no agent. */
-export const NO_AGENT_KEY = 'no-agent';
-
 /**
  * The per-agent table's rows: each agent's, then the runs of sessions with no agent as a row of
  * their own when there are any, so the rows add up to the runs the tiles count.
  */
 export const reliabilityRows = (data: UsageReliability): Array<ReliabilityRow> => [
   ...data.rows,
-  ...(data.noAgent.runs > 0 ? [{ key: NO_AGENT_KEY, name: 'No agent', ...data.noAgent }] : []),
+  ...(data.noAgent.runs > 0 ? [{ key: NO_AGENT_KEY, name: NO_AGENT_NAME, ...data.noAgent }] : []),
 ];
 
 /** An agent's runs that did not finish, in the newest the server lists (agent null: no agent). */

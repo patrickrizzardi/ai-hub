@@ -21,14 +21,21 @@ import {
   UsageRowsSchema,
   UsageSummarySchema,
 } from '@shared/validation/UsageStats';
-import type { UsageWaiting } from '@shared/validation/UsageCards';
-import { UsageWaitingSchema } from '@shared/validation/UsageCards';
+import type { UsageQuality, UsageWaiting } from '@shared/validation/UsageCards';
+import { UsageQualitySchema, UsageWaitingSchema } from '@shared/validation/UsageCards';
 import type {
   EfficiencyView,
+  TrendMetric,
+  TrendSplit,
   UsageEfficiency,
   UsageReliability,
+  UsageTrends,
 } from '@shared/validation/UsageTabs';
-import { UsageEfficiencySchema, UsageReliabilitySchema } from '@shared/validation/UsageTabs';
+import {
+  UsageEfficiencySchema,
+  UsageReliabilitySchema,
+  UsageTrendsSchema,
+} from '@shared/validation/UsageTabs';
 import * as v from 'valibot';
 
 import { inBackground } from '@/lib/background';
@@ -86,6 +93,9 @@ export const usageKeys = {
     ['usage', 'efficiency', view, ...scopeKey(scope)] as const,
   reliability: (scope: UsageScope) => ['usage', 'reliability', ...scopeKey(scope)] as const,
   waiting: (scope: UsageScope) => ['usage', 'waiting', ...scopeKey(scope)] as const,
+  quality: (scope: UsageScope) => ['usage', 'quality', ...scopeKey(scope)] as const,
+  trends: (metric: TrendMetric, split: TrendSplit, scope: UsageScope) =>
+    ['usage', 'trends', metric, split, ...scopeKey(scope)] as const,
 };
 
 /** A read's query string: its own parameters, the range and zone, and the account when there is one. */
@@ -222,6 +232,38 @@ export const useWaiting = (scope: UsageScope): UseQueryResult<UsageWaiting, ApiE
     enabled: scope.ready,
     queryFn: async () =>
       v.parse(UsageWaitingSchema, await request('GET', `/usage/tabs/waiting?${usageQuery(scope)}`)),
+  });
+};
+
+/** The Quality tab (GET /usage/tabs/quality), one key per account, range and zone. */
+export const useQuality = (scope: UsageScope): UseQueryResult<UsageQuality, ApiError | Error> => {
+  const request = useRequest();
+  return useQuery({
+    queryKey: usageKeys.quality(scope),
+    enabled: scope.ready,
+    queryFn: async () =>
+      v.parse(UsageQualitySchema, await request('GET', `/usage/tabs/quality?${usageQuery(scope)}`)),
+  });
+};
+
+/**
+ * The Trends tab (GET /usage/tabs/trends): one metric split by agent or by model. Each metric,
+ * split, account, range and zone is its own key, so switching one back finds it cached.
+ */
+export const useTrends = (
+  metric: TrendMetric,
+  split: TrendSplit,
+  scope: UsageScope,
+): UseQueryResult<UsageTrends, ApiError | Error> => {
+  const request = useRequest();
+  return useQuery({
+    queryKey: usageKeys.trends(metric, split, scope),
+    enabled: scope.ready,
+    queryFn: async () =>
+      v.parse(
+        UsageTrendsSchema,
+        await request('GET', `/usage/tabs/trends?${usageQuery(scope, { metric, split })}`),
+      ),
   });
 };
 

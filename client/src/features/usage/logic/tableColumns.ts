@@ -1,12 +1,16 @@
 import type { UsageSpread } from '@shared/validation/UsageStats';
+import type { ReactNode } from 'react';
 
 import type { SortKind, SortState } from '@/lib/sort';
 import { compareCells } from '@/lib/sort';
 
 import {
+  formatChangeRatio,
   formatCount,
+  formatHours,
   formatMs,
   formatRate,
+  formatSigned,
   formatUsageSecs,
   formatUsageTokens,
   runTime,
@@ -124,8 +128,25 @@ export const checkName = (column: ColumnMeta): string =>
 
 /* ---------- cells ---------- */
 
-/** `when` is a moment, held as epoch milliseconds so it sorts as a number and reads as `runTime`. */
-export type CellFormat = 'text' | 'count' | 'tokens' | 'secs' | 'rate' | 'ms' | 'when';
+/**
+ * How a cell's number reads. `when` is a moment, held as epoch milliseconds so it sorts as a number
+ * and reads as `runTime`; `n1` and `n2` are a figure with one or two decimals ("2.5"); `signed` is a
+ * change in a count ("+3", "−2"), `change` a change as a share of what it was (0.12 is "+12%");
+ * `hours` is agent time in hours ("3.2h").
+ */
+export type CellFormat =
+  | 'text'
+  | 'count'
+  | 'tokens'
+  | 'secs'
+  | 'rate'
+  | 'ms'
+  | 'when'
+  | 'n1'
+  | 'n2'
+  | 'signed'
+  | 'change'
+  | 'hours';
 
 /** What a moment reads against: the user's time zone and the present ("Today 14:02"). */
 export interface Clock {
@@ -155,6 +176,11 @@ export const formatCell = (
     secs: formatUsageSecs,
     rate: formatRate,
     ms: formatMs,
+    n1: (figure) => figure.toFixed(1),
+    n2: (figure) => figure.toFixed(2),
+    signed: formatSigned,
+    change: formatChangeRatio,
+    hours: formatHours,
   };
   return formatters[format](number);
 };
@@ -174,11 +200,21 @@ export interface DataColumn<Row> extends ColumnMeta {
   readonly wide?: boolean;
   /** A text that may run long: wrapped inside its cell in the table, still a figure beside the others elsewhere. */
   readonly wrap?: boolean;
+  /**
+   * Draws the cell in the table and on a phone card in place of the formatted value (a small chart,
+   * a marker beside the figure); the side panel and the sort still use `value`.
+   */
+  readonly cell?: (row: Row) => ReactNode;
+  /** False: the header does not sort (a chart has no order). */
+  readonly sortable?: boolean;
+  /** Drawn in the table only, left out of the phone card and the side panel (a small chart the panel's own lists replace). */
+  readonly tableOnly?: boolean;
 }
 
 /**
  * A figure that is shown as a total, an average, a median and a 95th percentile (the mockup's
  * figure columns): one column for each variant the row can answer. `on` lists the variants shown at first.
+ * A figure with decimals (`n1`, `n2`) totals as a whole number: a count's total is never "12.0".
  */
 export interface FigureSpec<Row> {
   /** Prefixes each column's key: "ttft" gives ttft_avg, ttft_median, ttft_p95. */
@@ -219,7 +255,8 @@ export const figureColumns = <Row>(spec: FigureSpec<Row>): Array<DataColumn<Row>
       stat === 'total' ? (spec.totalLabel ?? spec.name) : `${spec.name}, ${statWords[stat]}`,
     figure: { name: spec.name, stat },
     defaultOn: spec.on.includes(stat),
-    format: spec.format,
+    format:
+      stat === 'total' && (spec.format === 'n1' || spec.format === 'n2') ? 'count' : spec.format,
     value,
     tip: `${stat === 'total' ? '' : `${capital(statWords[stat])}: `}${spec.tip}`,
   }));

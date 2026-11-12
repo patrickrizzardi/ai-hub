@@ -1,8 +1,8 @@
-import type { EfficiencyAlarm, EfficiencyRow } from '@shared/validation/UsageTabs';
+import type { EfficiencyAlarm, EfficiencyRow, UsageEfficiency } from '@shared/validation/UsageTabs';
 import { expect, test } from 'bun:test';
 
 import type { AgentInfo } from './agentInfos';
-import { alarmsOf, efficiencyChips, wallSlices } from './efficiency';
+import { alarmsOf, efficiencyChips, efficiencyRows, wallSlices } from './efficiency';
 
 const base = {
   runs: 1,
@@ -75,6 +75,28 @@ test('a row lists only its own agent’s or model’s unexpected misses', () => 
     alarms[2],
   ] as Array<EfficiencyAlarm>);
   expect(alarmsOf('agent', row('0'), alarms)).toEqual([]);
+});
+
+// Bug: the per-agent table drops the runs of sessions with no agent (its rows stop adding up to the
+// tokens tile), shows an empty "No agent" row when there are none, or the row finds no unexpected
+// misses because the agent filter matches an id. Tier: High (row shaping).
+test('the runs of sessions with no agent are a row of their own, with their own misses', () => {
+  const answer = (noAgent: Partial<typeof base> | null): UsageEfficiency =>
+    ({
+      rows: [row('1')],
+      noAgent: noAgent === null ? null : { ...base, ...noAgent },
+    }) as UsageEfficiency;
+  expect(efficiencyRows(answer(null)).map((one) => one.key)).toEqual(['1']);
+  expect(efficiencyRows(answer({ runs: 0 })).map((one) => one.key)).toEqual(['1']);
+  const rows = efficiencyRows(answer({ runs: 3, tokens: 9 }));
+  expect(rows.map((one) => [one.key, one.name, one.tokens])).toEqual([
+    ['1', 'agent-1', 1],
+    ['no-agent', 'No agent', 9],
+  ]);
+  const alarms = [alarm({ agentId: null }), alarm({ agentId: 1 })];
+  expect(alarmsOf('agent', rows[1] as EfficiencyRow, alarms)).toEqual([
+    alarms[0],
+  ] as Array<EfficiencyAlarm>);
 });
 
 // Bug: the reviewer and model chips appear before the Agents lens says who reviews (so they would

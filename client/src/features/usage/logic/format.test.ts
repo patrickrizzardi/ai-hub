@@ -6,8 +6,11 @@ import { expect, test } from 'bun:test';
 import {
   compareLabel,
   figureChange,
+  formatChangeRatio,
+  formatHours,
   formatMs,
   formatRate,
+  formatSigned,
   formatUsageSecs,
   formatUsageTokens,
   formatWeekShare,
@@ -182,4 +185,43 @@ test.each<[TaskStatus, 'lead' | 'patrick' | null, string]>([
   ['cancelled', null, 'Cancelled'],
 ])('taskStatusChip(%s, %p) is %s', (status, blockedBy, label) => {
   expect(taskStatusChip(status, blockedBy).label).toBe(label);
+});
+
+// Bug: a fall reads with a hyphen, a change of 0 shows a sign, or one that rounds to 0 shows "-0".
+// Tier: High (formatter).
+test.each<[number, string]>([
+  [3, '+3'],
+  [-2, '−2'],
+  [0, '0'],
+  [0.4, '0'],
+  [-0.4, '0'],
+  [2.6, '+3'],
+])('formatSigned(%p) is %s', (change, shown) => {
+  expect(formatSigned(change)).toBe(shown);
+});
+
+// Bug: a change shows as a fraction ("0.12"), a fall carries a hyphen, or a rise under half a
+// percent reads as a fall. Tier: High (formatter).
+test.each<[number, string]>([
+  [0.12, '+12%'],
+  [-0.08, '−8%'],
+  [0, '+0%'],
+  [0.004, '+0%'],
+  [-1, '−100%'],
+  [10.15, '+1015%'],
+])('formatChangeRatio(%p) is %s', (ratio, shown) => {
+  expect(formatChangeRatio(ratio)).toBe(shown);
+});
+
+// Bug: agent time at the edge of ten hours rounds up to "10.0h", or whole hours keep a decimal.
+// Tier: High (formatter).
+test.each<[number, string]>([
+  [0, '0.0h'],
+  [1_440, '0.4h'],
+  [11_520, '3.2h'],
+  [35_800, '9.9h'],
+  [35_820, '10h'],
+  [43_200, '12h'],
+])('formatHours(%p) is %s', (secs, shown) => {
+  expect(formatHours(secs)).toBe(shown);
 });

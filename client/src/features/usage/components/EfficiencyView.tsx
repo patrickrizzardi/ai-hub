@@ -15,6 +15,7 @@ import {
   alarmsOf,
   alarmWhere,
   efficiencyAbout,
+  efficiencyRows,
   efficiencyNote,
   efficiencyTips,
   expectedMisses,
@@ -157,6 +158,7 @@ const EfficiencyTiles = ({
 /** The right-hand column: where the figures come from, or what the picked row holds. */
 const EfficiencyAside = ({
   data,
+  rows,
   picked,
   rowSpec,
   view,
@@ -165,6 +167,8 @@ const EfficiencyAside = ({
   side,
 }: {
   readonly data: UsageEfficiency | undefined;
+  /** The table's rows, with the row of sessions with no agent. */
+  readonly rows: ReadonlyArray<EfficiencyRow>;
   readonly picked: Picked | null;
   readonly rowSpec: TabTableSpec<EfficiencyRow>;
   readonly view: ViewName;
@@ -194,7 +198,7 @@ const EfficiencyAside = ({
   return (
     <TabSide<EfficiencyRow>
       spec={rowSpec}
-      row={data?.rows.find((row) => row.key === picked.key) ?? null}
+      row={rows.find((row) => row.key === picked.key) ?? null}
       pickedName={picked.name}
       extra={(row) =>
         data === undefined ? null : (
@@ -222,6 +226,7 @@ export const EfficiencyView = ({
   const answer = useEfficiency(view, scope);
   const agents = useAgentRows(scope);
   const { data } = answer;
+  const rows = data === undefined ? [] : efficiencyRows(data);
   const rowSpec = efficiencySpec(
     view,
     agents.data?.lens === 'agents' ? agentInfosOf(agents.data.rows) : null,
@@ -262,14 +267,14 @@ export const EfficiencyView = ({
           <EfficiencyPanels data={data} />
           <TabTable<EfficiencyRow>
             spec={rowSpec}
-            rows={data.rows}
+            rows={rows}
             view={tables.view(rowSpec.id)}
             onView={(change) => tables.setView(rowSpec.id, change)}
             choice={tables.choice(rowSpec.id)}
             onChoice={(choice) => tables.setChoice(rowSpec.id, choice)}
             selectedKey={picked?.table === rowSpec.id ? picked.key : null}
             onSelect={(key) =>
-              pick(rowSpec.id, key, data.rows.find((row) => row.key === key)?.name ?? key)
+              pick(rowSpec.id, key, rows.find((row) => row.key === key)?.name ?? key)
             }
             phone={phone}
             clock={clock}
@@ -297,6 +302,7 @@ export const EfficiencyView = ({
       >
         <EfficiencyAside
           data={data}
+          rows={rows}
           picked={picked}
           rowSpec={rowSpec}
           view={view}
