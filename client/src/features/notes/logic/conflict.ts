@@ -194,3 +194,13 @@ export const markChanges = (text: string, other: string): Array<Mark> => {
   });
   return marks;
 };
+
+/** `draft` with one conflict field replaced by the same field of `source`: what picking a side does. */
+export const withField = (
+  draft: NoteDraft,
+  source: NoteDraft,
+  field: ConflictField,
+): NoteDraft => ({
+  ...draft,
+  ...pickKeys(source, field),
+});

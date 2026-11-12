@@ -75,11 +75,13 @@ export const readWhenTextOf = (line: string): string =>
  * duplicate, so the prefix can never be doubled. Matched ignoring case, since the prefix is put back
  * in its own spelling.
  */
+// A whole word: "read whenever it fails" is text that happens to start with the same letters.
+const ownPrefix = /^read when(?![\p{L}\p{N}])/iu;
+
 export const withoutPrefix = (typed: string): string => {
-  const trimmed = typed.trimStart();
-  return trimmed.toLowerCase().startsWith(NOTE_READ_WHEN_PREFIX.toLowerCase())
-    ? trimmed.slice(NOTE_READ_WHEN_PREFIX.length).trimStart()
-    : typed.trimStart();
+  const lead = typed.trimStart();
+  const own = ownPrefix.exec(lead);
+  return own === null ? lead : lead.slice(own[0].length).trimStart();
 };
 
 /** The whole line as stored: the prefix and what follows it. */

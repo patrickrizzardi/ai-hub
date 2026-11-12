@@ -36,6 +36,7 @@ describe('the Read when line', () => {
     expect(withoutPrefix('Read when a test fails')).toBe('a test fails');
     expect(withoutPrefix('read WHEN a test fails')).toBe('a test fails');
     expect(withoutPrefix('a test fails')).toBe('a test fails');
+    expect(withoutPrefix('read whenever it fails')).toBe('read whenever it fails');
   });
 
   test('the counter includes the prefix, and the 300th character is the last allowed', () => {
