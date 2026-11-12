@@ -95,7 +95,7 @@ const reviewedCard = async (
     createdAt: card.start,
     ...(card.blockedBy === undefined ? {} : { blockedBy: card.blockedBy }),
   });
-  await move(world, task, 'inProgress', { by: card.worker, at: card.start });
+  await move(world, task, 'inProgress', { by: card.worker, from: 'queued', at: card.start });
   await spend(world, card.worker, after(card.start, MINUTE), card.tokens);
   const firstReview = card.rounds[0]?.at;
   if (firstReview !== undefined) {
@@ -531,7 +531,7 @@ describe('Waiting', () => {
         createdAt: ago(DAY),
         ...(blockedBy === undefined ? {} : { blockedBy }),
       });
-      await move(world, task, 'inProgress', { by: worker, at: ago(DAY) });
+      await move(world, task, 'inProgress', { by: worker, from: 'queued', at: ago(DAY) });
       await move(world, task, 'blocked', { by: worker, at, from: 'inProgress', note: title });
       if (end !== null) await move(world, task, end.to, { ...end, from: 'blocked' });
       return task;
@@ -581,7 +581,7 @@ describe('Waiting', () => {
     expect(
       answer.histories[String(approved)]?.map((e) => [e.fromStatus, e.toStatus, e.actorKind]),
     ).toEqual([
-      [null, 'inProgress', 'agent'],
+      ['queued', 'inProgress', 'agent'],
       ['inProgress', 'blocked', 'agent'],
       ['blocked', 'inProgress', 'owner'],
     ]);
@@ -598,7 +598,8 @@ describe('Waiting', () => {
     const worker = await newSession(world, coder);
     const crossing = await newTask(world, 'crossing', { status: 'done', createdAt: ago(9 * DAY) });
     await move(world, crossing, 'backlog', { by: null, at: ago(9 * DAY) });
-    await move(world, crossing, 'inProgress', { by: worker, at: ago(8 * DAY) });
+    await move(world, crossing, 'queued', { by: null, from: 'backlog', at: ago(8 * DAY + HOUR) });
+    await move(world, crossing, 'inProgress', { by: worker, from: 'queued', at: ago(8 * DAY) });
     await move(world, crossing, 'done', { by: worker, at: ago(6 * DAY) });
     const queued = await newTask(world, 'queued', { status: 'queued', createdAt: ago(DAY) });
     await move(world, queued, 'queued', { by: null, at: ago(DAY) });

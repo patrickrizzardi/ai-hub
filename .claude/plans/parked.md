@@ -4851,34 +4851,31 @@ LIMIT 1` over `runs`, served by the `("sessionId", "id")` index, so each row rea
   the two epochs once in a subquery is about half an hour with `usage-tools.test.ts` unchanged.
 - **Trigger** — `toolCalls` past a few million rows.
 
-## BLOCKER: the Usage page's worker rule still names the mover as the worker when a leader opens a stretch or a card is reassigned mid-stretch
+## The hub records no reassignment, so the Usage page credits a card reassigned in work to its first worker
 
-- **What** — `holds` in `server/modules/usageStats/attribution.ts` (lines 43 to 49) takes the first
-  agent session that moves a card into inProgress in its working stretch as that stretch's worker; it
-  never checks that the move was the assignee's accept. Two inputs the board's rules allow
-  (`server/modules/board/permission.ts` lines 23 and 24: a leader may make any pair of statuses but
-  queued to inProgress; `assertMayAssign` and `escalateTask` reassign in any status) break it.
-  (1) A leader or an agent with a grant moves a card from backlog, done, parked or cancelled to
-  inProgress, then the worker works it: the mover holds the stretch, its turns go to the card and it
-  shows as the worker in the Tasks lens and Quality, while the real worker's turns count for no card.
-  (2) A lead reassigns a card from W to W2 without a requeue and sends it back to inProgress: W holds
-  the stretch and none of W2's work counts for the card. Also (3): deleting an agent sets
-  `taskEvents.actorAgentId` to null, so its accepts stop counting as moves and a leader's later
-  send-back becomes the holder. The fix is to take the worker from the accept (a move from queued, or
-  the card's assignee at that time) and not from whoever moves it first, with a fixture per input
-  (the reviewer's probe is `review3-holds.sql` in the session scratchpad).
-- **Why deferred** — It is the third finding of one class and the third review round is the cap. On
-  the real hub database it has not occurred: of 127 working stretches 100 began with an agent taking
-  the card and all 100 came from queued, none from another status, none by a leader. It ships wrong
-  only when a leader or a grant opens a stretch or a card is reassigned without a requeue.
-- **Cost later** — Until fixed, a stretch opened that way gives a leader's or the previous worker's
-  cost to the card and the real worker's to no card, in Tasks, Plans and Quality's worker rows;
-  every lens column still adds up to the Tokens tile, so nothing alerts. The Quality about text and
-  the contract comments say a mover never becomes the worker, which is false for these inputs. The
-  fix is about half a day with the fixtures and a re-run of `attribution-probe.sql`.
-- **Trigger** — Graded blocker, so it heads the next "what is next": fix it before any new work on
-  the Usage page's attribution, or the first time a leader moves a card straight to inProgress or a
-  card is reassigned without a requeue, whichever comes first.
+- **What** — A lead changing a card's assignee (`server/modules/board/tasks.ts` `applyFields` through
+  `updateTaskAsAgent` or the owner's `updateTask`, and `verify.ts` `escalateTask`) keeps the card's
+  status and writes no `taskEvents` row for the assignee, and `tasks.acceptedSessionId` has no
+  history. `server/modules/usageStats/attribution.ts` `holds` takes a stretch's worker from its
+  accept, so a card reassigned from W to W2 while in work stays W's on the Usage page: W2's turns on
+  it count for no card in the Tasks and Plans lenses and Quality's worker tokens, and W2 is not
+  listed as its worker, until the card is queued and W2 accepts it. The fixture "a card reassigned
+  while in work stays with the agent that accepted it" in `server/test/usage-stats-lenses.test.ts`
+  pins this.
+- **Why deferred** — The page cannot credit a worker the hub never recorded; fixing it means a new
+  board event (or an assignee column on `taskEvents`) written by every reassigning path, a migration
+  and its chain step, and a rule that reads it, which is board work, not a Usage page fix. On the real
+  hub database no stretch has shown this (of 127 working stretches every one an agent began came
+  from queued), and every lens still adds up to the Tokens tile, so the cost is a smaller card figure,
+  never a wrong total.
+- **Cost later** — An "assigned" history line written in `applyFields` and `escalateTask` (with
+  `actorKind`, the old and new assignee), a migration with its step file, and `holds` taking the
+  worker from the latest of accept or reassignment in the stretch, about half a day with a fixture per
+  path. Every reassignment made before it lands stays uncredited, since there is nothing to backfill
+  from.
+- **Trigger** — The first card reassigned while in work on the real hub (a reassignment while the
+  card's status is inProgress, needsReview, inReview or blocked), or the next change to how the board
+  reassigns a card, whichever comes first.
 
 ## The Usage page's per-card worker lookups rescan the computed holds once per card
 

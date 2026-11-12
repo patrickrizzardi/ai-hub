@@ -102,7 +102,7 @@ test('each account counts its own rows, and every lens adds up to its own Tokens
   const card = await newTask(first, 'Card', { planId: plan, status: 'inReview' });
   const chatA = await newSession(first, null, { title: 'On the default' });
   const worker = await newSession(first, coder, { parent: chatA });
-  await move(first, card, 'inProgress', { by: worker, at: before(NOW, 5 * HOUR) });
+  await move(first, card, 'inProgress', { by: worker, from: 'queued', at: before(NOW, 5 * HOUR) });
   await spend(first, worker, before(NOW, 4 * HOUR), 1);
   await spend(first, chatA, before(NOW, 3 * HOUR), 20);
   const verifier = await run(second, ux, before(NOW, 2 * HOUR), 300);

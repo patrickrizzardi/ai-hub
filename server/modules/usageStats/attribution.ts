@@ -22,13 +22,25 @@ const WORKING = `(${workingStatuses.map((status) => `'${status}'`).join(', ')})`
  *  - A card's working stretch runs from an event into a working status (shared Board.ts
  *    workingStatuses: inProgress, needsReview, inReview, blocked) until its next event into any
  *    other status (queued, backlog, parked, done, cancelled), which ends every hold on it.
- *  - The stretch's worker is the agent of the first agent session to move the card into inProgress
- *    from another status in it: an accept, which only the assignee makes. A take is that agent's
- *    session doing so (the accept, its own unblock, a fresh session of the same agent picking it up),
- *    and the card is the taking session's from its take until the next take or the stretch's end.
- *  - Every other move keeps the holder: the owner's answer to a block, the hub's time-box wake, a
- *    leader sending the card back from review or a block, a conductor moving it. The mover is not
- *    the worker, so its own rows never go to the card through the move.
+ *  - The stretch's worker is the actor of its first accept: an agent session's move into inProgress
+ *    from queued, which only the card's assignee makes (board/permission.ts, moves.ts acceptTask).
+ *    The accept is known by its session and its from-status, so it still counts after its agent is
+ *    deleted (taskEvents.actorAgentId is then null). A stretch with no accept has no worker: a
+ *    leader, a grant holder or the owner moving the card into inProgress from backlog, parked, done
+ *    or cancelled opens a stretch the hub records no worker for, and none of its usage goes to the
+ *    card.
+ *  - A take is the accept, or a later move into inProgress from another status by a session of the
+ *    accept's agent (its own unblock, a fresh session of it picking the card up), or by the session
+ *    that accepted when that agent was deleted. The card is the taking session's from its take
+ *    until the next take or the stretch's end.
+ *  - Every other move keeps the holder, whatever status it starts from: the owner's answer to a
+ *    block, the hub's time-box wake, a leader sending the card back from review or a block, a
+ *    conductor moving it. The mover is not the worker, so its own rows never go to the card through
+ *    the move.
+ *  - The hub records no reassignment: a lead changing a card's assignee keeps its status and writes
+ *    no event (board/tasks.ts applyFields, verify.ts escalateTask), so a card reassigned while in
+ *    work stays with the agent that accepted it, and the new assignee's work on it, until the card
+ *    is queued again and accepted, goes to no card.
  *  - The holder works the card while it is in inProgress: from each event into (or within)
  *    inProgress during the hold, until the card's next event out of inProgress or the next take.
  *
@@ -38,19 +50,30 @@ const WORKING = `(${workingStatuses.map((status) => `'${status}'`).join(', ')})`
  * a query of the card ids ("taskId") whose history is read, each card's whole history.
  */
 export const holds = (name: string, cards: string): string =>
-  `"${name}_e" AS (
-     SELECT x.*,
-            coalesce(x."moved" AND x."actorAgentId" = first_value(
-              CASE WHEN x."moved" THEN x."actorAgentId" END) OVER (
-                PARTITION BY x."taskId", x."stretch" ORDER BY x."moved" DESC, x."at", x."id"),
+  `"${name}_a" AS (
+     SELECT e."taskId", e."id", e."at", e."toStatus", e."actorSessionId", e."actorAgentId",
+            (e."toStatus" = 'inProgress' AND e."fromStatus" = 'queued' AND e."actorKind" = 'agent'
+             AND e."actorSessionId" IS NOT NULL) AS "accept",
+            (e."toStatus" = 'inProgress' AND e."fromStatus" IS DISTINCT FROM 'inProgress'
+             AND e."actorSessionId" IS NOT NULL) AS "moved",
+            count(*) FILTER (WHERE e."toStatus" NOT IN ${WORKING})
+              OVER (PARTITION BY e."taskId" ORDER BY e."at", e."id") AS "stretch"
+       FROM "taskEvents" e
+      WHERE e."userId" = $1 AND e."taskId" IN (${cards})),
+   "${name}_w" AS (
+     SELECT a.*,
+            count(*) FILTER (WHERE a."accept")
+              OVER (PARTITION BY a."taskId", a."stretch" ORDER BY a."at", a."id") > 0 AS "accepted",
+            first_value(CASE WHEN a."accept" THEN a."actorAgentId" END) OVER "first" AS "wAgent",
+            first_value(CASE WHEN a."accept" THEN a."actorSessionId" END) OVER "first" AS "wSession"
+       FROM "${name}_a" a
+     WINDOW "first" AS (PARTITION BY a."taskId", a."stretch" ORDER BY a."accept" DESC, a."at", a."id")),
+   "${name}_e" AS (
+     SELECT w.*,
+            coalesce(w."moved" AND w."accepted" AND CASE WHEN w."wAgent" IS NULL
+              THEN w."actorSessionId" = w."wSession" ELSE w."actorAgentId" = w."wAgent" END,
               false) AS "take"
-       FROM (SELECT e."taskId", e."id", e."at", e."toStatus", e."actorSessionId", e."actorAgentId",
-                    (e."toStatus" = 'inProgress' AND e."fromStatus" IS DISTINCT FROM 'inProgress'
-                     AND e."actorSessionId" IS NOT NULL AND e."actorAgentId" IS NOT NULL) AS "moved",
-                    count(*) FILTER (WHERE e."toStatus" NOT IN ${WORKING})
-                      OVER (PARTITION BY e."taskId" ORDER BY e."at", e."id") AS "stretch"
-               FROM "taskEvents" e
-              WHERE e."userId" = $1 AND e."taskId" IN (${cards})) x),
+       FROM "${name}_w" w),
    "${name}_n" AS (
      SELECT e.*,
             count(*) FILTER (WHERE e."take")

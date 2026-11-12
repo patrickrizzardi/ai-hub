@@ -338,12 +338,17 @@ export const ChatUsageRowSchema = v.object({
 
 /*
  * A card of the board; key is its id. Its figures are its verifier sessions' whole usage
- * (taskVerifications) and its workers' usage while it was theirs. A worker holds a card from its
- * take (its agent's accept, its own unblock, a fresh session of that agent moving it into
- * inProgress) until the card goes to a status outside work (queued, backlog, parked, done,
- * cancelled) or another session of that agent takes it; whoever else moves it in the meantime (the
- * owner answering a block, the hub's time-box wake, a leader sending it back) keeps it in the
- * worker's hands and does not work it. A usage row of a worker counts for the card when the worker
+ * (taskVerifications) and its workers' usage while it was theirs. A card's worker in a stretch of
+ * work (from a move into inProgress, needsReview, inReview or blocked until it goes to queued,
+ * backlog, parked, done or cancelled) is the agent whose session accepted it from the queue, which
+ * only its assignee can do; a stretch with no accept (a leader, a grant holder or the owner moving
+ * it into work from backlog, parked, done or cancelled) has no worker and none of its usage goes to
+ * the card. The hub records no reassignment, so a card reassigned while in work stays with the
+ * agent that accepted it. A worker holds the card from its take (the accept, its own unblock, a
+ * fresh session of that agent moving it into inProgress) until the stretch ends or another session
+ * of that agent takes it; whoever else moves it in the meantime (the owner answering a block, the
+ * hub's time-box wake, a leader sending it back) keeps it in the worker's hands and does not work
+ * it. A usage row of a worker counts for the card when the worker
  * held it in inProgress during the row's run (the run whose start and end hold the row; a usage row
  * is written after its turn, so a turn that sent its card to review still counts for it): a move
  * into inProgress of the hold came at or before the row, and the card stayed there until after the

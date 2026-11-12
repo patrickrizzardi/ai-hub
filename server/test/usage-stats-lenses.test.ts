@@ -13,6 +13,7 @@ import {
   run,
   runOf,
   spend,
+  sql,
   verify,
   newWorld as worldOf,
 } from './usageWorld';
@@ -113,9 +114,17 @@ describe('the worker split', () => {
       const worker = await newSession(world, await h.newAgent(world.userId, { name: 'coder' }));
       const a = await newTask(world, 'A', { status: 'needsReview' });
       const b = await newTask(world, 'B', { status: 'inProgress' });
-      await move(world, a, 'inProgress', { by: worker, at: at('2026-11-11T10:00:00.000Z') });
+      await move(world, a, 'inProgress', {
+        by: worker,
+        from: 'queued',
+        at: at('2026-11-11T10:00:00.000Z'),
+      });
       await move(world, a, 'needsReview', { by: worker, at: at('2026-11-11T11:00:00.000Z') });
-      await move(world, b, 'inProgress', { by: worker, at: at('2026-11-11T11:30:00.000Z') });
+      await move(world, b, 'inProgress', {
+        by: worker,
+        from: 'queued',
+        at: at('2026-11-11T11:30:00.000Z'),
+      });
       await spend(world, worker, at(`2026-11-11T${c.when}:00.000Z`), 7);
       const answer = await tasks(world);
       const ids = { A: String(a), B: String(b) };
@@ -231,8 +240,11 @@ describe('a turn that moves its own card', () => {
           ...(end === null ? {} : { endedAt: past(end), outcome: 'finished' as const }),
         });
       }
+      // each card starts queued, so the worker's first move of it is its accept
+      const status: Record<'A' | 'B', TaskStatus> = { A: 'queued', B: 'queued' };
       for (const [card, to, minute] of c.moves) {
-        await move(world, cards[card], to, { by: worker, at: past(minute) });
+        await move(world, cards[card], to, { by: worker, from: status[card], at: past(minute) });
+        status[card] = to;
       }
       const want: Record<string, number> = {};
       let outside = 0;
@@ -251,24 +263,30 @@ describe('a turn that moves its own card', () => {
 
 describe('who holds the card', () => {
   /*
-   * A card is in the hands of the session that took it (an accept, or its own agent's unblock),
-   * whoever moves it back into inProgress after that, until it leaves the working statuses or
-   * another worker takes it; a session's row counts for the card it held in inProgress during the
-   * row's run. W and W2 are workers (two agents), L their leader; `runs` are each one's runs,
-   * `moves` the card's history (card, from, to, by whom, minute past 10:00) and `rows` each one's
-   * usage rows with the card each belongs to. Bug caught, one per case (shipped: the first, second,
-   * third, fifth and sixth counted the worker's later turns for no card, or the leader's for the
-   * card): the owner's answer, the hub's time-box wake or a leader's send-back leaving the worker's
-   * next turns outside any task, or giving the leader's own turns to the card; a requeued card
-   * staying with its first worker; a worker holding two cards keeping the one taken last when the
-   * other is handed back to it; a conductor's moves making it the worker of the cards it moved; a
-   * run still open after a hand-back losing its rows.
+   * A card's worker in a working stretch is the agent whose session accepted it (queued to
+   * inProgress); the card is in the hands of the session that took it (the accept, or its own
+   * agent's unblock), whoever moves it back into inProgress after that, until it leaves the working
+   * statuses or another worker takes it; a session's row counts for the card it held in inProgress
+   * during the row's run. W and W2 are workers (two agents), L their leader; `runs` are each one's
+   * runs, `moves` the card's history (card, from, to, by whom, minute past 10:00), `deleted` the
+   * agents deleted after it, and `rows` each one's usage rows with the card each belongs to. Bug
+   * caught, one per case (shipped: the first, second, third, fifth and sixth counted the worker's
+   * later turns for no card, or the leader's for the card; the eighth and tenth gave the leader's
+   * turns to the card): the owner's answer, the hub's time-box wake or a leader's send-back leaving
+   * the worker's next turns outside any task, or giving the leader's own turns to the card; a
+   * requeued card staying with its first worker; a worker holding two cards keeping the one taken
+   * last when the other is handed back to it; a conductor's moves making it the worker of the cards
+   * it moved; a run still open after a hand-back losing its rows; a leader opening a stretch from
+   * backlog becoming its worker; a reassignment the hub never recorded crediting the new assignee
+   * (it pins the limit: the agent that accepted keeps the card); a deleted agent's accept no longer
+   * counting, so a leader's later send-back makes the leader the worker.
    */
   type Who = 'W' | 'W2' | 'L';
   const cases: Array<{
     name: string;
     runs: Array<[Who, number, number | null]>;
     moves: Array<['A' | 'B', TaskStatus, TaskStatus, Who | 'owner' | 'hub', number]>;
+    deleted?: Array<Who>;
     rows: Array<[Who, number, 'A' | 'B' | null]>;
   }> = [
     {
@@ -397,16 +415,79 @@ describe('who holds the card', () => {
       ],
       rows: [['W', 75, 'A']],
     },
+    {
+      name: 'a leader moving a card from backlog into work is not its worker, nor is anyone',
+      runs: [
+        ['L', 0, 5],
+        ['W', 10, 40],
+        ['W', 60, 80],
+      ],
+      moves: [
+        ['A', 'backlog', 'inProgress', 'L', 2],
+        ['A', 'inProgress', 'needsReview', 'W', 30],
+        ['A', 'needsReview', 'queued', 'L', 50],
+        ['A', 'queued', 'inProgress', 'W', 60],
+      ],
+      rows: [
+        ['L', 5, null],
+        ['W', 40, null],
+        ['W', 80, 'A'],
+      ],
+    },
+    {
+      name: 'a card reassigned while in work stays with the agent that accepted it',
+      runs: [
+        ['W', 0, 21],
+        ['L', 45, 48],
+        ['W2', 50, 70],
+      ],
+      // between minutes 20 and 46 the lead reassigns the card from W to W2: no event is written
+      moves: [
+        ['A', 'queued', 'inProgress', 'W', 1],
+        ['A', 'inProgress', 'blocked', 'W', 20],
+        ['A', 'blocked', 'inProgress', 'L', 46],
+        ['A', 'inProgress', 'needsReview', 'W2', 65],
+      ],
+      rows: [
+        ['W', 21, 'A'],
+        ['L', 48, null],
+        ['W2', 70, null],
+      ],
+    },
+    {
+      name: 'an accept by an agent deleted since still names the worker',
+      runs: [
+        ['W', 0, 21],
+        ['L', 45, 50],
+        ['W', 55, 80],
+      ],
+      moves: [
+        ['A', 'queued', 'inProgress', 'W', 1],
+        ['A', 'inProgress', 'needsReview', 'W', 20],
+        ['A', 'needsReview', 'inProgress', 'L', 48],
+      ],
+      deleted: ['W'],
+      rows: [
+        ['W', 21, 'A'],
+        ['L', 50, null],
+        ['W', 80, 'A'],
+      ],
+    },
   ];
   const ten = at('2026-11-11T10:00:00.000Z');
   const past = (minutes: number): Date => new Date(ten.getTime() + minutes * MINUTE);
   for (const c of cases) {
     test(c.name, async () => {
       const world = await newWorld();
+      const agents: Record<Who, number> = {
+        W: await h.newAgent(world.userId, { name: 'coder' }),
+        W2: await h.newAgent(world.userId, { name: 'tester' }),
+        L: await h.newAgent(world.userId, { name: 'lead' }),
+      };
       const who: Record<Who, string> = {
-        W: await newSession(world, await h.newAgent(world.userId, { name: 'coder' })),
-        W2: await newSession(world, await h.newAgent(world.userId, { name: 'tester' })),
-        L: await newSession(world, await h.newAgent(world.userId, { name: 'lead' })),
+        W: await newSession(world, agents.W),
+        W2: await newSession(world, agents.W2),
+        L: await newSession(world, agents.L),
       };
       const cards = { A: await newTask(world, 'A'), B: await newTask(world, 'B') };
       for (const [session, start, end] of c.runs) {
@@ -418,6 +499,10 @@ describe('who holds the card', () => {
       for (const [card, from, to, by, minute] of c.moves) {
         const actor = by === 'owner' ? null : by === 'hub' ? 'hub' : who[by];
         await move(world, cards[card], to, { by: actor, from, at: past(minute) });
+      }
+      // deleting an agent nulls actorAgentId on its events and agentId on its sessions
+      for (const gone of c.deleted ?? []) {
+        await sql(`DELETE FROM "agents" WHERE "id" = $1`, [agents[gone]]);
       }
       const want: Record<string, number> = {};
       let outside = 0;
@@ -726,7 +811,11 @@ test("a plan holds its planning chat's tree and its cards", async () => {
     [ofNone, 9, 3000],
   ] as const) {
     const worker = await newSession(world, coder);
-    await move(world, task, 'inProgress', { by: worker, at: before(NOW, 2 * HOUR) });
+    await move(world, task, 'inProgress', {
+      by: worker,
+      from: 'queued',
+      at: before(NOW, 2 * HOUR),
+    });
     await spend(world, worker, before(NOW, HOUR), { input: tokens, ms });
   }
   const answer = await plans(world);
@@ -780,8 +869,8 @@ test('every lens adds up to the Tokens tile', async () => {
   const b = await newTask(world, 'B');
   const conductor = await newSession(world, null, { title: 'Run the board' });
   const worker = await newSession(world, coder, { parent: conductor });
-  await move(world, a, 'inProgress', { by: worker, at: before(NOW, 5 * HOUR) });
-  await move(world, b, 'inProgress', { by: worker, at: before(NOW, 4 * HOUR) });
+  await move(world, a, 'inProgress', { by: worker, from: 'queued', at: before(NOW, 5 * HOUR) });
+  await move(world, b, 'inProgress', { by: worker, from: 'queued', at: before(NOW, 4 * HOUR) });
   await move(world, a, 'done', { by: null, at: before(NOW, 4 * HOUR) });
   for (const [when, tokens, cost] of [
     [6, 1, 3],
@@ -837,7 +926,7 @@ describe('the endpoints', () => {
     const chat = await newSession(world, agent, { title: 'Plan the inbox' });
     await planned(world, plan, chat, 'rapid');
     const task = await newTask(world, 'List', { planId: plan, status: 'inProgress' });
-    await move(world, task, 'inProgress', { by: chat, at: recent(3) });
+    await move(world, task, 'inProgress', { by: chat, from: 'queued', at: recent(3) });
     await spend(world, chat, recent(), 12);
     return { world, chat, task, plan };
   };

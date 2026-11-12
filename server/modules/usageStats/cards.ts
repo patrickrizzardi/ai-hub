@@ -61,8 +61,8 @@ export const accountCards = (cards: string, account: string): string =>
 
 /*
  * The workers of the cards `ids` names (a bound bigint[]), as the CTE `name`: one row per card and
- * agent whose session held it (attribution.ts holds: took it, never a leader or the owner moving it
- * back), with the agent's name.
+ * agent whose session held it (attribution.ts holds: accepted it from the queue, never a leader or
+ * the owner moving it into inProgress), with the agent's name.
  */
 export const cardWorkers = (name: string, ids: string): string =>
   `${holds(`${name}_h`, `SELECT unnest(${ids})`)},
