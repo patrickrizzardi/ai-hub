@@ -128,21 +128,38 @@ const carKindOf = (share: NoteCleanupNote['share']): Car['kind'] => {
 
 /**
  * The always-on notes the agent would carry after the changes, as strip cars: the cars it carries
- * now, less the notes an archive, a merge or a trigger narrowing takes off, plus a car per merge
- * that writes an always-on note. The hub's own `budget.after` is the figure shown; this is the
- * drawing of it. O(cars × changes) time, O(cars) memory.
+ * now, less the notes an archive, a merge or a trigger narrowing takes off and the notes a share
+ * narrowing takes out of the agent's reach (another agent's note made private, or shared with a
+ * role the agent does not hold), plus a car per merge that writes an always-on note. A narrowing to
+ * a project keeps the note: the cleanup agent runs in that project. The hub's own `budget.after` is
+ * the figure shown; this is the drawing of it, by the same rules. O(cars + changes) time, O(cars)
+ * memory.
  */
 export const carsAfter = (
   before: ReadonlyArray<Car>,
   cleanup: NoteCleanup,
   budgetTokens: number,
+  agent: Pick<Agent, 'id' | 'roleIds'>,
 ): Array<Car> => {
   const gone = new Set(
     cleanup.changes.flatMap((change) =>
       change.kind === 'narrow' && change.trigger === undefined ? [] : touchedIds(change),
     ),
   );
-  const kept = before.filter((car) => !gone.has(car.note.id));
+  const sharedAfter = new Map(
+    cleanup.changes.flatMap((change) =>
+      change.kind === 'narrow' && change.share !== undefined
+        ? [[change.noteId, { share: change.share, roleIds: change.roleIds ?? [] }] as const]
+        : [],
+    ),
+  );
+  const kept = before.filter((car) => {
+    if (gone.has(car.note.id)) {
+      return false;
+    }
+    const narrowed = sharedAfter.get(car.note.id);
+    return narrowed === undefined || reaches({ agentId: car.note.agentId, ...narrowed }, agent);
+  });
   const merged = cleanup.changes.flatMap((change, index): Array<Car> =>
     change.kind === 'merge' && change.trigger === 'ALWAYS'
       ? [

@@ -56,7 +56,10 @@ export const noFilters: NoteFilters = {
 };
 
 /** Whether a note reaches an agent: its own, one shared with a role the agent holds, or with every agent. */
-export const reaches = (note: Pick<Note, 'agentId' | 'share' | 'roleIds'>, agent: Agent): boolean =>
+export const reaches = (
+  note: Pick<Note, 'agentId' | 'share' | 'roleIds'>,
+  agent: Pick<Agent, 'id' | 'roleIds'>,
+): boolean =>
   note.agentId === agent.id ||
   note.share === 'all' ||
   (note.share === 'role' && note.roleIds.some((roleId) => agent.roleIds.includes(roleId)));

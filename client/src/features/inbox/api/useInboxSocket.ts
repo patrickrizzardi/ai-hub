@@ -55,6 +55,9 @@ export const useInboxSocket = (): void => {
       if (afterGap) {
         inBackground(client.invalidateQueries({ queryKey: inboxKeys.all }));
         inBackground(client.invalidateQueries({ queryKey: cleanupKeys.all }));
+        // the sessions held as running came from pushes this gap may have missed, and no read
+        // answers for them: forget them, as a reload does (the next Start answers for the hub)
+        client.setQueryData(cleanupKeys.started, {});
         inBackground(client.invalidateQueries({ queryKey: lessonsKeys.all }));
       }
     },

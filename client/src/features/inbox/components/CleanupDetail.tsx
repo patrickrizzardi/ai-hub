@@ -78,7 +78,7 @@ const BeforeAfter = ({
     return null;
   }
   const before = carsOf(notes.data, agent, cleanup.projectId, budget.tokens);
-  const after = carsAfter(before, cleanup, budget.tokens);
+  const after = carsAfter(before, cleanup, budget.tokens, agent);
   const scale = stripScale(budget.tokens, Math.max(budget.before, budget.after));
   const row = (label: string, cars: typeof before, used: number): ReactElement => (
     <div className="grid grid-cols-[48px_minmax(0,1fr)_96px] items-center gap-3 max-[760px]:grid-cols-[minmax(0,1fr)_auto] max-[760px]:gap-y-1">
