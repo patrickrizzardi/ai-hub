@@ -37,7 +37,7 @@ export const CleanupSlot = ({
     return (
       <Link
         to={sessionPath(running.sessionId)}
-        aria-label={`Cleanup session running for ${agent} ${where}. Open`}
+        aria-label={`Cleanup session running · Open, for ${agent} ${where}`}
         className={buttonClasses('warn-outline', 'sm')}
       >
         <span aria-hidden="true" className="size-1.5 rounded-full bg-warn" />
