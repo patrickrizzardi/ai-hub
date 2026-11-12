@@ -42,7 +42,9 @@ import {
  * Its three tabs are addresses (/notes, /notes/budget, /notes/how); the list's filters and the open
  * note live in the query string (?agent=3&mode=receives&project=2&status=look, ?note=12 or
  * ?note=new), so a link from the Budget tab or a reload opens the same view. On a phone the open
- * note replaces the list.
+ * note replaces the list. The list folds its table at a container width of 900 px or less; Tailwind's
+ * `@max-[N]` means width < N, so the list's classes say 901 (with the panel open on a 1440 px
+ * window the list is exactly 900 wide, and the mockup folds there).
  */
 
 const selectionOf = (word: string | null): 'new' | number | null => {
@@ -256,7 +258,7 @@ export const NotesPage = (): ReactElement => {
           />
         ) : (
           <>
-            <div className="flex flex-wrap gap-x-3.5 gap-y-1 px-[18px] pb-2 text-ui text-dim @max-[900px]/list:px-3.5">
+            <div className="flex flex-wrap gap-x-3.5 gap-y-1 px-[18px] pb-2 text-ui text-dim @max-[901px]/list:px-3.5">
               <span>
                 <b className="font-medium text-fg">{shown.length}</b>{' '}
                 {shown.length === 1 ? 'note' : 'notes'}

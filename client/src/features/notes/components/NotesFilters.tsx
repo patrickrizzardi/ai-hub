@@ -68,7 +68,7 @@ export const NotesFilters = ({
   const setStatus = (status: StatusFilter, pressed: boolean): void =>
     onChange({ ...filters, status: pressed ? status : 'active' });
   return (
-    <div className="grid gap-2 px-[18px] pt-3 pb-2.5 @max-[900px]/list:px-3.5">
+    <div className="grid gap-2 px-[18px] pt-3 pb-2.5 @max-[901px]/list:px-3.5">
       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2">
         <SearchBox
           aria-label="Search notes"
@@ -103,13 +103,15 @@ export const NotesFilters = ({
             />
           )}
         </span>
-        <Select
-          aria-label="Project"
-          className="w-auto min-w-40"
-          options={projectOptions}
-          value={projectValue(filters.project)}
-          onValueChange={(value) => onChange({ ...filters, project: projectOf(value) })}
-        />
+        <span className="inline-flex">
+          <Select
+            aria-label="Project"
+            className="w-auto min-w-40"
+            options={projectOptions}
+            value={projectValue(filters.project)}
+            onValueChange={(value) => onChange({ ...filters, project: projectOf(value) })}
+          />
+        </span>
       </div>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <span role="group" aria-label="Status" className="inline-flex flex-wrap gap-1.5">

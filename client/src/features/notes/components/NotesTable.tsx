@@ -118,7 +118,7 @@ const Row = ({
       className={cx(
         'grid cursor-pointer items-center gap-3 border-b border-l-2 border-b-line px-2 py-[9px] text-ui',
         columns,
-        `@max-[900px]/list:grid-cols-[minmax(0,1fr)_auto] @max-[900px]/list:items-start @max-[900px]/list:gap-x-2.5 @max-[900px]/list:gap-y-1 @max-[900px]/list:px-1.5 @max-[900px]/list:py-2.5`,
+        `@max-[901px]/list:grid-cols-[minmax(0,1fr)_auto] @max-[901px]/list:items-start @max-[901px]/list:gap-x-2.5 @max-[901px]/list:gap-y-1 @max-[901px]/list:px-1.5 @max-[901px]/list:py-2.5`,
         selected
           ? 'border-l-acc bg-hover'
           : 'border-l-transparent hover:bg-surface-2 focus-visible:bg-surface-2',
@@ -126,7 +126,7 @@ const Row = ({
     >
       <span
         role="cell"
-        className={`grid min-w-0 gap-[3px] @max-[900px]/list:col-start-1 @max-[900px]/list:row-start-1`}
+        className={`grid min-w-0 gap-[3px] @max-[901px]/list:col-start-1 @max-[901px]/list:row-start-1`}
       >
         <b className={cx('truncate font-medium', archived ? 'text-dim' : 'text-fg')}>
           {note.title}
@@ -136,27 +136,27 @@ const Row = ({
           <i className="text-prose not-italic">{note.readWhen.replace(/^Read when\s*/, '')}</i>
         </span>
       </span>
-      <span role="cell" className={cx('min-w-0 leading-[1.35]', dim, `@max-[900px]/list:hidden`)}>
+      <span role="cell" className={cx('min-w-0 leading-[1.35]', dim, `@max-[901px]/list:hidden`)}>
         {names.agent(note.agentId)}
       </span>
-      <span role="cell" className={cx('min-w-0 leading-[1.35]', dim, `@max-[900px]/list:hidden`)}>
+      <span role="cell" className={cx('min-w-0 leading-[1.35]', dim, `@max-[901px]/list:hidden`)}>
         {names.sharing(note)}
         <small className="block text-small text-dim">{names.where(note.projectId)}</small>
       </span>
-      <span role="cell" className={`@max-[900px]/list:col-start-2 @max-[900px]/list:row-start-1`}>
+      <span role="cell" className={`@max-[901px]/list:col-start-2 @max-[901px]/list:row-start-1`}>
         {archived ? <ArchivedTag /> : <TriggerTag trigger={note.trigger} />}
       </span>
-      <span role="cell" className={`@max-[900px]/list:hidden`}>
+      <span role="cell" className={`@max-[901px]/list:hidden`}>
         <TokenText note={note} />
       </span>
-      <span role="cell" className={`@max-[900px]/list:hidden`}>
+      <span role="cell" className={`@max-[901px]/list:hidden`}>
         {archived && note.archivedAt !== null ? (
           <span className="font-mono text-ui text-dim">{dayText(note.archivedAt, now)}</span>
         ) : (
           <ConfirmedText note={note} now={now} />
         )}
       </span>
-      <span role="cell" className={`@max-[900px]/list:hidden`}>
+      <span role="cell" className={`@max-[901px]/list:hidden`}>
         {archived ? (
           <RestoreButton note={note} busy={restoring} onRestore={onRestore} />
         ) : (
@@ -164,7 +164,7 @@ const Row = ({
         )}
       </span>
       <div
-        className={`hidden flex-wrap gap-x-3 gap-y-1 text-small text-dim @max-[900px]/list:col-span-2 @max-[900px]/list:flex`}
+        className={`hidden flex-wrap gap-x-3 gap-y-1 text-small text-dim @max-[901px]/list:col-span-2 @max-[901px]/list:flex`}
       >
         <span>{names.agent(note.agentId)}</span>
         <span>
@@ -205,14 +205,14 @@ export const NotesTable = ({
   <div
     role="table"
     aria-label="Notes"
-    className="mx-[18px] mb-6 border-t border-line @max-[900px]/list:mx-3.5"
+    className="mx-[18px] mb-6 border-t border-line @max-[901px]/list:mx-3.5"
   >
     <div
       role="row"
       className={cx(
         'grid items-center gap-3 border-b border-line px-2 py-1.5 text-small text-dim',
         columns,
-        `@max-[900px]/list:hidden`,
+        `@max-[901px]/list:hidden`,
       )}
     >
       {headers.map((header) => (
