@@ -1,4 +1,4 @@
-import { heldCards } from './attribution';
+import { heldCards, holds } from './attribution';
 import { TOKENS } from './sql';
 
 /*
@@ -13,8 +13,7 @@ import { TOKENS } from './sql';
  *  - "cw"  each usage row a worker session wrote on one of those cards, by the rule the Tasks lens
  *          attributes rows with (attribution.ts heldCards): the card the session held in
  *          inProgress during the row's run. Columns id, taskId, sessionId, accountId, tokens. Every
- *          inProgress interval of the sessions is weighed, on whatever card, so a row is never given
- *          to two cards.
+ *          hold of the sessions is weighed, on whatever card, so a row is never given to two cards.
  *  - "ca"  each card's account: the one holding most of "cw"'s tokens on it (the lowest id on a
  *          tie), else the user's default account (null when the user has none).
  * Only the sessions that worked these cards are read, through the usage table's sessionId index.
@@ -61,15 +60,17 @@ export const accountCards = (cards: string, account: string): string =>
                                WHERE x."id" = ${account}::bigint AND x."userId" = $1)`;
 
 /*
- * The workers of the cards `ids` names (a bound bigint[]): one row per card and agent whose session
- * moved it into inProgress, with the agent's name. A session with no agent is no worker.
+ * The workers of the cards `ids` names (a bound bigint[]), as the CTE `name`: one row per card and
+ * agent whose session held it (attribution.ts holds: took it, never a leader or the owner moving it
+ * back), with the agent's name.
  */
-export const cardWorkers = (ids: string): string =>
-  `SELECT DISTINCT e."taskId", ag."id" AS "agentId", ag."name"
-     FROM "taskEvents" e
-     JOIN "sessions" s ON s."id" = e."actorSessionId" AND s."userId" = $1
-     JOIN "agents" ag ON ag."id" = s."agentId" AND ag."userId" = $1
-    WHERE e."userId" = $1 AND e."toStatus" = 'inProgress' AND e."taskId" = ANY (${ids})`;
+export const cardWorkers = (name: string, ids: string): string =>
+  `${holds(`${name}_h`, `SELECT unnest(${ids})`)},
+   "${name}" AS (
+     SELECT DISTINCT h."taskId", ag."id" AS "agentId", ag."name"
+       FROM "${name}_h" h
+       JOIN "agents" ag ON ag."id" = h."agentId" AND ag."userId" = $1
+      WHERE h."take")`;
 
 // Whether a time falls in the range ($2, $3; $2 null for no start).
 export const inRange = (expr: string): string =>

@@ -1,3 +1,4 @@
+import { workingStatuses } from '../../../shared/validation/Board';
 import type { UsagePlace } from '../../../shared/validation/UsageTabs';
 import type { ChatUsageRow, UsageTotals } from '../../../shared/validation/UsageStats';
 import { IN_SPAN, RESULT_MS, TOKENS, count, spreadColumns, spreadOf } from './sql';
@@ -8,6 +9,64 @@ type RunSpread = NonNullable<ChatUsageRow['spread']>;
 
 // cspell:words FMDD
 
+const WORKING = `(${workingStatuses.map((status) => `'${status}'`).join(', ')})`;
+
+/*
+ * Who holds a card, read from its history (taskEvents), the one rule every part of the Usage page
+ * that asks which session worked a card reads: the row attribution below (heldCards), a card's
+ * workers (cards.ts cardWorkers, the Tasks lens's worker and detail) and a session's card (cardOf).
+ * Binds $1 the user.
+ *
+ * The hub keeps the session working a card only on the card itself (tasks.acceptedSessionId, set
+ * while it is inProgress and cleared when it leaves), so its history is rebuilt from the events:
+ *  - A card's working stretch runs from an event into a working status (shared Board.ts
+ *    workingStatuses: inProgress, needsReview, inReview, blocked) until its next event into any
+ *    other status (queued, backlog, parked, done, cancelled), which ends every hold on it.
+ *  - The stretch's worker is the agent of the first agent session to move the card into inProgress
+ *    from another status in it: an accept, which only the assignee makes. A take is that agent's
+ *    session doing so (the accept, its own unblock, a fresh session of the same agent picking it up),
+ *    and the card is the taking session's from its take until the next take or the stretch's end.
+ *  - Every other move keeps the holder: the owner's answer to a block, the hub's time-box wake, a
+ *    leader sending the card back from review or a block, a conductor moving it. The mover is not
+ *    the worker, so its own rows never go to the card through the move.
+ *  - The holder works the card while it is in inProgress: from each event into (or within)
+ *    inProgress during the hold, until the card's next event out of inProgress or the next take.
+ *
+ * `name` names the CTE this yields, one row per such event: "taskId", "id" and "at" the event's,
+ * "until" when that stretch in inProgress ends (null while it lasts), "sessionId" and "agentId" the
+ * holder's, and "take" whether the event is the take itself; helpers are named after it. `cards` is
+ * a query of the card ids ("taskId") whose history is read, each card's whole history.
+ */
+export const holds = (name: string, cards: string): string =>
+  `"${name}_e" AS (
+     SELECT x.*,
+            coalesce(x."moved" AND x."actorAgentId" = first_value(
+              CASE WHEN x."moved" THEN x."actorAgentId" END) OVER (
+                PARTITION BY x."taskId", x."stretch" ORDER BY x."moved" DESC, x."at", x."id"),
+              false) AS "take"
+       FROM (SELECT e."taskId", e."id", e."at", e."toStatus", e."actorSessionId", e."actorAgentId",
+                    (e."toStatus" = 'inProgress' AND e."fromStatus" IS DISTINCT FROM 'inProgress'
+                     AND e."actorSessionId" IS NOT NULL AND e."actorAgentId" IS NOT NULL) AS "moved",
+                    count(*) FILTER (WHERE e."toStatus" NOT IN ${WORKING})
+                      OVER (PARTITION BY e."taskId" ORDER BY e."at", e."id") AS "stretch"
+               FROM "taskEvents" e
+              WHERE e."userId" = $1 AND e."taskId" IN (${cards})) x),
+   "${name}_n" AS (
+     SELECT e.*,
+            count(*) FILTER (WHERE e."take")
+              OVER (PARTITION BY e."taskId", e."stretch" ORDER BY e."at", e."id") AS "nth",
+            min(e."at") FILTER (WHERE e."toStatus" <> 'inProgress' OR e."take")
+              OVER (PARTITION BY e."taskId" ORDER BY e."at", e."id"
+                    ROWS BETWEEN 1 FOLLOWING AND UNBOUNDED FOLLOWING) AS "until"
+       FROM "${name}_e" e),
+   "${name}" AS (
+     SELECT n."taskId", n."id", n."at", n."until", n."take", t."actorSessionId" AS "sessionId",
+            t."actorAgentId" AS "agentId"
+       FROM "${name}_n" n
+       JOIN "${name}_n" t ON t."taskId" = n."taskId" AND t."stretch" = n."stretch"
+        AND t."nth" = n."nth" AND t."take"
+      WHERE n."toStatus" = 'inProgress')`;
+
 /*
  * The card a worker's usage row goes to, the one rule the Tasks and Plans lenses (ATTRIBUTED), the
  * card-to-account rule and Quality's worker tokens (cards.ts cardWork) all read. Binds $1 the user.
@@ -16,32 +75,28 @@ type RunSpread = NonNullable<ChatUsageRow['spread']>;
  * its card out of inProgress (to review, blocked, done) inside that turn, so the row's own instant
  * often lies after the card left. The row is therefore read over its run: the session's run whose
  * start and end (or open end) hold the row's createdAt, the latest to start on an overlap, and the
- * row's work spans that run's start to the row. A row's card is the card the session held in
- * inProgress at some point of that span: the session moved it into inProgress (taskEvents) at or
- * before the row, and the card's next event came after the run started. A row no run holds (one from
+ * row's work spans that run's start to the row. A row's card is a card the session held in
+ * inProgress (holds above) at some point of that span: an event of the hold came at or before the
+ * row, and that stretch in inProgress ended after the run started. A row no run holds (one from
  * before the runs table, or of a run whose row was never written) has a span of its own instant
- * alone, [moved in, next event). When the span meets several such intervals, on one card or on
- * several, the latest to start wins, so a run that takes a second card gives the rows written after
- * it took it to the second, and every row goes to one card or to none.
+ * alone. When the span meets several, on one card or on several, the one whose event came last
+ * wins, so a run that takes a second card gives the rows written after it to the second, a card
+ * handed back to its worker takes the rows after the hand-back, and every row goes to one card or
+ * to none.
  *
  * `name` names the CTE this yields (columns "id" the usage row, "taskId" its card; only rows of a
  * card), with helpers named after it; `rows` is a CTE or subquery of usage rows ("id", "sessionId",
- * "createdAt"), and `sessions` one of the sessions whose rows are weighed ("sessionId"). Every
- * inProgress interval of those sessions is weighed, on whatever card, so a row is never given to two.
+ * "createdAt"), and `sessions` one of the sessions whose rows are weighed ("sessionId"). Every card
+ * those sessions moved into inProgress is read, and every hold of theirs on any of them weighed, so
+ * a row is never given to two. The holds are "<name>_h" (cardOf reads them).
  */
 export const heldCards = (name: string, rows: string, sessions: string): string =>
-  `"${name}_m" AS (
-     SELECT m."taskId", m."actorSessionId", m."at", m."id", m."until" FROM (
-       SELECT e."taskId", e."actorSessionId", e."toStatus", e."at", e."id",
-              lead(e."at") OVER (PARTITION BY e."taskId" ORDER BY e."at", e."id") AS "until"
-         FROM "taskEvents" e
-        WHERE e."userId" = $1
-          AND e."taskId" IN (
-            SELECT x."taskId" FROM "taskEvents" x
-              JOIN ${sessions} s ON s."sessionId" = x."actorSessionId"
-             WHERE x."userId" = $1 AND x."toStatus" = 'inProgress')) m
-      WHERE m."toStatus" = 'inProgress'
-        AND m."actorSessionId" IN (SELECT "sessionId" FROM ${sessions})),
+  `${holds(
+    `${name}_h`,
+    `SELECT x."taskId" FROM "taskEvents" x
+       JOIN ${sessions} s ON s."sessionId" = x."actorSessionId"
+      WHERE x."userId" = $1 AND x."toStatus" = 'inProgress'`,
+  )},
    "${name}_r" AS (
      SELECT u."id", u."sessionId", u."createdAt", coalesce(r."startedAt", u."createdAt") AS "from"
        FROM ${rows} u
@@ -51,13 +106,13 @@ export const heldCards = (name: string, rows: string, sessions: string): string 
             AND x."startedAt" <= u."createdAt"
             AND (x."endedAt" IS NULL OR u."createdAt" <= x."endedAt")
           ORDER BY x."startedAt" DESC, x."id" DESC LIMIT 1) r ON true
-      WHERE u."sessionId" IN (SELECT "actorSessionId" FROM "${name}_m")),
+      WHERE u."sessionId" IN (SELECT "sessionId" FROM "${name}_h")),
    "${name}" AS (
-     SELECT DISTINCT ON (u."id") u."id", m."taskId"
+     SELECT DISTINCT ON (u."id") u."id", h."taskId"
        FROM "${name}_r" u
-       JOIN "${name}_m" m ON m."actorSessionId" = u."sessionId" AND m."at" <= u."createdAt"
-        AND (m."until" IS NULL OR m."until" > u."from")
-      ORDER BY u."id", m."at" DESC, m."id" DESC)`;
+       JOIN "${name}_h" h ON h."sessionId" = u."sessionId" AND h."at" <= u."createdAt"
+        AND (h."until" IS NULL OR h."until" > u."from")
+      ORDER BY u."id", h."at" DESC, h."id" DESC)`;
 
 /*
  * Where each usage row of the range belongs, for the Chats, Tasks and Plans lenses: one row of the
@@ -173,27 +228,40 @@ export const chatName = (tzBind: string): string =>
      'Chat' || coalesce(' with ' || ag."name", '') || ', '
        || to_char(s."createdAt" AT TIME ZONE ${tzBind}::text, 'FMDD Mon'))`;
 
+// The holds (holds above) of every card the sessions of `sessions` (a "sessionId" column) moved
+// into inProgress, as the CTE "took", for cardOf.
+export const tookBy = (sessions: string): string =>
+  holds(
+    'took',
+    `SELECT x."taskId" FROM "taskEvents" x
+      WHERE x."userId" = $1 AND x."toStatus" = 'inProgress'
+        AND x."actorSessionId" IN (SELECT "sessionId" FROM ${sessions})`,
+  );
+
 /*
- * The card a session worked on: the one it verified, else the newest it moved into inProgress.
- * `sessionExpr` names the session id; binds $1 the user. Yields "taskId" and "taskTitle".
+ * The card a session worked on: the one it verified, else the one it held in inProgress last
+ * (holds above, read from the CTE `held`: "took" from tookBy, or heldCards' "<name>_h"). The holds
+ * have to cover the session's cards. `sessionExpr` names the session id; binds $1 the user. Yields
+ * "taskId" and "taskTitle".
  */
-export const cardOf = (sessionExpr: string): string =>
+export const cardOf = (sessionExpr: string, held = 'took'): string =>
   `LEFT JOIN "taskVerifications" tv ON tv."sessionId" = ${sessionExpr} AND tv."userId" = $1
    LEFT JOIN LATERAL (
-     SELECT e."taskId" FROM "taskEvents" e
-      WHERE e."actorSessionId" = ${sessionExpr} AND e."toStatus" = 'inProgress'
-        AND e."userId" = $1
-      ORDER BY e."at" DESC, e."id" DESC LIMIT 1) w ON true
+     SELECT h."taskId" FROM "${held}" h
+      WHERE h."sessionId" = ${sessionExpr}
+      ORDER BY h."at" DESC, h."id" DESC LIMIT 1) w ON true
    LEFT JOIN "tasks" t ON t."id" = coalesce(tv."taskId", w."taskId") AND t."userId" = $1`;
 
 /*
  * Where the sessions of a CTE `page` (with a "sessionId" column) ran, for a side panel's list
  * (UsageTabs.ts UsagePlace): the CTEs "up" and "root" for a WITH RECURSIVE, walking each session's
- * parentSessionId chain to its chat, through the user's ($1) sessions only. Join "root" on "start"
- * = the session, and cardOf it for its card; placeOf reads the columns PLACE_COLUMNS selects.
+ * parentSessionId chain to its chat, through the user's ($1) sessions only, and "took" (tookBy) for
+ * their cards. Join "root" on "start" = the session, and cardOf it for its card; placeOf reads the
+ * columns PLACE_COLUMNS selects.
  */
 export const placeWith = (page: string): string =>
-  `"up" AS (
+  `${tookBy(page)},
+   "up" AS (
      SELECT p."sessionId" AS "start", s."id", s."parentSessionId", s."title", 0 AS "depth"
        FROM (SELECT DISTINCT "sessionId" FROM ${page}) p JOIN "sessions" s ON s."id" = p."sessionId"
      UNION ALL

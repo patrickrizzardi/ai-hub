@@ -74,7 +74,7 @@ const CANDIDATES = `WITH
 ${accountCards('"candidates"', '$2')}`;
 
 const WAITING = `WITH
-  "workers" AS (${cardWorkers('$4::bigint[]')}),
+  ${cardWorkers('workers', '$4::bigint[]')},
   "iv" AS (
     SELECT e."id", e."taskId", e."toStatus" AS "status", e."note", e."at",
            coalesce(e."until", $7::timestamptz) AS "end", e."until" IS NULL AS "open",

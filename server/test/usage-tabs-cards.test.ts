@@ -457,6 +457,55 @@ describe('Quality', () => {
     const [onFirst, onSecond] = await Promise.all([quality(first), quality(second)]);
     expect([onFirst.workers.length, onSecond.workers[0]?.workerTokens.total]).toEqual([0, 400]);
   });
+
+  /*
+   * The verifier fails the card, the hub blocks it, and the leader sends it back to inProgress; the
+   * worker's next run spends 300 on it. Bug caught (shipped): the leader counted as the card's worker
+   * because it moved the card into inProgress, and the worker's turns after the send-back missing
+   * from its worker tokens, Quality reading a different holder from the Tasks lens.
+   */
+  test('a leader sending a card back is not its worker, and the worker keeps its turns', async () => {
+    const world = await newWorld();
+    const coder = await h.newAgent(world.userId, { name: 'coder' });
+    const lead = await h.newAgent(world.userId, { name: 'lead' });
+    const reviewer = await h.newAgent(world.userId, { name: 'checker' });
+    const worker = await newSession(world, coder);
+    const leader = await newSession(world, lead);
+    const start = ago(10 * HOUR);
+    const review = after(start, 20 * MINUTE);
+    const task = await reviewedCard(world, {
+      worker,
+      reviewer,
+      start,
+      tokens: 100,
+      rounds: [{ verdict: 'fail', findings: ['No test'], at: review }],
+      status: 'inProgress',
+      failed: 1,
+    });
+    const sentBack = after(review, HOUR);
+    await move(world, task, 'blocked', {
+      by: 'hub',
+      at: after(review, 30 * MINUTE),
+      from: 'needsReview',
+    });
+    await hubRun(world, leader, {
+      startedAt: sentBack,
+      endedAt: after(sentBack, MINUTE),
+      outcome: 'finished',
+    });
+    await move(world, task, 'inProgress', { by: leader, at: sentBack, from: 'blocked' });
+    await spend(world, leader, after(sentBack, MINUTE), 50);
+    await hubRun(world, worker, {
+      startedAt: after(sentBack, 5 * MINUTE),
+      endedAt: after(sentBack, 10 * MINUTE),
+      outcome: 'finished',
+    });
+    await spend(world, worker, after(sentBack, 10 * MINUTE), 300);
+    const answer = await quality(world);
+    expect(answer.workers.map((row) => [row.name, row.workerTokens.total])).toEqual([
+      ['coder', 400],
+    ]);
+  });
 });
 
 describe('Waiting', () => {

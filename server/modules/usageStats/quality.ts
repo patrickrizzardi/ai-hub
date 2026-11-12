@@ -82,7 +82,7 @@ ${accountCards('"candidates"', '$4')}`;
 
 const QUALITY = `WITH
   ${reviews('t."id" = ANY ($4::bigint[])')},
-  "workers" AS (${cardWorkers('$4::bigint[]')}),
+  ${cardWorkers('workers', '$4::bigint[]')},
   "rounds" AS (
     SELECT v."taskId", v."round", bool_and(v."verdict" = 'pass') AS "passed",
            max(v."decidedAt") AS "settled",

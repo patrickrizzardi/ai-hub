@@ -37,8 +37,9 @@ import { CountTileSchema, RANGE_MESSAGE, UsageRateTileSchema } from './UsageTabs
  * these two tabs counts the cards on the page's account, whole: a verifier run, a finding and a
  * worker's tokens count with their card, whichever account their own usage rows went to.
  *
- * A worker of a card is every agent whose session moved the card into inProgress (taskEvents), so
- * a card two agents worked counts in both workers' rows; a card nobody worked has no worker.
+ * A worker of a card is every agent whose session held it (UsageStats.ts TaskUsageRowSchema: took
+ * it, never a leader, the owner or the hub moving it back into inProgress), so a card two agents
+ * worked counts in both workers' rows; a card nobody took has no worker.
  *
  * A verifier run is finished when it gave a verdict, pass or fail; a pass with no findings is a run
  * that found nothing. A run that ended without a verdict ('none': it failed, stopped or could not

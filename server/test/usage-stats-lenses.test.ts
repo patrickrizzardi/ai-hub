@@ -249,6 +249,191 @@ describe('a turn that moves its own card', () => {
   }
 });
 
+describe('who holds the card', () => {
+  /*
+   * A card is in the hands of the session that took it (an accept, or its own agent's unblock),
+   * whoever moves it back into inProgress after that, until it leaves the working statuses or
+   * another worker takes it; a session's row counts for the card it held in inProgress during the
+   * row's run. W and W2 are workers (two agents), L their leader; `runs` are each one's runs,
+   * `moves` the card's history (card, from, to, by whom, minute past 10:00) and `rows` each one's
+   * usage rows with the card each belongs to. Bug caught, one per case (shipped: the first, second,
+   * third, fifth and sixth counted the worker's later turns for no card, or the leader's for the
+   * card): the owner's answer, the hub's time-box wake or a leader's send-back leaving the worker's
+   * next turns outside any task, or giving the leader's own turns to the card; a requeued card
+   * staying with its first worker; a worker holding two cards keeping the one taken last when the
+   * other is handed back to it; a conductor's moves making it the worker of the cards it moved; a
+   * run still open after a hand-back losing its rows.
+   */
+  type Who = 'W' | 'W2' | 'L';
+  const cases: Array<{
+    name: string;
+    runs: Array<[Who, number, number | null]>;
+    moves: Array<['A' | 'B', TaskStatus, TaskStatus, Who | 'owner' | 'hub', number]>;
+    rows: Array<[Who, number, 'A' | 'B' | null]>;
+  }> = [
+    {
+      name: 'the owner answers a card its worker blocked on him',
+      runs: [
+        ['W', 0, 21],
+        ['W', 60, 90],
+      ],
+      moves: [
+        ['A', 'queued', 'inProgress', 'W', 1],
+        ['A', 'inProgress', 'blocked', 'W', 20],
+        ['A', 'blocked', 'inProgress', 'owner', 60],
+      ],
+      rows: [
+        ['W', 21, 'A'],
+        ['W', 90, 'A'],
+      ],
+    },
+    {
+      name: "the hub wakes the worker when the spike's time box runs out",
+      runs: [
+        ['W', 0, 30],
+        ['W', 45, 60],
+      ],
+      moves: [
+        ['A', 'queued', 'inProgress', 'W', 1],
+        ['A', 'inProgress', 'inProgress', 'hub', 45],
+      ],
+      rows: [
+        ['W', 30, 'A'],
+        ['W', 60, 'A'],
+      ],
+    },
+    {
+      name: 'a leader sends a failed card back to its worker',
+      runs: [
+        ['W', 0, 21],
+        ['L', 45, 50],
+        ['W', 55, 80],
+      ],
+      moves: [
+        ['A', 'queued', 'inProgress', 'W', 1],
+        ['A', 'inProgress', 'needsReview', 'W', 20],
+        ['A', 'needsReview', 'blocked', 'hub', 40],
+        ['A', 'blocked', 'inProgress', 'L', 48],
+      ],
+      rows: [
+        ['W', 21, 'A'],
+        ['L', 50, null],
+        ['W', 80, 'A'],
+      ],
+    },
+    {
+      name: 'a card requeued and taken by another worker is theirs',
+      runs: [
+        ['W', 0, 21],
+        ['L', 29, 31],
+        ['W2', 40, 70],
+        ['W', 50, 55],
+      ],
+      moves: [
+        ['A', 'queued', 'inProgress', 'W', 1],
+        ['A', 'inProgress', 'blocked', 'W', 20],
+        ['A', 'blocked', 'queued', 'L', 30],
+        ['A', 'queued', 'inProgress', 'W2', 40],
+      ],
+      rows: [
+        ['W', 21, 'A'],
+        ['L', 31, null],
+        ['W', 55, null],
+        ['W2', 70, 'A'],
+      ],
+    },
+    {
+      name: 'a worker holding two cards works the one handed back last',
+      runs: [
+        ['W', 0, 20],
+        ['W', 60, 90],
+      ],
+      moves: [
+        ['A', 'queued', 'inProgress', 'W', 1],
+        ['A', 'inProgress', 'blocked', 'W', 10],
+        ['B', 'queued', 'inProgress', 'W', 15],
+        ['A', 'blocked', 'inProgress', 'owner', 60],
+      ],
+      rows: [
+        ['W', 20, 'B'],
+        ['W', 90, 'A'],
+      ],
+    },
+    {
+      name: 'a conductor that moves many cards works none of them',
+      runs: [
+        ['W', 0, 12],
+        ['W2', 0, 12],
+        ['L', 25, 40],
+        ['W', 30, 50],
+        ['W2', 35, 55],
+      ],
+      moves: [
+        ['A', 'queued', 'inProgress', 'W', 1],
+        ['B', 'queued', 'inProgress', 'W2', 2],
+        ['A', 'inProgress', 'needsReview', 'W', 10],
+        ['B', 'inProgress', 'blocked', 'W2', 11],
+        ['A', 'needsReview', 'inProgress', 'L', 30],
+        ['B', 'blocked', 'inProgress', 'L', 35],
+      ],
+      rows: [
+        ['W', 12, 'A'],
+        ['W2', 12, 'B'],
+        ['L', 40, null],
+        ['W', 50, 'A'],
+        ['W2', 55, 'B'],
+      ],
+    },
+    {
+      name: 'a run still open after the card is handed back',
+      runs: [
+        ['W', 0, 21],
+        ['W', 60, null],
+      ],
+      moves: [
+        ['A', 'queued', 'inProgress', 'W', 1],
+        ['A', 'inProgress', 'blocked', 'W', 20],
+        ['A', 'blocked', 'inProgress', 'owner', 60],
+      ],
+      rows: [['W', 75, 'A']],
+    },
+  ];
+  const ten = at('2026-11-11T10:00:00.000Z');
+  const past = (minutes: number): Date => new Date(ten.getTime() + minutes * MINUTE);
+  for (const c of cases) {
+    test(c.name, async () => {
+      const world = await newWorld();
+      const who: Record<Who, string> = {
+        W: await newSession(world, await h.newAgent(world.userId, { name: 'coder' })),
+        W2: await newSession(world, await h.newAgent(world.userId, { name: 'tester' })),
+        L: await newSession(world, await h.newAgent(world.userId, { name: 'lead' })),
+      };
+      const cards = { A: await newTask(world, 'A'), B: await newTask(world, 'B') };
+      for (const [session, start, end] of c.runs) {
+        await hubRun(world, who[session], {
+          startedAt: past(start),
+          ...(end === null ? {} : { endedAt: past(end), outcome: 'finished' as const }),
+        });
+      }
+      for (const [card, from, to, by, minute] of c.moves) {
+        const actor = by === 'owner' ? null : by === 'hub' ? 'hub' : who[by];
+        await move(world, cards[card], to, { by: actor, from, at: past(minute) });
+      }
+      const want: Record<string, number> = {};
+      let outside = 0;
+      for (const [index, [session, minute, card]] of c.rows.entries()) {
+        const tokens = 10 ** index;
+        await spend(world, who[session], past(minute), tokens);
+        if (card === null) outside += tokens;
+        else want[cards[card]] = (want[cards[card]] ?? 0) + tokens;
+      }
+      const answer = await tasks(world);
+      expect(tokensByKey(answer.rows)).toEqual(want);
+      expect(answer.outside.tokens).toBe(outside);
+    });
+  }
+});
+
 describe("a chat's tree", () => {
   interface Tree {
     world: World;
@@ -455,10 +640,11 @@ test('a card with several verifier rounds lists its worker and each round', asyn
   const ux = await h.newAgent(world.userId, { name: 'ux' });
   const tests = await h.newAgent(world.userId, { name: 'tests' });
   const task = await newTask(world, 'Inbox', { status: 'inReview' });
-  const first = await newSession(world, null);
+  const first = await newSession(world, await h.newAgent(world.userId, { name: 'drafter' }));
   const worker = await newSession(world, coder);
-  await move(world, task, 'inProgress', { by: first, at: before(NOW, 6 * HOUR) });
-  await move(world, task, 'inProgress', { by: worker, at: before(NOW, 5 * HOUR) });
+  await move(world, task, 'inProgress', { by: first, at: before(NOW, 6 * HOUR), from: 'queued' });
+  await move(world, task, 'queued', { by: null, at: before(NOW, 5.5 * HOUR), from: 'inProgress' });
+  await move(world, task, 'inProgress', { by: worker, at: before(NOW, 5 * HOUR), from: 'queued' });
   await spend(world, worker, before(NOW, 4 * HOUR), { input: 1000, ms: 2500 });
   const verifiers: Array<[number, number, 'pass' | 'fail' | null, Array<string>, number]> = [
     [1, ux, 'fail', ['No empty state', 'Vague label'], 10],

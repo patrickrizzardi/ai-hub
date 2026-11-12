@@ -4,7 +4,7 @@ import { sequelize } from '../../database/models';
 import Task from '../../database/models/Task';
 import type { TaskAttributes } from '../../database/models/Task';
 import TaskEvent from '../../database/models/TaskEvent';
-import { meetsGate } from '../../../shared/validation/Board';
+import { meetsGate, workingStatuses } from '../../../shared/validation/Board';
 import type {
   BlockedBy,
   Claim,
@@ -211,9 +211,6 @@ export const unmetDependencies = async (
   return rows.filter((row) => !meetsGate(row.status, gate)).map((row) => row.id);
 };
 
-// A card that was accepted and not finished: a dependency falling back below the gate flags it.
-const WORKING: ReadonlyArray<TaskStatus> = ['inProgress', 'needsReview', 'inReview', 'blocked'];
-
 // The statuses a card reaches only once its work has started (finished work included).
 const STARTED: ReadonlyArray<TaskStatus> = ['inProgress', 'needsReview', 'inReview', 'done'];
 
@@ -333,7 +330,7 @@ export const setStatus = async (write: Write, task: Task, change: StatusChange):
       blockedReason: to === 'blocked' ? note : null,
       ...spentTrigger(task, to),
       triggerFiredAt: triggerFiredAtAfter(task, change, now),
-      dependencyFlag: WORKING.includes(to) ? task.dependencyFlag : false,
+      dependencyFlag: workingStatuses.includes(to) ? task.dependencyFlag : false,
       // a card someone moved has been decided about: the hub no longer queues it (migration 64)
       queueWhenReady: false,
       ...(change.claims === undefined ? {} : { claims: change.claims }),
@@ -436,7 +433,7 @@ export const applySideEffects = async (
   };
   for (const dependent of await dependentsOf(write, task.id)) {
     if (was && !is) {
-      if (WORKING.includes(dependent.status) && !dependent.dependencyFlag) {
+      if (workingStatuses.includes(dependent.status) && !dependent.dependencyFlag) {
         await bumpFlag(write, dependent, true);
         write.changes.push({
           kind: 'flagged',

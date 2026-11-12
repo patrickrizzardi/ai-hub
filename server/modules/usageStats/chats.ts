@@ -171,7 +171,7 @@ export const chatUsageDetail = async (
        FROM "a"
        JOIN "sessions" s ON s."id" = a."sessionId"
        LEFT JOIN "agents" ag ON ag."id" = s."agentId" AND ag."userId" = $1
-       ${cardOf('a."sessionId"')}
+       ${cardOf('a."sessionId"', 'worked_h')}
       WHERE a."chatId" = $5
       GROUP BY a."sessionId", s."id", ag."id", tv."id", t."id"`,
     { bind: [...spanBinds(userId, bounds), session.id], type: QueryTypes.SELECT },

@@ -338,19 +338,24 @@ export const ChatUsageRowSchema = v.object({
 
 /*
  * A card of the board; key is its id. Its figures are its verifier sessions' whole usage
- * (taskVerifications) and its workers' usage while it was theirs: a worker is a session that moved
- * the card into inProgress (taskEvents), and a usage row of a worker counts for the card when the
- * worker held the card in inProgress during the row's run (the run whose start and end hold the
- * row; a usage row is written after its turn, so a turn that sent its card to review still counts
- * for it): the move came at or before the row, and the card's next event after the run started. A
- * row no run holds counts when it falls in [that move, the card's next event). Where a row's run
- * met several cards' intervals, the one that started last takes it, so a session that worked
- * several cards in turn is split between them, and its rows of no card are outside any task.
+ * (taskVerifications) and its workers' usage while it was theirs. A worker holds a card from its
+ * take (its agent's accept, its own unblock, a fresh session of that agent moving it into
+ * inProgress) until the card goes to a status outside work (queued, backlog, parked, done,
+ * cancelled) or another session of that agent takes it; whoever else moves it in the meantime (the
+ * owner answering a block, the hub's time-box wake, a leader sending it back) keeps it in the
+ * worker's hands and does not work it. A usage row of a worker counts for the card when the worker
+ * held it in inProgress during the row's run (the run whose start and end hold the row; a usage row
+ * is written after its turn, so a turn that sent its card to review still counts for it): a move
+ * into inProgress of the hold came at or before the row, and the card stayed there until after the
+ * run started. A row no run holds counts at its own instant. Where a row's run met several cards,
+ * the one whose move into inProgress came last takes it, so a session that worked several cards in
+ * turn is split between them, a card handed back takes the turns after the hand-back, and the
+ * session's rows of no card are outside any task.
  *  - plan       the plan's title, null for a card of no plan
  *  - rounds     verification rounds started (taskVerifications, in any range, on any account), 0
  *               with none
  *  - findings   findings across its finished verifications (in any range, on any account)
- *  - worker     the name of the agent of its newest worker session, null with none
+ *  - worker     the name of the agent of the session that took it last, null with none
  *  - status, blockedBy  the card's own (Board.ts); the chips: done is Done, needsReview and
  *               inReview are In review, blocked by patrick is Needs you, the rest show their name
  */
@@ -458,8 +463,8 @@ export const UsageVerificationSchema = v.object({
  *  - at    ISO time of its first usage row in the range
  *  - live  whether the session has a run open now
  *  - chat  the chat it ran under (the root of its dispatch tree; itself when it is one)
- *  - task  the card it worked on: the one it verified, else the newest it moved into inProgress;
- *          null for a run of no card
+ *  - task  the card it worked on: the one it verified, else the one it last held in inProgress (as
+ *          its worker, TaskUsageRowSchema); null for a run of no card
  *  - verification  null for a run that verified nothing
  */
 export const AgentUsageRunSchema = v.object({

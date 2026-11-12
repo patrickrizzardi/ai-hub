@@ -10,7 +10,7 @@ import type {
   ReviewerFigures,
   UsageTotals,
 } from '../../../shared/validation/UsageStats';
-import { cardOf, liveOf, rowSpread } from './attribution';
+import { cardOf, liveOf, rowSpread, tookBy } from './attribution';
 import type { RunSpreadColumns } from './attribution';
 import type { Bounds } from './range';
 import { DAY, HOUR, rangeOf } from './range';
@@ -281,6 +281,7 @@ const runsOf = async (
        "page" AS (
          SELECT "r".*, count(*) OVER () AS "total" FROM "r"
           ORDER BY "at" DESC, "sessionId" LIMIT $6),
+       ${tookBy('"page"')},
        "up" AS (
          SELECT p."sessionId" AS "start", s."id", s."parentSessionId", s."title", 0 AS "depth"
            FROM "page" p JOIN "sessions" s ON s."id" = p."sessionId"

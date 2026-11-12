@@ -315,8 +315,9 @@ export const verify = async (
   );
 };
 
-// A move of the card to `to` at `at`, by the session (an agent's move), the owner (null) or the
-// hub ('hub'), from the status it left (`from`, none unless given) with the history line's note.
+// A move of the card to `to` at `at`, by the session (an agent's move, carrying the session's agent
+// as the hub's does), the owner (null) or the hub ('hub'), from the status it left (`from`, none
+// unless given) with the history line's note.
 export const move = async (
   world: World,
   task: number,
@@ -332,12 +333,18 @@ export const move = async (
   let actorKind: 'owner' | 'agent' | 'hub' = 'agent';
   if (by === null) actorKind = 'owner';
   else if (by === 'hub') actorKind = 'hub';
+  const [session] =
+    actorKind === 'agent'
+      ? await sql(`SELECT "agentId" FROM "sessions" WHERE "id" = $1`, [by])
+      : [];
+  const agentId = session?.['agentId'];
   await TaskEvent.create({
     taskId: task,
     userId: world.userId,
     fromStatus: from,
     toStatus: to,
     actorKind,
+    actorAgentId: agentId === null || agentId === undefined ? null : Number(agentId),
     actorSessionId: actorKind === 'agent' ? by : null,
     note,
     at,

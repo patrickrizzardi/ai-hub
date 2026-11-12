@@ -7,7 +7,16 @@ import type {
   TaskUsageRow,
   TaskUsageRows,
 } from '../../../shared/validation/UsageStats';
-import { ATTRIBUTED, FIGURES, NONE, liveOf, rowSpread, runSpread, totalsOf } from './attribution';
+import {
+  ATTRIBUTED,
+  FIGURES,
+  NONE,
+  holds,
+  liveOf,
+  rowSpread,
+  runSpread,
+  totalsOf,
+} from './attribution';
 import type { FigureColumns, RunSpreadColumns } from './attribution';
 import type { Bounds } from './range';
 import { rangeOf } from './range';
@@ -16,8 +25,8 @@ import { count, spanBinds } from './sql';
 /*
  * The Tasks lens of the Usage page and one card's worker and rounds
  * (shared/validation/UsageStats.ts). A card's figures are its verifier sessions' whole usage and its
- * workers' usage inside the intervals the card was in progress (attribution.ts); every other usage
- * row makes the lens's outside figures.
+ * workers' usage while they held it in inProgress (attribution.ts holds and heldCards); every other
+ * usage row makes the lens's outside figures.
  */
 
 interface TaskRowSql extends FigureColumns, RunSpreadColumns {
@@ -39,18 +48,18 @@ export const taskUsageRows = async (userId: number, bounds: Bounds): Promise<Tas
        "g" AS (
          SELECT a."taskId", GROUPING(a."taskId") AS "grouped", ${FIGURES}
            FROM "a" GROUP BY GROUPING SETS ((a."taskId"), ())),
-       "d" AS (${runSpread('a."taskId"')})
+       "d" AS (${runSpread('a."taskId"')}),
+       ${holds('wk', 'SELECT g."taskId" FROM "g" WHERE g."taskId" IS NOT NULL')}
      SELECT g.*, d.*, t."title", t."status", t."blockedBy", bp."title" AS "plan",
             (SELECT count(DISTINCT v."round") FROM "taskVerifications" v
               WHERE v."taskId" = t."id" AND v."userId" = $1) AS "rounds",
             (SELECT coalesce(sum(cardinality(v."findings")), 0) FROM "taskVerifications" v
               WHERE v."taskId" = t."id" AND v."userId" = $1 AND v."verdict" IS NOT NULL)
               AS "findings",
-            (SELECT ag."name" FROM "taskEvents" e
-               JOIN "sessions" s ON s."id" = e."actorSessionId"
-               LEFT JOIN "agents" ag ON ag."id" = s."agentId" AND ag."userId" = $1
-              WHERE e."taskId" = t."id" AND e."userId" = $1 AND e."toStatus" = 'inProgress'
-              ORDER BY e."at" DESC, e."id" DESC LIMIT 1) AS "worker"
+            (SELECT ag."name" FROM "wk" k
+               LEFT JOIN "agents" ag ON ag."id" = k."agentId" AND ag."userId" = $1
+              WHERE k."taskId" = t."id" AND k."take"
+              ORDER BY k."at" DESC, k."id" DESC LIMIT 1) AS "worker"
        FROM "g"
        LEFT JOIN "d" ON d."key" = g."taskId" AND g."grouped" = 0
        LEFT JOIN "tasks" t ON t."id" = g."taskId" AND t."userId" = $1
@@ -100,7 +109,7 @@ interface RunSql {
 }
 
 /**
- * One card's runs over the range: its workers in the order they first moved it into inProgress,
+ * One card's runs over the range: its workers (attribution.ts holds) in the order they first took it,
  * then its verifier sessions by round. Each carries its figures for this card in the range (0 when
  * it spent nothing on it there). Another user's card, or none, is a 404.
  */
@@ -116,13 +125,13 @@ export const taskUsageDetail = async (
        "f" AS (
          SELECT a."sessionId", sum(a."tokens") AS "tokens", sum(a."ms") AS "ms"
            FROM "a" WHERE a."taskId" = $5 GROUP BY a."sessionId"),
+       ${holds('wk', 'SELECT $5::bigint')},
        "lines" AS (
-         SELECT 'worker' AS "kind", e."actorSessionId" AS "sessionId", NULL::int AS "round",
-                NULL::text AS "verdict", NULL::text[] AS "findings", s."agentId",
-                min(e."at") AS "at", 0::bigint AS "id"
-           FROM "taskEvents" e JOIN "sessions" s ON s."id" = e."actorSessionId"
-          WHERE e."taskId" = $5 AND e."userId" = $1 AND e."toStatus" = 'inProgress'
-          GROUP BY e."actorSessionId", s."agentId"
+         SELECT 'worker' AS "kind", k."sessionId", NULL::int AS "round",
+                NULL::text AS "verdict", NULL::text[] AS "findings", k."agentId",
+                min(k."at") AS "at", 0::bigint AS "id"
+           FROM "wk" k WHERE k."take"
+          GROUP BY k."sessionId", k."agentId"
          UNION ALL
          SELECT 'verifier', v."sessionId", v."round", v."verdict", v."findings", v."agentId",
                 v."createdAt", v."id"
