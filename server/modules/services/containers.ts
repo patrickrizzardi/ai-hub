@@ -1,4 +1,5 @@
 import type ServiceInstance from '../../database/models/ServiceInstance';
+import { startFailureReasons } from '../../../shared/validation/Services';
 import { createRedactor } from '../secrets/redact';
 import type { RedactionEntry, Redactor } from '../secrets/redact';
 import type { ContainerState, Daemon } from './daemon';
@@ -150,7 +151,7 @@ export const waitHealthy = async (
     if (container.status === 'running' && container.health === 'healthy') return container;
     if (container.health === 'unhealthy') throw new Error('Its health check failed');
     if (container.status === 'exited' || container.status === 'dead') {
-      throw new Error('Its container exited');
+      throw new Error(startFailureReasons.exited);
     }
     if (container.status === 'restarting') throw new Error('Its container keeps restarting');
     const waitedMs = clock.now() - timing.began;

@@ -403,7 +403,7 @@ definition.ts`) fails its start like any other, and the failed start's stop ends
 - **Cost later** — A project whose database needs a longer replay is unusable until someone
   recovers it by hand in the daemon, with no hint in the UI beyond the capped failure and the
   recovery's last log lines (its `redo in progress` line shows the replay moving).
-- **Trigger** — The first start that fails with "It was not healthy after 600 s" while its log
+- **Trigger** — The first start that fails with "It was still starting after 600 s, the longest the hub waits" while its log
   shows progress.
 
 ## A daemon call the hub gave up on can still be carried out
@@ -434,17 +434,17 @@ definition.ts`) fails its start like any other, and the failed start's stop ends
   `failed` and stop a healthy container, so the hub's shutdown does not call it yet. (2) The
   deadline can hold the instance lock for a long time: a container still `starting` is waited for
   up to 10 minutes from the start's beginning (`STARTING_CAP_MS`), then the hooks' own 60 s, then
-  the call in flight and the failure path's own bounded calls (about 100 s). A Stop or Wipe of an
-  instance that shows a recovery therefore queues behind the wait, up to the cap.
+  the call in flight and the failure path's own bounded calls (about 100 s). A Stop of an instance
+  that shows a recovery ends the start first (`instances.ts` stop, `start.ts` `stopped`); a Wipe
+  still queues behind the wait, up to the cap.
 - **Why deferred** — Each is latent or bounded; neither loses data or leaves a container unmanaged.
-  (2) was looked at again when start.ts last changed: shortening it means shorter deadlines on the
-  failure path's daemon calls, which nothing has measured.
-- **Cost later** — (1) a wrong `failed` row on shutdown once `close()` is wired; (2) a Stop or
-  Wipe pressed on a recovering instance does nothing visible for up to 10 minutes. The fix is a
-  Stop that aborts the start in flight (a per-instance abort the lock holder listens to), so the
-  failure path stops the container and the Stop goes on.
-- **Trigger** — (1) wiring `close()` into the hub's shutdown; (2) the services page offering Stop on
-  an instance that shows a recovery, or an observed Stop or Wipe waiting behind a start.
+  (2) The Services page offers Stop, not Wipe data, on a recovering instance, so no button waits;
+  a wipe that aborted the start would have to judge its lease refusal before ending the start.
+- **Cost later** — (1) a wrong `failed` row on shutdown once `close()` is wired; (2) a Wipe sent
+  through the REST route while an instance recovers answers only when the start ends, up to 10
+  minutes. The fix is the stop's: abort the start through `startStops` once the lease check passes.
+- **Trigger** — (1) wiring `close()` into the hub's shutdown; (2) the services page offering Wipe
+  data on an instance that shows a recovery, or an observed wipe waiting behind a start.
 
 ## A clone has no size limit
 

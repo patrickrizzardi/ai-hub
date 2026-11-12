@@ -60,7 +60,9 @@ import type { InstanceEvent, TransitionFields } from './state';
  * One action per instance at a time: start, stop and wipe queue on a lock per instance (process
  * memory: the hub is one process, and its start runs reconcile, which reads the daemon for what is
  * running). Each answers an Action: `begun` once its first state is written, for a route that
- * answers at once, and `done` once it has ended.
+ * answers at once, and `done` once it has ended. The one exception to waiting in turn: a stop of an
+ * instance that shows a recovery ends that start first (start.ts), so it stops at once rather than
+ * after the cap.
  *
  * Leases and the idle timer are keeper.ts's: a running instance that starts with no lease, or loses
  * its last, starts its idle timer, and stops when it runs out, unless, by the time the stop holds the
@@ -240,6 +242,8 @@ export const createInstances = (options: InstancesOptions): Instances => {
   } = options;
   const withLock = createLocks();
   const starts = new Map<number, Promise<ServiceInstanceView>>();
+  // what ends each start in flight early: a stop aborts it while the instance shows a recovery
+  const startStops = new Map<number, AbortController>();
   // the recovery each starting instance shows, in memory: it belongs to a start in flight, which a
   // restart of the hub ends, so there is nothing to rebuild after one (the GET reads it from here)
   const recoveries = new Map<number, ServiceRecovery>();
@@ -364,7 +368,14 @@ export const createInstances = (options: InstancesOptions): Instances => {
     return viewOf(row);
   };
 
-  const stop = (id: number): Action => action(id, async (began) => stopLocked(id, began, false));
+  // A stop of an instance that shows a recovery first ends its start (start.ts `stopped`), which
+  // would otherwise hold the lock until the cap; any other start is short and is waited for.
+  const stop = (id: number): Action => {
+    if (recoveries.has(id)) {
+      startStops.get(id)?.abort(new Error('Stopped while it was starting'));
+    }
+    return action(id, async (began) => stopLocked(id, began, false));
+  };
 
   stopIdle = (id, stillDue): void => {
     action(id, async (began) => {
@@ -415,10 +426,13 @@ export const createInstances = (options: InstancesOptions): Instances => {
   const start = (id: number): Action => {
     const inFlight = starts.get(id);
     if (inFlight !== undefined) return handled({ begun: find(id), done: inFlight });
-    const started = action(id, async (began) => startLocked(id, began));
+    const stopped = new AbortController();
+    const started = action(id, async (began) => startLocked(id, began, stopped.signal));
     starts.set(id, started.done);
+    startStops.set(id, stopped);
     const clear = (): void => {
       if (starts.get(id) === started.done) starts.delete(id);
+      if (startStops.get(id) === stopped) startStops.delete(id);
     };
     started.done.then(clear, clear);
     return started;

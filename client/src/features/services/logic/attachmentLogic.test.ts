@@ -30,6 +30,7 @@ const attachment = (id: number, env: AttachmentView['env'], updatedAt = stamp): 
     port: 41531,
     state: 'running',
     failure: null,
+    recovery: null,
     memoryMb: 512,
     leases: 0,
     idleStopAt: null,

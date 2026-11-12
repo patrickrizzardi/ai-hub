@@ -18,6 +18,7 @@ const instance = (
   port: 41533,
   state,
   failure: null,
+  recovery: null,
   memoryMb: 512,
   leases: 0,
   idleStopAt: null,

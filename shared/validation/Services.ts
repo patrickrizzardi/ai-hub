@@ -17,7 +17,8 @@ import * as v from 'valibot';
  *   stopped   no container running; its data, in a named volume, is kept
  *   starting  the hub is starting it and waits for its health check; past the normal window (60 s)
  *             for a container whose check is still starting, it keeps waiting up to 10 minutes and
- *             the instance carries a `recovery` (see ServiceRecoverySchema)
+ *             the instance carries a `recovery` (see ServiceRecoverySchema); a stop then ends the
+ *             wait at once and stops the container, where any other action waits for the start
  *   running   healthy
  *   stopping  the hub is stopping it (up to 60 s, so a database is not killed mid-write)
  *   failed    the last start failed; `failure` holds the container's last log lines
@@ -198,6 +199,36 @@ export type ServicesView = v.InferOutput<typeof ServicesViewSchema>;
  * health-check noise left out and the admin password scrubbed. `elapsedMs` is as of the last report
  * (about every 5 s); a client that shows a running clock counts from `since`.
  */
+/*
+ * The longest the hub waits for a container whose health check is still `starting`, from the moment
+ * its start began (server/modules/services/definition.ts, start.ts); the Services page shows a
+ * recovering instance's clock against it.
+ */
+export const STARTING_CAP_MS = 10 * 60_000;
+
+/*
+ * The first line of a failed instance's `failure` for the two ways a start ends that the Services
+ * page explains on their own (the rest of the failure is the container's last log lines): a
+ * container still starting when the cap ran out, and one that exited while it started. The server
+ * writes these words and the page reads them with startFailureCause, so they cannot drift apart.
+ */
+export const startFailureReasons = {
+  stillStarting: (capMs: number): string =>
+    `It was still starting after ${capMs / 1000} s, the longest the hub waits`,
+  exited: 'Its container exited',
+} as const;
+
+const STILL_STARTING = /^It was still starting after [\d.]+ s, the longest the hub waits$/;
+
+export type StartFailureCause = 'cap' | 'exited' | 'other';
+
+// Why a failed start failed, read from its failure's first line.
+export const startFailureCause = (failure: string): StartFailureCause => {
+  const reason = failure.split('\n', 1)[0] ?? '';
+  if (STILL_STARTING.test(reason)) return 'cap';
+  return reason === startFailureReasons.exited ? 'exited' : 'other';
+};
+
 export const ServiceRecoverySchema = v.object({
   // when the start began
   since: v.string(),
@@ -219,9 +250,8 @@ export const ServiceInstanceViewSchema = v.object({
   // the container's last log lines when the last start failed, else null
   failure: v.nullable(v.string()),
   // set only while `starting` and its start has waited past the normal window for a service that is
-  // still starting; the server always sends it (null when not), and it is optional here only so
-  // a client's own copies of the shape keep type-checking until it reads the field
-  recovery: v.optional(v.nullable(ServiceRecoverySchema)),
+  // still starting; null otherwise
+  recovery: v.nullable(ServiceRecoverySchema),
   // the memory its own configuration sizes it for, in MiB
   memoryMb: v.number(),
   // how many leases (running sessions, open terminals) hold it now

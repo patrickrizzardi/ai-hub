@@ -20,14 +20,15 @@ import type { EnvValueKind } from '../../../shared/validation/ServiceAttachment'
  */
 
 /*
- * The longest the hub waits for a container whose health check is still `starting`, from the
- * moment its start began: a database replaying its log after a crash is legitimately starting for
- * minutes (start.ts). Every definition's health check gives the daemon this long as its start
- * period, so the daemon reports `starting`, not `unhealthy`, for as long as the hub keeps waiting;
- * the daemon flips a check to `unhealthy` three failed probes after the start period, which would
- * make the hub kill a database mid-recovery.
+ * STARTING_CAP_MS (shared, so the Services page's clock counts against the same number): the
+ * longest the hub waits for a container whose health check is still `starting`, from the moment its
+ * start began: a database replaying its log after a crash is legitimately starting for minutes
+ * (start.ts). Every definition's health check gives the daemon this long as its start period, so
+ * the daemon reports `starting`, not `unhealthy`, for as long as the hub keeps waiting; the daemon
+ * flips a check to `unhealthy` three failed probes after the start period, which would make the hub
+ * kill a database mid-recovery.
  */
-export const STARTING_CAP_MS = 10 * 60_000;
+export { STARTING_CAP_MS } from '../../../shared/validation/Services';
 
 // Where the hub reaches a running instance, and as whom.
 export interface AdminTarget {

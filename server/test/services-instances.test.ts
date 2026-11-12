@@ -13,7 +13,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ServiceState } from '../../shared/validation/Services';
-import { serviceStates } from '../../shared/validation/Services';
+import { serviceStates, startFailureCause } from '../../shared/validation/Services';
 import { serverConfig, withAdmin } from '../database/admin';
 import { setRowUpdatePublisher } from '../modules/library/rowUpdated';
 import { containerName } from '../modules/services/containers';
@@ -339,7 +339,7 @@ describe('the one door', () => {
     const instance = await instances.findOrCreate(postgres18());
     const timedOut = await errorOf(instances.ensureRunning(instance.id));
     expect((timedOut as Error).message).toBe(
-      'Postgres 18 did not start: It was not healthy after 0.06 s',
+      'Postgres 18 did not start: It was still starting after 0.06 s, the longest the hub waits',
     );
     fake.behaviour.pullError = 'manifest unknown';
     fake.images.clear();
@@ -430,16 +430,18 @@ describe('the one door', () => {
     const instance = await instances.findOrCreate(postgres18());
     const capped = await errorOf(instances.ensureRunning(instance.id));
     expect((capped as Error).message).toBe(
-      'Postgres 18 did not start: It was not healthy after 0.15 s',
+      'Postgres 18 did not start: It was still starting after 0.15 s, the longest the hub waits',
     );
+    // the Services page explains this failure on its own, reading its first line
+    expect(startFailureCause((await instances.find(instance.id)).failure ?? '')).toBe('cap');
     expect((capped as { logLines: Array<string> }).logLines).toEqual(['LOG:  redo in progress']);
     expect([onlyContainer().status, (await instances.find(instance.id)).state]).toEqual([
       'exited',
       'failed',
     ]);
-    for (const [change, reason] of [
-      [() => (onlyContainer().status = 'exited'), 'Its container exited'],
-      [() => (onlyContainer().health = 'unhealthy'), 'Its health check failed'],
+    for (const [change, reason, cause] of [
+      [() => (onlyContainer().status = 'exited'), 'Its container exited', 'exited'],
+      [() => (onlyContainer().health = 'unhealthy'), 'Its health check failed', 'other'],
     ] as const) {
       const attempt = errorOf(instances.ensureRunning(instance.id));
       await eventually(
@@ -449,7 +451,30 @@ describe('the one door', () => {
       change();
       expect(((await attempt) as Error).message).toBe(`Postgres 18 did not start: ${reason}`);
       expect(onlyContainer().status).toBe('exited');
+      expect(startFailureCause((await instances.find(instance.id)).failure ?? '')).toBe(cause);
     }
+  });
+
+  // High tier (the lifecycle's lock, and a database's data). Bug caught: the owner's Stop on a
+  // recovering instance queued behind the start's lock until the 10 minute cap, so it did nothing
+  // visible for minutes; or the stop that cut the start short marked the instance failed, wiped
+  // its volume, or left the container running; or the start's callers were left waiting.
+  test('a stop while a start shows a recovery ends the start at once and stops the instance, its data kept', async () => {
+    const instances = make({ startTimeoutMs: 20, startingCapMs: 60_000, recoveryReportMs: 5 });
+    fake.behaviour.health = 'never';
+    fake.behaviour.logs = ['LOG:  redo in progress'];
+    const instance = await instances.findOrCreate(postgres18());
+    const attempt = errorOf(instances.ensureRunning(instance.id));
+    await eventually(
+      async () => instances.find(instance.id),
+      (view) => view.recovery != null,
+    );
+    const stopped = await instances.stop(instance.id).done;
+    expect([stopped.state, stopped.failure, stopped.recovery]).toEqual(['stopped', null, null]);
+    expect(((await attempt) as Error).message).toBe(
+      'Postgres 18 did not start: It was stopped while it was starting',
+    );
+    expect([onlyContainer().status, fake.volumes.size]).toEqual(['exited', 1]);
   });
 
   // High tier (a data volume's admin access). Bug caught: a container made before the start period
