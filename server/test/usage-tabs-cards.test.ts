@@ -3,7 +3,16 @@ import { startHarness } from './harness';
 import type { Harness } from './harness';
 import type { TaskStatus } from '../../shared/validation/Board';
 import type { UsageRangeName } from '../../shared/validation/UsageStats';
-import { move, newSession, newTask, spend, sql, verify, newWorld as worldOf } from './usageWorld';
+import {
+  hubRun,
+  move,
+  newSession,
+  newTask,
+  spend,
+  sql,
+  verify,
+  newWorld as worldOf,
+} from './usageWorld';
 import type { World } from './usageWorld';
 
 /*
@@ -409,6 +418,40 @@ describe('Quality', () => {
     const [waitFirst, waitSecond] = await Promise.all([waiting(first), waiting(second)]);
     expect([waitFirst.noWorker?.cards, waitFirst.workers.length]).toEqual([1, 0]);
     expect([waitSecond.noWorker, waitSecond.workers[0]?.cards]).toEqual([null, 1]);
+  });
+
+  /*
+   * The worker's last turn sends the card to review and its usage row, on the second account, is
+   * written a minute after the move, inside the turn's run. Bug caught (shipped): the card's account
+   * and its worker tokens reading the row's instant alone, so the turn that finished the card counts
+   * for no card, the card stays on the first account, and its worker tokens fall short; or the two
+   * using a different rule from the Tasks lens.
+   */
+  test("the turn that sends its card to review counts in the card's account and worker tokens", async () => {
+    const first = await newWorld();
+    const second: World = { userId: first.userId, accountId: await h.newAccount(first.userId) };
+    const coder = await h.newAgent(first.userId, { name: 'coder' });
+    const reviewer = await h.newAgent(first.userId, { name: 'checker' });
+    const worker = await newSession(first, coder);
+    const start = ago(10 * HOUR);
+    const review = after(start, 20 * MINUTE);
+    await hubRun(first, worker, {
+      startedAt: after(start, 10 * MINUTE),
+      endedAt: after(review, MINUTE),
+      outcome: 'finished',
+    });
+    await reviewedCard(first, {
+      worker,
+      reviewer,
+      start,
+      tokens: 100,
+      rounds: [{ verdict: 'pass', at: review }],
+      status: 'done',
+      failed: 0,
+    });
+    await spend(second, worker, after(review, MINUTE), 300);
+    const [onFirst, onSecond] = await Promise.all([quality(first), quality(second)]);
+    expect([onFirst.workers.length, onSecond.workers[0]?.workerTokens.total]).toEqual([0, 400]);
   });
 });
 

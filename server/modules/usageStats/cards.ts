@@ -1,3 +1,4 @@
+import { heldCards } from './attribution';
 import { TOKENS } from './sql';
 
 /*
@@ -7,12 +8,11 @@ import { TOKENS } from './sql';
 
 /*
  * CTEs over the cards of `cards` (a CTE with a "taskId" column, the user's cards), yielding:
- *  - "cw"  each usage row a worker session wrote while it held one of those cards in inProgress:
- *          the session moved the card into inProgress (taskEvents) at or before the row, and the
- *          card's next event came after it, as the Tasks lens attributes rows (attribution.ts
- *          ATTRIBUTED). Columns id, taskId, sessionId, accountId, tokens. A row inside intervals of
- *          two cards goes to the one whose interval started last, and every inProgress interval of
- *          the sessions is weighed, on whatever card, so a row is never given to two cards.
+ *  - "cw"  each usage row a worker session wrote on one of those cards, by the rule the Tasks lens
+ *          attributes rows with (attribution.ts heldCards): the card the session held in
+ *          inProgress during the row's run. Columns id, taskId, sessionId, accountId, tokens. Every
+ *          inProgress interval of the sessions is weighed, on whatever card, so a row is never given
+ *          to two cards.
  *  - "ca"  each card's account: the one holding most of "cw"'s tokens on it (the lowest id on a
  *          tie), else the user's default account (null when the user has none).
  * Only the sessions that worked these cards are read, through the usage table's sessionId index.
@@ -22,23 +22,15 @@ export const cardWork = (cards: string): string =>
      SELECT DISTINCT e."actorSessionId" AS "sessionId" FROM "taskEvents" e
       WHERE e."userId" = $1 AND e."toStatus" = 'inProgress' AND e."actorSessionId" IS NOT NULL
         AND e."taskId" IN (SELECT "taskId" FROM ${cards})),
-   "cw_m" AS (
-     SELECT m."taskId", m."actorSessionId", m."at", m."until" FROM (
-       SELECT e."taskId", e."actorSessionId", e."toStatus", e."at",
-              lead(e."at") OVER (PARTITION BY e."taskId" ORDER BY e."at", e."id") AS "until"
-         FROM "taskEvents" e
-        WHERE e."userId" = $1
-          AND e."taskId" IN (
-            SELECT x."taskId" FROM "taskEvents" x JOIN "cw_s" ON "cw_s"."sessionId" = x."actorSessionId"
-             WHERE x."userId" = $1 AND x."toStatus" = 'inProgress')) m
-      WHERE m."toStatus" = 'inProgress' AND m."actorSessionId" IN (SELECT "sessionId" FROM "cw_s")),
+   "cw_u" AS (
+     SELECT u."id", u."sessionId", u."createdAt" FROM "usage" u
+      WHERE u."sessionId" IN (SELECT "sessionId" FROM "cw_s")),
+   ${heldCards('cw_h', '"cw_u"', '"cw_s"')},
    "cw" AS (
-     SELECT DISTINCT ON (u."id") u."id", m."taskId", u."sessionId", u."accountId",
-            ${TOKENS} AS "tokens"
-       FROM "cw_m" m
-       JOIN "usage" u ON u."sessionId" = m."actorSessionId" AND u."createdAt" >= m."at"
-        AND (m."until" IS NULL OR u."createdAt" < m."until")
-      ORDER BY u."id", m."at" DESC),
+     SELECT u."id", h."taskId", u."sessionId", u."accountId", ${TOKENS} AS "tokens"
+       FROM "cw_h" h
+       JOIN "usage" u ON u."id" = h."id"
+      WHERE h."taskId" IN (SELECT "taskId" FROM ${cards})),
    "cw_a" AS (
      SELECT DISTINCT ON (y."taskId") y."taskId", y."accountId"
        FROM (SELECT w."taskId", w."accountId", sum(w."tokens") AS "tokens"

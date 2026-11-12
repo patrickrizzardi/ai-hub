@@ -9,6 +9,57 @@ type RunSpread = NonNullable<ChatUsageRow['spread']>;
 // cspell:words FMDD
 
 /*
+ * The card a worker's usage row goes to, the one rule the Tasks and Plans lenses (ATTRIBUTED), the
+ * card-to-account rule and Quality's worker tokens (cards.ts cardWork) all read. Binds $1 the user.
+ *
+ * A usage row is written when its turn's result arrives, after the turn's work, and a worker moves
+ * its card out of inProgress (to review, blocked, done) inside that turn, so the row's own instant
+ * often lies after the card left. The row is therefore read over its run: the session's run whose
+ * start and end (or open end) hold the row's createdAt, the latest to start on an overlap, and the
+ * row's work spans that run's start to the row. A row's card is the card the session held in
+ * inProgress at some point of that span: the session moved it into inProgress (taskEvents) at or
+ * before the row, and the card's next event came after the run started. A row no run holds (one from
+ * before the runs table, or of a run whose row was never written) has a span of its own instant
+ * alone, [moved in, next event). When the span meets several such intervals, on one card or on
+ * several, the latest to start wins, so a run that takes a second card gives the rows written after
+ * it took it to the second, and every row goes to one card or to none.
+ *
+ * `name` names the CTE this yields (columns "id" the usage row, "taskId" its card; only rows of a
+ * card), with helpers named after it; `rows` is a CTE or subquery of usage rows ("id", "sessionId",
+ * "createdAt"), and `sessions` one of the sessions whose rows are weighed ("sessionId"). Every
+ * inProgress interval of those sessions is weighed, on whatever card, so a row is never given to two.
+ */
+export const heldCards = (name: string, rows: string, sessions: string): string =>
+  `"${name}_m" AS (
+     SELECT m."taskId", m."actorSessionId", m."at", m."id", m."until" FROM (
+       SELECT e."taskId", e."actorSessionId", e."toStatus", e."at", e."id",
+              lead(e."at") OVER (PARTITION BY e."taskId" ORDER BY e."at", e."id") AS "until"
+         FROM "taskEvents" e
+        WHERE e."userId" = $1
+          AND e."taskId" IN (
+            SELECT x."taskId" FROM "taskEvents" x
+              JOIN ${sessions} s ON s."sessionId" = x."actorSessionId"
+             WHERE x."userId" = $1 AND x."toStatus" = 'inProgress')) m
+      WHERE m."toStatus" = 'inProgress'
+        AND m."actorSessionId" IN (SELECT "sessionId" FROM ${sessions})),
+   "${name}_r" AS (
+     SELECT u."id", u."sessionId", u."createdAt", coalesce(r."startedAt", u."createdAt") AS "from"
+       FROM ${rows} u
+       LEFT JOIN LATERAL (
+         SELECT x."startedAt" FROM "runs" x
+          WHERE x."sessionId" = u."sessionId" AND x."userId" = $1
+            AND x."startedAt" <= u."createdAt"
+            AND (x."endedAt" IS NULL OR u."createdAt" <= x."endedAt")
+          ORDER BY x."startedAt" DESC, x."id" DESC LIMIT 1) r ON true
+      WHERE u."sessionId" IN (SELECT "actorSessionId" FROM "${name}_m")),
+   "${name}" AS (
+     SELECT DISTINCT ON (u."id") u."id", m."taskId"
+       FROM "${name}_r" u
+       JOIN "${name}_m" m ON m."actorSessionId" = u."sessionId" AND m."at" <= u."createdAt"
+        AND (m."until" IS NULL OR m."until" > u."from")
+      ORDER BY u."id", m."at" DESC, m."id" DESC)`;
+
+/*
  * Where each usage row of the range belongs, for the Chats, Tasks and Plans lenses: one row of the
  * CTE "a" per usage row in the span, never more, so every lens's column and its outside total add
  * up to the summary's Tokens tile exactly. Binds $1 the user, $2 and $3 the span and $4 the account
@@ -21,10 +72,8 @@ type RunSpread = NonNullable<ChatUsageRow['spread']>;
  *                root is a verifier session, which the Sessions list leaves out (sessions.ts
  *                findAllSessions) and so is no chat
  *  - taskId      a verifier session's card (taskVerifications.sessionId), whole; otherwise the card
- *                whose inProgress interval holds the row: the session moved that card into
- *                inProgress (taskEvents) at or before the row's createdAt, and the card's next event
- *                came after it. Half open, [moved in, next event). When a session's intervals
- *                overlap, the latest one to start wins. Null for a row of no card.
+ *                the session held in inProgress during the row's run (heldCards above). Null for a
+ *                row of no card.
  *  - planId      the card's plan; for a row of no plan's card, the plan of the nearest planning
  *                session (planSessions.sessionId) at or above the session in its tree
  *  - planningId  that planning session, when the plan came from it rather than from a card
@@ -51,20 +100,7 @@ export const ATTRIBUTED = `RECURSIVE
       FROM "up" JOIN "planSessions" ps ON ps."sessionId" = "up"."id"
      WHERE ps."userId" = $1 AND ps."planId" IS NOT NULL
      ORDER BY "up"."start", "up"."depth", ps."id" DESC),
-  "moves" AS (
-    SELECT e."taskId", e."actorSessionId", e."toStatus", e."at",
-           lead(e."at") OVER (PARTITION BY e."taskId" ORDER BY e."at", e."id") AS "until"
-      FROM "taskEvents" e
-     WHERE e."userId" = $1
-       AND e."taskId" IN (
-         SELECT x."taskId" FROM "taskEvents" x JOIN "ran" r ON r."sessionId" = x."actorSessionId"
-          WHERE x."userId" = $1 AND x."toStatus" = 'inProgress')),
-  "worked" AS (
-    SELECT DISTINCT ON (u."id") u."id", m."taskId"
-      FROM "u"
-      JOIN "moves" m ON m."actorSessionId" = u."sessionId" AND m."toStatus" = 'inProgress'
-       AND u."createdAt" >= m."at" AND (m."until" IS NULL OR u."createdAt" < m."until")
-     ORDER BY u."id", m."at" DESC),
+  ${heldCards('worked', '"u"', '"ran"')},
   "a" AS (
     SELECT u."id", u."sessionId", u."createdAt", u."tokens", u."ms", u."cost", s."agentId",
            CASE WHEN rv."sessionId" IS NULL THEN "root"."id" END AS "chatId",

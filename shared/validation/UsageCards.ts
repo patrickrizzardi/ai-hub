@@ -31,8 +31,9 @@ import { CountTileSchema, RANGE_MESSAGE, UsageRateTileSchema } from './UsageTabs
  *
  * Cards have no account of their own. A card belongs to the account its worker's usage ran on: the
  * account holding most of the tokens its workers spent on it (usage rows a worker session wrote
- * while it held the card in inProgress, as the Tasks lens attributes them; the lowest account id on
- * a tie), and the caller's default account when its workers spent nothing on it. Every figure of
+ * while it held the card in inProgress, read over each row's run, by the one rule the Tasks lens
+ * attributes them with (UsageStats.ts TaskUsageRowSchema); the lowest account id on a tie), and the
+ * caller's default account when its workers spent nothing on it. Every figure of
  * these two tabs counts the cards on the page's account, whole: a verifier run, a finding and a
  * worker's tokens count with their card, whichever account their own usage rows went to.
  *
@@ -91,7 +92,8 @@ export const QualityCardSchema = v.object({
  *                     the end of the first round in which every verifier passed; null with none.
  *                     A done card no round passed (its leader accepted it) has no figure.
  *  - workerTokens     tokens this agent's own sessions spent on each card (every account, every
- *                     round of fixes), total and spread per card
+ *                     round of fixes), attributed as the Tasks lens attributes them, total and
+ *                     spread per card
  *  - cards            its cards, most rounds first, then most findings, the first 200;
  *                     moreCards counts the rest
  */

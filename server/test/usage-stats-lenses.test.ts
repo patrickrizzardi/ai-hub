@@ -1,8 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
+import type { TaskStatus } from '../../shared/validation/Board';
 import type { UsageRangeName } from '../../shared/validation/UsageStats';
 import {
+  hubRun,
   move,
   newPlan,
   newSession,
@@ -120,6 +122,129 @@ describe('the worker split', () => {
       expect(tokensByKey(answer.rows)).toEqual(c.card === null ? {} : { [ids[c.card]]: 7 });
       expect(answer.outside.tokens).toBe(c.card === null ? 7 : 0);
       expect(answer.total.tokens).toBe(7);
+    });
+  }
+});
+
+describe('a turn that moves its own card', () => {
+  /*
+   * A usage row is written when its turn's result arrives, after the turn ended, so a worker that
+   * moves its card out of inProgress inside its turn writes the turn's row after the move. Cards
+   * A and B, worked by one session; `runs` are its runs, `moves` its moves and `rows` its usage rows
+   * (all minutes past 10:00), with the card each row belongs to. Bug caught, one per case: the turn
+   * that sent its card to review counted outside any task (shipped: the row lies past the card's
+   * interval); the same with its run still open; a row of no run given to a card it lies outside; a
+   * later run after the card left counted for it; two cards held at once given to the one taken
+   * first, or a run moving two cards splitting its rows by the wrong one; a card taken again losing
+   * to one held since before.
+   */
+  const cases: Array<{
+    name: string;
+    runs: Array<[number, number | null]>;
+    moves: Array<['A' | 'B', TaskStatus, number]>;
+    rows: Array<[number, 'A' | 'B' | null]>;
+  }> = [
+    {
+      name: 'its turn ends after it sent the card to review',
+      runs: [[0, 21]],
+      moves: [
+        ['A', 'inProgress', 1],
+        ['A', 'needsReview', 20],
+      ],
+      rows: [[21, 'A']],
+    },
+    {
+      name: 'its run is still open',
+      runs: [[0, null]],
+      moves: [
+        ['A', 'inProgress', 1],
+        ['A', 'needsReview', 20],
+      ],
+      rows: [[21, 'A']],
+    },
+    {
+      name: 'a row of no run keeps the instant rule',
+      runs: [[-60, -30]],
+      moves: [
+        ['A', 'inProgress', 1],
+        ['A', 'needsReview', 20],
+      ],
+      rows: [
+        [10, 'A'],
+        [21, null],
+      ],
+    },
+    {
+      name: 'a later run after the card left is outside',
+      runs: [
+        [0, 21],
+        [60, 65],
+      ],
+      moves: [
+        ['A', 'inProgress', 1],
+        ['A', 'needsReview', 20],
+      ],
+      rows: [
+        [21, 'A'],
+        [65, null],
+      ],
+    },
+    {
+      name: 'two cards held at once go to the one taken last',
+      runs: [[0, 40]],
+      moves: [
+        ['A', 'inProgress', 1],
+        ['B', 'inProgress', 10],
+        ['B', 'needsReview', 30],
+      ],
+      rows: [
+        [5, 'A'],
+        [40, 'B'],
+      ],
+    },
+    {
+      name: 'a card taken again wins over one held since before',
+      runs: [],
+      moves: [
+        ['A', 'inProgress', 0],
+        ['B', 'inProgress', 10],
+        ['A', 'needsReview', 15],
+        ['A', 'inProgress', 20],
+      ],
+      rows: [
+        [12, 'B'],
+        [17, 'B'],
+        [25, 'A'],
+      ],
+    },
+  ];
+  const ten = at('2026-11-11T10:00:00.000Z');
+  const past = (minutes: number): Date => new Date(ten.getTime() + minutes * MINUTE);
+  for (const c of cases) {
+    test(c.name, async () => {
+      const world = await newWorld();
+      const worker = await newSession(world, await h.newAgent(world.userId, { name: 'coder' }));
+      const cards = { A: await newTask(world, 'A'), B: await newTask(world, 'B') };
+      for (const [start, end] of c.runs) {
+        await hubRun(world, worker, {
+          startedAt: past(start),
+          ...(end === null ? {} : { endedAt: past(end), outcome: 'finished' as const }),
+        });
+      }
+      for (const [card, to, minute] of c.moves) {
+        await move(world, cards[card], to, { by: worker, at: past(minute) });
+      }
+      const want: Record<string, number> = {};
+      let outside = 0;
+      for (const [index, [minute, card]] of c.rows.entries()) {
+        const tokens = 10 ** index;
+        await spend(world, worker, past(minute), tokens);
+        if (card === null) outside += tokens;
+        else want[cards[card]] = (want[cards[card]] ?? 0) + tokens;
+      }
+      const answer = await tasks(world);
+      expect(tokensByKey(answer.rows)).toEqual(want);
+      expect(answer.outside.tokens).toBe(outside);
     });
   }
 });

@@ -339,9 +339,13 @@ export const ChatUsageRowSchema = v.object({
 /*
  * A card of the board; key is its id. Its figures are its verifier sessions' whole usage
  * (taskVerifications) and its workers' usage while it was theirs: a worker is a session that moved
- * the card into inProgress (taskEvents), and a usage row of a worker counts for the card when it
- * falls in [that move, the card's next event). A session that worked several cards in turn is split
- * between them, and its rows outside every interval are outside any task.
+ * the card into inProgress (taskEvents), and a usage row of a worker counts for the card when the
+ * worker held the card in inProgress during the row's run (the run whose start and end hold the
+ * row; a usage row is written after its turn, so a turn that sent its card to review still counts
+ * for it): the move came at or before the row, and the card's next event after the run started. A
+ * row no run holds counts when it falls in [that move, the card's next event). Where a row's run
+ * met several cards' intervals, the one that started last takes it, so a session that worked
+ * several cards in turn is split between them, and its rows of no card are outside any task.
  *  - plan       the plan's title, null for a card of no plan
  *  - rounds     verification rounds started (taskVerifications, in any range, on any account), 0
  *               with none
