@@ -8,7 +8,6 @@ import type {
   NoteTrigger,
   NoteView,
 } from '../../../shared/validation/Note';
-import { renderNoteFull } from '../../../shared/utils/noteText';
 import { measureTokens } from '../claude/tokenMeter';
 import { HubToolError } from '../claude/tools/contract';
 import type { HubCaller } from '../claude/tools/contract';
@@ -50,7 +49,7 @@ import {
   findNotes,
   updateNote,
 } from '../notes/notes';
-import { renderPromptNoteHeader } from '../notes/promptText';
+import { renderPromptNoteFull, renderPromptNoteHeader } from '../notes/promptText';
 import { stillGranted } from './hubGrant';
 import { ownedSession } from './sessions';
 
@@ -225,7 +224,7 @@ const withinTime = async <T>(promise: Promise<T>, ms: number): Promise<T> => {
 };
 
 /*
- * Measures the note's header (as it is sent in the prompt), its full text and its body alone, in
+ * Measures the note's header and its full text (both as sent in the prompt) and its body alone, in
  * one call to the token meter. The meter boots throwaway sessions (seconds) and can fail, for one
  * thing when the owner has no usable Claude account; that failure is a named refusal and nothing is
  * guessed.
@@ -237,7 +236,7 @@ const measured = async (
 ): Promise<NoteCost & { bodyTokens: number }> => {
   try {
     const [headerTokens, contentTokens, bodyTokens] = await withinTime(
-      measureTokens([renderPromptNoteHeader(note), renderNoteFull(note), note.body], userId),
+      measureTokens([renderPromptNoteHeader(note), renderPromptNoteFull(note), note.body], userId),
       waitMs,
     );
     if (headerTokens === undefined || contentTokens === undefined || bodyTokens === undefined) {
