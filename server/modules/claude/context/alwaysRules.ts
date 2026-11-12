@@ -2,6 +2,7 @@ import { renderRule } from '../../../../shared/utils/libraryText';
 import { triggerBy } from '../../../../shared/validation/Rule';
 import type { RuleAttributes } from '../../../../shared/validation/Rule';
 import { wrapPart } from '../platformPrompt';
+import { PROMPT_TAGS } from '../promptTags';
 import type { ContextPiece } from './piece';
 
 /*
@@ -22,7 +23,7 @@ import type { ContextPiece } from './piece';
 // Bump whenever the introduction, the layout or the tag changes, so a stored part names its text.
 const VERSION = 2;
 
-const TAG = 'always-rules';
+const TAG = PROMPT_TAGS.alwaysRules;
 
 const INTRODUCTION =
   'These rules always apply. Follow every one of them for the whole session, in every reply and ' +

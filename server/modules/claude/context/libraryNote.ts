@@ -7,6 +7,7 @@ import type { RuleAttributes } from '../../../../shared/validation/Rule';
 import type { RunbookAttributes } from '../../../../shared/validation/Runbook';
 import type { LibraryItem } from '../../../../shared/validation/Session';
 import { escapePromptText, renderPromptNoteHeader } from '../../notes/promptText';
+import { PROMPT_TAGS } from '../promptTags';
 import { lineBlockBody } from './lineBlockBody';
 import { compareNotes } from './noteIndex';
 
@@ -100,8 +101,8 @@ export const toDelivered = (items: ReadonlyArray<CurrentLibraryItem>): Array<Lib
 const LEAD =
   'The hub changed your instructions since this conversation began. What follows replaces the older text of the same item in your system prompt. Follow it instead of the older text.';
 
-const OPEN = `<library-update>\n${LEAD}`;
-const CLOSE = '</library-update>';
+const OPEN = `<${PROMPT_TAGS.libraryUpdate}>\n${LEAD}`;
+const CLOSE = `</${PROMPT_TAGS.libraryUpdate}>`;
 
 const quoted = (name: string): string => `"${name}"`;
 

@@ -1,6 +1,7 @@
 import type { NoteAttributes } from '../../../../shared/validation/Note';
 import { renderPromptNoteHeader } from '../../notes/promptText';
 import { wrapPart } from '../platformPrompt';
+import { PROMPT_TAGS } from '../promptTags';
 import type { ContextPiece } from './piece';
 
 /*
@@ -24,8 +25,8 @@ import type { ContextPiece } from './piece';
 // Bump whenever an introduction, the line layout or a tag changes, so a stored part names its text.
 const VERSION = 1;
 
-const PRIVATE_TAG = 'notes';
-const SHARED_TAG = 'shared_notes';
+const PRIVATE_TAG = PROMPT_TAGS.notes;
+const SHARED_TAG = PROMPT_TAGS.sharedNotes;
 
 const PRIVATE_INTRODUCTION =
   'These are notes you wrote down to know again later, each given by its title and when to read ' +

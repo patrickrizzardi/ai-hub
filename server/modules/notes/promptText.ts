@@ -1,12 +1,16 @@
-import { renderNoteHeader } from '../../../shared/utils/noteText';
+import { renderNoteFull, renderNoteHeader } from '../../../shared/utils/noteText';
+import { PROMPT_TAG_NAMES } from '../claude/promptTags';
 
 /*
  * Note text as it enters a prompt or a message to an agent. A note's title and reading condition
  * are the owner's or another agent's words, so a `</shared_notes>` in one would close the hub's
  * tag and let the rest pose as a section of the prompt (`<always-rules>...`). Escaping `&`, `<` and
- * `>` makes the text inert while it stays readable. Every path that sends note text goes through
- * here: the always-on sections (claude/context/noteIndex.ts), the mid-session note
- * (claude/context/libraryNote.ts) and the counts that measure what is sent (counts.ts).
+ * `>` makes the text inert while it stays readable. A note's body is markdown that often holds
+ * code, so it is not escaped whole: only the hub's own tags are neutralised (neutralizePromptTags).
+ * Every path that sends note text goes through here: the always-on sections
+ * (claude/context/noteIndex.ts), the mid-session note (claude/context/libraryNote.ts), the
+ * relevance block (claude/context/relevanceNotes.ts) and the counts that measure what is sent
+ * (counts.ts).
  */
 
 // O(n) time and memory in the text. `&` goes first so the entities it adds are not escaped again.
@@ -20,3 +24,26 @@ export const renderPromptNoteHeader = (note: { title: string; readWhen: string }
     title: escapePromptText(note.title),
     readWhen: escapePromptText(note.readWhen),
   });
+
+// An opening or closing tag of the hub's (claude/promptTags.ts, the list every builder takes its
+// tag from): `<`, optional spaces, an optional `/`, optional spaces, the name, and then anything
+// but more name (so `<notes-app>` and `<rulesets>` are not matched, `<notes >` and `<NOTES>` are).
+// Tag names hold only letters, `-` and `_`, so they need no regex escaping.
+const PROMPT_TAG_PATTERN = new RegExp(
+  `<(\\s*/?\\s*(?:${PROMPT_TAG_NAMES.join('|')}))(?![\\w-])`,
+  'gi',
+);
+
+/*
+ * A note body with the hub's prompt tags made inert and every other byte left as written, so code
+ * (`Array<string>`, `a < b && c > d`, `<div>`) reads unchanged. Each hub tag's `<` becomes `&lt;`,
+ * which the model reads as the same text, but which can no longer close the block the body sits in
+ * or open one of the hub's own. O(n) time and memory in the body.
+ */
+export const neutralizePromptTags = (body: string): string =>
+  body.replaceAll(PROMPT_TAG_PATTERN, '&lt;$1');
+
+// A note in full as it is sent: the title as a heading, fully escaped, then the body with only the
+// hub's tags neutralised. renderNoteFull of the escaped title and neutralised body.
+export const renderPromptNoteFull = (note: { title: string; body: string }): string =>
+  renderNoteFull({ title: escapePromptText(note.title), body: neutralizePromptTags(note.body) });
