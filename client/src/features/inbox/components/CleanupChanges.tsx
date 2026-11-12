@@ -2,10 +2,14 @@ import type { ReactElement, ReactNode } from 'react';
 
 import { Banner } from '@/components/ui/Banner';
 import { Icon } from '@/components/ui/Icon';
+import { useNow } from '@/lib/clock';
 
 import type { Agent } from '../../library/api/types';
+import { useNotes } from '../../notes/api/queries';
 import type { NoteCleanup, NoteCleanupChange, NoteCleanupNote } from '../../notes/api/types';
+import { UnconfirmedFlag } from '../../notes/components/Atoms';
 import type { Names } from '../../notes/logic/names';
+import { daysSince, needsLook } from '../../notes/logic/notes';
 import {
   noteCount,
   notesNamed,
@@ -93,6 +97,37 @@ const Narrowing = ({
   );
 };
 
+/**
+ * The note an archive removes: where it is shared, its project, its tokens, and the amber
+ * "unconfirmed" flag once no agent has confirmed it for 90 days. The cleanup view carries no
+ * confirmation date, so the flag comes from the notes list, once it has loaded.
+ */
+const ArchiveFacts = ({
+  note,
+  names,
+}: {
+  readonly note: NoteCleanupNote | undefined;
+  readonly names: Names;
+}): ReactElement => {
+  const notes = useNotes().data;
+  const now = new Date(useNow());
+  const listed = notes?.find((one) => one.id === note?.id);
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {note?.exists === true ? (
+        <>
+          <span className={tag}>{names.sharing(note)}</span>
+          <span className={tag}>{names.where(note.projectId)}</span>
+          {listed !== undefined && needsLook(listed, now) ? (
+            <UnconfirmedFlag days={daysSince(listed.lastConfirmedAt, now)} />
+          ) : null}
+          <span className="font-mono text-small text-dim">{tokens(note.headerTokens)}</span>
+        </>
+      ) : null}
+    </div>
+  );
+};
+
 /** What a change does, by its kind: the notes it archives, the one it writes, or the fields it moves. */
 const ChangeBody = ({
   change,
@@ -109,18 +144,7 @@ const ChangeBody = ({
     return <Narrowing change={change} note={noteById(change.noteId)} names={names} />;
   }
   if (change.kind === 'archive') {
-    const note = noteById(change.noteId);
-    return (
-      <div className="flex flex-wrap items-center gap-2">
-        {note?.exists === true ? (
-          <>
-            <span className={tag}>{names.sharing(note)}</span>
-            <span className={tag}>{names.where(note.projectId)}</span>
-            <span className="font-mono text-small text-dim">{tokens(note.headerTokens)}</span>
-          </>
-        ) : null}
-      </div>
-    );
+    return <ArchiveFacts note={noteById(change.noteId)} names={names} />;
   }
   return (
     <div className="grid gap-2.5">
