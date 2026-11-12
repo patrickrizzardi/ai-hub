@@ -233,6 +233,41 @@ describe('starting a cleanup', () => {
     });
     expect(foreign.status).toBe(404);
   });
+
+  // Medium tier. Bug caught (shipped, b3036e2): a second start that waited on a first start's
+  // launch which then failed answered alreadyRunning with a session that never existed; it must
+  // fail with the launch, and the abandoned cleanup must leave no row. The launch is held at the
+  // user's Claude account read (a lock on that table) until the second start is waiting; the user
+  // has no account, so the launch then fails.
+  test('a second start that waited on a launch that fails fails with it and answers no session', async () => {
+    const { sequelize } = await import('../database/models');
+    const { default: NoteCleanup } = await import('../database/models/NoteCleanup');
+    const lonely = await h.newUser();
+    const lonelyProject = await h.newProject(lonely, 'Lonely');
+    const lonelyAgent = await h.newAgent(lonely, {
+      name: 'Lonely cleaner',
+      projectIds: [lonelyProject],
+    });
+    const rows = async (): Promise<number> =>
+      NoteCleanup.count({ where: { agentId: lonelyAgent } });
+    const lock = await sequelize.transaction();
+    let first: Promise<Json>;
+    let second: Promise<Json>;
+    try {
+      await sequelize.query('LOCK TABLE accounts IN ACCESS EXCLUSIVE MODE', { transaction: lock });
+      first = startCleanup(lonelyAgent, lonely, lonelyProject);
+      while ((await rows()) === 0) await Bun.sleep(5);
+      second = startCleanup(lonelyAgent, lonely, lonelyProject);
+      await Bun.sleep(100);
+    } finally {
+      await lock.commit();
+    }
+    const [launched, waited] = await Promise.all([first, second]);
+    expect(launched.status).toBeGreaterThanOrEqual(400);
+    expect(waited.status).toBeGreaterThanOrEqual(400);
+    expect(waited.json.sessionId).toBeUndefined();
+    expect(await rows()).toBe(0);
+  });
 });
 
 describe('propose_notes_cleanup', () => {
@@ -386,6 +421,32 @@ describe('propose_notes_cleanup', () => {
     expect(result.isError).toBe(true);
     expect(result.content[0]?.text).toContain('notes cleanup session');
     expect((await noteRow(own[0] ?? 0)).archivedAt).toBeNull();
+  });
+
+  // Medium tier. Bug caught (shipped, 539730b): a session whose proposal was decided proposes
+  // again while the owner has started another cleanup for the same agent and project; the unique
+  // index's failure reached the agent as a generic error. It must be the named conflict, with
+  // nothing stored.
+  test('a re-proposal from a decided session while another cleanup runs is a conflict and stores nothing', async () => {
+    const { default: NoteCleanup } = await import('../database/models/NoteCleanup');
+    const made = await scene();
+    const changes = [{ kind: 'archive', noteId: made.shared, reason }];
+    expect((await proposeIn(made.sessionId, { changes })).error).toBe(false);
+    const [item] = (await h.api(user, 'GET', '/api/v1/note-cleanups')).json.filter(
+      (entry: Json) => entry.agentId === made.agentId,
+    );
+    expect((await h.api(user, 'POST', `/api/v1/note-cleanups/${item.id}/reject`)).status).toBe(200);
+    const another = await startCleanup(made.agentId);
+    expect(another.json.alreadyRunning).toBe(false);
+
+    const again = await proposeIn(made.sessionId, { changes });
+    expect(again.error).toBe(true);
+    expect(again.text).toContain('already running');
+    const stored = await NoteCleanup.findAll({ where: { agentId: made.agentId }, order: ['id'] });
+    expect(stored.map((row) => [row.sessionId, row.status])).toEqual([
+      [made.sessionId, 'rejected'],
+      [another.json.sessionId, 'started'],
+    ]);
   });
 });
 
