@@ -4,8 +4,9 @@ import * as v from 'valibot';
 import type { RowUpdated } from './types';
 
 /**
- * The fields the library's schemas read as `Date` that arrive as ISO strings. The last three are a
- * note's (Note.ts): left out, every note frame fails the schema and is dropped.
+ * The fields the library's schemas read as `Date` that arrive as ISO strings: the notes' (Note.ts),
+ * and the last two a notes cleanup's (NoteCleanup.ts, whose notes carry dates too). Left out, every
+ * such frame fails the schema and is dropped.
  */
 const dateFields = new Set([
   'createdAt',
@@ -13,6 +14,8 @@ const dateFields = new Set([
   'expiresAt',
   'lastConfirmedAt',
   'archivedAt',
+  'proposedAt',
+  'decidedAt',
 ]);
 
 /** The kinds whose schemas declare their times as strings already, so their frames are checked as they arrived. */

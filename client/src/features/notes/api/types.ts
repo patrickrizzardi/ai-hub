@@ -1,3 +1,4 @@
+import type { NoteCleanupView } from '@shared/validation/NoteCleanup';
 import type {
   NoteBudgetOverviewRow,
   ProjectNoteBudget,
@@ -21,3 +22,9 @@ export type ProjectBudget = ProjectNoteBudget;
 /** The bodies of POST /notes and PUT /notes/:id as the client sends them (an expiry is an ISO string). */
 export type NoteCreateBody = v.InferInput<typeof NoteInputSchema>;
 export type NoteUpdateBody = v.InferInput<typeof NoteUpdateSchema>;
+
+/** A notes cleanup as it arrives over HTTP or the socket: every date an ISO string. */
+export type NoteCleanup = Wire<NoteCleanupView>;
+export type NoteCleanupChange = NoteCleanup['changes'][number];
+/** A touched note as the cleanup lists it, as it is now. */
+export type NoteCleanupNote = NoteCleanup['notes'][number];

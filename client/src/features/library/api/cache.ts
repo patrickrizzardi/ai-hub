@@ -207,7 +207,8 @@ export const swapRole = (client: QueryClient, role: Role): void => {
  * plan meters, the Inbox's socket the pushed org chart and the lessons, and the Secrets socket the
  * secrets and the accounts, the Services socket the services' rows (instances, settings,
  * attachments), and the toolchains socket the toolchains' rows (a toolchain's, a project's picks),
- * and the sessions page the questions agents ask you in their sessions.
+ * and the sessions page the questions agents ask you in their sessions, and the Inbox socket the
+ * notes cleanup proposals.
  * The library holds none of them.
  */
 const elsewhereKinds = [
@@ -226,6 +227,7 @@ const elsewhereKinds = [
   'toolchain',
   'projectToolchains',
   'question',
+  'noteCleanup',
 ] as const;
 
 type ElsewhereKind = (typeof elsewhereKinds)[number];

@@ -6,6 +6,7 @@ import { readRowUpdated } from '../../library/api/rowUpdated';
 import { useReconnectingSocket } from '../../library/api/useReconnectingSocket';
 import { libraryKeys } from '../../library/api/cache';
 import { lessonsKeys, onBoardPush } from '../../lessons/api/cache';
+import { applyCleanup, cleanupKeys } from '../../notes/api/cleanups';
 import { orgKeys } from '../../org/api/cache';
 import { applyPushedEntry, inboxKeys } from './cache';
 import { applyLesson } from './lessonCache';
@@ -14,7 +15,8 @@ import { applyPushedTask } from './waitingCache';
 /**
  * Keeps the Inbox live on every page, since the top bar's badge shows on all of them: a
  * `libraryChange` rowUpdated (a request an agent proposed, decided, replaced or failed to apply)
- * goes into the list, a `lesson` rowUpdated (one recorded or reviewed) goes into the open or decided
+ * goes into the list, a `noteCleanup` rowUpdated (a notes cleanup proposed, decided or refused) moves
+ * the cleanup between the open and decided lists, a `lesson` rowUpdated (one recorded or reviewed) goes into the open or decided
  * lessons, a `task` rowUpdated adds the card to the waiting cards or takes it off as it
  * enters or leaves blocked on the owner, and every open that follows a gap re-reads the Inbox over
  * GET, so a push missed while the socket was down never leaves it stale. The Lessons page rides the
@@ -34,6 +36,9 @@ export const useInboxSocket = (): void => {
       if (message?.kind === 'lesson') {
         applyLesson(client, message.row);
       }
+      if (message?.kind === 'noteCleanup') {
+        applyCleanup(client, message.row);
+      }
       if (message?.kind === 'task') {
         applyPushedTask(client, message.row);
         onBoardPush(client, { kind: 'task', row: message.row });
@@ -49,6 +54,7 @@ export const useInboxSocket = (): void => {
     onOpen: (afterGap) => {
       if (afterGap) {
         inBackground(client.invalidateQueries({ queryKey: inboxKeys.all }));
+        inBackground(client.invalidateQueries({ queryKey: cleanupKeys.all }));
         inBackground(client.invalidateQueries({ queryKey: lessonsKeys.all }));
       }
     },

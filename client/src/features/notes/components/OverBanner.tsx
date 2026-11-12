@@ -46,7 +46,7 @@ export const OverBanner = ({
         ).{others.length === 0 ? '' : ` And ${others.length} more over budget.`} Every note still
         loads; the budget stops it adding new always-on notes.{' '}
         <span className="inline-flex flex-wrap items-center gap-2 align-middle">
-          <CleanupSlot row={first} />
+          <CleanupSlot row={first} names={names} />
           {onSeeBudget === undefined ? null : (
             <Button variant="ghost" size="sm" onClick={onSeeBudget}>
               See budget

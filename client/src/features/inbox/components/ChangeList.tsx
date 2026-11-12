@@ -12,7 +12,9 @@ import { PanelHeader } from '@/components/ui/Panel';
 import { cx } from '@/lib/cx';
 
 import { useAgents, useProjects } from '../../library/api/queries';
+import type { NoteCleanup } from '../../notes/api/types';
 import type { InboxItem, Selected } from '../logic/items';
+import { cleanupLine } from '../logic/cleanup';
 import { isSelected, mergeItems } from '../logic/items';
 import { lessonTargetLine, lessonWriter } from '../logic/lessons';
 import { changeSummary, operationWord, proposerName } from '../logic/present';
@@ -21,13 +23,14 @@ import { askerName, cardRef } from '../logic/waiting';
 import { Ago } from './DetailParts';
 
 /** The kinds an item can be filtered to. */
-export type InboxFilter = 'all' | 'change' | 'approval' | 'lesson';
+export type InboxFilter = 'all' | 'change' | 'approval' | 'lesson' | 'cleanup';
 
 const filters: ReadonlyArray<{ readonly value: InboxFilter; readonly label: string }> = [
   { value: 'all', label: 'All' },
   { value: 'change', label: 'Changes' },
   { value: 'approval', label: 'Approvals' },
   { value: 'lesson', label: 'Lessons' },
+  { value: 'cleanup', label: 'Notes cleanup' },
 ];
 
 const Mark = ({
@@ -144,6 +147,57 @@ const LessonRow = ({
   );
 };
 
+/** A cleanup's row: who proposed it, how long ago, and what it would change and save. */
+const CleanupRow = ({
+  cleanup,
+  selected,
+  onSelect,
+}: {
+  readonly cleanup: NoteCleanup;
+  readonly selected: boolean;
+  readonly onSelect: () => void;
+}): ReactElement => {
+  const agents = useAgents().data;
+  const projects = useProjects().data;
+  const where =
+    cleanup.projectId === null
+      ? 'no project'
+      : (projects?.find((one) => one.id === cleanup.projectId)?.name ??
+        `project ${cleanup.projectId}`);
+  const iso = cleanup.proposedAt ?? cleanup.createdAt;
+  return (
+    <ListItem
+      title={
+        <span className="truncate text-row font-semibold">
+          Cleanup of its always-on notes in {where}
+        </span>
+      }
+      trailing={<Ago iso={iso} short />}
+      meta={
+        <span className="flex items-center gap-2 text-ui leading-[1.35] text-prose">
+          <KindTag kind="cleanup" />
+          <span className="truncate">
+            {agents?.find((one) => one.id === cleanup.agentId)?.name ?? `agent ${cleanup.agentId}`}
+          </span>
+        </span>
+      }
+      footer={
+        <span className="flex items-center gap-2 leading-[1.4] text-dim">
+          <span>{cleanupLine(cleanup)}</span>
+          {cleanup.status === 'approved' ? <Mark tone="ok">Approved</Mark> : null}
+          {cleanup.status === 'rejected' ? <Mark tone="crit">Rejected</Mark> : null}
+          {cleanup.status === 'refused' ? <Mark tone="crit">Refused</Mark> : null}
+          {cleanup.status === 'open' && cleanup.staleNoteIds.length > 0 ? (
+            <Mark tone="warn">Stale</Mark>
+          ) : null}
+        </span>
+      }
+      selected={selected}
+      onSelect={onSelect}
+    />
+  );
+};
+
 interface ChangeListProps {
   readonly entries: ReadonlyArray<LibraryChangeEntry>;
   /** The cards waiting on the owner, and the ones answered since the page opened. */
@@ -152,6 +206,9 @@ interface ChangeListProps {
   /** The lessons waiting on the owner, and the ones the owner dismissed. */
   readonly openLessons: ReadonlyArray<LessonView>;
   readonly dismissedLessons: ReadonlyArray<LessonView>;
+  /** The notes cleanups waiting on the owner, and the decided ones (approved, rejected, refused). */
+  readonly openCleanups: ReadonlyArray<NoteCleanup>;
+  readonly decidedCleanups: ReadonlyArray<NoteCleanup>;
   /** Why the waiting cards or lessons could not be read, when they could not. */
   readonly cardsProblem: string | null;
   /** The waiting requests an approval would refuse. */
@@ -166,9 +223,9 @@ interface ChangeListProps {
 }
 
 /**
- * The left list: what waits on the user (library changes, cards and lessons together, newest
- * first), then a folded "Decided" group holding what was approved, rejected, replaced, dismissed
- * or answered elsewhere.
+ * The left list: what waits on the user (library changes, cards, lessons and notes cleanups together, newest
+ * first), then a folded "Decided" group holding what was approved, rejected, refused, replaced,
+ * dismissed or answered elsewhere.
  * Filter chips narrow both.
  */
 export const ChangeList = ({
@@ -177,6 +234,8 @@ export const ChangeList = ({
   answered,
   openLessons,
   dismissedLessons,
+  openCleanups,
+  decidedCleanups,
   cardsProblem,
   staleIds,
   selected,
@@ -188,8 +247,8 @@ export const ChangeList = ({
   scrollRef,
 }: ChangeListProps): ReactElement => {
   const all = mergeItems(entries, cards, answered, {
-    open: openLessons,
-    dismissed: dismissedLessons,
+    lessons: { open: openLessons, dismissed: dismissedLessons },
+    cleanups: { open: openCleanups, decided: decidedCleanups },
   });
   const waitingAll = all.open.length;
   const count = (kind: InboxFilter): number =>
@@ -198,6 +257,16 @@ export const ChangeList = ({
   const decided = all.decided.filter((item) => filter === 'all' || item.kind === filter);
 
   const row = (item: InboxItem): ReactElement => {
+    if (item.kind === 'cleanup') {
+      return (
+        <CleanupRow
+          key={`cleanup-${item.id}`}
+          cleanup={item.cleanup}
+          selected={isSelected(item, selected)}
+          onSelect={() => onSelect({ kind: 'cleanup', id: item.id })}
+        />
+      );
+    }
     if (item.kind === 'lesson') {
       return (
         <LessonRow

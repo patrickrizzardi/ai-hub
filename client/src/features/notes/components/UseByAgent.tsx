@@ -39,7 +39,13 @@ const rowGrid =
   'grid grid-cols-[minmax(150px,210px)_minmax(0,1fr)_120px_210px] items-center gap-x-[18px] gap-y-2.5 border-b border-line px-3.5 py-3.5 text-ui @max-[900px]:grid-cols-[minmax(0,1fr)_auto] @max-[900px]:gap-x-3';
 
 /** What the state cell says: the room left, an amber overage, or that nothing limits it. */
-const State = ({ row }: { readonly row: BudgetRow }): ReactElement => {
+const State = ({
+  row,
+  names,
+}: {
+  readonly row: BudgetRow;
+  readonly names: Names;
+}): ReactElement => {
   if (!hasBudget(row.budgetTokens)) {
     return <span className="text-label text-dim">No limit</span>;
   }
@@ -50,7 +56,7 @@ const State = ({ row }: { readonly row: BudgetRow }): ReactElement => {
           <Icon name="warn" size={14} />
           Over by {row.usedTokens - row.budgetTokens}
         </span>
-        <CleanupSlot row={row} />
+        <CleanupSlot row={row} names={names} />
       </>
     );
   }
@@ -193,7 +199,7 @@ export const UseByAgent = ({
                 role="cell"
                 className="flex flex-wrap items-center justify-end gap-1.5 @max-[900px]:col-span-full @max-[900px]:row-start-3 @max-[900px]:justify-start"
               >
-                <State row={row} />
+                <State row={row} names={names} />
               </span>
             </div>
           );
