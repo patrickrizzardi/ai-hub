@@ -20,21 +20,21 @@ Code: `server/modules/notes/` (store, audience, budget, expiry, cleanups), `serv
 
 ## The note
 
-| Field | Meaning |
-| --- | --- |
-| `agentId` | The owner agent. Never changes after creation. `server/modules/notes/notes.ts:39-41` |
-| `projectId` | `null`: global, seen in every project. A number: seen only in sessions of that project. `shared/validation/Note.ts:11-19` |
-| `share` | `none` (private to its agent), `role` (agents holding one of `roleIds`), `all` (every agent of the owner). `shared/validation/Note.ts:29-30` |
-| `roleIds` | Roles a `role` note is shared with: at least one for `role`, none for any other share, else 400. `shared/validation/Note.ts:141-151` |
-| `trigger` | `ALWAYS`: header in the system prompt, counts against the budget. `RELEVANCE`: full text sent when picked. `shared/validation/Note.ts:26-27` |
-| `title` | One line, 1 to 80 characters. `shared/validation/Note.ts:33,43` |
-| `readWhen` | One line, 1 to 300 characters, must start with `Read when`; names the situation that calls for the note, not what it says. It is the picker's input. `shared/validation/Note.ts:34-35,47-57` |
-| `body` | Markdown, at least 1 character; stored whitespace-normalised. Storage cap 60,000 characters; the binding cap is 10,000 tokens, enforced by the agent tools (below). `shared/validation/Note.ts:37-41,59`; `server/modules/claude/tools/noteAnswers.ts:14` |
-| `expiresAt` | `null`: lasts. A time: see [Expiry](#expiry-archive-and-last-confirmed). `shared/validation/Note.ts:64-89` |
-| `lastConfirmedAt` | When the text was last written or confirmed. `shared/validation/Note.ts:103-104` |
-| `archivedAt` | Set when archived; `null` for a live note. `shared/validation/Note.ts:105-106` |
-| `version` | Starts at 1, rises by one with every write that changes the row (edit, archive, restore, expiry archive). An update names the version it was made from; a stale one is a 409. Confirming does not raise it. `server/modules/notes/notes.ts:36-41,203-211,341-352` |
-| `headerTokens`, `contentTokens` | Tokens of the header line (title and `readWhen`) and of the full text, as sent. `null` until measured; the database nulls them again when their text changes. `shared/validation/Note.ts:108-111`; `server/modules/notes/counts.ts:9-18` |
+| Field                           | Meaning                                                                                                                                                                                                                                                           |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `agentId`                       | The owner agent. Never changes after creation. `server/modules/notes/notes.ts:39-41`                                                                                                                                                                              |
+| `projectId`                     | `null`: global, seen in every project. A number: seen only in sessions of that project. `shared/validation/Note.ts:11-19`                                                                                                                                         |
+| `share`                         | `none` (private to its agent), `role` (agents holding one of `roleIds`), `all` (every agent of the owner). `shared/validation/Note.ts:29-30`                                                                                                                      |
+| `roleIds`                       | Roles a `role` note is shared with: at least one for `role`, none for any other share, else 400. `shared/validation/Note.ts:141-151`                                                                                                                              |
+| `trigger`                       | `ALWAYS`: header in the system prompt, counts against the budget. `RELEVANCE`: full text sent when picked. `shared/validation/Note.ts:26-27`                                                                                                                      |
+| `title`                         | One line, 1 to 80 characters. `shared/validation/Note.ts:33,43`                                                                                                                                                                                                   |
+| `readWhen`                      | One line, 1 to 300 characters, must start with `Read when`; names the situation that calls for the note, not what it says. It is the picker's input. `shared/validation/Note.ts:34-35,47-57`                                                                      |
+| `body`                          | Markdown, at least 1 character; stored whitespace-normalised. Storage cap 60,000 characters; the binding cap is 10,000 tokens, enforced by the agent tools (below). `shared/validation/Note.ts:37-41,59`; `server/modules/claude/tools/noteAnswers.ts:15`         |
+| `expiresAt`                     | `null`: lasts. A time: see [Expiry](#expiry-archive-and-last-confirmed). `shared/validation/Note.ts:64-89`                                                                                                                                                        |
+| `lastConfirmedAt`               | When the text was last written or confirmed. `shared/validation/Note.ts:103-104`                                                                                                                                                                                  |
+| `archivedAt`                    | Set when archived; `null` for a live note. `shared/validation/Note.ts:105-106`                                                                                                                                                                                    |
+| `version`                       | Starts at 1, rises by one with every write that changes the row (edit, archive, restore, expiry archive). An update names the version it was made from; a stale one is a 409. Confirming does not raise it. `server/modules/notes/notes.ts:36-41,203-211,341-352` |
+| `headerTokens`, `contentTokens` | Tokens of the header line (title and `readWhen`) and of the full text, as sent. `null` until measured; the database nulls them again when their text changes. `shared/validation/Note.ts:108-111`; `server/modules/notes/counts.ts:9-18`                          |
 
 The API view adds `roleIds`. `shared/validation/Note.ts:116-121`. Title, `readWhen` and body go through
 one schema for the owner's page and the agent tools, so what is stored is what was sent.
@@ -69,7 +69,7 @@ audience. `server/modules/sessions/hubNotes.ts:57-62,112-120`
   `server/modules/notes/expiry.ts:7-19,26-44,47-68`; `server/main.ts:78-79`
 - **Setting an expiry.** An agent must give a future time (a past time is refused). The owner's REST
   write accepts any ISO time, a past one included; a day that does not exist (`2027-02-29`) is
-  refused. `server/modules/claude/tools/noteAnswers.ts:56-83`; `shared/validation/Note.ts:64-89`
+  refused. `server/modules/claude/tools/noteAnswers.ts:57-84`; `shared/validation/Note.ts:64-89`
 - **Archive.** An archived note reaches no session and the expiry pass leaves it alone. Notes are
   never deleted by a tool or route: `delete_note` archives. Only deleting the note's agent or project
   deletes its notes, by database cascade. Archiving an archived note changes nothing.
@@ -85,15 +85,15 @@ audience. `server/modules/sessions/hubNotes.ts:57-62,112-120`
 
 ## Agent tools
 
-| Tool | Granted | Does |
-| --- | --- | --- |
-| `create_note` | every agent | Writes a note owned by the calling agent. |
-| `update_note` | every agent | Changes one of the caller's own notes, from the version it read. |
-| `delete_note` | every agent | Archives one of the caller's own notes. |
-| `read_note` | every agent | Reads one note in the caller's audience whole; confirms it. |
-| `list_notes` | every agent | Lists the caller's audience (no bodies). |
-| `read_archived_notes` | the owner attaches it to the agent's tool list | Reads the caller's own archived notes. |
-| `propose_notes_cleanup` | only a [notes cleanup session](#cleanup) | Proposes archive, merge and narrow changes. |
+| Tool                    | Granted                                        | Does                                                             |
+| ----------------------- | ---------------------------------------------- | ---------------------------------------------------------------- |
+| `create_note`           | every agent                                    | Writes a note owned by the calling agent.                        |
+| `update_note`           | every agent                                    | Changes one of the caller's own notes, from the version it read. |
+| `delete_note`           | every agent                                    | Archives one of the caller's own notes.                          |
+| `read_note`             | every agent                                    | Reads one note in the caller's audience whole; confirms it.      |
+| `list_notes`            | every agent                                    | Lists the caller's audience (no bodies).                         |
+| `read_archived_notes`   | the owner attaches it to the agent's tool list | Reads the caller's own archived notes.                           |
+| `propose_notes_cleanup` | only a [notes cleanup session](#cleanup)       | Proposes archive, merge and narrow changes.                      |
 
 `shared/validation/Claude.ts:58-68,176,218,260-273`; `server/modules/sessions/libraryDelivery.ts:127-146`.
 The five always-on tools need no tool-list entry. Every call re-checks the grant. The user, agent and
@@ -105,19 +105,19 @@ project come from the calling session, never from tool input. A note outside the
 
 Input: `title`, `body`, `readWhen`, and five guiding answers the hub maps to the stored fields (with
 `expiresAt` and `role` beside two of them).
-`server/modules/claude/tools/notes.ts:84-133`; `server/modules/claude/tools/noteAnswers.ts:21-24`
+`server/modules/claude/tools/notes.ts:88-137`; `server/modules/claude/tools/noteAnswers.ts:22-25`
 
-| Answer | Values | Maps to |
-| --- | --- | --- |
-| `neededBy` | `agents`, `people` | `people` is refused: what people need belongs in the project's own files. |
-| `howLongTrue` + `expiresAt` | `lasting` (no `expiresAt`), `short-lived` (future `expiresAt` required) | `expiresAt` |
-| `appliesTo` | `this-project`, `any-project` | `projectId` = the session's project, or `null`. `this-project` is refused in a session with no project. |
-| `whoElseActs` + `role` | `only-me`, `agents-sharing-my-role`, `every-agent` | `share` `none` / `role` / `all`. `role` shares with one role the caller holds: the only one, or the one named by `role` (case ignored) when it holds several. No role held: refused. `role` with any other answer: refused. |
-| `mustNeverBeMissed` | true, false | `ALWAYS`, `RELEVANCE` |
+| Answer                      | Values                                                                  | Maps to                                                                                                                                                                                                                     |
+| --------------------------- | ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `neededBy`                  | `agents`, `people`                                                      | `people` is refused: what people need belongs in the project's own files.                                                                                                                                                   |
+| `howLongTrue` + `expiresAt` | `lasting` (no `expiresAt`), `short-lived` (future `expiresAt` required) | `expiresAt`                                                                                                                                                                                                                 |
+| `appliesTo`                 | `this-project`, `any-project`                                           | `projectId` = the session's project, or `null`. `this-project` is refused in a session with no project.                                                                                                                     |
+| `whoElseActs` + `role`      | `only-me`, `agents-sharing-my-role`, `every-agent`                      | `share` `none` / `role` / `all`. `role` shares with one role the caller holds: the only one, or the one named by `role` (case ignored) when it holds several. No role held: refused. `role` with any other answer: refused. |
+| `mustNeverBeMissed`         | true, false                                                             | `ALWAYS`, `RELEVANCE`                                                                                                                                                                                                       |
 
-`server/modules/claude/tools/noteAnswers.ts:43-141`. The answer lists id, scope, who sees it, trigger,
+`server/modules/claude/tools/noteAnswers.ts:44-142`. The answer lists id, scope, who sees it, trigger,
 expiry, token cost, and for an always-on note the use against the budget.
-`server/modules/claude/tools/notes.ts:220-231`
+`server/modules/claude/tools/notes.ts:230-241`
 
 Refusals, checked cheapest first; **a refused call saves nothing**.
 `server/modules/sessions/hubNotes.ts:75-81,306-350`
@@ -128,14 +128,14 @@ Refusals, checked cheapest first; **a refused call saves nothing**.
 4. **Near-duplicate title** among the notes the caller can see: the same words ignoring case, accents,
    punctuation and spacing, or at least 80% of the distinct words shared (shared over the union).
    The refusal names the existing note. It is a guard against a second copy, not a judge of meaning.
-   `server/modules/claude/tools/noteAnswers.ts:143-187`
+   `server/modules/claude/tools/noteAnswers.ts:144-188`
 5. **Token count unavailable**: the hub could not measure the note (meter failure, or no answer within
    the hub tool's time limit). Nothing is saved; try again later. `server/modules/sessions/hubNotes.ts:216-253`
-6. **Body over 10,000 tokens**, counted on the body alone. `server/modules/claude/tools/noteAnswers.ts:14,189-190`;
+6. **Body over 10,000 tokens**, counted on the body alone. `server/modules/claude/tools/noteAnswers.ts:15,190-191`;
    `server/modules/sessions/hubNotes.ts:268-271`
 7. **Over the always-on budget** (always-on notes only; see [Budget](#budget)). The refusal lists the ways out:
    make it relevance, narrow it, update or archive an always-on note, or ask the owner to raise the
-   budget. `server/modules/claude/tools/noteAnswers.ts:192-197`; `server/modules/sessions/hubNotes.ts:273-297`
+   budget. `server/modules/claude/tools/noteAnswers.ts:193-198`; `server/modules/sessions/hubNotes.ts:273-297`
 
 The budget check and the write run under one lock per owner, so two agents sharing a budget cannot
 both pass on the same headroom. The slow token measurement runs before the lock.
@@ -145,7 +145,7 @@ both pass on the same headroom. The slow token measurement runs before the lock.
 
 Input: `noteId`, `version`, and any of `title`, `readWhen`, `body`, `expiresAt` (a time sets it, `null`
 clears it), `appliesTo`, `whoElseActs` (+ `role`), `mustNeverBeMissed`; a field left out is kept.
-`server/modules/claude/tools/notes.ts:135-185`; `server/modules/sessions/hubNotes.ts:385-456`
+`server/modules/claude/tools/notes.ts:139-189`; `server/modules/sessions/hubNotes.ts:385-456`
 
 Refusals, in addition to the create limits (same order and meaning): a note not in the caller's
 audience (`No such note`); a note another agent wrote (readable, never changeable); a `version` that is
@@ -165,7 +165,7 @@ agent wrote and for a note outside the audience. `server/modules/sessions/hubNot
 `read_note` answers title, `readWhen`, scope, who sees it, trigger, expiry, version, last confirmed and
 body, and confirms the note. `list_notes` gives one line per note (id, title, `readWhen`, scope, who sees it,
 trigger, expiry, version, own or another agent's, token costs; no body). Both read only the audience:
-archived and expired notes are not listed. `server/modules/claude/tools/notes.ts:195-218,267-288`;
+archived and expired notes are not listed. `server/modules/claude/tools/notes.ts:199-228,277-298`;
 `server/modules/sessions/hubNotes.ts:523-536`
 
 ### read_archived_notes
@@ -174,7 +174,7 @@ Without `noteId`: lists the caller's **own** archived notes (archived by `delete
 by expiry) that are global or in the session's project. With `noteId`: reads one whole. A note that is
 not the caller's, not archived, or in another project answers `No such note`. It changes and restores
 nothing and does not confirm; the owner restores. Without the grant the call is refused.
-`server/modules/sessions/hubNotes.ts:538-559`; `server/modules/claude/tools/notes.ts:79-80,289-308`
+`server/modules/sessions/hubNotes.ts:538-559`; `server/modules/claude/tools/notes.ts:83-84,299-318`
 
 ## Where notes reach the agent
 
@@ -186,10 +186,10 @@ Only `ALWAYS` notes in the audience. The sections come after runbooks, always ru
 text, because notes change most often and a changed piece re-sends everything behind it uncached.
 `server/modules/claude/context/composeContext.ts:9-25,64-72`
 
-| Section | Holds | Tag |
-| --- | --- | --- |
-| private | the agent's notes with `share` `none` | `<notes>` |
-| shared | notes with `share` `role` or `all` (the agent's own included) | `<shared_notes>` |
+| Section | Holds                                                         | Tag              |
+| ------- | ------------------------------------------------------------- | ---------------- |
+| private | the agent's notes with `share` `none`                         | `<notes>`        |
+| shared  | notes with `share` `role` or `all` (the agent's own included) | `<shared_notes>` |
 
 Each section is a fixed introduction (stating that only titles and `readWhen` are present, not the
 text), then one line per note, sorted by title in plain string order (id breaks ties):
@@ -279,8 +279,14 @@ passes through one module. `server/modules/notes/promptText.ts:4-14`
   `server/modules/claude/promptTags.ts:1-7,40`
 - **Picker index** and **library-update titles**: escaped and single-line. `server/modules/relevance/haikuPicker.ts:113-126`;
   `server/modules/claude/context/libraryNote.ts:107-110`
-- **Tool results** (`read_note`, `list_notes`) are not escaped: a tool result is not a system-prompt
-  section. `server/modules/claude/tools/notes.ts:19-24`
+- **Tool results** (`read_note`, `list_notes`, `read_archived_notes`, and the title in the answers of
+  `create_note`, `update_note` and `delete_note`) get the same treatment, because another agent may have
+  written the note and a forged `</system-reminder>` or `<hub-message>` would pose as the hub's own
+  marker: title and `readWhen` escaped, body with only the hub's tags neutralised (code such as
+  `Array<string>` reads unchanged). The same escaping covers a note's title in a refusal: the
+  near-duplicate refusal of `create_note` / `update_note` and of a merge in `propose_notes_cleanup`.
+  The stored note is unchanged. `server/modules/claude/tools/notes.ts:19-28,211-216`;
+  `server/modules/claude/tools/noteAnswers.ts:187-188`; `server/modules/notes/cleanupChanges.ts:186-189`
 
 ## Budget
 
@@ -330,13 +336,13 @@ decides the whole proposal. `shared/validation/NoteCleanup.ts:5-28`
 
 ### Statuses
 
-| Status | Meaning |
-| --- | --- |
-| `started` | The session runs; no proposal yet. Never listed; its detail is a 404. |
-| `open` | A proposal waits on the owner. |
-| `approved` | Every change applied. |
-| `rejected` | The owner rejected; no note changed. |
-| `refused` | An approval found a touched note changed; no note changed. |
+| Status     | Meaning                                                               |
+| ---------- | --------------------------------------------------------------------- |
+| `started`  | The session runs; no proposal yet. Never listed; its detail is a 404. |
+| `open`     | A proposal waits on the owner.                                        |
+| `approved` | Every change applied.                                                 |
+| `rejected` | The owner rejected; no note changed.                                  |
+| `refused`  | An approval found a touched note changed; no note changed.            |
 
 `shared/validation/NoteCleanup.ts:24-35`; `server/modules/notes/cleanups.ts:329-361`. One cleanup runs
 per owner, agent and project: a database unique index covers `started` and `open` rows.
@@ -349,8 +355,7 @@ no project). The hub writes a `started` cleanup under a new session id, then sta
 agent titled `Notes cleanup` whose first message asks it to read its notes with `list_notes` and
 `read_note`, then send one `propose_notes_cleanup` call. Answer: `{sessionId, cleanupId, alreadyRunning}`.
 A start while a cleanup is `started` or `open` returns that session with `alreadyRunning: true`. A
-session that fails to start leaves no cleanup behind. An agent or project that is not the owner's is a
-404. The hub does not check the budget at start. `server/modules/sessions/noteCleanupStart.ts:8-57`;
+session that fails to start leaves no cleanup behind. An agent or project that is not the owner's is a 404. The hub does not check the budget at start. `server/modules/sessions/noteCleanupStart.ts:8-57`;
 `server/modules/notes/cleanups.ts:176-221`; `server/modules/notes/cleanupTask.ts:1-20`
 
 A session with a cleanup row is a cleanup session **for good**, whatever the row's status: in it
@@ -364,11 +369,11 @@ served. `server/modules/notes/cleanups.ts:223-238`; `server/modules/sessions/hub
 change names notes by id from `list_notes` and gives a one-sentence `reason` (1 to 500 characters).
 `server/modules/claude/tools/notesCleanup.ts:24-97`; `shared/validation/NoteCleanup.ts:33-35`
 
-| Kind | Input | When approved |
-| --- | --- | --- |
-| `archive` | `noteId` | The note is archived. |
-| `merge` | `noteIds` (two or more), `title`, `readWhen`, `body`, `mustNeverBeMissed`, `appliesTo`, `whoElseActs`, `role` | One new note is written under the cleanup's agent (no expiry), and every note in `noteIds` is archived. Answers map as in `create_note`. |
-| `narrow` | `noteId` and at least one of `toRelevance`, `toThisProject`, `toRole`, `toOnlyMe` | The note keeps its text and owner and reaches fewer sessions: always-on to relevance; global to the session's project; share narrowed to a role the agent holds or to private. |
+| Kind      | Input                                                                                                         | When approved                                                                                                                                                                  |
+| --------- | ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `archive` | `noteId`                                                                                                      | The note is archived.                                                                                                                                                          |
+| `merge`   | `noteIds` (two or more), `title`, `readWhen`, `body`, `mustNeverBeMissed`, `appliesTo`, `whoElseActs`, `role` | One new note is written under the cleanup's agent (no expiry), and every note in `noteIds` is archived. Answers map as in `create_note`.                                       |
+| `narrow`  | `noteId` and at least one of `toRelevance`, `toThisProject`, `toRole`, `toOnlyMe`                             | The note keeps its text and owner and reaches fewer sessions: always-on to relevance; global to the session's project; share narrowed to a role the agent holds or to private. |
 
 `shared/validation/NoteCleanup.ts:9-19,44-84`; `server/modules/notes/cleanups.ts:363-447`
 
@@ -384,7 +389,7 @@ decides); every touched note is recorded with the `version` it had. Refusals (no
   `toThisProject` on a project note or in a session with no project; a share that is not strictly
   narrower (all to role or private, role to private, role to fewer of its roles).
 
-`server/modules/notes/cleanupChanges.ts:18-30,66-152,154-260`; `server/modules/sessions/hubNoteCleanup.ts:20-94`
+`server/modules/notes/cleanupChanges.ts:19-31,67-153,155-261`; `server/modules/sessions/hubNoteCleanup.ts:20-94`
 
 Sending another proposal replaces an `open` one **in place** (same id) and moves `proposedAt` forward
 every time. After a decision, a new proposal from the same session makes a new cleanup row; if another
@@ -392,7 +397,7 @@ cleanup of that agent and project runs by then, the call is refused. `server/mod
 
 The proposal stores the changes, the recorded versions, merged notes' measured counts, and the agent's
 always-on use **before** and **after** the changes against its budget (`{tokens, before, after}`). The
-tool answers with the same figures. `server/modules/notes/cleanupChanges.ts:279-319`;
+tool answers with the same figures. `server/modules/notes/cleanupChanges.ts:280-320`;
 `server/modules/claude/tools/notesCleanup.ts:101-120`
 
 ### The Inbox item
@@ -442,17 +447,17 @@ Every route is under `/api/v1` and acts as the signed-in owner; a note or cleanu
 
 ### Notes
 
-| Route | Body or query | Answer |
-| --- | --- | --- |
-| `GET /notes` | `agentId`, `projectId` (`<id>` or `none`), `state` (`active` default, `archived`, `all`) | Notes, newest edit first, with `roleIds`. An expired note not yet archived is listed as live. |
-| `GET /notes/:id` | | One note. |
-| `POST /notes` | `agentId`, `title`, `readWhen`, `body`, `trigger`, and optional `share`, `roleIds`, `projectId`, `expiresAt` (defaults: private, none, global, no expiry) | `201`, the note. |
-| `PUT /notes/:id` | `version`, `title`, `readWhen`, `body`, `trigger`, optional `share`, `roleIds`, `projectId` (left out keeps it, `null` makes it global), `expiresAt` (left out keeps it, `null` clears it) | The note. 409 on a stale `version`. |
-| `POST /notes/:id/archive` | | The note. |
-| `POST /notes/:id/restore` | | The note. |
-| `GET /notes/budget` | `agentId`, `projectId` | Budget use, see [Budget](#budget). |
-| `GET /notes/budget/overview` | | One budget row per agent and project. |
-| `PUT /notes/budget/projects/:projectId` | `{"tokens": 0..200000 \| null}` | `{projectId, tokens}`. |
+| Route                                   | Body or query                                                                                                                                                                              | Answer                                                                                        |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------- |
+| `GET /notes`                            | `agentId`, `projectId` (`<id>` or `none`), `state` (`active` default, `archived`, `all`)                                                                                                   | Notes, newest edit first, with `roleIds`. An expired note not yet archived is listed as live. |
+| `GET /notes/:id`                        |                                                                                                                                                                                            | One note.                                                                                     |
+| `POST /notes`                           | `agentId`, `title`, `readWhen`, `body`, `trigger`, and optional `share`, `roleIds`, `projectId`, `expiresAt` (defaults: private, none, global, no expiry)                                  | `201`, the note.                                                                              |
+| `PUT /notes/:id`                        | `version`, `title`, `readWhen`, `body`, `trigger`, optional `share`, `roleIds`, `projectId` (left out keeps it, `null` makes it global), `expiresAt` (left out keeps it, `null` clears it) | The note. 409 on a stale `version`.                                                           |
+| `POST /notes/:id/archive`               |                                                                                                                                                                                            | The note.                                                                                     |
+| `POST /notes/:id/restore`               |                                                                                                                                                                                            | The note.                                                                                     |
+| `GET /notes/budget`                     | `agentId`, `projectId`                                                                                                                                                                     | Budget use, see [Budget](#budget).                                                            |
+| `GET /notes/budget/overview`            |                                                                                                                                                                                            | One budget row per agent and project.                                                         |
+| `PUT /notes/budget/projects/:projectId` | `{"tokens": 0..200000 \| null}`                                                                                                                                                            | `{projectId, tokens}`.                                                                        |
 
 `server/transport/http/notes.ts:31-74`; `shared/validation/Note.ts:162-226`. The owner's `agentId`,
 `projectId` and `roleIds` must be the owner's own (400 naming the field). An unknown field is refused. A write returns the note at once, counts still `null` where text changed, and is
@@ -461,13 +466,13 @@ pushed as a `rowUpdated` message to the owner's other open pages.
 
 ### Cleanups
 
-| Route | Body or query | Answer |
-| --- | --- | --- |
-| `POST /note-cleanups/start` | `{agentId, projectId \| null}` | `{sessionId, cleanupId, alreadyRunning}` |
-| `GET /note-cleanups` | `status`: `open` (default), `decided`, `all` | Cleanups, newest first. |
-| `GET /note-cleanups/:id` | | One cleanup (not a `started` one). |
-| `POST /note-cleanups/:id/approve` | `{proposedAt}` | The `approved` cleanup. |
-| `POST /note-cleanups/:id/reject` | | The `rejected` cleanup. |
+| Route                             | Body or query                                | Answer                                   |
+| --------------------------------- | -------------------------------------------- | ---------------------------------------- |
+| `POST /note-cleanups/start`       | `{agentId, projectId \| null}`               | `{sessionId, cleanupId, alreadyRunning}` |
+| `GET /note-cleanups`              | `status`: `open` (default), `decided`, `all` | Cleanups, newest first.                  |
+| `GET /note-cleanups/:id`          |                                              | One cleanup (not a `started` one).       |
+| `POST /note-cleanups/:id/approve` | `{proposedAt}`                               | The `approved` cleanup.                  |
+| `POST /note-cleanups/:id/reject`  |                                              | The `rejected` cleanup.                  |
 
 `server/transport/http/noteCleanups.ts:24-44`. A cleanup view carries `status`, `summary`, `changes`,
 `notes` (each touched note as it is now; `exists: false` when gone), `versions`, `staleNoteIds`, `budget`,
@@ -475,11 +480,11 @@ pushed as a `rowUpdated` message to the owner's other open pages.
 
 ### Errors
 
-| Status | Cause | Body |
-| --- | --- | --- |
-| 400 | Malformed body, or an agent, project or role that is not the owner's | `{error, issues: [{path, message}]}` |
-| 404 | No such note or cleanup, or another user's | `{error}` |
-| 409 | Stale note `version`; a cleanup not open; an approval with a replaced or stale proposal | `{error, current}`: the note or cleanup as it is now |
-| 500 | A database failure | `{error: "Something went wrong"}`; the cause is logged, never sent |
+| Status | Cause                                                                                   | Body                                                               |
+| ------ | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| 400    | Malformed body, or an agent, project or role that is not the owner's                    | `{error, issues: [{path, message}]}`                               |
+| 404    | No such note or cleanup, or another user's                                              | `{error}`                                                          |
+| 409    | Stale note `version`; a cleanup not open; an approval with a replaced or stale proposal | `{error, current}`: the note or cleanup as it is now               |
+| 500    | A database failure                                                                      | `{error: "Something went wrong"}`; the cause is logged, never sent |
 
 `server/modules/notes/errors.ts:5-15`; `server/transport/errors.ts:41-45,154-170`
