@@ -1,7 +1,14 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, render, renderHook, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test } from 'bun:test';
 
+import type { ReactElement, ReactNode } from 'react';
+
+import { useInboxSocket } from '../inbox/api/useInboxSocket';
+import type { SocketLike, Transport } from '../library/api/http';
+import { TransportProvider } from '../library/api/http';
+import { cleanupKeys } from './api/cleanups';
 import type { NoteCleanupChange } from './api/types';
 import { CleanupHarness, fakeCleanupHub } from './testCleanupHub';
 import { fakeNotesServer, makeNote } from './testServer';
@@ -147,4 +154,52 @@ test('pressing Start while the hub already runs one opens that session', async (
   render(<CleanupHarness transport={hub.transport} path="/notes" />);
   await user.click(await screen.findByRole('button', { name: startName }));
   expect(await screen.findByText(`Chat with session ${running.sessionId}`)).toBeDefined();
+});
+
+// Bug (shipped, fcb0eab): after a socket gap the page kept showing "Cleanup session running" for a
+// session whose end the socket missed, and no read clears it. The gap must forget the held sessions;
+// a first open with no gap must keep them. Tier: Medium (live sync of the Inbox and Notes banner).
+test('a socket open after a gap forgets the sessions held as running, and a clean first open keeps them', () => {
+  const sockets: Array<SocketLike> = [];
+  const retries: Array<() => void> = [];
+  const realSetTimeout = globalThis.setTimeout;
+  // the hook's retry timer is held and fired by hand, so the test waits on no real delay
+  globalThis.setTimeout = ((callback: () => void) => {
+    retries.push(callback);
+    return 0;
+  }) as unknown as typeof setTimeout;
+  const transport: Transport = {
+    fetch: async () => Promise.resolve(new Response('[]', { status: 200 })),
+    openSocket: () => {
+      const socket: SocketLike = {
+        onopen: null,
+        onmessage: null,
+        onclose: null,
+        readyState: 1,
+        send: () => undefined,
+        close: () => undefined,
+      };
+      sockets.push(socket);
+      return socket;
+    },
+  };
+  const client = new QueryClient();
+  const held = { '1/5': { cleanupId: 1, sessionId: 'session-1' } };
+  client.setQueryData(cleanupKeys.started, held);
+  const wrapper = ({ children }: { readonly children: ReactNode }): ReactElement => (
+    <QueryClientProvider client={client}>
+      <TransportProvider transport={transport}>{children}</TransportProvider>
+    </QueryClientProvider>
+  );
+  try {
+    renderHook(() => useInboxSocket(), { wrapper });
+    sockets[0]?.onopen?.(new Event('open'));
+    expect(client.getQueryData(cleanupKeys.started)).toEqual(held);
+    sockets[0]?.onclose?.(new CloseEvent('close'));
+    retries.at(-1)?.();
+    sockets[1]?.onopen?.(new Event('open'));
+    expect(client.getQueryData(cleanupKeys.started)).toEqual({});
+  } finally {
+    globalThis.setTimeout = realSetTimeout;
+  }
 });
