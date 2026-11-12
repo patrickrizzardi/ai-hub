@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Icon } from '@/components/ui/Icon';
 import { Spinner } from '@/components/ui/Spinner';
+import { inBackground } from '@/lib/background';
 import { cx } from '@/lib/cx';
 import { describeFailure } from '@/lib/failure';
 import type { SortState } from '@/lib/sort';
@@ -15,7 +16,11 @@ import { useLibrarySocket } from '../library/api/useLibrarySocket';
 import { useAgents, useProjects, useRoles } from '../library/api/queries';
 import { useMoveNote, useNotes } from './api/queries';
 import type { Note } from './api/types';
+import type { Section } from './components/NotesHeader';
+import { NotesHeader } from './components/NotesHeader';
 import { NotePanel } from './components/NotePanel';
+import type { Notice } from './components/NoticeBar';
+import { NoticeBar } from './components/NoticeBar';
 import type { SavedNotice } from './components/NotePanel';
 import { NotesFilters } from './components/NotesFilters';
 import { NotesTable } from './components/NotesTable';
@@ -39,26 +44,6 @@ import {
  * note replaces the list.
  */
 
-type Section = 'notes' | 'budget' | 'how';
-
-const tabs: ReadonlyArray<{
-  readonly section: Section;
-  readonly label: string;
-  readonly to: string;
-}> = [
-  { section: 'notes', label: 'Notes', to: '/notes' },
-  { section: 'budget', label: 'Budget', to: '/notes/budget' },
-  { section: 'how', label: 'How notes work', to: '/notes/how' },
-];
-
-const tabClass = (on: boolean): string =>
-  cx(
-    'inline-flex min-h-[26px] cursor-pointer items-center gap-1.5 rounded-chip border-0 px-[11px] py-1.5 text-label leading-none font-medium whitespace-nowrap max-[640px]:flex-1 max-[640px]:justify-center',
-    on
-      ? 'bg-hover text-fg shadow-[inset_0_0_0_1px_var(--color-line-strong)]'
-      : 'bg-transparent text-dim hover:text-fg',
-  );
-
 const selectionOf = (word: string | null): 'new' | number | null => {
   if (word === 'new') {
     return 'new';
@@ -66,10 +51,6 @@ const selectionOf = (word: string | null): 'new' | number | null => {
   const id = Number(word);
   return word !== null && Number.isSafeInteger(id) && id > 0 ? id : null;
 };
-
-type Notice =
-  | { readonly kind: 'archived'; readonly note: Note }
-  | { readonly kind: 'failed'; readonly message: string };
 
 const sortSummary: Record<string, string> = {
   confirmed: 'oldest confirmation first',
@@ -163,46 +144,20 @@ export const NotesPage = (): ReactElement => {
   };
 
   const goTo = (to: string): void => {
-    navigate({
-      pathname: to,
-      search: params.get('note') === null ? '' : `?note=${params.get('note')}`,
-    });
+    const note = params.get('note');
+    inBackground(
+      Promise.resolve(navigate({ pathname: to, search: note === null ? '' : `?note=${note}` })),
+    );
   };
 
   const header = (
-    <div className="flex flex-none flex-wrap items-center gap-x-[18px] gap-y-2.5 border-b border-line bg-region px-[18px] py-2.5 max-[640px]:px-3.5">
-      <h1 className="m-0 text-[16px] leading-[1.2] font-semibold text-fg">Notes</h1>
-      <div
-        role="tablist"
-        aria-label="Notes sections"
-        className="inline-flex gap-0.5 rounded-control bg-surface p-0.5 shadow-[inset_0_0_0_1px_var(--color-line)] max-[640px]:w-full"
-      >
-        {tabs.map((tab) => (
-          <button
-            key={tab.section}
-            type="button"
-            role="tab"
-            aria-selected={section === tab.section}
-            className={tabClass(section === tab.section)}
-            onClick={() => goTo(tab.to)}
-          >
-            {tab.label}
-            {tab.section === 'notes' && notes !== undefined ? (
-              <em className="font-mono text-micro leading-none text-faint not-italic">
-                {counts.active}
-              </em>
-            ) : null}
-          </button>
-        ))}
-      </div>
-      <span className="flex-1" />
-      {section === 'notes' && notesQuery.isSuccess ? (
-        <Button variant="primary" onClick={() => open('new')}>
-          <Icon name="plus" size={14} />
-          New note
-        </Button>
-      ) : null}
-    </div>
+    <NotesHeader
+      section={section}
+      noteCount={notes === undefined ? undefined : counts.active}
+      canCreate={section === 'notes' && notesQuery.isSuccess}
+      onTab={goTo}
+      onNew={() => open('new')}
+    />
   );
 
   if (section !== 'notes') {
@@ -312,7 +267,7 @@ export const NotesPage = (): ReactElement => {
               onSortChange={setSort}
               onSelect={open}
               onRestore={(note) => move(note, 'restore')}
-              restoringId={restore.isPending ? (restore.variables ?? null) : null}
+              restoringId={restore.isPending ? restore.variables : null}
               names={names}
               now={now}
             />
@@ -339,50 +294,12 @@ export const NotesPage = (): ReactElement => {
           )}
         >
           {notice === null ? null : (
-            <div className="px-[18px] pt-2 pb-2 @max-[900px]/list:px-3.5">
-              {notice.kind === 'archived' ? (
-                <div className="flex items-start gap-2.5">
-                  <div className="min-w-0 flex-1">
-                    <Banner tone="ok">
-                      <b>Archived “{notice.note.title}”.</b> It reaches no session now; Undo puts it
-                      back as it was.
-                    </Banner>
-                  </div>
-                  <Button
-                    variant="ghost"
-                    aria-disabled={restore.isPending}
-                    onClick={() => move(notice.note, 'restore')}
-                  >
-                    <Icon name="restore" size={14} />
-                    Undo
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    iconOnly
-                    aria-label="Dismiss"
-                    onClick={() => setNotice(null)}
-                  >
-                    <Icon name="close" size={14} />
-                  </Button>
-                </div>
-              ) : (
-                <div className="flex items-start gap-2.5">
-                  <div className="min-w-0 flex-1">
-                    <Banner tone="crit" role="alert">
-                      <b>Not done.</b> {notice.message}
-                    </Banner>
-                  </div>
-                  <Button
-                    variant="ghost"
-                    iconOnly
-                    aria-label="Dismiss"
-                    onClick={() => setNotice(null)}
-                  >
-                    <Icon name="close" size={14} />
-                  </Button>
-                </div>
-              )}
-            </div>
+            <NoticeBar
+              notice={notice}
+              undoing={restore.isPending}
+              onUndo={(note) => move(note, 'restore')}
+              onDismiss={() => setNotice(null)}
+            />
           )}
           {list}
         </div>

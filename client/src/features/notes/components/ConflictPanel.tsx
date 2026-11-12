@@ -34,6 +34,7 @@ const valueOf = (draft: NoteDraft, field: ConflictField, names: Names): string =
     case 'where':
       return names.where(draft.projectId);
     case 'expires':
+    default:
       return draft.expiresOn === '' ? 'Never' : draft.expiresOn;
   }
 };

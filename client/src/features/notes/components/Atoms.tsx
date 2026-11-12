@@ -93,19 +93,20 @@ export const ExpiryText = ({
     </span>
   );
 
+const costWhen = (note: Note, cost: number | null): string => {
+  if (cost === null) {
+    return 'not counted yet';
+  }
+  return note.trigger === 'ALWAYS' ? 'every session' : 'when picked';
+};
+
 /** What the note costs and when: the header for Always, the whole text for Relevance. */
 export const TokenText = ({ note }: { readonly note: Note }): ReactElement => {
   const cost = tokenCost(note);
   return (
     <span className="font-mono text-ui text-prose tabular-nums">
       {cost ?? '—'}
-      <small className="block font-sans text-small text-dim">
-        {cost === null
-          ? 'not counted yet'
-          : note.trigger === 'ALWAYS'
-            ? 'every session'
-            : 'when picked'}
-      </small>
+      <small className="block font-sans text-small text-dim">{costWhen(note, cost)}</small>
     </span>
   );
 };

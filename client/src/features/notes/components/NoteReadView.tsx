@@ -24,6 +24,15 @@ const dateTime = (iso: string): string =>
     new Date(iso),
   );
 
+const costMeaning = (note: Note, cost: number | null): string => {
+  if (cost === null) {
+    return 'not counted yet';
+  }
+  return note.trigger === 'ALWAYS'
+    ? 'in every session it reaches (title and Read when line). The body is read only when needed.'
+    : 'when a message is judged to need it';
+};
+
 const Tag = ({ children }: { readonly children: string }): ReactElement => (
   <Badge className="px-1.5 py-1 font-mono text-small text-prose">{children}</Badge>
 );
@@ -118,12 +127,7 @@ export const NoteReadView = ({
         <dd className="m-0 text-prose max-[640px]:mb-2">{names.agent(note.agentId)}</dd>
         <dt className="text-dim">Tokens</dt>
         <dd className="m-0 text-prose max-[640px]:mb-2">
-          <span className="font-mono">{cost ?? '—'}</span>{' '}
-          {cost === null
-            ? 'not counted yet'
-            : note.trigger === 'ALWAYS'
-              ? 'in every session it reaches (title and Read when line). The body is read only when needed.'
-              : 'when a message is judged to need it'}
+          <span className="font-mono">{cost ?? '—'}</span> {costMeaning(note, cost)}
         </dd>
         <dt className="text-dim">Last confirmed</dt>
         <dd className="m-0 text-prose max-[640px]:mb-2">
