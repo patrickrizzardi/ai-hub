@@ -13,7 +13,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test } from 'bun:test';
 
 import type { Transport } from '../library/api/http';
-import { Harness, json, usageTransport } from './usageTestKit';
+import { Harness, json, onPhone, usageTransport } from './usageTestKit';
 
 afterEach(cleanup);
 
@@ -373,7 +373,7 @@ test('while the estimate learns, no share of the week is shown anywhere', async 
 });
 
 // Medium tier (the Tasks and Chats lenses' flow). Catches: a task row that does not expand into its
-// worker and its verifier rounds, an expansion error with no way to retry (or one no screen reader is told of), an "outside" row missing
+// worker and its verifier rounds, a verifier's findings reachable only by hovering its chip, an expansion error with no way to retry (or one no screen reader is told of), an "outside" row missing
 // (so the column no longer adds up to the Tokens tile), and the outside row staying when a search
 // narrows the list.
 test('Tasks expands a row into its worker and rounds, and each lens ends with its outside row', async () => {
@@ -400,6 +400,13 @@ test('Tasks expands a row into its worker and rounds, and each lens ends with it
   expect(screen.getByText('Round 2')).toBeTruthy();
   expect(screen.getByText('2 findings')).toBeTruthy();
   expect(screen.getByText('Passed')).toBeTruthy();
+  // what the verifier said is page text (a tooltip on the chip would need a hover): a keyboard and a screen reader reach it
+  const said = screen.getByRole('list', { name: 'Findings of code-reviewer' });
+  expect(
+    within(said)
+      .getAllByRole('listitem')
+      .map((item) => item.textContent),
+  ).toEqual(['Missing await on a db call', 'Error swallowed in a catch']);
   expect(server.reads.filter((read) => read.startsWith('/usage/tasks/7'))).toHaveLength(2);
 
   await user.type(screen.getByRole('searchbox', { name: 'Search tasks' }), 'nothing');
@@ -415,16 +422,11 @@ test('Tasks expands a row into its worker and rounds, and each lens ends with it
 });
 
 // Medium tier (the phone layout's flow). Catches: an agent opened on a phone leaving focus on a list
-// that is hidden behind its detail, and a Sort button that does not say which way it sorts.
-test('on a phone, the Sort row says its direction and opening an agent focuses the way back', async () => {
-  const original = globalThis.matchMedia;
-  globalThis.matchMedia = ((query: string) => ({
-    matches: query.includes('700px'),
-    media: query,
-    addEventListener: (): void => undefined,
-    removeEventListener: (): void => undefined,
-  })) as unknown as typeof globalThis.matchMedia;
-  try {
+// that is hidden behind its detail, a Sort button that does not say which way it sorts, an agent's
+// card whose figures a screen reader never hears, and a verifier's findings on an expanded card
+// that only a tooltip would show.
+test('on a phone, the Sort row says its direction, a card reads its figures, and opening an agent focuses the way back', async () => {
+  await onPhone(async () => {
     const server = fakeUsage(calibrated);
     const user = userEvent.setup();
     render(<Harness transport={server.transport} />);
@@ -435,12 +437,25 @@ test('on a phone, the Sort row says its direction and opening an agent focuses t
     await user.click(within(sort).getByRole('button', { name: 'Runs, descending' }));
     expect(within(sort).getByRole('button', { name: 'Runs, ascending' })).toBeTruthy();
 
-    await user.click(screen.getByRole('button', { name: 'code-reviewer, open details' }));
+    const card = screen.getByRole('button', { name: 'code-reviewer, open details' });
+    const figures = document.getElementById(card.getAttribute('aria-describedby') ?? '');
+    expect(figures?.textContent).toContain('Tokens 1.50M, ');
+    expect(figures?.textContent).toContain('Time 20m, ');
+    await user.click(card);
     const detail = await screen.findByRole('complementary', { name: 'code-reviewer details' });
-    expect(document.activeElement).toBe(within(detail).getByRole('button', { name: 'Agents' }));
-  } finally {
-    globalThis.matchMedia = original;
-  }
+    expect(document.activeElement).toBe(
+      within(detail).getByRole('button', { name: 'Back to Agents' }),
+    );
+
+    await user.click(within(detail).getByRole('button', { name: 'Back to Agents' }));
+    await user.click(screen.getByRole('radio', { name: /^Tasks/ }));
+    await user.click(await screen.findByRole('button', { name: /^Save returns the full row/ }));
+    await user.click(
+      within(await screen.findByRole('alert')).getByRole('button', { name: 'Try again' }),
+    );
+    const said = await screen.findByRole('list', { name: 'Findings of code-reviewer' });
+    expect(within(said).getByText('Missing await on a db call')).toBeTruthy();
+  });
 });
 
 // Medium tier (the Spend tables' Columns control). Catches: the per-run median and 95th percentile

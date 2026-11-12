@@ -6,7 +6,7 @@ import type { LensViews } from '../logic/useLensViews';
 import { useEscape } from '../logic/useEscape';
 import { ColumnsControl } from './ColumnsControl';
 import { LensList } from './LensList';
-import { Note } from './Notes';
+import { ReadStatus } from './Notes';
 import type { ViewProps } from './pageParts';
 import { SummaryFigures } from './pageParts';
 import { spendMenuColumns } from './spendColumns';
@@ -64,7 +64,7 @@ export const SpendView = ({
       {failed === null ? (
         <SummaryFigures summary={summary} live={live} timeZone={timeZone} now={now} />
       ) : (
-        <Note>{failed}</Note>
+        <ReadStatus loading={null} failure={failed} />
       )}
       <UsageToolbar
         lens={lens}
@@ -93,29 +93,31 @@ export const SpendView = ({
           />
         }
       />
-      <LensList
-        lens={lens}
-        answer={lenses[lens]}
-        per={per}
-        scope={scope}
-        accountName={accountName}
-        query={query}
-        sort={views.sort(lens)}
-        onSortChange={(sort) => views.setSort(lens, sort)}
-        filter={views.filter(lens)}
-        onFilterChange={(filter) => views.setFilter(lens, filter)}
-        choice={tables.choice(tableId)}
-        phone={phone}
-        openAgent={openId}
-        onOpenAgent={(agentId) => {
-          if (openId !== agentId) {
-            setFocusSignal((count) => count + 1);
-          }
-          set({ agent: openId === agentId ? null : String(agentId) });
-        }}
-        openKeys={views.openKeys(lens)}
-        onToggle={(key) => views.toggle(lens, key)}
-      />
+      {failed === null ? (
+        <LensList
+          lens={lens}
+          answer={lenses[lens]}
+          per={per}
+          scope={scope}
+          accountName={accountName}
+          query={query}
+          sort={views.sort(lens)}
+          onSortChange={(sort) => views.setSort(lens, sort)}
+          filter={views.filter(lens)}
+          onFilterChange={(filter) => views.setFilter(lens, filter)}
+          choice={tables.choice(tableId)}
+          phone={phone}
+          openAgent={openId}
+          onOpenAgent={(agentId) => {
+            if (openId !== agentId) {
+              setFocusSignal((count) => count + 1);
+            }
+            set({ agent: openId === agentId ? null : String(agentId) });
+          }}
+          openKeys={views.openKeys(lens)}
+          onToggle={(key) => views.toggle(lens, key)}
+        />
+      ) : null}
       <AsideSlot
         label={openId === null ? 'How the share of the week is worked out' : `${openName} details`}
         detailOpen={openId !== null}

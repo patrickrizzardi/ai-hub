@@ -45,7 +45,7 @@ import { AgentChips, LensChips } from './FilterChips';
 import { LensCards } from './LensCards';
 import type { TableColumn, TableRow } from './LensTable';
 import { LensTable } from './LensTable';
-import { LiveRegion, Loading, Note } from './Notes';
+import { LiveRegion, Note, ReadStatus } from './Notes';
 import { ShareLegend } from './PlanShare';
 import { hasScatter, ReviewerScatter } from './ReviewerScatter';
 import { chatTableColumns, planTableColumns, taskTableColumns } from './lensColumns';
@@ -222,12 +222,14 @@ const AgentsLens = ({
 
 export const LensList = (shared: LensListProps): ReactElement => {
   const { lens, answer } = shared;
-  if (answer.error !== null) {
-    return <Note>{readFailure(answer.error)}</Note>;
-  }
   const { data } = answer;
-  if (data === undefined || data.lens !== lens) {
-    return <Loading label={`Loading ${lens}`} />;
+  if (answer.error !== null || data === undefined || data.lens !== lens) {
+    return (
+      <ReadStatus
+        loading={`Loading ${lens}`}
+        failure={answer.error === null ? null : readFailure(answer.error)}
+      />
+    );
   }
   // an account that ran nothing in the range has nothing to list or filter
   if (data.total.runs === 0) {

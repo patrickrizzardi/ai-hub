@@ -6,7 +6,7 @@ import type { AccountInView } from '../api/useAccountInView';
 import { readFailure } from '../api/queries';
 import type { TableViews } from '../logic/useTableViews';
 import type { UsageAddress } from '../logic/useUsageAddress';
-import { Loading, Note } from './Notes';
+import { ReadStatus } from './Notes';
 import { UsageHeader } from './UsageHeader';
 import { UsageTiles } from './UsageTiles';
 import type { PlanWindow } from '@shared/validation/PlanLimits';
@@ -27,6 +27,27 @@ export interface ViewProps {
   readonly onAccountChange: (accountId: number) => void;
 }
 
+/**
+ * A tab's loading line and its failure, in live regions: the failure is why the accounts could not
+ * be read, else why the tab's own answer could not be. With the accounts unread nothing else is
+ * read, so the failure is all there is to say.
+ */
+export const TabStatus = ({
+  what,
+  place,
+  answer,
+}: {
+  /** The tab, in "Loading <what>". */
+  readonly what: string;
+  readonly place: AccountInView;
+  readonly answer: UseQueryResult;
+}): ReactElement => (
+  <ReadStatus
+    loading={answer.data === undefined ? `Loading ${what}` : null}
+    failure={place.failed ?? (answer.error === null ? null : readFailure(answer.error))}
+  />
+);
+
 /** The header and the tiles of Spend, or the line saying why they are not there. */
 export const SummaryFigures = ({
   summary,
@@ -40,10 +61,11 @@ export const SummaryFigures = ({
   readonly now: number;
 }): ReactElement => {
   if (summary.data === undefined) {
-    return summary.error === null ? (
-      <Loading label="Loading usage" />
-    ) : (
-      <Note>{readFailure(summary.error)}</Note>
+    return (
+      <ReadStatus
+        loading="Loading usage"
+        failure={summary.error === null ? null : readFailure(summary.error)}
+      />
     );
   }
   return (

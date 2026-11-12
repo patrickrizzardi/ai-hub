@@ -9,7 +9,7 @@ import type { ReactElement } from 'react';
 
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 
-import { readFailure, useAgentRows, useEfficiency } from '../api/queries';
+import { useAgentRows, useEfficiency } from '../api/queries';
 import { agentInfosOf } from '../logic/agentInfos';
 import {
   alarmsOf,
@@ -33,8 +33,8 @@ import type { Picked } from '../logic/usePickedRow';
 import { usePickedRow } from '../logic/usePickedRow';
 import { efficiencySpec, missSpec } from './efficiencyTables';
 import { EfficiencyPanels } from './EfficiencyPanels';
-import { Loading, Note } from './Notes';
 import type { ViewProps } from './pageParts';
+import { TabStatus } from './pageParts';
 import type { SideContext } from './TabSide';
 import { Hint, Lines, Section, TabAbout, TabSide } from './TabSide';
 import type { TabTableSpec } from './TabTable';
@@ -221,7 +221,7 @@ export const EfficiencyView = ({
 }: ViewProps): ReactElement => {
   const { range, set, efficiencyView: view } = address;
   const clock = { timeZone, now };
-  const { failed, accounts, scope } = place;
+  const { accounts, scope } = place;
   const { picked, focusSignal, pick, close } = usePickedRow();
   const answer = useEfficiency(view, scope);
   const agents = useAgentRows(scope);
@@ -234,7 +234,6 @@ export const EfficiencyView = ({
 
   return (
     <>
-      {failed === null ? null : <Note>{failed}</Note>}
       {data === undefined ? null : <EfficiencyTiles data={data} timeZone={timeZone} />}
       <TabToolbar
         range={range}
@@ -260,8 +259,7 @@ export const EfficiencyView = ({
       <p className="m-0 border-b border-line bg-warn-wash px-[18px] py-[9px] text-label leading-normal text-dim shadow-[inset_2px_0_0_var(--color-warn)]">
         {efficiencyNote}
       </p>
-      {answer.error === null ? null : <Note>{readFailure(answer.error)}</Note>}
-      {data === undefined && answer.error === null ? <Loading label="Loading efficiency" /> : null}
+      <TabStatus what="efficiency" place={place} answer={answer} />
       {data === undefined ? null : (
         <>
           <EfficiencyPanels data={data} />

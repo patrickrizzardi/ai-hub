@@ -6,7 +6,7 @@ import type {
 } from '@shared/validation/UsageCards';
 import type { ReactElement } from 'react';
 
-import { readFailure, useAgentRows, useQuality } from '../api/queries';
+import { useAgentRows, useQuality } from '../api/queries';
 import { agentInfosOf, agentModelsByName } from '../logic/agentInfos';
 import {
   compareLabel,
@@ -19,8 +19,8 @@ import { qualityAbout, qualityTips, recurringKey, weekWindowStart } from '../log
 import type { Picked } from '../logic/usePickedRow';
 import { usePickedRow } from '../logic/usePickedRow';
 import { tableState } from '../logic/useTableViews';
-import { Loading, Note } from './Notes';
 import type { ViewProps } from './pageParts';
+import { TabStatus } from './pageParts';
 import { CommonFindings, WhereRaised, WorkerCards } from './QualityPanels';
 import type { RecurringContext } from './qualityTables';
 import { recurringSpec, reviewerSpec, workerSpec } from './qualityTables';
@@ -175,7 +175,7 @@ export const QualityView = ({
 }: ViewProps): ReactElement => {
   const { range, set } = address;
   const clock = { timeZone, now };
-  const { failed, accounts, account, scope } = place;
+  const { accounts, account, scope } = place;
   const { picked, focusSignal, pick, close } = usePickedRow();
   const answer = useQuality(scope);
   const agentRows = useAgentRows(scope);
@@ -192,7 +192,6 @@ export const QualityView = ({
 
   return (
     <>
-      {failed === null ? null : <Note>{failed}</Note>}
       {data === undefined ? null : <QualityTiles data={data} timeZone={timeZone} />}
       <TabToolbar
         range={range}
@@ -204,8 +203,7 @@ export const QualityView = ({
           onAccountChange(next);
         }}
       />
-      {answer.error === null ? null : <Note>{readFailure(answer.error)}</Note>}
-      {data === undefined && answer.error === null ? <Loading label="Loading quality" /> : null}
+      <TabStatus what="quality" place={place} answer={answer} />
       {data === undefined ? null : (
         <>
           <TabTable<QualityWorker>

@@ -1,7 +1,7 @@
 import type { UsageWaiting, WaitingBlock, WaitingRow } from '@shared/validation/UsageCards';
 import type { ReactElement } from 'react';
 
-import { readFailure, useAgentRows, useWaiting } from '../api/queries';
+import { useAgentRows, useWaiting } from '../api/queries';
 import { agentInfosOf } from '../logic/agentInfos';
 import { compareLabel, figureChange, formatUsageSecs, rangeWords, runTime } from '../logic/format';
 import type { Picked } from '../logic/usePickedRow';
@@ -17,8 +17,8 @@ import {
   waitingAbout,
   waitingTips,
 } from '../logic/waiting';
-import { Loading, Note } from './Notes';
 import type { ViewProps } from './pageParts';
+import { TabStatus } from './pageParts';
 import type { SideContext } from './TabSide';
 import { Hint, Lines, Section, TabAbout, TabSide } from './TabSide';
 import type { TabTableSpec } from './TabTable';
@@ -220,7 +220,7 @@ export const WaitingView = ({
 }: ViewProps): ReactElement => {
   const { range, set } = address;
   const clock = { timeZone, now };
-  const { failed, accounts, scope } = place;
+  const { accounts, scope } = place;
   const { picked, focusSignal, pick, close } = usePickedRow();
   const answer = useWaiting(scope);
   const agentRows = useAgentRows(scope);
@@ -236,7 +236,6 @@ export const WaitingView = ({
 
   return (
     <>
-      {failed === null ? null : <Note>{failed}</Note>}
       {data === undefined ? null : <WaitingTiles data={data} timeZone={timeZone} />}
       <TabToolbar
         range={range}
@@ -248,8 +247,7 @@ export const WaitingView = ({
           onAccountChange(next);
         }}
       />
-      {answer.error === null ? null : <Note>{readFailure(answer.error)}</Note>}
-      {data === undefined && answer.error === null ? <Loading label="Loading waiting" /> : null}
+      <TabStatus what="waiting" place={place} answer={answer} />
       {data === undefined ? null : (
         <>
           <WaitingPanels data={data} timeZone={timeZone} />

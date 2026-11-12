@@ -1,4 +1,5 @@
 import type { ReactElement } from 'react';
+import { useId } from 'react';
 
 import { cx } from '@/lib/cx';
 import type { SortState } from '@/lib/sort';
@@ -10,6 +11,7 @@ import { useExpansion } from '../api/useExpansion';
 import type { CardModel, SortOption } from '../logic/cards';
 import type { ExpansionLine } from '../logic/expansion';
 import { formatUsageSecs, formatUsageTokens } from '../logic/format';
+import { LineFindings } from './LineFindings';
 import { ModelChip } from './ModelChip';
 import { Chevron } from './LensTable';
 import { EmptyAnnouncement, LiveRegion, LoadingLine } from './Notes';
@@ -88,15 +90,16 @@ const Figures = ({
         key={figure.label}
         className="grid gap-[3px] font-mono text-body leading-none font-medium tabular-nums"
       >
-        <em className="font-sans text-micro font-normal text-faint not-italic">{figure.label}</em>
+        <em className="font-sans text-micro font-normal text-faint not-italic">{figure.label}</em>{' '}
         {figure.value}
+        <span className="sr-only">, </span>
       </span>
     ))}
   </span>
 );
 
 const CardLine = ({ line }: { readonly line: ExpansionLine }): ReactElement => (
-  <li className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2.5 border-t border-line py-[5px] text-label">
+  <li className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-2.5 border-t border-line py-[5px] text-label">
     <span className="flex min-w-0 items-center gap-2 overflow-hidden">
       <span
         aria-hidden="true"
@@ -112,6 +115,7 @@ const CardLine = ({ line }: { readonly line: ExpansionLine }): ReactElement => (
       {formatUsageTokens(line.tokens)}
     </span>
     <span className="text-right font-mono text-small text-dim">{formatUsageSecs(line.secs)}</span>
+    <LineFindings name={line.name} findings={line.findings} className="col-span-full pt-1 pb-0.5" />
   </li>
 );
 
@@ -174,6 +178,55 @@ export interface CardEntry {
   readonly expand: ExpandableRow | null;
 }
 
+/** A card: one button for the whole row, with its figures as the button's description. */
+const CardItem = ({
+  entry: { card, expand },
+  open,
+  onActivate,
+  scope,
+}: {
+  readonly entry: CardEntry;
+  readonly open: boolean;
+  readonly onActivate: (key: string) => void;
+  readonly scope: UsageScope;
+}): ReactElement => {
+  const figuresId = useId();
+  return (
+    <li className="border-b border-line">
+      <button
+        type="button"
+        {...(expand === null
+          ? {
+              'aria-label': `${card.name}, open details`,
+              'aria-describedby': figuresId,
+              'data-agent-row': card.key,
+            }
+          : { 'aria-expanded': open })}
+        onClick={() => onActivate(card.key)}
+        className="grid w-full cursor-pointer gap-2 border-0 bg-transparent px-3.5 py-3 text-left text-ui text-fg"
+      >
+        <span className="flex min-w-0 items-center gap-2">
+          {expand === null ? null : <Chevron open={open} />}
+          <b className="min-w-0 truncate font-medium">{card.name}</b>
+          {card.agent === null ? null : <ModelChip row={card.agent} />}
+          <span className="flex-1" />
+          {card.chip === null ? null : <StatusBadge chip={card.chip} />}
+        </span>
+        <span id={figuresId} className="contents">
+          <Figures figures={card.figures} className="grid-cols-3" />
+          {card.reviewer === null ? null : (
+            <Figures
+              figures={card.reviewer}
+              className="grid-cols-4 border-t border-dashed border-line pt-2"
+            />
+          )}
+        </span>
+      </button>
+      {open && expand !== null ? <CardOpen open={expand} scope={scope} /> : null}
+    </li>
+  );
+};
+
 interface LensCardsProps {
   /** The list's accessible name: the lens. */
   readonly label: string;
@@ -211,37 +264,15 @@ export const LensCards = ({
           {emptyText}
         </li>
       ) : null}
-      {entries.map(({ card, expand }) => {
-        const open = openKeys.has(card.key);
-        return (
-          <li key={card.key} className="border-b border-line">
-            <button
-              type="button"
-              {...(expand === null
-                ? { 'aria-label': `${card.name}, open details`, 'data-agent-row': card.key }
-                : { 'aria-expanded': open })}
-              onClick={() => onActivate(card.key)}
-              className="grid w-full cursor-pointer gap-2 border-0 bg-transparent px-3.5 py-3 text-left text-ui text-fg"
-            >
-              <span className="flex min-w-0 items-center gap-2">
-                {expand === null ? null : <Chevron open={open} />}
-                <b className="min-w-0 truncate font-medium">{card.name}</b>
-                {card.agent === null ? null : <ModelChip row={card.agent} />}
-                <span className="flex-1" />
-                {card.chip === null ? null : <StatusBadge chip={card.chip} />}
-              </span>
-              <Figures figures={card.figures} className="grid-cols-3" />
-              {card.reviewer === null ? null : (
-                <Figures
-                  figures={card.reviewer}
-                  className="grid-cols-4 border-t border-dashed border-line pt-2"
-                />
-              )}
-            </button>
-            {open && expand !== null ? <CardOpen open={expand} scope={scope} /> : null}
-          </li>
-        );
-      })}
+      {entries.map((entry) => (
+        <CardItem
+          key={entry.card.key}
+          entry={entry}
+          open={openKeys.has(entry.card.key)}
+          onActivate={onActivate}
+          scope={scope}
+        />
+      ))}
       {outside === null ? null : (
         <li className="grid gap-2 px-3.5 py-3 text-ui text-dim">
           <b className="font-medium">{outside.name}</b>

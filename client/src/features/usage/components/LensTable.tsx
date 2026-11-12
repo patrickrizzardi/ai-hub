@@ -15,6 +15,7 @@ import type { ExpansionLine } from '../logic/expansion';
 import { formatUsageSecs, formatUsageTokens, formatWeekShare } from '../logic/format';
 import type { ColumnChoice, ColumnMeta } from '../logic/tableColumns';
 import { visibleColumns } from '../logic/tableColumns';
+import { LineFindings } from './LineFindings';
 import { ModelChip } from './ModelChip';
 import { EmptyAnnouncement, LiveRegion, LoadingLine } from './Notes';
 import { StatusBadge } from './StatusBadge';
@@ -99,39 +100,53 @@ const SubRow = ({
     }
     return null;
   };
+  const findings = line.findings.length > 0;
   return (
-    <tr>
-      <td colSpan={first} className={cx(subCell, cellSpacing)}>
-        <span className="flex min-w-0 items-center gap-2 pl-[22px]">
-          <Tree depth={line.depth} />
-          {line.agent === null ? (
-            <span>{line.name}</span>
-          ) : (
-            <>
-              <b className="font-medium">{line.name}</b>
-              <ModelChip row={line.agent} />
-            </>
-          )}
-          {line.note === null ? null : <span className="text-faint">{line.note}</span>}
-          {statusColumn || line.chip === null ? null : <StatusBadge chip={line.chip} />}
-        </span>
-      </td>
-      {columns.slice(first).map((column) => (
-        <td
-          key={column.key}
-          className={cx(
-            subCell,
-            cellSpacing,
-            column.number === true && 'text-right font-mono tabular-nums',
-            column.slot === 'ofWeek' && 'text-dim',
-            // a verifier that spent nothing on this card in the range
-            line.tokens === 0 && line.secs === 0 && 'text-faint',
-          )}
-        >
-          {cell(column)}
+    <>
+      <tr>
+        <td colSpan={first} className={cx(subCell, cellSpacing, findings && 'border-b-0')}>
+          <span className="flex min-w-0 items-center gap-2 pl-[22px]">
+            <Tree depth={line.depth} />
+            {line.agent === null ? (
+              <span>{line.name}</span>
+            ) : (
+              <>
+                <b className="font-medium">{line.name}</b>
+                <ModelChip row={line.agent} />
+              </>
+            )}
+            {line.note === null ? null : <span className="text-faint">{line.note}</span>}
+            {statusColumn || line.chip === null ? null : <StatusBadge chip={line.chip} />}
+          </span>
         </td>
-      ))}
-    </tr>
+        {columns.slice(first).map((column) => (
+          <td
+            key={column.key}
+            className={cx(
+              subCell,
+              cellSpacing,
+              findings && 'border-b-0',
+              column.number === true && 'text-right font-mono tabular-nums',
+              column.slot === 'ofWeek' && 'text-dim',
+              // a verifier that spent nothing on this card in the range
+              line.tokens === 0 && line.secs === 0 && 'text-faint',
+            )}
+          >
+            {cell(column)}
+          </td>
+        ))}
+      </tr>
+      {findings ? (
+        <tr>
+          <td
+            colSpan={columns.length}
+            className="border-b border-line bg-bg pt-0.5 pr-[18px] pb-2 pl-10"
+          >
+            <LineFindings name={line.name} findings={line.findings} />
+          </td>
+        </tr>
+      ) : null}
+    </>
   );
 };
 

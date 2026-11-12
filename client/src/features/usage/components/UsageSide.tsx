@@ -294,6 +294,7 @@ const DetailHead = ({
         <button
           ref={back}
           type="button"
+          aria-label="Back to Agents"
           onClick={onClose}
           className="hidden min-h-10 items-center gap-1.5 border-0 bg-transparent p-0 text-ui text-dim max-[700px]:inline-flex"
         >

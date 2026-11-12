@@ -56,7 +56,7 @@ test('a chat keeps the server order and depth, names the card and round, and chi
   expect(section?.lines[2]?.agent).toBeNull();
 });
 
-test('a task shows its worker, then one section per round with the verifier findings on the chip', () => {
+test('a task shows its worker, then one section per round with the verifier’s findings listed under its line', () => {
   const run = { ...line, agentName: 'ux', live: false };
   const detail: TaskUsageDetail = {
     key: '7',
@@ -82,10 +82,8 @@ test('a task shows its worker, then one section per round with the verifier find
     ['Round 2', 2],
   ]);
   expect(sections[0]?.lines[0]?.note).toBe('one session across 2 rounds');
-  expect(sections[1]?.lines[0]?.chip).toMatchObject({
-    label: '2 findings',
-    tip: 'No label; No focus',
-  });
+  expect(sections[1]?.lines[0]?.chip).toEqual({ label: '2 findings', tone: 'warn', live: false });
+  expect(sections[1]?.lines[0]?.findings).toEqual(['No label', 'No focus']);
   expect(sections[2]?.lines.map((one) => one.chip?.label)).toEqual(['Passed', 'Running']);
   // two workers carry no "one session" claim
   const two = taskSections(

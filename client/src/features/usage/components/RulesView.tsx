@@ -2,7 +2,7 @@ import type { UsagePicker } from '@shared/validation/UsagePicker';
 import type { ReactElement } from 'react';
 
 import { useAgents } from '../../library/api/queries';
-import { readFailure, useRules } from '../api/queries';
+import { useRules } from '../api/queries';
 import { agentInfosOfLibrary } from '../logic/agentInfos';
 import {
   compareLabel,
@@ -23,8 +23,8 @@ import {
 } from '../logic/rules';
 import { usePickedRow } from '../logic/usePickedRow';
 import { tableState } from '../logic/useTableViews';
-import { Loading, Note } from './Notes';
 import type { ViewProps } from './pageParts';
+import { TabStatus } from './pageParts';
 import { AgentExtras, PickerPanels, RuleExtras, RuleLists } from './RulesPanels';
 import { pickerAgentSpec, ruleSpec } from './rulesTables';
 import type { SideContext } from './TabSide';
@@ -173,7 +173,7 @@ export const RulesView = ({
 }: ViewProps): ReactElement => {
   const { range, set } = address;
   const clock = { timeZone, now };
-  const { failed, accounts, scope } = place;
+  const { accounts, scope } = place;
   const { picked, focusSignal, pick, close } = usePickedRow();
   const answer = useRules(range, timeZone);
   const library = useAgents();
@@ -186,7 +186,6 @@ export const RulesView = ({
 
   return (
     <>
-      {failed === null ? null : <Note>{failed}</Note>}
       <Scope data={data} timeZone={timeZone} />
       {data === undefined ? null : <RulesTiles data={data} timeZone={timeZone} />}
       <TabToolbar
@@ -198,8 +197,7 @@ export const RulesView = ({
         onAccountChange={() => undefined}
         accountOff
       />
-      {answer.error === null ? null : <Note>{readFailure(answer.error)}</Note>}
-      {data === undefined && answer.error === null ? <Loading label="Loading rules" /> : null}
+      <TabStatus what="rules" place={place} answer={answer} />
       {data === undefined || ruleTable === undefined ? null : (
         <>
           <PickerPanels data={data} timeZone={timeZone} />

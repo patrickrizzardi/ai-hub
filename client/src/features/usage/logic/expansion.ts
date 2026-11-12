@@ -27,6 +27,8 @@ export interface ExpansionLine {
   /** A faint word after the name: the card it worked on, how many rounds one session carried. */
   readonly note: string | null;
   readonly chip: StatusChip | null;
+  /** What a verifier reported in this round, one finding each; drawn under the line, never in a tooltip. */
+  readonly findings: ReadonlyArray<string>;
   readonly tokens: number;
   readonly secs: number;
 }
@@ -70,6 +72,7 @@ export const chatSections = (detail: ChatUsageDetail): Array<ExpansionSection> =
           line.verification?.verdict ?? null,
           line.verification?.findings ?? 0,
         ),
+        findings: [],
         tokens: line.tokens,
         secs: line.secs,
       };
@@ -96,6 +99,7 @@ export const taskSections = (detail: TaskUsageDetail, rounds: number): Array<Exp
             ? `one session across ${plural(rounds, 'round')}`
             : null,
         chip: worker.live ? { label: 'Working', tone: 'accent', live: true } : null,
+        findings: [],
         tokens: worker.tokens,
         secs: worker.secs,
       })),
@@ -104,23 +108,18 @@ export const taskSections = (detail: TaskUsageDetail, rounds: number): Array<Exp
   for (const round of detail.rounds) {
     sections.push({
       head: `Round ${round.round}`,
-      lines: round.runs.map((run) => {
-        const chip = verificationChip(run.live, run.verdict, run.findings.length);
-        return {
-          key: run.sessionId,
-          depth: 0,
-          name: run.agentName ?? noAgent,
-          agent: agentOf(run.model, run.effort),
-          note: null,
-          // the verifier's own words are the chip's tooltip
-          chip:
-            chip === null || run.findings.length === 0
-              ? chip
-              : { ...chip, tip: run.findings.join('; ') },
-          tokens: run.tokens,
-          secs: run.secs,
-        };
-      }),
+      lines: round.runs.map((run) => ({
+        key: run.sessionId,
+        depth: 0,
+        name: run.agentName ?? noAgent,
+        agent: agentOf(run.model, run.effort),
+        note: null,
+        chip: verificationChip(run.live, run.verdict, run.findings.length),
+        // the verifier's own words, shown under the line so a keyboard, a screen reader and a touch reach them
+        findings: run.findings,
+        tokens: run.tokens,
+        secs: run.secs,
+      })),
     });
   }
   return sections;
@@ -139,6 +138,7 @@ export const planSections = (detail: PlanUsageDetail): Array<ExpansionSection> =
         agent: null,
         note: chat.sequence === null ? 'planning' : `${chat.sequence} planning`,
         chip: null,
+        findings: [],
         tokens: chat.tokens,
         secs: chat.secs,
       })),
@@ -154,6 +154,7 @@ export const planSections = (detail: PlanUsageDetail): Array<ExpansionSection> =
         agent: null,
         note: task.rounds > 0 ? plural(task.rounds, 'round') : null,
         chip: task.status === 'done' ? null : taskStatusChip(task.status, task.blockedBy),
+        findings: [],
         tokens: task.tokens,
         secs: task.secs,
       })),

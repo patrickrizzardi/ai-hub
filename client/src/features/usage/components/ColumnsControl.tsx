@@ -20,8 +20,9 @@ import {
  * The Columns control (docs/mockups/usage.html, `colsControl`): a button saying how many of a
  * table's figures it shows, opening a menu of checkboxes. A figure that comes as a total, an
  * average, a median and a 95th percentile has its variants on one row; a figure with no variants has
- * a row of its own. "Back to the defaults" clears the choice. The menu opens in place, not at the end
- * of the page, so Tab walks its checkboxes and then on to the table; Escape closes it.
+ * a row of its own; a figure's whole cell is the hit area. "Back to the defaults" clears the choice.
+ * The menu opens in place, not at the end of the page, so Tab walks its checkboxes and then on to
+ * the table; Escape closes it. On a phone the rows and the reset button are 40px high.
  */
 
 const grid = 'grid grid-cols-[minmax(0,1fr)_repeat(4,50px)] items-center gap-0.5';
@@ -37,13 +38,18 @@ const Cell = ({
   readonly onChange: (choice: ColumnChoice) => void;
   readonly className?: string;
 }): ReactElement => (
-  <span className={cx('grid h-[30px] place-items-center', className)}>
+  <label
+    className={cx(
+      'grid h-[30px] cursor-pointer place-items-center rounded-control hover:bg-surface-2 max-[700px]:h-10',
+      className,
+    )}
+  >
     <Checkbox
       aria-label={checkName(column)}
       checked={columnShown(choice, column)}
       onCheckedChange={(on) => onChange({ ...choice, [column.key]: on })}
     />
-  </span>
+  </label>
 );
 
 interface ColumnsControlProps {
@@ -101,7 +107,7 @@ export const ColumnsControl = ({
         {menuRows(columns).map((row) => (
           <div
             key={row.single?.key ?? `figure-${row.name}`}
-            className={cx(grid, 'min-h-[30px] text-label text-dim')}
+            className={cx(grid, 'min-h-[30px] text-label text-dim max-[700px]:min-h-10')}
           >
             <span>{row.name}</span>
             {row.single === null ? (
@@ -129,7 +135,7 @@ export const ColumnsControl = ({
             type="button"
             onClick={() => onChange({})}
             disabled={optionalColumns(columns).every((column) => choice[column.key] === undefined)}
-            className="cursor-pointer border-0 bg-transparent p-0 text-small text-acc disabled:cursor-default disabled:opacity-40"
+            className="cursor-pointer border-0 bg-transparent p-0 text-small text-acc disabled:cursor-default disabled:opacity-40 max-[700px]:min-h-10 max-[700px]:px-1"
           >
             Back to the defaults
           </button>

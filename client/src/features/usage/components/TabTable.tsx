@@ -18,6 +18,7 @@ import {
   sortTableRows,
   visibleColumns,
 } from '../logic/tableColumns';
+import { pickRowId } from '../logic/usePickedRow';
 import { ColumnsControl } from './ColumnsControl';
 import { EmptyAnnouncement } from './Notes';
 import { TabCards } from './TabCards';
@@ -317,6 +318,7 @@ export const TabTable = <Row,>({
                   <tr
                     key={key}
                     tabIndex={0}
+                    data-pick-row={pickRowId(spec.id, key)}
                     aria-label={`${spec.rowName(row)}, open details`}
                     {...(on ? { 'aria-current': 'true' as const } : {})}
                     onClick={() => onSelect(key)}

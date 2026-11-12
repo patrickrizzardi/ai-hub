@@ -9,7 +9,8 @@ import { sparkHeights } from '../logic/bars';
  * The small chart in a table cell (docs/mockups/usage.html, `.wks`): a row of thin bars, one per
  * week or day, the tallest 18px. `label` says what the bars hold and is both the tooltip and the
  * name a screen reader reads; `mark` puts an amber line at the left of one bar (the week a
- * definition changed).
+ * definition changed). It always sits inside a table row or a phone card, which are the Tab stops
+ * and act on Enter, so it is an image and not a stop of its own.
  */
 
 export const Spark = ({
@@ -30,9 +31,8 @@ export const Spark = ({
     <Tooltip content={label}>
       <span
         role="img"
-        tabIndex={0}
         aria-label={label}
-        className="inline-flex h-[18px] items-end gap-0.5 align-middle focus-visible:outline-2 focus-visible:outline-acc"
+        className="inline-flex h-[18px] items-end gap-0.5 align-middle"
       >
         {values.map((value, index) => (
           <i

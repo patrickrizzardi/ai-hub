@@ -5,7 +5,7 @@ import { useId } from 'react';
 
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 
-import { readFailure, useAgentRows, useTrends } from '../api/queries';
+import { useAgentRows, useTrends } from '../api/queries';
 import { agentInfosOf } from '../logic/agentInfos';
 import { compareLabel, figureChange, formatChangeRatio, rangeWords } from '../logic/format';
 import type { DayRow, TrendTableRow } from '../logic/trends';
@@ -23,8 +23,8 @@ import type { Picked } from '../logic/usePickedRow';
 import { usePickedRow } from '../logic/usePickedRow';
 import { tableState } from '../logic/useTableViews';
 import { BarChart, Legend } from './BarChart';
-import { Loading, Note } from './Notes';
 import type { ViewProps } from './pageParts';
+import { TabStatus } from './pageParts';
 import type { SideContext } from './TabSide';
 import { Hint, TabAbout, TabSide } from './TabSide';
 import type { TabTableSpec } from './TabTable';
@@ -190,7 +190,7 @@ export const TrendsView = ({
 }: ViewProps): ReactElement => {
   const { range, set, metric, split } = address;
   const clock = { timeZone, now };
-  const { failed, accounts, scope } = place;
+  const { accounts, scope } = place;
   const { picked, focusSignal, pick, close } = usePickedRow();
   const answer = useTrends(metric, split, scope);
   const agentRows = useAgentRows(scope);
@@ -204,7 +204,6 @@ export const TrendsView = ({
 
   return (
     <>
-      {failed === null ? null : <Note>{failed}</Note>}
       {data === undefined ? null : <TrendsTiles data={data} timeZone={timeZone} />}
       <TabToolbar
         range={range}
@@ -237,8 +236,7 @@ export const TrendsView = ({
           segments={trendSplits.map((one) => ({ value: one, label: splitLabels[one] }))}
         />
       </TabToolbar>
-      {answer.error === null ? null : <Note>{readFailure(answer.error)}</Note>}
-      {data === undefined && answer.error === null ? <Loading label="Loading trends" /> : null}
+      <TabStatus what="trends" place={place} answer={answer} />
       {data === undefined || splitTable === undefined || dayTable === undefined ? null : (
         <>
           <TrendsChart data={data} timeZone={timeZone} />

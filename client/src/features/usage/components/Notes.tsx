@@ -9,9 +9,13 @@ export const Note = ({ children }: { readonly children: string }): ReactElement 
   <p className="m-0 px-[18px] py-10 text-center text-ui text-dim">{children}</p>
 );
 
+/** The spinner standing where a list or panel will be; `label` is for screen readers only. */
 export const Loading = ({ label }: { readonly label: string }): ReactElement => (
   <div className="grid place-items-center py-10">
-    <Spinner label={label} />
+    <span aria-hidden="true">
+      <Spinner />
+    </span>
+    <span className="sr-only">{label}</span>
   </div>
 );
 
@@ -61,4 +65,25 @@ export const EmptyAnnouncement = ({ text }: { readonly text: string | null }): R
   <LiveRegion role="status" className="sr-only">
     {text}
   </LiveRegion>
+);
+
+/**
+ * What stands where a tab's figures will be while they read and when they could not be read, each
+ * in a live region that is in the page before its message: "Loading quality" is announced politely,
+ * a failure interrupts. A failure shows alone (never beside a spinner).
+ */
+export const ReadStatus = ({
+  loading,
+  failure,
+}: {
+  /** Names what is loading ("Loading quality"); null when nothing is. */
+  readonly loading: string | null;
+  readonly failure: string | null;
+}): ReactElement => (
+  <>
+    <LiveRegion role="status">
+      {failure === null && loading !== null ? <Loading label={loading} /> : null}
+    </LiveRegion>
+    <LiveRegion role="alert">{failure === null ? null : <Note>{failure}</Note>}</LiveRegion>
+  </>
 );

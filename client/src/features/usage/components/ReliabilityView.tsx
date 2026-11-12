@@ -7,7 +7,7 @@ import type {
 } from '@shared/validation/UsageTabs';
 import type { ReactElement } from 'react';
 
-import { readFailure, useAgentRows, useReliability } from '../api/queries';
+import { useAgentRows, useReliability } from '../api/queries';
 import { agentInfosOf } from '../logic/agentInfos';
 import {
   compareLabel,
@@ -29,8 +29,8 @@ import {
 } from '../logic/reliability';
 import type { Picked } from '../logic/usePickedRow';
 import { usePickedRow } from '../logic/usePickedRow';
-import { Loading, Note } from './Notes';
 import type { ViewProps } from './pageParts';
+import { TabStatus } from './pageParts';
 import { agentSpec, kindSpec, terminalSpec } from './reliabilityTables';
 import type { SideContext } from './TabSide';
 import { Hint, Lines, Section, TabAbout, TabSide } from './TabSide';
@@ -244,7 +244,7 @@ export const ReliabilityView = ({
 }: ViewProps): ReactElement => {
   const { range, set } = address;
   const clock = { timeZone, now };
-  const { failed, accounts, scope } = place;
+  const { accounts, scope } = place;
   const { picked, focusSignal, pick, close } = usePickedRow();
   const answer = useReliability(scope);
   const agentRows = useAgentRows(scope);
@@ -256,7 +256,6 @@ export const ReliabilityView = ({
 
   return (
     <>
-      {failed === null ? null : <Note>{failed}</Note>}
       {data === undefined ? null : <ReliabilityTiles data={data} timeZone={timeZone} />}
       <TabToolbar
         range={range}
@@ -271,8 +270,7 @@ export const ReliabilityView = ({
       <p className="m-0 border-b border-line bg-warn-wash px-[18px] py-[9px] text-label leading-normal text-dim shadow-[inset_2px_0_0_var(--color-warn)]">
         {reliabilityNote}
       </p>
-      {answer.error === null ? null : <Note>{readFailure(answer.error)}</Note>}
-      {data === undefined && answer.error === null ? <Loading label="Loading reliability" /> : null}
+      <TabStatus what="reliability" place={place} answer={answer} />
       {data === undefined ? null : (
         <>
           <TabTable<ReliabilityRow>

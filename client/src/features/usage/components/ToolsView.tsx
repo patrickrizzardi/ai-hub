@@ -1,7 +1,7 @@
 import type { UsageBashRow, UsageToolRow, UsageTools } from '@shared/validation/UsageTools';
 import type { ReactElement } from 'react';
 
-import { readFailure, useTools } from '../api/queries';
+import { useTools } from '../api/queries';
 import {
   compareLabel,
   figureChange,
@@ -15,8 +15,8 @@ import type { TestRow } from '../logic/tools';
 import { shortToolName, testRows, toolsAbout, toolsTips } from '../logic/tools';
 import { usePickedRow } from '../logic/usePickedRow';
 import { tableState } from '../logic/useTableViews';
-import { Loading, Note } from './Notes';
 import type { ViewProps } from './pageParts';
+import { TabStatus } from './pageParts';
 import { Hint, TabAbout, TabSide } from './TabSide';
 import type { SideContext } from './TabSide';
 import { TabTable } from './TabTable';
@@ -158,7 +158,7 @@ export const ToolsView = ({
 }: ViewProps): ReactElement => {
   const { range, set } = address;
   const clock = { timeZone, now };
-  const { failed, accounts, scope } = place;
+  const { accounts, scope } = place;
   const { picked, focusSignal, pick, close } = usePickedRow();
   const answer = useTools(scope);
   const { data } = answer;
@@ -167,7 +167,6 @@ export const ToolsView = ({
 
   return (
     <>
-      {failed === null ? null : <Note>{failed}</Note>}
       {data === undefined ? null : <ToolsTiles data={data} timeZone={timeZone} />}
       <TabToolbar
         range={range}
@@ -179,8 +178,7 @@ export const ToolsView = ({
           onAccountChange(next);
         }}
       />
-      {answer.error === null ? null : <Note>{readFailure(answer.error)}</Note>}
-      {data === undefined && answer.error === null ? <Loading label="Loading tools" /> : null}
+      <TabStatus what="tools" place={place} answer={answer} />
       {data === undefined || testTable === undefined ? null : (
         <>
           <TabTable<TestRow>

@@ -22,7 +22,7 @@ import { UsagePage } from './UsagePage';
 /*
  * What the Usage page's flow tests share: two accounts, the plan-limit meters the app shell reads, a
  * transport that answers the page's own reads and leaves the shell's to the library's fake server,
- * and the page rendered in the app shell at an address.
+ * the page rendered in the app shell at an address, and a phone's screen.
  */
 
 // Claude is the default; VPM Solutions ran a little this week and nothing today.
@@ -124,7 +124,7 @@ export const usageTransport = (
       reads.push(`${path}${url.search}`);
     }
     if (path === '/usage/accounts') {
-      return json(accounts);
+      return answer(path, url) ?? json(accounts);
     }
     if (path === '/plan-limits') {
       return json(planLimitsAnswer);
@@ -151,6 +151,25 @@ export const usageTransport = (
       }),
     },
   };
+};
+
+/**
+ * Runs `run` with the screen a phone's: `matchMedia` says every 700px query matches, so the page
+ * lays out its cards and its way back, and puts the real one back afterwards.
+ */
+export const onPhone = async (run: () => Promise<void>): Promise<void> => {
+  const original = globalThis.matchMedia;
+  globalThis.matchMedia = ((query: string) => ({
+    matches: query.includes('700px'),
+    media: query,
+    addEventListener: (): void => undefined,
+    removeEventListener: (): void => undefined,
+  })) as unknown as typeof globalThis.matchMedia;
+  try {
+    await run();
+  } finally {
+    globalThis.matchMedia = original;
+  }
 };
 
 export const Harness = ({

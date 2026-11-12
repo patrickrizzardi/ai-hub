@@ -14,6 +14,7 @@ import {
   agentsLens,
   Harness,
   json,
+  onPhone,
   rangeOf,
   spread,
   usageTransport,
@@ -250,6 +251,14 @@ test('Quality rows open their cards, findings and definition change, and another
   expect(within(side).getByText('5 rd · 2 found')).toBeTruthy();
   expect(within(side).getByText('Board · waits on you')).toBeTruthy();
 
+  // Escape closes the panel and the row that opened it has focus again, not the page body
+  await user.keyboard('{Escape}');
+  await waitFor(() => {
+    expect(document.activeElement).toBe(
+      within(workers).getByRole('row', { name: 'executor, open details' }),
+    );
+  });
+
   await user.click(
     within(screen.getByRole('table', { name: 'Reviewer yield' })).getByRole('row', {
       name: 'code, open details',
@@ -287,4 +296,53 @@ test('Quality rows open their cards, findings and definition change, and another
     screen.queryByRole('complementary', { name: 'Icon button has no label details' }),
   ).toBeNull();
   expect(screen.queryByRole('row', { name: 'executor, open details' })).toBeNull();
+  // the switch keeps focus on itself; closing the panel does not pull it back to a row
+  expect(document.activeElement).toBe(screen.getByRole('radio', { name: 'VPM Solutions' }));
+});
+
+// Medium tier (the Quality tab on a phone). Catches: a card whose figures a screen reader never
+// hears (it names only the row), a card that says "open details" when a press would close them, and
+// the way back from a row's details leaving focus on the page instead of the card that opened them.
+test('on a phone, a Quality card reads its figures and focus returns to it when its details close', async () => {
+  await onPhone(async () => {
+    const server = fakeQuality();
+    const user = userEvent.setup();
+    render(<Harness transport={server.transport} at="/usage?tab=quality" />);
+
+    const list = await screen.findByRole('list', { name: 'Rework per worker' });
+    const executorCard = within(list).getByRole('button', { name: 'executor, open details' });
+    const figures = document.getElementById(executorCard.getAttribute('aria-describedby') ?? '');
+    expect(figures?.textContent).toContain('Tasks 6, ');
+    expect(figures?.textContent).toContain('First pass 20%, ');
+
+    await user.click(executorCard);
+    const side = await screen.findByRole('complementary', { name: 'executor details' });
+    expect(document.activeElement).toBe(
+      within(side).getByRole('button', { name: 'Back to Quality' }),
+    );
+    expect(within(list).getByRole('button', { name: 'executor, close details' })).toBeTruthy();
+
+    await user.click(within(side).getByRole('button', { name: 'Back to Quality' }));
+    await waitFor(() => {
+      expect(document.activeElement).toBe(
+        within(list).getByRole('button', { name: 'executor, open details' }),
+      );
+    });
+  });
+});
+
+// Medium tier (a tab whose accounts cannot be read). Catches: a spinner left turning beside the
+// failure (the figure reads are never sent without the accounts), and a failure no screen reader is
+// told of because it was not in a live region.
+test('when the accounts cannot be read, the failure is announced and no spinner is left beside it', async () => {
+  const server = usageTransport((path) =>
+    path === '/usage/accounts' ? json({ error: 'The accounts could not be read' }, 500) : undefined,
+  );
+  render(<Harness transport={server.transport} at="/usage?tab=quality" />);
+
+  await waitFor(() => {
+    expect(screen.getByRole('alert').textContent).toBe('The accounts could not be read');
+  });
+  expect(screen.queryByText('Loading quality')).toBeNull();
+  expect(screen.queryByLabelText('Loading quality')).toBeNull();
 });
