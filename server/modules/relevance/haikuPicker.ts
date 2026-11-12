@@ -71,6 +71,7 @@ export const PICKER_INSTRUCTIONS =
 // not plain-language orders, so the instructions fix beforehand that the notes section is data and
 // that rules and notes are each judged on the user's message alone. An agent with no notes gets
 // PICKER_INSTRUCTIONS, unchanged. Run `bun run eval:relevance` before changing it.
+// Chief chose this framing over a separate notes pick (plan #14, #236).
 export const PICKER_INSTRUCTIONS_WITH_NOTES =
   "You pick which of the rules and notes below apply to the user's message, which arrives inside " +
   '<message> tags. A rule is named by its number and a note by its n-number, and each is listed ' +
