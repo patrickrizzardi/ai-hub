@@ -33,18 +33,20 @@ export const OWNER_KIT =
 export const OWNER_NOT =
   'No underline and no raw HTML. An image in the markdown is not loaded: show one with share_image, which puts it in the session chat, not inside this text.';
 
-// For a tool's description: the markdown that works, and the four properties in full.
-export const OWNER_MARKDOWN =
-  'Write for the owner, who reads it rendered as markdown: headings, bold, italics, lists, tables, blockquotes, code blocks and links work; underline and raw HTML do not (HTML shows as code), and an image written in the markdown is not loaded: to show one, use share_image, which shows it in the session chat, not inside this text. Concise with nothing lost: compress the wording, never drop a fact, number, condition or decision. Worded for clarity: plain words, one meaning to a sentence. Ordered for readability: the answer, decision or ask first, then the reasons, then detail. Structured for readability: one idea per paragraph, none over about four sentences; parallel facts as a list or table; headings once it runs past about 40 lines; commands, paths and exact strings in a fenced code block; bold for the one thing a skimmer must not miss; a quoted line as a blockquote.';
+// The four by name, as they open a sentence.
+const FOUR_NAMES = OWNER_PROPERTIES.map(([name]) => name.toLowerCase()).join(', ');
 
-// For a field's `describe`: the same four, in one sentence.
-export const OWNER_MARKDOWN_FIELD =
-  'Markdown the owner reads rendered (no underline; show an image with share_image, not here): concise with nothing lost, worded for clarity, ordered for readability (answer, decision or ask first, then reasons, then detail), structured for readability (short paragraphs, lists for parallel facts, code blocks for commands and paths)';
+// For a tool's description: how the text is shown, then the same four properties with their
+// glosses that the system prompt's writing block gives every agent (what each part of the kit is
+// for is left to that block).
+export const OWNER_MARKDOWN = `Write for the owner, who reads it rendered as markdown (headings, bold, italics, lists, tables, blockquotes, code blocks, links). ${OWNER_NOT} ${OWNER_PROPERTIES.map(([name, gloss]) => `${name}: ${gloss}.`).join(' ')}`;
+
+// For a field's `describe`: the same four by name, in one sentence.
+export const OWNER_MARKDOWN_FIELD = `Markdown the owner reads rendered (no underline; show an image with share_image, not here): ${FOUR_NAMES}; the answer, decision or ask first, short paragraphs, lists for parallel facts, code blocks for commands and paths`;
 
 // For text the owner reads as typed, with no markdown (the plan viewer's reading of the intent and
 // its questions): the four properties without the kit.
-export const OWNER_PLAIN_FIELD =
-  'Plain text with no markdown marks, because the plan viewer shows it as typed: concise with nothing lost, worded for clarity, ordered for readability (the answer or the choice first), structured for readability (one idea to a paragraph)';
+export const OWNER_PLAIN_FIELD = `Plain text with no markdown marks, because the plan viewer shows it as typed: ${FOUR_NAMES}; the answer or the choice first, one idea to a paragraph`;
 
 // Where a plan is written (its paragraphs and body): the shape the owner scans.
 export const PLAN_SHAPE =
