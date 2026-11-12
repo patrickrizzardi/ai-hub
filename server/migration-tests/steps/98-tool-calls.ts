@@ -11,7 +11,7 @@ import type { Step } from '../step';
  * rewritten, which the chain's judgement of the up shows with no declaration here.
  */
 
-const fixture = { session: '', runId: '' };
+const fixture = { session: '', runId: '', userId: 0 };
 
 const CALL = `INSERT INTO "toolCalls" ("sessionId", "runId", "toolUseId", "name", "label", "startedAt",
     "durationMs", "isError", "bashGroup", "testKey")
@@ -20,6 +20,7 @@ const CALL = `INSERT INTO "toolCalls" ("sessionId", "runId", "toolUseId", "name"
 const step: Step = {
   seed: async (db) => {
     const userId = await newUser(db, 'tool-calls');
+    fixture.userId = userId;
     fixture.session = await newSession(db, { accountId: await newAccount(db, userId), userId });
     fixture.runId = crypto.randomUUID();
     await db.rows(
@@ -30,8 +31,9 @@ const step: Step = {
 
   // Bug caught: history invented at migrate time (the backfill is a script, run by hand); a call
   // written twice for a session; a negative duration, a label past 120 characters, a Bash column
-  // on another tool, or a call of no session let in; a run's delete taking its calls (or refused),
-  // or a session's delete leaving them.
+  // on another tool, or a call of no session let in; a run's delete taking its calls (or refused);
+  // a session's delete leaving them, or refused when its calls still name one of its runs, which
+  // the same delete removes by its own cascade (the calls' SET NULL racing their delete).
   afterUp: async (db) => {
     expect(await db.count('SELECT count(*)::int AS "n" FROM "toolCalls"')).toBe(0);
     const { session, runId } = fixture;
@@ -56,8 +58,19 @@ const step: Step = {
       expect(
         await q.count(`SELECT count(*)::int AS "n" FROM "toolCalls" WHERE "runId" IS NULL`),
       ).toBe(1);
+      const second = crypto.randomUUID();
+      await q.rows(
+        `INSERT INTO "runs" ("runId", "sessionId", "userId", "startedAt") VALUES ($1, $2, $3, now())`,
+        [second, session, fixture.userId],
+      );
+      expect(
+        await q.refusal(CALL, [session, second, 't6', 'Read', 'Read a', 1, null, null]),
+      ).toBeNull();
       await q.rows(`DELETE FROM "sessions" WHERE "id" = $1`, [session]);
       expect(await q.count('SELECT count(*)::int AS "n" FROM "toolCalls"')).toBe(0);
+      expect(
+        await q.count(`SELECT count(*)::int AS "n" FROM "runs" WHERE "sessionId" = $1`, [session]),
+      ).toBe(0);
     });
   },
 

@@ -36,7 +36,8 @@ import type { TurnEnded } from './turns';
  * it. The real error is in the hub's log (claude/execute.ts), never on the row.
  *
  * At start (reconcileRuns, before the hub accepts requests) every row still open is closed as
- * failed with the kind restart: the restart killed the process running it. What is not recovered:
+ * failed with the kind restart: the restart killed the process running it. Each is announced to the
+ * onRunClosed listeners as any run's close is, so its tool calls are captured. What is not recovered:
  * the run's work after its last stored transcript entry, and a report a dispatched session owed
  * its dispatcher, which was held in process memory (reports.ts) and is never delivered. The reply a later recovery would
  * hand back is the one stored on each closed run.
@@ -220,9 +221,13 @@ export const openRun = (start: RunStart): RunRecord => {
   };
 };
 
-// Closes every run left open by a hub that stopped mid-run (see the header); how many it closed.
+/*
+ * Closes every run left open by a hub that stopped mid-run (see the header); how many it closed.
+ * Each closed run is announced to the onRunClosed listeners like any run's end, so the calls it made
+ * before the restart are captured; the listeners have to be registered before this runs.
+ */
 export const reconcileRuns = async (): Promise<number> => {
-  const [closed] = await Run.update(
+  const [closed, runs] = await Run.update(
     {
       endedAt: new Date(),
       outcome: 'failed',
@@ -230,7 +235,15 @@ export const reconcileRuns = async (): Promise<number> => {
       errorKind: 'restart',
       reply: '',
     },
-    { where: { endedAt: { [Op.is]: null } } },
+    { where: { endedAt: { [Op.is]: null } }, returning: true },
   );
+  for (const run of runs) {
+    runClosed({
+      runId: run.runId,
+      sessionId: run.sessionId,
+      userId: Number(run.userId),
+      startedAt: run.startedAt,
+    });
+  }
   return closed;
 };

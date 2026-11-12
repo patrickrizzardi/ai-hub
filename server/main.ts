@@ -30,6 +30,10 @@ try {
 }
 
 await failInterruptedClones();
+// each run's tool calls, written into toolCalls once its row is closed, for the Usage page's Tools
+// tab (modules/usageStats/toolCapture.ts); started before the runs below are closed, so the calls of
+// a run the restart cut off are captured too
+startToolCallCapture();
 // Before the hub answers anything: runs a previous process left open are closed as failed
 // (modules/sessions/runLog.ts), so no session reads as running when nothing runs it.
 const closed = await reconcileRuns();
@@ -59,9 +63,6 @@ await sweepToolchainStaging()
 // and the scratch of the editors the last hub process ran, whose processes ended with it
 // (modules/editor/editors.ts)
 await sweepEditorScratch();
-// each run's tool calls, written into toolCalls once its row is closed, for the Usage page's Tools
-// tab (modules/usageStats/toolCapture.ts)
-startToolCallCapture();
 // HUB_TRUSTED_PROXY_HOST: the LAN front door whose X-Forwarded-For the rate limits believe
 // (transport/clientAddress.ts); compose.yml sets `caddy`
 const trustedProxyHost = Bun.env['HUB_TRUSTED_PROXY_HOST'];

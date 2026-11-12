@@ -23,10 +23,19 @@ import { bashColumns } from './toolClass';
  * calls are in sessionMessages.
  *
  * A call is captured once it has a result: the first tool_use block with its id and the first
- * tool_result answering it. A call still waiting for its result is left for a later capture. Rows
+ * tool_result answering it. A call still waiting for its result when its run's capture reads it is
+ * not captured by a later run's either, since each run's capture reads only the rows stored since
+ * its own start (less RUN_MARGIN_MS); such a call waits for `bun run tools:capture --all`. Rows
  * already stored are skipped (ON CONFLICT on sessionId and toolUseId), so a capture can run any
  * number of times and only adds. `runId` is the session's run whose start and end (or open end) hold
- * the call's start, the latest to start on an overlap; null when none does.
+ * the call's start, the latest to start on an overlap; null when none does. The rows go in sorted by
+ * toolUseId, so a run's capture and the backfill writing one session at once take the key's locks
+ * in the same order and cannot deadlock.
+ *
+ * A run's capture that fails is logged with its session and run ("Session <id>: capturing the tool
+ * calls of run <runId> failed") and is not retried; its calls stay in the transcript. Running
+ * `bun run tools:capture --all` by hand takes them (without --all the script reads only sessions
+ * with no call stored yet, which leaves out a session whose earlier runs were captured).
  */
 
 // What a run's capture reads back before the run's start, so a call whose entry was stored a
@@ -77,6 +86,7 @@ SELECT $1::uuid,
               $8::text[], $9::text[])
        AS x("toolUseId", "name", "label", "startedAt", "durationMs", "isError", "bashGroup",
             "testKey")
+ ORDER BY x."toolUseId" COLLATE "C"
 ON CONFLICT ("sessionId", "toolUseId") DO NOTHING`;
 
 // The longest duration the column holds (a call of more than 24 days is cut to it).
@@ -185,22 +195,39 @@ export const backfillToolCalls = async ({
 
 let started = false;
 
+// The run captures still going, each settling once it has landed or been logged as failed.
+const inFlight = new Set<Promise<void>>();
+
+// Settles once every run capture started before the call has landed or been logged as failed.
+export const runCapturesSettled = async (): Promise<void> => {
+  await Promise.all([...inFlight]);
+};
+
 /*
  * Captures each run's calls once its row is closed (sessions/runLog.ts onRunClosed), in the
- * background. A capture that fails is logged with the session and run and dropped: it never touches
- * the run. The calls it missed stay in the transcript, and the backfill's --all pass takes them.
+ * background; that includes the runs the hub closes at its start (reconcileRuns), so this has to
+ * be started before them. A capture that fails is logged with the session and run and dropped: it
+ * never touches the run. The calls it missed stay in the transcript (see the header for taking them).
  */
 export const startToolCallCapture = (): void => {
   if (started) return;
   started = true;
   onRunClosed(({ sessionId, runId, startedAt }) => {
-    captureToolCalls(sessionId, new Date(startedAt.getTime() - RUN_MARGIN_MS)).catch(
+    const capture: Promise<void> = captureToolCalls(
+      sessionId,
+      new Date(startedAt.getTime() - RUN_MARGIN_MS),
+    ).then(
+      () => {
+        inFlight.delete(capture);
+      },
       (error: unknown) => {
+        inFlight.delete(capture);
         console.error(
           `Session ${sessionId}: capturing the tool calls of run ${runId} failed`,
           error,
         );
       },
     );
+    inFlight.add(capture);
   });
 };
