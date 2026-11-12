@@ -12,6 +12,7 @@ import { renderNoteFull } from '../../../shared/utils/noteText';
 import { measureTokens } from '../claude/tokenMeter';
 import { HubToolError } from '../claude/tools/contract';
 import type { HubCaller } from '../claude/tools/contract';
+import type { HubToolLimits } from '../claude/tools/settings';
 import {
   bodyTokensRefusal,
   budgetRefusal,
@@ -37,6 +38,7 @@ import type {
 import { findAudienceNotes } from '../notes/audience';
 import type { AudienceScope } from '../notes/audience';
 import { noteBudgetUse } from '../notes/budget';
+import { withBudgetLock } from '../notes/budgetLock';
 import { storeNoteCounts } from '../notes/counts';
 import { NoteError, parseInput } from '../notes/errors';
 import type { NoteResult } from '../notes/errors';
@@ -78,9 +80,11 @@ import { ownedSession } from './sessions';
  * token limit, and the always-on budget. The note is written with the counts measured, stored on
  * the row at once, so the budget already counts it for the agent's next call.
  *
- * The budget check is one read and one write, not a lock, so two always-on notes created at the
- * same instant by agents sharing a budget can both pass and end slightly over it; the budget is a
- * guard against runaway growth, not an invariant, and a later create sees the true use.
+ * The budget check and the write that follows it run under one lock per user (notes/budgetLock.ts),
+ * counts stored included, so two always-on writes by agents sharing a budget cannot both read the
+ * use before either landed. The slow token measurement runs before the lock and is never held
+ * under it. It also stops waiting at the hub tool's limit (settings.ts waitMs), so a call the CLI
+ * would time out has refused, and saved nothing, before the CLI gives up.
  */
 
 // Throws the refusal an agent reads for a refused result; a 'failed' one throws its cause.
@@ -204,6 +208,21 @@ const ownInAudience = async (
   return note;
 };
 
+// The promise's value, or a rejection once `ms` have passed; the promise itself is left to finish.
+const withinTime = async <T>(promise: Promise<T>, ms: number): Promise<T> => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expired = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error(`The token meter did not answer within ${ms} ms`));
+    }, ms);
+  });
+  try {
+    return await Promise.race([promise, expired]);
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
 /*
  * Measures the note's header (as it is sent in the prompt), its full text and its body alone, in
  * one call to the token meter. The meter boots throwaway sessions (seconds) and can fail, for one
@@ -213,11 +232,12 @@ const ownInAudience = async (
 const measured = async (
   userId: number,
   note: { title: string; readWhen: string; body: string },
+  waitMs: number,
 ): Promise<NoteCost & { bodyTokens: number }> => {
   try {
-    const [headerTokens, contentTokens, bodyTokens] = await measureTokens(
-      [renderPromptNoteHeader(note), renderNoteFull(note), note.body],
-      userId,
+    const [headerTokens, contentTokens, bodyTokens] = await withinTime(
+      measureTokens([renderPromptNoteHeader(note), renderNoteFull(note), note.body], userId),
+      waitMs,
     );
     if (headerTokens === undefined || contentTokens === undefined || bodyTokens === undefined) {
       throw new Error('The token meter answered fewer counts than texts');
@@ -273,7 +293,7 @@ const storeCounts = async (view: NoteView, cost: NoteCost): Promise<void> => {
 };
 
 const noteCreate =
-  (caller: Caller): NoteOps['noteCreate'] =>
+  (caller: Caller, limits: HubToolLimits): NoteOps['noteCreate'] =>
   async (input) => {
     await stillGranted(caller, 'mcp__hub__create_note');
     orRefuse(checkNeededBy(input.neededBy));
@@ -301,12 +321,18 @@ const noteCreate =
     const duplicate = findDuplicateTitle(note.title, audience);
     if (duplicate !== undefined) throw new HubToolError(duplicateRefusal(note.title, duplicate));
 
-    const { bodyTokens, ...cost } = await measured(caller.userId, note);
+    const { bodyTokens, ...cost } = await measured(caller.userId, note, limits.waitMs);
     assertBodyWithinLimit(bodyTokens);
-    const budget = trigger === 'ALWAYS' ? await checkBudget(scope, cost.headerTokens, 0) : null;
-
-    const view = orRefuse(await createNote(caller.userId, raw));
-    await storeCounts(view, cost);
+    const write = async (): Promise<{ view: NoteView; budget: NoteBudgetAfter | null }> => {
+      const budget = trigger === 'ALWAYS' ? await checkBudget(scope, cost.headerTokens, 0) : null;
+      const created = orRefuse(await createNote(caller.userId, raw));
+      await storeCounts(created, cost);
+      return { view: created, budget };
+    };
+    // the check and the write stand or fall together: only an always-on note is gated by a budget
+    const { view, budget } = await (trigger === 'ALWAYS'
+      ? withBudgetLock(caller.userId, write)
+      : write());
     const names = await roleNamesOf(caller.userId, [view.id]);
     return { note: showView(view, names.get(view.id) ?? [], caller.agentId), cost, budget };
   };
@@ -335,11 +361,12 @@ const costOfUpdate = async (
   current: NoteView,
   note: { title: string; readWhen: string; body: string },
   textChanged: boolean,
+  waitMs: number,
 ): Promise<NoteCost> => {
   if (!textChanged && current.headerTokens !== null && current.contentTokens !== null) {
     return { headerTokens: current.headerTokens, contentTokens: current.contentTokens };
   }
-  const { bodyTokens, ...cost } = await measured(userId, note);
+  const { bodyTokens, ...cost } = await measured(userId, note, waitMs);
   assertBodyWithinLimit(bodyTokens);
   return cost;
 };
@@ -418,7 +445,7 @@ const updatedFields = async (
 };
 
 const noteUpdate =
-  (caller: Caller): NoteOps['noteUpdate'] =>
+  (caller: Caller, limits: HubToolLimits): NoteOps['noteUpdate'] =>
   async (input) => {
     await stillGranted(caller, 'mcp__hub__update_note');
     const scope = await scopeOf(caller);
@@ -444,13 +471,18 @@ const noteUpdate =
       note.title !== current.title ||
       note.readWhen !== current.readWhen ||
       note.body !== current.body;
-    const cost = await costOfUpdate(caller.userId, current, note, textChanged);
+    const cost = await costOfUpdate(caller.userId, current, note, textChanged, limits.waitMs);
     const replacing = current.trigger === 'ALWAYS' ? (current.headerTokens ?? 0) : 0;
-    const budget =
-      raw.trigger === 'ALWAYS' ? await checkBudget(scope, cost.headerTokens, replacing) : null;
-
-    const view = orRefuse(await updateNote(caller.userId, current.id, raw));
-    await storeCounts(view, cost);
+    const write = async (): Promise<{ view: NoteView; budget: NoteBudgetAfter | null }> => {
+      const budget =
+        raw.trigger === 'ALWAYS' ? await checkBudget(scope, cost.headerTokens, replacing) : null;
+      const updated = orRefuse(await updateNote(caller.userId, current.id, raw));
+      await storeCounts(updated, cost);
+      return { view: updated, budget };
+    };
+    const { view, budget } = await (raw.trigger === 'ALWAYS'
+      ? withBudgetLock(caller.userId, write)
+      : write());
     const names = await roleNamesOf(caller.userId, [view.id]);
     return { note: showView(view, names.get(view.id) ?? [], caller.agentId), cost, budget };
   };
@@ -508,9 +540,9 @@ const archivedNotesRead =
     return { kind: 'note', note: await detailOf(caller, found) };
   };
 
-export const noteToolOps = (caller: Caller): NoteOps => ({
-  noteCreate: noteCreate(caller),
-  noteUpdate: noteUpdate(caller),
+export const noteToolOps = (caller: Caller, limits: HubToolLimits): NoteOps => ({
+  noteCreate: noteCreate(caller, limits),
+  noteUpdate: noteUpdate(caller, limits),
   noteArchive: noteArchive(caller),
   noteRead: noteRead(caller),
   noteList: noteList(caller),

@@ -42,5 +42,5 @@ export const opsMadeElsewhere = (
   ...gitOps(caller, limits, move),
   ...servicesOps(caller, limits),
   ...reconOps(caller),
-  ...noteToolOps(caller),
+  ...noteToolOps(caller, limits),
 });

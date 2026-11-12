@@ -36,6 +36,7 @@ const LIMITS: HubToolLimits = { toolTimeoutMs: 10_000, waitMs: 7_000 };
 
 let h: Harness;
 let meterFails = false;
+let meterDelayMs = 0;
 let user = 0;
 let stranger = 0;
 let roleA = 0;
@@ -57,6 +58,7 @@ const caller = async (
   owner: number,
   agentId: number,
   projectId: number | null,
+  limits: HubToolLimits = LIMITS,
 ): Promise<Caller> => {
   const { default: Session } = await import('../database/models/Session');
   const { hubToolsFor } = await import('../modules/claude/tools');
@@ -72,11 +74,11 @@ const caller = async (
   });
   const ops = opsMadeElsewhere(
     { userId: owner, sessionId, agentId },
-    LIMITS,
+    limits,
     () => undefined,
     () => undefined,
   );
-  const set = hubToolsFor([...NOTE_TOOLS], ops as unknown as HubOps, LIMITS);
+  const set = hubToolsFor([...NOTE_TOOLS], ops as unknown as HubOps, limits);
   return {
     agentId,
     call: async (tool, input = {}) => {
@@ -117,6 +119,7 @@ beforeAll(async () => {
   h = await startHarness({
     measureTokens: async (texts) => {
       if (meterFails) throw new Error('meter down');
+      if (meterDelayMs > 0) await new Promise((resolve) => setTimeout(resolve, meterDelayMs));
       return Promise.resolve(texts.map((text) => text.length));
     },
   });
@@ -365,6 +368,65 @@ describe('create_note refusals', () => {
     const allowed = await session.call('create_note', answers({ mustNeverBeMissed: true }));
     expect(allowed.error).toBe(false);
     expect(allowed.text).toMatch(/Always-on notes now use \d+ tokens \(no budget limit\)/);
+  });
+});
+
+describe('limits and concurrency', () => {
+  // High tier (limit boundary). Bug caught: an off-by-one that refuses a body of exactly the limit.
+  test('a body of exactly 10000 tokens is saved, one more is refused', async () => {
+    const session = await caller(user, single, projectOne);
+    const atLimit = await session.call('create_note', answers({ body: 'x'.repeat(10_000) }));
+    expect(atLimit.error).toBe(false);
+    const over = await session.call('create_note', answers({ body: 'x'.repeat(10_001) }));
+    expect(over).toMatchObject({ error: true });
+    expect(over.text).toMatch(/10001 tokens, over the limit of 10000/);
+  });
+
+  // High tier (the always-on budget). Bug caught: the budget check being a read then a write, so
+  // two always-on notes created at once by agents sharing a budget both pass.
+  test('two concurrent always-on creates cannot both pass a budget that fits one', async () => {
+    const project = await h.newProject(user, 'Race');
+    const [first, second] = await Promise.all([
+      caller(user, single, project),
+      caller(user, peer, project),
+    ]);
+    const shared = { whoElseActs: 'every-agent', mustNeverBeMissed: true };
+    const setBudget = async (tokens: number): Promise<void> => {
+      const res = await h.api(user, 'PUT', `/api/v1/notes/budget/projects/${project}`, { tokens });
+      expect(res.status).toBe(200);
+    };
+    await setBudget(0);
+    const probe = await first.call('create_note', answers(shared));
+    const header = Number(/header (\d+)/.exec(probe.text)?.[1]);
+    expect(header).toBeGreaterThan(0);
+    // the probe holds one header; room for one more and not two
+    await setBudget(Math.floor(header * 2.5));
+    meterDelayMs = 50;
+    try {
+      const results = await Promise.all([
+        first.call('create_note', answers(shared)),
+        second.call('create_note', answers(shared)),
+      ]);
+      expect(results.filter(({ error }) => error)).toHaveLength(1);
+    } finally {
+      meterDelayMs = 0;
+    }
+  });
+
+  // Medium tier (hub tool timeout). Bug caught: a meter slower than the tool's limit leaving the CLI
+  // to time out the call while the note is saved anyway.
+  test('a meter slower than the tool limit refuses and saves nothing', async () => {
+    const session = await caller(user, single, projectOne, { toolTimeoutMs: 100, waitMs: 20 });
+    const before = await noteCount();
+    meterDelayMs = 300;
+    try {
+      const refused = await session.call('create_note', answers());
+      expect(refused).toMatchObject({ error: true });
+      expect(refused.text).toContain('Token count unavailable');
+    } finally {
+      meterDelayMs = 0;
+    }
+    expect(await noteCount()).toBe(before);
   });
 });
 
