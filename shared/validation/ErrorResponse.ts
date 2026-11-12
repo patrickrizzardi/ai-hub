@@ -1,6 +1,8 @@
 import * as v from 'valibot';
 import { BoardPlanViewSchema, TaskViewSchema } from './Board';
 import { LessonViewSchema } from './Lesson';
+import { NoteViewSchema } from './Note';
+import { NoteCleanupViewSchema } from './NoteCleanup';
 import { servicesErrorCodes } from './ServiceAttachment';
 import { SessionQuestionViewSchema } from './SessionQuestion';
 import { toolchainsErrorCodes } from './Toolchains';
@@ -10,7 +12,7 @@ import { toolchainsErrorCodes } from './Toolchains';
  * `issues` appears on a 400 for invalid input, one entry per failing field (`path` is the dotted
  * path into the submitted body, empty for the body as a whole), and `current` on a board 409 is the
  * fresh card, plan or lesson for the client to swap in (Board.ts, Lesson.ts), and on a 409 to an
- * answer the question as it stands (SessionQuestion.ts). A 409 from the
+ * answer the question as it stands (SessionQuestion.ts), and on a note update made on an out-of-date version the note as it is now (Note.ts NoteView), and on a refused approval of a notes cleanup the cleanup as it is now (NoteCleanup.ts NoteCleanupView). A 409 from the
  * secrets store that refuses a delete carries `reasons`, each thing that stops it as a sentence. A
  * 409 from DELETE /api/v1/worktrees/:id for a worktree holding unsaved work carries `lossToken`, which
  * the removal must send back with acknowledgeLostWork (Worktree.ts), and `lost`, what it holds in
@@ -31,7 +33,14 @@ export const ErrorResponseSchema = v.object({
   code: v.optional(v.picklist([...new Set([...servicesErrorCodes, ...toolchainsErrorCodes])])),
   detail: v.optional(v.string()),
   current: v.optional(
-    v.union([TaskViewSchema, BoardPlanViewSchema, LessonViewSchema, SessionQuestionViewSchema]),
+    v.union([
+      TaskViewSchema,
+      BoardPlanViewSchema,
+      LessonViewSchema,
+      SessionQuestionViewSchema,
+      NoteViewSchema,
+      NoteCleanupViewSchema,
+    ]),
   ),
   reasons: v.optional(v.array(v.string())),
   lossToken: v.optional(v.string()),

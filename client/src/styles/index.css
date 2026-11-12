@@ -65,6 +65,10 @@
   --color-warn-edge: rgb(245 165 36 / 0.45); /* the amber edge of an outlined warning button */
   --color-warn-hair: rgb(245 165 36 / 0.3); /* the edge of an approval box */
   --color-warn-wash: rgb(245 165 36 / 0.08); /* the fill of an approval box */
+  /* the budget strip's cars: three greys that differ in lightness by who shares the note, all 3:1 or more on the work area */
+  --color-car-own: #d5dbe1;
+  --color-car-role: #9aa4ae;
+  --color-car-all: #6b7178;
   --color-on-warn: #1c1102;
   --color-crit: #f2555a;
   --color-crit-soft: rgb(242 85 90 / 0.12);

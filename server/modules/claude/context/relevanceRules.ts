@@ -1,6 +1,7 @@
 import { renderRule } from '../../../../shared/utils/libraryText';
 import { triggerBy } from '../../../../shared/validation/Rule';
 import type { RuleAttributes } from '../../../../shared/validation/Rule';
+import { PROMPT_TAGS } from '../promptTags';
 
 /*
  * The relevance-triggered rules: each rule of the agent whose trigger is RELEVANCE is sent, once
@@ -26,8 +27,8 @@ export const isRelevanceRule = (rule: { trigger: RuleAttributes['trigger'] }): b
 
 const LEAD = 'The hub added these rules because they apply to the message above. Follow them.';
 
-const OPEN = `<rules>\n${LEAD}`;
-const CLOSE = '</rules>';
+const OPEN = `<${PROMPT_TAGS.rules}>\n${LEAD}`;
+const CLOSE = `</${PROMPT_TAGS.rules}>`;
 
 // The message the agent receives: the user's text, then the rules in name order, if any.
 export const withRules = (

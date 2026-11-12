@@ -15,7 +15,9 @@ import {
   TOOL_OUTPUT_MAX,
 } from '../../../shared/validation/ToolEvent';
 import { withoutLibraryNote } from '../claude/context/libraryNote';
+import { withoutNotes } from '../claude/context/relevanceNotes';
 import { withoutRules } from '../claude/context/relevanceRules';
+import { PROMPT_TAGS } from '../claude/promptTags';
 import {
   ASK_USER_TOOL,
   CHILD_SESSION_META,
@@ -318,7 +320,7 @@ interface Words {
   typed: Array<string>;
 }
 
-const TASK_NOTIFICATION = '<task-notification>';
+const TASK_NOTIFICATION = `<${PROMPT_TAGS.taskNotification}>`;
 
 /*
  * Whether one text block of a user entry is not words someone typed: a message the hub wrapped as
@@ -343,8 +345,11 @@ export const userWords = (texts: Array<unknown>): Words => {
     }
   }
   const { texts: own, interrupted } = withoutInterruptNote(blocks);
-  // the library note is the last block the hub appends, after the rules block
-  const cleaned = own.map((block) => withoutRules(withoutLibraryNote(block).text));
+  // the library note is the last block the hub appends, after the notes blocks, which come after the
+  // rules block
+  const cleaned = own.map((block) =>
+    withoutRules(withoutNotes(withoutLibraryNote(block).text).text),
+  );
   // a block the hub opened with its own block (a back brief, an addendum, an approval, a
   // consultant's question) is typed only after it: the hub's words in front are never the sender's
   const typed = cleaned

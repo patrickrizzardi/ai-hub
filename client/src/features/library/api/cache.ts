@@ -4,6 +4,7 @@ import type { WorktreeView } from '@shared/validation/Worktree';
 import { applyBoardPush } from '../../board/api/cache';
 import { swapEditor } from '../../editor/api/cache';
 import { applyPushedEntry } from '../../inbox/api/cache';
+import { swapNote } from '../../notes/api/cache';
 import type { Agent, AgentDetailView, Project, Role, RowUpdated, Rule, Runbook } from './types';
 
 /** Every key the Library caches under; one place, so a swap and a fetch never disagree. */
@@ -206,7 +207,8 @@ export const swapRole = (client: QueryClient, role: Role): void => {
  * plan meters, the Inbox's socket the pushed org chart and the lessons, and the Secrets socket the
  * secrets and the accounts, the Services socket the services' rows (instances, settings,
  * attachments), and the toolchains socket the toolchains' rows (a toolchain's, a project's picks),
- * and the sessions page the questions agents ask you in their sessions.
+ * and the sessions page the questions agents ask you in their sessions, and the Inbox socket the
+ * notes cleanup proposals.
  * The library holds none of them.
  */
 const elsewhereKinds = [
@@ -225,6 +227,7 @@ const elsewhereKinds = [
   'toolchain',
   'projectToolchains',
   'question',
+  'noteCleanup',
 ] as const;
 
 type ElsewhereKind = (typeof elsewhereKinds)[number];
@@ -256,6 +259,9 @@ export const applyRowUpdated = async (client: QueryClient, message: RowUpdated):
       break;
     case 'role':
       swapRole(client, message.row);
+      break;
+    case 'note':
+      swapNote(client, message.row);
       break;
     case 'project':
       swapProject(client, message.row);

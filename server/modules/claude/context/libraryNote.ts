@@ -1,11 +1,15 @@
 import { createHash } from 'node:crypto';
 import { renderHeader, renderRule } from '../../../../shared/utils/libraryText';
+import type { NoteAttributes } from '../../../../shared/validation/Note';
 import type { LineContextBlock } from '../../../../shared/validation/ContextBreakdown';
 import { triggerBy } from '../../../../shared/validation/Rule';
 import type { RuleAttributes } from '../../../../shared/validation/Rule';
 import type { RunbookAttributes } from '../../../../shared/validation/Runbook';
 import type { LibraryItem } from '../../../../shared/validation/Session';
+import { escapePromptText, renderPromptNoteHeader } from '../../notes/promptText';
+import { PROMPT_TAGS } from '../promptTags';
 import { lineBlockBody } from './lineBlockBody';
+import { compareNotes } from './noteIndex';
 
 /*
  * What the agent is told when its library changes after its session started.
@@ -24,7 +28,12 @@ import { lineBlockBody } from './lineBlockBody';
  *  - rule:<id>: each ALWAYS rule as renderRule writes it, which is what the prompt holds
  *  - runbook:<id>: each runbook's one line as renderHeader writes it; its body is never sent
  *  - line:<kind>: each block of the hub's text about the agent's org chart lines
- * in that order, rules and runbooks by name. A GLOB or RELEVANCE rule is not an item: it reaches the
+ *  - note:<id>: each always-on note in the session's audience as renderPromptNoteHeader writes it, escaped (title
+ *    and when to read it, never the body), whichever section of the prompt it sits in
+ * in that order, rules and runbooks by name, notes by title. A note created, edited, archived or
+ * expired after the session began, or one the agent's roles or project no longer bring into its
+ * audience, is an item that was added, changed or went; the audience is read when the library is
+ * (notes/audience.ts), so the note only ever names notes the session's own agent may see. A GLOB or RELEVANCE rule is not an item: it reaches the
  * conversation when it is triggered, once per session (globRules.ts, relevanceRules.ts).
  *
  * What a session was told is stored as each item's key, name and a hash of its name and text, never
@@ -57,6 +66,8 @@ export interface LibrarySources {
   rules: Array<Pick<RuleAttributes, 'id' | 'name' | 'content' | 'trigger'>>;
   runbooks: Array<Pick<RunbookAttributes, 'id' | 'name' | 'description'>>;
   lineContext: Array<LineContextBlock>;
+  // the ALWAYS notes in the session's audience; other triggers are not items
+  notes: Array<Pick<NoteAttributes, 'id' | 'title' | 'readWhen' | 'trigger'>>;
 }
 
 // The library as it stands: the items, with the text of each, in the order the prompt lists them.
@@ -65,6 +76,7 @@ export const libraryItems = ({
   rules,
   runbooks,
   lineContext,
+  notes,
 }: LibrarySources): Array<CurrentLibraryItem> => [
   item('agent', 'agent', 'definition', definition),
   ...byName(rules.filter((rule) => rule.trigger.by === triggerBy.ALWAYS)).map((rule) =>
@@ -76,6 +88,10 @@ export const libraryItems = ({
   ...lineContext.map((block) =>
     item(`line:${block.kind}`, 'line', block.title, lineBlockBody(block)),
   ),
+  ...[...notes]
+    .filter((note) => note.trigger === 'ALWAYS')
+    .sort(compareNotes)
+    .map((note) => item(`note:${note.id}`, 'note', note.title, renderPromptNoteHeader(note))),
 ];
 
 // What a session records of the library it was told: the items without their text.
@@ -85,10 +101,13 @@ export const toDelivered = (items: ReadonlyArray<CurrentLibraryItem>): Array<Lib
 const LEAD =
   'The hub changed your instructions since this conversation began. What follows replaces the older text of the same item in your system prompt. Follow it instead of the older text.';
 
-const OPEN = `<library-update>\n${LEAD}`;
-const CLOSE = '</library-update>';
+const OPEN = `<${PROMPT_TAGS.libraryUpdate}>\n${LEAD}`;
+const CLOSE = `</${PROMPT_TAGS.libraryUpdate}>`;
 
 const quoted = (name: string): string => `"${name}"`;
+
+// A note's title is the owner's or another agent's text: escaped, so it cannot close `library-update`.
+const quotedNote = (title: string): string => quoted(escapePromptText(title));
 
 // The sentence that introduces a changed or added item's current text.
 const heading = ({ kind, name }: CurrentLibraryItem, existed: boolean): string => {
@@ -105,6 +124,10 @@ const heading = ({ kind, name }: CurrentLibraryItem, existed: boolean): string =
       return existed
         ? `Your org chart text ${quoted(name)} now reads:`
         : `New org chart text ${quoted(name)}:`;
+    case 'note':
+      return existed
+        ? `Note ${quotedNote(name)} now has this line in your notes:`
+        : `New note ${quotedNote(name)}, added to your notes (only its title and when to read it are given):`;
     default:
       return assertNever(kind);
   }
@@ -122,6 +145,8 @@ const noLongerApplies = ({ kind, name }: LibraryItem): string => {
       return `runbook ${quoted(name)}`;
     case 'line':
       return `org chart text ${quoted(name)}`;
+    case 'note':
+      return `note ${quotedNote(name)}`;
     // the definition is never removed: an agent always has one
     case 'agent':
       return 'your definition';

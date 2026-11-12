@@ -4,6 +4,7 @@ import { startEditorProxy } from './modules/editor/proxy';
 import { startMediaListener } from './modules/images/media';
 import { startImageSweep } from './modules/images/store';
 import { startCountWorker } from './modules/library/countWorker';
+import { startNoteExpirySweep } from './modules/notes/expiry';
 import { failInterruptedClones } from './modules/projects/projects';
 import { sweepScratch } from './modules/projects/workspace';
 import { restoreHandovers } from './modules/sessions/handover';
@@ -74,6 +75,8 @@ await startMediaListener();
 // (modules/images/store.ts)
 startImageSweep();
 startCountWorker();
+// notes past their expiry date archived, at start and every ten minutes (modules/notes/expiry.ts)
+startNoteExpirySweep();
 // parked cards whose date has come or whose watched files changed on main (modules/board/triggers.ts)
 startTriggerSweep();
 // sessions' git worktrees: finishes removals a restart cut short, removes merged and abandoned

@@ -6,6 +6,7 @@ import { LessonViewSchema } from '@shared/validation/Lesson';
 import type { LibraryChangeDetail, LibraryChangeEntry } from '@shared/validation/LibraryChange';
 import * as v from 'valibot';
 
+import { useOpenCleanups } from '../../notes/api/cleanups';
 import { libraryKeys } from '@/features/library/api/cache';
 import { inBackground } from '@/lib/background';
 import { conflictCard } from '@/lib/failure';
@@ -55,17 +56,19 @@ export const useStaleIds = (ids: ReadonlyArray<number>): ReadonlySet<number> => 
 };
 
 /**
- * How many items wait on the user, library changes and cards: the top bar's badge. Zero until the
+ * How many items wait on the user, library changes, cards, lessons and notes cleanups: the top bar's badge. Zero until the
  * lists are read.
  */
 export const usePendingCount = (): number => {
   const { data } = useChanges();
   const cards = useWaiting().data;
   const lessons = useOpenLessons().data;
+  const cleanups = useOpenCleanups().data;
   return (
     (data?.filter((entry) => entry.status === 'pending').length ?? 0) +
     (cards?.length ?? 0) +
-    (lessons?.length ?? 0)
+    (lessons?.length ?? 0) +
+    (cleanups?.length ?? 0)
   );
 };
 

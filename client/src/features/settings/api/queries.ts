@@ -1,10 +1,12 @@
 import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
+import { inBackground } from '@/lib/background';
 import type { HubSettingsPatch, HubSettingsView } from '@shared/validation/HubSettings';
 
 import type { ApiError } from '../../library/api/http';
 import { useRequest } from '../../library/api/http';
+import { notesKeys } from '../../notes/api/cache';
 
 /* Every Settings read and write. Paths follow server/transport/http/settings.ts. */
 
@@ -36,6 +38,8 @@ export const useUpdateSettings = (): UseMutationResult<
     mutationFn: async (patch) => request<HubSettingsView>('PATCH', '/settings', patch),
     onSuccess: (settings) => {
       client.setQueryData<HubSettingsView>(settingsKey, settings);
+      // the always-on budget is a setting: every agent's use against it is the hub's to recompute
+      inBackground(client.invalidateQueries({ queryKey: notesKeys.budget }));
     },
   });
 };

@@ -2,6 +2,7 @@ import type { ContextBreakdown } from '../../../shared/validation/ContextBreakdo
 import { buildContextBreakdown } from '../claude/context/contextBreakdown';
 import { findAgent } from '../library/agents';
 import { LibraryError } from '../library/errors';
+import { unwrapNote } from '../notes/errors';
 import { scratchPath } from '../projects/workspace';
 import { ownedSession } from './sessions';
 
@@ -20,9 +21,12 @@ export const findSessionContext = async (userId: number, id: string): Promise<Co
   if (session.agentId === null) {
     throw new LibraryError("This session's agent no longer exists", 'notFound');
   }
-  return buildContextBreakdown(await findAgent(userId, session.agentId), session.grantedHubTools, {
-    projectId: session.projectId,
-    lineContext: session.lineContext,
-    ...(session.noProject ? { scratchFolder: scratchPath(session.id) } : {}),
-  });
+  // a failed read of the context rows is thrown as the database's own error, which onError logs
+  return unwrapNote(
+    await buildContextBreakdown(await findAgent(userId, session.agentId), session.grantedHubTools, {
+      projectId: session.projectId,
+      lineContext: session.lineContext,
+      ...(session.noProject ? { scratchFolder: scratchPath(session.id) } : {}),
+    }),
+  );
 };
