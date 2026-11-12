@@ -15,7 +15,9 @@ import * as v from 'valibot';
  *
  * An instance is one container (serviceInstances, migration 75). Its state:
  *   stopped   no container running; its data, in a named volume, is kept
- *   starting  the hub is starting it and waits for its health check
+ *   starting  the hub is starting it and waits for its health check; past the normal window (60 s)
+ *             for a container whose check is still starting, it keeps waiting up to 10 minutes and
+ *             the instance carries a `recovery` (see ServiceRecoverySchema)
  *   running   healthy
  *   stopping  the hub is stopping it (up to 60 s, so a database is not killed mid-write)
  *   failed    the last start failed; `failure` holds the container's last log lines
@@ -189,6 +191,22 @@ export const ServicesViewSchema = v.object({
 
 export type ServicesView = v.InferOutput<typeof ServicesViewSchema>;
 
+/*
+ * What a starting instance shows once its start has waited past the normal window for a service
+ * that is still starting (a database replaying its log after a crash can take minutes): how long the
+ * start has gone on, and the container's latest log lines, newest last, with the service's own
+ * health-check noise left out and the admin password scrubbed. `elapsedMs` is as of the last report
+ * (about every 5 s); a client that shows a running clock counts from `since`.
+ */
+export const ServiceRecoverySchema = v.object({
+  // when the start began
+  since: v.string(),
+  elapsedMs: v.number(),
+  logLines: v.array(v.string()),
+});
+
+export type ServiceRecovery = v.InferOutput<typeof ServiceRecoverySchema>;
+
 export const ServiceInstanceViewSchema = v.object({
   id: v.number(),
   service: v.string(),
@@ -200,6 +218,10 @@ export const ServiceInstanceViewSchema = v.object({
   state: v.picklist(serviceStates),
   // the container's last log lines when the last start failed, else null
   failure: v.nullable(v.string()),
+  // set only while `starting` and its start has waited past the normal window for a service that is
+  // still starting; the server always sends it (null when not), and it is optional here only so
+  // a client's own copies of the shape keep type-checking until it reads the field
+  recovery: v.optional(v.nullable(ServiceRecoverySchema)),
   // the memory its own configuration sizes it for, in MiB
   memoryMb: v.number(),
   // how many leases (running sessions, open terminals) hold it now

@@ -391,6 +391,21 @@ not reach` line; (2) a slow `bun install` or `git clone` inside a session, fixed
   calls slow; (3) the first IPv6 network on a stack; (4) a slot leak seen in a long session; (5)
   memory pressure with many sessions running, or the next Dockerfile edit.
 
+## A recovery that outlasts the 10 minute cap starts over every time
+
+- **What** — A container still `starting` at the cap (`STARTING_CAP_MS`, `server/modules/services/
+definition.ts`) fails its start like any other, and the failed start's stop ends the service
+  mid-recovery; the next start begins the replay again. Postgres crash recovery makes no restart
+  point of its own, so a replay needing more than 10 minutes can never finish through the hub.
+- **Why deferred** — The cap is the owner's number (10 minutes) and the one replay seen took 126 s;
+  a larger or per-service cap, or a wait that never ends while a log line keeps arriving, is a
+  decision about how long a stuck database may hold an agent's turn.
+- **Cost later** — A project whose database needs a longer replay is unusable until someone
+  recovers it by hand in the daemon, with no hint in the UI beyond the capped failure and the
+  recovery's last log lines (its `redo in progress` line shows the replay moving).
+- **Trigger** — The first start that fails with "It was not healthy after 600 s" while its log
+  shows progress.
+
 ## A daemon call the hub gave up on can still be carried out
 
 - **What** — Every call to the services daemon is bounded (30 s; a stop gets its grace plus 30 s).
@@ -405,23 +420,31 @@ not reach` line; (2) a slow `bun install` or `git clone` inside a session, fixed
   until the daemon settles) needs the daemon's behaviour under overload measured first.
 - **Cost later** — A stray database container holding memory and a port until someone presses Stop
   or the hub restarts; no data is lost.
-- **Trigger** — The first observed start timeout in real use, or a periodic reconcile being built
-  (see "Reconcile runs once, at the hub's start").
+- **Trigger** — The first observed daemon call that timed out on a create or a start in real use (a
+  failure reading "did not answer POST /containers/... within 30 s"), or a periodic reconcile being
+  built (see "Reconcile runs once, at the hub's start"). The start timeout seen in real use so far
+  was the health wait, not a call: a Postgres replaying its log after a crash, stopped at 60 s
+  (services-recovery); the longer health wait adds only inspect polls, each its own bounded call,
+  and makes no create or start.
 
 ## Services lifecycle: two small review notes
 
 - **What** — (1) `Instances.close()`, the module's close, wired to nothing but tests today
   (`reconcile.ts`, `services.ts`): called during a start in flight it makes `failStart` write
   `failed` and stop a healthy container, so the hub's shutdown does not call it yet. (2) The
-  deadline can hold the instance lock for about 130 s: the call in flight plus the failure path's
-  own bounded calls.
+  deadline can hold the instance lock for a long time: a container still `starting` is waited for
+  up to 10 minutes from the start's beginning (`STARTING_CAP_MS`), then the hooks' own 60 s, then
+  the call in flight and the failure path's own bounded calls (about 100 s). A Stop or Wipe of an
+  instance that shows a recovery therefore queues behind the wait, up to the cap.
 - **Why deferred** — Each is latent or bounded; neither loses data or leaves a container unmanaged.
   (2) was looked at again when start.ts last changed: shortening it means shorter deadlines on the
   failure path's daemon calls, which nothing has measured.
-- **Cost later** — (1) a wrong `failed` row on shutdown once `close()` is wired; (2) a slow Stop or
-  Wipe behind a stuck start.
-- **Trigger** — (1) wiring `close()` into the hub's shutdown; (2) an observed Stop or Wipe waiting
-  behind a failing start.
+- **Cost later** — (1) a wrong `failed` row on shutdown once `close()` is wired; (2) a Stop or
+  Wipe pressed on a recovering instance does nothing visible for up to 10 minutes. The fix is a
+  Stop that aborts the start in flight (a per-instance abort the lock holder listens to), so the
+  failure path stops the container and the Stop goes on.
+- **Trigger** — (1) wiring `close()` into the hub's shutdown; (2) the services page offering Stop on
+  an instance that shows a recovery, or an observed Stop or Wipe waiting behind a start.
 
 ## A clone has no size limit
 

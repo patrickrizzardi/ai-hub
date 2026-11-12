@@ -86,6 +86,9 @@ export interface ContainerState {
   name: string;
   status: ContainerStatus;
   health: HealthStatus;
+  // the start period its health check was made with, null when it has no health check (a
+  // container made before a definition's start period changed keeps the old one)
+  healthStartPeriodMs: number | null;
   // when the container's process last started (the daemon's own clock, ms since the epoch), or
   // null when it never has; a restart the hub did not make changes it
   startedAt: number | null;
@@ -365,13 +368,19 @@ export const createDaemon = (socketPath: string, options: DaemonOptions = {}): D
         StartedAt?: string;
         Health?: { Status: HealthStatus } | null;
       };
-      Config: { Labels?: Record<string, string> | null; Env?: Array<string> | null };
+      Config: {
+        Labels?: Record<string, string> | null;
+        Env?: Array<string> | null;
+        Healthcheck?: { StartPeriod?: number } | null;
+      };
     }>(answer.body);
+    const startPeriod = found.Config.Healthcheck?.StartPeriod;
     return {
       id: found.Id,
       name: found.Name.replace(/^\//, ''),
       status: found.State.Status,
       health: found.State.Health?.Status ?? 'none',
+      healthStartPeriodMs: startPeriod === undefined ? null : startPeriod / 1e6,
       startedAt: startedAtOf(found.State.StartedAt),
       labels: found.Config.Labels ?? {},
       env: envOf(found.Config.Env),

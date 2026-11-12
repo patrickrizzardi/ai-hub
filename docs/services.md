@@ -48,7 +48,8 @@ volume is not mounted into any agent sandbox.
 ## The catalog and the settings
 
 The catalog is code: a registry of service definitions. A definition declares the official image
-repository, the default port, how a version maps to an image tag, the health check, the
+repository, the default port, how a version maps to an image tag, the health check (whose start
+period is always the hub's 10 minute cap, and which log lines are only its own probes), the
 configuration flags that size it, the values it exposes (host, port, user, password, database,
 URL, and the admin), and how it provisions and removes a project's user and database.
 
@@ -108,12 +109,29 @@ websocket message, like every other row.
 
 `ensureRunning` is the one door. It is idempotent: a running instance returns at once, a stopped
 one starts. The call waits for the image when the daemon lacks it (a pull has a limit of its own,
-ten minutes, which the module's `close()` ends; nothing calls it at the hub's shutdown yet), then for the health check and the start hooks, 60
-seconds at most for both. Every other call to the daemon has its own deadline (30 seconds, a ping 5, or a
+ten minutes, which the module's `close()` ends; nothing calls it at the hub's shutdown yet), then for the container, the
+health check and the start hooks: the container and the health check 60 seconds from the start's
+beginning, the hooks 60 seconds of their own once the check passes. Every other call to the daemon has its own deadline (30 seconds, a ping 5, or a
 stop's grace period more), so a daemon or a hook that hangs fails the start instead of holding it.
 A start whose 60 seconds run out makes no daemon call after the one in flight, and its failure is
 recorded and its container stopped once that call has answered, so the stop is the start's last
-word to the daemon and nothing it began is left running. Concurrent callers share one
+word to the daemon and nothing it began is left running.
+
+The one exception is a container that is running with its health check still `starting` when the
+60 seconds are over: a database replaying its log after a crash (Postgres 18, 4.6 GB of log: 126 s)
+is doing legitimate work, and stopping it only begins the replay again. The start keeps waiting for
+it up to 10 minutes from its beginning (`STARTING_CAP_MS`), and the instance, still `starting`,
+carries a `recovery`: when the start began, how long it has gone on, and the container's last ten
+log lines with the service's own health-check noise left out (Postgres logs two FATAL lines a
+second for the check's probes, which would fill any short tail) and the admin password scrubbed.
+It is held in the hub's memory and arrives like any change: in the answer of a GET, and as a "row
+updated" message about every five seconds while the wait lasts; it is gone with the start, which a
+restart of the hub also ends. A container the daemon reports unhealthy, exited or restarting, or one
+still `starting` at the 10 minutes, fails the start as before. The daemon only keeps the check
+`starting` that long because every definition's health check has a start period of the same 10
+minutes (measured: a 120 s period went `unhealthy` at 124 s of the 126 s replay and `healthy` again
+at 136 s); a stopped container made with another start period is made again, over its volume and
+with its admin password, before it starts. Concurrent callers share one
 start, guarded by a lock per instance. A failed start throws an error that carries the log lines and says whether the instance is still
 there (`instanceKept`: false only when a first attach removed the instance it had made, so the lines
 are nowhere else),

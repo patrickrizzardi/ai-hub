@@ -213,7 +213,11 @@ export const startFakeDaemon = async (at?: string): Promise<FakeDaemon> => {
             StartedAt: found.startedAt,
             ...(found.health === 'none' ? {} : { Health: { Status: found.health } }),
           },
-          Config: { Labels: found.labels, Env: found.env },
+          Config: {
+            Labels: found.labels,
+            Env: found.env,
+            Healthcheck: (found.created as { Healthcheck?: unknown }).Healthcheck ?? null,
+          },
         });
       },
     ],

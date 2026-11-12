@@ -15,10 +15,12 @@ import { join } from 'node:path';
 import type { ServiceState } from '../../shared/validation/Services';
 import { serviceStates } from '../../shared/validation/Services';
 import { serverConfig, withAdmin } from '../database/admin';
+import { setRowUpdatePublisher } from '../modules/library/rowUpdated';
 import { containerName } from '../modules/services/containers';
 import { createDaemon } from '../modules/services/daemon';
 import type { DaemonOptions } from '../modules/services/daemon';
 import { generatePassword } from '../modules/services/definition';
+import { STARTING_CAP_MS } from '../modules/services/definition';
 import type { AdminTarget, ServiceDefinition } from '../modules/services/definition';
 import type { Clock, Instances, StartHook } from '../modules/services/instances';
 import type { InstanceEvent } from '../modules/services/state';
@@ -56,6 +58,8 @@ const make = (
   options: {
     clock?: Clock;
     startTimeoutMs?: number;
+    startingCapMs?: number;
+    recoveryReportMs?: number;
     socket?: string;
     extra?: ServiceDefinition;
     daemon?: DaemonOptions;
@@ -72,6 +76,10 @@ const make = (
     host: 'services-host',
     pollMs: 5,
     startTimeoutMs: options.startTimeoutMs ?? 500,
+    ...(options.startingCapMs === undefined ? {} : { startingCapMs: options.startingCapMs }),
+    ...(options.recoveryReportMs === undefined
+      ? {}
+      : { recoveryReportMs: options.recoveryReportMs }),
     leaseTtlMs: 90_000,
     reconcileRetryMs: options.reconcileRetryMs ?? [],
     ...(options.clock === undefined ? {} : { clock: options.clock }),
@@ -321,11 +329,12 @@ describe('the one door', () => {
     ]).toEqual([[], 'provisioning failed']);
   });
 
-  // High tier. Bug caught: a start that waits forever on a health check that never passes; a failed
-  // pull reported in the daemon's 200 progress stream taken as a success; a progress stream cut
-  // short mid-line failing with a bare JSON SyntaxError, or taken as a success.
+  // High tier. Bug caught: a start that waits forever on a health check that never passes (it ends
+  // at the cap, however long the service has been `starting`); a failed pull reported in the
+  // daemon's 200 progress stream taken as a success; a progress stream cut short mid-line failing
+  // with a bare JSON SyntaxError, or taken as a success.
   test('a start times out, and a failed or broken-off pull fails the start', async () => {
-    const instances = make({ startTimeoutMs: 60 });
+    const instances = make({ startTimeoutMs: 30, startingCapMs: 60 });
     fake.behaviour.health = 'never';
     const instance = await instances.findOrCreate(postgres18());
     const timedOut = await errorOf(instances.ensureRunning(instance.id));
@@ -347,6 +356,142 @@ describe('the one door', () => {
     const broken = await errorOf(instances.ensureRunning(mysql.id));
     expect((broken as Error).message).toBe(
       'MySQL 9.7 did not start: Pulling mysql:9.7 ended without the image',
+    );
+  });
+
+  // High tier (a database must not be killed while it does legitimate start-up work). Bug caught: a
+  // start that gave up at the 60 s window on a Postgres replaying its log after a crash and
+  // stopped it mid-recovery, so every retry began the recovery again; the recovering state never
+  // reaching the instance's view or its pushes; the log tail being only the health check's own
+  // probes (Postgres writes two FATAL lines a second while it recovers); the admin password
+  // reaching a pushed or stored log line.
+  test('a container still starting past the window is kept, shows a scrubbed recovery, and ends healthy', async () => {
+    const pushed: Array<unknown> = [];
+    setRowUpdatePublisher((_user, message) => pushed.push(message));
+    try {
+      const instances = make({ startTimeoutMs: 30, startingCapMs: 5000, recoveryReportMs: 5 });
+      fake.behaviour.health = 'never';
+      const probe =
+        '2026-11-12 23:01:38.785 UTC [2749] FATAL:  the database system is not yet accepting connections';
+      fake.behaviour.logs = [
+        ...Array.from({ length: 60 }, () => probe),
+        '2026-11-12 23:01:38.961 UTC [32] LOG:  redo in progress, elapsed time: 90.00 s, current LSN: 0/F3ED00B0 for ${env:POSTGRES_PASSWORD}',
+        ...Array.from({ length: 60 }, () => probe),
+      ];
+      const instance = await instances.findOrCreate(postgres18());
+      const done = instances.ensureRunning(instance.id);
+      const recovering = await eventually(
+        async () => instances.find(instance.id),
+        (view) => view.recovery != null,
+      );
+      expect(recovering.state).toBe('starting');
+      expect(recovering.recovery?.logLines).toEqual([
+        '2026-11-12 23:01:38.961 UTC [32] LOG:  redo in progress, elapsed time: 90.00 s, current LSN: 0/F3ED00B0 for [secret: Postgres admin password]',
+      ]);
+      expect(recovering.recovery?.elapsedMs).toBeGreaterThanOrEqual(30);
+      expect(Number.isNaN(Date.parse(recovering.recovery?.since ?? ''))).toBe(false);
+      expect(fake.calls.some((call) => call.endsWith('/stop'))).toBe(false);
+      onlyContainer().health = 'healthy';
+      const running = await done;
+      expect([running.state, running.recovery, starts()]).toEqual(['running', null, 1]);
+      expect(onlyContainer().status).toBe('running');
+      const rows = await eventually(
+        async () =>
+          pushed.filter(
+            (message) => (message as { kind?: string }).kind === 'serviceInstance',
+          ) as Array<{ row: { state: string; recovery?: { logLines: Array<string> } | null } }>,
+        (all) => all.at(-1)?.row.state === 'running',
+      );
+      // pushed while starting with the recovery, and last as running without one
+      expect(
+        rows.some(
+          (m) => m.row.state === 'starting' && (m.row.recovery?.logLines.length ?? 0) === 1,
+        ),
+      ).toBe(true);
+      expect(rows.at(-1)?.row.recovery ?? null).toBeNull();
+      const password = onlyContainer().env.find((entry) => entry.startsWith('POSTGRES_PASSWORD='));
+      expect(password).toBeDefined();
+      expect(JSON.stringify(rows)).not.toContain((password ?? '').split('=')[1] ?? '');
+    } finally {
+      setRowUpdatePublisher(() => undefined);
+    }
+  });
+
+  // High tier (the end of a wait that may now last minutes). Bug caught: the longer wait turning
+  // into no limit, or into a pass over a container the daemon says is dead: a container still
+  // starting at the cap, one that exits while it recovers, and one the daemon reports unhealthy
+  // must each fail the start and be stopped; the failure keeps the recovery's log lines without
+  // the probe noise.
+  test('a container that is still starting at the cap, exits, or turns unhealthy fails the start and is stopped', async () => {
+    const instances = make({ startTimeoutMs: 20, startingCapMs: 150, recoveryReportMs: 5 });
+    fake.behaviour.health = 'never';
+    const probe = '2026-11-12 23:01:38.785 UTC [2749] FATAL:  the database system is starting up';
+    fake.behaviour.logs = [...Array.from({ length: 80 }, () => probe), 'LOG:  redo in progress'];
+    const instance = await instances.findOrCreate(postgres18());
+    const capped = await errorOf(instances.ensureRunning(instance.id));
+    expect((capped as Error).message).toBe(
+      'Postgres 18 did not start: It was not healthy after 0.15 s',
+    );
+    expect((capped as { logLines: Array<string> }).logLines).toEqual(['LOG:  redo in progress']);
+    expect([onlyContainer().status, (await instances.find(instance.id)).state]).toEqual([
+      'exited',
+      'failed',
+    ]);
+    for (const [change, reason] of [
+      [() => (onlyContainer().status = 'exited'), 'Its container exited'],
+      [() => (onlyContainer().health = 'unhealthy'), 'Its health check failed'],
+    ] as const) {
+      const attempt = errorOf(instances.ensureRunning(instance.id));
+      await eventually(
+        async () => instances.find(instance.id),
+        (view) => view.recovery != null,
+      );
+      change();
+      expect(((await attempt) as Error).message).toBe(`Postgres 18 did not start: ${reason}`);
+      expect(onlyContainer().status).toBe('exited');
+    }
+  });
+
+  // High tier (a data volume's admin access). Bug caught: a container made before the start period
+  // changed keeping its old health window, which flips it to unhealthy in the middle of a recovery
+  // the cap allows; and making it again with a new password, which the data volume does not hold,
+  // locking the hub out of the database.
+  test('a stopped container made with an older health window is made again over its volume with its password', async () => {
+    const instances = make();
+    const instance = await instances.findOrCreate(postgres18());
+    await instances.ensureRunning(instance.id);
+    await instances.stop(instance.id).done;
+    const before = onlyContainer();
+    const password = before.env.find((entry) => entry.startsWith('POSTGRES_PASSWORD='));
+    (before.created as { Healthcheck: { StartPeriod: number } }).Healthcheck.StartPeriod =
+      120_000 * 1e6;
+    await instances.ensureRunning(instance.id);
+    const after = onlyContainer();
+    expect([
+      after.id === before.id,
+      fake.calls.filter((call) => call === 'POST /containers/create'),
+      after.env.find((entry) => entry.startsWith('POSTGRES_PASSWORD=')) === password,
+      after.volume === before.volume,
+      (after.created as { Healthcheck: { StartPeriod: number } }).Healthcheck.StartPeriod,
+      (await instances.find(instance.id)).state,
+    ]).toEqual([
+      false,
+      ['POST /containers/create', 'POST /containers/create'],
+      true,
+      true,
+      STARTING_CAP_MS * 1e6,
+      'running',
+    ]);
+  });
+
+  // High tier (the daemon's health check against the hub's wait). Bug caught: a definition whose
+  // start period is shorter than the hub's cap, so the daemon reports the container unhealthy
+  // three probes later and the start fails while the service is still legitimately starting
+  // (measured on Postgres 18.7: unhealthy at 124 s of a 126 s recovery with a 120 s period).
+  test("every definition gives its health check the hub's cap as its start period", async () => {
+    const { registry } = modules.registry;
+    expect(registry.list().map((each) => [each.name, each.healthcheck.startPeriodMs])).toEqual(
+      registry.list().map((each) => [each.name, STARTING_CAP_MS]),
     );
   });
 

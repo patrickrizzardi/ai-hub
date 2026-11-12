@@ -2,10 +2,11 @@ import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../database/models';
 import ServiceInstance from '../../database/models/ServiceInstance';
 import type { Transaction } from 'sequelize';
-import type { ServiceInstanceView } from '../../../shared/validation/Services';
+import type { ServiceInstanceView, ServiceRecovery } from '../../../shared/validation/Services';
 import { idleMinutesSpec } from '../../../shared/validation/Services';
 import { adminTargetOf, containerName, volumeName } from './containers';
 import type { Daemon } from './daemon';
+import { STARTING_CAP_MS } from './definition';
 import type { AdminTarget } from './definition';
 import { ServicesError } from './errors';
 import {
@@ -41,12 +42,14 @@ import type { InstanceEvent, TransitionFields } from './state';
  * ensureRunning is the one door: a running instance returns at once; a stopped or failed one is
  * started (start.ts), and the call waits for its image (pulled when the daemon lacks it, within the
  * daemon client's own pull limit, daemon.ts), then for the health check and the start hooks, both
- * within startTimeoutMs (60 s). Two callers at once share one start. A failed start leaves the
- * instance failed with the reason and the container's last log lines, both scrubbed of its admin
- * password (containers.ts instanceRedactor), stops the container so its restart policy does not
- * loop it, and throws ServiceStartError carrying those lines; its lock is released either way, once
- * the call in flight when the deadline passed has finished (each daemon call is bounded) and the
- * failure path has done its own bounded calls. A start of a service switched off, or of a version no
+ * within startTimeoutMs (60 s), except that a container still `starting` after that is waited for
+ * up to startingCapMs (10 minutes; start.ts), the instance showing a recovery meanwhile. Two
+ * callers at once share one start. A failed start leaves the instance failed with the reason and
+ * the container's last log lines, both scrubbed of its admin password (containers.ts
+ * instanceRedactor), stops the container so its restart policy does not loop it, and throws
+ * ServiceStartError carrying those lines; its lock is released either way, once the call in flight
+ * when the deadline passed has finished (each daemon call is bounded) and the failure path has
+ * done its own bounded calls. A start of a service switched off, or of a version no
  * longer allowed, is refused before anything changes.
  *
  * A running instance whose container restarted without the hub (a daemon restart, the restart
@@ -87,6 +90,10 @@ export interface InstancesOptions {
   host: string;
   clock?: Clock;
   startTimeoutMs?: number;
+  // the longest a container whose health check is still starting is waited for (STARTING_CAP_MS)
+  startingCapMs?: number;
+  // how often the wait past startTimeoutMs reports its log lines
+  recoveryReportMs?: number;
   pollMs?: number;
   leaseTtlMs?: number;
   // seconds a stop gives the service before the daemon kills it
@@ -224,6 +231,8 @@ export const createInstances = (options: InstancesOptions): Instances => {
     host,
     clock = realClock,
     startTimeoutMs = 60_000,
+    startingCapMs = STARTING_CAP_MS,
+    recoveryReportMs = 5000,
     pollMs = 250,
     stopTimeoutSeconds = 60,
     portRange = { min: 20_000, max: 29_999 },
@@ -231,6 +240,9 @@ export const createInstances = (options: InstancesOptions): Instances => {
   } = options;
   const withLock = createLocks();
   const starts = new Map<number, Promise<ServiceInstanceView>>();
+  // the recovery each starting instance shows, in memory: it belongs to a start in flight, which a
+  // restart of the hub ends, so there is nothing to rebuild after one (the GET reads it from here)
+  const recoveries = new Map<number, ServiceRecovery>();
   const hooks: Array<StartHook> = [];
   // aborted by close, which ends every wait still under way
   const lifetime = new AbortController();
@@ -254,6 +266,7 @@ export const createInstances = (options: InstancesOptions): Instances => {
       port: row.port,
       state: row.state,
       failure: row.failure,
+      recovery: row.state === 'starting' ? (recoveries.get(row.id) ?? null) : null,
       memoryMb: registry.find(row.service)?.memoryMb ?? 0,
       leases: keeper.count(row.id),
       idleStopAt:
@@ -376,6 +389,8 @@ export const createInstances = (options: InstancesOptions): Instances => {
     host,
     clock,
     startTimeoutMs,
+    startingCapMs,
+    recoveryReportMs,
     pollMs,
     stopTimeoutSeconds,
     closing: lifetime.signal,
@@ -383,6 +398,15 @@ export const createInstances = (options: InstancesOptions): Instances => {
     rowOf,
     transition,
     viewOf,
+    recovery: {
+      set: (row, recovery) => {
+        recoveries.set(row.id, recovery);
+        publish(row);
+      },
+      clear: (id) => {
+        recoveries.delete(id);
+      },
+    },
     startIdle: keeper.startIdle,
   });
 

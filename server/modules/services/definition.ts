@@ -19,6 +19,16 @@ import type { EnvValueKind } from '../../../shared/validation/ServiceAttachment'
  * project's users and empty databases.
  */
 
+/*
+ * The longest the hub waits for a container whose health check is still `starting`, from the
+ * moment its start began: a database replaying its log after a crash is legitimately starting for
+ * minutes (start.ts). Every definition's health check gives the daemon this long as its start
+ * period, so the daemon reports `starting`, not `unhealthy`, for as long as the hub keeps waiting;
+ * the daemon flips a check to `unhealthy` three failed probes after the start period, which would
+ * make the hub kill a database mid-recovery.
+ */
+export const STARTING_CAP_MS = 10 * 60_000;
+
 // Where the hub reaches a running instance, and as whom.
 export interface AdminTarget {
   host: string;
@@ -211,6 +221,10 @@ export interface ServiceDefinition {
   adminUser: string;
   adminPasswordEnv: string;
   healthcheck: HealthcheckConfig;
+  // whether a container log line is the service answering the health check's own probes (Postgres
+  // logs a FATAL line for every probe it refuses while it recovers), so the log lines shown for a
+  // start leave it out; a service that logs nothing for a probe leaves this out
+  isProbeNoise?: (line: string) => boolean;
   // a user or database name this service accepts; checked before any statement uses one
   namePattern: RegExp;
   // creates the project's user and databases, or brings them up to date; safe to call any number of
