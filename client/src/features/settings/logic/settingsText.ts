@@ -78,10 +78,10 @@ export const settingTexts: Readonly<Record<HubSettingName, SettingText>> = {
   noteBudgetTokens: {
     label: 'Always-on note budget',
     description:
-      "How many tokens of always-on agent notes (each note's title and when to read it) one agent's session may load up front in a project. A project can set its own budget, which replaces this one for that project only.",
+      "How many tokens of always-on agent notes (each note's title and when to read it) one agent's session may load up front in a project. A project can set its own budget, which replaces this one for that project only. Off removes the limit.",
     unit: 'tokens',
     fieldLabel: 'Budget',
-    offPhrase: 'Off saves 0, so no always-on note is loaded up front',
+    offPhrase: 'Off saves 0, so no agent has an always-on budget',
   },
 };
 

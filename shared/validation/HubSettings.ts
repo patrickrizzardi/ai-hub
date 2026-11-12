@@ -31,8 +31,8 @@ import type { DependencyGate } from './Board';
  * noteBudgetTokens    how many tokens of always-on agent notes (their headers: title and readWhen)
  *                      one agent's session may load up front in one project; a project's own
  *                      budget (PUT /api/v1/notes/budget/projects/:projectId) replaces it for
- *                      that project only (server/modules/notes/budget.ts; migration 97). 0 is no
- *                      always-on notes
+ *                      that project only (server/modules/notes/budget.ts; migration 97). 0 is
+ *                      no limit: no agent has an always-on budget
  *
  * taskDependencyGate  the status a card must be at or past for a card that depends on it to be
  *                      accepted: done, inReview or needsReview (Board.ts meetsGate). It is a
