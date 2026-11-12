@@ -10,7 +10,7 @@ import { inBackground } from '@/lib/background';
 import type { EditorView } from '@shared/validation/Editor';
 import type { WorktreeView } from '@shared/validation/Worktree';
 
-import type { ApiError } from '../library/api/http';
+import { ApiError } from '../library/api/http';
 import type { Project } from '../library/api/types';
 import { CentreNote } from '../projects/CentreNote';
 import { shortPlace } from '../projects/ProjectRail';
@@ -48,10 +48,12 @@ type CreateOwn = UseMutationResult<WorktreeView, ApiError, string | null>;
 /**
  * Why a worktree of the owner's was not made. A base the hub's schema refuses answers 400 with only
  * "Invalid input" as its message and the reason, naming the base, in its issues, so those are read
- * first; any other refusal's message is already the words to show.
+ * first; any other refusal's message is already the words to show. The error is typed ApiError but
+ * a dropped connection rejects with fetch's TypeError, which has no issues, so the class is checked.
  */
-const createFailureText = (error: ApiError): string => {
-  const reasons = error.issues.map((issue) => issue.message).join(' ');
+const createFailureText = (error: unknown): string => {
+  const reasons =
+    error instanceof ApiError ? error.issues.map((issue) => issue.message).join(' ') : '';
   return reasons === '' ? describeFailure(error).message : reasons;
 };
 

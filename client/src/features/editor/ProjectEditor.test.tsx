@@ -102,6 +102,20 @@ const makeFromOtherBases = async (
   await user.type(malformed, 'bad..name{Enter}');
   expect((await within(editor).findByRole('alert')).textContent).toContain('"bad..name"');
 
+  // a dropped connection rejects fetch with a TypeError, which has no issues: the band words it
+  // instead of the render throwing
+  server.dropNext('POST', '/projects/1/worktrees');
+  await user.click(within(editor).getByRole('button', { name: 'Dismiss' }));
+  await openPicker();
+  const dropped = within(editor).getByRole('textbox', {
+    name: 'New worktree from a branch you type',
+  });
+  await user.clear(dropped);
+  await user.type(dropped, 'release/1{Enter}');
+  expect((await within(editor).findByRole('alert')).textContent).toContain(
+    'The connection dropped before the hub answered',
+  );
+
   await user.click(within(editor).getByRole('button', { name: 'Dismiss' }));
   await openPicker();
   const retyped = within(editor).getByRole('textbox', {
@@ -119,7 +133,7 @@ const makeFromOtherBases = async (
 // shows, a frame that never takes the url the ready push carries or loads it without its sign-in
 // ticket, a frame mounted again that reuses a spent ticket or never asks again after a refusal, the amber band missing over a running agent's worktree or shown over a waiting one, a
 // switch that does not open the other worktree's editor, Keep for later stopping the editor or dropping the flag on the tab, and "New
-// worktree from <base>" not asking the hub for one from the base it names, or not opening it, and the default-branch and typed-branch options sending a base they should not (or none), making one from an empty or refused name, or a refusal that does not name the branch.
+// worktree from <base>" not asking the hub for one from the base it names, or not opening it, and the default-branch and typed-branch options sending a base they should not (or none), making one from an empty or refused name, a refusal that does not name the branch, or a dropped connection that crashes the failure band instead of being worded.
 test('the Editor opens a running agent’s worktree under the band, switches to a waiting one, keeps its files for later, and makes a worktree of yours', async () => {
   const server = fakeProjectsServer({
     secrets: {
