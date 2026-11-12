@@ -85,8 +85,8 @@ export const measureNote = async (id: number): Promise<NoteResult<boolean>> =>
       [needHeader ? renderPromptNoteHeader(note) : '', needContent ? renderNoteFull(note) : ''],
       note.userId,
     );
-    return storeNoteCounts(
-      note,
-      { headerTokens: needHeader ? header : null, contentTokens: needContent ? content : null },
-    );
+    return storeNoteCounts(note, {
+      headerTokens: needHeader ? header : null,
+      contentTokens: needContent ? content : null,
+    });
   });

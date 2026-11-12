@@ -77,7 +77,7 @@ export const expiryOfAnswers = (
 // An expiry that is a time already passed would put the note out of every audience at once.
 export const futureExpiry = (expiresAt: string, now: Date): NoteResult<string> => {
   const time = Date.parse(expiresAt);
-  // an unparseable text is left to the notes module's schema, which names the expected format
+  // a text that is not a time is left to the notes module's schema, which names the expected format
   return !Number.isNaN(time) && time <= now.getTime()
     ? refuse(`expiresAt ${expiresAt} is not in the future, so the note would expire at once.`)
     : succeed(expiresAt);
@@ -154,7 +154,7 @@ const wordsOfTitle = (title: string): Array<string> =>
  * The near-duplicate rule, deterministic and decided on the title alone: two titles are the same
  * note when their words, joined, are equal (so case, accents, punctuation and spacing make no
  * difference: "Deploy-steps!" is "deploy steps"), or when the sets of their distinct words overlap
- * by at least 80% of the words of both together (Jaccard, so "How to deploy the API" and "How to
+ * by at least 80% of the words of both together (shared over total, so "How to deploy the API" and "How to
  * deploy the API?" and "How to deploy API" match, while "Deploy the API" and "Deploy the web app"
  * do not). Wording that merely says the same thing differently is not caught: the rule is a cheap
  * guard against a second copy, not a judge of meaning. O(n) time and memory in the titles' words.

@@ -384,7 +384,9 @@ describe('ownership and audience', () => {
       owner.call('create_note', answers()),
       owner.call('create_note', answers()),
     ]);
-    const [sharedId, privId, tiedId] = [shared, priv, tied].map((made) => idOf(made.text));
+    const sharedId = idOf(shared.text);
+    const privId = idOf(priv.text);
+    const tiedId = idOf(tied.text);
     const strangerSession = await caller(
       stranger,
       await h.newAgent(stranger, { name: 'Out' }),

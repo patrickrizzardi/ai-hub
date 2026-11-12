@@ -18,6 +18,7 @@ import { wakeUpMessage } from '../modules/sessions/hubMessage';
 import { INTERRUPT_NOTE_BLOCK } from '../modules/sessions/interruptNote';
 import type { IndexedRule, PickAnswer, RulePicker } from '../modules/relevance/picker';
 import { renderHeader, renderRule } from '../../shared/utils/libraryText';
+import { alwaysOnHubTools } from '../../shared/validation/Claude';
 import type { ContextBreakdown } from '../../shared/validation/ContextBreakdown';
 import type { SessionEvent } from '../../shared/validation/SessionEvent';
 import { SessionRequestsSchema } from '../../shared/validation/SessionRequest';
@@ -705,7 +706,7 @@ describe('a conversation over the session socket', () => {
     expect(first?.options).toMatchObject({
       model: 'haiku',
       effort: 'low',
-      tools: ['Read', 'mcp__hub__share_image'],
+      tools: ['Read', ...alwaysOnHubTools],
       systemPrompt: 'You are Helper.',
       title: 'hello',
       context: [],
