@@ -78,6 +78,8 @@ export interface NotesServer {
   readonly transport: Transport;
   readonly requests: Array<Recorded>;
   readonly notes: Map<number, Note>;
+  /** While true, GET /notes/budget/overview answers 500, as a hub that cannot count would. */
+  failOverview: boolean;
   /** Another writer edits a note: its version rises and the page is not told. */
   readonly change: (id: number, edit: Partial<Note>) => void;
 }
@@ -143,7 +145,9 @@ export const fakeNotesServer = (
     requests.push({ method, path, body });
     const settingsAnswer = settings(path, method, body);
     if (settingsAnswer !== undefined) return settingsAnswer;
-    if (path === '/notes/budget/overview') return overview();
+    if (path === '/notes/budget/overview') {
+      return server.failOverview ? json({ error: 'The hub could not count' }, 500) : overview();
+    }
     const [, projectWord] = /^\/notes\/budget\/projects\/(\d+)$/.exec(path) ?? [];
     if (projectWord !== undefined && method === 'PUT') {
       const parsed = v.safeParse(ProjectNoteBudgetInputSchema, body);
@@ -213,7 +217,8 @@ export const fakeNotesServer = (
     );
   };
 
-  return {
+  const server: NotesServer = {
+    failOverview: false,
     requests,
     notes,
     change: (id, edit) => {
@@ -232,6 +237,7 @@ export const fakeNotesServer = (
       },
     },
   };
+  return server;
 };
 
 /** The Notes page at /notes wired to `transport`, with retries off so a failure shows at once. */

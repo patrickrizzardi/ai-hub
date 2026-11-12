@@ -25,7 +25,7 @@ import type { SavedNotice } from './components/NotePanel';
 import { NotesFilters } from './components/NotesFilters';
 import { NotesTable } from './components/NotesTable';
 import { SectionBody } from './components/SectionBody';
-import { OverBanner } from './components/OverBanner';
+import { OverBanner, OverBannerFailed } from './components/OverBanner';
 import { makeNames } from './logic/names';
 import type { NoteFilters } from './logic/notes';
 import {
@@ -306,7 +306,11 @@ export const NotesPage = (): ReactElement => {
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-bg">
       {header}
-      <OverBanner rows={overview.data} names={names} onSeeBudget={() => goTo('/notes/budget')} />
+      {overview.isError ? (
+        <OverBannerFailed error={overview.error} onRetry={() => void overview.refetch()} />
+      ) : (
+        <OverBanner rows={overview.data} names={names} onSeeBudget={() => goTo('/notes/budget')} />
+      )}
       <div
         className={cx(
           'grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)]',

@@ -2,6 +2,7 @@ import type { ReactElement } from 'react';
 
 import { Banner } from '@/components/ui/Banner';
 import { Button } from '@/components/ui/Button';
+import { describeFailure } from '@/lib/failure';
 
 import type { BudgetRow } from '../api/types';
 import { overRows } from '../logic/budget';
@@ -56,3 +57,25 @@ export const OverBanner = ({
     </div>
   );
 };
+
+/**
+ * What the over-budget banner's place shows when the overview could not be read: nobody can be
+ * said to be under budget then, so a silent gap would hide an overage. Try again reads it again.
+ */
+export const OverBannerFailed = ({
+  error,
+  onRetry,
+}: {
+  readonly error: unknown;
+  readonly onRetry: () => void;
+}): ReactElement => (
+  <div className="grid gap-2 px-[18px] pt-2.5 max-[640px]:px-3.5">
+    <Banner tone="crit" role="alert">
+      <b>Couldn’t check the always-on budget.</b> {describeFailure(error).message} Any agent over
+      its budget is not shown.{' '}
+      <Button variant="ghost" size="sm" onClick={onRetry}>
+        Try again
+      </Button>
+    </Banner>
+  </div>
+);

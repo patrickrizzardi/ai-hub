@@ -81,3 +81,21 @@ test('the owner sees who is over, saves and removes a project override, and turn
     within(screen.getByRole('row', { name: 'Frontend Engineer' })).getByText('No limit'),
   ).toBeDefined();
 });
+
+// Medium tier. Catches: the Notes tab's over-budget banner drawing nothing when the overview cannot
+// be read, so an agent over its budget goes unannounced; a Try again that does not read it again.
+test('the Notes tab says the budget could not be checked, and Try again brings the banner back', async () => {
+  const user = userEvent.setup({ delay: null });
+  const server = fakeNotesServer(seed(), { hubBudget: 100 });
+  server.failOverview = true;
+  render(<NotesHarness transport={server.transport} />);
+
+  const notice = await screen.findByRole('alert');
+  expect(notice.textContent).toContain('Couldn’t check the always-on budget');
+  expect(screen.queryByText(/is over its always-on budget/)).toBeNull();
+
+  server.failOverview = false;
+  await user.click(within(notice).getByRole('button', { name: 'Try again' }));
+  await screen.findByText(/is over its always-on budget in ai-hub by/);
+  expect(screen.queryByText(/Couldn’t check the always-on budget/)).toBeNull();
+});
