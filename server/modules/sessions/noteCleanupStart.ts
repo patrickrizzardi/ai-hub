@@ -11,7 +11,8 @@ import { dispatch, hubAttachOf } from './dispatch';
  * id minted here, so the session is served the proposal tool from its first turn
  * (libraryDelivery.ts sessionGranted). A second start while that cleanup is 'started' or 'open'
  * answers its session, and waits for the session to exist when the first start is still making it,
- * so the id it returns can always be opened. A session that fails to start leaves no cleanup behind.
+ * so the id it returns can always be opened (a second start that waited on a launch that failed
+ * fails with it). A session that fails to start leaves no cleanup behind.
  * Kept apart from the tool's op (hubNoteCleanup.ts), which dispatch.ts's imports reach: this file
  * imports dispatch.
  */
@@ -42,10 +43,8 @@ export const startNotesCleanup = async (
     skipRelevance: true,
     attach: hubAttachOf,
   }).then(() => undefined);
-  starting.set(
-    sessionId,
-    launch.catch(() => undefined),
-  );
+  // a second start that finds this cleanup waits on the launch itself, so it fails with it
+  starting.set(sessionId, launch);
   try {
     await launch;
   } catch (error) {
