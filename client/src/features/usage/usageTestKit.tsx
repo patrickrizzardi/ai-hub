@@ -172,6 +172,13 @@ export const onPhone = async (run: () => Promise<void>): Promise<void> => {
   }
 };
 
+/** What an element's accessible description says: the text of each element its aria-describedby names, in order. */
+export const describedBy = (element: HTMLElement): string =>
+  (element.getAttribute('aria-describedby') ?? '')
+    .split(' ')
+    .map((id) => document.getElementById(id)?.textContent ?? '')
+    .join(' ');
+
 export const Harness = ({
   transport,
   at = '/usage',

@@ -10,7 +10,13 @@ import { formatUntil } from '@/lib/duration';
 
 import { weekResetLine } from '../logic/account';
 import { estimateMethod } from '../logic/estimate';
-import { dayAndTime, formatPerPercent, formatUsageTokens, perPercentOf } from '../logic/format';
+import {
+  dayAndTime,
+  dayMonth,
+  formatPerPercent,
+  formatUsageTokens,
+  perPercentOf,
+} from '../logic/format';
 import { weeklyChart } from '../logic/weekly';
 import { WeeklyChart } from './WeeklyChart';
 
@@ -169,6 +175,7 @@ const ThisWeekBody = ({
   live,
   pace,
   lastWeek,
+  weekStart,
   timeZone,
   now,
 }: {
@@ -176,6 +183,8 @@ const ThisWeekBody = ({
   readonly pace: number | null;
   /** What last week came to, from the chart; null when there is no earlier week. */
   readonly lastWeek: string | null;
+  /** Where the current weekly window starts (ISO), as the server rolled it from the last report. */
+  readonly weekStart: string;
   readonly timeZone: string;
   readonly now: number;
 }): ReactElement => {
@@ -188,9 +197,11 @@ const ThisWeekBody = ({
     );
   }
   const resets = live.resetsAt;
-  // The report's window has reset: its percent is last week's, and the chart below has rolled to the
-  // new week. Nothing has reported the new one yet, so it reads 0% as the 5-hour card does.
-  if (resets !== null && windowEnded(live, now)) {
+  // The report's window ended at or before the start of the current one (the server rolls the start
+  // forward from the last report, shared/utils/weeklyWindow.ts): its percent is an earlier week's, and
+  // the chart below has rolled to the current week. Nothing has reported that one yet, so it reads 0%
+  // as the 5-hour card does, and the week it names is the chart's, not the report's.
+  if (resets !== null && Date.parse(resets) <= Date.parse(weekStart)) {
     return (
       <>
         <Huge>
@@ -198,8 +209,8 @@ const ThisWeekBody = ({
         </Huge>
         <Bar percent={0} />
         <Sub>
-          A new week began {dayAndTime(resets, timeZone)}. No run on this account has reported it
-          yet. {lastWeek}
+          A new week began {dayAndTime(weekStart, timeZone)}, {dayMonth(weekStart, timeZone)}. No
+          run on this account has reported it yet. {lastWeek}
         </Sub>
       </>
     );
@@ -262,7 +273,14 @@ const ThisWeek = ({
         <Label>
           <span>This week</span>
         </Label>
-        <ThisWeekBody live={live} pace={pace} lastWeek={lastWeek} timeZone={timeZone} now={now} />
+        <ThisWeekBody
+          live={live}
+          pace={pace}
+          lastWeek={lastWeek}
+          weekStart={summary.weekly.start}
+          timeZone={timeZone}
+          now={now}
+        />
       </div>
       <WeeklyChart
         chart={chart}

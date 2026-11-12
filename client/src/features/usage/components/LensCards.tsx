@@ -191,6 +191,16 @@ const CardItem = ({
   readonly scope: UsageScope;
 }): ReactElement => {
   const figuresId = useId();
+  const modelId = useId();
+  const statusId = useId();
+  // the chips beside the name are part of what the card says, so they come first in its description
+  const described = [
+    card.agent === null ? null : modelId,
+    card.chip === null ? null : statusId,
+    figuresId,
+  ]
+    .filter((id) => id !== null)
+    .join(' ');
   return (
     <li className="border-b border-line">
       <button
@@ -198,7 +208,7 @@ const CardItem = ({
         {...(expand === null
           ? {
               'aria-label': `${card.name}, open details`,
-              'aria-describedby': figuresId,
+              'aria-describedby': described,
               'data-agent-row': card.key,
             }
           : { 'aria-expanded': open })}
@@ -208,9 +218,17 @@ const CardItem = ({
         <span className="flex min-w-0 items-center gap-2">
           {expand === null ? null : <Chevron open={open} />}
           <b className="min-w-0 truncate font-medium">{card.name}</b>
-          {card.agent === null ? null : <ModelChip row={card.agent} />}
+          {card.agent === null ? null : (
+            <span id={modelId} className="contents">
+              <ModelChip row={card.agent} />
+            </span>
+          )}
           <span className="flex-1" />
-          {card.chip === null ? null : <StatusBadge chip={card.chip} />}
+          {card.chip === null ? null : (
+            <span id={statusId} className="contents">
+              <StatusBadge chip={card.chip} />
+            </span>
+          )}
         </span>
         <span id={figuresId} className="contents">
           <Figures figures={card.figures} className="grid-cols-3" />

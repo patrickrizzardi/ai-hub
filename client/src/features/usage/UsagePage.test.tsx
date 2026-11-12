@@ -13,7 +13,14 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test } from 'bun:test';
 
 import type { Transport } from '../library/api/http';
-import { Harness, json, onPhone, planLimitsAnswer, usageTransport } from './usageTestKit';
+import {
+  describedBy,
+  Harness,
+  json,
+  onPhone,
+  planLimitsAnswer,
+  usageTransport,
+} from './usageTestKit';
 
 afterEach(cleanup);
 
@@ -438,9 +445,8 @@ test('on a phone, the Sort row says its direction, a card reads its figures, and
     expect(within(sort).getByRole('button', { name: 'Runs, ascending' })).toBeTruthy();
 
     const card = screen.getByRole('button', { name: 'code-reviewer, open details' });
-    const figures = document.getElementById(card.getAttribute('aria-describedby') ?? '');
-    expect(figures?.textContent).toContain('Tokens 1.50M, ');
-    expect(figures?.textContent).toContain('Time 20m, ');
+    expect(describedBy(card)).toContain('Tokens 1.50M, ');
+    expect(describedBy(card)).toContain('Time 20m, ');
     await user.click(card);
     const detail = await screen.findByRole('complementary', { name: 'code-reviewer details' });
     await waitFor(() => {
@@ -496,39 +502,60 @@ test('the Agents table offers per-run percentiles from the Columns menu, off at 
 
 // Medium tier (the header after the weekly reset). Catches: "This week" still showing last week's
 // percent after its window reset (the report says 87% and a reset that has passed) beside a chart that
-// has rolled to the new week, with a "resets ... in now" line.
-test('after the weekly reset the header shows the new week at 0% and not the old percent', async () => {
-  const server = usageTransport((path, url) => {
-    if (path === '/plan-limits') {
-      const answer = {
-        ...planLimitsAnswer,
-        accounts: planLimitsAnswer.accounts.map((one) =>
-          one.id === 1
-            ? {
-                ...one,
-                limits: {
-                  ...one.limits,
-                  sevenDay: { percent: 87, resetsAt: '2026-11-09T09:00:00.000Z' },
-                },
-              }
-            : one,
-        ),
-      };
-      return json(answer);
-    }
-    if (path === '/usage/summary') {
-      return json(summaryAnswer(readOf(url), calibrated));
-    }
-    return undefined;
-  });
-  render(<Harness transport={server.transport} />);
+// has rolled to the new week, with a "resets ... in now" line; and, for an account idle more than a
+// week, a header naming the raw report's old reset (28 Oct) as the day the new week began when the
+// current window began on the server's rolled start (11 Nov).
+test.each([
+  {
+    idle: 'a day',
+    resets: '2026-11-12T09:00:00.000Z',
+    start: '2026-11-12T09:00:00.000Z',
+    began: '12 Nov',
+  },
+  {
+    idle: 'over a week',
+    resets: '2026-10-28T09:00:00.000Z',
+    start: '2026-11-11T09:00:00.000Z',
+    began: '11 Nov',
+  },
+])(
+  'after the weekly reset ($idle idle) the header shows the new week at 0% and its real start',
+  async ({ resets, start, began }) => {
+    const server = usageTransport((path, url) => {
+      if (path === '/plan-limits') {
+        const answer = {
+          ...planLimitsAnswer,
+          accounts: planLimitsAnswer.accounts.map((one) =>
+            one.id === 1
+              ? {
+                  ...one,
+                  limits: {
+                    ...one.limits,
+                    sevenDay: { percent: 87, resetsAt: resets },
+                  },
+                }
+              : one,
+          ),
+        };
+        return json(answer);
+      }
+      if (path === '/usage/summary') {
+        const summary = summaryAnswer(readOf(url), calibrated);
+        return json({ ...summary, weekly: { ...summary.weekly, start } });
+      }
+      return undefined;
+    });
+    render(<Harness transport={server.transport} />);
 
-  const week = await screen.findByRole('region', { name: 'This week' });
-  expect(week.textContent).toContain('0%');
-  expect(week.textContent).toContain('A new week began');
-  expect(week.textContent).not.toContain('87%');
-  expect(week.textContent).not.toContain('in now');
-});
+    const week = await screen.findByRole('region', { name: 'This week' });
+    expect(week.textContent).toContain('0%');
+    expect(week.textContent).toContain(`A new week began`);
+    expect(week.textContent).toContain(`, ${began}.`);
+    expect(week.textContent).not.toContain('28 Oct');
+    expect(week.textContent).not.toContain('87%');
+    expect(week.textContent).not.toContain('in now');
+  },
+);
 
 // Medium tier (the account switch's flow). Catches: the page opening on an account other than the
 // default, a switch that does not read the other account's figures (or reads them under the first

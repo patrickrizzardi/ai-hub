@@ -10,7 +10,15 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test } from 'bun:test';
 
-import { Harness, json, rangeOf, spread, usageTransport } from './usageTestKit';
+import {
+  describedBy,
+  Harness,
+  json,
+  onPhone,
+  rangeOf,
+  spread,
+  usageTransport,
+} from './usageTestKit';
 
 afterEach(cleanup);
 
@@ -142,6 +150,20 @@ const fakeTools = (): ReturnType<typeof usageTransport> =>
       ? json(url.searchParams.get('accountId') === '2' ? vpm : claude)
       : undefined,
   );
+
+// Medium tier (the Tools tab on a phone). Catches: a hub tool's card that a screen reader hears as a
+// built-in because the Hub badge beside its name is outside the card's description.
+test('on a phone, a hub tool card says Hub in its description and a built-in tool card does not', async () => {
+  await onPhone(async () => {
+    render(<Harness transport={fakeTools().transport} at="/usage?tab=tools" />);
+
+    const list = await screen.findByRole('list', { name: 'Per tool' });
+    const described = (name: string): string =>
+      describedBy(within(list).getByRole('button', { name }));
+    expect(described('mcp__hub__dispatch_agent, open details')).toContain('Hub');
+    expect(described('Bash, open details')).not.toContain('Hub');
+  });
+});
 
 const zone = encodeURIComponent(new Intl.DateTimeFormat().resolvedOptions().timeZone);
 

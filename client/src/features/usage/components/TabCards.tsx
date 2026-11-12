@@ -17,7 +17,8 @@ import type { TabTableSpec } from './TabTable';
  * own, and every other shown column as a label over its value. A figure that comes as an average, a
  * median or a 95th percentile is labelled with its short header, the rest with their longer name.
  * The whole card is one button named for its row and what a press does; its figures are the button's
- * description, so a screen reader reads each label with its value and can compare rows.
+ * description after the name line (the model chip of an agent, the Hub badge of a tool), so a
+ * screen reader reads each label with its value and can compare rows.
  */
 
 const cardLabel = <Row,>(column: DataColumn<Row>): string =>
@@ -42,19 +43,20 @@ const Card = <Row,>({
   readonly clock: Clock;
 }): ReactElement => {
   const key = spec.rowKey(row);
+  const nameId = useId();
   const figuresId = useId();
   return (
     <li className="border-b border-line">
       <button
         type="button"
         aria-label={`${spec.rowName(row)}, ${open ? 'close' : 'open'} details`}
-        aria-describedby={figuresId}
+        aria-describedby={`${nameId} ${figuresId}`}
         data-pick-row={pickRowId(spec.id, key)}
         {...(open ? { 'aria-current': 'true' as const } : {})}
         onClick={() => onSelect(key)}
         className="grid w-full cursor-pointer gap-2 border-0 bg-transparent px-3.5 py-3 text-left text-ui text-fg aria-[current=true]:bg-hover"
       >
-        <span className="flex min-w-0 items-center gap-2">
+        <span id={nameId} className="flex min-w-0 items-center gap-2">
           {spec.nameCell(row)}
           <span className="flex-1" />
           {spec.chip?.(row)}

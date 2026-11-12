@@ -12,6 +12,7 @@ import { afterEach, expect, test } from 'bun:test';
 import {
   agentRow,
   agentsLens,
+  describedBy,
   Harness,
   json,
   onPhone,
@@ -301,7 +302,7 @@ test('Quality rows open their cards, findings and definition change, and another
 });
 
 // Medium tier (the Quality tab on a phone). Catches: a card whose figures a screen reader never
-// hears (it names only the row), a card that says "open details" when a press would close them, and
+// hears (it names only the row), a card that drops the agent's model chip from what it says, a card that says "open details" when a press would close them, and
 // the way back from a row's details leaving focus on the page instead of the card that opened them.
 test('on a phone, a Quality card reads its figures and focus returns to it when its details close', async () => {
   await onPhone(async () => {
@@ -311,9 +312,13 @@ test('on a phone, a Quality card reads its figures and focus returns to it when 
 
     const list = await screen.findByRole('list', { name: 'Rework per worker' });
     const executorCard = within(list).getByRole('button', { name: 'executor, open details' });
-    const figures = document.getElementById(executorCard.getAttribute('aria-describedby') ?? '');
-    expect(figures?.textContent).toContain('Tasks 6, ');
-    expect(figures?.textContent).toContain('First pass 20%, ');
+    expect(describedBy(executorCard)).toContain('Tasks 6, ');
+    expect(describedBy(executorCard)).toContain('First pass 20%, ');
+    // the model chip beside the name is in the description too, so cards of two agents tell apart
+    expect(describedBy(executorCard)).toContain('opus · medium');
+    expect(
+      describedBy(within(list).getByRole('button', { name: 'author, open details' })),
+    ).toContain('haiku · medium');
 
     await user.click(executorCard);
     const side = await screen.findByRole('complementary', { name: 'executor details' });
