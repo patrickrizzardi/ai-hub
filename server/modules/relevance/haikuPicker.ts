@@ -5,6 +5,7 @@ import { query } from '@anthropic-ai/claude-agent-sdk';
 import type { SDKResultMessage } from '@anthropic-ai/claude-agent-sdk';
 import * as v from 'valibot';
 import { cliSettings, withToken } from '../claude/settings';
+import { escapePromptText } from '../notes/promptText';
 import { PickFailure } from './picker';
 import type {
   IndexedNote,
@@ -91,14 +92,18 @@ export const ruleIndex = (rules: Array<IndexedRule>): string =>
 export const noteTag = (id: number): string => `n${id}`;
 const NOTE_TAG = /^n(\d+)$/;
 
+// A note's title or reading condition as the index shows it: an agent's or the owner's words, so
+// escaped as in the agent's prompt (notes/promptText.ts), so no `</message>` or other tag in one
+// reads as the picker's own markup, and on one line.
+const indexField = (text: string): string => escapePromptText(text).replaceAll(/\s+/g, ' ');
+
 // One line per note, in id order: `[n12] title: when to read it`, a note with no reading condition
 // ending in `title: `.
 export const noteIndex = (notes: Array<IndexedNote>): string =>
   [...notes]
     .sort((a, b) => a.id - b.id)
     .map(
-      ({ id, title, readWhen }) =>
-        `[${noteTag(id)}] ${title.replaceAll(/\s+/g, ' ')}: ${readWhen.replaceAll(/\s+/g, ' ')}`,
+      ({ id, title, readWhen }) => `[${noteTag(id)}] ${indexField(title)}: ${indexField(readWhen)}`,
     )
     .join('\n');
 
