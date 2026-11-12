@@ -155,9 +155,13 @@ export const NotesPage = (): ReactElement => {
 
   const open = (id: number | 'new' | null): void => {
     setSaved(null);
-    if (id !== null && !panelOpen) {
-      opener.current =
-        document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    // The latest opener wins: picking row B while the panel shows row A must send focus back to B.
+    // Safari does not focus a button on click, so the body counts as no opener.
+    if (id !== null) {
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && active !== document.body) {
+        opener.current = active;
+      }
     }
     setParam({ note: id === null ? null : String(id) });
   };
