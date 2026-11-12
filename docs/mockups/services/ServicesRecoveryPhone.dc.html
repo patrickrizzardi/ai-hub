@@ -1,0 +1,2011 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Services: starting and recovering on a phone</title>
+    <script src="./support.js"></script>
+  </head>
+  <body>
+    <x-dc>
+      <helmet>
+        <link rel="preconnect" href="https://fonts.googleapis.com" /><link
+          href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500&amp;display=swap"
+          rel="stylesheet"
+        />
+        <style>
+          :root {
+            --bg: #0a0b0d;
+            --region: #0c0d0f;
+            --rail: #0e1013;
+            --panel: #131619;
+            --surface: #111316;
+            --s2: #171a1e;
+            --hover: #1c2025;
+            --line: rgba(255, 255, 255, 0.07);
+            --line-solid: #1f2328;
+            --line-strong: rgba(255, 255, 255, 0.14);
+            --fg: #eceef0;
+            --prose: #c3c8ce;
+            --dim: #8b9199;
+            --faint: #5d636b;
+            --acc: #4fd1ff;
+            --acc2: #9fe6ff;
+            --acc-soft: rgba(79, 209, 255, 0.12);
+            --acc-edge: rgba(79, 209, 255, 0.45);
+            --acc-wash: rgba(79, 209, 255, 0.05);
+            --on-acc: #04131a;
+            --ok: #3ecf8e;
+            --ok-soft: rgba(62, 207, 142, 0.1);
+            --warn: #f5a524;
+            --warn-soft: rgba(245, 165, 36, 0.12);
+            --warn-edge: rgba(245, 165, 36, 0.45);
+            --warn-hair: rgba(245, 165, 36, 0.3);
+            --warn-wash: rgba(245, 165, 36, 0.08);
+            --crit: #f2555a;
+            --crit-soft: rgba(242, 85, 90, 0.12);
+            --crit-wash: rgba(242, 85, 90, 0.07);
+            --crit-edge: rgba(242, 85, 90, 0.35);
+            --tip: #20252b;
+            --scrim: rgba(0, 0, 0, 0.55);
+            --note: #cfa8ff;
+          }
+          body {
+            margin: 0;
+            background: var(--bg);
+          }
+          x-dc {
+            display: block;
+          }
+          a {
+            color: inherit;
+            text-decoration: none;
+          }
+          button,
+          input,
+          select,
+          textarea {
+            font-family: inherit;
+          }
+          .app {
+            font-family: 'Geist', system-ui, sans-serif;
+            font-size: 14px;
+            line-height: 1.5;
+            letter-spacing: -0.005em;
+            color: var(--fg);
+            box-sizing: border-box;
+          }
+          .app * {
+            box-sizing: border-box;
+          }
+          .mono {
+            font-family: 'Geist Mono', ui-monospace, monospace;
+          }
+          .dim {
+            color: var(--dim);
+          }
+          .prose {
+            color: var(--prose);
+          }
+          .fg {
+            color: var(--fg);
+          }
+          .sr {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            overflow: hidden;
+            clip: rect(0 0 0 0);
+          }
+          .grow {
+            flex: 1;
+          }
+
+          /* Badge */
+          .badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            border-radius: 2px;
+            font-weight: 500;
+            white-space: nowrap;
+            padding: 5px 9px;
+            font-size: 12px;
+            line-height: 1;
+          }
+          .badge.sm {
+            padding: 3px 6px;
+            font-size: 11px;
+            gap: 5px;
+          }
+          .badge.neutral {
+            background: var(--s2);
+            color: var(--dim);
+          }
+          .badge.strong {
+            background: var(--hover);
+            color: var(--fg);
+            box-shadow: inset 0 0 0 1px var(--line-strong);
+          }
+          .badge.accent {
+            background: var(--acc-soft);
+            color: var(--acc);
+          }
+          .badge.teal {
+            background: transparent;
+            color: var(--acc2);
+            padding-left: 0;
+            padding-right: 0;
+          }
+          .badge.ok {
+            background: var(--ok-soft);
+            color: var(--ok);
+          }
+          .badge.warn {
+            background: var(--warn-soft);
+            color: var(--warn);
+          }
+          .badge.crit {
+            background: var(--crit-soft);
+            color: var(--crit);
+          }
+          .badge.mono {
+            font-family: 'Geist Mono', monospace;
+          }
+
+          /* StatusDot */
+          .dot {
+            display: inline-block;
+            flex: none;
+            width: 6px;
+            height: 6px;
+            border-radius: 9999px;
+          }
+          .dot.ok {
+            background: var(--ok);
+          }
+          .dot.warn {
+            background: var(--warn);
+          }
+          .dot.crit {
+            background: var(--crit);
+          }
+          .dot.idle {
+            background: var(--faint);
+          }
+          .dot.md {
+            width: 7px;
+            height: 7px;
+          }
+
+          /* Button */
+          .btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 7px;
+            border: 0;
+            border-radius: 3px;
+            font-weight: 500;
+            line-height: 1;
+            white-space: nowrap;
+            cursor: pointer;
+            padding: 9px 14px;
+            font-size: 13px;
+          }
+          .btn.sm {
+            padding: 6px 10px;
+            font-size: 12.5px;
+            gap: 6px;
+          }
+          .btn.primary {
+            background: var(--acc);
+            color: var(--on-acc);
+          }
+          .btn.secondary {
+            background: var(--s2);
+            color: var(--fg);
+            box-shadow: inset 0 0 0 1px var(--line);
+          }
+          .btn.ghost {
+            background: transparent;
+            color: var(--dim);
+          }
+          .btn.danger {
+            background: transparent;
+            color: var(--crit);
+            box-shadow: inset 0 0 0 1px var(--crit-edge);
+          }
+          .btn.danger-solid {
+            background: var(--crit);
+            color: #fff;
+          }
+          .btn.link {
+            background: transparent;
+            padding: 0;
+            color: var(--acc);
+            font-size: 12.5px;
+          }
+          .btn[disabled] {
+            opacity: 0.4;
+            cursor: not-allowed;
+          }
+          .btn.icon {
+            padding: 0;
+            width: 28px;
+            height: 28px;
+          }
+          .phone .btn.tall {
+            min-height: 44px;
+            font-size: 13px;
+          }
+
+          /* Field */
+          .field {
+            display: grid;
+            gap: 7px;
+            align-content: start;
+          }
+          .flabel {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-size: 12.5px;
+            line-height: 1;
+            font-weight: 500;
+            color: var(--dim);
+          }
+          .flabel .aside {
+            margin-left: auto;
+          }
+          .optional {
+            margin-left: 4px;
+            font-weight: 400;
+            color: var(--dim);
+          }
+          .hint {
+            font-size: 12px;
+            line-height: 1.4;
+            color: var(--dim);
+          }
+          .hint.ok-mark {
+            display: flex;
+            gap: 6px;
+            align-items: flex-start;
+          }
+          .err {
+            font-size: 12px;
+            line-height: 1.4;
+            color: var(--crit);
+          }
+          .input {
+            width: 100%;
+            padding: 9px 12px;
+            border: 0;
+            border-radius: 3px;
+            background: var(--bg);
+            box-shadow: inset 0 0 0 1px var(--line);
+            color: var(--fg);
+            font-size: 14px;
+            line-height: 1.5;
+            outline: none;
+          }
+          .input.mono {
+            font-family: 'Geist Mono', monospace;
+            font-size: 13px;
+            line-height: 1.65;
+          }
+          .input.focus {
+            box-shadow: inset 0 0 0 1px var(--acc-edge);
+          }
+          .input.invalid {
+            box-shadow: inset 0 0 0 1px var(--crit);
+          }
+          .input.slim {
+            padding: 6px 9px;
+            font-size: 12.5px;
+            line-height: 1.5;
+          }
+          .select {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            width: 100%;
+            padding: 9px 12px;
+            border: 0;
+            border-radius: 3px;
+            background: var(--bg);
+            box-shadow: inset 0 0 0 1px var(--line);
+            color: var(--fg);
+            font-size: 14px;
+            line-height: 1.5;
+            text-align: left;
+            cursor: pointer;
+          }
+          .readonly {
+            padding: 9px 12px;
+            border-radius: 3px;
+            background: var(--surface);
+            box-shadow: inset 0 0 0 1px var(--line);
+            font-size: 14px;
+            line-height: 1.5;
+          }
+
+          /* Switch row */
+          .switch {
+            display: grid;
+            grid-template-columns: auto 1fr auto;
+            align-items: center;
+            column-gap: 12px;
+            row-gap: 2px;
+            width: 100%;
+            padding: 8px 10px;
+            border: 0;
+            border-radius: 3px;
+            background: transparent;
+            color: var(--fg);
+            text-align: left;
+            cursor: pointer;
+          }
+          .switch .track {
+            position: relative;
+            grid-row: span 2;
+            width: 28px;
+            height: 16px;
+            border-radius: 9px;
+            background: var(--hover);
+          }
+          .switch .knob {
+            position: absolute;
+            top: 2px;
+            left: 2px;
+            width: 12px;
+            height: 12px;
+            border-radius: 9999px;
+            background: var(--dim);
+          }
+          .switch[aria-checked='true'] .track {
+            background: var(--acc);
+          }
+          .switch[aria-checked='true'] .knob {
+            left: 14px;
+            background: var(--fg);
+          }
+          .switch b {
+            font-size: 13.5px;
+            line-height: 1.3;
+            font-weight: 500;
+          }
+          .switch .fig {
+            grid-row: span 2;
+            font-family: 'Geist Mono', monospace;
+            font-size: 12px;
+            color: var(--dim);
+          }
+          .switch small {
+            grid-column-start: 2;
+            font-size: 12px;
+            line-height: 1.4;
+            color: var(--dim);
+          }
+
+          /* SegmentedControl */
+          .seg {
+            display: inline-flex;
+            flex-wrap: wrap;
+            gap: 2px;
+            width: fit-content;
+          }
+          .seg.framed {
+            border-radius: 3px;
+            background: var(--bg);
+            padding: 3px;
+            box-shadow: inset 0 0 0 1px var(--line);
+          }
+          .seg button {
+            padding: 6px 10px;
+            border: 0;
+            border-radius: 3px;
+            font-size: 12.5px;
+            line-height: 1;
+            font-weight: 500;
+            white-space: nowrap;
+            background: transparent;
+            color: var(--dim);
+            cursor: pointer;
+          }
+          .seg.framed button {
+            border-radius: 1px;
+          }
+          .seg button[aria-checked='true'] {
+            background: var(--hover);
+            color: var(--fg);
+          }
+          .seg button[disabled] {
+            opacity: 0.4;
+          }
+          .phone .seg.wide {
+            width: 100%;
+          }
+          .phone .seg.wide button {
+            flex: 1;
+            min-height: 44px;
+            padding: 0;
+          }
+          .cards {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+            gap: 8px;
+          }
+          .cards button {
+            display: grid;
+            align-content: start;
+            justify-items: start;
+            gap: 4px;
+            padding: 10px;
+            border: 0;
+            border-radius: 3px;
+            text-align: left;
+            background: var(--surface);
+            box-shadow: inset 0 0 0 1px var(--line);
+            color: var(--fg);
+            cursor: pointer;
+          }
+          .cards button[aria-checked='true'] {
+            background: var(--acc-soft);
+            box-shadow: inset 0 0 0 1px var(--acc);
+          }
+          .cards b {
+            font-size: 13.5px;
+            line-height: 1.3;
+            font-weight: 500;
+          }
+          .cards span {
+            font-size: 12px;
+            line-height: 1.4;
+            color: var(--dim);
+          }
+
+          /* Chip (ChipInput's chip) */
+          .chip {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            border-radius: 2px;
+            background: var(--s2);
+            padding: 5px 9px;
+            font-family: 'Geist Mono', monospace;
+            font-size: 12px;
+            line-height: 1;
+            font-weight: 500;
+            color: var(--acc2);
+          }
+          .chip button {
+            display: grid;
+            place-items: center;
+            padding: 0;
+            border: 0;
+            background: transparent;
+            color: var(--dim);
+            cursor: pointer;
+          }
+          .pchip {
+            display: inline-flex;
+            padding: 3px 6px;
+            border-radius: 2px;
+            font-size: 11px;
+            line-height: 1;
+            font-weight: 500;
+            color: var(--fg);
+            background: var(--hover);
+            box-shadow: inset 0 0 0 1px var(--line-strong);
+          }
+
+          /* ZoneHeader */
+          .zone {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 12px;
+            align-items: flex-start;
+            padding-bottom: 12px;
+            border-bottom: 1px solid var(--line-solid);
+          }
+          .zone .mark {
+            display: grid;
+            place-items: center;
+            width: 30px;
+            height: 30px;
+            flex: none;
+            border-radius: 3px;
+          }
+          .zone .mark.sealed {
+            background: var(--s2);
+            box-shadow: inset 0 0 0 1px var(--line);
+            color: var(--ok);
+          }
+          .zone .mark.exposed {
+            background: var(--warn-soft);
+            box-shadow: inset 0 0 0 1px var(--warn-hair);
+            color: var(--warn);
+          }
+          .zone h2 {
+            margin: 0;
+            font-size: 15px;
+            line-height: 1.3;
+            font-weight: 600;
+            letter-spacing: -0.01em;
+          }
+          .zone p {
+            margin: 0;
+            font-size: 13px;
+            line-height: 1.5;
+            color: var(--dim);
+            max-width: 680px;
+          }
+          .zone .zt {
+            display: grid;
+            gap: 3px;
+            min-width: 0;
+            flex: 1 1 280px;
+          }
+          .zone .acts {
+            display: flex;
+            flex: none;
+            flex-wrap: wrap;
+            gap: 8px;
+            align-items: center;
+          }
+
+          .gh {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+          }
+          .gh h3 {
+            margin: 0;
+            font-size: 13px;
+            line-height: 1.2;
+            font-weight: 500;
+            color: var(--dim);
+          }
+          .gh .gnote {
+            font-size: 12px;
+            color: var(--dim);
+          }
+
+          /* Panel / list */
+          .panel {
+            border-radius: 3px;
+            background: var(--panel);
+            box-shadow: inset 0 0 0 1px var(--line);
+            overflow: hidden;
+          }
+          .trow {
+            display: grid;
+            align-items: center;
+            gap: 12px;
+            padding: 0 14px;
+            border-bottom: 1px solid var(--line);
+          }
+          .trow:last-child {
+            border-bottom: 0;
+          }
+          .thead {
+            height: 30px;
+            font-size: 11.5px;
+            line-height: 1;
+            font-weight: 500;
+            color: var(--dim);
+          }
+
+          /* Callouts */
+          .callout {
+            display: flex;
+            gap: 10px;
+            align-items: flex-start;
+            padding: 10px 12px;
+            border-radius: 3px;
+            font-size: 13px;
+            line-height: 1.5;
+          }
+          .callout.warn {
+            background: var(--warn-wash);
+            box-shadow: inset 0 0 0 1px var(--warn-hair);
+            color: var(--warn);
+          }
+          .callout.crit {
+            background: var(--crit-wash);
+            box-shadow: inset 0 0 0 1px var(--crit-edge);
+            color: var(--crit);
+          }
+          .callout .body {
+            color: var(--fg);
+          }
+          .notice-box {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 10px;
+            border-radius: 3px;
+            background: var(--bg);
+            padding: 10px 12px;
+            font-size: 13px;
+            line-height: 1.5;
+            color: var(--dim);
+            box-shadow: inset 0 0 0 1px var(--line);
+          }
+
+          /* CodeBlock */
+          .code {
+            position: relative;
+            min-width: 0;
+            border-radius: 3px;
+            background: var(--bg);
+            box-shadow: inset 0 0 0 1px var(--line);
+          }
+          .code .lang {
+            position: absolute;
+            top: 8px;
+            left: 12px;
+            font-family: 'Geist Mono', monospace;
+            font-size: 11px;
+            line-height: 1;
+            color: var(--dim);
+          }
+          .code .copy {
+            position: absolute;
+            top: 5px;
+            right: 6px;
+          }
+          .code pre {
+            margin: 0;
+            padding: 30px 14px 12px;
+            font-family: 'Geist Mono', monospace;
+            font-size: 12px;
+            line-height: 1.6;
+            white-space: pre-wrap;
+            word-break: break-word;
+            color: var(--fg);
+          }
+
+          /* Dialog */
+          .dialog {
+            background: var(--s2);
+            border-radius: 3px;
+            box-shadow:
+              inset 0 0 0 1px var(--line),
+              0 24px 60px rgba(0, 0, 0, 0.5);
+            display: flex;
+            flex-direction: column;
+            width: 560px;
+          }
+          .dialog .dh {
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 12px;
+            padding: 16px 18px 12px;
+          }
+          .dialog .dh h2 {
+            margin: 0;
+            font-size: 14px;
+            line-height: 1.3;
+            font-weight: 600;
+          }
+          .dialog .dh p {
+            margin: 0;
+            font-size: 13px;
+            line-height: 1.4;
+            color: var(--dim);
+          }
+          .dialog .db {
+            display: grid;
+            gap: 16px;
+            padding: 0 18px 14px;
+            align-content: start;
+          }
+          .dialog .df {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: flex-end;
+            gap: 8px;
+            padding: 12px 18px;
+            border-top: 1px solid var(--line);
+          }
+          .dialog .dn {
+            padding: 0 18px 14px;
+          }
+          .xbtn {
+            display: grid;
+            place-items: center;
+            width: 30px;
+            height: 30px;
+            flex: none;
+            border: 0;
+            border-radius: 3px;
+            background: transparent;
+            color: var(--dim);
+          }
+
+          .tooltip {
+            position: absolute;
+            z-index: 3;
+            max-width: 300px;
+            padding: 8px 10px;
+            border-radius: 3px;
+            background: var(--tip);
+            box-shadow:
+              inset 0 0 0 1px var(--line),
+              0 8px 20px rgba(0, 0, 0, 0.4);
+            font-size: 12.5px;
+            line-height: 1.45;
+            color: var(--fg);
+          }
+
+          /* Design annotation: not product UI */
+          .note {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 3px 7px;
+            border-radius: 2px;
+            border: 1px dashed rgba(207, 168, 255, 0.55);
+            color: var(--note);
+            font-size: 11px;
+            line-height: 1.3;
+            font-weight: 500;
+            background: rgba(207, 168, 255, 0.06);
+          }
+          .note b {
+            font-weight: 600;
+          }
+          .stitle {
+            margin: 0;
+            font-size: 12.5px;
+            line-height: 1.3;
+            font-weight: 500;
+            color: var(--dim);
+          }
+
+          /* Recovering: the amber in-progress tag */
+          .badge.recover {
+            background: var(--warn-soft);
+            color: var(--warn);
+          }
+
+          /* StartPanel: what sits under an instance row while it starts, and after */
+          .spanel {
+            display: grid;
+            gap: 10px;
+            padding: 2px 16px 14px 16px;
+          }
+          .why {
+            display: grid;
+            gap: 3px;
+          }
+          .why b {
+            font-size: 13px;
+            line-height: 1.5;
+            font-weight: 500;
+            color: var(--fg);
+          }
+          .why span {
+            font-size: 12.5px;
+            line-height: 1.5;
+            color: var(--dim);
+          }
+          .why .crit-line {
+            color: var(--crit);
+          }
+          .clock {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            font-size: 12px;
+            line-height: 1.35;
+          }
+          .clock b {
+            font-family: 'Geist Mono', monospace;
+            font-weight: 500;
+            color: var(--fg);
+          }
+
+          /* StartLog: the container's latest lines, live while it starts */
+          .slog {
+            display: flex;
+            flex-direction: column;
+            min-width: 0;
+            border-radius: 3px;
+            background: var(--bg);
+            box-shadow: inset 0 0 0 1px var(--line);
+          }
+          .slog-head {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            min-height: 36px;
+            padding: 4px 6px 4px 12px;
+            border-bottom: 1px solid var(--line);
+          }
+          .slog-title {
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            font-size: 12px;
+            line-height: 1;
+            font-weight: 500;
+            color: var(--fg);
+            white-space: nowrap;
+          }
+          .slog-meta {
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            font-size: 12px;
+            line-height: 1;
+            color: var(--dim);
+          }
+          .slog-body {
+            display: flex;
+            flex-direction: column-reverse;
+            height: 196px;
+            overflow: auto;
+          }
+          .slog-body.short {
+            height: auto;
+            max-height: 196px;
+          }
+          .slog-body pre {
+            margin: 0;
+            padding: 10px 14px;
+            font-family: 'Geist Mono', monospace;
+            font-size: 12px;
+            line-height: 1.6;
+            white-space: pre-wrap;
+            word-break: break-word;
+            color: var(--prose);
+          }
+          .phone .slog-body {
+            height: 232px;
+          }
+          .phone .slog-body pre {
+            padding: 10px 12px;
+            font-size: 11.5px;
+          }
+          .slog-body .t {
+            color: var(--faint);
+          }
+          .slog-body .e {
+            color: var(--crit);
+          }
+          .slog-body .h {
+            color: var(--fg);
+          }
+          .slog-body .mark {
+            display: inline-block;
+            width: 100%;
+            margin: 2px 0;
+            padding: 3px 0 0;
+            border-top: 1px dashed var(--line-strong);
+            font-family: 'Geist', sans-serif;
+            font-size: 11.5px;
+            color: var(--acc);
+          }
+          .slog-foot {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 6px 12px;
+            padding: 8px 12px;
+            border-top: 1px solid var(--line);
+            font-size: 12px;
+            line-height: 1.4;
+            color: var(--dim);
+          }
+          .slog-foot .on {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            color: var(--prose);
+          }
+          .slog-quiet {
+            display: grid;
+            gap: 10px;
+            padding: 12px 12px 12px 14px;
+            border-top: 1px solid var(--line);
+            background: var(--surface);
+          }
+          .slog-quiet .qh {
+            display: flex;
+            align-items: center;
+            gap: 7px;
+            font-size: 13px;
+            line-height: 1.3;
+            font-weight: 500;
+            color: var(--fg);
+          }
+          .slog-quiet p {
+            margin: 0;
+            font-size: 12.5px;
+            line-height: 1.5;
+            color: var(--prose);
+          }
+          .kv {
+            display: grid;
+            grid-template-columns: 96px minmax(0, 1fr);
+            gap: 6px 14px;
+            margin: 0;
+            font-size: 12.5px;
+            line-height: 1.45;
+          }
+          .kv dt {
+            color: var(--dim);
+          }
+          .kv dd {
+            margin: 0;
+            min-width: 0;
+            color: var(--fg);
+            overflow-wrap: anywhere;
+          }
+          .kv dd .dim {
+            color: var(--dim);
+          }
+          .phone .kv {
+            grid-template-columns: minmax(0, 1fr);
+            gap: 2px;
+          }
+          .phone .kv dd + dt {
+            margin-top: 6px;
+          }
+        </style>
+      </helmet>
+      <div
+        class="app phone"
+        style="
+          width: 400px;
+          padding: 16px;
+          background: var(--region);
+          display: grid;
+          gap: 28px;
+          align-content: start;
+        "
+      >
+        <section style="display: flex; flex-direction: column; gap: 12px">
+          <h2 class="stitle">1 · Starting normally: the log stays closed, one click away</h2>
+          <article aria-label="MySQL" class="panel">
+            <div
+              style="
+                padding: 10px 14px;
+                font-size: 13.5px;
+                font-weight: 500;
+                border-bottom: 1px solid var(--line);
+              "
+            >
+              MySQL
+            </div>
+            <div style="padding: 10px 14px 0" class="flabel">
+              Projects share one instance per version
+            </div>
+            <div style="margin-top: 10px"></div>
+            <div role="list">
+              <div role="listitem" style="display: grid; gap: 8px; padding: 12px 14px">
+                <div style="display: flex; align-items: center; gap: 8px">
+                  <span style="font-size: 13.5px; font-weight: 500; min-width: 0"
+                    >Thrively · Game server</span
+                  ><span class="mono" style="font-size: 12.5px; color: var(--acc2)">8.4</span
+                  ><span class="grow"></span
+                  ><span class="badge accent sm" role="status"
+                    ><svg
+                      aria-hidden="true"
+                      width="11"
+                      height="11"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke-width="3"
+                      style="flex: none"
+                    >
+                      <circle cx="12" cy="12" r="9" stroke="#1f2328" />
+                      <path d="M12 3a9 9 0 0 1 9 9" stroke="#4fd1ff" stroke-linecap="round" /></svg
+                    >Starting</span
+                  >
+                </div>
+                <span
+                  style="
+                    display: flex;
+                    align-items: center;
+                    gap: 5px;
+                    font-size: 12px;
+                    line-height: 1.35;
+                    color: var(--dim);
+                  "
+                  >A Thrively session is waiting for it · 14 s</span
+                ><span class="mono dim" style="font-size: 11.5px">port 41540 · 96 MB of 1 GB</span>
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px">
+                  <button
+                    type="button"
+                    class="btn secondary sm tall"
+                    disabled
+                    aria-label="Stop MySQL 8.4"
+                  >
+                    <svg
+                      aria-hidden="true"
+                      width="13"
+                      height="13"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <rect x="7" y="7" width="10" height="10" rx="1" /></svg
+                    >Stop</button
+                  ><button
+                    type="button"
+                    class="btn danger sm tall"
+                    disabled
+                    aria-label="Wipe data MySQL 8.4"
+                  >
+                    Wipe data
+                  </button>
+                </div>
+                <div>
+                  <button
+                    type="button"
+                    class="btn link"
+                    aria-expanded="false"
+                    aria-label="Show log for MySQL 8.4"
+                    style="min-height: 32px"
+                  >
+                    <svg
+                      aria-hidden="true"
+                      width="12"
+                      height="12"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <path d="M9 6l6 6-6 6" /></svg
+                    >Show log
+                  </button>
+                </div>
+              </div>
+            </div>
+          </article>
+          <span class="note"
+            >Most starts finish in seconds. The log opens by itself only once a start turns into
+            Recovering.</span
+          >
+        </section>
+        <section style="display: flex; flex-direction: column; gap: 12px">
+          <h2 class="stitle">
+            2 · Recovering: the log opens on its own and follows the newest line
+          </h2>
+          <article aria-label="Postgres" class="panel">
+            <div
+              style="
+                padding: 10px 14px;
+                font-size: 13.5px;
+                font-weight: 500;
+                border-bottom: 1px solid var(--line);
+              "
+            >
+              Postgres
+            </div>
+            <div role="list">
+              <div
+                role="listitem"
+                style="
+                  display: grid;
+                  gap: 8px;
+                  padding: 12px 14px;
+                  box-shadow: inset 2px 0 0 var(--warn);
+                "
+              >
+                <div style="display: flex; align-items: center; gap: 8px">
+                  <span style="font-size: 13.5px; font-weight: 500; min-width: 0">Storefront</span
+                  ><span class="mono" style="font-size: 12.5px; color: var(--acc2)">16</span
+                  ><span class="grow"></span
+                  ><span class="badge recover sm" role="status"
+                    ><svg
+                      aria-hidden="true"
+                      width="11"
+                      height="11"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke-width="3"
+                      style="flex: none"
+                    >
+                      <circle cx="12" cy="12" r="9" stroke="#1f2328" />
+                      <path d="M12 3a9 9 0 0 1 9 9" stroke="#f5a524" stroke-linecap="round" /></svg
+                    >Recovering</span
+                  >
+                </div>
+                <span class="clock" style="color: var(--warn)"
+                  ><svg
+                    aria-hidden="true"
+                    width="12"
+                    height="12"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    style="flex: none"
+                  >
+                    <circle cx="12" cy="12" r="8" />
+                    <path d="M12 8v4l2.5 1.5" /></svg
+                  ><b>3 min 12 s</b><span class="dim">of 10 min</span></span
+                ><span class="mono dim" style="font-size: 11.5px">port 41533 · 1.4 GB of 2 GB</span>
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px">
+                  <button type="button" class="btn secondary sm tall" aria-label="Stop Storefront">
+                    <svg
+                      aria-hidden="true"
+                      width="13"
+                      height="13"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <rect x="7" y="7" width="10" height="10" rx="1" /></svg
+                    >Stop</button
+                  ><button
+                    type="button"
+                    class="btn danger sm tall"
+                    disabled
+                    aria-label="Wipe data Storefront"
+                  >
+                    Wipe data
+                  </button>
+                </div>
+                <div class="why">
+                  <b
+                    >Postgres is replaying its log after a crash. This can take several minutes; it
+                    is working, not stuck.</b
+                  ><span
+                    >The hub waits up to 10 minutes for it, then stops it and marks it failed. A
+                    Storefront session is waiting for it.</span
+                  >
+                </div>
+                <section class="slog" aria-label="Storefront live log">
+                  <div class="slog-head">
+                    <span class="slog-title"><span class="dot ok"></span>Live log</span
+                    ><span class="grow"></span
+                    ><button
+                      type="button"
+                      class="btn ghost sm"
+                      aria-label="Pause the log"
+                      style="min-height: 36px"
+                    >
+                      <svg
+                        aria-hidden="true"
+                        width="13"
+                        height="13"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <path d="M9 6v12M15 6v12" /></svg
+                      >Pause</button
+                    ><button
+                      type="button"
+                      class="btn ghost sm"
+                      aria-label="Copy the log"
+                      style="min-height: 36px"
+                    >
+                      <svg
+                        aria-hidden="true"
+                        width="13"
+                        height="13"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <rect x="9" y="9" width="11" height="11" rx="1.5" />
+                        <path d="M5 15V5a1 1 0 0 1 1-1h10" /></svg
+                      >Copy
+                    </button>
+                  </div>
+                  <div class="slog-body" tabindex="0" role="log" aria-live="polite">
+                    <pre><span class="t">09:38:51.204 UTC</span> [1] LOG:  starting PostgreSQL 16.10 on x86_64-pc-linux-gnu, 64-bit
+<span class="t">09:38:51.219 UTC</span> [1] LOG:  listening on IPv4 address "0.0.0.0", port 5432
+<span class="t">09:38:51.226 UTC</span> [1] LOG:  listening on Unix socket "/var/run/postgresql/.s.PGSQL.5432"
+<span class="t">09:38:51.231 UTC</span> [29] LOG:  database system was interrupted; last known up at 2026-11-12 09:12:07 UTC
+<span class="t">09:38:51.402 UTC</span> [29] LOG:  database system was not properly shut down; automatic recovery in progress
+<span class="t">09:38:51.417 UTC</span> [29] LOG:  redo starts at 3/4A0001C8
+<span class="t">09:39:01.418 UTC</span> [29] LOG:  redo in progress, elapsed time: 10.00 s, current LSN: 3/4E237BE4
+<span class="t">09:39:11.418 UTC</span> [29] LOG:  redo in progress, elapsed time: 20.00 s, current LSN: 3/5246F601
+<span class="t">09:39:21.418 UTC</span> [29] LOG:  redo in progress, elapsed time: 30.00 s, current LSN: 3/566A701D
+<span class="t">09:39:31.418 UTC</span> [29] LOG:  redo in progress, elapsed time: 40.00 s, current LSN: 3/5A8DEA3A
+<span class="t">09:39:41.418 UTC</span> [29] LOG:  redo in progress, elapsed time: 50.00 s, current LSN: 3/5EB16456
+<span class="t">09:39:51.418 UTC</span> [29] LOG:  redo in progress, elapsed time: 60.00 s, current LSN: 3/62D4DE73
+<span class="t">09:40:01.418 UTC</span> [29] LOG:  redo in progress, elapsed time: 70.00 s, current LSN: 3/66F8588F
+<span class="t">09:40:11.418 UTC</span> [29] LOG:  redo in progress, elapsed time: 80.00 s, current LSN: 3/6B1BD2AC
+<span class="t">09:40:21.418 UTC</span> [29] LOG:  redo in progress, elapsed time: 90.00 s, current LSN: 3/6F3F4CC8
+<span class="t">09:40:31.418 UTC</span> [29] LOG:  redo in progress, elapsed time: 100.00 s, current LSN: 3/7362C6E5
+<span class="t">09:40:41.418 UTC</span> [29] LOG:  redo in progress, elapsed time: 110.00 s, current LSN: 3/77864101
+<span class="t">09:40:51.418 UTC</span> [29] LOG:  redo in progress, elapsed time: 120.00 s, current LSN: 3/7BA9BB1E
+<span class="t">09:41:01.418 UTC</span> [29] LOG:  redo in progress, elapsed time: 130.00 s, current LSN: 3/7FCD353A
+<span class="t">09:41:11.418 UTC</span> [29] LOG:  redo in progress, elapsed time: 140.00 s, current LSN: 3/83F0AF57
+<span class="t">09:41:21.418 UTC</span> [29] LOG:  redo in progress, elapsed time: 150.00 s, current LSN: 3/88142973
+<span class="t">09:41:31.418 UTC</span> [29] LOG:  redo in progress, elapsed time: 160.00 s, current LSN: 3/8C37A390
+<span class="t">09:41:41.418 UTC</span> [29] LOG:  redo in progress, elapsed time: 170.00 s, current LSN: 3/905B1DAC
+<span class="t">09:41:51.418 UTC</span> [29] LOG:  redo in progress, elapsed time: 180.00 s, current LSN: 3/947E97C9
+<span class="t">09:42:01.418 UTC</span> [29] LOG:  redo in progress, elapsed time: 190.00 s, current LSN: 3/98A211E5</pre>
+                  </div>
+                  <div class="slog-foot">
+                    <span class="on"><span class="dot ok"></span>Following new lines</span
+                    ><span>Last line 2 s ago</span>
+                  </div>
+                </section>
+                <span class="hint"
+                  >Stop is safe: its data stays, and recovery starts over the next time it
+                  starts.</span
+                >
+              </div>
+            </div>
+          </article>
+        </section>
+        <section style="display: flex; flex-direction: column; gap: 12px">
+          <h2 class="stitle">
+            3 · Recovering with a quiet log: how long it has been silent, and what the container is
+            doing instead
+          </h2>
+          <article aria-label="Postgres" class="panel">
+            <div
+              style="
+                padding: 10px 14px;
+                font-size: 13.5px;
+                font-weight: 500;
+                border-bottom: 1px solid var(--line);
+              "
+            >
+              Postgres
+            </div>
+            <div role="list">
+              <div
+                role="listitem"
+                style="
+                  display: grid;
+                  gap: 8px;
+                  padding: 12px 14px;
+                  box-shadow: inset 2px 0 0 var(--warn);
+                "
+              >
+                <div style="display: flex; align-items: center; gap: 8px">
+                  <span style="font-size: 13.5px; font-weight: 500; min-width: 0">Game server</span
+                  ><span class="mono" style="font-size: 12.5px; color: var(--acc2)">17</span
+                  ><span class="grow"></span
+                  ><span class="badge recover sm" role="status"
+                    ><svg
+                      aria-hidden="true"
+                      width="11"
+                      height="11"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke-width="3"
+                      style="flex: none"
+                    >
+                      <circle cx="12" cy="12" r="9" stroke="#1f2328" />
+                      <path d="M12 3a9 9 0 0 1 9 9" stroke="#f5a524" stroke-linecap="round" /></svg
+                    >Recovering</span
+                  >
+                </div>
+                <span class="clock" style="color: var(--warn)"
+                  ><svg
+                    aria-hidden="true"
+                    width="12"
+                    height="12"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    style="flex: none"
+                  >
+                    <circle cx="12" cy="12" r="8" />
+                    <path d="M12 8v4l2.5 1.5" /></svg
+                  ><b>1 min 24 s</b><span class="dim">of 10 min</span></span
+                ><span class="mono dim" style="font-size: 11.5px">port 41534 · 640 MB of 1 GB</span>
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px">
+                  <button type="button" class="btn secondary sm tall" aria-label="Stop Game server">
+                    <svg
+                      aria-hidden="true"
+                      width="13"
+                      height="13"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <rect x="7" y="7" width="10" height="10" rx="1" /></svg
+                    >Stop</button
+                  ><button
+                    type="button"
+                    class="btn danger sm tall"
+                    disabled
+                    aria-label="Wipe data Game server"
+                  >
+                    Wipe data
+                  </button>
+                </div>
+                <div class="why">
+                  <b
+                    >Postgres is replaying its log after a crash. This can take several minutes; it
+                    is working, not stuck.</b
+                  ><span
+                    >The hub waits up to 10 minutes for it, then stops it and marks it failed. A
+                    Game server session is waiting for it.</span
+                  >
+                </div>
+                <section class="slog" aria-label="Game server live log">
+                  <div class="slog-head">
+                    <span class="slog-title"><span class="dot ok"></span>Live log</span
+                    ><span class="grow"></span
+                    ><button
+                      type="button"
+                      class="btn ghost sm"
+                      aria-label="Pause the log"
+                      style="min-height: 36px"
+                    >
+                      <svg
+                        aria-hidden="true"
+                        width="13"
+                        height="13"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <path d="M9 6v12M15 6v12" /></svg
+                      >Pause</button
+                    ><button
+                      type="button"
+                      class="btn ghost sm"
+                      aria-label="Copy the log"
+                      style="min-height: 36px"
+                    >
+                      <svg
+                        aria-hidden="true"
+                        width="13"
+                        height="13"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <rect x="9" y="9" width="11" height="11" rx="1.5" />
+                        <path d="M5 15V5a1 1 0 0 1 1-1h10" /></svg
+                      >Copy
+                    </button>
+                  </div>
+                  <div class="slog-body" tabindex="0" role="log" aria-live="polite">
+                    <pre><span class="t">09:38:51.204 UTC</span> [1] LOG:  starting PostgreSQL 17.6 on x86_64-pc-linux-gnu, 64-bit
+<span class="t">09:38:51.219 UTC</span> [1] LOG:  listening on IPv4 address "0.0.0.0", port 5432
+<span class="t">09:38:51.226 UTC</span> [1] LOG:  listening on Unix socket "/var/run/postgresql/.s.PGSQL.5432"
+<span class="t">09:38:51.231 UTC</span> [29] LOG:  database system was interrupted; last known up at 2026-11-12 09:12:07 UTC
+<span class="t">09:38:51.402 UTC</span> [29] LOG:  database system was not properly shut down; automatic recovery in progress
+<span class="t">09:38:51.417 UTC</span> [29] LOG:  redo starts at 3/4A0001C8</pre>
+                  </div>
+                  <div class="slog-quiet" role="status">
+                    <div class="qh">
+                      <svg
+                        aria-hidden="true"
+                        width="14"
+                        height="14"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.8"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        style="flex: none; color: var(--dim)"
+                      >
+                        <circle cx="12" cy="12" r="8" />
+                        <path d="M12 8v4l2.5 1.5" /></svg
+                      >No new lines for 1 min 24 s
+                    </div>
+                    <p>
+                      Postgres can stay silent for minutes while it replays a large log. It is still
+                      running, and this is what it is doing right now:
+                    </p>
+                    <dl class="kv">
+                      <dt>Container</dt>
+                      <dd>Running <span class="dim">· checked 2 s ago</span></dd>
+                      <dt>Working on</dt>
+                      <dd>
+                        <span class="mono" style="font-size: 12px">000000010000000300000058</span>
+                        <span class="dim">· the 15th log file, reached 20 s ago</span>
+                      </dd>
+                      <dt>Activity</dt>
+                      <dd>CPU 38% <span class="dim">·</span> reading 84 MB/s from disk</dd>
+                    </dl>
+                  </div>
+                </section>
+                <span class="hint"
+                  >Stop is safe: its data stays, and recovery starts over the next time it
+                  starts.</span
+                >
+              </div>
+            </div>
+          </article>
+          <span class="note"
+            >For MySQL and Dragonfly the Working on line is left out: only Postgres names the file
+            it is on.</span
+          >
+        </section>
+        <section style="display: flex; flex-direction: column; gap: 12px">
+          <h2 class="stitle">
+            4 · Recovered and running: the tag turns green, the log you had open stays open
+          </h2>
+          <article aria-label="Postgres" class="panel">
+            <div
+              style="
+                padding: 10px 14px;
+                font-size: 13.5px;
+                font-weight: 500;
+                border-bottom: 1px solid var(--line);
+              "
+            >
+              Postgres
+            </div>
+            <div role="list">
+              <div role="listitem" style="display: grid; gap: 8px; padding: 12px 14px">
+                <div style="display: flex; align-items: center; gap: 8px">
+                  <span style="font-size: 13.5px; font-weight: 500; min-width: 0">Storefront</span
+                  ><span class="mono" style="font-size: 12.5px; color: var(--acc2)">16</span
+                  ><span class="grow"></span
+                  ><span class="badge ok sm" role="status"
+                    ><span class="dot ok"></span>Running</span
+                  >
+                </div>
+                <span
+                  style="
+                    display: flex;
+                    align-items: center;
+                    gap: 5px;
+                    font-size: 12px;
+                    line-height: 1.35;
+                    color: var(--dim);
+                  "
+                  >Recovered after a crash · took 6 min 40 s</span
+                ><span class="mono dim" style="font-size: 11.5px">port 41533 · 1.1 GB of 2 GB</span>
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px">
+                  <button type="button" class="btn secondary sm tall" aria-label="Stop Storefront">
+                    <svg
+                      aria-hidden="true"
+                      width="13"
+                      height="13"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <rect x="7" y="7" width="10" height="10" rx="1" /></svg
+                    >Stop</button
+                  ><button
+                    type="button"
+                    class="btn danger sm tall"
+                    disabled
+                    aria-label="Wipe data Storefront"
+                  >
+                    Wipe data
+                  </button>
+                </div>
+                <div>
+                  <button
+                    type="button"
+                    class="btn link"
+                    aria-expanded="true"
+                    aria-label="Hide log for Storefront"
+                    style="min-height: 32px"
+                  >
+                    <svg
+                      aria-hidden="true"
+                      width="12"
+                      height="12"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <path d="M6 9l6 6 6-6" /></svg
+                    >Hide log
+                  </button>
+                </div>
+                <section class="slog" aria-label="Storefront log from this start">
+                  <div class="slog-head">
+                    <span class="slog-title">Log from this start</span><span class="grow"></span
+                    ><button
+                      type="button"
+                      class="btn ghost sm"
+                      aria-label="Copy the log"
+                      style="min-height: 36px"
+                    >
+                      <svg
+                        aria-hidden="true"
+                        width="13"
+                        height="13"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <rect x="9" y="9" width="11" height="11" rx="1.5" />
+                        <path d="M5 15V5a1 1 0 0 1 1-1h10" /></svg
+                      >Copy
+                    </button>
+                  </div>
+                  <div class="slog-body" tabindex="0">
+                    <pre><span class="t">09:44:11.418 UTC</span> [29] LOG:  redo in progress, elapsed time: 320.00 s, current LSN: 3/CE6F4558
+<span class="t">09:44:21.418 UTC</span> [29] LOG:  redo in progress, elapsed time: 330.00 s, current LSN: 3/D292BF74
+<span class="t">09:44:31.418 UTC</span> [29] LOG:  redo in progress, elapsed time: 340.00 s, current LSN: 3/D6B63991
+<span class="t">09:44:41.418 UTC</span> [29] LOG:  redo in progress, elapsed time: 350.00 s, current LSN: 3/DAD9B3AD
+<span class="t">09:44:51.418 UTC</span> [29] LOG:  redo in progress, elapsed time: 360.00 s, current LSN: 3/DEFD2DCA
+<span class="t">09:45:01.418 UTC</span> [29] LOG:  redo in progress, elapsed time: 370.00 s, current LSN: 3/E320A7E6
+<span class="t">09:45:11.418 UTC</span> [29] LOG:  redo in progress, elapsed time: 380.00 s, current LSN: 3/E7442203
+<span class="t">09:45:21.418 UTC</span> [29] LOG:  redo in progress, elapsed time: 390.00 s, current LSN: 3/EB679C1F
+<span class="t">09:45:30.112 UTC</span> [29] LOG:  redo done at 3/EB81C74F system usage: CPU: user: 212.40 s, system: 61.08 s, elapsed: 398.69 s
+<span class="t">09:45:30.947 UTC</span> [27] LOG:  checkpoint starting: end-of-recovery immediate wait
+<span class="t">09:45:31.502 UTC</span> [27] LOG:  checkpoint complete: wrote 18412 buffers (56.2%); 0 WAL file(s) added, 61 removed, 0 recycled
+<span class="h"><span class="t">09:45:31.518 UTC</span> [1] LOG:  database system is ready to accept connections</span></pre>
+                  </div>
+                  <div class="slog-foot">
+                    <span
+                      >Started at 09:45:31, so the log stopped following. Stop or start it again to
+                      clear it.</span
+                    >
+                  </div>
+                </section>
+              </div>
+            </div>
+          </article>
+          <span class="note"
+            >The Recovered line stays under the tag until the instance stops. Hide log closes it; a
+            closed log does not reopen.</span
+          >
+        </section>
+        <section style="display: flex; flex-direction: column; gap: 12px">
+          <h2 class="stitle">
+            5 · Failed at the 10-minute limit: the last lines stay, Start tries again
+          </h2>
+          <article aria-label="Postgres" class="panel">
+            <div
+              style="
+                padding: 10px 14px;
+                font-size: 13.5px;
+                font-weight: 500;
+                border-bottom: 1px solid var(--line);
+              "
+            >
+              Postgres
+            </div>
+            <div role="list">
+              <div
+                role="listitem"
+                style="
+                  display: grid;
+                  gap: 8px;
+                  padding: 12px 14px;
+                  box-shadow: inset 2px 0 0 var(--crit);
+                "
+              >
+                <div style="display: flex; align-items: center; gap: 8px">
+                  <span style="font-size: 13.5px; font-weight: 500; min-width: 0">Storefront</span
+                  ><span class="mono" style="font-size: 12.5px; color: var(--acc2)">16</span
+                  ><span class="grow"></span><span class="badge crit sm" role="status">Failed</span>
+                </div>
+                <span
+                  style="
+                    display: flex;
+                    align-items: center;
+                    gap: 5px;
+                    font-size: 12px;
+                    line-height: 1.35;
+                    color: var(--crit);
+                  "
+                  >Still recovering at the 10 min limit · 2 min ago</span
+                ><span class="mono dim" style="font-size: 11.5px">port 41533</span>
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px">
+                  <button type="button" class="btn secondary sm tall" aria-label="Start Storefront">
+                    <svg
+                      aria-hidden="true"
+                      width="13"
+                      height="13"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <path d="M8 5.5l10 6.5-10 6.5z" /></svg
+                    >Start</button
+                  ><button
+                    type="button"
+                    class="btn danger sm tall"
+                    aria-label="Wipe data Storefront"
+                  >
+                    Wipe data
+                  </button>
+                </div>
+                <div class="why">
+                  <b
+                    >Postgres was still replaying its log when the 10-minute limit ran out, so the
+                    hub stopped it. Its data is untouched.</b
+                  ><span
+                    >Start begins the recovery again from the beginning. If the log was still
+                    moving, as it is here, the recovery may need longer than 10 minutes.</span
+                  >
+                </div>
+                <section class="slog" aria-label="Storefront last lines">
+                  <div class="slog-head">
+                    <span class="slog-title">Last lines before it stopped</span
+                    ><span class="grow"></span
+                    ><button
+                      type="button"
+                      class="btn ghost sm"
+                      aria-label="Copy the log"
+                      style="min-height: 36px"
+                    >
+                      <svg
+                        aria-hidden="true"
+                        width="13"
+                        height="13"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <rect x="9" y="9" width="11" height="11" rx="1.5" />
+                        <path d="M5 15V5a1 1 0 0 1 1-1h10" /></svg
+                      >Copy
+                    </button>
+                  </div>
+                  <div class="slog-body" tabindex="0">
+                    <pre><span class="t">09:47:21.418 UTC</span> [29] LOG:  redo in progress, elapsed time: 510.00 s, current LSN: 4/1D115575
+<span class="t">09:47:31.418 UTC</span> [29] LOG:  redo in progress, elapsed time: 520.00 s, current LSN: 4/2134CF92
+<span class="t">09:47:41.418 UTC</span> [29] LOG:  redo in progress, elapsed time: 530.00 s, current LSN: 4/255849AE
+<span class="t">09:47:51.418 UTC</span> [29] LOG:  redo in progress, elapsed time: 540.00 s, current LSN: 4/297BC3CB
+<span class="t">09:48:01.418 UTC</span> [29] LOG:  redo in progress, elapsed time: 550.00 s, current LSN: 4/2D9F3DE7
+<span class="t">09:48:11.418 UTC</span> [29] LOG:  redo in progress, elapsed time: 560.00 s, current LSN: 4/31C2B804
+<span class="t">09:48:21.418 UTC</span> [29] LOG:  redo in progress, elapsed time: 570.00 s, current LSN: 4/35E63220
+<span class="t">09:48:31.418 UTC</span> [29] LOG:  redo in progress, elapsed time: 580.00 s, current LSN: 4/3A09AC3D
+<span class="t">09:48:41.418 UTC</span> [29] LOG:  redo in progress, elapsed time: 590.00 s, current LSN: 4/3E2D2659
+<span class="mark">10 minutes were up: the hub stopped it here</span>
+<span class="t">09:48:51.233 UTC</span> [1] LOG:  received fast shutdown request
+<span class="t">09:48:51.241 UTC</span> [1] LOG:  startup process (PID 29) exited with exit code 1
+<span class="t">09:48:51.247 UTC</span> [1] LOG:  database system is shut down</pre>
+                  </div>
+                </section>
+                <span class="hint"
+                  >Storefront's sessions wait for it: no agent turn runs without its database.</span
+                >
+              </div>
+            </div>
+          </article>
+          <span class="note"
+            >Open question: should a start that was still making progress get more than 10 minutes
+            the next time?</span
+          >
+        </section>
+        <section style="display: flex; flex-direction: column; gap: 12px">
+          <h2 class="stitle">
+            6 · Exited while starting: same panel, any service; the line that says why is red
+          </h2>
+          <article aria-label="Dragonfly" class="panel">
+            <div
+              style="
+                padding: 10px 14px;
+                font-size: 13.5px;
+                font-weight: 500;
+                border-bottom: 1px solid var(--line);
+              "
+            >
+              Dragonfly
+            </div>
+            <div role="list">
+              <div
+                role="listitem"
+                style="
+                  display: grid;
+                  gap: 8px;
+                  padding: 12px 14px;
+                  box-shadow: inset 2px 0 0 var(--crit);
+                "
+              >
+                <div style="display: flex; align-items: center; gap: 8px">
+                  <span style="font-size: 13.5px; font-weight: 500; min-width: 0">Game server</span
+                  ><span class="mono" style="font-size: 12.5px; color: var(--acc2)">v1.34</span
+                  ><span class="grow"></span><span class="badge crit sm" role="status">Failed</span>
+                </div>
+                <span
+                  style="
+                    display: flex;
+                    align-items: center;
+                    gap: 5px;
+                    font-size: 12px;
+                    line-height: 1.35;
+                    color: var(--crit);
+                  "
+                  >Stopped on its own while starting · 2 min ago</span
+                ><span class="mono dim" style="font-size: 11.5px">port 41552</span>
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px">
+                  <button
+                    type="button"
+                    class="btn secondary sm tall"
+                    aria-label="Start Game server"
+                  >
+                    <svg
+                      aria-hidden="true"
+                      width="13"
+                      height="13"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <path d="M8 5.5l10 6.5-10 6.5z" /></svg
+                    >Start</button
+                  ><button
+                    type="button"
+                    class="btn danger sm tall"
+                    aria-label="Wipe data Game server"
+                  >
+                    Wipe data
+                  </button>
+                </div>
+                <div class="why">
+                  <b
+                    >Dragonfly stopped by itself 7 s into starting (exit code 1). The last lines
+                    usually say why.</b
+                  ><span
+                    >Start tries again; Wipe data starts it empty if the saved data itself is the
+                    problem.</span
+                  >
+                </div>
+                <section class="slog" aria-label="Game server last lines">
+                  <div class="slog-head">
+                    <span class="slog-title">Last lines before it stopped</span
+                    ><span class="grow"></span
+                    ><button
+                      type="button"
+                      class="btn ghost sm"
+                      aria-label="Copy the log"
+                      style="min-height: 36px"
+                    >
+                      <svg
+                        aria-hidden="true"
+                        width="13"
+                        height="13"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <rect x="9" y="9" width="11" height="11" rx="1.5" />
+                        <path d="M5 15V5a1 1 0 0 1 1-1h10" /></svg
+                      >Copy
+                    </button>
+                  </div>
+                  <div class="slog-body short" tabindex="0">
+                    <pre><span class="t">I20261112 09:41:02.104318</span> 1 dfly_main.cc:691] Starting dragonfly df-v1.34.2-6f1b2e0c
+<span class="t">I20261112 09:41:02.118201</span> 1 dfly_main.cc:735] maxmemory has not been specified. Deciding myself....
+<span class="t">I20261112 09:41:02.130114</span> 1 dfly_main.cc:743] Found 1.00GiB available memory. Setting maxmemory to 819.20MiB
+<span class="t">I20261112 09:41:02.141932</span> 9 server_family.cc:1102] Loading /data/dump-summary.dfs
+<span class="e"><span class="t">E20261112 09:41:09.412007</span> 9 server_family.cc:1131] Failed to load snapshot: Unexpected EOF in /data/dump-0003.dfs</span>
+<span class="e"><span class="t">E20261112 09:41:09.412311</span> 1 dfly_main.cc:812] Could not load the saved data, exiting</span></pre>
+                  </div>
+                </section>
+                <span class="hint"
+                  >Game server's sessions wait for it: no agent turn runs without its cache.</span
+                >
+              </div>
+            </div>
+          </article>
+        </section>
+        <section style="display: flex; flex-direction: column; gap: 12px">
+          <h2 class="stitle">
+            7 · The log paused to read: new lines still arrive, it just stops scrolling
+          </h2>
+          <div class="panel" style="padding: 12px 14px">
+            <section class="slog" aria-label="Storefront live log, paused">
+              <div class="slog-head">
+                <span class="slog-title"
+                  ><span style="color: var(--acc); display: inline-flex"
+                    ><svg
+                      aria-hidden="true"
+                      width="13"
+                      height="13"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <path d="M9 6v12M15 6v12" /></svg></span
+                  >Paused</span
+                ><span class="grow"></span
+                ><button
+                  type="button"
+                  class="btn ghost sm"
+                  aria-label="Follow new lines"
+                  style="min-height: 36px"
+                >
+                  <svg
+                    aria-hidden="true"
+                    width="13"
+                    height="13"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <path d="M12 5v14M6 13l6 6 6-6" /></svg
+                  >Follow</button
+                ><button
+                  type="button"
+                  class="btn ghost sm"
+                  aria-label="Copy the log"
+                  style="min-height: 36px"
+                >
+                  <svg
+                    aria-hidden="true"
+                    width="13"
+                    height="13"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <rect x="9" y="9" width="11" height="11" rx="1.5" />
+                    <path d="M5 15V5a1 1 0 0 1 1-1h10" /></svg
+                  >Copy
+                </button>
+              </div>
+              <div class="slog-body" tabindex="0" role="log" aria-live="polite">
+                <pre><span class="t">09:38:51.204 UTC</span> [1] LOG:  starting PostgreSQL 16.10 on x86_64-pc-linux-gnu, 64-bit
+<span class="t">09:38:51.219 UTC</span> [1] LOG:  listening on IPv4 address "0.0.0.0", port 5432
+<span class="t">09:38:51.226 UTC</span> [1] LOG:  listening on Unix socket "/var/run/postgresql/.s.PGSQL.5432"
+<span class="t">09:38:51.231 UTC</span> [29] LOG:  database system was interrupted; last known up at 2026-11-12 09:12:07 UTC
+<span class="t">09:38:51.402 UTC</span> [29] LOG:  database system was not properly shut down; automatic recovery in progress
+<span class="t">09:38:51.417 UTC</span> [29] LOG:  redo starts at 3/4A0001C8
+<span class="t">09:39:01.418 UTC</span> [29] LOG:  redo in progress, elapsed time: 10.00 s, current LSN: 3/4E237BE4
+<span class="t">09:39:11.418 UTC</span> [29] LOG:  redo in progress, elapsed time: 20.00 s, current LSN: 3/5246F601
+<span class="t">09:39:21.418 UTC</span> [29] LOG:  redo in progress, elapsed time: 30.00 s, current LSN: 3/566A701D
+<span class="t">09:39:31.418 UTC</span> [29] LOG:  redo in progress, elapsed time: 40.00 s, current LSN: 3/5A8DEA3A
+<span class="t">09:39:41.418 UTC</span> [29] LOG:  redo in progress, elapsed time: 50.00 s, current LSN: 3/5EB16456
+<span class="t">09:39:51.418 UTC</span> [29] LOG:  redo in progress, elapsed time: 60.00 s, current LSN: 3/62D4DE73
+<span class="t">09:40:01.418 UTC</span> [29] LOG:  redo in progress, elapsed time: 70.00 s, current LSN: 3/66F8588F
+<span class="t">09:40:11.418 UTC</span> [29] LOG:  redo in progress, elapsed time: 80.00 s, current LSN: 3/6B1BD2AC
+<span class="t">09:40:21.418 UTC</span> [29] LOG:  redo in progress, elapsed time: 90.00 s, current LSN: 3/6F3F4CC8
+<span class="t">09:40:31.418 UTC</span> [29] LOG:  redo in progress, elapsed time: 100.00 s, current LSN: 3/7362C6E5
+<span class="t">09:40:41.418 UTC</span> [29] LOG:  redo in progress, elapsed time: 110.00 s, current LSN: 3/77864101
+<span class="t">09:40:51.418 UTC</span> [29] LOG:  redo in progress, elapsed time: 120.00 s, current LSN: 3/7BA9BB1E
+<span class="t">09:41:01.418 UTC</span> [29] LOG:  redo in progress, elapsed time: 130.00 s, current LSN: 3/7FCD353A</pre>
+              </div>
+              <div class="slog-foot" style="background: var(--acc-wash)">
+                <span class="on" style="color: var(--acc)"
+                  >Paused · 6 new lines since you paused</span
+                ><span class="grow"></span
+                ><button type="button" class="btn secondary sm" style="min-height: 36px">
+                  <svg
+                    aria-hidden="true"
+                    width="13"
+                    height="13"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <path d="M12 5v14M6 13l6 6 6-6" /></svg
+                  >Jump to latest
+                </button>
+              </div>
+            </section>
+          </div>
+          <span class="note"
+            >Scrolling up pauses it too. Jump to latest or Follow picks the newest line up
+            again.</span
+          >
+        </section>
+        <section style="display: flex; flex-direction: column; gap: 12px">
+          <h2 class="stitle">8 · The first line under Recovering, for each service</h2>
+          <div class="panel" role="list" style="padding-top: 0">
+            <div style="display: grid; gap: 4px; padding: 12px 14px; border-top: 0">
+              <span style="display: flex; gap: 8px; align-items: baseline"
+                ><b style="font-size: 13px; font-weight: 500">Postgres</b
+                ><span class="dim" style="font-size: 12px">after a crash</span></span
+              ><span style="font-size: 13px; line-height: 1.5"
+                >Postgres is replaying its log after a crash. This can take several minutes; it is
+                working, not stuck.</span
+              >
+            </div>
+            <div
+              style="display: grid; gap: 4px; padding: 12px 14px; border-top: 1px solid var(--line)"
+            >
+              <span style="display: flex; gap: 8px; align-items: baseline"
+                ><b style="font-size: 13px; font-weight: 500">MySQL</b
+                ><span class="dim" style="font-size: 12px">after a crash</span></span
+              ><span style="font-size: 13px; line-height: 1.5"
+                >MySQL is replaying its log after a crash. This can take several minutes; it is
+                working, not stuck.</span
+              >
+            </div>
+            <div
+              style="display: grid; gap: 4px; padding: 12px 14px; border-top: 1px solid var(--line)"
+            >
+              <span style="display: flex; gap: 8px; align-items: baseline"
+                ><b style="font-size: 13px; font-weight: 500">Dragonfly</b
+                ><span class="dim" style="font-size: 12px">loading saved data</span></span
+              ><span style="font-size: 13px; line-height: 1.5"
+                >Dragonfly is loading its saved data into memory. This can take several minutes; it
+                is working, not stuck.</span
+              >
+            </div>
+            <div
+              style="display: grid; gap: 4px; padding: 12px 14px; border-top: 1px solid var(--line)"
+            >
+              <span style="display: flex; gap: 8px; align-items: baseline"
+                ><b style="font-size: 13px; font-weight: 500">MySQL</b
+                ><span class="dim" style="font-size: 12px"
+                  >any service, reason not known</span
+                ></span
+              ><span style="font-size: 13px; line-height: 1.5"
+                >MySQL is taking longer than usual to start. It is still running, so the hub keeps
+                waiting.</span
+              >
+            </div>
+          </div>
+        </section>
+      </div>
+    </x-dc>
+    <script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":400,"height":4200}}'>
+      class Component extends DCLogic {
+        renderVals() { return {}; }
+      }
+    </script>
+  </body>
+</html>
