@@ -255,45 +255,63 @@ export const storeProposal = async (
   agentId: number,
   proposal: CleanupProposal,
 ): Promise<NoteResult<NoteCleanupView>> => {
-  const result = await attempt(async () =>
-    sequelize.transaction(async (transaction) => {
-      const latest = await NoteCleanup.findOne({
-        where: { userId, sessionId, agentId },
-        order: [['id', 'DESC']],
-        lock: transaction.LOCK.UPDATE,
-        transaction,
-      });
-      if (latest === null) throw new NoteError('This is not a notes cleanup session', 'notFound');
-      const fields = {
-        status: 'open' as const,
-        summary: proposal.summary,
-        changes: proposal.changes,
-        noteVersions: proposal.versions,
-        budgetBefore: proposal.budget.before,
-        budgetAfter: proposal.budget.after,
-        budgetTokens: proposal.budget.tokens,
-        refusal: null,
-        proposedAt: new Date(),
-        decidedAt: null,
-      };
-      const stored = (ACTIVE as ReadonlyArray<string>).includes(latest.status)
-        ? await latest.update(fields, { transaction })
-        : await NoteCleanup.create(
-            {
-              userId,
-              agentId,
-              projectId: latest.projectId,
-              sessionId,
-              ...fields,
-            },
-            { transaction },
-          );
-      return viewOfCleanup(stored, transaction);
-    }),
-  );
+  const result = await attempt(async () => {
+    try {
+      return await storeProposalRow(userId, sessionId, agentId, proposal);
+    } catch (error) {
+      // the session's earlier cleanup was decided and the owner started another for the same agent
+      // and project since: the partial unique index (migration 99) allows one running
+      if (!(error instanceof UniqueConstraintError)) throw error;
+      throw new NoteError(
+        'Another notes cleanup session of yours is already running for this project, so this session cannot propose. Nothing was proposed. Tell the owner to use that session.',
+        'conflict',
+      );
+    }
+  });
   if (result.ok) publishCleanup(result.value, userId);
   return result;
 };
+
+const storeProposalRow = async (
+  userId: number,
+  sessionId: string,
+  agentId: number,
+  proposal: CleanupProposal,
+): Promise<NoteCleanupView> =>
+  sequelize.transaction(async (transaction) => {
+    const latest = await NoteCleanup.findOne({
+      where: { userId, sessionId, agentId },
+      order: [['id', 'DESC']],
+      lock: transaction.LOCK.UPDATE,
+      transaction,
+    });
+    if (latest === null) throw new NoteError('This is not a notes cleanup session', 'notFound');
+    const fields = {
+      status: 'open' as const,
+      summary: proposal.summary,
+      changes: proposal.changes,
+      noteVersions: proposal.versions,
+      budgetBefore: proposal.budget.before,
+      budgetAfter: proposal.budget.after,
+      budgetTokens: proposal.budget.tokens,
+      refusal: null,
+      proposedAt: new Date(),
+      decidedAt: null,
+    };
+    const stored = (ACTIVE as ReadonlyArray<string>).includes(latest.status)
+      ? await latest.update(fields, { transaction })
+      : await NoteCleanup.create(
+          {
+            userId,
+            agentId,
+            projectId: latest.projectId,
+            sessionId,
+            ...fields,
+          },
+          { transaction },
+        );
+    return viewOfCleanup(stored, transaction);
+  });
 
 /*
  * The user's proposals, newest first, narrowed by the query (NoteCleanup.ts NoteCleanupListQuery):
