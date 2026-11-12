@@ -4,7 +4,7 @@ import type { EfficiencyView, TrendMetric, TrendSplit } from '@shared/validation
 import { efficiencyViews, trendMetrics, trendSplits } from '@shared/validation/UsageTabs';
 import { useSearchParams } from 'react-router';
 
-import { accountParamOf } from './account';
+import { accountParamOf, idParamOf } from './account';
 import type { UsageTabId } from './tabs';
 import { tabOf } from './tabs';
 
@@ -32,10 +32,7 @@ export const trendMetricOf = (word: string | null): TrendMetric =>
 export const trendSplitOf = (word: string | null): TrendSplit =>
   trendSplits.find((split) => split === word) ?? 'agent';
 
-export const agentOf = (word: string | null): number | null => {
-  const id = Number(word);
-  return word !== null && Number.isSafeInteger(id) && id > 0 ? id : null;
-};
+export const agentOf = idParamOf;
 
 export interface UsageAddress {
   readonly tab: UsageTabId;

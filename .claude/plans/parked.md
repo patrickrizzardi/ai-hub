@@ -4499,9 +4499,10 @@ https://example.com` was not tried. The prompt says so (`definitions/playwright.
   Faint text (`#5d636b` on `#0c0d0f`, about 3.2 to 1) is below AA across the Cost column, counts, card
   labels and axis ticks, and the token is project-wide. The scatter dots are smaller than the 24px
   minimum target (the same action exists on every row and card). Some information lives only in
-  tooltips a keyboard cannot reach: the token share percentage, the status badge tips and the model
-  chip. The dot used for an empty cell is read aloud as "middle dot". Sub-agent nesting is conveyed by
-  indent only. The share bar is a focusable image inside a row that toggles on Enter. The idle sort
+  tooltips a keyboard cannot reach: the token share percentage, the status badge tips (a verifier's
+  findings are page text now) and the model chip. The dot used for an empty cell is read aloud as "middle dot". Sub-agent nesting is conveyed by
+  indent only. The share bar is a focusable image inside a row that toggles on Enter (the tab sparklines were
+  made plain images in the Usage review's fix round; this bar is the same class and was left). The idle sort
   arrow shows only on hover. Heading levels in the lens list and the estimate panel skip a level.
   Escape in the search box pulls focus out of it.
 - **Why deferred** — None breaks a task: every action has a keyboard path, and the contrast token is
@@ -4793,5 +4794,6 @@ https://example.com` was not tried. The prompt says so (`definitions/playwright.
 - **Cost later** — The two tabs give different findings counts for the same reviewer, and the Spend
   tab's read high by every run that could not start. Aligning them is one shared condition in
   `sql.ts` used by the five queries, the contract line, and their tests: about an hour.
-- **Trigger** — The client order writing the finished definition into the page's text, or the
-  owner comparing a reviewer's findings across the two tabs.
+- **Trigger** — The owner comparing a reviewer's findings across the two tabs, or any change to the
+  Spend tab's findings queries. (The client copy now says the two tabs differ: the Quality tab's
+  about text, its tooltips and `docs/design/ui-standards.md`.)

@@ -115,8 +115,9 @@ export const taskSections = (detail: TaskUsageDetail, rounds: number): Array<Exp
         agent: agentOf(run.model, run.effort),
         note: null,
         chip: verificationChip(run.live, run.verdict, run.findings.length),
-        // the verifier's own words, shown under the line so a keyboard, a screen reader and a touch reach them
-        findings: run.findings,
+        // The verifier's own words, shown under the line so a keyboard, a screen reader and a touch
+        // reach them. A run with no verdict records why it ended there, which is not a finding.
+        findings: run.verdict === 'none' ? [] : run.findings,
         tokens: run.tokens,
         secs: run.secs,
       })),

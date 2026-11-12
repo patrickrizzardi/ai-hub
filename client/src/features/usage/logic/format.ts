@@ -214,6 +214,12 @@ const localDate = (time: number, timeZone: string): string =>
     day: '2-digit',
   }).format(new Date(time));
 
+/** The calendar date before `date` ("2026-03-30" gives "2026-03-29"), whatever the length of the day between. */
+const dayBefore = (date: string): string => {
+  const [year = 0, month = 1, day = 1] = date.split('-').map(Number);
+  return new Date(Date.UTC(year, month - 1, day - 1)).toISOString().slice(0, 10);
+};
+
 /** "Mon 9 Nov 00:00" in the user's time zone. */
 export const dayDateTime = (iso: string, timeZone: string): string =>
   `${weekday(iso, timeZone)} ${dayMonth(iso, timeZone)} ${clock(iso, timeZone)}`;
@@ -224,7 +230,7 @@ export const runTime = (iso: string, timeZone: string, now: number): string => {
   if (day === localDate(now, timeZone)) {
     return `Today ${clock(iso, timeZone)}`;
   }
-  if (day === localDate(now - 86_400_000, timeZone)) {
+  if (day === dayBefore(localDate(now, timeZone))) {
     return `Yesterday ${clock(iso, timeZone)}`;
   }
   return dayDateTime(iso, timeZone);

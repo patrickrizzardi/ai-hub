@@ -28,8 +28,8 @@ import { UsagePage } from './UsagePage';
 // Claude is the default; VPM Solutions ran a little this week and nothing today.
 export const accounts: UsageAccounts = {
   accounts: [
-    { id: 1, name: 'Claude', isDefault: true, weekResetsAt: '2026-11-16T00:00:00.000Z' },
-    { id: 2, name: 'VPM Solutions', isDefault: false, weekResetsAt: '2026-11-18T18:00:00.000Z' },
+    { id: 1, name: 'Claude', isDefault: true, weekResetsAt: '2036-11-17T00:00:00.000Z' },
+    { id: 2, name: 'VPM Solutions', isDefault: false, weekResetsAt: '2036-11-19T18:00:00.000Z' },
   ],
 };
 
@@ -87,7 +87,7 @@ export const json = (body: unknown, status = 200): Response =>
 // Each account's live figures; VPM Solutions reported last, so the newest report is its own.
 const vpmLimits = {
   fiveHour: { percent: 0, resetsAt: null },
-  sevenDay: { percent: 11, resetsAt: '2026-11-18T18:00:00.000Z' },
+  sevenDay: { percent: 11, resetsAt: '2036-11-19T18:00:00.000Z' },
   measuredAt: '2026-11-13T14:55:00.000Z',
 };
 
@@ -100,7 +100,7 @@ export const planLimitsAnswer = {
       isDefault: true,
       limits: {
         fiveHour: { percent: 41, resetsAt: null },
-        sevenDay: { percent: 46, resetsAt: '2026-11-16T00:00:00.000Z' },
+        sevenDay: { percent: 46, resetsAt: '2036-11-17T00:00:00.000Z' },
         measuredAt: '2026-11-13T14:50:00.000Z',
       },
     },
@@ -127,7 +127,7 @@ export const usageTransport = (
       return answer(path, url) ?? json(accounts);
     }
     if (path === '/plan-limits') {
-      return json(planLimitsAnswer);
+      return answer(path, url) ?? json(planLimitsAnswer);
     }
     if (path === '/library-changes' || path === '/board/waiting' || path === '/lessons') {
       return json([]);

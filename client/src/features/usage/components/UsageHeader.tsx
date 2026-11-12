@@ -91,8 +91,12 @@ const cell =
  * says 0% with no reset (the window starts with the next request). Either way the account has
  * used nothing of a window now.
  */
+/** Whether a window's report says it has since reset: its percent is the window before. */
+const windowEnded = (window: PlanWindow, now: number): boolean =>
+  window.resetsAt !== null && Date.parse(window.resetsAt) <= now;
+
 const noFiveHourWindow = (live: PlanWindow, now: number): boolean =>
-  live.resetsAt === null ? live.percent === 0 : Date.parse(live.resetsAt) <= now;
+  live.resetsAt === null ? live.percent === 0 : windowEnded(live, now);
 
 const FiveHourBody = ({
   live,
@@ -160,6 +164,70 @@ const FiveHour = ({
   </section>
 );
 
+/** The weekly card's figure and the lines under it: the live percent, or the new week after a reset. */
+const ThisWeekBody = ({
+  live,
+  pace,
+  lastWeek,
+  timeZone,
+  now,
+}: {
+  readonly live: PlanWindow | null;
+  readonly pace: number | null;
+  /** What last week came to, from the chart; null when there is no earlier week. */
+  readonly lastWeek: string | null;
+  readonly timeZone: string;
+  readonly now: number;
+}): ReactElement => {
+  if (live === null) {
+    return (
+      <>
+        <Huge className="text-dim">—</Huge>
+        <Sub>No run on this account has reported the weekly window yet.</Sub>
+      </>
+    );
+  }
+  const resets = live.resetsAt;
+  // The report's window has reset: its percent is last week's, and the chart below has rolled to the
+  // new week. Nothing has reported the new one yet, so it reads 0% as the 5-hour card does.
+  if (resets !== null && windowEnded(live, now)) {
+    return (
+      <>
+        <Huge>
+          0<Unit>%</Unit>
+        </Huge>
+        <Bar percent={0} />
+        <Sub>
+          A new week began {dayAndTime(resets, timeZone)}. No run on this account has reported it
+          yet. {lastWeek}
+        </Sub>
+      </>
+    );
+  }
+  return (
+    <>
+      <Huge>
+        {live.percent}
+        <Unit>%</Unit>
+      </Huge>
+      <Bar percent={live.percent} />
+      <Sub>
+        {pace === null ? null : (
+          <>
+            On pace for{' '}
+            <span className={cx(pace >= 80 && 'font-medium text-warn')}>{Math.round(pace)}%</span>{' '}
+            at reset.{' '}
+          </>
+        )}
+        {resets === null
+          ? null
+          : `Resets ${dayAndTime(resets, timeZone)}, in ${formatUntil(Date.parse(resets) - now)}. `}
+        {lastWeek}
+      </Sub>
+    </>
+  );
+};
+
 const ThisWeek = ({
   summary,
   live,
@@ -180,7 +248,6 @@ const ThisWeek = ({
         ? `Last week ended at ${Math.round(chart.lastWeek)}%.`
         : `Last week used ${formatUsageTokens(chart.lastWeek)} tokens.`;
   }
-  const resets = live?.resetsAt ?? null;
   return (
     <section
       aria-label="This week"
@@ -195,35 +262,7 @@ const ThisWeek = ({
         <Label>
           <span>This week</span>
         </Label>
-        {live === null ? (
-          <>
-            <Huge className="text-dim">—</Huge>
-            <Sub>No run on this account has reported the weekly window yet.</Sub>
-          </>
-        ) : (
-          <>
-            <Huge>
-              {live.percent}
-              <Unit>%</Unit>
-            </Huge>
-            <Bar percent={live.percent} />
-            <Sub>
-              {pace === null ? null : (
-                <>
-                  On pace for{' '}
-                  <span className={cx(pace >= 80 && 'font-medium text-warn')}>
-                    {Math.round(pace)}%
-                  </span>{' '}
-                  at reset.{' '}
-                </>
-              )}
-              {resets === null
-                ? null
-                : `Resets ${dayAndTime(resets, timeZone)}, in ${formatUntil(Date.parse(resets) - now)}. `}
-              {lastWeek}
-            </Sub>
-          </>
-        )}
+        <ThisWeekBody live={live} pace={pace} lastWeek={lastWeek} timeZone={timeZone} now={now} />
       </div>
       <WeeklyChart
         chart={chart}

@@ -71,6 +71,7 @@ test('a task shows its worker, then one section per round with the verifier’s 
         runs: [
           { ...run, sessionId: 'b', verdict: 'pass', findings: [] },
           { ...run, sessionId: 'c', verdict: null, findings: [], live: true },
+          { ...run, sessionId: 'd', verdict: 'none', findings: ['The session could not start'] },
         ],
       },
     ],
@@ -79,12 +80,18 @@ test('a task shows its worker, then one section per round with the verifier’s 
   expect(sections.map((one) => [one.head, one.lines.length])).toEqual([
     ['Worker', 1],
     ['Round 1', 1],
-    ['Round 2', 2],
+    ['Round 2', 3],
   ]);
   expect(sections[0]?.lines[0]?.note).toBe('one session across 2 rounds');
   expect(sections[1]?.lines[0]?.chip).toEqual({ label: '2 findings', tone: 'warn', live: false });
   expect(sections[1]?.lines[0]?.findings).toEqual(['No label', 'No focus']);
-  expect(sections[2]?.lines.map((one) => one.chip?.label)).toEqual(['Passed', 'Running']);
+  expect(sections[2]?.lines.map((one) => one.chip?.label)).toEqual([
+    'Passed',
+    'Running',
+    undefined,
+  ]);
+  // a run that ended without a verdict records why, and that is not a finding to list
+  expect(sections[2]?.lines[2]?.findings).toEqual([]);
   // two workers carry no "one session" claim
   const two = taskSections(
     { ...detail, workers: [detail.workers[0]!, { ...line, sessionId: 'w2' }] },

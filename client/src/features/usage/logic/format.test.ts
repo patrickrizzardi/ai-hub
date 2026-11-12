@@ -205,6 +205,16 @@ test.each<[string, string, string]>([
   expect(runTime(iso, zone, Date.parse('2026-11-13T15:00:00.000Z'))).toBe(shown);
 });
 
+// Bug: "Yesterday" taken as 24 hours before now is the wrong calendar day in the hour after a clock
+// change (the day that went forward is 23 hours long), so a run the day before reads as a date.
+// Tier: High (formatter).
+test('runTime says Yesterday across the clock change that shortens a day', () => {
+  // 00:30 on Mon 30 Mar in London, the morning after the clocks went forward
+  const now = Date.parse('2026-03-29T23:30:00.000Z');
+  expect(runTime('2026-03-29T12:00:00.000Z', 'Europe/London', now)).toBe('Yesterday 13:00');
+  expect(runTime('2026-03-28T12:00:00.000Z', 'Europe/London', now)).toBe('Sat 28 Mar 12:00');
+});
+
 // Bug: a card waiting on the owner shows as plain Blocked, or a card in either review status shows
 // its raw board name (UsageStats.ts, TaskUsageRow). Tier: High (the plan names this mapping).
 test.each<[TaskStatus, 'lead' | 'patrick' | null, string]>([

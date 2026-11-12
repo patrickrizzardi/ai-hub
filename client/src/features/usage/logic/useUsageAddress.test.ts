@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import { trendMetricOf, trendSplitOf } from './useUsageAddress';
+import { agentOf, trendMetricOf, trendSplitOf } from './useUsageAddress';
 
 // Bug: a reload, a link or a typo in ?metric= or ?split= lands on a blank Trends tab, or reads a
 // word it should not (a case-folded one). Tier: High (parsing the address).
@@ -24,4 +24,19 @@ test.each<[string | null, string]>([
   ['project', 'agent'],
 ])('trendSplitOf(%p) is %s', (word, split) => {
   expect(trendSplitOf(word)).toBe(split as ReturnType<typeof trendSplitOf>);
+});
+
+// Bug: ?agent=1e1, 0x10 or " 7" read as an agent (Number() accepts them), so a mangled link opens
+// another agent's detail. Tier: High (parsing the address).
+test.each<[string | null, number | null]>([
+  [null, null],
+  ['7', 7],
+  ['0', null],
+  ['-3', null],
+  ['1e1', null],
+  ['0x10', null],
+  [' 7', null],
+  ['7.5', null],
+])('agentOf(%p) is %p', (word, id) => {
+  expect(agentOf(word)).toBe(id);
 });

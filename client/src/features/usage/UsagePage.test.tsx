@@ -13,7 +13,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test } from 'bun:test';
 
 import type { Transport } from '../library/api/http';
-import { Harness, json, onPhone, usageTransport } from './usageTestKit';
+import { Harness, json, onPhone, planLimitsAnswer, usageTransport } from './usageTestKit';
 
 afterEach(cleanup);
 
@@ -443,9 +443,11 @@ test('on a phone, the Sort row says its direction, a card reads its figures, and
     expect(figures?.textContent).toContain('Time 20m, ');
     await user.click(card);
     const detail = await screen.findByRole('complementary', { name: 'code-reviewer details' });
-    expect(document.activeElement).toBe(
-      within(detail).getByRole('button', { name: 'Back to Agents' }),
-    );
+    await waitFor(() => {
+      expect(document.activeElement).toBe(
+        within(detail).getByRole('button', { name: 'Back to Agents' }),
+      );
+    });
 
     await user.click(within(detail).getByRole('button', { name: 'Back to Agents' }));
     await user.click(screen.getByRole('radio', { name: /^Tasks/ }));
@@ -473,13 +475,59 @@ test('the Agents table offers per-run percentiles from the Columns menu, off at 
   await user.click(screen.getByRole('checkbox', { name: 'Time, 95th percentile' }));
 
   expect(await within(table).findByRole('columnheader', { name: /Tokens\/run med/ })).toBeTruthy();
-  const reviewer = within(table).getByRole('row', { name: 'code-reviewer, open details' });
-  expect(within(reviewer).getByText('210k')).toBeTruthy();
-  // 900 s at the 95th percentile
-  expect(within(reviewer).getByText('15m')).toBeTruthy();
-  // an agent whose row came without a spread has no figure in them
-  const executor = within(table).getByRole('row', { name: 'executor, open details' });
-  expect(within(executor).getAllByText('·').length).toBeGreaterThanOrEqual(2);
+  // the cells of the two new columns, found by their headers
+  const headers = Array.from(
+    Array.from(table.querySelectorAll('thead tr')).at(-1)?.querySelectorAll('th') ?? [],
+    (cell) => cell.textContent,
+  );
+  const median = headers.findIndex((text) => text.includes('Tokens/run med'));
+  const p95 = headers.findIndex((text) => text.includes('Time/run p95'));
+  expect(median).toBeGreaterThan(0);
+  expect(p95).toBeGreaterThan(median);
+  const cellsOf = (row: HTMLElement): Array<string> =>
+    Array.from(row.querySelectorAll('td'), (cell) => cell.textContent);
+  // 210k tokens at the median and 900 s at the 95th percentile
+  const reviewer = cellsOf(within(table).getByRole('row', { name: 'code-reviewer, open details' }));
+  expect([reviewer[median], reviewer[p95]]).toEqual(['210k', '15m']);
+  // an agent whose row came without a spread draws no number in them (not 0, not NaN)
+  const executor = cellsOf(within(table).getByRole('row', { name: 'executor, open details' }));
+  expect([executor[median], executor[p95]]).toEqual(['·', '·']);
+});
+
+// Medium tier (the header after the weekly reset). Catches: "This week" still showing last week's
+// percent after its window reset (the report says 87% and a reset that has passed) beside a chart that
+// has rolled to the new week, with a "resets ... in now" line.
+test('after the weekly reset the header shows the new week at 0% and not the old percent', async () => {
+  const server = usageTransport((path, url) => {
+    if (path === '/plan-limits') {
+      const answer = {
+        ...planLimitsAnswer,
+        accounts: planLimitsAnswer.accounts.map((one) =>
+          one.id === 1
+            ? {
+                ...one,
+                limits: {
+                  ...one.limits,
+                  sevenDay: { percent: 87, resetsAt: '2026-11-09T09:00:00.000Z' },
+                },
+              }
+            : one,
+        ),
+      };
+      return json(answer);
+    }
+    if (path === '/usage/summary') {
+      return json(summaryAnswer(readOf(url), calibrated));
+    }
+    return undefined;
+  });
+  render(<Harness transport={server.transport} />);
+
+  const week = await screen.findByRole('region', { name: 'This week' });
+  expect(week.textContent).toContain('0%');
+  expect(week.textContent).toContain('A new week began');
+  expect(week.textContent).not.toContain('87%');
+  expect(week.textContent).not.toContain('in now');
 });
 
 // Medium tier (the account switch's flow). Catches: the page opening on an account other than the

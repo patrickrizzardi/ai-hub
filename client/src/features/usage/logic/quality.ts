@@ -1,3 +1,4 @@
+import { weeklyWindowStartMs } from '@shared/utils/weeklyWindow';
 import { VERIFY_FAIL_LIMIT } from '@shared/validation/Board';
 import type {
   QualityCard,
@@ -93,7 +94,7 @@ export const workerColumns: Array<DataColumn<QualityWorker>> = [
     total: (row) => row.workerTokens.total,
     format: 'tokens',
     on: ['avg'],
-    tip: 'the worker’s own tokens per card, every round of fixes included, on any account',
+    tip: 'the worker’s own tokens per card, every round of fixes included, on any account; a turn counts for the card the worker held while it ran, even when that turn sent the card to review',
   }),
 ];
 
@@ -114,7 +115,7 @@ export const reviewerColumns: Array<DataColumn<QualityLens>> = [
     key: 'runs',
     label: 'Runs',
     format: 'count',
-    tip: 'Verifier runs that started in this range',
+    tip: 'Verifier runs that started in this range, whatever their verdict',
     value: (row) => row.runs,
   },
   {
@@ -122,7 +123,7 @@ export const reviewerColumns: Array<DataColumn<QualityLens>> = [
     label: 'Finished',
     format: 'count',
     defaultOn: false,
-    tip: 'Runs that ended, with a verdict or without one',
+    tip: 'Runs that gave a verdict, pass or fail. A run that ended without one, or could not start, is not finished and is in no rate over finished runs',
     value: (row) => row.finished,
   },
   {
@@ -251,12 +252,13 @@ export const recurringChips = (
 };
 
 /**
- * Where the account's weekly window starts: a week before the reset it reports, else a week before
- * `now` (the server's own rule for an account with no weekly report). The last four weeks of
+ * Where the account's weekly window holding `now` starts: the server's own rule
+ * (shared/utils/weeklyWindow.ts), which rolls a reset that has passed forward, so a page left open
+ * past a reset puts recurring findings in the same weeks the server does. The last four weeks of
  * `perWeek` are this window and the three before it.
  */
 export const weekWindowStart = (weekResetsAt: string | null, now: number): number =>
-  (weekResetsAt === null ? now : Date.parse(weekResetsAt)) - WEEK_MS;
+  weeklyWindowStartMs(weekResetsAt === null ? null : Date.parse(weekResetsAt), now);
 
 /**
  * Which of the last four weeks (0 the oldest, 3 the newest) a moment falls in; null when it is
@@ -324,8 +326,8 @@ export const qualityTips = {
 
 /** What the tab says about where its figures come from (the side panel with nothing picked). */
 export const qualityAbout: ReadonlyArray<string> = [
-  'A card counts in the range its first review falls in (the start of its first verifier run). Rounds, verdicts and findings are the verifiers’ own records (taskVerifications); a card’s worker is every agent whose session moved it into inProgress, so a card two agents worked counts in both rows. A card belongs to the account its worker’s usage ran mostly on, and counts whole there.',
+  'A card counts in the range its first review falls in (the start of its first verifier run). Rounds, verdicts and findings are the verifiers’ own records (taskVerifications); a card’s worker is every agent whose session moved it into inProgress, so a card two agents worked counts in both rows. A worker’s turn counts for the card it held while the run lasted, so a turn that sent its card to review is that card’s. A card belongs to the account its worker’s usage ran mostly on, and counts whole there.',
   `A card goes up to you after ${VERIFY_FAIL_LIMIT} failed review rounds. The hub records no green-check runs, so no figure here is a check’s red rate.`,
-  'A finding is one entry of a verifier run’s findings; findings are grouped by their exact text, so the same problem worded two ways counts twice. A run that ended without a verdict records why it ended, which is not a finding: it is left out of reviewer yield and of recurring findings (the Trends tab’s findings and the Tasks lens count those runs).',
+  'A finding is one entry of a verifier run’s findings; findings are grouped by their exact text, so the same problem worded two ways counts twice. A finished reviewer run is one that gave a pass or fail verdict; a pass with no findings found nothing. A run with no verdict ended without one or could not start: the reason it records is not a finding, and it counts in no rate over finished runs (findings per run, found any) and in no recurring finding, but its tokens and time still count in its lens’s runs, tokens and time, since it spent them. The Spend tab (the Agents lens, the findings tile, the Tasks lens) and Trends count such a run as finished and its reason as a finding, so their findings can be higher than these.',
   'Recurring findings are counted per week over the last four weeks whatever the range, and read back as far as the range’s start or four weeks, whichever is earlier. The definition-change marker comes from the library’s history of approved changes to the worker’s definition; a definition you edited directly is not in that history, so it can carry no marker.',
 ];

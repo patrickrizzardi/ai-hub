@@ -317,9 +317,11 @@ test('on a phone, a Quality card reads its figures and focus returns to it when 
 
     await user.click(executorCard);
     const side = await screen.findByRole('complementary', { name: 'executor details' });
-    expect(document.activeElement).toBe(
-      within(side).getByRole('button', { name: 'Back to Quality' }),
-    );
+    await waitFor(() => {
+      expect(document.activeElement).toBe(
+        within(side).getByRole('button', { name: 'Back to Quality' }),
+      );
+    });
     expect(within(list).getByRole('button', { name: 'executor, close details' })).toBeTruthy();
 
     await user.click(within(side).getByRole('button', { name: 'Back to Quality' }));

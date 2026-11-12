@@ -7,14 +7,17 @@ import { weekdayAndTime } from './format';
  * one the address names, else the default, and the words the page uses for it.
  */
 
-/** The account id in the address (`account=12`), or null when it names none or something else. */
-export const accountParamOf = (word: string | null): number | null => {
+/** The id an address parameter names (`account=12`, `agent=7`): digits only, or null for anything else. */
+export const idParamOf = (word: string | null): number | null => {
   if (word === null || !/^[1-9]\d*$/.test(word)) {
     return null;
   }
   const id = Number(word);
   return Number.isSafeInteger(id) ? id : null;
 };
+
+/** The account id in the address (`account=12`), or null when it names none or something else. */
+export const accountParamOf = idParamOf;
 
 /**
  * The account in view: the one the address wants when it is one of the user's, else the default,

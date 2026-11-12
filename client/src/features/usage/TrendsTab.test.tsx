@@ -1,5 +1,5 @@
 import type { TrendMetric, TrendSplit, UsageTrends } from '@shared/validation/UsageTabs';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test } from 'bun:test';
 
@@ -169,9 +169,11 @@ test('Trends rows open, the address sets the metric and split, and another accou
   expect(within(side).getByText('+100%')).toBeTruthy();
 
   await user.click(screen.getByRole('radio', { name: 'VPM Solutions' }));
-  await waitFor(() => {
-    expect(screen.queryByRole('row', { name: 'opus, open details' })).toBeNull();
-  });
+  // the other account's own answer is drawn: its empty tables and a findings total of 0 (a blank or
+  // stuck page would show neither)
+  expect((await screen.findAllByText('Nothing ran in this range.')).length).toBeGreaterThan(0);
+  expect(within(screen.getByRole('region', { name: 'Findings' })).getByText('0')).toBeTruthy();
+  expect(screen.queryByRole('row', { name: 'opus, open details' })).toBeNull();
   expect(server.reads).toContain(
     `/usage/tabs/trends?metric=findings&split=model&range=week&tz=${zone}&accountId=2`,
   );

@@ -109,7 +109,7 @@ export const efficiencyColumns = (view: EfficiencyView): Array<DataColumn<Effici
     total: (row) => row.requests.total,
     format: 'count',
     on: ['avg'],
-    tip: 'API requests in one run (total: every request)',
+    tip: 'API requests in one run (total: every request); per model, on the model that spent most of the run’s tokens',
   }),
   ...figureColumns<EfficiencyRow>({
     key: 'turns',
@@ -149,7 +149,7 @@ export const efficiencyColumns = (view: EfficiencyView): Array<DataColumn<Effici
     key: 'tools',
     label: 'In tools',
     format: 'secs',
-    tip: 'The time at least one of the agent’s tools was running, from each call to its result, with calls that overlap counted once. It includes any wait for your approval of a call.',
+    tip: 'The time at least one of the agent’s tools was running, from each call to its result (cut off at the end of its run), with calls that overlap counted once. It includes any wait for your approval of a call.',
     value: (row) => row.toolSecs,
   },
   {
@@ -330,8 +330,8 @@ export const contextBandLabels: Readonly<Record<ContextBand, string>> = {
 
 /** What the tab says about where its figures come from (the side panel with nothing picked). */
 export const efficiencyAbout: ReadonlyArray<string> = [
-  'Cache figures come from each API request of a session (sessionRequests): its cache reads, its 5 minute and 1 hour cache writes, and the cache-miss detector’s verdict. Time, first token, turns, thinking and web searches come from each result’s usage row. Requests of the CLI’s own sub-agents inside a session are not recorded, so request figures cover main conversations only.',
-  '“Not on the API” is wall time less API time, in two parts. “In tools” is the time at least one tool was running, from each call to its result, with calls that overlap counted once; the Tools tab’s Time in tools is the same figure. “Other waiting” is what is left: the hub’s own handling and the time between steps.',
+  'Cache figures come from each API request of a session (sessionRequests): its cache reads, its 5 minute and 1 hour cache writes, and the cache-miss detector’s verdict. Time, first token, turns, thinking and web searches come from each result’s usage row. Requests of the CLI’s own sub-agents inside a session are not recorded, so request figures cover main conversations only. Per model, a request’s own model family places only the cache figures read per request (cache writes by lifetime, misses and expected misses); requests, tokens per request, turns and context go by the run, on the model that spent most of the run’s tokens.',
+  '“Not on the API” is wall time less API time, in two parts. “In tools” is the time at least one tool was running, from each call to its result and no later than its run’s end, with calls that overlap counted once; the Tools tab’s Time in tools is the same figure. “Other waiting” is what is left: the hub’s own handling and the time between steps.',
 ];
 
 export const efficiencyNote = 'Time in tools includes any wait for your approval of a call.';

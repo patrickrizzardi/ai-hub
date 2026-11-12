@@ -1,6 +1,7 @@
 import { QueryTypes } from 'sequelize';
 import * as v from 'valibot';
 import { sequelize } from '../../database/models';
+import { weeklyWindowStartMs } from '../../../shared/utils/weeklyWindow';
 import type { UsageRange, UsageRangeName } from '../../../shared/validation/UsageStats';
 
 /*
@@ -67,16 +68,11 @@ export const checkTimeZone = async (tz: string): Promise<void> => {
 };
 
 /*
- * The weekly window `now` falls in, from the reset a report gave: that reset's window is
- * [resetsAt - 7 days, resetsAt), and a reset already past (or one more than a week ahead) moves it
- * by whole weeks until it holds `now`. With no reset, the last 7 days.
+ * The weekly window `now` falls in, from the reset a report gave (the rule is
+ * shared/utils/weeklyWindow.ts, which the client's week arithmetic uses too).
  */
-export const weeklyWindowStart = (resetsAt: Date | null, now: Date): Date => {
-  if (resetsAt === null) return new Date(now.getTime() - WEEK);
-  const start = resetsAt.getTime() - WEEK;
-  const weeks = Math.floor((now.getTime() - start) / WEEK);
-  return new Date(start + weeks * WEEK);
-};
+export const weeklyWindowStart = (resetsAt: Date | null, now: Date): Date =>
+  new Date(weeklyWindowStartMs(resetsAt === null ? null : resetsAt.getTime(), now.getTime()));
 
 /** The whole days from `from` to `to`, rounded up, at least 1: how many sparkline buckets it takes. */
 export const daysIn = (from: Date, to: Date): number =>

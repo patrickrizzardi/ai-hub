@@ -8,7 +8,6 @@ import type {
   UsageReport,
 } from '@shared/validation/UsageStats';
 import type { ReactElement, ReactNode } from 'react';
-import { useEffect, useRef } from 'react';
 
 import { Icon } from '@/components/ui/Icon';
 import { IconButton } from '@/components/ui/IconButton';
@@ -29,6 +28,7 @@ import {
   runTime,
   verificationChip,
 } from '../logic/format';
+import { useSideFocus } from '../logic/useSideFocus';
 import { ModelChip } from './ModelChip';
 import { LiveRegion, LoadingLine } from './Notes';
 import { StatusBadge } from './StatusBadge';
@@ -257,15 +257,8 @@ const DetailHead = ({
   readonly phone: boolean;
   readonly focusSignal: number;
 }): ReactElement => {
-  const heading = useRef<HTMLHeadingElement>(null);
-  const back = useRef<HTMLButtonElement>(null);
-  // Opening an agent puts focus in its panel: the heading, or on a phone, where the list is hidden,
-  // the control that returns to it. A detail opened by the address (a reload, a link) leaves focus alone.
-  useEffect(() => {
-    if (focusSignal > 0) {
-      (phone ? back : heading).current?.focus();
-    }
-  }, [focusSignal]);
+  // Opening an agent puts focus in its panel (see useSideFocus).
+  const { heading, back } = useSideFocus(focusSignal, phone);
   return (
     <div className="flex items-start justify-between gap-2.5">
       <div className="grid gap-2">

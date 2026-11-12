@@ -301,7 +301,7 @@ export const outsideRows: Readonly<
   },
   tasks: {
     label: 'Outside any task',
-    tip: 'Conductors, planning and chats that worked on no task. With this row the column adds up to the Tokens tile.',
+    tip: 'Conductors, planning and chats, and the turns of a worker that held no card while its run lasted. A worker’s turn counts for the card it held during its run, even when that turn sent the card to review. With this row the column adds up to the Tokens tile.',
   },
   plans: {
     label: 'Outside any plan',

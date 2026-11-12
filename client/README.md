@@ -115,11 +115,14 @@ and the Library's list parts, and reads through the Library's request and socket
 (`features/library/api`). Its live state (what a turn is streaming, a message waiting for the agent)
 is folded by `features/sessions/logic/live.ts` and dropped once the transcript holds the turn.
 
-`/usage` is the Usage page (`features/usage`): the plan windows, the tokens-per-1% estimate and
-the range's tiles over a list by lens, with the Agents lens's reviewer scatter and table and an
-agent's detail in the right-hand column. It reads `/usage/*` over GET with the browser's time zone,
-validates each answer against `shared/validation/UsageStats.ts`, and reads again after its socket
-reconnects; nothing is pushed to it.
+`/usage` is the Usage page (`features/usage`): eight tabs (Spend, Quality, Efficiency, Tools,
+Reliability, Rules and picker, Waiting, Trends). Spend holds the plan windows, the tokens-per-1%
+estimate and the range's tiles over a list by lens, with the Agents lens's reviewer scatter and
+table and an agent's detail in the right-hand column; every other tab has its own tiles, tables and
+side panel. It reads `/usage/*` over GET with the browser's time zone, validates each answer against
+`shared/validation/UsageStats.ts` (Spend), `UsageTabs.ts` (Efficiency, Reliability, Trends),
+`UsageCards.ts` (Quality, Waiting), `UsageTools.ts` and `UsagePicker.ts`, and reads again after its
+socket reconnects; nothing is pushed to it.
 
 ## Server state
 

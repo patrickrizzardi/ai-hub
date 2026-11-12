@@ -1,5 +1,4 @@
 import type { ReactElement, ReactNode } from 'react';
-import { useEffect, useRef } from 'react';
 
 import { Icon } from '@/components/ui/Icon';
 import { IconButton } from '@/components/ui/IconButton';
@@ -8,6 +7,7 @@ import { cx } from '@/lib/cx';
 
 import type { Clock } from '../logic/tableColumns';
 import { formatCell } from '../logic/tableColumns';
+import { useSideFocus } from '../logic/useSideFocus';
 import type { TabTableSpec } from './TabTable';
 
 /*
@@ -180,13 +180,7 @@ export const TabSide = <Row,>({
   focusSignal,
   clock,
 }: TabSideProps<Row>): ReactElement => {
-  const heading = useRef<HTMLHeadingElement>(null);
-  const back = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (focusSignal > 0) {
-      (phone ? back : heading).current?.focus();
-    }
-  }, [focusSignal]);
+  const { heading, back } = useSideFocus(focusSignal, phone);
   const shown = spec.columns
     .slice(1)
     .filter((column) => column.tableOnly !== true && column.noPanel !== true);

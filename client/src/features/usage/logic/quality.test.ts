@@ -23,6 +23,10 @@ const now = Date.parse('2026-11-12T02:00:00.000Z');
 test('the weekly window opens a week before the reset, or a week before now with none reported', () => {
   expect(weekWindowStart(reset, now)).toBe(windowStart);
   expect(weekWindowStart(null, now)).toBe(now - 7 * DAY);
+  // a page left open past the reset it was given rolls to the new week, as the server does
+  expect(weekWindowStart('2026-11-09T09:00:00.000Z', Date.parse('2026-11-09T12:00:00.000Z'))).toBe(
+    Date.parse('2026-11-09T09:00:00.000Z'),
+  );
 });
 
 test.each<[string, number | null]>([

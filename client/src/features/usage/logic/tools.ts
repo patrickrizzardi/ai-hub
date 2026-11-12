@@ -204,7 +204,7 @@ export const bashColumns: ReadonlyArray<DataColumn<UsageBashRow>> = [
 export const toolsTips = {
   calls: 'Every tool call of the runs that started in this range',
   toolMs:
-    'The time at least one tool call was running, from the call to its result and including any wait for your approval. Calls that run side by side count once. Efficiency’s In tools is the same figure.',
+    'The time at least one tool call was running, from the call to its result and including any wait for your approval, each call cut off at the end of its run so it never passes the runs’ wall time. Calls that run side by side count once. Efficiency’s In tools is the same figure.',
   slowest: 'The tool with the highest 95th percentile among tools with at least 5 calls',
   errorRate:
     'Calls whose result was an error. For Bash that is a command that exited with an error, a grep that found nothing included.',
@@ -213,6 +213,6 @@ export const toolsTips = {
 /** What the tab says about where its figures come from (the side panel with nothing picked). */
 export const toolsAbout: ReadonlyArray<string> = [
   'Every figure comes from the tool calls in each session’s transcript: the tool’s name, the label the hub makes from its input (for Bash the command’s first line, secrets redacted, cut to 120 characters), when it started, how long it took from the call to its result, and whether the result was an error.',
-  'A call’s time includes any wait for your approval. A call counts in the range its run started in and on the account that run ran on. Time in tools counts the time at least one call of a run was running, so calls that run side by side count once; it is the same figure as Efficiency’s In tools. The times per tool, per project and per command are each call’s own, so they add up to more than Time in tools whenever calls overlap.',
+  'A call’s time includes any wait for your approval, and is cut off at the end of its run, so Time in tools never passes the runs’ wall time. A call counts in the range its run started in and on the account that run ran on. Time in tools counts the time at least one call of a run was running, so calls that run side by side count once; it is the same figure as Efficiency’s In tools. The times per tool, per project and per command are each call’s own, so they add up to more than Time in tools whenever calls overlap.',
   'What the data cannot supply: calls made inside a sub-agent’s own conversation are not in the transcript and are not counted; a call with no result yet is not stored; a call that falls in no run (from before runs were recorded, or at a run’s edge) is counted nowhere on this tab.',
 ];

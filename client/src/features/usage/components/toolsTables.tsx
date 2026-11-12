@@ -42,8 +42,8 @@ export const testSpec = (data: UsageTools, timeZone: string): TabTableSpec<TestR
         <Code>jest</Code>, <Code>vitest</Code>, <Code>cargo test</Code>, <Code>go test</Code>,{' '}
         <Code>npm test</Code>, <Code>yarn test</Code> and <Code>green-check.sh</Code>. It counts for
         the project of the session it ran in, and failed when the command ended in an error. The
-        runner is looked for in the first 120 characters of the command, the part the hub keeps, so
-        a command with its runner further along is not counted as a test run.
+        runner is looked for in the first line of the command, cut to 120 characters (the label the
+        hub keeps), so a command with its runner further along is not counted as a test run.
       </>
     ),
     searchNoun: 'projects',
