@@ -140,9 +140,9 @@ const ownerAnswer = async (
 };
 
 // The history line of the owner's decision on a card waiting on them (checkedNote), which
-// ownerDecision reads back.
-const APPROVED_NOTE = 'Approved';
-const REJECTED_PREFIX = 'Rejected: ';
+// ownerDecision and the Usage page's Waiting tab (usageStats/waiting.ts) read back.
+export const APPROVED_NOTE = 'Approved';
+export const REJECTED_PREFIX = 'Rejected: ';
 
 // What the move's history line says, once the reason and the decision are in order: a blocked card
 // needs a reason; a release of a card waiting on Patrick carries his decision (a rejection with its

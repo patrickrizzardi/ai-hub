@@ -24,8 +24,6 @@ import {
   SHARE_IMAGE_TOOL,
   SHARED_IMAGE_META,
   durationBetween,
-  LABEL_FIELD_MAX,
-  LABEL_FIELDS,
   toolLabel,
 } from '../claude/toolEvents';
 import { IMAGE_COLUMNS, toImage } from '../images/store';
@@ -35,6 +33,7 @@ import { loadRedactor } from '../secrets/userRedactor';
 import { afterHubBlock, withoutHubMessage } from './hubMessage';
 import { withoutInterruptNote } from './interruptNote';
 import { ownedSession } from './sessions';
+import { BLOCKS_CTE, labelInput, storedCte } from './transcriptSql';
 
 /*
  * What a session's conversation said and did, read from the transcript the SDK mirrors into sessionMessages
@@ -61,6 +60,9 @@ import { ownedSession } from './sessions';
  * about 10k characters), and a reload that showed less than the live view would lose the thing it
  * is read for. Within one entry its words come before its thinking and tool blocks, and those keep
  * their order; the CLI writes one block per entry, so this ordering rarely applies.
+ *
+ * The "stored" and "blocks" CTEs and the label's input fields are in transcriptSql.ts, which the
+ * tool-call capture (usageStats/toolCapture.ts) reads the same rows with.
  *
  * The rows are narrowed in SQL, down to the strings that matter, because a transcript's payloads
  * hold the tool schemas, whole tool inputs and results and the system prompt, none of which a
@@ -118,14 +120,6 @@ import { ownedSession } from './sessions';
  * makes the cut, so a value straddling it never shows in part and the reload matches the live view.
  */
 
-// One input field a label is made from (toolEvents.ts LABEL_FIELDS), cut as the label cuts it;
-// null when it is neither a string nor a number. The field names are constants, never input.
-const labelField = (key: string): string =>
-  `'${key}', CASE jsonb_typeof("input"->'${key}')
-     WHEN 'string' THEN to_jsonb(left("input"->>'${key}', ${LABEL_FIELD_MAX} + $4::int + 1))
-     WHEN 'number' THEN "input"->'${key}'
-   END`;
-
 // A uuid's text, for a stored message id that must be one before it is cast. A constant.
 const UUID_PATTERN =
   '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$';
@@ -134,19 +128,7 @@ const UUID_PATTERN =
 const replyToolList = REPLY_TOOLS.map((name) => `'${name}'`).join(', ');
 
 const SQL = `
-WITH "stored" AS MATERIALIZED (
-  SELECT "id", "type", "fromSessionId", "payload",
-    COALESCE("payload"->>'timestamp',
-      to_char("createdAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) AS "timestamp"
-  FROM (
-    SELECT "id", "createdAt", "type", "fromSessionId", "payload"::jsonb AS "payload"
-    FROM "sessionMessages"
-    WHERE "sessionId" = $1 AND "subpath" = '' AND "type" IN ('user', 'assistant', 'attachment')
-    OFFSET 0
-  ) AS "parsed"
-  WHERE "payload"->'isMeta' IS DISTINCT FROM 'true'::jsonb
-    AND "payload"->'isSidechain' IS DISTINCT FROM 'true'::jsonb
-), "entries" AS (
+WITH ${storedCte()}, "entries" AS (
   SELECT "id", "timestamp", "fromSessionId",
     "payload"->'origin' AS "origin", "payload"->'isCompactSummary' AS "isCompactSummary",
     CASE WHEN "type" = 'attachment' THEN 'user' ELSE "type" END AS "role",
@@ -176,34 +158,9 @@ WITH "stored" AS MATERIALIZED (
         END
       END
     ) IN ('[Request interrupted by user]', '[Request interrupted by user for tool use]'), false)
-), "blocks" AS (
-  SELECT "stored"."id", "stored"."type", "stored"."timestamp", "b"."ord",
-    "b"."block"->>'type' AS "kind",
-    "b"."block"->>'id' AS "useId", "b"."block"->>'name' AS "name", "b"."block"->'input' AS "input",
-    "b"."block"->>'tool_use_id' AS "resultFor", "b"."block"->'is_error' AS "isError",
-    CASE jsonb_typeof("b"."block"->'content')
-      WHEN 'string' THEN "b"."block"->>'content'
-      WHEN 'array' THEN (
-        SELECT string_agg("c"."part"->>'text', E'\\n' ORDER BY "c"."o")
-        FROM jsonb_array_elements("b"."block"->'content') WITH ORDINALITY AS "c"("part", "o")
-        WHERE "c"."part"->>'type' = 'text'
-      )
-    END AS "output",
-    "b"."block"->>'thinking' AS "thinking",
-    CASE WHEN "stored"."type" = 'assistant' THEN "stored"."payload"->>'cwd' END AS "cwd",
-    CASE WHEN "b"."block"->>'type' = 'tool_result'
-      THEN "stored"."payload"->'mcpMeta'->'_meta' END AS "meta"
-  FROM "stored"
-  CROSS JOIN LATERAL jsonb_array_elements(
-    CASE WHEN jsonb_typeof("stored"."payload"->'message'->'content') = 'array'
-      THEN jsonb_path_query_array("stored"."payload"->'message'->'content',
-        '$[*] ? (@.type == "tool_use" || @.type == "tool_result" || @.type == "thinking")')
-      ELSE '[]'::jsonb END
-  ) WITH ORDINALITY AS "b"("block", "ord")
-  WHERE "stored"."type" IN ('user', 'assistant')
-), "uses" AS (
+), ${BLOCKS_CTE}, "uses" AS (
   SELECT "id", "ord", "timestamp", "useId" AS "toolId", "name",
-    jsonb_build_object(${LABEL_FIELDS.map(labelField).join(', ')}) AS "input",
+    ${labelInput('$4')} AS "input",
     "cwd"
   FROM "blocks"
   WHERE "type" = 'assistant' AND "kind" = 'tool_use'

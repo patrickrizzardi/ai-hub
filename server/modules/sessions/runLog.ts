@@ -109,6 +109,27 @@ export interface RunStart {
   userId: number;
 }
 
+// Told once a run's row has been closed, with when the run started. The one listener captures the
+// run's tool calls (usageStats/toolCapture.ts startToolCallCapture). A listener that throws is
+// logged and never touches the run.
+type RunClosedListener = (run: RunStart & { startedAt: Date }) => void;
+
+const closedListeners = new Set<RunClosedListener>();
+
+export const onRunClosed = (listener: RunClosedListener): void => {
+  closedListeners.add(listener);
+};
+
+const runClosed = (run: RunStart & { startedAt: Date }): void => {
+  for (const listener of closedListeners) {
+    try {
+      listener(run);
+    } catch (error) {
+      console.error('A run-closed listener failed', error);
+    }
+  }
+};
+
 export interface RunRecord {
   // closes the run's row with how it ended; called once, when the run has ended
   close: (ended: TurnEnded) => void;
@@ -150,7 +171,8 @@ const logged =
 
 export const openRun = (start: RunStart): RunRecord => {
   let failed = false;
-  const opened = Run.create({ ...start, startedAt: new Date() }).then(
+  const startedAt = new Date();
+  const opened = Run.create({ ...start, startedAt }).then(
     () => {
       runChanged(start);
       return true;
@@ -182,7 +204,10 @@ export const openRun = (start: RunStart): RunRecord => {
     // forgotten after the write and before the announcement, so the view it pushes reads idle with
     // the outcome
     closed();
-    if (landed) runChanged(start);
+    if (landed) {
+      runChanged(start);
+      runClosed({ ...start, startedAt });
+    }
   };
   return {
     close: (ended) => {
