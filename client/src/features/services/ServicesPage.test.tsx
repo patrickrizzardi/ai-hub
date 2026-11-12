@@ -95,14 +95,104 @@ test('a held instance can stop but not wipe, a free one wipes after a confirm na
       kind: 'serviceInstance',
       row: instanceOf(2, 2, {
         state: 'failed',
-        failure: 'FATAL: database files are incompatible with server',
+        // as the hub stores it: the reason, then the container's last lines
+        failure: 'Its health check failed\nFATAL: database files are incompatible with server',
         updatedAt: '2026-11-03T12:00:00.000Z',
       }),
     });
   });
   const failed = await screen.findByRole('row', { name: 'ai-hub' });
   expect(within(failed).getByText('Failed')).toBeDefined();
-  expect(screen.getByText('FATAL: database files are incompatible with server')).toBeDefined();
+  expect(screen.getByText('Postgres did not start: its health check failed.')).toBeDefined();
+  expect(screen.getByRole('region', { name: 'ai-hub last lines' }).textContent).toContain(
+    'FATAL: database files are incompatible with server',
+  );
+});
+
+// Bug: a start past its window never shows as Recovering, its log never opens or shows each push's
+// ten lines again instead of adding the new ones, Pause does not hold the view or loses count of
+// what came since, Stop stays blocked while it recovers (the hub would wait out the cap), or a start
+// that failed at the limit loses the lines it had and offers no Start. Tier: Medium (the recovering
+// row's flow, through the real socket and cache code).
+test('a recovering start opens its log, pauses and resumes with the new lines counted, and keeps its lines when it fails at the limit', async () => {
+  const user = userEvent.setup({ delay: null });
+  const server = fakeServicesServer();
+  render(<ServicesHarness transport={server.transport} />);
+  await postgres();
+  const since = new Date(Date.now() - 192_000).toISOString();
+  const recovering = (logLines: Array<string>, at: string): void => {
+    act(() => {
+      server.push({
+        type: 'rowUpdated',
+        kind: 'serviceInstance',
+        row: instanceOf(1, 1, {
+          state: 'starting',
+          leases: 2,
+          recovery: { since, elapsedMs: 190_000, logLines },
+          updatedAt: at,
+        }),
+      });
+    });
+  };
+  recovering(
+    [
+      'LOG:  database system was not properly shut down; automatic recovery in progress',
+      'LOG:  redo in progress, elapsed time: 10.00 s',
+    ],
+    '2026-11-02T13:00:00.000Z',
+  );
+
+  const row = await screen.findByRole('row', { name: 'Storefront' });
+  expect(within(row).getByText('Recovering')).toBeDefined();
+  expect(within(row).getByText('of 10 min')).toBeDefined();
+  expect(screen.getByRole('link', { name: '1 recovering' })).toBeDefined();
+  expect(
+    screen.getByText(
+      'Postgres is replaying its log after a crash. This can take several minutes; it is working, not stuck.',
+    ),
+  ).toBeDefined();
+  const stop = within(row).getByRole('button', { name: 'Stop Storefront' });
+  expect(stop.getAttribute('aria-disabled')).toBeNull();
+  const log = screen.getByRole('log', { name: 'Storefront log lines' });
+  expect(log.textContent).toContain('redo in progress, elapsed time: 10.00 s');
+
+  await user.click(screen.getByRole('button', { name: 'Pause the log' }));
+  // the next push repeats the line already shown and brings two new ones
+  recovering(
+    [
+      'LOG:  redo in progress, elapsed time: 10.00 s',
+      'LOG:  redo in progress, elapsed time: 20.00 s',
+      'LOG:  redo in progress, elapsed time: 30.00 s',
+    ],
+    '2026-11-02T13:00:00.000Z',
+  );
+  expect(await screen.findByText('Paused · 2 new lines since you paused')).toBeDefined();
+  expect(log.textContent).not.toContain('20.00 s');
+
+  await user.click(screen.getByRole('button', { name: 'Jump to latest' }));
+  expect(screen.getByText('Following new lines')).toBeDefined();
+  expect(log.textContent.match(/elapsed time: 10\.00 s/g)).toHaveLength(1);
+  expect(log.textContent).toContain('elapsed time: 30.00 s');
+
+  act(() => {
+    server.push({
+      type: 'rowUpdated',
+      kind: 'serviceInstance',
+      row: instanceOf(1, 1, {
+        state: 'failed',
+        failure:
+          'It was still starting after 600 s, the longest the hub waits\nLOG:  redo in progress, elapsed time: 590.00 s',
+        updatedAt: '2026-11-03T12:00:00.000Z',
+      }),
+    });
+  });
+  const failed = await screen.findByRole('row', { name: 'Storefront' });
+  expect(within(failed).getByText(/^Still recovering at the 10 min limit · /)).toBeDefined();
+  const lines = screen.getByRole('region', { name: 'Storefront last lines' });
+  expect(lines.textContent).toContain('elapsed time: 590.00 s');
+  expect(lines.textContent).toContain('10 minutes were up: the hub stopped it here');
+  const start = within(failed).getByRole('button', { name: 'Start Storefront' });
+  expect(start.getAttribute('aria-disabled')).toBeNull();
 });
 
 /** What the dialog's live regions read now: the lookup's line, and the foot's (empty here). */

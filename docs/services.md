@@ -76,8 +76,13 @@ value, else `HUB_SERVICE_IDLE_MINUTES`, else 30) and shows the instances the sig
 version cannot be removed from the list while an attachment uses it. Wipe data is blocked while any
 lease holds the instance (a session's, but also an attach or an edit under way); Stop stays
 allowed, since the next turn starts it again. A wipe deletes every database on the instance, which
-is the project's alone, and gives it a new admin password. The approved mockups are in
-`docs/mockups/services/`.
+is the project's alone, and gives it a new admin password. An instance whose start shows a
+recovery (below) is tagged Recovering, with a clock against the 10 minutes and its start's log open
+under the row: the log keeps the lines the pushes have brought (each push carries the last ten, and
+the page adds the ones it has not seen), can be paused, and goes quiet with how long no line has
+come; Stop is offered then, Wipe data is not. The page remembers the log of a start that recovered
+until the instance stops, in the browser's memory only, so a reload loses it. The approved mockups
+are in `docs/mockups/services/`.
 
 ## Who sees an instance
 
@@ -127,7 +132,13 @@ second for the check's probes, which would fill any short tail) and the admin pa
 It is held in the hub's memory and arrives like any change: in the answer of a GET, and as a "row
 updated" message about every five seconds while the wait lasts; it is gone with the start, which a
 restart of the hub also ends. A container the daemon reports unhealthy, exited or restarting, or one
-still `starting` at the 10 minutes, fails the start as before. The daemon only keeps the check
+still `starting` at the 10 minutes, fails the start as before; the last two say so in the failure's
+first line in words the Services page reads (`startFailureReasons` in
+`shared/validation/Services.ts`). A stop of an instance that shows a recovery does not wait for the
+start's lock: it ends the start at once (its callers get "It was stopped while it was starting"),
+then stops the container with its full grace and marks the instance stopped, its data kept. A wipe
+still waits for the start, which is why the Services page offers Stop, not Wipe data, while an
+instance recovers. The daemon only keeps the check
 `starting` that long because every definition's health check has a start period of the same 10
 minutes (measured: a 120 s period went `unhealthy` at 124 s of the 126 s replay and `healthy` again
 at 136 s); a stopped container made with another start period is made again, over its volume and

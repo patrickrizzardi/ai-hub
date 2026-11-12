@@ -136,6 +136,9 @@ const paths = {
   ),
   play: <path d="M8 5.5l10 6.5-10 6.5z" />,
   stop: <rect x="7" y="7" width="10" height="10" rx="1" />,
+  pause: <path d="M9 6v12M15 6v12" />,
+  // an arrow straight down: follow a log to its newest line
+  down: <path d="M12 5v14M6 13l6 6 6-6" />,
   clock: (
     <>
       <circle cx="12" cy="12" r="8" />
