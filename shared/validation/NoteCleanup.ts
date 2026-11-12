@@ -166,3 +166,19 @@ export const NoteCleanupListQuerySchema = v.strictObject({
 });
 
 export type NoteCleanupListQuery = v.InferOutput<typeof NoteCleanupListQuerySchema>;
+
+/*
+ * POST /api/v1/note-cleanups/:id/approve: the `proposedAt` of the proposal the owner read. The agent
+ * may replace an open proposal in place (same id), so an approval names the one it means: one whose
+ * `proposedAt` is not the proposal's now is refused (409, `current` the proposal as it is, still
+ * open) and nothing changes.
+ */
+export const NoteCleanupApproveSchema = v.strictObject({
+  proposedAt: v.pipe(
+    v.string(),
+    v.isoTimestamp('The proposal’s proposedAt, as the hub sent it'),
+    v.transform((text) => new Date(text)),
+  ),
+});
+
+export type NoteCleanupApprove = v.InferOutput<typeof NoteCleanupApproveSchema>;

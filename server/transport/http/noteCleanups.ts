@@ -18,7 +18,8 @@ import { idParam } from './params';
  * default open) and the detail one proposal; approve applies every change or none, and a proposal
  * whose notes changed answers 409 with `current`, the proposal as 'refused'; reject answers the
  * proposal, whose `sessionId` is the chat to open. Another user's proposal answers 404 like a
- * missing one. Every route acts as the owner; the agent proposes through its hub tool.
+ * missing one. Approve takes the `proposedAt` of the proposal the owner read and answers 409 with
+ * `current` when the agent replaced it since. Every route acts as the owner; the agent proposes through its hub tool.
  */
 export const registerNoteCleanupRoutes = (api: RouteGroup): void => {
   api.post('/note-cleanups/start', async (ctx: AuthedContext): Promise<NoteCleanupStarted> =>
@@ -34,7 +35,7 @@ export const registerNoteCleanupRoutes = (api: RouteGroup): void => {
   );
 
   api.post('/note-cleanups/:id/approve', async (ctx: AuthedContext): Promise<NoteCleanupView> =>
-    unwrapNote(await approveCleanup(ctx.state.userId, idParam(ctx))),
+    unwrapNote(await approveCleanup(ctx.state.userId, idParam(ctx), ctx.request.body)),
   );
 
   api.post('/note-cleanups/:id/reject', async (ctx: AuthedContext): Promise<NoteCleanupView> =>

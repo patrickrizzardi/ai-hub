@@ -416,7 +416,9 @@ describe('approving a cleanup', () => {
     const [item] = (await h.api(user, 'GET', '/api/v1/note-cleanups')).json.filter(
       (entry: Json) => entry.agentId === made.agentId,
     );
-    const approved = await h.api(user, 'POST', `/api/v1/note-cleanups/${item.id}/approve`);
+    const approved = await h.api(user, 'POST', `/api/v1/note-cleanups/${item.id}/approve`, {
+      proposedAt: item.proposedAt,
+    });
     expect(approved.status).toBe(200);
     expect(approved.json.status).toBe('approved');
     const merge = approved.json.changes.find((change: Json) => change.kind === 'merge');
@@ -437,8 +439,43 @@ describe('approving a cleanup', () => {
     expect(narrowed.projectId).toBe(project);
     expect(narrowed.archivedAt).toBeNull();
     // a second approval is refused: the proposal was decided
-    expect((await h.api(user, 'POST', `/api/v1/note-cleanups/${item.id}/approve`)).status).toBe(
-      409,
+    const again = await h.api(user, 'POST', `/api/v1/note-cleanups/${item.id}/approve`, {
+      proposedAt: item.proposedAt,
+    });
+    expect(again.status).toBe(409);
+  });
+
+  // High tier (authorization). Bug caught: the agent swaps its open proposal in place after the
+  // owner read it, and the owner's approval of the id applies changes they were never shown.
+  test('refuses an approval of a proposal the agent replaced since the owner read it', async () => {
+    const made = await scene();
+    expect(
+      (
+        await proposeIn(made.sessionId, {
+          changes: [{ kind: 'archive', noteId: made.own[0] ?? 0, reason }],
+        })
+      ).error,
+    ).toBe(false);
+    const [read] = (await h.api(user, 'GET', '/api/v1/note-cleanups')).json.filter(
+      (entry: Json) => entry.agentId === made.agentId,
+    );
+    expect((await proposeIn(made.sessionId, proposal(made))).error).toBe(false);
+    const before = await Promise.all([made.shared, ...made.own].map(noteRow));
+
+    const refused = await h.api(user, 'POST', `/api/v1/note-cleanups/${read.id}/approve`, {
+      proposedAt: read.proposedAt,
+    });
+    expect(refused.status).toBe(409);
+    expect(refused.json.current.status).toBe('open');
+    expect(refused.json.current.changes.map((change: Json) => change.kind)).toEqual([
+      'archive',
+      'narrow',
+      'merge',
+    ]);
+    expect(await Promise.all([made.shared, ...made.own].map(noteRow))).toEqual(before);
+    // no proposedAt at all is refused before anything is read
+    expect((await h.api(user, 'POST', `/api/v1/note-cleanups/${read.id}/approve`)).status).toBe(
+      400,
     );
   });
 
@@ -466,7 +503,9 @@ describe('approving a cleanup', () => {
 
     const stale = (await h.api(user, 'GET', `/api/v1/note-cleanups/${item.id}`)).json;
     expect(stale.staleNoteIds).toEqual([made.own[1]]);
-    const refused = await h.api(user, 'POST', `/api/v1/note-cleanups/${item.id}/approve`);
+    const refused = await h.api(user, 'POST', `/api/v1/note-cleanups/${item.id}/approve`, {
+      proposedAt: item.proposedAt,
+    });
     expect(refused.status).toBe(409);
     expect(refused.json.error).toContain(`note ${made.own[1]}`);
     expect(refused.json.current.status).toBe('refused');
@@ -498,7 +537,17 @@ describe('rejecting a cleanup', () => {
       ['POST', `/api/v1/note-cleanups/${item.id}/approve`],
       ['POST', `/api/v1/note-cleanups/${item.id}/reject`],
     ] as const) {
-      expect((await h.api(stranger, method, path)).status).toBe(404);
+      // the approve body is the owner's own, so the 404 is the ownership check's, not a 400
+      expect(
+        (
+          await h.api(
+            stranger,
+            method,
+            path,
+            method === 'GET' ? undefined : { proposedAt: item.proposedAt },
+          )
+        ).status,
+      ).toBe(404);
     }
     expect((await h.api(stranger, 'GET', '/api/v1/note-cleanups')).json).toEqual([]);
     expect((await startCleanup(made.agentId, stranger, strangerProject)).status).toBe(404);

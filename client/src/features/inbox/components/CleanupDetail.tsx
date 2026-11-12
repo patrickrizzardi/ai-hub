@@ -248,7 +248,7 @@ export const CleanupDetail = ({
   const send = (how: 'approve' | 'reject'): void => {
     setProblem(null);
     decide.mutate(
-      { id: cleanup.id, how },
+      { id: cleanup.id, how, proposedAt: cleanup.proposedAt },
       {
         onSuccess: (decided) => {
           onDecided();

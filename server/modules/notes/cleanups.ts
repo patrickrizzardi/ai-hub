@@ -7,7 +7,10 @@ import NoteCleanup from '../../database/models/NoteCleanup';
 import Project from '../../database/models/Project';
 import { NoteUpdateSchema } from '../../../shared/validation/Note';
 import type { NoteInput, NoteView } from '../../../shared/validation/Note';
-import { NoteCleanupListQuerySchema } from '../../../shared/validation/NoteCleanup';
+import {
+  NoteCleanupApproveSchema,
+  NoteCleanupListQuerySchema,
+} from '../../../shared/validation/NoteCleanup';
 import type {
   NoteCleanupChange,
   NoteCleanupNote,
@@ -446,16 +449,23 @@ const staleSentence = (stale: ReadonlyArray<NoteCleanupNote>): string => {
 };
 
 /*
- * Approves the proposal: every change, or none. Refuses (409) a proposal that is not 'open', and a
- * proposal whose touched notes changed (see the header): the proposal is then marked 'refused', the
- * refusal names the changed notes and carries the proposal as `current`, and no note is touched.
+ * Approves the proposal the owner read, named by its `proposedAt` (NoteCleanupApproveSchema): every
+ * change, or none. Refuses (409) a proposal that is not 'open'; one the agent replaced since the
+ * owner read it (its `proposedAt` moved), with the proposal as it is now as `current`, still open,
+ * so the owner never approves changes they were not shown; and a proposal whose touched notes
+ * changed (see the header): the proposal is then marked 'refused', the refusal names the changed
+ * notes and carries the proposal as `current`, and no note is touched.
  * Answers the proposal, 'approved', with each merge's `createdNoteId` set.
  * O(changes) queries in one transaction.
  */
 export const approveCleanup = async (
   userId: number,
   id: number,
+  input: unknown,
 ): Promise<NoteResult<NoteCleanupView>> => {
+  const parsed = parseInput(NoteCleanupApproveSchema, input ?? {});
+  if (!parsed.ok) return parsed;
+  const proposedAtRead = parsed.value.proposedAt.getTime();
   const outcome = await attempt(async () =>
     sequelize.transaction(
       async (
@@ -466,6 +476,13 @@ export const approveCleanup = async (
       > => {
         const cleanup = await lockCleanup(userId, id, transaction);
         if (cleanup.status !== 'open') throw notOpen(cleanup);
+        if (cleanup.proposedAt?.getTime() !== proposedAtRead) {
+          throw new NoteError(
+            'The agent replaced this proposal since you read it. Nothing was changed. Read the proposal again before you approve it.',
+            'conflict',
+            { current: await viewOfCleanup(cleanup, transaction) },
+          );
+        }
         const ids = noteIdsOfChanges(cleanup.changes).sort((first, second) => first - second);
         // the row locks that make the version comparison hold until the commit
         await Note.findAll({

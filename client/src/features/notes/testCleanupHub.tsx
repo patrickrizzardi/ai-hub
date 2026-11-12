@@ -162,13 +162,19 @@ export const fakeCleanupHub = (notesServer: NotesServer): CleanupHub => {
     }
   };
 
-  const decide = (cleanup: NoteCleanup, how: 'approve' | 'reject'): Response => {
+  const decide = (cleanup: NoteCleanup, how: 'approve' | 'reject', body: unknown): Response => {
     const decidedAt = new Date().toISOString();
     if (cleanup.status !== 'open') {
       return json({ error: 'This cleanup is not waiting on you' }, 409);
     }
     if (how === 'reject') {
       return json(write({ ...cleanup, status: 'rejected', decidedAt }));
+    }
+    // the hub refuses an approval that does not name the proposal the owner read
+    const named =
+      typeof body === 'object' && body !== null && 'proposedAt' in body ? body.proposedAt : null;
+    if (named !== cleanup.proposedAt) {
+      return json({ error: 'The agent replaced this proposal since you read it.' }, 409);
     }
     const stale = staleOf(cleanup);
     if (stale.length > 0) {
@@ -212,7 +218,7 @@ export const fakeCleanupHub = (notesServer: NotesServer): CleanupHub => {
       const held = cleanups.get(Number(idWord));
       return held === undefined
         ? json({ error: 'No such cleanup' }, 404)
-        : decide(held, how === 'approve' ? 'approve' : 'reject');
+        : decide(held, how === 'approve' ? 'approve' : 'reject', body);
     }
     return undefined;
   };

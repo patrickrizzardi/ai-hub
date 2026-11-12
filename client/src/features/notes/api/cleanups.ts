@@ -176,6 +176,8 @@ export const useStartCleanup = (): UseMutationResult<CleanupStarted, ApiError, C
 export interface CleanupDecision {
   readonly id: number;
   readonly how: 'approve' | 'reject';
+  /** The `proposedAt` of the proposal the owner read: an approval names it, so one the agent replaced since is refused. */
+  readonly proposedAt: string | null;
 }
 
 const isRefusedCleanup = (value: unknown): value is NoteCleanup =>
@@ -217,7 +219,12 @@ export const useDecideCleanup = (): UseMutationResult<NoteCleanup, ApiError, Cle
   const request = useRequest();
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, how }) => request<NoteCleanup>('POST', `/note-cleanups/${id}/${how}`),
+    mutationFn: async ({ id, how, proposedAt }) =>
+      request<NoteCleanup>(
+        'POST',
+        `/note-cleanups/${id}/${how}`,
+        how === 'approve' ? { proposedAt } : undefined,
+      ),
     onSuccess: (cleanup) => applyCleanup(client, cleanup),
     onError: (error) => {
       const current = cleanupRefusal(error);
