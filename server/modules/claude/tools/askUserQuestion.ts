@@ -28,7 +28,7 @@ import type { OwnerAskOutcome } from './ownerQuestionOps';
 
 export const askUserQuestionDescription = (waitMs: number): string =>
   [
-    `Ask the owner a question in this session's chat and wait for the answer, when you cannot go on well without their decision. The question shows in the chat as a card under what you just wrote; the owner answers there and the call returns their answer as its text. Only for an agent the owner talks to directly: in a session another agent dispatched, consulted or holds, or a verifier session, it is refused, and you ask the agent that dispatched you with ask_agent instead. It is also refused once the owner has unticked it on your Tools tab. One question at a time: a second call while one is open is refused. Options must be unique ignoring case, one line each, and not empty.`,
+    `Ask the owner a question in this session's chat and wait for the answer, when you cannot go on well without their decision. The question shows in the chat as a card under what you just wrote; the owner answers there and the call returns their answer as its text. Only for an agent the owner talks to directly: in a session another agent dispatched, consulted or holds, or a verifier session, it is refused, and you ask the agent that dispatched you with ask_agent instead. It is also refused once the owner has unticked it on your Tools tab. One question at a time: a second call while one is open is refused. Options must be unique ignoring case, one line each, and not empty. The question is shown as plain text, not markdown. Keep it concise with nothing lost, worded clearly: state what is being decided first, with what the owner needs to decide it, and put the recommended option first.`,
     `Three kinds. choice: the owner picks exactly one option. multi: the owner picks one or more. open: no options; the owner types the answer. A choice or multi question takes ${QUESTION_OPTIONS_MIN} to ${QUESTION_OPTIONS_MAX} options. The hub always adds "${OTHER_OPTION}" after them, with a box for the owner's own words, so never offer ${OTHER_OPTION} yourself (an option named ${OTHER_OPTION}, in any case, is refused) and never more than ${QUESTION_OPTIONS_MAX}. In multi, the owner may tick ${OTHER_OPTION} beside your options.`,
     `The answer names each option picked by its number and its words, one per line ("- option 2 of 3: ..."). When the owner chose ${OTHER_OPTION}, a line "- ${OTHER_OPTION}: ..." says so, and their words follow at the very end, after the line "The owner’s words for ${OTHER_OPTION}:". An open question's answer is "The owner answered:" and their words.`,
     `It waits at most ${durationText(waitMs)}. With no answer by then the question closes, the owner can no longer answer it, and the call says so: carry on with your best judgement and say in your closing reply what you assumed, or ask again. If your run ends while it waits (you are stopped or interrupted), the question closes the same way. It cannot show images (share_image does) or ask another agent (ask_agent, consult_agent).`,
@@ -45,14 +45,14 @@ const inputSchema = {
     .min(1)
     .max(QUESTION_TEXT_MAX)
     .describe(
-      `The question, 1 to ${QUESTION_TEXT_MAX} characters, with what the owner needs to answer it`,
+      `The question, 1 to ${QUESTION_TEXT_MAX} characters, plain text: what is being decided first, then what the owner needs to answer it`,
     ),
   options: z
     .array(z.string().min(1).max(QUESTION_OPTION_MAX))
     .max(QUESTION_OPTIONS_MAX)
     .optional()
     .describe(
-      `For choice and multi: ${QUESTION_OPTIONS_MIN} to ${QUESTION_OPTIONS_MAX} options, each one line of 1 to ${QUESTION_OPTION_MAX} characters, unique ignoring case, in the order to show them. Never "${OTHER_OPTION}": the hub adds it. Leave it out for open`,
+      `For choice and multi: ${QUESTION_OPTIONS_MIN} to ${QUESTION_OPTIONS_MAX} options, each one line of 1 to ${QUESTION_OPTION_MAX} characters, unique ignoring case, in the order to show them, the recommended one first. Never "${OTHER_OPTION}": the hub adds it. Leave it out for open`,
     ),
 };
 

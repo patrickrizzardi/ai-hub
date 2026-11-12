@@ -506,10 +506,11 @@ not reach` line; (2) a slow `bun install` or `git clone` inside a session, fixed
 - **Why deferred** — The usage-tabs plan builds the server phases first and the client page after
   them; the page needs all the tabs' endpoints before it is built once.
 - **Cost later** — Without the view the numbers fill a table nobody reads: the owner cannot tell how
-  often the picker times out (so whether the 4 s cap, raised from 2.5 s on 11 November, is enough),
-  whether it over-picks rules the agent did not need, or what each rule costs and earns. The dollar
-  figure is the SDK's estimate from a bundled price table, not a bill, so the view must label it so;
-  tokens are the hard numbers.
+  often the picker times out (the cap was raised from 2.5 s to 4 s on 11 November 2026 after 46% of
+  758 calls timed out, so whether 4 s is enough), whether it over-picks rules the agent did not need
+  (the scope creep it exists to prevent), what each rule costs and earns, or whether to switch it to
+  another model or remove it. The dollar figure is the SDK's estimate from a bundled price table, not
+  a bill, so the view must label it so; tokens are the hard numbers.
 - **Trigger** — The client phase of the usage-tabs plan landing the Rules and picker tab, which
   closes this entry in its commit; or the picker serving a week of real traffic with the tab still
   unbuilt, whichever comes first.
