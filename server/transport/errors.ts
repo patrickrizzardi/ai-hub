@@ -5,6 +5,7 @@ import type { ErrorResponseBody } from '../../shared/validation/ErrorResponse';
 import { AuthError } from '../modules/auth/errors';
 import { BoardError } from '../modules/board/errors';
 import { EditorError } from '../modules/editor/errors';
+import { ServersError } from '../modules/hostAccess/errors';
 import { LibraryError } from '../modules/library/errors';
 import { NoteError } from '../modules/notes/errors';
 import { GitError } from '../modules/git/errors';
@@ -18,7 +19,7 @@ import { ToolchainsError } from '../modules/toolchains/errors';
 /*
  * What a failed request answers with, registered through the library's onError (app.ts). A handler
  * just throws; this decides the status and the body. Only messages written to be shown (ValiError
- * issues, AuthError, LibraryError, NoteError, BoardError, GitError, SecretsError, ServicesError, ToolchainsError, EditorError, ImageError, QuestionError) reach the client: anything else is logged by onError and
+ * issues, AuthError, LibraryError, NoteError, BoardError, GitError, SecretsError, ServicesError, ToolchainsError, ServersError, EditorError, ImageError, QuestionError) reach the client: anything else is logged by onError and
  * answered with a fixed text, so a stack trace, a SQL error or a file path never leaves the server.
  */
 
@@ -88,6 +89,12 @@ const authStatus: Record<AuthError['kind'], InternalHttpStatusCode> = {
   conflict: httpStatusCode.conflict,
   wrongPassword: httpStatusCode.badRequest,
   signedOut: httpStatusCode.unauthorized,
+};
+
+const serversStatus: Record<ServersError['kind'], InternalHttpStatusCode> = {
+  notFound: httpStatusCode.notFound,
+  invalid: httpStatusCode.badRequest,
+  conflict: httpStatusCode.conflict,
 };
 
 const editorStatus: Record<EditorError['kind'], InternalHttpStatusCode> = {
@@ -196,6 +203,12 @@ export const toErrorResponse = (error: unknown): ErrorResponse => {
       body: { error: error.message, code: error.code },
     };
   }
+  if (error instanceof ServersError) {
+    return {
+      status: serversStatus[error.kind],
+      body: { error: error.message, code: error.code },
+    };
+  }
   if (error instanceof EditorError) {
     return { status: editorStatus[error.kind], body: { error: error.message } };
   }
@@ -225,6 +238,7 @@ export const isExpectedError = (error: unknown): boolean =>
   error instanceof SecretsError ||
   error instanceof ServicesError ||
   error instanceof ToolchainsError ||
+  error instanceof ServersError ||
   error instanceof EditorError ||
   error instanceof ImageError ||
   error instanceof QuestionError;
