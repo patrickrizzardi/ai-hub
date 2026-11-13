@@ -23,16 +23,16 @@ import type { Harness } from './harness';
 
 const MAX_BYTES = hostCommandOutputMaxBytes;
 
-let h: Harness;
+let harness: Harness;
 let owner = 0;
 let other = 0;
 const published: Array<{ userId: number; row: { id: number; output: string | null } }> = [];
 
 beforeAll(async () => {
-  h = await startHarness();
-  owner = await h.newUser();
-  other = await h.newUser();
-  await h.newGitToken(owner);
+  harness = await startHarness();
+  owner = await harness.newUser();
+  other = await harness.newUser();
+  await harness.newGitToken(owner);
   setRowUpdatePublisher((userId, message) => {
     if (message.type === 'rowUpdated' && message.kind === 'hostCommand') {
       published.push({ userId, row: message.row });
@@ -45,7 +45,7 @@ afterEach(() => {
 });
 
 afterAll(async () => {
-  await h.stop();
+  await harness.stop();
 });
 
 const begin = async (fields: Partial<BeginCommandInput> = {}): Promise<number> => {
@@ -132,10 +132,10 @@ describe('scrubbing', () => {
   // Bug caught: the redactor cached from an earlier load, so a value saved while the command was
   // running comes out in clear. High tier (secrets).
   test('a value saved after the row was begun is scrubbed from the output', async () => {
-    const projectId = await h.newProject(owner, 'late');
+    const projectId = await harness.newProject(owner, 'late');
     const late = `late-secret-${crypto.randomUUID()}`;
     const id = await begin();
-    const saved = await h.api(owner, 'POST', '/api/v1/secrets', {
+    const saved = await harness.api(owner, 'POST', '/api/v1/secrets', {
       kind: 'project',
       projectId,
       name: 'LATE_KEY',
@@ -259,9 +259,9 @@ describe('the 256 KiB cap', () => {
   // longer (an 8-character value becomes `[secret: <name>]`) pushes a text that fit past 256 KiB,
   // which the table refuses and the result of a command that ran is lost. High tier (data integrity).
   test('the cap applies to the scrubbed text', async () => {
-    const projectId = await h.newProject(owner, 'cap');
+    const projectId = await harness.newProject(owner, 'cap');
     const shortValue = crypto.randomUUID().slice(0, 8);
-    const saved = await h.api(owner, 'POST', '/api/v1/secrets', {
+    const saved = await harness.api(owner, 'POST', '/api/v1/secrets', {
       kind: 'project',
       projectId,
       name: 'CAP_TEST_SECRET_WITH_A_LONG_NAME',
@@ -438,14 +438,14 @@ describe('begin refuses input the log cannot hold', () => {
 
 describe('GET /api/v1/host/commands', () => {
   const list = async (user: number, query = ''): Promise<{ status: number; json: any }> =>
-    h.api(user, 'GET', `/api/v1/host/commands${query}`);
+    harness.api(user, 'GET', `/api/v1/host/commands${query}`);
 
   // Bug caught: the log still limited to one user (the first design), so every other user's own
   // commands are refused; and a row losing the server and grant it names, or still carrying the
   // dropped adminSessionId. High tier (authz, data integrity).
   test('any user reads their own log, rows carry serverId and grantId', async () => {
     const id = await begin({ userId: other, serverId: 11, grantId: 12 });
-    const read = await h.api(other, 'GET', `/api/v1/host/commands/${id}`);
+    const read = await harness.api(other, 'GET', `/api/v1/host/commands/${id}`);
     expect(read.status).toBe(200);
     expect(read.json).toMatchObject({ id, serverId: 11, grantId: 12, status: 'running' });
     expect(read.json).not.toHaveProperty('adminSessionId');
@@ -468,16 +468,16 @@ describe('GET /api/v1/host/commands', () => {
     expect(ownIds).toContain(mine);
     expect(ownIds).not.toContain(theirs);
     // the detail has the output; another user's row is not found, though it exists
-    expect((await h.api(owner, 'GET', `/api/v1/host/commands/${mine}`)).json.output).toBe(
+    expect((await harness.api(owner, 'GET', `/api/v1/host/commands/${mine}`)).json.output).toBe(
       'out mine',
     );
-    expect((await h.api(owner, 'GET', `/api/v1/host/commands/${theirs}`)).status).toBe(404);
+    expect((await harness.api(owner, 'GET', `/api/v1/host/commands/${theirs}`)).status).toBe(404);
     const theirIds = (await list(other, '?limit=100')).json.commands.map(
       (row: { id: number }) => row.id,
     );
     expect(theirIds).toContain(theirs);
     expect(theirIds).not.toContain(mine);
-    expect((await h.api(other, 'GET', `/api/v1/host/commands/${mine}`)).status).toBe(404);
+    expect((await harness.api(other, 'GET', `/api/v1/host/commands/${mine}`)).status).toBe(404);
   });
 
   // Bug caught: a page that repeats or skips a row, or a cursor that is not the last id shown; a

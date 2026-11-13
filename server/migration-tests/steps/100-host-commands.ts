@@ -55,27 +55,27 @@ const step: Step = {
   afterUp: async (db) => {
     expect(await db.count('SELECT count(*)::int AS "n" FROM "hostCommands"')).toBe(0);
     const own = [mine.user, mine.agent, mine.session];
-    await db.probe(async (q) => {
+    await db.probe(async (probeQuery) => {
       const running = insertRunning('"command"', `'uptime'`);
-      expect(await q.refusal(running, own)).toBeNull();
-      expect(await q.refusal(running, [mine.user, theirs.agent, mine.session])).toBe(
+      expect(await probeQuery.refusal(running, own)).toBeNull();
+      expect(await probeQuery.refusal(running, [mine.user, theirs.agent, mine.session])).toBe(
         'hostCommands_agent_fkey',
       );
-      expect(await q.refusal(running, [mine.user, mine.agent, theirs.session])).toBe(
+      expect(await probeQuery.refusal(running, [mine.user, mine.agent, theirs.session])).toBe(
         'hostCommands_session_fkey',
       );
-      expect(await q.refusal(insertRunning('"probe"', `NULL`), own)).toBe(
+      expect(await probeQuery.refusal(insertRunning('"probe"', `NULL`), own)).toBe(
         'hostCommands_what_check',
       );
       expect(
-        await q.refusal(
+        await probeQuery.refusal(
           `INSERT INTO "hostCommands" ("userId", "level", "status", "probe")
            VALUES ($1, 'root', 'running', 'df')`,
           [mine.user],
         ),
       ).toBe('hostCommands_level_check');
       expect(
-        await q.refusal(
+        await probeQuery.refusal(
           `INSERT INTO "hostCommands" ("userId", "level", "status", "probe", "finishedAt")
            VALUES ($1, 'observe', 'paused', 'df', now())`,
           [mine.user],
@@ -83,46 +83,53 @@ const step: Step = {
       ).toBe('hostCommands_status_check');
       const named = `INSERT INTO "hostCommands" ("userId", "level", "status", "probe", "serverId", "grantId")
                      VALUES ($1, 'observe', 'running', 'df', $2, $3)`;
-      expect(await q.refusal(named, [mine.user, 4, 5])).toBeNull();
-      expect(await q.refusal(named, [mine.user, null, null])).toBeNull();
-      expect(await q.refusal(named, [mine.user, 0, 5])).toBe('hostCommands_serverId_check');
-      expect(await q.refusal(named, [mine.user, 4, -1])).toBe('hostCommands_grantId_check');
+      expect(await probeQuery.refusal(named, [mine.user, 4, 5])).toBeNull();
+      expect(await probeQuery.refusal(named, [mine.user, null, null])).toBeNull();
+      expect(await probeQuery.refusal(named, [mine.user, 0, 5])).toBe(
+        'hostCommands_serverId_check',
+      );
+      expect(await probeQuery.refusal(named, [mine.user, 4, -1])).toBe(
+        'hostCommands_grantId_check',
+      );
 
       const finish = `UPDATE "hostCommands" SET "status" = $2, "finishedAt" = $3 WHERE "userId" = $1`;
-      expect(await q.refusal(finish, [mine.user, 'done', null])).toBe(
+      expect(await probeQuery.refusal(finish, [mine.user, 'done', null])).toBe(
         'hostCommands_finished_check',
       );
-      expect(await q.refusal(finish, [mine.user, 'running', new Date()])).toBe(
+      expect(await probeQuery.refusal(finish, [mine.user, 'running', new Date()])).toBe(
         'hostCommands_finished_check',
       );
-      expect(await q.refusal(finish, [mine.user, 'detachedPending', new Date()])).toBe(
+      expect(await probeQuery.refusal(finish, [mine.user, 'detachedPending', new Date()])).toBe(
         'hostCommands_finished_check',
       );
-      expect(await q.refusal(finish, [mine.user, 'interrupted', new Date()])).toBeNull();
+      expect(await probeQuery.refusal(finish, [mine.user, 'interrupted', new Date()])).toBeNull();
 
       const output = `UPDATE "hostCommands" SET "output" = $2, "truncated" = $3 WHERE "userId" = $1`;
-      expect(await q.refusal(output, [mine.user, 'a'.repeat(MAX_BYTES), true])).toBeNull();
-      expect(await q.refusal(output, [mine.user, 'a'.repeat(MAX_BYTES + 1), true])).toBe(
+      expect(await probeQuery.refusal(output, [mine.user, 'a'.repeat(MAX_BYTES), true])).toBeNull();
+      expect(await probeQuery.refusal(output, [mine.user, 'a'.repeat(MAX_BYTES + 1), true])).toBe(
         'hostCommands_output_check',
       );
       // 131073 two-byte characters: under the cap counted in characters, over it in bytes
-      expect(await q.refusal(output, [mine.user, 'é'.repeat(MAX_BYTES / 2 + 1), true])).toBe(
-        'hostCommands_output_check',
+      expect(
+        await probeQuery.refusal(output, [mine.user, 'é'.repeat(MAX_BYTES / 2 + 1), true]),
+      ).toBe('hostCommands_output_check');
+      expect(await probeQuery.refusal(output, [mine.user, null, true])).toBe(
+        'hostCommands_truncated_check',
       );
-      expect(await q.refusal(output, [mine.user, null, true])).toBe('hostCommands_truncated_check');
     });
 
-    await db.probe(async (q) => {
-      const id = await q.id(insertRunning('"command"', `'uptime'`), own);
-      await q.rows(`DELETE FROM "sessions" WHERE "id" = $1`, [mine.session]);
-      await q.rows(`DELETE FROM "agents" WHERE "id" = $1`, [mine.agent]);
+    await db.probe(async (probeQuery) => {
+      const id = await probeQuery.id(insertRunning('"command"', `'uptime'`), own);
+      await probeQuery.rows(`DELETE FROM "sessions" WHERE "id" = $1`, [mine.session]);
+      await probeQuery.rows(`DELETE FROM "agents" WHERE "id" = $1`, [mine.agent]);
       expect(
-        await q.one(`SELECT "userId", "agentId", "sessionId" FROM "hostCommands" WHERE "id" = $1`, [
-          id,
-        ]),
+        await probeQuery.one(
+          `SELECT "userId", "agentId", "sessionId" FROM "hostCommands" WHERE "id" = $1`,
+          [id],
+        ),
       ).toEqual({ userId: mine.user, agentId: null, sessionId: null });
-      await q.rows(`DELETE FROM "users" WHERE "id" = $1`, [mine.user]);
-      expect(await q.count('SELECT count(*)::int AS "n" FROM "hostCommands"')).toBe(0);
+      await probeQuery.rows(`DELETE FROM "users" WHERE "id" = $1`, [mine.user]);
+      expect(await probeQuery.count('SELECT count(*)::int AS "n" FROM "hostCommands"')).toBe(0);
     });
   },
 
