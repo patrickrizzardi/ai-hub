@@ -34,7 +34,7 @@ export interface RailControls {
 export const initialRail: RailControls = {
   search: '',
   chip: 'all',
-  sort: { key: 'name', direction: 'asc' },
+  sort: { key: 'running', direction: 'desc' },
 };
 
 const chips: ReadonlyArray<{ value: RailChip; label: string; tip?: string }> = [
@@ -48,6 +48,17 @@ const chips: ReadonlyArray<{ value: RailChip; label: string; tip?: string }> = [
   { value: 'idle', label: 'Idle', tip: 'No session working' },
 ];
 
+/** How busy a project is, high first: 2 with a session working, 1 with one needing you, else 0. */
+const railTier = ({ working, attention }: ProjectActivity): 0 | 1 | 2 => {
+  if (working > 0) {
+    return 2;
+  }
+  return attention > 0 ? 1 : 0;
+};
+
+const byName = (left: Project, right: Project): number =>
+  left.name.localeCompare(right.name, undefined, { sensitivity: 'base' });
+
 const railColumns = (
   activity: (id: number) => ProjectActivity,
 ): ReadonlyArray<SortColumn<Project>> => [
@@ -56,7 +67,8 @@ const railColumns = (
     key: 'running',
     label: 'Running',
     kind: 'number',
-    value: (project) => activity(project.id).working,
+    value: (project) => railTier(activity(project.id)),
+    tieBreak: byName,
   },
 ];
 

@@ -472,8 +472,13 @@ export const ProjectsPage = (): ReactElement => {
   const list = projects.data;
   const selected = list?.find((project) => project.id === selectedId) ?? null;
 
+  // /projects opens the rail's first row, which orders by what is running: until the sessions have
+  // loaded every project reads quiet and the first row would be a by-name pick, not the busiest
+  const choosing = routeId === undefined && running.status === 'pending';
   const [first] =
-    routeId === undefined && list !== undefined ? railRows(list, activityOf, initialRail) : [];
+    routeId === undefined && list !== undefined && !choosing
+      ? railRows(list, activityOf, initialRail)
+      : [];
   if (first !== undefined) {
     return <Navigate to={`/projects/${first.id}`} replace />;
   }
@@ -522,7 +527,7 @@ export const ProjectsPage = (): ReactElement => {
           hrefOf={(id) => sectionPath(id, section ?? 'overview')}
         />
         {selected === null ? (
-          <NoProject projects={list} onNew={() => setCreating(true)} />
+          <NoProject projects={choosing ? undefined : list} onNew={() => setCreating(true)} />
         ) : (
           <ProjectWorkspace
             project={selected}
