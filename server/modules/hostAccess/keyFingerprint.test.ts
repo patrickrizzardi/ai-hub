@@ -171,6 +171,8 @@ describe('a key that is refused', () => {
       'keyTypeUnsupported',
     ],
     ['an X25519 key', x25519(), 'keyTypeUnsupported'],
+    // a curve JWK cannot name: its export threw a plain error, a 500 rather than this 400
+    ['an EC key on secp224r1', pem('ec', { namedCurve: 'secp224r1' }), 'keyTypeUnsupported'],
     // fixed fixtures: Bun cannot generate either (made with `openssl genpkey`)
     ['a PKCS#8 DSA key', DSA_PKCS8, 'keyTypeUnsupported'],
     ['a PKCS#8 Ed448 key', ED448_PKCS8, 'keyTypeUnsupported'],

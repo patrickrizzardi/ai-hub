@@ -1,6 +1,6 @@
-// cspell:words nistp mpint OSSL
+// cspell:words nistp mpint OSSL secp
 import { createHash, createPrivateKey, createPublicKey } from 'node:crypto';
-import type { KeyObject } from 'node:crypto';
+import type { KeyObject, webcrypto } from 'node:crypto';
 import { ServersError } from './errors';
 
 /*
@@ -122,11 +122,23 @@ const fromOpenSsh = (body: string): string => {
   return fingerprintOf(publicBlob);
 };
 
+// An EC key on a curve JWK has no name for (secp224r1, brainpool) is well formed but not ours.
+const publicJwkOf = (key: KeyObject): webcrypto.JsonWebKey => {
+  try {
+    return createPublicKey(key).export({ format: 'jwk' });
+  } catch (error) {
+    if ((error as { code?: string }).code === 'ERR_CRYPTO_JWK_UNSUPPORTED_CURVE') {
+      throw unsupported();
+    }
+    throw error;
+  }
+};
+
 const publicBlobOf = (key: KeyObject): Buffer => {
   // the type first: exporting a DSA key as a JWK throws, which would answer 500 rather than 400
   const type = key.asymmetricKeyType;
   if (type !== 'ed25519' && type !== 'rsa' && type !== 'ec') throw unsupported();
-  const jwk = createPublicKey(key).export({ format: 'jwk' });
+  const jwk = publicJwkOf(key);
   const part = (field: string | undefined): Buffer => {
     if (field === undefined) throw unreadable();
     return Buffer.from(field, 'base64url');
