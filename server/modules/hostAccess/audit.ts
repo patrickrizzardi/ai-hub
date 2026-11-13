@@ -1,0 +1,347 @@
+import { QueryTypes } from 'sequelize';
+import * as v from 'valibot';
+import { sequelize } from '../../database/models';
+import {
+  HOST_COMMAND_PAGE_DEFAULT,
+  HostCommandListQuerySchema,
+  hostCommandLevels,
+  hostCommandOutputMaxBytes,
+} from '../../../shared/validation/HostCommand';
+import type {
+  HostCommandLevel,
+  HostCommandPage,
+  HostCommandStatus,
+  HostCommandSummary,
+  HostCommandView,
+} from '../../../shared/validation/HostCommand';
+import { publishRowUpdated } from '../library/rowUpdated';
+import type { Redactor } from '../secrets/redact';
+import { loadRedactor } from '../secrets/userRedactor';
+import { alreadyEnded, attempt, fail, noSuchCommand, notHubAdmin, parseInput } from './errors';
+import type { HostAccessResult } from './errors';
+import { isHubAdmin } from './hubAdmin';
+
+/*
+ * The audit log of host access: every command an agent runs on the hub's host, an observe probe or
+ * an admin command, recorded in `hostCommands` (migration 100; shared/validation/HostCommand.ts has
+ * the rows, the routes and the statuses).
+ *
+ * The order is the contract. beginCommand writes the row, status running, before the caller runs
+ * anything; finishCommand or failCommand closes it; a hub that stopped between the two leaves a
+ * running row, which interruptRunning marks interrupted when the next one starts. A row that has
+ * ended never changes again.
+ *
+ * Nothing raw is stored or returned. Each text (the probe, the command, the reason, the output, an
+ * error) is scrubbed of the secret values the hub holds for the row's user (secrets/redact.ts),
+ * through a redactor loaded afresh for every write, so a value saved a moment ago is already
+ * caught. The scrub comes before the cut to 256 KiB: a value the cut splits would no longer match,
+ * and its visible part would be stored. What the caller gets back from finishCommand and
+ * failCommand is exactly what was stored, so the agent sees what the log shows. If the redactor
+ * cannot be loaded the write is refused as 'failed' and nothing is stored: the row stays running
+ * until the next start marks it interrupted, never holding text that was not scrubbed.
+ *
+ * Only the hub admin (hubAdmin.ts) reads the log. Every function answers a HostAccessResult
+ * (errors.ts) and none throws; a thrown database error is caught here and answered as 'failed'.
+ */
+
+// The most a command, a reason or an error text may hold, in characters.
+const MAX_TEXT_CHARACTERS = 256 * 1024;
+const MAX_PROBE_CHARACTERS = 255;
+
+const TextSchema = v.pipe(
+  v.string(),
+  v.minLength(1, 'Must not be empty'),
+  v.maxLength(MAX_TEXT_CHARACTERS),
+);
+
+const BeginInputSchema = v.pipe(
+  v.object({
+    userId: v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
+    sessionId: v.nullable(v.pipe(v.string(), v.uuid())),
+    agentId: v.nullable(v.pipe(v.number(), v.safeInteger(), v.minValue(1))),
+    level: v.picklist(hostCommandLevels),
+    adminSessionId: v.nullable(v.pipe(v.number(), v.safeInteger(), v.minValue(1))),
+    probe: v.nullable(
+      v.pipe(v.string(), v.minLength(1, 'Must not be empty'), v.maxLength(MAX_PROBE_CHARACTERS)),
+    ),
+    command: v.nullable(TextSchema),
+    reason: v.nullable(TextSchema),
+    detached: v.boolean(),
+  }),
+  v.forward(
+    v.check(
+      (input) => (input.level === 'observe' ? input.probe !== null : input.command !== null),
+      'An observe command needs its probe, an admin command its command',
+    ),
+    ['level'],
+  ),
+  v.forward(
+    v.check(
+      (input) => input.level === 'admin' || input.adminSessionId === null,
+      'Only an admin command belongs to an admin session',
+    ),
+    ['adminSessionId'],
+  ),
+);
+
+export type BeginCommandInput = v.InferInput<typeof BeginInputSchema>;
+
+export interface CommandResult {
+  // null when the transport has none (the command was killed, or never reported one)
+  exitCode: number | null;
+  output: string;
+  // true when the caller already cut the output before handing it over
+  truncated?: boolean;
+}
+
+// What was stored, and so what the caller shows: scrubbed, and cut to the cap.
+export interface StoredOutput {
+  output: string;
+  truncated: boolean;
+}
+
+// A row as the database returns it: bigint columns arrive as text.
+interface HostCommandRow {
+  id: string;
+  sessionId: string | null;
+  agentId: string | null;
+  level: HostCommandLevel;
+  adminSessionId: string | null;
+  probe: string | null;
+  command: string | null;
+  reason: string | null;
+  detached: boolean;
+  status: HostCommandStatus;
+  startedAt: Date;
+  finishedAt: Date | null;
+  exitCode: number | null;
+  truncated: boolean;
+  output?: string | null;
+}
+
+const SUMMARY_COLUMNS = `"id", "sessionId", "agentId", "level", "adminSessionId", "probe", "command",
+  "reason", "detached", "status", "startedAt", "finishedAt", "exitCode", "truncated"`;
+const VIEW_COLUMNS = `${SUMMARY_COLUMNS}, "output"`;
+
+const optionalNumber = (value: string | null): number | null =>
+  value === null ? null : Number(value);
+
+const summaryOf = (row: HostCommandRow): HostCommandSummary => ({
+  id: Number(row.id),
+  sessionId: row.sessionId,
+  agentId: optionalNumber(row.agentId),
+  level: row.level,
+  adminSessionId: optionalNumber(row.adminSessionId),
+  probe: row.probe,
+  command: row.command,
+  reason: row.reason,
+  detached: row.detached,
+  status: row.status,
+  startedAt: row.startedAt.toISOString(),
+  finishedAt: row.finishedAt === null ? null : row.finishedAt.toISOString(),
+  exitCode: row.exitCode,
+  truncated: row.truncated,
+});
+
+const viewOf = (row: HostCommandRow): HostCommandView => ({
+  ...summaryOf(row),
+  output: row.output ?? null,
+});
+
+// A NUL cannot be stored in a Postgres text column; it is stored as U+FFFD.
+const withoutNul = (text: string): string => text.replaceAll('\u0000', '�');
+
+const scrubbed = (redactor: Redactor, text: string): string => redactor.text(withoutNul(text));
+
+const scrubbedOrNull = (redactor: Redactor, text: string | null): string | null =>
+  text === null ? null : scrubbed(redactor, text);
+
+// A UTF-8 byte of 10xxxxxx, which continues a character that started in an earlier byte.
+const isContinuationByte = (byte: number | undefined): boolean =>
+  byte !== undefined && byte >= 0x80 && byte <= 0xbf;
+
+/*
+ * The text cut to at most `maxBytes` bytes of UTF-8, never in the middle of a character, and whether
+ * anything was cut. O(n) time, O(n) memory: encodes a copy.
+ */
+export const capUtf8Bytes = (
+  text: string,
+  maxBytes: number,
+): { text: string; truncated: boolean } => {
+  const bytes = Buffer.from(text, 'utf8');
+  if (bytes.length <= maxBytes) return { text, truncated: false };
+  let end = maxBytes;
+  // the first dropped byte continues a character that started earlier: step back to where it starts
+  while (end > 0 && isContinuationByte(bytes[end])) end -= 1;
+  return { text: bytes.subarray(0, end).toString('utf8'), truncated: true };
+};
+
+/*
+ * Writes the row for a command about to run, status running, and answers its id. The command, the
+ * probe and the reason are stored scrubbed. Call it before anything runs: a command that could not
+ * be logged must not run, so a refusal here is the caller's reason not to start. Announces the row
+ * to the user's clients.
+ */
+export const beginCommand = async (input: BeginCommandInput): Promise<HostAccessResult<number>> => {
+  const parsed = parseInput(BeginInputSchema, input);
+  if (!parsed.ok) return parsed;
+  const row = parsed.value;
+  return attempt(async () => {
+    const redactor = await loadRedactor(row.userId);
+    const [inserted] = await sequelize.query<HostCommandRow>(
+      `INSERT INTO "hostCommands" ("userId", "sessionId", "agentId", "level", "adminSessionId",
+         "probe", "command", "reason", "detached", "status")
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'running')
+       RETURNING ${VIEW_COLUMNS}`,
+      {
+        bind: [
+          row.userId,
+          row.sessionId,
+          row.agentId,
+          row.level,
+          row.adminSessionId,
+          scrubbedOrNull(redactor, row.probe),
+          scrubbedOrNull(redactor, row.command),
+          scrubbedOrNull(redactor, row.reason),
+          row.detached,
+        ],
+        type: QueryTypes.SELECT,
+      },
+    );
+    if (inserted === undefined) throw new Error('The insert of a host command returned no row');
+    publishRowUpdated(row.userId, {
+      type: 'rowUpdated',
+      kind: 'hostCommand',
+      row: viewOf(inserted),
+    });
+    return Number(inserted.id);
+  });
+};
+
+/*
+ * Closes a command that has not ended with the text it left, scrubbed and cut. One conditional
+ * UPDATE: a row that ended meanwhile is left as it is and answered as already ended. O(n) time and
+ * memory in the text, times the number of secret values the user holds (the scrub).
+ */
+const closeCommand = async (
+  id: number,
+  ending: {
+    status: 'done' | 'failed';
+    exitCode: number | null;
+    text: string;
+    // true when the caller already cut the text before handing it over
+    alreadyCut: boolean;
+  },
+): Promise<HostAccessResult<StoredOutput>> =>
+  attempt(async () => {
+    const { status, exitCode, text, alreadyCut } = ending;
+    const [owner] = await sequelize.query<{ userId: string }>(
+      'SELECT "userId" FROM "hostCommands" WHERE "id" = $1',
+      { bind: [id], type: QueryTypes.SELECT },
+    );
+    if (owner === undefined) throw noSuchCommand();
+    const userId = Number(owner.userId);
+    const redactor = await loadRedactor(userId);
+    const kept = capUtf8Bytes(scrubbed(redactor, text), hostCommandOutputMaxBytes);
+    const truncated = kept.truncated || alreadyCut;
+    const [closed] = await sequelize.query<HostCommandRow>(
+      `UPDATE "hostCommands"
+          SET "status" = $2, "finishedAt" = now(), "exitCode" = $3, "output" = $4, "truncated" = $5
+        WHERE "id" = $1 AND "status" IN ('running', 'detachedPending')
+        RETURNING ${VIEW_COLUMNS}`,
+      { bind: [id, status, exitCode, kept.text, truncated], type: QueryTypes.SELECT },
+    );
+    if (closed === undefined) throw alreadyEnded();
+    publishRowUpdated(userId, { type: 'rowUpdated', kind: 'hostCommand', row: viewOf(closed) });
+    return { output: kept.text, truncated };
+  });
+
+/*
+ * Closes a command that ran to its end (done, whatever its exit code) with its output, scrubbed and
+ * cut to 256 KiB, and answers what was stored for the caller to show. A command that was never
+ * begun is 'notFound', one that already ended 'conflict'.
+ */
+export const finishCommand = async (
+  id: number,
+  result: CommandResult,
+): Promise<HostAccessResult<StoredOutput>> =>
+  closeCommand(id, {
+    status: 'done',
+    exitCode: result.exitCode,
+    text: result.output,
+    alreadyCut: result.truncated ?? false,
+  });
+
+/*
+ * Closes a command that could not run, or whose transport failed, as failed, with the error text
+ * stored in `output` scrubbed and cut like any output; answers what was stored. Pass the error's
+ * message, not its stack: a stack can hold paths and arguments that are not the caller's to log.
+ */
+export const failCommand = async (
+  id: number,
+  error: string,
+): Promise<HostAccessResult<StoredOutput>> =>
+  closeCommand(id, { status: 'failed', exitCode: null, text: error, alreadyCut: false });
+
+/*
+ * For the start of the hub: every command still running was cut off by the last process, which is
+ * gone, so it is marked interrupted. A detachedPending row is left: its run goes on without the
+ * hub. Answers how many rows it closed. Announces nothing: no client is connected yet, and each
+ * reloads the log over GET when it connects.
+ */
+export const interruptRunning = async (): Promise<HostAccessResult<number>> =>
+  attempt(async () => {
+    const closed = await sequelize.query<{ id: string }>(
+      `UPDATE "hostCommands" SET "status" = 'interrupted', "finishedAt" = now()
+        WHERE "status" = 'running'
+        RETURNING "id"`,
+      { type: QueryTypes.SELECT },
+    );
+    return closed.length;
+  });
+
+/*
+ * A page of the hub admin's own commands, newest first, without their outputs
+ * (HostCommand.ts HostCommandListQuerySchema). Any other user is 'forbidden'.
+ */
+export const listCommands = async (
+  userId: number,
+  query: unknown,
+): Promise<HostAccessResult<HostCommandPage>> => {
+  if (!isHubAdmin(userId)) return fail(notHubAdmin());
+  const parsed = parseInput(HostCommandListQuerySchema, query ?? {});
+  if (!parsed.ok) return parsed;
+  const { before, limit = HOST_COMMAND_PAGE_DEFAULT } = parsed.value;
+  return attempt(async () => {
+    // one more than the page, to know whether an older page exists
+    const rows = await sequelize.query<HostCommandRow>(
+      `SELECT ${SUMMARY_COLUMNS} FROM "hostCommands"
+        WHERE "userId" = $1 AND ($2::bigint IS NULL OR "id" < $2::bigint)
+        ORDER BY "id" DESC
+        LIMIT $3`,
+      { bind: [userId, before ?? null, limit + 1], type: QueryTypes.SELECT },
+    );
+    const page = rows.slice(0, limit).map(summaryOf);
+    const last = page.at(-1);
+    return {
+      commands: page,
+      nextBefore: rows.length > limit && last !== undefined ? last.id : null,
+    };
+  });
+};
+
+// One of the hub admin's own commands with its output. Another user's is 'notFound'.
+export const findCommand = async (
+  userId: number,
+  id: number,
+): Promise<HostAccessResult<HostCommandView>> => {
+  if (!isHubAdmin(userId)) return fail(notHubAdmin());
+  return attempt(async () => {
+    const [row] = await sequelize.query<HostCommandRow>(
+      `SELECT ${VIEW_COLUMNS} FROM "hostCommands" WHERE "id" = $1 AND "userId" = $2`,
+      { bind: [id, userId], type: QueryTypes.SELECT },
+    );
+    if (row === undefined) throw noSuchCommand();
+    return viewOf(row);
+  });
+};

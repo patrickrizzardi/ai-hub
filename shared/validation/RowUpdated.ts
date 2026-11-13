@@ -8,6 +8,7 @@ import {
   TaskViewSchema,
 } from './Board';
 import { EditorViewSchema } from './Editor';
+import { HostCommandViewSchema } from './HostCommand';
 import { LessonViewSchema } from './Lesson';
 import { LibraryChangeEntrySchema } from './LibraryChange';
 import { NoteViewSchema } from './Note';
@@ -175,6 +176,13 @@ export const RowUpdatedMessageSchema = v.variant('kind', [
   // a worktree's editor that became ready, failed, or was stopped (Editor.ts EditorView, the row
   // GET /api/v1/projects/:id/editor/:worktreeId answers with), to its owner
   v.object({ type: v.literal('rowUpdated'), kind: v.literal('editor'), row: EditorViewSchema }),
+  // a host command logged, or ended (HostCommand.ts HostCommandView, the row
+  // GET /api/v1/host/commands/:id answers with), to the hub admin who owns it
+  v.object({
+    type: v.literal('rowUpdated'),
+    kind: v.literal('hostCommand'),
+    row: HostCommandViewSchema,
+  }),
   // a question an agent asked the owner in its session (SessionQuestion.ts SessionQuestionView, the
   // row GET /api/v1/sessions/:id/questions lists): when it is asked, answered (from any tab), or
   // closed because the agent's wait ran out or its run ended; to the session's owner

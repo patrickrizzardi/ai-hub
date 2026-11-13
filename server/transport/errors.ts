@@ -8,6 +8,7 @@ import { EditorError } from '../modules/editor/errors';
 import { LibraryError } from '../modules/library/errors';
 import { NoteError } from '../modules/notes/errors';
 import { GitError } from '../modules/git/errors';
+import { HostAccessError } from '../modules/hostAccess/errors';
 import { ImageError } from '../modules/images/errors';
 import { SecretsError } from '../modules/secrets/errors';
 import { ServicesError } from '../modules/services/errors';
@@ -18,7 +19,7 @@ import { ToolchainsError } from '../modules/toolchains/errors';
 /*
  * What a failed request answers with, registered through the library's onError (app.ts). A handler
  * just throws; this decides the status and the body. Only messages written to be shown (ValiError
- * issues, AuthError, LibraryError, NoteError, BoardError, GitError, SecretsError, ServicesError, ToolchainsError, EditorError, ImageError, QuestionError) reach the client: anything else is logged by onError and
+ * issues, AuthError, LibraryError, NoteError, BoardError, GitError, SecretsError, ServicesError, ToolchainsError, EditorError, ImageError, HostAccessError, QuestionError) reach the client: anything else is logged by onError and
  * answered with a fixed text, so a stack trace, a SQL error or a file path never leaves the server.
  */
 
@@ -101,6 +102,14 @@ const imageStatus: Record<ImageError['kind'], InternalHttpStatusCode> = {
   conflict: httpStatusCode.conflict,
 };
 
+const hostAccessStatus: Record<HostAccessError['kind'], InternalHttpStatusCode> = {
+  forbidden: httpStatusCode.forbidden,
+  notFound: httpStatusCode.notFound,
+  invalid: httpStatusCode.badRequest,
+  conflict: httpStatusCode.conflict,
+  failed: httpStatusCode.internalServerError,
+};
+
 const questionStatus: Record<QuestionError['kind'], InternalHttpStatusCode> = {
   invalid: httpStatusCode.badRequest,
   notFound: httpStatusCode.notFound,
@@ -123,6 +132,46 @@ const servicesResponse = (error: ServicesError): ErrorResponse => {
       ...(error instanceof ServiceStartError ? { instanceKept: error.instanceKept } : {}),
     },
   };
+};
+
+// A 'failed' HostAccessError never reaches here: the route throws the error it holds instead.
+const hostAccessResponse = (error: HostAccessError): ErrorResponse =>
+  error.kind === 'failed'
+    ? { status: httpStatusCode.internalServerError, body: { error: 'Something went wrong' } }
+    : {
+        status: hostAccessStatus[error.kind],
+        body: {
+          error: error.message,
+          ...(error.issues.length === 0 ? {} : { issues: [...error.issues] }),
+        },
+      };
+
+// The answers for the toolchains, editor, image, host access and question refusals, and the fixed
+// text for anything else; split from toErrorResponse to keep each function within the lint limit.
+const laterModulesResponse = (error: unknown): ErrorResponse => {
+  if (error instanceof ToolchainsError) {
+    return {
+      status: toolchainsStatus[error.kind],
+      body: { error: error.message, code: error.code },
+    };
+  }
+  if (error instanceof EditorError) {
+    return { status: editorStatus[error.kind], body: { error: error.message } };
+  }
+  if (error instanceof ImageError) {
+    return { status: imageStatus[error.kind], body: { error: error.message } };
+  }
+  if (error instanceof HostAccessError) return hostAccessResponse(error);
+  if (error instanceof QuestionError) {
+    return {
+      status: questionStatus[error.kind],
+      body: {
+        error: error.message,
+        ...(error.current === undefined ? {} : { current: error.current }),
+      },
+    };
+  }
+  return { status: httpStatusCode.internalServerError, body: { error: 'Something went wrong' } };
 };
 
 export const toErrorResponse = (error: unknown): ErrorResponse => {
@@ -190,28 +239,7 @@ export const toErrorResponse = (error: unknown): ErrorResponse => {
     };
   }
   if (error instanceof ServicesError) return servicesResponse(error);
-  if (error instanceof ToolchainsError) {
-    return {
-      status: toolchainsStatus[error.kind],
-      body: { error: error.message, code: error.code },
-    };
-  }
-  if (error instanceof EditorError) {
-    return { status: editorStatus[error.kind], body: { error: error.message } };
-  }
-  if (error instanceof ImageError) {
-    return { status: imageStatus[error.kind], body: { error: error.message } };
-  }
-  if (error instanceof QuestionError) {
-    return {
-      status: questionStatus[error.kind],
-      body: {
-        error: error.message,
-        ...(error.current === undefined ? {} : { current: error.current }),
-      },
-    };
-  }
-  return { status: httpStatusCode.internalServerError, body: { error: 'Something went wrong' } };
+  return laterModulesResponse(error);
 };
 
 // True for the errors toErrorResponse answers with something specific; the rest are bugs to log.
@@ -227,4 +255,5 @@ export const isExpectedError = (error: unknown): boolean =>
   error instanceof ToolchainsError ||
   error instanceof EditorError ||
   error instanceof ImageError ||
+  error instanceof HostAccessError ||
   error instanceof QuestionError;

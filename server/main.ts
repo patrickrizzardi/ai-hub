@@ -1,6 +1,7 @@
 import { startTriggerSweep } from './modules/board/triggers';
 import { stopEditorsOnSignals, sweepEditorScratch } from './modules/editor/editors';
 import { startEditorProxy } from './modules/editor/proxy';
+import { interruptRunning } from './modules/hostAccess/audit';
 import { startMediaListener } from './modules/images/media';
 import { startImageSweep } from './modules/images/store';
 import { startCountWorker } from './modules/library/countWorker';
@@ -39,6 +40,20 @@ if (closed > 0) console.warn(`Closed ${closed} run(s) the last hub process left 
 const ended = await endOpenQuestions();
 if (ended > 0) {
   console.warn(`Closed ${ended} question(s) to the owner the last hub process left open`);
+}
+// and the host commands those runs had going: their processes are gone, so no result will come
+// (modules/hostAccess/audit.ts). A detached run's row is left. A failure is logged; the rows
+// are marked at the next start
+const interrupted = await interruptRunning();
+if (!interrupted.ok) {
+  console.error(
+    'Marking the host commands the last hub process left running failed',
+    interrupted.error,
+  );
+} else if (interrupted.value > 0) {
+  console.warn(
+    `Marked ${interrupted.value} host command(s) the last hub process left running as interrupted`,
+  );
 }
 // and the scratch folders of no-project sessions those runs left behind (modules/projects/workspace.ts)
 await sweepScratch();

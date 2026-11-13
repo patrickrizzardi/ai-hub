@@ -1,0 +1,432 @@
+import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
+import { QueryTypes } from 'sequelize';
+import { sequelize } from '../database/models';
+import {
+  beginCommand,
+  capUtf8Bytes,
+  failCommand,
+  finishCommand,
+  interruptRunning,
+} from '../modules/hostAccess/audit';
+import type { BeginCommandInput } from '../modules/hostAccess/audit';
+import { setRowUpdatePublisher } from '../modules/library/rowUpdated';
+import { hostCommandOutputMaxBytes } from '../../shared/validation/HostCommand';
+import { startHarness, TEST_GITHUB_TOKEN } from './harness';
+import type { Harness } from './harness';
+
+/*
+ * The host command audit log (modules/hostAccess/audit.ts, transport/http/host.ts; card #337)
+ * through a real database and the real HTTP layer. High tier (secrets, data integrity, authz): the
+ * log is where a secret an agent met on the host would outlive the command, so every path that
+ * stores or returns text is held to the scrub, the cap and the order (row first, command second).
+ */
+
+const MAX_BYTES = hostCommandOutputMaxBytes;
+
+let h: Harness;
+let admin = 0;
+let other = 0;
+const published: Array<{ userId: number; row: { id: number; output: string | null } }> = [];
+
+beforeAll(async () => {
+  h = await startHarness();
+  admin = await h.newUser();
+  other = await h.newUser();
+  await h.newGitToken(admin);
+  setRowUpdatePublisher((userId, message) => {
+    if (message.type === 'rowUpdated' && message.kind === 'hostCommand') {
+      published.push({ userId, row: message.row });
+    }
+  });
+  process.env['HUB_ADMIN_USER_ID'] = String(admin);
+});
+
+afterEach(() => {
+  published.length = 0;
+  process.env['HUB_ADMIN_USER_ID'] = String(admin);
+});
+
+afterAll(async () => {
+  delete process.env['HUB_ADMIN_USER_ID'];
+  await h.stop();
+});
+
+const begin = async (fields: Partial<BeginCommandInput> = {}): Promise<number> => {
+  const result = await beginCommand({
+    userId: admin,
+    sessionId: null,
+    agentId: null,
+    level: 'admin',
+    adminSessionId: 7,
+    probe: null,
+    command: 'uptime',
+    reason: 'checking load',
+    detached: false,
+    ...fields,
+  });
+  if (!result.ok) throw result.error;
+  return result.value;
+};
+
+interface StoredRow {
+  status: string;
+  command: string | null;
+  reason: string | null;
+  output: string | null;
+  truncated: boolean;
+  exitCode: number | null;
+  finishedAt: Date | null;
+  bytes: number | null;
+}
+
+const stored = async (id: number): Promise<StoredRow> => {
+  const [row] = await sequelize.query<StoredRow>(
+    `SELECT "status", "command", "reason", "output", "truncated", "exitCode", "finishedAt",
+            octet_length("output") AS "bytes"
+       FROM "hostCommands" WHERE "id" = $1`,
+    { bind: [id], type: QueryTypes.SELECT },
+  );
+  if (row === undefined) throw new Error('no such row');
+  return row;
+};
+
+describe('the order: the row exists before the command runs', () => {
+  // Bug caught: a command that runs with no row (or a row written after it), so a command that
+  // crashed the hub, or a transport that never answered, leaves no trace. High tier (audit).
+  test('beginCommand leaves a running row with no output and no end', async () => {
+    const id = await begin();
+    expect(await stored(id)).toMatchObject({
+      status: 'running',
+      output: null,
+      finishedAt: null,
+      truncated: false,
+      command: 'uptime',
+    });
+    expect(published.map((message) => message.row.id)).toEqual([id]);
+  });
+});
+
+describe('scrubbing', () => {
+  // Bug caught: a known secret stored in the command, the reason or the output, or handed back to
+  // the caller (and so to the agent, the transcript and the websocket) in clear. High tier (secrets).
+  test('a known value is replaced in the stored row, the returned text and the pushed row', async () => {
+    const id = await begin({
+      command: `curl -H "Authorization: ${TEST_GITHUB_TOKEN}" example`,
+      reason: `using ${TEST_GITHUB_TOKEN}`,
+    });
+    const finished = await finishCommand(id, {
+      exitCode: 0,
+      output: `token=${TEST_GITHUB_TOKEN}\nsecond ${TEST_GITHUB_TOKEN}`,
+    });
+    if (!finished.ok) throw finished.error;
+
+    const row = await stored(id);
+    const everything = JSON.stringify([row, finished.value, published]);
+    expect(everything).not.toContain(TEST_GITHUB_TOKEN);
+    expect(row.command).toMatch(/^curl -H "Authorization: \[secret: [^\]]+\]" example$/);
+    expect(row.reason).toMatch(/^using \[secret: [^\]]+\]$/);
+    expect(row.output).toBe(finished.value.output);
+    expect(finished.value.output).toMatch(/^token=\[secret: [^\]]+\]\nsecond \[secret: [^\]]+\]$/);
+    expect(row.status).toBe('done');
+    expect(row.exitCode).toBe(0);
+  });
+
+  // Bug caught: the redactor cached from an earlier load, so a value saved while the command was
+  // running comes out in clear. High tier (secrets).
+  test('a value saved after the row was begun is scrubbed from the output', async () => {
+    const projectId = await h.newProject(admin, 'late');
+    const late = `late-secret-${crypto.randomUUID()}`;
+    const id = await begin();
+    const saved = await h.api(admin, 'POST', '/api/v1/secrets', {
+      kind: 'project',
+      projectId,
+      name: 'LATE_KEY',
+      envName: 'LATE_KEY',
+      value: late,
+    });
+    expect(saved.status).toBe(201);
+    const finished = await finishCommand(id, { exitCode: 0, output: `found ${late}` });
+    if (!finished.ok) throw finished.error;
+    expect(finished.value.output).toBe('found [secret: LATE_KEY]');
+    expect((await stored(id)).output).toBe('found [secret: LATE_KEY]');
+  });
+
+  // Bug caught: an error message (a transport's, which can echo the command line) stored raw.
+  test('failCommand scrubs the error text it stores and returns', async () => {
+    const id = await begin();
+    const failed = await failCommand(id, `ssh refused for ${TEST_GITHUB_TOKEN}`);
+    if (!failed.ok) throw failed.error;
+    expect(failed.value.output).toMatch(/^ssh refused for \[secret: [^\]]+\]$/);
+    expect(await stored(id)).toMatchObject({
+      status: 'failed',
+      output: failed.value.output,
+      exitCode: null,
+    });
+  });
+
+  // Bug caught: a secret split by the 256 KiB cut: scrubbed after the cut it would no longer match
+  // and its first half would be stored. High tier (secrets).
+  test('the scrub comes before the cut', async () => {
+    const id = await begin();
+    const output = 'a'.repeat(MAX_BYTES - 10) + TEST_GITHUB_TOKEN;
+    const finished = await finishCommand(id, { exitCode: 0, output });
+    if (!finished.ok) throw finished.error;
+    expect(finished.value.output).not.toContain(TEST_GITHUB_TOKEN.slice(0, 8));
+    expect(finished.value.output.startsWith('a'.repeat(MAX_BYTES - 10))).toBe(true);
+  });
+});
+
+describe('the 256 KiB cap', () => {
+  const CASES: Array<{ name: string; output: string; truncated: boolean; bytes: number }> = [
+    { name: 'empty', output: '', truncated: false, bytes: 0 },
+    { name: 'exactly the cap', output: 'a'.repeat(MAX_BYTES), truncated: false, bytes: MAX_BYTES },
+    { name: 'one byte over', output: 'a'.repeat(MAX_BYTES + 1), truncated: true, bytes: MAX_BYTES },
+    // 2-byte characters: the cap falls between the bytes of the last one it would keep
+    {
+      name: 'a 2-byte character straddling the cap',
+      output: `a${'é'.repeat(MAX_BYTES / 2)}`,
+      truncated: true,
+      bytes: MAX_BYTES - 1,
+    },
+    // 4-byte characters: the cap falls inside one
+    {
+      name: 'a 4-byte character straddling the cap',
+      output: `ab${'😀'.repeat(MAX_BYTES / 4)}`,
+      truncated: true,
+      bytes: MAX_BYTES - 2,
+    },
+  ];
+
+  // Bug caught: output stored past the cap (the table would refuse the insert and the result be
+  // lost), cut in the middle of a character (invalid UTF-8 / a refused write), or a cut that is not
+  // flagged. High tier (data integrity).
+  for (const { name, output, truncated, bytes } of CASES) {
+    test(`${name}`, async () => {
+      const id = await begin();
+      const finished = await finishCommand(id, { exitCode: 0, output });
+      if (!finished.ok) throw finished.error;
+      expect(finished.value.truncated).toBe(truncated);
+      const row = await stored(id);
+      expect(row.truncated).toBe(truncated);
+      expect(row.bytes ?? 0).toBe(bytes);
+      expect(row.output).not.toContain('�');
+    });
+  }
+
+  // Bug caught: a caller that already cut its output losing the flag.
+  test('truncated stays true when the caller cut the output first', async () => {
+    const id = await begin();
+    const finished = await finishCommand(id, { exitCode: 0, output: 'short', truncated: true });
+    if (!finished.ok) throw finished.error;
+    expect(await stored(id)).toMatchObject({ output: 'short', truncated: true });
+  });
+
+  // Bug caught: a scrub that makes the text longer pushing a text that fit over the cap.
+  test('the cap applies to the scrubbed text', async () => {
+    const id = await begin();
+    const output = TEST_GITHUB_TOKEN.repeat(Math.floor(MAX_BYTES / TEST_GITHUB_TOKEN.length));
+    const finished = await finishCommand(id, { exitCode: 0, output });
+    if (!finished.ok) throw finished.error;
+    expect((await stored(id)).bytes).toBeLessThanOrEqual(MAX_BYTES);
+  });
+
+  // Bug caught: the cut helper keeping a half character.
+  test('capUtf8Bytes never splits a character', () => {
+    expect(capUtf8Bytes('aé', 2)).toEqual({ text: 'a', truncated: true });
+    expect(capUtf8Bytes('aé', 3)).toEqual({ text: 'aé', truncated: false });
+    expect(capUtf8Bytes('😀', 3)).toEqual({ text: '', truncated: true });
+    expect(capUtf8Bytes('abc', 0)).toEqual({ text: '', truncated: true });
+  });
+
+  // Bug caught: a NUL in the output (a binary file's) making the insert fail, which loses the
+  // result of a command that ran.
+  test('a NUL character is stored as U+FFFD', async () => {
+    const id = await begin();
+    const finished = await finishCommand(id, { exitCode: 0, output: 'a\u0000b' });
+    if (!finished.ok) throw finished.error;
+    expect((await stored(id)).output).toBe('a�b');
+  });
+});
+
+describe('a row that ended never changes', () => {
+  // Bug caught: a late or repeated result overwriting the first one in an audit trail; a result for
+  // a command nobody begun being accepted.
+  test('finish after finish, fail after done and finish of a missing id are refused', async () => {
+    const id = await begin();
+    expect((await finishCommand(id, { exitCode: 0, output: 'first' })).ok).toBe(true);
+    const again = await finishCommand(id, { exitCode: 1, output: 'second' });
+    expect(again.ok ? null : again.error.kind).toBe('conflict');
+    const failed = await failCommand(id, 'late error');
+    expect(failed.ok ? null : failed.error.kind).toBe('conflict');
+    expect(await stored(id)).toMatchObject({ status: 'done', output: 'first', exitCode: 0 });
+    const missing = await finishCommand(2_000_000_000, { exitCode: 0, output: 'x' });
+    expect(missing.ok ? null : missing.error.kind).toBe('notFound');
+  });
+
+  // Bug caught: a detached run's result being refused after the hub restarted, so the result of a
+  // command that did run is never recorded.
+  test('a detachedPending row can still be finished', async () => {
+    const id = await begin({ detached: true });
+    await sequelize.query(
+      `UPDATE "hostCommands" SET "status" = 'detachedPending' WHERE "id" = $1`,
+      {
+        bind: [id],
+      },
+    );
+    expect((await finishCommand(id, { exitCode: 0, output: 'late' })).ok).toBe(true);
+    expect((await stored(id)).status).toBe('done');
+  });
+});
+
+describe('interruptRunning', () => {
+  // Bug caught: a row left running for ever after a restart, or a restart that closes a detached
+  // run (which goes on without the hub) or rewrites a command that finished.
+  test('marks only running rows interrupted', async () => {
+    const running = await begin();
+    const detached = await begin({ detached: true });
+    await sequelize.query(
+      `UPDATE "hostCommands" SET "status" = 'detachedPending' WHERE "id" = $1`,
+      {
+        bind: [detached],
+      },
+    );
+    const done = await begin();
+    await finishCommand(done, { exitCode: 0, output: 'ok' });
+
+    const closed = await interruptRunning();
+    expect(closed.ok && closed.value >= 1).toBe(true);
+    expect(await stored(running)).toMatchObject({ status: 'interrupted' });
+    expect((await stored(running)).finishedAt).not.toBeNull();
+    expect((await stored(detached)).status).toBe('detachedPending');
+    expect(await stored(done)).toMatchObject({ status: 'done', output: 'ok' });
+  });
+});
+
+describe('begin refuses input the log cannot hold', () => {
+  const inserted = async (): Promise<number> => {
+    const [row] = await sequelize.query<{ n: number }>(
+      'SELECT count(*)::int AS "n" FROM "hostCommands"',
+      { type: QueryTypes.SELECT },
+    );
+    return row?.n ?? 0;
+  };
+
+  // Bug caught: a row with the wrong shape for its level (an observe with no probe, an admin
+  // command with no command), which the command then runs under. Nothing is written.
+  test('a row of the wrong shape for its level is refused and nothing is written', async () => {
+    const before = await inserted();
+    const noProbe = await beginCommand({
+      userId: admin,
+      sessionId: null,
+      agentId: null,
+      level: 'observe',
+      adminSessionId: null,
+      probe: null,
+      command: 'df',
+      reason: null,
+      detached: false,
+    });
+    expect(noProbe.ok ? null : noProbe.error.kind).toBe('invalid');
+    const observeInAdminSession = await beginCommand({
+      userId: admin,
+      sessionId: null,
+      agentId: null,
+      level: 'observe',
+      adminSessionId: 3,
+      probe: 'disk',
+      command: null,
+      reason: null,
+      detached: false,
+    });
+    expect(observeInAdminSession.ok ? null : observeInAdminSession.error.kind).toBe('invalid');
+    const noCommand = await beginCommand({
+      userId: admin,
+      sessionId: null,
+      agentId: null,
+      level: 'admin',
+      adminSessionId: 3,
+      probe: null,
+      command: null,
+      reason: 'why',
+      detached: false,
+    });
+    expect(noCommand.ok ? null : noCommand.error.kind).toBe('invalid');
+    expect(await inserted()).toBe(before);
+  });
+
+  // Bug caught: a database error thrown past the module boundary (an agent id that is not the
+  // user's) instead of answered as a value.
+  test('a refused write is a value, not a throw', async () => {
+    const result = await beginCommand({
+      userId: admin,
+      sessionId: null,
+      agentId: 2_000_000_000,
+      level: 'admin',
+      adminSessionId: 3,
+      probe: null,
+      command: 'uptime',
+      reason: null,
+      detached: false,
+    });
+    expect(result.ok ? null : result.error.kind).toBe('failed');
+  });
+});
+
+describe('GET /api/v1/host/commands', () => {
+  const list = async (user: number, query = ''): Promise<{ status: number; json: any }> =>
+    h.api(user, 'GET', `/api/v1/host/commands${query}`);
+
+  // Bug caught: the log readable by a user who is not the hub admin, or by anyone when no admin is
+  // set. High tier (authz).
+  test('answers 403 to any user but the hub admin, and to everyone when none is set', async () => {
+    const id = await begin();
+    expect((await list(other)).status).toBe(403);
+    expect((await h.api(other, 'GET', `/api/v1/host/commands/${id}`)).status).toBe(403);
+    expect((await list(admin)).status).toBe(200);
+    delete process.env['HUB_ADMIN_USER_ID'];
+    expect((await list(admin)).status).toBe(403);
+    process.env['HUB_ADMIN_USER_ID'] = 'not-a-number';
+    expect((await list(admin)).status).toBe(403);
+  });
+
+  // Bug caught: another user's commands in the list or the detail (the hub admin changing, or a
+  // second user's rows in the table). High tier (authz, cross-user).
+  test("returns only the caller's rows, newest first, in pages, without outputs", async () => {
+    const mine: Array<number> = [];
+    for (let i = 0; i < 3; i += 1) {
+      const id = await begin({ command: `echo ${i}` });
+      await finishCommand(id, { exitCode: 0, output: `out ${i}` });
+      mine.push(id);
+    }
+    const theirs = await begin({ userId: other, command: 'whoami' });
+
+    const first = await list(admin, '?limit=2');
+    expect(first.status).toBe(200);
+    expect(first.json.commands.map((row: { id: number }) => row.id)).toEqual([mine[2], mine[1]]);
+    expect(first.json.nextBefore).toBe(mine[1]);
+    expect(first.json.commands[0]).not.toHaveProperty('output');
+    const second = await list(admin, `?limit=2&before=${first.json.nextBefore}`);
+    expect(second.json.commands[0].id).toBe(mine[0]);
+    const all = (await list(admin, '?limit=100')).json.commands.map(
+      (row: { id: number }) => row.id,
+    );
+    expect(all).not.toContain(theirs);
+
+    // the detail has the output; another user's row is not found, though it exists
+    expect((await h.api(admin, 'GET', `/api/v1/host/commands/${mine[0]}`)).json.output).toBe(
+      'out 0',
+    );
+    expect((await h.api(admin, 'GET', `/api/v1/host/commands/${theirs}`)).status).toBe(404);
+    process.env['HUB_ADMIN_USER_ID'] = String(other);
+    expect((await list(other)).json.commands.map((row: { id: number }) => row.id)).toEqual([
+      theirs,
+    ]);
+    expect((await h.api(other, 'GET', `/api/v1/host/commands/${mine[0]}`)).status).toBe(404);
+  });
+
+  // Bug caught: an unbounded or malformed page parameter reaching the query.
+  test('refuses a limit past 100 and a malformed cursor with 400', async () => {
+    expect((await list(admin, '?limit=101')).status).toBe(400);
+    expect((await list(admin, '?before=abc')).status).toBe(400);
+  });
+});
