@@ -23,6 +23,14 @@ export const useHostAccessSocket = (): void => {
         swapServer(client, message.row);
       } else if (message?.kind === 'sshAccess') {
         swapSshAccess(client, message.row);
+      } else if (message?.kind === 'libraryChange' && message.row.kind === 'sshAccess') {
+        // the request's chat card reads its session's list again: the push is the list shape
+        const { proposerSessionId } = message.row;
+        if (proposerSessionId !== null) {
+          inBackground(
+            client.invalidateQueries({ queryKey: hostKeys.sessionRequests(proposerSessionId) }),
+          );
+        }
       }
     },
     onOpen: (afterGap) => {

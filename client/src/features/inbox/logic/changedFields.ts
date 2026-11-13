@@ -137,6 +137,8 @@ const specs: Record<LibraryChangeKind, ReadonlyArray<FieldSpec>> = {
     { key: 'method', label: 'Merge method', shape: 'text', mono: true },
     { key: 'labels', label: 'Labels', shape: 'list' },
   ],
+  // an SSH access request has a body of its own (SshAccessRequest.tsx: the swap from now to approved)
+  sshAccess: [],
 };
 
 /** The long text each kind keeps beside its other fields, shown as a diff; a role and a project have none. */
@@ -150,6 +152,7 @@ const textKeys: Record<LibraryChangeKind, { key: 'definition' | 'content'; label
     org: null,
     // the body of the pull request or issue it opens
     git: { key: 'content', label: 'Body' },
+    sshAccess: null,
   };
 
 /** A rule's trigger is a kind plus, for a glob trigger, its globs: two rows of the table. */

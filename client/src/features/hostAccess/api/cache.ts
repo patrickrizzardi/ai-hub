@@ -7,7 +7,8 @@ import type {
 } from '@shared/validation/HostCommand';
 import type { SshSettingsView } from '@shared/validation/Server';
 
-import { removeRow, upsertLatestRow } from '../../library/api/cache';
+import { removeRow, upsertLatestRow, upsertRow } from '../../library/api/cache';
+import type { AccessRequest } from '../logic/accessRequest';
 import type { ServerRow, SshAccess, SshAccessLive } from './types';
 
 /** Every key the server-access screens cache under; one place, so a swap and a fetch never disagree. */
@@ -24,6 +25,25 @@ export const hostKeys = {
   /** One agent's live ssh grants (GET /agents/:id/ssh-access). */
   access: (agentId: number) => ['hostAccess', 'access', agentId] as const,
   accessAll: ['hostAccess', 'access'] as const,
+  /** The ssh access requests of one session's chat (GET /sessions/:id/ssh-access-requests). */
+  sessionRequests: (sessionId: string) => ['hostAccess', 'requests', sessionId] as const,
+  /** One agent's "can ask for SSH access" setting (GET /agents/:id/ssh-request-setting). */
+  requestSetting: (agentId: number) => ['hostAccess', 'requestSetting', agentId] as const,
+};
+
+/**
+ * An access request the hub answered with or pushed, whole, put into its session's chat list when
+ * that list is held: in place of the request with its id, or at the end when it is new. A list not
+ * loaded yet stays unloaded; its first read holds the request.
+ */
+export const swapAccessRequest = (client: QueryClient, request: AccessRequest): void => {
+  const sessionId = request.proposerSessionId;
+  if (sessionId === null) {
+    return;
+  }
+  client.setQueryData<Array<AccessRequest>>(hostKeys.sessionRequests(sessionId), (list) =>
+    upsertRow(list, request),
+  );
 };
 
 export const swapServer = (client: QueryClient, server: ServerRow): void => {

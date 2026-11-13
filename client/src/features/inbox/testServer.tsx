@@ -80,6 +80,7 @@ const entryOf = (
   createdAt: stamp(id),
   decidedAt: null,
   replacedById: null,
+  inChat: false,
   ...over,
 });
 
