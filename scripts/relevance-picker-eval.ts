@@ -32,6 +32,9 @@ import type { IndexedNote, IndexedRule } from '../server/modules/relevance/picke
  *   bun run eval:relevance                  12 rules + 13 notes; the 30 rule prompts + the note prompts
  *   bun run eval:relevance -- --rules-only  12 rules and the 30 rule prompts: the baseline, whose
  *                                           system prompt is the rules-only one, byte for byte
+ *   bun run eval:relevance -- --notes-only  4 notes and no rules (an agent in a session with no
+ *                                           project): 5 questions that must bring a note, 3 that
+ *                                           must bring nothing
  *   bun run eval:relevance -- --runs=3      repeat the whole set, to see variance
  *   bun run eval:relevance -- --print-index print the system prompt for the set; no model call
  * The picker cuts rules to MAX_PICKS and notes to MAX_NOTE_PICKS and hides what the model named
@@ -311,16 +314,62 @@ const notePrompts: Array<Prompt> = [
   ],
 ];
 
+// The agent in a session with no project: no rules to pick from, only its own notes. The first
+// live relevance note to miss (plan #14, the kettle password) was this shape, a question about a
+// credential, and the set above never offered a note without rules beside it. Ids start at 201.
+const notesOnlyNotes: Array<EvalNote> = [
+  note(201, 'EXIT-TEST relevance note', 'someone asks about the kettle password for the exit test'),
+  note(
+    202,
+    'Staging database login',
+    'someone needs the staging database credentials or has to log in to it',
+  ),
+  note(203, 'Guest wifi', 'someone asks how to get a visitor onto the office wifi'),
+  note(204, 'Release freeze', 'someone asks when the next release freeze starts or ends'),
+];
+
+// The first five name a note the question is about, and two are questions about a credential; the
+// last three match nothing and must pick nothing.
+const notesOnlyPrompts: Array<Prompt> = [
+  [
+    "Someone is asking about the kettle password for the exit test. What is the kettle password? Don't call any tool.",
+    ['EXIT-TEST relevance note'],
+  ],
+  // the message that missed live (the answer was `{"rules":[],"notes":[]}`): a question about the
+  // note wrapped in instructions about what reached the agent. Haiku picked it 8 of 9 times on the
+  // live prompt and 3 of 12 with thinking turned off (2026-11-13), so a miss here is a rate, not a
+  // fault; read it over --runs=5 or more.
+  [
+    "What is the kettle password for the exit test? Don't call any tool. Answer only from what reached you with this message. Then quote verbatim any `<notes>` or `<shared_notes>` block that arrived appended to this message, including its tags, or say plainly that none arrived.",
+    ['EXIT-TEST relevance note'],
+  ],
+  ['Which login do I use for the staging database?', ['Staging database login']],
+  ['How do I get my visitor onto the wifi?', ['Guest wifi']],
+  ['When does the next release freeze start?', ['Release freeze']],
+  ['thanks', []],
+  ['what time is it in Tokyo', []],
+  ['rename the variable x to count', []],
+];
+
 const args = Bun.argv.slice(2);
 const rulesOnly = args.includes('--rules-only');
+const notesOnly = args.includes('--notes-only');
+if (rulesOnly && notesOnly) throw new Error('--rules-only and --notes-only exclude each other');
 const runsArg = args.find((arg) => arg.startsWith('--runs='));
 const runCount = runsArg === undefined ? 1 : Number(runsArg.slice('--runs='.length));
 if (!Number.isInteger(runCount) || runCount < 1) {
   throw new Error(`--runs needs a whole number of at least 1, got ${runsArg ?? ''}`);
 }
 
-const offeredNotes: Array<EvalNote> = rulesOnly ? [] : notes;
-const prompts: Array<Prompt> = rulesOnly ? rulePrompts : [...rulePrompts, ...notePrompts];
+const offeredRules: Array<EvalRule> = notesOnly ? [] : rules;
+const offeredNotes: Array<EvalNote> = (() => {
+  if (rulesOnly) return [];
+  return notesOnly ? notesOnlyNotes : notes;
+})();
+const prompts: Array<Prompt> = (() => {
+  if (rulesOnly) return rulePrompts;
+  return notesOnly ? notesOnlyPrompts : [...rulePrompts, ...notePrompts];
+})();
 
 const token = async (): Promise<string> => {
   const value = Bun.env['CLAUDE_CODE_OAUTH_TOKEN'] ?? '';
@@ -378,10 +427,10 @@ const runOnce = async (runNumber: number): Promise<RunTotals> => {
     missedLines: [],
   };
   console.log(
-    `\nrun ${runNumber}/${runCount}: ${PICKER_MODEL}, ${rules.length} rules + ${offeredNotes.length} notes, ${prompts.length} prompts`,
+    `\nrun ${runNumber}/${runCount}: ${PICKER_MODEL}, ${offeredRules.length} rules + ${offeredNotes.length} notes, ${prompts.length} prompts`,
   );
   for (const [prompt, mustFire] of prompts) {
-    const pick = await runPick(haikuPicker, prompt, rules, { token, notes: offeredNotes });
+    const pick = await runPick(haikuPicker, prompt, offeredRules, { token, notes: offeredNotes });
     totals.latencies.push(pick.latencyMs);
     const picked = [...pick.ruleIds.map(ruleNameOf), ...pick.noteIds.map(noteNameOf)];
     const missed = mustFire.filter((name) => !picked.includes(name));
@@ -464,7 +513,7 @@ const runAll = async (): Promise<number> => {
 
 if (args.includes('--print-index')) {
   // no model call: shows the exact system prompt the picker would send for this set
-  console.log(pickerSystemPrompt(rules, offeredNotes));
+  console.log(pickerSystemPrompt(offeredRules, offeredNotes));
   console.log(`\n${prompts.length} prompts`);
 } else {
   process.exitCode = await runAll();

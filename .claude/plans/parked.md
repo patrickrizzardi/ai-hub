@@ -616,7 +616,8 @@ definition.ts`) fails its start like any other, and the failed start's stop ends
 - **Cost later** — About 0.4 s on every message that has RELEVANCE rules to pick from, and an
   occasional timeout (no rules for that message) on the first pick after a restart.
 - **Trigger** — The tracker showing a timeout rate above a few percent, or a p95 latency the owner
-  calls too slow.
+  calls too slow. Fired once already: the cap went from 2.5 s to 4 s for it (`git log
+--grep="raise the picker's cap"`), and the warm handle is still unbuilt.
 
 ## The relevance picker sees one message, never the conversation
 
@@ -5044,3 +5045,21 @@ LIMIT 1` over `runs`, served by the `("sessionId", "id")` index, so each row rea
 - **Trigger** — (A) Append latency over 50 ms at p95, or more than 200 inserts a second sustained,
   read from the server's logs. (B) Patrick or anyone seeing a row twice in a session opened
   mid-turn, or the next edit to `useTranscript` or the live and stored merge.
+
+## A relevance note about the notes feature itself can be missed
+
+- **What** — On a message that asks about a note and also tells the agent to report what reached it,
+  the picker answers `{"rules":[],"notes":[]}` about one time in nine (8 of 9 picked the note on the
+  live prompt, at effort low). The miss is Haiku's quick answer with no thinking: with `thinking:
+{type: 'disabled'}` the same messages picked the note 3 of 12 times, so thinking stays on. The
+  instructions were not the cause: 12 of 12 plain questions picked their note on the current
+  wording, which was left alone. `bun run eval:relevance -- --notes-only` holds both shapes.
+- **Why deferred** — Telling a wording line (`Pick a note when the message is about what its
+read-when line names, a question included.`) or `effort: 'medium'` (longer thinking on every
+  pick, toward the 4 s cap) from noise takes about 20 calls per arm on the owner's subscription,
+  and the one live miss was a message written to test the notes feature.
+- **Cost later** — A matching note is missed on roughly one message in nine of that shape, and the
+  tracker cannot show it: an empty pick looks the same as a correct one.
+- **Trigger** — The next edit to `PICKER_INSTRUCTIONS_WITH_NOTES` or to the picker's `effort` or
+  `thinking` options, or anyone seeing a note not arrive on a plain question; run the notes-only
+  eval with `--runs=5` before and after.
