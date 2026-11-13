@@ -9,6 +9,7 @@ import { ApiError, useRequest } from '../../library/api/http';
 import { sessionKeys } from '../../sessions/api/cache';
 import { inBackground } from '@/lib/background';
 import type { OwnerMove } from '../logic/review';
+import { needsYouCounts } from '../logic/review';
 import { applyLesson, lessonsKeys } from './cache';
 
 /* The Lessons page's reads and its two writes. Paths follow server/transport/http/lessons.ts and board.ts. */
@@ -22,9 +23,11 @@ export const useAllLessons = (): UseQueryResult<Array<LessonView>, ApiError> => 
   });
 };
 
-/** How many lessons wait on the owner (approved): the top bar's Lessons count. Zero until the list is read. */
-export const useApprovedLessonCount = (): number =>
-  useAllLessons().data?.filter((lesson) => lesson.status === 'approved').length ?? 0;
+/**
+ * How many lessons need the owner, across every project: the top bar's Lessons count. Those to
+ * decide, and those approved and not yet sent to an agent. Zero until the list is read.
+ */
+export const useNeedsYouCount = (): number => needsYouCounts(useAllLessons().data ?? []).total;
 
 /** The plans the page reviews: finished, asked, answered, or linked from a lesson. */
 export const usePlanReviews = (): UseQueryResult<Array<PlanReviewRow>, ApiError> => {

@@ -12,12 +12,13 @@ import type { Agent } from '../../library/api/types';
 import { Glyph } from '../../plan/components/Atoms';
 import { usePlanPage } from '../../plan/api/queries';
 import { shortDate } from '../../plan/logic/labels';
-import { reviewStateOf } from '../logic/review';
+import { needsYou, reviewStateOf } from '../logic/review';
+import { lessonsWord, needsWord } from '../logic/words';
 import { clockTime, dayTime, None, PlanNumber, ReviewPill, WaitBox } from './Atoms';
 import { LessonCard } from './LessonCard';
 
 /*
- * One finished plan's review (docs/mockups/lessons-page.html `.detail`): its header, the leader's
+ * One plan's review (docs/mockups/lessons-page.html `.detail`, its bar and words from docs/mockups/lessons-page-redesign.html): its header, the leader's
  * answers with the record line each quote came from, then the lessons the review wrote. The answers
  * are read from the plan's page (GET /plans/:id) once there are any; the rest is the list's row.
  */
@@ -241,14 +242,16 @@ interface PlanReviewProps {
   readonly onBack: () => void;
 }
 
-/** The plan's title and state, who was asked and who answered, and its Plan tab. */
+/** The plan's title and state, who was asked and who answered, its lessons and its Plan tab. */
 const ReviewHeader = ({
   plan,
   projectName,
+  lessons,
   agents,
 }: {
   readonly plan: PlanReviewRow;
   readonly projectName: string;
+  readonly lessons: ReadonlyArray<LessonView>;
   readonly agents: ReadonlyArray<Agent> | undefined;
 }): ReactElement => {
   const state = reviewStateOf(plan);
@@ -278,9 +281,14 @@ const ReviewHeader = ({
             Answered by <b>{leader}</b> on <b>{dayTime(aar.submittedAt)}</b>
           </span>
         )}
-        {state === 'none' ? (
-          <span>{plan.finished ? 'Every card done or cancelled' : 'Cards still open'}</span>
-        ) : null}
+        {state === 'none' ? <span>Every card done or cancelled</span> : null}
+        {state === 'open' ? <span>Cards still open</span> : null}
+        {lessons.length === 0 ? null : (
+          <span>
+            {lessonsWord(lessons.length)},{' '}
+            {needsWord(lessons.filter(needsYou).length, lessons.length)}
+          </span>
+        )}
         <Link
           to={`/projects/${plan.projectId}/plan?item=plan-${plan.id}`}
           className="inline-flex items-center gap-[5px] whitespace-nowrap text-acc no-underline hover:text-acc-2"
@@ -306,8 +314,18 @@ const Unanswered = ({ plan }: { readonly plan: PlanReviewRow }): ReactElement | 
           answers show here once the leader submits them, with the quote behind each cause.
         </p>
         <p className="m-0 text-label text-dim">
-          The hub asks once. If the leader never answers, the review stays waiting; nothing asks
+          The hub asks once. If the leader never answers, the review stays unanswered; nothing asks
           again.
+        </p>
+      </WaitBox>
+    );
+  }
+  if (state === 'open') {
+    return (
+      <WaitBox>
+        <p className="m-0">
+          No review yet. The hub asks the plan&apos;s leader for one once its last card is done or
+          cancelled.
         </p>
       </WaitBox>
     );
@@ -318,9 +336,9 @@ const Unanswered = ({ plan }: { readonly plan: PlanReviewRow }): ReactElement | 
   return (
     <WaitBox>
       <p className="m-0">
-        {plan.finished
-          ? 'No review was asked for. The hub asks the planning session that made a plan, and this plan has none (its cards were filed by hand or by an agent outside a planning session), or it closed before reviews existed.'
-          : "No review yet. The hub asks the plan's leader for one once its last card is done or cancelled."}
+        No review was asked for. The hub asks the planning session that made a plan, and this plan
+        has none (its cards were filed by hand or by an agent outside a planning session), or it
+        closed before reviews existed.
       </p>
     </WaitBox>
   );
@@ -344,9 +362,9 @@ export const PlanReview = ({
       className="hidden min-h-10 w-fit cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-ui text-dim max-[720px]:inline-flex"
     >
       <Glyph name="back" />
-      Finished plans
+      Plans
     </button>
-    <ReviewHeader plan={plan} projectName={projectName} agents={agents} />
+    <ReviewHeader plan={plan} projectName={projectName} lessons={lessons} agents={agents} />
     <Unanswered plan={plan} />
     {plan.aar === null ? null : <Answers plan={plan} />}
     {plan.aar === null && lessons.length === 0 ? null : (

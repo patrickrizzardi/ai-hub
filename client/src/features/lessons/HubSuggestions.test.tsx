@@ -65,7 +65,7 @@ const counts = (filters: HTMLElement): Array<string | null> =>
   );
 
 // Medium tier (the Hub suggestions tab's flow), the network mocked at the HTTP boundary. Catches:
-// the empty tab not saying agents file with suggest_hub_change; an agent's pushed suggestion not
+// the empty tab naming a tool name where plain words belong; an agent's pushed suggestion not
 // reaching the list or the tab's count; Make a card… not preselecting the project named ai-hub, or
 // sending a different project or version; a filed suggestion not leaving Open, or not linking its
 // card; Archive going out without the reason it needs; a reopened suggestion not returning to Open;
@@ -76,14 +76,14 @@ test('reading the suggestions, making a card from one, archiving another, and re
   render(<LessonsHarness transport={server.transport} entry="/lessons?tab=suggestions" />);
 
   expect(await screen.findByText('No hub suggestions yet')).toBeTruthy();
-  expect(screen.getByText(/suggest_hub_change/).textContent).toContain('Agents file them');
+  expect(screen.getByText(/An agent adds one/).textContent).not.toContain('suggest_hub_change');
 
   await arrive(server);
   const tab = within(screen.getByRole('tablist', { name: 'Lessons page' })).getByRole('tab', {
     name: /Hub suggestions/,
   });
   expect(tab.textContent).toContain('2');
-  const filters = screen.getByRole('group', { name: 'Status' });
+  const filters = screen.getByRole('group', { name: 'Filter' });
   expect(counts(filters)).toEqual(['Open2', 'Filed1', 'Archived1']);
 
   // the agent's words are text: the tags show as typed and nothing is made of them
@@ -131,4 +131,45 @@ test('reading the suggestions, making a card from one, archiving another, and re
   expect(server.patched('/hub-suggestions/4')).toEqual({ status: 'open', version: 2 });
   await user.click(within(filters).getByRole('button', { name: /Open/ }));
   expect(screen.getByRole('article', { name: 'Not wanted' })).toBeTruthy();
+});
+
+// Medium tier (the Hub suggestions tab's flow), the network mocked at the HTTP boundary. Catches:
+// two panels open at once (opening Archive… on another card must close the Make a card… panel);
+// a made or archived suggestion vanishing with no trace instead of a one-line receipt where its
+// card was, or a Filed receipt that does not link the card it became; the receipts outliving the
+// owner's visit to another tab.
+test('one panel is open at a time, and a made or archived card leaves a receipt until the tab is left', async () => {
+  const server = fakeLessonsServer([], [], [], { suggestions: [] });
+  const user = userEvent.setup();
+  render(<LessonsHarness transport={server.transport} entry="/lessons?tab=suggestions" />);
+  await screen.findByText('No hub suggestions yet');
+  await arrive(server);
+  const first = screen.getByRole('article', { name: 'record_lesson <b>misleads</b>' });
+  const second = screen.getByRole('article', { name: 'A tool to list cards' });
+
+  await user.click(within(first).getByRole('button', { name: 'Make a card…' }));
+  await user.click(within(second).getByRole('button', { name: 'Archive…' }));
+  expect(within(first).queryByRole('combobox', { name: 'Project for the card' })).toBeNull();
+  expect(within(second).getByRole('textbox')).toBeTruthy();
+
+  // the card made from the first is a receipt in its place; the second is archived beside it
+  await user.click(within(first).getByRole('button', { name: 'Make a card…' }));
+  expect(within(second).queryByRole('textbox')).toBeNull();
+  await user.click(within(first).getByRole('button', { name: 'Create card' }));
+  const receipt = await screen.findByRole('status');
+  expect(receipt.textContent).toContain('Card #501 on ai-hub');
+  expect(within(receipt).getByRole('link', { name: /View/ }).getAttribute('href')).toBe(
+    '/board?card=501',
+  );
+  await user.click(within(second).getByRole('button', { name: 'Archive…' }));
+  await user.type(within(second).getByRole('textbox'), 'Wanted on a card instead');
+  await user.click(within(second).getByRole('button', { name: 'Archive suggestion' }));
+  expect(await screen.findAllByRole('status')).toHaveLength(2);
+
+  // another tab and back: the receipts are gone, and the two are no longer open
+  const tabs = screen.getByRole('tablist', { name: 'Lessons page' });
+  await user.click(within(tabs).getByRole('tab', { name: /Lessons/ }));
+  await user.click(within(tabs).getByRole('tab', { name: /Hub suggestions/ }));
+  expect(screen.queryAllByRole('status')).toHaveLength(0);
+  expect(screen.getByText('No open suggestions.')).toBeTruthy();
 });

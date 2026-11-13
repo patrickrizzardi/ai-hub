@@ -1,11 +1,10 @@
-import type { LessonStatus } from '@shared/validation/Lesson';
 import type { CSSProperties, ReactElement, ReactNode } from 'react';
 
 import { cx } from '@/lib/cx';
 
-import type { ReviewState } from '../logic/review';
+import type { LessonState, ReviewState } from '../logic/review';
 
-/* The small pieces of the Lessons page (docs/mockups/lessons-page.html): its pills and headings. */
+/* The small pieces of the Lessons page (docs/mockups/lessons-page-redesign.html): its pills and headings. */
 
 export interface Look {
   readonly label: string;
@@ -13,33 +12,44 @@ export interface Look {
   readonly colour: string;
   /** The text a step down, for a state that is over or never began. */
   readonly dim?: boolean;
+  /** The end of the label a phone leaves off: "Agent writing" for "Agent writing review". */
+  readonly tail?: string;
   readonly pulse?: boolean;
 }
 
 const reviewLooks: Record<ReviewState, Look> = {
   troubled: { label: 'Troubled', colour: 'var(--color-crit)' },
   clean: { label: 'Clean', colour: 'var(--color-ok)' },
-  waiting: { label: 'Waiting on leader', colour: 'var(--color-st-in-progress)', pulse: true },
-  none: { label: 'No review', colour: 'var(--color-st-cancelled)', dim: true },
+  // the plan's leader is always an agent, never the owner
+  waiting: {
+    label: 'Agent writing',
+    tail: ' review',
+    colour: 'var(--color-st-in-progress)',
+    pulse: true,
+  },
+  open: { label: 'In progress', colour: 'var(--color-st-backlog)', dim: true },
+  none: { label: 'No review yet', colour: 'var(--color-st-cancelled)', dim: true },
 };
 
-const lessonLooks: Record<LessonStatus, Look> = {
-  pending: { label: 'Pending', colour: 'var(--color-st-needs-review)' },
-  approved: { label: 'Approved', colour: 'var(--color-st-queued)' },
+// an approved lesson is Ready to send until it goes to an agent, then Sent
+const lessonLooks: Record<LessonState, Look> = {
+  pending: { label: 'Needs a decision', colour: 'var(--color-st-needs-review)' },
+  ready: { label: 'Ready to send', colour: 'var(--color-st-queued)' },
+  sent: { label: 'Sent, waiting on the agent', colour: 'var(--color-st-in-progress)' },
   parked: { label: 'Parked', colour: 'var(--color-st-parked)' },
   applied: { label: 'Applied', colour: 'var(--color-st-done)' },
   archived: { label: 'Archived', colour: 'var(--color-st-cancelled)', dim: true },
 };
-
-export const lessonStatusLabel = (status: LessonStatus): string => lessonLooks[status].label;
 
 /** A tinted chip with its dot, as the board draws a card's status. */
 export const Pill = ({ look }: { readonly look: Look }): ReactElement => (
   <span
     style={{ '--c': look.colour } as CSSProperties}
     className={cx(
-      'inline-flex flex-none items-center gap-[5px] rounded-chip bg-[color-mix(in_srgb,var(--c)_13%,transparent)] py-1 pr-[7px] pl-1.5 text-micro leading-none font-medium whitespace-nowrap',
-      look.dim === true ? 'text-dim' : 'text-(--c)',
+      'inline-flex flex-none items-center gap-[5px] rounded-chip py-1 pr-[7px] pl-1.5 text-micro leading-none font-medium whitespace-nowrap',
+      look.dim === true
+        ? 'bg-[color-mix(in_srgb,var(--c)_30%,transparent)] text-dim'
+        : 'bg-[color-mix(in_srgb,var(--c)_13%,transparent)] text-(--c)',
     )}
   >
     <span
@@ -47,6 +57,7 @@ export const Pill = ({ look }: { readonly look: Look }): ReactElement => (
       className={cx('size-1.5 rounded-round bg-(--c)', look.pulse === true && 'animate-pulse-dot')}
     />
     {look.label}
+    {look.tail === undefined ? null : <span className="max-[720px]:hidden">{look.tail}</span>}
   </span>
 );
 
@@ -54,20 +65,8 @@ export const ReviewPill = ({ state }: { readonly state: ReviewState }): ReactEle
   <Pill look={reviewLooks[state]} />
 );
 
-export const LessonPill = ({ status }: { readonly status: LessonStatus }): ReactElement => (
-  <Pill look={lessonLooks[status]} />
-);
-
-/** The chip a lesson sent to an agent carries in a list: "Sent", in the approved pill's blue. */
-export const SentChip = ({ className }: { readonly className?: string }): ReactElement => (
-  <span
-    className={cx(
-      'inline-flex flex-none items-center rounded-chip bg-[color-mix(in_srgb,var(--color-st-queued)_13%,transparent)] px-[5px] py-[3px] font-mono text-[10.5px] leading-none font-medium whitespace-nowrap text-st-queued',
-      className,
-    )}
-  >
-    Sent
-  </span>
+export const LessonPill = ({ state }: { readonly state: LessonState }): ReactElement => (
+  <Pill look={lessonLooks[state]} />
 );
 
 /** The small caps heading over a group of rows, with its count. */

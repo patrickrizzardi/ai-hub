@@ -79,8 +79,8 @@ const troubled = pageOf(212, 'Lessons store', {
 });
 
 // Medium tier (the Lessons tab's flow), the network mocked at the HTTP boundary. Catches: the tab
-// or its count of approved lessons missing, or the count not following a lesson moved here or
-// pushed from elsewhere; the finished plans not grouped by review state; a plan's review losing the
+// or its count of lessons that need the owner (to decide, or approved and not sent) missing, or the
+// count not following a lesson moved here or pushed from elsewhere; the finished plans not grouped by review state; a plan's review losing the
 // quote and the record line a cause rests on; a lesson offering moves its status cannot take, or a
 // move not sent at the version read; a refused move (409) leaving the stale lesson on screen; All
 // lessons not grouping by what each lesson changes, or its row not opening the plan.
@@ -105,13 +105,13 @@ test('reading a plan review, approving a lesson, and the count following every m
   render(<LessonsHarness transport={server.transport} />);
 
   const nav = screen.getByRole('navigation', { name: 'Sections' });
-  expect(await within(nav).findByRole('link', { name: 'Lessons, 1 waiting' })).toBeTruthy();
+  expect(await within(nav).findByRole('link', { name: 'Lessons, 2 waiting' })).toBeTruthy();
 
-  const list = await screen.findByRole('navigation', { name: 'Finished plans' });
-  expect(within(list).getByRole('group', { name: 'Reviewed' }).textContent).toContain(
-    'Lessons store',
+  const list = await screen.findByRole('navigation', { name: 'Plans' });
+  expect(within(list).getByRole('group', { name: 'Reviewed' }).textContent).toMatch(
+    /Lessons store.*2 lessons · 2 need you/,
   );
-  expect(within(list).getByRole('group', { name: 'Not reviewed' }).textContent).toContain(
+  expect(within(list).getByRole('group', { name: 'No review yet' }).textContent).toContain(
     'Board column drag',
   );
 
@@ -140,6 +140,7 @@ test('reading a plan review, approving a lesson, and the count following every m
   const panel = within(pending).getByRole('form', { name: 'Send to an agent' });
   await user.click(within(panel).getByRole('button', { name: 'Approve only' }));
   expect(server.patched('/lessons/1')).toEqual({ status: 'approved', version: 1 });
+  // approved and not sent still needs the owner: the count holds
   expect(await within(nav).findByRole('link', { name: 'Lessons, 2 waiting' })).toBeTruthy();
   expect(buttons(pending)).toEqual(['Archive…', 'Mark applied', 'Send to an agent']);
 
@@ -156,9 +157,14 @@ test('reading a plan review, approving a lesson, and the count following every m
   await user.click(within(pending).getByRole('button', { name: 'Mark applied' }));
   expect(await within(pending).findByText(/This lesson changed since you loaded it/)).toBeTruthy();
 
-  // All lessons groups by what each lesson changes; a row opens its plan
-  await user.click(screen.getByRole('tab', { name: /All lessons/ }));
+  // All lessons: Needs you is the first filter, and holds what the count counts
+  await user.click(screen.getByRole('button', { name: 'All lessons' }));
   const all = screen.getByRole('region', { name: 'All lessons' });
+  expect(
+    within(within(all).getByRole('group', { name: 'Filter' })).getAllByRole('button')[0]
+      ?.textContent,
+  ).toBe('Needs you1');
+  // groups by what each lesson changes; a row opens its plan
   expect(within(all).getByRole('group', { name: 'Planning question' })).toBeTruthy();
   expect(within(all).getByRole('group', { name: 'Rule' })).toBeTruthy();
   await user.click(
@@ -173,8 +179,8 @@ test('reading a plan review, approving a lesson, and the count following every m
 // preselecting the agent at the top of the org chart (the one with the owner's line first), so a
 // lesson goes to a led agent; the message not prefilled from the lesson, or the owner's edit not
 // what is sent; a send not carrying the version read or the target picked; the lesson not showing
-// where it went; sending an approved lesson changing the tab's count; the Sent chip missing from
-// All lessons.
+// where it went; a sent lesson still counting as needing the owner; the Sent pill word missing
+// from All lessons.
 test('approving and sending a lesson to the top agent, and sending an approved one to a session', async () => {
   const seat = (id: number, agentId: number): OrgSeatView => ({
     id,
@@ -233,7 +239,7 @@ test('approving and sending a lesson to the top agent, and sending an approved o
   const user = userEvent.setup();
   render(<LessonsHarness transport={server.transport} />);
   const nav = screen.getByRole('navigation', { name: 'Sections' });
-  expect(await within(nav).findByRole('link', { name: 'Lessons, 1 waiting' })).toBeTruthy();
+  expect(await within(nav).findByRole('link', { name: 'Lessons, 2 waiting' })).toBeTruthy();
 
   const review = await screen.findByRole('region', { name: 'Plan #212 review' });
   const pending = await within(review).findByRole('article', {
@@ -262,12 +268,15 @@ test('approving and sending a lesson to the top agent, and sending an approved o
       name: 'Lesson: An exit test names an error status but not its body',
     }),
   ).toBeTruthy();
-  expect(await within(nav).findByRole('link', { name: 'Lessons, 2 waiting' })).toBeTruthy();
+  // sent, so it waits on the agent now: only the approved one is left needing the owner
+  expect(await within(nav).findByRole('link', { name: 'Lessons, 1 waiting' })).toBeTruthy();
+  expect(pending.textContent).toContain('Sent, waiting on the agent');
 
-  // an approved lesson only sends, here into an existing session, and still counts as waiting
+  // an approved lesson only sends, here into an existing session
   const approved = within(review).getByRole('article', {
     name: 'Spike the schema before the migration',
   });
+  expect(approved.textContent).toContain('Ready to send');
   await user.click(within(approved).getByRole('button', { name: 'Send to an agent' }));
   const again = within(approved).getByRole('form', { name: 'Send to an agent' });
   expect(within(again).queryByRole('button', { name: 'Approve only' })).toBeNull();
@@ -280,11 +289,11 @@ test('approving and sending a lesson to the top agent, and sending an approved o
   });
   expect(await within(approved).findByRole('link', { name: 'Weekly planning' })).toBeTruthy();
   expect(within(approved).getByText(/Sent to/).textContent).toContain('recon');
-  expect(within(nav).getByRole('link', { name: 'Lessons, 2 waiting' })).toBeTruthy();
+  expect(within(nav).getByRole('link', { name: 'Lessons' })).toBeTruthy();
 
-  await user.click(screen.getByRole('tab', { name: /All lessons/ }));
+  await user.click(screen.getByRole('button', { name: 'All lessons' }));
   const all = screen.getByRole('region', { name: 'All lessons' });
   expect(
     within(all).getByRole('button', { name: 'Spike the schema before the migration' }).textContent,
-  ).toContain('Sent');
+  ).toContain('Sent, waiting on the agent');
 });

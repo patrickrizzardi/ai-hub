@@ -11,13 +11,13 @@ import { TextArea } from '@/components/ui/TextArea';
 import { describeFailure } from '@/lib/failure';
 
 import { lessonConflict, useMoveLesson } from '../api/queries';
-import { lessonReviewer, lessonWriter, targetWord } from '../logic/words';
+import { archivedReason, lessonReviewer, lessonWriter, targetWord } from '../logic/words';
 import type { Agent } from '../../library/api/types';
 import { shortDate } from '../../plan/logic/labels';
 import { Tag } from '../../plan/components/Atoms';
 import { useAllSessions } from '../../sessions/api/queries';
 import type { OwnerMove } from '../logic/review';
-import { ownerMovesOf } from '../logic/review';
+import { lessonStateOf, ownerMovesOf } from '../logic/review';
 import { dayTime, LessonPill } from './Atoms';
 import { SendPanel } from './SendPanel';
 
@@ -31,7 +31,7 @@ import { SendPanel } from './SendPanel';
  * open.
  */
 
-const actionButton = 'max-[720px]:min-h-10 max-[720px]:flex-1';
+const actionButton = 'max-[720px]:min-h-11 max-[720px]:flex-1';
 
 const moveLabels: Record<Exclude<OwnerMove, 'archived'>, string> = {
   approved: 'Approve…',
@@ -105,11 +105,6 @@ const SentLine = ({
         {where}
         <span className="text-faint">, {dayTime(lesson.dispatchedAt)}</span>
       </span>
-      {lesson.status === 'approved' ? (
-        <span className="col-start-2 text-faint">
-          Mark it applied once the agent&apos;s report shows the end state holds.
-        </span>
-      ) : null}
     </p>
   );
 };
@@ -234,7 +229,7 @@ export const LessonCard = ({ lesson, agents, planTitle }: LessonCardProps): Reac
         <h3 className="m-0 min-w-0 flex-1 text-body leading-[1.35] font-medium text-fg">
           {lesson.class}
         </h3>
-        <LessonPill status={lesson.status} />
+        <LessonPill state={lessonStateOf(lesson)} />
       </div>
       {stale ? (
         <Banner tone="warn" role="note">
@@ -248,7 +243,7 @@ export const LessonCard = ({ lesson, agents, planTitle }: LessonCardProps): Reac
       )}
       {lesson.statusReason === null ? null : (
         <p className="m-0 rounded-chip bg-surface-2 px-2.5 py-[7px] text-label leading-normal text-dim">
-          {lesson.statusReason}
+          {lesson.status === 'archived' ? archivedReason(lesson.statusReason) : lesson.statusReason}
         </p>
       )}
       <dl className="m-0 grid grid-cols-[112px_minmax(0,1fr)] gap-x-3.5 gap-y-[7px] text-ui max-[720px]:grid-cols-1 max-[720px]:gap-y-0.5">

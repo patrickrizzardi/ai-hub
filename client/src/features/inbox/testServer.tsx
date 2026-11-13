@@ -319,7 +319,7 @@ export interface InboxServer {
   readonly waitingReads: () => number;
   /** An approval of this request is refused with this message (a 409), as the hub does. */
   readonly refuse: Map<number, string>;
-  /** The lessons the hub holds, by id; GET /lessons lists them (the top bar counts the approved ones; the Inbox shows none). */
+  /** The lessons the hub holds, by id; GET /lessons lists them (the top bar counts the ones that need the owner; the Inbox shows none). */
   readonly lessons: Map<number, LessonView>;
   /** Delivers one server frame to every open socket, as the hub pushes to the user's sockets. */
   readonly push: (frame: unknown) => Promise<void>;
