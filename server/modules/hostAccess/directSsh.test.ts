@@ -19,7 +19,7 @@ import type {
 import { openWorkFolder } from './workFolder';
 
 /*
- * The direct SSH connector against the real sshd test service (compose.yml `sshd-test`): every
+ * The direct SSH connector against the real sshd test service (compose.test.yml `sshd-test`): every
  * value of the seam, through the real ssh, ssh-agent and ssh-add. High tier (it gates every
  * connection to a user's server). Nothing here waits on a clock: the longest wait is a run that a
  * 300 ms timeout or a 150 ms abort ends.
@@ -218,9 +218,36 @@ describe('the errors a run returns', () => {
       {},
     ],
     ['an adapter that is not registered', adminConnector, { adapter: 'nobody' }],
+    ['a host key not pinned yet', adminConnector, { hostKey: null }],
+    [
+      'a key store that throws',
+      () =>
+        connectorWith(() => {
+          throw new Error('database down');
+        }),
+      {},
+    ],
   ])('%s is notConfigured', async (_name, make, overrides) => {
     const result = await run(make(), fixtures.target(overrides), { shell: 'true' });
     expect(errorOf(result).kind).toBe('notConfigured');
+  });
+
+  // Bug caught: two runs on one target share its opening, and the one that opened it being
+  // aborted ended the other with `cancelled` though nobody had cancelled it.
+  test("a run that shares another's opening is not ended by that run's abort", async () => {
+    const aborted = new AbortController();
+    // the first run is aborted while its connection is being made, the second is still waiting for it
+    const server = connectorWith(() => {
+      aborted.abort();
+      return succeeded(fixtures.keys.admin);
+    });
+    const target = fixtures.target();
+    const first = run(server, target, { shell: 'true' }, { signal: aborted.signal });
+    const second = run(server, target, { argv: ['echo', 'second'] });
+    aborted.abort();
+    expect(errorOf(await first)).toEqual({ kind: 'cancelled' });
+    const result = await second;
+    expect(result.ok && result.value.stdout).toBe('second\n');
   });
 
   // Bug caught: detached runs silently run attached.

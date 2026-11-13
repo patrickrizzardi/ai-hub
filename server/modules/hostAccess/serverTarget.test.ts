@@ -45,6 +45,7 @@ describe('checkTarget', () => {
     ['a user that is an ssh option', { sshUser: '-oX=y' }, 'sshUser'],
     ['an empty user', { sshUser: '' }, 'sshUser'],
     ['a user with a space', { sshUser: 'a b' }, 'sshUser'],
+    ['a host key not pinned yet', { hostKey: null }, 'hostKey'],
     ['a host key with one field', { hostKey: 'ssh-ed25519' }, 'hostKey'],
     ['a host key of the wrong type', { hostKey: 'rm AAAA' }, 'hostKey'],
     ['a host key that is not base64', { hostKey: 'ssh-ed25519 AA;id' }, 'hostKey'],

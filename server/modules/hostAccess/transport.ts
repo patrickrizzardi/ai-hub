@@ -50,8 +50,9 @@ export interface ServerTarget {
   hostKeyAlias: string;
   port: number;
   sshUser: string;
-  // the pinned public key: `<type> <base64>`
-  hostKey: string;
+  // the pinned public key: `<type> <base64>`; null until the person has confirmed the server's
+  // key, and a connector then answers notConfigured rather than connect to an unverified host
+  hostKey: string | null;
   // 'direct', or the name of a ConnectAdapter
   adapter: 'direct' | string;
 }

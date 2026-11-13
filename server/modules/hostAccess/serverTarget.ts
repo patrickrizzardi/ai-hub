@@ -50,5 +50,6 @@ export const checkTarget = (target: ServerTarget): Result<PinnedHostKey> => {
     return invalid('port', `must be a whole number from 1 to ${MAX_PORT}`);
   }
   if (!USER_PATTERN.test(target.sshUser)) return invalid('sshUser', 'is not a user name');
+  if (target.hostKey === null) return invalid('hostKey', 'is not pinned yet');
   return parseHostKey(target.hostKey);
 };

@@ -62,6 +62,20 @@ export interface DirectSshConnector extends ServerConnector {
   closeAll(): Promise<void>;
 }
 
+// How long a call may take and what can end it early. Callers share a connection but not each
+// other's limits.
+interface CallLimits {
+  deadline: number;
+  signal: AbortSignal;
+}
+
+// A connection being made, with the target it is for and the limits of the call that started it.
+interface Opening {
+  signature: string;
+  limits: CallLimits;
+  result: Promise<Result<Connection>>;
+}
+
 interface Connection {
   target: ServerTarget;
   master: SshChild;
@@ -194,7 +208,7 @@ export const createDirectSsh = ({
 }: DirectSshOptions): DirectSshConnector => {
   const connections = new Map<string, Connection>();
   // one connection is opened once, however many runs ask for it at the same time
-  const connecting = new Map<string, Promise<Result<Connection>>>();
+  const connecting = new Map<string, Opening>();
 
   // Ends the connection: the master (waited for, so its socket is released), the agent, the folder.
   const dispose = async (connection: Connection): Promise<void> => {
@@ -225,9 +239,28 @@ export const createDirectSsh = ({
     return succeeded(adapter.proxyCommand(target));
   };
 
+  // What can throw while a connection is made (the key store, an adapter, making the folder) comes
+  // back as a value: a connector never throws past its seam. The error's code is named, not its
+  // message, which may hold a path the hub keeps private.
+  const open = async (
+    target: ServerTarget,
+    hostKey: PinnedHostKey,
+    limits: { timeoutMs: number; signal: AbortSignal },
+  ): Promise<Result<Connection>> => {
+    try {
+      return await openConnection(target, hostKey, limits);
+    } catch (error) {
+      const { code } = error as NodeJS.ErrnoException;
+      return failed({
+        kind: 'notConfigured',
+        detail: `the connection could not be set up${code === undefined ? '' : ` (${code})`}`,
+      });
+    }
+  };
+
   // Starts the agent, loads the key and brings the master up; everything it made is removed on a
   // failure.
-  const open = async (
+  const openConnection = async (
     target: ServerTarget,
     hostKey: PinnedHostKey,
     limits: { timeoutMs: number; signal: AbortSignal },
@@ -302,6 +335,8 @@ export const createDirectSsh = ({
       settled: master.exited.then(async () => Bun.sleep(PIPE_SETTLE_MS)),
     });
     const aborted = new Promise<void>((resolve) => {
+      // an abort that came while the agent was being made has fired already
+      if (limits.signal.aborted) resolve();
       limits.signal.addEventListener(
         'abort',
         () => {
@@ -329,34 +364,60 @@ export const createDirectSsh = ({
     );
   };
 
+  // The target's live connection, made if there is none. Callers share one opening but each keeps
+  // its own limits: an opening that ended on another caller's timeout or abort is not this
+  // caller's answer, so it looks again while its own limits allow.
   const connectionFor = async (
     target: ServerTarget,
-    limits: { timeoutMs: number; signal: AbortSignal },
+    limits: CallLimits,
   ): Promise<Result<Connection>> => {
     const key = connectionKey(target);
-    const existing = connections.get(key);
-    if (existing?.signature === signatureOf(target)) return succeeded(existing);
-    if (existing !== undefined) await closeConnection(target);
-    const pending = connecting.get(key);
-    if (pending !== undefined) return pending;
-    const hostKey = checkTarget(target);
-    if (!hostKey.ok) return hostKey;
-    const opening = open(target, hostKey.value, limits)
-      .then((opened) => {
-        if (opened.ok) connections.set(key, opened.value);
-        return opened;
+    const signature = signatureOf(target);
+    for (;;) {
+      if (limits.signal.aborted) return failed({ kind: 'cancelled' });
+      if (Date.now() >= limits.deadline) return failed({ kind: 'timeout' });
+      const opening = connecting.get(key);
+      if (opening !== undefined) {
+        const joined = await opening.result;
+        const endedByOthersLimit =
+          opening.limits !== limits &&
+          !joined.ok &&
+          (joined.error.kind === 'timeout' || joined.error.kind === 'cancelled');
+        if (opening.signature === signature && !endedByOthersLimit) return joined;
+        continue;
+      }
+      const existing = connections.get(key);
+      if (existing?.signature === signature) return succeeded(existing);
+      if (existing !== undefined) {
+        await closeConnection(target);
+        continue;
+      }
+      const hostKey = checkTarget(target);
+      if (!hostKey.ok) return hostKey;
+      const result = open(target, hostKey.value, {
+        timeoutMs: limits.deadline - Date.now(),
+        signal: limits.signal,
       })
-      .finally(() => {
-        connecting.delete(key);
-      });
-    connecting.set(key, opening);
-    return opening;
+        .then((opened) => {
+          if (opened.ok) connections.set(key, opened.value);
+          return opened;
+        })
+        .finally(() => {
+          connecting.delete(key);
+        });
+      connecting.set(key, { signature, limits, result });
+      return result;
+    }
   };
 
-  const closeConnection = async (target: ServerTarget): Promise<void> => {
+  // Ends the target's connection; one still being made is waited for, so it is not left behind.
+  // With `only`, ends that connection if it is still the target's: a run that found its own
+  // connection dead must not end the newer one another run has made since.
+  const closeConnection = async (target: ServerTarget, only?: Connection): Promise<void> => {
     const key = connectionKey(target);
+    if (only === undefined) await connecting.get(key)?.result;
     const connection = connections.get(key);
-    if (connection === undefined) return;
+    if (connection === undefined || (only !== undefined && connection !== only)) return;
     connections.delete(key);
     await dispose(connection);
   };
@@ -380,7 +441,7 @@ export const createDirectSsh = ({
     const command = requestProblem(cmd, opts);
     if (!command.ok) return command;
     const deadline = Date.now() + opts.timeoutMs;
-    const connection = await connectionFor(target, opts);
+    const connection = await connectionFor(target, { deadline, signal: opts.signal });
     if (!connection.ok) return connection;
     const ran = await runSsh({
       argv: [
@@ -395,13 +456,13 @@ export const createDirectSsh = ({
     });
     if (!ran.ok || ran.value.exitCode !== SSH_FAILURE_EXIT_CODE) return ran;
     if (await isMasterAlive(target, connection.value)) return ran;
-    await closeConnection(target);
+    await closeConnection(target, connection.value);
     return failed({ kind: 'unreachable', detail: 'connection lost' });
   };
 
   return {
     run,
-    close: closeConnection,
+    close: async (target) => closeConnection(target),
     closeAll: async () => {
       const live = [...connections.values()];
       connections.clear();
