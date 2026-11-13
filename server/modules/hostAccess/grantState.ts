@@ -15,6 +15,9 @@ export interface GrantFacts {
   expiresAt: Date | null;
   taskId: number | null;
   planId: number | null;
+  // when and how its card or plan first moved into done or cancelled (migration 101's triggers)
+  endedAt: Date | null;
+  endedStatus: TaskStatus | null;
   taskStatus: TaskStatus | null;
   planStatus: TaskStatus | null;
 }
@@ -47,23 +50,33 @@ export const grantStateOf = (facts: GrantFacts, now: Date): GrantState => {
     }
     return { status: 'active', reason: null };
   }
-  if (facts.until === 'card') return tiedState('card', facts.taskId, facts.taskStatus);
-  if (facts.until === 'plan') return tiedState('plan', facts.planId, facts.planStatus);
+  if (facts.until === 'card') return tiedState('card', facts.taskId, facts.taskStatus, facts);
+  if (facts.until === 'plan') return tiedState('plan', facts.planId, facts.planStatus, facts);
   return { status: 'active', reason: null };
 };
 
+/*
+ * An end is final: a card or plan moved back out of done or cancelled (by the owner, or by a lead
+ * agent's board move) keeps its grant ended, so an agent cannot win access back by reopening it.
+ */
 const tiedState = (
   kind: 'card' | 'plan',
   id: number | null,
   status: TaskStatus | null,
+  { endedAt, endedStatus }: Pick<GrantFacts, 'endedAt' | 'endedStatus'>,
 ): GrantState => {
+  const label = `${kind} #${id ?? '?'}`;
   if (status === null) {
+    return { status: 'ended', reason: `the grant ended: its ${label} no longer exists` };
+  }
+  if (ENDING_STATUSES.includes(status)) {
+    return { status: 'ended', reason: `the grant ended: its ${label} is ${status}` };
+  }
+  if (endedAt !== null) {
     return {
       status: 'ended',
-      reason: `the grant ended: its ${kind} #${id ?? '?'} no longer exists`,
+      reason: `the grant ended at ${endedAt.toISOString()}, when its ${label} was ${endedStatus ?? 'closed'}; reopening it does not bring the grant back`,
     };
   }
-  return ENDING_STATUSES.includes(status)
-    ? { status: 'ended', reason: `the grant ended: its ${kind} #${id ?? '?'} is ${status}` }
-    : { status: 'active', reason: null };
+  return { status: 'active', reason: null };
 };

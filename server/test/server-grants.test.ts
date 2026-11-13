@@ -285,25 +285,34 @@ describe('a server tool call (R1, R6 to R9)', () => {
     ['card', 'cancelled'],
     ['plan', 'done'],
     ['plan', 'cancelled'],
-  ] as const)('a grant until a %s is refused once it is %s', async (kind, status) => {
-    const w = await world();
-    const id = kind === 'card' ? await newCard(w.user) : await newPlan(w.user);
-    const made = await grant(
-      w.user,
-      w.agent,
-      kind === 'card'
-        ? { serverId: SERVER, until: 'card', taskId: id }
-        : { serverId: SERVER, until: 'plan', planId: id },
-    );
-    expect(made.status).toBe(201);
-    expect(made.json.tiedStatus).toBe(kind === 'card' ? 'inProgress' : 'queued');
-    expect(await call(w.user, w.agent, OBSERVE)).toBe(NOT_BUILT(OBSERVE));
-    await setStatus(kind === 'card' ? 'tasks' : 'boardPlans', id, status);
-    expect(await call(w.user, w.agent, OBSERVE)).toBe(
-      `server_observe is refused, so it runs nothing: the grant ended: its ${kind} #${id} is ${status}. The owner can grant access again on your Tools tab.`,
-    );
-    expect(await grantedTools(w.user, w.agent)).toEqual([]);
-  });
+  ] as const)(
+    'a grant until a %s is refused once it is %s, and stays so when reopened',
+    async (kind, status) => {
+      const w = await world();
+      const id = kind === 'card' ? await newCard(w.user) : await newPlan(w.user);
+      const made = await grant(
+        w.user,
+        w.agent,
+        kind === 'card'
+          ? { serverId: SERVER, until: 'card', taskId: id }
+          : { serverId: SERVER, until: 'plan', planId: id },
+      );
+      expect(made.status).toBe(201);
+      expect(made.json.tiedStatus).toBe(kind === 'card' ? 'inProgress' : 'queued');
+      expect(await call(w.user, w.agent, OBSERVE)).toBe(NOT_BUILT(OBSERVE));
+      await setStatus(kind === 'card' ? 'tasks' : 'boardPlans', id, status);
+      expect(await call(w.user, w.agent, OBSERVE)).toBe(
+        `server_observe is refused, so it runs nothing: the grant ended: its ${kind} #${id} is ${status}. The owner can grant access again on your Tools tab.`,
+      );
+      expect(await grantedTools(w.user, w.agent)).toEqual([]);
+      // a lead agent's board move (or the owner's) taking it back out of done does not revive access
+      await setStatus(kind === 'card' ? 'tasks' : 'boardPlans', id, 'inProgress');
+      expect(await call(w.user, w.agent, OBSERVE)).toContain(
+        `when its ${kind} #${id} was ${status}; reopening it does not bring the grant back`,
+      );
+      expect(await grantedTools(w.user, w.agent)).toEqual([]);
+    },
+  );
 
   test('a revoked grant refuses the next call of a run already going', async () => {
     const w = await world();

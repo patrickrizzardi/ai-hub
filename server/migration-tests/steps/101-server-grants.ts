@@ -57,7 +57,8 @@ const step: Step = {
   // Bug caught (data integrity): a grant naming another user's agent, card or plan; a level or
   // kind outside its set; a kind missing the column that ends it (an hours grant with no date, a
   // card grant with no card) or carrying one it does not use; a second live grant for one agent and
-  // server; a revoked one blocking a new grant; an agent's, card's or plan's delete leaving grants.
+  // server; a revoked one blocking a new grant; a card or plan reopened after done or cancelled
+  // reviving its grant; an agent's, card's or plan's delete leaving grants.
   afterUp: async (db) => {
     await db.probe(async (q) => {
       expect(await insertGrant(q)).toBeNull();
@@ -104,6 +105,34 @@ const step: Step = {
       );
       expect(await insertGrant(q)).toBeNull();
 
+      // a card's or plan's move into done or cancelled ends its grants, and moving it back keeps
+      // the end (an agent cannot revive access by reopening); a standing grant is untouched, and
+      // the end is refused on a grant tied to nothing
+      const ended = `SELECT count(*)::int AS "n" FROM "serverGrants"
+        WHERE "agentId" = $1 AND "endedAt" IS NOT NULL`;
+      await q.rows(`UPDATE "tasks" SET "status" = 'done' WHERE "id" = $1`, [fixture.task]);
+      await q.rows(`UPDATE "tasks" SET "status" = 'inProgress' WHERE "id" = $1`, [fixture.task]);
+      await q.rows(`UPDATE "boardPlans" SET "status" = 'cancelled' WHERE "id" = $1`, [
+        fixture.plan,
+      ]);
+      await q.rows(`UPDATE "boardPlans" SET "status" = 'queued' WHERE "id" = $1`, [fixture.plan]);
+      expect(
+        await q.count(`${ended} AND "until" = 'card' AND "endedStatus" = 'done'`, [fixture.agent]),
+      ).toBe(1);
+      expect(
+        await q.count(`${ended} AND "until" = 'plan' AND "endedStatus" = 'cancelled'`, [
+          fixture.agent,
+        ]),
+      ).toBe(1);
+      expect(await q.count(ended, [fixture.agent])).toBe(2);
+      expect(
+        await insertGrant(q, {
+          serverId: 6,
+          endedAt: '2030-01-01',
+          endedStatus: 'done',
+        }),
+      ).toBe('serverGrants_ended_check');
+
       // a card's and a plan's delete take their grants, then the agent's takes the rest
       await q.rows(`DELETE FROM "tasks" WHERE "id" = $1`, [fixture.task]);
       await q.rows(`DELETE FROM "boardPlans" WHERE "id" = $1`, [fixture.plan]);
@@ -115,12 +144,17 @@ const step: Step = {
     });
   },
 
-  // Bug caught: a rollback that leaves the table behind.
+  // Bug caught: a rollback that leaves the table, or the trigger functions on cards and plans, behind.
   afterDown: async (db) => {
     expect(
       await db.count(
         `SELECT count(*)::int AS "n" FROM "information_schema"."tables"
           WHERE "table_name" = 'serverGrants'`,
+      ),
+    ).toBe(0);
+    expect(
+      await db.count(
+        `SELECT count(*)::int AS "n" FROM "pg_proc" WHERE "proname" LIKE 'end_server_grants_of_%'`,
       ),
     ).toBe(0);
   },

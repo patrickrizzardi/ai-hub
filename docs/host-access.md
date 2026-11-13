@@ -15,9 +15,11 @@ user's agent, server, card, plan or grant answers 404.
 | `until`     | `hours` (1 to 720, sets `expiresAt`), `card` (`taskId`), `plan` (`planId`), `standing` |
 | `revokedAt` | set by a revoke; the row stays as the record                                           |
 
-A grant is active when it is not revoked, not past `expiresAt`, its card or plan is not done or
-cancelled, and the user's SSH switch is on. This is worked out on every call
-(`hostAccess/grantState.ts`), never by a job. Granting again for the same agent and server replaces
+A grant is active when it is not revoked, not past `expiresAt`, its card or plan has not been done or
+cancelled since it was made, and the user's SSH switch is on. This is worked out on every call
+(`hostAccess/grantState.ts`), never by a job. An end is final: a trigger on `tasks` and `boardPlans`
+stamps `endedAt` on the move into done or cancelled, so reopening the card or plan does not revive
+the grant. Granting again for the same agent and server replaces
 the live grant. A grant applies to every session of the agent.
 
 ## Tools

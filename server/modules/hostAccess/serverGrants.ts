@@ -1,4 +1,5 @@
 import { QueryTypes, UniqueConstraintError } from 'sequelize';
+import type { Transaction } from 'sequelize';
 import * as v from 'valibot';
 import { sequelize } from '../../database/models';
 import type { TaskStatus } from '../../../shared/validation/Board';
@@ -45,12 +46,14 @@ interface GrantRow {
   planId: number | null;
   createdAt: Date;
   revokedAt: Date | null;
+  endedAt: Date | null;
+  endedStatus: TaskStatus | null;
   taskStatus: TaskStatus | null;
   planStatus: TaskStatus | null;
 }
 
 const GRANT_COLUMNS = `"g"."id", "g"."agentId", "g"."serverId", "g"."level", "g"."until", "g"."expiresAt",
-  "g"."taskId", "g"."planId", "g"."createdAt", "g"."revokedAt",
+  "g"."taskId", "g"."planId", "g"."createdAt", "g"."revokedAt", "g"."endedAt", "g"."endedStatus",
   "t"."status" AS "taskStatus", "p"."status" AS "planStatus"`;
 
 const GRANT_JOINS = `FROM "serverGrants" AS "g"
@@ -105,19 +108,29 @@ const assertOwnAgent = async (userId: number, agentId: number): Promise<void> =>
   if (agent === undefined) throw new LibraryError('No such agent', 'notFound');
 };
 
-// The status of the user's own card or plan; the same 'notFound' for another user's or a missing one.
-const tiedStatusOf = async (
+/*
+ * Refuses the user's card or plan when it is done or cancelled, and answers 'notFound' for another
+ * user's or a missing one. Run inside the grant's insert: FOR SHARE holds the row's status until the
+ * insert commits, so a move into done or cancelled cannot land between this check and the insert,
+ * where migration 101's trigger would find no grant to end.
+ */
+const assertTiedOpen = async (
   userId: number,
-  kind: 'card' | 'plan',
-  id: number,
-): Promise<TaskStatus> => {
+  tied: { kind: 'card' | 'plan'; id: number },
+  transaction: Transaction,
+): Promise<void> => {
   const [row] = await sequelize.query<{ status: TaskStatus }>(
-    `SELECT "status" FROM ${kind === 'card' ? '"tasks"' : '"boardPlans"'}
-     WHERE "id" = :id AND "userId" = :userId`,
-    { replacements: { id, userId }, type: QueryTypes.SELECT },
+    `SELECT "status" FROM ${tied.kind === 'card' ? '"tasks"' : '"boardPlans"'}
+     WHERE "id" = :id AND "userId" = :userId FOR SHARE`,
+    { replacements: { id: tied.id, userId }, type: QueryTypes.SELECT, transaction },
   );
-  if (row === undefined) throw new LibraryError(`No such ${kind}`, 'notFound');
-  return row.status;
+  if (row === undefined) throw new LibraryError(`No such ${tied.kind}`, 'notFound');
+  if (row.status === 'done' || row.status === 'cancelled') {
+    throw new LibraryError(
+      `The ${tied.kind} #${tied.id} is already ${row.status}, so a grant until it ends would never be active`,
+      'conflict',
+    );
+  }
 };
 
 // The agent's grants that are not revoked, each with whether it is active now, oldest first.
@@ -163,19 +176,11 @@ export const createGrant = async (
   let tied: { kind: 'card' | 'plan'; id: number } | null = null;
   if (input.until === 'card') tied = { kind: 'card', id: input.taskId };
   if (input.until === 'plan') tied = { kind: 'plan', id: input.planId };
-  if (tied !== null) {
-    const status = await tiedStatusOf(userId, tied.kind, tied.id);
-    if (status === 'done' || status === 'cancelled') {
-      throw new LibraryError(
-        `The ${tied.kind} #${tied.id} is already ${status}, so a grant until it ends would never be active`,
-        'conflict',
-      );
-    }
-  }
   const expiresAt =
     input.until === 'hours' ? new Date(Date.now() + input.hours * 60 * 60 * 1000) : null;
   try {
     const id = await sequelize.transaction(async (transaction) => {
+      if (tied !== null) await assertTiedOpen(userId, tied, transaction);
       await sequelize.query(
         `UPDATE "serverGrants" SET "revokedAt" = now()
          WHERE "userId" = :userId AND "agentId" = :agentId AND "serverId" = :serverId

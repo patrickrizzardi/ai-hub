@@ -22,13 +22,16 @@ describe('whether a grant is active (R6, R7, R8)', () => {
     expiresAt: null,
     taskId: null,
     planId: null,
+    endedAt: null,
+    endedStatus: null,
     taskStatus: null,
     planStatus: null,
   };
+  const endedAt = new Date('2026-11-13T10:00:00.000Z');
 
   // Bug caught: a grant treated as active past its date (the boundary included), after a revoke,
-  // after its card or plan closed, or one tied to a card that no longer exists; an active one
-  // refused; a reason that does not say when or why it ended.
+  // after its card or plan closed (reopened since included), or one tied to a card that no longer
+  // exists; an active one refused; a reason that does not say when or why it ended.
   test.each<[string, GrantFacts, 'active' | 'revoked' | 'expired' | 'ended', string | null]>([
     ['standing', standing, 'active', null],
     [
@@ -107,6 +110,32 @@ describe('whether a grant is active (R6, R7, R8)', () => {
       { ...standing, until: 'card', taskId: 7 },
       'ended',
       'the grant ended: its card #7 no longer exists',
+    ],
+    [
+      'card done, then reopened',
+      {
+        ...standing,
+        until: 'card',
+        taskId: 7,
+        taskStatus: 'inProgress',
+        endedAt,
+        endedStatus: 'done',
+      },
+      'ended',
+      'the grant ended at 2026-11-13T10:00:00.000Z, when its card #7 was done; reopening it does not bring the grant back',
+    ],
+    [
+      'plan cancelled, then requeued',
+      {
+        ...standing,
+        until: 'plan',
+        planId: 3,
+        planStatus: 'queued',
+        endedAt,
+        endedStatus: 'cancelled',
+      },
+      'ended',
+      'the grant ended at 2026-11-13T10:00:00.000Z, when its plan #3 was cancelled; reopening it does not bring the grant back',
     ],
     [
       'plan queued',
