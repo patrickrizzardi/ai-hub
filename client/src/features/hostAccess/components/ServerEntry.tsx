@@ -33,9 +33,9 @@ const PanelFailure = ({ failure }: { readonly failure: string | null }): ReactEl
 
 /**
  * One server of the table: its row and, under it, the host-key line when the key waits for the
- * user (fetch, compare, confirm) or changed. The first fetch on a server whose risk is not
- * acknowledged opens the risk box first. A fetched key is local to the row, never pinned until
- * Confirm; what the hub answers to the confirm replaces the row.
+ * user (fetch, compare, confirm) or changed. The first fetch on a server shows the non-root advice
+ * once (advice only: its dismiss records it and the fetch goes on). A fetched key is local to the
+ * row, never pinned until Confirm; what the hub answers to the confirm replaces the row.
  */
 export const ServerEntry = ({
   server,
@@ -64,7 +64,7 @@ export const ServerEntry = ({
       onError: (error) => setFailure(hostKeyRefusal(error, server)),
     });
   };
-  // the first connection to a server waits on the risk box
+  // the first connection to a server shows the advice once; it never blocks the fetch
   const startFetch = (): void => {
     if (server.riskAcknowledgedAt === null) {
       setRisk('ask');
@@ -180,7 +180,7 @@ export const ServerEntry = ({
               },
               ...(server.riskAcknowledgedAt === null
                 ? []
-                : [{ label: 'Read the risk again', onSelect: () => setRisk('read') }]),
+                : [{ label: 'Read the advice again', onSelect: () => setRisk('read') }]),
               {
                 label: 'Delete server…',
                 tone: 'danger' as const,
@@ -227,9 +227,11 @@ export const ServerEntry = ({
           server={server}
           readOnly={risk === 'read'}
           onClose={() => setRisk(null)}
-          onAcknowledged={() => {
+          onContinue={() => {
             setRisk(null);
-            fetchNow();
+            if (risk === 'ask') {
+              fetchNow();
+            }
           }}
         />
       )}
