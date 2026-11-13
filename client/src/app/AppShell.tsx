@@ -7,6 +7,7 @@ import { useInboxSocket } from '../features/inbox/api/useInboxSocket';
 import { useApprovedLessonCount } from '../features/lessons/api/queries';
 import { useSecretsSocket } from '../features/secrets/api/useSecretsSocket';
 import { useServicesSocket } from '../features/services/api/useServicesSocket';
+import { useHostAccessSocket } from '../features/hostAccess/api/useHostAccessSocket';
 import { useToolchainsSocket } from '../features/toolchains/api/useToolchainsSocket';
 import { PlanMeters, usePlanLimitsSocket } from './planLimits';
 import { TopBar } from './TopBar';
@@ -24,6 +25,7 @@ export const AppShell = (): ReactElement => {
   useSecretsSocket();
   useServicesSocket();
   useToolchainsSocket();
+  useHostAccessSocket();
   const account = useAccountMenu();
   const waiting = usePendingCount();
   // the approved lessons: an agent's lead approved them and the owner makes the change
