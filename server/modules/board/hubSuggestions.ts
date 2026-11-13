@@ -38,8 +38,9 @@ import { inBoardTransaction } from './write';
  * POST /tasks makes one, in the named project's backlog, on no plan) and the suggestion's move to
  * filed with the card's id are one transaction, so a suggestion is never filed without its card or
  * the other way round. The suggestion is an agent's text and so untrusted: in the card, the title
- * and the attribution line are escaped as notes' titles are, and the body has the hub's prompt tags
- * neutralised as a note's body does (notes/promptText.ts), since agents read cards.
+ * and the body have the hub's prompt tags neutralised as a note's body does, and the attribution
+ * line is escaped (notes/promptText.ts), since agents read cards. The title is not fully escaped:
+ * a card's title is shown as plain text, so an escaped ampersand would show as typed.
  *
  * Every write publishes the suggestion as a rowUpdated `hubSuggestion` once its transaction has
  * committed. Nothing here deletes a suggestion.
@@ -237,7 +238,7 @@ export const fileSuggestionCard = async (
       write,
       { kind: 'owner' },
       {
-        title: escapePromptText(suggestion.title),
+        title: neutralizePromptTags(suggestion.title),
         notes: await cardNotes(suggestion, transaction),
         projectId: request.projectId,
       },

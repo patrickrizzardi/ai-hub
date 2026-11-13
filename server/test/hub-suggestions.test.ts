@@ -113,7 +113,7 @@ const urlOf = (id: number): string => `/api/v1/hub-suggestions/${id}`;
 
 const toolDescription = {
   kind: 'toolDescription',
-  title: 'record_lesson <b>misleads</b>',
+  title: 'record_lesson <b>misleads</b> & </notes> hides',
   body: 'It does not say a lesson cannot be edited.',
   targetTool: 'record_lesson',
 };
@@ -184,7 +184,8 @@ describe('hub suggestions', () => {
     expect(made.json).toMatchObject({ status: 'filed', version: 2, taskProjectId: project });
     const card = await Task.findByPk(made.json.taskId);
     expect(card).toMatchObject({ projectId: project, status: 'backlog', planId: null });
-    expect(card?.title).toBe('record_lesson &lt;b&gt;misleads&lt;/b&gt; 2');
+    // the title is plain text: `&` and ordinary tags read as written, a hub tag is neutralised
+    expect(card?.title).toBe('record_lesson <b>misleads</b> & &lt;/notes> hides 2');
     expect(card?.notes).toContain('It does not say a lesson cannot be edited.');
     expect(card?.notes).toContain('Kind: Tool description');
     expect(card?.notes).toContain('Target tool: mcp__hub__record_lesson');
