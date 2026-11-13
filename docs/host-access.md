@@ -38,12 +38,12 @@ names why it refused (revoked at, expired at, card or plan ended, observe-only, 
 
 ## REST
 
-| Route                                 | Does                                                        |
-| ------------------------------------- | ----------------------------------------------------------- |
-| `GET /agents/:agentId/server-grants`  | the agent's grants that are not revoked, each with `status` |
-| `POST /agents/:agentId/server-grants` | grant (body: `ServerGrantInputSchema`); 201                 |
-| `PATCH /server-grants/:id`            | `{level}` flips observe and admin, timer unchanged          |
-| `DELETE /server-grants/:id`           | revokes; answers the row                                    |
+| Route                                 | Does                                                                  |
+| ------------------------------------- | --------------------------------------------------------------------- |
+| `GET /agents/:agentId/server-grants`  | the agent's grants that are not revoked, each with `status`           |
+| `POST /agents/:agentId/server-grants` | grant (body: `ServerGrantInputSchema`); 201                           |
+| `PATCH /server-grants/:id`            | `{level}` flips observe and admin, timer unchanged; 409 if not active |
+| `DELETE /server-grants/:id`           | revokes; answers the row                                              |
 
 Every answer is the full row (`ServerGrantViewSchema`), with `status` (`active`, `revoked`,
 `expired`, `ended`) and `inactiveReason`.

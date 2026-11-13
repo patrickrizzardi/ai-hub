@@ -20,7 +20,8 @@ export type ServerGrantUntil = (typeof serverGrantUntil)[number];
 // The longest an hours grant may run; a longer need is a standing grant, which is shown as such.
 export const MAX_GRANT_HOURS = 720;
 
-const ServerIdSchema = v.pipe(v.number(), v.integer(), v.minValue(1));
+// safeInteger: an id past 2^53 would lose digits, and one past BIGINT would be a database error (500)
+const ServerIdSchema = v.pipe(v.number(), v.safeInteger(), v.minValue(1));
 
 const levelEntry = v.optional(v.picklist(serverGrantLevels), 'observe');
 

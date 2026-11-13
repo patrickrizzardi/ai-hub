@@ -169,6 +169,15 @@ describe('granting, switching and revoking over REST (R5)', () => {
       await h.api(w.user, 'PATCH', '/api/v1/server-grants/999999', { level: 'admin' }),
     ];
     expect(refusals.map(({ status }) => status)).toEqual(Array(9).fill(404));
+
+    // High tier (input at the boundary). Bug caught: an id past BIGINT or 2^53 reaching the database
+    // as a 500, or as a silently different id
+    for (const serverId of [1e19, 2 ** 53, 1e300]) {
+      expect((await grant(w.user, w.agent, { serverId, until: 'standing' })).status).toBe(400);
+    }
+    expect(
+      (await grant(w.user, w.agent, { serverId: SERVER, until: 'card', taskId: 1e19 })).status,
+    ).toBe(400);
     expect((await h.api(w.user, 'GET', grantsUrl(w.agent))).json).toEqual([created.json]);
 
     // a card that is already done would make a grant that is never active
@@ -283,6 +292,15 @@ describe('a server tool call (R1, R6 to R9)', () => {
     expect(await grantedTools(w.user, w.agent)).toEqual([]);
     const listed = await h.api(w.user, 'GET', grantsUrl(w.agent));
     expect(listed.json[0]).toMatchObject({ status: 'expired' });
+    // High tier. Bug caught: a 200 for switching the level of a grant that does nothing; a refused
+    // switch must also leave the level as it was
+    const switched = await h.api(w.user, 'PATCH', `/api/v1/server-grants/${made.json.id}`, {
+      level: 'admin',
+    });
+    expect(switched.status).toBe(409);
+    expect((await h.api(w.user, 'GET', grantsUrl(w.agent))).json[0]).toMatchObject({
+      level: 'observe',
+    });
   });
 
   test.each([
