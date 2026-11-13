@@ -151,7 +151,9 @@ const step: Step = {
         await q.refusal(`INSERT INTO "serverSettings" ("userId") VALUES ($1)`, [fixture.user]),
       ).toBeNull();
       expect(
-        await q.one(`SELECT "sshEnabled" FROM "serverSettings" WHERE "userId" = $1`, [fixture.user]),
+        await q.one(`SELECT "sshEnabled" FROM "serverSettings" WHERE "userId" = $1`, [
+          fixture.user,
+        ]),
       ).toEqual({ sshEnabled: false });
       await q.rows(`DELETE FROM "users" WHERE "id" = $1`, [fixture.user]);
       for (const table of ['servers', 'serverSettings']) {

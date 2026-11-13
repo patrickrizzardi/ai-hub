@@ -1,10 +1,4 @@
-import {
-  BaseError,
-  ForeignKeyConstraintError,
-  Op,
-  QueryTypes,
-  UniqueConstraintError,
-} from 'sequelize';
+import { Op, QueryTypes } from 'sequelize';
 import type { Transaction } from 'sequelize';
 import * as v from 'valibot';
 import { sequelize } from '../../database/models';
@@ -33,6 +27,7 @@ import type {
 import { publishRowUpdated } from '../library/rowUpdated';
 import { activeKeyring, open, seal, SecretOpenError } from './crypto';
 import { SecretsError } from './errors';
+import { guarded } from './guarded';
 import { recordEvents } from './events';
 import type { EventInput } from './events';
 import { githubCheck } from './github';
@@ -173,45 +168,6 @@ export const secretViews = async (
   });
 };
 
-const CONFLICTS: Readonly<Record<string, string>> = {
-  serviceEnvEntries_project_envName_key: 'This project already has a variable with that name',
-  secrets_user_kind_name_key: 'You already have a secret of this kind with that name',
-  secrets_project_env_name_key: 'This project already has a secret with that variable name',
-  secrets_project_name_key: 'This project already has a secret with that name',
-  accounts_userId_name_key: 'You already have an account with that name',
-};
-
-export const constraintOf = (error: BaseError): string | undefined => {
-  const constraint = (error as { parent?: { constraint?: unknown } }).parent?.constraint;
-  return typeof constraint === 'string' ? constraint : undefined;
-};
-
-/*
- * Runs a write and replaces a database error with one that holds nothing of the statement: a
- * name already taken becomes the 'conflict' a user can act on, a project that is not the user's a
- * 'notFound', and anything else a plain error naming only the error class and the constraint.
- */
-export const guarded = async <T>(work: () => Promise<T>): Promise<T> => {
-  try {
-    return await work();
-  } catch (error) {
-    if (!(error instanceof BaseError)) throw error;
-    const constraint = constraintOf(error);
-    if (error instanceof UniqueConstraintError) {
-      throw new SecretsError(
-        CONFLICTS[constraint ?? ''] ?? 'That name is already taken',
-        'conflict',
-      );
-    }
-    if (error instanceof ForeignKeyConstraintError && constraint === 'secrets_project_fkey') {
-      throw new SecretsError('No such project', 'notFound');
-    }
-    throw new Error(
-      `A write to the secrets store failed (${error.name}${constraint === undefined ? '' : `, ${constraint}`})`,
-    );
-  }
-};
-
 export const eventOf = (
   secret: SecretRow,
   action: EventInput['action'],
@@ -250,6 +206,8 @@ export const findSecretRow = async (
   if (secret === null) throw new SecretsError('No such secret', 'notFound');
   return secret;
 };
+
+export { constraintOf, guarded } from './guarded';
 
 export interface NewSecret {
   userId: number;

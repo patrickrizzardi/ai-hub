@@ -57,12 +57,7 @@ export const hostProblem = (host: string): string | null => {
   if (host.length > SERVER_HOST_MAX) return `Must be at most ${SERVER_HOST_MAX} characters`;
   if (host.includes(':')) {
     if (!IPV6_CHARACTERS.test(host)) return 'An IPv6 address holds only hex digits, ":" and "."';
-    try {
-      new URL(`http://[${host}]/`);
-    } catch {
-      return 'Not a valid IPv6 address';
-    }
-    return null;
+    return URL.canParse(`http://[${host}]/`) ? null : 'Not a valid IPv6 address';
   }
   const labels = host.split('.');
   const last = labels.at(-1) ?? '';

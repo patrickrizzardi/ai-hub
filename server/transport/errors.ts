@@ -132,6 +132,14 @@ const servicesResponse = (error: ServicesError): ErrorResponse => {
   };
 };
 
+const questionResponse = (error: QuestionError): ErrorResponse => ({
+  status: questionStatus[error.kind],
+  body: {
+    error: error.message,
+    ...(error.current === undefined ? {} : { current: error.current }),
+  },
+});
+
 export const toErrorResponse = (error: unknown): ErrorResponse => {
   if (error instanceof v.ValiError) {
     const issues: ReadonlyArray<v.BaseIssue<unknown>> = error.issues;
@@ -215,15 +223,7 @@ export const toErrorResponse = (error: unknown): ErrorResponse => {
   if (error instanceof ImageError) {
     return { status: imageStatus[error.kind], body: { error: error.message } };
   }
-  if (error instanceof QuestionError) {
-    return {
-      status: questionStatus[error.kind],
-      body: {
-        error: error.message,
-        ...(error.current === undefined ? {} : { current: error.current }),
-      },
-    };
-  }
+  if (error instanceof QuestionError) return questionResponse(error);
   return { status: httpStatusCode.internalServerError, body: { error: 'Something went wrong' } };
 };
 

@@ -1,3 +1,4 @@
+// cspell:words nistp mpint
 import { createHash, createPrivateKey, createPublicKey } from 'node:crypto';
 import type { KeyObject } from 'node:crypto';
 import { ServersError } from './errors';
@@ -114,7 +115,8 @@ const fromOpenSsh = (body: string): string => {
   const publicBlob = reader.string();
   const privateSection = new Reader(reader.string());
   // the two check integers of an unencrypted key are equal; a damaged key's are not
-  if (privateSection.uint32() !== privateSection.uint32()) throw unreadable();
+  const firstCheck = privateSection.uint32();
+  if (firstCheck !== privateSection.uint32()) throw unreadable();
   const keyType = new Reader(publicBlob).string().toString('latin1');
   if (!SSH_KEY_TYPES.has(keyType)) throw unsupported();
   return fingerprintOf(publicBlob);
@@ -126,40 +128,38 @@ const publicBlobOf = (key: KeyObject): Buffer => {
     if (field === undefined) throw unreadable();
     return Buffer.from(field, 'base64url');
   };
-  switch (key.asymmetricKeyType) {
-    case 'ed25519':
-      return Buffer.concat([sshText('ssh-ed25519'), sshString(part(jwk.x))]);
-    case 'rsa':
-      return Buffer.concat([sshText('ssh-rsa'), mpint(part(jwk.e)), mpint(part(jwk.n))]);
-    case 'ec': {
-      const curve = CURVES[jwk.crv ?? ''];
-      if (curve === undefined) throw unsupported();
-      // the uncompressed point: 0x04, then x and y, each as wide as the curve's field
-      const point = Buffer.concat([
-        Buffer.from([4]),
-        leftPadded(part(jwk.x), curve.bytes),
-        leftPadded(part(jwk.y), curve.bytes),
-      ]);
-      return Buffer.concat([
-        sshText(`ecdsa-sha2-${curve.name}`),
-        sshText(curve.name),
-        sshString(point),
-      ]);
-    }
-    default:
-      throw unsupported();
+  const type = key.asymmetricKeyType;
+  if (type === 'ed25519') {
+    return Buffer.concat([sshText('ssh-ed25519'), sshString(part(jwk.x))]);
   }
+  if (type === 'rsa') {
+    return Buffer.concat([sshText('ssh-rsa'), mpint(part(jwk.e)), mpint(part(jwk.n))]);
+  }
+  if (type !== 'ec') throw unsupported();
+  const curve = CURVES[jwk.crv ?? ''];
+  if (curve === undefined) throw unsupported();
+  // the uncompressed point: 0x04, then x and y, each as wide as the curve's field
+  const point = Buffer.concat([
+    Buffer.from([4]),
+    leftPadded(part(jwk.x), curve.bytes),
+    leftPadded(part(jwk.y), curve.bytes),
+  ]);
+  return Buffer.concat([
+    sshText(`ecdsa-sha2-${curve.name}`),
+    sshText(curve.name),
+    sshString(point),
+  ]);
 };
 
-const fromPem = (text: string): string => {
-  let key: KeyObject;
+const parsePem = (text: string): KeyObject => {
   try {
-    key = createPrivateKey(text);
+    return createPrivateKey(text);
   } catch {
     throw unreadable();
   }
-  return fingerprintOf(publicBlobOf(key));
 };
+
+const fromPem = (text: string): string => fingerprintOf(publicBlobOf(parsePem(text)));
 
 const BEGIN = /^-----BEGIN ([A-Z0-9 ]+)-----$/m;
 

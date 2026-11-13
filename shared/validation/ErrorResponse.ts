@@ -31,9 +31,11 @@ import { toolchainsErrorCodes } from './Toolchains';
  */
 export const ErrorResponseSchema = v.object({
   error: v.string(),
-  code: v.optional(v.picklist([
+  code: v.optional(
+    v.picklist([
       ...new Set([...servicesErrorCodes, ...toolchainsErrorCodes, ...serversErrorCodes]),
-    ])),
+    ]),
+  ),
   detail: v.optional(v.string()),
   current: v.optional(
     v.union([

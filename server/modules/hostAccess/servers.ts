@@ -12,8 +12,8 @@ import {
 import type { ServerTarget, ServerView } from '../../../shared/validation/Server';
 import { SecretOpenError } from '../secrets/crypto';
 import { recordEvents } from '../secrets/events';
+import { constraintOf } from '../secrets/guarded';
 import {
-  constraintOf,
   eventOf,
   findSecretRow,
   insertSecret,
@@ -170,7 +170,10 @@ export const updateServer = async (
           ...(patch.riskAcknowledged === undefined
             ? {}
             : {
-                riskAcknowledgedAt: acknowledgedAt(patch.riskAcknowledged, server.riskAcknowledgedAt),
+                riskAcknowledgedAt: acknowledgedAt(
+                  patch.riskAcknowledged,
+                  server.riskAcknowledgedAt,
+                ),
               }),
           ...(retargeted
             ? { hostKey: null, hostKeyConfirmedAt: null, loginUid: null, loginUidCheckedAt: null }
@@ -266,6 +269,22 @@ export const deleteServer = async (userId: number, id: number): Promise<void> =>
 const stillUnusable = (message: string, code: ServersError['code']): ServersError =>
   new ServersError(message, 'conflict', code);
 
+// The server's stored private key, opened; a key this hub cannot open is a named refusal.
+const openKeyOf = async (server: Server): Promise<string> => {
+  if (server.keySecretId === null) throw new Error('A server with no key has none to open');
+  try {
+    return await readServerKey(server.userId, server.keySecretId);
+  } catch (error) {
+    if (error instanceof SecretOpenError || error instanceof SecretsError) {
+      throw stillUnusable(
+        `The private key of server "${server.name}" can't be read with the hub's key. Set it again.`,
+        'keyUnopenable',
+      );
+    }
+    throw error;
+  }
+};
+
 /*
  * What a connector needs to log in to one server: the target, and the opened private key, for the
  * hub's own server side only (never an answer, never a log line, never stored past the call). Refused
@@ -280,7 +299,10 @@ export const targetOf = async (
 ): Promise<{ target: ServerTarget; credential: ServerCredential }> => {
   const server = await ownServerOrThrow(userId, serverId);
   if (!(await sshEnabledFor(userId))) {
-    throw stillUnusable('SSH is switched off. Turn it on in Settings › Toolchains › SSH.', 'sshDisabled');
+    throw stillUnusable(
+      'SSH is switched off. Turn it on in Settings › Toolchains › SSH.',
+      'sshDisabled',
+    );
   }
   if (server.riskAcknowledgedAt === null) {
     throw stillUnusable(
@@ -291,18 +313,7 @@ export const targetOf = async (
   if (server.keySecretId === null) {
     throw stillUnusable(`Server "${server.name}" has no private key yet`, 'noKey');
   }
-  let privateKey: string;
-  try {
-    privateKey = await readServerKey(userId, server.keySecretId);
-  } catch (error) {
-    if (error instanceof SecretOpenError || error instanceof SecretsError) {
-      throw stillUnusable(
-        `The private key of server "${server.name}" can't be read with the hub's key. Set it again.`,
-        'keyUnopenable',
-      );
-    }
-    throw error;
-  }
+  const privateKey = await openKeyOf(server);
   return {
     target: {
       userId,
