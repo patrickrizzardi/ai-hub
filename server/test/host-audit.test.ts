@@ -5,8 +5,10 @@ import {
   beginCommand,
   capUtf8Bytes,
   failCommand,
+  findCommand,
   finishCommand,
   interruptRunning,
+  listCommands,
 } from '../modules/hostAccess/audit';
 import type { BeginCommandInput } from '../modules/hostAccess/audit';
 import { setRowUpdatePublisher } from '../modules/library/rowUpdated';
@@ -157,6 +159,53 @@ describe('scrubbing', () => {
       reason: 'uses [secret: LATE_KEY]',
     });
     expect(JSON.stringify([published.at(-1), detail.json, page.json])).not.toContain(late);
+  });
+
+  // Bug caught: the detail showing the stored output as it was written, so a value saved after the
+  // row ended (stored in clear then) stays readable in it. High tier (secrets).
+  test('a value saved after the row ended is hidden in the detail output', async () => {
+    const projectId = await harness.newProject(owner, 'after');
+    const after = `zq-after-secret-${crypto.randomUUID()}`;
+    const id = await begin();
+    const finished = await finishCommand(id, { exitCode: 0, output: `found ${after}` });
+    if (!finished.ok) throw finished.error;
+    expect(finished.value.output).toBe(`found ${after}`);
+    const saved = await harness.api(owner, 'POST', '/api/v1/secrets', {
+      kind: 'project',
+      projectId,
+      name: 'AFTER_KEY',
+      envName: 'AFTER_KEY',
+      value: after,
+    });
+    expect(saved.status).toBe(201);
+    const detail = await harness.api(owner, 'GET', `/api/v1/host/commands/${id}`);
+    expect(detail.status).toBe(200);
+    expect(detail.json.output).toBe('found [secret: AFTER_KEY]');
+  });
+
+  // Bug caught: a cut output read back with `text` instead of `settled`: its stored tail, the first
+  // part of a value saved since, no exact match catches, so it stays in clear. High tier (secrets).
+  test("a cut output's tail that starts a value saved since is dropped on read", async () => {
+    const projectId = await harness.newProject(owner, 'tail');
+    const tail = `zq-tail-secret-${crypto.randomUUID()}`;
+    const id = await begin();
+    const finished = await finishCommand(id, {
+      exitCode: 0,
+      output: `head ${tail.slice(0, -4)}`,
+      truncated: true,
+    });
+    if (!finished.ok) throw finished.error;
+    const saved = await harness.api(owner, 'POST', '/api/v1/secrets', {
+      kind: 'project',
+      projectId,
+      name: 'TAIL_KEY',
+      envName: 'TAIL_KEY',
+      value: tail,
+    });
+    expect(saved.status).toBe(201);
+    const detail = await harness.api(owner, 'GET', `/api/v1/host/commands/${id}`);
+    expect(detail.status).toBe(200);
+    expect(detail.json).toMatchObject({ output: 'head ', truncated: true });
   });
 
   // Bug caught: an error message (a transport's, which can echo the command line) stored raw.
@@ -386,18 +435,10 @@ describe('interruptRunning', () => {
 });
 
 describe('begin refuses input the log cannot hold', () => {
-  const inserted = async (): Promise<number> => {
-    const [row] = await sequelize.query<{ n: number }>(
-      'SELECT count(*)::int AS "n" FROM "hostCommands"',
-      { type: QueryTypes.SELECT },
-    );
-    return row?.n ?? 0;
-  };
-
   // Bug caught: a row with the wrong shape for its level (an observe with no probe, an admin
   // command with no command), which the command then runs under. Nothing is written.
   test('a row of the wrong shape for its level is refused and nothing is written', async () => {
-    const before = await inserted();
+    const before = await countRows();
     const noProbe = await beginCommand({
       userId: owner,
       sessionId: null,
@@ -424,7 +465,7 @@ describe('begin refuses input the log cannot hold', () => {
       detached: false,
     });
     expect(noCommand.ok ? null : noCommand.error.kind).toBe('invalid');
-    expect(await inserted()).toBe(before);
+    expect(await countRows()).toBe(before);
   });
 
   // Bug caught: a database error thrown past the module boundary (an agent id that is not the
@@ -443,6 +484,71 @@ describe('begin refuses input the log cannot hold', () => {
       detached: false,
     });
     expect(result.ok ? null : result.error.kind).toBe('failed');
+  });
+});
+
+const countRows = async (): Promise<number> => {
+  const [row] = await sequelize.query<{ n: number }>(
+    'SELECT count(*)::int AS "n" FROM "hostCommands"',
+    { type: QueryTypes.SELECT },
+  );
+  return row?.n ?? 0;
+};
+
+describe('a redactor that cannot be loaded', () => {
+  // The redactor loads the user's values from the `secrets` table; a table that cannot be read is
+  // the database failing, which the module must answer as a value. The scratch database is this
+  // file's own, and the table is put back whatever the test does.
+  const withoutSecretsTable = async (work: () => Promise<void>): Promise<void> => {
+    await sequelize.query('ALTER TABLE "secrets" RENAME TO "secretsHidden"');
+    try {
+      await work();
+    } finally {
+      await sequelize.query('ALTER TABLE "secretsHidden" RENAME TO "secrets"');
+    }
+  };
+
+  // Bug caught: a read that falls back to the stored text (or an empty redactor) when the values
+  // cannot be loaded, showing text not scrubbed with the current values; or a refusal that still
+  // stores or pushes the end of a row. High tier (secrets).
+  test('a list, a detail and the end of a row answer a failure and show nothing', async () => {
+    const ended = await begin({ command: 'echo done-marker' });
+    await finishCommand(ended, { exitCode: 0, output: 'done-marker' });
+    const toEnd = await begin();
+    published.length = 0;
+    await withoutSecretsTable(async () => {
+      const page = await listCommands(owner, { limit: '100' });
+      const detail = await findCommand(owner, ended);
+      const finishing = await finishCommand(toEnd, { exitCode: 0, output: 'late' });
+      expect(page.ok ? null : page.error.kind).toBe('failed');
+      expect(detail.ok ? null : detail.error.kind).toBe('failed');
+      expect(finishing.ok ? null : finishing.error.kind).toBe('failed');
+    });
+    // the refused end stored and pushed nothing: the row is still running, to be interrupted
+    expect(await stored(toEnd)).toMatchObject({ status: 'running', output: null });
+    expect(published).toEqual([]);
+  });
+
+  // Bug caught: a command logged although the values to scrub it with could not be loaded, which
+  // would store it unscrubbed; the command must not run. High tier (secrets).
+  test('a begin is refused and writes nothing', async () => {
+    const before = await countRows();
+    await withoutSecretsTable(async () => {
+      const result = await beginCommand({
+        userId: owner,
+        sessionId: null,
+        agentId: null,
+        level: 'admin',
+        serverId: 3,
+        grantId: 4,
+        probe: null,
+        command: `echo ${TEST_GITHUB_TOKEN}`,
+        reason: null,
+        detached: false,
+      });
+      expect(result.ok ? null : result.error.kind).toBe('failed');
+    });
+    expect(await countRows()).toBe(before);
   });
 });
 
