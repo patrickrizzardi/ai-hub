@@ -379,39 +379,43 @@ describe('GET /api/v1/host/commands', () => {
     expect(page.json.commands[0]).toMatchObject({ id, serverId: 11, grantId: 12 });
   });
 
-  // Bug caught: another user's commands in the list or the detail (a
-  // second user's rows in the table). High tier (authz, cross-user).
-  test("returns only the caller's rows, newest first, in pages, without outputs", async () => {
-    const mine: Array<number> = [];
-    for (let i = 0; i < 3; i += 1) {
-      const id = await begin({ command: `echo ${i}` });
-      await finishCommand(id, { exitCode: 0, output: `out ${i}` });
-      mine.push(id);
-    }
+  // Bug caught: another user's commands in the list or the detail (a second user's rows in the
+  // table). High tier (authz, cross-user). Split from the paging test to stay well inside the
+  // suite's 1 second limit under load.
+  test("a user's list and detail never hold another user's row", async () => {
+    const mine = await begin({ command: 'echo mine' });
+    await finishCommand(mine, { exitCode: 0, output: 'out mine' });
     const theirs = await begin({ userId: other, command: 'whoami' });
 
-    const first = await list(owner, '?limit=2');
-    expect(first.status).toBe(200);
-    expect(first.json.commands.map((row: { id: number }) => row.id)).toEqual([mine[2], mine[1]]);
-    expect(first.json.nextBefore).toBe(mine[1]);
-    expect(first.json.commands[0]).not.toHaveProperty('output');
-    const second = await list(owner, `?limit=2&before=${first.json.nextBefore}`);
-    expect(second.json.commands[0].id).toBe(mine[0]);
-    const all = (await list(owner, '?limit=100')).json.commands.map(
+    const ownIds = (await list(owner, '?limit=100')).json.commands.map(
       (row: { id: number }) => row.id,
     );
-    expect(all).not.toContain(theirs);
-
+    expect(ownIds).toContain(mine);
+    expect(ownIds).not.toContain(theirs);
     // the detail has the output; another user's row is not found, though it exists
-    expect((await h.api(owner, 'GET', `/api/v1/host/commands/${mine[0]}`)).json.output).toBe(
-      'out 0',
+    expect((await h.api(owner, 'GET', `/api/v1/host/commands/${mine}`)).json.output).toBe(
+      'out mine',
     );
     expect((await h.api(owner, 'GET', `/api/v1/host/commands/${theirs}`)).status).toBe(404);
-    // the other user's log holds their rows, and none of the first user's
-    const theirIds = (await list(other)).json.commands.map((row: { id: number }) => row.id);
+    const theirIds = (await list(other, '?limit=100')).json.commands.map(
+      (row: { id: number }) => row.id,
+    );
     expect(theirIds).toContain(theirs);
-    expect(theirIds.filter((id: number) => mine.includes(id))).toEqual([]);
-    expect((await h.api(other, 'GET', `/api/v1/host/commands/${mine[0]}`)).status).toBe(404);
+    expect(theirIds).not.toContain(mine);
+    expect((await h.api(other, 'GET', `/api/v1/host/commands/${mine}`)).status).toBe(404);
+  });
+
+  // Bug caught: a page that repeats or skips a row, or a cursor that is not the last id shown; a
+  // list that carries outputs (a page of them could weigh megabytes).
+  test('pages newest first by the cursor, without outputs', async () => {
+    const ids = [await begin(), await begin(), await begin()];
+    const first = await list(owner, '?limit=2');
+    expect(first.status).toBe(200);
+    expect(first.json.commands.map((row: { id: number }) => row.id)).toEqual([ids[2], ids[1]]);
+    expect(first.json.nextBefore).toBe(ids[1]);
+    expect(first.json.commands[0]).not.toHaveProperty('output');
+    const second = await list(owner, `?limit=2&before=${first.json.nextBefore}`);
+    expect(second.json.commands[0].id).toBe(ids[0]);
   });
 
   // Bug caught: an unbounded or malformed page parameter reaching the query.
