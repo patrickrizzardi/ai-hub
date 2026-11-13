@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
+import * as dns from 'node:dns/promises';
 import * as os from 'node:os';
 import { parseIp, parseSelfAddresses, vetAddress } from './addressPolicy';
 import type { AddressPolicyDependencies, PolicyResult } from './addressPolicy';
@@ -35,7 +36,7 @@ const literal = (selfAddresses: ReadonlyArray<string> = []): AddressPolicyDepend
 
 const outcomeOf = async (
   host: string,
-  dependencies: AddressPolicyDependencies,
+  dependencies: AddressPolicyDependencies | undefined,
   userId = ORDINARY_USER,
 ): Promise<string> => {
   const result = await vetAddress(userId, host, dependencies);
@@ -257,6 +258,8 @@ describe("the hub's own addresses", () => {
     expect(await outcomeOf(address, literal([HUB_PUBLIC_ADDRESS, '2001:db8::5']))).toBe(expected);
   });
 
+  // Bug caught: the hub's own addresses are checked for a literal host only, so a name that
+  // resolves to one is connected to.
   test("a name resolving to the hub's own address is refused", async () => {
     const dependencies = resolving([HUB_PUBLIC_ADDRESS], [HUB_PUBLIC_ADDRESS]);
     expect(await outcomeOf('hub.example.com', dependencies)).toBe(`blocked ${HUB_PUBLIC_ADDRESS}`);
@@ -514,6 +517,7 @@ describe("the hub's own subnets", () => {
     expect(await vetWithListing(interfaces, address)).toBe(expected);
   });
 
+  // Bug caught: a loopback interface's unreadable cidr stops every user, or is read as a subnet.
   test('a loopback interface is not a hub subnet and its cidr is not read', async () => {
     const entries = [interfaceEntry('127.0.0.1', 'garbage', 'IPv4', true)];
     expect(await vetWithInterfaces(entries, '8.8.8.8')).toBe('ok 8.8.8.8');
@@ -556,6 +560,8 @@ describe('hostnames', () => {
     selfSubnets: noSelfSubnets,
   });
 
+  // Bug caught: a failed lookup is read as "no answer to block", so the host is allowed, or its
+  // reason is lost.
   test('a lookup that fails is unreachable, naming the host and why', async () => {
     const result = await vetAddress(ORDINARY_USER, 'nope.example.com', failure());
     expect(result).toEqual({
@@ -564,10 +570,12 @@ describe('hostnames', () => {
     });
   });
 
+  // Bug caught: an empty answer list blocks nothing and vets no address, so the host passes.
   test('a lookup that answers nothing is unreachable', async () => {
     expect(await outcomeOf('empty.example.com', resolving([]))).toBe('unreachable');
   });
 
+  // Bug caught: an empty host is looked up (a resolver may read it as the local host).
   test.each([
     ['empty', ''],
     ['blank', '   '],
@@ -582,6 +590,7 @@ describe('hostnames', () => {
     expect(await outcomeOf(longestName, resolving(['8.8.8.8']))).toBe('ok 8.8.8.8');
   });
 
+  // Bug caught: a literal is looked up (and may answer differently), or padding makes it a name.
   test('a literal address is not looked up and is trimmed', async () => {
     expect(await outcomeOf(' 8.8.8.8 ', literal())).toBe('ok 8.8.8.8');
   });
@@ -608,6 +617,78 @@ describe('hostnames', () => {
     expect(await outcomeOf('server.example.com', resolving(['8.8.8.8', '$(id)']), userId)).toBe(
       'unreachable',
     );
+  });
+});
+
+/*
+ * The real resolver call (the default dependencies): High tier (security). The network is not ours,
+ * so only `lookup` of node:dns/promises and the interface listing of node:os are replaced; the
+ * hub's interfaces are replaced by none so the result does not depend on the machine running this.
+ */
+describe('the default resolver', () => {
+  const vetResolved = async (
+    answers: ReadonlyArray<{ address: string; family: 4 | 6 }> | Error,
+    userId = ORDINARY_USER,
+  ): Promise<{ outcome: string; lookups: Array<unknown> }> => {
+    const interfaces = spyOn(os, 'networkInterfaces').mockReturnValue({});
+    const lookup = spyOn(dns, 'lookup');
+    if (answers instanceof Error) lookup.mockRejectedValue(answers);
+    else lookup.mockResolvedValue([...answers] as never);
+    try {
+      return {
+        outcome: await outcomeOf('server.example.com', undefined, userId),
+        lookups: lookup.mock.calls,
+      };
+    } finally {
+      lookup.mockRestore();
+      interfaces.mockRestore();
+    }
+  };
+
+  // Bug caught: only one answer (or one family) is requested, so an AAAA answer of ::1 behind a
+  // public A answer is never vetted; or the resolver's order is lost and the first answer changes.
+  test('asks for every A and AAAA answer in the resolver order and vets all of them', async () => {
+    const { outcome, lookups } = await vetResolved([
+      { address: '8.8.8.8', family: 4 },
+      { address: '::1', family: 6 },
+    ]);
+    expect(outcome).toBe('blocked ::1');
+    expect(lookups).toEqual([['server.example.com', { all: true, verbatim: true }]]);
+  });
+
+  test('returns the first answer of the resolver when every answer is public', async () => {
+    const { outcome } = await vetResolved([
+      { address: '2001:4860:4860::8888', family: 6 },
+      { address: '8.8.8.8', family: 4 },
+    ]);
+    expect(outcome).toBe('ok 2001:4860:4860::8888');
+  });
+
+  // Bug caught: a rejected lookup is thrown out of vetAddress instead of returned as a value, for the
+  // hub admin too, who skips the blocklist but not the resolution.
+  test.each([
+    ['an ordinary user', ORDINARY_USER],
+    ['the hub admin', HUB_ADMIN],
+  ])('a lookup that rejects is unreachable for %s', async (_who, userId) => {
+    const { outcome } = await vetResolved(new Error('getaddrinfo ENOTFOUND'), userId);
+    expect(outcome).toBe('unreachable');
+  });
+
+  test('a lookup that rejects names the host and why', async () => {
+    const interfaces = spyOn(os, 'networkInterfaces').mockReturnValue({});
+    const lookup = spyOn(dns, 'lookup').mockRejectedValue(new Error('getaddrinfo ENOTFOUND'));
+    try {
+      expect(await vetAddress(ORDINARY_USER, 'server.example.com')).toEqual({
+        ok: false,
+        error: {
+          kind: 'unreachable',
+          detail: 'server.example.com could not be resolved: getaddrinfo ENOTFOUND',
+        },
+      });
+    } finally {
+      lookup.mockRestore();
+      interfaces.mockRestore();
+    }
   });
 });
 
