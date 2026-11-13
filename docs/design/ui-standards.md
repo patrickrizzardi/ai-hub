@@ -117,6 +117,24 @@ Locked decisions for the hub's interface. A line lands here only after Patrick a
 - "Close editor" with uncommitted files asks: Commit, Keep for later, or Discard (which asks again; in an agent's running worktree that second ask also says some of the files may be the agent's work in progress). Nothing is committed or thrown away on its own; kept changes stay flagged everywhere until dealt with, and the Editor tab carries an amber count of the uncommitted files in the worktree the editor has open, yours unless you picked another.
 - Phone width: the hub bar stacks with the picker across the full width, VS Code fills the tab, and the explorer opens over the editor from the activity bar's Explorer icon instead of sitting beside it.
 
+## Server access
+
+- Approved design: `docs/mockups/host-access.html`. Agents reach a user's own servers over SSH. There is no Servers page.
+- Per-user settings sit under a "Yours only" divider, after the hub-wide ones (which get a "For every user" divider), and carry a dashed "yours only" tag. The SSH entry is the per-user card in Settings › Toolchains.
+- The SSH card holds a switch, a one-time risk box that must be acknowledged before any connection, the user's servers, and the command log.
+  - **Servers:** each has a name, host, port, SSH user and its own key, which only ever shows as a fingerprint. Rows show their flags without hover: amber "logs in as root" for uid 0, red "host key changed".
+  - **Host key:** the first test fetches it and waits for a confirm. A changed host key blocks the server for every agent until it is confirmed again, and that confirm is red-outlined, never solid.
+  - **Command log:** shown the way Services shows log lines. A row opens on a captioned code block with Copy.
+- A server's key is set or replaced in that server's own add and edit dialog, and also in Settings › Secrets › Server access (a "yours only" group in "Held by the hub"), through one API, so both always show the same state. Settings › Secrets is the place for keys, not a project's Credentials tab, because keys are per user and per server.
+- Grants live on the agent's Tools tab, one row per server of the viewing user. Each row has three parts:
+  - **Access:** a three-segment toggle None / Observe / Admin. The selected segment carries its glyph (– / ○ / ■), so the level never relies on colour.
+  - **Timer:** N hours, until a card is done, until a plan is done, or standing.
+  - **Revoke.**
+- A grant change applies at once with Undo in a toast, not staged for Save agent.
+- Observe, standing, is the default. Picking Admin sets a 1-hour timer unless one is set, and a standing admin grant reads amber.
+- A timed grant shows its time left and the clock time it ends, with a strip of one tick per hour (amber under 15 min, ticks then per 5 min). When it ends, access to that server goes to None. Timers keep counting while SSH is off.
+- Host command glyphs, shape plus word: ○ observe, ■ admin; ● running, ✓ done, ✕ failed, ▲ interrupted, ◌ detached, pending.
+
 ## Still open
 
 - Plan-limit data: the top-bar meters, the usage chart and any per-turn "% of weekly" all need the plan's 5-hour and weekly utilisation. The SDK reports tokens and dollars per turn, not plan share; where the share comes from is unproven, so it needs a spike before those views are built. Until then a turn shows tokens and dollars.

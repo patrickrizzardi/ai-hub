@@ -127,21 +127,6 @@ An admin command run with `detached: true` keeps running on the server apart fro
 - Phone targets: buttons, inputs and toggle segments 44 px; the switch's whole row toggles; log rows are full-width tap targets.
 - No page-level horizontal scroll at 320 or 400 px (checked in headless Chromium). The log table stacks on phone.
 
-## Open questions for Chief
+## Decisions in force
 
-1. **Where the key entry lives (besides Toolchains › SSH).** The mockup uses Settings › Secrets, as a "Server access" group in "Held by the hub". The alternative is a project's Credentials tab, but keys are per user and per server, not per project. **Recommendation: Settings › Secrets.**
-2. **Grants apply at once, not with Save agent.** The rest of the Tools tab stages changes until Save. Server access applies on click, with Undo, because Chief asked for easy switching and a grant is live access rather than agent definition. **Recommendation: apply at once.**
-3. **Timers while SSH is off.** Drawn: timers keep counting, so a grant never outlives the time given. The alternative is to pause them. **Recommendation: keep counting.**
-4. **Admin defaults to a 1-hour timer.** This is not in the card, but it keeps "Admin" from silently becoming standing root access. A standing admin grant stays possible, marked amber. **Recommendation: yes.**
-
-## After approval
-
-Carry these into `docs/design/ui-standards.md`:
-
-- per-user settings sit under a "Yours only" divider, with a dashed "yours only" tag;
-- the three-segment access toggle that applies at once, with Undo;
-- the grant clock (time left plus absolute end, ticks, amber under 15 min);
-- the level and status glyph sets;
-- host-key confirm and changed-key block;
-- the server key set in the server's own dialog in Toolchains › SSH, and in Secrets, through one API;
-- a timed grant ends to None.
+Chief approved this design with the four recommendations it asked about: keys in Settings › Secrets, grants applying at once, timers counting while SSH is off, and Admin starting a 1-hour timer. The decisions now live in `docs/design/ui-standards.md` › Server access.
