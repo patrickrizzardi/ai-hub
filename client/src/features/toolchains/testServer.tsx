@@ -100,6 +100,22 @@ const gameServer = { projectId: 2, name: 'Game server' };
 const notListed = '1.99.9';
 const unreachable = '1.23.4';
 
+/** What the page's SSH card reads: the user's switch, servers and log, of which these screens' tests have none. */
+const sshCardAnswer = (method: string, path: string): Response | undefined => {
+  if (method !== 'GET') {
+    return undefined;
+  }
+  const answers: Record<string, unknown> = {
+    '/server-settings': { sshEnabled: false, updatedAt: null },
+    '/servers': [],
+    '/agents': [],
+  };
+  if (path.startsWith('/host/commands')) {
+    return json({ commands: [], nextBefore: null });
+  }
+  return path in answers ? json(answers[path]) : undefined;
+};
+
 const sshCardPath = /^\/(?:server-settings|servers|agents|host\/commands)(?:[/?]|$)/;
 
 export interface ToolchainsServer {
@@ -319,19 +335,6 @@ export const fakeToolchainsServer = ({
     const view = /^\/toolchains\/([a-z-]+)$/.exec(path);
     const add = /^\/toolchains\/([a-z-]+)\/(versions|check-version)$/.exec(path);
     const one = /^\/toolchains\/([a-z-]+)\/versions\/([^/]+?)(?:\/(install|files))?$/.exec(path);
-    // the page's SSH card reads the user's switch and servers; these screens' tests have none
-    if (method === 'GET' && path === '/server-settings') {
-      return json({ sshEnabled: false, updatedAt: null });
-    }
-    if (method === 'GET' && path === '/servers') {
-      return json([]);
-    }
-    if (method === 'GET' && path === '/agents') {
-      return json([]);
-    }
-    if (method === 'GET' && path.startsWith('/host/commands')) {
-      return json({ commands: [], nextBefore: null });
-    }
     if (method === 'GET' && path === '/toolchains') {
       const all: ToolchainsView = {
         toolchains,
@@ -410,7 +413,7 @@ export const fakeToolchainsServer = ({
         if (!sshCardPath.test(path)) {
           requests.push({ method, path, body });
         }
-        return answer(method, path, body);
+        return sshCardAnswer(method, path) ?? answer(method, path, body);
       },
     },
   };

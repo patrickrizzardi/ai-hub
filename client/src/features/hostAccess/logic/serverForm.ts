@@ -34,7 +34,7 @@ export const emptyServerDraft: ServerDraft = {
 const privateKeyHeader = '-----BEGIN';
 
 // the first word of a public key line, as `ssh-keygen` writes it (ssh-ed25519, ssh-rsa,
-// ecdsa-sha2-nistp256, sk-ssh-ed25519@openssh.com …)
+// ecdsa-sha2-…, sk-ssh-ed25519@openssh.com)
 const publicKeyStart = /^(?:ssh-|ecdsa-|sk-)[\w@.-]+\s/u;
 
 /**
