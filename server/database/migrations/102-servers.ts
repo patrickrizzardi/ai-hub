@@ -49,7 +49,14 @@ const countOf = async (transaction: Transaction, sql: string): Promise<number> =
     type: QueryTypes.SELECT,
     transaction,
   });
-  return row?.total ?? 0;
+  // A count query always returns one row. Reading a missing row as 0 would let down()
+  // pass its "no servers exist" guard and drop the tables with their data.
+  if (row === undefined || typeof row.total !== 'number') {
+    throw new Error(
+      `Migration 102: the count query returned no usable row, so nothing was changed: ${sql}`,
+    );
+  }
+  return row.total;
 };
 
 export const up = async (transaction: Transaction): Promise<void> => {
