@@ -1,0 +1,16 @@
+# The sshd test service's whole configuration (compose.yml `sshd-test`). Keys only, no root, and
+# only the two accounts the tests log in as: the third account (denied) holds the admin key too, so
+# a login as it is refused by this file's AllowUsers, not by a wrong key.
+Port 22
+HostKey /etc/ssh/ssh_host_ed25519_key
+AuthorizedKeysFile /etc/ssh/authorized_keys/%u
+AllowUsers observe admin
+PermitRootLogin no
+PubkeyAuthentication yes
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+UsePAM no
+X11Forwarding no
+AllowTcpForwarding no
+PidFile none
+LogLevel ERROR
