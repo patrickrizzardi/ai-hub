@@ -142,7 +142,11 @@ instance recovers. The daemon only keeps the check
 `starting` that long because every definition's health check has a start period of the same 10
 minutes (measured: a 120 s period went `unhealthy` at 124 s of the 126 s replay and `healthy` again
 at 136 s); a stopped container made with another start period is made again, over its volume and
-with its admin password, before it starts. Concurrent callers share one
+with its admin password, before it starts. That password is in no other place, and the data
+directory keeps the one it was made with, so the old container is renamed aside, the new one made,
+and only then the old one removed; a start cut short part-way leaves the password in one of the
+two, and the next start finishes the job (`containers.ts` `replaceContainer`, `settleReplacement`).
+A wipe or a removal takes a container left aside with the instance's own. Concurrent callers share one
 start, guarded by a lock per instance. A failed start throws an error that carries the log lines and says whether the instance is still
 there (`instanceKept`: false only when a first attach removed the instance it had made, so the lines
 are nowhere else),

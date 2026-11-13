@@ -2,8 +2,8 @@ import { ServicesError } from './errors';
 
 /*
  * The services daemon's Engine API (services-host in compose.yml), over its unix socket, with just
- * the calls the services module makes: ping, pull, create, start, stop, remove, inspect, list, the
- * tail of a container's logs, and volume create and remove. Bun's fetch takes a `unix`
+ * the calls the services module makes: ping, pull, create, start, stop, rename, remove, inspect,
+ * list, the tail of a container's logs, and volume create and remove. Bun's fetch takes a `unix`
  * option, so no Docker client library is needed. Every path carries the API version, so an answer
  * keeps the shape this file reads whichever daemon version answers.
  *
@@ -112,6 +112,8 @@ export interface Daemon {
   startContainer: (name: string) => Promise<void>;
   stopContainer: (name: string, timeoutSeconds: number) => Promise<void>;
   removeContainer: (name: string) => Promise<void>;
+  // gives the container `name` the name `to`; refused (409) when a container already has `to`
+  renameContainer: (name: string, to: string) => Promise<void>;
   inspectContainer: (name: string) => Promise<ContainerState | null>;
   // the containers carrying this label, running or not
   listContainers: (label: string) => Promise<Array<ContainerSummary>>;
@@ -449,6 +451,10 @@ export const createDaemon = (socketPath: string, options: DaemonOptions = {}): D
     removeContainer: async (container) => {
       // the volume is not the container's to remove: removeVolume does that, on a wipe only
       await expect([204, 404], 'DELETE', `/containers/${name(container)}?force=true`);
+    },
+
+    renameContainer: async (container, to) => {
+      await expect([204], 'POST', `/containers/${name(container)}/rename?name=${name(to)}`);
     },
 
     inspectContainer,

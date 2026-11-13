@@ -44,8 +44,8 @@ export const isUp = (container: ContainerState | null): boolean =>
 
 // Whether a container that is not running was made with a health check that waits a different
 // time than its definition's now does (the start period changed): it is made again, over the same
-// volume and with its admin password, before it starts, since a container's health check is fixed
-// when it is made. A container that is running is left to finish its start.
+// volume and with its admin password (replaceContainer), before it starts, since a container's
+// health check is fixed when it is made. A container that is running is left to finish its start.
 export const hasStaleHealthWindow = (
   container: ContainerState,
   definition: ServiceDefinition,
@@ -86,6 +86,59 @@ export const createServiceContainer = async (
     stopTimeoutSeconds,
   });
   signal.throwIfAborted();
+};
+
+/*
+ * Making an instance's container again (hasStaleHealthWindow) without its admin password ever being
+ * nowhere: the password lives only in the container's environment, and a new one is useless to data
+ * that already holds the old one (Postgres and MySQL read it only when they make their data
+ * directory), so a container made with a new password over the same volume locks the hub out until
+ * a wipe. The old container is therefore renamed aside (replacedName), the new one is made under
+ * the instance's name with the old one's password over the same volume, and only then is the old
+ * one removed. At every point some container holds the password: the old one under one of its two
+ * names until the new one exists, both after that. A replacement cut short (the start's deadline,
+ * the hub closing or crashing, a daemon that refuses or does not answer) is finished at the next
+ * start by settleReplacement, before anything else looks at the container.
+ */
+export const replacedName = (row: ServiceInstance): string => `${containerName(row)}-replaced`;
+
+export const replaceContainer = async (
+  daemon: Daemon,
+  row: ServiceInstance,
+  definition: ServiceDefinition,
+  options: { image: string; stopTimeoutSeconds: number; signal: AbortSignal; password: string },
+): Promise<void> => {
+  await daemon.renameContainer(containerName(row), replacedName(row));
+  options.signal.throwIfAborted();
+  await createServiceContainer(daemon, row, definition, options);
+  await daemon.removeContainer(replacedName(row));
+  options.signal.throwIfAborted();
+};
+
+/*
+ * Finishes a replacement that was cut short (replaceContainer). A container under replacedName with
+ * none under the instance's name is the only one holding the password, so it gets the instance's
+ * name back and the next start replaces it again from the beginning. One under both names means
+ * the new container was made, with the old one's password (nothing else makes a container while an
+ * old one is aside, since this runs first at every start), so the old one is removed.
+ */
+export const settleReplacement = async (daemon: Daemon, row: ServiceInstance): Promise<void> => {
+  if ((await daemon.inspectContainer(replacedName(row))) === null) return;
+  if ((await daemon.inspectContainer(containerName(row))) === null) {
+    await daemon.renameContainer(replacedName(row), containerName(row));
+  } else {
+    await daemon.removeContainer(replacedName(row));
+  }
+};
+
+// Removes an instance's container, and one a replacement cut short left aside (replaceContainer),
+// for a wipe or a removal: its volume can go only once no container uses it.
+export const removeInstanceContainers = async (
+  daemon: Daemon,
+  row: ServiceInstance,
+): Promise<void> => {
+  await daemon.removeContainer(containerName(row));
+  await daemon.removeContainer(replacedName(row));
 };
 
 // Waits ms on the clock; rejects with the signal's reason once it aborts.

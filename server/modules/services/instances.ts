@@ -4,7 +4,7 @@ import ServiceInstance from '../../database/models/ServiceInstance';
 import type { Transaction } from 'sequelize';
 import type { ServiceInstanceView, ServiceRecovery } from '../../../shared/validation/Services';
 import { idleMinutesSpec } from '../../../shared/validation/Services';
-import { adminTargetOf, containerName, volumeName } from './containers';
+import { adminTargetOf, containerName, removeInstanceContainers, volumeName } from './containers';
 import type { Daemon } from './daemon';
 import { STARTING_CAP_MS } from './definition';
 import type { AdminTarget } from './definition';
@@ -352,7 +352,7 @@ export const createInstances = (options: InstancesOptions): Instances => {
     if (!isSettled(row.state)) await transition(row, 'stop');
     began(viewOf(row));
     if (remove) {
-      await daemon.removeContainer(containerName(row));
+      await removeInstanceContainers(daemon, row);
       await daemon.removeVolume(volumeName(row));
     } else {
       await daemon.stopContainer(containerName(row), stopTimeoutSeconds);

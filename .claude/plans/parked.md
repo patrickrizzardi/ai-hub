@@ -427,7 +427,7 @@ definition.ts`) fails its start like any other, and the failed start's stop ends
   (services-recovery); the longer health wait adds only inspect polls, each its own bounded call,
   and makes no create or start.
 
-## Services lifecycle: two small review notes
+## Services lifecycle: small review notes
 
 - **What** — (1) `Instances.close()`, the module's close, wired to nothing but tests today
   (`reconcile.ts`, `services.ts`): called during a start in flight it makes `failStart` write
@@ -436,15 +436,73 @@ definition.ts`) fails its start like any other, and the failed start's stop ends
   up to 10 minutes from the start's beginning (`STARTING_CAP_MS`), then the hooks' own 60 s, then
   the call in flight and the failure path's own bounded calls (about 100 s). A Stop of an instance
   that shows a recovery ends the start first (`instances.ts` stop, `start.ts` `stopped`); a Wipe
-  still queues behind the wait, up to the cap.
-- **Why deferred** — Each is latent or bounded; neither loses data or leaves a container unmanaged.
+  still queues behind the wait, up to the cap. (3) A start the owner's Stop ended throws
+  `ServiceStartError` (`start.ts` `endStopped`), the same class as a start that really failed, so
+  `services_start` (`projectTools.ts` `coolsDown`) puts the instance on its retry cooldown and the
+  agent's next `services_start` is refused until it runs out; and a second caller that joins the
+  ended start (`instances.ts` `start`, shared `done`) is answered "did not start: It was stopped
+  while it was starting" rather than with the stopped instance. (4) The instance's recovery entry
+  (`instances.ts` `recoveries`) is cleared only by `finishStart` or a failure, so it stays set
+  through the start hooks after the health check passes: the page shows Recovering, with its
+  clock, for up to the hooks' 60 s after the database is healthy.
+- **Why deferred** — Each is latent or bounded; none loses data or leaves a container unmanaged.
   (2) The Services page offers Stop, not Wipe data, on a recovering instance, so no button waits;
   a wipe that aborted the start would have to judge its lease refusal before ending the start.
+  (3) Telling a stopped start apart needs its own error code through `ServicesError`, the tool's
+  cooldown and its description (the tool-descriptions rule), a change to the tool contract this
+  fix round was not reviewed for. (4) Clearing it at the health check moves the recovered log's
+  end before the hooks, which decides what "took 6 min 40 s" measures; the hooks run a few
+  provisioning statements, so the wrong label lasts that long in the normal case.
 - **Cost later** — (1) a wrong `failed` row on shutdown once `close()` is wired; (2) a Wipe sent
   through the REST route while an instance recovers answers only when the start ends, up to 10
   minutes. The fix is the stop's: abort the start through `startStops` once the lease check passes.
+  (3) An agent whose owner pressed Stop on a recovering database waits out a cooldown before it
+  may start it again, and tells its owner the start failed when it was stopped. The fix is an
+  error code for a stopped start that `coolsDown` skips, and its words in the tool description.
+  (4) A row that reads Recovering a few seconds after it is in fact ready; a hook that hangs shows
+  Recovering for its full 60 s.
 - **Trigger** — (1) wiring `close()` into the hub's shutdown; (2) the services page offering Wipe
-  data on an instance that shows a recovery, or an observed wipe waiting behind a start.
+  data on an instance that shows a recovery, or an observed wipe waiting behind a start; (3) the
+  next edit to `coolsDown` or `endStopped`, or an agent seen refused by a cooldown after its
+  owner's Stop; (4) the next edit to `finishStart` or `runHooks`, or a start hook measured taking
+  over a second.
+
+## A wipe whose volume removal fails leaves old data behind a container made with a new password
+
+- **What** — A wipe or a removal (`instances.ts` `stopLocked` with `remove`) removes the
+  instance's containers, then its volume. When the volume removal fails (the daemon refuses or does
+  not answer within its 30 s), the container that held the admin password is gone and the old data
+  is still there. The next start finds no container, makes one with a new password over that
+  volume, and Postgres and MySQL keep the password their data directory was made with, so the
+  start hooks' admin connection fails and the start fails until the owner wipes again. Found while
+  fixing the same shape in the stale-container replacement (`containers.ts` `replaceContainer`).
+- **Why deferred** — The wipe's own retry cures it, and the data it leaves is data the owner asked
+  to delete, so no credential or data the owner wants is lost. A real fix needs the start to know a
+  volume is a half-wiped one (a row column, so a migration) or the wipe to remove the volume before
+  the container, which the daemon refuses while a container mounts it.
+- **Cost later** — An owner whose wipe failed part-way sees the next start fail with an
+  authentication error rather than a clear "the wipe did not finish", and has to wipe again.
+- **Trigger** — The first wipe or removal seen failing at its volume removal in real use, or the
+  next migration that touches `serviceInstances`.
+
+## The Services page's start log: two small review notes
+
+- **What** — (1) A GET of the instances answered after a push that already merged newer lines
+  (`client/src/features/services/api/queries.ts` `useServiceInstances`, `startLogs.ts` `nextLog`)
+  carries the older last ten lines, and `mergeLog` finds no overlap at the end of what is held, so
+  it can append lines already shown, out of order. The cache's `updatedAt` ordering guard does not
+  cover it, since a recovery push does not move `updatedAt`. The recovery clock is not affected: it
+  only moves forward on a newer report. (2) `dropInstance` (`api/cache.ts`), on a removed instance,
+  leaves that instance's entry in the start log store (`startLogs.ts`), held until the page reloads.
+- **Why deferred** — (1) needs a GET to be answered after a push about the same start, a window of
+  one request's round trip once in each five-second report; the cure is an order on the recovery
+  itself (a report number or `elapsedMs` compared before the merge), a change to the merge this
+  round did not review. (2) is one small entry per removed instance, gone on reload.
+- **Cost later** — (1) A few repeated log lines in a recovering start's live log after a reconnect
+  or a page focus refetch, and a paused log's "N new lines" counting them. (2) Memory held for
+  removed instances in a tab kept open for days.
+- **Trigger** — (1) A repeated or out-of-order line seen in a recovering start's log, or the next
+  edit to `nextLog` or `mergeLog`; (2) the next edit to `dropInstance` or to the start log store.
 
 ## A clone has no size limit
 

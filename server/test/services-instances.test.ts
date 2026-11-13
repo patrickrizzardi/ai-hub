@@ -509,6 +509,80 @@ describe('the one door', () => {
     ]);
   });
 
+  // A stopped Postgres instance whose container was made with an older health window: its admin
+  // password entry, its container's name and its volume's.
+  const staleInstance = async (): Promise<{ id: number; password: string; name: string }> => {
+    const instances = make();
+    const instance = await instances.findOrCreate(postgres18());
+    await instances.ensureRunning(instance.id);
+    await instances.stop(instance.id).done;
+    const before = onlyContainer();
+    (before.created as { Healthcheck: { StartPeriod: number } }).Healthcheck.StartPeriod =
+      120_000 * 1e6;
+    const password = before.env.find((entry) => entry.startsWith('POSTGRES_PASSWORD=')) ?? '';
+    return { id: instance.id, password, name: before.name };
+  };
+
+  // High tier (a data volume's admin access: the admin password lives only in the container).
+  // Bug caught: a replacement cut short after the old container was removed and before the new one
+  // existed, so the password was in no container and the next start made a new one, which a data
+  // directory that already exists ignores, locking the hub out until a wipe. Each replacement call
+  // is either refused (the daemon did not do it) or outlived by the start's deadline (the daemon
+  // did it, the start went no further), which leave different half-done states; between the
+  // interrupted start and the next one, which a fresh module makes as after a hub restart, some
+  // container must hold the password, and the next start must end on it, over the same volume,
+  // with one container left. Eight cases, four calls by those two outcomes, past the tripwire
+  // because each leaves its own half-done state for the next start to finish.
+  test.each([
+    ['rename aside', 'refused', /\/rename$/],
+    ['rename aside', 'cut off', /\/rename$/],
+    ['volume create', 'refused', /^\/volumes\/create$/],
+    ['volume create', 'cut off', /^\/volumes\/create$/],
+    ['container create', 'refused', /^\/containers\/create$/],
+    ['container create', 'cut off', /^\/containers\/create$/],
+    ['old container removal', 'refused', /-replaced$/],
+    ['old container removal', 'cut off', /-replaced$/],
+  ])(
+    'a replacement whose %s is %s keeps the admin password for the next start',
+    async (_step, how, path) => {
+      const { id, password, name } = await staleInstance();
+      const volume = onlyContainer().volume;
+      if (how === 'refused') {
+        fake.behaviour.fail = { path, status: 500, message: 'the daemon broke' };
+      } else {
+        fake.behaviour.delay = { path, ms: 150 };
+      }
+      const interrupted = await errorOf(
+        make({ startTimeoutMs: how === 'refused' ? 500 : 50 }).ensureRunning(id),
+      );
+      const holders = [...fake.containers.values()].filter((each) => each.env.includes(password));
+      Object.assign(fake.behaviour, { fail: null, delay: null });
+      const view = await make().ensureRunning(id);
+      const after = onlyContainer();
+      expect([
+        interrupted instanceof modules.startError.ServiceStartError,
+        holders.length > 0,
+        view.state,
+        [...fake.containers.keys()],
+        after.env.includes(password),
+        [after.volume === volume, fake.volumes.size],
+        (after.created as { Healthcheck: { StartPeriod: number } }).Healthcheck.StartPeriod,
+      ]).toEqual([true, true, 'running', [name], true, [true, 1], STARTING_CAP_MS * 1e6]);
+    },
+  );
+
+  // High tier (data a wipe must delete). Bug caught: a wipe after a replacement was cut short
+  // leaving the old container aside, whose volume the daemon then refuses to remove while that
+  // container uses it, so the wipe fails and the data stays.
+  test('a wipe after a replacement cut short removes the container left aside and the volume', async () => {
+    const { id } = await staleInstance();
+    fake.behaviour.fail = { path: /^\/containers\/create$/, status: 500, message: 'broke' };
+    await errorOf(make().ensureRunning(id));
+    fake.behaviour.fail = null;
+    const wiped = await make().wipe(id).done;
+    expect([wiped.state, fake.containers.size, fake.volumes.size]).toEqual(['stopped', 0, 0]);
+  });
+
   // High tier (the daemon's health check against the hub's wait). Bug caught: a definition whose
   // start period is shorter than the hub's cap, so the daemon reports the container unhealthy
   // three probes later and the start fails while the service is still legitimately starting

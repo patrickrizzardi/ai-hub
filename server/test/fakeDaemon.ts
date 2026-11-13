@@ -9,7 +9,8 @@ import { API_VERSION } from '../modules/services/daemon';
  * exactly as it would against services-host. It keeps containers, volumes and images in memory and
  * answers the calls the client makes, in the daemon's own shapes: 201 and 204 where the daemon
  * gives them, 304 for a start of a running or a stop of a stopped container, 404 for what is
- * missing, 409 for removing a running container without force=true (as the daemon does), the JSON
+ * missing, 409 for removing a running container without force=true and for a create or a rename to
+ * a name in use (as the daemon does), the JSON
  * progress stream of a pull (with an error line when `pullError` is set), a container's start time
  * in the daemon's nanosecond form, and logs as the daemon's multiplexed frames.
  *
@@ -181,6 +182,22 @@ export const startFakeDaemon = async (at?: string): Promise<FakeDaemon> => {
         if (found.status !== 'running') return empty(304);
         found.status = 'exited';
         found.health = 'none';
+        return empty(204);
+      },
+    ],
+    [
+      'POST',
+      /^\/containers\/([^/]+)\/rename$/,
+      (m, url) => {
+        const found = container(m[1] ?? '');
+        const to = url.searchParams.get('name') ?? '';
+        if (found === undefined) return json(404, { message: 'No such container' });
+        if (containers.has(to)) {
+          return json(409, { message: `Conflict. The name "${to}" is in use` });
+        }
+        containers.delete(found.name);
+        found.name = to;
+        containers.set(to, found);
         return empty(204);
       },
     ],

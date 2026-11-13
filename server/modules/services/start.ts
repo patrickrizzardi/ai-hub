@@ -9,7 +9,9 @@ import {
   instanceRedactor,
   isUp,
   logTail,
+  replaceContainer,
   sameStart,
+  settleReplacement,
   stopFailed,
   untilAborted,
   waitHealthy,
@@ -52,7 +54,9 @@ import type { InstanceEvent, TransitionFields } from './state';
  * unhealthy, exited or restarting, or one still starting at the cap, fails the start as ever.
  * The daemon keeps the check `starting`, not `unhealthy`, for as long as the hub waits because
  * every definition's start period is STARTING_CAP_MS (definition.ts); a container made with a
- * different start period, before it changed, is made again first (hasStaleHealthWindow).
+ * different start period, before it changed, is made again first (hasStaleHealthWindow), in an
+ * order that never leaves its admin password in no container (containers.ts replaceContainer); a
+ * replacement an earlier start was cut short in is finished first (settleReplacement).
  *
  * A start is given `stopped`, which instances.ts aborts when a stop arrives while the instance shows
  * a recovery, so the owner's Stop does not wait out the cap behind the lock. The start then ends at
@@ -223,22 +227,16 @@ export const createStart = (
         : hooksLate();
     };
     return withinDeadline(deadline(expired, stopped), async (signal, rearm) => {
+      await settleReplacement(daemon, row);
+      signal.throwIfAborted();
       const existing = await daemon.inspectContainer(name);
       signal.throwIfAborted();
-      const stale =
-        existing !== null && hasStaleHealthWindow(existing, definition) ? existing : null;
-      if (stale !== null) {
-        await daemon.removeContainer(name);
-        signal.throwIfAborted();
-      }
-      if (existing === null || stale !== null) {
-        const { stopTimeoutSeconds } = deps;
-        await createServiceContainer(daemon, row, definition, {
-          image,
-          stopTimeoutSeconds,
-          signal,
-          password: stale?.env[definition.adminPasswordEnv],
-        });
+      const making = { image, stopTimeoutSeconds: deps.stopTimeoutSeconds, signal };
+      const password = existing?.env[definition.adminPasswordEnv];
+      if (existing === null) {
+        await createServiceContainer(daemon, row, definition, making);
+      } else if (hasStaleHealthWindow(existing, definition) && password !== undefined) {
+        await replaceContainer(daemon, row, definition, { ...making, password });
       }
       await daemon.startContainer(name);
       signal.throwIfAborted();
