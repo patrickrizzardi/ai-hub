@@ -1,5 +1,4 @@
 import type { TaskView } from '@shared/validation/Board';
-import type { LessonView } from '@shared/validation/Lesson';
 import type { LibraryChangeEntry } from '@shared/validation/LibraryChange';
 import type { ReactElement, ReactNode, Ref } from 'react';
 
@@ -16,20 +15,18 @@ import type { NoteCleanup } from '../../notes/api/types';
 import type { InboxItem, Selected } from '../logic/items';
 import { cleanupLine } from '../logic/cleanup';
 import { isSelected, mergeItems } from '../logic/items';
-import { lessonTargetLine, lessonWriter } from '../logic/lessons';
 import { changeSummary, operationWord, proposerName } from '../logic/present';
 import type { Answered } from '../logic/waiting';
 import { askerName, cardRef } from '../logic/waiting';
 import { Ago } from './DetailParts';
 
 /** The kinds an item can be filtered to. */
-export type InboxFilter = 'all' | 'change' | 'approval' | 'lesson' | 'cleanup';
+export type InboxFilter = 'all' | 'change' | 'approval' | 'cleanup';
 
 const filters: ReadonlyArray<{ readonly value: InboxFilter; readonly label: string }> = [
   { value: 'all', label: 'All' },
   { value: 'change', label: 'Changes' },
   { value: 'approval', label: 'Approvals' },
-  { value: 'lesson', label: 'Lessons' },
   { value: 'cleanup', label: 'Notes cleanup' },
 ];
 
@@ -107,46 +104,6 @@ const CardStatus = ({
   );
 };
 
-/** The third line of a lesson's row: the kind of change and its target, then that it was dismissed. */
-const LessonStatus = ({ lesson }: { readonly lesson: LessonView }): ReactElement => (
-  <span className="flex items-center gap-2 leading-[1.4] text-dim">
-    <span>{lessonTargetLine(lesson)}</span>
-    {lesson.status === 'archived' ? (
-      <Mark tone="crit">
-        Dismissed <Ago iso={lesson.updatedAt} />
-      </Mark>
-    ) : null}
-  </span>
-);
-
-/** A lesson's row: who wrote it, how long ago, and the class of problem it names. */
-const LessonRow = ({
-  lesson,
-  selected,
-  onSelect,
-}: {
-  readonly lesson: LessonView;
-  readonly selected: boolean;
-  readonly onSelect: () => void;
-}): ReactElement => {
-  const agents = useAgents().data;
-  return (
-    <ListItem
-      title={<span className="truncate text-row font-semibold">{lesson.class}</span>}
-      trailing={<Ago iso={lesson.createdAt} short />}
-      meta={
-        <span className="flex items-center gap-2 text-ui leading-[1.35] text-prose">
-          <KindTag kind="lesson" />
-          <span className="truncate">{lessonWriter(lesson, agents)}</span>
-        </span>
-      }
-      footer={<LessonStatus lesson={lesson} />}
-      selected={selected}
-      onSelect={onSelect}
-    />
-  );
-};
-
 /** A cleanup's row: who proposed it, how long ago, and what it would change and save. */
 const CleanupRow = ({
   cleanup,
@@ -203,13 +160,10 @@ interface ChangeListProps {
   /** The cards waiting on the owner, and the ones answered since the page opened. */
   readonly cards: ReadonlyArray<TaskView>;
   readonly answered: ReadonlyArray<Answered>;
-  /** The lessons waiting on the owner, and the ones the owner dismissed. */
-  readonly openLessons: ReadonlyArray<LessonView>;
-  readonly dismissedLessons: ReadonlyArray<LessonView>;
   /** The notes cleanups waiting on the owner, and the decided ones (approved, rejected, refused). */
   readonly openCleanups: ReadonlyArray<NoteCleanup>;
   readonly decidedCleanups: ReadonlyArray<NoteCleanup>;
-  /** Why the waiting cards or lessons could not be read, when they could not. */
+  /** Why the waiting cards or cleanups could not be read, when they could not. */
   readonly cardsProblem: string | null;
   /** The waiting requests an approval would refuse. */
   readonly staleIds: ReadonlySet<number>;
@@ -223,7 +177,7 @@ interface ChangeListProps {
 }
 
 /**
- * The left list: what waits on the user (library changes, cards, lessons and notes cleanups together, newest
+ * The left list: what waits on the user (library changes, cards and notes cleanups together, newest
  * first), then a folded "Decided" group holding what was approved, rejected, refused, replaced,
  * dismissed or answered elsewhere.
  * Filter chips narrow both.
@@ -232,8 +186,6 @@ export const ChangeList = ({
   entries,
   cards,
   answered,
-  openLessons,
-  dismissedLessons,
   openCleanups,
   decidedCleanups,
   cardsProblem,
@@ -247,7 +199,6 @@ export const ChangeList = ({
   scrollRef,
 }: ChangeListProps): ReactElement => {
   const all = mergeItems(entries, cards, answered, {
-    lessons: { open: openLessons, dismissed: dismissedLessons },
     cleanups: { open: openCleanups, decided: decidedCleanups },
   });
   const waitingAll = all.open.length;
@@ -264,16 +215,6 @@ export const ChangeList = ({
           cleanup={item.cleanup}
           selected={isSelected(item, selected)}
           onSelect={() => onSelect({ kind: 'cleanup', id: item.id })}
-        />
-      );
-    }
-    if (item.kind === 'lesson') {
-      return (
-        <LessonRow
-          key={`lesson-${item.id}`}
-          lesson={item.lesson}
-          selected={isSelected(item, selected)}
-          onSelect={() => onSelect({ kind: 'lesson', id: item.id })}
         />
       );
     }

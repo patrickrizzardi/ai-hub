@@ -32,7 +32,9 @@ volume is not mounted into any agent sandbox.
 - Its rootlesskit binary lives at `/usr/bin/rootlesskit`, the path the host's AppArmor profile
   attaches to. The daemon runs as a uid the host's user does not use.
 - Memory is capped for the daemon as a whole (`mem_limit`, with `memswap_limit` equal), by
-  `SERVICES_HOST_MEMORY` in compose, 3 GB when unset. A cap on one service container is ignored
+  `SERVICES_HOST_MEMORY` in compose, 3 GB when unset. It is one share of the stack's 50 GB: every
+  other service carries a cap too, and the defaults sum to 49.5 GB (comment on `server` in
+  compose). A cap on one service container is ignored
   under rootless, so each service is sized through its own configuration: Postgres for 512 MB
   (`shared_buffers` 128 MB), MySQL for 768 MB (`innodb_buffer_pool_size` 256 MB) and Dragonfly for
   256 MB (`--maxmemory`). Every instance is one project's, so the cap is shared by every instance

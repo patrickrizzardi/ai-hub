@@ -10,13 +10,12 @@ import { Icon } from '@/components/ui/Icon';
 import { TextArea } from '@/components/ui/TextArea';
 import { describeFailure } from '@/lib/failure';
 
-import { lessonConflict } from '../../inbox/api/queries';
-import { lessonReviewer, lessonWriter, targetWord } from '../../inbox/logic/lessons';
+import { lessonConflict, useMoveLesson } from '../api/queries';
+import { lessonReviewer, lessonWriter, targetWord } from '../logic/words';
 import type { Agent } from '../../library/api/types';
 import { shortDate } from '../../plan/logic/labels';
 import { Tag } from '../../plan/components/Atoms';
 import { useAllSessions } from '../../sessions/api/queries';
-import { useMoveLesson } from '../api/queries';
 import type { OwnerMove } from '../logic/review';
 import { ownerMovesOf } from '../logic/review';
 import { dayTime, LessonPill } from './Atoms';

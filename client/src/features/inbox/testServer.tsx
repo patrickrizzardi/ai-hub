@@ -319,7 +319,7 @@ export interface InboxServer {
   readonly waitingReads: () => number;
   /** An approval of this request is refused with this message (a 409), as the hub does. */
   readonly refuse: Map<number, string>;
-  /** The lessons the hub holds, by id; GET /lessons lists them by status. */
+  /** The lessons the hub holds, by id; GET /lessons lists them (the top bar counts the approved ones; the Inbox shows none). */
   readonly lessons: Map<number, LessonView>;
   /** Delivers one server frame to every open socket, as the hub pushes to the user's sockets. */
   readonly push: (frame: unknown) => Promise<void>;
@@ -376,30 +376,7 @@ export const fakeInboxServer = (
     return json(moved);
   };
 
-  /** PATCH /lessons/:id as server/modules/board/lessons.ts answers it for the owner archiving one. */
-  const patchLesson = (id: number, body: unknown): Response => {
-    const held = lessons.get(id);
-    if (held === undefined) {
-      return json({ error: 'No such lesson' }, 404);
-    }
-    const asked = body as { version: number; status: string; reason?: string };
-    if (asked.version !== held.version || held.status !== 'approved') {
-      return json({ error: 'The lesson changed since you opened it.', current: held }, 409);
-    }
-    const archived: LessonView = {
-      ...held,
-      status: 'archived',
-      statusReason: asked.reason ?? null,
-      reviewedByKind: 'owner',
-      reviewedByAgentId: null,
-      version: held.version + 1,
-      updatedAt: new Date().toISOString(),
-    };
-    lessons.set(id, archived);
-    return json(archived);
-  };
-
-  /** The lessons routes, and the plan title a lesson's header reads. */
+  /** GET /lessons, which the top bar's Lessons count reads, and the title of a card's plan. */
   const answerLesson = (
     path: string,
     url: URL,
@@ -411,14 +388,9 @@ export const fakeInboxServer = (
       const status = url.searchParams.get('status');
       return json(
         [...lessons.values()]
-          .filter((lesson) => lesson.status === status)
+          .filter((lesson) => status === null || lesson.status === status)
           .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.id - a.id),
       );
-    }
-    const lessonRoute = /^\/lessons\/(\d+)$/.exec(path);
-    if (lessonRoute?.[1] !== undefined && method === 'PATCH') {
-      requests.push({ method, path, body });
-      return patchLesson(Number(lessonRoute[1]), body);
     }
     return /^\/plans\/\d+$/.test(path) && method === 'GET'
       ? json({ title: 'Planning foundation' })
