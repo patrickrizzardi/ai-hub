@@ -28,21 +28,21 @@ export const assertServerCall = async (
       `${name} is refused, so it runs nothing: SSH access is switched off for your user, so no server tool works. The owner switches it on in the server settings.`,
     );
   }
-  const grants = await grantsForCall(
-    userId,
-    agentId,
-    tool === 'mcp__hub__server_list' ? null : serverId,
-  );
   if (tool === 'mcp__hub__server_list') {
+    const grants = await grantsForCall(userId, agentId, null);
     if (grants.some(({ status }) => status === 'active')) return;
     throw new HubToolError(
       `${name} is refused, so it lists nothing: you have no active server grant. The owner grants an agent access to a server on its Tools tab.`,
     );
   }
-  const newest = grants.at(-1);
+  // no server named would read every server's grants and let the newest of any decide
+  if (serverId === null) {
+    throw new HubToolError(`${name} is refused, so it runs nothing: it names no server.`);
+  }
+  const newest = (await grantsForCall(userId, agentId, serverId)).at(-1);
   if (newest === undefined) {
     throw new HubToolError(
-      `${name} is refused, so it runs nothing: you have no grant for server ${serverId ?? '?'}. The owner grants an agent access to a server on its Tools tab.`,
+      `${name} is refused, so it runs nothing: you have no grant for server ${serverId}. The owner grants an agent access to a server on its Tools tab.`,
     );
   }
   if (newest.status !== 'active') {

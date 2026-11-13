@@ -260,6 +260,11 @@ describe('a server tool call (R1, R6 to R9)', () => {
     // another server of the user's, which the grant does not name
     ownedServers.add(`${w.user}:13`);
     expect(await call(w.user, w.agent, OBSERVE, 13)).toContain('you have no grant for server 13');
+    // no server named: refused, never decided by the agent's grant on some other server
+    await grant(w.user, w.agent, { serverId: SERVER, until: 'standing', level: 'admin' });
+    expect(await call(w.user, w.agent, RUN, null)).toBe(
+      'server_run is refused, so it runs nothing: it names no server.',
+    );
   });
 
   test('an hours grant past its date is refused naming when it ended, with no job running', async () => {
