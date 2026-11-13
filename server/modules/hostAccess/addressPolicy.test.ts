@@ -1,0 +1,423 @@
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { networkInterfaces } from 'node:os';
+import { parseIp, parseSelfAddresses, vetAddress } from './addressPolicy';
+import type { AddressPolicyDeps, PolicyResult } from './addressPolicy';
+
+/*
+ * The address policy for server access (addressPolicy.ts): High tier (security: a user-supplied host
+ * must never reach the hub's own network). The network is not ours, so DNS is a mock (`resolving`);
+ * every other part is the real code. Each table names the bug it catches.
+ */
+
+const ORDINARY_USER = 1;
+const HUB_ADMIN = 7;
+const HUB_PUBLIC_ADDRESS = '203.0.113.7';
+
+const noSelfAddresses: AddressPolicyDeps['selfAddresses'] = () => ({ ok: true, value: [] });
+const noDnsAllowed: AddressPolicyDeps['resolve'] = () =>
+  Promise.reject(new Error('a literal address must not be looked up'));
+
+const resolving = (
+  answers: ReadonlyArray<string>,
+  selfAddresses: ReadonlyArray<string> = [],
+): AddressPolicyDeps => ({
+  resolve: () => Promise.resolve({ ok: true, value: answers }),
+  selfAddresses: () => ({ ok: true, value: selfAddresses }),
+});
+
+const literal = (selfAddresses: ReadonlyArray<string> = []): AddressPolicyDeps => ({
+  resolve: noDnsAllowed,
+  selfAddresses: () => ({ ok: true, value: selfAddresses }),
+});
+
+const outcomeOf = async (
+  host: string,
+  deps: AddressPolicyDeps,
+  userId = ORDINARY_USER,
+): Promise<string> => {
+  const result = await vetAddress(userId, host, deps);
+  if (result.ok) return `ok ${result.value.address}`;
+  return result.error.kind === 'blockedAddress' ? `blocked ${result.error.address}` : `unreachable`;
+};
+
+const savedEnv = {
+  admin: process.env['HUB_ADMIN_USER_ID'],
+  self: process.env['HUB_SELF_ADDRESSES'],
+};
+const restore = (name: string, saved: string | undefined): void => {
+  if (saved === undefined) Reflect.deleteProperty(process.env, name);
+  else process.env[name] = saved;
+};
+
+beforeEach(() => {
+  process.env['HUB_ADMIN_USER_ID'] = String(HUB_ADMIN);
+  Reflect.deleteProperty(process.env, 'HUB_SELF_ADDRESSES');
+});
+afterEach(() => {
+  restore('HUB_ADMIN_USER_ID', savedEnv.admin);
+  restore('HUB_SELF_ADDRESSES', savedEnv.self);
+});
+
+// Bug caught: a range is off by one, or missing, so an internal address is reachable by a user.
+const blockedAddresses: Array<[range: string, address: string]> = [
+  ['0.0.0.0/8', '0.0.0.0'],
+  ['0.0.0.0/8', '0.255.255.255'],
+  ['10/8', '10.0.0.0'],
+  ['10/8', '10.255.255.255'],
+  ['100.64/10', '100.64.0.0'],
+  ['100.64/10', '100.127.255.255'],
+  ['127/8', '127.0.0.1'],
+  ['127/8', '127.0.0.0'],
+  ['127/8', '127.255.255.255'],
+  ['169.254/16', '169.254.0.0'],
+  ['169.254/16', '169.254.169.254'],
+  ['169.254/16', '169.254.255.255'],
+  ['172.16/12', '172.16.0.0'],
+  ['172.16/12', '172.31.255.255'],
+  ['192.0.0/24', '192.0.0.0'],
+  ['192.0.0/24', '192.0.0.255'],
+  ['192.168/16', '192.168.0.0'],
+  ['192.168/16', '192.168.255.255'],
+  ['198.18/15', '198.18.0.0'],
+  ['198.18/15', '198.19.255.255'],
+  ['224/4', '224.0.0.0'],
+  ['224/4', '239.255.255.255'],
+  ['240/4', '240.0.0.0'],
+  ['240/4', '255.255.255.255'],
+  ['::/96', '::'],
+  ['::/96', '::1'],
+  ['::/96', '::2'],
+  ['::/96', '::ffff:ffff'],
+  ['fc00::/7', 'fc00::'],
+  ['fc00::/7', 'fd12:3456::1'],
+  ['fc00::/7', 'fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff'],
+  ['fe80::/10', 'fe80::'],
+  ['fe80::/10', 'fe80::1'],
+  ['fe80::/10', 'febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff'],
+  ['fec0::/10', 'fec0::'],
+  ['ff00::/8', 'ff02::1'],
+  ['ff00::/8', 'ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff'],
+  ['64:ff9b:1::/48', '64:ff9b:1::1'],
+  ['64:ff9b:1::/48', '64:ff9b:1:ffff:ffff:ffff:ffff:ffff'],
+];
+
+// Bug caught: a range is too wide, so a legitimate public server is refused.
+const allowedAddresses: Array<[why: string, address: string]> = [
+  ['just below 10/8', '9.255.255.255'],
+  ['just above 10/8', '11.0.0.0'],
+  ['just above 0/8', '1.0.0.0'],
+  ['just below 100.64/10', '100.63.255.255'],
+  ['just above 100.64/10', '100.128.0.0'],
+  ['just below 127/8', '126.255.255.255'],
+  ['just above 127/8', '128.0.0.0'],
+  ['just below 169.254/16', '169.253.255.255'],
+  ['just above 169.254/16', '169.255.0.0'],
+  ['just below 172.16/12', '172.15.255.255'],
+  ['just above 172.16/12', '172.32.0.0'],
+  ['just below 192.0.0/24', '191.255.255.255'],
+  ['just above 192.0.0/24', '192.0.1.0'],
+  ['just below 192.168/16', '192.167.255.255'],
+  ['just above 192.168/16', '192.169.0.0'],
+  ['just below 198.18/15', '198.17.255.255'],
+  ['just above 198.18/15', '198.20.0.0'],
+  ['just below 224/4', '223.255.255.255'],
+  ['a public IPv4', '8.8.8.8'],
+  ['a public IPv6', '2001:4860:4860::8888'],
+  ['just above ::/96', '::1:0:0'],
+  ['just below fc00::/7', 'fbff:ffff:ffff:ffff:ffff:ffff:ffff:ffff'],
+  ['just above fc00::/7 (below fe80::/10)', 'fe00::'],
+  ['just below fe80::/10', 'fe7f:ffff:ffff:ffff:ffff:ffff:ffff:ffff'],
+  ['just outside 64:ff9b:1::/48', '64:ff9b:2::1'],
+];
+
+describe('blocked ranges', () => {
+  test.each(blockedAddresses)('%s: %s is refused', async (_range, address) => {
+    expect(await outcomeOf(address, literal())).toBe(`blocked ${address}`);
+  });
+
+  test.each(allowedAddresses)('%s: %s is allowed and returned', async (_why, address) => {
+    expect(await outcomeOf(address, literal())).toBe(`ok ${address}`);
+  });
+});
+
+// Bug caught: an IPv4 address written as IPv6 (or a v6 form that carries one) walks past the v4 list.
+const carriedAddresses: Array<[form: string, address: string, blocked: boolean]> = [
+  ['mapped loopback, dotted', '::ffff:127.0.0.1', true],
+  ['mapped loopback, hex', '::ffff:7f00:1', true],
+  ['mapped loopback, expanded', '0:0:0:0:0:ffff:127.0.0.1', true],
+  ['mapped private 10/8', '::ffff:10.1.2.3', true],
+  ['mapped metadata', '::ffff:169.254.169.254', true],
+  ['mapped 172.16/12 edge', '::ffff:172.31.255.255', true],
+  ['mapped 100.64/10 edge', '::ffff:100.64.0.0', true],
+  ['mapped 240/4', '::ffff:255.255.255.255', true],
+  ['mapped 0/8', '::ffff:0.0.0.0', true],
+  ['mapped just below 127/8', '::ffff:126.255.255.255', false],
+  ['mapped public', '::ffff:8.8.8.8', false],
+  ['IPv4-compatible loopback', '::127.0.0.1', true],
+  ['IPv4-compatible public (still inside ::/96)', '::8.8.8.8', true],
+  ['NAT64 of loopback', '64:ff9b::7f00:1', true],
+  ['NAT64 of metadata, dotted', '64:ff9b::169.254.169.254', true],
+  ['NAT64 of a public address', '64:ff9b::8.8.8.8', false],
+  ['6to4 of loopback', '2002:7f00:1::1', true],
+  ['6to4 of 10/8', '2002:a00:1::', true],
+  ['6to4 of a public address', '2002:808:808::1', false],
+];
+
+describe('IPv4 carried inside IPv6', () => {
+  test.each(carriedAddresses)('%s: %s', async (_form, address, blocked) => {
+    expect(await outcomeOf(address, literal())).toBe(
+      blocked ? `blocked ${address}` : `ok ${address}`,
+    );
+  });
+});
+
+// Bug caught: notation (case, zone id, zero padding) changes the answer for the same address.
+describe('IPv6 notation', () => {
+  test.each([
+    ['upper case', 'FD00::1'],
+    ['fully expanded loopback', '0000:0000:0000:0000:0000:0000:0000:0001'],
+    ['zone id', 'fe80::1%eth0'],
+    ['zone id on a mapped form', '::ffff:10.0.0.1%lo'],
+  ])('%s: %s is refused', async (_notation, address) => {
+    expect(await outcomeOf(address, literal())).toBe(`blocked ${address}`);
+  });
+});
+
+// Bug caught: the parser reads a malformed address as a valid one, so it is vetted as something else.
+describe('parseIp', () => {
+  test.each([
+    '',
+    '1.2.3',
+    '1.2.3.4.5',
+    '256.1.1.1',
+    '1.2.3.256',
+    '01.2.3.4',
+    '1.2.3.-4',
+    '1.2.3.4 ',
+    '0x7f.0.0.1',
+    '127.1',
+    '2130706433',
+    ':::',
+    '1::2::3',
+    '1:2:3:4:5:6:7:8:9',
+    '1:2:3:4:5:6:7',
+    '1:2:3:4:5:6:7:8::',
+    '::g',
+    '12345::1',
+    '::1.2.3',
+    '1.2.3.4::1',
+    '::1.2.3.4:5',
+    'example.com',
+  ])('%p is not an IP literal', (text) => {
+    expect(parseIp(text)).toBeNull();
+  });
+
+  test.each([
+    ['0.0.0.0', 4, 0n],
+    ['255.255.255.255', 4, 4294967295n],
+    ['::', 6, 0n],
+    ['::1', 6, 1n],
+    ['1::', 6, 2n ** 112n],
+    ['::ffff:1.2.3.4', 6, 0xffff01020304n],
+    ['1:2:3:4:5:6:7:8', 6, 0x00010002000300040005000600070008n],
+    ['1:2:3:4:5:6:1.2.3.4', 6, 0x00010002000300040005000601020304n],
+  ] as const)('%s reads as %p %p', (text, family, value) => {
+    expect(parseIp(text)).toEqual({ family, value });
+  });
+});
+
+describe("the hub's own addresses", () => {
+  // Bug caught: the hub reachable at its own public address, which no range lists.
+  test.each([
+    [HUB_PUBLIC_ADDRESS, `blocked ${HUB_PUBLIC_ADDRESS}`],
+    ['203.0.113.6', 'ok 203.0.113.6'],
+    ['203.0.113.8', 'ok 203.0.113.8'],
+    ['::ffff:203.0.113.7', 'blocked ::ffff:203.0.113.7'],
+    ['2001:db8::5', 'blocked 2001:db8::5'],
+    ['2001:db8:0:0:0:0:0:5', 'blocked 2001:db8:0:0:0:0:0:5'],
+    ['2001:db8::6', 'ok 2001:db8::6'],
+  ])('%s with the hub at %p and 2001:db8::5 is %p', async (address, expected) => {
+    expect(await outcomeOf(address, literal([HUB_PUBLIC_ADDRESS, '2001:db8::5']))).toBe(expected);
+  });
+
+  test("a name resolving to the hub's own address is refused", async () => {
+    const deps = resolving([HUB_PUBLIC_ADDRESS], [HUB_PUBLIC_ADDRESS]);
+    expect(await outcomeOf('hub.example.com', deps)).toBe(`blocked ${HUB_PUBLIC_ADDRESS}`);
+  });
+
+  // Bug caught: the interface addresses are never read, so the hub can be pointed at itself.
+  test("every address on the hub's network interfaces is refused with the real lookup of them", async () => {
+    const own = Object.values(networkInterfaces()).flatMap((entries) =>
+      (entries ?? []).map((entry) => entry.address),
+    );
+    expect(own.length).toBeGreaterThan(0);
+    const outcomes = await Promise.all(own.map((address) => vetAddress(ORDINARY_USER, address)));
+    expect(outcomes.map((outcome) => outcome.ok)).toEqual(own.map(() => false));
+  });
+
+  // Bug caught: HUB_SELF_ADDRESSES is ignored by the real policy (default dependencies).
+  test.each([
+    [HUB_PUBLIC_ADDRESS, `blocked ${HUB_PUBLIC_ADDRESS}`],
+    ['2001:db8::5', 'blocked 2001:db8::5'],
+    ['203.0.113.6', 'ok 203.0.113.6'],
+  ])("HUB_SELF_ADDRESSES lists the hub's own address: %s is %p", async (address, expected) => {
+    process.env['HUB_SELF_ADDRESSES'] = ` ${HUB_PUBLIC_ADDRESS} , 2001:db8::5`;
+    const result = await vetAddress(ORDINARY_USER, address);
+    expect(
+      result.ok
+        ? `ok ${result.value.address}`
+        : `blocked ${(result.error as { address: string }).address}`,
+    ).toBe(expected);
+  });
+
+  // Bug caught: a malformed list is dropped silently at connect time, leaving the address open.
+  test("a malformed HUB_SELF_ADDRESSES makes every ordinary user's host unreachable, naming the variable", async () => {
+    process.env['HUB_SELF_ADDRESSES'] = 'not-an-ip';
+    const result = await vetAddress(ORDINARY_USER, '8.8.8.8');
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error.kind).toBe('unreachable');
+    expect(JSON.stringify(result.error)).toContain('HUB_SELF_ADDRESSES');
+  });
+});
+
+// Bug caught: a name that resolves to an internal address, or to a mix, is connected to.
+describe('hostnames', () => {
+  test.each([
+    ['one private answer', ['10.0.0.5'], 'blocked 10.0.0.5'],
+    ['metadata', ['169.254.169.254'], 'blocked 169.254.169.254'],
+    ['loopback v6', ['::1'], 'blocked ::1'],
+    ['mapped loopback', ['::ffff:127.0.0.1'], 'blocked ::ffff:127.0.0.1'],
+    ['public then private (mixed)', ['8.8.8.8', '10.0.0.5'], 'blocked 10.0.0.5'],
+    ['private then public (mixed)', ['10.0.0.5', '8.8.8.8'], 'blocked 10.0.0.5'],
+    ['public v4 and private v6', ['8.8.8.8', 'fd00::1'], 'blocked fd00::1'],
+    [
+      'public v4 and public v6: the first is returned',
+      ['8.8.8.8', '2001:4860:4860::8888'],
+      'ok 8.8.8.8',
+    ],
+    [
+      'public v6 first: the first is returned',
+      ['2001:4860:4860::8888', '8.8.8.8'],
+      'ok 2001:4860:4860::8888',
+    ],
+    ['one public answer', ['93.184.216.34'], 'ok 93.184.216.34'],
+    ['an answer that is not an IP', ['not-an-address'], 'blocked not-an-address'],
+  ])('%s', async (_name, answers, expected) => {
+    expect(await outcomeOf('server.example.com', resolving(answers))).toBe(expected);
+  });
+
+  // Bug caught: a legacy spelling of 127.0.0.1 slips through because it does not parse as a literal.
+  test('a host the resolver reads as 127.0.0.1 (such as "127.1") is refused by its answer', async () => {
+    expect(await outcomeOf('127.1', resolving(['127.0.0.1']))).toBe('blocked 127.0.0.1');
+  });
+
+  const failure = (): AddressPolicyDeps => ({
+    resolve: () => Promise.resolve({ ok: false, error: 'ENOTFOUND' }),
+    selfAddresses: noSelfAddresses,
+  });
+
+  test('a lookup that fails is unreachable, naming the host and why', async () => {
+    const result = await vetAddress(ORDINARY_USER, 'nope.example.com', failure());
+    expect(result).toEqual({
+      ok: false,
+      error: { kind: 'unreachable', detail: 'nope.example.com could not be resolved: ENOTFOUND' },
+    });
+  });
+
+  test('a lookup that answers nothing is unreachable', async () => {
+    expect(await outcomeOf('empty.example.com', resolving([]))).toBe('unreachable');
+  });
+
+  test.each([
+    ['empty', ''],
+    ['blank', '   '],
+    ['too long', `${'a'.repeat(254)}.com`],
+  ])('a host that is %s is unreachable without a lookup', async (_name, host) => {
+    expect(await outcomeOf(host, literal())).toBe('unreachable');
+  });
+
+  test('a literal address is not looked up and is trimmed', async () => {
+    expect(await outcomeOf(' 8.8.8.8 ', literal())).toBe('ok 8.8.8.8');
+  });
+
+  test("a host that cannot be vetted because the hub's own addresses cannot be read is unreachable", async () => {
+    const unreadable: AddressPolicyDeps = {
+      resolve: noDnsAllowed,
+      selfAddresses: (): PolicyResult<ReadonlyArray<string>, string> => ({
+        ok: false,
+        error: 'bad',
+      }),
+    };
+    expect(await outcomeOf('8.8.8.8', unreadable)).toBe('unreachable');
+  });
+});
+
+// Bug caught: the exemption leaks to other users, or the admin is refused, or the admin is vetted
+// against a host that was never resolved.
+describe('the hub admin', () => {
+  test.each([
+    ['loopback', '127.0.0.1'],
+    ['metadata', '169.254.169.254'],
+    ['private', '192.168.1.10'],
+    ["the hub's own address", HUB_PUBLIC_ADDRESS],
+  ])('may use %s: %s', async (_what, address) => {
+    expect(await outcomeOf(address, literal([HUB_PUBLIC_ADDRESS]), HUB_ADMIN)).toBe(
+      `ok ${address}`,
+    );
+  });
+
+  test('may use a name that resolves to a private address, and gets the resolved IP', async () => {
+    expect(await outcomeOf('nas.lan', resolving(['192.168.1.10']), HUB_ADMIN)).toBe(
+      'ok 192.168.1.10',
+    );
+  });
+
+  test('is still refused as unreachable when the name does not resolve', async () => {
+    expect(await outcomeOf('nope.lan', resolving([]), HUB_ADMIN)).toBe('unreachable');
+  });
+
+  test('another user is refused the same host', async () => {
+    expect(await outcomeOf('127.0.0.1', literal(), HUB_ADMIN + 1)).toBe('blocked 127.0.0.1');
+  });
+
+  test.each([
+    ['unset', undefined],
+    ['not a number', 'admin'],
+    ['zero', '0'],
+    ['negative', '-7'],
+    ['padded', '07'],
+  ])('with HUB_ADMIN_USER_ID %s nobody is exempt', async (_what, value) => {
+    if (value === undefined) Reflect.deleteProperty(process.env, 'HUB_ADMIN_USER_ID');
+    else process.env['HUB_ADMIN_USER_ID'] = value;
+    expect(await outcomeOf('127.0.0.1', literal(), HUB_ADMIN)).toBe('blocked 127.0.0.1');
+  });
+});
+
+// Bug caught: a typo in HUB_SELF_ADDRESSES is dropped, leaving the hub's own address open.
+describe('parseSelfAddresses', () => {
+  test.each([
+    ['unset', undefined, []],
+    ['empty', '', []],
+    ['blank', '  ', []],
+    ['one', '203.0.113.7', ['203.0.113.7']],
+    ['two, padded', ' 203.0.113.7 , 2001:db8::5 ', ['203.0.113.7', '2001:db8::5']],
+  ])('%s is accepted', (_name, raw, expected) => {
+    expect(parseSelfAddresses(raw)).toEqual({ ok: true, value: expected });
+  });
+
+  test.each([
+    ['a hostname', 'localhost', 'entry 1 ("localhost") is not an IP address'],
+    ['a bad octet', '10.0.0.1,999.1.1.1', 'entry 2 ("999.1.1.1") is not an IP address'],
+    ['a CIDR', '10.0.0.0/8', 'entry 1 ("10.0.0.0/8") is not an IP address'],
+    ['a trailing comma', '10.0.0.1,', 'entry 2 is empty'],
+    ['a doubled comma', '10.0.0.1,,10.0.0.2', 'entry 2 is empty'],
+  ])('%s is refused, naming the variable and the entry', (_name, raw, expectedPart) => {
+    const result = parseSelfAddresses(raw);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error.kind).toBe('invalidSelfAddresses');
+    expect(result.error.detail).toContain('HUB_SELF_ADDRESSES');
+    expect(result.error.detail).toContain(expectedPart);
+  });
+});
