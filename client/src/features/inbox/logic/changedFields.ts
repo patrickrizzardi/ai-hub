@@ -125,7 +125,9 @@ const specs: Record<LibraryChangeKind, ReadonlyArray<FieldSpec>> = {
   project: [{ key: 'description', label: 'Description', shape: 'text' }],
   // an org chart change has a body of its own (its edits, what they do, the chart before and after)
   org: [],
-  // an SSH access request has a card of its own (what the agent has now, what approving gives)
+  // an SSH access request has a body of its own, AccessRequestBody: its hours and the "Now → If you
+  // approve" swap, worked out by hostAccess/logic/accessRequest.ts as on the request card. ChangeFields
+  // never reads this table for it, and a row per field here would show the hours twice.
   sshAccess: [],
   // a git action an agent asks to run (pushing, a pull request, an issue, a worktree removal): what
   // approving does, and what it acts on
