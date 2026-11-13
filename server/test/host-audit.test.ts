@@ -172,6 +172,21 @@ describe('scrubbing', () => {
     expect(finished.value.output).not.toContain(TEST_GITHUB_TOKEN.slice(0, 8));
     expect(finished.value.output.startsWith('a'.repeat(MAX_BYTES - 10))).toBe(true);
   });
+
+  // Bug caught: output the caller cut itself ending in the first part of a secret, which no exact
+  // match catches, stored and returned in clear. High tier (secrets).
+  test("a caller's cut that splits a secret keeps none of it", async () => {
+    const id = await begin();
+    const firstPart = TEST_GITHUB_TOKEN.slice(0, TEST_GITHUB_TOKEN.length - 1);
+    const finished = await finishCommand(id, {
+      exitCode: 0,
+      output: `head ${firstPart}`,
+      truncated: true,
+    });
+    if (!finished.ok) throw finished.error;
+    expect(finished.value).toEqual({ output: 'head ', truncated: true });
+    expect(await stored(id)).toMatchObject({ output: 'head ', truncated: true });
+  });
 });
 
 describe('the 256 KiB cap', () => {

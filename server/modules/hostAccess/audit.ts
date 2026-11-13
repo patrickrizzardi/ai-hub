@@ -84,7 +84,8 @@ export interface CommandResult {
   // null when the transport has none (the command was killed, or never reported one)
   exitCode: number | null;
   output: string;
-  // true when the caller already cut the output before handing it over
+  // true when the caller already cut the output before handing it over. The cut must keep the
+  // output's start: the tail that may begin a secret value is dropped, a head is not checked
   truncated?: boolean;
 }
 
@@ -239,7 +240,10 @@ const closeCommand = async (
     if (owner === undefined) throw noSuchCommand();
     const userId = Number(owner.userId);
     const redactor = await loadRedactor(userId);
-    const kept = capUtf8Bytes(scrubbed(redactor, text), hostCommandOutputMaxBytes);
+    // A text the caller cut may end in the first part of a value, which no exact match catches:
+    // `settled` scrubs it and drops a tail that could be such a start, as a stream would hold it.
+    const scrubbedText = alreadyCut ? redactor.settled(withoutNul(text)) : scrubbed(redactor, text);
+    const kept = capUtf8Bytes(scrubbedText, hostCommandOutputMaxBytes);
     const truncated = kept.truncated || alreadyCut;
     const [closed] = await sequelize.query<HostCommandRow>(
       `UPDATE "hostCommands"
