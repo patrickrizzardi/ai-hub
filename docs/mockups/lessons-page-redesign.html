@@ -1,0 +1,2442 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Lessons page: one bar, plain words, a count of what needs you</title>
+    <meta
+      name="description"
+      content="The approved redesign of the Lessons page: one bar for the tabs, view switch and project picker; a count and a first filter for what needs the owner; plain pill words; a group for open plans with lessons; and one-line receipts on the Hub suggestions tab."
+    />
+    <meta name="color-scheme" content="dark" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap"
+    />
+    <style>
+      /*
+       * The approved redesign of the Lessons page (client/src/features/lessons): four screens, two
+       * desktop at 1280 and two phone at 390, then the two notes that came with them. Colours, radii
+       * and type sizes are the app's tokens (client/src/styles/index.css). It changes
+       * docs/mockups/lessons-page.html where they differ: the words on the pills and group headings,
+       * the bar over the page, and the Hub suggestions receipts. The older file still holds the
+       * review, lesson card, Send panel and All lessons screens, which this one does not redraw.
+       */
+      :root {
+        color-scheme: dark;
+        --page: #070809;
+        --fg: #eceef0;
+        --dim: #8b9199;
+        --faint: #5d636b;
+        --acc: #4fd1ff;
+        --line: rgb(255 255 255 / 0.07);
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--page);
+        color: var(--fg);
+        font-family:
+          'Geist',
+          system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+        font-size: 13px;
+        line-height: 1.5;
+      }
+      main.sheet {
+        padding: 40px 32px 72px;
+        display: flex;
+        flex-direction: column;
+        gap: 56px;
+        align-items: flex-start;
+        overflow-x: auto;
+      }
+      h1.top {
+        margin: 0;
+        font-size: 24px;
+        font-weight: 600;
+        letter-spacing: -0.015em;
+      }
+      figure.board {
+        margin: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        flex: none;
+      }
+      figure.board figcaption h2 {
+        margin: 0;
+        font-size: 14px;
+        font-weight: 600;
+      }
+      figure.board figcaption p {
+        margin: 4px 0 0;
+        max-width: 640px;
+        color: var(--dim);
+        font-size: 12.5px;
+      }
+      .frame {
+        border: 1px solid var(--line);
+        flex: none;
+      }
+      .phones {
+        display: flex;
+        gap: 48px;
+        flex-wrap: wrap;
+        align-items: flex-start;
+      }
+      .notes {
+        display: flex;
+        gap: 24px;
+        flex-wrap: wrap;
+        align-items: flex-start;
+      }
+      .note {
+        width: 420px;
+        max-width: 100%;
+        padding: 18px 20px;
+        border-radius: 3px;
+      }
+      .note h2 {
+        margin: 0 0 10px;
+        font-size: 14px;
+        font-weight: 600;
+        color: var(--fg);
+      }
+      .note ol,
+      .note ul {
+        margin: 0;
+        padding-left: 20px;
+        color: #c3c8ce;
+        font-size: 13px;
+        display: grid;
+        gap: 6px;
+      }
+      .note.blue {
+        background: rgba(79, 209, 255, 0.08);
+        box-shadow: inset 0 0 0 1px rgba(79, 209, 255, 0.25);
+      }
+      .note.orange {
+        background: rgba(245, 165, 36, 0.08);
+        box-shadow: inset 0 0 0 1px rgba(245, 165, 36, 0.3);
+      }
+    </style>
+  </head>
+  <body>
+    <main class="sheet">
+      <h1 class="top">Lessons page: one bar, plain words, a count of what needs you</h1>
+      <figure class="board" aria-label="1. Lessons, by plan (desktop, 1280 wide)">
+        <figcaption>
+          <h2>1. Lessons, by plan (desktop, 1280 wide)</h2>
+          <p>
+            The Lessons tab with one bar: the tabs, the view switch and the project picker share a
+            row. The plan list groups plans as Agent writing review, Reviewed, Open plans with
+            lessons and No review yet, and each row says how many of its lessons need you. The
+            picked plan&#x27;s lessons carry the new status words.
+          </p>
+        </figcaption>
+        <div class="frame">
+          <div
+            style="
+              width: 1280px;
+              height: 960px;
+              box-sizing: border-box;
+              background: #0a0b0d;
+              color: #eceef0;
+              font-family: 'Geist', system-ui, sans-serif;
+              font-size: 13px;
+              display: flex;
+              flex-direction: column;
+              overflow: hidden;
+            "
+          >
+            <nav
+              aria-label="App"
+              style="
+                height: 52px;
+                flex: none;
+                display: flex;
+                align-items: center;
+                gap: 4px;
+                padding: 0 16px;
+                border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+              "
+            >
+              <span
+                aria-hidden="true"
+                style="
+                  width: 18px;
+                  height: 18px;
+                  border-radius: 9999px;
+                  border: 2px solid #4fd1ff;
+                  box-sizing: border-box;
+                  margin-right: 14px;
+                  display: inline-block;
+                "
+              ></span>
+              <span style="padding: 0 12px; color: #8b9199">Hub</span>
+              <span style="padding: 0 12px; color: #8b9199">Board</span>
+              <span style="padding: 0 12px; color: #8b9199">Inbox</span>
+              <span
+                style="
+                  height: 52px;
+                  box-sizing: border-box;
+                  display: flex;
+                  align-items: center;
+                  gap: 6px;
+                  padding: 0 12px;
+                  color: #eceef0;
+                  border-bottom: 2px solid #4fd1ff;
+                  background: rgba(255, 255, 255, 0.03);
+                "
+                >Lessons<span
+                  style="
+                    font-size: 11px;
+                    padding: 1px 6px;
+                    border-radius: 2px;
+                    background: rgba(79, 209, 255, 0.16);
+                    color: #9fe6ff;
+                  "
+                  >5</span
+                ></span
+              >
+              <span style="padding: 0 12px; color: #8b9199">Notes</span>
+              <span style="padding: 0 12px; color: #8b9199">Sessions</span>
+              <span style="padding: 0 12px; color: #8b9199">Library</span>
+              <span style="padding: 0 12px; color: #8b9199">Org</span>
+              <span style="padding: 0 12px; color: #8b9199">Projects</span>
+              <span style="padding: 0 12px; color: #8b9199">Usage</span>
+              <span style="padding: 0 12px; color: #8b9199">Settings</span>
+              <span
+                style="
+                  margin-left: auto;
+                  width: 30px;
+                  height: 30px;
+                  border-radius: 9999px;
+                  background: #171a1e;
+                  display: flex;
+                  align-items: center;
+                  justify-content: center;
+                  font-size: 11px;
+                  font-weight: 600;
+                "
+                >GH</span
+              >
+            </nav>
+
+            <div
+              style="
+                height: 46px;
+                flex: none;
+                display: flex;
+                align-items: center;
+                gap: 20px;
+                padding: 0 20px;
+                border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+                background: #0c0d0f;
+              "
+            >
+              <div
+                role="tablist"
+                aria-label="Lessons page"
+                style="display: flex; gap: 4px; height: 46px"
+              >
+                <span
+                  role="tab"
+                  aria-selected="true"
+                  style="
+                    display: flex;
+                    align-items: center;
+                    gap: 8px;
+                    padding: 0 14px;
+                    color: #eceef0;
+                    font-weight: 500;
+                    border-bottom: 2px solid #4fd1ff;
+                    box-sizing: border-box;
+                  "
+                  >Lessons<span
+                    style="
+                      font-size: 11px;
+                      padding: 1px 6px;
+                      border-radius: 2px;
+                      background: rgba(79, 209, 255, 0.16);
+                      color: #9fe6ff;
+                    "
+                    >5</span
+                  ></span
+                >
+                <span
+                  role="tab"
+                  aria-selected="false"
+                  style="
+                    display: flex;
+                    align-items: center;
+                    gap: 8px;
+                    padding: 0 14px;
+                    color: #8b9199;
+                    box-sizing: border-box;
+                  "
+                  >Hub suggestions<span
+                    style="
+                      font-size: 11px;
+                      padding: 1px 6px;
+                      border-radius: 2px;
+                      background: rgba(255, 255, 255, 0.07);
+                      color: #8b9199;
+                    "
+                    >4</span
+                  ></span
+                >
+              </div>
+              <div style="margin-left: auto; display: flex; align-items: center; gap: 10px">
+                <div
+                  role="group"
+                  aria-label="View"
+                  style="
+                    display: flex;
+                    border: 1px solid rgba(255, 255, 255, 0.14);
+                    border-radius: 3px;
+                    overflow: hidden;
+                  "
+                >
+                  <span
+                    style="padding: 5px 12px; background: #171a1e; color: #eceef0; font-weight: 500"
+                    >By plan</span
+                  >
+                  <span
+                    style="
+                      padding: 5px 12px;
+                      color: #8b9199;
+                      border-left: 1px solid rgba(255, 255, 255, 0.14);
+                    "
+                    >All lessons</span
+                  >
+                </div>
+                <span
+                  style="
+                    display: flex;
+                    align-items: center;
+                    gap: 8px;
+                    padding: 5px 10px;
+                    border: 1px solid rgba(255, 255, 255, 0.14);
+                    border-radius: 3px;
+                    background: #111316;
+                  "
+                  ><span style="color: #8b9199">Project</span>All<span
+                    aria-hidden="true"
+                    style="color: #5d636b"
+                    >&#9662;</span
+                  ></span
+                >
+              </div>
+            </div>
+
+            <div style="flex: 1; min-height: 0; display: flex">
+              <aside
+                aria-label="Plans"
+                style="
+                  width: 360px;
+                  flex: none;
+                  border-right: 1px solid rgba(255, 255, 255, 0.07);
+                  padding: 16px 12px;
+                  overflow: hidden;
+                  display: flex;
+                  flex-direction: column;
+                  gap: 18px;
+                "
+              >
+                <section
+                  aria-label="Agent writing review"
+                  style="display: flex; flex-direction: column; gap: 4px"
+                >
+                  <h2
+                    style="
+                      margin: 0 8px 4px;
+                      font-size: 11px;
+                      letter-spacing: 0.06em;
+                      text-transform: uppercase;
+                      color: #5d636b;
+                      font-weight: 500;
+                    "
+                  >
+                    Agent writing review &middot; 3
+                  </h2>
+                  <div
+                    style="
+                      display: flex;
+                      align-items: flex-start;
+                      gap: 10px;
+                      padding: 8px;
+                      border-radius: 3px;
+                    "
+                  >
+                    <div style="flex: 1; min-width: 0">
+                      <div style="font-size: 13.5px; color: #c3c8ce">#8 Thrively positioning</div>
+                      <div style="font-size: 12px; color: #5d636b; margin-top: 2px">
+                        Asked 2 days ago
+                      </div>
+                    </div>
+                    <span
+                      style="
+                        display: inline-flex;
+                        align-items: center;
+                        gap: 5px;
+                        font-size: 11px;
+                        padding: 4px 7px 4px 6px;
+                        border-radius: 2px;
+                        background: rgba(79, 209, 255, 0.13);
+                        color: #4fd1ff;
+                        white-space: nowrap;
+                      "
+                      ><span
+                        aria-hidden="true"
+                        style="width: 6px; height: 6px; border-radius: 9999px; background: #4fd1ff"
+                      ></span
+                      >Agent writing review</span
+                    >
+                  </div>
+                  <div
+                    style="
+                      display: flex;
+                      align-items: flex-start;
+                      gap: 10px;
+                      padding: 8px;
+                      border-radius: 3px;
+                    "
+                  >
+                    <div style="flex: 1; min-width: 0">
+                      <div style="font-size: 13.5px; color: #c3c8ce">#11 Read marketing tests</div>
+                      <div style="font-size: 12px; color: #5d636b; margin-top: 2px">
+                        Asked 2 days ago
+                      </div>
+                    </div>
+                    <span
+                      style="
+                        display: inline-flex;
+                        align-items: center;
+                        gap: 5px;
+                        font-size: 11px;
+                        padding: 4px 7px 4px 6px;
+                        border-radius: 2px;
+                        background: rgba(79, 209, 255, 0.13);
+                        color: #4fd1ff;
+                        white-space: nowrap;
+                      "
+                      ><span
+                        aria-hidden="true"
+                        style="width: 6px; height: 6px; border-radius: 9999px; background: #4fd1ff"
+                      ></span
+                      >Agent writing review</span
+                    >
+                  </div>
+                  <div
+                    style="
+                      display: flex;
+                      align-items: flex-start;
+                      gap: 10px;
+                      padding: 8px;
+                      border-radius: 3px;
+                    "
+                  >
+                    <div style="flex: 1; min-width: 0">
+                      <div style="font-size: 13.5px; color: #c3c8ce">
+                        #4 Weekly marketing report
+                      </div>
+                      <div style="font-size: 12px; color: #5d636b; margin-top: 2px">
+                        Asked 2 days ago
+                      </div>
+                    </div>
+                    <span
+                      style="
+                        display: inline-flex;
+                        align-items: center;
+                        gap: 5px;
+                        font-size: 11px;
+                        padding: 4px 7px 4px 6px;
+                        border-radius: 2px;
+                        background: rgba(79, 209, 255, 0.13);
+                        color: #4fd1ff;
+                        white-space: nowrap;
+                      "
+                      ><span
+                        aria-hidden="true"
+                        style="width: 6px; height: 6px; border-radius: 9999px; background: #4fd1ff"
+                      ></span
+                      >Agent writing review</span
+                    >
+                  </div>
+                </section>
+
+                <section
+                  aria-label="Reviewed"
+                  style="display: flex; flex-direction: column; gap: 4px"
+                >
+                  <h2
+                    style="
+                      margin: 0 8px 4px;
+                      font-size: 11px;
+                      letter-spacing: 0.06em;
+                      text-transform: uppercase;
+                      color: #5d636b;
+                      font-weight: 500;
+                    "
+                  >
+                    Reviewed &middot; 2
+                  </h2>
+                  <div
+                    style="
+                      display: flex;
+                      align-items: flex-start;
+                      gap: 10px;
+                      padding: 8px;
+                      border-radius: 3px;
+                      background: #171a1e;
+                      box-shadow: inset 2px 0 0 #4fd1ff;
+                    "
+                  >
+                    <div style="flex: 1; min-width: 0">
+                      <div style="font-size: 13.5px; color: #eceef0">#1 Weekly planning</div>
+                      <div style="font-size: 12px; color: #8b9199; margin-top: 2px">
+                        3 lessons &middot; 2 need you
+                      </div>
+                    </div>
+                    <span
+                      style="
+                        display: inline-flex;
+                        align-items: center;
+                        gap: 5px;
+                        font-size: 11px;
+                        padding: 4px 7px 4px 6px;
+                        border-radius: 2px;
+                        background: rgba(242, 85, 90, 0.13);
+                        color: #f2555a;
+                      "
+                      ><span
+                        aria-hidden="true"
+                        style="width: 6px; height: 6px; border-radius: 9999px; background: #f2555a"
+                      ></span
+                      >Troubled</span
+                    >
+                  </div>
+                  <div
+                    style="
+                      display: flex;
+                      align-items: flex-start;
+                      gap: 10px;
+                      padding: 8px;
+                      border-radius: 3px;
+                    "
+                  >
+                    <div style="flex: 1; min-width: 0">
+                      <div style="font-size: 13.5px; color: #c3c8ce">#14 Agent notes</div>
+                      <div style="font-size: 12px; color: #5d636b; margin-top: 2px">
+                        1 lesson &middot; none need you
+                      </div>
+                    </div>
+                    <span
+                      style="
+                        display: inline-flex;
+                        align-items: center;
+                        gap: 5px;
+                        font-size: 11px;
+                        padding: 4px 7px 4px 6px;
+                        border-radius: 2px;
+                        background: rgba(62, 207, 142, 0.13);
+                        color: #3ecf8e;
+                      "
+                      ><span
+                        aria-hidden="true"
+                        style="width: 6px; height: 6px; border-radius: 9999px; background: #3ecf8e"
+                      ></span
+                      >Clean</span
+                    >
+                  </div>
+                </section>
+
+                <section
+                  aria-label="Open plans with lessons"
+                  style="display: flex; flex-direction: column; gap: 4px"
+                >
+                  <h2
+                    style="
+                      margin: 0 8px 4px;
+                      font-size: 11px;
+                      letter-spacing: 0.06em;
+                      text-transform: uppercase;
+                      color: #5d636b;
+                      font-weight: 500;
+                    "
+                  >
+                    Open plans with lessons &middot; 1
+                  </h2>
+                  <div
+                    style="
+                      display: flex;
+                      align-items: flex-start;
+                      gap: 10px;
+                      padding: 8px;
+                      border-radius: 3px;
+                    "
+                  >
+                    <div style="flex: 1; min-width: 0">
+                      <div style="font-size: 13.5px; color: #c3c8ce">#16 Hub suggestions</div>
+                      <div style="font-size: 12px; color: #5d636b; margin-top: 2px">
+                        2 of 5 cards still open &middot; 1 lesson, needs you
+                      </div>
+                    </div>
+                    <span
+                      style="
+                        display: inline-flex;
+                        align-items: center;
+                        gap: 5px;
+                        font-size: 11px;
+                        padding: 4px 7px 4px 6px;
+                        border-radius: 2px;
+                        background: rgba(75, 80, 88, 0.3);
+                        color: #8b9199;
+                      "
+                      ><span
+                        aria-hidden="true"
+                        style="width: 6px; height: 6px; border-radius: 9999px; background: #6b727b"
+                      ></span
+                      >In progress</span
+                    >
+                  </div>
+                </section>
+
+                <section
+                  aria-label="No review yet"
+                  style="display: flex; flex-direction: column; gap: 4px"
+                >
+                  <h2
+                    style="
+                      margin: 0 8px 4px;
+                      font-size: 11px;
+                      letter-spacing: 0.06em;
+                      text-transform: uppercase;
+                      color: #5d636b;
+                      font-weight: 500;
+                    "
+                  >
+                    No review yet &middot; 2
+                  </h2>
+                  <div
+                    style="
+                      display: flex;
+                      align-items: flex-start;
+                      gap: 10px;
+                      padding: 8px;
+                      border-radius: 3px;
+                    "
+                  >
+                    <div style="flex: 1; min-width: 0">
+                      <div style="font-size: 13.5px; color: #8b9199">#17 Usage page</div>
+                      <div style="font-size: 12px; color: #5d636b; margin-top: 2px">
+                        Closed yesterday
+                      </div>
+                    </div>
+                    <span
+                      style="
+                        display: inline-flex;
+                        align-items: center;
+                        gap: 5px;
+                        font-size: 11px;
+                        padding: 4px 7px 4px 6px;
+                        border-radius: 2px;
+                        background: rgba(74, 80, 88, 0.3);
+                        color: #8b9199;
+                      "
+                      ><span
+                        aria-hidden="true"
+                        style="width: 6px; height: 6px; border-radius: 9999px; background: #4a5058"
+                      ></span
+                      >No review yet</span
+                    >
+                  </div>
+                </section>
+              </aside>
+
+              <main
+                style="
+                  flex: 1;
+                  min-width: 0;
+                  padding: 20px 28px;
+                  display: flex;
+                  flex-direction: column;
+                  gap: 16px;
+                  overflow: hidden;
+                "
+              >
+                <header style="display: flex; align-items: flex-start; gap: 12px">
+                  <div style="flex: 1; min-width: 0">
+                    <h1 style="margin: 0; font-size: 18px; font-weight: 600">#1 Weekly planning</h1>
+                    <p style="margin: 4px 0 0; color: #8b9199; font-size: 12.5px">
+                      Reviewed by the agent that led the plan, 6 Nov &middot; 3 lessons, 2 need you
+                    </p>
+                  </div>
+                  <span
+                    style="
+                      display: inline-flex;
+                      align-items: center;
+                      gap: 5px;
+                      font-size: 11px;
+                      padding: 4px 7px 4px 6px;
+                      border-radius: 2px;
+                      background: rgba(242, 85, 90, 0.13);
+                      color: #f2555a;
+                    "
+                    ><span
+                      aria-hidden="true"
+                      style="width: 6px; height: 6px; border-radius: 9999px; background: #f2555a"
+                    ></span
+                    >Troubled</span
+                  >
+                  <a
+                    href="#"
+                    style="
+                      color: #4fd1ff;
+                      text-decoration: none;
+                      font-size: 12.5px;
+                      padding-top: 3px;
+                    "
+                    >Open in the Plan tab</a
+                  >
+                </header>
+
+                <div role="group" aria-label="Filter" style="display: flex; gap: 6px">
+                  <span
+                    style="
+                      padding: 4px 10px;
+                      border-radius: 3px;
+                      background: #171a1e;
+                      border: 1px solid rgba(255, 255, 255, 0.14);
+                      color: #eceef0;
+                      font-weight: 500;
+                    "
+                    >Needs you <span style="color: #9fe6ff; margin-left: 4px">2</span></span
+                  >
+                  <span
+                    style="
+                      padding: 4px 10px;
+                      border-radius: 3px;
+                      border: 1px solid rgba(255, 255, 255, 0.07);
+                      color: #8b9199;
+                    "
+                    >Waiting on agents <span style="color: #5d636b; margin-left: 4px">0</span></span
+                  >
+                  <span
+                    style="
+                      padding: 4px 10px;
+                      border-radius: 3px;
+                      border: 1px solid rgba(255, 255, 255, 0.07);
+                      color: #8b9199;
+                    "
+                    >Finished <span style="color: #5d636b; margin-left: 4px">1</span></span
+                  >
+                </div>
+
+                <article
+                  aria-label="A spike is approved without checking the code it describes"
+                  style="
+                    background: #111316;
+                    border-radius: 3px;
+                    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+                    padding: 14px 16px;
+                    display: flex;
+                    flex-direction: column;
+                    gap: 10px;
+                  "
+                >
+                  <div style="display: flex; align-items: flex-start; gap: 10px">
+                    <h3
+                      style="
+                        margin: 0;
+                        flex: 1;
+                        font-size: 14px;
+                        font-weight: 500;
+                        line-height: 1.35;
+                      "
+                    >
+                      A spike is approved without checking the code it describes
+                    </h3>
+                    <span
+                      style="
+                        display: inline-flex;
+                        align-items: center;
+                        gap: 5px;
+                        font-size: 11px;
+                        padding: 4px 7px 4px 6px;
+                        border-radius: 2px;
+                        background: rgba(167, 124, 240, 0.13);
+                        color: #a77cf0;
+                        white-space: nowrap;
+                      "
+                      ><span
+                        aria-hidden="true"
+                        style="width: 6px; height: 6px; border-radius: 9999px; background: #a77cf0"
+                      ></span
+                      >Needs a decision</span
+                    >
+                  </div>
+                  <dl
+                    style="
+                      margin: 0;
+                      display: grid;
+                      grid-template-columns: 112px minmax(0, 1fr);
+                      gap: 7px 14px;
+                      font-size: 13px;
+                      line-height: 1.5;
+                    "
+                  >
+                    <dt style="color: #5d636b">Cause</dt>
+                    <dd style="margin: 0; color: #c3c8ce">
+                      The spike's findings were read as true because the plan said they were, and
+                      nobody ran the thing they described.
+                    </dd>
+                    <dt style="color: #5d636b">Applies when</dt>
+                    <dd style="margin: 0; color: #c3c8ce">
+                      A plan phase depends on a spike's findings file.
+                    </dd>
+                    <dt style="color: #5d636b">Change</dt>
+                    <dd style="margin: 0; color: #c3c8ce">
+                      <span
+                        style="
+                          font-size: 11px;
+                          padding: 1px 6px;
+                          border-radius: 2px;
+                          background: rgba(255, 255, 255, 0.07);
+                          margin-right: 6px;
+                        "
+                        >Rule</span
+                      >Spike review checklist
+                    </dd>
+                    <dt style="color: #5d636b">Done when</dt>
+                    <dd style="margin: 0; color: #c3c8ce">
+                      A spike's findings name the run that produced each claim.
+                    </dd>
+                  </dl>
+                  <div
+                    style="
+                      display: flex;
+                      align-items: center;
+                      gap: 12px;
+                      color: #5d636b;
+                      font-size: 12px;
+                    "
+                  >
+                    <span
+                      >Written by
+                      <b style="font-weight: 500; color: #8b9199">Backend Engineer</b> &middot; from
+                      card #31 &middot; 6 Nov</span
+                    ><span style="margin-left: auto; display: flex; gap: 6px"
+                      ><button
+                        style="
+                          font: inherit;
+                          padding: 5px 12px;
+                          border-radius: 3px;
+                          border: 1px solid rgba(255, 255, 255, 0.14);
+                          background: #171a1e;
+                          color: #eceef0;
+                        "
+                      >
+                        Archive&hellip;</button
+                      ><button
+                        style="
+                          font: inherit;
+                          font-weight: 500;
+                          padding: 5px 12px;
+                          border-radius: 3px;
+                          border: 0;
+                          background: #4fd1ff;
+                          color: #04202b;
+                        "
+                      >
+                        Approve&hellip;
+                      </button></span
+                    >
+                  </div>
+                </article>
+
+                <article
+                  aria-label="Verifier sessions launched in the project start without its code"
+                  style="
+                    background: #111316;
+                    border-radius: 3px;
+                    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+                    padding: 14px 16px;
+                    display: flex;
+                    flex-direction: column;
+                    gap: 10px;
+                  "
+                >
+                  <div style="display: flex; align-items: flex-start; gap: 10px">
+                    <h3
+                      style="
+                        margin: 0;
+                        flex: 1;
+                        font-size: 14px;
+                        font-weight: 500;
+                        line-height: 1.35;
+                      "
+                    >
+                      Verifier sessions launched in the project start without its code
+                    </h3>
+                    <span
+                      style="
+                        display: inline-flex;
+                        align-items: center;
+                        gap: 5px;
+                        font-size: 11px;
+                        padding: 4px 7px 4px 6px;
+                        border-radius: 2px;
+                        background: rgba(91, 141, 239, 0.13);
+                        color: #5b8def;
+                        white-space: nowrap;
+                      "
+                      ><span
+                        aria-hidden="true"
+                        style="width: 6px; height: 6px; border-radius: 9999px; background: #5b8def"
+                      ></span
+                      >Ready to send</span
+                    >
+                  </div>
+                  <dl
+                    style="
+                      margin: 0;
+                      display: grid;
+                      grid-template-columns: 112px minmax(0, 1fr);
+                      gap: 7px 14px;
+                      font-size: 13px;
+                      line-height: 1.5;
+                    "
+                  >
+                    <dt style="color: #5d636b">Cause</dt>
+                    <dd style="margin: 0; color: #c3c8ce">
+                      The verifier opened in the project's read-only folder with no worktree of its
+                      own.
+                    </dd>
+                    <dt style="color: #5d636b">Change</dt>
+                    <dd style="margin: 0; color: #c3c8ce">
+                      <span
+                        style="
+                          font-size: 11px;
+                          padding: 1px 6px;
+                          border-radius: 2px;
+                          background: rgba(255, 255, 255, 0.07);
+                          margin-right: 6px;
+                        "
+                        >Agent</span
+                      >Verifier definition
+                    </dd>
+                  </dl>
+                  <div
+                    style="
+                      display: flex;
+                      align-items: center;
+                      gap: 12px;
+                      color: #5d636b;
+                      font-size: 12px;
+                    "
+                  >
+                    <span
+                      >Approved by
+                      <b style="font-weight: 500; color: #8b9199">Frontend Lead</b> &middot; 6
+                      Nov</span
+                    ><span style="margin-left: auto; display: flex; gap: 6px"
+                      ><button
+                        style="
+                          font: inherit;
+                          padding: 5px 12px;
+                          border-radius: 3px;
+                          border: 1px solid rgba(255, 255, 255, 0.14);
+                          background: #171a1e;
+                          color: #eceef0;
+                        "
+                      >
+                        Archive&hellip;</button
+                      ><button
+                        style="
+                          font: inherit;
+                          padding: 5px 12px;
+                          border-radius: 3px;
+                          border: 1px solid rgba(255, 255, 255, 0.14);
+                          background: #171a1e;
+                          color: #eceef0;
+                        "
+                      >
+                        Mark applied</button
+                      ><button
+                        style="
+                          font: inherit;
+                          font-weight: 500;
+                          padding: 5px 12px;
+                          border-radius: 3px;
+                          border: 0;
+                          background: #4fd1ff;
+                          color: #04202b;
+                        "
+                      >
+                        Send to an agent
+                      </button></span
+                    >
+                  </div>
+                </article>
+
+                <p style="margin: 0; color: #5d636b; font-size: 12.5px">
+                  Show finished: 1 applied lesson hidden.
+                </p>
+              </main>
+            </div>
+          </div>
+        </div>
+      </figure>
+      <figure class="board" aria-label="2. Hub suggestions (desktop, 1280 wide)">
+        <figcaption>
+          <h2>2. Hub suggestions (desktop, 1280 wide)</h2>
+          <p>
+            The Hub suggestions tab has no view switch or project picker. A card made from a
+            suggestion leaves a one-line receipt where the card was; the card being worked on shows
+            its one open panel.
+          </p>
+        </figcaption>
+        <div class="frame">
+          <div
+            style="
+              width: 1280px;
+              height: 860px;
+              box-sizing: border-box;
+              background: #0a0b0d;
+              color: #eceef0;
+              font-family: 'Geist', system-ui, sans-serif;
+              font-size: 13px;
+              display: flex;
+              flex-direction: column;
+              overflow: hidden;
+            "
+          >
+            <nav
+              aria-label="App"
+              style="
+                height: 52px;
+                flex: none;
+                display: flex;
+                align-items: center;
+                gap: 4px;
+                padding: 0 16px;
+                border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+              "
+            >
+              <span
+                aria-hidden="true"
+                style="
+                  width: 18px;
+                  height: 18px;
+                  border-radius: 9999px;
+                  border: 2px solid #4fd1ff;
+                  box-sizing: border-box;
+                  margin-right: 14px;
+                  display: inline-block;
+                "
+              ></span>
+              <span style="padding: 0 12px; color: #8b9199">Hub</span>
+              <span style="padding: 0 12px; color: #8b9199">Board</span>
+              <span style="padding: 0 12px; color: #8b9199">Inbox</span>
+              <span
+                style="
+                  height: 52px;
+                  box-sizing: border-box;
+                  display: flex;
+                  align-items: center;
+                  gap: 6px;
+                  padding: 0 12px;
+                  color: #eceef0;
+                  border-bottom: 2px solid #4fd1ff;
+                  background: rgba(255, 255, 255, 0.03);
+                "
+                >Lessons<span
+                  style="
+                    font-size: 11px;
+                    padding: 1px 6px;
+                    border-radius: 2px;
+                    background: rgba(79, 209, 255, 0.16);
+                    color: #9fe6ff;
+                  "
+                  >5</span
+                ></span
+              >
+              <span style="padding: 0 12px; color: #8b9199">Notes</span>
+              <span style="padding: 0 12px; color: #8b9199">Sessions</span>
+              <span style="padding: 0 12px; color: #8b9199">Library</span>
+              <span style="padding: 0 12px; color: #8b9199">Org</span>
+              <span style="padding: 0 12px; color: #8b9199">Projects</span>
+              <span style="padding: 0 12px; color: #8b9199">Usage</span>
+              <span style="padding: 0 12px; color: #8b9199">Settings</span>
+              <span
+                style="
+                  margin-left: auto;
+                  width: 30px;
+                  height: 30px;
+                  border-radius: 9999px;
+                  background: #171a1e;
+                  display: flex;
+                  align-items: center;
+                  justify-content: center;
+                  font-size: 11px;
+                  font-weight: 600;
+                "
+                >GH</span
+              >
+            </nav>
+
+            <div
+              style="
+                height: 46px;
+                flex: none;
+                display: flex;
+                align-items: center;
+                padding: 0 20px;
+                border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+                background: #0c0d0f;
+              "
+            >
+              <div
+                role="tablist"
+                aria-label="Lessons page"
+                style="display: flex; gap: 4px; height: 46px"
+              >
+                <span
+                  role="tab"
+                  aria-selected="false"
+                  style="
+                    display: flex;
+                    align-items: center;
+                    gap: 8px;
+                    padding: 0 14px;
+                    color: #8b9199;
+                    box-sizing: border-box;
+                  "
+                  >Lessons<span
+                    style="
+                      font-size: 11px;
+                      padding: 1px 6px;
+                      border-radius: 2px;
+                      background: rgba(79, 209, 255, 0.16);
+                      color: #9fe6ff;
+                    "
+                    >5</span
+                  ></span
+                >
+                <span
+                  role="tab"
+                  aria-selected="true"
+                  style="
+                    display: flex;
+                    align-items: center;
+                    gap: 8px;
+                    padding: 0 14px;
+                    color: #eceef0;
+                    font-weight: 500;
+                    border-bottom: 2px solid #4fd1ff;
+                    box-sizing: border-box;
+                  "
+                  >Hub suggestions<span
+                    style="
+                      font-size: 11px;
+                      padding: 1px 6px;
+                      border-radius: 2px;
+                      background: rgba(79, 209, 255, 0.16);
+                      color: #9fe6ff;
+                    "
+                    >3</span
+                  ></span
+                >
+              </div>
+            </div>
+
+            <main
+              style="
+                flex: 1;
+                min-height: 0;
+                padding: 20px 28px;
+                display: flex;
+                flex-direction: column;
+                gap: 12px;
+                overflow: hidden;
+              "
+            >
+              <div role="group" aria-label="Filter" style="display: flex; gap: 6px">
+                <span
+                  style="
+                    padding: 4px 10px;
+                    border-radius: 3px;
+                    background: #171a1e;
+                    border: 1px solid rgba(255, 255, 255, 0.14);
+                    color: #eceef0;
+                    font-weight: 500;
+                  "
+                  >Open <span style="color: #9fe6ff; margin-left: 4px">3</span></span
+                >
+                <span
+                  style="
+                    padding: 4px 10px;
+                    border-radius: 3px;
+                    border: 1px solid rgba(255, 255, 255, 0.07);
+                    color: #8b9199;
+                  "
+                  >Filed <span style="color: #5d636b; margin-left: 4px">2</span></span
+                >
+                <span
+                  style="
+                    padding: 4px 10px;
+                    border-radius: 3px;
+                    border: 1px solid rgba(255, 255, 255, 0.07);
+                    color: #8b9199;
+                  "
+                  >Archived <span style="color: #5d636b; margin-left: 4px">1</span></span
+                >
+              </div>
+
+              <div
+                role="status"
+                style="
+                  display: flex;
+                  align-items: center;
+                  gap: 10px;
+                  padding: 11px 16px;
+                  border-radius: 3px;
+                  background: rgba(62, 207, 142, 0.08);
+                  box-shadow: inset 0 0 0 1px rgba(62, 207, 142, 0.25);
+                "
+              >
+                <span aria-hidden="true" style="color: #3ecf8e; font-weight: 600">&#10003;</span>
+                <span style="color: #c3c8ce"
+                  >Filed &ldquo;A tool to list every card a plan has, with its status&rdquo; as
+                  <b style="font-weight: 500; color: #eceef0">Card #52 on ai-hub</b></span
+                >
+                <a href="#" style="margin-left: auto; color: #4fd1ff; text-decoration: none"
+                  >View card</a
+                >
+              </div>
+
+              <article
+                aria-label="record_lesson does not say a lesson cannot be edited"
+                style="
+                  background: #111316;
+                  border-radius: 3px;
+                  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+                  padding: 14px 16px;
+                  display: flex;
+                  flex-direction: column;
+                  gap: 10px;
+                "
+              >
+                <div style="display: flex; align-items: flex-start; gap: 10px">
+                  <h3
+                    style="margin: 0; flex: 1; font-size: 14px; font-weight: 500; line-height: 1.35"
+                  >
+                    record_lesson does not say a lesson cannot be edited
+                  </h3>
+                  <span
+                    style="
+                      display: inline-flex;
+                      align-items: center;
+                      gap: 5px;
+                      font-size: 11px;
+                      padding: 4px 7px 4px 6px;
+                      border-radius: 2px;
+                      background: rgba(167, 124, 240, 0.13);
+                      color: #a77cf0;
+                      white-space: nowrap;
+                    "
+                    ><span
+                      aria-hidden="true"
+                      style="width: 6px; height: 6px; border-radius: 9999px; background: #a77cf0"
+                    ></span
+                    >Tool description</span
+                  >
+                </div>
+                <div style="color: #5d636b; font-size: 12px">
+                  About the tool
+                  <code
+                    style="
+                      font-family: 'Geist Mono', ui-monospace, monospace;
+                      font-size: 11.5px;
+                      padding: 1px 6px;
+                      border-radius: 2px;
+                      background: rgba(255, 255, 255, 0.07);
+                      color: #c3c8ce;
+                      margin-left: 4px;
+                    "
+                    >record_lesson</code
+                  >
+                </div>
+                <p style="margin: 0; color: #c3c8ce; line-height: 1.55; font-size: 13.5px">
+                  I recorded a lesson with a typo in its cause and went looking for a way to correct
+                  it. The description says nothing about editing, so I tried review_lesson, which
+                  refused. Please say in the description that a recorded lesson cannot be edited or
+                  deleted, and that a typo is fixed by recording a new one.
+                </p>
+                <div style="display: grid; gap: 6px; max-width: 460px">
+                  <label for="proj" style="color: #8b9199; font-size: 12px"
+                    >Project for the card</label
+                  >
+                  <div
+                    id="proj"
+                    style="
+                      display: flex;
+                      align-items: center;
+                      justify-content: space-between;
+                      padding: 8px 10px;
+                      border-radius: 3px;
+                      background: #0a0b0d;
+                      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+                    "
+                  >
+                    <span>ai-hub</span
+                    ><span aria-hidden="true" style="color: #5d636b">&#9662;</span>
+                  </div>
+                </div>
+                <div
+                  style="
+                    display: flex;
+                    align-items: center;
+                    gap: 12px;
+                    color: #5d636b;
+                    font-size: 12px;
+                  "
+                >
+                  <span
+                    >Suggested by
+                    <b style="font-weight: 500; color: #8b9199">Frontend Engineer</b> &middot; 13
+                    Nov</span
+                  ><span style="margin-left: auto; display: flex; gap: 6px"
+                    ><button
+                      style="
+                        font: inherit;
+                        padding: 5px 12px;
+                        border-radius: 3px;
+                        border: 1px solid rgba(255, 255, 255, 0.14);
+                        background: #171a1e;
+                        color: #eceef0;
+                      "
+                    >
+                      Cancel</button
+                    ><button
+                      style="
+                        font: inherit;
+                        font-weight: 500;
+                        padding: 5px 12px;
+                        border-radius: 3px;
+                        border: 0;
+                        background: #4fd1ff;
+                        color: #04202b;
+                      "
+                    >
+                      Create card
+                    </button></span
+                  >
+                </div>
+              </article>
+
+              <article
+                aria-label="create_task accepts a title longer than the board shows"
+                style="
+                  background: #111316;
+                  border-radius: 3px;
+                  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+                  padding: 14px 16px;
+                  display: flex;
+                  flex-direction: column;
+                  gap: 10px;
+                "
+              >
+                <div style="display: flex; align-items: flex-start; gap: 10px">
+                  <h3
+                    style="margin: 0; flex: 1; font-size: 14px; font-weight: 500; line-height: 1.35"
+                  >
+                    create_task accepts a title longer than the board shows
+                  </h3>
+                  <span
+                    style="
+                      display: inline-flex;
+                      align-items: center;
+                      gap: 5px;
+                      font-size: 11px;
+                      padding: 4px 7px 4px 6px;
+                      border-radius: 2px;
+                      background: rgba(242, 85, 90, 0.13);
+                      color: #f2555a;
+                      white-space: nowrap;
+                    "
+                    ><span
+                      aria-hidden="true"
+                      style="width: 6px; height: 6px; border-radius: 9999px; background: #f2555a"
+                    ></span
+                    >Fix</span
+                  >
+                </div>
+                <div style="color: #5d636b; font-size: 12px">
+                  About the tool
+                  <code
+                    style="
+                      font-family: 'Geist Mono', ui-monospace, monospace;
+                      font-size: 11.5px;
+                      padding: 1px 6px;
+                      border-radius: 2px;
+                      background: rgba(255, 255, 255, 0.07);
+                      color: #c3c8ce;
+                      margin-left: 4px;
+                    "
+                    >create_task</code
+                  >
+                </div>
+                <p style="margin: 0; color: #c3c8ce; line-height: 1.55; font-size: 13.5px">
+                  A title of 300 characters is stored and the board card shows it cut off with no
+                  way to read the rest. Either the tool should refuse titles past what the card
+                  shows or the card should wrap them.
+                </p>
+                <div
+                  style="
+                    display: flex;
+                    align-items: center;
+                    gap: 12px;
+                    color: #5d636b;
+                    font-size: 12px;
+                  "
+                >
+                  <span
+                    >Suggested by
+                    <b style="font-weight: 500; color: #8b9199">Frontend Engineer</b> &middot; 12
+                    Nov</span
+                  ><span style="margin-left: auto; display: flex; gap: 6px"
+                    ><button
+                      style="
+                        font: inherit;
+                        padding: 5px 12px;
+                        border-radius: 3px;
+                        border: 1px solid rgba(255, 255, 255, 0.14);
+                        background: #171a1e;
+                        color: #eceef0;
+                      "
+                    >
+                      Archive&hellip;</button
+                    ><button
+                      style="
+                        font: inherit;
+                        font-weight: 500;
+                        padding: 5px 12px;
+                        border-radius: 3px;
+                        border: 0;
+                        background: #4fd1ff;
+                        color: #04202b;
+                      "
+                    >
+                      Make a card&hellip;
+                    </button></span
+                  >
+                </div>
+              </article>
+
+              <article
+                aria-label="Let an agent attach a screenshot to a card"
+                style="
+                  background: #111316;
+                  border-radius: 3px;
+                  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+                  padding: 14px 16px;
+                  display: flex;
+                  flex-direction: column;
+                  gap: 10px;
+                "
+              >
+                <div style="display: flex; align-items: flex-start; gap: 10px">
+                  <h3
+                    style="margin: 0; flex: 1; font-size: 14px; font-weight: 500; line-height: 1.35"
+                  >
+                    Let an agent attach a screenshot to a card
+                  </h3>
+                  <span
+                    style="
+                      display: inline-flex;
+                      align-items: center;
+                      gap: 5px;
+                      font-size: 11px;
+                      padding: 4px 7px 4px 6px;
+                      border-radius: 2px;
+                      background: rgba(62, 207, 142, 0.13);
+                      color: #3ecf8e;
+                      white-space: nowrap;
+                    "
+                    ><span
+                      aria-hidden="true"
+                      style="width: 6px; height: 6px; border-radius: 9999px; background: #3ecf8e"
+                    ></span
+                    >Feature</span
+                  >
+                </div>
+                <p style="margin: 0; color: #c3c8ce; line-height: 1.55; font-size: 13.5px">
+                  When a verifier fails a card for how it looks, it describes the difference in
+                  words. A way to attach the screenshot pair to the card would let the next worker
+                  see it.
+                </p>
+                <div
+                  style="
+                    display: flex;
+                    align-items: center;
+                    gap: 12px;
+                    color: #5d636b;
+                    font-size: 12px;
+                  "
+                >
+                  <span
+                    >Suggested by
+                    <b style="font-weight: 500; color: #8b9199">Backend Engineer</b> &middot; 11
+                    Nov</span
+                  ><span style="margin-left: auto; display: flex; gap: 6px"
+                    ><button
+                      style="
+                        font: inherit;
+                        padding: 5px 12px;
+                        border-radius: 3px;
+                        border: 1px solid rgba(255, 255, 255, 0.14);
+                        background: #171a1e;
+                        color: #eceef0;
+                      "
+                    >
+                      Archive&hellip;</button
+                    ><button
+                      style="
+                        font: inherit;
+                        font-weight: 500;
+                        padding: 5px 12px;
+                        border-radius: 3px;
+                        border: 0;
+                        background: #4fd1ff;
+                        color: #04202b;
+                      "
+                    >
+                      Make a card&hellip;
+                    </button></span
+                  >
+                </div>
+              </article>
+
+              <p style="margin: 0; color: #5d636b; font-size: 12.5px">
+                Only one panel is open at a time: opening another closes this one. The green receipt
+                stays until you leave the tab.
+              </p>
+            </main>
+          </div>
+        </div>
+      </figure>
+      <div class="phones">
+        <figure class="board" aria-label="3. Lessons (phone, 390 wide)">
+          <figcaption>
+            <h2>3. Lessons (phone, 390 wide)</h2>
+            <p>
+              The view switch and project picker sit in a row under the tabs. The strip under them
+              says how many lessons need you and links to the Needs you filter. Rows and buttons are
+              at least 44px tall.
+            </p>
+          </figcaption>
+          <div class="frame">
+            <div
+              style="
+                width: 390px;
+                height: 900px;
+                box-sizing: border-box;
+                background: #0a0b0d;
+                color: #eceef0;
+                font-family: 'Geist', system-ui, sans-serif;
+                font-size: 13px;
+                display: flex;
+                flex-direction: column;
+                overflow: hidden;
+              "
+            >
+              <header
+                style="
+                  height: 52px;
+                  flex: none;
+                  display: flex;
+                  align-items: center;
+                  gap: 12px;
+                  padding: 0 16px;
+                  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+                "
+              >
+                <span
+                  aria-hidden="true"
+                  style="
+                    width: 18px;
+                    height: 18px;
+                    border-radius: 9999px;
+                    border: 2px solid #4fd1ff;
+                    box-sizing: border-box;
+                    display: inline-block;
+                  "
+                ></span>
+                <span style="font-weight: 500; font-size: 14px">Lessons</span>
+                <span
+                  style="
+                    margin-left: auto;
+                    width: 30px;
+                    height: 30px;
+                    border-radius: 9999px;
+                    background: #171a1e;
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                    font-size: 11px;
+                    font-weight: 600;
+                  "
+                  >GH</span
+                >
+              </header>
+
+              <div
+                role="tablist"
+                aria-label="Lessons page"
+                style="
+                  height: 46px;
+                  flex: none;
+                  display: flex;
+                  align-items: stretch;
+                  padding: 0 8px;
+                  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+                  background: #0c0d0f;
+                "
+              >
+                <span
+                  role="tab"
+                  aria-selected="true"
+                  style="
+                    display: flex;
+                    align-items: center;
+                    gap: 8px;
+                    padding: 0 12px;
+                    color: #eceef0;
+                    font-weight: 500;
+                    border-bottom: 2px solid #4fd1ff;
+                    box-sizing: border-box;
+                  "
+                  >Lessons<span
+                    style="
+                      font-size: 11px;
+                      padding: 1px 6px;
+                      border-radius: 2px;
+                      background: rgba(79, 209, 255, 0.16);
+                      color: #9fe6ff;
+                    "
+                    >5</span
+                  ></span
+                >
+                <span
+                  role="tab"
+                  aria-selected="false"
+                  style="
+                    display: flex;
+                    align-items: center;
+                    gap: 8px;
+                    padding: 0 12px;
+                    color: #8b9199;
+                    box-sizing: border-box;
+                  "
+                  >Hub suggestions<span
+                    style="
+                      font-size: 11px;
+                      padding: 1px 6px;
+                      border-radius: 2px;
+                      background: rgba(255, 255, 255, 0.07);
+                      color: #8b9199;
+                    "
+                    >4</span
+                  ></span
+                >
+              </div>
+
+              <div style="flex: none; display: flex; gap: 8px; padding: 12px 16px 4px">
+                <div
+                  role="group"
+                  aria-label="View"
+                  style="
+                    display: flex;
+                    border: 1px solid rgba(255, 255, 255, 0.14);
+                    border-radius: 3px;
+                    overflow: hidden;
+                    flex: none;
+                  "
+                >
+                  <span
+                    style="padding: 7px 12px; background: #171a1e; color: #eceef0; font-weight: 500"
+                    >By plan</span
+                  >
+                  <span
+                    style="
+                      padding: 7px 12px;
+                      color: #8b9199;
+                      border-left: 1px solid rgba(255, 255, 255, 0.14);
+                    "
+                    >All</span
+                  >
+                </div>
+                <span
+                  style="
+                    flex: 1;
+                    display: flex;
+                    align-items: center;
+                    justify-content: space-between;
+                    padding: 7px 10px;
+                    border: 1px solid rgba(255, 255, 255, 0.14);
+                    border-radius: 3px;
+                    background: #111316;
+                  "
+                  ><span><span style="color: #8b9199">Project</span> All</span
+                  ><span aria-hidden="true" style="color: #5d636b">&#9662;</span></span
+                >
+              </div>
+
+              <main
+                style="
+                  flex: 1;
+                  min-height: 0;
+                  padding: 8px 16px 16px;
+                  display: flex;
+                  flex-direction: column;
+                  gap: 14px;
+                  overflow: hidden;
+                "
+              >
+                <a
+                  href="#"
+                  style="
+                    display: flex;
+                    align-items: center;
+                    gap: 10px;
+                    padding: 12px;
+                    border-radius: 3px;
+                    background: rgba(79, 209, 255, 0.08);
+                    box-shadow: inset 0 0 0 1px rgba(79, 209, 255, 0.25);
+                    text-decoration: none;
+                    color: #eceef0;
+                    min-height: 44px;
+                    box-sizing: border-box;
+                  "
+                >
+                  <span style="font-size: 18px; font-weight: 600; color: #9fe6ff">5</span>
+                  <span style="flex: 1; line-height: 1.35"
+                    >lessons need you<br /><span style="color: #8b9199; font-size: 12px"
+                      >2 to decide, 3 ready to send</span
+                    ></span
+                  >
+                  <span aria-hidden="true" style="color: #9fe6ff">&rsaquo;</span>
+                </a>
+
+                <section
+                  aria-label="Agent writing review"
+                  style="display: flex; flex-direction: column; gap: 4px"
+                >
+                  <h2
+                    style="
+                      margin: 0 4px 4px;
+                      font-size: 11px;
+                      letter-spacing: 0.06em;
+                      text-transform: uppercase;
+                      color: #5d636b;
+                      font-weight: 500;
+                    "
+                  >
+                    Agent writing review &middot; 3
+                  </h2>
+                  <div
+                    style="
+                      display: flex;
+                      align-items: center;
+                      gap: 10px;
+                      padding: 10px 8px;
+                      min-height: 44px;
+                      box-sizing: border-box;
+                    "
+                  >
+                    <div style="flex: 1; min-width: 0">
+                      <div style="font-size: 13.5px; color: #c3c8ce">#8 Thrively positioning</div>
+                      <div style="font-size: 12px; color: #5d636b; margin-top: 2px">
+                        Asked 2 days ago
+                      </div>
+                    </div>
+                    <span
+                      style="
+                        display: inline-flex;
+                        align-items: center;
+                        gap: 5px;
+                        font-size: 11px;
+                        padding: 4px 7px 4px 6px;
+                        border-radius: 2px;
+                        background: rgba(79, 209, 255, 0.13);
+                        color: #4fd1ff;
+                        white-space: nowrap;
+                      "
+                      ><span
+                        aria-hidden="true"
+                        style="width: 6px; height: 6px; border-radius: 9999px; background: #4fd1ff"
+                      ></span
+                      >Agent writing</span
+                    >
+                  </div>
+                  <div
+                    style="
+                      display: flex;
+                      align-items: center;
+                      gap: 10px;
+                      padding: 10px 8px;
+                      min-height: 44px;
+                      box-sizing: border-box;
+                    "
+                  >
+                    <div style="flex: 1; min-width: 0">
+                      <div style="font-size: 13.5px; color: #c3c8ce">#11 Read marketing tests</div>
+                      <div style="font-size: 12px; color: #5d636b; margin-top: 2px">
+                        Asked 2 days ago
+                      </div>
+                    </div>
+                    <span
+                      style="
+                        display: inline-flex;
+                        align-items: center;
+                        gap: 5px;
+                        font-size: 11px;
+                        padding: 4px 7px 4px 6px;
+                        border-radius: 2px;
+                        background: rgba(79, 209, 255, 0.13);
+                        color: #4fd1ff;
+                        white-space: nowrap;
+                      "
+                      ><span
+                        aria-hidden="true"
+                        style="width: 6px; height: 6px; border-radius: 9999px; background: #4fd1ff"
+                      ></span
+                      >Agent writing</span
+                    >
+                  </div>
+                </section>
+
+                <section
+                  aria-label="Reviewed"
+                  style="display: flex; flex-direction: column; gap: 4px"
+                >
+                  <h2
+                    style="
+                      margin: 0 4px 4px;
+                      font-size: 11px;
+                      letter-spacing: 0.06em;
+                      text-transform: uppercase;
+                      color: #5d636b;
+                      font-weight: 500;
+                    "
+                  >
+                    Reviewed &middot; 2
+                  </h2>
+                  <div
+                    style="
+                      display: flex;
+                      align-items: center;
+                      gap: 10px;
+                      padding: 10px 8px;
+                      min-height: 44px;
+                      box-sizing: border-box;
+                      border-radius: 3px;
+                      background: #111316;
+                    "
+                  >
+                    <div style="flex: 1; min-width: 0">
+                      <div style="font-size: 13.5px; color: #eceef0">#1 Weekly planning</div>
+                      <div style="font-size: 12px; color: #8b9199; margin-top: 2px">
+                        3 lessons &middot; 2 need you
+                      </div>
+                    </div>
+                    <span
+                      style="
+                        display: inline-flex;
+                        align-items: center;
+                        gap: 5px;
+                        font-size: 11px;
+                        padding: 4px 7px 4px 6px;
+                        border-radius: 2px;
+                        background: rgba(242, 85, 90, 0.13);
+                        color: #f2555a;
+                      "
+                      ><span
+                        aria-hidden="true"
+                        style="width: 6px; height: 6px; border-radius: 9999px; background: #f2555a"
+                      ></span
+                      >Troubled</span
+                    >
+                  </div>
+                  <div
+                    style="
+                      display: flex;
+                      align-items: center;
+                      gap: 10px;
+                      padding: 10px 8px;
+                      min-height: 44px;
+                      box-sizing: border-box;
+                    "
+                  >
+                    <div style="flex: 1; min-width: 0">
+                      <div style="font-size: 13.5px; color: #c3c8ce">#14 Agent notes</div>
+                      <div style="font-size: 12px; color: #5d636b; margin-top: 2px">
+                        1 lesson &middot; none need you
+                      </div>
+                    </div>
+                    <span
+                      style="
+                        display: inline-flex;
+                        align-items: center;
+                        gap: 5px;
+                        font-size: 11px;
+                        padding: 4px 7px 4px 6px;
+                        border-radius: 2px;
+                        background: rgba(62, 207, 142, 0.13);
+                        color: #3ecf8e;
+                      "
+                      ><span
+                        aria-hidden="true"
+                        style="width: 6px; height: 6px; border-radius: 9999px; background: #3ecf8e"
+                      ></span
+                      >Clean</span
+                    >
+                  </div>
+                </section>
+
+                <section
+                  aria-label="Open plans with lessons"
+                  style="display: flex; flex-direction: column; gap: 4px"
+                >
+                  <h2
+                    style="
+                      margin: 0 4px 4px;
+                      font-size: 11px;
+                      letter-spacing: 0.06em;
+                      text-transform: uppercase;
+                      color: #5d636b;
+                      font-weight: 500;
+                    "
+                  >
+                    Open plans with lessons &middot; 1
+                  </h2>
+                  <div
+                    style="
+                      display: flex;
+                      align-items: center;
+                      gap: 10px;
+                      padding: 10px 8px;
+                      min-height: 44px;
+                      box-sizing: border-box;
+                    "
+                  >
+                    <div style="flex: 1; min-width: 0">
+                      <div style="font-size: 13.5px; color: #c3c8ce">#16 Hub suggestions</div>
+                      <div style="font-size: 12px; color: #5d636b; margin-top: 2px">
+                        2 of 5 cards open &middot; 1 needs you
+                      </div>
+                    </div>
+                    <span
+                      style="
+                        display: inline-flex;
+                        align-items: center;
+                        gap: 5px;
+                        font-size: 11px;
+                        padding: 4px 7px 4px 6px;
+                        border-radius: 2px;
+                        background: rgba(75, 80, 88, 0.3);
+                        color: #8b9199;
+                        white-space: nowrap;
+                      "
+                      ><span
+                        aria-hidden="true"
+                        style="width: 6px; height: 6px; border-radius: 9999px; background: #6b727b"
+                      ></span
+                      >In progress</span
+                    >
+                  </div>
+                </section>
+
+                <section
+                  aria-label="No review yet"
+                  style="display: flex; flex-direction: column; gap: 4px"
+                >
+                  <h2
+                    style="
+                      margin: 0 4px 4px;
+                      font-size: 11px;
+                      letter-spacing: 0.06em;
+                      text-transform: uppercase;
+                      color: #5d636b;
+                      font-weight: 500;
+                    "
+                  >
+                    No review yet &middot; 2
+                  </h2>
+                  <div
+                    style="
+                      display: flex;
+                      align-items: center;
+                      gap: 10px;
+                      padding: 10px 8px;
+                      min-height: 44px;
+                      box-sizing: border-box;
+                    "
+                  >
+                    <div style="flex: 1; min-width: 0">
+                      <div style="font-size: 13.5px; color: #8b9199">#17 Usage page</div>
+                      <div style="font-size: 12px; color: #5d636b; margin-top: 2px">
+                        Closed yesterday
+                      </div>
+                    </div>
+                    <span
+                      style="
+                        display: inline-flex;
+                        align-items: center;
+                        gap: 5px;
+                        font-size: 11px;
+                        padding: 4px 7px 4px 6px;
+                        border-radius: 2px;
+                        background: rgba(74, 80, 88, 0.3);
+                        color: #8b9199;
+                        white-space: nowrap;
+                      "
+                      ><span
+                        aria-hidden="true"
+                        style="width: 6px; height: 6px; border-radius: 9999px; background: #4a5058"
+                      ></span
+                      >No review yet</span
+                    >
+                  </div>
+                </section>
+              </main>
+            </div>
+          </div>
+        </figure>
+        <figure class="board" aria-label="4. Hub suggestions (phone, 390 wide)">
+          <figcaption>
+            <h2>4. Hub suggestions (phone, 390 wide)</h2>
+            <p>
+              Full-width Cancel and Create card buttons in the open panel, full-width Archive and
+              Make a card buttons on the other cards, 44px tall.
+            </p>
+          </figcaption>
+          <div class="frame">
+            <div
+              style="
+                width: 390px;
+                height: 900px;
+                box-sizing: border-box;
+                background: #0a0b0d;
+                color: #eceef0;
+                font-family: 'Geist', system-ui, sans-serif;
+                font-size: 13px;
+                display: flex;
+                flex-direction: column;
+                overflow: hidden;
+              "
+            >
+              <header
+                style="
+                  height: 52px;
+                  flex: none;
+                  display: flex;
+                  align-items: center;
+                  gap: 12px;
+                  padding: 0 16px;
+                  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+                "
+              >
+                <span
+                  aria-hidden="true"
+                  style="
+                    width: 18px;
+                    height: 18px;
+                    border-radius: 9999px;
+                    border: 2px solid #4fd1ff;
+                    box-sizing: border-box;
+                    display: inline-block;
+                  "
+                ></span>
+                <span style="font-weight: 500; font-size: 14px">Lessons</span>
+                <span
+                  style="
+                    margin-left: auto;
+                    width: 30px;
+                    height: 30px;
+                    border-radius: 9999px;
+                    background: #171a1e;
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                    font-size: 11px;
+                    font-weight: 600;
+                  "
+                  >GH</span
+                >
+              </header>
+
+              <div
+                role="tablist"
+                aria-label="Lessons page"
+                style="
+                  height: 46px;
+                  flex: none;
+                  display: flex;
+                  align-items: stretch;
+                  padding: 0 8px;
+                  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+                  background: #0c0d0f;
+                "
+              >
+                <span
+                  role="tab"
+                  aria-selected="false"
+                  style="
+                    display: flex;
+                    align-items: center;
+                    gap: 8px;
+                    padding: 0 12px;
+                    color: #8b9199;
+                    box-sizing: border-box;
+                  "
+                  >Lessons<span
+                    style="
+                      font-size: 11px;
+                      padding: 1px 6px;
+                      border-radius: 2px;
+                      background: rgba(79, 209, 255, 0.16);
+                      color: #9fe6ff;
+                    "
+                    >5</span
+                  ></span
+                >
+                <span
+                  role="tab"
+                  aria-selected="true"
+                  style="
+                    display: flex;
+                    align-items: center;
+                    gap: 8px;
+                    padding: 0 12px;
+                    color: #eceef0;
+                    font-weight: 500;
+                    border-bottom: 2px solid #4fd1ff;
+                    box-sizing: border-box;
+                  "
+                  >Hub suggestions<span
+                    style="
+                      font-size: 11px;
+                      padding: 1px 6px;
+                      border-radius: 2px;
+                      background: rgba(79, 209, 255, 0.16);
+                      color: #9fe6ff;
+                    "
+                    >3</span
+                  ></span
+                >
+              </div>
+
+              <main
+                style="
+                  flex: 1;
+                  min-height: 0;
+                  padding: 12px 16px 16px;
+                  display: flex;
+                  flex-direction: column;
+                  gap: 12px;
+                  overflow: hidden;
+                "
+              >
+                <div role="group" aria-label="Filter" style="display: flex; gap: 6px">
+                  <span
+                    style="
+                      padding: 8px 12px;
+                      border-radius: 3px;
+                      background: #171a1e;
+                      border: 1px solid rgba(255, 255, 255, 0.14);
+                      color: #eceef0;
+                      font-weight: 500;
+                    "
+                    >Open <span style="color: #9fe6ff; margin-left: 4px">3</span></span
+                  >
+                  <span
+                    style="
+                      padding: 8px 12px;
+                      border-radius: 3px;
+                      border: 1px solid rgba(255, 255, 255, 0.07);
+                      color: #8b9199;
+                    "
+                    >Filed <span style="color: #5d636b; margin-left: 4px">2</span></span
+                  >
+                  <span
+                    style="
+                      padding: 8px 12px;
+                      border-radius: 3px;
+                      border: 1px solid rgba(255, 255, 255, 0.07);
+                      color: #8b9199;
+                    "
+                    >Archived <span style="color: #5d636b; margin-left: 4px">1</span></span
+                  >
+                </div>
+
+                <div
+                  role="status"
+                  style="
+                    display: flex;
+                    align-items: center;
+                    gap: 10px;
+                    padding: 11px 14px;
+                    border-radius: 3px;
+                    background: rgba(62, 207, 142, 0.08);
+                    box-shadow: inset 0 0 0 1px rgba(62, 207, 142, 0.25);
+                    line-height: 1.4;
+                  "
+                >
+                  <span aria-hidden="true" style="color: #3ecf8e; font-weight: 600">&#10003;</span>
+                  <span style="flex: 1; color: #c3c8ce"
+                    >Filed as
+                    <b style="font-weight: 500; color: #eceef0">Card #52 on ai-hub</b></span
+                  >
+                  <a href="#" style="color: #4fd1ff; text-decoration: none; padding: 8px 0">View</a>
+                </div>
+
+                <article
+                  aria-label="record_lesson does not say a lesson cannot be edited"
+                  style="
+                    background: #111316;
+                    border-radius: 3px;
+                    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+                    padding: 14px;
+                    display: flex;
+                    flex-direction: column;
+                    gap: 10px;
+                  "
+                >
+                  <div style="display: flex; flex-direction: column; gap: 8px">
+                    <span
+                      style="
+                        align-self: flex-start;
+                        display: inline-flex;
+                        align-items: center;
+                        gap: 5px;
+                        font-size: 11px;
+                        padding: 4px 7px 4px 6px;
+                        border-radius: 2px;
+                        background: rgba(167, 124, 240, 0.13);
+                        color: #a77cf0;
+                      "
+                      ><span
+                        aria-hidden="true"
+                        style="width: 6px; height: 6px; border-radius: 9999px; background: #a77cf0"
+                      ></span
+                      >Tool description</span
+                    >
+                    <h3 style="margin: 0; font-size: 14px; font-weight: 500; line-height: 1.35">
+                      record_lesson does not say a lesson cannot be edited
+                    </h3>
+                  </div>
+                  <div style="color: #5d636b; font-size: 12px">
+                    About the tool
+                    <code
+                      style="
+                        font-family: 'Geist Mono', ui-monospace, monospace;
+                        font-size: 11.5px;
+                        padding: 1px 6px;
+                        border-radius: 2px;
+                        background: rgba(255, 255, 255, 0.07);
+                        color: #c3c8ce;
+                        margin-left: 4px;
+                      "
+                      >record_lesson</code
+                    >
+                  </div>
+                  <p style="margin: 0; color: #c3c8ce; line-height: 1.55; font-size: 13.5px">
+                    I recorded a lesson with a typo in its cause and went looking for a way to
+                    correct it. Please say in the description that a recorded lesson cannot be
+                    edited or deleted.
+                  </p>
+                  <div style="display: grid; gap: 6px">
+                    <label for="pp" style="color: #8b9199; font-size: 12px"
+                      >Project for the card</label
+                    >
+                    <div
+                      id="pp"
+                      style="
+                        display: flex;
+                        align-items: center;
+                        justify-content: space-between;
+                        padding: 12px 10px;
+                        min-height: 44px;
+                        box-sizing: border-box;
+                        border-radius: 3px;
+                        background: #0a0b0d;
+                        box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+                      "
+                    >
+                      <span>ai-hub</span
+                      ><span aria-hidden="true" style="color: #5d636b">&#9662;</span>
+                    </div>
+                  </div>
+                  <div style="display: flex; gap: 8px">
+                    <button
+                      style="
+                        flex: 1;
+                        min-height: 44px;
+                        font: inherit;
+                        border-radius: 3px;
+                        border: 1px solid rgba(255, 255, 255, 0.14);
+                        background: #171a1e;
+                        color: #eceef0;
+                      "
+                    >
+                      Cancel</button
+                    ><button
+                      style="
+                        flex: 1;
+                        min-height: 44px;
+                        font: inherit;
+                        font-weight: 500;
+                        border-radius: 3px;
+                        border: 0;
+                        background: #4fd1ff;
+                        color: #04202b;
+                      "
+                    >
+                      Create card
+                    </button>
+                  </div>
+                  <div style="color: #5d636b; font-size: 12px">
+                    Suggested by
+                    <b style="font-weight: 500; color: #8b9199">Frontend Engineer</b> &middot; 13
+                    Nov
+                  </div>
+                </article>
+
+                <article
+                  aria-label="create_task accepts a title longer than the board shows"
+                  style="
+                    background: #111316;
+                    border-radius: 3px;
+                    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+                    padding: 14px;
+                    display: flex;
+                    flex-direction: column;
+                    gap: 10px;
+                  "
+                >
+                  <div style="display: flex; flex-direction: column; gap: 8px">
+                    <span
+                      style="
+                        align-self: flex-start;
+                        display: inline-flex;
+                        align-items: center;
+                        gap: 5px;
+                        font-size: 11px;
+                        padding: 4px 7px 4px 6px;
+                        border-radius: 2px;
+                        background: rgba(242, 85, 90, 0.13);
+                        color: #f2555a;
+                      "
+                      ><span
+                        aria-hidden="true"
+                        style="width: 6px; height: 6px; border-radius: 9999px; background: #f2555a"
+                      ></span
+                      >Fix</span
+                    >
+                    <h3 style="margin: 0; font-size: 14px; font-weight: 500; line-height: 1.35">
+                      create_task accepts a title longer than the board shows
+                    </h3>
+                  </div>
+                  <p style="margin: 0; color: #c3c8ce; line-height: 1.55; font-size: 13.5px">
+                    A title of 300 characters is stored and the board card shows it cut off with no
+                    way to read the rest.
+                  </p>
+                  <div style="color: #5d636b; font-size: 12px">
+                    Suggested by
+                    <b style="font-weight: 500; color: #8b9199">Frontend Engineer</b> &middot; 12
+                    Nov
+                  </div>
+                  <div style="display: flex; gap: 8px">
+                    <button
+                      style="
+                        flex: 1;
+                        min-height: 44px;
+                        font: inherit;
+                        border-radius: 3px;
+                        border: 1px solid rgba(255, 255, 255, 0.14);
+                        background: #171a1e;
+                        color: #eceef0;
+                      "
+                    >
+                      Archive&hellip;</button
+                    ><button
+                      style="
+                        flex: 1;
+                        min-height: 44px;
+                        font: inherit;
+                        font-weight: 500;
+                        border-radius: 3px;
+                        border: 0;
+                        background: #4fd1ff;
+                        color: #04202b;
+                      "
+                    >
+                      Make a card&hellip;
+                    </button>
+                  </div>
+                </article>
+              </main>
+            </div>
+          </div>
+        </figure>
+      </div>
+      <div class="notes">
+        <section class="note blue" aria-label="What changed vs today">
+          <h2>What changed vs today</h2>
+          <ol>
+            <li>
+              The Lessons tab gets a count of what needs you, and &lsquo;Needs you&rsquo; is the
+              first filter.
+            </li>
+            <li>
+              &lsquo;Waiting on leader&rsquo; becomes &lsquo;Agent writing review&rsquo;. A leader
+              is always an agent, never you.
+            </li>
+            <li>
+              One bar, not three: the view switch and project picker move into the tab row.
+              &lsquo;All projects&rsquo; label gone.
+            </li>
+            <li>Open plans that already have lessons get their own group, so none hides.</li>
+            <li>
+              Making a card or archiving leaves a one-line receipt where the card was. Only one
+              panel open at a time.
+            </li>
+          </ol>
+        </section>
+        <section class="note orange" aria-label="Proposed lesson pill words">
+          <h2>Proposed lesson pill words</h2>
+          <ul>
+            <li>Pending &rarr; Needs a decision</li>
+            <li>Approved &rarr; Ready to send</li>
+            <li>Approved + sent &rarr; Sent, waiting on the agent</li>
+            <li>Parked &rarr; Parked</li>
+            <li>Applied &rarr; Applied</li>
+            <li>Archived &rarr; Archived</li>
+            <li>Review pills: Troubled, Clean, Agent writing review, No review yet.</li>
+          </ul>
+        </section>
+      </div>
+    </main>
+  </body>
+</html>
