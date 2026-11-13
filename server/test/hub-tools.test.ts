@@ -5,7 +5,7 @@ import {
   alwaysOnHubTools,
   hubTools,
   isLineGrantedHubTool,
-  isSshAccessHubTool,
+  isSshToolName,
 } from '../../shared/validation/Claude';
 import type { ContextBreakdown } from '../../shared/validation/ContextBreakdown';
 import type { OrgChartView } from '../../shared/validation/Org';
@@ -589,8 +589,8 @@ describe('which hub tools an agent is served', () => {
   test('a seat gets exactly the hub tools its own lines grant, plus the attach-granted ones its agent names', async () => {
     const w = await setUp();
     // every hub tool named, the attach-granted ones included; and every one but those
-    // (the ssh tool is not nameable: only the user's SSH access gives it)
-    const listed = ['Read', ...hubTools.filter((name) => !isSshAccessHubTool(name))];
+    // (the ssh tools are not nameable: the user's SSH access and request switch give them)
+    const listed = ['Read', ...hubTools.filter((name) => !isSshToolName(name))];
     const lineOnly = ['Read', ...hubTools.filter(isLineGrantedHubTool)];
     const [lead, consulter, idle, loner, bare, grunt] = await Promise.all([
       extraAgent(w, 'Lead', listed),

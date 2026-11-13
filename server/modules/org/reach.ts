@@ -329,14 +329,19 @@ export const grantedHubTools = async (
   userId: number,
   agentId: number,
 ): Promise<Array<HubToolName>> => {
-  const [{ seatId, lines }, { exists, attached, boardScope, verifier }, grants, sshTools, askTools] =
-    await Promise.all([
-      seatLinesOf(userId, agentId),
-      agentGrantRowOf(userId, agentId),
-      boardGrantsOf(userId, agentId),
-      sshToolsFor(userId, agentId),
-      sshRequestToolsFor(userId, agentId),
-    ]);
+  const [
+    { seatId, lines },
+    { exists, attached, boardScope, verifier },
+    grants,
+    sshTools,
+    askTools,
+  ] = await Promise.all([
+    seatLinesOf(userId, agentId),
+    agentGrantRowOf(userId, agentId),
+    boardGrantsOf(userId, agentId),
+    sshToolsFor(userId, agentId),
+    sshRequestToolsFor(userId, agentId),
+  ]);
   const granted = new Set<HubToolName>([
     ...(seatId === null ? [] : toolsGrantedByLines(lines, seatId)),
     ...attached,

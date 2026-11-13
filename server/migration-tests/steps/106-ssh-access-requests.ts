@@ -23,7 +23,10 @@ const SSH_REQUEST = JSON.stringify({
   chatUntil: null,
 });
 
-const request = async (queries: Queries, fields: Record<string, unknown> = {}): Promise<string | null> => {
+const request = async (
+  queries: Queries,
+  fields: Record<string, unknown> = {},
+): Promise<string | null> => {
   const row: Record<string, unknown> = {
     userId: fixture.user,
     kind: 'sshAccess',
@@ -40,7 +43,10 @@ const request = async (queries: Queries, fields: Record<string, unknown> = {}): 
   );
 };
 
-const event = async (queries: Queries, fields: Record<string, unknown> = {}): Promise<string | null> => {
+const event = async (
+  queries: Queries,
+  fields: Record<string, unknown> = {},
+): Promise<string | null> => {
   const row: Record<string, unknown> = {
     userId: fixture.user,
     level: 'admin',
@@ -96,7 +102,9 @@ const step: Step = {
       expect(await request(queries, { operation: 'update', targetId: 1, base: SSH_REQUEST })).toBe(
         'libraryChanges_sshAccess_create_only',
       );
-      expect(await request(queries, { operation: 'delete', targetId: 1, base: SSH_REQUEST })).not.toBeNull();
+      expect(
+        await request(queries, { operation: 'delete', targetId: 1, base: SSH_REQUEST }),
+      ).not.toBeNull();
       expect(await request(queries, { kind: 'sshHost' })).toBe('libraryChanges_kind_check');
       expect(await request(queries, { status: 'withdrawn', decidedAt: new Date() })).toBeNull();
       expect(await request(queries, { status: 'withdrawn' })).toBe('libraryChanges_decided_at');
@@ -170,7 +178,7 @@ const step: Step = {
     });
 
     await db.probe(async (queries) => {
-      const optOut = (agentId: number, userId: number): Promise<string | null> =>
+      const optOut = async (agentId: number, userId: number): Promise<string | null> =>
         queries.refusal(`INSERT INTO "sshRequestOptOuts" ("agentId", "userId") VALUES ($1, $2)`, [
           agentId,
           userId,
@@ -211,9 +219,13 @@ const step: Step = {
       ),
     ).toBe(1);
     expect(
-      await db.count(`SELECT count(*)::int AS "n" FROM "libraryChanges" WHERE "kind" = 'sshAccess'`),
+      await db.count(
+        `SELECT count(*)::int AS "n" FROM "libraryChanges" WHERE "kind" = 'sshAccess'`,
+      ),
     ).toBe(0);
-    expect(await db.rows(`SELECT to_regclass('"sshRequestOptOuts"') AS "t"`)).toEqual([{ t: null }]);
+    expect(await db.rows(`SELECT to_regclass('"sshRequestOptOuts"') AS "t"`)).toEqual([
+      { t: null },
+    ]);
     expect(
       await db.count(
         `SELECT count(*)::int AS "n" FROM "information_schema"."columns"

@@ -244,8 +244,7 @@ const registry: Record<HubToolName, ToolBuilder> = {
   mcp__hub__services_status: (ops) => asMember(servicesStatusTool(ops)),
   mcp__hub__services_start: (ops) => asMember(servicesStartTool(ops)),
   mcp__hub__ssh: (ops, limits) => asMember(sshTool(ops, limits)),
-  mcp__hub__ssh_access_request: (ops, limits) =>
-    asMember(sshAccessRequestTool(ops, limits.waitMs)),
+  mcp__hub__ssh_access_request: (ops, limits) => asMember(sshAccessRequestTool(ops, limits.waitMs)),
 };
 
 // The hub tools one run gets, with the timeout the CLI is to enforce on each call.

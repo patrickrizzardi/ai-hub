@@ -469,12 +469,8 @@ export interface SshAnswer {
   logNote: string | null;
 }
 
-/*
- * What the ssh_access_request tool's operation answers (sessions/sshAccessRequests.ts): the text the
- * agent reads, and the request's id. `decided` says the owner's decision came back in this call (an
- * approval or a rejection, or the request withdrawn or replaced), `submitted` that it did not (a
- * sub-agent's request, which is the owner's Inbox's, or a chat request the owner left unanswered).
- */
+// What the ssh_access_request op answers (sessions/sshAccessRequests.ts): the text the agent reads;
+// `decided` when the decision came back in this call, `submitted` when it did not (the Inbox's).
 export interface SshRequestAnswer {
   changeId: number;
   state: 'decided' | 'submitted';

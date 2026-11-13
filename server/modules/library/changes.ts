@@ -633,7 +633,9 @@ export const restoreChange = async (userId: number, id: number): Promise<Library
     });
     if (change === null) throw new LibraryError('No such change', 'notFound');
     if (change.status !== 'withdrawn') {
-      throw conflict(`Change ${id} is ${change.status}, not withdrawn, so there is nothing to restore.`);
+      throw conflict(
+        `Change ${id} is ${change.status}, not withdrawn, so there is nothing to restore.`,
+      );
     }
     if (change.proposerAgentId === null) {
       throw conflict(`The agent that asked for change ${id} no longer exists.`);

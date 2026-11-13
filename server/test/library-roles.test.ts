@@ -876,7 +876,7 @@ describe('the tool catalog', () => {
   // in two groups, or a tool with no label or a label another tool already has.
   test('lists every tool the hub offers exactly once', async () => {
     const user = await h.newUser();
-    const { alwaysOnHubTools, claudeTools, hubTools, sshAccessHubTools } =
+    const { alwaysOnHubTools, claudeTools, hubTools, sshFeatureHubTools } =
       await import('../../shared/validation/Claude');
     const res = await h.api(user, 'GET', '/api/v1/tools');
     expect(res.status).toBe(200);
@@ -887,7 +887,7 @@ describe('the tool catalog', () => {
     const offered = hubTools.filter(
       (name) =>
         !(alwaysOnHubTools as ReadonlyArray<string>).includes(name) &&
-        !(sshAccessHubTools as ReadonlyArray<string>).includes(name),
+        !(sshFeatureHubTools as ReadonlyArray<string>).includes(name),
     );
     expect([...names].sort()).toEqual([...claudeTools, ...offered].sort());
     expect(groups.every((group) => group.tools.length > 0 && group.label !== '')).toBe(true);
