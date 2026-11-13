@@ -10,7 +10,16 @@ import { ListBox, ListItem } from '@/components/ui/ListItem';
 import { PanelHeader } from '@/components/ui/Panel';
 import { cx } from '@/lib/cx';
 
+import { useNow } from '@/lib/clock';
+
+import {
+  accessSwap,
+  directionText,
+  holdingWord,
+  isAccessRequest,
+} from '../../hostAccess/logic/accessRequest';
 import { useAgents, useProjects } from '../../library/api/queries';
+import { useChange } from '../api/queries';
 import type { NoteCleanup } from '../../notes/api/types';
 import type { InboxItem, Selected } from '../logic/items';
 import { cleanupLine } from '../logic/cleanup';
@@ -49,6 +58,23 @@ const Mark = ({
   </span>
 );
 
+/** An access request's second line: what the agent holds now, and which way approving moves it. */
+const AccessRowStatus = ({ entry }: { readonly entry: LibraryChangeEntry }): ReactElement => {
+  const detail = useChange(entry.id).data;
+  const now = useNow();
+  const request = detail !== undefined && isAccessRequest(detail) ? detail : null;
+  if (request === null || request.current === null || entry.status !== 'pending') {
+    return <span>SSH access</span>;
+  }
+  const swap = accessSwap(request.current, request.proposed.hours, now);
+  return (
+    <>
+      <span>SSH access · now {holdingWord(swap.now)}</span>
+      <Mark tone={swap.direction === 'more' ? 'warn' : 'dim'}>{directionText(swap.direction)}</Mark>
+    </>
+  );
+};
+
 /** The third line of a row: the operation, then whether it is stale or how it was decided. */
 const RowStatus = ({
   entry,
@@ -66,8 +92,16 @@ const RowStatus = ({
     );
   return (
     <span className="flex items-center gap-2 text-dim">
-      <span>{operationWord(entry.operation)}</span>
+      {entry.kind === 'sshAccess' ? (
+        <AccessRowStatus entry={entry} />
+      ) : (
+        <span>{operationWord(entry.operation)}</span>
+      )}
       {stale ? <Mark tone="warn">Stale</Mark> : null}
+      {entry.status === 'withdrawn' ? <Mark tone="dim">Withdrawn{decidedAgo}</Mark> : null}
+      {entry.kind === 'sshAccess' && entry.status === 'pending' && entry.applyError !== null ? (
+        <Mark tone="warn">Not granted</Mark>
+      ) : null}
       {entry.status === 'approved' ? <Mark tone="ok">Approved{decidedAgo}</Mark> : null}
       {entry.status === 'rejected' ? <Mark tone="crit">Rejected{decidedAgo}</Mark> : null}
       {entry.status === 'replaced' ? (

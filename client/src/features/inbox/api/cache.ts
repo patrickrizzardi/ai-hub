@@ -57,7 +57,9 @@ export const upsertEntry = (
 export const swapChange = (client: QueryClient, detail: LibraryChangeDetail): void => {
   client.setQueryData<LibraryChangeDetail>(inboxKeys.detail(detail.id), detail);
   client.setQueryData<Array<LibraryChangeEntry>>(inboxKeys.list, (list) =>
-    upsertEntry(list, entryOf(detail)),
+    detail.inChat
+      ? list?.filter((held) => held.id !== detail.id)
+      : upsertEntry(list, entryOf(detail)),
   );
 };
 
@@ -69,8 +71,10 @@ export const swapChange = (client: QueryClient, detail: LibraryChangeDetail): vo
  * over it, so that read is started again, after the push.
  */
 export const applyPushedEntry = (client: QueryClient, entry: LibraryChangeEntry): void => {
+  // a request that waits only in its session's chat is not the Inbox's: it stays out of the list,
+  // and one that moved to the Inbox from there comes in here when it is pushed again
   client.setQueryData<Array<LibraryChangeEntry>>(inboxKeys.list, (list) =>
-    upsertEntry(list, entry),
+    entry.inChat ? list?.filter((held) => held.id !== entry.id) : upsertEntry(list, entry),
   );
   if (client.isFetching({ queryKey: inboxKeys.list }) > 0) {
     inBackground(client.invalidateQueries({ queryKey: inboxKeys.list }));

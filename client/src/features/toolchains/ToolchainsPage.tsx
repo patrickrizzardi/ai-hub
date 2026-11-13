@@ -9,6 +9,8 @@ import { Spinner } from '@/components/ui/Spinner';
 import { Switch } from '@/components/ui/Switch';
 import { useHashScroll } from '@/lib/useHashScroll';
 
+import { SshCard } from '../hostAccess/components/SshCard';
+
 import { useToolchainsView } from './api/queries';
 import { ToolchainCard } from './components/ToolchainCard';
 import { imageTools } from './logic/catalogText';
@@ -162,6 +164,20 @@ const BuiltIntoImage = (): ReactElement => (
   </section>
 );
 
+/** The divider that says who a part of the page is for: the hub's users, or only you. */
+const ZoneHead = ({
+  title,
+  children,
+}: {
+  readonly title: string;
+  readonly children: string;
+}): ReactElement => (
+  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 border-t border-line-solid pt-3.5">
+    <h2 className="m-0 text-ui leading-[1.3] font-medium text-dim">{title}</h2>
+    <span className="text-small text-dim">{children}</span>
+  </div>
+);
+
 /**
  * Settings › Toolchains: what is installed and how much disk it takes, what ships with the image,
  * then a card per catalog toolchain with its switch, its allowed versions and their install state.
@@ -191,6 +207,9 @@ export const ToolchainsPage = (): ReactElement => {
   return (
     <div className="mx-auto flex w-full max-w-[1000px] flex-col gap-5 px-4 pt-5 pb-10 sm:gap-6 sm:px-8 sm:pt-7 sm:pb-16">
       <Header view={view.data} />
+      <ZoneHead title="For every user">
+        Hub-wide: what you allow here, every user’s projects can use.
+      </ZoneHead>
       <DiskPanel view={view.data} />
       <BuiltIntoImage />
       <section aria-label="Catalog" className="flex flex-col gap-3">
@@ -205,6 +224,10 @@ export const ToolchainsPage = (): ReactElement => {
           <ToolchainCard key={toolchain.toolchain} toolchain={toolchain} />
         ))}
       </section>
+      <ZoneHead title="Yours only">
+        Set per user. Nobody else sees or uses your servers, keys or log.
+      </ZoneHead>
+      <SshCard />
     </div>
   );
 };

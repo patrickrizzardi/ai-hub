@@ -32,6 +32,7 @@ import {
   toolDetail,
 } from '../logic/hubTools';
 import { matchesSearch } from '../logic/libraryLists';
+import { SshGrantGroup } from '../../hostAccess/components/SshGrantGroup';
 
 /** Tools have no token column this round (see the parked "Tools tab shows no token cost" entry). */
 export const toolColumns = '16px minmax(140px,1.1fr) 92px minmax(0,1.5fr) 14px';
@@ -121,6 +122,8 @@ const ToolRow = ({
  * category. Each group folds away and has one checkbox for the whole group.
  */
 export const ToolsTab = ({
+  agentId,
+  agentName,
   groups,
   tools,
   granted,
@@ -128,6 +131,8 @@ export const ToolsTab = ({
   grants,
   onToolsChange,
 }: {
+  readonly agentId: number;
+  readonly agentName: string;
   readonly groups: ReadonlyArray<ToolGroup>;
   readonly tools: ReadonlyArray<string>;
   /** The hub tools the agent is granted, as the server reports them. */
@@ -284,6 +289,7 @@ export const ToolsTab = ({
           );
         })}
       </DenseList>
+      <SshGrantGroup agentId={agentId} agentName={agentName} />
     </>
   );
 };

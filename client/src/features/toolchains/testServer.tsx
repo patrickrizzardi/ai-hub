@@ -100,6 +100,24 @@ const gameServer = { projectId: 2, name: 'Game server' };
 const notListed = '1.99.9';
 const unreachable = '1.23.4';
 
+/** What the page's SSH card reads: the user's switch, servers and log, of which these screens' tests have none. */
+const sshCardAnswer = (method: string, path: string): Response | undefined => {
+  if (method !== 'GET') {
+    return undefined;
+  }
+  const answers: Record<string, unknown> = {
+    '/server-settings': { sshEnabled: false, updatedAt: null },
+    '/servers': [],
+    '/agents': [],
+  };
+  if (path.startsWith('/host/commands')) {
+    return json({ commands: [], nextBefore: null });
+  }
+  return path in answers ? json(answers[path]) : undefined;
+};
+
+const sshCardPath = /^\/(?:server-settings|servers|agents|host\/commands)(?:[/?]|$)/;
+
 export interface ToolchainsServer {
   readonly transport: Transport;
   readonly requests: Array<Recorded>;
@@ -391,8 +409,11 @@ export const fakeToolchainsServer = ({
         const body: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
         const method = init?.method ?? 'GET';
         const path = input.replace(/^\/api\/v1/, '');
-        requests.push({ method, path, body });
-        return answer(method, path, body);
+        // the SSH card's reads are not what these screens' tests assert on
+        if (!sshCardPath.test(path)) {
+          requests.push({ method, path, body });
+        }
+        return sshCardAnswer(method, path) ?? answer(method, path, body);
       },
     },
   };

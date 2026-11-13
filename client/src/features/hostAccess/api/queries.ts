@@ -1,0 +1,210 @@
+import type {
+  InfiniteData,
+  UseInfiniteQueryResult,
+  UseMutationResult,
+  UseQueryResult,
+} from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+
+import type {
+  HostCommandPage,
+  HostCommandShow,
+  HostCommandView,
+} from '@shared/validation/HostCommand';
+import type {
+  ServerCreate,
+  ServerKeyInput,
+  ServerPatch,
+  SshSettingsView,
+} from '@shared/validation/Server';
+
+import type { ApiError } from '../../library/api/http';
+import { useRequest } from '../../library/api/http';
+import { dropServer, hostKeys, swapServer, swapSshAccess, swapSshSettings } from './cache';
+import type { HostKeyOffer, ServerRow, SshAccess, SshAccessLive } from './types';
+
+/*
+ * Every server-access read and write. Paths follow server/transport/http/servers.ts, host.ts and the
+ * per-agent ssh-access routes. Each write answers the whole row, swapped into the cache with no
+ * refetch; a command's begin and end arrive as pushed rows (useHostAccessSocket). The private key
+ * goes out in one body and never comes back: every answer is a view with only its fingerprint.
+ */
+
+/** How many log rows one page reads. */
+export const COMMAND_PAGE_SIZE = 50;
+
+export const useServers = (): UseQueryResult<Array<ServerRow>, ApiError> => {
+  const request = useRequest();
+  return useQuery({ queryKey: hostKeys.servers, queryFn: async () => request('GET', '/servers') });
+};
+
+export const useSshSettings = (): UseQueryResult<SshSettingsView, ApiError> => {
+  const request = useRequest();
+  return useQuery({
+    queryKey: hostKeys.settings,
+    queryFn: async () => request('GET', '/server-settings'),
+  });
+};
+
+/** Turns the user's SSH switch on or off. */
+export const useSetSshEnabled = (): UseMutationResult<SshSettingsView, ApiError, boolean> => {
+  const request = useRequest();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (sshEnabled) =>
+      request<SshSettingsView>('PATCH', '/server-settings', { sshEnabled }),
+    onSuccess: (settings) => swapSshSettings(client, settings),
+  });
+};
+
+export const useCreateServer = (): UseMutationResult<
+  ServerRow,
+  ApiError,
+  Pick<ServerCreate, 'name' | 'host' | 'port' | 'sshUser'>
+> => {
+  const request = useRequest();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (body) => request<ServerRow>('POST', '/servers', body),
+    onSuccess: (server) => swapServer(client, server),
+  });
+};
+
+/** Changes a server's fields. A new host, port or user clears its confirmed host key (the hub does that). */
+export const useUpdateServer = (): UseMutationResult<
+  ServerRow,
+  ApiError,
+  { readonly id: number; readonly body: ServerPatch }
+> => {
+  const request = useRequest();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, body }) => request<ServerRow>('PATCH', `/servers/${id}`, body),
+    onSuccess: (server) => swapServer(client, server),
+  });
+};
+
+export const useDeleteServer = (): UseMutationResult<undefined, ApiError, number> => {
+  const request = useRequest();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (id) => request<undefined>('DELETE', `/servers/${id}`),
+    onSuccess: (_none, id) => dropServer(client, id),
+  });
+};
+
+/**
+ * Sets or replaces a server's private key: the one call both Settings › Toolchains › SSH and
+ * Settings › Secrets › Server access send. `gcTime: 0` so the finished mutation, whose variables
+ * hold the key text, leaves memory when the dialog that made it unmounts (as the secrets do).
+ */
+export const useSetServerKey = (): UseMutationResult<
+  ServerRow,
+  ApiError,
+  { readonly id: number } & ServerKeyInput
+> => {
+  const request = useRequest();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, privateKey }) =>
+      request<ServerRow>('PUT', `/servers/${id}/key`, { privateKey }),
+    onSuccess: (server) => swapServer(client, server),
+    gcTime: 0,
+  });
+};
+
+/** Asks the server for its host key. The hub pins nothing; the user compares it, then confirms. */
+export const useFetchHostKey = (
+  id: number,
+): UseMutationResult<HostKeyOffer, ApiError, undefined> => {
+  const request = useRequest();
+  return useMutation({
+    mutationFn: async () => request<HostKeyOffer>('POST', `/servers/${id}/host-key/fetch`),
+  });
+};
+
+/** Pins the host key the user compared; 409 `hostKeyMismatch` when it changed since the fetch. */
+export const useConfirmHostKey = (id: number): UseMutationResult<ServerRow, ApiError, string> => {
+  const request = useRequest();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (fingerprint) =>
+      request<ServerRow>('POST', `/servers/${id}/host-key/confirm`, { fingerprint }),
+    onSuccess: (server) => swapServer(client, server),
+  });
+};
+
+/** Marks the at-your-own-risk box as read for one server (stamps its `riskAcknowledgedAt`). */
+export const useAcknowledgeRisk = (
+  id: number,
+): UseMutationResult<ServerRow, ApiError, undefined> => {
+  const request = useRequest();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async () =>
+      request<ServerRow>('PATCH', `/servers/${id}`, { riskAcknowledged: true }),
+    onSuccess: (server) => swapServer(client, server),
+  });
+};
+
+/** The command log, newest first, 50 a page; older pages are read with `fetchNextPage`. */
+export const useHostCommands = (
+  show: HostCommandShow,
+): UseInfiniteQueryResult<InfiniteData<HostCommandPage, number | null>, ApiError> => {
+  const request = useRequest();
+  return useInfiniteQuery({
+    queryKey: hostKeys.commandsShown(show),
+    initialPageParam: null as number | null,
+    queryFn: async ({ pageParam }) => {
+      const query = new URLSearchParams({ limit: String(COMMAND_PAGE_SIZE), show });
+      if (pageParam !== null) {
+        query.set('before', String(pageParam));
+      }
+      return request<HostCommandPage>('GET', `/host/commands?${query.toString()}`);
+    },
+    getNextPageParam: (page) => page.nextBefore,
+  });
+};
+
+/** One command with its scrubbed output, read when its row is opened. */
+export const useHostCommand = (id: number): UseQueryResult<HostCommandView, ApiError> => {
+  const request = useRequest();
+  return useQuery({
+    queryKey: hostKeys.command(id),
+    queryFn: async () => request('GET', `/host/commands/${id}`),
+  });
+};
+
+/** An agent's live ssh grants: the base (shown on its Tools tab) and the layer (#371). */
+export const useSshAccess = (agentId: number): UseQueryResult<SshAccessLive, ApiError> => {
+  const request = useRequest();
+  return useQuery({
+    queryKey: hostKeys.access(agentId),
+    queryFn: async () => request('GET', `/agents/${agentId}/ssh-access`),
+  });
+};
+
+/** Grants the agent ssh for `hours` (1..720), or with no limit for null; replaces a live base. */
+export const useGrantSshAccess = (
+  agentId: number,
+): UseMutationResult<SshAccess, ApiError, number | null> => {
+  const request = useRequest();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (hours) =>
+      request<SshAccess>('PUT', `/agents/${agentId}/ssh-access`, { hours }),
+    onSuccess: (access) => swapSshAccess(client, access),
+  });
+};
+
+/** Revokes the agent's base grant at once; a running command is interrupted by the hub. */
+export const useRevokeSshAccess = (
+  agentId: number,
+): UseMutationResult<SshAccess, ApiError, undefined> => {
+  const request = useRequest();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async () => request<SshAccess>('DELETE', `/agents/${agentId}/ssh-access`),
+    onSuccess: (access) => swapSshAccess(client, access),
+  });
+};

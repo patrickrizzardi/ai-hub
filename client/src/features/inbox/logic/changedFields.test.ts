@@ -42,6 +42,7 @@ const entry = {
   createdAt: '2026-10-30T12:00:00.000Z',
   decidedAt: null,
   replacedById: null,
+  inChat: false,
   stale: false,
   impact: null,
 };

@@ -10,7 +10,7 @@ import { queryNumber } from './queryNumber';
  * name, the kind, the dates, what uses it) and never the value or its ciphertext. The one exception
  * is a plain project variable (below), whose view carries its value.
  *
- * Four kinds:
+ * Five kinds:
  *  - model: a Claude account's token. It is created, replaced and named through its account
  *    (Account.ts, /api/v1/accounts), and its name is always the account's name.
  *  - git: the one GitHub token a user has, always named GIT_SECRET_NAME. The hub clones every
@@ -25,12 +25,16 @@ import { queryNumber } from './queryNumber';
  *  - service: the password the hub generated for a project's user on a service it attaches
  *    (ServiceAttachment.ts). Never typed, never listed, never shown: the attachment owns it, and
  *    only the change log names it. It carries its project and no variable name.
+ *  - server: the SSH private key of one of a user's servers (Server.ts, migration 102). Written
+ *    only through PUT /api/v1/servers/:id/key, never listed, never shown: the server owns it, and
+ *    only its public fingerprint (a column of the server) and the change log name it. It carries
+ *    no project and no variable name.
  */
 
-export const secretKinds = ['model', 'git', 'project', 'service'] as const;
+export const secretKinds = ['model', 'git', 'project', 'service', 'server'] as const;
 export type SecretKind = (typeof secretKinds)[number];
 
-// The kinds a list shows and can be filtered on: a service secret is never listed.
+// The kinds a list shows and can be filtered on: a service or server secret is never listed.
 export const listedSecretKinds = ['model', 'git', 'project'] as const;
 export type ListedSecretKind = (typeof listedSecretKinds)[number];
 
@@ -386,7 +390,7 @@ export const SecretListQuerySchema = v.object({
 // event `before`, optionally one project's or one kind's.
 export const SecretEventQuerySchema = v.object({
   projectId: v.optional(queryNumber('projectId', 1, Number.MAX_SAFE_INTEGER)),
-  kind: v.optional(v.picklist(secretKinds, 'Must be model, git, project or service')),
+  kind: v.optional(v.picklist(secretKinds, 'Must be model, git, project, service or server')),
   before: v.optional(queryNumber('before', 1, Number.MAX_SAFE_INTEGER)),
   limit: v.optional(queryNumber('limit', 1, 200), '50'),
 });

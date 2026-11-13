@@ -19,7 +19,12 @@ const fieldWords: Readonly<Record<string, string>> = {
 };
 
 /** The kind of item as the Inbox names it: the org chart as "org chart", every other by its kind. */
-export const kindWord = (kind: LibraryChangeKind): string => (kind === 'org' ? 'org chart' : kind);
+export const kindWord = (kind: LibraryChangeKind): string => {
+  if (kind === 'org') {
+    return 'org chart';
+  }
+  return kind === 'sshAccess' ? 'SSH access' : kind;
+};
 
 /**
  * One line for a list row: the item and what the request touches ("agent Doc Reviewer: description,
@@ -30,6 +35,9 @@ export const changeSummary = (entry: LibraryChangeEntry): string => {
   if (entry.kind === 'org') {
     const count = entry.changedFields.length;
     return `org chart: ${count} ${count === 1 ? 'change' : 'changes'}`;
+  }
+  if (entry.kind === 'sshAccess') {
+    return entry.targetName;
   }
   if (entry.operation === 'delete') {
     return `delete ${entry.kind}: ${entry.targetName}`;
@@ -62,6 +70,12 @@ const capitalized = (word: string): string => `${word.charAt(0).toUpperCase()}${
  */
 export const staleMessage = (detail: LibraryChangeDetail): { lead: string; rest: string } => {
   const who = proposerName(detail);
+  if (detail.kind === 'sshAccess') {
+    return {
+      lead: 'Approving would be refused right now.',
+      rest: `Check that your SSH switch is on, that you have a server, and that ${who} can still ask for access (its Tools tab). Or reject it.`,
+    };
+  }
   const rest = 'Approving is off; reject it and the agent can propose again.';
   if (detail.operation === 'create') {
     return {
@@ -89,6 +103,9 @@ export const staleMessage = (detail: LibraryChangeDetail): { lead: string; rest:
 
 /** The hint beside a disabled Approve. */
 export const staleHint = (detail: LibraryChangeDetail): string => {
+  if (detail.kind === 'sshAccess') {
+    return 'Approving is off until SSH is on, you have a server and the agent can ask.';
+  }
   if (detail.operation === 'create') {
     return `Approving is off until the ${kindWord(detail.kind)} name is free.`;
   }
@@ -98,11 +115,15 @@ export const staleHint = (detail: LibraryChangeDetail): string => {
 };
 
 /** What an approval did, for the confirmation: "Agent Doc Reviewer is updated." */
-export const appliedMessage = (detail: LibraryChangeDetail): string =>
-  detail.kind === 'org'
+export const appliedMessage = (detail: LibraryChangeDetail): string => {
+  if (detail.kind === 'sshAccess') {
+    return `${proposerName(detail)} now has ${detail.proposed.name}.`;
+  }
+  return detail.kind === 'org'
     ? 'The org chart is updated.'
     : `${capitalized(detail.kind)} ${detail.proposed.name} ${
         { create: 'is now in the library.', update: 'is updated.', delete: 'is deleted.' }[
           detail.operation
         ]
       }`;
+};

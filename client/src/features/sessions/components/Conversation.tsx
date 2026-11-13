@@ -21,6 +21,7 @@ import { ImagesButton } from './ImagesButton';
 import { ImageViewerProvider } from './ImageViewer';
 import { PauseControls } from './PauseControls';
 import { SessionHeader } from './SessionHeader';
+import { SessionAccessRequests } from '../../hostAccess/components/SessionAccessRequests';
 import { SessionStream } from './SessionStream';
 
 interface ConversationProps {
@@ -162,6 +163,7 @@ export const Conversation = ({
           onForceSend={(item) => actions.forceSend(session.id, item)}
           jumpRef={jumpRef}
         />
+        <SessionAccessRequests sessionId={session.id} />
         {[actions.problem, overflow].map((problem) =>
           problem === null ? null : (
             <div key={problem} className="mx-auto w-full max-w-[760px] flex-none px-4">

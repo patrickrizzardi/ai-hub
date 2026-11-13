@@ -8,7 +8,9 @@ import {
   claudeTools,
   hubTools,
   isRetiredHubTool,
+  isSshToolName,
   retiredHubTools,
+  sshToolInListMessage,
 } from './Claude';
 import { ContextBreakdownSchema } from './ContextBreakdown';
 import { AgentRuleSectionSchema, AgentRunbookSectionSchema } from './AgentLibrary';
@@ -61,7 +63,8 @@ export const VerifierLensSchema = v.pipe(
 
 // A set of tools stored as one canonical list (no duplicates, alphabetical), so the same set is
 // always the same value: the database compares it to decide whether the tool count is stale. The
-// SDK's tools and the hub's own (hubTools) share the list. A hub tool listed here is served only
+// SDK's tools and the hub's own (hubTools) share the list, except the ssh tool, which only the user's
+// per-agent SSH access gives and so is refused here. A hub tool listed here is served only
 // when it is attach-granted (attachedHubTools); the agent's org chart lines alone grant the others
 // (server/modules/org/reach.ts grantedHubTools), and its board settings add the board tools they
 // need (Board.ts boardHeldTools).
@@ -73,6 +76,10 @@ export const AgentToolsSchema = v.pipe(
         (name) => !isRetiredHubTool(name),
         (issue) =>
           `${String(issue.input)} was retired; use ${retiredHubTools[String(issue.input)] ?? 'its replacement'}`,
+      ),
+      v.check(
+        (name) => !isSshToolName(name),
+        (issue) => sshToolInListMessage(String(issue.input)),
       ),
       v.picklist([...claudeTools, ...hubTools]),
     ),

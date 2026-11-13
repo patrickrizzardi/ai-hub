@@ -1,13 +1,19 @@
 import { startTriggerSweep } from './modules/board/triggers';
 import { stopEditorsOnSignals, sweepEditorScratch } from './modules/editor/editors';
 import { startEditorProxy } from './modules/editor/proxy';
+import { closeServerConnectionsOnSignals } from './modules/hostAccess/serverConnector';
+import { defaultWorkFolderPath } from './modules/hostAccess/workFolder';
+import { sweepOrphans } from './modules/hostAccess/sweepOrphans';
+import { interruptRunning } from './modules/hostAccess/audit';
 import { startMediaListener } from './modules/images/media';
+import { checkSelfAddressesConfig } from './modules/hostAccess/addressPolicy';
 import { startImageSweep } from './modules/images/store';
 import { startCountWorker } from './modules/library/countWorker';
 import { startNoteExpirySweep } from './modules/notes/expiry';
 import { failInterruptedClones } from './modules/projects/projects';
 import { sweepScratch } from './modules/projects/workspace';
 import { restoreHandovers } from './modules/sessions/handover';
+import { endChatHolds } from './modules/library/changes';
 import { endOpenQuestions } from './modules/sessions/ownerQuestions';
 import { restorePauses } from './modules/sessions/pause';
 import { reconcileRuns } from './modules/sessions/runLog';
@@ -30,6 +36,14 @@ try {
   process.exit(1);
 }
 
+// and a malformed HUB_SELF_ADDRESSES stops the hub here, naming the entry: server access's address
+// policy (modules/hostAccess/addressPolicy.ts) would otherwise leave the hub's own address open.
+const selfAddresses = checkSelfAddressesConfig();
+if (!selfAddresses.ok) {
+  console.error(selfAddresses.error.detail);
+  process.exit(1);
+}
+
 await failInterruptedClones();
 // each run's tool calls, written into toolCalls once its row is closed, for the Usage page's Tools
 // tab (modules/usageStats/toolCapture.ts); started before the runs below are closed, so the calls of
@@ -44,6 +58,26 @@ if (closed > 0) console.warn(`Closed ${closed} run(s) the last hub process left 
 const ended = await endOpenQuestions();
 if (ended > 0) {
   console.warn(`Closed ${ended} question(s) to the owner the last hub process left open`);
+}
+// and the SSH access requests waiting only in a chat for the same reason: they move to the Inbox
+// (modules/library/changes.ts)
+const movedRequests = await endChatHolds();
+if (movedRequests > 0) {
+  console.warn(`Moved ${movedRequests} SSH access request(s) from a chat to the Inbox`);
+}
+// and the host commands those runs had going: their processes are gone, so no result will come
+// (modules/hostAccess/audit.ts). A detached run's row is left. A failure is logged; the rows
+// are marked at the next start
+const interrupted = await interruptRunning();
+if (!interrupted.ok) {
+  console.error(
+    'Marking the host commands the last hub process left running failed',
+    interrupted.error,
+  );
+} else if (interrupted.value > 0) {
+  console.warn(
+    `Marked ${interrupted.value} host command(s) the last hub process left running as interrupted`,
+  );
 }
 // and the scratch folders of no-project sessions those runs left behind (modules/projects/workspace.ts)
 await sweepScratch();
@@ -64,6 +98,15 @@ await sweepToolchainStaging()
 // and the scratch of the editors the last hub process ran, whose processes ended with it
 // (modules/editor/editors.ts)
 await sweepEditorScratch();
+// and the ssh-agents and masters a crashed hub left holding a server's key, with their sockets,
+// before any connection (modules/hostAccess/sweepOrphans.ts). A failed sweep is logged: each
+// connection gets a folder of its own
+await sweepOrphans(defaultWorkFolderPath()).then((swept) => {
+  if (!swept.ok) console.error('Sweeping the server-access folder failed', swept.error);
+  else if (swept.value.ended > 0) {
+    console.warn(`Ended ${swept.value.ended} ssh process(es) the last hub process left running`);
+  }
+});
 // HUB_TRUSTED_PROXY_HOST: the LAN front door whose X-Forwarded-For the rate limits believe
 // (transport/clientAddress.ts); compose.yml sets `caddy`
 const trustedProxyHost = Bun.env['HUB_TRUSTED_PROXY_HOST'];
@@ -73,6 +116,8 @@ await app.listen();
 // stopped when the hub is told to stop
 await startEditorProxy();
 stopEditorsOnSignals();
+// and every server connection (ssh-agent, master) ended with it (modules/hostAccess/serverConnector.ts)
+closeServerConnectionsOnSignals();
 // the bytes of chat images, a chunk going up and an image coming down, on a listener of their own
 // that the client's dev server forwards /api/v1/media to (modules/images/media.ts)
 await startMediaListener();

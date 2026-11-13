@@ -103,7 +103,7 @@ const PIPE_SETTLE_MS = 500;
  * the rest). Ends early, with what it has, when `settled` fires: the process has exited and a pipe
  * still open after PIPE_SETTLE_MS is held by something git left behind.
  */
-const readCapped = async (
+export const readCapped = async (
   stream: ReadableStream<Uint8Array>,
   cap: number,
   { stop, settled }: { stop?: () => void; settled: Promise<void> },

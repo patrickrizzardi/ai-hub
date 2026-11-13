@@ -10,6 +10,7 @@ import { useNow } from '@/lib/clock';
 import type { AccountView } from '@shared/validation/Account';
 import type { SecretView } from '@shared/validation/Secret';
 
+import { ServerAccessGroup } from '../../hostAccess/components/ServerAccessGroup';
 import type { Project } from '../../library/api/types';
 import { useTestAccount, useTestSecret, useUpdateAccount } from '../api/queries';
 import { expiryFlag, expiryText } from '../logic/expiry';
@@ -495,5 +496,6 @@ export const HubZone = ({
       <GroupHead id="g-git" title="Git access" />
       <GitTokenCard token={gitToken} onOpen={onOpen} />
     </section>
+    <ServerAccessGroup />
   </section>
 );

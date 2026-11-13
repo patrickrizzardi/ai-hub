@@ -26,7 +26,10 @@ import { stillGranted } from './hubGrant';
  */
 
 // a git action is never proposed through these tools: the git tools ask for it (worktrees/gated.ts)
-const TOOL: Record<Exclude<LibraryChangeKind, 'git'>, Parameters<typeof stillGranted>[1]> = {
+const TOOL: Record<
+  Exclude<LibraryChangeKind, 'git' | 'sshAccess'>,
+  Parameters<typeof stillGranted>[1]
+> = {
   agent: 'mcp__hub__write_agent',
   rule: 'mcp__hub__write_rule',
   runbook: 'mcp__hub__write_runbook',
@@ -44,7 +47,7 @@ const DELETE_TOOL: Record<LibraryDeletableKind, Parameters<typeof stillGranted>[
 };
 
 // A refusal from the library in the words the agent reads; anything else is not the agent's to see.
-const asToolError = (error: unknown): unknown => {
+export const asToolError = (error: unknown): unknown => {
   if (error instanceof LibraryError) return new HubToolError(error.message);
   if (error instanceof v.ValiError) return new HubToolError(issuesText(error));
   return error;

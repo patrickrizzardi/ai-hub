@@ -25,6 +25,7 @@ export default class LibraryChange
       | 'createdAt'
       | 'decidedAt'
       | 'replacedById'
+      | 'inChat'
     >
   >
   implements LibraryChangeAttributes
@@ -46,6 +47,7 @@ export default class LibraryChange
   declare readonly createdAt: Date;
   declare readonly decidedAt: Date | null;
   declare readonly replacedById: number | null;
+  declare readonly inChat: boolean;
 }
 
 LibraryChange.init(
@@ -82,6 +84,8 @@ LibraryChange.init(
     decidedAt: { type: DataTypes.DATE, allowNull: true },
     // the request that replaced this one, the same user's (with userId, a key to libraryChanges)
     replacedById: { type: DataTypes.BIGINT, allowNull: true },
+    // waits only in the asking session's chat (migration 106)
+    inChat: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
   },
   {
     modelName: 'LibraryChange', // Explicit modelName prevents minification issues in bundled code

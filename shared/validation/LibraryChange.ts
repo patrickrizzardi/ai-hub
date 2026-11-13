@@ -5,6 +5,7 @@ import { boardScopes, watchKinds } from './Board';
 import { RoleDeleteImpactSchema } from './RoleImpact';
 import { GithubUrlSchema } from './Project';
 import { RuleTriggerSchema } from './Rule';
+import { sshAccessKinds } from './SshAccess';
 
 /*
  * A library change request (libraryChanges, migrations 50, 51, 53, 56 and 57; server/modules/library/
@@ -38,13 +39,22 @@ import { RuleTriggerSchema } from './Rule';
  * The routes, all scoped to the signed-in user (another user's request answers 404 like a missing
  * one):
  *   GET  /api/v1/library-changes?status=pending|decided|all   LibraryChangeEntry[], newest first;
- *        status defaults to pending, decided is approved, rejected and replaced together
+ *        status defaults to pending, decided is approved, rejected, replaced and withdrawn together;
+ *        a request that waits only in its asking session's chat (inChat) is not listed
  *   GET  /api/v1/library-changes/:id                          LibraryChangeDetail
  *   POST /api/v1/library-changes/:id/approve                  LibraryChangeDetail; 409 when the
  *        request is decided or replaced already, stale (for a delete, the item changed or is gone
  *        already), a create whose name is taken now, or the apply failed
  *        (applyError is then set on the row and it stays pending)
  *   POST /api/v1/library-changes/:id/reject  { note? }        LibraryChangeDetail; 409 when decided
+ *   POST /api/v1/library-changes/:id/restore                  LibraryChangeDetail: a withdrawn SSH
+ *        access request is pending again (the owner's Undo); 409 unless it is withdrawn, while the
+ *        agent may not ask, SSH is off or the user has no server, or while the agent has a newer
+ *        request waiting
+ *   An SSH access request (kind sshAccess; the tool ssh_access_request) is withdrawn, not decided,
+ *   when the owner switches asking off for its agent or SSH off (SshAccess.ts): status withdrawn,
+ *   decidedAt set, decisionNote the reason. GET /api/v1/sessions/:id/ssh-access-requests answers a
+ *   session's requests whole, oldest first (LibraryChangeDetail[], 404 for another user's session).
  *
  * A request created by an agent's tool call, replaced by a newer one, or decided or given an
  * applyError from another client, reaches the owner's open clients as a rowUpdated message of kind
@@ -60,14 +70,24 @@ export const libraryChangeKinds = [
   'project',
   'org',
   'git',
+  'sshAccess',
 ] as const;
 export const libraryChangeOperations = ['create', 'update', 'delete'] as const;
-export const libraryChangeStatuses = ['pending', 'approved', 'rejected', 'replaced'] as const;
+export const libraryChangeStatuses = [
+  'pending',
+  'approved',
+  'rejected',
+  'replaced',
+  'withdrawn',
+] as const;
 
 export type LibraryChangeKind = (typeof libraryChangeKinds)[number];
 // The kinds a delete tool may propose removing; a project and the org chart never are by request,
-// and a git action is never deleted, only approved or rejected.
-export type LibraryDeletableKind = Exclude<LibraryChangeKind, 'project' | 'org' | 'git'>;
+// and a git action or an SSH access request is never deleted, only approved or rejected.
+export type LibraryDeletableKind = Exclude<
+  LibraryChangeKind,
+  'project' | 'org' | 'git' | 'sshAccess'
+>;
 export type LibraryChangeOperation = (typeof libraryChangeOperations)[number];
 export type LibraryChangeStatus = (typeof libraryChangeStatuses)[number];
 
@@ -218,6 +238,44 @@ export const GitChangeFieldsSchema = v.object({
 
 export type GitChangeFields = v.InferOutput<typeof GitChangeFieldsSchema>;
 
+/*
+ * An agent's request for SSH access (server/modules/hostAccess/sshRequestSpec.ts; migration 106;
+ * the tool is ssh_access_request). It is only ever a create: approving it writes the agent's SSH
+ * access layer (SshAccess.ts), for `hours` from the approval (null: no time limit), and the
+ * request's targetId is then the layer's id. `name` is the request in one line ("SSH access for 4
+ * hours"). `atRequest` is the agent's standing access when it asked; the same shape is the detail's
+ * `current` while the request is pending, the standing access now.
+ *
+ * SshAccessStanding: `effective` is the access the agent has (the live layer, else the live base,
+ * else kind null for none) and `base` the live base under it (kind null for none), which is what
+ * the agent returns to when a layer ends. expiresAt is ISO text, null for no time limit or no access.
+ */
+export const SshAccessSnapshotSchema = v.object({
+  kind: v.nullable(v.picklist(sshAccessKinds)),
+  expiresAt: v.nullable(v.string()),
+});
+export type SshAccessSnapshot = v.InferOutput<typeof SshAccessSnapshotSchema>;
+
+export const SshAccessStandingSchema = v.object({
+  effective: SshAccessSnapshotSchema,
+  base: SshAccessSnapshotSchema,
+});
+export type SshAccessStanding = v.InferOutput<typeof SshAccessStandingSchema>;
+
+export const SshAccessChangeFieldsSchema = v.object({
+  name: v.string(),
+  agentId: v.number(),
+  agentName: v.string(),
+  // 1 to 720, or null for no time limit
+  hours: v.nullable(v.number()),
+  atRequest: SshAccessStandingSchema,
+  // until when the asking call waits for the owner in the chat (ISO), then the request is the
+  // Inbox's alone; null for a session no one talks to directly, whose request goes to the Inbox at once
+  chatUntil: v.nullable(v.string()),
+});
+
+export type SshAccessChangeFields = v.InferOutput<typeof SshAccessChangeFieldsSchema>;
+
 // The fields of a stored change as they are read: an agent's tool list without the hub tools that
 // were retired since the change was made (Claude.ts retiredHubTools). The stored row is not touched.
 export const readableChangeFields = <T>(fields: T): T =>
@@ -233,7 +291,8 @@ export type LibraryChangeFields =
   | ProjectChangeFields
   | OrgChartFields
   | OrgProposedFields
-  | GitChangeFields;
+  | GitChangeFields
+  | SshAccessChangeFields;
 
 /*
  * One request as the list shows it. targetId is the item changed; a create has none until it is
@@ -261,6 +320,10 @@ export const LibraryChangeEntrySchema = v.object({
   createdAt: v.string(),
   decidedAt: v.nullable(v.string()),
   replacedById: v.nullable(v.number()),
+  // true while the request waits only in the chat of the session that asked (an SSH access request
+  // whose call waits for the owner's answer); the Inbox list does not carry it, a push of it is not
+  // for the Inbox
+  inChat: v.boolean(),
 });
 
 export type LibraryChangeEntry = v.InferOutput<typeof LibraryChangeEntrySchema>;
@@ -354,6 +417,18 @@ export const LibraryChangeDetailSchema = v.variant('kind', [
     stale: v.boolean(),
     impact: v.null(),
   }),
+  // `current` is the agent's standing access now while the request is pending, null once decided;
+  // `stale` is true while approving would be refused (the agent is gone or may not ask, SSH is
+  // switched off, or the user has no servers)
+  v.object({
+    ...LibraryChangeEntrySchema.entries,
+    kind: v.literal('sshAccess'),
+    base: v.null(),
+    proposed: SshAccessChangeFieldsSchema,
+    current: v.nullable(SshAccessStandingSchema),
+    stale: v.boolean(),
+    impact: v.null(),
+  }),
 ]);
 
 export type LibraryChangeDetail = v.InferOutput<typeof LibraryChangeDetailSchema>;
@@ -414,10 +489,20 @@ export type LibraryChangeProposal = { targetId: number | null; reason: string } 
   | { kind: 'org'; targetId: null; fields: Pick<OrgProposedFields, 'edits'> }
   // a git action, whole, as the hub's git tools build it (worktrees/gated.ts)
   | { kind: 'git'; targetId: null; fields: GitChangeFields }
+  // an SSH access request: the agent and the hours; the hub fills in the rest
+  | {
+      kind: 'sshAccess';
+      targetId: null;
+      fields: { agentId: number; hours: number | null; chatUntil: string | null };
+    }
 );
 
-// What a library write tool may propose: everything but a git action, which only the git tools ask for.
-export type LibraryToolProposal = Exclude<LibraryChangeProposal, { kind: 'git' }>;
+// What a library write tool may propose: everything but a git action and an SSH access request,
+// which only their own tools ask for.
+export type LibraryToolProposal = Exclude<
+  LibraryChangeProposal,
+  { kind: 'git' } | { kind: 'sshAccess' }
+>;
 
 /*
  * What a delete tool hands the hub (server/modules/claude/tools/deleteLibrary.ts): the item, by id,
@@ -447,4 +532,5 @@ export interface LibraryChangeAttributes {
   createdAt: Date;
   decidedAt: Date | null;
   replacedById: number | null;
+  inChat: boolean;
 }

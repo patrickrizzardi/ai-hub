@@ -11,7 +11,14 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { KindTag } from '@/components/ui/KindTag';
 import { Spinner } from '@/components/ui/Spinner';
 
+import {
+  approveEffect,
+  accessSwap,
+  approveLabel,
+  isAccessRequest,
+} from '../../hostAccess/logic/accessRequest';
 import { useSession } from '../../sessions/api/queries';
+import { AccessRequestBody } from './AccessRequestBody';
 import { useChange, useDecideChange } from '../api/queries';
 import { textChange } from '../logic/changedFields';
 import {
@@ -36,6 +43,25 @@ const operationTone: Record<LibraryChangeDetail['operation'], BadgeTone> = {
   create: 'ok',
   update: 'accent',
   delete: 'crit',
+};
+
+/** The solid button: Delete for a delete, the exact grant for an SSH access request, else Approve. */
+const approveWordOf = (detail: LibraryChangeDetail): string => {
+  if (isAccessRequest(detail)) {
+    return approveLabel(detail.proposed.hours);
+  }
+  return detail.operation === 'delete' ? 'Delete' : 'Approve';
+};
+
+/** The line beside the buttons: why Approve is off, or what approving does. */
+const hintOf = (detail: LibraryChangeDetail): string => {
+  if (detail.stale) {
+    return staleHint(detail);
+  }
+  if (isAccessRequest(detail) && detail.current !== null) {
+    return `${approveEffect(accessSwap(detail.current, detail.proposed.hours, Date.now()), detail.proposed.hours)}`;
+  }
+  return idleHint(detail);
 };
 
 const idleHint = (detail: LibraryChangeDetail): string =>
@@ -66,8 +92,12 @@ const Header = ({
       tags={
         <>
           <KindTag kind="change" />
-          <Badge tone={operationTone[detail.operation]}>{operationWord(detail.operation)}</Badge>
+          {detail.kind === 'sshAccess' ? null : (
+            <Badge tone={operationTone[detail.operation]}>{operationWord(detail.operation)}</Badge>
+          )}
           <Badge>{kindWord(detail.kind)}</Badge>
+          {detail.kind === 'sshAccess' ? <Badge>your servers</Badge> : null}
+          {detail.status === 'withdrawn' ? <Badge>Withdrawn</Badge> : null}
           {waiting && detail.stale ? <Badge tone="warn">Stale</Badge> : null}
           {detail.status === 'approved' ? <Badge tone="ok">Approved</Badge> : null}
           {detail.status === 'rejected' ? <Badge tone="crit">Rejected</Badge> : null}
@@ -76,8 +106,8 @@ const Header = ({
       }
       meta={
         <>
-          <b className="font-semibold text-fg">{proposerName(detail)}</b> proposed{' '}
-          <Ago iso={detail.createdAt} />
+          <b className="font-semibold text-fg">{proposerName(detail)}</b>{' '}
+          {detail.kind === 'sshAccess' ? 'asked' : 'proposed'} <Ago iso={detail.createdAt} />
           {detail.proposerSessionId === null ? null : (
             <>
               {' · '}
@@ -86,6 +116,7 @@ const Header = ({
               </Link>
             </>
           )}
+          {detail.kind === 'sshAccess' ? ' · Only you can approve it.' : null}
         </>
       }
     />
@@ -112,6 +143,9 @@ interface ChangeDetailProps {
 const WhatChanges = ({ detail }: { readonly detail: LibraryChangeDetail }): ReactElement | null => {
   if (detail.operation === 'delete') {
     return <DeleteImpact detail={detail} />;
+  }
+  if (isAccessRequest(detail)) {
+    return <AccessRequestBody detail={detail} />;
   }
   return detail.kind === 'org' ? <OrgChange detail={detail} /> : <ChangeFields detail={detail} />;
 };
@@ -237,6 +271,7 @@ export const ChangeDetail = ({
         <WhatChanges detail={detail} />
         {detail.kind === 'git' ? <GitRequest detail={detail} /> : null}
         {detail.kind === 'git' ||
+        detail.kind === 'sshAccess' ||
         detail.operation === 'delete' ||
         text.before === text.after ? null : (
           <TextDiff
@@ -252,9 +287,9 @@ export const ChangeDetail = ({
         <DetailFooter
           proposer={who}
           approveOff={detail.stale}
-          approveWord={detail.operation === 'delete' ? 'Delete' : 'Approve'}
+          approveWord={approveWordOf(detail)}
           destructive={detail.operation === 'delete'}
-          hint={detail.stale ? staleHint(detail) : idleHint(detail)}
+          hint={hintOf(detail)}
           busy={decide.isPending}
           rejecting={rejecting}
           note={note}

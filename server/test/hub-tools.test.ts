@@ -1,7 +1,12 @@
 import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { alwaysOnHubTools, hubTools, isLineGrantedHubTool } from '../../shared/validation/Claude';
+import {
+  alwaysOnHubTools,
+  hubTools,
+  isLineGrantedHubTool,
+  isSshToolName,
+} from '../../shared/validation/Claude';
 import type { ContextBreakdown } from '../../shared/validation/ContextBreakdown';
 import type { OrgChartView } from '../../shared/validation/Org';
 import type { LibraryChangeEntry } from '../../shared/validation/LibraryChange';
@@ -584,7 +589,8 @@ describe('which hub tools an agent is served', () => {
   test('a seat gets exactly the hub tools its own lines grant, plus the attach-granted ones its agent names', async () => {
     const w = await setUp();
     // every hub tool named, the attach-granted ones included; and every one but those
-    const listed = ['Read', ...hubTools];
+    // (the ssh tools are not nameable: the user's SSH access and request switch give them)
+    const listed = ['Read', ...hubTools.filter((name) => !isSshToolName(name))];
     const lineOnly = ['Read', ...hubTools.filter(isLineGrantedHubTool)];
     const [lead, consulter, idle, loner, bare, grunt] = await Promise.all([
       extraAgent(w, 'Lead', listed),

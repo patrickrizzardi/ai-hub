@@ -425,6 +425,8 @@ const LoadedAgentEditor = ({
         <TabsContent value="tools" className={tabContent}>
           {tools.isSuccess ? (
             <ToolsTab
+              agentId={agent.id}
+              agentName={agent.name}
               groups={tools.data.groups}
               tools={draft.tools}
               granted={agent.grantedHubTools}

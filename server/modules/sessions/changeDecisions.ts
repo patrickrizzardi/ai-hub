@@ -1,6 +1,8 @@
 import type { LibraryChangeDetail } from '../../../shared/validation/LibraryChange';
 import { approveChange, rejectChange } from '../library/changes';
+import { LibraryError } from '../library/errors';
 import { moveSession, sendHubMessage } from './dispatch';
+import { afterSshApprovalRefused, afterSshDecision } from './sshAccessDecisions';
 import { gitDecisionMessage, libraryDecisionMessage } from './hubMessage';
 import { gitOutcome } from './hubGit';
 
@@ -13,6 +15,9 @@ import { gitOutcome } from './hubGit';
  * never waited on, so a session that cannot take it fails nothing; a session deleted since (its
  * proposerSessionId nulled) is told nothing. An approval refused (stale, a name taken, an apply
  * error) decided nothing, so it sends nothing.
+ *
+ * An SSH access request (kind sshAccess) is logged, and its agent told, by sshAccessRequests.ts
+ * afterSshDecision.
  *
  * A git request (kind git, worktrees/gated.ts) is told in its own words (gitDecisionMessage): what
  * the approval did, read back from what it acted on. One whose approval took the session's worktree
@@ -43,6 +48,14 @@ const tellGit = async (
 };
 
 const tell = (userId: number, change: LibraryChangeDetail): void => {
+  if (change.kind === 'sshAccess') {
+    // logged and told in its own way: a call waiting in the chat is woken, any other agent is sent
+    // a message (sshAccessRequests.ts)
+    afterSshDecision(userId, change).catch((error: unknown) => {
+      console.error(`Finishing SSH access request ${change.id} failed`, error);
+    });
+    return;
+  }
   if (change.proposerSessionId === null || change.status === 'pending') return;
   if (change.kind === 'git') {
     const sessionId = change.proposerSessionId;
@@ -70,7 +83,11 @@ const tell = (userId: number, change: LibraryChangeDetail): void => {
 };
 
 export const approveAndTell = async (userId: number, id: number): Promise<LibraryChangeDetail> => {
-  const change = await approveChange(userId, id);
+  const change = await approveChange(userId, id).catch(async (error: unknown) => {
+    // an access request the hub refused to approve is logged as an event; it stays pending
+    if (error instanceof LibraryError) await afterSshApprovalRefused(userId, id, error.message);
+    throw error;
+  });
   tell(userId, change);
   return change;
 };

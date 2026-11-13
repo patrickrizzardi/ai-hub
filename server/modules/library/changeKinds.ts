@@ -19,6 +19,8 @@ import type {
   ProjectChangeFields,
   RuleChangeFields,
   RunbookChangeFields,
+  SshAccessChangeFields,
+  SshAccessStanding,
 } from '../../../shared/validation/LibraryChange';
 import {
   ORG_CHART_NAME,
@@ -34,6 +36,7 @@ import { RuleInputSchema, RuleUpdateSchema } from '../../../shared/validation/Ru
 import { RoleInputSchema } from '../../../shared/validation/Role';
 import { RunbookInputSchema, RunbookUpdateSchema } from '../../../shared/validation/Runbook';
 import { findProject, updateProject } from '../projects/projects';
+import { sshRequestSpec } from '../hostAccess/sshRequestSpec';
 import { gitChangeSpec } from '../worktrees/gated';
 import { isAgentLive } from '../sessions/liveAgents';
 import { pushAgents } from './agentStatus';
@@ -56,7 +59,9 @@ import { deleteRunbook, findRunbook, saveRunbook, updateRunbook, viewOfRunbook }
  * are the chart's shape, and a proposal's edits are checked over that shape when proposed and
  * replayed through the chart's own writes when approved. A git action (kind git, worktrees/gated.ts)
  * is only ever a create: the request is the whole action, and approving it runs it; it has no item
- * to read, rename or delete, and its targetId once approved is what the action made or acted on.
+ * to read, rename or delete, and its targetId once approved is what the action made or acted on. An
+ * SSH access request (kind sshAccess, hostAccess/sshRequestSpec.ts) is the same: only a create, and
+ * approving it writes the agent's SSH access layer, whose id is its targetId.
  */
 
 export const conflict = (message: string): LibraryError => new LibraryError(message, 'conflict');
@@ -116,6 +121,17 @@ export interface KindSpec {
   // what the request's changedFields hold, when not the fields that differ (an org chart's: one
   // entry per edit)
   changed?: (base: LibraryChangeFields | null, proposed: LibraryChangeFields) => Array<string>;
+  // why approving (or restoring) a pending request is refused for what is true now, or null; read
+  // with the request's own fields, for a kind whose request depends on more than its item
+  refusal?: (userId: number, proposed: LibraryChangeFields) => Promise<string | null>;
+  // what the detail shows as the item's state now while the request waits, for a create that has no
+  // item to read (an SSH access request: the agent's standing access)
+  standing?: (userId: number, proposed: LibraryChangeFields) => Promise<SshAccessStanding>;
+  // whether a new request replaces the proposer's pending ones of this kind whatever they ask for,
+  // not only one of the same name: an agent has one SSH access request at a time
+  replacesAny?: boolean;
+  // whether a new request starts in the chat of the session that asked, not in the Inbox
+  startsInChat?: (proposed: LibraryChangeFields) => boolean;
 }
 
 // Throws unless every role id is one of the user's roles, naming the ones that are not; the same
@@ -238,6 +254,9 @@ const notByRequest = (what: string): LibraryError =>
 
 const orgNotByRequest = (what: string): LibraryError =>
   conflict(`The org chart is never ${what} by request: a request edits the one chart there is.`);
+
+const sshNotByRequest = (what: string): LibraryError =>
+  conflict(`An SSH access request is never ${what}: it is asked for, then approved or rejected.`);
 
 const gitNotByRequest = (what: string): LibraryError =>
   conflict(`A git action is never ${what}: it is asked for, then approved or rejected.`);
@@ -477,6 +496,28 @@ export const specs: Record<LibraryChangeKind, KindSpec> = {
     push: async () => Promise.resolve(),
     remove: async () => Promise.reject(gitNotByRequest('deleted')),
     impact: async () => Promise.reject(gitNotByRequest('deleted')),
+  },
+  sshAccess: {
+    // nothing exists before it is approved: an access request is always a create
+    current: async () => Promise.resolve(null),
+    merge: async (_base, given, { userId, transaction }) =>
+      sshRequestSpec.merge(given, userId, transaction),
+    validate: (operation, input) => sshRequestSpec.validate(operation, input),
+    // merge read the agent as the user's own
+    owned: async () => Promise.resolve(),
+    // a request is replaced by the agent's next one, never by name
+    nameTaken: async () => Promise.resolve(false),
+    apply: async (userId, _targetId, fields, transaction) =>
+      sshRequestSpec.apply(userId, fields as SshAccessChangeFields, transaction),
+    push: async (userId, id) => sshRequestSpec.push(userId, id),
+    remove: async () => Promise.reject(sshNotByRequest('deleted')),
+    impact: async () => Promise.reject(sshNotByRequest('deleted')),
+    refusal: async (userId, proposed) =>
+      sshRequestSpec.refusal(userId, proposed as SshAccessChangeFields),
+    standing: async (userId, proposed) =>
+      sshRequestSpec.standing(userId, proposed as SshAccessChangeFields),
+    replacesAny: true,
+    startsInChat: (proposed) => sshRequestSpec.startsInChat(proposed as SshAccessChangeFields),
   },
 };
 

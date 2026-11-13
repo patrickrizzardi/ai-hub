@@ -2,14 +2,20 @@ FROM oven/bun:1.4.4
 
 # cspell:words libc libgbm libllvm libz mesa gallium libnspr libnss libatk libdbus libxcomposite libxdamage libxext libxfixes libx libxrandr libxcb libasound libatspi libxkbcommon libgl libsm libegl unsquashfs EEVEE
 
+# openssh-client is host access's transport (server/modules/hostAccess): the stock ssh programs, run
+# as child processes by the hub. They are moved out of /usr/bin into /opt/hub-ssh right after the
+# install: the agent sandbox mounts /usr and /etc and nothing else of the image, so a program under
+# /usr would be a network client in every agent's Bash. The hub calls them by that absolute path.
 # libatomic1, gcc and libc6-dev are for the toolchains the hub installs (docs/toolchains.md), which
 # run inside the sandbox on the image's own libraries: official Node will not start without
 # libatomic.so.1, and Rust links with gcc against glibc's development files (as do cgo, node-gyp
 # and Python C extensions). Together they add about 304 MB
 # (.claude/spikes/toolchains-findings.md §1).
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends bubblewrap ca-certificates curl git \
+  && apt-get install -y --no-install-recommends bubblewrap ca-certificates curl git openssh-client \
     libatomic1 gcc libc6-dev \
+  && mkdir /opt/hub-ssh \
+  && mv /usr/bin/ssh /usr/bin/ssh-* /usr/bin/scp /usr/bin/sftp /opt/hub-ssh/ \
   && rm -rf /var/lib/apt/lists/*
 
 # The shared libraries the Playwright toolchain's chromium-headless-shell links against

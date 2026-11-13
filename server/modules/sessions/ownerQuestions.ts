@@ -132,10 +132,14 @@ const closeIfOpen = async (
  * agent dispatched or consulted, one handed over to another agent, or a verifier the hub launched.
  * The owner reads those through the agent above them, which ask_agent reaches.
  */
-const mayAskOwner = async ({ userId, sessionId }: HubCaller): Promise<void> => {
+export const talksToOwnerDirectly = async ({ userId, sessionId }: HubCaller): Promise<boolean> => {
   const session = await ownedSession(userId, sessionId);
   const verifier = await TaskVerification.count({ where: { sessionId } });
-  if (session.parentSessionId !== null || verifier > 0) {
+  return session.parentSessionId === null && verifier === 0;
+};
+
+const mayAskOwner = async (caller: HubCaller): Promise<void> => {
+  if (!(await talksToOwnerDirectly(caller))) {
     throw new HubToolError(
       'only an agent the owner talks to directly can ask the owner, and another agent started or holds your session. Ask the agent that dispatched you with ask_agent if you have it, or decide for yourself and say in your closing reply what you assumed.',
     );

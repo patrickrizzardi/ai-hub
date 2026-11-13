@@ -4,6 +4,8 @@ import type { ReactElement } from 'react';
 import { Badge } from '@/components/ui/Badge';
 import { FieldNone } from '@/components/ui/FieldTable';
 
+import type { AccessRequest } from '../../hostAccess/logic/accessRequest';
+import { endsLabel } from '../../hostAccess/logic/grantClock';
 import { kindWord, proposerName } from '../logic/present';
 import type { Answered } from '../logic/waiting';
 import { askerName, cardRef, statusWord } from '../logic/waiting';
@@ -69,6 +71,24 @@ interface DecisionBlockProps {
   readonly onOpen: (id: number) => void;
 }
 
+/** What an approval gave: the hours from the approval, and that the agent returns to what it held. */
+const ApprovedAccess = ({ detail }: { readonly detail: AccessRequest }): ReactElement => {
+  const { hours, agentName, atRequest } = detail.proposed;
+  const span = hours === null ? 'with no limit' : `for ${hours} ${hours === 1 ? 'hour' : 'hours'}`;
+  const decided = detail.decidedAt === null ? null : Date.parse(detail.decidedAt);
+  const ends =
+    hours === null || decided === null ? null : endsLabel(decided + hours * 3_600_000, decided);
+  return (
+    <>
+      {agentName} holds <b className="font-medium text-fg">SSH access {span}</b>
+      {ends === null ? '' : `, ending ${ends}`}.{' '}
+      {atRequest.base.kind === null
+        ? 'Then it has no access again.'
+        : 'Then it returns to its base access.'}
+    </>
+  );
+};
+
 /** What became of a decided request: who decided it and when, and the owner's note on a rejection. */
 export const DecisionBlock = ({ detail, onOpen }: DecisionBlockProps): ReactElement => {
   const who = proposerName(detail);
@@ -83,7 +103,10 @@ export const DecisionBlock = ({ detail, onOpen }: DecisionBlockProps): ReactElem
         {status === 'approved' ? (
           <>
             <Badge tone="ok">Approved</Badge>
-            <span>You approved this {when}. It is applied.</span>
+            <span>
+              You approved this {when}.{' '}
+              {detail.kind === 'sshAccess' ? <ApprovedAccess detail={detail} /> : 'It is applied.'}
+            </span>
           </>
         ) : null}
         {status === 'rejected' ? (
@@ -91,6 +114,15 @@ export const DecisionBlock = ({ detail, onOpen }: DecisionBlockProps): ReactElem
             <Badge tone="crit">Rejected</Badge>
             <span>
               You rejected this {when}.{decisionNote === null ? '' : ` ${who} has read your note.`}
+            </span>
+          </>
+        ) : null}
+        {status === 'withdrawn' ? (
+          <>
+            <Badge>Withdrawn</Badge>
+            <span>
+              This request was withdrawn {when}
+              {decisionNote === null ? '.' : `: ${decisionNote}`} Nothing was granted.
             </span>
           </>
         ) : null}
