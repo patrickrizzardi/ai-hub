@@ -8,6 +8,8 @@ import type { Result, ServerTarget } from './transport';
  * or a newline, or name more than it says. A field that fails is notConfigured, naming the field.
  */
 
+// cspell:words nistp
+
 const MAX_PORT = 65_535;
 const MAX_NAME_LENGTH = 253;
 // a hostname, an IPv4 address or an IPv6 address
