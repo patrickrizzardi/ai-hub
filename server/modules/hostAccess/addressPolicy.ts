@@ -49,7 +49,7 @@ export interface InvalidSelfAddresses {
 }
 
 // The two things the policy reads from outside, injectable so a test needs neither network nor DNS.
-export interface AddressPolicyDeps {
+export interface AddressPolicyDependencies {
   // Every A and AAAA answer for a host, in the resolver's preference order; `detail` says why not.
   resolve: (host: string) => Promise<PolicyResult<ReadonlyArray<string>, string>>;
   // The hub's own addresses, as text
@@ -382,7 +382,7 @@ const defaultResolve = async (
   }
 };
 
-const DEFAULT_DEPS: AddressPolicyDeps = {
+const DEFAULT_DEPENDENCIES: AddressPolicyDependencies = {
   resolve: defaultResolve,
   selfAddresses: defaultSelfAddresses,
   selfSubnets: interfaceSubnets,
@@ -401,10 +401,10 @@ const unreachable = (detail: string): PolicyResult<never, AddressRefusal> => ({
  */
 const addressesOf = async (
   host: string,
-  deps: AddressPolicyDeps,
+  dependencies: AddressPolicyDependencies,
 ): Promise<PolicyResult<ReadonlyArray<string>, AddressRefusal>> => {
   if (parseIp(host) !== null) return { ok: true, value: [host] };
-  const resolved = await deps.resolve(host);
+  const resolved = await dependencies.resolve(host);
   if (!resolved.ok) return unreachable(`${host} could not be resolved: ${resolved.error}`);
   if (resolved.value.length === 0) return unreachable(`${host} resolved to no address`);
   const notAnIp = resolved.value.find((answer) => parseIp(answer) === null);
@@ -422,32 +422,33 @@ const addressesOf = async (
  *   or holds an entry that is not an IP literal, or the hub's own subnets cannot be read or hold an
  *   entry that is not a CIDR.
  * The hub admin is exempt from the blocklist, not from resolution. The vetted IP is the first answer
- * in the resolver's order, as the resolver gave it. O(answers x (ranges + subnets)) time, O(answers) memory,
- * plus one DNS lookup for a name.
+ * in the resolver's order, as the resolver gave it. With A answers, S own addresses, N own subnets
+ * and R blocked ranges: O(S + N + A x (R + N)) time, O(S + N + A) memory, plus one DNS lookup for a
+ * name.
  */
 export const vetAddress = async (
   userId: number,
   host: string,
-  deps: AddressPolicyDeps = DEFAULT_DEPS,
+  dependencies: AddressPolicyDependencies = DEFAULT_DEPENDENCIES,
 ): Promise<PolicyResult<{ address: string }, AddressRefusal>> => {
   const trimmedHost = host.trim();
   if (trimmedHost === '') return unreachable('No host was given');
   if (trimmedHost.length > MAX_HOST_LENGTH) {
     return unreachable(`The host is longer than ${MAX_HOST_LENGTH} characters`);
   }
-  const answers = await addressesOf(trimmedHost, deps);
+  const answers = await addressesOf(trimmedHost, dependencies);
   if (!answers.ok) return answers;
   const [vetted] = answers.value;
   if (vetted === undefined) return unreachable(`${trimmedHost} resolved to no address`);
   if (isHubAdmin(userId)) return { ok: true, value: { address: vetted } };
 
-  const self = deps.selfAddresses();
+  const self = dependencies.selfAddresses();
   if (!self.ok) return unreachable(`The hub's own addresses could not be read: ${self.error}`);
   const selfKeys = selfKeysOf(self.value);
   if (!selfKeys.ok) {
     return unreachable(`The hub's own addresses could not be read: ${selfKeys.error}`);
   }
-  const subnets = deps.selfSubnets();
+  const subnets = dependencies.selfSubnets();
   if (!subnets.ok) return unreachable(`The hub's own subnets could not be read: ${subnets.error}`);
   const selfSubnets = selfSubnetsOf(subnets.value);
   if (!selfSubnets.ok) {

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import * as os from 'node:os';
 import { parseIp, parseSelfAddresses, vetAddress } from './addressPolicy';
-import type { AddressPolicyDeps, PolicyResult } from './addressPolicy';
+import type { AddressPolicyDependencies, PolicyResult } from './addressPolicy';
 
 /*
  * The address policy for server access (addressPolicy.ts): High tier (security: a user-supplied host
@@ -13,21 +13,21 @@ const ORDINARY_USER = 1;
 const HUB_ADMIN = 7;
 const HUB_PUBLIC_ADDRESS = '203.0.113.7';
 
-const noSelfAddresses: AddressPolicyDeps['selfAddresses'] = () => ({ ok: true, value: [] });
-const noSelfSubnets: AddressPolicyDeps['selfSubnets'] = () => ({ ok: true, value: [] });
-const noDnsAllowed: AddressPolicyDeps['resolve'] = () =>
+const noSelfAddresses: AddressPolicyDependencies['selfAddresses'] = () => ({ ok: true, value: [] });
+const noSelfSubnets: AddressPolicyDependencies['selfSubnets'] = () => ({ ok: true, value: [] });
+const noDnsAllowed: AddressPolicyDependencies['resolve'] = () =>
   Promise.reject(new Error('a literal address must not be looked up'));
 
 const resolving = (
   answers: ReadonlyArray<string>,
   selfAddresses: ReadonlyArray<string> = [],
-): AddressPolicyDeps => ({
+): AddressPolicyDependencies => ({
   resolve: () => Promise.resolve({ ok: true, value: answers }),
   selfAddresses: () => ({ ok: true, value: selfAddresses }),
   selfSubnets: noSelfSubnets,
 });
 
-const literal = (selfAddresses: ReadonlyArray<string> = []): AddressPolicyDeps => ({
+const literal = (selfAddresses: ReadonlyArray<string> = []): AddressPolicyDependencies => ({
   resolve: noDnsAllowed,
   selfAddresses: () => ({ ok: true, value: selfAddresses }),
   selfSubnets: noSelfSubnets,
@@ -35,10 +35,10 @@ const literal = (selfAddresses: ReadonlyArray<string> = []): AddressPolicyDeps =
 
 const outcomeOf = async (
   host: string,
-  deps: AddressPolicyDeps,
+  dependencies: AddressPolicyDependencies,
   userId = ORDINARY_USER,
 ): Promise<string> => {
-  const result = await vetAddress(userId, host, deps);
+  const result = await vetAddress(userId, host, dependencies);
   if (result.ok) return `ok ${result.value.address}`;
   return result.error.kind === 'blockedAddress' ? `blocked ${result.error.address}` : `unreachable`;
 };
@@ -258,8 +258,8 @@ describe("the hub's own addresses", () => {
   });
 
   test("a name resolving to the hub's own address is refused", async () => {
-    const deps = resolving([HUB_PUBLIC_ADDRESS], [HUB_PUBLIC_ADDRESS]);
-    expect(await outcomeOf('hub.example.com', deps)).toBe(`blocked ${HUB_PUBLIC_ADDRESS}`);
+    const dependencies = resolving([HUB_PUBLIC_ADDRESS], [HUB_PUBLIC_ADDRESS]);
+    expect(await outcomeOf('hub.example.com', dependencies)).toBe(`blocked ${HUB_PUBLIC_ADDRESS}`);
   });
 
   // The operating system call (node:os) is not ours, so it is replaced; a real interface list proves
@@ -477,7 +477,7 @@ describe('hostnames', () => {
     expect(await outcomeOf('127.1', resolving(['127.0.0.1']))).toBe('blocked 127.0.0.1');
   });
 
-  const failure = (): AddressPolicyDeps => ({
+  const failure = (): AddressPolicyDependencies => ({
     resolve: () => Promise.resolve({ ok: false, error: 'ENOTFOUND' }),
     selfAddresses: noSelfAddresses,
     selfSubnets: noSelfSubnets,
@@ -518,12 +518,12 @@ describe('hostnames', () => {
     ['cannot be read', { ok: false, error: 'bad' }],
     ['holds an entry that is not an IP', { ok: true, value: ['not-an-ip'] }],
   ] as const)("a host is unreachable when the hub's own address list %s", async (_what, own) => {
-    const deps: AddressPolicyDeps = {
+    const dependencies: AddressPolicyDependencies = {
       resolve: noDnsAllowed,
       selfAddresses: (): PolicyResult<ReadonlyArray<string>, string> => own,
       selfSubnets: noSelfSubnets,
     };
-    expect(await outcomeOf('8.8.8.8', deps)).toBe('unreachable');
+    expect(await outcomeOf('8.8.8.8', dependencies)).toBe('unreachable');
   });
 
   // Bug caught: a resolver answer that is not an IP is handed on as the "vetted" IP; the hub admin
