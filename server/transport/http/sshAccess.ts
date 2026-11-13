@@ -1,6 +1,10 @@
 import type { RouteGroup } from 'yinzerflow';
 import { unwrapHostAccess } from '../../modules/hostAccess/errors';
 import { readAccess, replaceAccess, revokeAccess } from '../../modules/hostAccess/sshAccess';
+import {
+  changeRequestSetting,
+  findRequestSetting,
+} from '../../modules/sessions/sshAccessRequests';
 import type { AuthedContext } from '../hooks/auth';
 import { idParam } from './params';
 
@@ -26,5 +30,16 @@ export const registerSshAccessRoutes = (api: RouteGroup): void => {
 
   api.delete('/agents/:id/ssh-access/layer', async (ctx: AuthedContext) =>
     unwrapHostAccess(await revokeAccess(ctx.state.userId, idParam(ctx), 'layer')),
+  );
+
+  // the owner's "Can ask for SSH access" switch for the agent; off withdraws its waiting requests
+  api.get('/agents/:id/ssh-request-setting', async (ctx: AuthedContext) =>
+    unwrapHostAccess(await findRequestSetting(ctx.state.userId, idParam(ctx))),
+  );
+
+  api.put('/agents/:id/ssh-request-setting', async (ctx: AuthedContext) =>
+    unwrapHostAccess(
+      await changeRequestSetting(ctx.state.userId, idParam(ctx), ctx.request.body),
+    ),
   );
 };

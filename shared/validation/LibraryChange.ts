@@ -39,13 +39,22 @@ import { sshAccessKinds } from './SshAccess';
  * The routes, all scoped to the signed-in user (another user's request answers 404 like a missing
  * one):
  *   GET  /api/v1/library-changes?status=pending|decided|all   LibraryChangeEntry[], newest first;
- *        status defaults to pending, decided is approved, rejected and replaced together
+ *        status defaults to pending, decided is approved, rejected, replaced and withdrawn together;
+ *        a request that waits only in its asking session's chat (inChat) is not listed
  *   GET  /api/v1/library-changes/:id                          LibraryChangeDetail
  *   POST /api/v1/library-changes/:id/approve                  LibraryChangeDetail; 409 when the
  *        request is decided or replaced already, stale (for a delete, the item changed or is gone
  *        already), a create whose name is taken now, or the apply failed
  *        (applyError is then set on the row and it stays pending)
  *   POST /api/v1/library-changes/:id/reject  { note? }        LibraryChangeDetail; 409 when decided
+ *   POST /api/v1/library-changes/:id/restore                  LibraryChangeDetail: a withdrawn SSH
+ *        access request is pending again (the owner's Undo); 409 unless it is withdrawn, while the
+ *        agent may not ask, SSH is off or the user has no server, or while the agent has a newer
+ *        request waiting
+ *   An SSH access request (kind sshAccess; the tool ssh_access_request) is withdrawn, not decided,
+ *   when the owner switches asking off for its agent or SSH off (SshAccess.ts): status withdrawn,
+ *   decidedAt set, decisionNote the reason. GET /api/v1/sessions/:id/ssh-access-requests answers a
+ *   session's requests whole, oldest first (LibraryChangeDetail[], 404 for another user's session).
  *
  * A request created by an agent's tool call, replaced by a newer one, or decided or given an
  * applyError from another client, reaches the owner's open clients as a rowUpdated message of kind

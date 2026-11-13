@@ -24,7 +24,9 @@ import { objectMessage } from './Secret';
  *        send it. 400 keyUnreadable, keyEncrypted or keyTypeUnsupported
  * DELETE /api/v1/servers/:id/key            ServerView with no key
  * GET    /api/v1/server-settings            SshSettingsView
- * PATCH  /api/v1/server-settings            SshSettingsPatch -> SshSettingsView
+ * PATCH  /api/v1/server-settings            SshSettingsPatch -> SshSettingsView; turning SSH off
+ *        withdraws the user's waiting SSH access requests (SshAccess.ts), their ids in
+ *        withdrawnRequestIds
  *
  * Every write answers the full row. The private key is write-only: no answer, list, push or log
  * line carries it; the one thing shown of it is its public SHA256 fingerprint (`keyFingerprint`,

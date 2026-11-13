@@ -125,6 +125,8 @@ const specs: Record<LibraryChangeKind, ReadonlyArray<FieldSpec>> = {
   project: [{ key: 'description', label: 'Description', shape: 'text' }],
   // an org chart change has a body of its own (its edits, what they do, the chart before and after)
   org: [],
+  // an SSH access request has a card of its own (what the agent has now, what approving gives)
+  sshAccess: [],
   // a git action an agent asks to run (pushing, a pull request, an issue, a worktree removal): what
   // approving does, and what it acts on
   git: [
@@ -150,6 +152,7 @@ const textKeys: Record<LibraryChangeKind, { key: 'definition' | 'content'; label
     role: null,
     project: null,
     org: null,
+    sshAccess: null,
     // the body of the pull request or issue it opens
     git: { key: 'content', label: 'Body' },
     sshAccess: null,
