@@ -32,7 +32,8 @@ import { objectMessage } from './Secret';
  * never lists.
  *
  * A server is usable (ServerTarget, modules/hostAccess/servers.ts targetOf) only with a key and
- * with riskAcknowledgedAt set, and only while the user's SSH switch is on; a connection also needs
+ * only while the user's SSH switch is on (riskAcknowledgedAt, the at-your-own-risk box, is advice
+ * the UI shows and gates nothing); a connection also needs
  * a confirmed host key (hostKeyConfirmedAt set). A server that is added or changed reaches the
  * owner's clients as a rowUpdated message of kind server carrying the ServerView (RowUpdated.ts);
  * a delete is not pushed.
@@ -242,7 +243,6 @@ export type SshSettingsView = v.InferOutput<typeof SshSettingsViewSchema>;
  *   keyTypeUnsupported   a key type ssh does not take here (only ed25519, RSA and ECDSA P-256,
  *                        P-384 and P-521)
  *   noKey                the server has no key yet (targetOf)
- *   riskNotAcknowledged  the user has not ticked the at-your-own-risk box (targetOf)
  *   sshDisabled          the user's SSH switch is off (targetOf)
  *   tooManyServers       the caller already has MAX_SERVERS_PER_USER servers
  *   keyUnopenable        the stored key was sealed with a key this hub does not hold, or is
@@ -262,7 +262,6 @@ export const serversErrorCodes = [
   'keyEncrypted',
   'keyTypeUnsupported',
   'noKey',
-  'riskNotAcknowledged',
   'sshDisabled',
   'tooManyServers',
   'keyUnopenable',

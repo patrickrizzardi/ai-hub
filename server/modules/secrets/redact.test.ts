@@ -48,6 +48,21 @@ describe('scrubbing a text', () => {
       PEM.trim().replaceAll('\n', '\r\n'),
       '[secret: DEPLOY_KEY]',
     ],
+    // a key printed line by line (a pager, an agent printing it in pieces, a wrapping log): no whole
+    // value matches, yet every line of the body is the secret's own
+    [
+      'a multi-line value printed line by line',
+      'MIIEvQIBADANBgkqhkiG9w0BAQEFAASC',
+      '[secret: DEPLOY_KEY]',
+    ],
+    [
+      'one line of a multi-line value among other output',
+      'out: MIIEvQIBADANBgkqhkiG9w0BAQEFAASC (fingerprint above)',
+      'out: [secret: DEPLOY_KEY] (fingerprint above)',
+    ],
+    // the BEGIN and END lines name the file, not the key: scrubbing them would wreck every text that
+    // mentions a key file
+    ['a PEM boundary line of a multi-line value', '-----BEGIN KEY-----', '-----BEGIN KEY-----'],
     // a value under the length floor wrecking ordinary text (every 8080 in a log)
     ['a value under the length floor', 'listening on 8080', 'listening on 8080'],
   ])('%s', (_case, input, expected) => {

@@ -158,7 +158,7 @@ export const updateServer = async (
   const { updated, retargeted } = await guardedWrite(async () =>
     sequelize.transaction(async (transaction) => {
       const server = await lockServer(userId, id, transaction);
-      const retargeted =
+      const targetChanged =
         (patch.host !== undefined && patch.host !== server.host) ||
         (patch.port !== undefined && patch.port !== server.port) ||
         (patch.sshUser !== undefined && patch.sshUser !== server.sshUser);
@@ -176,7 +176,7 @@ export const updateServer = async (
                   server.riskAcknowledgedAt,
                 ),
               }),
-          ...(retargeted
+          ...(targetChanged
             ? {
                 hostKey: null,
                 hostKeyConfirmedAt: null,
@@ -188,7 +188,7 @@ export const updateServer = async (
         },
         { transaction },
       );
-      return { updated: changed, retargeted };
+      return { updated: changed, retargeted: targetChanged };
     }),
   );
   // a connection kept for the old target would go on running commands there
@@ -288,8 +288,8 @@ export const deleteServer = async (userId: number, id: number): Promise<void> =>
 
 /*
  * The target of a login to one server, with the checks that make it usable and no key opened: refused
- * with a named ServersError unless the server is the user's, the user's SSH switch is on, the user
- * has acknowledged the risk on this server, and a key is set. `address` is the host as stored; the
+ * with a named ServersError unless the server is the user's, the user's SSH switch is on, and a key is
+ * set. The risk box (riskAcknowledgedAt) is advice the UI shows, not a gate. `address` is the host as stored; the
  * address policy vets it before the connect. The host key is the pin only while it is confirmed:
  * after a connection found a different key the old pin stays on the row but is not confirmed, and
  * the target then has none, so the connector refuses the connection until it is confirmed again.
@@ -300,12 +300,6 @@ export const usableTarget = async (userId: number, serverId: number): Promise<Se
     throw stillUnusable(
       'SSH is switched off. Turn it on in Settings › Toolchains › SSH.',
       'sshDisabled',
-    );
-  }
-  if (server.riskAcknowledgedAt === null) {
-    throw stillUnusable(
-      `Server "${server.name}" is not usable until you acknowledge the risk on it`,
-      'riskNotAcknowledged',
     );
   }
   if (server.keySecretId === null) {

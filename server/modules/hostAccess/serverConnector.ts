@@ -21,8 +21,9 @@ const loadPrivateKey = async (target: {
     const server = await Server.findOne({
       where: { id: target.serverId, userId: target.userId },
     });
-    if (server === null)
+    if (server === null) {
       return failed({ kind: 'notConfigured', detail: 'the server no longer exists' });
+    }
     if (server.keySecretId === null) {
       return failed({ kind: 'notConfigured', detail: 'the server has no private key' });
     }

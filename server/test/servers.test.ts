@@ -517,7 +517,7 @@ describe('targetOf', () => {
   // High tier (authorization, secrets). Bug caught: a server used with the switch off, before the
   // risk is acknowledged or with no key; the target built from anything but the stored row; the
   // key given to the wrong user.
-  test('gives the target and the opened key only when the switch, the risk and the key allow it', async () => {
+  test('gives the target and the opened key only when the switch and the key allow it', async () => {
     const user = await harness.newUser();
     const server = await addServer(user, {
       name: 'Gate',
@@ -532,8 +532,6 @@ describe('targetOf', () => {
       );
     expect(await codeOf()).toEqual(['conflict', 'sshDisabled']);
     await switchSsh(user, true);
-    expect(await codeOf()).toEqual(['conflict', 'riskNotAcknowledged']);
-    await harness.api(user, 'PATCH', `${api}/servers/${server.id}`, { riskAcknowledged: true });
     expect(await codeOf()).toEqual(['conflict', 'noKey']);
     const key = newKey();
     await harness.api(user, 'PUT', `${api}/servers/${server.id}/key`, { privateKey: key });

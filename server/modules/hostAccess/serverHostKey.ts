@@ -20,23 +20,24 @@ import type { TransportError } from './transport';
  */
 
 const upstream = (error: TransportError): ServersError => {
-  switch (error.kind) {
-    case 'timeout':
-    case 'cancelled':
-      return new ServersError('The server did not answer in time', 'timeout', 'timeout');
-    case 'notConfigured':
-      return new ServersError(error.detail, 'conflict', 'notConfigured');
-    case 'refused':
-      return new ServersError(`The server refused: ${error.detail}`, 'upstream', 'refused');
-    case 'blockedAddress':
-      return new ServersError('The address of this server is blocked', 'invalid', 'blockedAddress');
-    default:
-      return new ServersError(
-        'detail' in error ? error.detail : 'The server could not be reached',
-        'upstream',
-        'unreachable',
-      );
+  if (error.kind === 'timeout' || error.kind === 'cancelled') {
+    return new ServersError('The server did not answer in time', 'timeout', 'timeout');
   }
+  if (error.kind === 'notConfigured') {
+    return new ServersError(error.detail, 'conflict', 'notConfigured');
+  }
+  if (error.kind === 'refused') {
+    return new ServersError(`The server refused: ${error.detail}`, 'upstream', 'refused');
+  }
+  if (error.kind === 'blockedAddress') {
+    return new ServersError('The address of this server is blocked', 'invalid', 'blockedAddress');
+  }
+  // unreachable, and the kinds a host-key scan never produces (a changed key, a login)
+  return new ServersError(
+    error.kind === 'unreachable' ? error.detail : 'The server could not be reached',
+    'upstream',
+    'unreachable',
+  );
 };
 
 // The key the server presents now, scanned at the address the policy allows; also what it was
