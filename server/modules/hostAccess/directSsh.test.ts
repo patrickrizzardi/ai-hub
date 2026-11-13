@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { chmod, lstat, mkdtemp, readdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import { afterEach, beforeAll, describe, expect, test } from 'bun:test';
+import { afterEach, beforeAll, describe, expect, jest, test } from 'bun:test';
 import { loadSshdFixtures } from '../../test/sshdFixtures';
 import type { SshdFixtures } from '../../test/sshdFixtures';
 import { createDirectSsh } from './directSsh';
@@ -515,21 +515,67 @@ describe('the connection', () => {
 
   // Bug caught: a run that joined an opening which closeAll or close then ended took that for
   // another run's limit and opened a new connection, which nothing would end after the hub stopped
-  // or the server was closed. Both runs share one slow opening.
+  // or the server was closed. Both runs share one slow opening. Also: close or closeAll returning
+  // before the opening has ended what it made (the hub exits with an agent holding the key); it is
+  // called once the key is given, so the agent and master are being made, and what it leaves is
+  // read the moment it returns.
   test.each<[string, (server: DirectSshConnector, target: ServerTarget) => Promise<void>]>([
     ['closeAll', async (server) => server.closeAll()],
     ['close', async (server, target) => server.close(target)],
   ])('runs sharing an opening that %s ends are all cancelled', async (_name, end) => {
+    let keyGiven = (): void => undefined;
+    const keyIsGiven = new Promise<void>((resolve) => {
+      keyGiven = resolve;
+    });
     const server = connectorWith(async () => {
       await Bun.sleep(100);
+      keyGiven();
       return succeeded(fixtures.keys.admin);
     });
     const target = fixtures.target();
     const first = run(server, target, { shell: 'true' });
     const second = run(server, target, { shell: 'true' });
+    await keyIsGiven;
     await end(server, target);
+    expect(await readdir(connectorRoot)).toEqual([]);
+    expect((await allCommandLines()).filter((line) => line.includes(connectorRoot))).toEqual([]);
     expect(errorOf(await first)).toEqual({ kind: 'cancelled' });
     expect(errorOf(await second)).toEqual({ kind: 'cancelled' });
+  });
+
+  // Bug caught (High tier, the hub stopping): close or closeAll waiting for an opening without a
+  // limit, so a key store or adapter that never answers hangs the shutdown or the caller of close.
+  // The 2 s wait is moved by a fake clock (the clock is not the project's), not waited for; the key
+  // store is held until the wait is over, then let go, and the opening must still end what it made.
+  test.each<[string, (server: DirectSshConnector, target: ServerTarget) => Promise<void>]>([
+    ['closeAll', async (server) => server.closeAll()],
+    ['close', async (server, target) => server.close(target)],
+  ])('%s does not wait for a stuck opening past its bound', async (_name, end) => {
+    let releaseKey = (): void => undefined;
+    const keyHeld = new Promise<void>((resolve) => {
+      releaseKey = resolve;
+    });
+    const server = connectorWith(async () => {
+      await keyHeld;
+      return succeeded(fixtures.keys.admin);
+    });
+    const target = fixtures.target();
+    const pending = run(server, target, { shell: 'true' }, { timeoutMs: 60_000 });
+    let ended = false;
+    jest.useFakeTimers();
+    let ending: Promise<void>;
+    try {
+      ending = end(server, target).then(() => {
+        ended = true;
+      });
+      jest.advanceTimersByTime(2_000);
+    } finally {
+      jest.useRealTimers();
+    }
+    await Promise.race([ending, Bun.sleep(200)]);
+    expect(ended).toBe(true);
+    releaseKey();
+    expect(errorOf(await pending)).toEqual({ kind: 'cancelled' });
     expect(await readdir(connectorRoot)).toEqual([]);
     expect((await allCommandLines()).filter((line) => line.includes(connectorRoot))).toEqual([]);
   });
