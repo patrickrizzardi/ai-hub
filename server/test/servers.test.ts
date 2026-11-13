@@ -131,6 +131,41 @@ describe('a server', () => {
     expect((await h.api(user, 'GET', `${api}/servers/${created.id}`)).status).toBe(404);
   });
 
+  // High tier (a changed login target must be confirmed again). Bug caught: an edit of the host or
+  // the SSH user (not only the port) that keeps the host key confirmed, and the login uid tested,
+  // for the old target; or an edit that changes nothing wiping them.
+  test.each([
+    ['host', { host: 'other.example.com' }, true],
+    ['sshUser', { sshUser: 'ops' }, true],
+    ['port', { port: 2222 }, true],
+    [
+      'the same host, port and user',
+      { host: 'build.example.com', port: 22, sshUser: 'deploy' },
+      false,
+    ],
+    ['the name only', { name: 'Renamed' }, false],
+  ] as const)('an edit of %s settles its confirmed host key', async (_, change, clears) => {
+    const user = await h.newUser();
+    const server = await addServer(user);
+    const { default: Server } = await import('../database/models/Server');
+    await Server.update(
+      {
+        hostKey: 'ssh-ed25519 AAAA',
+        hostKeyConfirmedAt: new Date(),
+        loginUid: 1000,
+        loginUidCheckedAt: new Date(),
+      },
+      { where: { id: server.id } },
+    );
+    const edited = view(await h.api(user, 'PATCH', `${api}/servers/${server.id}`, change));
+    expect([
+      edited.hostKey,
+      edited.hostKeyConfirmedAt === null,
+      edited.loginUid,
+      edited.loginUidCheckedAt === null,
+    ]).toEqual(clears ? [null, true, null, true] : ['ssh-ed25519 AAAA', false, 1000, false]);
+  });
+
   // High tier (untrusted input), edges at the boundary. Bug caught: a value ssh would read as an
   // option or another address saved, an error that names no field, a second server of one name.
   test('refuses a bad host, port, user or name by field, and a taken name', async () => {
@@ -167,6 +202,49 @@ describe('a server', () => {
     expect(
       (await h.api(stranger, 'POST', `${api}/servers`, { ...base, name: 'Taken' })).status,
     ).toBe(201);
+  });
+});
+
+describe('the per-user cap', () => {
+  // High tier (a limit that must hold under concurrency). Bug caught: a count-then-insert race that
+  // lets simultaneous creates pass the cap together; the cap counted across users, or never freed.
+  test('holds at 100 servers under concurrent creates, per user, and frees on delete', async () => {
+    const user = await h.newUser();
+    const other = await h.newUser();
+    const { default: Server } = await import('../database/models/Server');
+    const { MAX_SERVERS_PER_USER } = await import('../../shared/validation/Server');
+    await Server.bulkCreate(
+      Array.from({ length: MAX_SERVERS_PER_USER - 2 }, (_, index) => ({
+        userId: user,
+        name: `seed ${index}`,
+        host: 'build.example.com',
+        port: 22,
+        sshUser: 'deploy',
+      })),
+    );
+    const results = await Promise.all(
+      Array.from({ length: 6 }, (_, index) =>
+        h.api(user, 'POST', `${api}/servers`, {
+          name: `race ${index}`,
+          host: 'build.example.com',
+          sshUser: 'deploy',
+        }),
+      ),
+    );
+    const created = results.filter(({ status }) => status === 201);
+    expect(created).toHaveLength(2);
+    expect(results.filter(({ status }) => status === 409).map((res) => failure(res).code)).toEqual(
+      Array(4).fill('tooManyServers'),
+    );
+    expect(await Server.count({ where: { userId: user } })).toBe(MAX_SERVERS_PER_USER);
+    // another user's servers are not counted, and a delete frees a place
+    await addServer(other);
+    const [first] = created;
+    expect(
+      (await h.api(user, 'DELETE', `${api}/servers/${view(first as ApiResponse).id}`)).status,
+    ).toBe(204);
+    await addServer(user);
+    expect(await Server.count({ where: { userId: user } })).toBe(MAX_SERVERS_PER_USER);
   });
 });
 
@@ -284,6 +362,19 @@ describe("a server's key", () => {
         ['server', 'replaced'],
         ['server', 'created'],
       ]);
+      // the change log's kind filter names the key's secret by its name alone; the list's filter
+      // refuses the kind outright
+      const serverEvents = await h.api(user, 'GET', `${api}/secrets/events?kind=server`);
+      expect(
+        v
+          .parse(SecretEventPageSchema, serverEvents.json)
+          .events.map(({ kind, action, name }) => [kind, action, name]),
+      ).toEqual([
+        ['server', 'replaced', `Server ${server.id} key`],
+        ['server', 'created', `Server ${server.id} key`],
+      ]);
+      answers.push(serverEvents);
+      expect((await h.api(user, 'GET', `${api}/secrets?kind=server`)).status).toBe(400);
       // the scrub set holds the stored key, so an agent's output cannot show it
       const entries = await store.redactionEntries(user);
       expect(entries.map(({ value }) => value)).toEqual([second]);
