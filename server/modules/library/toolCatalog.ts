@@ -26,6 +26,7 @@ const LABELS: Record<Category, string> = {
   shell: 'Shell',
   web: 'Internet access',
   work: 'Planning and notebooks',
+  notes: 'Agent notes',
   hub: 'Hub management',
   library: 'Library tools',
   board: 'Task board',
@@ -100,13 +101,13 @@ const CUSTOM: Record<
     description: 'Adds a card to the backlog',
   },
   mcp__hub__propose_notes_cleanup: {
-    category: 'work',
+    category: 'notes',
     label: 'Propose Notes Cleanup',
     description:
       "Proposes archiving, merging or narrowing the notes the agent loads, for the owner to approve; served only in a notes cleanup session the owner starts, never granted by the agent's tool list",
   },
   mcp__hub__read_archived_notes: {
-    category: 'work',
+    category: 'notes',
     label: 'Read Archived Notes',
     description:
       "Lists and reads the agent's own archived notes of its project and the global ones; the live note tools every agent has do not reach them",
