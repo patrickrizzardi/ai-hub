@@ -92,6 +92,10 @@ const connectionArgs = (
   ...Object.entries({
     BatchMode: 'yes',
     IdentityAgent: agent.socket,
+    // `-F /dev/null` still leaves ssh's default identities (~/.ssh/id_* of the hub's own OS user,
+    // found through the password database, not HOME): without this a server that refuses the
+    // user's key could be logged in to with the hub operator's own key
+    IdentityFile: 'none',
     PreferredAuthentications: 'publickey',
     PasswordAuthentication: 'no',
     KbdInteractiveAuthentication: 'no',
