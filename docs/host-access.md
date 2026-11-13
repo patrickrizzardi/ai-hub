@@ -1,37 +1,55 @@
-# Host access: who may be given the host tools
+# Server access: grants
 
-Current state of the grant (the tools' handlers are separate work; today each is a stub that
-refuses with "not built yet" and runs nothing).
+Current state. The tool handlers (T4, T6), the servers table and SSH switch (T12) and the UI (T8b)
+are separate; today each server tool is a stub that refuses "not built yet" and runs nothing.
 
-## The setting
+## Model
 
-`HUB_ADMIN_USER_ID` names the one hub admin user (`server/modules/hostAccess/hubAdmin.ts`).
-Sign-up is open, so every user owns agents; "the owner" is not enough.
+A user grants one of their agents access to one of their servers (`serverGrants`, migration 101).
+Only the user does, through REST. No agent tool creates, changes or revokes a grant, and another
+user's agent, server, card, plan or grant answers 404.
 
-| Value                            | Effect                                                             |
-| -------------------------------- | ------------------------------------------------------------------ |
-| unset or empty                   | valid; nobody is the admin, so nobody may have host tools          |
-| a positive whole number          | that user is the admin                                             |
-| anything else (`0`, `-1`, `abc`) | the hub refuses to start with a message naming `HUB_ADMIN_USER_ID` |
+| Field       | Values                                                                                 |
+| ----------- | -------------------------------------------------------------------------------------- |
+| `level`     | `observe` (default) or `admin`                                                         |
+| `until`     | `hours` (1 to 720, sets `expiresAt`), `card` (`taskId`), `plan` (`planId`), `standing` |
+| `revokedAt` | set by a revoke; the row stays as the record                                           |
 
-Every refusal for a missing admin names the setting. There is no default admin.
+A grant is active when it is not revoked, not past `expiresAt`, its card or plan is not done or
+cancelled, and the user's SSH switch is on. This is worked out on every call
+(`hostAccess/grantState.ts`), never by a job. Granting again for the same agent and server replaces
+the live grant. A grant applies to every session of the agent.
 
-## The tools
+## Tools
 
-`mcp__hub__host_observe`, `mcp__hub__host_admin_run`, `mcp__hub__host_admin_status`,
-`mcp__hub__host_admin_end` (`hubAdminOnlyTools` in `shared/validation/Claude.ts`). They are
-attach-granted: the admin ticks them on an agent's Tools tab.
+Granted by grants only: the tool list cannot name them.
 
-## What refuses a non-admin, and how
+| Tool                       | Needs                                       |
+| -------------------------- | ------------------------------------------- |
+| `mcp__hub__server_list`    | any active grant                            |
+| `mcp__hub__server_observe` | an active grant on the named server         |
+| `mcp__hub__server_run`     | an active `admin` grant on the named server |
 
-| Where                                                  | Refusal                                                                                         |
-| ------------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
-| `POST/PUT /agents`, `PUT /agents/bulk` and its preview | `409`, `tools: <names> refused: <reason>`; nothing is stored                                    |
-| `GET /tools` (the picker's catalog)                    | host tools are listed for the admin only                                                        |
-| `grantedHubTools` (`org/reach.ts`)                     | a non-admin's agent is granted none, whatever its `tools` list holds                            |
-| each tool call (`sessions/hubGrant.ts`)                | tool error naming the reason; a tool unticked mid-run is refused on its next call               |
-| `write_agent` create or update                         | `409` at propose when it adds a host tool not in the agent's current `tools`; no request stored |
-| approving a pending request                            | the same rule is checked again; the request stays pending                                       |
+`AgentToolsSchema` refuses these names, so the agent save, bulk edit and `write_agent` (at propose
+and at approval) all refuse them. Each call re-checks the grant (`hostAccess/serverCall.ts`) and
+names why it refused (revoked at, expired at, card or plan ended, observe-only, SSH off).
 
-A request that keeps or removes a host tool the agent already has is accepted. `read_tools` never
-lists host tools to an agent.
+## REST
+
+| Route                                 | Does                                                        |
+| ------------------------------------- | ----------------------------------------------------------- |
+| `GET /agents/:agentId/server-grants`  | the agent's grants that are not revoked, each with `status` |
+| `POST /agents/:agentId/server-grants` | grant (body: `ServerGrantInputSchema`); 201                 |
+| `PATCH /server-grants/:id`            | `{level}` flips observe and admin, timer unchanged          |
+| `DELETE /server-grants/:id`           | revokes; answers the row                                    |
+
+Every answer is the full row (`ServerGrantViewSchema`), with `status` (`active`, `revoked`,
+`expired`, `ended`) and `inactiveReason`.
+
+## Seams
+
+- `hostAccess/serverSeam.ts` (`ownServer`, `sshSwitchOn`) fails closed until the servers feature is
+  wired in: no server is the user's, SSH is off.
+- `serverGrants.serverId` has no foreign key yet; a later card adds it.
+- `HUB_ADMIN_USER_ID` (`hostAccess/hubAdmin.ts`) names the hub admin, exempt from the address policy
+  (T11). Unset means nobody; a set value that is not a positive whole number stops startup.

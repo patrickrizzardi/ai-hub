@@ -28,7 +28,11 @@ export const assertServerCall = async (
       `${name} is refused, so it runs nothing: SSH access is switched off for your user, so no server tool works. The owner switches it on in the server settings.`,
     );
   }
-  const grants = await grantsForCall(userId, agentId, tool === 'mcp__hub__server_list' ? null : serverId);
+  const grants = await grantsForCall(
+    userId,
+    agentId,
+    tool === 'mcp__hub__server_list' ? null : serverId,
+  );
   if (tool === 'mcp__hub__server_list') {
     if (grants.some(({ status }) => status === 'active')) return;
     throw new HubToolError(

@@ -1,7 +1,12 @@
 import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { alwaysOnHubTools, hubTools, isLineGrantedHubTool } from '../../shared/validation/Claude';
+import {
+  alwaysOnHubTools,
+  hubTools,
+  isLineGrantedHubTool,
+  isServerTool,
+} from '../../shared/validation/Claude';
 import type { ContextBreakdown } from '../../shared/validation/ContextBreakdown';
 import type { OrgChartView } from '../../shared/validation/Org';
 import type { LibraryChangeEntry } from '../../shared/validation/LibraryChange';
@@ -583,8 +588,10 @@ describe('which hub tools an agent is served', () => {
   // CLI's tool list disagreeing with the tools served; the agent read showing another list.
   test('a seat gets exactly the hub tools its own lines grant, plus the attach-granted ones its agent names', async () => {
     const w = await setUp();
-    // every hub tool named, the attach-granted ones included; and every one but those
-    const listed = ['Read', ...hubTools];
+    // every hub tool named, the attach-granted ones included, except the server tools, which a tool
+    // list cannot name (the user's server grants give them: server-grants.test.ts); and every one
+    // but those
+    const listed = ['Read', ...hubTools.filter((name) => !isServerTool(name))];
     const lineOnly = ['Read', ...hubTools.filter(isLineGrantedHubTool)];
     const [lead, consulter, idle, loner, bare, grunt] = await Promise.all([
       extraAgent(w, 'Lead', listed),

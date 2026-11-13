@@ -323,15 +323,16 @@ export const isAttachedHubTool = (name: string): boolean =>
 
 // The message of the refusal when a tool list names a server tool: shown to the owner by a save and
 // to the agent by a write_agent proposal.
-export const SERVER_TOOL_IN_LIST = (name: string): string =>
+export const serverToolInListMessage = (name: string): string =>
   `${name} cannot be in a tool list: server tools come from the user's per-server grants on the agent's Tools tab, which an agent's request cannot change`;
 
 export const isAlwaysOnHubTool = (name: string): boolean =>
   (alwaysOnHubTools as ReadonlyArray<string>).includes(name);
 
 // A hub tool the org chart lines alone grant: naming it in the agent's tool list grants nothing.
+// The server tools are not one: the user's server grants give them, and the tool list cannot name them.
 export const isLineGrantedHubTool = (name: string): name is HubToolName =>
-  isHubTool(name) && !isAttachedHubTool(name) && !isAlwaysOnHubTool(name);
+  isHubTool(name) && !isAttachedHubTool(name) && !isAlwaysOnHubTool(name) && !isServerTool(name);
 
 export const claudeEffort = {
   LOW: 'low',

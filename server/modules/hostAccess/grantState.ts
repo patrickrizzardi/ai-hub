@@ -52,9 +52,16 @@ export const grantStateOf = (facts: GrantFacts, now: Date): GrantState => {
   return { status: 'active', reason: null };
 };
 
-const tiedState = (kind: 'card' | 'plan', id: number | null, status: TaskStatus | null): GrantState => {
+const tiedState = (
+  kind: 'card' | 'plan',
+  id: number | null,
+  status: TaskStatus | null,
+): GrantState => {
   if (status === null) {
-    return { status: 'ended', reason: `the grant ended: its ${kind} #${id ?? '?'} no longer exists` };
+    return {
+      status: 'ended',
+      reason: `the grant ended: its ${kind} #${id ?? '?'} no longer exists`,
+    };
   }
   return ENDING_STATUSES.includes(status)
     ? { status: 'ended', reason: `the grant ended: its ${kind} #${id ?? '?'} is ${status}` }

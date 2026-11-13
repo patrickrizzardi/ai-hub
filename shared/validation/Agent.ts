@@ -10,7 +10,7 @@ import {
   isRetiredHubTool,
   isServerTool,
   retiredHubTools,
-  SERVER_TOOL_IN_LIST,
+  serverToolInListMessage,
 } from './Claude';
 import { ContextBreakdownSchema } from './ContextBreakdown';
 import { AgentRuleSectionSchema, AgentRunbookSectionSchema } from './AgentLibrary';
@@ -79,7 +79,7 @@ export const AgentToolsSchema = v.pipe(
       ),
       v.check(
         (name) => !isServerTool(name),
-        (issue) => SERVER_TOOL_IN_LIST(String(issue.input)),
+        (issue) => serverToolInListMessage(String(issue.input)),
       ),
       v.picklist([...claudeTools, ...hubTools]),
     ),

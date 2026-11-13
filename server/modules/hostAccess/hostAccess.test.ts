@@ -3,7 +3,7 @@ import * as v from 'valibot';
 import { AgentToolsSchema } from '../../../shared/validation/Agent';
 import { serverTools } from '../../../shared/validation/Claude';
 import { ServerGrantInputSchema } from '../../../shared/validation/ServerGrant';
-import type { GrantFacts } from './grantState';
+import type { GrantFacts, GrantState } from './grantState';
 import { grantStateOf } from './grantState';
 import { checkHubAdminSetting } from './hubAdminSetting';
 import { hubAdminUserId, isHubAdmin } from './hubAdmin';
@@ -48,7 +48,12 @@ describe('whether a grant is active (R6, R7, R8)', () => {
       'revoked',
       'the grant was revoked at 2026-11-13T11:00:00.000Z',
     ],
-    ['hours, one ms left', { ...standing, until: 'hours', expiresAt: new Date(now.getTime() + 1) }, 'active', null],
+    [
+      'hours, one ms left',
+      { ...standing, until: 'hours', expiresAt: new Date(now.getTime() + 1) },
+      'active',
+      null,
+    ],
     [
       'hours, exactly now',
       { ...standing, until: 'hours', expiresAt: now },
@@ -61,10 +66,30 @@ describe('whether a grant is active (R6, R7, R8)', () => {
       'expired',
       'the grant expired at 2026-11-12T12:00:00.000Z',
     ],
-    ['hours with no date', { ...standing, until: 'hours' }, 'expired', 'the grant expired at an unknown time'],
-    ['card in progress', { ...standing, until: 'card', taskId: 7, taskStatus: 'inProgress' }, 'active', null],
-    ['card needsReview', { ...standing, until: 'card', taskId: 7, taskStatus: 'needsReview' }, 'active', null],
-    ['card blocked', { ...standing, until: 'card', taskId: 7, taskStatus: 'blocked' }, 'active', null],
+    [
+      'hours with no date',
+      { ...standing, until: 'hours' },
+      'expired',
+      'the grant expired at an unknown time',
+    ],
+    [
+      'card in progress',
+      { ...standing, until: 'card', taskId: 7, taskStatus: 'inProgress' },
+      'active',
+      null,
+    ],
+    [
+      'card needsReview',
+      { ...standing, until: 'card', taskId: 7, taskStatus: 'needsReview' },
+      'active',
+      null,
+    ],
+    [
+      'card blocked',
+      { ...standing, until: 'card', taskId: 7, taskStatus: 'blocked' },
+      'active',
+      null,
+    ],
     [
       'card done',
       { ...standing, until: 'card', taskId: 7, taskStatus: 'done' },
@@ -83,7 +108,12 @@ describe('whether a grant is active (R6, R7, R8)', () => {
       'ended',
       'the grant ended: its card #7 no longer exists',
     ],
-    ['plan queued', { ...standing, until: 'plan', planId: 3, planStatus: 'queued' }, 'active', null],
+    [
+      'plan queued',
+      { ...standing, until: 'plan', planId: 3, planStatus: 'queued' },
+      'active',
+      null,
+    ],
     [
       'plan done',
       { ...standing, until: 'plan', planId: 3, planStatus: 'done' },
@@ -97,7 +127,7 @@ describe('whether a grant is active (R6, R7, R8)', () => {
       'the grant ended: its plan #3 is cancelled',
     ],
   ])('%s', (_name, facts, status, reason) => {
-    expect(grantStateOf(facts, now)).toEqual({ status, reason });
+    expect(grantStateOf(facts, now)).toEqual({ status, reason } as GrantState);
   });
 });
 

@@ -128,10 +128,13 @@ export const listGrants = async (
   await assertOwnAgent(userId, agentId);
   const now = new Date();
   return (
-    await grantRows(`"g"."userId" = :userId AND "g"."agentId" = :agentId AND "g"."revokedAt" IS NULL`, {
-      userId,
-      agentId,
-    })
+    await grantRows(
+      `"g"."userId" = :userId AND "g"."agentId" = :agentId AND "g"."revokedAt" IS NULL`,
+      {
+        userId,
+        agentId,
+      },
+    )
   ).map((row) => viewOf(row, now));
 };
 
@@ -157,12 +160,9 @@ export const createGrant = async (
   if (!(await ownServer(userId, input.serverId))) {
     throw new LibraryError('No such server', 'notFound');
   }
-  const tied =
-    input.until === 'card'
-      ? { kind: 'card' as const, id: input.taskId }
-      : input.until === 'plan'
-        ? { kind: 'plan' as const, id: input.planId }
-        : null;
+  let tied: { kind: 'card' | 'plan'; id: number } | null = null;
+  if (input.until === 'card') tied = { kind: 'card', id: input.taskId };
+  if (input.until === 'plan') tied = { kind: 'plan', id: input.planId };
   if (tied !== null) {
     const status = await tiedStatusOf(userId, tied.kind, tied.id);
     if (status === 'done' || status === 'cancelled') {
@@ -212,7 +212,10 @@ export const createGrant = async (
   } catch (error) {
     // two grants for one pair at once: the other won the unique index
     if (error instanceof UniqueConstraintError) {
-      throw new LibraryError('The grant for this agent and server changed meanwhile; try again', 'conflict');
+      throw new LibraryError(
+        'The grant for this agent and server changed meanwhile; try again',
+        'conflict',
+      );
     }
     throw error;
   }

@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, mock, test } from 'bun:test';
+import type { TaskStatus } from '../../shared/validation/Board';
 import { serverTools } from '../../shared/validation/Claude';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
@@ -103,7 +104,7 @@ const newCard = async (userId: number, status = 'inProgress'): Promise<number> =
   return (await Task.create({ userId, title: 'A card', status } as never)).id;
 };
 
-const newPlan = async (userId: number, status = 'queued'): Promise<number> => {
+const newPlan = async (userId: number, status: TaskStatus = 'queued'): Promise<number> => {
   const { default: BoardPlan } = await import('../database/models/BoardPlan');
   const projectId = await h.newProject(userId, `project ${crypto.randomUUID()}`);
   return (await BoardPlan.create({ userId, projectId, title: 'A plan', status })).id;
