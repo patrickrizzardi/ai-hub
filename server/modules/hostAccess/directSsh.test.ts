@@ -307,7 +307,9 @@ describe('the connection', () => {
     let agentPid = 0;
     for (const process_ of await readdir('/proc')) {
       if (!/^[0-9]+$/.test(process_)) continue;
-      const commandLine = await readFile(`/proc/${process_}/cmdline`, 'utf8').catch(() => '');
+      const commandLine = (
+        await readFile(`/proc/${process_}/cmdline`, 'utf8').catch(() => '')
+      ).replaceAll('\0', ' ');
       expect(commandLine).not.toContain(keyBody);
       if (
         commandLine.includes(agentSocket) &&

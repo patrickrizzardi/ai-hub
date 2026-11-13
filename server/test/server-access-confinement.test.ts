@@ -6,6 +6,7 @@ import { confinedSpawn } from '../modules/claude/confine';
 import { makeScratch } from '../modules/projects/workspace';
 import { loadKey, startAgent } from '../modules/hostAccess/sshAgent';
 import type { SshAgent } from '../modules/hostAccess/sshAgent';
+import { sshBinary, sshBinDir } from '../modules/hostAccess/sshBinaries';
 import { openWorkFolder } from '../modules/hostAccess/workFolder';
 import type { ConnectionFolder } from '../modules/hostAccess/workFolder';
 import { loadSshdFixtures } from './sshdFixtures';
@@ -18,7 +19,10 @@ import { loadSshdFixtures } from './sshdFixtures';
  * the socket and looks for the agent process. The same connection attempt outside the sandbox must
  * succeed, or "cannot reach" would prove nothing.
  *
- * Bug caught: the work folder placed somewhere an agent can see (a project folder, a mounted
+ * Also: the ssh client is not there to run. The image keeps it outside /usr (Dockerfile), because the
+ * sandbox mounts /usr; a sandbox that could run it would have a new network client.
+ *
+ * Bug caught: the ssh programs left under /usr/bin (or on PATH) so every agent can run them; the work folder placed somewhere an agent can see (a project folder, a mounted
  * volume), or the agent's socket reachable through the sandbox's /proc or /tmp.
  */
 
@@ -67,6 +71,8 @@ const connectOutside = async (): Promise<number> =>
 
 test('the socket answers outside the sandbox and is out of reach inside it', async () => {
   expect(await connectOutside()).toBe(0);
+  // the control for the client check below: the hub's own copy of ssh is there to run
+  expect(await Bun.file(sshBinary('ssh')).exists()).toBe(true);
   const standIn = join(scratch, 'stand-in');
   await writeFile(
     standIn,
@@ -76,6 +82,10 @@ test('the socket answers outside the sandbox and is out of reach inside it', asy
       `test -e '${agent.socket}'; echo "exists: $?" >> "$out"`,
       `ls '${folder.path}' > /dev/null 2>&1; echo "list: $?" >> "$out"`,
       `'${process.execPath}' --no-env-file --config=/dev/null '${connectScript}' '${agent.socket}' > /dev/null 2>&1; echo "connect: $?" >> "$out"`,
+      `test -x '${sshBinary('ssh')}'; echo "hub ssh: $?" >> "$out"`,
+      `ls '${sshBinDir()}' > /dev/null 2>&1; echo "client folder: $?" >> "$out"`,
+      'clients=0; for program in ssh ssh-agent ssh-add scp sftp; do command -v "$program" > /dev/null 2>&1 && clients=$((clients + 1)); done; echo "clients on PATH: $clients" >> "$out"',
+      'ssh -V > /dev/null 2>&1; echo "ssh run: $?" >> "$out"',
       'cat /proc/[0-9]*/cmdline 2>/dev/null | tr "\\0" " " | grep -c "ssh-agent" >> "$out"; true',
     ].join('\n'),
   );
@@ -89,6 +99,17 @@ test('the socket answers outside the sandbox and is out of reach inside it', asy
   });
   await new Promise((resolve) => child.on('exit', resolve));
   const lines = (await readFile(join(scratch, 'out'), 'utf8')).trim().split('\n');
-  // no such path (test -e: 1), no such folder (ls: 2), no connection (1), no ssh-agent process (0)
-  expect(lines).toEqual(['exists: 1', 'list: 2', 'connect: 1', '0']);
+  // no such path (test -e: 1), no such folder (ls: 2), no connection (1); the hub's ssh is not
+  // there (test -x: 1) nor its folder (ls: 2), no ssh program on PATH (0), `ssh` is not found
+  // (127); no ssh-agent process (0)
+  expect(lines).toEqual([
+    'exists: 1',
+    'list: 2',
+    'connect: 1',
+    'hub ssh: 1',
+    'client folder: 2',
+    'clients on PATH: 0',
+    'ssh run: 127',
+    '0',
+  ]);
 });
