@@ -1,0 +1,54 @@
+import { readdir, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { failed, succeeded } from './transport';
+import type { Result } from './transport';
+
+/*
+ * At hub start, before any connection: ends the ssh-agent and ssh master processes a crashed hub
+ * left behind and empties the hub-only folder (workFolder.ts). A process belongs to the folder when
+ * its command line names a path inside it (the agent's \`-a <folder>/…/agent.sock\`, a master's
+ * \`ControlPath=<folder>/…/cm\`); nothing else is touched. Without it an orphaned agent would hold a
+ * server's private key until its own 1 hour limit (sshAgent.ts). Linux only (/proc), as the hub is.
+ * O(processes) reads of /proc. A missing folder is nothing to sweep; errors come back as values.
+ */
+
+const PROGRAMS = ['ssh-agent ', 'ssh '];
+
+const commandLineOf = async (pid: string): Promise<string> => {
+  try {
+    const raw = await Bun.file(`/proc/${pid}/cmdline`).text();
+    return raw.replaceAll('\0', ' ');
+  } catch {
+    // the process ended between listing and reading
+    return '';
+  }
+};
+
+const belongsTo = (commandLine: string, folder: string): boolean =>
+  PROGRAMS.some((program) => commandLine.startsWith(program)) && commandLine.includes(`${folder}/`);
+
+export const sweepOrphans = async (folder: string): Promise<Result<{ ended: number }>> => {
+  let ended = 0;
+  try {
+    for (const entry of await readdir('/proc')) {
+      if (!/^[0-9]+$/.test(entry) || Number(entry) === process.pid) continue;
+      if (!belongsTo(await commandLineOf(entry), folder)) continue;
+      try {
+        process.kill(Number(entry), 'SIGKILL');
+        ended += 1;
+      } catch {
+        // gone already, or not ours to end: either way not holding a key of this hub's
+      }
+    }
+    const left = await readdir(folder).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return [];
+      throw error;
+    });
+    await Promise.all(
+      left.map(async (name) => rm(join(folder, name), { recursive: true, force: true })),
+    );
+    return succeeded({ ended });
+  } catch (error) {
+    return failed({ kind: 'notConfigured', detail: `sweeping ${folder} failed: ${String(error)}` });
+  }
+};

@@ -1,6 +1,8 @@
 import { startTriggerSweep } from './modules/board/triggers';
 import { stopEditorsOnSignals, sweepEditorScratch } from './modules/editor/editors';
 import { startEditorProxy } from './modules/editor/proxy';
+import { defaultWorkFolderPath } from './modules/hostAccess/workFolder';
+import { sweepOrphans } from './modules/hostAccess/sweepOrphans';
 import { startMediaListener } from './modules/images/media';
 import { startImageSweep } from './modules/images/store';
 import { startCountWorker } from './modules/library/countWorker';
@@ -59,6 +61,15 @@ await sweepToolchainStaging()
 // and the scratch of the editors the last hub process ran, whose processes ended with it
 // (modules/editor/editors.ts)
 await sweepEditorScratch();
+// and the ssh-agents and masters a crashed hub left holding a server's key, with their sockets,
+// before any connection (modules/hostAccess/sweepOrphans.ts). A failed sweep is logged: each
+// connection gets a folder of its own
+await sweepOrphans(defaultWorkFolderPath()).then((swept) => {
+  if (!swept.ok) console.error('Sweeping the server-access folder failed', swept.error);
+  else if (swept.value.ended > 0) {
+    console.warn(`Ended ${swept.value.ended} ssh process(es) the last hub process left running`);
+  }
+});
 // HUB_TRUSTED_PROXY_HOST: the LAN front door whose X-Forwarded-For the rate limits believe
 // (transport/clientAddress.ts); compose.yml sets `caddy`
 const trustedProxyHost = Bun.env['HUB_TRUSTED_PROXY_HOST'];
