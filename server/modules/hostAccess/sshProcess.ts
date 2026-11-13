@@ -1,5 +1,6 @@
 import { readCapped } from '../git/git';
 import { sshBinary } from './sshBinaries';
+import type { SshProgram } from './sshBinaries';
 import { failed, succeeded } from './transport';
 import type { Result, RunOutput } from './transport';
 
@@ -23,6 +24,8 @@ export interface SshRunSpec {
   maxBytes: number;
   signal: AbortSignal;
   env?: Readonly<Record<string, string>>;
+  // the OpenSSH program to start; ssh unless a caller needs another (ssh-keyscan reads a host key)
+  program?: SshProgram;
 }
 
 const sshEnvironment = (extra: Readonly<Record<string, string>>): Record<string, string> => ({
@@ -36,10 +39,11 @@ export type SshChild = Bun.Subprocess<'ignore', 'pipe', 'pipe'>;
 export const startSsh = (
   argv: ReadonlyArray<string>,
   env: Readonly<Record<string, string>>,
+  program: SshProgram = 'ssh',
 ): Result<SshChild> => {
   try {
     return succeeded(
-      Bun.spawn([sshBinary('ssh'), ...argv], {
+      Bun.spawn([sshBinary(program), ...argv], {
         env: sshEnvironment(env),
         stdin: 'ignore',
         stdout: 'pipe',
@@ -47,7 +51,10 @@ export const startSsh = (
       }),
     );
   } catch (error) {
-    return failed({ kind: 'notConfigured', detail: `ssh could not be started: ${String(error)}` });
+    return failed({
+      kind: 'notConfigured',
+      detail: `${program} could not be started: ${String(error)}`,
+    });
   }
 };
 
@@ -57,9 +64,10 @@ export const runSsh = async ({
   maxBytes,
   signal,
   env = {},
+  program = 'ssh',
 }: SshRunSpec): Promise<Result<RunOutput>> => {
   if (signal.aborted) return failed({ kind: 'cancelled' });
-  const started = startSsh(argv, env);
+  const started = startSsh(argv, env, program);
   if (!started.ok) return started;
   const child = started.value;
   // what ended the process, when the hub did

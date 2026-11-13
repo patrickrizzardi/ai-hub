@@ -21,12 +21,14 @@ import { RoleSchema } from './Role';
 import { RuleViewSchema } from './Rule';
 import { RunbookViewSchema } from './Runbook';
 import { SecretViewSchema } from './Secret';
+import { ServerViewSchema } from './Server';
 import { AttachmentViewSchema } from './ServiceAttachment';
 import {
   ServiceInstanceViewSchema,
   ServiceSettingsViewSchema,
   ServicesViewSchema,
 } from './Services';
+import { SshAccessViewSchema } from './SshAccess';
 import { SessionTreeEntrySchema } from './Session';
 import { SessionQuestionViewSchema } from './SessionQuestion';
 import { ProjectToolchainsViewSchema, ToolchainViewSchema } from './Toolchains';
@@ -192,6 +194,17 @@ export const RowUpdatedMessageSchema = v.variant('kind', [
     kind: v.literal('hostCommand'),
     row: HostCommandViewSchema,
   }),
+  // an agent's SSH access that was granted, replaced or revoked (SshAccess.ts SshAccessView, the
+  // row GET /api/v1/agents/:id/ssh-access answers with), to the user who owns the agent
+  v.object({
+    type: v.literal('rowUpdated'),
+    kind: v.literal('sshAccess'),
+    row: SshAccessViewSchema,
+  }),
+  // a server that was added or changed: an edit, its key set or cleared, its host key confirmed, or
+  // a connection that found a different host key (Server.ts ServerView, the row
+  // GET /api/v1/servers/:id answers with), to its owner. A server that is deleted is not pushed
+  v.object({ type: v.literal('rowUpdated'), kind: v.literal('server'), row: ServerViewSchema }),
   // a question an agent asked the owner in its session (SessionQuestion.ts SessionQuestionView, the
   // row GET /api/v1/sessions/:id/questions lists): when it is asked, answered (from any tab), or
   // closed because the agent's wait ran out or its run ended; to the session's owner

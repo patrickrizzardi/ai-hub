@@ -96,6 +96,8 @@ const serversStatus: Record<ServersError['kind'], InternalHttpStatusCode> = {
   notFound: httpStatusCode.notFound,
   invalid: httpStatusCode.badRequest,
   conflict: httpStatusCode.conflict,
+  upstream: httpStatusCode.badGateway,
+  timeout: httpStatusCode.gatewayTimeout,
 };
 
 const editorStatus: Record<EditorError['kind'], InternalHttpStatusCode> = {

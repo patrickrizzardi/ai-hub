@@ -231,6 +231,9 @@ const elsewhereKinds = [
   'noteCleanup',
   // the server command log's page owns its rows (not built yet; the log reloads over GET)
   'hostCommand',
+  // the server and SSH access pages own their rows (not built yet; they reload over GET)
+  'sshAccess',
+  'server',
 ] as const;
 
 type ElsewhereKind = (typeof elsewhereKinds)[number];

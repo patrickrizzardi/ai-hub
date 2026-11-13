@@ -77,7 +77,8 @@ const mpint = (unsigned: Buffer): Buffer => {
 const leftPadded = (bytes: Buffer, width: number): Buffer =>
   bytes.length >= width ? bytes : Buffer.concat([Buffer.alloc(width - bytes.length), bytes]);
 
-const fingerprintOf = (publicBlob: Buffer): string =>
+// The fingerprint ssh prints for a public key blob (a private key's, or a server's host key).
+export const fingerprintOf = (publicBlob: Buffer): string =>
   `SHA256:${createHash('sha256').update(publicBlob).digest('base64').replace(/=+$/, '')}`;
 
 // A cursor over an OpenSSH key's fields; a read past the end is an unreadable key.
