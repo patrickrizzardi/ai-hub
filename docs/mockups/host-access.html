@@ -226,7 +226,7 @@
   .dlg .dh { padding: 14px 16px 10px; font: 600 15px var(--sans); }
   .dlg .db { padding: 4px 16px 14px; display: grid; gap: 12px; font-size: 13px; color: var(--prose); }
   .dlg .df { padding: 12px 16px; border-top: 1px solid var(--line); display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
-  .grid2 { display: grid; grid-template-columns: minmax(0,1fr) 90px; gap: 10px; }
+  .grid2 { display: grid; grid-template-columns: minmax(0,1fr) 110px; gap: 10px; align-items: start; }
   .ta { min-height: 76px; border: 1px solid var(--box); border-radius: var(--r); background: var(--surface); font: 12px/1.5 var(--mono); color: var(--dim); padding: 8px 10px; }
   .scrim { background: rgba(0,0,0,.55); padding: 28px 16px; display: grid; place-items: center; }
 
@@ -388,7 +388,7 @@
               <div class="r">
                 <div class="nm"><b>pi-sensors</b><small>garage Raspberry Pi</small></div>
                 <div><span class="mono" style="font-size:12.5px">agent@pi.lan.example.org</span><small>port 22 · host key not fetched</small></div>
-                <div><span class="dim" style="font-size:12.5px">No key</span><small><a class="lnk" href="#ssh-edit">Set key</a></small></div>
+                <div><span class="dim" style="font-size:12.5px">No key</span><div style="margin-top:4px"><button class="btn sm">Set key</button></div></div>
                 <div><span class="dim" style="font-size:12.5px">Never tested</span><small>needs a key first</small></div>
                 <div class="acts"><button class="btn sm is-disabled" disabled title="Set a key first">Test</button><button class="btn sm">Edit</button><span class="rel"><button class="btn sm" aria-label="More for pi-sensors">⋯</button><span class="menu"><span class="hl">Set key</span><span>Copy login</span><span class="crit">Delete server…</span></span></span></div>
               </div>
@@ -431,9 +431,9 @@ REGISTRY_TOKEN=<span class="red">[scrubbed]</span>
       <table class="spec" style="border-collapse:collapse;width:100%">
         <tr><td style="padding:4px 10px 4px 0;vertical-align:top"><b>Server</b></td><td>Your name for it and an optional note.</td></tr>
         <tr><td style="padding:4px 10px 4px 0;vertical-align:top"><b>Login</b></td><td>user@host, port, host-key state (confirmed / not fetched / changed).</td></tr>
-        <tr><td style="padding:4px 10px 4px 0;vertical-align:top"><b>Key</b></td><td>The key's fingerprint and type, never the key. "No key" with Set key.</td></tr>
+        <tr><td style="padding:4px 10px 4px 0;vertical-align:top"><b>Key</b></td><td>The key's fingerprint and type, never the key. "No key" with a Set key button that opens the server's key field.</td></tr>
         <tr><td style="padding:4px 10px 4px 0;vertical-align:top"><b>Last test</b></td><td>ok + uid, root warning, blocked, failed (reason), or never tested.</td></tr>
-        <tr><td style="padding:4px 10px 4px 0;vertical-align:top"><b>Actions</b></td><td>Test, Edit, and ⋯ (Set or replace key, Copy login, Delete server…). Visible without hover.</td></tr>
+        <tr><td style="padding:4px 10px 4px 0;vertical-align:top"><b>Actions</b></td><td>Test, Edit (where the key is set or replaced), and ⋯ (Set or replace key, Copy login, Delete server…). Visible without hover.</td></tr>
       </table>
     </div>
     <div class="side">
@@ -454,10 +454,12 @@ REGISTRY_TOKEN=<span class="red">[scrubbed]</span>
       </div>
       <p class="spec">Switch focused (ring on #131619). Turning it off with a command running: the command is interrupted and logged so, and the switch says so in a line under it for 10 s.</p>
 
-      <p class="cap" style="margin-top:16px"><b>on, no key yet</b> · switching on with no server key links to where keys are set</p>
+      <p class="cap" style="margin-top:16px"><b>on, no key yet</b> · switching on with no key points to each server's own key field</p>
       <div class="card">
         <div class="swrow"><span class="switch on"></span><div><div class="t">SSH to your servers <span class="badge yours">yours only</span></div><div class="d">Lets agents reach servers you add here, over SSH.</div></div><span class="fig">2 servers</span></div>
-        <div class="csec"><div class="notice acc"><span class="ic">i</span><span class="tx"><b>None of your servers has a key yet,</b> so agents can't connect. Set one with each server's <a class="lnk" href="#ssh-edit">Edit</a>, or in <a class="lnk" href="#secrets">Settings › Secrets › Server access</a>.</span></div></div>
+        <div class="csec"><div class="notice acc"><span class="ic">i</span><span class="tx"><b>None of your servers has a key yet,</b> so agents can't connect.</span></div></div>
+        <div class="srv"><div class="r" style="grid-template-columns:minmax(0,1fr) auto"><div class="nm"><b>web-1</b><small>deploy@web1.example.net · no key</small></div><div class="acts"><button class="btn sm is-focus">Set key</button></div></div><div class="r" style="grid-template-columns:minmax(0,1fr) auto"><div class="nm"><b>web-2</b><small>deploy@web2.example.net · no key</small></div><div class="acts"><button class="btn sm">Set key</button></div></div></div>
+        <div class="csec" style="padding-top:8px"><span class="spec" style="margin:0">Each "Set key" opens that server's dialog with the cursor in its key field. (The same keys can also be set in <a class="lnk" href="#secrets">Settings › Secrets</a>.)</span></div>
       </div>
 
       <p class="cap" style="margin-top:16px"><b>on, no servers</b> · first use</p>
@@ -562,16 +564,16 @@ REGISTRY_TOKEN=<span class="red">[scrubbed]</span>
 
 <!-- =================================================================== -->
 <section class="sec" id="ssh-edit">
-  <div><h2>1f · Add, edit, delete a server</h2><p class="lede">One dialog for add and edit. The key field is write-only: after saving, only its fingerprint shows, with Replace. The same key call backs Settings › Secrets.</p></div>
+  <div><h2>1f · Add, edit, delete a server</h2><p class="lede">One dialog for add and edit, and it is where a server's key is set or replaced. The key field is write-only: after saving, only its fingerprint shows. It is the same API call as Settings › Secrets › Server access, so both always show the same state.</p></div>
   <div class="row">
     <div class="scrim frame" style="flex:1 1 460px;max-width:520px">
       <div class="dlg" style="width:100%;max-width:460px">
         <div class="dh">Add server</div>
         <div class="db">
-          <div class="field"><label>Name</label><div class="input">web-2</div></div>
-          <div class="grid2"><div class="field"><label>Host</label><div class="input mono focus">web2.example.net</div></div><div class="field"><label>Port</label><div class="input mono">22</div></div></div>
-          <div class="field"><label>SSH user</label><div class="input mono err">root</div><span class="e">▲ This is root. Agents with admin could change anything. Use a user made for agents. You can still save.</span></div>
-          <div class="field"><label>Private key</label><div class="ta">-----BEGIN OPENSSH PRIVATE KEY-----<br />b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAE…</div><span class="hint">Stored sealed. Never shown again: you'll see its fingerprint, <span class="mono">SHA256:Hc2v…Pn3s</span>.</span></div>
+          <div class="field"><label>Name</label><div class="input" style="max-width:220px">web-2</div></div>
+          <div class="grid2"><div class="field"><label>Host</label><div class="input mono">web2.example.net</div></div><div class="field"><label>Port</label><div class="input mono">22</div></div></div>
+          <div class="field"><label>SSH user</label><div class="input mono" style="max-width:220px;border-color:var(--warn)">root</div><span class="e" style="color:var(--warn)">▲ This is root. Agents with admin could change anything on web-2. Use a user made for agents. You can still save.</span></div>
+          <div class="field"><label>Private key (optional, you can set it later)</label><div class="ta focus" style="border-color:var(--acc)">-----BEGIN OPENSSH PRIVATE KEY-----<br />b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAE…</div><span class="hint">Kept sealed and never shown again: after saving you see only its fingerprint. The same key shows in Settings › Secrets › Server access.</span></div>
         </div>
         <div class="df"><button class="btn">Cancel</button><button class="btn solid">Add server</button></div>
       </div>
@@ -580,14 +582,36 @@ REGISTRY_TOKEN=<span class="red">[scrubbed]</span>
       <div class="dlg" style="width:100%;max-width:460px">
         <div class="dh">Edit web-1</div>
         <div class="db">
-          <div class="field"><label>Name</label><div class="input">web-1</div></div>
-          <div class="grid2"><div class="field"><label>Host</label><div class="input mono">web1.example.net</div></div><div class="field"><label>Port</label><div class="input mono err">220000</div><span class="e">✕ 1–65535</span></div></div>
-          <div class="field"><label>SSH user</label><div class="input mono">deploy</div></div>
-          <div class="field"><label>Key</label><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="fp">ED25519 SHA256:q8Xb1fKz…T2wE</span><button class="btn sm">Replace key</button></div><span class="hint">Changing host or port fetches the host key again on the next test.</span></div>
-          <div class="notice crit"><span class="ic">✕</span><span class="tx">Not saved: fix the port.</span></div>
+          <div class="notice crit"><span class="ic">✕</span><span class="tx"><b>Not saved: 2 fields need a fix.</b> <a class="lnk" href="#ssh-edit">Port</a> · <a class="lnk" href="#ssh-edit">New private key</a></span></div>
+          <div class="field"><label>Name</label><div class="input" style="max-width:220px">web-1</div></div>
+          <div class="grid2"><div class="field"><label>Host</label><div class="input mono">web1.example.net</div></div><div class="field"><label>Port</label><div class="input mono err">220000</div><span class="e">✕ Use 1 to 65535.</span></div></div>
+          <div class="field"><label>SSH user</label><div class="input mono" style="max-width:220px">deploy</div></div>
+          <div class="field"><label>Key</label><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="fp">Current: ED25519 SHA256:q8Xb1fKz…T2wE</span><a class="lnk" href="#ssh-edit" style="font-size:12.5px">Keep current key</a></div></div>
+          <div class="field"><label>New private key</label><div class="ta" style="border-color:var(--crit)">ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIK… deploy@laptop</div><span class="e">✕ This is a public key (.pub). Paste the private key, the one that starts with "-----BEGIN".</span></div>
+          <span class="hint" style="font-size:12px;color:var(--dim)">Changing host or port fetches the host key again on the next test.</span>
         </div>
-        <div class="df"><button class="btn">Cancel</button><button class="btn solid">Save</button></div>
+        <div class="df"><button class="btn">Cancel</button><button class="btn solid">Save server</button></div>
       </div>
+    </div>
+  </div>
+  <div class="row">
+    <div class="scrim frame" style="flex:1 1 460px;max-width:520px">
+      <div class="dlg" style="width:100%;max-width:460px">
+        <div class="dh">Edit pi-sensors</div>
+        <div class="db">
+          <p style="margin:0;font-size:12px;color:var(--dim)">Opened from "Set key" on the row, or from the "no key yet" notice: the cursor starts in the key field.</p>
+          <div class="field"><label>Name</label><div class="input" style="max-width:220px">pi-sensors</div></div>
+          <div class="grid2"><div class="field"><label>Host</label><div class="input mono">pi.lan.example.org</div></div><div class="field"><label>Port</label><div class="input mono">22</div></div></div>
+          <div class="field"><label>SSH user</label><div class="input mono" style="max-width:220px">agent</div></div>
+          <div class="field"><label>Private key</label><div class="ta focus" style="border-color:var(--acc);color:var(--dim)">&nbsp;</div><span class="hint">pi-sensors has no key yet, so agents can't connect. Paste the private key for <span class="mono">agent</span>; after saving you see only its fingerprint.</span></div>
+        </div>
+        <div class="df"><button class="btn">Cancel</button><button class="btn solid">Save server</button></div>
+      </div>
+    </div>
+    <div class="side" style="max-width:460px">
+      <h3>After saving a key</h3>
+      <div class="card"><div class="srv"><div class="r" style="grid-template-columns:1fr 1fr auto"><div class="nm"><b>pi-sensors</b><small>agent@pi.lan.example.org</small></div><div><span class="fp">SHA256:Vb7n…2xQe</span><small style="color:var(--ok)">✓ key set 14:52</small></div><div class="acts"><button class="btn sm">Test</button></div></div></div></div>
+      <p class="spec">The row shows the new fingerprint and an inline "key set" line beside it (no toast), with Test next. Replacing works the same way: <b>Edit</b> on the row opens the dialog with the current fingerprint, a "New private key" field and "Keep current key". Settings › Secrets › Server access calls the same API, so its card shows the same fingerprint at once.</p>
     </div>
   </div>
   <div class="row">
@@ -612,7 +636,7 @@ REGISTRY_TOKEN=<span class="red">[scrubbed]</span>
       </div>
     </div>
   </div>
-  <p class="spec">Add: field errors under each field, all at once, on submit; a root user is a warning, not a block. Edit: the key shows as fingerprint + Replace key (which opens the same key field). Delete: irreversible, so a dialog names the server, the agents affected and permanence; the button says "Delete server"; failure state drawn. No type-to-confirm (one server, not a wide delete).</p>
+  <p class="spec"><b>Key in the dialog:</b> Add has an optional "Private key" field; Edit shows the current fingerprint and a "New private key" field (left empty = keep the key); a server with no key opens with the cursor in its key field. The key is never shown again, only its fingerprint, and it is the same API call as Settings › Secrets › Server access. <b>Validation:</b> on submit, all at once, with a summary at the top linking to each field; the key field checks on blur that it is a private key. A root user is a warning, not a block. Delete: irreversible, so a dialog names the server, the agents affected and permanence; the button says "Delete server"; failure state drawn. No type-to-confirm (one server, not a wide delete).</p>
 </section>
 
 <!-- =================================================================== -->
@@ -736,7 +760,7 @@ REGISTRY_TOKEN=<span class="red">[scrubbed]</span></pre></div><span class="trunc
       </div>
     </div>
     <div class="side">
-      <p class="cap"><b>Set / replace key dialog</b> · shared with the SSH entry</p>
+      <p class="cap"><b>Set / replace key dialog</b> · same API as the key field in the SSH entry's server dialog</p>
       <div class="scrim frame">
         <div class="dlg" style="width:100%">
           <div class="dh">Replace key for web-1</div>
@@ -771,7 +795,7 @@ REGISTRY_TOKEN=<span class="red">[scrubbed]</span></pre></div><span class="trunc
         <div class="tabs"><span>Identity</span><span>Model</span><span class="on">Tools</span><span>Rules</span><span>Runbooks</span><span>Board</span></div>
         <div class="grp" style="border-top:0"><span>▸ Git</span><span class="grow"></span><span class="cnt">7 of 7</span></div>
         <div class="grp"><span>▾ Server access</span><span class="badge yours">your servers</span><span class="grow"></span><span class="cnt">2 observe · 2 admin · 1 none</span><button class="btn sm">Revoke all</button></div>
-        <div class="grp-note">Applies at once. Observe runs read-only probes; admin runs commands as the server's SSH user. Every probe and command is in the <a class="lnk" href="#log">command log</a>. When a timer ends, the server goes back to observe.</div>
+        <div class="grp-note">Applies at once. Observe runs read-only probes; admin runs commands as the server's SSH user. Every probe and command is in the <a class="lnk" href="#log">command log</a>. When a timer ends, access to that server ends: it goes to None.</div>
         <div class="ga">
           <div class="h"><span>Server</span><span>Access</span><span>Timer</span><span></span></div>
 
@@ -834,7 +858,7 @@ REGISTRY_TOKEN=<span class="red">[scrubbed]</span></pre></div><span class="trunc
         <tr><td style="padding:4px 10px 4px 0;vertical-align:top"><b>card</b></td><td>"waits on #412 …" + the card's status chip.</td></tr>
         <tr><td style="padding:4px 10px 4px 0;vertical-align:top"><b>plan</b></td><td>"waits on plan #334 …" + "3 of 7 cards done".</td></tr>
         <tr><td style="padding:4px 10px 4px 0;vertical-align:top"><b>standing</b></td><td>"default, no end", or amber "standing admin, no end".</td></tr>
-        <tr><td style="padding:4px 10px 4px 0;vertical-align:top"><b>ended</b></td><td>"Ended 14:00 (4 h up) · back to observe" for 10 min, then cleared.</td></tr>
+        <tr><td style="padding:4px 10px 4px 0;vertical-align:top"><b>ended</b></td><td>"Ended 14:00 (4 h up) · no access now" for 10 min, then "No access".</td></tr>
       </table>
     </div>
   </div>
@@ -855,7 +879,7 @@ REGISTRY_TOKEN=<span class="red">[scrubbed]</span></pre></div><span class="trunc
       <div class="ga">
         <div class="r dimmed"><div class="srvn"><b>web-1</b><small>deploy@web1.example.net</small></div><div><span class="seg dis"><span>None</span><span>Observe</span><span class="on adm">Admin</span></span></div><div class="timer"><span class="tstate">For 4 hours · 2h 41m left, still counting</span></div><div></div></div>
       </div>
-      <p class="spec" style="padding:0 14px 12px">Timers keep counting while SSH is off, so a grant never outlives the time you gave (open question 4).</p>
+      <p class="spec" style="padding:0 14px 12px">Timers keep counting while SSH is off, so a grant never outlives the time you gave (open question 3).</p>
     </div>
   </div>
   <div class="row">

@@ -46,11 +46,11 @@ Without colour and type:
 - **Placement:** after the hub-wide toolchain cards, under a divider "Yours only: set per user. Nobody else sees or uses your servers, keys or log." The hub-wide cards get a matching "For every user" divider, so the difference is stated, not implied.
 - **Switch:** "SSH to your servers".
   - **Off:** "No agent can reach your servers"; servers, keys and grants are kept.
-  - **On with no key on any server:** a cyan info notice linking to each server's Edit and to Settings › Secrets › Server access.
+  - **On with no key on any server:** a cyan info notice, then each server with its own **Set key** button. The button opens that server's dialog with the cursor in its key field. Settings › Secrets is mentioned as the other place, not as the route.
   - **On with no servers:** an empty state with Add server.
   - **Switch failed:** the hub's message under the switch.
 - **Risk box:** shown once per user, inside the card, before the first connection. It says connecting is at your own risk, and asks for a non-root user with least privilege and observe by preference. It needs a tick plus Acknowledge. Until then Test is disabled and no agent connects; adding servers and keys still works. Afterwards it folds to "✓ Risk acknowledged by you, 12 Nov 09:14 · Read it again".
-- **Servers table:** Server (name, note), Login (user@host, port, host-key state), Key (fingerprint and type only, or "No key" with Set key), Last test, and actions (Test, Edit, ⋯ menu: Set or replace key, Copy login, Delete server…). Actions are visible without hover.
+- **Servers table:** Server (name, note), Login (user@host, port, host-key state), Key (fingerprint and type only, or "No key" with a Set key button that opens the server's key field), Last test, and actions (Test, Edit, ⋯ menu: Set or replace key, Copy login, Delete server…). Actions are visible without hover.
 - **Host key:**
   - **First test:** the hub fetches the key and stops. "The server offered this host key", with a hint for comparing it on the server, then **Confirm host key** (solid, the one way forward) or "Doesn't match".
   - **Changed key:** the server is blocked for every agent. A red notice shows the struck-through old key and the new one. **Confirm new host key** is red-outlined, never solid, because confirming is the risky choice.
@@ -59,7 +59,13 @@ Without colour and type:
   - **ok:** "ok · uid 1001 · 140 ms · 13:02".
   - **Failed:** unreachable, refused, host key changed, internal address blocked or not configured, each with its own line (table in 1e).
   - **Root (uid 0):** an amber "logs in as root" badge plus a notice under the row with Edit login. It is a warning, not a block.
-- **Add / edit dialog:** Name, Host, Port, SSH user, Private key (write-only; on edit it shows the fingerprint and Replace key). Field errors appear under each field on submit, all at once. A root user is a warning under the field, and saving is still allowed.
+- **The key is set in the SSH entry itself,** in the server's add and edit dialog:
+  - **Add:** the dialog has a "Private key (optional, you can set it later)" field.
+  - **Edit:** the dialog shows "Current: <fingerprint>", a "New private key" field (left empty, the key is kept) and "Keep current key".
+  - **No key yet:** Set key on the row, or the switch's "no key yet" notice, opens the dialog with the cursor in the key field.
+  - **After saving:** only the fingerprint shows, with an inline "✓ key set 14:52" beside it on the row (no toast) and Test next.
+  - **Same API:** it is the same call as the Settings › Secrets › Server access card, so both always show the same state.
+- **Dialog fields and validation:** Name, Host and Port (one row: one address), SSH user, key. Name and SSH user are narrow fields. Every field is checked on submit, all at once: an error summary at the top links to each field, and each error sits under its field and says how to fix it. The key field is also checked on blur that it is a private key ("This is a public key (.pub). Paste the private key, the one that starts with '-----BEGIN'."). A root user is an amber warning under the field, and saving is still allowed. The buttons are Cancel, then "Add server" or "Save server", rightmost.
 - **Delete:** a dialog names the server and the number of agents losing access, says a running command is interrupted and log entries stay, and that it can't be undone. The button reads "Delete server", and its failure state is drawn.
 - **Command log:** inside the card, as Services shows an instance's log lines.
   - **Filters:** search, plus Server, Agent, Level and Status selects.
@@ -71,7 +77,7 @@ Without colour and type:
 ### 2. Settings › Secrets, Server access
 
 - **Placement:** a new group in the "Held by the hub" zone after Git access, tagged "yours only". It holds one card per server: name, login, key fingerprint, last used, updated, Test, and Replace key. A server with no key gets a dashed card, "pi-sensors has no key", with Set key. With no servers, it points to Toolchains › SSH.
-- **Same API, same state:** setting or replacing a key here is the same call as in the SSH entry, so both show the same fingerprint and state. The key text is never shown again after saving.
+- **Same API, same state:** setting or replacing a key here is the same call as the key field in the SSH entry's server dialog, so both show the same fingerprint and state. The key text is never shown again after saving.
 - **Key dialog:** shared with the SSH entry. Pasting a public key is caught: "This is a public key (.pub). Paste the private key."
 
 ### 3. Agent Tools tab, Server access
@@ -92,7 +98,7 @@ Without colour and type:
   | Until a plan is done | "waits on plan #334 …" and "3 of 7 cards done". |
   | Standing | "default, no end". Standing admin reads amber: "standing admin, no end". |
 
-- **When a timer ends:** the server goes back to observe (open question 3). For 10 min the row reads "Ended 14:00 (4 h up) · back to observe".
+- **When a timer ends:** access to that server ends and the row goes to **None**, whatever level the grant was. The timer is the access the user gave, so nothing remains after it (the Software Architect decided this, backed by the Chief Architect). For 10 min the row reads "Ended 14:00 (4 h up) · no access now", then "No access". A standing grant, the observe default included, has no timer and never ends on its own.
 - **Revoke:** sets the server to None and clears the timer, at once, with Undo. A running command is interrupted and logged so. A detached command keeps running, and its result still reaches the agent.
 - **Flags on a row:** "▲ root" with "admin here can change anything"; "✕ host key changed" with "blocked until you confirm it" (link). A row with no key says so. All of these still take a grant.
 - **States drawn:** no servers yet (link to Toolchains › SSH); SSH switched off (rows kept, dimmed, toggle disabled, a notice linking to the switch); change failed; loading; timer under 15 min; standing admin; the timer picker open.
@@ -125,9 +131,8 @@ An admin command run with `detached: true` keeps running on the server apart fro
 
 1. **Where the key entry lives (besides Toolchains › SSH).** The mockup uses Settings › Secrets, as a "Server access" group in "Held by the hub". The alternative is a project's Credentials tab, but keys are per user and per server, not per project. **Recommendation: Settings › Secrets.**
 2. **Grants apply at once, not with Save agent.** The rest of the Tools tab stages changes until Save. Server access applies on click, with Undo, because Chief asked for easy switching and a grant is live access rather than agent definition. **Recommendation: apply at once.**
-3. **What a timer falls back to when it ends.** Drawn: back to observe, the default. The alternative is back to none, which is safer but makes observe not really the default after a timed grant. **Recommendation: back to observe**, unless the grant was set from None, in which case back to None.
-4. **Timers while SSH is off.** Drawn: timers keep counting, so a grant never outlives the time given. The alternative is to pause them. **Recommendation: keep counting.**
-5. **Admin defaults to a 1-hour timer.** This is not in the card, but it keeps "Admin" from silently becoming standing root access. A standing admin grant stays possible, marked amber. **Recommendation: yes.**
+3. **Timers while SSH is off.** Drawn: timers keep counting, so a grant never outlives the time given. The alternative is to pause them. **Recommendation: keep counting.**
+4. **Admin defaults to a 1-hour timer.** This is not in the card, but it keeps "Admin" from silently becoming standing root access. A standing admin grant stays possible, marked amber. **Recommendation: yes.**
 
 ## After approval
 
@@ -138,4 +143,5 @@ Carry these into `docs/design/ui-standards.md`:
 - the grant clock (time left plus absolute end, ticks, amber under 15 min);
 - the level and status glyph sets;
 - host-key confirm and changed-key block;
-- the server key in both Toolchains › SSH and Secrets, through one API.
+- the server key set in the server's own dialog in Toolchains › SSH, and in Secrets, through one API;
+- a timed grant ends to None.
