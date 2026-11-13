@@ -513,6 +513,47 @@ describe('the connection', () => {
     expect((await allCommandLines()).filter((line) => line.includes(connectorRoot))).toEqual([]);
   });
 
+  // Bug caught (High tier, the seam): a folder that cannot be removed throwing out of the cleanup of
+  // an opening that close ended, so run rejected, and out of close itself; both never throw.
+  test('a folder that cannot be removed does not make run or close throw', async () => {
+    const root = join(workRoot, 'unremovable-root');
+    const realFolder = openWorkFolder(root);
+    const logged = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const server = createDirectSsh({
+        loadPrivateKey: async () => {
+          await Bun.sleep(100);
+          return succeeded(fixtures.keys.admin);
+        },
+        workFolder: {
+          path: realFolder.path,
+          connectionFolder: () => {
+            const folder = realFolder.connectionFolder();
+            return {
+              path: folder.path,
+              remove: () => {
+                folder.remove();
+                throw new Error('EBUSY');
+              },
+            };
+          },
+        },
+      });
+      connector = server;
+      const target = fixtures.target();
+      const pending = run(server, target, { shell: 'true' });
+      await Bun.sleep(150);
+      await server.close(target);
+      expect(errorOf(await pending)).toEqual({ kind: 'cancelled' });
+      const made = await run(server, target, { shell: 'echo up' });
+      expect(made.ok && made.value.stdout).toBe('up\n');
+      await server.close(target);
+      expect(logged).toHaveBeenCalled();
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
   // Bug caught: a run that joined an opening which closeAll or close then ended took that for
   // another run's limit and opened a new connection, which nothing would end after the hub stopped
   // or the server was closed. Both runs share one slow opening. Also: close or closeAll returning

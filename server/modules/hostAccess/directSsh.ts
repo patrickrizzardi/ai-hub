@@ -234,6 +234,17 @@ const settledWithin = async (pending: Promise<unknown>, limitMs: number): Promis
   }
 };
 
+// Removes a connection's folder; an error is logged, not thrown. By then its processes are ended, so
+// what is left is sockets and no key, and the next start's orphan sweep (sweepOrphans.ts) empties
+// it. A throw here would reach run and close, which never throw.
+const removeFolder = (folder: ConnectionFolder): void => {
+  try {
+    folder.remove();
+  } catch (error) {
+    console.error('Removing a server-access connection folder failed', error);
+  }
+};
+
 const connectionKey = (target: ServerTarget): string => `${target.userId}:${target.serverId}`;
 
 const refused = (detail: string): Result<never> => failed({ kind: 'refused', detail });
@@ -268,7 +279,7 @@ export const createDirectSsh = ({
   const dispose = async (connection: Connection): Promise<void> => {
     await stopChild(connection.master);
     await connection.agent.stop();
-    connection.folder.remove();
+    removeFolder(connection.folder);
   };
 
   // The adapter's proxy command for the target, or why the adapter cannot be used.
@@ -329,12 +340,12 @@ export const createDirectSsh = ({
     const folder = workFolder.connectionFolder();
     const agent = await startAgent(folder.path);
     if (!agent.ok) {
-      folder.remove();
+      removeFolder(folder);
       return agent;
     }
     const abandon = async (): Promise<void> => {
       await agent.value.stop();
-      folder.remove();
+      removeFolder(folder);
     };
     const loaded = await loadKey(agent.value, privateKey.value);
     if (!loaded.ok) {
