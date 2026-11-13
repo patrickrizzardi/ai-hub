@@ -32,6 +32,20 @@ beforeAll(async () => {
     measureToolTokens: async (tools) => Promise.resolve(tools.length),
     measureHubToolTokens: async () => Promise.resolve(1),
   });
+  // The modules the tests load on first use, loaded here so the first test is not charged for them.
+  await Promise.all([
+    import('../database/models'),
+    import('../database/models/Task'),
+    import('../database/models/BoardPlan'),
+    import('../database/models/Session'),
+    import('../database/models/LibraryChange'),
+    import('../database/models/Agent'),
+    import('../modules/sessions/hubHostAccess'),
+    import('../modules/org/reach'),
+    import('../modules/claude/tools'),
+    import('../modules/library/changes'),
+    import('../modules/library/changeKinds'),
+  ]);
 });
 
 afterAll(async () => {
@@ -117,16 +131,23 @@ const setStatus = async (table: 'tasks' | 'boardPlans', id: number, status: stri
   });
 };
 
+const storedLevel = async (grantId: number): Promise<string> => {
+  const { sequelize } = await import('../database/models');
+  const [row] = (await sequelize.query(`SELECT "level" FROM "serverGrants" WHERE "id" = :grantId`, {
+    replacements: { grantId },
+    type: 'SELECT',
+  })) as Array<{ level: string }>;
+  if (row === undefined) throw new Error(`grant ${grantId} is missing`);
+  return row.level;
+};
+
 const NOT_BUILT = (tool: string): string =>
   `${tool.replace('mcp__hub__', '')} is not built yet in this hub, so it ran nothing.`;
 
 describe('granting, switching and revoking over REST (R5)', () => {
-  // High tier (authorization). Bug caught: a grant made for another user's agent or server, or from
-  // a card or plan that is another user's; one made for a card already done; a grant, switch or
-  // revoke of another user's grant; the default level not observe; the flip changing the timer, not
-  // returning the full row, or needing two calls; a second live grant for one pair; a revoked grant
-  // still switchable.
-  test('only the user grants, for their own agent and server; the level flips in one call', async () => {
+  // High tier (authorization). Bug caught: the default level not observe; the flip changing the
+  // timer, not returning the full row, or needing two calls; an hours grant not lasting its hours.
+  test('a grant starts at observe and the level flips in one call, returning the full row', async () => {
     const w = await world();
     const created = await grant(w.user, w.agent, { serverId: SERVER, until: 'hours', hours: 4 });
     expect(created.status).toBe(201);
@@ -153,8 +174,13 @@ describe('granting, switching and revoking over REST (R5)', () => {
       level: 'observe',
     });
     expect(back.json).toEqual(created.json);
+  });
 
-    // another user's agent, server, grant, card and plan: all 404, and nothing is written
+  // High tier (authorization). Bug caught: a grant made for another user's agent or server, or from
+  // a card or plan that is another user's; a grant, switch or revoke of another user's grant.
+  test("another user's agent, server, grant, card and plan answer 404 and write nothing", async () => {
+    const w = await world();
+    const created = await grant(w.user, w.agent);
     const theirCard = await newCard(w.other);
     const theirPlan = await newPlan(w.other);
     const refusals = [
@@ -169,28 +195,30 @@ describe('granting, switching and revoking over REST (R5)', () => {
       await h.api(w.user, 'PATCH', '/api/v1/server-grants/999999', { level: 'admin' }),
     ];
     expect(refusals.map(({ status }) => status)).toEqual(Array(9).fill(404));
+    expect((await h.api(w.user, 'GET', grantsUrl(w.agent))).json).toEqual([created.json]);
+  });
 
-    // High tier (input at the boundary). Bug caught: an id past BIGINT or 2^53 reaching the database
-    // as a 500, or as a silently different id
+  // High tier (input at the boundary). Bug caught: an id past BIGINT or 2^53 reaching the database
+  // as a 500, or as a silently different id; a grant tied to a card or plan that is already done or
+  // cancelled stored though it is never active (the plan branch, or the cancelled status, of that
+  // check missing).
+  test('unsafe ids and a card or plan already done or cancelled are refused, storing nothing', async () => {
+    const w = await world();
     for (const serverId of [1e19, 2 ** 53, 1e300]) {
       expect((await grant(w.user, w.agent, { serverId, until: 'standing' })).status).toBe(400);
     }
     expect(
       (await grant(w.user, w.agent, { serverId: SERVER, until: 'card', taskId: 1e19 })).status,
     ).toBe(400);
-    expect((await h.api(w.user, 'GET', grantsUrl(w.agent))).json).toEqual([created.json]);
-
-    // a card that is already done would make a grant that is never active
-    const doneCard = await newCard(w.user, 'done');
-    const dead = await grant(w.user, w.agent, {
-      serverId: SERVER,
-      until: 'card',
-      taskId: doneCard,
-    });
-    expect(dead.status).toBe(409);
-    // High tier. Bug caught: the plan branch (or the cancelled status) of that check missing, so a
-    // grant tied to a cancelled card or a done or cancelled plan is stored and is never active
-    const deadOthers = [
+    expect(
+      (await grant(w.user, w.agent, { serverId: SERVER, until: 'plan', planId: 1e19 })).status,
+    ).toBe(400);
+    const dead = [
+      await grant(w.user, w.agent, {
+        serverId: SERVER,
+        until: 'card',
+        taskId: await newCard(w.user, 'done'),
+      }),
       await grant(w.user, w.agent, {
         serverId: SERVER,
         until: 'card',
@@ -207,16 +235,22 @@ describe('granting, switching and revoking over REST (R5)', () => {
         planId: await newPlan(w.user, 'cancelled'),
       }),
     ];
-    expect(deadOthers.map(({ status }) => status)).toEqual([409, 409, 409]);
-    expect((await h.api(w.user, 'GET', grantsUrl(w.agent))).json).toEqual([created.json]);
+    expect(dead.map(({ status }) => status)).toEqual([409, 409, 409, 409]);
+    expect((await h.api(w.user, 'GET', grantsUrl(w.agent))).json).toEqual([]);
+  });
 
-    // granting again replaces the live grant, and the list holds one
+  // High tier (authorization). Bug caught: a second live grant for one pair; a revoked grant still
+  // listed or switchable (the plan: a switch on a revoked grant answers 409), or a refused switch
+  // leaving the new level behind.
+  test('granting again replaces the live grant; a revoked grant is unlisted and unswitchable', async () => {
+    const w = await world();
+    const first = await grant(w.user, w.agent);
     const again = await grant(w.user, w.agent, {
       serverId: SERVER,
       until: 'standing',
       level: 'admin',
     });
-    expect(again.json.id).not.toBe(created.json.id);
+    expect(again.json.id).not.toBe(first.json.id);
     expect((await h.api(w.user, 'GET', grantsUrl(w.agent))).json).toEqual([again.json]);
 
     const revoked = await h.api(w.user, 'DELETE', `/api/v1/server-grants/${again.json.id}`);
@@ -224,11 +258,12 @@ describe('granting, switching and revoking over REST (R5)', () => {
     expect(revoked.json).toMatchObject({ id: again.json.id, status: 'revoked' });
     expect(revoked.json.revokedAt).not.toBeNull();
     expect((await h.api(w.user, 'GET', grantsUrl(w.agent))).json).toEqual([]);
-    // the plan: a switch on an inactive grant answers 409, a revoked one included
     expect(
       (await h.api(w.user, 'PATCH', `/api/v1/server-grants/${again.json.id}`, { level: 'observe' }))
         .status,
     ).toBe(409);
+    // the refused switch rolled back: the revoked row still holds the level it was revoked at
+    expect(await storedLevel(again.json.id)).toBe('admin');
   });
 });
 
@@ -356,6 +391,12 @@ describe('a server tool call (R1, R6 to R9)', () => {
         `when its ${kind} #${id} was ${status}; reopening it does not bring the grant back`,
       );
       expect(await grantedTools(w.user, w.agent)).toEqual([]);
+      // High tier. Bug caught: a level switch on an ended grant answering 200, or leaving the new level
+      const switched = await h.api(w.user, 'PATCH', `/api/v1/server-grants/${made.json.id}`, {
+        level: 'admin',
+      });
+      expect(switched.status).toBe(409);
+      expect(await storedLevel(made.json.id)).toBe('observe');
     },
   );
 

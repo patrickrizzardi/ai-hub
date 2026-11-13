@@ -163,7 +163,7 @@ describe('whether a grant is active (R6, R7, R8)', () => {
 describe('what the user may submit', () => {
   // Bug caught: a grant body with the wrong field for its kind accepted (an hours grant with a
   // card, a card grant with no card), hours at or past the bounds, a level outside the set, a
-  // fractional or zero id, a stray field; the default level not 'observe'.
+  // fractional, zero or unsafe (past 2^53 or BIGINT) server, card or plan id, a stray field; the default level not 'observe'.
   test.each<[string, unknown, boolean]>([
     ['standing', { serverId: 1, until: 'standing' }, true],
     ['standing, admin', { serverId: 1, until: 'standing', level: 'admin' }, true],
@@ -189,6 +189,15 @@ describe('what the user may submit', () => {
     ['server -1', { serverId: -1, until: 'standing' }, false],
     ['server 1.5', { serverId: 1.5, until: 'standing' }, false],
     ['server as text', { serverId: '1', until: 'standing' }, false],
+    ['server 2^53 - 1', { serverId: Number.MAX_SAFE_INTEGER, until: 'standing' }, true],
+    ['server 2^53', { serverId: 2 ** 53, until: 'standing' }, false],
+    ['server past BIGINT', { serverId: 1e19, until: 'standing' }, false],
+    ['card 2^53', { serverId: 1, until: 'card', taskId: 2 ** 53 }, false],
+    ['card past BIGINT', { serverId: 1, until: 'card', taskId: 1e19 }, false],
+    ['card 0', { serverId: 1, until: 'card', taskId: 0 }, false],
+    ['plan 2^53', { serverId: 1, until: 'plan', planId: 2 ** 53 }, false],
+    ['plan past BIGINT', { serverId: 1, until: 'plan', planId: 1e19 }, false],
+    ['plan 0', { serverId: 1, until: 'plan', planId: 0 }, false],
     ['unknown kind', { serverId: 1, until: 'forever' }, false],
   ])('%s is allowed: %p', (_name, body, allowed) => {
     expect(v.safeParse(ServerGrantInputSchema, body).success).toBe(allowed);
