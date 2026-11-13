@@ -1,7 +1,7 @@
 // cspell:words nistp mpint OSSL secp
 import { createHash, createPrivateKey, createPublicKey } from 'node:crypto';
 import type { KeyObject, webcrypto } from 'node:crypto';
-import { ServersError } from './errors';
+import { ServersError } from './serversErrors';
 
 /*
  * Reads a pasted SSH private key far enough to say what it is and to give its public fingerprint,

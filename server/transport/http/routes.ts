@@ -6,6 +6,7 @@ import type { AuthRouteOptions } from './auth';
 import { registerBoardRoutes } from './board';
 import { registerEditorRoutes } from './editor';
 import { registerHealthRoutes } from './health';
+import { registerHostRoutes } from './host';
 import { registerImageRoutes } from './images';
 import { registerLessonRoutes } from './lessons';
 import { registerLibraryChangeRoutes } from './libraryChanges';
@@ -60,5 +61,6 @@ export const registerRoutes = (app: YinzerFlow, auth: AuthRouteOptions): void =>
     registerToolchainRoutes(api);
     registerEditorRoutes(api);
     registerServerRoutes(api);
+    registerHostRoutes(api);
   });
 };

@@ -22,7 +22,7 @@ import {
   replaceValue,
 } from '../secrets/store';
 import { SecretsError } from '../secrets/errors';
-import { ServersError, serverNotFound } from './errors';
+import { ServersError, serverNotFound } from './serversErrors';
 import { readPrivateKey } from './keyFingerprint';
 import { sshEnabledFor } from './sshSwitch';
 
