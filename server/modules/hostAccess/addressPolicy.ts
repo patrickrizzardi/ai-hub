@@ -20,8 +20,9 @@ import { isHubAdmin } from './hubAdmin';
  *   (reserved, incl. the broadcast address).
  * - IPv6: ::/96 (:: and ::1, and the deprecated IPv4-compatible forms), fc00::/7, fe80::/10,
  *   fec0::/10 (deprecated site-local), ff00::/8 (multicast), 64:ff9b:1::/48 (private-use NAT64).
- * - IPv4 inside IPv6: ::ffff:a.b.c.d (mapped), 64:ff9b::a.b.c.d (NAT64) and 2002:ab:cd::/48 (6to4)
- *   are judged by the IPv4 address they carry, so `::ffff:127.0.0.1` is as blocked as 127.0.0.1.
+ * - IPv4 inside IPv6: ::ffff:a.b.c.d (mapped), ::ffff:0:a.b.c.d (translated, RFC 6145),
+ *   64:ff9b::a.b.c.d (NAT64) and 2002:ab:cd::/48 (6to4) are judged by the IPv4 address they carry,
+ *   so `::ffff:127.0.0.1` is as blocked as 127.0.0.1.
  * - The hub's own addresses: every address on its network interfaces plus HUB_SELF_ADDRESSES (see
  *   parseSelfAddresses), by the same IPv4-inside-IPv6 rule.
  *
@@ -185,6 +186,8 @@ const BLOCKED_RANGES: ReadonlyArray<Cidr> = [
 ].map(parseCidr);
 
 const MAPPED_RANGE = parseCidr('::ffff:0:0/96');
+// A stateless translator (RFC 6145) on the hub's path turns these into the IPv4 they carry
+const TRANSLATED_RANGE = parseCidr('::ffff:0:0:0/96');
 const NAT64_RANGE = parseCidr('64:ff9b::/96');
 const SIX_TO_FOUR_RANGE = parseCidr('2002::/16');
 const IPV4_BITS = 32;
@@ -195,11 +198,14 @@ const inRange = ({ family, value }: ParsedIp, range: Cidr): boolean =>
 
 const ipv4Of = (value: bigint): ParsedIp => ({ family: 4, value });
 
-// The IPv4 address an IPv6 address carries (mapped, NAT64, 6to4), or null when it carries none.
+// The IPv4 address an IPv6 address carries (mapped, translated, NAT64, 6to4), or null when none.
 const embeddedIpv4 = (ip: ParsedIp): ParsedIp | null => {
   if (ip.family === 4) return null;
   const lowest = ip.value % powerOfTwo(IPV4_BITS);
-  if (inRange(ip, MAPPED_RANGE) || inRange(ip, NAT64_RANGE)) return ipv4Of(lowest);
+  const carriesLowest = [MAPPED_RANGE, TRANSLATED_RANGE, NAT64_RANGE].some((range) =>
+    inRange(ip, range),
+  );
+  if (carriesLowest) return ipv4Of(lowest);
   if (inRange(ip, SIX_TO_FOUR_RANGE)) {
     return ipv4Of((ip.value / powerOfTwo(SIX_TO_FOUR_SHIFT)) % powerOfTwo(IPV4_BITS));
   }
