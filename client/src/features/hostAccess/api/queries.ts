@@ -80,11 +80,11 @@ export const useUpdateServer = (): UseMutationResult<
   });
 };
 
-export const useDeleteServer = (): UseMutationResult<void, ApiError, number> => {
+export const useDeleteServer = (): UseMutationResult<undefined, ApiError, number> => {
   const request = useRequest();
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async (id) => request<void>('DELETE', `/servers/${id}`),
+    mutationFn: async (id) => request<undefined>('DELETE', `/servers/${id}`),
     onSuccess: (_none, id) => dropServer(client, id),
   });
 };
@@ -110,7 +110,9 @@ export const useSetServerKey = (): UseMutationResult<
 };
 
 /** Asks the server for its host key. The hub pins nothing; the user compares it, then confirms. */
-export const useFetchHostKey = (id: number): UseMutationResult<HostKeyOffer, ApiError, void> => {
+export const useFetchHostKey = (
+  id: number,
+): UseMutationResult<HostKeyOffer, ApiError, undefined> => {
   const request = useRequest();
   return useMutation({
     mutationFn: async () => request<HostKeyOffer>('POST', `/servers/${id}/host-key/fetch`),
@@ -129,7 +131,9 @@ export const useConfirmHostKey = (id: number): UseMutationResult<ServerRow, ApiE
 };
 
 /** Marks the at-your-own-risk box as read for one server (stamps its `riskAcknowledgedAt`). */
-export const useAcknowledgeRisk = (id: number): UseMutationResult<ServerRow, ApiError, void> => {
+export const useAcknowledgeRisk = (
+  id: number,
+): UseMutationResult<ServerRow, ApiError, undefined> => {
   const request = useRequest();
   const client = useQueryClient();
   return useMutation({
@@ -193,7 +197,7 @@ export const useGrantSshAccess = (
 /** Revokes the agent's base grant at once; a running command is interrupted by the hub. */
 export const useRevokeSshAccess = (
   agentId: number,
-): UseMutationResult<SshAccess, ApiError, void> => {
+): UseMutationResult<SshAccess, ApiError, undefined> => {
   const request = useRequest();
   const client = useQueryClient();
   return useMutation({

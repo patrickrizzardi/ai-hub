@@ -39,19 +39,15 @@ export const fieldRefusal = (error: unknown): { field: ServerField; message: str
  */
 export const hostKeyRefusal = (error: ApiError, server: ServerRow): string => {
   const target = `${server.host}:${server.port}`;
-  switch (codeOf(error)) {
-    case 'unreachable':
-    case 'timeout':
-      return `No answer from ${target} within 10 s. Check the server is up and that its firewall lets the hub in.`;
-    case 'refused':
-      return `${target} refused the connection. Check that the server runs SSH on that port.`;
-    case 'blockedAddress':
-      return `${server.host} is an internal address the hub won’t connect to. Use the server’s public name, or ask the hub admin to allow it.`;
-    case 'notConfigured':
-      return `${server.name} is not fully set up yet. Check its host, port, SSH user and key, then fetch again.`;
-    case 'hostKeyMismatch':
-      return 'The server’s host key changed between the fetch and the confirm. Fetch it again and compare.';
-    default:
-      return describeFailure(error).message;
-  }
+  const lines: Readonly<Record<string, string>> = {
+    unreachable: `No answer from ${target} within 10 s. Check the server is up and that its firewall lets the hub in.`,
+    timeout: `No answer from ${target} within 10 s. Check the server is up and that its firewall lets the hub in.`,
+    refused: `${target} refused the connection. Check that the server runs SSH on that port.`,
+    blockedAddress: `${server.host} is an internal address the hub won’t connect to. Use the server’s public name, or ask the hub admin to allow it.`,
+    notConfigured: `${server.name} is not fully set up yet. Check its host, port, SSH user and key, then fetch again.`,
+    hostKeyMismatch:
+      'The server’s host key changed between the fetch and the confirm. Fetch it again and compare.',
+  };
+  const code = codeOf(error);
+  return (code === null ? undefined : lines[code]) ?? describeFailure(error).message;
 };

@@ -57,6 +57,30 @@ const changedBody = (
   };
 };
 
+const keyLabelFor = (stored: ServerRow | null): string => {
+  if (stored === null) {
+    return 'Private key (optional, you can set it later)';
+  }
+  return stored.hasKey ? 'New private key' : 'Private key';
+};
+
+const keyHintFor = (stored: ServerRow | null, sshUser: string): string => {
+  if (stored === null) {
+    return 'Kept sealed and never shown again: after saving you see only its fingerprint. The same key shows in Settings › Secrets › Server access.';
+  }
+  if (stored.hasKey) {
+    return 'Leave it empty to keep the current key. Kept sealed and never shown again.';
+  }
+  return `${stored.name} has no key yet, so agents can’t connect. Paste the private key for ${sshUser}; after saving you see only its fingerprint.`;
+};
+
+const submitLabelFor = (saving: boolean, stored: ServerRow | null): string => {
+  if (saving) {
+    return 'Saving…';
+  }
+  return stored === null ? 'Add server' : 'Save server';
+};
+
 /**
  * Add or edit a server, and where its key is set or replaced (1f). One dialog for both: the draft
  * is local to it and nothing is sent until Add or Save. Every field is checked at once on submit,
@@ -128,7 +152,7 @@ export const ServerDialog = ({
       try {
         target = await setKey.mutateAsync({ id: target.id, privateKey: keyText });
       } catch (error) {
-        const message = describeFailure(error).message;
+        const { message } = describeFailure(error);
         setProblems(withProblem({}, 'privateKey', message));
         onSaved(target, false);
         setSaving(false);
@@ -141,14 +165,9 @@ export const ServerDialog = ({
 
   const listed = serverFields.filter((field) => problems[field] !== undefined);
   const adding = stored === null;
-  const keyHint = (() => {
-    if (stored?.hasKey === true) {
-      return 'Leave it empty to keep the current key. Kept sealed and never shown again.';
-    }
-    return stored === null
-      ? 'Kept sealed and never shown again: after saving you see only its fingerprint. The same key shows in Settings › Secrets › Server access.'
-      : `${stored.name} has no key yet, so agents can’t connect. Paste the private key for ${draft.sshUser}; after saving you see only its fingerprint.`;
-  })();
+  const keyHint = keyHintFor(stored, draft.sshUser);
+  const keyLabel = keyLabelFor(stored);
+  const submitLabel = submitLabelFor(saving, stored);
   return (
     <Dialog
       open
@@ -167,7 +186,7 @@ export const ServerDialog = ({
             Cancel
           </Button>
           <Button disabled={saving} onClick={() => inBackground(save())}>
-            {saving ? 'Saving…' : adding ? 'Add server' : 'Save server'}
+            {submitLabel}
           </Button>
         </>
       }
@@ -311,13 +330,7 @@ export const ServerDialog = ({
           </div>
         )}
         <KeyField
-          label={
-            stored?.hasKey === true
-              ? 'New private key'
-              : adding
-                ? 'Private key (optional, you can set it later)'
-                : 'Private key'
-          }
+          label={keyLabel}
           value={draft.privateKey}
           onValueChange={(value) => edit('privateKey', value)}
           onBlur={() => {
