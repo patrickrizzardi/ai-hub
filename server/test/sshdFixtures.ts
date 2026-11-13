@@ -1,13 +1,17 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ServerTarget } from '../modules/hostAccess/transport';
+import { nativeSshd } from './nativeSshd';
 
 /*
- * The sshd test service the server-access tests log in to (compose.test.yml `sshd-test`, sshd-test/), as
- * its fixtures volume shows it. SSHD_TEST_HOST, SSHD_TEST_PORT and SSHD_TEST_FIXTURES come from the
- * server service's environment; SSHD_TEST_OBSERVE_USER, SSHD_TEST_ADMIN_USER and
- * SSHD_TEST_DENIED_USER name the accounts and default to the service's own. A missing variable
- * fails the test run with its name: these tests never skip.
+ * The sshd the server-access tests log in to, in one of two modes:
+ *  - SSHD_TEST_FIXTURES set (the compose sshd-test service, compose.test.yml, sshd-test/): its
+ *    fixtures volume and SSHD_TEST_HOST and SSHD_TEST_PORT, which the server service's environment
+ *    gives; SSHD_TEST_OBSERVE_USER, SSHD_TEST_ADMIN_USER and SSHD_TEST_DENIED_USER name the accounts
+ *    and default to the service's own. A missing one of the others fails the run with its name.
+ *  - otherwise (bun run directly): a throwaway sshd this process starts itself (nativeSshd.ts). It
+ *    fails, naming what to install, when there is no sshd.
+ * These tests never skip.
  */
 
 export interface SshdFixtures {
@@ -26,7 +30,7 @@ const needed = (name: string): string => {
   const value = Bun.env[name];
   if (value === undefined || value === '') {
     throw new Error(
-      `${name} is not set; the server-access tests need the compose sshd-test service (compose.test.yml, put in COMPOSE_FILE)`,
+      `${name} is not set, but SSHD_TEST_FIXTURES is: it names the compose sshd-test service (compose.test.yml, put in COMPOSE_FILE), which sets this one too`,
     );
   }
   return value;
@@ -38,8 +42,41 @@ const OTHER_HOST_KEY =
 
 let nextServerId = 1;
 
+const fixturesOf = (
+  base: Pick<SshdFixtures, 'keys' | 'hostKey' | 'users'> & { address: string; port: number },
+): SshdFixtures => ({
+  keys: base.keys,
+  hostKey: base.hostKey,
+  otherHostKey: OTHER_HOST_KEY,
+  users: base.users,
+  target: (overrides = {}) => {
+    const serverId = nextServerId++;
+    return {
+      userId: 1,
+      serverId,
+      address: base.address,
+      hostKeyAlias: `test-server-${serverId}`,
+      port: base.port,
+      sshUser: base.users.admin,
+      hostKey: base.hostKey,
+      adapter: 'direct',
+      ...overrides,
+    };
+  },
+});
+
 export const loadSshdFixtures = async (): Promise<SshdFixtures> => {
-  const folder = needed('SSHD_TEST_FIXTURES');
+  const folder = Bun.env['SSHD_TEST_FIXTURES'];
+  if (folder === undefined || folder === '') {
+    const sshd = await nativeSshd();
+    return fixturesOf({
+      keys: sshd.keys,
+      hostKey: sshd.hostKey,
+      users: { observe: sshd.user, admin: sshd.user, denied: sshd.deniedUser },
+      address: sshd.host,
+      port: sshd.port,
+    });
+  }
   const read = async (name: string): Promise<string> => readFile(join(folder, name), 'utf8');
   const users = {
     observe: Bun.env['SSHD_TEST_OBSERVE_USER'] ?? 'observe',
@@ -49,28 +86,15 @@ export const loadSshdFixtures = async (): Promise<SshdFixtures> => {
   const hostKey = (await read('host_key')).trim();
   const address = needed('SSHD_TEST_HOST');
   const port = Number(needed('SSHD_TEST_PORT'));
-  return {
+  return fixturesOf({
     keys: {
       observe: await read('observe_key'),
       admin: await read('admin_key'),
       stranger: await read('stranger_key'),
     },
     hostKey,
-    otherHostKey: OTHER_HOST_KEY,
     users,
-    target: (overrides = {}) => {
-      const serverId = nextServerId++;
-      return {
-        userId: 1,
-        serverId,
-        address,
-        hostKeyAlias: `test-server-${serverId}`,
-        port,
-        sshUser: users.admin,
-        hostKey,
-        adapter: 'direct',
-        ...overrides,
-      };
-    },
-  };
+    address,
+    port,
+  });
 };
