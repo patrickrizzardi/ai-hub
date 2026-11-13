@@ -580,6 +580,38 @@ describe('the connection', () => {
     expect((await allCommandLines()).filter((line) => line.includes(connectorRoot))).toEqual([]);
   });
 
+  // Bug caught (High tier, a key with no owner): close or closeAll only marking an opening whose
+  // master is still logging in, so they return with its agent holding the key and its master
+  // connecting until the caller's own limit, long after the connection was closed. The server
+  // takes the TCP connection and never answers, so the master stays mid-login; what is left is
+  // read the moment close returns.
+  test.each<[string, (server: DirectSshConnector, target: ServerTarget) => Promise<void>]>([
+    ['closeAll', async (server) => server.closeAll()],
+    ['close', async (server, target) => server.close(target)],
+  ])('%s ends an opening whose master is still logging in', async (_name, end) => {
+    const silent = Bun.listen({
+      hostname: '127.0.0.1',
+      port: 0,
+      socket: { data: () => undefined },
+    });
+    try {
+      const server = adminConnector();
+      const target = fixtures.target({ address: '127.0.0.1', port: silent.port });
+      const pending = run(server, target, { shell: 'true' }, { timeoutMs: 60_000 });
+      for (;;) {
+        const master = await processWith(' -M ', connectorRoot).catch(() => 0);
+        if (master > 0) break;
+        await Bun.sleep(5);
+      }
+      await end(server, target);
+      expect(await readdir(connectorRoot)).toEqual([]);
+      expect((await allCommandLines()).filter((line) => line.includes(connectorRoot))).toEqual([]);
+      expect(errorOf(await pending)).toEqual({ kind: 'cancelled' });
+    } finally {
+      silent.stop(true);
+    }
+  });
+
   // Bug caught: a connection that fails leaves its parts behind: an agent still holding the key or
   // a master still logged in, with no connection to end them, after a refused login, a changed host
   // key, an unusable key, or a run that ended while the connection was being made.

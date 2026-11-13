@@ -70,11 +70,12 @@ interface CallLimits {
 }
 
 // A connection being made, with the target it is for and the limits of the call that started it.
-// `closing.requested` is set by close and closeAll: the opening then ends the connection it makes.
+// close and closeAll abort `closing`: the opening stops where it is (a master still logging in is
+// ended) and ends whatever it has made, so no agent outlives the close that ended its connection.
 interface Opening {
   signature: string;
   limits: CallLimits;
-  closing: { requested: boolean };
+  closing: AbortController;
   result: Promise<Result<Connection>>;
 }
 
@@ -340,6 +341,12 @@ export const createDirectSsh = ({
       await abandon();
       return loaded;
     }
+    // a limit or a close reached while the key was loading: start no master for it
+    const limitReachedLoading = limitProblem(limits);
+    if (limitReachedLoading !== null) {
+      await abandon();
+      return limitReachedLoading;
+    }
     const controlPath = join(folder.path, 'cm');
     const master = await startMaster(
       { target, hostKey, proxy: proxy.value, agent: agent.value, controlPath },
@@ -427,12 +434,17 @@ export const createDirectSsh = ({
     limits: CallLimits,
   ): Promise<Result<Connection>> => {
     const key = connectionKey(target);
-    const closing = { requested: false };
-    const result = open(target, hostKey, limits)
+    const closing = new AbortController();
+    // the opening ends at the caller's limits or at a close, whichever comes first
+    const openingLimits = {
+      deadline: limits.deadline,
+      signal: AbortSignal.any([limits.signal, closing.signal]),
+    };
+    const result = open(target, hostKey, openingLimits)
       .then(async (opened): Promise<Result<Connection>> => {
         if (!opened.ok) return opened;
-        // close or closeAll ran while it was being made: nothing would end a connection kept after it
-        if (closing.requested) {
+        // close or closeAll ran as it was made: nothing would end a connection kept after it
+        if (closing.signal.aborted) {
           await dispose(opened.value);
           return failed({ kind: 'cancelled' });
         }
@@ -462,7 +474,7 @@ export const createDirectSsh = ({
       if (opening !== undefined) {
         const joined = await withinLimits(opening.result, limits);
         // close or closeAll ended it: that is the answer of this caller too, not another's limit
-        if (!joined.ok && joined.error.kind === 'cancelled' && opening.closing.requested) {
+        if (!joined.ok && joined.error.kind === 'cancelled' && opening.closing.signal.aborted) {
           return joined;
         }
         const endedByOthersLimit =
@@ -484,15 +496,15 @@ export const createDirectSsh = ({
     }
   };
 
-  // Ends the target's connection; one still being made is told to end itself once made, and waited
-  // for CLOSE_TIMEOUT_MS at most, so a stuck key store or adapter cannot hang the caller.
+  // Ends the target's connection; one still being made is aborted (it ends what it has made) and
+  // waited for CLOSE_TIMEOUT_MS at most, so a stuck key store or adapter cannot hang the caller.
   // With `only`, ends that connection if it is still the target's: a run that found its own
   // connection dead must not end the newer one another run has made since.
   const closeConnection = async (target: ServerTarget, only?: Connection): Promise<void> => {
     const key = connectionKey(target);
     const opening = connecting.get(key);
     if (only === undefined && opening !== undefined) {
-      opening.closing.requested = true;
+      opening.closing.abort();
       await settledWithin(opening.result, CLOSE_TIMEOUT_MS);
     }
     const connection = connections.get(key);
@@ -546,7 +558,7 @@ export const createDirectSsh = ({
       const live = [...connections.values()];
       connections.clear();
       const openings = [...connecting.values()];
-      for (const opening of openings) opening.closing.requested = true;
+      for (const opening of openings) opening.closing.abort();
       await Promise.all([
         settledWithin(
           Promise.all(openings.map(async (opening) => opening.result)),
