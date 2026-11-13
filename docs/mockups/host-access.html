@@ -335,6 +335,21 @@
   .phone .swap .mid .ar { transform: rotate(90deg); }
   .phone .qc { margin-left: 0; }
   .phone .qf .btn.ph, .phone .ibft .btn { height: auto; min-height: 44px; line-height: 1.3; padding-top: 6px; padding-bottom: 6px; }
+  /* temporary access: an approved request is a layer over the base grant; the swap says what it returns to */
+  .swap .gret { font: 12px/1.4 var(--sans); color: var(--prose); border-top: 1px dashed var(--line-strong); padding-top: 5px; }
+  .swap .gret b { color: var(--fg); font-weight: 500; }
+  .swap .gret.end b { color: var(--warn); }
+  .ga .r.layer { border-top: 1px solid var(--line); background: var(--surface); }
+  .ga .r.base { border-top: 1px dashed var(--line-strong); min-height: 48px; }
+  .ga .r.base .srvn { padding-left: 14px; }
+  .ga .r.base .srvn b { font: 12px var(--sans); color: var(--dim); }
+  .lay { display: inline-flex; gap: 8px; align-items: center; height: 30px; padding: 0 10px; border: 1px solid var(--acc-hair); border-radius: var(--r); background: var(--acc-wash); font: 500 12.5px/1 var(--sans); color: var(--fg); }
+  .tret { font-size: 12px; color: var(--prose); line-height: 1.4; } .tret b { color: var(--fg); font-weight: 500; } .tret.end b { color: var(--warn); }
+  .switch.dis { background: var(--surface); border-color: #4a5058; } .switch.dis::after { background: #4a5058; }
+  .switch.on.dis { background: #2a3a42; border-color: #3c4c55; } .switch.on.dis::after { background: #7c828a; }
+  .swrow.dis .t { color: #9aa0a7; }
+  .tip { position: absolute; z-index: 2; left: 8px; top: calc(100% + 6px); width: max-content; max-width: 300px; background: var(--surface3); color: var(--fg); border: 1px solid var(--line-strong); border-radius: var(--r); padding: 7px 9px; font: 12.5px/1.4 var(--sans); box-shadow: 0 6px 20px rgba(0,0,0,.5); }
+  .tip::before { content: ""; position: absolute; top: -5px; left: 12px; width: 8px; height: 8px; background: var(--surface3); border-left: 1px solid var(--line-strong); border-top: 1px solid var(--line-strong); transform: rotate(45deg); }
   .noteta { min-height: 64px; border: 1px solid var(--box); border-radius: var(--r); background: var(--bg); padding: 8px 10px; font-size: 13px; color: var(--dim); line-height: 1.5; }
   .noteta.focus { border-color: var(--acc); outline: 2px solid var(--acc); outline-offset: 1px; color: var(--fg); }
   .quote { margin: 0; border-left: 2px solid var(--line-strong); padding: 2px 0 2px 12px; font-size: 13.5px; line-height: 1.6; color: var(--prose); }
@@ -1020,7 +1035,7 @@ REGISTRY_TOKEN=<span class="red">[scrubbed]</span></pre></div><span class="trunc
 <!-- =================================================================== -->
 <!-- 4 · Access requests (card #369): an agent asks for a level on a server for a time -->
 <section class="sec" id="ask-chat">
-  <div><h2>4a · Access request in chat</h2><p class="lede">In a session you talk to directly, an agent's request for server access stops it and shows as a card where it stopped, the same as a question card. The card names the server, the level and the timer, the agent's reason, and <b>the grant the agent holds now beside the one approving makes</b>, because approving replaces it. The solid button says the exact grant: <b>Approve: Admin on web-1 for 4 h</b>. Approving makes the same grant the Tools tab would.</p></div>
+  <div><h2>4a · Access request in chat</h2><p class="lede">Only in the session you chat with directly does a request wait for you: the agent stops for up to 15 min and the card shows where it stopped, the same as a question card. A sub-agent's request never waits; it goes straight to your <a class="lnk" href="#ask-inbox">Inbox</a>. The card names the server, the level and the timer, the agent's reason, and <b>the grant the agent holds now beside the one approving makes</b>. Approving adds <b>temporary access over the grant it holds</b>: when that ends, the agent <b>returns to its grant</b>. The solid button says the exact grant: <b>Approve: Admin on web-1 for 4 h</b>.</p></div>
   <div class="row">
     <div class="desk">
       <div class="frame">
@@ -1034,10 +1049,10 @@ REGISTRY_TOKEN=<span class="red">[scrubbed]</span></pre></div><span class="trunc
               <div class="swap">
                 <div class="gs now"><span class="gl">Now</span><span class="gv"><span class="lvl obs">observe</span></span><span class="gt">Standing · default, no end</span></div>
                 <div class="mid"><span class="ar" aria-hidden="true">→</span><span class="dir up">▲ upgrade</span></div>
-                <div class="gs new"><span class="gl">If you approve</span><span class="gv"><span class="lvl adm">admin</span></span><span class="gt"><b>For 4 hours</b> · ends 18:36 if approved now</span><div class="ticks" style="grid-template-columns:repeat(4,1fr)"><i></i><i></i><i></i><i></i></div></div>
+                <div class="gs new"><span class="gl">If you approve</span><span class="gv"><span class="lvl adm">admin</span></span><span class="gt"><b>For 4 hours</b> · ends 18:36 if approved now</span><div class="ticks" style="grid-template-columns:repeat(4,1fr)"><i></i><i></i><i></i><i></i></div><span class="gret">then returns to <b>Observe (standing)</b></span></div>
               </div>
             </div>
-            <div class="qf"><span class="need">Replaces the observe grant. You can revoke it any time on Infra Agent's Tools tab. If you don't answer by 14:48, this moves to your Inbox.</span><button class="btn danger">Reject</button><button class="btn solid">Approve: Admin on web-1 for 4 h</button></div>
+            <div class="qf"><span class="need">Admin for 4 h, then returns to Observe (standing). You can revoke it any time on Infra Agent's Tools tab. If you don't answer by 14:48, this moves to your Inbox and Infra Agent goes on without it.</span><button class="btn danger">Reject</button><button class="btn solid">Approve: Admin on web-1 for 4 h</button></div>
           </div>
         </div>
       </div>
@@ -1048,9 +1063,9 @@ REGISTRY_TOKEN=<span class="red">[scrubbed]</span></pre></div><span class="trunc
       <table class="spec" style="border-collapse:collapse;width:100%">
         <tr><td style="padding:4px 10px 4px 0;vertical-align:top"><b>Action and target</b></td><td>Title and Approve label: level, server, timer.</td></tr>
         <tr><td style="padding:4px 10px 4px 0;vertical-align:top"><b>Who asks</b></td><td>The head: agent name. The session is the one you are in.</td></tr>
-        <tr><td style="padding:4px 10px 4px 0;vertical-align:top"><b>Consequence</b></td><td>The swap: what it holds now, what it will hold, upgrade or downgrade.</td></tr>
+        <tr><td style="padding:4px 10px 4px 0;vertical-align:top"><b>Consequence</b></td><td>The swap: what it holds now, what it will hold for how long, upgrade or downgrade, and what it returns to after.</td></tr>
         <tr><td style="padding:4px 10px 4px 0;vertical-align:top"><b>Undo</b></td><td>"You can revoke it any time on the Tools tab."</td></tr>
-        <tr><td style="padding:4px 10px 4px 0;vertical-align:top"><b>No answer</b></td><td>"If you don't answer by 14:48, this moves to your Inbox."</td></tr>
+        <tr><td style="padding:4px 10px 4px 0;vertical-align:top"><b>No answer</b></td><td>"If you don't answer by 14:48, this moves to your Inbox." Chat only: a sub-agent's request is in the Inbox from the start.</td></tr>
         <tr><td style="padding:4px 10px 4px 0;vertical-align:top"><b>Risks</b></td><td>Root login (amber) and a changed host key (red), drawn below.</td></tr>
       </table>
       <h3 style="margin-top:12px">Direction mark</h3>
@@ -1071,10 +1086,10 @@ REGISTRY_TOKEN=<span class="red">[scrubbed]</span></pre></div><span class="trunc
               <div class="swap">
                 <div class="gs now"><span class="gl">Now</span><span class="gv"><span class="lvl obs">observe</span></span><span class="gt">Standing · default, no end</span></div>
                 <div class="mid"><span class="ar" aria-hidden="true">→</span><span class="dir up">▲ upgrade</span></div>
-                <div class="gs new"><span class="gl">If you approve</span><span class="gv"><span class="lvl adm">admin</span></span><span class="wait">until <span class="cardref">#431 Fix nightly backup permissions</span> <span class="stchip ip">in progress</span></span></div>
+                <div class="gs new"><span class="gl">If you approve</span><span class="gv"><span class="lvl adm">admin</span></span><span class="wait">until <span class="cardref">#431 Fix nightly backup permissions</span> <span class="stchip ip">in progress</span></span><span class="gret">then returns to <b>Observe (standing)</b></span></div>
               </div>
             </div>
-            <div class="qf"><span class="need">Replaces the observe grant. Ends when #431 is done or cancelled.</span><button class="btn danger">Reject</button><button class="btn solid is-focus">Approve: Admin on backup-nas until #431 is done</button></div>
+            <div class="qf"><span class="need">Admin until #431 is done or cancelled, then returns to Observe (standing).</span><button class="btn danger">Reject</button><button class="btn solid is-focus">Approve: Admin on backup-nas until #431 is done</button></div>
           </div>
         </div>
       </div>
@@ -1092,10 +1107,10 @@ REGISTRY_TOKEN=<span class="red">[scrubbed]</span></pre></div><span class="trunc
               <div class="swap">
                 <div class="gs now"><span class="gl">Now</span><span class="gv"><span class="lvl adm">admin</span></span><span class="wait">until <span class="cardref">#412 Rotate staging certs</span> <span class="stchip rv">in review</span></span></div>
                 <div class="mid"><span class="ar" aria-hidden="true">→</span><span class="dir">▼ downgrade</span></div>
-                <div class="gs new"><span class="gl">If you approve</span><span class="gv"><span class="lvl obs">observe</span></span><span class="gt">Standing · no end</span></div>
+                <div class="gs new"><span class="gl">If you approve</span><span class="gv"><span class="lvl obs">observe</span></span><span class="gt">Standing · no end</span><span class="gret">when you revoke it, returns to <b>Admin (until #412)</b>, if #412 isn't done by then</span></div>
               </div>
             </div>
-            <div class="qf"><span class="need">Replaces admin until #412. You can revoke it any time on the Tools tab.</span><button class="btn danger">Reject</button><button class="btn solid is-hover">Approve: Observe on staging, standing</button></div>
+            <div class="qf"><span class="need">Observe until you revoke it on the Tools tab; then back to admin until #412.</span><button class="btn danger">Reject</button><button class="btn solid is-hover">Approve: Observe on staging, standing</button></div>
           </div>
         </div>
       </div>
@@ -1106,6 +1121,40 @@ REGISTRY_TOKEN=<span class="red">[scrubbed]</span></pre></div><span class="trunc
 
 <section class="sec" id="ask-chat-states">
   <div><h2>4b · Chat card states</h2><p class="lede">Open, the card is a form. Once decided or closed it folds to one line, as an answered question does: what happened, then the grant or the note. Every folded card keeps the time.</p></div>
+  <div class="row">
+    <div class="desk">
+      <p class="cap"><b>pending, no access now</b> · temporary over None: no "returns" line</p>
+      <div class="frame"><div class="conv">
+        <div class="qc">
+          <div class="qh"><span style="display:inline-flex;gap:7px;align-items:center;color:var(--acc)"><span class="wp"></span>Waiting on you</span><span class="from">Infra Agent asks</span><span class="kind">Server access</span></div>
+          <div class="qt">Observe on pi-sensors for 2 hours</div>
+          <div class="qr"><span class="k">Reason:</span> The sensor feed stopped at 13:58; I need to read the collector's journal. Asked 14:44.</div>
+          <div class="qb"><div class="swap">
+            <div class="gs now"><span class="gl">Now</span><span class="gv"><span class="lvl non">none</span></span><span class="gt">No access</span></div>
+            <div class="mid"><span class="ar" aria-hidden="true">→</span><span class="dir up">▲ upgrade</span></div>
+            <div class="gs new"><span class="gl">If you approve</span><span class="gv"><span class="lvl obs">observe</span></span><span class="gt"><b>For 2 hours</b> · ends 16:44 if approved now</span><div class="ticks" style="grid-template-columns:repeat(2,1fr)"><i></i><i></i></div></div>
+          </div></div>
+          <div class="qf"><span class="need">Observe for 2 h, then no access again. If you don't answer by 14:59, this moves to your Inbox.</span><button class="btn danger">Reject</button><button class="btn solid">Approve: Observe on pi-sensors for 2 h</button></div>
+        </div>
+      </div></div>
+    </div>
+    <div class="desk">
+      <p class="cap"><b>pending, temporary access already running</b> · approving replaces it; the grant underneath stays</p>
+      <div class="frame"><div class="conv">
+        <div class="qc">
+          <div class="qh"><span style="display:inline-flex;gap:7px;align-items:center;color:var(--acc)"><span class="wp"></span>Waiting on you</span><span class="from">Infra Agent asks</span><span class="kind">Server access</span></div>
+          <div class="qt">Admin on web-1 for 2 hours</div>
+          <div class="qr"><span class="k">Reason:</span> The prune is done; the site container needs a restart after the 16:00 deploy window. Asked 15:20.</div>
+          <div class="qb"><div class="swap">
+            <div class="gs now"><span class="gl">Now · temporary</span><span class="gv"><span class="lvl adm">admin</span></span><span class="gt"><b>1h 14m left</b> · ends 16:34</span><span class="gret">then returns to <b>Observe (standing)</b></span></div>
+            <div class="mid"><span class="ar" aria-hidden="true">→</span><span class="dir up">▲ upgrade</span></div>
+            <div class="gs new"><span class="gl">If you approve</span><span class="gv"><span class="lvl adm">admin</span></span><span class="gt"><b>For 2 hours</b> · ends 17:20 if approved now</span><div class="ticks" style="grid-template-columns:repeat(2,1fr)"><i></i><i></i></div><span class="gret">then returns to <b>Observe (standing)</b></span></div>
+          </div></div>
+          <div class="qf"><span class="need">Replaces the temporary admin ending 16:34. Observe (standing) stays underneath.</span><button class="btn danger">Reject</button><button class="btn solid">Approve: Admin on web-1 for 2 h</button></div>
+        </div>
+      </div></div>
+    </div>
+  </div>
   <div class="row">
     <div class="desk">
       <p class="cap"><b>rejecting</b> · the note is optional; Send rejection works empty</p>
@@ -1138,7 +1187,7 @@ REGISTRY_TOKEN=<span class="red">[scrubbed]</span></pre></div><span class="trunc
     <div class="conv">
       <p class="cap"><b>approved</b> · shows the grant made, with its clock</p>
       <div class="qc done"><div class="qh"><span style="display:inline-flex;gap:7px;align-items:center;color:var(--dim)"><span style="color:var(--ok)">✓</span>Approved</span><span class="from">Infra Agent asked</span><span class="kind">Server access</span><time>14:36</time></div>
-        <div class="qline"><span class="you">You granted</span><span class="lvl adm" style="vertical-align:1px">admin</span> on web-1 for 4 hours · <span class="mono" style="font-size:12px"><b style="font-weight:500">3h 58m left</b> · ends 18:36</span> · was observe, standing · <a class="lnk" href="#tools">Tools tab</a></div></div>
+        <div class="qline"><span class="you">You granted</span><span class="lvl adm" style="vertical-align:1px">admin</span> on web-1 for 4 hours · <span class="mono" style="font-size:12px"><b style="font-weight:500">3h 58m left</b> · ends 18:36</span> · then returns to observe, standing · <a class="lnk" href="#tools">Tools tab</a></div></div>
       <p class="cap"><b>rejected</b> · with your note</p>
       <div class="qc done"><div class="qh"><span style="display:inline-flex;gap:7px;align-items:center;color:var(--dim)"><span style="color:var(--crit)">✕</span>Rejected</span><span class="from">Infra Agent asked</span><span class="kind">Server access</span><time>14:37</time></div>
         <div class="qline" style="padding-bottom:4px"><span class="you">Admin on web-1 for 4 hours.</span>It keeps observe, standing.</div>
@@ -1161,7 +1210,7 @@ REGISTRY_TOKEN=<span class="red">[scrubbed]</span></pre></div><span class="trunc
 </section>
 
 <section class="sec" id="ask-inbox">
-  <div><h2>4c · Access request in the Inbox</h2><p class="lede">A sub-agent's request, or a chat request moved here unanswered, comes to the Inbox as a change request, beside the git requests. The row shows server, level and timer at a glance, with upgrade or downgrade; the detail carries the same reason, swap, warnings and buttons as the chat card. The agent keeps working without the access while it waits.</p></div>
+  <div><h2>4c · Access request in the Inbox</h2><p class="lede">A sub-agent's request comes straight here and never waits in chat; a chat request moves here after 15 min unanswered. It is a change request under the <b>Changes</b> filter, beside the git requests, and <b>never expires</b>: it stays until you decide or the agent replaces it. The row shows server, level and timer at a glance, with upgrade or downgrade; the detail carries the same reason, swap, warnings and buttons as the chat card. The agent keeps working without the access meanwhile.</p></div>
   <div class="frame">
     <div class="ib">
       <div class="ibl">
@@ -1188,9 +1237,9 @@ REGISTRY_TOKEN=<span class="red">[scrubbed]</span></pre></div><span class="trunc
             <div class="swap">
               <div class="gs now"><span class="gl">Now</span><span class="gv"><span class="lvl obs">observe</span></span><span class="gt">Standing · default, no end</span></div>
               <div class="mid"><span class="ar" aria-hidden="true">→</span><span class="dir up">▲ upgrade</span></div>
-              <div class="gs new"><span class="gl">If you approve</span><span class="gv"><span class="lvl adm">admin</span></span><span class="gt"><b>For 4 hours</b> · ends 18:36 if approved now</span><div class="ticks" style="grid-template-columns:repeat(4,1fr)"><i></i><i></i><i></i><i></i></div></div>
+              <div class="gs new"><span class="gl">If you approve</span><span class="gv"><span class="lvl adm">admin</span></span><span class="gt"><b>For 4 hours</b> · ends 18:36 if approved now</span><div class="ticks" style="grid-template-columns:repeat(4,1fr)"><i></i><i></i><i></i><i></i></div><span class="gret">then returns to <b>Observe (standing)</b></span></div>
             </div>
-            <p style="font-size:12.5px;color:var(--dim)">Approving replaces the observe grant, the same as setting it on Ops Engineer's <a class="lnk" href="#tools">Tools tab</a>, where you can revoke it any time. Until you decide, Ops Engineer keeps observe and goes on working.</p>
+            <p style="font-size:12.5px;color:var(--dim)">Approving adds admin for 4 h over the observe grant; then Ops Engineer returns to observe, standing. You can revoke it any time on Ops Engineer's <a class="lnk" href="#tools">Tools tab</a>. Ops Engineer didn't wait: it keeps observe and goes on working. The request waits here until you decide; it never expires.</p>
           </div>
         </div>
         <div class="ibft"><span class="hint">Approve makes exactly this grant.</span><button class="btn danger">Reject</button><button class="btn solid">Approve: Admin on web-1 for 4 h</button></div>
@@ -1207,7 +1256,7 @@ REGISTRY_TOKEN=<span class="red">[scrubbed]</span></pre></div><span class="trunc
     </div>
     <div class="side">
       <p class="cap"><b>approved</b></p>
-      <div class="dec"><div class="dl"><span class="badge ok">Approved</span><span>You approved this 58 min ago. Ops Engineer holds <b>admin on web-1 for 2 hours</b>: <span class="mono" style="font-size:12px">1h 02m left · ends 15:38</span>. It was observe, standing.</span></div><div class="ticks" style="grid-template-columns:repeat(2,1fr)"><i class="gone"></i><i></i></div></div>
+      <div class="dec"><div class="dl"><span class="badge ok">Approved</span><span>You approved this 58 min ago. Ops Engineer holds <b>admin on web-1 for 2 hours</b>: <span class="mono" style="font-size:12px">1h 02m left · ends 15:38</span>. Then it returns to observe, standing.</span></div><div class="ticks" style="grid-template-columns:repeat(2,1fr)"><i class="gone"></i><i></i></div></div>
       <p class="cap" style="margin-top:14px"><b>rejected</b> · with your note</p>
       <div class="dec"><div class="dl"><span class="badge crit">Rejected</span><span>You rejected this 2 h ago. Data Agent has read your note. It keeps observe.</span></div><div><span class="dim" style="font-size:12px">Your note</span><p class="quote" style="margin-top:4px">Standing admin on the replica is too broad. Ask for 1 hour with the exact query.</p></div></div>
     </div>
@@ -1224,7 +1273,7 @@ REGISTRY_TOKEN=<span class="red">[scrubbed]</span></pre></div><span class="trunc
 </section>
 
 <section class="sec" id="ask-switch">
-  <div><h2>4d · Tools tab: "Can ask for server access"</h2><p class="lede">One switch per agent, at the top of its Server access group, <b>on by default</b>. Off, the agent can't ask; it still uses whatever you grant on the rows below. The switch applies at once, as the grants do, with Undo in a toast. The rows below are unchanged from 3a.</p></div>
+  <div><h2>4d · Tools tab: "Can ask for server access" and temporary access</h2><p class="lede">One switch per agent, at the top of its Server access group, <b>on by default</b>. Off, the agent can't ask; it still uses whatever you grant on the rows below. The switch applies at once, as the grants do, with Undo in a toast. It is <b>greyed out</b> while your SSH switch is off or you have no servers, with a tooltip naming the fix. A row with <b>temporary access</b> from an approved request shows it above the grant underneath, each with its own Revoke.</p></div>
   <div class="row">
     <div class="desk">
       <p class="cap"><b>on</b> (default) · switch with focus</p>
@@ -1248,7 +1297,39 @@ REGISTRY_TOKEN=<span class="red">[scrubbed]</span></pre></div><span class="trunc
       <div style="margin-top:10px" class="toast"><span><b>Ops Engineer can't ask for server access.</b> Its 1 waiting request was withdrawn.</span><button class="btn sm">Undo</button><button class="btn sm" aria-label="Dismiss">✕</button></div>
     </div>
   </div>
-  <p class="spec"><b>Switch</b> as 1b's: 32×18, edge #8b9199 off, cyan fill on; the whole row toggles (44 px on phone). <b>Failed</b>: the row says "✕ Not changed: &lt;the hub's message&gt;." under the description, red, and the switch rolls back. <b>Turning it off while a request waits</b> withdraws it (drawn in the toast; open question 4). <b>SSH off</b>: the switch stays editable; requests can still come, and the card then says "SSH is off" as a neutral notice.</p>
+  <div class="row">
+    <div class="desk">
+      <p class="cap"><b>unavailable: SSH is off</b> · greyed out, tooltip on hover or focus</p>
+      <div class="frame" style="overflow:visible">
+        <div class="grp" style="border-top:0"><span>▾ Server access</span><span class="badge yours">your servers</span></div>
+        <div class="swrow dis" style="background:var(--panel);border-top:1px solid var(--line);position:relative"><span class="switch on dis focus" role="switch" aria-checked="true" aria-disabled="true" tabindex="0"></span><span class="tip" role="tooltip">Turn on SSH in <a class="lnk" href="#ssh-switch">Settings › Toolchains</a></span><div><div class="t">Can ask for server access</div><div class="d">Not available while your SSH switch is off.</div></div><span></span></div>
+        <div style="height:46px;border-top:1px solid var(--line)"></div>
+      </div>
+    </div>
+    <div class="desk">
+      <p class="cap"><b>unavailable: no servers</b> · greyed out, tooltip on hover or focus</p>
+      <div class="frame" style="overflow:visible">
+        <div class="grp" style="border-top:0"><span>▾ Server access</span><span class="badge yours">your servers</span></div>
+        <div class="swrow dis" style="background:var(--panel);border-top:1px solid var(--line);position:relative"><span class="switch on dis focus" role="switch" aria-checked="true" aria-disabled="true" tabindex="0"></span><span class="tip" role="tooltip">Add a server in <a class="lnk" href="#ssh">Settings › Toolchains › SSH</a></span><div><div class="t">Can ask for server access</div><div class="d">Not available until you add a server.</div></div><span></span></div>
+        <div style="height:46px;border-top:1px solid var(--line)"></div>
+      </div>
+    </div>
+  </div>
+  <p class="spec"><b>Switch</b> as 1b's: 32×18, edge #8b9199 off, cyan fill on; the whole row toggles (44 px on phone). <b>Failed</b>: the row says "✕ Not changed: &lt;the hub's message&gt;." under the description, red, and the switch rolls back. <b>Turning it off while a request waits</b> withdraws it, with Undo in the toast (drawn). <b>Greyed out</b> (SSH off, or no servers): switch fill #2a3a42, knob #7c828a, title #9aa0a7; <code>aria-disabled</code>, still focusable so the tooltip shows on focus as well as hover, and the reason also sits in the description line, so touch users read it without hover. The switch keeps its value underneath and applies again once the cause is fixed. Tooltip wording may still change.</p>
+  <div class="frame" style="margin-top:6px">
+    <p class="cap" style="padding:10px 14px 0"><b>temporary access</b> · from an approved request, over the grant underneath</p>
+    <div class="grp"><span>▾ Server access</span><span class="badge yours">your servers</span><span class="grow"></span><span class="cnt">3 temporary · 1 observe · 1 none</span><button class="btn sm">Revoke all</button></div>
+    <div class="ga"><div class="h"><span>Server</span><span>Access</span><span>Timer</span><span></span></div>
+      <div class="r layer"><div class="srvn"><b>web-1 <span class="badge acc">temporary</span></b><small>approved 14:36 · <a class="lnk" href="#ask-inbox">request</a></small></div><div><span class="lay"><span class="lvl adm">admin</span>in effect</span></div><div class="timer"><div class="tb"><span class="tstate"><b>3h 58m left</b> · ends 18:36</span></div><div class="ticks" style="grid-template-columns:repeat(4,1fr)"><i class="part"></i><i></i><i></i><i></i></div><span class="tret">then returns to <b>Observe (standing)</b></span></div><div><button class="btn sm">Revoke</button></div></div>
+      <div class="r base"><div class="srvn"><b>↳ underneath</b></div><div><span class="seg"><span class="none">None</span><span class="on obs">Observe</span><span class="adm">Admin</span></span></div><div class="timer"><div class="tb"><span class="tsel">Standing ▾</span><span class="tstate">default, no end</span></div></div><div><button class="btn sm">Revoke</button></div></div>
+      <div class="r layer"><div class="srvn"><b>pi-sensors <span class="badge acc">temporary</span></b><small>approved 14:46 · <a class="lnk" href="#ask-chat-states">request</a></small></div><div><span class="lay"><span class="lvl obs">observe</span>in effect</span></div><div class="timer"><div class="tb"><span class="tstate"><b>1h 58m left</b> · ends 16:44</span></div><div class="ticks" style="grid-template-columns:repeat(2,1fr)"><i class="part"></i><i></i></div></div><div><button class="btn sm">Revoke</button></div></div>
+      <div class="r base"><div class="srvn"><b>↳ underneath</b></div><div><span class="seg"><span class="on none">None</span><span class="obs">Observe</span><span class="adm">Admin</span></span></div><div class="timer"><span class="tstate">No access</span></div><div></div></div>
+      <div class="r layer"><div class="srvn"><b>db-replica <span class="badge acc">temporary</span></b><small>approved 13:30 · <a class="lnk" href="#ask-inbox">request</a></small></div><div><span class="lay"><span class="lvl adm">admin</span>in effect</span></div><div class="timer"><div class="tb"><span class="tstate"><b>2h 44m left</b> · ends 17:30</span></div><div class="ticks" style="grid-template-columns:repeat(4,1fr)"><i class="gone"></i><i class="part"></i><i></i><i></i></div><span class="tret end">then <b>no access</b>: the grant underneath ended 15:10</span></div><div><button class="btn sm">Revoke</button></div></div>
+      <div class="r base"><div class="srvn"><b>↳ underneath</b></div><div><span class="seg"><span class="on none">None</span><span class="obs">Observe</span><span class="adm">Admin</span></span></div><div class="timer"><span class="tstate">Ended 15:10 (observe, 2 h up) · nothing to return to</span></div><div></div></div>
+    </div>
+  </div>
+  <p class="spec"><b>Temporary row</b> on #111316 (surface): a cyan "temporary" badge, the level as a read-only chip "in effect" (cyan hairline, not a toggle), its clock, and a "then returns to …" line. <b>Underneath</b> on the card fill, a dashed divider and "↳ underneath": the normal toggle and timer edit this grant, which takes over when the temporary access ends. <b>Revoke</b> on the temporary row ends it at once and returns the agent to the grant underneath (Undo in the toast); Revoke underneath sets it to None and leaves the temporary access running, which then reads "then no access". Revoke all ends both. When the grant underneath is None, the temporary row has no "returns" line. When it ended while the temporary access runs, the line turns amber: "then no access". Only one temporary access per server: a newer approval replaces it and keeps the grant underneath.</p>
+  <div style="margin-top:4px" class="toast"><span><b>web-1: temporary admin revoked</b> for Ops Engineer. Back to observe, standing.</span><button class="btn sm">Undo</button><button class="btn sm" aria-label="Dismiss">✕</button></div>
 </section>
 
 <section class="sec" id="ask-log">
@@ -1258,7 +1339,7 @@ REGISTRY_TOKEN=<span class="red">[scrubbed]</span></pre></div><span class="trunc
     <div class="log">
       <div class="h"><span>Time ↓</span><span>Level</span><span>Agent · server</span><span>Probe or command</span><span>Reason</span><span>Status</span><span class="num">Exit</span><span></span></div>
       <div class="r"><span class="time">14:39:12</span><span class="lvl adm">admin</span><span class="who"><b>Ops Engineer</b><small>web-1</small></span><span class="cmd">docker builder prune -f</span><span class="rsn">Build cache holds 38 GB; root volume at 91%.</span><span class="st run"><span class="g live-dot"></span>running</span><span class="num exit dim">—</span><span><button class="open-ctl">Show</button></span></div>
-      <div class="r ev"><span class="time">14:36:02</span><span class="lvl adm">admin</span><span class="who"><b>You</b><small>web-1</small></span><span class="evt"><span class="evtag">access</span><b>Approved</b> admin on web-1 for 4 hours for Ops Engineer, ends 18:36. Replaced observe, standing.</span><span class="es apr">◆ approved</span><span class="num exit dim"></span><span><a class="lnk" style="font-size:12px" href="#ask-inbox">View</a></span></div>
+      <div class="r ev"><span class="time">14:36:02</span><span class="lvl adm">admin</span><span class="who"><b>You</b><small>web-1</small></span><span class="evt"><span class="evtag">access</span><b>Approved</b> admin on web-1 for 4 hours for Ops Engineer, ends 18:36, then back to observe, standing.</span><span class="es apr">◆ approved</span><span class="num exit dim"></span><span><a class="lnk" style="font-size:12px" href="#ask-inbox">View</a></span></div>
       <div class="r ev"><span class="time">14:33:47</span><span class="lvl adm">admin</span><span class="who"><b>Ops Engineer</b><small>web-1</small></span><span class="evt"><span class="evtag">access</span><b>Asked</b> for admin on web-1 for 4 hours: "Prune 38 GB of Docker build cache and restart the site container."</span><span class="es req">◇ requested</span><span class="num exit dim"></span><span><a class="lnk" style="font-size:12px" href="#ask-inbox">View</a></span></div>
       <div class="r ev"><span class="time">14:31:05</span><span class="lvl adm">admin</span><span class="who"><b>Ops Engineer</b><small>web-1</small></span><span class="evt"><span class="evtag">access</span><b>Replaced</b> its request for admin on web-1 for 8 hours with a newer one.</span><span class="es rep">⇄ replaced</span><span class="num exit dim"></span><span><a class="lnk" style="font-size:12px" href="#ask-inbox">View</a></span></div>
       <div class="r"><span class="time">14:24:03</span><span class="lvl obs">observe</span><span class="who"><b>Ops Engineer</b><small>web-1</small></span><span class="cmd"><span class="pr">probe</span> disk_usage</span><span class="rsn">Owner reported the site feels slow; checking disk first.</span><span class="st done"><span class="g"></span>done</span><span class="num exit">0</span><span><button class="open-ctl">Show</button></span></div>
@@ -1285,10 +1366,10 @@ REGISTRY_TOKEN=<span class="red">[scrubbed]</span></pre></div><span class="trunc
             <div class="swap">
               <div class="gs now"><span class="gl">Now</span><span class="gv"><span class="lvl obs">observe</span></span><span class="gt">Standing · default, no end</span></div>
               <div class="mid"><span class="ar" aria-hidden="true">→</span><span class="dir up">▲ upgrade</span></div>
-              <div class="gs new"><span class="gl">If you approve</span><span class="gv"><span class="lvl adm">admin</span></span><span class="wait">until <span class="cardref">#431 Fix nightly backup…</span> <span class="stchip ip">in progress</span></span></div>
+              <div class="gs new"><span class="gl">If you approve</span><span class="gv"><span class="lvl adm">admin</span></span><span class="wait">until <span class="cardref">#431 Fix nightly backup…</span> <span class="stchip ip">in progress</span></span><span class="gret">then returns to <b>Observe (standing)</b></span></div>
             </div>
           </div>
-          <div class="qf" style="display:grid;gap:8px"><span class="need">Replaces observe. If you don't answer by 14:50, this moves to your Inbox.</span><button class="btn solid ph tgt" style="white-space:normal">Approve: Admin on backup-nas until #431 is done</button><button class="btn danger ph tgt">Reject</button></div>
+          <div class="qf" style="display:grid;gap:8px"><span class="need">Then returns to Observe (standing). If you don't answer by 14:50, this moves to your Inbox.</span><button class="btn solid ph tgt" style="white-space:normal">Approve: Admin on backup-nas until #431 is done</button><button class="btn danger ph tgt">Reject</button></div>
         </div>
       </div></div>
       <p class="spec"><span class="tgt-l">targets:</span> Approve 352×44 (wraps to 2 lines, 58 px), Reject 352×44.</p>
@@ -1301,7 +1382,7 @@ REGISTRY_TOKEN=<span class="red">[scrubbed]</span></pre></div><span class="trunc
           <div class="ibs"><h5>Access on web-1</h5><div class="swap">
             <div class="gs now"><span class="gl">Now</span><span class="gv"><span class="lvl obs">observe</span></span><span class="gt">Standing · default, no end</span></div>
             <div class="mid"><span class="ar" aria-hidden="true">→</span><span class="dir up">▲ upgrade</span></div>
-            <div class="gs new"><span class="gl">If you approve</span><span class="gv"><span class="lvl adm">admin</span></span><span class="gt"><b>For 4 hours</b> · ends 18:36 if approved now</span><div class="ticks" style="grid-template-columns:repeat(4,1fr)"><i></i><i></i><i></i><i></i></div></div></div></div></div>
+            <div class="gs new"><span class="gl">If you approve</span><span class="gv"><span class="lvl adm">admin</span></span><span class="gt"><b>For 4 hours</b> · ends 18:36 if approved now</span><div class="ticks" style="grid-template-columns:repeat(4,1fr)"><i></i><i></i><i></i><i></i></div><span class="gret">then returns to <b>Observe (standing)</b></span></div></div></div></div>
         <div class="ibft"><button class="btn solid tgt">Approve: Admin on web-1 for 4 h</button><button class="btn danger tgt">Reject</button></div>
       </div></div>
       <p class="spec"><span class="tgt-l">targets:</span> 368×44 each. <b>Footer</b> sticky, 112 px with both buttons; the body scrolls above it.</p>

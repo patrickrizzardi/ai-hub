@@ -134,6 +134,13 @@ Locked decisions for the hub's interface. A line lands here only after Patrick a
 - Observe, standing, is the default. Picking Admin sets a 1-hour timer unless one is set, and a standing admin grant reads amber.
 - A timed grant shows its time left and the clock time it ends, with a strip of one tick per hour (amber under 15 min, ticks then per 5 min). When it ends, access to that server goes to None. Timers keep counting while SSH is off.
 - Host command glyphs, shape plus word: ○ observe, ■ admin; ● running, ✓ done, ✕ failed, ▲ interrupted, ◌ detached, pending.
+- Agents can ask for access (server, level, timer, reason). Approving never shows a bare "Approve": the button names the grant ("Approve: Admin on web-1 for 4 h"), and a grant swap shows Now → If you approve with ▲ upgrade / ▼ downgrade / = new timer.
+  - **Where a request waits:** only in the session Chief chats with directly, as a chat card for 15 min, then it moves to the Inbox. A sub-agent's request goes straight to the Inbox and never waits.
+  - **Inbox:** requests sit under the Changes filter, beside git requests, and never expire; approval re-checks the facts.
+  - **Temporary access:** an approved request is a layer over the agent's grant on that server. When it ends (timer, card or plan done, revoked), the agent returns to that grant, or to no access if that grant ended meanwhile. One layer per agent and server: a newer approval replaces it and keeps the grant underneath. The swap and footer say "then returns to Observe (standing)" where it applies; over None there is no "returns" line.
+  - **Tools tab:** a server with temporary access shows two lines, the temporary access (read-only level, clock, "returns" line, Revoke) and "↳ underneath" (the normal toggle and timer, its own Revoke).
+  - **"Can ask for server access"** switch per agent at the top of the Server access group, on by default, applies at once with Undo. Greyed out while the user's SSH switch is off or they have no servers, with a tooltip naming the fix (wording not final). Turning it off withdraws waiting requests, with Undo.
+  - Requests and decisions are events in the command log (◇ requested, ◆ approved, ⊘ rejected, ⇄ replaced, ⊗ refused), never sharing a command glyph.
 
 ## Still open
 

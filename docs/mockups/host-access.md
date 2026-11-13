@@ -106,54 +106,73 @@ Without colour and type:
 
 ### 4. Access requests (card #369, sections 4a–4f)
 
-An agent can ask for access: server, level, timer (N hours, until card #N is done, until plan N is done, standing) and a reason. Every server, agent, card, time and the 15-min chat wait below is **sample** data.
+An agent can ask for access: server, level, timer (N hours, until card #N is done, until plan N is done, standing) and a reason. Every server, agent, card and time below is **sample** data.
 
-**User goal:** decide a request in one read, knowing exactly what approving does to the access the agent already has.
+**User goal:** decide a request in one read, knowing exactly what approving does to the access the agent already has, and what it goes back to after.
+
+**Chief's rulings in force (approved with changes):**
+- **Chat waits only in the session Chief chats with directly**, for 15 min. A sub-agent's request goes straight to the Inbox and never waits.
+- **An approved request is temporary access, a layer over the agent's grant** (the *grant underneath*). When it ends (timer, card or plan done, revoked), the agent returns to the grant underneath; if that grant ended meanwhile, no access. One layer per agent and server: a newer approval replaces it and keeps the grant underneath.
+- **"Can ask for server access" is greyed out** while the user's SSH switch is off or they have no servers, with a tooltip naming the fix. The wording may still change.
+- **Inbox requests sit under the Changes filter and never expire.**
+- **Turning the switch off withdraws waiting requests**, with Undo.
 
 **Brief for this addition**
-- **Concept:** the key cabinet's sign-out sheet gets a request slip. The slip names the key, the time and why; signing it hands that key out and replaces the one the agent holds.
+- **Concept:** the key cabinet's sign-out sheet gets a request slip. Signing it hands out a loan key for a time; the agent's own key stays on its hook, and the agent goes back to it when the loan ends.
 - **Mode:** productive, extending this record. No direction sketches: it extends two existing surfaces (the question card and the Inbox change request).
-- **Adjectives:** _exact_ (the Approve label is the grant: "Approve: Admin on web-1 for 4 h"; no "Approve" alone anywhere); _comparative_ (current grant beside the requested one, with a direction mark); _recorded_ (every request and decision is a log event).
-- **Colour and type:** unchanged roles. Amber is spent only on ▲ upgrade (more power than now), root login and "Not granted". Red only on a changed host key, Reject and rejected.
-- **Default look avoided:** a bare permission dialog ("Infra Agent wants access. Allow / Deny") that hides what is replaced.
-- **Ownable element:** the **grant swap**: "Now" (#0a0b0d) → direction mark → "If you approve" (#171a1e), the right side carrying the grant clock it would start. It reuses the approved grant clock, so the ownable element of the whole mockup stays the clock.
-- **References (outside the domain):** library hold slips (the item, the borrower, the due date on one slip); a hotel key-card re-encode at the front desk (a new card voids the old one, so the old room and the new are read out side by side); a railway ticket upgrade stub (old class → new class, valid until).
-- **Layout against the template:** matches on purpose the question card (chat) and the Inbox list/detail/footer (git requests). Differs only in the grant swap and the grant-named Approve.
+- **Adjectives:** _exact_ (the Approve label is the grant: "Approve: Admin on web-1 for 4 h"; no "Approve" alone anywhere); _comparative_ (current grant beside the requested one, with a direction mark and what it returns to); _recorded_ (every request and decision is a log event).
+- **Colour and type:** unchanged roles. Amber is spent only on ▲ upgrade (more power than now), root login, "Not granted" and "then no access". Red only on a changed host key, Reject and rejected. Cyan marks temporary access (badge and "in effect" chip), since cyan already means live.
+- **Default look avoided:** a bare permission dialog ("Infra Agent wants access. Allow / Deny") that hides what is replaced and what comes after.
+- **Ownable element:** the **grant swap**: "Now" (#0a0b0d) → direction mark → "If you approve" (#171a1e), the right side carrying the grant clock it would start and, under a dashed line, "then returns to X". It reuses the approved grant clock, so the ownable element of the whole mockup stays the clock.
+- **References (outside the domain):** library hold slips (the item, the borrower, the due date on one slip); a hotel key-card re-encode at the front desk (a new card voids the old one, so the old room and the new are read out side by side); a railway ticket upgrade stub (old class → new class, valid until, then back to the old class).
+- **Layout against the template:** matches on purpose the question card (chat) and the Inbox list/detail/footer (git requests). Differs only in the grant swap, the grant-named Approve, and the two-line temporary row on the Tools tab.
 
-**Chat card (4a, 4b).** QuestionCard open look: cyan hairline, surface #111316, mono caps head "Waiting on you · Infra Agent asks · Server access". Title = the grant; reason; root (amber) and host-key (red) notices from 1a; the swap; footer with what it replaces, how to undo (Tools tab), what happens on no answer, then Reject (red outline) and the solid grant-named Approve. Once decided it folds to one line like an answered question.
+**Grant swap, "returns" line.** Shown under "If you approve" where it applies, worded "then returns to <Level> (<its timer>)":
+
+| Grant underneath | What the swap and footer say |
+| --- | --- |
+| Observe, standing | "Admin for 4 h, then returns to Observe (standing)". |
+| None | No "returns" line. Footer: "Observe for 2 h, then no access again." |
+| Admin until #412 (a standing layer over it) | "when you revoke it, returns to Admin (until #412), if #412 isn't done by then". |
+| Temporary access already running | "Now · temporary" shows it and its own "returns" line; approving replaces it, the grant underneath stays (footer says so). |
+
+**Chat card (4a, 4b).** Only in the session Chief chats with directly. QuestionCard open look: cyan hairline, surface #111316, mono caps head "Waiting on you · Infra Agent asks · Server access". Title = the grant; reason; root (amber) and host-key (red) notices from 1a; the swap; footer with what it does and returns to, how to undo (Tools tab), what happens on no answer, then Reject (red outline) and the solid grant-named Approve. Once decided it folds to one line like an answered question.
 
 | State | What the card shows |
 | --- | --- |
-| Pending | Form as above. Drawn plain, with root login (upgrade, card timer) and with host key changed (downgrade, standing). |
+| Pending | Form as above. Drawn plain (over observe), with root login (upgrade, card timer), with host key changed (downgrade, standing), over no access (no "returns" line), and with temporary access already running. |
 | Rejecting | Optional note box "Note for Infra Agent (optional)", Cancel, Send rejection. |
 | Approving | Both buttons held, spinner, "Granting admin on web-1…". |
 | Approve failed | Amber line "Not approved: the hub didn't answer. Nothing changed; try again." Buttons back. |
-| Approved | ✓ Approved · "You granted admin on web-1 for 4 hours · 3h 58m left · ends 18:36 · was observe, standing · Tools tab". |
+| Approved | ✓ Approved · "You granted admin on web-1 for 4 hours · 3h 58m left · ends 18:36 · then returns to observe, standing · Tools tab". |
 | Rejected | ✕ Rejected · keeps its current grant · your note quoted, or "No note". |
 | Replaced | ⇄ Replaced · the newer request named, "Go to it". |
 | Moved to Inbox | ↗ In your Inbox · "Not answered in 15 min, so Infra Agent went on without it. The request still waits." · Decide in Inbox. |
 | Refused at approval | ▲ Not granted (amber edge) · what changed: server deleted; card or plan already done (the grant would end at once); your grant on that server changed since. "Nothing changed" plus a Tools-tab link. |
 
-**Inbox (4c).** A change request under Changes, beside git requests. Row: title = the grant; asker and age; "Server access · now <level>" plus ▲ upgrade / ▼ downgrade / ▲ root / ✕ host key marks; decided rows carry Approved / Rejected / Replaced by change N / Not granted. Detail: tags, title, meta (asker, session, dispatcher, "Only you can approve it"; for a moved one "asked at 14:33 in your chat; it moved here at 14:48"), Reason, Access on <server> with the swap and the same notices, then the Inbox footer with Reject and the grant-named Approve. Decided states use the Inbox DecisionBlock. Loading is a skeleton; empty and list error are the Inbox's own.
+**Inbox (4c).** A sub-agent's request arrives here at once; a chat request arrives after 15 min unanswered. It is a change request under **Changes**, beside git requests, and **never expires**: it stays until decided or replaced, and approval re-checks the facts. Row: title = the grant; asker and age; "Server access · now <level>" plus ▲ upgrade / ▼ downgrade / ▲ root / ✕ host key marks; decided rows carry Approved / Rejected / Replaced by change N / Not granted. Detail: tags, title, meta (asker, session, dispatcher, "Only you can approve it"; for a moved one "asked at 14:33 in your chat; it moved here at 14:48"), Reason, Access on <server> with the swap and the same notices, a line saying what it returns to and that the agent didn't wait, then the Inbox footer with Reject and the grant-named Approve. Decided states use the Inbox DecisionBlock; Approved says what it returns to. Loading is a skeleton; empty and list error are the Inbox's own.
 
-**Direction mark.** ▲ upgrade (amber wash): a higher level, or admin for longer than now. ▼ downgrade (neutral): a lower level. = new timer (neutral): same level, another timer. Word plus shape, never colour alone.
+**Direction mark.** Compares the request with what is in effect now. ▲ upgrade (amber wash): a higher level, or admin for longer than now. ▼ downgrade (neutral): a lower level. = new timer (neutral): same level, another timer. Word plus shape, never colour alone.
 
-**Tools tab switch (4d).** "Can ask for server access" at the top of the Server access group, on by default (ruling on the card), applies at once with Undo. On: says nothing is granted until you approve, and "1 waiting · Open". Off: "can't ask; keeps what you grant below", "off since 11:05". Failed: red line, switch rolls back.
+**Tools tab switch (4d).** "Can ask for server access" at the top of the Server access group, on by default, applies at once with Undo. On: says nothing is granted until you approve, and "1 waiting · Open". Off: "can't ask; keeps what you grant below", "off since 11:05"; waiting requests are withdrawn, with Undo in the toast. Failed: red line, switch rolls back. **Greyed out** while SSH is off or there are no servers: `aria-disabled`, still focusable, tooltip on hover and focus naming the fix ("Turn on SSH in Settings › Toolchains" / "Add a server in Settings › Toolchains › SSH", linked), and the reason repeated in the description line for touch. It keeps its value and applies again once fixed.
 
-**Log events (4e).** Same log, newest first. An event row is recessed (rail #0e1013), 36 px, has a dashed "access" tag, a sans sentence across Command and Reason, no exit, and View instead of Show. Marks never shared with command statuses: ◇ requested (cyan), ◆ approved (green), ⊘ rejected (red, with the note), ⇄ replaced (dim), ⊗ refused (amber, with the reason). Agent column: the asker for requested and replaced, "You" for decisions. A new "Show: commands and requests / commands only / requests only" filter.
+**Tools tab, temporary access (4d).** A server with temporary access takes two lines:
+- **Temporary** (on #111316): cyan "temporary" badge, "approved 14:36 · request" link, the level as a read-only "in effect" chip, its clock, the "returns" line, Revoke. Revoke returns the agent to the grant underneath at once, with Undo.
+- **↳ underneath** (dashed divider): the normal toggle and timer edit the grant underneath, plus its own Revoke, which sets it to None and leaves the temporary access running ("then no access").
+- Drawn: temporary admin over observe (standing); temporary observe over none (no "returns" line); temporary admin whose grant underneath ended at 15:10 (amber "then no access: the grant underneath ended 15:10"; underneath reads "Ended 15:10 (observe, 2 h up) · nothing to return to"). Revoke all ends both.
 
-**Phone (4f).** The swap stacks with the arrow turned down. Approve then Reject, full width, 44 px minimum; Approve wraps to two lines (58 px) rather than truncating its grant. The Inbox footer is sticky (112 px). Log events stack like log rows.
+**Log events (4e).** Same log, newest first. An event row is recessed (rail #0e1013), 36 px, has a dashed "access" tag, a sans sentence across Command and Reason, no exit, and View instead of Show. Marks never shared with command statuses: ◇ requested (cyan), ◆ approved (green, the sentence says what it returns to), ⊘ rejected (red, with the note), ⇄ replaced (dim), ⊗ refused (amber, with the reason). Agent column: the asker for requested and replaced, "You" for decisions. A new "Show: commands and requests / commands only / requests only" filter.
 
-**Contrast (new pairs).** On #111316: fg ≈ 15.6:1, prose ≈ 11:1, dim ≈ 6:1, cyan ≈ 10.8:1, red ≈ 5.4:1. On #0a0b0d and #171a1e the same tokens stay above 5.5:1. Approve text #04131a on #4fd1ff ≈ 11:1. Focus ring 2 px #4fd1ff drawn on the cyan Approve (on #111316), the note box and the switch.
+**Phone (4f).** The swap stacks with the arrow turned down; the "returns" line stays under "If you approve". Approve then Reject, full width, 44 px minimum; Approve wraps to two lines (58 px) rather than truncating its grant. The Inbox footer is sticky (112 px). Log events stack like log rows.
+
+**Contrast (new pairs).** On #111316: fg ≈ 15.6:1, prose ≈ 11:1, dim ≈ 6:1, cyan ≈ 10.8:1, red ≈ 5.4:1. On #0a0b0d and #171a1e the same tokens stay above 5.5:1. Approve text #04131a on #4fd1ff ≈ 11:1. Tooltip: fg and cyan link on #1d2126 stay above 9:1. Focus ring 2 px #4fd1ff drawn on the cyan Approve (on #111316), the note box, the switch and the greyed-out switch. Greyed-out switch and title are disabled controls, exempt from contrast minimums; their reason is in full-contrast text.
 
 **Motion.** The waiting dot reuses the QuestionCard wait pulse (ring swell, off under reduced motion). The approving spinner is 1e's. Folding a decided card is instant.
 
-**Open questions for Chief**
-1. **Chat wait before it moves to the Inbox:** drawn as 15 min. Recommend 15 min, set by the hub, not the agent.
-2. **Inbox filter:** drawn under Changes with git requests. Recommend that over a new "Server access" filter, until requests are frequent.
-3. **Your grant changed after the request:** recommend the pending card refreshes its "Now" live and refuses only when the change lands between showing and clicking (drawn as a refusal reason).
-4. **Switch turned off with requests waiting:** drawn as withdrawing them (toast says so, Undo restores). Recommend that.
-5. **Does an Inbox request expire?** Recommend no: it waits until decided or replaced, and approval re-checks the facts.
+**Open questions**
+1. **Your grant changed after the request** (not ruled on): drawn as the pending card refreshing its "Now" live, and refusing only when the change lands between showing and clicking.
+2. **Which grant the toggle edits while temporary access runs:** drawn as the grant underneath, with the temporary access read-only (Revoke only). Recommend that, so the toggle always means the agent's own grant.
+3. **Requests waiting when SSH is turned off or the last server is deleted:** not drawn. Recommend withdrawing them as the per-agent switch does, with Undo.
 
 ## Detached pending
 
