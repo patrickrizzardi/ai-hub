@@ -8,11 +8,12 @@ import { sweepOrphans } from './sweepOrphans';
 
 /*
  * High tier (a key held by a process nobody tracks). Bug caught: an agent left by a crashed hub
- * keeps a server's private key after the restart, or the sweep ends a process that is not the
- * hub's (an agent of the user's own) or fails on a folder that does not exist yet.
+ * keeps a server's private key after the restart, a master left by it keeps a logged-in connection
+ * to a user's server, or the sweep ends a process that is not the hub's (an agent of the user's
+ * own) or fails on a folder that does not exist yet.
  */
 
-test('a leftover agent and its socket are ended and removed; an agent elsewhere and a missing folder are left alone', async () => {
+test('a leftover agent, master and socket are ended and removed; an agent elsewhere and a missing folder are left alone', async () => {
   const root = await mkdtemp(join(tmpdir(), 'sweep-'));
   const hubFolder = join(root, 'hub');
   const connection = join(hubFolder, 'c-leftover');
@@ -27,14 +28,31 @@ test('a leftover agent and its socket are ended and removed; an agent elsewhere 
     stdout: 'ignore',
     stderr: 'ignore',
   });
+  // a master of the dead hub: ssh with its ControlPath in the folder, waiting on a server that
+  // never answers (a listener that says nothing keeps it alive without any sshd)
+  const silentServer = Bun.listen({
+    hostname: '127.0.0.1',
+    port: 0,
+    socket: { data: () => undefined },
+  });
+  const master = Bun.spawn(
+    [
+      sshBinary('ssh'),
+      ...['-F', '/dev/null', '-M', '-N', '-p', String(silentServer.port)],
+      ...['-o', `ControlPath=${join(connection, 'cm')}`, '-o', 'ConnectTimeout=30', '127.0.0.1'],
+    ],
+    { stdout: 'ignore', stderr: 'ignore', stdin: 'ignore' },
+  );
   const never = new Promise(() => undefined);
   expect(await waitForSocket(socket, never, 900)).toBe(true);
   expect(await waitForSocket(bystanderSocket, never, 900)).toBe(true);
   await Bun.sleep(5);
   await writeFile(join(hubFolder, 'stray'), 'x');
 
-  expect(await sweepOrphans(hubFolder)).toEqual({ ok: true, value: { ended: 1 } });
+  expect(await sweepOrphans(hubFolder)).toEqual({ ok: true, value: { ended: 2 } });
   await orphan.exited;
+  await master.exited;
+  silentServer.stop(true);
   expect(bystander.exitCode).toBeNull();
   expect(await readdir(hubFolder)).toEqual([]);
 

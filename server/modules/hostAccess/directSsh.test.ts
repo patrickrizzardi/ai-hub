@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { lstat, mkdtemp, readdir, readFile } from 'node:fs/promises';
+import { chmod, lstat, mkdtemp, readdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { afterEach, beforeAll, describe, expect, test } from 'bun:test';
@@ -7,10 +7,12 @@ import { loadSshdFixtures } from '../../test/sshdFixtures';
 import type { SshdFixtures } from '../../test/sshdFixtures';
 import { createDirectSsh } from './directSsh';
 import type { DirectSshConnector } from './directSsh';
+import { sshBinary, sshBinDir } from './sshBinaries';
 import { failed, succeeded } from './transport';
 import type {
   ConnectAdapter,
   Result,
+  RunOptions,
   RunOutput,
   ServerCommand,
   ServerTarget,
@@ -28,6 +30,8 @@ import { openWorkFolder } from './workFolder';
 let fixtures: SshdFixtures;
 let workRoot = '';
 let connector: DirectSshConnector | null = null;
+// the work folder of the connector connectorWith made last
+let connectorRoot = '';
 
 beforeAll(async () => {
   fixtures = await loadSshdFixtures();
@@ -40,13 +44,14 @@ afterEach(async () => {
 });
 
 const connectorWith = (
-  key: (target: ServerTarget) => Result<string>,
+  key: (target: ServerTarget) => Result<string> | Promise<Result<string>>,
   adapters: ReadonlyArray<ConnectAdapter> = [],
 ): DirectSshConnector => {
+  connectorRoot = join(workRoot, crypto.randomUUID().slice(0, 8));
   connector = createDirectSsh({
     loadPrivateKey: (target) => Promise.resolve(key(target)),
     adapters,
-    workFolder: openWorkFolder(join(workRoot, crypto.randomUUID().slice(0, 8))),
+    workFolder: openWorkFolder(connectorRoot),
   });
   return connector;
 };
@@ -88,6 +93,18 @@ const processWith = async (marker: string, within = workRoot): Promise<number> =
   throw new Error(`no ssh process with ${marker} under ${within}`);
 };
 
+// The command line of every process on the machine.
+const allCommandLines = async (): Promise<Array<string>> => {
+  const lines: Array<string> = [];
+  for (const entry of await readdir('/proc')) {
+    if (!/^[0-9]+$/.test(entry)) continue;
+    lines.push(
+      (await readFile(`/proc/${entry}/cmdline`, 'utf8').catch(() => '')).replaceAll('\0', ' '),
+    );
+  }
+  return lines;
+};
+
 const killMaster = (pid: number): void => {
   process.kill(pid, 'SIGKILL');
 };
@@ -114,7 +131,7 @@ describe('what a run returns', () => {
   });
 
   // Bug caught: a runaway command filling the hub's memory, or reported as a normal result.
-  test('output is capped while read; the result says so', async () => {
+  test('output that never ends is capped while read; the result says so', async () => {
     const result = await run(
       adminConnector(),
       fixtures.target(),
@@ -124,6 +141,33 @@ describe('what a run returns', () => {
     expect(result.ok && result.value.truncated).toBe(true);
     expect(result.ok && result.value.stdout.length).toBe(1000);
     expect(result.ok && result.value.exitCode).toBe(-1);
+  });
+
+  // Bug caught: the cap off by one (output of exactly maxBytes called truncated, or one byte past it
+  // not), the END of the output kept instead of the start (a caller reading the head of a log
+  // sees its tail), or the cap applied to stdout only. 'S' marks the first byte; the rest is 'b'.
+  test.each<[string, string, { stdout: string; stderr: string; truncated: boolean }]>([
+    [
+      'stdout of exactly maxBytes',
+      `printf S; head -c 999 /dev/zero | tr '\\0' b`,
+      { stdout: `S${'b'.repeat(999)}`, stderr: '', truncated: false },
+    ],
+    [
+      'stdout one byte past maxBytes keeps the first maxBytes',
+      `printf S; head -c 1000 /dev/zero | tr '\\0' b`,
+      { stdout: `S${'b'.repeat(999)}`, stderr: '', truncated: true },
+    ],
+    [
+      'stderr one byte past maxBytes keeps the first maxBytes',
+      `printf S >&2; head -c 1000 /dev/zero | tr '\\0' b >&2`,
+      { stdout: '', stderr: `S${'b'.repeat(999)}`, truncated: true },
+    ],
+  ])('%s', async (_name, shell, expected) => {
+    const result = await run(adminConnector(), fixtures.target(), { shell }, { maxBytes: 1000 });
+    expect(result).toEqual({
+      ok: true,
+      value: { ...expected, exitCode: expected.truncated ? -1 : 0 },
+    });
   });
 
   // Bug caught: the observe key running anything but a probe (the forced command on the server is
@@ -184,28 +228,52 @@ describe('the errors a run returns', () => {
   });
 
   // Bug caught: a hung command holding the call forever, or reported as a failure of the server.
-  test('a run past its time is timeout', async () => {
-    const result = await run(
-      adminConnector(),
-      fixtures.target(),
-      { shell: 'sleep 5' },
-      { timeoutMs: 300 },
-    );
+  // The connection is made first, so these two end a command that is running, not the opening.
+  test('a command past its time is timeout', async () => {
+    const server = adminConnector();
+    const target = fixtures.target();
+    await run(server, target, { shell: 'true' });
+    const result = await run(server, target, { shell: 'sleep 5' }, { timeoutMs: 300 });
     expect(errorOf(result)).toEqual({ kind: 'timeout' });
   });
 
-  test('an aborted run is cancelled', async () => {
+  // Bug caught: an abort that does not stop the command, or is reported as a failure of the server.
+  test('an aborted command is cancelled', async () => {
+    const server = adminConnector();
+    const target = fixtures.target();
+    await run(server, target, { shell: 'true' });
     const abort = new AbortController();
     setTimeout(() => {
       abort.abort();
     }, 150);
-    const result = await run(
-      adminConnector(),
-      fixtures.target(),
-      { shell: 'sleep 5' },
-      { signal: abort.signal },
-    );
+    const result = await run(server, target, { shell: 'sleep 5' }, { signal: abort.signal });
     expect(errorOf(result)).toEqual({ kind: 'cancelled' });
+  });
+
+  // Bug caught: a request that is not usable going to the server anyway, or an empty command that
+  // would open an interactive shell on it.
+  test.each<[string, ServerCommand, Partial<RunOptions>, 'refused' | 'cancelled']>([
+    ['a zero timeout', { shell: 'true' }, { timeoutMs: 0 }, 'refused'],
+    ['a negative timeout', { shell: 'true' }, { timeoutMs: -1 }, 'refused'],
+    ['a fractional timeout', { shell: 'true' }, { timeoutMs: 1.5 }, 'refused'],
+    ['a timeout that is NaN', { shell: 'true' }, { timeoutMs: NaN }, 'refused'],
+    ['a zero byte cap', { shell: 'true' }, { maxBytes: 0 }, 'refused'],
+    ['a negative byte cap', { shell: 'true' }, { maxBytes: -5 }, 'refused'],
+    ['a fractional byte cap', { shell: 'true' }, { maxBytes: 2.5 }, 'refused'],
+    ['an empty argv', { argv: [] }, {}, 'refused'],
+    ['an empty shell command', { shell: '' }, {}, 'refused'],
+    ['a blank shell command', { shell: ' \t\n' }, {}, 'refused'],
+    [
+      'a signal that is aborted already',
+      { shell: 'true' },
+      { signal: AbortSignal.abort() },
+      'cancelled',
+    ],
+  ])('%s is answered before anything connects', async (_name, cmd, options, kind) => {
+    const result = await run(adminConnector(), fixtures.target(), cmd, options);
+    expect(errorOf(result).kind).toBe(kind);
+    // nothing was made: no connection folder, so no agent and no master
+    expect(await readdir(connectorRoot)).toEqual([]);
   });
 
   // Bug caught: unusable config running anyway, or reported as a server fault.
@@ -232,23 +300,41 @@ describe('the errors a run returns', () => {
     expect(errorOf(result).kind).toBe('notConfigured');
   });
 
-  // Bug caught: two runs on one target share its opening, and the one that opened it being
-  // aborted ended the other with `cancelled` though nobody had cancelled it.
-  test("a run that shares another's opening is not ended by that run's abort", async () => {
-    const aborted = new AbortController();
-    // the first run is aborted while its connection is being made, the second is still waiting for it
-    const server = connectorWith(() => {
-      aborted.abort();
-      return succeeded(fixtures.keys.admin);
-    });
-    const target = fixtures.target();
-    const first = run(server, target, { shell: 'true' }, { signal: aborted.signal });
-    const second = run(server, target, { argv: ['echo', 'second'] });
-    aborted.abort();
-    expect(errorOf(await first)).toEqual({ kind: 'cancelled' });
-    const result = await second;
-    expect(result.ok && result.value.stdout).toBe('second\n');
-  });
+  // Bug caught: two runs on one target share its opening, and the run that opened it ending on its
+  // own limit (an abort, a short timeout) ended the other with the same error though that run's own
+  // limits had not been reached. The first run's limit is hit while its connection is being made;
+  // the second joins that opening and must open its own.
+  test.each<[string, () => Partial<{ timeoutMs: number; signal: AbortSignal }>, TransportError]>([
+    [
+      'aborted',
+      () => {
+        const abort = new AbortController();
+        setTimeout(() => {
+          abort.abort();
+        }, 30);
+        return { signal: abort.signal };
+      },
+      { kind: 'cancelled' },
+    ],
+    ['timed out', () => ({ timeoutMs: 50 }), { kind: 'timeout' }],
+  ])(
+    "a run that shares another's opening is not ended by that run being %s",
+    async (_name, firstLimit, firstError) => {
+      let keyLoads = 0;
+      const server = connectorWith(async () => {
+        // the first run's limit is reached in this wait; the second run's is not
+        keyLoads += 1;
+        if (keyLoads === 1) await Bun.sleep(100);
+        return succeeded(fixtures.keys.admin);
+      });
+      const target = fixtures.target();
+      const first = run(server, target, { shell: 'true' }, firstLimit());
+      const second = run(server, target, { argv: ['echo', 'second'] });
+      expect(errorOf(await first)).toEqual(firstError);
+      const result = await second;
+      expect(result.ok && result.value.stdout).toBe('second\n');
+    },
+  );
 
   // Bug caught: detached runs silently run attached.
   test('a detached run is refused until it is built', async () => {
@@ -294,6 +380,29 @@ describe('adapters', () => {
     );
     const result = await run(server, fixtures.target({ adapter: 'fake' }), { shell: 'true' });
     expect(errorOf(result).kind).toBe('unreachable');
+  });
+});
+
+describe('adapters (errors)', () => {
+  // Bug caught: an adapter's own refusal (the address policy's blockedAddress, a provider outage)
+  // turned into another error, or ignored and the connection made anyway.
+  test.each<[string, TransportError]>([
+    ['blockedAddress', { kind: 'blockedAddress', address: '10.0.0.1' }],
+    ['unreachable', { kind: 'unreachable', detail: 'provider down' }],
+  ])('an adapter that answers %s is passed through and nothing connects', async (_name, error) => {
+    const server = connectorWith(
+      () => succeeded(fixtures.keys.admin),
+      [
+        {
+          name: 'fake',
+          proxyCommand: () => null,
+          ready: () => Promise.resolve(failed(error)),
+        },
+      ],
+    );
+    const result = await run(server, fixtures.target({ adapter: 'fake' }), { shell: 'true' });
+    expect(errorOf(result)).toEqual(error);
+    expect(await readdir(connectorRoot)).toEqual([]);
   });
 });
 
@@ -350,5 +459,114 @@ describe('the connection', () => {
     await server.close(target);
     expect(await lstat(folder).catch(() => null)).toBeNull();
     expect(() => process.kill(agentPid, 0)).toThrow();
+  });
+
+  // Bug caught: a connection that fails leaves its parts behind: an agent still holding the key or
+  // a master still logged in, with no connection to end them, after a refused login, a changed host
+  // key, an unusable key, or a run that ended while the connection was being made.
+  test.each<
+    [
+      string,
+      () => {
+        server: DirectSshConnector;
+        overrides?: Partial<ServerTarget>;
+        options?: Partial<RunOptions>;
+      },
+    ]
+  >([
+    ['a refused login', () => ({ server: connectorWith(() => succeeded(fixtures.keys.stranger)) })],
+    [
+      'a changed host key',
+      () => ({ server: adminConnector(), overrides: { hostKey: fixtures.otherHostKey } }),
+    ],
+    ['a key ssh cannot read', () => ({ server: connectorWith(() => succeeded('not a key')) })],
+    [
+      'a timeout while connecting',
+      () => ({
+        server: connectorWith(async () => {
+          await Bun.sleep(100);
+          return succeeded(fixtures.keys.admin);
+        }),
+        options: { timeoutMs: 50 },
+      }),
+    ],
+    [
+      'an abort while connecting',
+      () => {
+        const abort = new AbortController();
+        return {
+          server: connectorWith(() => {
+            abort.abort();
+            return succeeded(fixtures.keys.admin);
+          }),
+          options: { signal: abort.signal },
+        };
+      },
+    ],
+  ])('%s leaves no folder, agent or master behind', async (_name, make) => {
+    const { server, overrides, options } = make();
+    const root = connectorRoot;
+    const result = await run(server, fixtures.target(overrides), { shell: 'true' }, options);
+    expect(result.ok).toBe(false);
+    expect(await readdir(root)).toEqual([]);
+    expect((await allCommandLines()).filter((line) => line.includes(root))).toEqual([]);
+  });
+
+  // Bug caught: a call of ssh that drops one of the options that keep the hub operator's own
+  // identity and the server's trust out of it: ssh then offers the keys in the hub user's ~/.ssh
+  // (found through the password database, not HOME, so a throwaway HOME cannot show it) to a server
+  // that refused the user's key, or accepts an unknown host, or forwards the agent. A stand-in
+  // for the ssh program asks the real ssh for its effective configuration (ssh -G) for the very
+  // arguments of every call the connector makes, then runs the call.
+  test("every ssh call, master and session, is configured to offer no key but the connection's", async () => {
+    const standIn = await mkdtemp(join(tmpdir(), 'ssh-stand-in-'));
+    const log = join(standIn, 'config.log');
+    const realFolder = sshBinDir();
+    await writeFile(
+      join(standIn, 'ssh'),
+      [
+        '#!/bin/sh',
+        `'${sshBinary('ssh')}' -G "$@" 2>/dev/null | grep -E '^(identityfile|identityagent|batchmode|stricthostkeychecking|clearallforwardings|forwardagent|forwardx11|controlmaster) ' >> '${log}'`,
+        `echo '---' >> '${log}'`,
+        `exec '${sshBinary('ssh')}' "$@"`,
+      ].join('\n'),
+    );
+    await chmod(join(standIn, 'ssh'), 0o755);
+    for (const program of ['ssh-agent', 'ssh-add'] as const) {
+      await symlink(sshBinary(program), join(standIn, program));
+    }
+    Bun.env['HUB_SSH_BIN_DIR'] = standIn;
+    try {
+      const result = await run(adminConnector(), fixtures.target(), { shell: 'true' });
+      expect(result.ok && result.value.exitCode).toBe(0);
+    } finally {
+      Bun.env['HUB_SSH_BIN_DIR'] = realFolder;
+    }
+    const calls = (await readFile(log, 'utf8'))
+      .split('---\n')
+      .filter((call) => call !== '')
+      .map((call) => call.trim().split('\n'));
+    const masterCalls = calls.filter((call) => call.includes('controlmaster true'));
+    const sessionCalls = calls.filter((call) => call.includes('controlmaster false'));
+    expect(masterCalls).toHaveLength(1);
+    expect(sessionCalls).toHaveLength(1);
+    expect(calls).toHaveLength(2);
+    for (const call of calls) {
+      expect(call).toContain('identityfile none');
+      expect(call.filter((line) => line.startsWith('identityfile '))).toEqual([
+        'identityfile none',
+      ]);
+      for (const line of [
+        'batchmode yes',
+        'stricthostkeychecking true',
+        'clearallforwardings yes',
+        'forwardagent no',
+        'forwardx11 no',
+      ]) {
+        expect(call).toContain(line);
+      }
+    }
+    // a session can only use the master: it has no agent of its own to log in with
+    expect(sessionCalls[0]).toContain('identityagent none');
   });
 });
