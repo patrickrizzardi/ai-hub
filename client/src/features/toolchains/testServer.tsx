@@ -100,6 +100,8 @@ const gameServer = { projectId: 2, name: 'Game server' };
 const notListed = '1.99.9';
 const unreachable = '1.23.4';
 
+const sshCardPath = /^\/(?:server-settings|servers|agents|host\/commands)(?:[/?]|$)/;
+
 export interface ToolchainsServer {
   readonly transport: Transport;
   readonly requests: Array<Recorded>;
@@ -317,6 +319,19 @@ export const fakeToolchainsServer = ({
     const view = /^\/toolchains\/([a-z-]+)$/.exec(path);
     const add = /^\/toolchains\/([a-z-]+)\/(versions|check-version)$/.exec(path);
     const one = /^\/toolchains\/([a-z-]+)\/versions\/([^/]+?)(?:\/(install|files))?$/.exec(path);
+    // the page's SSH card reads the user's switch and servers; these screens' tests have none
+    if (method === 'GET' && path === '/server-settings') {
+      return json({ sshEnabled: false, updatedAt: null });
+    }
+    if (method === 'GET' && path === '/servers') {
+      return json([]);
+    }
+    if (method === 'GET' && path === '/agents') {
+      return json([]);
+    }
+    if (method === 'GET' && path.startsWith('/host/commands')) {
+      return json({ commands: [], nextBefore: null });
+    }
     if (method === 'GET' && path === '/toolchains') {
       const all: ToolchainsView = {
         toolchains,
@@ -391,7 +406,10 @@ export const fakeToolchainsServer = ({
         const body: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
         const method = init?.method ?? 'GET';
         const path = input.replace(/^\/api\/v1/, '');
-        requests.push({ method, path, body });
+        // the SSH card's reads are not what these screens' tests assert on
+        if (!sshCardPath.test(path)) {
+          requests.push({ method, path, body });
+        }
         return answer(method, path, body);
       },
     },

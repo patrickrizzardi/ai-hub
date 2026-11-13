@@ -649,6 +649,10 @@ const routes: Array<[string, RegExp, Handler]> = [
     },
   ],
   ['GET', /^\/tools$/, () => json(toolCatalog)],
+  // the Tools tab's Server access group: SSH off, no servers, no grant
+  ['GET', /^\/server-settings$/, () => json({ sshEnabled: false, updatedAt: null })],
+  ['GET', /^\/servers$/, () => json([])],
+  ['GET', /^\/agents\/\d+\/ssh-access$/, () => json({ base: null, layer: null })],
   ['GET', /^\/projects$/, (library) => json(library.projects)],
   // the Board tab's verifier lens says whether the org's list allows the agent
   ['GET', /^\/org\/verifiers$/, () => json({ verifierAgentIds: [], updatedAt: null })],
