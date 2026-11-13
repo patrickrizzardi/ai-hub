@@ -27,7 +27,6 @@ import {
 } from './agentLibrary';
 import type { Library, LibraryItem } from './agentLibrary';
 import { viewsOf } from './agents';
-import { assertHostToolsAllowed } from '../hostAccess/hostToolGrant';
 import { LibraryError } from './errors';
 import { assertNotProjectItems } from './projectItems';
 
@@ -174,15 +173,11 @@ const planBulk = async (
   }
 
   const views = await viewsOf(agents, transaction);
-  const plans = views.map((before) => ({ before, after: applyChanges(library, before, changes) }));
-  // host tools are the hub admin's alone to give, here as on a single agent's save; checked in the
-  // plan so the review refuses it too and the save writes nothing
-  for (const { before, after } of plans) {
-    if (after.tools.join('\n') !== before.tools.join('\n')) {
-      assertHostToolsAllowed(userId, after.tools);
-    }
-  }
-  return { plans, library, changes };
+  return {
+    plans: views.map((before) => ({ before, after: applyChanges(library, before, changes) })),
+    library,
+    changes,
+  };
 };
 
 // Makes `before` into `after` with the fewest writes: only the ids that differ are touched.

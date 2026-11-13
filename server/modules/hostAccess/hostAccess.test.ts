@@ -1,36 +1,177 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { hubAdminOnlyTools } from '../../../shared/validation/Claude';
-import {
-  assertHostToolsAllowed,
-  checkHubAdminSetting,
-  hostToolRefusalFor,
-  hostToolsAdded,
-  hostToolsByRequestRefusal,
-} from './hostToolGrant';
+import * as v from 'valibot';
+import { AgentToolsSchema } from '../../../shared/validation/Agent';
+import { serverTools } from '../../../shared/validation/Claude';
+import { ServerGrantInputSchema } from '../../../shared/validation/ServerGrant';
+import type { GrantFacts } from './grantState';
+import { grantStateOf } from './grantState';
+import { checkHubAdminSetting } from './hubAdminSetting';
 import { hubAdminUserId, isHubAdmin } from './hubAdmin';
 
 /*
- * Who may have the host access tools (hubAdmin.ts, hostToolGrant.ts): High tier (authorization).
- * The checks read HUB_ADMIN_USER_ID on every call, so each case sets it itself. The calls that
- * enforce these rules through the database are in server/test/host-access-grant.test.ts.
+ * The rules of the server grants that need no database (grantState.ts, ServerGrant.ts, the tool
+ * list's refusal of server tools, the hub admin setting): High tier (authorization). The same rules
+ * through the database and the REST routes are in server/test/server-grants.test.ts.
  */
 
-const original = process.env['HUB_ADMIN_USER_ID'];
+describe('whether a grant is active (R6, R7, R8)', () => {
+  const now = new Date('2026-11-13T12:00:00.000Z');
+  const standing: GrantFacts = {
+    revokedAt: null,
+    until: 'standing',
+    expiresAt: null,
+    taskId: null,
+    planId: null,
+    taskStatus: null,
+    planStatus: null,
+  };
 
-afterEach(() => {
-  if (original === undefined) delete process.env['HUB_ADMIN_USER_ID'];
-  else process.env['HUB_ADMIN_USER_ID'] = original;
+  // Bug caught: a grant treated as active past its date (the boundary included), after a revoke,
+  // after its card or plan closed, or one tied to a card that no longer exists; an active one
+  // refused; a reason that does not say when or why it ended.
+  test.each<[string, GrantFacts, 'active' | 'revoked' | 'expired' | 'ended', string | null]>([
+    ['standing', standing, 'active', null],
+    [
+      'revoked, standing',
+      { ...standing, revokedAt: new Date('2026-11-13T11:00:00.000Z') },
+      'revoked',
+      'the grant was revoked at 2026-11-13T11:00:00.000Z',
+    ],
+    [
+      'revoked beats an unexpired date',
+      {
+        ...standing,
+        until: 'hours',
+        expiresAt: new Date('2026-11-14T00:00:00.000Z'),
+        revokedAt: new Date('2026-11-13T11:00:00.000Z'),
+      },
+      'revoked',
+      'the grant was revoked at 2026-11-13T11:00:00.000Z',
+    ],
+    ['hours, one ms left', { ...standing, until: 'hours', expiresAt: new Date(now.getTime() + 1) }, 'active', null],
+    [
+      'hours, exactly now',
+      { ...standing, until: 'hours', expiresAt: now },
+      'expired',
+      'the grant expired at 2026-11-13T12:00:00.000Z',
+    ],
+    [
+      'hours, a day ago',
+      { ...standing, until: 'hours', expiresAt: new Date('2026-11-12T12:00:00.000Z') },
+      'expired',
+      'the grant expired at 2026-11-12T12:00:00.000Z',
+    ],
+    ['hours with no date', { ...standing, until: 'hours' }, 'expired', 'the grant expired at an unknown time'],
+    ['card in progress', { ...standing, until: 'card', taskId: 7, taskStatus: 'inProgress' }, 'active', null],
+    ['card needsReview', { ...standing, until: 'card', taskId: 7, taskStatus: 'needsReview' }, 'active', null],
+    ['card blocked', { ...standing, until: 'card', taskId: 7, taskStatus: 'blocked' }, 'active', null],
+    [
+      'card done',
+      { ...standing, until: 'card', taskId: 7, taskStatus: 'done' },
+      'ended',
+      'the grant ended: its card #7 is done',
+    ],
+    [
+      'card cancelled',
+      { ...standing, until: 'card', taskId: 7, taskStatus: 'cancelled' },
+      'ended',
+      'the grant ended: its card #7 is cancelled',
+    ],
+    [
+      'card gone',
+      { ...standing, until: 'card', taskId: 7 },
+      'ended',
+      'the grant ended: its card #7 no longer exists',
+    ],
+    ['plan queued', { ...standing, until: 'plan', planId: 3, planStatus: 'queued' }, 'active', null],
+    [
+      'plan done',
+      { ...standing, until: 'plan', planId: 3, planStatus: 'done' },
+      'ended',
+      'the grant ended: its plan #3 is done',
+    ],
+    [
+      'plan cancelled',
+      { ...standing, until: 'plan', planId: 3, planStatus: 'cancelled' },
+      'ended',
+      'the grant ended: its plan #3 is cancelled',
+    ],
+  ])('%s', (_name, facts, status, reason) => {
+    expect(grantStateOf(facts, now)).toEqual({ status, reason });
+  });
 });
 
-const setAdmin = (value: string | undefined): void => {
-  if (value === undefined) delete process.env['HUB_ADMIN_USER_ID'];
-  else process.env['HUB_ADMIN_USER_ID'] = value;
-};
+describe('what the user may submit', () => {
+  // Bug caught: a grant body with the wrong field for its kind accepted (an hours grant with a
+  // card, a card grant with no card), hours at or past the bounds, a level outside the set, a
+  // fractional or zero id, a stray field; the default level not 'observe'.
+  test.each<[string, unknown, boolean]>([
+    ['standing', { serverId: 1, until: 'standing' }, true],
+    ['standing, admin', { serverId: 1, until: 'standing', level: 'admin' }, true],
+    ['hours 1', { serverId: 1, until: 'hours', hours: 1 }, true],
+    ['hours 720', { serverId: 1, until: 'hours', hours: 720 }, true],
+    ['hours 0', { serverId: 1, until: 'hours', hours: 0 }, false],
+    ['hours 721', { serverId: 1, until: 'hours', hours: 721 }, false],
+    ['hours 1.5', { serverId: 1, until: 'hours', hours: 1.5 }, false],
+    ['hours missing', { serverId: 1, until: 'hours' }, false],
+    ['card', { serverId: 1, until: 'card', taskId: 4 }, true],
+    ['card with no card', { serverId: 1, until: 'card' }, false],
+    ['card with hours', { serverId: 1, until: 'card', taskId: 4, hours: 2 }, false],
+    ['plan', { serverId: 1, until: 'plan', planId: 4 }, true],
+    ['plan with a card', { serverId: 1, until: 'plan', taskId: 4 }, false],
+    ['standing with hours', { serverId: 1, until: 'standing', hours: 2 }, false],
+    ['level root', { serverId: 1, until: 'standing', level: 'root' }, false],
+    ['server 0', { serverId: 0, until: 'standing' }, false],
+    ['server 1.5', { serverId: 1.5, until: 'standing' }, false],
+    ['server as text', { serverId: '1', until: 'standing' }, false],
+    ['unknown kind', { serverId: 1, until: 'forever' }, false],
+  ])('%s is allowed: %p', (_name, body, allowed) => {
+    expect(v.safeParse(ServerGrantInputSchema, body).success).toBe(allowed);
+  });
+
+  test('the level defaults to observe', () => {
+    expect(v.parse(ServerGrantInputSchema, { serverId: 1, until: 'standing' }).level).toBe(
+      'observe',
+    );
+  });
+});
+
+describe('server tools in a tool list (R2 to R4)', () => {
+  // Bug caught: a server tool name stored in an agent's tool list (the agent save, a write_agent
+  // proposal and its approval all parse with this schema), so a name outside the user's grants is
+  // attached; the refusal not saying where the tool comes from.
+  test.each(serverTools)('%s is refused with where it comes from', (name) => {
+    const result = v.safeParse(AgentToolsSchema, ['Read', name]);
+    expect(result.success).toBe(false);
+    expect(result.issues?.[0]?.message).toBe(
+      `${name} cannot be in a tool list: server tools come from the user's per-server grants on the agent's Tools tab, which an agent's request cannot change`,
+    );
+  });
+
+  test('other tools are still allowed', () => {
+    expect(v.parse(AgentToolsSchema, ['Read', 'mcp__hub__view_org'])).toEqual([
+      'Read',
+      'mcp__hub__view_org',
+    ]);
+  });
+});
 
 describe('the hub admin setting', () => {
+  const original = process.env['HUB_ADMIN_USER_ID'];
+
+  afterEach(() => {
+    if (original === undefined) delete process.env['HUB_ADMIN_USER_ID'];
+    else process.env['HUB_ADMIN_USER_ID'] = original;
+  });
+
+  const setAdmin = (value: string | undefined): void => {
+    if (value === undefined) delete process.env['HUB_ADMIN_USER_ID'];
+    else process.env['HUB_ADMIN_USER_ID'] = value;
+  };
+
   // Bug caught: a malformed id (0, negative, leading zero, fraction, padded, hex, text) read as an
-  // admin, most dangerously "0" or "" turning into user 0 or NaN, or an unset setting making someone
-  // the admin by default.
+  // admin, most dangerously "0" or "" turning into user 0 or NaN, or an unset setting making
+  // someone the admin by default.
   test.each([
     [undefined, null],
     ['', null],
@@ -71,60 +212,5 @@ describe('the hub admin setting', () => {
     setAdmin(value);
     if (allowed) expect(() => checkHubAdminSetting()).not.toThrow();
     else expect(() => checkHubAdminSetting()).toThrow(/HUB_ADMIN_USER_ID must be/);
-  });
-});
-
-describe('who may have a host tool', () => {
-  // Bug caught: a missing setting falling back to "allowed" or to a refusal that does not name the
-  // setting; a non-admin refused with the wrong reason.
-  test('the admin has none refused; everyone else is refused with a named reason', () => {
-    setAdmin('5');
-    expect(hostToolRefusalFor(5)).toBeNull();
-    expect(hostToolRefusalFor(6)).toBe('host tools can be given only by the hub admin user');
-    setAdmin(undefined);
-    expect(hostToolRefusalFor(5)).toContain('HUB_ADMIN_USER_ID is not set');
-  });
-
-  // Bug caught: a save with a host tool in the list let through for a non-admin, one host tool
-  // among many missed, or a list with no host tool refused.
-  test.each([
-    [5, ['Read'], true],
-    [5, ['Read', 'mcp__hub__host_observe'], true],
-    [6, ['Read', 'mcp__hub__view_org'], true],
-    [6, ['Read', 'mcp__hub__host_observe'], false],
-    [6, ['mcp__hub__host_admin_end'], false],
-  ])('user %p saving %p is allowed: %p', (userId, tools, allowed) => {
-    setAdmin('5');
-    if (allowed) expect(() => assertHostToolsAllowed(userId, tools)).not.toThrow();
-    else expect(() => assertHostToolsAllowed(userId, tools)).toThrow(/hub admin/);
-  });
-
-  test('every host tool is refused for a non-admin, not just the first', () => {
-    setAdmin('5');
-    for (const name of hubAdminOnlyTools) {
-      expect(() => assertHostToolsAllowed(6, [name])).toThrow(name);
-    }
-  });
-});
-
-describe('a request that adds host tools', () => {
-  const observe = 'mcp__hub__host_observe';
-  const run = 'mcp__hub__host_admin_run';
-
-  // Bug caught: a create or an update adding a host tool let through; an update that keeps a tool
-  // the agent already has refused, so an agent could not edit its prompt on the admin's agent;
-  // removing one counted as adding.
-  test.each([
-    ['create with none', null, ['Read'], []],
-    ['create with one', null, ['Read', observe], [observe]],
-    ['update adding one', ['Read'], ['Read', observe], [observe]],
-    ['update keeping one', ['Read', observe], ['Read', observe], []],
-    ['update adding a second', [observe], [observe, run], [run]],
-    ['update removing one', ['Read', observe], ['Read'], []],
-  ])('%s adds %p', (_name, base, proposed, added) => {
-    expect(hostToolsAdded(base, proposed)).toEqual(added);
-    const refusal = hostToolsByRequestRefusal(base, proposed);
-    if (added.length === 0) expect(refusal).toBeNull();
-    else expect(refusal).toContain("granted by the hub admin on the agent's Tools tab only");
   });
 });

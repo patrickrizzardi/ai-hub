@@ -97,10 +97,10 @@ services:
       # names the client the rate limits count a request under (server/transport/clientAddress.ts);
       # no one else's is read. With no such container running, nothing is trusted
       HUB_TRUSTED_PROXY_HOST: 'caddy'
-      # the id of the one hub admin user, the only user whose agents may hold the host access tools
-      # (server/modules/hostAccess/hubAdmin.ts). Sign-up is open, so every user owns agents; unset or
-      # empty, no one is the admin and no one may have host tools. A set value that is not a positive
-      # whole number stops the hub at start
+      # the id of the one hub admin user, the only user exempt from the address policy that blocks
+      # internal addresses for the servers users add (server/modules/hostAccess/hubAdmin.ts). Sign-up
+      # is open, so every user owns agents and servers; unset or empty, nobody is the admin. A set
+      # value that is not a positive whole number stops the hub at start
       HUB_ADMIN_USER_ID: '${HUB_ADMIN_USER_ID:-}'
       # `off` stops the hub asking a model which relevance rules a message needs (no call, no usage
       # row); unset leaves it on (server/modules/sessions/relevance.ts)

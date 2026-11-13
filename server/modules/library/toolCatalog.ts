@@ -1,5 +1,9 @@
-import { isHubAdminOnlyTool } from '../../../shared/validation/Claude';
-import type { alwaysOnHubTools, claudeTools, hubTools } from '../../../shared/validation/Claude';
+import type {
+  alwaysOnHubTools,
+  claudeTools,
+  hubTools,
+  serverTools,
+} from '../../../shared/validation/Claude';
 import { toolCategory } from '../../../shared/validation/ToolCatalog';
 import type { ToolCatalog, ToolGroup } from '../../../shared/validation/ToolCatalog';
 
@@ -11,7 +15,8 @@ import type { ToolCatalog, ToolGroup } from '../../../shared/validation/ToolCata
  * tools, its prompt). The two records below are exhaustive over the name lists, so adding a tool
  * to shared/validation/Claude.ts fails the build here until it has a category, a label and a
  * description; the always-on hub tools (alwaysOnHubTools: share_image and the note tools) are the
- * exception, since every agent has them and no one picks them. Token costs are not part of the catalog.
+ * exception, since every agent has them and no one picks them, and so are the server tools
+ * (serverTools), which are granted per server, not picked from the list. Token costs are not part of the catalog.
  */
 
 type Category = (typeof toolCategory)[number];
@@ -33,7 +38,6 @@ const LABELS: Record<Category, string> = {
   planning: 'Planning',
   git: 'Git',
   services: 'Services',
-  host: 'Host access',
 };
 
 const BUILTIN: Record<(typeof claudeTools)[number], Entry> = {
@@ -62,7 +66,10 @@ const BUILTIN: Record<(typeof claudeTools)[number], Entry> = {
 };
 
 const CUSTOM: Record<
-  Exclude<(typeof hubTools)[number], (typeof alwaysOnHubTools)[number]>,
+  Exclude<
+    (typeof hubTools)[number],
+    (typeof alwaysOnHubTools)[number] | (typeof serverTools)[number]
+  >,
   Entry
 > = {
   mcp__hub__read_board: {
@@ -512,28 +519,6 @@ const CUSTOM: Record<
     description:
       "Starts the session's project's stopped or failed services and waits for them; stops, wipes and attaching stay with the owner",
   },
-  mcp__hub__host_observe: {
-    category: 'host',
-    label: 'Host Observe',
-    description: "Reads the hub's host, read-only; only the hub admin can give it to an agent",
-  },
-  mcp__hub__host_admin_run: {
-    category: 'host',
-    label: 'Host Admin Run',
-    description:
-      "Runs a command on the hub's host in an admin host session; only the hub admin can give it to an agent",
-  },
-  mcp__hub__host_admin_status: {
-    category: 'host',
-    label: 'Host Admin Status',
-    description:
-      "Shows the state of the agent's admin host session; only the hub admin can give it to an agent",
-  },
-  mcp__hub__host_admin_end: {
-    category: 'host',
-    label: 'Host Admin End',
-    description: "Ends the agent's admin host session; only the hub admin can give it to an agent",
-  },
 };
 
 const groupsOf = (source: ToolGroup['source'], tools: Record<string, Entry>): Array<ToolGroup> =>
@@ -557,19 +542,7 @@ const groupsOf = (source: ToolGroup['source'], tools: Record<string, Entry>): Ar
         ];
   });
 
-/*
- * Built-in first, then custom; each in category order. A category with no tool has no group. The host
- * access tools are offered only when the viewer is the hub admin (hostAccess/hubAdmin.ts isHubAdmin):
- * the catalog is what the Tools tab ticks from, and no one else may tick them.
- */
-export const toolCatalog = ({ hubAdmin }: { hubAdmin: boolean }): ToolCatalog => ({
-  groups: [
-    ...groupsOf('builtin', BUILTIN),
-    ...groupsOf(
-      'custom',
-      Object.fromEntries(
-        Object.entries(CUSTOM).filter(([name]) => hubAdmin || !isHubAdminOnlyTool(name)),
-      ),
-    ),
-  ],
+// Built-in first, then custom; each in category order. A category with no tool has no group.
+export const toolCatalog = (): ToolCatalog => ({
+  groups: [...groupsOf('builtin', BUILTIN), ...groupsOf('custom', CUSTOM)],
 });

@@ -876,18 +876,18 @@ describe('the tool catalog', () => {
   // in two groups, or a tool with no label or a label another tool already has.
   test('lists every tool the hub offers exactly once', async () => {
     const user = await h.newUser();
-    const { alwaysOnHubTools, claudeTools, hubAdminOnlyTools, hubTools } =
+    const { alwaysOnHubTools, claudeTools, hubTools, serverTools } =
       await import('../../shared/validation/Claude');
     const res = await h.api(user, 'GET', '/api/v1/tools');
     expect(res.status).toBe(200);
     const groups = res.json.groups as Array<Json>;
     const names = groups.flatMap((group) => group.tools.map((tool: Json) => tool.name as string));
-    // every tool but the always-on ones, which every agent has and no one picks, and the host
-    // access tools, which only the hub admin is offered (host-access-grant.test.ts); this user is not
+    // every tool but the always-on ones, which every agent has and no one picks, and the server
+    // tools, which the user grants per server and not from this list
     const offered = hubTools.filter(
       (name) =>
         !(alwaysOnHubTools as ReadonlyArray<string>).includes(name) &&
-        !(hubAdminOnlyTools as ReadonlyArray<string>).includes(name),
+        !(serverTools as ReadonlyArray<string>).includes(name),
     );
     expect([...names].sort()).toEqual([...claudeTools, ...offered].sort());
     expect(groups.every((group) => group.tools.length > 0 && group.label !== '')).toBe(true);

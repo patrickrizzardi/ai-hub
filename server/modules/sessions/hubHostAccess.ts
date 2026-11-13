@@ -1,20 +1,19 @@
-import type { HubAdminOnlyTool } from '../../../shared/validation/Claude';
+import type { ServerToolName } from '../../../shared/validation/Claude';
 import { HubToolError } from '../claude/tools/contract';
 import type { HubCaller, HubOps } from '../claude/tools/contract';
-import { stillGranted } from './hubGrant';
+import { assertServerCall } from '../hostAccess/serverCall';
 
 /*
- * The hub operation behind the host access tools (claude/tools/hostAccess.ts), bound to the calling
- * session's user and agent. Every call checks the grant again (hubGrant.ts stillGranted), which
- * refuses an agent whose user is not the hub admin, or who unticked the tool mid-run, before
- * anything else. The tools are stubs for now: a granted call is then refused as not built yet, and
- * nothing runs on the host.
+ * The hub operation behind the server tools (claude/tools/serverTools.ts), bound to the calling
+ * session's user and agent. Every call checks the user's grant again (hostAccess/serverCall.ts),
+ * which refuses before anything else; a granted call is then refused as not built yet, since the
+ * tools are stubs for now, and nothing runs on any server.
  */
 export const hostAccessOps = (
   caller: HubCaller & { agentId: number },
-): Pick<HubOps, 'hostAccess'> => ({
-  hostAccess: async (tool: HubAdminOnlyTool) => {
-    await stillGranted(caller, tool);
+): Pick<HubOps, 'serverAccess'> => ({
+  serverAccess: async (tool: ServerToolName, serverId: number | null) => {
+    await assertServerCall(caller, tool, serverId);
     throw new HubToolError(
       `${tool.replace('mcp__hub__', '')} is not built yet in this hub, so it ran nothing.`,
     );

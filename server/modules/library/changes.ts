@@ -59,9 +59,7 @@ import { publishRowUpdated } from './rowUpdated';
  * Library's own delete takes it, a live session of it included: that session keeps running and
  * keeps its history, its agent cleared (sessions_agent_fkey). An
  * apply that throws rolls both back; the error is then recorded as applyError on the still-pending
- * request. A kind's requestRefusal (an agent's host tools, which only the hub admin grants on the
- * Tools tab) is checked at propose and again here, so a request pending from before the rule is
- * refused when approved. rejectChange marks it rejected with the owner's note. Only a pending request can be
+ * request. rejectChange marks it rejected with the owner's note. Only a pending request can be
  * decided; a second decision, or one on a replaced request, is a 'conflict'.
  *
  * Every write here (a new request, the one it replaced, a decision, an applyError) is pushed to the owner's clients as a
@@ -243,8 +241,6 @@ const refusalOf = async (
       return `The ${change.kind} has changed since this change was proposed.`;
     }
   }
-  const requestRefusal = spec.requestRefusal?.(change.base, change.proposed) ?? null;
-  if (requestRefusal !== null) return requestRefusal;
   const { name } = change.proposed;
   if (await spec.nameTaken(userId, name, change.targetId, transaction)) {
     return `You already have another ${change.kind} named ${name}.`;
@@ -329,8 +325,6 @@ export const proposeChange = async (
       operation,
       await spec.merge(base, proposal.fields, { userId, transaction }),
     );
-    const requestRefusal = spec.requestRefusal?.(base, proposed) ?? null;
-    if (requestRefusal !== null) throw conflict(requestRefusal);
     await spec.owned(userId, targetId, proposed, transaction);
     if (await spec.nameTaken(userId, proposed.name, targetId, transaction)) {
       throw conflict(`name: you already have a ${proposal.kind} named ${proposed.name}`);

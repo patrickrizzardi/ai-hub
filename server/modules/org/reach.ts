@@ -4,7 +4,6 @@ import {
   alwaysOnHubTools,
   hubTools,
   isAttachedHubTool,
-  isHubAdminOnlyTool,
   isHubTool,
 } from '../../../shared/validation/Claude';
 import type { HubToolName } from '../../../shared/validation/Claude';
@@ -13,7 +12,7 @@ import type { BoardScope, TaskStatus } from '../../../shared/validation/Board';
 import type { OrgLineKind } from '../../../shared/validation/Org';
 import type { SessionMode } from '../../../shared/validation/Session';
 import { toolsGrantedByLines } from '../../../shared/utils/orgChart';
-import { isHubAdmin } from '../hostAccess/hubAdmin';
+import { serverToolsFor } from '../hostAccess/serverGrants';
 
 /*
  * What the org chart lets an agent reach through its hub tools (modules/sessions/hubOps.ts). Reach
@@ -287,9 +286,10 @@ const boardGrantsOf = async (userId: number, agentId: number): Promise<Array<Tas
  * read_board, read_task and move_task for an agent with any boardGrants row, read_board and
  * read_task for boardScope 'all'. A board setting only adds: a tool the tool list names stays
  * granted whatever the settings say.
- * The host access tools (hubAdminOnlyTools) are attach-granted like the rest, but only to an agent
- * of the hub admin user (hostAccess/hubAdmin.ts): for any other user, or when the hub has no admin
- * set, they are left out whatever the tool list names.
+ * The server tools (shared/validation/Claude.ts serverTools) come from the user's server grants for
+ * the agent alone (hostAccess/serverGrants.ts serverToolsFor): any active grant gives server_list and
+ * server_observe, an admin one adds server_run, and none while the user's SSH switch is off. The
+ * tool list grants them nothing, and cannot name them.
  * Its verifierLens grants submit_verdict (board/verify.ts), which only a session launched to verify
  * a card can use on that card.
  * Reach is still checked on every call (above, and the attach-granted tools' own check,
@@ -330,24 +330,22 @@ export const grantedHubTools = async (
   userId: number,
   agentId: number,
 ): Promise<Array<HubToolName>> => {
-  const [{ seatId, lines }, { exists, attached, boardScope, verifier }, grants] = await Promise.all(
-    [
+  const [{ seatId, lines }, { exists, attached, boardScope, verifier }, grants, serverTools] =
+    await Promise.all([
       seatLinesOf(userId, agentId),
       agentGrantRowOf(userId, agentId),
       boardGrantsOf(userId, agentId),
-    ],
-  );
+      serverToolsFor(userId, agentId),
+    ]);
   const granted = new Set<HubToolName>([
     ...(seatId === null ? [] : toolsGrantedByLines(lines, seatId)),
     ...attached,
     ...(exists ? alwaysOnHubTools : []),
     ...boardHeldTools({ boardScope, grants }).map(({ tool }) => tool),
     ...(verifier ? (['mcp__hub__submit_verdict'] as const) : []),
+    ...serverTools,
   ]);
-  const hostToolsAllowed = isHubAdmin(userId);
-  return hubTools.filter(
-    (name) => granted.has(name) && (hostToolsAllowed || !isHubAdminOnlyTool(name)),
-  );
+  return hubTools.filter((name) => granted.has(name));
 };
 
 // A session the caller may address, with its seat and the session's mode.

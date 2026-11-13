@@ -1,7 +1,5 @@
 import type { alwaysOnHubTools, attachedHubTools } from '../../../shared/validation/Claude';
-import { isHubAdminOnlyTool } from '../../../shared/validation/Claude';
 import { HubToolError } from '../claude/tools/contract';
-import { hostToolRefusalFor } from '../hostAccess/hostToolGrant';
 import { grantedHubTools } from '../org/reach';
 
 /*
@@ -9,9 +7,7 @@ import { grantedHubTools } from '../org/reach';
  * share_image (alwaysOnHubTools, which only an agent that no longer exists loses), makes on each
  * call: the agent must still have the tool. A session's grant is worked out again with each
  * message, but a run already going keeps the tools it was served, so without this check a tool the
- * owner unticked on the agent's Tools tab would keep answering until that run ended. A host access
- * tool (hubAdminOnlyTools) is refused with its reason for any user but the hub admin, so a run that
- * was served one before the admin was changed or unset cannot use it.
+ * owner unticked on the agent's Tools tab would keep answering until that run ended.
  */
 
 type AttachedTool = (typeof attachedHubTools)[number] | (typeof alwaysOnHubTools)[number];
@@ -79,7 +75,6 @@ const refusedBy = (tool: AttachedTool): string => {
   if (tool === 'mcp__hub__change_project') return 'moves nothing';
   if (tool === 'mcp__hub__services_start') return 'starts nothing';
   if (tool === 'mcp__hub__ask_user_question') return 'asks nothing';
-  if (isHubAdminOnlyTool(tool)) return 'runs nothing';
   if (WRITE_TOOLS.includes(tool)) return 'submits nothing';
   return BOARD_WRITE_TOOLS.includes(tool) || GIT_WRITE_TOOLS.includes(tool)
     ? 'changes nothing'
@@ -92,12 +87,6 @@ export const stillGranted = async (
   tool: AttachedTool,
 ): Promise<void> => {
   if (!(await grantedHubTools(userId, agentId)).includes(tool)) {
-    const hostRefusal = isHubAdminOnlyTool(tool) ? hostToolRefusalFor(userId) : null;
-    if (hostRefusal !== null) {
-      throw new HubToolError(
-        `${tool.replace('mcp__hub__', '')} is refused, so it ${refusedBy(tool)}: ${hostRefusal}.`,
-      );
-    }
     throw new HubToolError(
       `${tool.replace('mcp__hub__', '')} is no longer attached to your agent, so it ${refusedBy(tool)}. The owner can attach it again on your Tools tab${BOARD_HELD_TOOLS.includes(tool) ? ', or give you board access on your Board tab' : ''}.`,
     );

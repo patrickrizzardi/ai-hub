@@ -5,8 +5,7 @@ import * as v from 'valibot';
  * them: built-in (the SDK's, claudeTools) or custom (the hub's own, hubTools), then by category.
  * Groups come in display order, built-in first; a tool is in exactly one group, and its `name` is
  * what an agent's `tools` list holds. There are no per-tool token costs: an agent's tool tokens
- * are one figure for the whole list (`toolsTokens`). The host access tools (hubAdminOnlyTools) are in
- * the catalog only for the hub admin user; every other user's catalog leaves them out.
+ * are one figure for the whole list (`toolsTokens`).
  */
 
 // A category's key; `label` is the text shown. A new category is a line here.
@@ -21,7 +20,6 @@ export const toolCategory = [
   'planning',
   'git',
   'services',
-  'host',
 ] as const;
 
 export const ToolSchema = v.object({
@@ -37,7 +35,7 @@ export const ToolGroupSchema = v.object({
   source: v.picklist(['builtin', 'custom']),
   category: v.picklist(toolCategory),
   // "File access", "Shell", "Internet access", "Planning and notebooks", "Hub management",
-  // "Library tools", "Task board", "Planning", "Git", "Services", "Host access"
+  // "Library tools", "Task board", "Planning", "Git", "Services"
   label: v.string(),
   tools: v.array(ToolSchema),
 });

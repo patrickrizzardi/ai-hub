@@ -1,7 +1,7 @@
 import { startTriggerSweep } from './modules/board/triggers';
 import { stopEditorsOnSignals, sweepEditorScratch } from './modules/editor/editors';
 import { startEditorProxy } from './modules/editor/proxy';
-import { checkHubAdminSetting } from './modules/hostAccess/hostToolGrant';
+import { checkHubAdminSetting } from './modules/hostAccess/hubAdminSetting';
 import { startMediaListener } from './modules/images/media';
 import { startImageSweep } from './modules/images/store';
 import { startCountWorker } from './modules/library/countWorker';
@@ -31,7 +31,7 @@ try {
 }
 
 // HUB_ADMIN_USER_ID, when set, must be a user id: a typo stops the hub here with a message naming the
-// variable. Unset is valid and means no one may have host tools (modules/hostAccess/hostToolGrant.ts)
+// variable. Unset is valid and means nobody is the hub admin (modules/hostAccess/hubAdminSetting.ts)
 try {
   checkHubAdminSetting();
 } catch (error) {

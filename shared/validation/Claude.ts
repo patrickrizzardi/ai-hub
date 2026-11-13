@@ -62,11 +62,9 @@ export const claudeTools = [
  * attachedHubTools by naming them in the agent's own tool list, and every other one by the agent's
  * org chart lines alone, where a name in the tool list grants nothing; share_image (see
  * alwaysOnHubTools) and the five note tools are the exception to both: every agent has them.
- * The four host access tools (hubAdminOnlyTools: host_observe, host_admin_run, host_admin_status,
- * host_admin_end) are attach-granted too, but only to an agent of the hub admin user
- * (server/modules/hostAccess/hubAdmin.ts), and only the admin can tick them: reach.ts
- * grantedHubTools drops them for every other user, and an agent's write_agent proposal can never
- * add one.
+ * The three server tools (serverTools: server_list, server_observe, server_run) are granted by a
+ * fourth way: the user's per-agent, per-server grants (server/modules/hostAccess/serverGrants.ts),
+ * never by the tool list or the org chart lines, so the tool list cannot name them (AgentToolsSchema).
  * propose_notes_cleanup is granted by neither: only a notes cleanup session (shared/validation/
  * NoteCleanup.ts) is served it, whatever the agent's tools say (sessions/libraryDelivery.ts). The agent's board settings
  * also grant read_board, read_task and move_task, on top of its tool list (Board.ts boardHeldTools),
@@ -100,10 +98,6 @@ export const hubTools = [
   'mcp__hub__git_push',
   'mcp__hub__git_status',
   'mcp__hub__git_sync',
-  'mcp__hub__host_admin_end',
-  'mcp__hub__host_admin_run',
-  'mcp__hub__host_admin_status',
-  'mcp__hub__host_observe',
   'mcp__hub__issue_comment',
   'mcp__hub__issue_create',
   'mcp__hub__issue_list',
@@ -144,6 +138,9 @@ export const hubTools = [
   'mcp__hub__report_understanding',
   'mcp__hub__resume_agent',
   'mcp__hub__review_lesson',
+  'mcp__hub__server_list',
+  'mcp__hub__server_observe',
+  'mcp__hub__server_run',
   'mcp__hub__services_start',
   'mcp__hub__services_status',
   'mcp__hub__share_image',
@@ -203,10 +200,6 @@ export const attachedHubTools = [
   'mcp__hub__git_push',
   'mcp__hub__git_status',
   'mcp__hub__git_sync',
-  'mcp__hub__host_admin_end',
-  'mcp__hub__host_admin_run',
-  'mcp__hub__host_admin_status',
-  'mcp__hub__host_observe',
   'mcp__hub__issue_comment',
   'mcp__hub__issue_create',
   'mcp__hub__issue_list',
@@ -261,24 +254,28 @@ export const attachedHubTools = [
 ] as const satisfies ReadonlyArray<HubToolName>;
 
 /*
- * The hub tools that run commands on the hub's host, by stored name. They are attach-granted, but
- * only the hub admin user (server/modules/hostAccess/hubAdmin.ts) may have them on an agent. Sign-up
- * is open, so every user owns agents and "the owner" is not enough. Only the admin ticks them on
- * the agent's Tools tab: a non-admin user's agent save is refused with the reason, reach.ts
- * grantedHubTools grants them to no other user's agent, and a library change request (write_agent)
- * can never add one (library/changeKinds.ts). The handlers are claude/tools/hostAccess.ts.
+ * The hub tools that act on the user's servers, by stored name. The user grants access per agent and
+ * per server on the agent's Tools tab (server/modules/hostAccess/serverGrants.ts): any active grant
+ * gives server_list and server_observe (serverObserveTools), and a grant at level 'admin' adds
+ * server_run. They are not attachable: the tool list cannot name them (AgentToolsSchema refuses the
+ * names, so an agent's write_agent proposal cannot either), and each call checks the grant again.
+ * The handlers are claude/tools/serverTools.ts.
  */
-export const hubAdminOnlyTools = [
-  'mcp__hub__host_admin_end',
-  'mcp__hub__host_admin_run',
-  'mcp__hub__host_admin_status',
-  'mcp__hub__host_observe',
-] as const satisfies ReadonlyArray<(typeof attachedHubTools)[number]>;
+export const serverTools = [
+  'mcp__hub__server_list',
+  'mcp__hub__server_observe',
+  'mcp__hub__server_run',
+] as const satisfies ReadonlyArray<HubToolName>;
 
-export type HubAdminOnlyTool = (typeof hubAdminOnlyTools)[number];
+export type ServerToolName = (typeof serverTools)[number];
 
-export const isHubAdminOnlyTool = (name: string): name is HubAdminOnlyTool =>
-  (hubAdminOnlyTools as ReadonlyArray<string>).includes(name);
+export const serverObserveTools = [
+  'mcp__hub__server_list',
+  'mcp__hub__server_observe',
+] as const satisfies ReadonlyArray<ServerToolName>;
+
+export const isServerTool = (name: string): name is ServerToolName =>
+  (serverTools as ReadonlyArray<string>).includes(name);
 
 /*
  * The hub tools every agent has, whatever its tool list, its seat or its org lines say: share_image,
@@ -323,6 +320,11 @@ export const withoutRetiredTools = (tools: ReadonlyArray<string>): Array<string>
 
 export const isAttachedHubTool = (name: string): boolean =>
   (attachedHubTools as ReadonlyArray<string>).includes(name);
+
+// The message of the refusal when a tool list names a server tool: shown to the owner by a save and
+// to the agent by a write_agent proposal.
+export const SERVER_TOOL_IN_LIST = (name: string): string =>
+  `${name} cannot be in a tool list: server tools come from the user's per-server grants on the agent's Tools tab, which an agent's request cannot change`;
 
 export const isAlwaysOnHubTool = (name: string): boolean =>
   (alwaysOnHubTools as ReadonlyArray<string>).includes(name);

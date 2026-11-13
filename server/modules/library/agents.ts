@@ -32,7 +32,6 @@ import type { ItemKind } from './agentLibrary';
 import { dropPlanVerifier } from '../board/plans';
 import { holdChartLock } from '../org/org';
 import { dropOrgVerifier } from '../org/verifiers';
-import { assertHostToolsAllowed } from '../hostAccess/hostToolGrant';
 import { LibraryError } from './errors';
 import { assertNotProjectItems } from './projectItems';
 import { within } from './transaction';
@@ -252,8 +251,6 @@ export const saveAgent = async (
     excludedRunbookIds,
     ...fields
   } = v.parse(AgentInputSchema, input);
-  // before anything is written: host tools are the hub admin's alone to give
-  assertHostToolsAllowed(userId, fields.tools);
   const links: AgentLinks = {
     roleIds,
     ruleIds,
@@ -294,7 +291,6 @@ export const updateAgentWithGrants = async (
     boardGrants,
     ...fields
   } = v.parse(AgentUpdateSchema, input);
-  assertHostToolsAllowed(userId, fields.tools);
   const links: AgentLinks = {
     roleIds,
     ruleIds,
