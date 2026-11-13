@@ -70,9 +70,11 @@ interface CallLimits {
 }
 
 // A connection being made, with the target it is for and the limits of the call that started it.
+// `closing.requested` is set by close and closeAll: the opening then ends the connection it makes.
 interface Opening {
   signature: string;
   limits: CallLimits;
+  closing: { requested: boolean };
   result: Promise<Result<Connection>>;
 }
 
@@ -216,6 +218,21 @@ const withinLimits = async <T>(
   }
 };
 
+// Resolves when `pending` settles or `limitMs` has passed, whichever is first.
+const settledWithin = async (pending: Promise<unknown>, limitMs: number): Promise<void> => {
+  const timer: { handle?: ReturnType<typeof setTimeout> } = {};
+  try {
+    await Promise.race([
+      pending,
+      new Promise<void>((resolve) => {
+        timer.handle = setTimeout(resolve, limitMs);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer.handle);
+  }
+};
+
 const connectionKey = (target: ServerTarget): string => `${target.userId}:${target.serverId}`;
 
 const refused = (detail: string): Result<never> => failed({ kind: 'refused', detail });
@@ -245,8 +262,6 @@ export const createDirectSsh = ({
   const connections = new Map<string, Connection>();
   // one connection is opened once, however many runs ask for it at the same time
   const connecting = new Map<string, Opening>();
-  // counts closeAll calls: an opening begun before the latest one ends its connection once made
-  let generation = 0;
 
   // Ends the connection: the master (waited for, so its socket is released), the agent, the folder.
   const dispose = async (connection: Connection): Promise<void> => {
@@ -412,12 +427,12 @@ export const createDirectSsh = ({
     limits: CallLimits,
   ): Promise<Result<Connection>> => {
     const key = connectionKey(target);
-    const openedIn = generation;
+    const closing = { requested: false };
     const result = open(target, hostKey, limits)
       .then(async (opened): Promise<Result<Connection>> => {
         if (!opened.ok) return opened;
-        // closeAll ran while it was being made: nothing would end a connection kept after it
-        if (openedIn !== generation) {
+        // close or closeAll ran while it was being made: nothing would end a connection kept after it
+        if (closing.requested) {
           await dispose(opened.value);
           return failed({ kind: 'cancelled' });
         }
@@ -427,7 +442,7 @@ export const createDirectSsh = ({
       .finally(() => {
         connecting.delete(key);
       });
-    connecting.set(key, { signature: signatureOf(target), limits, result });
+    connecting.set(key, { signature: signatureOf(target), limits, closing, result });
     return result;
   };
 
@@ -446,6 +461,10 @@ export const createDirectSsh = ({
       const opening = connecting.get(key);
       if (opening !== undefined) {
         const joined = await withinLimits(opening.result, limits);
+        // close or closeAll ended it: that is the answer of this caller too, not another's limit
+        if (!joined.ok && joined.error.kind === 'cancelled' && opening.closing.requested) {
+          return joined;
+        }
         const endedByOthersLimit =
           opening.limits !== limits &&
           !joined.ok &&
@@ -465,12 +484,17 @@ export const createDirectSsh = ({
     }
   };
 
-  // Ends the target's connection; one still being made is waited for, so it is not left behind.
+  // Ends the target's connection; one still being made is told to end itself once made, and waited
+  // for CLOSE_TIMEOUT_MS at most, so a stuck key store or adapter cannot hang the caller.
   // With `only`, ends that connection if it is still the target's: a run that found its own
   // connection dead must not end the newer one another run has made since.
   const closeConnection = async (target: ServerTarget, only?: Connection): Promise<void> => {
     const key = connectionKey(target);
-    if (only === undefined) await connecting.get(key)?.result;
+    const opening = connecting.get(key);
+    if (only === undefined && opening !== undefined) {
+      opening.closing.requested = true;
+      await settledWithin(opening.result, CLOSE_TIMEOUT_MS);
+    }
     const connection = connections.get(key);
     if (connection === undefined || (only !== undefined && connection !== only)) return;
     connections.delete(key);
@@ -519,10 +543,17 @@ export const createDirectSsh = ({
     run,
     close: async (target) => closeConnection(target),
     closeAll: async () => {
-      generation += 1;
       const live = [...connections.values()];
       connections.clear();
-      await Promise.all(live.map(async (connection) => dispose(connection)));
+      const openings = [...connecting.values()];
+      for (const opening of openings) opening.closing.requested = true;
+      await Promise.all([
+        settledWithin(
+          Promise.all(openings.map(async (opening) => opening.result)),
+          CLOSE_TIMEOUT_MS,
+        ),
+        ...live.map(async (connection) => dispose(connection)),
+      ]);
     },
   };
 };

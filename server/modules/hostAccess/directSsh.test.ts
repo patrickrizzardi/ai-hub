@@ -513,6 +513,27 @@ describe('the connection', () => {
     expect((await allCommandLines()).filter((line) => line.includes(connectorRoot))).toEqual([]);
   });
 
+  // Bug caught: a run that joined an opening which closeAll or close then ended took that for
+  // another run's limit and opened a new connection, which nothing would end after the hub stopped
+  // or the server was closed. Both runs share one slow opening.
+  test.each<[string, (server: DirectSshConnector, target: ServerTarget) => Promise<void>]>([
+    ['closeAll', async (server) => server.closeAll()],
+    ['close', async (server, target) => server.close(target)],
+  ])('runs sharing an opening that %s ends are all cancelled', async (_name, end) => {
+    const server = connectorWith(async () => {
+      await Bun.sleep(100);
+      return succeeded(fixtures.keys.admin);
+    });
+    const target = fixtures.target();
+    const first = run(server, target, { shell: 'true' });
+    const second = run(server, target, { shell: 'true' });
+    await end(server, target);
+    expect(errorOf(await first)).toEqual({ kind: 'cancelled' });
+    expect(errorOf(await second)).toEqual({ kind: 'cancelled' });
+    expect(await readdir(connectorRoot)).toEqual([]);
+    expect((await allCommandLines()).filter((line) => line.includes(connectorRoot))).toEqual([]);
+  });
+
   // Bug caught: a connection that fails leaves its parts behind: an agent still holding the key or
   // a master still logged in, with no connection to end them, after a refused login, a changed host
   // key, an unusable key, or a run that ended while the connection was being made.
