@@ -2,21 +2,19 @@ import type { ReactElement } from 'react';
 import { useState } from 'react';
 import { Link } from 'react-router';
 
-import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { Spinner } from '@/components/ui/Spinner';
-import { Switch } from '@/components/ui/Switch';
 import { inBackground } from '@/lib/background';
 import { describeFailure } from '@/lib/failure';
 
-import { plural } from '../../secrets/logic/format';
-import { useServers, useSetSshEnabled, useSshSettings } from '../api/queries';
+import { useServers, useSshSettings } from '../api/queries';
 import type { ServerRow } from '../api/types';
 import { CommandLog } from './CommandLog';
 import { DeleteServerDialog } from './DeleteServerDialog';
 import { ServerDialog } from './ServerDialog';
 import { serverColumns, ServerEntry } from './ServerEntry';
+import { SshSwitchRow } from './SshSwitchRow';
 
 type OpenDialog =
   | { readonly kind: 'server'; readonly server: ServerRow | null; readonly focusKey: boolean }
@@ -50,7 +48,6 @@ const Section = ({
 export const SshCard = (): ReactElement => {
   const settings = useSshSettings();
   const servers = useServers();
-  const setEnabled = useSetSshEnabled();
   const [dialog, setDialog] = useState<OpenDialog | null>(null);
   // when each server's key was set in this session, for the inline "key set" line
   const [keySetAt, setKeySetAt] = useState<ReadonlyMap<number, number>>(new Map());
@@ -96,33 +93,7 @@ export const SshCard = (): ReactElement => {
   const noKeyAnywhere = rows.length > 0 && rows.every((server) => !server.hasKey);
   return (
     <section id="ssh" aria-label="SSH to your servers" className={`${cardLook} scroll-mt-4`}>
-      <div className="px-1.5 pt-1.5 pb-1">
-        <Switch
-          checked={enabled}
-          waiting={setEnabled.isPending}
-          onCheckedChange={(next) => setEnabled.mutate(next)}
-          label={
-            <span className="flex flex-wrap items-center gap-2">
-              SSH to your servers
-              <Badge tone="outline" size="sm" className="border border-dashed">
-                yours only
-              </Badge>
-            </span>
-          }
-          description={
-            enabled
-              ? 'Lets agents reach servers you add here, over SSH, as the user you name. You give each agent access, for a set time, on its Tools tab.'
-              : 'Off. No agent can reach your servers. Your servers, their keys and every agent’s access are kept and apply again when you turn it on.'
-          }
-          figure={plural(rows.length, 'server')}
-        />
-        {setEnabled.isError ? (
-          <p role="alert" className="m-0 px-2.5 pb-2 text-small text-crit">
-            ✕ Couldn’t turn SSH {enabled ? 'off' : 'on'}: the hub answered “
-            {describeFailure(setEnabled.error).message}”. Try again.
-          </p>
-        ) : null}
-      </div>
+      <SshSwitchRow enabled={enabled} serverCount={rows.length} />
       {enabled && noKeyAnywhere ? (
         <div className="px-3.5 pb-3">
           <div className="flex flex-wrap items-start gap-2.5 rounded-control bg-acc-wash px-3 py-2.5 text-label leading-normal text-prose ring-1 ring-acc-hair ring-inset">
