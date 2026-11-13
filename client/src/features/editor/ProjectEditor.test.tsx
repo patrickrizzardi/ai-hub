@@ -133,7 +133,7 @@ const makeFromOtherBases = async (
 // shows, a frame that never takes the url the ready push carries or loads it without its sign-in
 // ticket, a frame mounted again that reuses a spent ticket or never asks again after a refusal, the amber band missing over a running agent's worktree or shown over a waiting one, a
 // switch that does not open the other worktree's editor, Keep for later stopping the editor or dropping the flag on the tab, and "New
-// worktree from <base>" not asking the hub for one from the base it names, or not opening it, and the default-branch and typed-branch options sending a base they should not (or none), making one from an empty or refused name, a refusal that does not name the branch, or a dropped connection that crashes the failure band instead of being worded.
+// worktree from <base>" not asking the hub for one from the base it names, or not opening it.
 test('the Editor opens a running agent’s worktree under the band, switches to a waiting one, keeps its files for later, and makes a worktree of yours', async () => {
   const server = fakeProjectsServer({
     secrets: {
@@ -217,6 +217,34 @@ test('the Editor opens a running agent’s worktree under the band, switches to 
   await within(editor).findByRole('button', { name: 'Worktree: yours · patrick-1' });
   expect(server.sent('POST', '/projects/1/worktrees')).toEqual([{ base: 'dev' }]);
   expect(server.sent('POST', '/projects/1/editor').at(-1)).toEqual({ worktreeId: 102 });
+});
+
+// Medium tier (the Editor tab's picker). Catches: the default-branch and typed-branch options
+// sending a base they should not (or none), making one from an empty or refused name, a refusal
+// that does not name the branch, or a dropped connection that crashes the failure band instead of
+// being worded. Its own test, started from one worktree of yours, so the flow above and this one
+// each stay well inside the suite's one second.
+test('the picker makes a worktree from the default branch or a typed base, and words each refusal', async () => {
+  const server = fakeProjectsServer({
+    secrets: {
+      sessions: [
+        sessionEntry(RUNNING, { agentId: 1, state: 'running' }),
+        sessionEntry(WAITING, { agentId: 2, state: 'idle', parentSessionId: RUNNING }),
+      ],
+    },
+    // two seeded, so the fake hub numbers the ones made here 102 and 103, as makeFromOtherBases reads
+    worktrees: [worktree(7, WAITING, 'delete-flow-tests'), worktree(8, RUNNING, 'phase-3-delete')],
+    changes: { 7: changes(7, []), 8: changes(8, ['client/state/delete.ts']) },
+  });
+  const user = userEvent.setup({ delay: null });
+  render(<ProjectsHarness transport={server.transport} entry="/projects/1" />);
+  const tabs = await screen.findByRole('tablist', { name: 'ai-hub sections' });
+  await user.click(within(tabs).getByRole('tab', { name: /^Editor/ }));
+  const editor = screen.getByRole('tabpanel', { name: /^Editor/ });
+
+  await user.click(await within(editor).findByRole('button', { name: /^Worktree: executor/ }));
+  await user.click(within(editor).getByRole('option', { name: /New worktree from dev/ }));
+  await within(editor).findByRole('button', { name: 'Worktree: yours · patrick-1' });
 
   await makeFromOtherBases(user, editor, server);
 });
