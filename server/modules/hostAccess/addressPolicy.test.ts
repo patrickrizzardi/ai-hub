@@ -1,5 +1,5 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { networkInterfaces } from 'node:os';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
+import * as os from 'node:os';
 import { parseIp, parseSelfAddresses, vetAddress } from './addressPolicy';
 import type { AddressPolicyDeps, PolicyResult } from './addressPolicy';
 
@@ -95,6 +95,8 @@ const blockedAddresses: Array<[range: string, address: string]> = [
   ['fe80::/10', 'fe80::1'],
   ['fe80::/10', 'febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff'],
   ['fec0::/10', 'fec0::'],
+  ['fec0::/10', 'feff:ffff:ffff:ffff:ffff:ffff:ffff:ffff'],
+  ['ff00::/8', 'ff00::'],
   ['ff00::/8', 'ff02::1'],
   ['ff00::/8', 'ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff'],
   ['64:ff9b:1::/48', '64:ff9b:1::1'],
@@ -227,6 +229,9 @@ describe('parseIp', () => {
     ['::ffff:1.2.3.4', 6, 0xffff01020304n],
     ['1:2:3:4:5:6:7:8', 6, 0x00010002000300040005000600070008n],
     ['1:2:3:4:5:6:1.2.3.4', 6, 0x00010002000300040005000601020304n],
+    // the longest legal "::" (it stands for one group) and the longest legal zone id
+    ['1:2:3:4:5:6:7::', 6, 0x00010002000300040005000600070000n],
+    ['::1%aaaaaaaaaaaaaaa', 6, 1n],
   ] as const)('%s reads as %p %p', (text, family, value) => {
     expect(parseIp(text)).toEqual({ family, value });
   });
@@ -251,14 +256,54 @@ describe("the hub's own addresses", () => {
     expect(await outcomeOf('hub.example.com', deps)).toBe(`blocked ${HUB_PUBLIC_ADDRESS}`);
   });
 
-  // Bug caught: the interface addresses are never read, so the hub can be pointed at itself.
-  test("every address on the hub's network interfaces is refused with the real lookup of them", async () => {
-    const own = Object.values(networkInterfaces()).flatMap((entries) =>
-      (entries ?? []).map((entry) => entry.address),
-    );
-    expect(own.length).toBeGreaterThan(0);
-    const outcomes = await Promise.all(own.map((address) => vetAddress(ORDINARY_USER, address)));
-    expect(outcomes.map((outcome) => outcome.ok)).toEqual(own.map(() => false));
+  // The operating system call (node:os) is not ours, so it is replaced; a real interface list proves
+  // nothing in a container, where every address is loopback or private and range-blocked anyway.
+  describe('with the operating system listing the hub interfaces', () => {
+    const interfaceAddress = '198.51.100.9';
+    const interfaceEntry: os.NetworkInterfaceInfo = {
+      address: interfaceAddress,
+      netmask: '255.255.255.0',
+      family: 'IPv4',
+      mac: '00:00:00:00:00:00',
+      internal: false,
+      cidr: `${interfaceAddress}/24`,
+    };
+
+    // Bug caught: the interface addresses are never read, so the hub can be pointed at its own
+    // public interface address, which no range lists.
+    test('an address on a network interface is refused and its neighbour is allowed', async () => {
+      const listing = spyOn(os, 'networkInterfaces').mockReturnValue({ eth0: [interfaceEntry] });
+      try {
+        const own = await vetAddress(ORDINARY_USER, interfaceAddress);
+        const neighbour = await vetAddress(ORDINARY_USER, '198.51.100.10');
+        expect(own).toEqual({
+          ok: false,
+          error: { kind: 'blockedAddress', address: interfaceAddress },
+        });
+        expect(neighbour).toEqual({ ok: true, value: { address: '198.51.100.10' } });
+      } finally {
+        listing.mockRestore();
+      }
+    });
+
+    // Bug caught: a failing interface listing throws out of vetAddress, or reads as "no interfaces",
+    // leaving the hub's own addresses open.
+    test("a failing interface listing makes an ordinary user's host unreachable, as a value", async () => {
+      const listing = spyOn(os, 'networkInterfaces').mockImplementation(() => {
+        throw new Error('uv_interface_addresses failed');
+      });
+      try {
+        expect(await vetAddress(ORDINARY_USER, '8.8.8.8')).toEqual({
+          ok: false,
+          error: {
+            kind: 'unreachable',
+            detail: "The hub's own addresses could not be read: uv_interface_addresses failed",
+          },
+        });
+      } finally {
+        listing.mockRestore();
+      }
+    });
   });
 
   // Bug caught: HUB_SELF_ADDRESSES is ignored by the real policy (default dependencies).
@@ -337,9 +382,15 @@ describe('hostnames', () => {
   test.each([
     ['empty', ''],
     ['blank', '   '],
-    ['too long', `${'a'.repeat(254)}.com`],
+    ['one character over the 253 limit', 'a'.repeat(254)],
   ])('a host that is %s is unreachable without a lookup', async (_name, host) => {
     expect(await outcomeOf(host, literal())).toBe('unreachable');
+  });
+
+  // Bug caught: the length limit is off by one, so a legal 253-character name is refused.
+  test('a host of exactly 253 characters is looked up', async () => {
+    const longestName = 'a'.repeat(253);
+    expect(await outcomeOf(longestName, resolving(['8.8.8.8']))).toBe('ok 8.8.8.8');
   });
 
   test('a literal address is not looked up and is trimmed', async () => {
