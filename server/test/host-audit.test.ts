@@ -468,6 +468,40 @@ describe('begin refuses input the log cannot hold', () => {
     expect(await countRows()).toBe(before);
   });
 
+  // Bug caught: an exit code the INTEGER column cannot hold (or a non-integer) reaching the
+  // database, which answers a generic 'failed' that names nothing and leaves the row running, so the
+  // result of a command that did run is lost. High tier (input validation, data integrity).
+  const BAD_EXIT_CODES = [2 ** 31, -(2 ** 31) - 1, 1.5, Number.NaN, Number.POSITIVE_INFINITY];
+  for (const exitCode of BAD_EXIT_CODES) {
+    test(`a finish with exit code ${exitCode} is invalid, names exitCode and leaves the row running`, async () => {
+      const id = await begin();
+      const result = await finishCommand(id, { exitCode, output: 'x' });
+      expect(result.ok ? null : result.error.kind).toBe('invalid');
+      expect(result.ok ? [] : [...new Set(result.error.issues.map((issue) => issue.path))]).toEqual(
+        ['exitCode'],
+      );
+      expect((await stored(id)).status).toBe('running');
+    });
+  }
+
+  // Bug caught: an id that is not a positive integer reaching the database as a bind.
+  test('a finish or fail with a bad id is invalid and names id', async () => {
+    const finished = await finishCommand(1.5, { exitCode: 0, output: 'x' });
+    expect(finished.ok ? [] : finished.error.issues.map((issue) => issue.path)).toEqual(['id']);
+    const failed = await failCommand(0, 'x');
+    expect(failed.ok ? [] : failed.error.issues.map((issue) => issue.path)).toEqual(['id']);
+  });
+
+  // Bug caught: the validation refusing a code the column does hold.
+  test('the 32-bit limits of exitCode are stored as given', async () => {
+    const high = await begin();
+    expect((await finishCommand(high, { exitCode: 2 ** 31 - 1, output: 'x' })).ok).toBe(true);
+    expect((await stored(high)).exitCode).toBe(2 ** 31 - 1);
+    const low = await begin();
+    expect((await finishCommand(low, { exitCode: -(2 ** 31), output: 'x' })).ok).toBe(true);
+    expect((await stored(low)).exitCode).toBe(-(2 ** 31));
+  });
+
   // Bug caught: a database error thrown past the module boundary (an agent id that is not the
   // user's) instead of answered as a value.
   test('a refused write is a value, not a throw', async () => {

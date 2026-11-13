@@ -82,6 +82,24 @@ const BeginInputSchema = v.pipe(
 
 export type BeginCommandInput = v.InferInput<typeof BeginInputSchema>;
 
+// The exitCode column is an INTEGER (migration 100): a wider value is refused here, by name, not
+// by the database after the command has already run.
+const INT32_MIN = -(2 ** 31);
+const INT32_MAX = 2 ** 31 - 1;
+
+const CommandIdSchema = v.pipe(v.number(), v.safeInteger(), v.minValue(1));
+
+const FinishInputSchema = v.object({
+  id: CommandIdSchema,
+  exitCode: v.nullable(
+    v.pipe(v.number(), v.safeInteger(), v.minValue(INT32_MIN), v.maxValue(INT32_MAX)),
+  ),
+  output: v.string(),
+  truncated: v.optional(v.boolean()),
+});
+
+const FailInputSchema = v.object({ id: CommandIdSchema, error: v.string() });
+
 export interface CommandResult {
   // null when the transport has none (the command was killed, or never reported one)
   exitCode: number | null;
@@ -289,19 +307,29 @@ const closeCommand = async (
 
 /*
  * Closes a command that ran to its end (done, whatever its exit code) with its output, scrubbed and
- * cut to 256 KiB, and answers what was stored for the caller to show. A command that was never
- * begun is 'notFound', one that already ended 'conflict'.
+ * cut to 256 KiB, and answers what was stored for the caller to show. An id that is not a positive
+ * integer, or an exit code that is not null or a 32-bit integer, is 'invalid' and names the field.
+ * A command that was never begun is 'notFound', one that already ended 'conflict'.
  */
 export const finishCommand = async (
   id: number,
   result: CommandResult,
-): Promise<HostAccessResult<StoredOutput>> =>
-  closeCommand(id, {
-    status: 'done',
+): Promise<HostAccessResult<StoredOutput>> => {
+  const parsed = parseInput(FinishInputSchema, {
+    id,
     exitCode: result.exitCode,
-    text: result.output,
-    alreadyCut: result.truncated ?? false,
+    output: result.output,
+    truncated: result.truncated,
   });
+  if (!parsed.ok) return parsed;
+  const input = parsed.value;
+  return closeCommand(input.id, {
+    status: 'done',
+    exitCode: input.exitCode,
+    text: input.output,
+    alreadyCut: input.truncated ?? false,
+  });
+};
 
 /*
  * Closes a command that could not run, or whose transport failed, as failed, with the error text
@@ -311,8 +339,16 @@ export const finishCommand = async (
 export const failCommand = async (
   id: number,
   error: string,
-): Promise<HostAccessResult<StoredOutput>> =>
-  closeCommand(id, { status: 'failed', exitCode: null, text: error, alreadyCut: false });
+): Promise<HostAccessResult<StoredOutput>> => {
+  const parsed = parseInput(FailInputSchema, { id, error });
+  if (!parsed.ok) return parsed;
+  return closeCommand(parsed.value.id, {
+    status: 'failed',
+    exitCode: null,
+    text: parsed.value.error,
+    alreadyCut: false,
+  });
+};
 
 /*
  * For the start of the hub: every command still running was cut off by the last process, which is
