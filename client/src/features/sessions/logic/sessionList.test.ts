@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 
 import { sortedBy } from '../../library/logic/libraryLists';
+import { projectRows } from '../SessionsPage';
 import type { SessionView } from '../api/types';
 import { defaultSessionSort, rowOf, sessionColumns } from './sessionList';
 
@@ -92,4 +93,37 @@ test('the reversed Running sort reverses the tiers and keeps ties newest first',
     'asking-dispatched',
     'running-old',
   ]);
+});
+
+// Bug: a hand-over makes the receiver the session's dispatcher, so a session the owner handed to
+// another session of the same project reads as a same-project dispatch and drops off the project's
+// Sessions tab, though it is the owner's own. Tier: High (pure row selection).
+test("a project's rows are its leads, then the sessions handed over in it, each once", () => {
+  const lead = session('lead', { projectId: 7, createdAt: stamp(1) });
+  const dispatched = session('dispatched', { projectId: 7, parentSessionId: 'lead' });
+  const handedInProject = session('handed-in-project', {
+    projectId: 7,
+    parentSessionId: 'lead',
+    handedTo: 'lead',
+    createdAt: stamp(2),
+  });
+  const handedAndLead = session('handed-lead', {
+    projectId: 7,
+    parentSessionId: 'elsewhere',
+    handedTo: 'elsewhere',
+    createdAt: stamp(3),
+  });
+  const elsewhere = session('elsewhere', { projectId: 8, createdAt: stamp(0) });
+  const handedElsewhere = session('handed-elsewhere', {
+    projectId: 8,
+    parentSessionId: 'lead',
+    handedTo: 'lead',
+  });
+
+  expect(
+    projectRows(
+      [lead, dispatched, handedInProject, handedAndLead, elsewhere, handedElsewhere],
+      7,
+    ).map((row) => row.id),
+  ).toEqual(['lead', 'handed-lead', 'handed-in-project']);
 });
