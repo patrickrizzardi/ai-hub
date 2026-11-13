@@ -224,10 +224,11 @@ describe('granting, switching and revoking over REST (R5)', () => {
     expect(revoked.json).toMatchObject({ id: again.json.id, status: 'revoked' });
     expect(revoked.json.revokedAt).not.toBeNull();
     expect((await h.api(w.user, 'GET', grantsUrl(w.agent))).json).toEqual([]);
+    // the plan: a switch on an inactive grant answers 409, a revoked one included
     expect(
       (await h.api(w.user, 'PATCH', `/api/v1/server-grants/${again.json.id}`, { level: 'observe' }))
         .status,
-    ).toBe(404);
+    ).toBe(409);
   });
 });
 

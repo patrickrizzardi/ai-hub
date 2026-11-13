@@ -232,9 +232,10 @@ export const createGrant = async (
 };
 
 /*
- * Switches a live grant between observe and admin, keeping its timer, and answers the full row. A
- * grant that is no longer active (expired, or its card or plan ended) is refused with 'conflict'
+ * Switches a grant between observe and admin, keeping its timer, and answers the full row. A grant
+ * that is not active (revoked, expired, or its card or plan ended) is refused with 'conflict'
  * naming why, not changed: the switch would do nothing, and a success would tell the user it did.
+ * Only another user's or a missing grant is 'notFound'.
  * The update and the check share one transaction, so a refused switch leaves the level as it was.
  */
 export const setGrantLevel = async (
@@ -246,7 +247,7 @@ export const setGrantLevel = async (
   return sequelize.transaction(async (transaction) => {
     const [updated] = await sequelize.query(
       `UPDATE "serverGrants" SET "level" = :level
-       WHERE "id" = :id AND "userId" = :userId AND "revokedAt" IS NULL RETURNING "id"`,
+       WHERE "id" = :id AND "userId" = :userId RETURNING "id"`,
       { replacements: { id, userId, level }, type: QueryTypes.SELECT, transaction },
     );
     if (updated === undefined) throw new LibraryError('No such grant', 'notFound');
