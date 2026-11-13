@@ -10,6 +10,9 @@ services:
       caddy:
         condition: service_started
         required: false
+      # the sshd the host-access tests log in to; healthy once its test keys are written
+      sshd-test:
+        condition: service_healthy
     image: ai-hub
     build:
       context: .
@@ -44,6 +47,10 @@ services:
       # the services daemon's API socket (services-host below; server/modules/services/daemon.ts).
       # Never bound into an agent's sandbox: whoever holds it controls every project's services
       - services_sock:/services-sock
+      # the sshd test service's keys and host key, read-only: what the host-access tests read
+      # (server/modules/hostAccess/plainSsh.test.ts). Test material only; the hub's real host-access
+      # keys are files named by HOST_SSH_*_KEY_FILE (server/modules/hostAccess/config.ts)
+      - sshd_test_fixtures:/sshd-fixtures:ro
     # the group the services daemon's socket belongs to (services-host/namespace-start.sh)
     group_add:
       - '2000'
@@ -133,6 +140,12 @@ services:
       EDITOR_PUBLIC_ORIGIN: '${EDITOR_PUBLIC_ORIGIN:-${EDITOR_DOMAIN:+https://}${EDITOR_DOMAIN:-http://editor.localhost:${EDITOR_HOST_PORT:-3300}}}'
       # minutes an editor with no window open runs before the hub stops it; unset means 30
       EDITOR_IDLE_MINUTES: '${EDITOR_IDLE_MINUTES:-}'
+      # where the host-access tests find the sshd test service below (server/test/sshdFixtures.ts);
+      # these name the test service, never the hub's own host access, which HOST_TRANSPORT and the
+      # HOST_SSH_* variables configure
+      SSHD_TEST_HOST: 'sshd-test'
+      SSHD_TEST_PORT: '22'
+      SSHD_TEST_FIXTURES: '/sshd-fixtures'
     # What bubblewrap needs to confine each agent process to its project
     # (server/modules/claude/confine.ts): seccomp.json is Docker's default profile plus the namespace
     # and mount syscalls, Docker's AppArmor profile blocks bwrap's mounts, and the default /proc
@@ -311,6 +324,29 @@ services:
     networks:
       - services
 
+  # The sshd the host-access tests log in to (server/modules/hostAccess, sshd-test/Dockerfile): an
+  # openssh-server with the accounts observe (its key may only run the probe wrapper), admin and
+  # denied (refused by sshd itself). It makes its own test keys into the sshd_test_fixtures volume
+  # when it starts. Started with the stack, never by a test hook; no published port, so only the
+  # compose network reaches it, and it holds nothing of the hub's.
+  sshd-test:
+    build:
+      context: ./sshd-test
+    image: ai-hub-sshd-test
+    restart: unless-stopped
+    volumes:
+      - sshd_test_fixtures:/fixtures
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'test -f /fixtures/ready && ssh-keyscan -T 1 127.0.0.1 2>/dev/null | grep -q ssh-ed25519',
+        ]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+      start_period: 5s
+
 networks:
   default:
   # the hub and the services daemon only. Not internal: the daemon pulls its images through it.
@@ -335,3 +371,4 @@ volumes:
   services_data:
   caddy_data:
   caddy_config:
+  sshd_test_fixtures:

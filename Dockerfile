@@ -2,13 +2,15 @@ FROM oven/bun:1.4.4
 
 # cspell:words libc libgbm libllvm libz mesa gallium libnspr libnss libatk libdbus libxcomposite libxdamage libxext libxfixes libx libxrandr libxcb libasound libatspi libxkbcommon libgl libsm libegl unsquashfs EEVEE
 
+# openssh-client is host access's transport (server/modules/hostAccess): the stock ssh program, run
+# as a child process by the hub.
 # libatomic1, gcc and libc6-dev are for the toolchains the hub installs (docs/toolchains.md), which
 # run inside the sandbox on the image's own libraries: official Node will not start without
 # libatomic.so.1, and Rust links with gcc against glibc's development files (as do cgo, node-gyp
 # and Python C extensions). Together they add about 304 MB
 # (.claude/spikes/toolchains-findings.md §1).
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends bubblewrap ca-certificates curl git \
+  && apt-get install -y --no-install-recommends bubblewrap ca-certificates curl git openssh-client \
     libatomic1 gcc libc6-dev \
   && rm -rf /var/lib/apt/lists/*
 
