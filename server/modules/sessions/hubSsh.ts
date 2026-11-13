@@ -24,8 +24,8 @@ import { loadRedactor } from '../secrets/userRedactor';
  *  3. the server is one of the user's, by name (an unknown name lists the user's names);
  *  4. the address policy allows its address (vetAddress; serverAddress.ts keeps an internal address
  *     from a user who is not the hub admin);
- *  5. the server is usable (risk acknowledged, key set: servers.ts usableTarget) and its host key is
- *     confirmed.
+ *  5. the server is usable (key set: servers.ts usableTarget; the risk box is advice, not a gate) and
+ *     its host key is confirmed.
  * Then the command is logged (audit.ts beginCommand) before anything runs, so a command that could
  * not be logged does not run, and the connector's run closes the row: finishCommand, or failCommand
  * when it could not run. What the agent is answered is what the log stored, scrubbed of the secret
@@ -117,7 +117,8 @@ export const sshOps = (
         agentId,
         level: 'admin',
         serverId: server.id,
-        grantId: access.id,
+        // the grant link is not recorded yet: the column stays empty
+        grantId: null,
         probe: null,
         command,
         reason: null,
