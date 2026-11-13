@@ -1,0 +1,400 @@
+import { join } from 'node:path';
+import { checkTarget } from './serverTarget';
+import type { PinnedHostKey } from './serverTarget';
+import { quoteArgv } from './shellQuote';
+import { loadKey, startAgent } from './sshAgent';
+import type { SshAgent } from './sshAgent';
+import { classifySshEnd } from './sshErrors';
+import { runSsh, startSsh } from './sshProcess';
+import type { SshChild } from './sshProcess';
+import { readCapped } from '../git/git';
+import { waitForSocket } from './socketWait';
+import { failed, succeeded } from './transport';
+import type {
+  ConnectAdapter,
+  Result,
+  RunOptions,
+  RunOutput,
+  ServerCommand,
+  ServerConnector,
+  ServerTarget,
+} from './transport';
+import { defaultWorkFolderPath, openWorkFolder } from './workFolder';
+import type { ConnectionFolder, WorkFolder } from './workFolder';
+
+/*
+ * The ServerConnector over the stock OpenSSH client (a child process, argv only), one ControlMaster
+ * per target. Every ssh runs with `-F /dev/null` and options this file chooses; a user's values
+ * (checked by serverTarget.ts) only fill the address, port, user, host key name and pinned key.
+ *
+ * Where each secret goes, so none is on disk or in an argv:
+ *  - the private key: the secrets store -> ssh-add's stdin -> a per-connection ssh-agent
+ *    (sshAgent.ts) in the connection's hub-only folder;
+ *  - the pinned host key (public): the environment of ssh, read back by a KnownHostsCommand that
+ *    prints it as a known_hosts line under the target's HostKeyAlias.
+ *
+ * Failures while the master comes up are read from ssh's message (sshErrors.ts); once it is up,
+ * every exit code is the remote command's, 255 included, and only a master that has died turns a
+ * 255 into `unreachable` ("connection lost").
+ */
+
+const CONNECT_TIMEOUT_SECONDS = 10;
+const SMALL_OUTPUT_BYTES = 4_096;
+const CLOSE_TIMEOUT_MS = 2_000;
+const PIPE_SETTLE_MS = 100;
+const KILL_GRACE_MS = 2_000;
+const SSH_FAILURE_EXIT_CODE = 255;
+const PINNED_HOST_KEY_VARIABLE = 'HUB_PINNED_HOST_KEY';
+// KnownHostsCommand prints the line the environment carries; the key was checked to hold no quote
+// or shell character (serverTarget.ts)
+const KNOWN_HOSTS_COMMAND = `/bin/sh -c 'echo "$${PINNED_HOST_KEY_VARIABLE}"'`;
+
+export interface DirectSshOptions {
+  // the target's private key, from the secrets store
+  loadPrivateKey: (target: ServerTarget) => Promise<Result<string>>;
+  // providers that may sit in front of the connection; 'direct' needs none
+  adapters?: ReadonlyArray<ConnectAdapter>;
+  workFolder?: WorkFolder;
+}
+
+export interface DirectSshConnector extends ServerConnector {
+  // ends every connection (the hub stopping)
+  closeAll(): Promise<void>;
+}
+
+interface Connection {
+  target: ServerTarget;
+  master: SshChild;
+  signature: string;
+  folder: ConnectionFolder;
+  agent: SshAgent;
+  controlPath: string;
+}
+
+const hostKeyAlgorithms = (keyType: string): string =>
+  keyType === 'ssh-rsa' ? 'rsa-sha2-512,rsa-sha2-256' : keyType;
+
+// The options every connection carries: key from the agent only, no forwarding, no prompt, and the
+// host must be the pinned one.
+const connectionArgs = (
+  target: ServerTarget,
+  hostKey: PinnedHostKey,
+  agent: SshAgent,
+  proxy: Array<string> | null,
+): Array<string> => [
+  '-F',
+  '/dev/null',
+  '-T',
+  '-p',
+  String(target.port),
+  '-l',
+  target.sshUser,
+  ...Object.entries({
+    BatchMode: 'yes',
+    IdentityAgent: agent.socket,
+    PreferredAuthentications: 'publickey',
+    PasswordAuthentication: 'no',
+    KbdInteractiveAuthentication: 'no',
+    StrictHostKeyChecking: 'yes',
+    HostKeyAlias: target.hostKeyAlias,
+    HostKeyAlgorithms: hostKeyAlgorithms(hostKey.type),
+    UserKnownHostsFile: '/dev/null',
+    GlobalKnownHostsFile: '/dev/null',
+    KnownHostsCommand: KNOWN_HOSTS_COMMAND,
+    UpdateHostKeys: 'no',
+    VerifyHostKeyDNS: 'no',
+    ForwardAgent: 'no',
+    ForwardX11: 'no',
+    ClearAllForwardings: 'yes',
+    PermitLocalCommand: 'no',
+    LogLevel: 'ERROR',
+    ConnectTimeout: String(CONNECT_TIMEOUT_SECONDS),
+    ProxyCommand: proxy === null ? 'none' : quoteArgv(proxy),
+  }).flatMap(([name, value]) => ['-o', `${name}=${value}`]),
+];
+
+// What a command on the master's connection runs with. If the master is gone, ssh would connect
+// again by itself; these leave it nothing to do that with (no key, no program to reach the host).
+const sessionArgs = (target: ServerTarget, controlPath: string): Array<string> => [
+  '-F',
+  '/dev/null',
+  '-T',
+  '-p',
+  String(target.port),
+  '-l',
+  target.sshUser,
+  ...Object.entries({
+    ControlMaster: 'no',
+    ControlPath: controlPath,
+    BatchMode: 'yes',
+    IdentityAgent: 'none',
+    PubkeyAuthentication: 'no',
+    ProxyCommand: '/bin/false',
+    LogLevel: 'ERROR',
+  }).flatMap(([name, value]) => ['-o', `${name}=${value}`]),
+];
+
+const signatureOf = (target: ServerTarget): string =>
+  JSON.stringify([
+    target.address,
+    target.port,
+    target.sshUser,
+    target.hostKeyAlias,
+    target.hostKey,
+    target.adapter,
+  ]);
+
+// SIGTERM, and SIGKILL if it has not gone KILL_GRACE_MS later; resolves once it has exited.
+const stopChild = async (child: SshChild): Promise<void> => {
+  if (child.exitCode !== null) return;
+  child.kill('SIGTERM');
+  const killer = setTimeout(() => {
+    child.kill('SIGKILL');
+  }, KILL_GRACE_MS);
+  await child.exited;
+  clearTimeout(killer);
+};
+
+const connectionKey = (target: ServerTarget): string => `${target.userId}:${target.serverId}`;
+
+const refused = (detail: string): Result<never> => failed({ kind: 'refused', detail });
+
+// The command line to send, or why the request is refused before anything connects.
+const requestProblem = (cmd: ServerCommand, opts: RunOptions): Result<string> => {
+  if (opts.signal.aborted) return failed({ kind: 'cancelled' });
+  if (opts.detachedJobId !== undefined) return refused('detached runs are not built yet');
+  if (!Number.isInteger(opts.timeoutMs) || opts.timeoutMs <= 0) {
+    return refused('timeoutMs must be a positive whole number');
+  }
+  if (!Number.isInteger(opts.maxBytes) || opts.maxBytes <= 0) {
+    return refused('maxBytes must be a positive whole number');
+  }
+  const command = 'argv' in cmd ? quoteArgv(cmd.argv) : cmd.shell;
+  if (('argv' in cmd && cmd.argv.length === 0) || command.trim() === '') {
+    return refused('a command is needed; an empty one would open a shell');
+  }
+  return succeeded(command);
+};
+
+export const createDirectSsh = ({
+  loadPrivateKey,
+  adapters = [],
+  workFolder = openWorkFolder(defaultWorkFolderPath()),
+}: DirectSshOptions): DirectSshConnector => {
+  const connections = new Map<string, Connection>();
+  // one connection is opened once, however many runs ask for it at the same time
+  const connecting = new Map<string, Promise<Result<Connection>>>();
+
+  // Ends the connection: the master (waited for, so its socket is released), the agent, the folder.
+  const dispose = async (connection: Connection): Promise<void> => {
+    await stopChild(connection.master);
+    await connection.agent.stop();
+    connection.folder.remove();
+  };
+
+  // The adapter's proxy command for the target, or why the adapter cannot be used.
+  const proxyFor = async (target: ServerTarget): Promise<Result<Array<string> | null>> => {
+    if (target.adapter === 'direct') return succeeded(null);
+    const adapter = adapters.find((candidate) => candidate.name === target.adapter);
+    if (adapter === undefined) {
+      return failed({
+        kind: 'notConfigured',
+        detail: `no connect adapter named ${target.adapter}`,
+      });
+    }
+    const ready = await adapter.ready(target);
+    if (!ready.ok) return ready;
+    if (ready.value.kind === 'challenge') {
+      return failed({
+        kind: 'loginRequired',
+        url: ready.value.url,
+        expiresAt: ready.value.expiresAt,
+      });
+    }
+    return succeeded(adapter.proxyCommand(target));
+  };
+
+  // Starts the agent, loads the key and brings the master up; everything it made is removed on a
+  // failure.
+  const open = async (
+    target: ServerTarget,
+    hostKey: PinnedHostKey,
+    limits: { timeoutMs: number; signal: AbortSignal },
+  ): Promise<Result<Connection>> => {
+    const proxy = await proxyFor(target);
+    if (!proxy.ok) return proxy;
+    const privateKey = await loadPrivateKey(target);
+    if (!privateKey.ok) return privateKey;
+    const folder = workFolder.connectionFolder();
+    const agent = await startAgent(folder.path);
+    if (!agent.ok) {
+      folder.remove();
+      return agent;
+    }
+    const abandon = async (): Promise<void> => {
+      await agent.value.stop();
+      folder.remove();
+    };
+    const loaded = await loadKey(agent.value, privateKey.value);
+    if (!loaded.ok) {
+      await abandon();
+      return loaded;
+    }
+    const controlPath = join(folder.path, 'cm');
+    const master = await startMaster(
+      { target, hostKey, proxy: proxy.value, agent: agent.value, controlPath },
+      limits,
+    );
+    if (!master.ok) {
+      await abandon();
+      return master;
+    }
+    return succeeded({
+      target,
+      signature: signatureOf(target),
+      master: master.value,
+      folder,
+      agent: agent.value,
+      controlPath,
+    });
+  };
+
+  // Brings the target's ControlMaster up as the hub's own child process; ready when its control
+  // socket exists, which ssh makes once it is logged in. A failure before that is read from ssh's
+  // message; this is the only step that is.
+  const startMaster = async (
+    plan: {
+      target: ServerTarget;
+      hostKey: PinnedHostKey;
+      proxy: Array<string> | null;
+      agent: SshAgent;
+      controlPath: string;
+    },
+    limits: { timeoutMs: number; signal: AbortSignal },
+  ): Promise<Result<SshChild>> => {
+    const { target, hostKey, controlPath } = plan;
+    const started = startSsh(
+      [
+        ...connectionArgs(target, hostKey, plan.agent, plan.proxy),
+        '-M',
+        '-N',
+        '-o',
+        `ControlPath=${controlPath}`,
+        '--',
+        target.address,
+      ],
+      { [PINNED_HOST_KEY_VARIABLE]: `${target.hostKeyAlias} ${hostKey.type} ${hostKey.base64}` },
+    );
+    if (!started.ok) return started;
+    const master = started.value;
+    const stderr = readCapped(master.stderr, SMALL_OUTPUT_BYTES, {
+      settled: master.exited.then(async () => Bun.sleep(PIPE_SETTLE_MS)),
+    });
+    const aborted = new Promise<void>((resolve) => {
+      limits.signal.addEventListener(
+        'abort',
+        () => {
+          resolve();
+        },
+        { once: true },
+      );
+    });
+    const up = await waitForSocket(
+      controlPath,
+      Promise.race([master.exited, aborted]),
+      limits.timeoutMs,
+    );
+    if (up) return succeeded(master);
+    const exited = master.exitCode !== null;
+    await stopChild(master);
+    if (limits.signal.aborted) return failed({ kind: 'cancelled' });
+    if (!exited) return failed({ kind: 'timeout' });
+    const message = (await stderr).bytes.toString('utf8');
+    return failed(
+      classifySshEnd(SSH_FAILURE_EXIT_CODE, message) ?? {
+        kind: 'unreachable',
+        detail: message.trim().slice(0, 300),
+      },
+    );
+  };
+
+  const connectionFor = async (
+    target: ServerTarget,
+    limits: { timeoutMs: number; signal: AbortSignal },
+  ): Promise<Result<Connection>> => {
+    const key = connectionKey(target);
+    const existing = connections.get(key);
+    if (existing?.signature === signatureOf(target)) return succeeded(existing);
+    if (existing !== undefined) await closeConnection(target);
+    const pending = connecting.get(key);
+    if (pending !== undefined) return pending;
+    const hostKey = checkTarget(target);
+    if (!hostKey.ok) return hostKey;
+    const opening = open(target, hostKey.value, limits)
+      .then((opened) => {
+        if (opened.ok) connections.set(key, opened.value);
+        return opened;
+      })
+      .finally(() => {
+        connecting.delete(key);
+      });
+    connecting.set(key, opening);
+    return opening;
+  };
+
+  const closeConnection = async (target: ServerTarget): Promise<void> => {
+    const key = connectionKey(target);
+    const connection = connections.get(key);
+    if (connection === undefined) return;
+    connections.delete(key);
+    await dispose(connection);
+  };
+
+  // After a 255: is the master still there? If not, the 255 was the connection's, not the command's.
+  const isMasterAlive = async (target: ServerTarget, connection: Connection): Promise<boolean> => {
+    const checked = await runSsh({
+      argv: [...sessionArgs(target, connection.controlPath), '-O', 'check', '--', target.address],
+      timeoutMs: CLOSE_TIMEOUT_MS,
+      maxBytes: SMALL_OUTPUT_BYTES,
+      signal: new AbortController().signal,
+    });
+    return checked.ok && checked.value.exitCode === 0;
+  };
+
+  const run = async (
+    target: ServerTarget,
+    cmd: ServerCommand,
+    opts: RunOptions,
+  ): Promise<Result<RunOutput>> => {
+    const command = requestProblem(cmd, opts);
+    if (!command.ok) return command;
+    const deadline = Date.now() + opts.timeoutMs;
+    const connection = await connectionFor(target, opts);
+    if (!connection.ok) return connection;
+    const ran = await runSsh({
+      argv: [
+        ...sessionArgs(target, connection.value.controlPath),
+        '--',
+        target.address,
+        command.value,
+      ],
+      timeoutMs: Math.max(1, deadline - Date.now()),
+      maxBytes: opts.maxBytes,
+      signal: opts.signal,
+    });
+    if (!ran.ok || ran.value.exitCode !== SSH_FAILURE_EXIT_CODE) return ran;
+    if (await isMasterAlive(target, connection.value)) return ran;
+    await closeConnection(target);
+    return failed({ kind: 'unreachable', detail: 'connection lost' });
+  };
+
+  return {
+    run,
+    close: closeConnection,
+    closeAll: async () => {
+      const live = [...connections.values()];
+      connections.clear();
+      await Promise.all(live.map(async (connection) => dispose(connection)));
+    },
+  };
+};

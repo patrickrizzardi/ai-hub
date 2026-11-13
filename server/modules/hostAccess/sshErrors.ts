@@ -1,25 +1,23 @@
 import type { TransportError } from './transport';
 
 /*
- * ssh exits with 255 when it could not run the command at all, and with the command's own exit code
- * otherwise, so only a 255 is read for a transport failure. The cases below come from OpenSSH's
- * messages (LogLevel=ERROR keeps them to the failure itself). A command that itself exits 255 is
- * indistinguishable from an ssh failure by its code; it is told apart only by the message, and one
- * that prints nothing recognisable is reported as unreachable with its message in `detail`.
+ * What a failed ssh start (the ControlMaster step) stands for. ssh exits with 255 when it could not
+ * set the connection up, and the reason is in its message (LogLevel=ERROR keeps it to the failure
+ * itself). Only this step is read this way: once the master is up, an exit code of any size,
+ * 255 included, is the remote command's (directSsh.ts).
  */
 
 const SSH_FAILURE_EXIT_CODE = 255;
 const DETAIL_LIMIT = 300;
+const FINGERPRINT = /SHA256:[A-Za-z0-9+/]+/;
 
 // The server answered and said no, or the host is not the one pinned: retrying cannot help.
 const REFUSED_MESSAGES = [
   'permission denied',
   'host key verification failed',
-  'remote host identification has changed',
   'no matching host key type',
   'too many authentication failures',
   'authentication failed',
-  'load key',
   'no supported authentication methods',
 ];
 
@@ -64,6 +62,13 @@ export const classifySshEnd = (
   if (exitCode !== SSH_FAILURE_EXIT_CODE) return null;
   const lowered = stderr.toLowerCase();
   const detail = detailOf(stderr, privatePaths);
+  // the key the server presented, when the message names it, is what the caller shows the person
+  if (lowered.includes('remote host identification has changed')) {
+    const fingerprint = FINGERPRINT.exec(stderr)?.[0];
+    return fingerprint === undefined
+      ? { kind: 'refused', detail }
+      : { kind: 'hostKeyChanged', fingerprint };
+  }
   if (REFUSED_MESSAGES.some((message) => lowered.includes(message))) {
     return { kind: 'refused', detail };
   }

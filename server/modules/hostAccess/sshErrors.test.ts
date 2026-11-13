@@ -15,8 +15,7 @@ describe('classifySshEnd', () => {
   test.each<[string, string, TransportError['kind']]>([
     ['bun@h: Permission denied (publickey).', 'wrong key', 'refused'],
     ['Host key verification failed.', 'host key mismatch', 'refused'],
-    ['@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @', 'host key changed', 'refused'],
-    ['Load key "/k": bad permissions', 'unusable key file', 'refused'],
+    ['REMOTE HOST IDENTIFICATION HAS CHANGED! (no fingerprint)', 'host key changed', 'refused'],
     ['ssh: connect to host h port 22: Connection refused', 'closed port', 'unreachable'],
     ['ssh: Could not resolve hostname h: Name or service not known', 'no DNS', 'unreachable'],
     ['ssh: connect to host h port 22: No route to host', 'no route', 'unreachable'],
@@ -26,6 +25,21 @@ describe('classifySshEnd', () => {
     ['', 'silent 255', 'unreachable'],
   ])('255 with %j (%s) is %s', (stderr, _case, kind) => {
     expect(classifySshEnd(255, stderr)?.kind).toBe(kind);
+  });
+
+  // Bug caught: a changed host key reported as a plain refusal (the person is never shown the
+  // fingerprint to compare), or the wrong fingerprint taken from the message.
+  test('a changed host key names the fingerprint the server presented', () => {
+    const stderr = [
+      '@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @',
+      'The fingerprint for the ED25519 key sent by the remote host is',
+      'SHA256:uJOSDZcZhgWn8iPEpgla6fi+AGtqUOEjKk4yZOmW4zs.',
+      'Host key verification failed.',
+    ].join('\n');
+    expect(classifySshEnd(255, stderr)).toEqual({
+      kind: 'hostKeyChanged',
+      fingerprint: 'SHA256:uJOSDZcZhgWn8iPEpgla6fi+AGtqUOEjKk4yZOmW4zs',
+    });
   });
 
   // Bug caught: every nonzero exit read as a transport failure.

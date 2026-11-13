@@ -1,14 +1,15 @@
 import { readCapped } from '../git/git';
-import { classifySshEnd } from './sshErrors';
 import { failed, succeeded } from './transport';
 import type { Result, RunOutput } from './transport';
 
 /*
+/*
  * One ssh client process, argv only (never a shell), from a clean environment: the hub's own holds
- * its secrets and ssh needs none of them. Ends it when the time is up (SIGTERM, SIGKILL
- * KILL_GRACE_MS later), when the caller aborts, or when either output passes maxBytes, and says
- * which. Output is capped while it is read, so a command that prints without end costs maxBytes of
- * memory, not the host's.
+ * its secrets and ssh needs none of them; `env` adds what this connection needs (its agent socket,
+ * its pinned host key). Ends it when the time is up (SIGTERM, SIGKILL KILL_GRACE_MS later), when
+ * the caller aborts, or when either output passes maxBytes, and says which. Output is capped while
+ * it is read, so a command that prints without end costs maxBytes of memory, not the server's.
+ * What the exit code means is the caller's to read: this only reports how the process ended.
  */
 
 const KILL_GRACE_MS = 2_000;
@@ -21,29 +22,32 @@ export interface SshRunSpec {
   timeoutMs: number;
   maxBytes: number;
   signal: AbortSignal;
-  // paths kept out of an error's detail
-  privatePaths?: ReadonlyArray<string>;
+  env?: Readonly<Record<string, string>>;
 }
 
-const sshEnvironment = (): Record<string, string> => ({
+const sshEnvironment = (extra: Readonly<Record<string, string>>): Record<string, string> => ({
   PATH: Bun.env['PATH'] ?? '',
   LC_ALL: 'C',
+  ...extra,
 });
 
-type SshChild = Bun.Subprocess<'ignore', 'pipe', 'pipe'>;
+export type SshChild = Bun.Subprocess<'ignore', 'pipe', 'pipe'>;
 
-const startSsh = (argv: ReadonlyArray<string>): Result<SshChild> => {
+export const startSsh = (
+  argv: ReadonlyArray<string>,
+  env: Readonly<Record<string, string>>,
+): Result<SshChild> => {
   try {
     return succeeded(
       Bun.spawn(['ssh', ...argv], {
-        env: sshEnvironment(),
+        env: sshEnvironment(env),
         stdin: 'ignore',
         stdout: 'pipe',
         stderr: 'pipe',
       }),
     );
   } catch (error) {
-    return failed({ kind: 'unreachable', detail: `ssh could not be started: ${String(error)}` });
+    return failed({ kind: 'notConfigured', detail: `ssh could not be started: ${String(error)}` });
   }
 };
 
@@ -52,10 +56,10 @@ export const runSsh = async ({
   timeoutMs,
   maxBytes,
   signal,
-  privatePaths = [],
+  env = {},
 }: SshRunSpec): Promise<Result<RunOutput>> => {
   if (signal.aborted) return failed({ kind: 'cancelled' });
-  const started = startSsh(argv);
+  const started = startSsh(argv, env);
   if (!started.ok) return started;
   const child = started.value;
   // what ended the process, when the hub did
@@ -93,15 +97,10 @@ export const runSsh = async ({
   if (endedBy.reason === 'cancelled') return failed({ kind: 'cancelled' });
   if (endedBy.reason === 'timeout') return failed({ kind: 'timeout' });
   const truncated = out.overflowed || err.overflowed;
-  const stderr = err.bytes.toString('utf8');
-  if (!truncated) {
-    const transportFailure = classifySshEnd(exitCode, stderr, privatePaths);
-    if (transportFailure !== null) return failed(transportFailure);
-  }
   return succeeded({
     exitCode: truncated ? TRUNCATED_EXIT_CODE : exitCode,
     stdout: out.bytes.toString('utf8'),
-    stderr,
+    stderr: err.bytes.toString('utf8'),
     truncated,
   });
 };

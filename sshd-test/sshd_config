@@ -13,4 +13,7 @@ UsePAM no
 X11Forwarding no
 AllowTcpForwarding no
 PidFile none
+# the tests fail logins on purpose and from one address; sshd's per-source penalties would
+# start refusing the later ones
+PerSourcePenalties no
 LogLevel ERROR

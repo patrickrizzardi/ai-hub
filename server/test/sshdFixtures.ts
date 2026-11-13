@@ -1,66 +1,76 @@
-import { chmod, copyFile, mkdtemp, readFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { readHostSshSettings } from '../modules/hostAccess/config';
-import type { PlainSshSettings } from '../modules/hostAccess/config';
+import type { ServerTarget } from '../modules/hostAccess/transport';
 
 /*
- * The sshd test service the host-access tests log in to (compose.yml `sshd-test`, sshd-test/), as
+ * The sshd test service the server-access tests log in to (compose.yml `sshd-test`, sshd-test/), as
  * its fixtures volume shows it. SSHD_TEST_HOST, SSHD_TEST_PORT and SSHD_TEST_FIXTURES come from the
  * server service's environment; SSHD_TEST_OBSERVE_USER, SSHD_TEST_ADMIN_USER and
  * SSHD_TEST_DENIED_USER name the accounts and default to the service's own. A missing variable
- * fails the test run with its name: these tests never skip. The fixture keys are copied to 0600
- * files in a folder of the test's own, as the hub's real key files are.
+ * fails the test run with its name: these tests never skip.
  */
 
 export interface SshdFixtures {
-  settings: PlainSshSettings;
-  deniedUser: string;
-  // a private key sshd does not know
-  strangerKeyFile: string;
+  // private keys, as the secrets store would hand them over
+  keys: { observe: string; admin: string; stranger: string };
+  // the service's host key as a pinned `<type> <base64>` line
+  hostKey: string;
   // a valid host key line that is not the service's
-  otherHostKey: { type: string; base64: string };
+  otherHostKey: string;
+  users: { observe: string; admin: string; denied: string };
+  // a target for the service; each call gets a server of its own, so no two tests share a connection
+  target(overrides?: Partial<ServerTarget>): ServerTarget;
 }
 
 const needed = (name: string): string => {
   const value = Bun.env[name];
   if (value === undefined || value === '') {
-    throw new Error(`${name} is not set; the host-access tests need the compose sshd-test service`);
+    throw new Error(
+      `${name} is not set; the server-access tests need the compose sshd-test service`,
+    );
   }
   return value;
 };
 
 // a public key made for this purpose; no private half is kept anywhere
-const OTHER_HOST_KEY = {
-  type: 'ssh-ed25519',
-  base64: 'AAAAC3NzaC1lZDI1NTE5AAAAIL4LT2RbGSWfaf63UmhHCPUcDnIhmEybf3DYJ5SjJ17p',
-};
+const OTHER_HOST_KEY =
+  'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIL4LT2RbGSWfaf63UmhHCPUcDnIhmEybf3DYJ5SjJ17p';
+
+let nextServerId = 1;
 
 export const loadSshdFixtures = async (): Promise<SshdFixtures> => {
-  const fixtures = needed('SSHD_TEST_FIXTURES');
-  const folder = await mkdtemp(join(tmpdir(), 'sshd-keys-'));
-  const keyFiles: Record<string, string> = {};
-  for (const name of ['observe_key', 'admin_key', 'stranger_key']) {
-    keyFiles[name] = join(folder, name);
-    await copyFile(join(fixtures, name), keyFiles[name]);
-    await chmod(keyFiles[name], 0o600);
-  }
-  const hostKey = (await readFile(join(fixtures, 'host_key'), 'utf8')).trim();
-  const settings = readHostSshSettings({
-    HOST_TRANSPORT: 'plainSsh',
-    HOST_SSH_HOST: needed('SSHD_TEST_HOST'),
-    HOST_SSH_PORT: needed('SSHD_TEST_PORT'),
-    HOST_SSH_OBSERVE_USER: Bun.env['SSHD_TEST_OBSERVE_USER'] ?? 'observe',
-    HOST_SSH_ADMIN_USER: Bun.env['SSHD_TEST_ADMIN_USER'] ?? 'admin',
-    HOST_SSH_HOST_KEY: hostKey,
-    HOST_SSH_OBSERVE_KEY_FILE: keyFiles['observe_key'],
-    HOST_SSH_ADMIN_KEY_FILE: keyFiles['admin_key'],
-  });
-  if (!settings.ok) throw new Error(`sshd fixtures: ${JSON.stringify(settings.error)}`);
+  const folder = needed('SSHD_TEST_FIXTURES');
+  const read = async (name: string): Promise<string> => readFile(join(folder, name), 'utf8');
+  const users = {
+    observe: Bun.env['SSHD_TEST_OBSERVE_USER'] ?? 'observe',
+    admin: Bun.env['SSHD_TEST_ADMIN_USER'] ?? 'admin',
+    denied: Bun.env['SSHD_TEST_DENIED_USER'] ?? 'denied',
+  };
+  const hostKey = (await read('host_key')).trim();
+  const address = needed('SSHD_TEST_HOST');
+  const port = Number(needed('SSHD_TEST_PORT'));
   return {
-    settings: settings.value,
-    deniedUser: Bun.env['SSHD_TEST_DENIED_USER'] ?? 'denied',
-    strangerKeyFile: keyFiles['stranger_key'] ?? '',
+    keys: {
+      observe: await read('observe_key'),
+      admin: await read('admin_key'),
+      stranger: await read('stranger_key'),
+    },
+    hostKey,
     otherHostKey: OTHER_HOST_KEY,
+    users,
+    target: (overrides = {}) => {
+      const serverId = nextServerId++;
+      return {
+        userId: 1,
+        serverId,
+        address,
+        hostKeyAlias: `test-server-${serverId}`,
+        port,
+        sshUser: users.admin,
+        hostKey,
+        adapter: 'direct',
+        ...overrides,
+      };
+    },
   };
 };
