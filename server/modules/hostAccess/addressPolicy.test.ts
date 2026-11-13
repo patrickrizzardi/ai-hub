@@ -451,9 +451,23 @@ describe("the hub's own subnets", () => {
   });
 
   // Bugs caught: a /0 read as "no subnet" (the whole network stays open); a /0 of one family
-  // spilling over to the other; a /128 widened past the single address.
+  // spilling over to the other; a /32 or /128 widened past the single address.
   test.each([
     ['IPv4 /0 covers every IPv4 address', '198.51.100.9/0', 'IPv4', '8.8.8.8', 'blocked 8.8.8.8'],
+    [
+      'IPv4 /32 ends below the address',
+      '198.51.100.9/32',
+      'IPv4',
+      '198.51.100.8',
+      'ok 198.51.100.8',
+    ],
+    [
+      'IPv4 /32 ends above the address',
+      '198.51.100.9/32',
+      'IPv4',
+      '198.51.100.10',
+      'ok 198.51.100.10',
+    ],
     [
       'IPv6 /0 covers every IPv6 address',
       '2001:db8::9/0',
