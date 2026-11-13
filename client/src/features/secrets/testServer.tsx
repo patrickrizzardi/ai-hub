@@ -317,6 +317,10 @@ export const secretsHub = (
   };
 
   const accountRoute = (method: string, path: string, body: unknown): Response | undefined => {
+    // the page's Server access group reads the user's servers; these screens' tests have none
+    if (path === '/servers' && method === 'GET') {
+      return json([]);
+    }
     if (path === '/accounts') {
       if (method === 'GET') {
         return json(accounts.map(viewOf));
