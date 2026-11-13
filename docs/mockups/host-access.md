@@ -1,123 +1,141 @@
-# Host access: mockup notes
+# Server access: mockup notes
 
-Mockup: `docs/mockups/host-access.html` (card #338, plan #334). The index at the top jumps to each state. Each screen has a desktop frame and a 400 px frame. Every agent, session, command, path, count and time in it is **sample** data. The login URL host `access.example-provider.net` is a placeholder: no zero-trust provider has been chosen, so the copy says "access provider" and never names one.
+Mockup: `docs/mockups/host-access.html` (card #338). This is the redo for Chief's revised layout, which has no Servers page and no admin-session strip. The index at the top jumps to each section. Every server, agent, command, fingerprint, count and time in it is **sample** data. The copy names no access provider; zero trust per server comes later and is not drawn.
 
 ## User goal
 
-The hub admin lets an agent look at the hub's host and, for a short time, run commands on it. He must always know:
+A hub user lets agents work on **their own** servers over SSH without losing control. The common tasks are:
 
-1. which agents may observe the host, and which may run commands on it;
-2. whether an admin session is open, for whom, and when it ends;
-3. what ran on the host, why, and what came of it.
-
-The three surfaces answer these three questions in order. All three are seen by the hub admin only.
+1. Add a server and its key, check the hub reaches it as the right user, and confirm its host key.
+2. Decide, per agent and per server, whether the agent can do nothing, observe, or run commands, and for how long. Change that in one click.
+3. See what ran, why and with what result, and pull access at once when something looks wrong.
 
 ## Design brief
 
-- **Concept:** a key sign-out register. The host is one key: one holder at a time, a stated reason, a time out and a time due back, and every use written down.
-- **Mode:** productive. This extends the hub's existing design (`docs/design/ui-standards.md`, the project's design decision record), so it follows that record. No direction sketches were made, because this is an extension and not a new surface.
+- **Concept:** a key cabinet with a sign-out sheet. You hang your own keys (servers) in Settings, hand each agent a key for a set time (Tools tab), and every use is written on the sheet (command log).
+- **Mode:** productive. It extends the hub's existing design (`docs/design/ui-standards.md`), so it follows that record. No direction sketches were made: it extends existing surfaces (a Toolchains card, a Secrets group, a Tools tab group).
 - **Adjectives**, each with the decision it drives:
-  - _Bounded_: time always reads two ways, the time left and the clock time it ends ("18:24 left · ends 14:52"). An open session cannot be extended; a new one needs a new login.
-  - _Accountable_: every audit row carries the agent, the session (linked), the reason and the exit code. The session strip links to its own commands in the log.
-  - _Unpushy_: opening a privileged session is never the loudest button on a page. "Open admin session" is a neutral button; only "Open login page", the one step left mid-flow, is solid cyan.
-- **Colour:** Arc Graphite as it is. Cyan means live or clickable (an open session, a running command). Amber means time is short (under 2 min) or something needs a look (truncated output, interrupted). Red means an error, a failed command or a non-zero exit, plus the "End now" text. Green means done. No new colours.
-- **Type:** Geist, with Geist Mono and tabular figures for clocks, times, exit codes, tool names and commands. Both are house faces.
-- **Default look avoided:** a red "DANGER" modal with a big timer ring, plus a green-on-black terminal tail as the audit log.
-- **Ownable element:** the **lease strip**. An open session is drawn as 30 one-minute ticks that go dark as time passes, with the end time printed at its end ("ends 14:52") and a rule under it (opened · +15 · +30). Login uses the same strip with 10 ticks. It turns amber under 2 min.
+  - _Owned_: everything here is the user's own. A dashed "yours only" tag sits on the SSH card, the Secrets group and the Tools-tab group, and a "Yours only" divider separates the SSH card from the hub-wide toolchains.
+  - _Quick to change_: the access level is a three-segment toggle that applies at once, with Undo in a toast. There is no Save step (Chief stressed easy switching).
+  - _Bounded_: a timed grant always reads two ways, the time left and the clock time it ends, with a tick strip. Admin defaults to a 1-hour timer, and a standing admin grant is marked amber.
+- **Colour:** Arc Graphite as it is. Cyan means live or clickable (running, selected, links). Amber means a risk to read: the root login, the risk box, a timer under 15 min, a standing admin grant, a host key to confirm. Red means blocked or failed: a changed host key, a failed test or command, a non-zero exit. Green means ok or done. No new colours.
+- **Type:** Geist, with Geist Mono and tabular figures for logins, fingerprints, times, exit codes and commands. Both are house faces.
+- **Default look avoided:** a separate "Servers" admin page with a modal per server and a permissions matrix grid (agents × servers checkboxes).
+- **Ownable element:** the **grant clock** on each Tools-tab row: one tick per hour of the grant, ticks going dark as it runs, and "2h 41m left · ends 17:40" beside it. It turns amber under 15 min, when the ticks switch to 5-minute steps. It carries over from the first mockup's lease strip.
 
 ### References (outside the product's domain; none supplies more than one part)
 
-1. **Key-control sign-out registers** (locksmith and hotel key logs: holder, key, reason, out, due back). These gave the audit columns and the rule of one holder at a time.
-2. **Pay-and-display parking tickets** (they print the expiry time, not a countdown). These gave the absolute "ends 14:52" beside every clock.
-3. **Single-line railway token working** (one token per section of track; no train enters without it). This gave the disabled copy that names who holds the host and until when, with a link to that holder.
-4. **Ship's deck log** (entries written at the time, never edited; "interrupted" and "pending" noted as such). This gave the status words: an entry never shows "done" until the host says so.
+1. **Key-cabinet sign-out sheets** (who took which key, why, when, when returned). These gave the log columns and the "your servers / their access" split.
+2. **Pay-and-display parking tickets** (they print the expiry time, not a countdown). These gave "ends 17:40" beside every time left.
+3. **Light-switch three-way rockers / stage lighting presets** (one physical position per state, visible at a glance). These gave the three-segment toggle with a glyph per position, instead of a dropdown.
+4. **Ship's deck log** (written at the time, never edited; "interrupted" and "pending" noted as such). This gave the status words.
 
 ### Layout against the category template
 
 Without colour and type:
 
-- **Tools tab:** it **matches on purpose**. It is the house "attach many" list, with two more groups. The only additions are the "only you see this" tag and a one-paragraph note under the admin group.
-- **Session control:** it **differs**. The common pattern is a modal or a header button with a toast. Here it is a strip of its own under the session header that holds every state in place, with a sentence, a clock and at most one action.
-- **Audit view:** it **matches on purpose** the admin log-table template (filter bar, sortable table, pagination), because the hub's tables already teach it. It **differs** in two places: a "what holds the host now" bar sits above the filters, and rows open in place instead of in a side panel, because the output needs the full width.
+- **SSH entry:** it **matches on purpose** the existing toolchain card: a switch row, sections split by hairlines, a table, Add. It **differs** in the "Yours only" divider and in the inline lines under a row (root, host key) instead of modals.
+- **Command log:** it **matches on purpose** the Services page pattern Chief named: rows in the card, and a row opens on a captioned code block with Copy.
+- **Secrets group:** it **matches on purpose** the Git access card (fingerprint as the token's facts, Test, Replace; a dashed card for a missing key).
+- **Tools tab:** it **differs** from both the tools list (checkboxes) and the category default (a permissions matrix). Each server row has a segmented toggle, a timer picker and Revoke.
 
 ## Screens and what they decide
 
-### 1. Agent Tools tab, host section
+### 1. Settings › Toolchains, SSH entry (per user)
 
-- **Two groups, Host · observe and Host · admin**, after the other custom groups. One group box can then never grant the admin tools along with observe. Each group's box ticks only its own tools.
-- **Who sees it:** only the hub admin. The server leaves the groups out for every other user, so the client draws nothing: no placeholder, no count, and no "Custom" chip total that includes them.
-- **The admin group's note** says admin tools do nothing on their own: commands run only in an admin session the admin opens and signs in to, one at a time across the host, 30 min at most. This answers the obvious worry at the point of granting.
-- **Ticking stages a change**, like every tool (cyan wash, "staged" count, Save bar). Nothing new.
-- **States:** default, hover, focus, staged and mixed group are drawn. Disabled is n/a, because no org line or board setting holds host tools. Loading, empty and error are the Tools tab's own, unchanged.
-- **Tasks served:** grant observe; grant admin; understand what admin grants before ticking it.
+- **Placement:** after the hub-wide toolchain cards, under a divider "Yours only: set per user. Nobody else sees or uses your servers, keys or log." The hub-wide cards get a matching "For every user" divider, so the difference is stated, not implied.
+- **Switch:** "SSH to your servers".
+  - **Off:** "No agent can reach your servers"; servers, keys and grants are kept.
+  - **On with no key on any server:** a cyan info notice linking to each server's Edit and to Settings › Secrets › Server access.
+  - **On with no servers:** an empty state with Add server.
+  - **Switch failed:** the hub's message under the switch.
+- **Risk box:** shown once per user, inside the card, before the first connection. It says connecting is at your own risk, and asks for a non-root user with least privilege and observe by preference. It needs a tick plus Acknowledge. Until then Test is disabled and no agent connects; adding servers and keys still works. Afterwards it folds to "✓ Risk acknowledged by you, 12 Nov 09:14 · Read it again".
+- **Servers table:** Server (name, note), Login (user@host, port, host-key state), Key (fingerprint and type only, or "No key" with Set key), Last test, and actions (Test, Edit, ⋯ menu: Set or replace key, Copy login, Delete server…). Actions are visible without hover.
+- **Host key:**
+  - **First test:** the hub fetches the key and stops. "The server offered this host key", with a hint for comparing it on the server, then **Confirm host key** (solid, the one way forward) or "Doesn't match".
+  - **Changed key:** the server is blocked for every agent. A red notice shows the struck-through old key and the new one. **Confirm new host key** is red-outlined, never solid, because confirming is the risky choice.
+- **Test connection:** logs in, runs `id -u`, disconnects.
+  - **Testing:** spinner and target, 1–10 s, button held.
+  - **ok:** "ok · uid 1001 · 140 ms · 13:02".
+  - **Failed:** unreachable, refused, host key changed, internal address blocked or not configured, each with its own line (table in 1e).
+  - **Root (uid 0):** an amber "logs in as root" badge plus a notice under the row with Edit login. It is a warning, not a block.
+- **Add / edit dialog:** Name, Host, Port, SSH user, Private key (write-only; on edit it shows the fingerprint and Replace key). Field errors appear under each field on submit, all at once. A root user is a warning under the field, and saving is still allowed.
+- **Delete:** a dialog names the server and the number of agents losing access, says a running command is interrupted and log entries stay, and that it can't be undone. The button reads "Delete server", and its failure state is drawn.
+- **Command log:** inside the card, as Services shows an instance's log lines.
+  - **Filters:** search, plus Server, Agent, Level and Status selects.
+  - **Columns:** Time ↓, Level (○ observe / ■ admin), Agent · server, Probe or command, Reason, Status, Exit, Show.
+  - **Open row:** the full command, start, duration and session link, then a code block captioned "Output, scrubbed" with Copy output, and an amber truncation line naming kept and total size.
+  - **States:** loading (skeleton rows), empty, no results (chips and Clear filters), error (Retry; the card stays usable), new rows held behind "3 new entries · show", running output so far, no output, and detached pending.
+  - **Paging:** 50 per page.
 
-### 2. Admin host session control (session panel)
+### 2. Settings › Secrets, Server access
 
-- **Placement:** a strip under the session header (title, badges, Images · Rename · Hand over) and above the transcript. It scrolls with the header and is not sticky. It is 56 px tall in its one-line states.
-- **Shown when:** the viewer is the hub admin and the session's agent has at least one host tool. With observe only, it shows disabled with a reason. With no host tool, it is hidden.
-- **Every state names itself in text** on the left ("Host" + "no admin session", "awaiting your login", "admin session open", "ended", "could not open"), so colour is never the only signal.
+- **Placement:** a new group in the "Held by the hub" zone after Git access, tagged "yours only". It holds one card per server: name, login, key fingerprint, last used, updated, Test, and Replace key. A server with no key gets a dashed card, "pi-sensors has no key", with Set key. With no servers, it points to Toolchains › SSH.
+- **Same API, same state:** setting or replacing a key here is the same call as in the SSH entry, so both show the same fingerprint and state. The key text is never shown again after saving.
+- **Key dialog:** shared with the SSH entry. Pasting a public key is caught: "This is a public key (.pub). Paste the private key."
 
-| State | What it shows | Action |
-| --- | --- | --- |
-| none, ready | Agent can observe; open a session to let it run commands. | **Open admin session** (neutral). Press → "Opening…" spinner (1–10 s); past 10 s it becomes the unreachable error. |
-| none, disabled: held elsewhere | "One admin session at a time." The holding session (link), its agent, and "open until 14:52" or "waiting for your login, until 14:31". | Disabled button. It enables itself when the holder ends. |
-| none, disabled: no admin tools | The agent can observe but has no admin tools; link to its Tools tab. | Disabled button. |
-| awaiting login | Login URL (read-only, middle-truncated, full URL in its tooltip) + Copy; 10-tick strip, "9:12 left to sign in", "closes 14:31". | **Open login page ↗** (solid, new tab); Copy; Cancel (no confirm). |
-| awaiting, under 2 min | Same, amber clock and ticks. | Same. |
-| open | Live dot, "18:24 left", 30-tick lease strip, "ends 14:52", command count, the last command and its status, "See in host log". | **End now** (red outline, one press, no confirm). Press → "Ending…" until the host confirms. |
-| open, under 2 min | Amber clock and ticks, "ending soon". No extend. | End now. |
-| End now failed | Red strip: "Could not end: the host did not answer. Agents can still run commands until it ends by itself at 14:52." | Try again. Persists until it succeeds or the session ends. |
-| ended | Reason in bold, time, "N commands ran. See them". | Open new session (neutral). Disabled for "grant removed". |
-| error opening: refused | The provider's own message, quoted. | Try again (neutral). |
-| error opening: unreachable | "The access provider did not answer within 10 s. Nothing was opened, and no other session is affected." | Try again (neutral). |
+### 3. Agent Tools tab, Server access
 
-- **Ended reasons**, one sentence each (the mockup's table has them all): expired, ended by you, ended by the agent (with its reason when given), login timed out, hub restarted, connection to the host lost, admin tools removed.
-- **End now has no confirm dialog.** Ending is the safe direction: it can be undone by opening a new session, and a dialog would slow the one action that limits harm. It is one press, as Force send is.
-- **Why "Open admin session" is not solid cyan:** the strip shows on every session of an agent with admin tools. A permanent solid button would be the loudest thing on those pages and nudge the admin to open privileged sessions. The session's dominant action stays the message box.
-- **Phone (400 px):** the strip stacks. Label and clock go on one line, then the lease strip, then the action full-width at 44 px tall. Copy and Cancel sit side by side at 44 px.
+- **Placement:** a group after the tool groups, one row per server of the viewing user, tagged "your servers". The group header shows the counts ("2 observe · 2 admin · 1 none") and **Revoke all**.
+- **Toggle:** None / Observe / Admin as three joined segments, 30 px tall (44 px on phone).
+  - The selected segment gets the raised fill, a bottom edge and its glyph (– / ○ / ■), so the level never relies on colour.
+  - It works as a radio group: arrow keys move, and one click changes the level.
+  - The change applies at once, and a toast confirms it with Undo. A failed change rolls back and says so on the row.
+- **Default:** observe, standing, for every server.
+- **Picking Admin:** sets the timer to **For 1 hour** unless one is already set. The toast says so.
+- **Timer:** a picker with four options.
 
-### 3. Audit view: Settings › Host access
+  | Option | What the row shows |
+  | --- | --- |
+  | For N hours | "2h 41m left · ends 17:40" and the tick strip. Amber under 15 min. |
+  | Until a card is done | "waits on #412 …" and the card's status chip. |
+  | Until a plan is done | "waits on plan #334 …" and "3 of 7 cards done". |
+  | Standing | "default, no end". Standing admin reads amber: "standing admin, no end". |
 
-- **Placement:** a Settings page after Toolchains, for the hub admin only (absent from the nav for anyone else). Its nav item carries "1 open" while a session is open. Settings already holds the hub-wide admin pages (Secrets, Services, Toolchains). Its route is `/settings/host` (a URL page, not an in-page tab).
-- **Top:** a "what holds the host now" bar: the open or awaiting session (linked), its agent and time left. With none, it reads "No admin session open" on a neutral fill. This keeps core status out of the table.
-- **Filters:** search (command, reason, agent), level chips All / Observe / Admin (single choice, instant), Status and Agent selects, a date range (Last 7 days by default). Applied filters show as removable chips plus Clear all.
-- **Table:** columns Time ↓, Level, Agent · session, Probe or command, Reason, Status, Exit, Show/Hide. Sorted newest first by default. Time and Exit sort. 40 px rows that grow to 2 lines; long cells clamp at 2 lines and show whole in the open row. The header is sticky (40 px). The table scrolls inside its own box on narrow widths. 50 per page, pagination at the bottom, no infinite scroll.
-- **Level:** ○ observe (dim) and ■ admin (full strength): a shape and a word, not colour alone.
-- **Status:** each is a glyph and a word. Running (cyan dot, pulses: live), done (green tick), failed (red ✕), interrupted (amber ▲), detached, pending (dashed ring, neutral). Detached, pending: the agent ran the command with `detached: true` (for example one that restarts the hub), so it runs on the host apart from the hub, and its result is not collected yet. The hub collects it later, often after it restarts, through the observe connection, and sends it to the agent. It does not depend on the session ending; the session may still be open. A detached command carries a "detached" tag before it in the command cell.
-- **Open row:** the start time and duration, "output scrubbed of secrets before it was stored", Copy output, then the output in a 220 px scroll box. Scrubbed values show as `[scrubbed: secret]`, tinted. Truncated output carries an amber note: "Output truncated: showing the first 64 KB of 1.3 MB. The rest was not kept." A command with no output says "The command wrote no output." A running command shows its output so far and "Still running · 0:41".
-- **Live updates:** rows that arrive while you read are held behind a "3 new entries · show" button above the table, so the table never jumps.
-- **States drawn:** loading (skeleton rows keep the height; never "no entries" while loading), empty first use (what will appear + "Open the Library"), no results (chips + Clear filters), error (red banner, the hub's message, Retry; nav and filters stay), stale (amber "Live updates paused" banner, rows kept and dimmed, reconnecting spinner), new entries held.
-- **Phone (400 px):** rows stack. Level and status come first, then the command, then the reason, then agent, time and exit. Tapping a row opens it in place. Filters fold into a "Filters · 1" button that opens a sheet. The sheet has an Apply button ("Show 212 entries"), because it holds several categories with counts.
-- **Dashboard type:** n/a. This is a log table, not a dashboard.
+- **When a timer ends:** the server goes back to observe (open question 3). For 10 min the row reads "Ended 14:00 (4 h up) · back to observe".
+- **Revoke:** sets the server to None and clears the timer, at once, with Undo. A running command is interrupted and logged so. A detached command keeps running, and its result still reaches the agent.
+- **Flags on a row:** "▲ root" with "admin here can change anything"; "✕ host key changed" with "blocked until you confirm it" (link). A row with no key says so. All of these still take a grant.
+- **States drawn:** no servers yet (link to Toolchains › SSH); SSH switched off (rows kept, dimmed, toggle disabled, a notice linking to the switch); change failed; loading; timer under 15 min; standing admin; the timer picker open.
+- **Phone:** each server becomes a block: name and flags, the toggle full width (segments 122×44), then the timer, the tick strip and Revoke at 44 px. The timer picker opens as a bottom sheet.
 
-### Top-bar indicator (proposal, outside the card)
+## Detached pending
 
-While an admin session is open or awaiting login, the hub admin would see a chip in the top bar on every page: "■ Host open 18:24", amber under 2 min, "◌ Host login 9:12" while awaiting. Clicking it goes to the holding session. It is drawn small in section 2d and is **not** part of the card's scope: see open question 1.
+An admin command run with `detached: true` keeps running on the server apart from the hub. Its result is collected later, even after a hub restart or after the grant has ended, and is delivered to the agent. The log row shows ◌ "detached, pending" and a "detached" tag before the command. The open row says: "Running on web-1 apart from the hub. Its result is collected when it ends, even if the hub restarts or Infra Agent's grant has ended by then, and is sent to Infra Agent."
 
 ## Motion
 
-| Element | Spec |
-| --- | --- |
-| Spinner (Opening…, Ending…, reconnecting) | 12 px ring, one turn per 800 ms, linear, infinite. Off under `prefers-reduced-motion`, which leaves a static ring and the words. |
-| Live dot (open session, running command) | Opacity 1 → 0.35 → 1 over 1.6 s, ease-in-out, only while the data is live. Off under reduced motion. |
-| Clocks and lease ticks | Update once a second with no transition; a tick goes dark at the minute. No smooth drain, so nothing moves continuously. |
-| Copy → "Copied" | Text swap for 2 s, no animation. |
-| Row open/close | Instant. No height animation, so long output never animates. |
+| Element | Trigger | What moves | Duration and easing | Frequency | Reduced motion |
+| --- | --- | --- | --- | --- | --- |
+| Spinner (testing, loading) | A test or request runs | A 12 px ring turns | One turn per 800 ms, linear (a spinner, not moving UI), infinite | A few times a day | Static ring; the words stay |
+| Live dot (running command) | A command is running | Opacity 1 → 0.35 → 1 | 1.6 s, ease in and out, while live | Many times a day | Off; the "running" word stays |
+| Grant clock ticks | Each minute | A tick goes dark | No transition | Continuous | Same (nothing animates) |
+| Timer picker | Click on the timer | The popover appears | 120 ms fade and 4 px drop in, decelerating; 90 ms fade out, accelerating | Many times a day | Fade only |
+| Toast | A grant changes | It enters from below | 160 ms, decelerating; 120 ms exit, accelerating | Many times a day | Fade only |
+| Row open/close, segments | Click | Nothing | Instant | Many times a day | Same |
 
-## Accessibility and contrast (values on the page)
+## Accessibility and contrast
 
-- Text on the work area #0c0d0f: fg #eceef0 ≈ 16:1, prose #c3c8ce ≈ 11.4:1, dim #8b9199 ≈ 6.4:1, cyan #4fd1ff ≈ 11.3:1, green #3ecf8e ≈ 9.9:1, amber #f5a524 ≈ 9.6:1, red #f2555a ≈ 5.6:1. Faint #5d636b is not used for text.
-- Checkbox and input edges are #8b9199 (≥ 3:1). The red outline of "End now" (≈ 2.1:1) is decorative; the button is found by its text (5.6:1).
-- The focus ring is 2 px #4fd1ff with a 2 px offset everywhere: on the rail, the panel, the cyan button (through the dark gap) and the red-outline button. All are drawn.
-- Phone targets: 44 px tall buttons, a 44×44 tap area around each checkbox, and full-width tappable audit rows.
-- The page reflows to 320 px. The audit table scrolls inside its own box, never the page.
+- Text on #131619 (card): fg #eceef0 ≈ 15:1, prose #c3c8ce ≈ 10.7:1, dim #8b9199 ≈ 6:1, cyan 10.6:1, green 9.3:1, amber 9:1, red 5.3:1. Faint #5d636b is never text.
+- Toggle, input and checkbox edges are #8b9199 (≥ 3:1). The red outline of "Confirm new host key" is decorative; the button is found by its text.
+- The focus ring is 2 px #4fd1ff with a 2 px offset, drawn on the card, on the amber and red washes, on a toggle segment (inset, so it isn't clipped), on a checkbox and on the timer trigger.
+- Phone targets: buttons, inputs and toggle segments 44 px; the switch's whole row toggles; log rows are full-width tap targets.
+- No page-level horizontal scroll at 320 or 400 px (checked in headless Chromium). The log table stacks on phone.
 
 ## Open questions for Chief
 
-1. **Top-bar host chip.** Should an open or awaiting admin session show in the top bar on every page (drawn as a proposal in 2d)? Recommendation: yes. An open root-level session is the one state the admin must never lose track of, and the strip is only visible on its own session's page. It is outside the card's three surfaces, so it needs a yes before it is built.
-2. **Where the audit view lives.** The mockup puts it at Settings › Host access. The alternative is a section inside an agent's Library page, which loses the cross-agent view. Recommendation: Settings.
-3. **Observe-only agents see the strip disabled.** That tells the admin admin tools exist. The alternative is to hide the strip unless the agent has the admin tools, which loses the card's "lacks the tools" state. Recommendation: keep it as drawn.
+1. **Where the key entry lives (besides Toolchains › SSH).** The mockup uses Settings › Secrets, as a "Server access" group in "Held by the hub". The alternative is a project's Credentials tab, but keys are per user and per server, not per project. **Recommendation: Settings › Secrets.**
+2. **Grants apply at once, not with Save agent.** The rest of the Tools tab stages changes until Save. Server access applies on click, with Undo, because Chief asked for easy switching and a grant is live access rather than agent definition. **Recommendation: apply at once.**
+3. **What a timer falls back to when it ends.** Drawn: back to observe, the default. The alternative is back to none, which is safer but makes observe not really the default after a timed grant. **Recommendation: back to observe**, unless the grant was set from None, in which case back to None.
+4. **Timers while SSH is off.** Drawn: timers keep counting, so a grant never outlives the time given. The alternative is to pause them. **Recommendation: keep counting.**
+5. **Admin defaults to a 1-hour timer.** This is not in the card, but it keeps "Admin" from silently becoming standing root access. A standing admin grant stays possible, marked amber. **Recommendation: yes.**
 
 ## After approval
 
-Carry these into `docs/design/ui-standards.md` (the project's design decision record): the lease strip (time left plus absolute end, ticks, amber under 2 min); the "one-press End, no confirm" rule for ending privileged access; level and status glyph sets for host commands; host tools as two admin-only groups; the audit page at Settings › Host access.
+Carry these into `docs/design/ui-standards.md`:
+
+- per-user settings sit under a "Yours only" divider, with a dashed "yours only" tag;
+- the three-segment access toggle that applies at once, with Undo;
+- the grant clock (time left plus absolute end, ticks, amber under 15 min);
+- the level and status glyph sets;
+- host-key confirm and changed-key block;
+- the server key in both Toolchains › SSH and Secrets, through one API.

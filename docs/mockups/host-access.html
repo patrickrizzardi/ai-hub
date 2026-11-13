@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Host access: Tools tab, admin host session, host command audit</title>
+<title>Server access: SSH entry, server keys, agent grants, command log</title>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" />
 <style>
@@ -13,79 +13,105 @@
     --surface: #111316; --surface2: #171a1e; --hover: #1c2025; --surface3: #1d2126;
     --line: rgba(255,255,255,.07); --line-solid: #1f2328; --line-strong: rgba(255,255,255,.14);
     --fg: #eceef0; --prose: #c3c8ce; --dim: #8b9199; --faint: #5d636b;
-    --acc: #4fd1ff; --acc-soft: rgba(79,209,255,.12); --acc-wash: rgba(79,209,255,.05);
+    --acc: #4fd1ff; --acc2: #9fe6ff; --acc-soft: rgba(79,209,255,.12); --acc-wash: rgba(79,209,255,.05);
     --acc-edge: rgba(79,209,255,.45); --acc-hair: rgba(79,209,255,.16); --acc-dash: rgba(79,209,255,.35);
     --on-acc: #04131a;
     --ok: #3ecf8e; --ok-soft: rgba(62,207,142,.1); --ok-edge: rgba(62,207,142,.3);
     --warn: #f5a524; --warn-soft: rgba(245,165,36,.12); --warn-edge: rgba(245,165,36,.45);
     --warn-hair: rgba(245,165,36,.3); --warn-wash: rgba(245,165,36,.08);
     --crit: #f2555a; --crit-soft: rgba(242,85,90,.12); --crit-edge: rgba(242,85,90,.35); --crit-wash: rgba(242,85,90,.07);
-    --box: #8b9199; /* checkbox and input edges: 6.4:1 on #0c0d0f, passes 3:1 */
+    --box: #8b9199; /* input, checkbox and toggle edges: 6.4:1 on #0c0d0f */
     --r: 3px; --rc: 2px;
     --sans: 'Geist', system-ui, sans-serif; --mono: 'Geist Mono', ui-monospace, monospace;
     color-scheme: dark;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--fg); font: 400 14px/1.5 var(--sans); }
-  .doc { max-width: 1240px; margin: 0 auto; padding: 24px 16px 80px; display: grid; gap: 40px; }
+  .doc { max-width: 1240px; margin: 0 auto; padding: 24px 16px 80px; display: grid; gap: 44px; grid-template-columns: minmax(0,1fr); }
   h1 { font: 600 20px/1.2 var(--sans); margin: 0; }
   h2 { font: 600 16px/1.2 var(--sans); margin: 0 0 4px; }
-  h3 { font: 500 13px/1.3 var(--sans); color: var(--fg); margin: 0 0 8px; }
-  .lede { color: var(--dim); font-size: 13px; max-width: 80ch; margin: 6px 0 0; }
-  .lede code, .spec code, .cap code { font: 12px var(--mono); color: var(--prose); }
+  h3 { font: 500 13px/1.3 var(--sans); margin: 0 0 8px; }
+  code, .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  .lede { color: var(--dim); font-size: 13px; max-width: 82ch; margin: 6px 0 0; }
+  .lede b { color: var(--prose); font-weight: 500; }
+  .lede code, .spec code, .cap code { font-size: 12px; color: var(--prose); }
   .toc { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
   .toc a { font: 500 12px/1 var(--sans); color: var(--acc); text-decoration: none; border: 1px solid var(--line); border-radius: var(--r); padding: 6px 8px; background: var(--surface); }
-  .toc a:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
-  .sec { display: grid; gap: 18px; scroll-margin-top: 12px; grid-template-columns: minmax(0,1fr); }
-  .doc { grid-template-columns: minmax(0,1fr); }
-  .row > * { min-width: 0; max-width: 100%; }
-  @media (max-width: 720px) { .page { grid-template-columns: minmax(0,1fr); } .snav { display: none; } }
+  .toc a:focus-visible, a:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+  .sec { display: grid; gap: 18px; grid-template-columns: minmax(0,1fr); scroll-margin-top: 12px; }
   .row { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
-  .cap { font: 500 11.5px/1.4 var(--mono); color: var(--dim); margin: 0 0 6px; }
+  .row > * { min-width: 0; max-width: 100%; }
+  .cap { font: 500 11.5px/1.45 var(--mono); color: var(--dim); margin: 0 0 6px; }
   .cap b { color: var(--fg); font-weight: 500; }
-  .spec { font: 400 12px/1.5 var(--sans); color: var(--dim); margin: 6px 0 0; max-width: 72ch; }
+  .spec { font: 400 12px/1.5 var(--sans); color: var(--dim); margin: 6px 0 0; max-width: 76ch; }
   .spec b { color: var(--prose); font-weight: 500; }
   .frame { border: 1px solid var(--line-solid); border-radius: var(--r); background: var(--region); overflow: hidden; min-width: 0; }
-  .desk { flex: 1 1 760px; max-width: 900px; }
+  .desk { flex: 1 1 780px; max-width: 940px; }
+  .side { flex: 1 1 280px; }
   .phone { width: 400px; max-width: 100%; flex: 0 0 auto; }
   .sw { display: inline-flex; gap: 4px; align-items: center; font: 11.5px var(--mono); color: var(--dim); margin-right: 10px; }
   .sw i { width: 10px; height: 10px; border-radius: 2px; border: 1px solid var(--line-strong); display: inline-block; }
+  .tgt { outline: 1px dashed rgba(245,165,36,.6); outline-offset: 1px; }
+  .tgt-l { font: 10.5px/1 var(--mono); color: var(--warn); }
 
-  /* ---------- shared atoms ---------- */
+  /* ---------- atoms ---------- */
   .btn { font: 500 13px/1 var(--sans); border-radius: var(--r); border: 1px solid var(--line-strong); background: var(--surface2); color: var(--fg);
-         padding: 0 12px; height: 32px; display: inline-flex; gap: 6px; align-items: center; cursor: pointer; white-space: nowrap; }
+         padding: 0 12px; height: 32px; display: inline-flex; gap: 6px; align-items: center; justify-content: center; cursor: pointer; white-space: nowrap; text-decoration: none; }
   .btn:hover, .btn.is-hover { background: var(--hover); border-color: rgba(255,255,255,.22); }
   .btn:focus-visible, .btn.is-focus { outline: 2px solid var(--acc); outline-offset: 2px; }
-  .btn.solid { background: var(--acc); color: var(--on-acc); border-color: var(--acc); }
-  .btn.solid:hover, .btn.solid.is-hover { background: #9fe6ff; }
-  .btn.solid.is-active, .btn.is-active { transform: translateY(1px); filter: brightness(.92); }
-  .btn.end { background: transparent; color: var(--crit); border-color: var(--crit-edge); }
-  .btn.end:hover, .btn.end.is-hover { background: var(--crit-soft); }
-  .btn.ghost { background: transparent; border-color: transparent; color: var(--dim); }
-  .btn.ghost:hover { color: var(--fg); background: var(--hover); }
-  .btn[disabled], .btn.is-disabled { background: var(--surface); color: #7c828a; border-color: var(--line); cursor: not-allowed; }
-  .btn .k { font: 11px var(--mono); }
   .btn.sm { height: 28px; padding: 0 10px; font-size: 12.5px; }
+  .btn.ph { height: 44px; font-size: 14px; }
+  .btn.solid { background: var(--acc); color: var(--on-acc); border-color: var(--acc); }
+  .btn.solid:hover, .btn.solid.is-hover { background: var(--acc2); }
+  .btn.is-active { transform: translateY(1px); filter: brightness(.92); }
+  .btn.warn { background: transparent; color: var(--warn); border-color: var(--warn-edge); }
+  .btn.warn:hover { background: var(--warn-soft); }
+  .btn.danger { background: transparent; color: var(--crit); border-color: var(--crit-edge); }
+  .btn.danger:hover, .btn.danger.is-hover { background: var(--crit-soft); }
+  .btn.dsolid { background: var(--crit); color: #fff; border-color: var(--crit); }
+  .btn.ghost { background: transparent; border-color: transparent; color: var(--prose); text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; }
+  .btn[disabled], .btn.is-disabled { background: var(--surface); color: #7c828a; border-color: var(--line); cursor: not-allowed; }
   a.lnk { color: var(--acc); text-decoration: underline; text-decoration-color: var(--acc-dash); text-underline-offset: 2px; }
-  a.lnk:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; border-radius: 2px; }
   .badge { font: 500 11px/1 var(--mono); border: 1px solid var(--line-strong); border-radius: var(--rc); padding: 4px 6px; color: var(--prose); background: var(--surface2); white-space: nowrap; display: inline-flex; gap: 5px; align-items: center; }
   .badge.acc { color: var(--acc); background: var(--acc-soft); border-color: var(--acc-hair); }
   .badge.ok { color: var(--ok); background: var(--ok-soft); border-color: var(--ok-edge); }
-  .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  .badge.warn { color: var(--warn); background: var(--warn-soft); border-color: var(--warn-hair); }
+  .badge.crit { color: var(--crit); background: var(--crit-soft); border-color: var(--crit-edge); }
+  .badge.yours { color: var(--prose); background: transparent; border-style: dashed; }
   .dim { color: var(--dim); }
-  .spin { width: 12px; height: 12px; border: 2px solid var(--line-strong); border-top-color: var(--acc); border-radius: 50%; animation: spin .8s linear infinite; flex: none; }
+  .spin { width: 12px; height: 12px; border: 2px solid var(--line-strong); border-top-color: var(--acc); border-radius: 50%; animation: spin .8s linear infinite; flex: none; display: inline-block; }
   @keyframes spin { to { transform: rotate(360deg); } }
+  .live-dot { animation: pulse 1.6s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .35; } }
   @media (prefers-reduced-motion: reduce) { .spin, .live-dot { animation: none !important; } }
+  .input { height: 32px; border: 1px solid var(--box); border-radius: var(--r); background: var(--surface); color: var(--fg); font: 13px var(--sans); padding: 0 10px; display: flex; align-items: center; min-width: 0; }
+  .input.mono { font: 12.5px var(--mono); }
+  .input.ph { height: 44px; }
+  .input.err { border-color: var(--crit); }
+  .input.focus { border-color: var(--acc); outline: 2px solid var(--acc); outline-offset: 1px; }
+  .input .ph-t { color: var(--dim); }
+  .field { display: grid; gap: 5px; min-width: 0; }
+  .field label { font: 500 12.5px var(--sans); color: var(--prose); }
+  .field .hint { font-size: 12px; color: var(--dim); line-height: 1.4; }
+  .field .e { font-size: 12px; color: var(--crit); line-height: 1.4; }
+  .cb { width: 16px; height: 16px; border: 1.5px solid var(--box); border-radius: 2px; display: inline-grid; place-items: center; flex: none; }
+  .cb.on { background: var(--acc); border-color: var(--acc); }
+  .cb.on::after { content: ""; width: 8px; height: 4px; border-left: 2px solid var(--on-acc); border-bottom: 2px solid var(--on-acc); transform: rotate(-45deg) translate(1px,-1px); }
+  .cb.focus { outline: 2px solid var(--acc); outline-offset: 2px; }
+  .notice { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: var(--r); border: 1px solid var(--line); background: var(--surface); font-size: 12.5px; color: var(--prose); line-height: 1.5; flex-wrap: wrap; }
+  .notice .ic { font: 600 13px/1.4 var(--mono); flex: none; }
+  .notice .tx { flex: 1 1 240px; min-width: 0; }
+  .notice b { color: var(--fg); font-weight: 500; }
+  .notice.warn { border-color: var(--warn-hair); background: var(--warn-wash); } .notice.warn .ic { color: var(--warn); }
+  .notice.crit { border-color: var(--crit-edge); background: var(--crit-wash); } .notice.crit .ic { color: var(--crit); }
+  .notice.ok { border-color: var(--ok-edge); background: var(--ok-soft); } .notice.ok .ic { color: var(--ok); }
+  .notice.acc { border-color: var(--acc-hair); background: var(--acc-wash); } .notice.acc .ic { color: var(--acc); }
 
-  /* level marks: shape + word, never colour alone */
+  /* level and status marks: shape + word */
   .lvl { font: 500 11px/1 var(--mono); display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
   .lvl::before { content: ""; width: 7px; height: 7px; flex: none; }
-  .lvl.obs { color: var(--dim); }
-  .lvl.obs::before { border: 1.5px solid var(--dim); border-radius: 50%; }
-  .lvl.adm { color: var(--fg); }
-  .lvl.adm::before { background: var(--fg); }
-
-  /* status marks: glyph + word */
+  .lvl.obs { color: var(--dim); } .lvl.obs::before { border: 1.5px solid var(--dim); border-radius: 50%; }
+  .lvl.adm { color: var(--fg); } .lvl.adm::before { background: var(--fg); }
   .st { font: 500 11.5px/1 var(--mono); display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
   .st .g { width: 8px; height: 8px; flex: none; border-radius: 50%; }
   .st.run { color: var(--acc); } .st.run .g { background: var(--acc); }
@@ -93,755 +119,782 @@
   .st.fail { color: var(--crit); } .st.fail .g { border-radius: 1px; background: var(--crit); clip-path: polygon(20% 0,50% 30%,80% 0,100% 20%,70% 50%,100% 80%,80% 100%,50% 70%,20% 100%,0 80%,30% 50%,0 20%); }
   .st.intr { color: var(--warn); } .st.intr .g { border-radius: 0; background: var(--warn); clip-path: polygon(50% 0,100% 100%,0 100%); }
   .st.det { color: var(--prose); } .st.det .g { border: 1.5px dashed var(--prose); }
-  .live-dot { animation: pulse 1.6s ease-in-out infinite; }
-  @keyframes pulse { 50% { opacity: .35; } }
 
-  /* ---------- 1. Tools tab ---------- */
+  /* ---------- settings page shell ---------- */
+  .page { display: grid; grid-template-columns: 200px minmax(0,1fr); }
+  .snav { background: var(--rail); border-right: 1px solid var(--line-solid); padding: 12px 0; display: grid; align-content: start; gap: 2px; }
+  .snav span { font: 500 13px var(--sans); color: var(--dim); padding: 8px 14px; border-left: 2px solid transparent; }
+  .snav span.on { color: var(--fg); background: var(--hover); border-left-color: var(--acc); }
+  .main { min-width: 0; padding: 22px 24px 28px; display: grid; gap: 20px; align-content: start; grid-template-columns: minmax(0,1fr); }
+  .phead b { font: 600 18px/1.2 var(--sans); display: block; }
+  .phead p { margin: 6px 0 0; color: var(--dim); font-size: 13px; max-width: 640px; }
+  .zone { display: grid; gap: 10px; }
+  .zhead { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding-top: 14px; border-top: 1px solid var(--line-solid); }
+  .zhead h4 { margin: 0; font: 500 13px var(--sans); color: var(--dim); }
+  .zhead span { font-size: 12px; color: var(--dim); }
+  @media (max-width: 720px) { .page { grid-template-columns: minmax(0,1fr); } .snav { display: none; } .main { padding: 16px 14px 20px; } }
+
+  /* toolchain-style card */
+  .card { background: var(--panel); border-radius: var(--r); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
+  .card.stub { opacity: .55; }
+  .swrow { display: grid; grid-template-columns: 36px minmax(0,1fr) auto; gap: 12px; align-items: start; padding: 12px 14px; }
+  .switch { width: 32px; height: 18px; border-radius: 9999px; background: var(--surface3); border: 1.5px solid var(--box); position: relative; margin-top: 1px; }
+  .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 11px; height: 11px; border-radius: 50%; background: var(--dim); }
+  .switch.on { background: var(--acc); border-color: var(--acc); }
+  .switch.on::after { left: 15px; background: var(--on-acc); }
+  .switch.focus { outline: 2px solid var(--acc); outline-offset: 2px; }
+  .swrow .t { font: 500 14px/1.3 var(--sans); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .swrow .d { font-size: 12.5px; color: var(--dim); line-height: 1.45; margin-top: 3px; }
+  .swrow .fig { font: 12px var(--mono); color: var(--dim); white-space: nowrap; }
+  .csec { border-top: 1px solid var(--line); padding: 12px 14px; display: grid; gap: 10px; }
+  .csec .sh { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .csec .sh .ttl { font: 500 12.5px var(--sans); color: var(--dim); }
+  .csec .sh .grow { flex: 1; }
+
+  /* servers table */
+  .srv { border-top: 1px solid var(--line); }
+  .srv .h, .srv .r { display: grid; grid-template-columns: minmax(120px,1fr) minmax(150px,1.2fr) 150px minmax(130px,1fr) 176px; gap: 12px; align-items: center; padding: 0 14px; }
+  .srv .h { height: 30px; font: 500 11.5px/1 var(--sans); color: var(--dim); }
+  .srv .r { min-height: 52px; padding-top: 8px; padding-bottom: 8px; border-top: 1px solid var(--line); font-size: 13px; }
+  .srv .r.flag-crit { box-shadow: inset 2px 0 var(--crit); }
+  .srv .r.flag-warn { box-shadow: inset 2px 0 var(--warn); }
+  .srv .r > div { min-width: 0; overflow-wrap: anywhere; }
+  .srv .nm b { font-weight: 500; display: block; }
+  .srv .nm small, .srv small { font: 11.5px var(--mono); color: var(--dim); display: block; line-height: 1.4; }
+  .srv .acts { display: flex; gap: 6px; justify-content: flex-end; }
+  .fp { font: 11.5px var(--mono); color: var(--prose); overflow-wrap: anywhere; }
+  .under { padding: 2px 14px 14px; display: grid; gap: 10px; }
+  .under.flag-crit { box-shadow: inset 2px 0 var(--crit); }
+  .under.flag-warn { box-shadow: inset 2px 0 var(--warn); }
+  .fpbox { display: grid; gap: 4px; padding: 10px 12px; border-radius: var(--r); background: var(--bg); border: 1px solid var(--line); font: 12px/1.5 var(--mono); color: var(--prose); overflow-wrap: anywhere; min-width: 0; }
+  .fpbox .k { color: var(--dim); font-family: var(--sans); font-size: 12px; }
+  .fpbox s { color: var(--dim); }
+  .kv { display: flex; gap: 4px 16px; flex-wrap: wrap; font-size: 12px; color: var(--dim); }
+  .kv b { font: 500 12px var(--mono); color: var(--prose); }
+  .menu { position: absolute; right: 0; top: 32px; background: var(--surface2); border: 1px solid var(--line-strong); border-radius: var(--r); box-shadow: 0 8px 24px rgba(0,0,0,.45); padding: 4px; display: grid; min-width: 160px; z-index: 2; }
+  .menu span { font-size: 13px; padding: 7px 10px; border-radius: 2px; color: var(--prose); }
+  .menu span.hl { background: var(--hover); color: var(--fg); }
+  .menu span.crit { color: var(--crit); }
+  .rel { position: relative; }
+
+  /* command log: rows like the Services instance table; a row opens on a code block */
+  .log .h, .log .r { display: grid; grid-template-columns: 74px 64px minmax(110px,.9fr) minmax(160px,1.5fr) minmax(130px,1.2fr) 118px 38px 54px; gap: 10px; align-items: center; padding: 0 14px; }
+  .log .h { height: 30px; font: 500 11.5px/1 var(--sans); color: var(--dim); border-top: 1px solid var(--line); }
+  .log .h .num, .log .r .num { text-align: right; }
+  .log .r { min-height: 40px; padding-top: 6px; padding-bottom: 6px; border-top: 1px solid var(--line); font-size: 12.5px; }
+  .log .r.open { background: var(--hover); box-shadow: inset 2px 0 var(--acc); }
+  .log .time { font: 12px var(--mono); color: var(--prose); }
+  .log .who b { font-weight: 500; display: block; font-size: 12.5px; }
+  .log .who small { font: 11.5px var(--mono); color: var(--dim); }
+  .cmd { font: 12px/1.4 var(--mono); color: var(--fg); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+  .cmd .pr { color: var(--dim); }
+  .rsn { color: var(--prose); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.4; }
+  .exit { font: 12px var(--mono); }
+  .exit.bad { color: var(--crit); }
+  .open-ctl { font: 500 12px var(--sans); color: var(--prose); background: var(--surface2); border: 1px solid var(--line-strong); border-radius: var(--r); height: 26px; padding: 0 8px; white-space: nowrap; }
+  .logout { padding: 0 14px 14px; background: var(--hover); box-shadow: inset 2px 0 var(--acc); display: grid; gap: 8px; }
+  .logout .full { font-size: 12.5px; color: var(--prose); line-height: 1.5; padding-top: 4px; }
+  .logout .full code { color: var(--fg); }
+  .codeblock { border: 1px solid var(--line); border-radius: var(--r); background: var(--bg); overflow: hidden; }
+  .codeblock .cbh { display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 6px 0 10px; border-bottom: 1px solid var(--line); font: 500 11.5px var(--sans); color: var(--dim); }
+  .codeblock .cbh .grow { flex: 1; }
+  .codeblock pre { margin: 0; font: 12px/1.55 var(--mono); color: var(--prose); padding: 10px 12px; max-height: 220px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .red { color: #d9a866; background: rgba(245,165,36,.1); border-radius: 2px; padding: 0 2px; }
+  .trunc { font-size: 12px; color: var(--warn); display: flex; gap: 6px; align-items: center; }
+  .filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .sel { height: 28px; border: 1px solid var(--box); border-radius: var(--r); padding: 0 8px; font: 12.5px var(--sans); color: var(--prose); display: inline-flex; align-items: center; gap: 6px; background: var(--surface); white-space: nowrap; }
+  .fchip { font: 500 11.5px/1 var(--sans); color: var(--fg); background: var(--hover); border: 1px solid var(--line-strong); border-radius: var(--rc); padding: 0 4px 0 8px; height: 24px; display: inline-flex; gap: 4px; align-items: center; }
+  .fchip i { font-style: normal; width: 18px; height: 18px; display: grid; place-items: center; color: var(--dim); }
+  .pager { display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-top: 1px solid var(--line); font: 12px var(--mono); color: var(--dim); }
+  .pager .grow { flex: 1; }
+  .sk { height: 10px; border-radius: 2px; background: var(--surface3); }
+  .empty { padding: 22px 14px; display: grid; gap: 6px; justify-items: start; border-top: 1px solid var(--line); }
+  .empty b { font: 500 13.5px var(--sans); }
+  .empty p { margin: 0; color: var(--prose); font-size: 12.5px; max-width: 60ch; }
+  .newpill { font: 500 12px var(--sans); color: var(--prose); background: var(--surface2); border: 1px solid var(--acc-hair); border-radius: var(--r); height: 28px; padding: 0 10px; display: inline-flex; align-items: center; gap: 6px; }
+
+  /* phone rows */
+  .pr2 { padding: 12px 14px; border-top: 1px solid var(--line); display: grid; gap: 6px; grid-template-columns: minmax(0,1fr); }
+  .pr2 .acts .btn.danger { white-space: normal; }
+  .pr2 .l1 { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+  .pr2 .l3 { display: flex; gap: 10px; flex-wrap: wrap; font: 11.5px var(--mono); color: var(--dim); }
+  .pr2 .acts { display: flex; gap: 8px; }
+  .pr2 .acts .btn { flex: 1; height: 44px; }
+
+  /* dialog */
+  .dlg { background: var(--surface2); border: 1px solid var(--line-strong); border-radius: var(--r); box-shadow: 0 16px 40px rgba(0,0,0,.5); display: grid; }
+  .dlg .dh { padding: 14px 16px 10px; font: 600 15px var(--sans); }
+  .dlg .db { padding: 4px 16px 14px; display: grid; gap: 12px; font-size: 13px; color: var(--prose); }
+  .dlg .df { padding: 12px 16px; border-top: 1px solid var(--line); display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+  .grid2 { display: grid; grid-template-columns: minmax(0,1fr) 90px; gap: 10px; }
+  .ta { min-height: 76px; border: 1px solid var(--box); border-radius: var(--r); background: var(--surface); font: 12px/1.5 var(--mono); color: var(--dim); padding: 8px 10px; }
+  .scrim { background: rgba(0,0,0,.55); padding: 28px 16px; display: grid; place-items: center; }
+
+  /* ---------- tools tab: server access ---------- */
   .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line-solid); padding: 0 14px; background: var(--rail); overflow-x: auto; }
   .tabs span { font: 500 13px/1 var(--sans); color: var(--dim); padding: 12px 10px; border-bottom: 2px solid transparent; white-space: nowrap; }
   .tabs span.on { color: var(--fg); background: var(--hover); border-bottom-color: var(--acc); }
-  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 14px 8px; align-items: center; }
-  .search { height: 32px; flex: 1 1 200px; border: 1px solid var(--box); border-radius: var(--r); background: var(--surface); color: var(--dim); font: 13px var(--sans); padding: 0 10px; display: flex; align-items: center; }
-  .chip { font: 500 12px/1 var(--sans); border: 1px solid var(--line-strong); border-radius: var(--rc); padding: 0 8px; height: 28px; display: inline-flex; align-items: center; gap: 5px; color: var(--prose); background: transparent; }
-  .chip.on { background: var(--hover); color: var(--fg); border-color: var(--acc-edge); }
-  .chip .n { font: 11px var(--mono); color: var(--dim); }
-  .summary { font: 12.5px var(--sans); color: var(--dim); padding: 4px 14px 10px; }
-  .summary b { color: var(--fg); font-weight: 500; }
-  .tl { border-top: 1px solid var(--line); }
-  .tl .hdr, .tl .r { display: grid; grid-template-columns: 16px minmax(150px,1.1fr) 70px minmax(0,1.6fr) 14px; gap: 10px; align-items: center; padding: 0 14px; }
-  .tl .hdr { height: 32px; font: 500 11.5px/1 var(--sans); color: var(--dim); border-bottom: 1px solid var(--line); }
-  .tl .r { min-height: 36px; border-bottom: 1px solid var(--line); font-size: 13px; }
-  .tl .r.ind { padding-left: 30px; }
-  .tl .r.staged { background: var(--acc-wash); }
-  .tl .r.hov { background: var(--surface2); }
-  .tl .grp { display: grid; grid-template-columns: 16px 16px 1fr auto; gap: 10px; align-items: center; padding: 0 14px; height: 36px; border-bottom: 1px solid var(--line); background: var(--rail); font: 500 12.5px var(--sans); }
-  .tl .grp .cnt { font: 11.5px var(--mono); color: var(--dim); }
-  .cb { width: 16px; height: 16px; border: 1.5px solid var(--box); border-radius: 2px; display: inline-grid; place-items: center; background: transparent; position: relative; }
-  .cb.on { background: var(--acc); border-color: var(--acc); }
-  .cb.on::after { content: ""; width: 8px; height: 4px; border-left: 2px solid var(--on-acc); border-bottom: 2px solid var(--on-acc); transform: rotate(-45deg) translate(1px,-1px); }
-  .cb.mixed { background: var(--acc); border-color: var(--acc); }
-  .cb.mixed::after { content: ""; width: 8px; height: 2px; background: var(--on-acc); }
-  .cb.focus { outline: 2px solid var(--acc); outline-offset: 2px; }
-  .cb.dis { border-color: #4a5058; background: var(--surface3); }
-  .tag { font: 500 11px/1 var(--mono); color: var(--dim); }
-  .tag.on { color: var(--acc); }
-  .nm { font: 500 13px var(--mono); color: var(--fg); }
-  .nm.off { color: var(--prose); }
-  .desc { color: var(--dim); font-size: 12.5px; line-height: 1.4; }
-  .chev { color: var(--dim); font-size: 10px; }
-  .hostnote { margin: 0; padding: 10px 14px 10px 30px; border-bottom: 1px solid var(--line); background: var(--surface); font-size: 12.5px; color: var(--prose); line-height: 1.5; }
-  .hostnote b { color: var(--fg); font-weight: 500; }
-  .only-you { font: 500 11px/1 var(--mono); color: var(--dim); border: 1px dashed var(--line-strong); border-radius: var(--rc); padding: 3px 6px; }
-  .savebar { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-top: 1px solid var(--line-solid); background: var(--rail); font-size: 12.5px; color: var(--dim); flex-wrap: wrap; }
-  .savebar .grow { flex: 1; }
-  .details { padding: 10px 14px 12px 56px; border-bottom: 1px solid var(--line); font-size: 12.5px; color: var(--prose); background: var(--surface); }
-  /* phone list: two-line rows */
-  .pl .r2 { display: grid; grid-template-columns: 24px 1fr auto; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--line); align-items: start; }
-  .pl .r2 .cbw { width: 44px; height: 44px; margin: -12px 0 0 -12px; display: grid; place-items: center; }
-  .pl .r2 .t2 { display: grid; gap: 3px; min-width: 0; }
-
-  /* ---------- 2. session panel ---------- */
-  .shead { padding: 14px 16px 0; background: var(--panel); }
-  .shead .tt { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
-  .shead .tt b { font: 600 16px/1.3 var(--sans); }
-  .shead .chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 0 12px; align-items: center; }
-  .shead .chips .push { margin-left: auto; display: flex; gap: 6px; }
-  .host { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line-solid); background: var(--rail); padding: 10px 16px 12px; display: grid; gap: 8px; }
-  .host { grid-template-columns: minmax(0,1fr); }
-  .host .top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-height: 32px; }
-  .host .lab { font: 500 12.5px/1 var(--sans); color: var(--fg); display: inline-flex; gap: 6px; align-items: center; }
-  .host .lab .who { font: 500 11px/1 var(--mono); color: var(--dim); }
-  .host .msg { font-size: 12.5px; color: var(--prose); line-height: 1.45; flex: 1 1 220px; min-width: 0; }
-  .host .msg b { color: var(--fg); font-weight: 500; }
-  .host .acts { display: flex; gap: 8px; margin-left: auto; flex-wrap: wrap; }
-  .host.live { background: linear-gradient(var(--acc-wash), var(--acc-wash)), var(--rail); border-bottom-color: var(--acc-hair); }
-  .host.low { background: linear-gradient(var(--warn-wash), var(--warn-wash)), var(--rail); border-bottom-color: var(--warn-hair); }
-  .host.err { background: linear-gradient(var(--crit-wash), var(--crit-wash)), var(--rail); border-bottom-color: var(--crit-edge); }
-  .url { display: flex; align-items: center; gap: 0; border: 1px solid var(--box); border-radius: var(--r); background: var(--surface); min-width: 0; flex: 1 1 260px; height: 32px; }
-  .url code { font: 12px var(--mono); color: var(--prose); padding: 0 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
-  .url .btn { border: 0; border-left: 1px solid var(--line-strong); border-radius: 0 var(--r) var(--r) 0; height: 30px; background: transparent; }
-  .clock { font: 500 13px/1 var(--mono); font-variant-numeric: tabular-nums; color: var(--fg); white-space: nowrap; }
-  .clock .dim { font-weight: 400; }
-  /* ownable element: the lease strip, 30 one-minute ticks, absolute end printed at its end */
-  .lease { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center; }
-  .ticks { display: grid; grid-template-columns: repeat(30, 1fr); gap: 2px; height: 10px; }
+  .grp { display: flex; gap: 10px; align-items: center; padding: 0 14px; min-height: 40px; border-top: 1px solid var(--line); background: var(--rail); font: 500 12.5px var(--sans); flex-wrap: wrap; }
+  .grp .cnt { font: 11.5px var(--mono); color: var(--dim); }
+  .grp .grow { flex: 1; }
+  .grp-note { padding: 8px 14px 10px; font-size: 12.5px; color: var(--dim); background: var(--surface); border-top: 1px solid var(--line); line-height: 1.5; }
+  .ga .h, .ga .r { display: grid; grid-template-columns: minmax(150px,1fr) 222px minmax(200px,1.15fr) 78px; gap: 14px; align-items: center; padding: 0 14px; }
+  .ga .h { height: 30px; font: 500 11.5px/1 var(--sans); color: var(--dim); border-top: 1px solid var(--line); }
+  .ga .r { min-height: 56px; padding-top: 10px; padding-bottom: 10px; border-top: 1px solid var(--line); }
+  .ga .r.dimmed { opacity: .6; }
+  .ga .srvn b { font: 500 13px var(--sans); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .ga .srvn small { font: 11.5px var(--mono); color: var(--dim); display: block; margin-top: 2px; }
+  /* the toggle: three joined segments; selected = raised fill + cyan bottom edge + the level glyph */
+  .seg { display: inline-grid; grid-template-columns: repeat(3, 1fr); border: 1px solid var(--box); border-radius: var(--r); overflow: hidden; height: 30px; width: 222px; }
+  .seg span { display: grid; place-items: center; font: 500 12.5px/1 var(--sans); color: var(--prose); border-left: 1px solid var(--line-strong); position: relative; gap: 5px; grid-auto-flow: column; }
+  .seg span:first-child { border-left: 0; }
+  .seg span.on { background: var(--hover); color: var(--fg); box-shadow: inset 0 -2px var(--acc); }
+  .seg span.on.adm { box-shadow: inset 0 -2px var(--fg); }
+  .seg span.on.adm::before { content: ""; width: 7px; height: 7px; background: var(--fg); }
+  .seg span.on.obs::before { content: ""; width: 7px; height: 7px; border: 1.5px solid var(--fg); border-radius: 50%; box-sizing: border-box; }
+  .seg span.on.none::before { content: "–"; font-family: var(--mono); }
+  .seg span.hov { background: var(--surface2); }
+  .seg span.focus { outline: 2px solid var(--acc); outline-offset: -3px; }
+  .seg.dis { border-color: #4a5058; }
+  .seg.dis span { color: #7c828a; }
+  .seg.ph { height: 44px; width: 100%; }
+  .seg.ph span { font-size: 14px; }
+  .timer { display: grid; gap: 5px; min-width: 0; }
+  .timer .tb { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .tsel { height: 28px; border: 1px solid var(--box); border-radius: var(--r); padding: 0 8px; font: 12.5px var(--sans); color: var(--fg); background: var(--surface); display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; }
+  .tsel.focus { outline: 2px solid var(--acc); outline-offset: 2px; }
+  .tstate { font: 11.5px/1.35 var(--mono); color: var(--dim); }
+  .tstate b { color: var(--fg); font-weight: 500; }
+  .tstate.warn b { color: var(--warn); }
+  /* ownable element: the grant clock, one tick per hour (or per quarter-hour under 1 h), absolute end printed after it */
+  .ticks { display: grid; gap: 2px; height: 8px; width: 140px; }
   .ticks i { background: var(--acc); border-radius: 1px; }
   .ticks i.gone { background: var(--surface3); }
-  .ticks i.part { background: linear-gradient(90deg, var(--surface3) 60%, var(--acc) 60%); }
-  .low .ticks i.part { background: linear-gradient(90deg, var(--surface3) 60%, var(--warn) 60%); }
-  .ticks.short { grid-template-columns: repeat(10, 1fr); }
-  .low .ticks i { background: var(--warn); }
-  .low .ticks i.gone { background: var(--surface3); }
-  .ends { font: 500 11.5px/1 var(--mono); color: var(--dim); white-space: nowrap; }
-  .ends b { color: var(--fg); font-weight: 500; }
-  .tickrule { display: flex; justify-content: space-between; font: 10.5px/1 var(--mono); color: var(--dim); margin-top: 3px; }
-  .hostmeta { font: 11.5px/1.4 var(--mono); color: var(--dim); display: flex; gap: 14px; flex-wrap: wrap; }
-  .hostmeta a { color: var(--acc); }
-  .stream { padding: 14px 16px; display: grid; gap: 8px; min-height: 120px; align-content: start; }
-  .stream .ln { font-size: 13px; color: var(--prose); }
-  .stream .tc { font: 12px var(--mono); color: var(--dim); border: 1px solid var(--line); border-radius: var(--r); padding: 6px 8px; background: var(--surface); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-  .composer { border-top: 1px solid var(--line-solid); padding: 10px 16px; display: flex; gap: 8px; align-items: flex-end; background: var(--rail); }
-  .composer .box { flex: 1; height: 56px; border: 1px solid var(--box); border-radius: var(--r); background: var(--surface); color: var(--dim); font-size: 13px; padding: 8px 10px; }
-  .tgt { outline: 1px dashed rgba(245,165,36,.6); outline-offset: 1px; position: relative; }
-  .tgt-l { font: 10.5px/1 var(--mono); color: var(--warn); }
-  .reasons { width: 100%; border-collapse: collapse; font-size: 12.5px; }
-  .reasons th, .reasons td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
-  .reasons th { font: 500 11.5px var(--sans); color: var(--dim); }
-  .reasons td:first-child { font: 12px var(--mono); color: var(--prose); }
-  .reasons { table-layout: fixed; } .reasons tr:first-child > :first-child { width: 34%; } .reasons td, .reasons th { overflow-wrap: anywhere; }
-  .reasons td { color: var(--prose); }
-  .tbar { display: flex; align-items: center; gap: 14px; padding: 0 14px; height: 44px; background: var(--rail); border-bottom: 1px solid var(--line-solid); font-size: 13px; color: var(--dim); }
-  .tbar .logo { width: 18px; height: 18px; border: 2px solid var(--acc); border-radius: 3px; }
-  .tbar .sp { flex: 1; }
-  .hostpill { white-space: nowrap; font: 500 11.5px/1 var(--mono); color: var(--acc); border: 1px solid var(--acc-hair); background: var(--acc-soft); border-radius: var(--rc); padding: 0 8px; height: 26px; display: inline-flex; gap: 6px; align-items: center; text-decoration: none; }
-  .hostpill.low { color: var(--warn); border-color: var(--warn-hair); background: var(--warn-soft); }
-
-  /* ---------- 3. audit view ---------- */
-  .page { display: grid; grid-template-columns: 200px minmax(0,1fr); min-height: 420px; }
-  .snav { background: var(--rail); border-right: 1px solid var(--line-solid); padding: 12px 0; display: grid; align-content: start; gap: 2px; }
-  .snav span { font: 500 13px var(--sans); color: var(--dim); padding: 8px 14px; border-left: 2px solid transparent; display: flex; justify-content: space-between; }
-  .snav span.on { color: var(--fg); background: var(--hover); border-left-color: var(--acc); }
-  .snav span small { font: 11px var(--mono); color: var(--dim); }
-  .main { min-width: 0; display: grid; align-content: start; grid-template-columns: minmax(0,1fr); }
-  .phead { padding: 16px 16px 12px; border-bottom: 1px solid var(--line); display: grid; gap: 8px; }
-  .phead .t { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-  .phead .t b { font: 600 16px var(--sans); }
-  .now { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 12.5px; color: var(--prose); border: 1px solid var(--acc-hair); background: var(--acc-wash); border-radius: var(--r); padding: 8px 10px; }
-  .now.idle { border-color: var(--line); background: var(--surface); }
-  .fbar { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 16px; align-items: center; border-bottom: 1px solid var(--line); }
-  .sel { height: 28px; border: 1px solid var(--box); border-radius: var(--r); padding: 0 8px; font: 12.5px var(--sans); color: var(--prose); display: inline-flex; align-items: center; gap: 6px; background: var(--surface); }
-  .applied { display: flex; gap: 6px; flex-wrap: wrap; padding: 8px 16px; border-bottom: 1px solid var(--line); align-items: center; font-size: 12px; color: var(--dim); }
-  .fchip { font: 500 11.5px/1 var(--sans); color: var(--fg); background: var(--hover); border: 1px solid var(--line-strong); border-radius: var(--rc); padding: 0 4px 0 8px; height: 24px; display: inline-flex; gap: 4px; align-items: center; }
-  .fchip i { font-style: normal; width: 18px; height: 18px; display: grid; place-items: center; color: var(--dim); }
-  .at { overflow-x: auto; }
-  .at table { width: 100%; border-collapse: collapse; min-width: 860px; }
-  .at th { position: sticky; top: 0; background: var(--rail); font: 500 11.5px/1 var(--sans); color: var(--dim); text-align: left; height: 40px; padding: 0 10px; border-bottom: 1px solid var(--line-solid); white-space: nowrap; }
-  .at th.num, .at td.num { text-align: right; }
-  .at th .arw { color: var(--acc); }
-  .at td { height: 40px; padding: 6px 10px; border-bottom: 1px solid var(--line); font-size: 12.5px; vertical-align: middle; }
-  .at tr.sel-row td { background: var(--hover); }
-  .at tr.sel-row td:first-child { box-shadow: inset 2px 0 var(--acc); }
-  .at tr.hov td { background: var(--surface2); }
-  .at td.time { font: 12px var(--mono); color: var(--prose); white-space: nowrap; font-variant-numeric: tabular-nums; }
-  .at td.time small { display: block; color: var(--dim); font-size: 11px; }
-  .who2 { display: grid; gap: 2px; }
-  .who2 b { font-weight: 500; font-size: 12.5px; }
-  .who2 a { font: 11.5px var(--mono); color: var(--acc); text-decoration: none; }
-  .cmd { font: 12px/1.4 var(--mono); color: var(--fg); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-all; max-width: 280px; }
-  .cmd .pr { color: var(--dim); }
-  .rsn { color: var(--prose); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-width: 240px; line-height: 1.4; }
-  .exit { font: 12px var(--mono); font-variant-numeric: tabular-nums; }
-  .exit.bad { color: var(--crit); }
-  .open-ctl { font: 500 12px var(--sans); color: var(--acc); background: transparent; border: 1px solid var(--line-strong); border-radius: var(--r); height: 26px; padding: 0 8px; white-space: nowrap; }
-  .out { padding: 0 10px 12px 10px; background: var(--hover); }
-  .out .meta { display: flex; gap: 12px; flex-wrap: wrap; font: 11.5px var(--mono); color: var(--dim); padding: 8px 0; align-items: center; }
-  .out pre { margin: 0; font: 12px/1.55 var(--mono); color: var(--prose); background: var(--bg); border: 1px solid var(--line); border-radius: var(--r); padding: 10px 12px; max-height: 220px; overflow: auto; white-space: pre-wrap; word-break: break-all; }
-  .out pre .red { color: #c99a5b; background: rgba(245,165,36,.1); border-radius: 2px; padding: 0 2px; }
-  .trunc { font: 12px var(--sans); color: var(--warn); display: flex; gap: 6px; align-items: center; margin-top: 8px; }
-  .full { font: 12px/1.5 var(--sans); color: var(--prose); padding: 8px 0 0; }
-  .pager { display: flex; align-items: center; gap: 10px; padding: 0 16px; height: 40px; border-top: 1px solid var(--line); font: 12px var(--mono); color: var(--dim); }
-  .pager .sp { flex: 1; }
-  .newpill { justify-self: center; margin: 8px 0; font: 500 12px var(--sans); color: var(--on-acc); background: var(--acc); border-radius: var(--r); height: 28px; padding: 0 10px; border: 0; display: inline-flex; align-items: center; gap: 6px; }
-  .sk { height: 10px; border-radius: 2px; background: var(--surface3); }
-  .empty { padding: 48px 24px; display: grid; justify-items: start; gap: 8px; max-width: 520px; }
-  .empty b { font: 500 14px var(--sans); }
-  .empty p { margin: 0; color: var(--prose); font-size: 13px; }
-  .banner { margin: 12px 16px; padding: 10px 12px; border: 1px solid var(--crit-edge); background: var(--crit-wash); border-radius: var(--r); display: flex; gap: 10px; align-items: flex-start; flex-wrap: wrap; font-size: 13px; color: var(--prose); }
-  .banner .ic { color: var(--crit); font: 600 13px var(--mono); }
-  .banner b { color: var(--fg); font-weight: 500; }
-  .banner.warn { border-color: var(--warn-hair); background: var(--warn-wash); }
-  .banner.warn .ic { color: var(--warn); }
-  /* phone audit rows */
-  .pa .it { padding: 10px 14px; border-bottom: 1px solid var(--line); display: grid; gap: 6px; }
-  .pa .it .l1 { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
-  .pa .it .l3 { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font: 11.5px var(--mono); color: var(--dim); }
-  .pa .it.sel-row { background: var(--hover); box-shadow: inset 2px 0 var(--acc); }
-  .pa .cmd, .pa .rsn { max-width: none; }
-  .phonebar { display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 10px; border-bottom: 1px solid var(--line-solid); background: var(--rail); font: 500 14px var(--sans); }
-  .phonebar .bk { width: 44px; height: 44px; display: grid; place-items: center; color: var(--dim); }
+  .ticks.warn i { background: var(--warn); } .ticks.warn i.gone { background: var(--surface3); }
+  .ticks i.part { background: linear-gradient(90deg, var(--surface3) 40%, var(--acc) 40%); }
+  .ticks.warn i.part { background: linear-gradient(90deg, var(--surface3) 70%, var(--warn) 70%); }
+  .wait { display: inline-flex; align-items: center; gap: 6px; font: 11.5px var(--mono); color: var(--dim); }
+  .wait .cardref { color: var(--acc); text-decoration: underline; text-decoration-color: var(--acc-dash); }
+  .stchip { font: 500 10.5px/1 var(--mono); padding: 3px 5px; border-radius: var(--rc); border: 1px solid; }
+  .stchip.ip { color: var(--acc); border-color: var(--acc-hair); }
+  .stchip.rv { color: #a77cf0; border-color: rgba(167,124,240,.4); }
+  .pop { position: absolute; top: 34px; left: 0; z-index: 3; background: var(--surface2); border: 1px solid var(--line-strong); border-radius: var(--r); box-shadow: 0 10px 28px rgba(0,0,0,.5); width: 300px; padding: 6px; display: grid; gap: 2px; }
+  .pop .opt { display: grid; grid-template-columns: 16px 1fr; gap: 8px; padding: 8px; border-radius: 2px; font-size: 13px; color: var(--prose); align-items: start; }
+  .pop .opt.hl { background: var(--hover); color: var(--fg); }
+  .pop .opt small { display: block; color: var(--dim); font-size: 12px; margin-top: 2px; line-height: 1.4; }
+  .radio { width: 14px; height: 14px; border-radius: 50%; border: 1.5px solid var(--box); margin-top: 2px; }
+  .radio.on { border-color: var(--acc); box-shadow: inset 0 0 0 3px var(--surface2); background: var(--acc); }
+  .pop .inl { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
+  .pop .inl .input { height: 28px; width: 56px; }
+  .toast { display: flex; flex-wrap: nowrap !important; gap: 12px; align-items: center; background: var(--surface2); border: 1px solid var(--line-strong); border-radius: var(--r); box-shadow: 0 10px 28px rgba(0,0,0,.5); padding: 10px 12px; font-size: 13px; color: var(--prose); flex-wrap: wrap; max-width: 100%; width: fit-content; }
+  .toast b { color: var(--fg); font-weight: 500; }
+  .pa .card2 { padding: 12px 14px; border-top: 1px solid var(--line); display: grid; gap: 10px; }
 </style>
 </head>
 <body>
 <div class="doc">
 
 <header>
-  <h1>Host access</h1>
-  <p class="lede">Three hub surfaces for card #338 (plan #334): the host section of an agent's Tools tab, the admin host session control in the session panel, and the audit view of host commands. All three are seen by the <b>hub admin only</b>. Every agent, session, command, path and time below is <b>sample</b> data. Notes: <code>docs/mockups/host-access.md</code>.</p>
-  <p class="lede"><span class="sw"><i style="background:#0c0d0f"></i>work area #0c0d0f</span><span class="sw"><i style="background:#0e1013"></i>rail #0e1013</span><span class="sw"><i style="background:#131619"></i>panel #131619</span><span class="sw"><i style="background:#4fd1ff"></i>acc #4fd1ff</span><span class="sw"><i style="background:#eceef0"></i>fg #eceef0</span><span class="sw"><i style="background:#8b9199"></i>dim #8b9199</span><span class="sw"><i style="background:#f5a524"></i>warn #f5a524</span><span class="sw"><i style="background:#f2555a"></i>crit #f2555a</span><span class="sw"><i style="background:#3ecf8e"></i>ok #3ecf8e</span></p>
-  <nav class="toc" aria-label="States">
-    <a href="#tools">1 · Tools tab</a>
-    <a href="#s-none">2a · No session</a>
-    <a href="#s-disabled">2b · Disabled</a>
-    <a href="#s-await">2c · Awaiting login</a>
-    <a href="#s-open">2d · Open</a>
-    <a href="#s-ended">2e · Ended</a>
-    <a href="#s-error">2f · Error opening</a>
-    <a href="#s-phone">2g · Phone</a>
-    <a href="#audit">3a · Audit</a>
-    <a href="#audit-states">3b · Audit states</a>
-    <a href="#audit-phone">3c · Audit phone</a>
+  <h1>Server access</h1>
+  <p class="lede">Card #338, redone for Chief's layout. Agents reach <b>your own servers</b> over SSH. You set them up in <b>Settings › Toolchains › SSH</b>; each server's key can also be set in <b>Settings › Secrets › Server access</b> (same API call, same state); each agent's access per server is set on its <b>Tools tab</b>. There is no Servers page and no admin-session strip. Every server, agent, command, fingerprint and time below is <b>sample</b> data. Notes: <code>docs/mockups/host-access.md</code>.</p>
+  <p class="lede"><span class="sw"><i style="background:#0c0d0f"></i>work area #0c0d0f</span><span class="sw"><i style="background:#131619"></i>card #131619</span><span class="sw"><i style="background:#0e1013"></i>rail #0e1013</span><span class="sw"><i style="background:#171a1e"></i>menu/dialog #171a1e</span><span class="sw"><i style="background:#4fd1ff"></i>acc #4fd1ff</span><span class="sw"><i style="background:#eceef0"></i>fg #eceef0</span><span class="sw"><i style="background:#8b9199"></i>dim #8b9199</span><span class="sw"><i style="background:#f5a524"></i>warn #f5a524</span><span class="sw"><i style="background:#f2555a"></i>crit #f2555a</span><span class="sw"><i style="background:#3ecf8e"></i>ok #3ecf8e</span></p>
+  <nav class="toc" aria-label="Sections">
+    <a href="#ssh">1a · SSH entry</a>
+    <a href="#ssh-switch">1b · Switch states</a>
+    <a href="#ssh-risk">1c · Risk box</a>
+    <a href="#ssh-hostkey">1d · Host key</a>
+    <a href="#ssh-test">1e · Test connection</a>
+    <a href="#ssh-edit">1f · Add, edit, delete</a>
+    <a href="#log">1g · Command log</a>
+    <a href="#ssh-phone">1h · Phone</a>
+    <a href="#secrets">2 · Secrets key entry</a>
+    <a href="#tools">3a · Tools tab grants</a>
+    <a href="#tools-states">3b · Grant states</a>
+    <a href="#tools-phone">3c · Phone</a>
   </nav>
 </header>
 
 <!-- =================================================================== -->
-<section class="sec" id="tools">
+<section class="sec" id="ssh">
   <div>
-    <h2>1 · Agent Tools tab: host section</h2>
-    <p class="lede">Library › agent › Tools. Two custom groups at the end of the custom tools: <b>Host · observe</b> and <b>Host · admin</b>. Split in two so one group box can never grant the admin tools along with observe. Ticking stages the change like any other tool, and the Save bar writes it. A user who is not the hub admin never gets these groups from the server, so they never render.</p>
+    <h2>1a · Settings › Toolchains, SSH entry</h2>
+    <p class="lede">The hub-wide toolchain cards stay as they are. Under them, a divider headed <b>Yours only</b> holds the SSH card, so it is plain that this one entry is per user: your switch, your servers, your keys, your log. Another user sees their own SSH card here, never yours.</p>
   </div>
-  <div class="row">
-    <div class="desk">
-      <p class="cap"><b>Desktop · admin view</b> · observe attached, admin group staged on (cyan wash = staged), one row hovered, one box focused</p>
-      <div class="frame">
-        <div class="tabs"><span>Identity</span><span>Model</span><span class="on">Tools</span><span>Rules</span><span>Runbooks</span><span>Board</span></div>
-        <div class="toolbar">
-          <div class="search">Search tools</div>
-          <span class="chip">All <span class="n">47</span></span><span class="chip">Attached <span class="n">22</span></span><span class="chip">Built-in <span class="n">18</span></span><span class="chip on">Custom <span class="n">29</span></span>
-        </div>
-        <div class="summary"><b>22</b> attached · <b>3</b> staged</div>
-        <div class="tl">
-          <div class="hdr"><span></span><span>Tool ↑</span><span>State</span><span>What it does</span><span></span></div>
-          <div class="grp"><span class="chev">▸</span><span class="cb on"></span><span>Git</span><span class="cnt">7 of 7</span></div>
-
-          <div class="grp"><span class="chev">▾</span><span class="cb on"></span><span>Host · observe <span class="only-you" title="Only the hub admin sees host tools">only you see this</span></span><span class="cnt">1 of 1</span></div>
-          <div class="r ind"><span class="cb on"></span><span class="nm">host_observe</span><span class="tag on">on</span><span class="desc">Run read-only probes on the hub's host: disk, memory, containers, service status</span><span class="chev">▸</span></div>
-
-          <div class="grp"><span class="chev">▾</span><span class="cb on focus"></span><span>Host · admin <span class="only-you">only you see this</span></span><span class="cnt">3 of 3 · staged</span></div>
-          <p class="hostnote"><b>Admin tools do nothing on their own.</b> The agent can run commands only inside an admin host session you open from its session panel, after you sign in. One session at a time across the host; each lasts at most 30 min.</p>
-          <div class="r ind staged"><span class="cb on"></span><span class="nm">host_admin_run</span><span class="tag on">on</span><span class="desc">Run a command on the host inside an open admin session, with a stated reason</span><span class="chev">▸</span></div>
-          <div class="r ind staged hov"><span class="cb on"></span><span class="nm">host_admin_status</span><span class="tag on">on</span><span class="desc">Read whether an admin session is open and how long it has left</span><span class="chev">▾</span></div>
-          <div class="details">A hub tool, served by the hub itself. Read whether an admin session is open for this agent and how long it has left. Every call is logged in <a class="lnk" href="#audit">Settings › Host access</a>.</div>
-          <div class="r ind staged"><span class="cb on"></span><span class="nm">host_admin_end</span><span class="tag on">on</span><span class="desc">End the agent's own admin session early</span><span class="chev">▸</span></div>
-        </div>
-        <div class="savebar"><span class="grow">3 tools staged: host_admin_run, host_admin_status, host_admin_end</span><button class="btn ghost sm">Discard</button><button class="btn solid sm">Save agent</button></div>
-      </div>
-      <p class="spec"><b>Focus ring:</b> 2 px #4fd1ff, 2 px offset, on the rail #0e1013 (group box) and on the panel. <b>Checkbox edge</b> #8b9199 = 6.4:1 on #0c0d0f. <b>Row heights:</b> group 36 px, row 36 px (house "attach many" list). "only you see this" is a dashed neutral tag, not colour.</p>
-    </div>
-
-    <div class="phone">
-      <p class="cap"><b>400 px · admin view</b> · rows fold to two lines; 44×44 px tap area around each box</p>
-      <div class="frame pl">
-        <div class="tabs"><span>Identity</span><span class="on">Tools</span><span>Rules</span><span>Runbooks</span></div>
-        <div class="toolbar"><div class="search">Search tools</div></div>
-        <div class="tl">
-          <div class="grp"><span class="chev">▾</span><span class="cb on"></span><span>Host · observe</span><span class="cnt">1/1</span></div>
-          <div class="r2"><span class="cbw"><span class="cb on"></span></span><span class="t2"><span class="nm">host_observe</span><span class="desc">Read-only probes on the hub's host</span></span><span class="tag on">on</span></div>
-          <div class="grp"><span class="chev">▾</span><span class="cb"></span><span>Host · admin</span><span class="cnt">0/3</span></div>
-          <p class="hostnote" style="padding-left:14px"><b>Admin tools do nothing on their own.</b> Commands run only inside an admin session you open and sign in to.</p>
-          <div class="r2"><span class="cbw"><span class="cb"></span></span><span class="t2"><span class="nm off">host_admin_run</span><span class="desc">Run a command in an open admin session</span></span><span class="tag">off</span></div>
-          <div class="r2"><span class="cbw"><span class="cb"></span></span><span class="t2"><span class="nm off">host_admin_status</span><span class="desc">Read the session's state and time left</span></span><span class="tag">off</span></div>
-          <div class="r2"><span class="cbw"><span class="cb"></span></span><span class="t2"><span class="nm off">host_admin_end</span><span class="desc">End its own admin session early</span></span><span class="tag">off</span></div>
-        </div>
-        <p class="spec" style="padding:0 14px 12px"><b>Tap targets:</b> box 44×44, group header 36 px tall full width.</p>
-      </div>
-    </div>
-  </div>
-
-  <div class="row">
-    <div class="desk" style="max-width:640px">
-      <p class="cap"><b>Desktop · any other user</b> · the section does not exist: no groups, no placeholder, no count</p>
-      <div class="frame">
-        <div class="tl">
-          <div class="hdr"><span></span><span>Tool ↑</span><span>State</span><span>What it does</span><span></span></div>
-          <div class="grp"><span class="chev">▸</span><span class="cb on"></span><span>Git</span><span class="cnt">7 of 7</span></div>
-          <div class="grp"><span class="chev">▸</span><span class="cb mixed"></span><span>Hub management</span><span class="cnt">9 of 14</span></div>
-          <div class="grp"><span class="chev">▸</span><span class="cb"></span><span>Notebooks</span><span class="cnt">0 of 2</span></div>
-        </div>
-      </div>
-    </div>
-    <div style="flex:1 1 300px">
-      <h3>States, Tools tab host section</h3>
-      <table class="reasons">
-        <tr><th>State</th><th>Drawn as</th></tr>
-        <tr><td>default</td><td>Unticked rows, "off" tag (phone frame).</td></tr>
-        <tr><td>hover</td><td>Row fill #171a1e (host_admin_status).</td></tr>
-        <tr><td>focus</td><td>2 px cyan ring on the Host · admin group box.</td></tr>
-        <tr><td>active / staged</td><td>Cyan wash + "staged" count + Save bar.</td></tr>
-        <tr><td>mixed group</td><td>Half-ticked box, as every group ("Hub management").</td></tr>
-        <tr><td>disabled</td><td>n/a: no org line or board setting holds host tools, so they never lock.</td></tr>
-        <tr><td>loading / empty / error</td><td>n/a here: the Tools tab's own loading and save-error states apply unchanged.</td></tr>
-        <tr><td>not admin</td><td>Section absent (left frame).</td></tr>
-      </table>
-    </div>
-  </div>
-</section>
-
-<!-- =================================================================== -->
-<section class="sec" id="s-none">
-  <div>
-    <h2>2 · Admin host session control (session panel)</h2>
-    <p class="lede">A strip under the session header, above the transcript. Shown to the hub admin on any session whose agent has at least one host tool; hidden otherwise. The strip names its own state in text on the left (<b>Host</b> + state word), so colour is never the only signal. The session's dominant action stays the message box; the strip goes solid cyan only in awaiting login, where opening the login page is the one thing to do. Opening a privileged session is never the loudest button on a page.</p>
-  </div>
-  <div class="row">
-    <div class="desk">
-      <p class="cap"><b>2a · none, ready</b> · button in default state; below it the hover, focus, active and loading ("Opening…", 1–10 s) states of the same button</p>
-      <div class="frame">
-        <div class="shead">
-          <div class="tt"><b>Disk filling on the hub host</b><span class="mono dim" style="font-size:12px">4 runs</span></div>
-          <div class="chips"><span class="badge acc">Ops Engineer</span><span class="badge">ai-hub</span><span class="badge">opus · high</span><span class="badge ok">● streaming</span><span class="push"><button class="btn sm">Images</button><button class="btn sm">Rename</button><button class="btn sm">Hand over</button></span></div>
-        </div>
-        <div class="host">
-          <div class="top">
-            <span class="lab">Host <span class="who">no admin session</span></span>
-            <span class="msg">Ops Engineer can observe the host. To let it run commands, open an admin session and sign in.</span>
-            <span class="acts"><button class="btn">Open admin session</button></span>
-          </div>
-        </div>
-        <div class="stream">
-          <div class="ln">The root volume is at 91%. I can see <code class="mono">/var/lib/docker</code> holds 38 GB of build cache. Pruning it needs an admin session.</div>
-          <div class="tc"><span class="lvl obs">observe</span> disk_usage · <span class="st done"><span class="g"></span>done</span> · exit 0 · 0.4 s</div>
-        </div>
-        <div class="composer"><div class="box">Message Ops Engineer</div><button class="btn sm">Send <span class="k">⌃↵</span></button></div>
-      </div>
-      <div class="row" style="gap:10px;margin-top:10px">
-        <button class="btn is-hover">Open admin session</button>
-        <button class="btn is-focus">Open admin session</button>
-        <button class="btn is-active">Open admin session</button>
-        <button class="btn is-disabled" style="gap:8px"><span class="spin"></span>Opening…</button>
-      </div>
-      <p class="spec"><b>Labels:</b> hover · focus (ring #4fd1ff 2 px with a 2 px gap; the same ring on the cyan "Open login page" button keeps 3:1 through the #0e1013 gap) · active (1 px press) · loading: the button holds and reads "Opening…" while the hub asks the access provider for a login link. Over 10 s it turns to error 2f. <b>Strip height</b> 56 px; not sticky (it scrolls with the header).</p>
-    </div>
-    <div style="flex:1 1 300px">
-      <h3>Why the strip and not a header button</h3>
-      <p class="spec">The open, awaiting and ended states each carry a sentence and a clock; a header button has no room for them, and the header already wraps on phone. A strip of its own keeps every state in one place, under the badges that say which agent it is for.</p>
-      <h3 style="margin-top:14px">Shown when</h3>
-      <table class="reasons">
-        <tr><th>Agent has</th><th>Strip</th></tr>
-        <tr><td>no host tool</td><td>Hidden.</td></tr>
-        <tr><td>host_observe only</td><td>Shown, disabled with reason (2b).</td></tr>
-        <tr><td>admin tools</td><td>Shown, live.</td></tr>
-        <tr><td>you are not admin</td><td>Never shown.</td></tr>
-      </table>
-    </div>
-  </div>
-</section>
-
-<section class="sec" id="s-disabled">
-  <div class="row">
-    <div class="desk">
-      <p class="cap"><b>2b · none, disabled: another session holds the host</b> · names the holder and links to it; enables itself when that session ends</p>
-      <div class="frame">
-        <div class="host">
-          <div class="top">
-            <span class="lab">Host <span class="who">held elsewhere</span></span>
-            <span class="msg">One admin session at a time. <a class="lnk" href="#s-open">Rotate TLS certs</a> (Infra Agent) holds the host, <b>open until 14:52</b>. You can open one here once it ends.</span>
-            <span class="acts"><button class="btn is-disabled" disabled aria-describedby="r1">Open admin session</button></span>
-          </div>
-        </div>
-      </div>
-      <p class="cap" style="margin-top:14px"><b>2b · none, disabled: the agent lacks the admin tools</b></p>
-      <div class="frame">
-        <div class="host">
-          <div class="top">
-            <span class="lab">Host <span class="who">observe only</span></span>
-            <span class="msg">Research Agent can observe the host but has no admin tools. Tick them in its <a class="lnk" href="#tools">Tools tab</a> to allow an admin session.</span>
-            <span class="acts"><button class="btn is-disabled" disabled>Open admin session</button></span>
-          </div>
-        </div>
-      </div>
-      <p class="cap" style="margin-top:14px"><b>2b · none, disabled: another session is awaiting login</b></p>
-      <div class="frame">
-        <div class="host">
-          <div class="top">
-            <span class="lab">Host <span class="who">held elsewhere</span></span>
-            <span class="msg">One admin session at a time. <a class="lnk" href="#s-await">Prune build cache</a> (Ops Engineer) is waiting for your login, <b>until 14:31</b>.</span>
-            <span class="acts"><button class="btn is-disabled" disabled>Open admin session</button></span>
-          </div>
-        </div>
-      </div>
-      <p class="spec"><b>Disabled button:</b> text #7c828a on #111316 (4.6:1). Disabled controls are exempt from contrast, but the reason beside it is full-strength text (#c3c8ce on #0e1013, 11.4:1), so the reason never relies on the greyed button.</p>
-    </div>
-  </div>
-</section>
-
-<section class="sec" id="s-await">
-  <div class="row">
-    <div class="desk">
-      <p class="cap"><b>2c · awaiting login</b> · the login link opens the access provider's sign-in in a new tab; the strip waits up to 10 min</p>
-      <div class="frame">
-        <div class="host">
-          <div class="top">
-            <span class="lab">Host <span class="who">awaiting your login</span></span>
-            <span class="clock">9:12 <span class="dim">left to sign in</span></span>
-            <span class="acts"><button class="btn ghost sm">Cancel</button></span>
-          </div>
-          <div class="top">
-            <div class="url"><code>https://access.example-provider.net/login?req=hx_7Qd2…kP9a&amp;ttl=600</code><button class="btn sm">Copy</button></div>
-            <button class="btn solid">Open login page <span aria-hidden="true">↗</span></button>
-          </div>
-          <div class="lease"><div class="ticks short"><i class="part"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><span class="ends">closes <b>14:31</b></span></div>
-          <div class="hostmeta"><span>Sign in with your access provider account. The session opens here by itself once you do.</span></div>
-        </div>
-      </div>
-      <p class="cap" style="margin-top:14px"><b>2c · awaiting login, under 2 min</b> · amber with "left" in words; Copy shows "Copied" for 2 s after a press</p>
-      <div class="frame">
-        <div class="host low">
-          <div class="top">
-            <span class="lab">Host <span class="who">awaiting your login</span></span>
-            <span class="clock" style="color:var(--warn)">1:24 <span class="dim">left to sign in</span></span>
-            <span class="acts"><button class="btn ghost sm">Cancel</button></span>
-          </div>
-          <div class="top">
-            <div class="url"><code>https://access.example-provider.net/login?req=hx_7Qd2…kP9a&amp;ttl=600</code><button class="btn sm is-focus">Copied</button></div>
-            <button class="btn solid">Open login page <span aria-hidden="true">↗</span></button>
-          </div>
-          <div class="lease"><div class="ticks short"><i class="gone"></i><i class="gone"></i><i class="gone"></i><i class="gone"></i><i class="gone"></i><i class="gone"></i><i class="gone"></i><i class="gone"></i><i class="part"></i><i></i></div><span class="ends">closes <b>14:31</b></span></div>
-        </div>
-      </div>
-      <p class="spec"><b>URL field</b> is read-only, middle-truncated, full URL in its tooltip and in Copy. The example host is a placeholder: the provider is not chosen, so no copy names one. <b>Cancel</b> drops the request at once (reason in the audit: "cancelled by owner"); it needs no confirm. <b>Clock</b> counts each second; the 10 ticks are one minute each.</p>
-    </div>
-  </div>
-</section>
-
-<section class="sec" id="s-open">
-  <div class="row">
-    <div class="desk">
-      <p class="cap"><b>2d · open</b> · the lease strip: 30 one-minute ticks that empty as time passes, the absolute end printed at its end. "End now" is one press.</p>
-      <div class="frame">
-        <div class="host live">
-          <div class="top">
-            <span class="lab"><span class="st run"><span class="g live-dot"></span></span>Host <span class="who">admin session open</span></span>
-            <span class="clock">18:24 <span class="dim">left</span></span>
-            <span class="acts"><button class="btn end">End now</button></span>
-          </div>
-          <div>
-            <div class="lease"><div class="ticks"><i class="gone"></i><i class="gone"></i><i class="gone"></i><i class="gone"></i><i class="gone"></i><i class="gone"></i><i class="gone"></i><i class="gone"></i><i class="gone"></i><i class="gone"></i><i class="gone"></i><i class="part"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><span class="ends">ends <b>14:52</b></span></div>
-            <div class="tickrule" style="margin-right:68px"><span>opened 14:22</span><span>+15</span><span>+30</span></div>
-          </div>
-          <div class="hostmeta"><span>3 commands · last <span style="color:var(--prose)">docker builder prune -f</span> <span class="st run"><span class="g live-dot"></span>running</span></span><a href="#audit">See in host log</a></div>
-        </div>
-        <div class="stream">
-          <div class="tc"><span class="lvl adm">admin</span> docker builder prune -f · <span class="st run"><span class="g live-dot"></span>running</span> · 0:41</div>
-        </div>
-      </div>
-      <div class="row" style="gap:10px;margin-top:10px;align-items:center">
-        <button class="btn end is-hover">End now</button>
-        <button class="btn end is-focus">End now</button>
-        <button class="btn end is-disabled" style="gap:8px"><span class="spin"></span>Ending…</button>
-        <span class="spec" style="margin:0">hover · focus · ending (held until the host confirms)</span>
-      </div>
-
-      <p class="cap" style="margin-top:18px"><b>2d · open, under 2 min</b> · amber, no extend button (a new session needs a new login)</p>
-      <div class="frame">
-        <div class="host low">
-          <div class="top">
-            <span class="lab">Host <span class="who">admin session ending soon</span></span>
-            <span class="clock" style="color:var(--warn)">1:48 <span class="dim">left</span></span>
-            <span class="acts"><button class="btn end">End now</button></span>
-          </div>
-          <div class="lease"><div class="ticks"><i class="gone"></i><i class="gone"></i><i class="gone"></i><i class="gone"></i><i class="gone"></i><i class="gone"></i><i class="gone"></i><i class="gone"></i><i class="gone"></i><i class="gone"></i><i class="gone"></i><i class="gone"></i><i class="gone"></i><i class="gone"></i><i class="gone"></i><i class="gone"></i><i class="gone"></i><i class="gone"></i><i class="gone"></i><i class="gone"></i><i class="gone"></i><i class="gone"></i><i class="gone"></i><i class="gone"></i><i class="gone"></i><i class="gone"></i><i class="gone"></i><i class="gone"></i><i class="part"></i><i></i></div><span class="ends">ends <b>14:52</b></span></div>
-        </div>
-      </div>
-
-      <p class="cap" style="margin-top:18px"><b>2d · End now failed</b> · persistent notice in the strip; the session still ends by itself</p>
-      <div class="frame">
-        <div class="host err">
-          <div class="top">
-            <span class="lab">Host <span class="who">admin session open</span></span>
-            <span class="clock">17:02 <span class="dim">left</span></span>
-            <span class="acts"><button class="btn end">Try again</button></span>
-          </div>
-          <div class="msg" style="font-size:12.5px"><span style="color:var(--crit);font-family:var(--mono)">✕ Could not end:</span> the host did not answer. <b>Agents can still run commands</b> until it ends by itself at 14:52.</div>
-        </div>
-      </div>
-      <p class="spec"><b>Colours:</b> open strip = acc-wash over rail (#0f1418 effective), clock #eceef0 = 15:1; amber clock #f5a524 on warn-wash ≈ 9:1; "End now" text #f2555a on #0e1013 = 5.6:1, edge rgba(242,85,90,.35) ≈ 2.1:1, so the button is found by its text, which passes 4.5:1. <b>Focus ring</b> on the red-outline button is the same cyan ring. <b>Live dot</b> pulses only while the session is open (it is live data).</p>
-    </div>
-    <div style="flex:1 1 300px">
-      <h3>Top bar (proposal, see open question 1)</h3>
-      <p class="spec">While any admin session is open, the hub admin sees it on every page.</p>
-      <div class="frame" style="margin-top:8px">
-        <div class="tbar"><span class="logo"></span><span style="color:var(--fg)">Hub</span><span>Sessions</span><span>Library</span><span class="sp"></span><a class="hostpill" href="#s-open">■ Host open 18:24</a></div>
-        <div class="tbar"><span class="logo"></span><span style="color:var(--fg)">Hub</span><span>Sessions</span><span class="sp"></span><a class="hostpill low" href="#s-open">■ Host 1:48</a></div>
-        <div class="tbar"><span class="logo"></span><span style="color:var(--fg)">Hub</span><span>Sessions</span><span class="sp"></span><a class="hostpill" href="#s-await">◌ Host login 9:12</a></div>
-      </div>
-      <p class="spec">Click goes to the holding session. Height 26 px in the 44 px top bar.</p>
-    </div>
-  </div>
-</section>
-
-<section class="sec" id="s-ended">
-  <div class="row">
-    <div class="desk">
-      <p class="cap"><b>2e · ended</b> · neutral strip, the reason in words, the time; stays until a new session opens or the page reloads</p>
-      <div class="frame">
-        <div class="host">
-          <div class="top">
-            <span class="lab">Host <span class="who">admin session ended</span></span>
-            <span class="msg"><b>Expired</b> at 14:52 after 30 min. 6 commands ran. <a class="lnk" href="#audit">See them</a></span>
-            <span class="acts"><button class="btn">Open new session</button></span>
-          </div>
-        </div>
-      </div>
-      <p class="cap" style="margin-top:14px"><b>2e · ended, grant removed</b> · the one reason that disables reopening</p>
-      <div class="frame">
-        <div class="host">
-          <div class="top">
-            <span class="lab">Host <span class="who">admin session ended</span></span>
-            <span class="msg"><b>Admin tools removed</b> from Ops Engineer at 14:37, so its session ended. Tick them in its <a class="lnk" href="#tools">Tools tab</a> to allow a new one.</span>
-            <span class="acts"><button class="btn is-disabled" disabled>Open new session</button></span>
-          </div>
-        </div>
-      </div>
-    </div>
-    <div style="flex:1 1 360px">
-      <h3>Ended: one sentence per reason</h3>
-      <table class="reasons">
-        <tr><th>Reason</th><th>Strip text (bold part first)</th></tr>
-        <tr><td>expired</td><td><b>Expired</b> at 14:52 after 30 min.</td></tr>
-        <tr><td>ended by owner</td><td><b>Ended by you</b> at 14:40.</td></tr>
-        <tr><td>ended by agent</td><td><b>Ended by Ops Engineer</b> at 14:40. "Done pruning, disk at 54%." (its reason, when given)</td></tr>
-        <tr><td>login timed out</td><td><b>Login timed out</b>: no sign-in within 10 min. No commands ran.</td></tr>
-        <tr><td>hub restarted</td><td><b>Hub restarted</b> at 14:40, which ends every admin session. Commands started detached keep running on the host; the hub collects their results once it is back.</td></tr>
-        <tr><td>connection lost</td><td><b>Connection to the host lost</b> at 14:40. Commands in flight are marked interrupted.</td></tr>
-        <tr><td>grant removed</td><td><b>Admin tools removed</b> from Ops Engineer at 14:37. (Reopen disabled.)</td></tr>
-      </table>
-      <p class="spec">Each line is followed by "N commands ran. See them" when N &gt; 0. Every reason but grant removed offers "Open new session" (neutral button).</p>
-    </div>
-  </div>
-</section>
-
-<section class="sec" id="s-error">
-  <div class="row">
-    <div class="desk">
-      <p class="cap"><b>2f · error opening: transport refused</b></p>
-      <div class="frame">
-        <div class="host err">
-          <div class="top">
-            <span class="lab">Host <span class="who">could not open</span></span>
-            <span class="msg"><span style="color:var(--crit);font-family:var(--mono)">✕</span> <b>The access provider refused the request.</b> It said: "client not authorised for this host". Check the host access settings, then try again.</span>
-            <span class="acts"><button class="btn">Try again</button></span>
-          </div>
-        </div>
-      </div>
-      <p class="cap" style="margin-top:14px"><b>2f · error opening: unreachable</b></p>
-      <div class="frame">
-        <div class="host err">
-          <div class="top">
-            <span class="lab">Host <span class="who">could not open</span></span>
-            <span class="msg"><span style="color:var(--crit);font-family:var(--mono)">✕</span> <b>The access provider did not answer</b> within 10 s. Nothing was opened, and no other session is affected.</span>
-            <span class="acts"><button class="btn">Try again</button></span>
-          </div>
-        </div>
-      </div>
-      <p class="spec"><b>Error vs ended:</b> errors use a red wash and ✕; ended uses the neutral strip. Try again is the neutral button (not solid), because retrying the same refused call is rarely the fix. The provider's own message is quoted, never reworded. Error text #c3c8ce on crit-wash over #0e1013 (≈ #1a1213) = 10.9:1.</p>
-    </div>
-  </div>
-</section>
-
-<section class="sec" id="s-phone">
-  <div>
-    <h2>2g · Session control at 400 px</h2>
-    <p class="lede">The strip stacks: label and clock on one line, the action full-width under it. Buttons are 44 px tall on phone.</p>
-  </div>
-  <div class="row">
-    <div class="phone">
-      <p class="cap"><b>none, ready</b></p>
-      <div class="frame">
-        <div class="host">
-          <div class="top"><span class="lab">Host <span class="who">no admin session</span></span></div>
-          <span class="msg">Ops Engineer can observe the host. To let it run commands, open an admin session and sign in.</span>
-          <button class="btn tgt" style="height:44px;justify-content:center">Open admin session</button>
-          <span class="tgt-l">target 368×44</span>
-        </div>
-      </div>
-      <p class="cap" style="margin-top:14px"><b>awaiting login</b></p>
-      <div class="frame">
-        <div class="host">
-          <div class="top"><span class="lab">Host <span class="who">awaiting login</span></span><span class="clock" style="margin-left:auto">9:12</span></div>
-          <div class="lease"><div class="ticks short"><i class="part"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><span class="ends">closes <b>14:31</b></span></div>
-          <button class="btn solid tgt" style="height:44px;justify-content:center">Open login page ↗</button>
-          <div style="display:flex;gap:8px"><button class="btn" style="height:44px;flex:1;justify-content:center">Copy link</button><button class="btn ghost" style="height:44px;flex:1;justify-content:center">Cancel</button></div>
-          <span class="tgt-l">targets 44 px tall</span>
-        </div>
-      </div>
-    </div>
-    <div class="phone">
-      <p class="cap"><b>open</b></p>
-      <div class="frame">
-        <div class="host live">
-          <div class="top"><span class="lab"><span class="st run"><span class="g live-dot"></span></span>Host <span class="who">open</span></span><span class="clock" style="margin-left:auto">18:24 <span class="dim">left</span></span></div>
-          <div class="lease"><div class="ticks"><i class="gone"></i><i class="gone"></i><i class="gone"></i><i class="gone"></i><i class="gone"></i><i class="gone"></i><i class="gone"></i><i class="gone"></i><i class="gone"></i><i class="gone"></i><i class="gone"></i><i class="part"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><span class="ends">ends <b>14:52</b></span></div>
-          <div class="hostmeta"><span>3 commands · 1 running</span><a href="#audit-phone">Host log</a></div>
-          <button class="btn end tgt" style="height:44px;justify-content:center">End now</button>
-          <span class="tgt-l">target 368×44</span>
-        </div>
-      </div>
-      <p class="cap" style="margin-top:14px"><b>ended · error</b></p>
-      <div class="frame">
-        <div class="host">
-          <div class="top"><span class="lab">Host <span class="who">ended</span></span></div>
-          <span class="msg"><b>Ended by Ops Engineer</b> at 14:40. "Done pruning, disk at 54%." 6 commands ran. <a class="lnk" href="#audit-phone">See them</a></span>
-          <button class="btn" style="height:44px;justify-content:center">Open new session</button>
-        </div>
-        <div class="host err">
-          <div class="top"><span class="lab">Host <span class="who">could not open</span></span></div>
-          <span class="msg"><span style="color:var(--crit)">✕</span> <b>The access provider did not answer</b> within 10 s. Nothing was opened.</span>
-          <button class="btn" style="height:44px;justify-content:center">Try again</button>
-        </div>
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- =================================================================== -->
-<section class="sec" id="audit">
-  <div>
-    <h2>3 · Audit view: Settings › Host access</h2>
-    <p class="lede">A Settings page for the hub admin only, after Toolchains. On top, what holds the host right now; below, every probe and command, newest first. A row opens in place to show its full command, reason and scrubbed output. Paginated, 50 per page. New rows arriving while you read wait behind a "N new" button, so the table never jumps.</p>
-  </div>
-  <div class="frame" style="width:100%">
+  <div class="frame">
     <div class="page">
-      <nav class="snav"><span>Limits</span><span>Secrets</span><span>Services</span><span>Toolchains</span><span class="on">Host access <small>1 open</small></span><span>Account</span></nav>
+      <nav class="snav"><span>Limits</span><span>Secrets</span><span>Services</span><span class="on">Toolchains</span><span>Account</span></nav>
       <div class="main">
-        <div class="phead">
-          <div class="t"><b>Host access</b><span class="dim mono" style="font-size:12px">1,284 entries</span></div>
-          <div class="now"><span class="st run"><span class="g live-dot"></span>admin session open</span><span><a class="lnk" href="#s-open">Prune build cache</a> · Ops Engineer · 18:24 left, ends 14:52</span></div>
+        <div class="phead"><b>Toolchains</b><p>The languages and tools agents can use in a project, beyond the few that ship with the image. You choose what is allowed here, and each project picks from that list.</p></div>
+        <div class="zone">
+          <div class="zhead"><h4>For every user</h4><span>Hub-wide: what you allow here, every user's projects can use.</span></div>
+          <div class="card stub"><div class="swrow"><span class="switch on"></span><div><div class="t">Node.js</div><div class="d">3 versions allowed · 2 installed</div></div><span class="fig">1.2 GB</span></div></div>
+          <div class="card stub"><div class="swrow"><span class="switch on"></span><div><div class="t">Python</div><div class="d">2 versions allowed · 1 installed</div></div><span class="fig">640 MB</span></div></div>
         </div>
-        <div class="fbar">
-          <div class="search" style="flex:1 1 220px;height:28px">Search command, reason, agent</div>
-          <span class="chip">All</span><span class="chip">Observe</span><span class="chip on">Admin <span class="n">212</span></span>
-          <span class="sel">Status: any ▾</span><span class="sel">Agent: any ▾</span><span class="sel">Last 7 days ▾</span>
-        </div>
-        <div class="applied">Filters: <span class="fchip">Level: admin <i>✕</i></span><a class="lnk" href="#audit" style="font-size:12px">Clear all</a></div>
-        <div class="at">
-          <table>
-            <thead><tr><th>Time <span class="arw">↓</span></th><th>Level</th><th>Agent · session</th><th>Probe or command</th><th>Reason</th><th>Status</th><th class="num">Exit</th><th></th></tr></thead>
-            <tbody>
-              <tr><td class="time">14:39:12<small>today</small></td><td><span class="lvl adm">admin</span></td><td><div class="who2"><b>Ops Engineer</b><a href="#s-open">Prune build cache</a></div></td><td><div class="cmd">docker builder prune -f</div></td><td><div class="rsn">Build cache holds 38 GB; root volume at 91%.</div></td><td><span class="st run"><span class="g live-dot"></span>running</span></td><td class="num exit dim">—</td><td><button class="open-ctl">Show ▾</button></td></tr>
-              <tr class="sel-row"><td class="time">14:31:40<small>today</small></td><td><span class="lvl adm">admin</span></td><td><div class="who2"><b>Ops Engineer</b><a href="#s-open">Prune build cache</a></div></td><td><div class="cmd">du -xh --max-depth=2 /var/lib/docker | sort -rh | head -20</div></td><td><div class="rsn">Find which Docker folder is growing before deleting anything.</div></td><td><span class="st done"><span class="g"></span>done</span></td><td class="num exit">0</td><td><button class="open-ctl">Hide ▴</button></td></tr>
-              <tr><td colspan="8" class="out">
-                <div class="meta"><span>started 14:31:40 · took 3.8 s</span><span>output scrubbed of secrets before it was stored</span><a class="lnk" href="#audit">Copy output</a></div>
-                <pre>38G	/var/lib/docker/buildkit
+
+        <div class="zone">
+          <div class="zhead"><h4>Yours only</h4><span>Set per user. Nobody else sees or uses your servers, keys or log.</span></div>
+          <article class="card" id="ssh-card">
+            <div class="swrow">
+              <span class="switch on"></span>
+              <div>
+                <div class="t">SSH to your servers <span class="badge yours">yours only</span></div>
+                <div class="d">Lets agents reach servers you add here, over SSH, as the user you name. Each agent gets observe by default; you raise or remove it per server on the agent's Tools tab.</div>
+              </div>
+              <span class="fig">4 servers</span>
+            </div>
+
+            <div class="csec" style="padding-top:8px;padding-bottom:8px">
+              <div class="kv"><span>✓ Risk acknowledged by you, 12 Nov 09:14.</span><a class="lnk" href="#ssh-risk">Read it again</a></div>
+            </div>
+
+            <div class="csec" style="padding-bottom:0">
+              <div class="sh"><span class="ttl">Your servers</span><span class="grow"></span><button class="btn sm">+ Add server</button></div>
+            </div>
+            <div class="srv">
+              <div class="h"><span>Server</span><span>Login</span><span>Key</span><span>Last test</span><span></span></div>
+
+              <div class="r">
+                <div class="nm"><b>web-1</b><small>Hetzner, prod web</small></div>
+                <div><span class="mono" style="font-size:12.5px">deploy@web1.example.net</span><small>port 22 · host key confirmed</small></div>
+                <div><span class="fp">SHA256:q8Xb…T2wE</span><small>ed25519</small></div>
+                <div><span class="st done"><span class="g"></span>ok</span><small>uid 1001 · 13:02</small></div>
+                <div class="acts"><button class="btn sm">Test</button><button class="btn sm">Edit</button><span class="rel"><button class="btn sm" aria-label="More for web-1">⋯</button></span></div>
+              </div>
+
+              <div class="r flag-warn">
+                <div class="nm"><b>backup-nas</b><small>home lab</small></div>
+                <div><span class="mono" style="font-size:12.5px">root@nas.lan.example.org</span><small>port 2222 · host key confirmed</small></div>
+                <div><span class="fp">SHA256:Lm4p…9cQa</span><small>ed25519</small></div>
+                <div><span class="badge warn">▲ logs in as root</span><small>uid 0 · 12:40</small></div>
+                <div class="acts"><button class="btn sm">Test</button><button class="btn sm">Edit</button><span class="rel"><button class="btn sm" aria-label="More for backup-nas">⋯</button></span></div>
+              </div>
+              <div class="under flag-warn">
+                <div class="notice warn"><span class="ic">▲</span><span class="tx"><b>This login is root (uid 0).</b> Any admin grant on backup-nas can change or delete anything on it. Make a user with only the rights agents need, then edit the login. Until then, agents' Tools tabs mark this server "root".</span><button class="btn sm warn">Edit login</button></div>
+              </div>
+
+              <div class="r flag-crit">
+                <div class="nm"><b>staging</b><small>staging cluster bastion</small></div>
+                <div><span class="mono" style="font-size:12.5px">ops@203.0.113.40</span><small>port 22 · <span style="color:var(--crit)">host key changed</span></small></div>
+                <div><span class="fp">SHA256:7rTn…bb0K</span><small>rsa 4096</small></div>
+                <div><span class="st fail"><span class="g"></span>blocked</span><small>host key changed · 11:58</small></div>
+                <div class="acts"><button class="btn sm">Edit</button><span class="rel"><button class="btn sm" aria-label="More for staging">⋯</button></span></div>
+              </div>
+              <div class="under flag-crit">
+                <div class="notice crit"><span class="ic">✕</span><span class="tx"><b>Host key changed. No agent can use staging until you confirm the new key.</b> It changes when a server is rebuilt or its SSH is reinstalled. If neither happened, something may sit between the hub and the server: do not confirm.</span></div>
+                <div class="fpbox"><span class="k">Confirmed before</span><s>ED25519 SHA256:kV1q0r8mX3b2HZt4oPq9sDfLw6cJYuE5nRa7iGTk0Bc</s><span class="k">Now offered</span><span>ED25519 SHA256:Zp3XeQ7m1vC9wHf2LkR8sNdu5YtB0gAiJo6Ex4WqTn8</span></div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><span class="spec" style="margin:0;flex:1 1 260px">Check it on the server: <code>ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</code></span><button class="btn sm danger">Confirm new host key</button></div>
+              </div>
+
+              <div class="r">
+                <div class="nm"><b>pi-sensors</b><small>garage Raspberry Pi</small></div>
+                <div><span class="mono" style="font-size:12.5px">agent@pi.lan.example.org</span><small>port 22 · host key not fetched</small></div>
+                <div><span class="dim" style="font-size:12.5px">No key</span><small><a class="lnk" href="#ssh-edit">Set key</a></small></div>
+                <div><span class="dim" style="font-size:12.5px">Never tested</span><small>needs a key first</small></div>
+                <div class="acts"><button class="btn sm is-disabled" disabled title="Set a key first">Test</button><button class="btn sm">Edit</button><span class="rel"><button class="btn sm" aria-label="More for pi-sensors">⋯</button><span class="menu"><span class="hl">Set key</span><span>Copy login</span><span class="crit">Delete server…</span></span></span></div>
+              </div>
+            </div>
+
+            <div class="csec" id="log-anchor" style="padding-bottom:0">
+              <div class="sh"><span class="ttl">Command log</span><span class="dim" style="font-size:12px">Every probe and command agents ran on your servers, newest first. Output is scrubbed of secrets before it is stored.</span></div>
+              <div class="filters"><div class="input" style="flex:1 1 200px;height:28px"><span class="ph-t">Search command, reason, agent</span></div><span class="sel">Server: any ▾</span><span class="sel">Agent: any ▾</span><span class="sel">Level: any ▾</span><span class="sel">Status: any ▾</span></div>
+              <div style="height:2px"></div>
+            </div>
+            <div class="log">
+              <div class="h"><span>Time ↓</span><span>Level</span><span>Agent · server</span><span>Probe or command</span><span>Reason</span><span>Status</span><span class="num">Exit</span><span></span></div>
+              <div class="r"><span class="time">14:39:12</span><span class="lvl adm">admin</span><span class="who"><b>Ops Engineer</b><small>web-1</small></span><span class="cmd">docker builder prune -f</span><span class="rsn">Build cache holds 38 GB; root volume at 91%.</span><span class="st run"><span class="g live-dot"></span>running</span><span class="num exit dim">—</span><span><button class="open-ctl">Show</button></span></div>
+              <div class="r open"><span class="time">14:31:40</span><span class="lvl adm">admin</span><span class="who"><b>Ops Engineer</b><small>web-1</small></span><span class="cmd">du -xh --max-depth=2 /var/lib/docker | sort -rh | head -20</span><span class="rsn">Find which Docker folder is growing before deleting anything.</span><span class="st done"><span class="g"></span>done</span><span class="num exit">0</span><span><button class="open-ctl">Hide</button></span></div>
+              <div class="logout">
+                <div class="full"><code>du -xh --max-depth=2 /var/lib/docker | sort -rh | head -20</code> · started 14:31:40 · took 3.8 s · session <a class="lnk" href="#log">Disk filling on web-1</a></div>
+                <div class="codeblock"><div class="cbh">Output, scrubbed<span class="grow"></span><button class="btn sm">Copy output</button></div><pre>38G	/var/lib/docker/buildkit
 21G	/var/lib/docker/overlay2
 4.1G	/var/lib/docker/volumes
 212M	/var/lib/docker/containers
-DOCKER_AUTH=<span class="red">[scrubbed: secret]</span>
-…</pre>
-                <div class="trunc">▲ Output truncated: showing the first 64 KB of 1.3 MB. The rest was not kept.</div>
-              </td></tr>
-              <tr class="hov"><td class="time">14:24:03<small>today</small></td><td><span class="lvl obs">observe</span></td><td><div class="who2"><b>Ops Engineer</b><a href="#s-open">Prune build cache</a></div></td><td><div class="cmd"><span class="pr">probe</span> disk_usage</div></td><td><div class="rsn">Owner reported the hub feels slow; checking disk first.</div></td><td><span class="st done"><span class="g"></span>done</span></td><td class="num exit">0</td><td><button class="open-ctl">Show ▾</button></td></tr>
-              <tr><td class="time">13:58:47<small>today</small></td><td><span class="lvl adm">admin</span></td><td><div class="who2"><b>Infrastructure Maintenance Agent (nightly)</b><a href="#audit">Rotate TLS certificates before the 30-day expiry window</a></div></td><td><div class="cmd">systemctl reload caddy &amp;&amp; journalctl -u caddy --since "2 min ago" --no-pager | grep -E "certificate|error|tls handshake"</div></td><td><div class="rsn">Reload so the renewed certificate is served, then confirm no handshake errors in the last two minutes of the log.</div></td><td><span class="st fail"><span class="g"></span>failed</span></td><td class="num exit bad">1</td><td><button class="open-ctl">Show ▾</button></td></tr>
-              <tr><td class="time">13:40:10<small>today</small></td><td><span class="lvl adm">admin</span></td><td><div class="who2"><b>Infra Agent</b><a href="#audit">Rotate TLS certs</a></div></td><td><div class="cmd">certbot renew --deploy-hook "systemctl reload caddy"</div></td><td><div class="rsn">Certificate expires in 6 days.</div></td><td><span class="st intr"><span class="g"></span>interrupted</span></td><td class="num exit dim">—</td><td><button class="open-ctl">Show ▾</button></td></tr>
-              <tr><td class="time">09:02:55<small>today</small></td><td><span class="lvl adm">admin</span></td><td><div class="who2"><b>Infra Agent</b><a href="#audit">Ship hub 2.14</a></div></td><td><div class="cmd"><span class="pr">detached</span> docker compose up -d --force-recreate hub</div></td><td><div class="rsn">Apply the new hub image. This restarts the hub, so it runs detached.</div></td><td><span class="st det"><span class="g"></span>detached, pending</span></td><td class="num exit dim">—</td><td><button class="open-ctl">Show ▾</button></td></tr>
-            </tbody>
-          </table>
+REGISTRY_TOKEN=<span class="red">[scrubbed]</span>
+…</pre></div>
+                <div class="trunc">▲ Truncated: the first 64 KB of 1.3 MB was kept. The rest was not stored.</div>
+              </div>
+              <div class="r"><span class="time">14:24:03</span><span class="lvl obs">observe</span><span class="who"><b>Ops Engineer</b><small>web-1</small></span><span class="cmd"><span class="pr">probe</span> disk_usage</span><span class="rsn">Owner reported the site feels slow; checking disk first.</span><span class="st done"><span class="g"></span>done</span><span class="num exit">0</span><span><button class="open-ctl">Show</button></span></div>
+              <div class="r"><span class="time">13:58:47</span><span class="lvl adm">admin</span><span class="who"><b>Infrastructure Maintenance Agent (nightly)</b><small>backup-nas</small></span><span class="cmd">systemctl reload caddy &amp;&amp; journalctl -u caddy --since "2 min ago" --no-pager | grep -E "certificate|error|tls handshake"</span><span class="rsn">Reload so the renewed certificate is served, then confirm no handshake errors in the last two minutes.</span><span class="st fail"><span class="g"></span>failed</span><span class="num exit bad">1</span><span><button class="open-ctl">Show</button></span></div>
+              <div class="r"><span class="time">13:40:10</span><span class="lvl adm">admin</span><span class="who"><b>Infra Agent</b><small>staging</small></span><span class="cmd">certbot renew --deploy-hook "systemctl reload nginx"</span><span class="rsn">Certificate expires in 6 days.</span><span class="st intr"><span class="g"></span>interrupted</span><span class="num exit dim">—</span><span><button class="open-ctl">Show</button></span></div>
+              <div class="r"><span class="time">09:02:55</span><span class="lvl adm">admin</span><span class="who"><b>Infra Agent</b><small>web-1</small></span><span class="cmd"><span class="pr">detached</span> docker compose pull &amp;&amp; docker compose up -d</span><span class="rsn">Roll out the new site image; the restart drops the connection, so it runs detached.</span><span class="st det"><span class="g"></span>detached, pending</span><span class="num exit dim">—</span><span><button class="open-ctl">Show</button></span></div>
+            </div>
+            <div class="pager"><span>1–50 of 318</span><span class="grow"></span><button class="btn sm is-disabled" disabled>Previous</button><button class="btn sm">Next</button></div>
+          </article>
         </div>
-        <div class="pager"><span>1–50 of 212</span><span class="sp"></span><button class="btn sm is-disabled" disabled>Previous</button><button class="btn sm">Next</button></div>
       </div>
     </div>
   </div>
+  <p class="spec"><b>Card</b> #131619 with a 1 px inset hairline, as every toolchain card. <b>Rows:</b> server 52 px (two-line cells), log 40 px growing to 2 lines. <b>Flags:</b> a 2 px left edge in amber (root) or red (blocked) plus the notice text, so colour is never alone. <b>Focus ring</b> 2 px #4fd1ff, 2 px offset, on card #131619, on the amber and red washes, and inside menus. <b>Dominant action</b> on this card: none is solid; "Add server" is the card's one primary control (secondary style, as "Add version" on toolchain cards).</p>
   <div class="row">
-    <div style="flex:1 1 480px">
-      <h3>Columns</h3>
-      <table class="reasons">
-        <tr><th>Column</th><th>Content</th></tr>
-        <tr><td>Time ↓</td><td>Start time, default sort newest first (the only sortable column besides Exit). Hover: full date and time zone.</td></tr>
-        <tr><td>Level</td><td>○ observe (dim) · ■ admin (full strength). Shape + word.</td></tr>
-        <tr><td>Agent · session</td><td>Agent name, session title as a link to the session. Wraps to 2 lines.</td></tr>
-        <tr><td>Probe or command</td><td>Probes: "probe" + name. Commands: the command as run, mono, 2 lines then truncated; full text in the open row.</td></tr>
-        <tr><td>Reason</td><td>The agent's stated reason, 2 lines then truncated.</td></tr>
-        <tr><td>Status</td><td>Glyph + word, see the key on the right.</td></tr>
-        <tr><td>Exit</td><td>Right-aligned integer; "—" when there is none yet or none at all. Non-zero in red.</td></tr>
-        <tr><td>Show / Hide</td><td>Visible open control, far right; the open row is highlighted (raised fill + cyan left edge).</td></tr>
+    <div class="side">
+      <h3>Server table: what each column says</h3>
+      <table class="spec" style="border-collapse:collapse;width:100%">
+        <tr><td style="padding:4px 10px 4px 0;vertical-align:top"><b>Server</b></td><td>Your name for it and an optional note.</td></tr>
+        <tr><td style="padding:4px 10px 4px 0;vertical-align:top"><b>Login</b></td><td>user@host, port, host-key state (confirmed / not fetched / changed).</td></tr>
+        <tr><td style="padding:4px 10px 4px 0;vertical-align:top"><b>Key</b></td><td>The key's fingerprint and type, never the key. "No key" with Set key.</td></tr>
+        <tr><td style="padding:4px 10px 4px 0;vertical-align:top"><b>Last test</b></td><td>ok + uid, root warning, blocked, failed (reason), or never tested.</td></tr>
+        <tr><td style="padding:4px 10px 4px 0;vertical-align:top"><b>Actions</b></td><td>Test, Edit, and ⋯ (Set or replace key, Copy login, Delete server…). Visible without hover.</td></tr>
       </table>
     </div>
-    <div style="flex:1 1 300px">
-      <h3>Status key</h3>
-      <table class="reasons">
-        <tr><td><span class="st run"><span class="g"></span>running</span></td><td>Still going. Duration counts up in the open row.</td></tr>
-        <tr><td><span class="st done"><span class="g"></span>done</span></td><td>Finished; exit code shown (0 or not).</td></tr>
-        <tr><td><span class="st fail"><span class="g"></span>failed</span></td><td>Did not start, or exited non-zero.</td></tr>
-        <tr><td><span class="st intr"><span class="g"></span>interrupted</span></td><td>Stopped when its session ended or the link dropped.</td></tr>
-        <tr><td><span class="st det"><span class="g"></span>detached, pending</span></td><td>Started detached: it runs on the host apart from the hub (a hub restart, say) and its result is not collected yet. The hub collects it later through the observe connection and sends it to the agent. The session may still be open.</td></tr>
-      </table>
-      <p class="spec">Status colours on #0c0d0f: cyan 11.3:1, green 9.9:1, red 5.6:1, amber 9.6:1, prose 11.4:1. <b>Sticky header</b> 40 px. <b>Row</b> 40 px default, grows to 2 lines (64 px) for wrapped cells.</p>
+    <div class="side">
+      <h3>States drawn in 1a</h3>
+      <p class="spec">Switch on; risk acknowledged (folded to one line); server ok; root login (amber); host key changed (red, blocked); no key (Test disabled, Set key); row menu open; log with all five statuses, one row open on scrubbed and truncated output; pagination.</p>
     </div>
   </div>
 </section>
 
-<section class="sec" id="audit-states">
-  <div>
-    <h2>3b · Audit states</h2>
-  </div>
+<!-- =================================================================== -->
+<section class="sec" id="ssh-switch">
+  <div><h2>1b · Switch states</h2></div>
   <div class="row">
-    <div class="frame" style="flex:1 1 440px">
-      <p class="cap" style="padding:10px 16px 0"><b>loading</b> · skeleton rows keep the table's height so the page does not shift; header and filters are live</p>
-      <div class="at"><table style="min-width:0">
-        <thead><tr><th>Time ↓</th><th>Level</th><th>Agent · session</th><th>Probe or command</th><th>Status</th></tr></thead>
-        <tbody>
-          <tr><td><div class="sk" style="width:56px"></div></td><td><div class="sk" style="width:44px"></div></td><td><div class="sk" style="width:90px"></div></td><td><div class="sk" style="width:160px"></div></td><td><div class="sk" style="width:50px"></div></td></tr>
-          <tr><td><div class="sk" style="width:56px"></div></td><td><div class="sk" style="width:44px"></div></td><td><div class="sk" style="width:110px"></div></td><td><div class="sk" style="width:120px"></div></td><td><div class="sk" style="width:50px"></div></td></tr>
-          <tr><td><div class="sk" style="width:56px"></div></td><td><div class="sk" style="width:44px"></div></td><td><div class="sk" style="width:80px"></div></td><td><div class="sk" style="width:190px"></div></td><td><div class="sk" style="width:50px"></div></td></tr>
-        </tbody></table></div>
-      <p class="spec" style="padding:0 16px 12px">Text below the table, read by screen readers: "Loading host log…". Never "No commands" while loading.</p>
-    </div>
-    <div class="frame" style="flex:1 1 440px">
-      <p class="cap" style="padding:10px 16px 0"><b>empty, first use</b> · also shows the "now" bar with no session open</p>
-      <div style="padding:10px 16px 0"><div class="now idle"><span class="dim">○</span> No admin session open</div></div>
-      <div class="empty">
-        <b>No host commands yet</b>
-        <p>Every probe and command an agent runs on the host lands here, with its reason and output. Give an agent <span class="mono">host_observe</span> to start.</p>
-        <a class="btn sm" href="#tools" style="text-decoration:none">Open the Library</a>
+    <div class="desk" style="max-width:600px;flex-basis:460px">
+      <p class="cap"><b>off</b> · servers and grants are kept, nothing connects</p>
+      <div class="card">
+        <div class="swrow"><span class="switch focus"></span><div><div class="t">SSH to your servers <span class="badge yours">yours only</span></div><div class="d">Off. No agent can reach your servers. Your 4 servers, their keys and every agent's grants are kept and apply again when you turn it on.</div></div><span class="fig">off</span></div>
+      </div>
+      <p class="spec">Switch focused (ring on #131619). Turning it off with a command running: the command is interrupted and logged so, and the switch says so in a line under it for 10 s.</p>
+
+      <p class="cap" style="margin-top:16px"><b>on, no key yet</b> · switching on with no server key links to where keys are set</p>
+      <div class="card">
+        <div class="swrow"><span class="switch on"></span><div><div class="t">SSH to your servers <span class="badge yours">yours only</span></div><div class="d">Lets agents reach servers you add here, over SSH.</div></div><span class="fig">2 servers</span></div>
+        <div class="csec"><div class="notice acc"><span class="ic">i</span><span class="tx"><b>None of your servers has a key yet,</b> so agents can't connect. Set one with each server's <a class="lnk" href="#ssh-edit">Edit</a>, or in <a class="lnk" href="#secrets">Settings › Secrets › Server access</a>.</span></div></div>
+      </div>
+
+      <p class="cap" style="margin-top:16px"><b>on, no servers</b> · first use</p>
+      <div class="card">
+        <div class="swrow"><span class="switch on"></span><div><div class="t">SSH to your servers <span class="badge yours">yours only</span></div><div class="d">Lets agents reach servers you add here, over SSH.</div></div><span class="fig">0 servers</span></div>
+        <div class="empty"><b>No servers yet</b><p>Add a server with its host, port, SSH user and key. Agents get observe on it by default; you can raise or remove that per agent.</p><button class="btn sm">+ Add server</button></div>
+      </div>
+
+      <p class="cap" style="margin-top:16px"><b>switch failed</b></p>
+      <div class="card">
+        <div class="swrow"><span class="switch"></span><div><div class="t">SSH to your servers</div><div class="d">Off.</div><div class="e" style="color:var(--crit);font-size:12px;margin-top:6px">✕ Couldn't turn SSH on: the hub answered "settings store busy". Try again.</div></div><span class="fig">off</span></div>
       </div>
     </div>
   </div>
-  <div class="row">
-    <div class="frame" style="flex:1 1 440px">
-      <p class="cap" style="padding:10px 16px 0"><b>no results</b> · filters hide every row</p>
-      <div class="applied">Filters: <span class="fchip">Level: admin <i>✕</i></span><span class="fchip">Status: failed <i>✕</i></span><span class="fchip">Agent: Research Agent <i>✕</i></span><a class="lnk" href="#audit" style="font-size:12px">Clear all</a></div>
-      <div class="empty">
-        <b>No entries match these filters</b>
-        <p>Research Agent has no failed admin commands in the last 7 days.</p>
-        <button class="btn sm">Clear filters</button>
-      </div>
-    </div>
-    <div class="frame" style="flex:1 1 440px">
-      <p class="cap" style="padding:10px 16px 0"><b>error</b> · the log could not load; the page, nav and filters stay</p>
-      <div class="banner"><span class="ic">✕</span><span style="flex:1 1 240px"><b>Could not load the host log.</b> The hub answered "database timeout". Entries are still being recorded.</span><button class="btn sm">Retry</button></div>
-      <p class="cap" style="padding:6px 16px 0"><b>stale</b> · the live link dropped: rows stay, dimmed to 60%, under this note</p>
-      <div class="banner warn" style="margin-top:6px"><span class="ic">▲</span><span style="flex:1 1 240px"><b>Live updates paused</b>: lost the connection to the hub at 14:41. Showing entries up to then. Reconnecting…</span><span class="spin"></span></div>
-      <p class="cap" style="padding:10px 16px 0"><b>new entries while reading</b> · held above the table, so rows never jump; a press loads them and returns to page 1</p>
-      <div style="display:grid;padding:0 16px 12px"><button class="newpill">3 new entries · show</button></div>
-    </div>
-  </div>
-  <p class="spec">Output states, inside an open row: <b>full</b> (no note), <b>truncated</b> (amber ▲ note naming kept and total size, drawn above), <b>no output</b> ("The command wrote no output."), <b>running</b> (output so far, "Still running · 0:41", updates in place), <b>detached, pending</b> ("Running apart from the hub. Its result is collected through the observe connection when it ends, then sent to Infra Agent."), <b>scrubbed</b> (each removed value shown as <span class="mono">[scrubbed: secret]</span>, amber-tinted). Long reason or command: the open row shows both whole, above the output.</p>
 </section>
 
-<section class="sec" id="audit-phone">
+<!-- =================================================================== -->
+<section class="sec" id="ssh-risk">
   <div>
-    <h2>3c · Audit at 400 px</h2>
-    <p class="lede">The table turns into stacked rows: level and status first, then the command, then the reason, then agent, time and exit. Tapping a row opens it in place. Filters fold behind one "Filters" button showing the active count.</p>
+    <h2>1c · Risk box before the first connection</h2>
+    <p class="lede">Shown inside the card the first time SSH is on, before any test or agent connects. Until it is acknowledged, Test is disabled and no agent connects; adding servers and keys still works. Once acknowledged it folds to the one line in 1a.</p>
   </div>
+  <div class="row">
+    <div class="desk">
+      <div class="card">
+        <div class="swrow"><span class="switch on"></span><div><div class="t">SSH to your servers <span class="badge yours">yours only</span></div></div><span class="fig">1 server</span></div>
+        <div class="csec">
+          <div class="notice warn" style="display:grid;gap:10px">
+            <div style="display:flex;gap:10px"><span class="ic">▲</span><span class="tx"><b>Before any agent connects: this is at your own risk.</b><br />Agents run commands on your servers as the SSH user you give. The hub logs and scrubs them, but cannot undo what a command does.</span></div>
+            <ul style="margin:0;padding-left:34px;color:var(--prose)">
+              <li>Use a <b>non-root user</b> made for agents, never root.</li>
+              <li>Give it <b>only the rights the work needs</b> (least privilege): for example, read logs and restart one service.</li>
+              <li>Prefer observe; give admin per agent, for a set time.</li>
+            </ul>
+            <label style="display:flex;gap:10px;align-items:center;padding-left:24px;font-size:13px;color:var(--fg)"><span class="cb on focus"></span>I understand, and I'll use a least-privilege, non-root user.</label>
+            <div style="padding-left:24px"><button class="btn">Acknowledge</button></div>
+          </div>
+        </div>
+        <div class="srv">
+          <div class="h"><span>Server</span><span>Login</span><span>Key</span><span>Last test</span><span></span></div>
+          <div class="r"><div class="nm"><b>web-1</b></div><div><span class="mono" style="font-size:12.5px">deploy@web1.example.net</span></div><div><span class="fp">SHA256:q8Xb…T2wE</span></div><div><span class="dim" style="font-size:12.5px">Never tested</span><small>acknowledge first</small></div><div class="acts"><button class="btn sm is-disabled" disabled>Test</button><button class="btn sm">Edit</button></div></div>
+        </div>
+      </div>
+      <p class="spec"><b>Acknowledge</b> stays disabled until the box is ticked; it is a neutral button because it is a gate, not a goal. The box is one per user, recorded with time; "Read it again" in 1a reopens it read-only. Amber text #f5a524 on the amber wash over #131619 ≈ 8.6:1; body #c3c8ce ≈ 10:1.</p>
+    </div>
+  </div>
+</section>
+
+<!-- =================================================================== -->
+<section class="sec" id="ssh-hostkey">
+  <div>
+    <h2>1d · Host key</h2>
+    <p class="lede">The first test fetches the server's host key and stops for you to confirm it. A key that later changes blocks the server for every agent until confirmed again (drawn in 1a, staging).</p>
+  </div>
+  <div class="row">
+    <div class="desk">
+      <p class="cap"><b>first fetch, awaiting confirm</b></p>
+      <div class="card">
+        <div class="srv">
+          <div class="r flag-warn"><div class="nm"><b>web-2</b></div><div><span class="mono" style="font-size:12.5px">deploy@web2.example.net</span><small>port 22 · host key to confirm</small></div><div><span class="fp">SHA256:Hc2v…Pn3s</span></div><div><span class="badge warn">confirm host key</span></div><div class="acts"><button class="btn sm">Edit</button></div></div>
+          <div class="under flag-warn">
+            <div class="fpbox"><span class="k">The server offered this host key</span><span>ED25519 SHA256:3fJk9QwLm2Xv8RtY1aBnC7dE4pZs0HuG6oKi5MeWqTy</span></div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><span class="spec" style="margin:0;flex:1 1 260px">Compare it with the server's own: <code>ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</code>. Confirm only if they match.</span><button class="btn sm">Doesn't match</button><button class="btn sm solid">Confirm host key</button></div>
+          </div>
+        </div>
+      </div>
+      <p class="spec"><b>Confirm host key</b> is the one solid button in this state, since nothing proceeds without it. "Doesn't match" discards the fetched key and marks the server "host key rejected", with Test to fetch again. A changed key's confirm is red-outlined (1a), never solid, because confirming it is the risky choice.</p>
+    </div>
+  </div>
+</section>
+
+<!-- =================================================================== -->
+<section class="sec" id="ssh-test">
+  <div><h2>1e · Test connection</h2><p class="lede">Test logs in, runs <code>id -u</code> and disconnects. The result replaces the Last test cell and, when it needs words, opens a line under the row. Testing takes 1–10 s, so the cell shows a spinner naming the target.</p></div>
+  <div class="row">
+    <div class="desk">
+      <div class="card">
+        <div class="srv">
+          <div class="h"><span>Server</span><span>Login</span><span>Key</span><span>Last test</span><span></span></div>
+          <div class="r"><div class="nm"><b>web-1</b></div><div><span class="mono" style="font-size:12.5px">deploy@web1.example.net</span></div><div><span class="fp">SHA256:q8Xb…T2wE</span></div><div><span class="st run" style="gap:8px"><span class="spin"></span>testing</span><small>web1.example.net:22…</small></div><div class="acts"><button class="btn sm is-disabled" disabled>Testing…</button><button class="btn sm">Edit</button></div></div>
+          <div class="r"><div class="nm"><b>web-1</b></div><div><span class="mono" style="font-size:12.5px">deploy@web1.example.net</span></div><div><span class="fp">SHA256:q8Xb…T2wE</span></div><div><span class="st done"><span class="g"></span>ok</span><small>uid 1001 · 140 ms · 13:02</small></div><div class="acts"><button class="btn sm is-hover">Test</button><button class="btn sm">Edit</button></div></div>
+          <div class="r flag-warn"><div class="nm"><b>backup-nas</b></div><div><span class="mono" style="font-size:12.5px">root@nas.lan.example.org</span></div><div><span class="fp">SHA256:Lm4p…9cQa</span></div><div><span class="badge warn">▲ logs in as root</span><small>uid 0 · 12:40</small></div><div class="acts"><button class="btn sm is-focus">Test</button><button class="btn sm">Edit</button></div></div>
+          <div class="r flag-crit"><div class="nm"><b>db-old</b></div><div><span class="mono" style="font-size:12.5px">ops@198.51.100.7</span></div><div><span class="fp">SHA256:Ae0w…k1Lz</span></div><div><span class="st fail"><span class="g"></span>unreachable</span><small>13:05</small></div><div class="acts"><button class="btn sm">Test again</button><button class="btn sm">Edit</button></div></div>
+          <div class="under flag-crit"><div class="notice crit"><span class="ic">✕</span><span class="tx"><b>No answer from 198.51.100.7:22 within 10 s.</b> Check the server is up and that its firewall lets the hub in.</span></div></div>
+        </div>
+      </div>
+      <p class="spec">Shown: testing (spinner, button held) · ok with uid and time (button hover) · ok as root (button focus) · failed, unreachable (with its line). Test again replaces Test after a failure.</p>
+    </div>
+    <div class="side">
+      <h3>Failure lines</h3>
+      <table class="spec" style="border-collapse:collapse;width:100%">
+        <tr><td style="padding:5px 10px 5px 0;vertical-align:top;white-space:nowrap"><b>unreachable</b></td><td>No answer from host:port within 10 s. Check the server is up and its firewall lets the hub in.</td></tr>
+        <tr><td style="padding:5px 10px 5px 0;vertical-align:top;white-space:nowrap"><b>refused</b></td><td>The server refused the login for <code>deploy</code>. Check the user exists and this key is in its <code>authorized_keys</code>. (The server's own reason, quoted, when it gives one.)</td></tr>
+        <tr><td style="padding:5px 10px 5px 0;vertical-align:top;white-space:nowrap"><b>host key changed</b></td><td>Blocked: the host key differs from the one you confirmed. Opens the confirm in 1a.</td></tr>
+        <tr><td style="padding:5px 10px 5px 0;vertical-align:top;white-space:nowrap"><b>internal address blocked</b></td><td>10.0.4.12 is a private address the hub won't connect to. Use the server's public name, or ask the hub admin to allow it.</td></tr>
+        <tr><td style="padding:5px 10px 5px 0;vertical-align:top;white-space:nowrap"><b>not configured</b></td><td>web-3 has no key yet. Set one, then test. (Also used for a missing host or user.)</td></tr>
+        <tr><td style="padding:5px 10px 5px 0;vertical-align:top;white-space:nowrap"><b>root</b></td><td>Not a failure: ok, with the amber root notice in 1a.</td></tr>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- =================================================================== -->
+<section class="sec" id="ssh-edit">
+  <div><h2>1f · Add, edit, delete a server</h2><p class="lede">One dialog for add and edit. The key field is write-only: after saving, only its fingerprint shows, with Replace. The same key call backs Settings › Secrets.</p></div>
+  <div class="row">
+    <div class="scrim frame" style="flex:1 1 460px;max-width:520px">
+      <div class="dlg" style="width:100%;max-width:460px">
+        <div class="dh">Add server</div>
+        <div class="db">
+          <div class="field"><label>Name</label><div class="input">web-2</div></div>
+          <div class="grid2"><div class="field"><label>Host</label><div class="input mono focus">web2.example.net</div></div><div class="field"><label>Port</label><div class="input mono">22</div></div></div>
+          <div class="field"><label>SSH user</label><div class="input mono err">root</div><span class="e">▲ This is root. Agents with admin could change anything. Use a user made for agents. You can still save.</span></div>
+          <div class="field"><label>Private key</label><div class="ta">-----BEGIN OPENSSH PRIVATE KEY-----<br />b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAE…</div><span class="hint">Stored sealed. Never shown again: you'll see its fingerprint, <span class="mono">SHA256:Hc2v…Pn3s</span>.</span></div>
+        </div>
+        <div class="df"><button class="btn">Cancel</button><button class="btn solid">Add server</button></div>
+      </div>
+    </div>
+    <div class="scrim frame" style="flex:1 1 460px;max-width:520px">
+      <div class="dlg" style="width:100%;max-width:460px">
+        <div class="dh">Edit web-1</div>
+        <div class="db">
+          <div class="field"><label>Name</label><div class="input">web-1</div></div>
+          <div class="grid2"><div class="field"><label>Host</label><div class="input mono">web1.example.net</div></div><div class="field"><label>Port</label><div class="input mono err">220000</div><span class="e">✕ 1–65535</span></div></div>
+          <div class="field"><label>SSH user</label><div class="input mono">deploy</div></div>
+          <div class="field"><label>Key</label><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="fp">ED25519 SHA256:q8Xb1fKz…T2wE</span><button class="btn sm">Replace key</button></div><span class="hint">Changing host or port fetches the host key again on the next test.</span></div>
+          <div class="notice crit"><span class="ic">✕</span><span class="tx">Not saved: fix the port.</span></div>
+        </div>
+        <div class="df"><button class="btn">Cancel</button><button class="btn solid">Save</button></div>
+      </div>
+    </div>
+  </div>
+  <div class="row">
+    <div class="scrim frame" style="flex:1 1 460px;max-width:520px">
+      <div class="dlg" style="width:100%;max-width:460px">
+        <div class="dh">Delete staging?</div>
+        <div class="db">
+          <p style="margin:0">Removes <b style="color:var(--fg)">staging</b> (ops@203.0.113.40) and its key. <b style="color:var(--fg)">3 agents</b> lose their access to it at once; a command still running there is interrupted. Its log entries stay.</p>
+          <p style="margin:0">This can't be undone. To use the server again, add it and set its key again.</p>
+        </div>
+        <div class="df"><button class="btn">Cancel</button><button class="btn dsolid">Delete server</button></div>
+      </div>
+    </div>
+    <div class="scrim frame" style="flex:1 1 460px;max-width:520px">
+      <div class="dlg" style="width:100%;max-width:460px">
+        <div class="dh">Delete staging?</div>
+        <div class="db">
+          <p style="margin:0">Removes staging and its key. 3 agents lose access at once. Its log entries stay. This can't be undone.</p>
+          <div class="notice crit"><span class="ic">✕</span><span class="tx"><b>Not deleted.</b> The hub answered "server has a detached command pending". Wait for it to finish, or try again.</span></div>
+        </div>
+        <div class="df"><button class="btn">Cancel</button><button class="btn dsolid">Try again</button></div>
+      </div>
+    </div>
+  </div>
+  <p class="spec">Add: field errors under each field, all at once, on submit; a root user is a warning, not a block. Edit: the key shows as fingerprint + Replace key (which opens the same key field). Delete: irreversible, so a dialog names the server, the agents affected and permanence; the button says "Delete server"; failure state drawn. No type-to-confirm (one server, not a wide delete).</p>
+</section>
+
+<!-- =================================================================== -->
+<section class="sec" id="log">
+  <div><h2>1g · Command log states</h2><p class="lede">The log sits inside the SSH card, the way the Services page puts an instance's log lines under its row: a table whose row opens on a code block with a caption and Copy. Running rows update in place; new rows wait behind a "N new" button so the table never jumps.</p></div>
+  <div class="row">
+    <div class="card" style="flex:1 1 440px">
+      <p class="cap" style="padding:10px 14px 0"><b>loading</b> · skeleton rows hold the height</p>
+      <div class="log"><div class="h"><span>Time ↓</span><span>Level</span><span>Agent · server</span><span>Probe or command</span><span>Reason</span><span>Status</span><span class="num">Exit</span><span></span></div>
+        <div class="r"><div class="sk" style="width:56px"></div><div class="sk" style="width:44px"></div><div class="sk" style="width:80px"></div><div class="sk" style="width:150px"></div><div class="sk" style="width:110px"></div><div class="sk" style="width:60px"></div><div></div><div></div></div>
+        <div class="r"><div class="sk" style="width:56px"></div><div class="sk" style="width:44px"></div><div class="sk" style="width:96px"></div><div class="sk" style="width:120px"></div><div class="sk" style="width:90px"></div><div class="sk" style="width:60px"></div><div></div><div></div></div>
+      </div>
+      <p class="spec" style="padding:0 14px 12px">Announced as "Loading command log…". Never "no commands" while loading.</p>
+    </div>
+    <div class="card" style="flex:1 1 440px">
+      <p class="cap" style="padding:10px 14px 0"><b>empty</b> · nothing ran yet</p>
+      <div class="empty"><b>No commands yet</b><p>When an agent runs a probe or command on one of your servers, it lands here with its reason, status and scrubbed output.</p></div>
+    </div>
+  </div>
+  <div class="row">
+    <div class="card" style="flex:1 1 440px">
+      <p class="cap" style="padding:10px 14px 0"><b>no results</b> · filters hide every row</p>
+      <div class="filters" style="padding:6px 14px 10px"><span class="fchip">Server: staging <i>✕</i></span><span class="fchip">Status: failed <i>✕</i></span><a class="lnk" href="#log" style="font-size:12px">Clear all</a></div>
+      <div class="empty"><b>No entries match</b><p>No failed commands on staging.</p><button class="btn sm">Clear filters</button></div>
+    </div>
+    <div class="card" style="flex:1 1 440px">
+      <p class="cap" style="padding:10px 14px 0"><b>error</b> · the card and its servers stay usable</p>
+      <div style="padding:6px 14px 12px"><div class="notice crit"><span class="ic">✕</span><span class="tx"><b>Couldn't load the command log.</b> The hub answered "database timeout". Commands are still being logged.</span><button class="btn sm">Retry</button></div></div>
+      <p class="cap" style="padding:0 14px"><b>new rows while reading</b></p>
+      <div style="padding:6px 14px 14px"><button class="newpill">↑ 3 new entries · show</button></div>
+    </div>
+  </div>
+  <div class="row">
+    <div class="card" style="flex:1 1 640px;max-width:900px">
+      <p class="cap" style="padding:10px 14px 0"><b>open rows: detached pending, running, no output</b></p>
+      <div class="log">
+        <div class="r open"><span class="time">09:02:55</span><span class="lvl adm">admin</span><span class="who"><b>Infra Agent</b><small>web-1</small></span><span class="cmd"><span class="pr">detached</span> docker compose pull &amp;&amp; docker compose up -d</span><span class="rsn">Roll out the new site image; the restart drops the connection, so it runs detached.</span><span class="st det"><span class="g"></span>detached, pending</span><span class="num exit dim">—</span><span><button class="open-ctl">Hide</button></span></div>
+        <div class="logout"><div class="notice"><span class="ic" style="color:var(--prose)">◌</span><span class="tx"><b>Running on web-1 apart from the hub.</b> Its result is collected when it ends, even if the hub restarts or Infra Agent's grant has ended by then, and is sent to Infra Agent.</span></div></div>
+        <div class="r open"><span class="time">14:39:12</span><span class="lvl adm">admin</span><span class="who"><b>Ops Engineer</b><small>web-1</small></span><span class="cmd">docker builder prune -f</span><span class="rsn">Build cache holds 38 GB; root volume at 91%.</span><span class="st run"><span class="g live-dot"></span>running</span><span class="num exit dim">—</span><span><button class="open-ctl">Hide</button></span></div>
+        <div class="logout"><div class="codeblock"><div class="cbh">Output so far, scrubbed · still running 0:41<span class="grow"></span><button class="btn sm">Copy output</button></div><pre>Deleted build cache objects:
+k2x9rwm1q3…
+p0zq8t7d5c…</pre></div></div>
+        <div class="r open"><span class="time">14:20:00</span><span class="lvl obs">observe</span><span class="who"><b>Ops Engineer</b><small>web-1</small></span><span class="cmd"><span class="pr">probe</span> failed_units</span><span class="rsn">Check nothing else is down.</span><span class="st done"><span class="g"></span>done</span><span class="num exit">0</span><span><button class="open-ctl">Hide</button></span></div>
+        <div class="logout"><span class="spec" style="margin:0">The command wrote no output.</span></div>
+      </div>
+    </div>
+  </div>
+  <p class="spec"><b>Status key:</b> ● running (cyan, pulses: live) · ✓ done · ✕ failed (did not start, or non-zero exit) · ▲ interrupted (connection lost, SSH switched off, server deleted or grant revoked mid-run) · ◌ detached, pending (an admin command run with <code>detached: true</code>; runs apart from the hub; result collected later and delivered to the agent). On #131619: cyan 10.6:1, green 9.3:1, red 5.3:1, amber 9:1, prose 10.7:1.</p>
+</section>
+
+<!-- =================================================================== -->
+<section class="sec" id="ssh-phone">
+  <div><h2>1h · SSH entry at 400 px</h2><p class="lede">The settings nav becomes the page's back link, as on every Settings page at phone width. Server rows stack; actions are 44 px tall. Log rows stack: level and status, command, reason, then agent · server · time · exit.</p></div>
+  <div class="row">
+    <div class="phone">
+      <div class="frame">
+        <div class="main" style="gap:12px">
+          <div class="phead"><b>Toolchains</b></div>
+          <div class="zhead"><h4>Yours only</h4><span>Set per user.</span></div>
+          <div class="card">
+            <div class="swrow"><span class="switch on tgt"></span><div><div class="t">SSH to your servers</div><div class="d">Agents reach servers you add here.</div></div><span class="fig">4</span></div>
+            <div class="csec"><button class="btn ph">+ Add server</button></div>
+            <div class="pr2"><div class="l1"><b style="font-weight:500">web-1</b><span class="st done"><span class="g"></span>ok · uid 1001</span></div><span class="mono" style="font-size:12.5px;overflow-wrap:anywhere">deploy@web1.example.net:22</span><span class="fp">key SHA256:q8Xb…T2wE</span><div class="acts"><button class="btn">Test</button><button class="btn">Edit</button><button class="btn" style="flex:0 0 44px" aria-label="More">⋯</button></div></div>
+            <div class="pr2" style="box-shadow:inset 2px 0 var(--warn)"><div class="l1"><b style="font-weight:500">backup-nas</b><span class="badge warn">▲ root</span></div><span class="mono" style="font-size:12.5px;overflow-wrap:anywhere">root@nas.lan.example.org:2222</span><div class="notice warn"><span class="ic">▲</span><span class="tx"><b>Logs in as root.</b> Use a least-privilege user.</span></div><div class="acts"><button class="btn">Test</button><button class="btn warn">Edit login</button></div></div>
+            <div class="pr2" style="box-shadow:inset 2px 0 var(--crit)"><div class="l1"><b style="font-weight:500">staging</b><span class="st fail"><span class="g"></span>blocked</span></div><div class="notice crit"><span class="ic">✕</span><span class="tx"><b>Host key changed.</b> Blocked until you confirm.</span></div><div class="fpbox" style="font-size:11.5px"><span class="k">Now offered</span><span>SHA256:Zp3XeQ7m1vC9wHf2LkR8sNdu5YtB0gAiJo6Ex4WqTn8</span></div><div class="acts"><button class="btn danger">Confirm new host key</button></div></div>
+          </div>
+          <span class="tgt-l">targets: switch row 44 px tall (whole row toggles); buttons 44 px</span>
+        </div>
+      </div>
+    </div>
+    <div class="phone">
+      <div class="frame">
+        <div class="main" style="gap:10px">
+          <div class="card">
+            <div class="csec"><div class="sh"><span class="ttl">Command log</span></div><div style="display:flex;gap:8px"><div class="input ph" style="flex:1"><span class="ph-t">Search</span></div><button class="btn ph">Filters · 1</button></div></div>
+            <div class="pr2"><div class="l1"><span class="lvl adm">admin</span><span class="st run"><span class="g live-dot"></span>running</span></div><span class="cmd">docker builder prune -f</span><span class="rsn">Build cache holds 38 GB; root volume at 91%.</span><span class="l3"><span>Ops Engineer</span><span>web-1</span><span>14:39</span><span>exit —</span></span></div>
+            <div class="pr2" style="background:var(--hover);box-shadow:inset 2px 0 var(--acc)"><div class="l1"><span class="lvl adm">admin</span><span class="st done"><span class="g"></span>done</span></div><span class="cmd">du -xh --max-depth=2 /var/lib/docker | sort -rh | head -20</span><span class="rsn">Find which Docker folder is growing before deleting anything.</span><span class="l3"><span>Ops Engineer</span><span>web-1</span><span>14:31</span><span>exit 0</span></span>
+              <div class="codeblock"><div class="cbh">Output, scrubbed<span class="grow"></span><button class="btn sm" style="height:32px">Copy</button></div><pre>38G	/var/lib/docker/buildkit
+21G	/var/lib/docker/overlay2
+REGISTRY_TOKEN=<span class="red">[scrubbed]</span></pre></div><span class="trunc">▲ Truncated: first 64 KB of 1.3 MB kept.</span></div>
+            <div class="pr2"><div class="l1"><span class="lvl adm">admin</span><span class="st det"><span class="g"></span>detached, pending</span></div><span class="cmd"><span class="pr">detached</span> docker compose pull &amp;&amp; docker compose up -d</span><span class="l3"><span>Infrastructure Maintenance Agent (nightly)</span><span>web-1</span><span>09:02</span></span></div>
+            <div class="pager" style="padding:8px 14px"><span>1–50 of 318</span><span class="grow"></span><button class="btn ph">Next</button></div>
+          </div>
+          <span class="tgt-l">each log row is a full-width tap target (≥ 88 px)</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- =================================================================== -->
+<section class="sec" id="secrets">
+  <div><h2>2 · Settings › Secrets, Server access</h2><p class="lede">A new group in the "Held by the hub" zone, after Git access, marked <b>yours only</b>. One card per server, each with its key's fingerprint and Set or Replace. It calls the same API as the SSH entry's key field, so both places always show the same state. The key itself is never shown.</p></div>
+  <div class="row">
+    <div class="desk" style="max-width:760px">
+      <div class="frame">
+        <div class="page">
+          <nav class="snav"><span>Limits</span><span class="on">Secrets</span><span>Services</span><span>Toolchains</span><span>Account</span></nav>
+          <div class="main">
+            <div class="zhead" style="border-top:0;padding-top:0"><h4>Git access</h4></div>
+            <div class="card stub" style="padding:12px 14px;font-size:13px">GitHub token · last used 14:02</div>
+            <div class="zhead"><h4>Server access</h4><span class="badge yours">yours only</span><span>One key per server. Same keys as Settings › Toolchains › SSH.</span></div>
+            <div class="card" style="padding:12px 14px;display:grid;gap:8px">
+              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b style="font-weight:500">web-1</b><span class="mono dim" style="font-size:12px">deploy@web1.example.net</span></div>
+              <div class="kv"><span>Key <b>ED25519 SHA256:q8Xb1fKz…T2wE</b></span><span>Last used <b>14:39</b></span><span>Updated <b>2 Nov</b></span></div>
+              <div style="display:flex;gap:8px;border-top:1px solid var(--line);padding-top:8px;flex-wrap:wrap;align-items:center"><button class="btn sm">Test</button><span class="st done"><span class="g"></span>ok · uid 1001</span><span style="flex:1"></span><button class="btn sm">Replace key</button></div>
+            </div>
+            <div class="card" style="padding:12px 14px;display:grid;gap:8px">
+              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b style="font-weight:500">backup-nas</b><span class="mono dim" style="font-size:12px">root@nas.lan.example.org</span><span class="badge warn">▲ root</span></div>
+              <div class="kv"><span>Key <b>ED25519 SHA256:Lm4p7wQe…9cQa</b></span><span>Last used <b>13:58</b></span><span>Updated <b>28 Oct</b></span></div>
+              <div style="display:flex;gap:8px;border-top:1px solid var(--line);padding-top:8px;flex-wrap:wrap;align-items:center"><button class="btn sm">Test</button><span class="dim" style="font-size:12px">Root login: change the user in <a class="lnk" href="#ssh">Toolchains › SSH</a>.</span><span style="flex:1"></span><button class="btn sm">Replace key</button></div>
+            </div>
+            <div class="card" style="padding:12px 14px;display:grid;gap:8px;box-shadow:none;border:1px dashed var(--line-strong);background:transparent">
+              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b style="font-weight:500">pi-sensors has no key</b><span class="mono dim" style="font-size:12px">agent@pi.lan.example.org</span></div>
+              <p class="spec" style="margin:0">Agents can't connect to it until it has one.</p>
+              <div><button class="btn sm">+ Set key</button></div>
+            </div>
+            <div class="empty" style="border:1px dashed var(--line-strong);border-radius:var(--r)"><b>No servers yet</b><p>(state when you have none) Servers are added in <a class="lnk" href="#ssh">Settings › Toolchains › SSH</a>; their keys then show here.</p></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="side">
+      <p class="cap"><b>Set / replace key dialog</b> · shared with the SSH entry</p>
+      <div class="scrim frame">
+        <div class="dlg" style="width:100%">
+          <div class="dh">Replace key for web-1</div>
+          <div class="db">
+            <p style="margin:0">Current: <span class="fp">ED25519 SHA256:q8Xb1fKz…T2wE</span></p>
+            <div class="field"><label>New private key</label><div class="ta focus" style="border-color:var(--acc)">-----BEGIN OPENSSH PRIVATE KEY-----<br />…</div><span class="e">✕ This is a public key (.pub). Paste the private key; the hub keeps it sealed.</span></div>
+          </div>
+          <div class="df"><button class="btn">Cancel</button><button class="btn solid">Replace key</button></div>
+        </div>
+      </div>
+      <p class="spec">After saving: an inline "Key replaced. New fingerprint SHA256:…" on the card, with Test. Replacing never shows the old or new key text again.</p>
+    </div>
+  </div>
+  <div class="row">
+    <div class="phone">
+      <p class="cap"><b>400 px</b></p>
+      <div class="frame"><div class="main" style="gap:10px">
+        <div class="zhead" style="border-top:0;padding-top:0"><h4>Server access</h4><span class="badge yours">yours only</span></div>
+        <div class="card" style="padding:12px 14px;display:grid;gap:8px"><b style="font-weight:500">web-1</b><span class="fp">SHA256:q8Xb1fKz…T2wE</span><div style="display:flex;gap:8px"><button class="btn ph" style="flex:1">Test</button><button class="btn ph" style="flex:1">Replace key</button></div></div>
+        <div class="card" style="padding:12px 14px;display:grid;gap:8px;box-shadow:none;border:1px dashed var(--line-strong);background:transparent"><b style="font-weight:500">pi-sensors has no key</b><button class="btn ph">+ Set key</button></div>
+      </div></div>
+    </div>
+  </div>
+</section>
+
+<!-- =================================================================== -->
+<section class="sec" id="tools">
+  <div><h2>3a · Agent Tools tab, Server access</h2><p class="lede">A group after the tool groups: one row per server of <b>yours</b> (another user sees their own servers here, not yours). Each row has the three-way toggle, a timer, its state and Revoke. A change applies <b>at once</b>, not with Save agent, so switching is one click; an undo toast follows.</p></div>
+  <div class="row">
+    <div class="desk">
+      <div class="frame">
+        <div class="tabs"><span>Identity</span><span>Model</span><span class="on">Tools</span><span>Rules</span><span>Runbooks</span><span>Board</span></div>
+        <div class="grp" style="border-top:0"><span>▸ Git</span><span class="grow"></span><span class="cnt">7 of 7</span></div>
+        <div class="grp"><span>▾ Server access</span><span class="badge yours">your servers</span><span class="grow"></span><span class="cnt">2 observe · 2 admin · 1 none</span><button class="btn sm">Revoke all</button></div>
+        <div class="grp-note">Applies at once. Observe runs read-only probes; admin runs commands as the server's SSH user. Every probe and command is in the <a class="lnk" href="#log">command log</a>. When a timer ends, the server goes back to observe.</div>
+        <div class="ga">
+          <div class="h"><span>Server</span><span>Access</span><span>Timer</span><span></span></div>
+
+          <div class="r">
+            <div class="srvn"><b>web-1</b><small>deploy@web1.example.net</small></div>
+            <div><span class="seg"><span class="none">None</span><span class="obs">Observe</span><span class="on adm">Admin</span></span></div>
+            <div class="timer"><div class="tb"><span class="tsel">For 4 hours ▾</span><span class="tstate"><b>2h 41m left</b> · ends 17:40</span></div>
+              <div class="ticks" style="grid-template-columns:repeat(4,1fr)"><i class="gone"></i><i class="part"></i><i></i><i></i></div></div>
+            <div><button class="btn sm">Revoke</button></div>
+          </div>
+
+          <div class="r">
+            <div class="srvn"><b>staging <span class="badge crit">✕ host key changed</span></b><small>ops@203.0.113.40 · blocked until you <a class="lnk" href="#ssh">confirm it</a></small></div>
+            <div><span class="seg"><span class="none">None</span><span class="obs">Observe</span><span class="on adm">Admin</span></span></div>
+            <div class="timer"><div class="tb"><span class="tsel">Until card done ▾</span></div><span class="wait">waits on <span class="cardref">#412 Rotate staging certs</span> <span class="stchip ip">in progress</span></span></div>
+            <div><button class="btn sm">Revoke</button></div>
+          </div>
+
+          <div class="r">
+            <div class="srvn"><b>backup-nas <span class="badge warn">▲ root</span></b><small>root@nas.lan.example.org · admin here can change anything</small></div>
+            <div><span class="seg"><span class="none">None</span><span class="on obs focus">Observe</span><span class="adm hov">Admin</span></span></div>
+            <div class="timer rel"><div class="tb"><span class="tsel focus">Standing ▾</span><span class="tstate">default, no end</span></div>
+              <div class="pop">
+                <div class="opt"><span class="radio"></span><span>For a number of hours<div class="inl"><span class="input mono">4</span><span class="dim" style="font-size:12px">hours, ends 19:00</span></div></span></div>
+                <div class="opt hl"><span class="radio"></span><span>Until a card is done<small>Pick a card; access ends when it reaches done or cancelled.</small></span></div>
+                <div class="opt"><span class="radio"></span><span>Until a plan is done<small>Ends when every card of the plan is done or cancelled.</small></span></div>
+                <div class="opt"><span class="radio on"></span><span>Standing<small>No end. You revoke it.</small></span></div>
+              </div>
+            </div>
+            <div><span class="dim" style="font-size:12px">—</span></div>
+          </div>
+
+          <div class="r">
+            <div class="srvn"><b>db-replica</b><small>readonly@db2.example.net</small></div>
+            <div><span class="seg"><span class="none">None</span><span class="on obs">Observe</span><span class="adm">Admin</span></span></div>
+            <div class="timer"><div class="tb"><span class="tsel">Until plan done ▾</span></div><span class="wait">waits on <span class="cardref">plan #334 Server access</span> · 3 of 7 cards done</span></div>
+            <div><button class="btn sm">Revoke</button></div>
+          </div>
+
+          <div class="r">
+            <div class="srvn"><b>pi-sensors</b><small>agent@pi.lan.example.org · no key yet</small></div>
+            <div><span class="seg"><span class="on none">None</span><span class="obs">Observe</span><span class="adm">Admin</span></span></div>
+            <div class="timer"><span class="tstate">No access. Revoked by you, 11:20.</span></div>
+            <div></div>
+          </div>
+        </div>
+        <div style="height:120px;border-top:1px solid var(--line)"></div>
+      </div>
+      <div style="margin-top:10px" class="toast"><span><b>web-1: admin for 4 hours</b> for Ops Engineer, ends 17:40.</span><button class="btn sm">Undo</button><button class="btn sm" aria-label="Dismiss">✕</button></div>
+      <p class="spec"><b>Toggle:</b> three joined segments, 30 px tall, edge #8b9199. The selected one gets the raised fill, a bottom edge (cyan for none/observe, white for admin) and its glyph (– / ○ / ■), so the level never relies on colour. Arrow keys move the selection (one radio group); one click or tap changes level. Drawn: selected, hover (backup-nas Admin), focus (backup-nas Observe). <b>Timer popover</b> open on backup-nas, with focus on its trigger. Toast: 2 lines max, Undo, stays until dismissed or 8 s after the pointer leaves.</p>
+    </div>
+    <div class="side">
+      <h3>Picking admin</h3>
+      <p class="spec">Choosing Admin sets the timer to <b>For 1 hour</b> unless a timer is already set; the toast says so with Undo. Standing admin is allowed, but its row then reads "standing admin, no end" in amber. Observe defaults to Standing.</p>
+      <h3 style="margin-top:12px">Revoke</h3>
+      <p class="spec">Sets the server to None and clears the timer, at once, with Undo in the toast. A command already running is interrupted and logged so. A detached command keeps running and its result still reaches the agent. "Revoke all" does the same for every server of yours on this agent.</p>
+      <h3 style="margin-top:12px">Timer states</h3>
+      <table class="spec" style="border-collapse:collapse;width:100%">
+        <tr><td style="padding:4px 10px 4px 0;vertical-align:top"><b>N hours</b></td><td>"2h 41m left · ends 17:40" + one tick per hour; amber under 15 min, ticks then per 5 min.</td></tr>
+        <tr><td style="padding:4px 10px 4px 0;vertical-align:top"><b>card</b></td><td>"waits on #412 …" + the card's status chip.</td></tr>
+        <tr><td style="padding:4px 10px 4px 0;vertical-align:top"><b>plan</b></td><td>"waits on plan #334 …" + "3 of 7 cards done".</td></tr>
+        <tr><td style="padding:4px 10px 4px 0;vertical-align:top"><b>standing</b></td><td>"default, no end", or amber "standing admin, no end".</td></tr>
+        <tr><td style="padding:4px 10px 4px 0;vertical-align:top"><b>ended</b></td><td>"Ended 14:00 (4 h up) · back to observe" for 10 min, then cleared.</td></tr>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section class="sec" id="tools-states">
+  <div><h2>3b · Grant states</h2></div>
+  <div class="row">
+    <div class="frame" style="flex:1 1 440px">
+      <p class="cap" style="padding:10px 14px 0"><b>no servers yet</b></p>
+      <div class="grp"><span>▾ Server access</span><span class="badge yours">your servers</span></div>
+      <div class="empty"><b>You have no servers yet</b><p>Add servers in Settings › Toolchains › SSH; each then gets a row here, with observe as the default.</p><a class="btn sm" href="#ssh">Open SSH settings</a></div>
+    </div>
+    <div class="frame" style="flex:1 1 440px">
+      <p class="cap" style="padding:10px 14px 0"><b>SSH switched off</b> · rows kept, dimmed, not editable</p>
+      <div class="grp"><span>▾ Server access</span><span class="badge yours">your servers</span></div>
+      <div style="padding:10px 14px 0"><div class="notice"><span class="ic" style="color:var(--prose)">○</span><span class="tx"><b>SSH is off,</b> so no agent can reach your servers. These grants apply again when you <a class="lnk" href="#ssh-switch">turn SSH on</a>.</span></div></div>
+      <div class="ga">
+        <div class="r dimmed"><div class="srvn"><b>web-1</b><small>deploy@web1.example.net</small></div><div><span class="seg dis"><span>None</span><span>Observe</span><span class="on adm">Admin</span></span></div><div class="timer"><span class="tstate">For 4 hours · 2h 41m left, still counting</span></div><div></div></div>
+      </div>
+      <p class="spec" style="padding:0 14px 12px">Timers keep counting while SSH is off, so a grant never outlives the time you gave (open question 4).</p>
+    </div>
+  </div>
+  <div class="row">
+    <div class="frame" style="flex:1 1 440px">
+      <p class="cap" style="padding:10px 14px 0"><b>change failed</b> · rolled back, said on the row</p>
+      <div class="ga"><div class="r"><div class="srvn"><b>web-1</b><small>deploy@web1.example.net</small></div><div><span class="seg"><span class="none">None</span><span class="on obs">Observe</span><span class="adm">Admin</span></span></div><div class="timer"><span class="tstate" style="color:var(--crit)">✕ Admin not set: the hub answered "agent not found". Still observe.</span></div><div><button class="btn sm">Revoke</button></div></div></div>
+    </div>
+    <div class="frame" style="flex:1 1 440px">
+      <p class="cap" style="padding:10px 14px 0"><b>loading</b></p>
+      <div class="ga"><div class="r"><div class="sk" style="width:90px"></div><div class="sk" style="width:200px;height:28px"></div><div class="sk" style="width:150px"></div><div></div></div></div>
+      <p class="cap" style="padding:0 14px"><b>timer ending soon, standing admin</b></p>
+      <div class="ga"><div class="r"><div class="srvn"><b>web-1</b></div><div><span class="seg"><span class="none">None</span><span class="obs">Observe</span><span class="on adm">Admin</span></span></div><div class="timer"><div class="tb"><span class="tstate warn"><b>11m left</b> · ends 17:40</span></div><div class="ticks warn" style="grid-template-columns:repeat(3,1fr)"><i class="part"></i><i></i><i></i></div></div><div><button class="btn sm">Revoke</button></div></div>
+        <div class="r"><div class="srvn"><b>db-replica</b></div><div><span class="seg"><span class="none">None</span><span class="obs">Observe</span><span class="on adm">Admin</span></span></div><div class="timer"><span class="tstate warn"><b>standing admin, no end</b></span></div><div><button class="btn sm">Revoke</button></div></div></div>
+    </div>
+  </div>
+  <p class="spec">Disabled state: n/a for the toggle except "SSH switched off" (drawn). A server with no key or a changed host key still takes a grant; the row says why it can't connect (drawn in 3a).</p>
+</section>
+
+<section class="sec" id="tools-phone">
+  <div><h2>3c · Grants at 400 px</h2><p class="lede">Each server becomes a block: name and flags, the toggle full width at 44 px, then the timer and Revoke.</p></div>
   <div class="row">
     <div class="phone">
       <div class="frame pa">
-        <div class="phonebar"><span class="bk">‹</span>Host access</div>
-        <div class="phead" style="padding:12px 14px">
-          <div class="now"><span class="st run"><span class="g live-dot"></span>open</span><span>Ops Engineer · ends 14:52</span></div>
-        </div>
-        <div class="fbar" style="padding:10px 14px"><div class="search" style="flex:1;height:44px">Search</div><button class="btn tgt" style="height:44px">Filters · 1</button></div>
-        <div class="it"><div class="l1"><span class="lvl adm">admin</span><span class="st run"><span class="g live-dot"></span>running</span></div><div class="cmd">docker builder prune -f</div><div class="rsn">Build cache holds 38 GB; root volume at 91%.</div><div class="l3"><span>Ops Engineer</span><span>14:39:12</span><span>exit —</span></div></div>
-        <div class="it sel-row"><div class="l1"><span class="lvl adm">admin</span><span class="st done"><span class="g"></span>done</span></div><div class="cmd">du -xh --max-depth=2 /var/lib/docker | sort -rh | head -20</div><div class="rsn">Find which Docker folder is growing before deleting anything.</div><div class="l3"><span>Ops Engineer</span><span>14:31:40</span><span>exit 0</span></div>
-          <div class="out" style="padding:0;background:none"><pre>38G	/var/lib/docker/buildkit
-21G	/var/lib/docker/overlay2
-DOCKER_AUTH=<span class="red">[scrubbed: secret]</span></pre><div class="trunc">▲ Truncated: first 64 KB of 1.3 MB kept.</div></div></div>
-        <div class="it"><div class="l1"><span class="lvl adm">admin</span><span class="st fail"><span class="g"></span>failed</span></div><div class="cmd">systemctl reload caddy &amp;&amp; journalctl -u caddy --since "2 min ago" --no-pager | grep -E "certificate|error|tls handshake"</div><div class="rsn">Reload so the renewed certificate is served, then confirm no handshake errors in the last two minutes of the log.</div><div class="l3"><span>Infrastructure Maintenance Agent (nightly)</span><span>13:58:47</span><span style="color:var(--crit)">exit 1</span></div></div>
-        <div class="pager" style="padding:0 14px;height:56px"><span>1–50 of 212</span><span class="sp"></span><button class="btn" style="height:44px">Next</button></div>
+        <div class="tabs"><span>Identity</span><span class="on">Tools</span><span>Rules</span></div>
+        <div class="grp" style="border-top:0"><span>▾ Server access</span><span class="grow"></span><span class="cnt">4 servers</span></div>
+        <div class="card2"><div class="srvn" style="display:flex;justify-content:space-between;gap:8px"><b style="font-weight:500">web-1</b><span class="mono dim" style="font-size:11.5px">deploy@web1…</span></div>
+          <span class="seg ph tgt"><span class="none">None</span><span class="obs">Observe</span><span class="on adm">Admin</span></span>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="tsel" style="height:44px">For 4 hours ▾</span><span class="tstate"><b>2h 41m left</b> · ends 17:40</span></div>
+          <div class="ticks" style="grid-template-columns:repeat(4,1fr);width:100%"><i class="gone"></i><i class="part"></i><i></i><i></i></div>
+          <button class="btn ph">Revoke</button></div>
+        <div class="card2"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b style="font-weight:500">backup-nas</b><span class="badge warn">▲ root</span></div>
+          <span class="seg ph"><span class="none">None</span><span class="on obs">Observe</span><span class="adm">Admin</span></span>
+          <span class="tstate">Standing · default, no end</span></div>
+        <div class="card2"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b style="font-weight:500">staging</b><span class="badge crit">✕ host key changed</span></div>
+          <span class="seg ph"><span class="none">None</span><span class="obs">Observe</span><span class="on adm">Admin</span></span>
+          <span class="wait">waits on <span class="cardref">#412 Rotate staging certs</span> <span class="stchip ip">in progress</span></span>
+          <button class="btn ph">Revoke</button></div>
       </div>
-      <p class="spec"><span class="tgt-l">targets:</span> search and Filters 44 px tall; each row is a full-width tap target ≥ 88 px; Next 44 px.</p>
-    </div>
-    <div class="phone">
-      <p class="cap"><b>Filters sheet</b> · multi-category, so it has an Apply button</p>
-      <div class="frame">
-        <div class="phonebar"><span class="bk">✕</span>Filters<span style="margin-left:auto"><a class="lnk" style="font-size:13px" href="#audit-phone">Clear all</a></span></div>
-        <div style="padding:14px;display:grid;gap:14px">
-          <div><h3>Level</h3><div style="display:flex;gap:8px"><span class="chip" style="height:44px">Observe <span class="n">1,072</span></span><span class="chip on" style="height:44px">Admin <span class="n">212</span></span></div></div>
-          <div><h3>Status</h3><div style="display:flex;gap:8px;flex-wrap:wrap"><span class="chip" style="height:44px">Running <span class="n">1</span></span><span class="chip" style="height:44px">Done <span class="n">198</span></span><span class="chip" style="height:44px">Failed <span class="n">9</span></span><span class="chip" style="height:44px">Interrupted <span class="n">3</span></span><span class="chip" style="height:44px">Detached, pending <span class="n">1</span></span></div></div>
-          <div><h3>Agent</h3><span class="sel" style="height:44px;width:100%">Any agent ▾</span></div>
-          <div><h3>When</h3><span class="sel" style="height:44px;width:100%">Last 7 days ▾</span></div>
-          <button class="btn solid" style="height:44px;justify-content:center">Show 212 entries</button>
-        </div>
-      </div>
+      <p class="spec"><span class="tgt-l">targets:</span> toggle segments 122×44; timer and Revoke 44 px tall. The timer picker opens as a bottom sheet with the same four options.</p>
     </div>
   </div>
 </section>
