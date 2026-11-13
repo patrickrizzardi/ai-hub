@@ -532,7 +532,9 @@ describe('the one door', () => {
   // interrupted start and the next one, which a fresh module makes as after a hub restart, some
   // container must hold the password, and the next start must end on it, over the same volume,
   // with one container left. Eight cases, four calls by those two outcomes, past the tripwire
-  // because each leaves its own half-done state for the next start to finish.
+  // because the four calls leave four distinct half-done states between them, and each case pins the
+  // order of one call inside the replacement: a removal moved ahead of the create is caught only by
+  // the volume and create cases.
   test.each([
     ['rename aside', 'refused', /\/rename$/],
     ['rename aside', 'cut off', /\/rename$/],

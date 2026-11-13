@@ -485,7 +485,7 @@ definition.ts`) fails its start like any other, and the failed start's stop ends
 - **Trigger** — The first wipe or removal seen failing at its volume removal in real use, or the
   next migration that touches `serviceInstances`.
 
-## The Services page's start log: two small review notes
+## The Services page's start log: three small review notes
 
 - **What** — (1) A GET of the instances answered after a push that already merged newer lines
   (`client/src/features/services/api/queries.ts` `useServiceInstances`, `startLogs.ts` `nextLog`)
@@ -494,15 +494,24 @@ definition.ts`) fails its start like any other, and the failed start's stop ends
   cover it, since a recovery push does not move `updatedAt`. The recovery clock is not affected: it
   only moves forward on a newer report. (2) `dropInstance` (`api/cache.ts`), on a removed instance,
   leaves that instance's entry in the start log store (`startLogs.ts`), held until the page reloads.
+  (3) After a websocket reconnect, the GET carries the hub's stored `elapsedMs`, a snapshot from the
+  last report (up to about 5 s old), and the clock (`startLogs.ts` `nextLog`, `logic/instances.ts`)
+  accepts it as newer than its own running count, so the visible clock steps back by up to that much
+  until the next push.
 - **Why deferred** — (1) needs a GET to be answered after a push about the same start, a window of
   one request's round trip once in each five-second report; the cure is an order on the recovery
   itself (a report number or `elapsedMs` compared before the merge), a change to the merge this
-  round did not review. (2) is one small entry per removed instance, gone on reload.
+  round did not review. (2) is one small entry per removed instance, gone on reload. (3) is a
+  display step the next push corrects, and no stored value is wrong; the cure is either computing
+  `elapsedMs` when the hub answers (`viewOf`, a server change) or keeping the larger of the running
+  count and the new report (a client change), and each belongs with the merge change in (1).
 - **Cost later** — (1) A few repeated log lines in a recovering start's live log after a reconnect
   or a page focus refetch, and a paused log's "N new lines" counting them. (2) Memory held for
-  removed instances in a tab kept open for days.
+  removed instances in a tab kept open for days. (3) A recovery clock that jumps back by up to 5 s
+  after a reconnect or a fresh page load.
 - **Trigger** — (1) A repeated or out-of-order line seen in a recovering start's log, or the next
-  edit to `nextLog` or `mergeLog`; (2) the next edit to `dropInstance` or to the start log store.
+  edit to `nextLog` or `mergeLog`; (2) the next edit to `dropInstance` or to the start log store;
+  (3) a recovery clock seen jumping back, or the next edit to `viewOf`.
 
 ## A clone has no size limit
 
