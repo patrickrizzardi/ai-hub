@@ -123,10 +123,9 @@ export const writeRequestSetting = async (
   attempt(async () => {
     if (!(await requestStanding(userId, agentId)).agentExists) throw noSuchAgent();
     await (canAsk
-      ? sequelize.query(
-          `DELETE FROM "sshRequestOptOuts" WHERE "agentId" = $1 AND "userId" = $2`,
-          { bind: [agentId, userId] },
-        )
+      ? sequelize.query(`DELETE FROM "sshRequestOptOuts" WHERE "agentId" = $1 AND "userId" = $2`, {
+          bind: [agentId, userId],
+        })
       : sequelize.query(
           `INSERT INTO "sshRequestOptOuts" ("agentId", "userId") VALUES ($1, $2)
            ON CONFLICT ("agentId") DO NOTHING`,

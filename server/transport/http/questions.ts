@@ -5,7 +5,7 @@ import type {
 } from '../../../shared/validation/SessionQuestion';
 import type { LibraryChangeDetail } from '../../../shared/validation/LibraryChange';
 import { answerQuestion, listQuestions } from '../../modules/sessions/ownerQuestions';
-import { listSessionRequests } from '../../modules/sessions/sshAccessRequests';
+import { listSessionRequests } from '../../modules/sessions/sshAccessDecisions';
 import type { AuthedContext } from '../hooks/auth';
 
 /*

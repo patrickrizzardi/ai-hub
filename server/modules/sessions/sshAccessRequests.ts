@@ -1,34 +1,18 @@
-import LibraryChange from '../../database/models/LibraryChange';
-import type {
-  LibraryChangeDetail,
-  LibraryChangeEntry,
-} from '../../../shared/validation/LibraryChange';
-import { SshRequestSettingPutSchema } from '../../../shared/validation/SshAccess';
-import type { SshRequestSetting } from '../../../shared/validation/SshAccess';
-import type { SshSettingsView } from '../../../shared/validation/Server';
+import type { LibraryChangeDetail } from '../../../shared/validation/LibraryChange';
 import { HubToolError } from '../claude/tools/contract';
 import type { HubCaller, HubOps } from '../claude/tools/contract';
 import type { HubToolLimits } from '../claude/tools/settings';
 import { recordAccessEvent } from '../hostAccess/audit';
 import type { AccessEventInput } from '../hostAccess/audit';
-import { parseInput, succeed } from '../hostAccess/errors';
-import type { HostAccessResult } from '../hostAccess/errors';
 import { findAccessRow } from '../hostAccess/sshAccess';
-import {
-  readRequestSetting,
-  requestRefusalText,
-  requestStanding,
-  writeRequestSetting,
-} from '../hostAccess/sshRequestAvailability';
-import { updateSshSettings } from '../hostAccess/sshSwitch';
-import { findChange, moveToInbox, proposeChange, withdrawPending } from '../library/changes';
-import { sendHubMessage } from './dispatch';
+import { requestRefusalText, requestStanding } from '../hostAccess/sshRequestAvailability';
+import { findChange, moveToInbox, proposeChange } from '../library/changes';
 import { asToolError } from './hubLibraryWrite';
-import { sshAccessDecisionMessage, sshAccessDecisionSentence } from './hubMessage';
+import { sshAccessDecisionSentence } from './hubMessage';
 import type { SshAccessDecision } from './hubMessage';
 import { timeOrAbort } from './hubOps';
 import { talksToOwnerDirectly } from './ownerQuestions';
-import { markSessionWaiting, ownedSession } from './sessions';
+import { markSessionWaiting } from './sessions';
 
 /*
  * An agent's request for SSH access (the tool is claude/tools/sshAccessRequest.ts; the request is
@@ -46,15 +30,12 @@ import { markSessionWaiting, ownedSession } from './sessions';
  *    once and the call answers "submitted as request N". What wakes a waiting call is process
  *    memory (`waiters`), the same as every hub tool wait; a restart moves every request waiting in
  *    a chat to the Inbox (library/changes.ts endChatHolds).
- *  - The decision. Approving or rejecting goes through changeDecisions.ts, which calls
- *    afterSshDecision: it logs the event, and tells the agent, either by waking the call that
- *    waits (which then reads the decision itself) or by a hub message.
- *  - The command log. The request, its replacing, its decision, a withdrawal and a refused approval
- *    are written to the log as access events (hostAccess/audit.ts recordAccessEvent). A log write
+ *  - The decision, the withdrawals and the owner's Undo are sshAccessDecisions.ts (it needs
+ *    dispatch.ts, which imports this file's op, so it cannot live here). It wakes a waiting call with
+ *    deliverToWaiter, and the call reads the decision itself.
+ *  - The command log. The request and its replacing are written here, its decision, a withdrawal and
+ *    a refused approval there, as access events (hostAccess/audit.ts recordAccessEvent). A log write
  *    that fails is reported and never fails the request or the decision.
- *  - Withdrawal. Turning asking off for an agent, or the user's SSH switch off, withdraws the
- *    requests waiting (library/changes.ts withdrawPending); each is logged and its agent told. The
- *    owner's Undo restores one (restoreChange).
  */
 
 // The calls waiting on a request in chat, by the request's id: calling one wakes that call.
@@ -68,17 +49,16 @@ export const deliverToWaiter = (changeId: number): boolean => {
   return true;
 };
 
-type SshChange = Extract<LibraryChangeDetail, { kind: 'sshAccess' }>;
+export type SshChange = Extract<LibraryChangeDetail, { kind: 'sshAccess' }>;
 
-const WITHDRAWN_FOR_AGENT = 'the owner switched off asking for SSH access for your agent';
-const WITHDRAWN_FOR_SSH = 'the owner switched SSH off';
-
-const logEvent = async (event: AccessEventInput): Promise<void> => {
+export const logEvent = async (event: AccessEventInput): Promise<void> => {
   const result = await recordAccessEvent(event);
   if (!result.ok) console.error('Logging an SSH access event failed', result.error);
 };
 
-const eventOf = (change: SshChange): Omit<AccessEventInput, 'eventKind' | 'reason' | 'grantId'> => ({
+export const eventOf = (
+  change: SshChange,
+): Omit<AccessEventInput, 'eventKind' | 'reason' | 'grantId'> => ({
   userId: 0,
   sessionId: change.proposerSessionId,
   agentId: change.proposerAgentId,
@@ -87,7 +67,10 @@ const eventOf = (change: SshChange): Omit<AccessEventInput, 'eventKind' | 'reaso
 });
 
 // The decision as the agent is told it: for an approval, with when the access it wrote ends.
-const decisionOf = async (userId: number, change: SshChange): Promise<SshAccessDecision | null> => {
+export const decisionOf = async (
+  userId: number,
+  change: SshChange,
+): Promise<SshAccessDecision | null> => {
   const base = {
     changeId: change.id,
     name: change.proposed.name,
@@ -99,155 +82,18 @@ const decisionOf = async (userId: number, change: SshChange): Promise<SshAccessD
     const layer = change.targetId === null ? null : await findAccessRow(userId, change.targetId);
     return { ...base, status: 'approved', layerEnds: layer?.expiresAt ?? null };
   }
-  if (change.status === 'rejected' || change.status === 'withdrawn' || change.status === 'replaced') {
+  if (
+    change.status === 'rejected' ||
+    change.status === 'withdrawn' ||
+    change.status === 'replaced'
+  ) {
     return { ...base, status: change.status };
   }
   return null;
 };
 
-const asSshChange = (change: LibraryChangeDetail): SshChange | null =>
+export const asSshChange = (change: LibraryChangeDetail): SshChange | null =>
   change.kind === 'sshAccess' ? change : null;
-
-const tellAgent = async (userId: number, change: SshChange): Promise<void> => {
-  const decision = await decisionOf(userId, change);
-  if (decision === null || change.proposerSessionId === null) return;
-  await sendHubMessage(userId, change.proposerSessionId, sshAccessDecisionMessage(decision), null);
-};
-
-/*
- * After the owner approved or rejected a request (changeDecisions.ts): logs the decision and tells
- * the agent. A call still waiting in the chat is woken and reads the decision itself, so it gets no
- * message; any other agent is sent one. Never throws: the decision is made and stays.
- */
-export const afterSshDecision = async (
-  userId: number,
-  detail: LibraryChangeDetail,
-): Promise<void> => {
-  const change = asSshChange(detail);
-  if (change === null || (change.status !== 'approved' && change.status !== 'rejected')) return;
-  try {
-    await logEvent({
-      ...eventOf(change),
-      userId,
-      eventKind: change.status,
-      grantId: change.status === 'approved' ? change.targetId : null,
-      reason: change.status === 'approved' ? change.reason : change.decisionNote,
-    });
-    if (deliverToWaiter(change.id)) return;
-    await tellAgent(userId, change);
-  } catch (error) {
-    console.error(`Telling session ${change.proposerSessionId} of request ${change.id} failed`, error);
-  }
-};
-
-/*
- * After an approval the hub refused (the agent is gone or may not ask, SSH is off, no server): the
- * request stays pending and the refusal is logged as an event. Anything else that went wrong (a
- * request already decided, one that is not an access request) logs nothing.
- */
-export const afterSshApprovalRefused = async (
-  userId: number,
-  id: number,
-  message: string,
-): Promise<void> => {
-  try {
-    const row = await LibraryChange.findOne({ where: { id, userId, kind: 'sshAccess' } });
-    if (row === null || row.status !== 'pending') return;
-    const proposed = row.proposed as { hours?: number | null };
-    await logEvent({
-      userId,
-      sessionId: row.proposerSessionId,
-      agentId: row.proposerAgentId,
-      eventKind: 'refused',
-      requestId: row.id,
-      accessHours: proposed.hours ?? null,
-      grantId: null,
-      reason: message,
-    });
-  } catch (error) {
-    console.error(`Logging the refused approval of request ${id} failed`, error);
-  }
-};
-
-/*
- * Withdraws the user's waiting requests (all, or one agent's), logs each and tells its agent: a
- * call waiting in the chat is woken and answers it itself, any other agent gets a hub message.
- * Answers the entries withdrawn. Never throws past the withdrawal itself.
- */
-const withdrawAndTell = async (
-  userId: number,
-  scope: { agentId?: number },
-  why: string,
-): Promise<Array<LibraryChangeEntry>> => {
-  const entries = await withdrawPending(userId, { kind: 'sshAccess', ...scope }, why);
-  for (const entry of entries) {
-    try {
-      const change = asSshChange(await findChange(userId, entry.id));
-      if (change === null) continue;
-      await logEvent({
-        ...eventOf(change),
-        userId,
-        eventKind: 'withdrawn',
-        grantId: null,
-        reason: why,
-      });
-      if (!deliverToWaiter(change.id)) await tellAgent(userId, change);
-    } catch (error) {
-      console.error(`Telling the agent of the withdrawn request ${entry.id} failed`, error);
-    }
-  }
-  return entries;
-};
-
-/*
- * The owner's switch "Can ask for SSH access" for one agent (SshAccess.ts PUT). Off withdraws the
- * agent's waiting requests; their ids come back for the Undo. 'invalid' for a bad body, 'notFound'
- * for another user's agent.
- */
-export const changeRequestSetting = async (
-  userId: number,
-  agentId: number,
-  body: unknown,
-): Promise<HostAccessResult<SshRequestSetting>> => {
-  const parsed = parseInput(SshRequestSettingPutSchema, body);
-  if (!parsed.ok) return parsed;
-  const written = await writeRequestSetting(userId, agentId, parsed.value.canAsk);
-  if (!written.ok || parsed.value.canAsk) return written;
-  const withdrawn = await withdrawAndTell(userId, { agentId }, WITHDRAWN_FOR_AGENT);
-  return succeed({ ...written.value, withdrawnRequestIds: withdrawn.map(({ id }) => id) });
-};
-
-export const findRequestSetting = readRequestSetting;
-
-/*
- * The user's SSH switch (Server.ts PATCH /server-settings). Turning it off withdraws every waiting
- * request of the user's agents; their ids come back for the Undo.
- */
-export const changeSshSwitch = async (
-  userId: number,
-  body: unknown,
-): Promise<SshSettingsView> => {
-  const view = await updateSshSettings(userId, body);
-  const withdrawn = view.sshEnabled ? [] : await withdrawAndTell(userId, {}, WITHDRAWN_FOR_SSH);
-  return { ...view, withdrawnRequestIds: withdrawn.map(({ id }) => id) };
-};
-
-// Every request one of the user's sessions made, oldest first, whole; another user's session is
-// 'notFound' as ownedSession answers it. What the chat reads to show its cards again after a reload.
-export const listSessionRequests = async (
-  userId: number,
-  sessionId: string,
-): Promise<Array<LibraryChangeDetail>> => {
-  const session = await ownedSession(userId, sessionId);
-  const rows = await LibraryChange.findAll({
-    attributes: ['id'],
-    where: { userId, kind: 'sshAccess', proposerSessionId: session.id },
-    order: [['id', 'ASC']],
-  });
-  const details: Array<LibraryChangeDetail> = [];
-  for (const { id } of rows) details.push(await findChange(userId, id));
-  return details;
-};
 
 const submittedText = (changeId: number, replaced: Array<number>): string =>
   `Submitted as request ${changeId} for the owner's decision: it waits in their Inbox until they decide or you replace it, and never expires. You do not wait for it: carry on with what you can do without SSH access. The decision reaches you later as a message from the hub.${
@@ -302,16 +148,12 @@ export const sshAccessRequestOps = (
       }
       const direct = await talksToOwnerDirectly(caller);
       const chatUntil = direct ? new Date(Date.now() + limits.waitMs).toISOString() : null;
-      let proposed;
-      try {
-        proposed = await proposeChange(
-          { userId, agentId, sessionId },
-          { kind: 'sshAccess', targetId: null, fields: { agentId, hours, chatUntil }, reason },
-        );
-      } catch (error) {
+      const { entry, replaced } = await proposeChange(
+        { userId, agentId, sessionId },
+        { kind: 'sshAccess', targetId: null, fields: { agentId, hours, chatUntil }, reason },
+      ).catch((error: unknown) => {
         throw asToolError(error);
-      }
-      const { entry, replaced } = proposed;
+      });
       const changeId = entry.id;
       await logEvent({
         userId,

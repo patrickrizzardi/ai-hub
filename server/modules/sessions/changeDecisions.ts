@@ -2,7 +2,7 @@ import type { LibraryChangeDetail } from '../../../shared/validation/LibraryChan
 import { approveChange, rejectChange } from '../library/changes';
 import { LibraryError } from '../library/errors';
 import { moveSession, sendHubMessage } from './dispatch';
-import { afterSshApprovalRefused, afterSshDecision } from './sshAccessRequests';
+import { afterSshApprovalRefused, afterSshDecision } from './sshAccessDecisions';
 import { gitDecisionMessage, libraryDecisionMessage } from './hubMessage';
 import { gitOutcome } from './hubGit';
 
@@ -83,14 +83,11 @@ const tell = (userId: number, change: LibraryChangeDetail): void => {
 };
 
 export const approveAndTell = async (userId: number, id: number): Promise<LibraryChangeDetail> => {
-  let change: LibraryChangeDetail;
-  try {
-    change = await approveChange(userId, id);
-  } catch (error) {
+  const change = await approveChange(userId, id).catch(async (error: unknown) => {
     // an access request the hub refused to approve is logged as an event; it stays pending
     if (error instanceof LibraryError) await afterSshApprovalRefused(userId, id, error.message);
     throw error;
-  }
+  });
   tell(userId, change);
   return change;
 };

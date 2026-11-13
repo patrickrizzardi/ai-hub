@@ -4,7 +4,7 @@ import { readAccess, replaceAccess, revokeAccess } from '../../modules/hostAcces
 import {
   changeRequestSetting,
   findRequestSetting,
-} from '../../modules/sessions/sshAccessRequests';
+} from '../../modules/sessions/sshAccessDecisions';
 import type { AuthedContext } from '../hooks/auth';
 import { idParam } from './params';
 
@@ -38,8 +38,6 @@ export const registerSshAccessRoutes = (api: RouteGroup): void => {
   );
 
   api.put('/agents/:id/ssh-request-setting', async (ctx: AuthedContext) =>
-    unwrapHostAccess(
-      await changeRequestSetting(ctx.state.userId, idParam(ctx), ctx.request.body),
-    ),
+    unwrapHostAccess(await changeRequestSetting(ctx.state.userId, idParam(ctx), ctx.request.body)),
   );
 };

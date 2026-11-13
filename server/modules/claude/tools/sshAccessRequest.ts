@@ -52,20 +52,15 @@ export const sshAccessRequestTool = (
   ops: HubOps,
   waitMs: number,
 ): ReturnType<typeof tool<typeof inputShape>> =>
-  tool(
-    'ssh_access_request',
-    describeTool(waitMs),
-    inputShape,
-    async (input, extra) => {
-      try {
-        const { text } = await ops.sshAccessRequest({
-          hours: input.hours,
-          reason: input.reason,
-          signal: signalOf(extra),
-        });
-        return toolText(text);
-      } catch (error) {
-        return failure('ssh_access_request refused', error);
-      }
-    },
-  );
+  tool('ssh_access_request', describeTool(waitMs), inputShape, async (input, extra) => {
+    try {
+      const { text } = await ops.sshAccessRequest({
+        hours: input.hours,
+        reason: input.reason,
+        signal: signalOf(extra),
+      });
+      return toolText(text);
+    } catch (error) {
+      return failure('ssh_access_request refused', error);
+    }
+  });

@@ -16,7 +16,7 @@ import {
 } from '../../modules/hostAccess/servers';
 import { confirmHostKey, fetchHostKey } from '../../modules/hostAccess/serverHostKey';
 import { findSshSettings } from '../../modules/hostAccess/sshSwitch';
-import { changeSshSwitch } from '../../modules/sessions/sshAccessRequests';
+import { changeSshSwitch } from '../../modules/sessions/sshAccessDecisions';
 import type { AuthedContext } from '../hooks/auth';
 import { idParam } from './params';
 

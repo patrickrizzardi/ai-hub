@@ -102,12 +102,10 @@ export const readAccess = async (
  * row that ran out of time ended at its time, not now.
  */
 const writeAccess = async (
-  userId: number,
-  agentId: number,
-  kind: SshAccessKind,
-  hours: number | null,
+  grant: { userId: number; agentId: number; kind: SshAccessKind; hours: number | null },
   transaction: Transaction,
 ): Promise<{ ended: Array<AccessRow>; created: AccessRow }> => {
+  const { userId, agentId, kind, hours } = grant;
   await lockAgent(agentId, transaction);
   const ended = await sequelize.query<AccessRow>(
     `UPDATE "sshAccess" SET "revokedAt" = LEAST(now(), COALESCE("expiresAt", now()))
@@ -135,7 +133,8 @@ export const writeLayerIn = async (
   agentId: number,
   hours: number | null,
   transaction: Transaction,
-): Promise<number> => Number((await writeAccess(userId, agentId, 'layer', hours, transaction)).created.id);
+): Promise<number> =>
+  Number((await writeAccess({ userId, agentId, kind: 'layer', hours }, transaction)).created.id);
 
 /*
  * Announces the layer an approval wrote (its id), and first the layer it ended, if the agent had
@@ -174,7 +173,7 @@ export const replaceAccess = async (
   return attempt(async () => {
     await ownAgentOrThrow(userId, agentId);
     const { ended, created } = await sequelize.transaction(async (transaction) =>
-      writeAccess(userId, agentId, kind, hours, transaction),
+      writeAccess({ userId, agentId, kind, hours }, transaction),
     );
     publish(userId, [...ended, created]);
     return viewOf(created);
@@ -234,14 +233,21 @@ export const standingOf = async (
 ): Promise<SshAccessStanding> => {
   const live = await sequelize.query<AccessRow>(
     `SELECT ${COLUMNS} FROM "sshAccess" WHERE "userId" = $1 AND "agentId" = $2 AND ${LIVE}`,
-    { bind: [userId, agentId], type: QueryTypes.SELECT, ...(transaction === undefined ? {} : { transaction }) },
+    {
+      bind: [userId, agentId],
+      type: QueryTypes.SELECT,
+      ...(transaction === undefined ? {} : { transaction }),
+    },
   );
   const snapshotOf = (row: AccessRow | undefined): SshAccessStanding['base'] =>
     row === undefined
       ? { kind: null, expiresAt: null }
       : { kind: row.kind, expiresAt: row.expiresAt === null ? null : row.expiresAt.toISOString() };
   const base = live.find((row) => row.kind === 'base');
-  return { effective: snapshotOf(live.find((row) => row.kind === 'layer') ?? base), base: snapshotOf(base) };
+  return {
+    effective: snapshotOf(live.find((row) => row.kind === 'layer') ?? base),
+    base: snapshotOf(base),
+  };
 };
 
 // The hub tools the agent's SSH access gives: the ssh tool while the agent has effective access.
@@ -253,10 +259,7 @@ export const sshToolsFor = async (
 
 // One of the user's own access rows by id, live or ended (the layer an approved request wrote), or
 // null. Throws on a database error.
-export const findAccessRow = async (
-  userId: number,
-  id: number,
-): Promise<SshAccessView | null> => {
+export const findAccessRow = async (userId: number, id: number): Promise<SshAccessView | null> => {
   const [row] = await sequelize.query<AccessRow>(
     `SELECT ${COLUMNS} FROM "sshAccess" WHERE "id" = $1 AND "userId" = $2`,
     { bind: [id, userId], type: QueryTypes.SELECT },

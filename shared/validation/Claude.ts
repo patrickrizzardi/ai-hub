@@ -343,7 +343,10 @@ export const isSshRequestHubTool = (name: string): name is SshRequestHubToolName
 // agent by a write_agent proposal. The bare names `ssh` and `ssh_access_request` are the ones an agent
 // calls them by.
 export const isSshToolName = (name: string): boolean =>
-  isSshAccessHubTool(name) || isSshRequestHubTool(name) || name === 'ssh' || name === 'ssh_access_request';
+  isSshAccessHubTool(name) ||
+  isSshRequestHubTool(name) ||
+  name === 'ssh' ||
+  name === 'ssh_access_request';
 
 export const sshToolInListMessage = (name: string): string =>
   isSshRequestHubTool(name) || name === 'ssh_access_request'

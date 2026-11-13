@@ -388,7 +388,7 @@ export const withoutHubMessage = (text: string): { text: string; fromHub: boolea
  * access an approval wrote ends (ISO text; null for no time limit). `note` is the owner's, for a
  * rejection, or why a request was withdrawn (the hub's words).
  */
-export type SshAccessDecision = {
+export interface SshAccessDecision {
   changeId: number;
   name: string;
   status: 'approved' | 'rejected' | 'withdrawn' | 'replaced';
@@ -396,7 +396,7 @@ export type SshAccessDecision = {
   note: string | null;
   // a replaced request: the one that replaced it
   replacedById: number | null;
-};
+}
 
 export const sshAccessDecisionSentence = (decision: SshAccessDecision): string => {
   const what = `Your SSH access request ${decision.changeId} (${decision.name})`;
@@ -410,7 +410,9 @@ export const sshAccessDecisionSentence = (decision: SshAccessDecision): string =
   }
   if (decision.status === 'replaced') {
     const newer =
-      decision.replacedById === null ? 'a newer request' : `your newer request ${decision.replacedById}`;
+      decision.replacedById === null
+        ? 'a newer request'
+        : `your newer request ${decision.replacedById}`;
     return `${what} was replaced by ${newer}; the owner decides that one.`;
   }
   return `${what} was withdrawn because ${decision.note ?? 'the owner turned off asking for SSH access'}; nothing was granted and nobody will decide it. If the owner turns it back on and restores the request, its decision still reaches you.`;
