@@ -82,6 +82,7 @@
     "fkey", // Postgres's default name suffix for a foreign key constraint
     "pkey", // Postgres's default name suffix for a primary key constraint
     "mdmp", // the military decision-making process, a plan style (shared/validation/Board.ts planStyles)
+    "nids", // the note ids (`n3`) the picker answers with, a literal in its prompt (haikuPicker.ts); rewording it would need an eval run
     "openvscode", // openvscode-server, the in-browser editor (docs/design/ui-standards.md)
     "opord", // an operation order, the shape of a plan's paragraphs (shared/validation/Board.ts)
     "fsmonitor", // git's core.fsmonitor and diff's --no-textconv, which the workspace reads switch off (git.ts)
