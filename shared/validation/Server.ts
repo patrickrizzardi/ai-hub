@@ -10,7 +10,14 @@ import { objectMessage } from './Secret';
  * POST   /api/v1/servers                    ServerCreate -> 201 ServerView
  * GET    /api/v1/servers/:id                ServerView
  * PATCH  /api/v1/servers/:id                ServerPatch -> ServerView. A new host, port or SSH user
- *        clears the confirmed host key and the login uid (they were found for the old address)
+ *        clears the host key (pin, confirmation and change time) and the login uid (they were found
+ *        for the old address), and ends the server's open connections; so does a new key
+ * POST   /api/v1/servers/:id/host-key/fetch   no body -> HostKeyFetchView: the host key the server
+ *        presents, through the address policy; pins nothing and leaves the server unchanged. 400
+ *        blockedAddress; 409 notConfigured; 502 unreachable or refused; 504 timeout
+ * POST   /api/v1/servers/:id/host-key/confirm HostKeyConfirm -> ServerView, now pinned and confirmed:
+ *        the key is fetched again and pinned only when its fingerprint equals the one sent, else 409
+ *        hostKeyMismatch and nothing changes. Clears hostKeyChangedAt
  * DELETE /api/v1/servers/:id                204, the server and its key gone
  * PUT    /api/v1/servers/:id/key            ServerKeyInput -> ServerView. The one call that sets
  *        or replaces the private key; Settings › Toolchains › SSH and the Credentials page both
@@ -25,7 +32,10 @@ import { objectMessage } from './Secret';
  * never lists.
  *
  * A server is usable (ServerTarget, modules/hostAccess/servers.ts targetOf) only with a key and
- * with riskAcknowledgedAt set, and only while the user's SSH switch is on.
+ * with riskAcknowledgedAt set, and only while the user's SSH switch is on; a connection also needs
+ * a confirmed host key (hostKeyConfirmedAt set). A server that is added or changed reaches the
+ * owner's clients as a rowUpdated message of kind server carrying the ServerView (RowUpdated.ts);
+ * a delete is not pushed.
  */
 
 export const SERVER_NAME_MAX = 100;
@@ -159,6 +169,29 @@ export const ServerKeyInputSchema = v.strictObject(
 );
 export type ServerKeyInput = v.InferOutput<typeof ServerKeyInputSchema>;
 
+// POST /api/v1/servers/:id/host-key/confirm: the fingerprint the person saw, as host-key/fetch gave it.
+export const HostKeyConfirmSchema = v.strictObject(
+  {
+    fingerprint: v.pipe(
+      v.string('Must be text'),
+      v.regex(
+        /^SHA256:[A-Za-z0-9+/]{43}$/,
+        'Must be a SHA256 fingerprint, as host-key/fetch shows it',
+      ),
+    ),
+  },
+  objectMessage,
+);
+export type HostKeyConfirm = v.InferOutput<typeof HostKeyConfirmSchema>;
+
+// What host-key/fetch answers: the key the server presented (its type as ssh names it) and its
+// fingerprint, `SHA256:` and 43 base64 characters, the form `ssh-keygen -l` prints.
+export const HostKeyFetchViewSchema = v.object({
+  fingerprint: v.string(),
+  keyType: v.string(),
+});
+export type HostKeyFetchView = v.InferOutput<typeof HostKeyFetchViewSchema>;
+
 // PATCH /api/v1/server-settings
 export const SshSettingsPatchSchema = v.strictObject(
   { sshEnabled: v.boolean('Must be true or false') },
@@ -169,8 +202,11 @@ export type SshSettingsPatch = v.InferOutput<typeof SshSettingsPatchSchema>;
 /*
  * A server as every answer shows it. Dates are ISO strings. hasKey says a private key is stored;
  * keyFingerprint is its public SHA256 fingerprint (`SHA256:` and 43 base64 characters), null with
- * no key. hostKey is the confirmed host key line, null until confirmed; loginUid is the uid the
- * login lands as, null until a connection test has run.
+ * no key. hostKey is the pinned host key line, null until confirmed; the hub connects only while
+ * hostKeyConfirmedAt is set. hostKeyChangedAt is set when a connection found a different key from the
+ * pinned one: the old pin stays in hostKey, hostKeyConfirmedAt is null, and nothing connects until
+ * a confirm clears hostKeyChangedAt. loginUid is the uid the login lands as, null until a
+ * connection test has run.
  */
 export const ServerViewSchema = v.object({
   id: v.number(),
@@ -182,6 +218,7 @@ export const ServerViewSchema = v.object({
   keyFingerprint: v.nullable(v.string()),
   hostKey: v.nullable(v.string()),
   hostKeyConfirmedAt: v.nullable(v.string()),
+  hostKeyChangedAt: v.nullable(v.string()),
   riskAcknowledgedAt: v.nullable(v.string()),
   loginUid: v.nullable(v.number()),
   loginUidCheckedAt: v.nullable(v.string()),
@@ -210,6 +247,13 @@ export type SshSettingsView = v.InferOutput<typeof SshSettingsViewSchema>;
  *   tooManyServers       the caller already has MAX_SERVERS_PER_USER servers
  *   keyUnopenable        the stored key was sealed with a key this hub does not hold, or is
  *                        damaged (targetOf); set it again
+ *   blockedAddress       the address policy refuses the server's address (host-key/fetch; 400)
+ *   notConfigured        the server cannot be used as it is set up (host-key/fetch; 409)
+ *   unreachable          nothing answered, or nothing offered a host key (host-key/fetch; 502)
+ *   refused              the server answered and said no (host-key/fetch; 502)
+ *   timeout              the server did not answer in time (host-key/fetch; 504)
+ *   hostKeyMismatch      the server now presents a different key from the fingerprint sent
+ *                        (host-key/confirm; 409); fetch it again
  */
 export const serversErrorCodes = [
   'serverNotFound',
@@ -222,6 +266,12 @@ export const serversErrorCodes = [
   'sshDisabled',
   'tooManyServers',
   'keyUnopenable',
+  'blockedAddress',
+  'notConfigured',
+  'unreachable',
+  'refused',
+  'timeout',
+  'hostKeyMismatch',
 ] as const;
 export type ServersErrorCode = (typeof serversErrorCodes)[number];
 

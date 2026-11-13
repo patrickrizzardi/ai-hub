@@ -52,6 +52,7 @@ export const viewOf = (server: Server): ServerView => ({
   keyFingerprint: server.keyFingerprint,
   hostKey: server.hostKey,
   hostKeyConfirmedAt: server.hostKeyConfirmedAt?.toISOString() ?? null,
+  hostKeyChangedAt: server.hostKeyChangedAt?.toISOString() ?? null,
   riskAcknowledgedAt: server.riskAcknowledgedAt?.toISOString() ?? null,
   loginUid: server.loginUid,
   loginUidCheckedAt: server.loginUidCheckedAt?.toISOString() ?? null,

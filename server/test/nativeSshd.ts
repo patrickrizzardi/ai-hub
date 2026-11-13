@@ -20,7 +20,7 @@ import { sshBinDir } from '../modules/hostAccess/sshBinaries';
  * found on PATH.
  */
 
-const SERVER_PROGRAMS = ['ssh', 'ssh-agent', 'ssh-add'] as const;
+const SERVER_PROGRAMS = ['ssh', 'ssh-agent', 'ssh-add', 'ssh-keyscan'] as const;
 const START_ATTEMPTS = 3;
 // sshd in the background of a shell that outlives nothing: once the test process is gone (the
 // shell's parent), sshd is stopped and the test folder removed, so a crashed or killed run leaves
