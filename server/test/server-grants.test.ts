@@ -188,6 +188,27 @@ describe('granting, switching and revoking over REST (R5)', () => {
       taskId: doneCard,
     });
     expect(dead.status).toBe(409);
+    // High tier. Bug caught: the plan branch (or the cancelled status) of that check missing, so a
+    // grant tied to a cancelled card or a done or cancelled plan is stored and is never active
+    const deadOthers = [
+      await grant(w.user, w.agent, {
+        serverId: SERVER,
+        until: 'card',
+        taskId: await newCard(w.user, 'cancelled'),
+      }),
+      await grant(w.user, w.agent, {
+        serverId: SERVER,
+        until: 'plan',
+        planId: await newPlan(w.user, 'done'),
+      }),
+      await grant(w.user, w.agent, {
+        serverId: SERVER,
+        until: 'plan',
+        planId: await newPlan(w.user, 'cancelled'),
+      }),
+    ];
+    expect(deadOthers.map(({ status }) => status)).toEqual([409, 409, 409]);
+    expect((await h.api(w.user, 'GET', grantsUrl(w.agent))).json).toEqual([created.json]);
 
     // granting again replaces the live grant, and the list holds one
     const again = await grant(w.user, w.agent, {
