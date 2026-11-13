@@ -337,6 +337,43 @@ describe('the errors a run returns', () => {
     },
   );
 
+  // Bug caught: a run that joins another's opening waits on that opening's limits, not its own: an
+  // owner's Stop or the run's own timeout goes unanswered until the slower run's connection is
+  // made. The opening outlasts the second run's limit (a slow key store).
+  test.each<[string, () => Partial<{ timeoutMs: number; signal: AbortSignal }>, TransportError]>([
+    [
+      'aborted',
+      () => {
+        const abort = new AbortController();
+        setTimeout(() => {
+          abort.abort();
+        }, 30);
+        return { signal: abort.signal };
+      },
+      { kind: 'cancelled' },
+    ],
+    ['timed out', () => ({ timeoutMs: 50 }), { kind: 'timeout' }],
+  ])(
+    "a run that joins another's opening is answered when it is %s, before that opening ends",
+    async (_name, secondLimit, secondError) => {
+      const happened: Array<string> = [];
+      const server = connectorWith(async () => {
+        await Bun.sleep(300);
+        happened.push('key given');
+        return succeeded(fixtures.keys.admin);
+      });
+      const target = fixtures.target();
+      const first = run(server, target, { shell: 'true' });
+      const second = run(server, target, { shell: 'true' }, secondLimit()).then((result) => {
+        happened.push('second answered');
+        return result;
+      });
+      expect(errorOf(await second)).toEqual(secondError);
+      expect((await first).ok).toBe(true);
+      expect(happened).toEqual(['second answered', 'key given']);
+    },
+  );
+
   // Bug caught: detached runs silently run attached.
   test('a detached run is refused until it is built', async () => {
     const result = await adminConnector().run(
@@ -460,6 +497,20 @@ describe('the connection', () => {
     await server.close(target);
     expect(await lstat(folder).catch(() => null)).toBeNull();
     expect(() => process.kill(agentPid, 0)).toThrow();
+  });
+
+  // Bug caught: closeAll (the hub stopping) ends only the connections already made, so one still
+  // being made comes up after it with an agent holding the key that nothing will end.
+  test('a connection being made when closeAll runs is ended once it is made', async () => {
+    const server = connectorWith(async () => {
+      await Bun.sleep(100);
+      return succeeded(fixtures.keys.admin);
+    });
+    const pending = run(server, fixtures.target(), { shell: 'true' });
+    await server.closeAll();
+    expect(errorOf(await pending)).toEqual({ kind: 'cancelled' });
+    expect(await readdir(connectorRoot)).toEqual([]);
+    expect((await allCommandLines()).filter((line) => line.includes(connectorRoot))).toEqual([]);
   });
 
   // Bug caught: a connection that fails leaves its parts behind: an agent still holding the key or

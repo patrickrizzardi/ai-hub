@@ -180,6 +180,42 @@ const stopChild = async (child: SshChild): Promise<void> => {
   clearTimeout(killer);
 };
 
+// The caller's own limit, when it has been reached.
+const limitProblem = (limits: CallLimits): Result<never> | null => {
+  if (limits.signal.aborted) return failed({ kind: 'cancelled' });
+  if (Date.now() >= limits.deadline) return failed({ kind: 'timeout' });
+  return null;
+};
+
+// What `pending` answers, or the caller's own timeout or cancel if that comes first: a connection
+// being made (the key store, an adapter, another caller's opening) may outlast this caller's
+// limits. The caller is answered at its limit; the opening goes on to its own end.
+const withinLimits = async <T>(
+  pending: Promise<Result<T>>,
+  limits: CallLimits,
+): Promise<Result<T>> => {
+  const reached = limitProblem(limits);
+  if (reached !== null) return reached;
+  const listeners: { timer?: ReturnType<typeof setTimeout>; onAbort?: () => void } = {};
+  const limitHit = new Promise<Result<never>>((resolve) => {
+    listeners.timer = setTimeout(() => {
+      resolve(failed({ kind: 'timeout' }));
+    }, limits.deadline - Date.now());
+    listeners.onAbort = (): void => {
+      resolve(failed({ kind: 'cancelled' }));
+    };
+    limits.signal.addEventListener('abort', listeners.onAbort, { once: true });
+  });
+  try {
+    return await Promise.race([pending, limitHit]);
+  } finally {
+    clearTimeout(listeners.timer);
+    if (listeners.onAbort !== undefined) {
+      limits.signal.removeEventListener('abort', listeners.onAbort);
+    }
+  }
+};
+
 const connectionKey = (target: ServerTarget): string => `${target.userId}:${target.serverId}`;
 
 const refused = (detail: string): Result<never> => failed({ kind: 'refused', detail });
@@ -209,6 +245,8 @@ export const createDirectSsh = ({
   const connections = new Map<string, Connection>();
   // one connection is opened once, however many runs ask for it at the same time
   const connecting = new Map<string, Opening>();
+  // counts closeAll calls: an opening begun before the latest one ends its connection once made
+  let generation = 0;
 
   // Ends the connection: the master (waited for, so its socket is released), the agent, the folder.
   const dispose = async (connection: Connection): Promise<void> => {
@@ -245,7 +283,7 @@ export const createDirectSsh = ({
   const open = async (
     target: ServerTarget,
     hostKey: PinnedHostKey,
-    limits: { timeoutMs: number; signal: AbortSignal },
+    limits: CallLimits,
   ): Promise<Result<Connection>> => {
     try {
       return await openConnection(target, hostKey, limits);
@@ -263,12 +301,15 @@ export const createDirectSsh = ({
   const openConnection = async (
     target: ServerTarget,
     hostKey: PinnedHostKey,
-    limits: { timeoutMs: number; signal: AbortSignal },
+    limits: CallLimits,
   ): Promise<Result<Connection>> => {
     const proxy = await proxyFor(target);
     if (!proxy.ok) return proxy;
     const privateKey = await loadPrivateKey(target);
     if (!privateKey.ok) return privateKey;
+    // the key store or the adapter may have taken the caller's whole time: start nothing for it
+    const limitReached = limitProblem(limits);
+    if (limitReached !== null) return limitReached;
     const folder = workFolder.connectionFolder();
     const agent = await startAgent(folder.path);
     if (!agent.ok) {
@@ -314,7 +355,7 @@ export const createDirectSsh = ({
       agent: SshAgent;
       controlPath: string;
     },
-    limits: { timeoutMs: number; signal: AbortSignal },
+    limits: CallLimits,
   ): Promise<Result<SshChild>> => {
     const { target, hostKey, controlPath } = plan;
     const started = startSsh(
@@ -348,7 +389,7 @@ export const createDirectSsh = ({
     const up = await waitForSocket(
       controlPath,
       Promise.race([master.exited, aborted]),
-      limits.timeoutMs,
+      limits.deadline - Date.now(),
     );
     if (up) return succeeded(master);
     const exited = master.exitCode !== null;
@@ -364,6 +405,32 @@ export const createDirectSsh = ({
     );
   };
 
+  // Opens the target's connection as the one every caller of it shares, and keeps it once made.
+  const startOpening = async (
+    target: ServerTarget,
+    hostKey: PinnedHostKey,
+    limits: CallLimits,
+  ): Promise<Result<Connection>> => {
+    const key = connectionKey(target);
+    const openedIn = generation;
+    const result = open(target, hostKey, limits)
+      .then(async (opened): Promise<Result<Connection>> => {
+        if (!opened.ok) return opened;
+        // closeAll ran while it was being made: nothing would end a connection kept after it
+        if (openedIn !== generation) {
+          await dispose(opened.value);
+          return failed({ kind: 'cancelled' });
+        }
+        connections.set(key, opened.value);
+        return opened;
+      })
+      .finally(() => {
+        connecting.delete(key);
+      });
+    connecting.set(key, { signature: signatureOf(target), limits, result });
+    return result;
+  };
+
   // The target's live connection, made if there is none. Callers share one opening but each keeps
   // its own limits: an opening that ended on another caller's timeout or abort is not this
   // caller's answer, so it looks again while its own limits allow.
@@ -374,11 +441,11 @@ export const createDirectSsh = ({
     const key = connectionKey(target);
     const signature = signatureOf(target);
     for (;;) {
-      if (limits.signal.aborted) return failed({ kind: 'cancelled' });
-      if (Date.now() >= limits.deadline) return failed({ kind: 'timeout' });
+      const reached = limitProblem(limits);
+      if (reached !== null) return reached;
       const opening = connecting.get(key);
       if (opening !== undefined) {
-        const joined = await opening.result;
+        const joined = await withinLimits(opening.result, limits);
         const endedByOthersLimit =
           opening.limits !== limits &&
           !joined.ok &&
@@ -394,19 +461,7 @@ export const createDirectSsh = ({
       }
       const hostKey = checkTarget(target);
       if (!hostKey.ok) return hostKey;
-      const result = open(target, hostKey.value, {
-        timeoutMs: limits.deadline - Date.now(),
-        signal: limits.signal,
-      })
-        .then((opened) => {
-          if (opened.ok) connections.set(key, opened.value);
-          return opened;
-        })
-        .finally(() => {
-          connecting.delete(key);
-        });
-      connecting.set(key, { signature, limits, result });
-      return result;
+      return withinLimits(startOpening(target, hostKey.value, limits), limits);
     }
   };
 
@@ -464,6 +519,7 @@ export const createDirectSsh = ({
     run,
     close: async (target) => closeConnection(target),
     closeAll: async () => {
+      generation += 1;
       const live = [...connections.values()];
       connections.clear();
       await Promise.all(live.map(async (connection) => dispose(connection)));
