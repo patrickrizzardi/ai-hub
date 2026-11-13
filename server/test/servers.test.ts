@@ -286,8 +286,6 @@ describe("another user's servers", () => {
     expect(tries.map(({ status }) => status)).toEqual([404, 404, 404, 404, 404, 404, 404]);
     expect((await harness.api(stranger, 'GET', `${api}/servers`)).json).toEqual([]);
     expect(view(await harness.api(owner, 'GET', path))).toEqual(keyed);
-    expect(await servers.ownServer(owner, server.id)).toBe(true);
-    expect(await servers.ownServer(stranger, server.id)).toBe(false);
     // the key is still the owner's, still opens
     await switchSsh(owner, true);
     await harness.api(owner, 'PATCH', path, { riskAcknowledged: true });

@@ -100,10 +100,6 @@ export const listServers = async (userId: number): Promise<Array<ServerView>> =>
 export const findServer = async (userId: number, id: number): Promise<ServerView> =>
   viewOf(await ownServerOrThrow(userId, id));
 
-// Whether the server exists and is the user's: the seam the grants and the connector ask.
-export const ownServer = async (userId: number, serverId: number): Promise<boolean> =>
-  (await Server.count({ where: { id: serverId, userId } })) > 0;
-
 const acknowledgedAt = (acknowledged: boolean, already: Date | null): Date | null => {
   if (!acknowledged) return null;
   return already ?? new Date();
