@@ -75,6 +75,8 @@ const IPV6_HEXTETS = 8;
 const MAX_HOST_LENGTH = 253;
 const DOTTED_QUAD = /^[0-9]{1,3}(?:\.[0-9]{1,3}){3}$/;
 const HEXTET = /^[0-9a-f]{1,4}$/i;
+// A Linux interface name (at most 15 characters, the kernel's limit) or index, in a safe character set
+const ZONE_ID = /^[0-9A-Za-z._-]{1,15}$/;
 
 // The integer 2^bits, the divisor that drops a number's low `bits` bits (the lint bans `>>`).
 const powerOfTwo = (bits: number): bigint => 2n ** BigInt(bits);
@@ -134,12 +136,15 @@ const parseIpv6 = (text: string): bigint | null => {
 
 /*
  * An IP literal as an integer, or null when `text` is not one. A zone id on an IPv6 literal
- * ("fe80::1%eth0") is ignored: it names an interface, not an address.
+ * ("fe80::1%eth0") does not change the address it is judged as: it names an interface. It must be
+ * an interface name or index (ZONE_ID), because vetAddress hands a literal host to the connector as
+ * written, so a free-form suffix ("::1%$(id)") would ride along inside the "vetted" IP.
  * O(length) time, O(1) memory.
  */
 export const parseIp = (text: string): ParsedIp | null => {
   if (text.includes(':')) {
-    const [address = ''] = text.split('%');
+    const [address = '', zone, ...extra] = text.split('%');
+    if (extra.length > 0 || (zone !== undefined && !ZONE_ID.test(zone))) return null;
     const value = parseIpv6(address);
     return value === null ? null : { family: 6, value };
   }

@@ -207,6 +207,12 @@ describe('parseIp', () => {
     '::1.2.3',
     '1.2.3.4::1',
     '::1.2.3.4:5',
+    // a zone id is an interface name or index, never free text carried into the vetted IP
+    '2001:db8::6%$(id)',
+    '2001:db8::6%a b',
+    '2001:db8::6%',
+    '2001:db8::6%a%b',
+    `2001:db8::6%${'a'.repeat(16)}`,
     'example.com',
   ])('%p is not an IP literal', (text) => {
     expect(parseIp(text)).toBeNull();
