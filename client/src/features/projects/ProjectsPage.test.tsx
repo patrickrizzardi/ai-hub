@@ -3,7 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test } from 'bun:test';
 
 import type { Project } from '../library/api/types';
-import { fakeProjectsServer, ProjectsHarness } from './testServer';
+import { fakeSessionsServer } from '../sessions/testServer';
+import { fakeProjectsServer, joinHubs, ProjectsHarness } from './testServer';
 import { DEFAULT_GIT_APPROVALS } from '@shared/validation/Project';
 
 afterEach(cleanup);
@@ -283,4 +284,53 @@ test('the Git section flips one approval switch and lists the worktrees the hub 
     updatedAt: '2026-11-01T10:00:00.000Z',
   });
   expect(await screen.findByText(/None\. A worktree the hub would have removed/)).toBeDefined();
+});
+
+// Medium tier (the /projects landing, HTTP). Catches: /projects redirecting on the project list
+// alone, before the sessions have loaded, when every project reads quiet and the first rail row is
+// the first by name, not the one a session is working in; the owner lands on an idle project.
+test('/projects waits for the sessions, then opens the project a session is working in', async () => {
+  const projects = fakeProjectsServer({
+    library: (library) => {
+      const [aiHub] = library.projects;
+      if (aiHub !== undefined) {
+        library.projects.push({ ...aiHub, id: 2, name: 'aardvark' });
+      }
+    },
+  });
+  const joined = joinHubs(projects, fakeSessionsServer());
+  // the sessions answer only once the test lets them
+  let releaseSessions: () => void = () => undefined;
+  const sessionsHeld = new Promise<void>((resolve) => {
+    releaseSessions = resolve;
+  });
+  render(
+    <ProjectsHarness
+      transport={{
+        ...joined,
+        fetch: async (input, init) => {
+          if (new URL(input, 'http://localhost').pathname.endsWith('/sessions')) {
+            await sessionsHeld;
+          }
+          return joined.fetch(input, init);
+        },
+      }}
+    />,
+  );
+
+  // the projects are listed, the sessions are not in: no project is opened yet
+  await screen.findByRole('link', { name: /aardvark/ });
+  expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
+
+  // the one session running is in ai-hub, which sorts after aardvark by name
+  releaseSessions();
+  await screen.findByRole('heading', { level: 1, name: 'ai-hub' });
+
+  // the rail itself opens in Running order: the working project above the one before it by name
+  const railNames = screen
+    .getAllByRole('link')
+    .map((link) => link.textContent)
+    .filter((text) => /aardvark|ai-hub/.test(text));
+  expect(railNames[0]).toContain('ai-hub');
+  expect(railNames[1]).toContain('aardvark');
 });

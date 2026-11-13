@@ -6,6 +6,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { Panel, Regions } from '@/components/ui/Panel';
 import { Spinner } from '@/components/ui/Spinner';
 
+import { dispatcherOf, projectLeads } from '../org/running/sessionTrees';
 import { useAgents, useProjects } from '../library/api/queries';
 import { sortedBy } from '../library/logic/libraryLists';
 import { useAllSessions, useSessions } from './api/queries';
@@ -28,6 +29,8 @@ const useNames = (): {
   projectName: (session: SessionView) => string;
   /** The agent a handed-over session is with: the receiver's agent, else "an agent"; null if not handed over. */
   handedToName: (session: SessionView) => string | null;
+  /** The agent that dispatched a session, when that session is among `known` and is not handed over; else null. */
+  dispatchedByName: (session: SessionView) => string | null;
   /** Every session the user has, which the receiver of a hand-over is found in. */
   known: ReadonlyArray<SessionView>;
 } => {
@@ -35,6 +38,7 @@ const useNames = (): {
   const projects = useProjects();
   const every = useAllSessions();
   const known = every.data ?? [];
+  const knownById = new Map(known.map((candidate) => [candidate.id, candidate]));
   const agentNameOf = (session: SessionView): string => {
     if (session.agentId === null) {
       return 'deleted agent';
@@ -50,6 +54,11 @@ const useNames = (): {
       const receiver = known.find((candidate) => candidate.id === session.handedTo);
       return receiver === undefined ? 'an agent' : agentNameOf(receiver);
     },
+    // a handed-over session's dispatcher is its receiver, which `handedTo` already names
+    dispatchedByName: (session) => {
+      const dispatcher = session.handedTo === null ? dispatcherOf(session, knownById) : undefined;
+      return dispatcher === undefined ? null : agentNameOf(dispatcher);
+    },
     agentName: agentNameOf,
     projectName: (session) => {
       if (session.noProject) {
@@ -63,6 +72,16 @@ const useNames = (): {
   };
 };
 
+/**
+ * The sessions the list is built from: the ones the owner started, or, on a project's tab, every
+ * session, since the project's leads are mostly dispatched ones that the top-level list leaves out.
+ */
+const useListedSessions = (projectId: number | undefined): ReturnType<typeof useSessions> => {
+  const topLevel = useSessions();
+  const every = useAllSessions();
+  return projectId === undefined ? topLevel : every;
+};
+
 /** What an open session works in, as the start panel's project choice: No project, its project, or neither. */
 const workedIn = (session: SessionView | undefined): ProjectChoice => {
   if (session?.noProject === true) {
@@ -72,24 +91,44 @@ const workedIn = (session: SessionView | undefined): ProjectChoice => {
 };
 
 /**
- * The list's rows: every session, or those of `projectId` only, and the one opened by default, the
- * newest not set aside.
+ * What a project's Sessions tab lists, out of every session: its leads (`projectLeads`), plus the
+ * sessions the owner handed over in it. A hand-over makes the receiver the session's dispatcher
+ * (server/modules/sessions/handover.ts), so one handed to a session of the same project is no lead
+ * by the lead rule, yet it is the owner's own and stays listed.
+ * O(n log n) time, O(n) memory: `projectLeads` sorts a copy, then one pass over `every`.
+ */
+export const projectRows = (
+  every: ReadonlyArray<SessionView>,
+  projectId: number,
+): Array<SessionView> => {
+  const leads = projectLeads(every, projectId);
+  const listed = new Set(leads.map((lead) => lead.id));
+  return [
+    ...leads,
+    ...every.filter(
+      (session) =>
+        session.projectId === projectId && session.handedTo !== null && !listed.has(session.id),
+    ),
+  ];
+};
+
+/**
+ * The list's rows (the `listed` sessions, or a project's leads and hand-overs out of every session)
+ * and the one opened by default, the newest not set aside.
  */
 const rowsOf = (
   listed: ReadonlyArray<SessionView>,
   names: ReturnType<typeof useNames>,
   projectId: number | undefined,
 ): { rows: Array<SessionRow>; newest: SessionRow | undefined } => {
-  const rows = listed
-    .filter((session) => projectId === undefined || session.projectId === projectId)
-    .map((session) =>
-      rowOf(
-        session,
-        names.agentName(session),
-        names.projectName(session),
-        names.handedToName(session),
-      ),
-    );
+  const rows = (projectId === undefined ? listed : projectRows(listed, projectId)).map((session) =>
+    rowOf(session, {
+      agent: names.agentName(session),
+      project: names.projectName(session),
+      handedTo: names.handedToName(session),
+      dispatchedBy: names.dispatchedByName(session),
+    }),
+  );
   const [newest] = sortedBy(
     rows.filter((row) => !row.session.retired),
     sessionColumns,
@@ -170,7 +209,7 @@ interface SessionsPageProps {
  */
 export const SessionsPage = ({ projectId, talk, onTalked }: SessionsPageProps): ReactElement => {
   const [params, setParams] = useSearchParams();
-  const sessions = useSessions();
+  const sessions = useListedSessions(projectId);
   const agents = useAgents();
   const projectList = useProjects();
   const names = useNames();

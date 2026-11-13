@@ -27,7 +27,7 @@ import type { SessionView } from '../api/types';
 import type { LiveContext } from '../logic/live';
 import { agentStatus } from '../logic/present';
 import type { SessionChip, SessionRow } from '../logic/sessionList';
-import { chipCount, filterRows, sessionColumns } from '../logic/sessionList';
+import { chipCount, defaultSessionSort, filterRows, sessionColumns } from '../logic/sessionList';
 
 const chips: ReadonlyArray<{ value: SessionChip; label: string; tip?: string }> = [
   { value: 'all', label: 'All' },
@@ -77,8 +77,6 @@ interface SessionListProps {
   readonly onNew: () => void;
 }
 
-const byRecent: SortState = { key: 'recent', direction: 'desc' };
-
 /** The row of a session that has not been started: it exists only while its panel is open. */
 const DraftRow = (): ReactElement => (
   <ListItem
@@ -91,6 +89,25 @@ const DraftRow = (): ReactElement => (
     selected
   />
 );
+
+/** The tag in a row's meta for the agent it is handed to, or the one that dispatched it; null for neither. */
+const relationTag = (
+  handedTo: string | null,
+  dispatchedBy: string | null,
+): { label: string; tip: string } | null => {
+  if (handedTo !== null) {
+    return {
+      label: `handed to ${handedTo}`,
+      tip: `Handed to ${handedTo}: it can see, message, pause and stop this session. Take it back from the session’s header.`,
+    };
+  }
+  return dispatchedBy === null
+    ? null
+    : {
+        label: `dispatched by ${dispatchedBy}`,
+        tip: `Dispatched by ${dispatchedBy}: an agent started this session. You can still open it and message it.`,
+      };
+};
 
 const Rows = ({
   shown,
@@ -132,7 +149,8 @@ const Rows = ({
   return (
     <ListBox aria-label="Sessions">
       {drafting ? <DraftRow /> : null}
-      {shown.map(({ session, agent, project, context, handedTo }) => {
+      {shown.map(({ session, agent, project, context, handedTo, dispatchedBy }) => {
+        const relation = relationTag(handedTo, dispatchedBy);
         const fill = liveContext?.id === session.id ? liveContext.context : context;
         const dot = dotFor(session);
         return (
@@ -146,7 +164,7 @@ const Rows = ({
                 : formatAgo(now - Date.parse(session.lastRunAt))
             }
             meta={
-              handedTo === null ? (
+              relation === null ? (
                 <>
                   {accountTag(session)}
                   {`${agent} · ${project}`}
@@ -155,11 +173,9 @@ const Rows = ({
                 <>
                   {accountTag(session)}
                   {`${agent} · ${project} · `}
-                  <Tooltip
-                    content={`Handed to ${handedTo}: it can see, message, pause and stop this session. Take it back from the session’s header.`}
-                  >
+                  <Tooltip content={relation.tip}>
                     <span tabIndex={0} className="text-acc">
-                      handed to {handedTo}
+                      {relation.label}
                     </span>
                   </Tooltip>
                 </>
@@ -235,7 +251,7 @@ export const SessionList = (props: SessionListProps): ReactElement => {
   const { rows, selectedId, onSelect, liveContext } = props;
   const [search, setSearch] = useState('');
   const [chip, setChip] = useState<SessionChip>('all');
-  const [sort, setSort] = useState<SortState>(byRecent);
+  const [sort, setSort] = useState<SortState>(defaultSessionSort);
   const shown = sortedBy(filterRows(rows, search, chip), sessionColumns, sort);
   const liveCount = chipCount(rows, 'live');
   const status = listStatus(props, shown.length);

@@ -11,6 +11,8 @@ afterEach(cleanup);
 
 const planner = { id: 3, name: 'planner' };
 const otherProjectLead = '77777777-7777-4777-8777-777777777777';
+const chiefOfStaff = '88888888-8888-4888-8888-888888888888';
+const dispatchedLead = '99999999-9999-4999-8999-999999999999';
 
 const tab = (name: string): HTMLElement =>
   screen.getByRole('tab', { name: new RegExp(`^${name}`) });
@@ -127,7 +129,9 @@ test('a working tile names the tool call its agent is on once the stream reports
 });
 
 // Medium tier (the project page's Sessions tab, HTTP). Catches: another project's session in this
-// project's list, and New session asking which project when it starts one here (so a session
+// project's list, a lead that an agent dispatched into the project missing from it (the tab read
+// only the sessions the owner started), a dispatch inside the project listed as a row of its own,
+// or a dispatched lead listed with no word on who dispatched it; and New session asking which project when it starts one here (so a session
 // starts in a project the tab does not show).
 test("the Sessions tab lists only this project's sessions and starts new ones in it", async () => {
   const user = userEvent.setup({ delay: null });
@@ -137,6 +141,13 @@ test("the Sessions tab lists only this project's sessions and starts new ones in
     {
       others: [
         sessionEntry(otherProjectLead, { projectId: 2, title: 'Release the other project' }),
+        // the planner with no project dispatched recon into project 1: a lead there
+        sessionEntry(chiefOfStaff, { projectId: null, noProject: true, title: 'Chief of staff' }),
+        sessionEntry(dispatchedLead, {
+          agentId: 2,
+          parentSessionId: chiefOfStaff,
+          title: 'Fix the flaky build',
+        }),
       ],
     },
   );
@@ -145,6 +156,15 @@ test("the Sessions tab lists only this project's sessions and starts new ones in
   const list = await screen.findByRole('listbox', { name: 'Sessions' });
   expect(await within(list).findByText('Wire session sockets to the composer')).toBeDefined();
   expect(within(list).queryByText('Release the other project')).toBeNull();
+  const lead = within(list).getByRole('option', { name: /Fix the flaky build/ });
+  expect(lead.textContent).toContain('dispatched by planner');
+  // recon, the planner's dispatch inside the project, is no row of its own
+  expect(within(list).queryByText('Re-check the seccomp profile')).toBeNull();
+  expect(within(list).queryByText('Chief of staff')).toBeNull();
+
+  // Chief can open the dispatched lead and message it
+  await user.click(lead);
+  expect(await screen.findByRole('textbox', { name: 'Message recon' })).toBeDefined();
 
   await user.click(screen.getByRole('button', { name: 'New session' }));
   const start = await screen.findByRole('region', { name: 'New session' });

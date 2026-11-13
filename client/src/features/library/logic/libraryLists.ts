@@ -1,5 +1,5 @@
-import type { SortKind, SortState } from '@/lib/sort';
-import { sortRows } from '@/lib/sort';
+import type { SortCell, SortState } from '@/lib/sort';
+import { sortByCell } from '@/lib/sort';
 
 import type { Agent, Role, Rule, Runbook } from '../api/types';
 
@@ -117,11 +117,9 @@ export const triggerTips: Record<Rule['trigger']['by'], string> = {
 };
 
 /** A column a list can be ordered by: how to read its cell, and whether it orders as text or number. */
-export interface SortColumn<Row> {
+export interface SortColumn<Row> extends SortCell<Row> {
   readonly key: string;
   readonly label: string;
-  readonly kind: SortKind;
-  readonly value: (row: Row) => number | string;
 }
 
 /** `rows` ordered by the active column; unsorted (or an unknown column) keeps their order. */
@@ -133,5 +131,5 @@ export const sortedBy = <Row>(
   const column = columns.find((candidate) => candidate.key === sort?.key);
   return sort === null || column === undefined
     ? [...rows]
-    : sortRows(rows, column.value, column.kind, sort.direction);
+    : sortByCell(rows, column, sort.direction);
 };

@@ -1,7 +1,7 @@
 import type { SessionView } from '@/features/sessions/api/types';
 import { expect, test } from 'bun:test';
 
-import { buildChiefs, buildLinks, buildTrees, orderByActivity } from './sessionTrees';
+import { buildChiefs, buildLinks, buildTrees, orderByActivity, projectLeads } from './sessionTrees';
 
 const uuid = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
@@ -128,6 +128,46 @@ test.each(rows)('buildTrees: %s', (_name, sessions, expected) => {
     members: tree.nodes.map((node) => node.session.id),
   }));
   expect(trees).toEqual(expected.map((e) => ({ lead: uuid(e.lead), members: ids(...e.members) })));
+});
+
+// Bug: a project's Sessions tab that lists only what the owner started hides every lead an agent
+// dispatched into it, or lists a lead's own dispatches as leads of their own (or a verifier as one),
+// or disagrees with the Running view on who the lead is. Tier: High (the same pure lead rule).
+const leadRows: Array<[string, Array<SessionView>, Array<number>]> = [
+  [
+    'a chief of staff with no project dispatching into the project: one row, the dispatch',
+    [noProject(1, null), session(2, 7, 1)],
+    [2],
+  ],
+  [
+    'a session started in the project is a row, its same-project dispatches are not',
+    [session(1, 7, null), session(2, 7, 1), session(3, 7, 2)],
+    [1],
+  ],
+  [
+    'two concurrent leads are two rows, oldest first',
+    [noProject(1, null), session(3, 7, 1), session(2, 7, 1)],
+    [2, 3],
+  ],
+  [
+    'a consult that crossed into the project is a row',
+    [session(1, 8, null), session(2, 7, 1, 'consult')],
+    [2],
+  ],
+  [
+    'a verifier session is hidden',
+    [session(1, 7, null), { ...session(2, 7, null), verifiesTaskId: 40 }],
+    [1],
+  ],
+  [
+    "another project's leads and a session with no project are not rows",
+    [session(1, 8, null), noProject(2, null)],
+    [],
+  ],
+];
+
+test.each(leadRows)('projectLeads: %s', (_name, sessions, expected) => {
+  expect(projectLeads(sessions, 7).map((lead) => lead.id)).toEqual(ids(...expected));
 });
 
 // Bug: a consult question's session drawn on a delegate line (wrong colour, wrong side of the tree).
