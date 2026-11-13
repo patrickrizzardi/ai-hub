@@ -527,7 +527,10 @@ export const fakeSessionsServer = (
         // topLevel=true lists only what you started; without it every session, dispatched ones too
         return json(
           url.searchParams.get('topLevel') === 'true'
-            ? [tree[0], ...others]
+            ? // as the hub lists them: no dispatched session, but a handed-over one
+              [...tree.slice(0, 1), ...others].filter(
+                (entry) => entry.parentSessionId === null || entry.handedTo !== null,
+              )
             : [...tree, receiver, ...others],
         );
       }

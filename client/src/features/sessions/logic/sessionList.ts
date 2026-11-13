@@ -1,4 +1,7 @@
+import { ATTENTION } from '../../org/running/runStates';
+import { runState } from '../../org/running/sessionTrees';
 import { matchesSearch } from '../../library/logic/libraryLists';
+import type { SortState } from '@/lib/sort';
 import type { SortColumn } from '../../library/logic/libraryLists';
 import type { SessionView } from '../api/types';
 import type { ContextFill } from './present';
@@ -14,6 +17,11 @@ export interface SessionRow {
   readonly context: ContextFill | null;
   /** The agent the session is handed to, or null when it is not handed over. */
   readonly handedTo: string | null;
+  /**
+   * The agent that dispatched the session, or null when nobody did, or when it is handed over
+   * (`handedTo` says that instead).
+   */
+  readonly dispatchedBy: string | null;
 }
 
 const isLive = (session: SessionView): boolean => session.state !== 'idle';
@@ -48,6 +56,22 @@ export const filterRows = (
 const recency = (session: SessionView): number =>
   Date.parse(session.lastRunAt ?? session.updatedAt);
 
+/**
+ * How much a session wants a look, high first: 2 while a run is open (`run`, or `wait` on agents
+ * it dispatched), 1 when it needs you (`ATTENTION`), else 0. A session with a parent is
+ * dispatched, as the Running view reads it.
+ */
+const runningTier = (session: SessionView): 0 | 1 | 2 => {
+  const state = runState(session, session.parentSessionId !== null);
+  if (state === 'run' || state === 'wait') {
+    return 2;
+  }
+  return ATTENTION.has(state) ? 1 : 0;
+};
+
+const newestFirst = (a: SessionRow, b: SessionRow): number =>
+  recency(b.session) - recency(a.session);
+
 export const sessionColumns: ReadonlyArray<SortColumn<SessionRow>> = [
   { key: 'recent', label: 'Recent', kind: 'number', value: (row) => recency(row.session) },
   { key: 'name', label: 'Name', kind: 'text', value: (row) => row.session.title ?? '' },
@@ -57,17 +81,19 @@ export const sessionColumns: ReadonlyArray<SortColumn<SessionRow>> = [
     kind: 'number',
     value: (row) => row.context?.percent ?? Number.NaN,
   },
+  {
+    key: 'running',
+    label: 'Running',
+    kind: 'number',
+    value: (row) => runningTier(row.session),
+    tieBreak: newestFirst,
+  },
 ];
+
+/** The list's order when opened: running sessions, then those needing you, then the rest. */
+export const defaultSessionSort: SortState = { key: 'running', direction: 'desc' };
 
 export const rowOf = (
   session: SessionView,
-  agent: string,
-  project: string,
-  handedTo: string | null,
-): SessionRow => ({
-  session,
-  agent,
-  project,
-  context: contextOf(session),
-  handedTo,
-});
+  names: Pick<SessionRow, 'agent' | 'project' | 'handedTo' | 'dispatchedBy'>,
+): SessionRow => ({ session, ...names, context: contextOf(session) });

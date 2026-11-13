@@ -50,6 +50,27 @@ export const isLead = (session: SessionView, dispatcher: SessionView | undefined
   session.projectId !== null &&
   (dispatcher === undefined || dispatcher.projectId !== session.projectId);
 
+/** Every lead among `sessions`, oldest first, whatever its project: the one place the lead rule is applied. */
+const leadsOf = (sessions: ReadonlyArray<SessionView>): Array<SessionView> => {
+  const all = new Map(sessions.map((session) => [session.id, session]));
+  return [...sessions]
+    .sort(byCreation)
+    .filter((session) => isLead(session, dispatcherOf(session, all)));
+};
+
+/**
+ * The leads of one project, oldest first: what the project's Sessions tab lists and Talk to lead
+ * picks from, by the same rule as the Running view's trees (`isLead`). A lead's dispatches in its
+ * own project are not leads, two concurrent leads are two, and a consult that crossed in is one.
+ * A verifier session is left out: the hub started it for a card, so nobody talks to it as a lead.
+ * O(n log n) time, O(n) memory: sorts a copy.
+ */
+export const projectLeads = (
+  sessions: ReadonlyArray<SessionView>,
+  projectId: number,
+): Array<SessionView> =>
+  leadsOf(sessions).filter((lead) => lead.projectId === projectId && lead.verifiesTaskId === null);
+
 /**
  * One tree per lead, grouped by project and oldest lead first within one. A tree holds the lead and
  * every session below it that runs in the same project, plus every session with no project below
@@ -59,7 +80,6 @@ export const isLead = (session: SessionView, dispatcher: SessionView | undefined
  * consult session hangs off its asker by a consult line, every other one by a delegate line.
  */
 export const buildTrees = (sessions: ReadonlyArray<SessionView>): Array<ProjectTree> => {
-  const all = new Map(sessions.map((session) => [session.id, session]));
   const children = new Map<string, Array<SessionView>>();
   for (const session of [...sessions].sort(byCreation)) {
     if (session.parentSessionId !== null) {
@@ -70,9 +90,9 @@ export const buildTrees = (sessions: ReadonlyArray<SessionView>): Array<ProjectT
     }
   }
   const trees: Array<ProjectTree> = [];
-  for (const lead of [...sessions].sort(byCreation)) {
+  for (const lead of leadsOf(sessions)) {
     const { projectId } = lead;
-    if (projectId === null || !isLead(lead, dispatcherOf(lead, all))) {
+    if (projectId === null) {
       continue;
     }
     const nodes: Array<TreeNode> = [{ session: lead, parentId: null, via: null }];
