@@ -62,10 +62,38 @@ export const compareCells = (
   return sign * (left - right);
 };
 
+/** How one column reads and orders its rows. */
+export interface SortCell<Row> {
+  /** The row's cell for this column. */
+  readonly value: (row: Row) => number | string;
+  readonly kind: SortKind;
+  /**
+   * Orders rows whose cells tie. It is not reversed with the direction, so the reversed column
+   * still lists its ties the way the owner reads them (newest first, A to Z); left out, ties keep
+   * their incoming order.
+   */
+  readonly tieBreak?: (a: Row, b: Row) => number;
+}
+
+/**
+ * Returns a copy of `rows` ordered by `column` in `direction`, ties by its `tieBreak`. A stable
+ * sort. O(n log n) time, O(n) memory.
+ */
+export const sortByCell = <Row>(
+  rows: ReadonlyArray<Row>,
+  column: SortCell<Row>,
+  direction: SortDirection,
+): Array<Row> =>
+  [...rows].sort(
+    (a, b) =>
+      compareCells(column.value(a), column.value(b), column.kind, direction) ||
+      (column.tieBreak?.(a, b) ?? 0),
+  );
+
 /** Returns a sorted copy of `rows`; a stable sort, so ties keep their incoming order. */
 export const sortRows = <Row>(
   rows: ReadonlyArray<Row>,
   cell: (row: Row) => number | string,
   kind: SortKind,
   direction: SortDirection,
-): Array<Row> => [...rows].sort((a, b) => compareCells(cell(a), cell(b), kind, direction));
+): Array<Row> => sortByCell(rows, { value: cell, kind }, direction);
