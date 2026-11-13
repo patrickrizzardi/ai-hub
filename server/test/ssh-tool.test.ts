@@ -359,14 +359,17 @@ describe('what a log row and an answer hold', () => {
 });
 
 describe('the connection and the host key', () => {
-  // High tier. Bug caught: a command that outlives its timeout, or whose failed run leaves its row
-  // running; a connection to a server whose key changed that is used anyway, or one that keeps
+  // High tier. Bug caught: a call stopped mid-run (the owner's Stop, the CLI's timeout) whose row
+  // stays running; the timeout's own end is the connector's (directSsh.test.ts); a connection to a server whose key changed that is used anyway, or one that keeps
   // using the old pin as if it were confirmed, or that cannot be confirmed again.
-  test('a timeout fails its row; a changed host key is refused, withdrawn, and confirmed again', async () => {
+  test('a stopped call fails its row; a changed host key is refused, withdrawn, and confirmed again', async () => {
     const w = await world();
-    const slow = await w.call({ server: w.server.name, command: 'sleep 30', timeoutSeconds: 1 });
+    const slow = await w.call(
+      { server: w.server.name, command: 'sleep 30' },
+      AbortSignal.timeout(300),
+    );
     expect(slow.error).toBe(true);
-    expect(slow.text).toContain('did not finish in time');
+    expect(slow.text).toContain('stopped before the command finished');
     expect((await logged(w.agent)).map(({ status }) => status)).toEqual(['failed']);
 
     const wrong = await world({ hostKey: 'other' });

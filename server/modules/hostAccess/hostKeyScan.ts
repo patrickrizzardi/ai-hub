@@ -15,6 +15,8 @@ import type { Result } from './transport';
  * is the form `ssh-keygen -l` prints.
  */
 
+// cspell:words nistp
+
 const SCAN_OUTPUT_BYTES = 64 * 1024;
 const KEY_TYPE_PREFERENCE = ['ssh-ed25519', 'ecdsa-sha2-nistp', 'ssh-rsa'];
 const SECONDS = 1_000;

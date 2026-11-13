@@ -8,7 +8,7 @@ import { ServersError } from '../hostAccess/serversErrors';
 import { usableTarget } from '../hostAccess/servers';
 import { effectiveAccess } from '../hostAccess/sshAccess';
 import { sshEnabledFor } from '../hostAccess/sshSwitch';
-import type { TransportError } from '../hostAccess/transport';
+import type { ServerTarget, TransportError } from '../hostAccess/transport';
 import { HubToolError } from '../claude/tools/contract';
 import type { HubCaller, HubOps } from '../claude/tools/contract';
 import type { HubToolLimits } from '../claude/tools/settings';
@@ -41,23 +41,25 @@ const refuse = (reason: string): HubToolError =>
 
 // What a failed connect or run is told to the agent as.
 const transportText = (error: TransportError, serverName: string): string => {
-  switch (error.kind) {
-    case 'hostKeyChanged':
-      return `server "${serverName}" presented a different host key (${error.fingerprint}) from the one the user confirmed, so the connection was refused. The user must look at the server's host key and confirm it again`;
-    case 'timeout':
-      return 'the command did not finish in time and was stopped';
-    case 'cancelled':
-      return 'the call was stopped before the command finished';
-    case 'blockedAddress':
-      return 'the address is blocked';
-    case 'notConfigured':
-      return error.detail;
-    case 'refused':
-      return `the server refused the connection: ${error.detail}`;
-    case 'unreachable':
-      return `the server could not be reached: ${error.detail}`;
-    case 'loginRequired':
-      return 'the server needs a login first';
+  if (error.kind === 'hostKeyChanged') {
+    return `server "${serverName}" presented a different host key (${error.fingerprint}) from the one the user confirmed, so the connection was refused. The user must look at the server's host key and confirm it again`;
+  }
+  if (error.kind === 'timeout') return 'the command did not finish in time and was stopped';
+  if (error.kind === 'cancelled') return 'the call was stopped before the command finished';
+  if (error.kind === 'blockedAddress') return 'the address is blocked';
+  if (error.kind === 'notConfigured') return error.detail;
+  if (error.kind === 'refused') return `the server refused the connection: ${error.detail}`;
+  if (error.kind === 'unreachable') return `the server could not be reached: ${error.detail}`;
+  return 'the server needs a login first';
+};
+
+// The server's target, or the refusal that names why it cannot be used.
+const usableOrRefuse = async (userId: number, serverId: number): Promise<ServerTarget> => {
+  try {
+    return await usableTarget(userId, serverId);
+  } catch (error) {
+    if (error instanceof ServersError) throw refuse(error.message);
+    throw error;
   }
 };
 
@@ -98,13 +100,7 @@ export const sshOps = (
       }
       const vetted = await vetServerAddress(userId, server.name, server.host);
       if (!vetted.ok) throw refuse(vetted.message);
-      let target;
-      try {
-        target = await usableTarget(userId, server.id);
-      } catch (error) {
-        if (error instanceof ServersError) throw refuse(error.message);
-        throw error;
-      }
+      const target = await usableOrRefuse(userId, server.id);
       if (target.hostKey === null) {
         throw refuse(
           `the host key of server "${server.name}" is not confirmed (or it changed since it was confirmed). The user confirms it on the server's page`,

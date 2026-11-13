@@ -158,7 +158,7 @@ export const updateServer = async (
   const { updated, retargeted } = await guardedWrite(async () =>
     sequelize.transaction(async (transaction) => {
       const server = await lockServer(userId, id, transaction);
-      const retargeted =
+      const targetChanged =
         (patch.host !== undefined && patch.host !== server.host) ||
         (patch.port !== undefined && patch.port !== server.port) ||
         (patch.sshUser !== undefined && patch.sshUser !== server.sshUser);
@@ -176,7 +176,7 @@ export const updateServer = async (
                   server.riskAcknowledgedAt,
                 ),
               }),
-          ...(retargeted
+          ...(targetChanged
             ? {
                 hostKey: null,
                 hostKeyConfirmedAt: null,
@@ -188,7 +188,7 @@ export const updateServer = async (
         },
         { transaction },
       );
-      return { updated: changed, retargeted };
+      return { updated: changed, retargeted: targetChanged };
     }),
   );
   // a connection kept for the old target would go on running commands there

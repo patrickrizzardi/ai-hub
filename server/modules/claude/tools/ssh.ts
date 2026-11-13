@@ -54,7 +54,7 @@ const inputShape = (maxCallSeconds: number): Record<string, z.ZodType> => ({
 // The answer's text: the exit code, whether the output was cut, then each stream.
 export const sshAnswerText = (answer: SshAnswer): string =>
   [
-    `Exit code: ${answer.exitCode === null ? 'none (the output was cut and the command ended)' : answer.exitCode}`,
+    `Exit code: ${answer.exitCode ?? 'none (the output was cut and the command ended)'}`,
     `Truncated: ${answer.truncated ? `yes (each stream was cut at ${SSH_STREAM_MAX_BYTES / KIB} KiB)` : 'no'}`,
     ...(answer.logNote === null ? [] : [answer.logNote]),
     '--- stdout ---',
