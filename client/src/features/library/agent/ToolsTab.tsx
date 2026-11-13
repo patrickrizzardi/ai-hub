@@ -9,7 +9,7 @@ import { TokenSummary } from '@/components/ui/TokenSummary';
 import type { SortState } from '@/lib/sort';
 import { sortRows } from '@/lib/sort';
 import type { TaskStatus } from '@shared/validation/Board';
-import { isAttachedHubTool, isLineGrantedHubTool } from '@shared/validation/Claude';
+import { isAttachedHubTool } from '@shared/validation/Claude';
 import type { Tool, ToolGroup } from '@shared/validation/ToolCatalog';
 
 import {
@@ -22,7 +22,15 @@ import {
 } from '../components/ListParts';
 import { boardLockTip } from '../logic/boardAccess';
 import type { HeldTools } from '../logic/hubTools';
-import { attachedHubToolHint, hubToolLockTip, isToolOn, toolDetail } from '../logic/hubTools';
+import {
+  attachedHubToolHint,
+  cleanupSessionLockTip,
+  grantLockTip,
+  hubToolLockTip,
+  isGrantLockedHubTool,
+  isToolOn,
+  toolDetail,
+} from '../logic/hubTools';
 import { matchesSearch } from '../logic/libraryLists';
 
 /** Tools have no token column this round (see the parked "Tools tab shows no token cost" entry). */
@@ -43,7 +51,10 @@ const sourceLabel = { builtin: 'built-in', custom: 'custom' } as const;
 const lockedGroupTip = (group: ToolGroup, held: HeldTools): string => {
   const byBoard = group.tools.some((tool) => held.has(tool.name));
   if (!byBoard) {
-    return hubToolLockTip;
+    const onlyCleanupSession = group.tools.every(
+      (tool) => grantLockTip(tool.name) === cleanupSessionLockTip,
+    );
+    return onlyCleanupSession ? cleanupSessionLockTip : hubToolLockTip;
   }
   const byLines = group.tools.some((tool) => !held.has(tool.name));
   return byLines
@@ -133,12 +144,12 @@ export const ToolsTab = ({
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
   // a line-granted hub tool is on when the lines grant it, any other tool when the list names it
   const isOn = (name: string): boolean => isToolOn(name, tools, granted, held);
-  // a tool is locked when the org lines grant it or a board setting holds it
-  const isLocked = (name: string): boolean => isLineGrantedHubTool(name) || held.has(name);
+  // a tool is locked when the org lines or a cleanup session grant it, or a board setting holds it
+  const isLocked = (name: string): boolean => isGrantLockedHubTool(name) || held.has(name);
   const lockTipOf = (name: string): string => {
     const by = held.get(name);
-    return by === undefined || isLineGrantedHubTool(name)
-      ? hubToolLockTip
+    return by === undefined || isGrantLockedHubTool(name)
+      ? grantLockTip(name)
       : boardLockTip(by, grants);
   };
   const all = groups.flatMap((group) => group.tools.map((tool) => ({ tool, group })));

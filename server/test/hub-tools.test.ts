@@ -1243,7 +1243,8 @@ describe('which hub tools an agent is served', () => {
   });
 
   // Medium tier (read_tools). Bug caught: a list that labels a line-granted tool "attach" (or the
-  // reverse), so an agent advising the owner tells him to tick a tool that grants nothing.
+  // reverse), or the cleanup-session tool as "org lines", so an agent advising the owner tells him to
+  // tick a tool that grants nothing or to draw a line that does not grant it.
   test('read_tools lists every tool with how it is granted', async () => {
     const w = await setUp();
     const agent = await h.newAgent(w.user, {
@@ -1261,6 +1262,9 @@ describe('which hub tools an agent is served', () => {
     );
     expect(list).toContain(
       'Bash (Bash): Runs a shell command in the workspace. Granted by: attach',
+    );
+    expect(list).toMatch(
+      /mcp__hub__propose_notes_cleanup \(Propose Notes Cleanup\): .* Granted by: notes cleanup session/,
     );
   });
 
