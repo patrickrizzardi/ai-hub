@@ -4,6 +4,7 @@ import { startEditorProxy } from './modules/editor/proxy';
 import { defaultWorkFolderPath } from './modules/hostAccess/workFolder';
 import { sweepOrphans } from './modules/hostAccess/sweepOrphans';
 import { startMediaListener } from './modules/images/media';
+import { checkSelfAddressesConfig } from './modules/hostAccess/addressPolicy';
 import { startImageSweep } from './modules/images/store';
 import { startCountWorker } from './modules/library/countWorker';
 import { startNoteExpirySweep } from './modules/notes/expiry';
@@ -28,6 +29,14 @@ try {
   console.error(
     error instanceof Error ? error.message : 'SECRETS_ENCRYPTION_KEY could not be read',
   );
+  process.exit(1);
+}
+
+// and a malformed HUB_SELF_ADDRESSES stops the hub here, naming the entry: server access's address
+// policy (modules/hostAccess/addressPolicy.ts) would otherwise leave the hub's own address open.
+const selfAddresses = checkSelfAddressesConfig();
+if (!selfAddresses.ok) {
+  console.error(selfAddresses.error.detail);
   process.exit(1);
 }
 

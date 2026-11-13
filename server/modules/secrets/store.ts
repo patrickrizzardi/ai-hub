@@ -1,10 +1,4 @@
-import {
-  BaseError,
-  ForeignKeyConstraintError,
-  Op,
-  QueryTypes,
-  UniqueConstraintError,
-} from 'sequelize';
+import { Op, QueryTypes } from 'sequelize';
 import type { Transaction } from 'sequelize';
 import * as v from 'valibot';
 import { sequelize } from '../../database/models';
@@ -33,6 +27,7 @@ import type {
 import { publishRowUpdated } from '../library/rowUpdated';
 import { activeKeyring, open, seal, SecretOpenError } from './crypto';
 import { SecretsError } from './errors';
+import { guarded } from './guarded';
 import { recordEvents } from './events';
 import type { EventInput } from './events';
 import { githubCheck } from './github';
@@ -44,7 +39,8 @@ import type { RedactionEntry } from './redact';
  * 'notFound', the same as one that does not exist.
  *
  * Values go in sealed (crypto.ts) and come out only to the hub's own server side consumers: one at
- * a time through readSecret (the GitHub token for a clone or a git tool's call, a turn's Claude token), a project's set through
+ * a time through readSecret (the GitHub token for a clone or a git tool's call, a turn's Claude token)
+ * or readServerKey (a server's SSH key, for the connector), a project's set through
  * projectEnvironment (its agents' variables), and every secret value of a user through
  * redactionEntries (the scrubbing pass, userRedactor.ts); nothing that answers a request or writes a
  * log line ever holds one. The one value a view carries is a plain project variable's (plain
@@ -87,9 +83,10 @@ export type SecretRow = Omit<SecretAttributes, 'ciphertext' | 'nonce' | 'keyVers
 
 const iso = (date: Date | null): string | null => (date === null ? null : date.toISOString());
 
-// A service secret is never listed or shown (Secret.ts); a view of one is a bug, refused here.
+// A service or server secret is never listed or shown (Secret.ts); a view of one is a bug, refused
+// here.
 const listedKind = (kind: SecretKind): ListedSecretKind => {
-  if (kind === 'service') throw new Error('A service secret has no view');
+  if (kind === 'service' || kind === 'server') throw new Error(`A ${kind} secret has no view`);
   return kind;
 };
 
@@ -171,45 +168,6 @@ export const secretViews = async (
   });
 };
 
-const CONFLICTS: Readonly<Record<string, string>> = {
-  serviceEnvEntries_project_envName_key: 'This project already has a variable with that name',
-  secrets_user_kind_name_key: 'You already have a secret of this kind with that name',
-  secrets_project_env_name_key: 'This project already has a secret with that variable name',
-  secrets_project_name_key: 'This project already has a secret with that name',
-  accounts_userId_name_key: 'You already have an account with that name',
-};
-
-const constraintOf = (error: BaseError): string | undefined => {
-  const constraint = (error as { parent?: { constraint?: unknown } }).parent?.constraint;
-  return typeof constraint === 'string' ? constraint : undefined;
-};
-
-/*
- * Runs a write and replaces a database error with one that holds nothing of the statement: a
- * name already taken becomes the 'conflict' a user can act on, a project that is not the user's a
- * 'notFound', and anything else a plain error naming only the error class and the constraint.
- */
-export const guarded = async <T>(work: () => Promise<T>): Promise<T> => {
-  try {
-    return await work();
-  } catch (error) {
-    if (!(error instanceof BaseError)) throw error;
-    const constraint = constraintOf(error);
-    if (error instanceof UniqueConstraintError) {
-      throw new SecretsError(
-        CONFLICTS[constraint ?? ''] ?? 'That name is already taken',
-        'conflict',
-      );
-    }
-    if (error instanceof ForeignKeyConstraintError && constraint === 'secrets_project_fkey') {
-      throw new SecretsError('No such project', 'notFound');
-    }
-    throw new Error(
-      `A write to the secrets store failed (${error.name}${constraint === undefined ? '' : `, ${constraint}`})`,
-    );
-  }
-};
-
 export const eventOf = (
   secret: SecretRow,
   action: EventInput['action'],
@@ -249,6 +207,8 @@ export const findSecretRow = async (
   return secret;
 };
 
+export { constraintOf, guarded } from './guarded';
+
 export interface NewSecret {
   userId: number;
   kind: SecretKind;
@@ -260,6 +220,9 @@ export interface NewSecret {
   // a project variable only; the database refuses it on any other kind
   plain?: boolean;
 }
+
+// The kinds no list shows: their owner (an attachment, a server) holds them.
+const UNLISTED_KINDS: ReadonlyArray<SecretKind> = ['service', 'server'];
 
 const isMultiline = (value: string): boolean => /[\r\n]/.test(value);
 
@@ -338,7 +301,7 @@ export const listSecrets = async (userId: number, query: unknown): Promise<Array
   const rows = await Secret.findAll({
     where: {
       userId,
-      kind: kind ?? { [Op.ne]: 'service' },
+      kind: kind ?? { [Op.notIn]: UNLISTED_KINDS },
       ...(projectId === undefined ? {} : { projectId }),
     },
     attributes: VIEW_ATTRIBUTES,
@@ -410,8 +373,12 @@ const renameRefusal = (kind: SecretKind): string | null => {
   if (kind === 'git') return "The GitHub token's name is fixed";
   if (kind === 'model') return "A Claude token takes its account's name: rename the account";
   if (kind === 'service') return SERVICE_REFUSAL;
+  if (kind === 'server') return SERVER_REFUSAL;
   return null;
 };
+
+const SERVER_REFUSAL =
+  "A server's private key belongs to its server: it cannot be renamed, replaced or deleted here. Set it with PUT /api/v1/servers/:id/key, or remove it with DELETE /api/v1/servers/:id/key.";
 
 const SERVICE_REFUSAL =
   "A service's password is made by the hub and belongs to its attachment: it cannot be renamed, replaced or deleted here. Remove the attachment on the project's Credentials tab instead.";
@@ -443,6 +410,7 @@ export const updateSecret = async (
         events.push(eventOf(plainRow(row), 'renamed', previous));
       }
       if (row.kind === 'service') throw new SecretsError(SERVICE_REFUSAL, 'invalid');
+      if (row.kind === 'server') throw new SecretsError(SERVER_REFUSAL, 'invalid');
       if (patch.value !== undefined) {
         if (row.kind === 'model') throw new SecretsError(MODEL_VALUE_REFUSAL, 'invalid');
         // a token is one word (TokenValueSchema); a project secret's value is kept as given
@@ -494,6 +462,7 @@ const inUseReasons = async (secret: Secret, transaction: Transaction): Promise<A
           `The ${attachment.service} ${attachment.version} attachment of project ${attachment.projectId} logs in with it. Remove the attachment instead.`,
         ];
   }
+  if (secret.kind === 'server') return [SERVER_REFUSAL];
   if (secret.kind === 'git') {
     const projects = await githubProjects(secret.userId, transaction);
     return projects.length === 0
@@ -553,7 +522,10 @@ const stampedPush = async (userId: number, secret: Secret): Promise<void> => {
  */
 export const readSecret = async (userId: number, lookup: SecretLookup): Promise<string> => {
   const secret = await Secret.findOne({ where: whereOf(userId, lookup) });
-  if (secret === null) throw new SecretsError('No such secret', 'notFound');
+  // a server key opens through readServerKey alone, and a service password through its module
+  if (secret === null || UNLISTED_KINDS.includes(secret.kind)) {
+    throw new SecretsError('No such secret', 'notFound');
+  }
   const value = open(activeKeyring(), secret, {
     userId: secret.userId,
     kind: secret.kind,
@@ -561,6 +533,25 @@ export const readSecret = async (userId: number, lookup: SecretLookup): Promise<
   });
   await secret.update({ lastUsedAt: new Date() }, { silent: true });
   await stampedPush(userId, secret);
+  return value;
+};
+
+/*
+ * The private key of a server, for hostAccess alone (modules/hostAccess/servers.ts targetOf, the
+ * connector's way to a login): the one place a server key is opened. Not a use the Secrets page
+ * shows, since the secret is never listed, so nothing is pushed; lastUsedAt is stamped. A key that
+ * is not the user's, not of kind server or gone is a 'notFound'; one that will not open throws
+ * crypto.ts SecretOpenError.
+ */
+export const readServerKey = async (userId: number, id: number): Promise<string> => {
+  const secret = await Secret.findOne({ where: { id, userId, kind: 'server' } });
+  if (secret === null) throw new SecretsError('No such secret', 'notFound');
+  const value = open(activeKeyring(), secret, {
+    userId: secret.userId,
+    kind: secret.kind,
+    id: secret.id,
+  });
+  await secret.update({ lastUsedAt: new Date() }, { silent: true });
   return value;
 };
 
