@@ -14,6 +14,7 @@ const HUB_ADMIN = 7;
 const HUB_PUBLIC_ADDRESS = '203.0.113.7';
 
 const noSelfAddresses: AddressPolicyDeps['selfAddresses'] = () => ({ ok: true, value: [] });
+const noSelfSubnets: AddressPolicyDeps['selfSubnets'] = () => ({ ok: true, value: [] });
 const noDnsAllowed: AddressPolicyDeps['resolve'] = () =>
   Promise.reject(new Error('a literal address must not be looked up'));
 
@@ -23,11 +24,13 @@ const resolving = (
 ): AddressPolicyDeps => ({
   resolve: () => Promise.resolve({ ok: true, value: answers }),
   selfAddresses: () => ({ ok: true, value: selfAddresses }),
+  selfSubnets: noSelfSubnets,
 });
 
 const literal = (selfAddresses: ReadonlyArray<string> = []): AddressPolicyDeps => ({
   resolve: noDnsAllowed,
   selfAddresses: () => ({ ok: true, value: selfAddresses }),
+  selfSubnets: noSelfSubnets,
 });
 
 const outcomeOf = async (
@@ -269,7 +272,7 @@ describe("the hub's own addresses", () => {
       family: 'IPv4',
       mac: '00:00:00:00:00:00',
       internal: false,
-      cidr: `${interfaceAddress}/24`,
+      cidr: `${interfaceAddress}/32`,
     };
 
     // Bug caught: the interface addresses are never read, so the hub can be pointed at its own
@@ -335,6 +338,115 @@ describe("the hub's own addresses", () => {
   });
 });
 
+/*
+ * The hub's subnets: High tier (security). The operating system call (node:os) is replaced, as above.
+ * Bug caught by the whole block: only the hub's exact interface addresses are blocked, so in a VPC or
+ * on a public subnet a user reaches the hub's neighbours, which are firewalled from the internet only.
+ */
+describe("the hub's own subnets", () => {
+  const interfaceEntry = (
+    address: string,
+    cidr: string | null,
+    family: 'IPv4' | 'IPv6',
+    internal = false,
+  ): os.NetworkInterfaceInfo =>
+    ({
+      address,
+      netmask: '',
+      family,
+      mac: '00:00:00:00:00:00',
+      internal,
+      cidr,
+      ...(family === 'IPv6' ? { scopeid: 0 } : {}),
+    }) as os.NetworkInterfaceInfo;
+
+  const vetWithInterfaces = async (
+    entries: ReadonlyArray<os.NetworkInterfaceInfo>,
+    address: string,
+    userId = ORDINARY_USER,
+  ): Promise<string> => {
+    const listing = spyOn(os, 'networkInterfaces').mockReturnValue({ eth0: [...entries] });
+    try {
+      const result = await vetAddress(userId, address);
+      if (result.ok) return `ok ${result.value.address}`;
+      return result.error.kind === 'blockedAddress'
+        ? `blocked ${result.error.address}`
+        : 'unreachable';
+    } finally {
+      listing.mockRestore();
+    }
+  };
+
+  const ipv4Subnet = [interfaceEntry('198.51.100.9', '198.51.100.9/24', 'IPv4')];
+  const ipv6Subnet = [interfaceEntry('2001:db8:1:2::9', '2001:db8:1:2::9/64', 'IPv6')];
+
+  // Bugs caught: an off-by-one at either end of the subnet, or the prefix length ignored.
+  test.each([
+    ['network address', '198.51.100.0', 'blocked 198.51.100.0'],
+    ['a neighbour', '198.51.100.200', 'blocked 198.51.100.200'],
+    ['last address', '198.51.100.255', 'blocked 198.51.100.255'],
+    ['first address after', '198.51.101.0', 'ok 198.51.101.0'],
+    ['last address before', '198.51.99.255', 'ok 198.51.99.255'],
+  ])('IPv4 /24: %s (%s) is %p', async (_what, address, expected) => {
+    expect(await vetWithInterfaces(ipv4Subnet, address)).toBe(expected);
+  });
+
+  // Bug caught: the IPv6 prefix is cut at the wrong bit, or IPv6 subnets are skipped.
+  test.each([
+    ['a neighbour', '2001:db8:1:2::77', 'blocked 2001:db8:1:2::77'],
+    [
+      'last address',
+      '2001:db8:1:2:ffff:ffff:ffff:ffff',
+      'blocked 2001:db8:1:2:ffff:ffff:ffff:ffff',
+    ],
+    ['first address after', '2001:db8:1:3::', 'ok 2001:db8:1:3::'],
+    [
+      'last address before',
+      '2001:db8:1:1:ffff:ffff:ffff:ffff',
+      'ok 2001:db8:1:1:ffff:ffff:ffff:ffff',
+    ],
+  ])('IPv6 /64: %s (%s) is %p', async (_what, address, expected) => {
+    expect(await vetWithInterfaces(ipv6Subnet, address)).toBe(expected);
+  });
+
+  // Bug caught: a neighbour reached through a mapped, translated, NAT64 or 6to4 form of its IPv4.
+  test.each([
+    ['::ffff:198.51.100.200'],
+    ['::ffff:0:198.51.100.200'],
+    ['64:ff9b::198.51.100.200'],
+    ['2002:c633:64c8::1'],
+  ])('%s carries a neighbour IPv4 and is refused', async (address) => {
+    expect(await vetWithInterfaces(ipv4Subnet, address)).toBe(`blocked ${address}`);
+  });
+
+  // Bug caught: the exemption is lost, or the admin is refused the hub's neighbours.
+  test.each([
+    ['IPv4', ipv4Subnet, '198.51.100.200'],
+    ['IPv6', ipv6Subnet, '2001:db8:1:2::77'],
+  ])('the hub admin may use a neighbour on the %s subnet', async (_family, entries, address) => {
+    expect(await vetWithInterfaces(entries, address, HUB_ADMIN)).toBe(`ok ${address}`);
+  });
+
+  // Bug caught: a cidr that does not parse is skipped, leaving the subnet open; or a loopback
+  // interface's subnet is treated as a hub subnet.
+  test.each([
+    ['text', 'not-a-cidr'],
+    ['no prefix length', '198.51.100.9'],
+    ['a prefix longer than the family', '198.51.100.9/33'],
+    ['a signed prefix length', '198.51.100.9/-1'],
+    ['an address that is not an IP', 'nope/24'],
+    ['no cidr at all', null],
+  ])('a non-loopback interface cidr of %s makes the host unreachable', async (_what, cidr) => {
+    const entries = [interfaceEntry('198.51.100.9', cidr, 'IPv4')];
+    expect(await vetWithInterfaces(entries, '8.8.8.8')).toBe('unreachable');
+  });
+
+  test('a loopback interface is not a hub subnet and its cidr is not read', async () => {
+    const entries = [interfaceEntry('127.0.0.1', 'garbage', 'IPv4', true)];
+    expect(await vetWithInterfaces(entries, '8.8.8.8')).toBe('ok 8.8.8.8');
+  });
+});
+
 // Bug caught: a name that resolves to an internal address, or to a mix, is connected to.
 describe('hostnames', () => {
   test.each([
@@ -368,6 +480,7 @@ describe('hostnames', () => {
   const failure = (): AddressPolicyDeps => ({
     resolve: () => Promise.resolve({ ok: false, error: 'ENOTFOUND' }),
     selfAddresses: noSelfAddresses,
+    selfSubnets: noSelfSubnets,
   });
 
   test('a lookup that fails is unreachable, naming the host and why', async () => {
@@ -408,6 +521,7 @@ describe('hostnames', () => {
     const deps: AddressPolicyDeps = {
       resolve: noDnsAllowed,
       selfAddresses: (): PolicyResult<ReadonlyArray<string>, string> => own,
+      selfSubnets: noSelfSubnets,
     };
     expect(await outcomeOf('8.8.8.8', deps)).toBe('unreachable');
   });

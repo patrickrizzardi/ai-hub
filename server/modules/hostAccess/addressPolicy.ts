@@ -25,6 +25,9 @@ import { isHubAdmin } from './hubAdmin';
  *   so `::ffff:127.0.0.1` is as blocked as 127.0.0.1.
  * - The hub's own addresses: every address on its network interfaces plus HUB_SELF_ADDRESSES (see
  *   parseSelfAddresses), by the same IPv4-inside-IPv6 rule.
+ * - The hub's own subnets: the `cidr` of every non-loopback network interface, IPv4 and IPv6, by the
+ *   same IPv4-inside-IPv6 rule. In a cloud VPC or on a public subnet the hub's neighbours are
+ *   firewalled from the internet but not from the hub, so a user must not reach them through it.
  *
  * Zero-trust overlays (Tailscale, Headscale, NetBird) use 100.64/10, so they are blocked here too.
  * A future overlay adapter applies this policy to the direct destination, not the overlay address.
@@ -51,6 +54,8 @@ export interface AddressPolicyDeps {
   resolve: (host: string) => Promise<PolicyResult<ReadonlyArray<string>, string>>;
   // The hub's own addresses, as text
   selfAddresses: () => PolicyResult<ReadonlyArray<string>, string>;
+  // The subnets of the hub's non-loopback interfaces, in CIDR text ("10.1.2.3/24")
+  selfSubnets: () => PolicyResult<ReadonlyArray<string>, string>;
 }
 
 type IpFamily = 4 | 6;
@@ -153,16 +158,28 @@ export const parseIp = (text: string): ParsedIp | null => {
   return value === null ? null : { family: 4, value };
 };
 
-const parseCidr = (text: string): Cidr => {
-  const [address = '', length = ''] = text.split('/');
+const PREFIX_LENGTH = /^[0-9]{1,3}$/;
+
+// A CIDR as a range, or null when it is not an IP literal, a "/" and a prefix length that fits the family.
+const parseSubnet = (text: string): Cidr | null => {
+  const parts = text.split('/');
+  if (parts.length !== 2) return null;
+  const [address = '', length = ''] = parts;
   const parsed = parseIp(address);
-  if (parsed === null) throw new Error(`Address policy table holds a bad address: ${text}`);
+  if (parsed === null || !PREFIX_LENGTH.test(length)) return null;
   const prefixLength = Number(length);
+  if (prefixLength > BITS[parsed.family]) return null;
   return {
     family: parsed.family,
     prefix: parsed.value / powerOfTwo(BITS[parsed.family] - prefixLength),
     prefixLength,
   };
+};
+
+const parseCidr = (text: string): Cidr => {
+  const range = parseSubnet(text);
+  if (range === null) throw new Error(`Address policy table holds a bad address: ${text}`);
+  return range;
 };
 
 const BLOCKED_RANGES: ReadonlyArray<Cidr> = [
@@ -221,15 +238,23 @@ const judgedForms = (ip: ParsedIp): Array<ParsedIp> => {
 const keyOf = ({ family, value }: ParsedIp): string => `${family}:${value}`;
 
 /*
- * Whether `address` (an IP literal) is blocked: inside a blocked range, or one of the hub's own
- * addresses (`selfKeys`, from selfKeysOf), in either its own form or the IPv4 form it carries.
- * A malformed address is blocked: it is never a safe one. O(ranges) time, O(1) memory.
+ * Whether `address` (an IP literal) is blocked: inside a blocked range, one of the hub's own
+ * addresses (`selfKeys`, from selfKeysOf) or inside one of its own subnets (`selfSubnets`, from
+ * selfSubnetsOf), in either its own form or the IPv4 form it carries.
+ * A malformed address is blocked: it is never a safe one. O(ranges + subnets) time, O(1) memory.
  */
-const isBlocked = (address: string, selfKeys: ReadonlySet<string>): boolean => {
+const isBlocked = (
+  address: string,
+  selfKeys: ReadonlySet<string>,
+  selfSubnets: ReadonlyArray<Cidr>,
+): boolean => {
   const parsed = parseIp(address);
   if (parsed === null) return true;
   return judgedForms(parsed).some(
-    (form) => selfKeys.has(keyOf(form)) || BLOCKED_RANGES.some((range) => inRange(form, range)),
+    (form) =>
+      selfKeys.has(keyOf(form)) ||
+      BLOCKED_RANGES.some((range) => inRange(form, range)) ||
+      selfSubnets.some((subnet) => inRange(form, subnet)),
   );
 };
 
@@ -246,6 +271,20 @@ const selfKeysOf = (addresses: ReadonlyArray<string>): PolicyResult<Set<string>,
     for (const form of judgedForms(parsed)) keys.add(keyOf(form));
   }
   return { ok: true, value: keys };
+};
+
+/*
+ * The hub's own subnets as ranges. An entry that is not a CIDR is an error, never skipped: a skipped
+ * subnet would leave the hub's neighbours open. O(subnets) time and memory.
+ */
+const selfSubnetsOf = (subnets: ReadonlyArray<string>): PolicyResult<Array<Cidr>, string> => {
+  const ranges: Array<Cidr> = [];
+  for (const subnet of subnets) {
+    const range = parseSubnet(subnet);
+    if (range === null) return { ok: false, error: `"${subnet}" is not a CIDR subnet` };
+    ranges.push(range);
+  }
+  return { ok: true, value: ranges };
 };
 
 /*
@@ -302,6 +341,27 @@ const interfaceAddresses = (): PolicyResult<Array<string>, string> => {
   }
 };
 
+// Loopback is already blocked whole. A non-loopback entry with no cidr (the operating system could
+// not derive one from its netmask) is an error, never skipped, since its subnet would be left open.
+const interfaceSubnets = (): PolicyResult<Array<string>, string> => {
+  try {
+    const subnets: Array<string> = [];
+    for (const [name, entries] of Object.entries(networkInterfaces())) {
+      for (const entry of entries ?? []) {
+        if (entry.internal) continue;
+        if (entry.cidr === null) {
+          return { ok: false, error: `interface ${name} has no subnet for ${entry.address}` };
+        }
+        subnets.push(entry.cidr);
+      }
+    }
+    return { ok: true, value: subnets };
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : 'the interfaces could not be listed';
+    return { ok: false, error: reason };
+  }
+};
+
 const defaultSelfAddresses = (): PolicyResult<ReadonlyArray<string>, string> => {
   const configured = checkSelfAddressesConfig();
   if (!configured.ok) return { ok: false, error: configured.error.detail };
@@ -325,6 +385,7 @@ const defaultResolve = async (
 const DEFAULT_DEPS: AddressPolicyDeps = {
   resolve: defaultResolve,
   selfAddresses: defaultSelfAddresses,
+  selfSubnets: interfaceSubnets,
 };
 
 const unreachable = (detail: string): PolicyResult<never, AddressRefusal> => ({
@@ -358,9 +419,10 @@ const addressesOf = async (
  * - 'blockedAddress' (with the offending address) when any answer is blocked for this user;
  * - 'unreachable' (with why) when the host is empty or too long, cannot be resolved, resolves to
  *   nothing or to an answer that is not an IP literal, or the hub's own address list cannot be read
- *   or holds an entry that is not an IP literal.
+ *   or holds an entry that is not an IP literal, or the hub's own subnets cannot be read or hold an
+ *   entry that is not a CIDR.
  * The hub admin is exempt from the blocklist, not from resolution. The vetted IP is the first answer
- * in the resolver's order, as the resolver gave it. O(answers x ranges) time, O(answers) memory,
+ * in the resolver's order, as the resolver gave it. O(answers x (ranges + subnets)) time, O(answers) memory,
  * plus one DNS lookup for a name.
  */
 export const vetAddress = async (
@@ -385,7 +447,15 @@ export const vetAddress = async (
   if (!selfKeys.ok) {
     return unreachable(`The hub's own addresses could not be read: ${selfKeys.error}`);
   }
-  const blocked = answers.value.find((address) => isBlocked(address, selfKeys.value));
+  const subnets = deps.selfSubnets();
+  if (!subnets.ok) return unreachable(`The hub's own subnets could not be read: ${subnets.error}`);
+  const selfSubnets = selfSubnetsOf(subnets.value);
+  if (!selfSubnets.ok) {
+    return unreachable(`The hub's own subnets could not be read: ${selfSubnets.error}`);
+  }
+  const blocked = answers.value.find((address) =>
+    isBlocked(address, selfKeys.value, selfSubnets.value),
+  );
   if (blocked !== undefined) {
     return { ok: false, error: { kind: 'blockedAddress', address: blocked } };
   }
