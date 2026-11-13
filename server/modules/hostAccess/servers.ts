@@ -1,4 +1,4 @@
-import { BaseError, UniqueConstraintError } from 'sequelize';
+import { BaseError, QueryTypes, UniqueConstraintError } from 'sequelize';
 import type { Transaction } from 'sequelize';
 import * as v from 'valibot';
 import { sequelize } from '../../database/models';
@@ -116,10 +116,11 @@ export const createServer = async (userId: number, input: unknown): Promise<Serv
   const created = await guardedWrite(async () =>
     sequelize.transaction(async (transaction) => {
       // one writer at a time per user, so the cap holds under concurrent creates
-      await sequelize.query(
-        `SELECT pg_advisory_xact_lock(hashtextextended('servers:' || :userId, 0))`,
-        { replacements: { userId }, transaction },
-      );
+      await sequelize.query(`SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, {
+        bind: [`ai-hub:servers:${userId}`],
+        type: QueryTypes.SELECT,
+        transaction,
+      });
       if ((await Server.count({ where: { userId }, transaction })) >= MAX_SERVERS_PER_USER) {
         throw new ServersError(
           `You can have at most ${MAX_SERVERS_PER_USER} servers`,
