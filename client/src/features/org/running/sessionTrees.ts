@@ -50,7 +50,10 @@ export const isLead = (session: SessionView, dispatcher: SessionView | undefined
   session.projectId !== null &&
   (dispatcher === undefined || dispatcher.projectId !== session.projectId);
 
-/** Every lead among `sessions`, oldest first, whatever its project: the one place the lead rule is applied. */
+/**
+ * Every lead among `sessions`, oldest first, whatever its project: the one place the lead rule is
+ * applied. O(n log n) time, O(n) memory: indexes the sessions and sorts a copy.
+ */
 const leadsOf = (sessions: ReadonlyArray<SessionView>): Array<SessionView> => {
   const all = new Map(sessions.map((session) => [session.id, session]));
   return [...sessions]

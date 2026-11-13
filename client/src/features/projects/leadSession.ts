@@ -12,4 +12,6 @@ export const newestLead = (
 ): SessionView | undefined =>
   projectLeads(sessions, projectId)
     .filter((session) => !session.retired)
-    .sort((a, b) => (b.lastRunAt ?? b.createdAt).localeCompare(a.lastRunAt ?? a.createdAt))[0];
+    .sort((left, right) =>
+      (right.lastRunAt ?? right.createdAt).localeCompare(left.lastRunAt ?? left.createdAt),
+    )[0];

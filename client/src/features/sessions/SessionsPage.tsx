@@ -95,6 +95,7 @@ const workedIn = (session: SessionView | undefined): ProjectChoice => {
  * sessions the owner handed over in it. A hand-over makes the receiver the session's dispatcher
  * (server/modules/sessions/handover.ts), so one handed to a session of the same project is no lead
  * by the lead rule, yet it is the owner's own and stays listed.
+ * O(n log n) time, O(n) memory: `projectLeads` sorts a copy, then one pass over `every`.
  */
 export const projectRows = (
   every: ReadonlyArray<SessionView>,

@@ -85,9 +85,9 @@ export const sortByCell = <Row>(
   direction: SortDirection,
 ): Array<Row> =>
   [...rows].sort(
-    (a, b) =>
-      compareCells(column.value(a), column.value(b), column.kind, direction) ||
-      (column.tieBreak?.(a, b) ?? 0),
+    (left, right) =>
+      compareCells(column.value(left), column.value(right), column.kind, direction) ||
+      (column.tieBreak?.(left, right) ?? 0),
   );
 
 /** Returns a sorted copy of `rows`; a stable sort, so ties keep their incoming order. */

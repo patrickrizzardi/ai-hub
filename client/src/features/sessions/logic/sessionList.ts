@@ -69,8 +69,8 @@ const runningTier = (session: SessionView): 0 | 1 | 2 => {
   return ATTENTION.has(state) ? 1 : 0;
 };
 
-const newestFirst = (a: SessionRow, b: SessionRow): number =>
-  recency(b.session) - recency(a.session);
+const newestFirst = (left: SessionRow, right: SessionRow): number =>
+  recency(right.session) - recency(left.session);
 
 export const sessionColumns: ReadonlyArray<SortColumn<SessionRow>> = [
   { key: 'recent', label: 'Recent', kind: 'number', value: (row) => recency(row.session) },

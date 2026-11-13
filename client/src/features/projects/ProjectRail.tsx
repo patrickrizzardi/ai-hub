@@ -56,8 +56,8 @@ const railTier = ({ working, attention }: ProjectActivity): 0 | 1 | 2 => {
   return attention > 0 ? 1 : 0;
 };
 
-const byName = (a: Project, b: Project): number =>
-  a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
+const byName = (left: Project, right: Project): number =>
+  left.name.localeCompare(right.name, undefined, { sensitivity: 'base' });
 
 const railColumns = (
   activity: (id: number) => ProjectActivity,
