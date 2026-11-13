@@ -34,6 +34,7 @@ import {
 import { archivePlanTool, editPlanTool, readCancelledPlansTool } from './planEdit';
 import { gitOpNames, HubToolError } from './contract';
 import type { GitOps, HubOps } from './contract';
+import { hostAccessTool } from './hostAccess';
 import { dispatchAgentTool } from './dispatchAgent';
 import { listAgentsTool } from './listAgents';
 import {
@@ -239,6 +240,11 @@ const registry: Record<HubToolName, ToolBuilder> = {
   mcp__hub__ci_rerun_failed: (ops) => asMember(ciRerunFailedTool(ops)),
   mcp__hub__services_status: (ops) => asMember(servicesStatusTool(ops)),
   mcp__hub__services_start: (ops) => asMember(servicesStartTool(ops)),
+  mcp__hub__host_observe: (ops) => asMember(hostAccessTool(ops, 'mcp__hub__host_observe')),
+  mcp__hub__host_admin_run: (ops) => asMember(hostAccessTool(ops, 'mcp__hub__host_admin_run')),
+  mcp__hub__host_admin_status: (ops) =>
+    asMember(hostAccessTool(ops, 'mcp__hub__host_admin_status')),
+  mcp__hub__host_admin_end: (ops) => asMember(hostAccessTool(ops, 'mcp__hub__host_admin_end')),
 };
 
 // The hub tools one run gets, with the timeout the CLI is to enforce on each call.
@@ -338,6 +344,7 @@ export const hubToolsToMeasure = (granted: Array<HubToolName>, limits: HubToolLi
       watchHeld: notForUse,
       git: Object.fromEntries(gitOpNames.map((name) => [name, notForUse])) as unknown as GitOps,
       services: { status: notForUse, start: notForUse },
+      hostAccess: notForUse,
       noteCreate: notForUse,
       noteUpdate: notForUse,
       noteArchive: notForUse,

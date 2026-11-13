@@ -36,7 +36,8 @@ const listText = (catalog: ToolCatalog): string =>
 
 const answer = (): ToolText => {
   try {
-    return toolText(listText(toolCatalog()));
+    // an agent never sees the host access tools: only the hub admin gives them, and a request cannot
+    return toolText(listText(toolCatalog({ hubAdmin: false })));
   } catch (error) {
     return failure('Read refused', error);
   }

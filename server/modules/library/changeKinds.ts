@@ -35,6 +35,7 @@ import { RoleInputSchema } from '../../../shared/validation/Role';
 import { RunbookInputSchema, RunbookUpdateSchema } from '../../../shared/validation/Runbook';
 import { findProject, updateProject } from '../projects/projects';
 import { gitChangeSpec } from '../worktrees/gated';
+import { hostToolsByRequestRefusal } from '../hostAccess/hostToolGrant';
 import { isAgentLive } from '../sessions/liveAgents';
 import { pushAgents } from './agentStatus';
 import { assertOwned, deleteAgent, saveAgent, updateAgent, viewsOf } from './agents';
@@ -95,6 +96,13 @@ export interface KindSpec {
     fields: LibraryChangeFields,
     transaction: Transaction,
   ) => Promise<void>;
+  // why a request may not propose these fields, or null: a rule of the kind that holds for every
+  // user (an agent's host tools), run at propose and again at approval, so a request pending from
+  // before the rule is refused when it is approved
+  requestRefusal?: (
+    base: LibraryChangeFields | null,
+    proposed: LibraryChangeFields,
+  ) => string | null;
   // whether another item of the user's has this name, where names are unique
   nameTaken: (
     userId: number,
@@ -267,6 +275,12 @@ export const specs: Record<LibraryChangeKind, KindSpec> = {
       await rolesOwned(userId, agent.roleIds, transaction);
       await assertOwned(userId, agent, transaction);
     },
+    // host tools are granted by the hub admin on the Tools tab, never by a request
+    requestRefusal: (base, proposed) =>
+      hostToolsByRequestRefusal(
+        base === null ? null : (base as AgentChangeFields).tools,
+        (proposed as AgentChangeFields).tools,
+      ),
     // agent names are not unique
     nameTaken: async () => Promise.resolve(false),
     apply: async (userId, targetId, fields, transaction) =>

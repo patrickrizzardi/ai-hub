@@ -4,6 +4,7 @@ import type { HubToolLimits } from '../claude/tools/settings';
 import { agentsOps } from './hubAgents';
 import { boardOps } from './hubBoard';
 import { gitOps } from './hubGit';
+import { hostAccessOps } from './hubHostAccess';
 import type { MoveSession } from './hubGit';
 import { libraryOps } from './hubLibrary';
 import { libraryWriteOps } from './hubLibraryWrite';
@@ -42,6 +43,7 @@ export const opsMadeElsewhere = (
   ...ownerQuestionOps(caller, limits),
   ...gitOps(caller, limits, move),
   ...servicesOps(caller, limits),
+  ...hostAccessOps(caller),
   ...reconOps(caller),
   ...noteToolOps(caller, limits),
   ...noteCleanupOps(caller, limits),

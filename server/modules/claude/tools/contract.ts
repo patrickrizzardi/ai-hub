@@ -8,7 +8,7 @@ import type {
   TaskTodoView,
   TaskView,
 } from '../../../../shared/validation/Board';
-import type { HubToolName } from '../../../../shared/validation/Claude';
+import type { HubAdminOnlyTool, HubToolName } from '../../../../shared/validation/Claude';
 import type { LessonView } from '../../../../shared/validation/Lesson';
 import type { PlanSessionView, PlanStep } from '../../../../shared/validation/PlanSession';
 import type { Revised } from '../../planning/revise';
@@ -598,13 +598,16 @@ export interface HubOps
   git: GitOps;
   // the Services tools (ServicesOps above)
   services: ServicesOps;
+  // a host access tool's call (sessions/hubHostAccess.ts): a stub that checks the grant, runs nothing
+  // and always rejects with a HubToolError
+  hostAccess: (tool: HubAdminOnlyTool) => Promise<never>;
 }
 
 // The ops sessions/hubOps.ts leaves to the files that make them: the dispatchable agents
 // (hubAgents.ts), pause and resume (pause.ts), stop (stop.ts), a question to the owner (ownerQuestions.ts),
 // the org chart (hubOrg.ts), the library reads roles and projects (hubLibrary.ts), the library change
 // proposals (hubLibraryWrite.ts), the task board (hubBoard.ts), guided planning (hubPlan.ts), the session's own project (hubProject.ts), its
-// git worktree and GitHub repository (hubGit.ts), its project's services (hubServices.ts), its code (hubRecon.ts), its notes (hubNotes.ts).
+// git worktree and GitHub repository (hubGit.ts), its project's services (hubServices.ts), the host access tools (hubHostAccess.ts), its code (hubRecon.ts), its notes (hubNotes.ts).
 export type OpsMadeElsewhere =
   | 'agents'
   | 'pause'
@@ -655,6 +658,7 @@ export type OpsMadeElsewhere =
   | 'watchHeld'
   | 'git'
   | 'services'
+  | 'hostAccess'
   | keyof NoteOps
   | keyof NoteCleanupOps;
 

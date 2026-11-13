@@ -62,6 +62,11 @@ export const claudeTools = [
  * attachedHubTools by naming them in the agent's own tool list, and every other one by the agent's
  * org chart lines alone, where a name in the tool list grants nothing; share_image (see
  * alwaysOnHubTools) and the five note tools are the exception to both: every agent has them.
+ * The four host access tools (hubAdminOnlyTools: host_observe, host_admin_run, host_admin_status,
+ * host_admin_end) are attach-granted too, but only to an agent of the hub admin user
+ * (server/modules/hostAccess/hubAdmin.ts), and only the admin can tick them: reach.ts
+ * grantedHubTools drops them for every other user, and an agent's write_agent proposal can never
+ * add one.
  * propose_notes_cleanup is granted by neither: only a notes cleanup session (shared/validation/
  * NoteCleanup.ts) is served it, whatever the agent's tools say (sessions/libraryDelivery.ts). The agent's board settings
  * also grant read_board, read_task and move_task, on top of its tool list (Board.ts boardHeldTools),
@@ -95,6 +100,10 @@ export const hubTools = [
   'mcp__hub__git_push',
   'mcp__hub__git_status',
   'mcp__hub__git_sync',
+  'mcp__hub__host_admin_end',
+  'mcp__hub__host_admin_run',
+  'mcp__hub__host_admin_status',
+  'mcp__hub__host_observe',
   'mcp__hub__issue_comment',
   'mcp__hub__issue_create',
   'mcp__hub__issue_list',
@@ -194,6 +203,10 @@ export const attachedHubTools = [
   'mcp__hub__git_push',
   'mcp__hub__git_status',
   'mcp__hub__git_sync',
+  'mcp__hub__host_admin_end',
+  'mcp__hub__host_admin_run',
+  'mcp__hub__host_admin_status',
+  'mcp__hub__host_observe',
   'mcp__hub__issue_comment',
   'mcp__hub__issue_create',
   'mcp__hub__issue_list',
@@ -246,6 +259,26 @@ export const attachedHubTools = [
   'mcp__hub__write_rule',
   'mcp__hub__write_runbook',
 ] as const satisfies ReadonlyArray<HubToolName>;
+
+/*
+ * The hub tools that run commands on the hub's host, by stored name. They are attach-granted, but
+ * only the hub admin user (server/modules/hostAccess/hubAdmin.ts) may have them on an agent. Sign-up
+ * is open, so every user owns agents and "the owner" is not enough. Only the admin ticks them on
+ * the agent's Tools tab: a non-admin user's agent save is refused with the reason, reach.ts
+ * grantedHubTools grants them to no other user's agent, and a library change request (write_agent)
+ * can never add one (library/changeKinds.ts). The handlers are claude/tools/hostAccess.ts.
+ */
+export const hubAdminOnlyTools = [
+  'mcp__hub__host_admin_end',
+  'mcp__hub__host_admin_run',
+  'mcp__hub__host_admin_status',
+  'mcp__hub__host_observe',
+] as const satisfies ReadonlyArray<(typeof attachedHubTools)[number]>;
+
+export type HubAdminOnlyTool = (typeof hubAdminOnlyTools)[number];
+
+export const isHubAdminOnlyTool = (name: string): name is HubAdminOnlyTool =>
+  (hubAdminOnlyTools as ReadonlyArray<string>).includes(name);
 
 /*
  * The hub tools every agent has, whatever its tool list, its seat or its org lines say: share_image,
