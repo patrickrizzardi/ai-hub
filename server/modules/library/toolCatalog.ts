@@ -28,6 +28,7 @@ const LABELS: Record<Category, string> = {
   work: 'Planning and notebooks',
   notes: 'Agent notes',
   hub: 'Hub management',
+  hubSuggestions: 'Hub suggestions',
   library: 'Library tools',
   board: 'Task board',
   planning: 'Planning',
@@ -140,6 +141,12 @@ const CUSTOM: Record<
     label: 'Board Report Understanding',
     description:
       "Logs the agent's restatement of an accepted card and its unclear points, and tells its dispatcher the points",
+  },
+  mcp__hub__suggest_hub_change: {
+    category: 'hubSuggestions',
+    label: 'Hub Suggest Change',
+    description:
+      "Tells the owner what the hub needs: a missing tool, a badly worded tool description, a feature or a fix; up to 5 open at a time, read on the Lessons page's Hub suggestions tab",
   },
   mcp__hub__review_lesson: {
     category: 'board',

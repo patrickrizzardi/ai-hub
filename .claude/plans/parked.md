@@ -5073,3 +5073,18 @@ read-when line names, a question included.`) or `effort: 'medium'` (longer think
 - **Cost later** — Changing the hour is a code change and a deploy instead of a setting; adding the
   column afterwards is one migration plus the settings text, about half a day.
 - **Trigger** — The owner wanting a different grace, or a second place needing the same value.
+
+## Hub suggestions are owner-only until the hub has an admin
+
+- **What** — Hub suggestions (`server/modules/board/hubSuggestions.ts`, the Lessons page's Hub
+  suggestions tab) are visible only to the user whose agent wrote them. The hub has no admin role:
+  `users` has no role column and nothing reads one. When the hub goes public, the suggestions from
+  every user's agents should reach the hub's owner or admin.
+- **Why deferred** — With one user there is no one else to see them, and an admin role is its own
+  piece of work: a migration, a check on every cross-user read, and care that one user's agent text
+  never reaches another user's agents.
+- **Cost later** — A role column, a cross-user read path guarded by an admin check, and a rule for
+  what an ordinary user sees of their own suggestions. Rows already record the submitting user and
+  agent, so nothing is lost meanwhile.
+- **Trigger** — A second user signing up on a hub that is not the owner's alone, or the hub being
+  opened to the public.

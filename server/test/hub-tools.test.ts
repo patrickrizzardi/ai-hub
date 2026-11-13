@@ -653,6 +653,7 @@ describe('which hub tools an agent is served', () => {
       'mcp__hub__report_understanding',
       'mcp__hub__review_lesson',
       'mcp__hub__submit_aar',
+      'mcp__hub__suggest_hub_change',
       'mcp__hub__unwatch',
       'mcp__hub__update_task',
       'mcp__hub__view_org',

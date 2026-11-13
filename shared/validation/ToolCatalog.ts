@@ -16,6 +16,7 @@ export const toolCategory = [
   'work',
   'notes',
   'hub',
+  'hubSuggestions',
   'library',
   'board',
   'planning',
@@ -36,7 +37,8 @@ export const ToolGroupSchema = v.object({
   source: v.picklist(['builtin', 'custom']),
   category: v.picklist(toolCategory),
   // "File access", "Shell", "Internet access", "Planning and notebooks", "Agent notes",
-  // "Hub management", "Library tools", "Task board", "Planning", "Git", "Services"
+  // "Hub management", "Hub suggestions", "Library tools", "Task board", "Planning", "Git",
+  // "Services"
   label: v.string(),
   tools: v.array(ToolSchema),
 });

@@ -9,6 +9,7 @@ import type {
   TaskView,
 } from '../../../../shared/validation/Board';
 import type { HubToolName } from '../../../../shared/validation/Claude';
+import type { HubSuggestionView } from '../../../../shared/validation/HubSuggestion';
 import type { LessonView } from '../../../../shared/validation/Lesson';
 import type { PlanSessionView, PlanStep } from '../../../../shared/validation/PlanSession';
 import type { Revised } from '../../planning/revise';
@@ -565,6 +566,13 @@ export interface HubOps
   }) => Promise<LessonView>;
   // the pending and parked lessons the caller may review
   lessonsReviewable: () => Promise<Array<LessonView>>;
+  // files a suggestion about the hub as the caller's agent, open (refused past the open cap)
+  suggestionFile: (input: {
+    kind: string;
+    title: string;
+    body: string;
+    targetTool?: string | null | undefined;
+  }) => Promise<HubSuggestionView>;
   // guided planning sessions of the caller's agent (planning/sessions.ts): open one, answer, defer
   // or revisit a question by its key, read one, or list the open and waiting ones
   planStart: (line?: { parentPlanId: number; lineKey: string }) => Promise<PlanStep>;
@@ -641,6 +649,7 @@ export type OpsMadeElsewhere =
   | 'lessonRecord'
   | 'lessonReview'
   | 'lessonsReviewable'
+  | 'suggestionFile'
   | 'planStart'
   | 'planAnswer'
   | 'planDefer'

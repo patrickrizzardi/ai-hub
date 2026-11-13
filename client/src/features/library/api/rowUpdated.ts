@@ -27,6 +27,7 @@ const stringTimeKinds = new Set([
   'taskTodoRemoved',
   'boardPlan',
   'lesson',
+  'hubSuggestion',
   'secret',
   'account',
   'worktree',

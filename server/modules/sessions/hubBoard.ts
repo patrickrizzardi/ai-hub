@@ -7,12 +7,14 @@ import {
   VerdictSchema,
 } from '../../../shared/validation/Board';
 import type { TaskView } from '../../../shared/validation/Board';
+import { HubSuggestionFileSchema } from '../../../shared/validation/HubSuggestion';
 import { LessonRecordSchema, LessonReviewSchema } from '../../../shared/validation/Lesson';
 import Session from '../../database/models/Session';
 import { readBoardAs, readPlanAs, readTaskAs } from '../board/agentReads';
 import { readAarPack, submitAar } from '../board/aar';
 import { BoardError } from '../board/errors';
 import { groundingOf, recordUnderstanding } from '../board/execution';
+import { fileSuggestion } from '../board/hubSuggestions';
 import { recordLesson, reviewableLessons, reviewLessonAsAgent } from '../board/lessons';
 import { acceptTask, moveTask } from '../board/moves';
 import { createTask, updateTaskAsAgent } from '../board/tasks';
@@ -26,8 +28,9 @@ import { stillGranted } from './hubGrant';
 
 /*
  * The hub operations behind the task board tools (claude/tools/boardRead.ts, boardMoves.ts,
- * boardWrite.ts) and the lesson tools (claude/tools/lessons.ts), bound to the calling session's user, agent and session, which are the actor of
- * every write: the identity comes from the run, never from the tool's arguments. Each tool is
+ * boardWrite.ts), the lesson tools (claude/tools/lessons.ts) and suggest_hub_change
+ * (claude/tools/suggestions.ts), bound to the calling session's user, agent and session, which are
+ * the actor of every write: the identity comes from the run, never from the tool's arguments. Each tool is
  * granted by attaching it to the agent (org/reach.ts grantedHubTools) and every call checks the
  * grant again first (hubGrant.ts), then asks the board module, which decides what the agent sees
  * and may do (board/visibility.ts, board/permission.ts). Writes publish rowUpdated frames exactly as
@@ -161,6 +164,7 @@ export const boardOps = (
   | 'lessonRecord'
   | 'lessonReview'
   | 'lessonsReviewable'
+  | 'suggestionFile'
   | 'taskWatch'
   | 'taskUnwatch'
   | 'watchHeld'
@@ -248,6 +252,10 @@ export const boardOps = (
       ),
     lessonsReviewable: async () =>
       guarded(caller, 'mcp__hub__review_lesson', async () => reviewableLessons(userId, agentId)),
+    suggestionFile: async (input) =>
+      guarded(caller, 'mcp__hub__suggest_hub_change', async () =>
+        fileSuggestion(userId, { agentId, sessionId }, v.parse(HubSuggestionFileSchema, input)),
+      ),
     taskWatch: async (target) =>
       guarded(caller, 'mcp__hub__watch', async () => watchAs(userId, agentId, sessionId, target)),
     taskUnwatch: async (target) =>
