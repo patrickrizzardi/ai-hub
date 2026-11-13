@@ -304,8 +304,9 @@ export const sameStart = (row: ServiceInstance, container: ContainerState): bool
 
 /*
  * The container's last `count` log lines that are not its service answering the health check's
- * own probes (definition.isProbeNoise), oldest first. Not yet scrubbed: the caller passes them
- * through instanceRedactor.
+ * own probes (definition.isProbeNoise) and do not echo what somebody sent it
+ * (definition.echoesUserData), oldest first. Not yet scrubbed: the caller passes them through
+ * instanceRedactor.
  */
 export const logTail = async (
   daemon: Daemon,
@@ -313,10 +314,14 @@ export const logTail = async (
   name: string,
   count: number,
 ): Promise<Array<string>> => {
-  const { isProbeNoise } = definition;
-  if (isProbeNoise === undefined) return daemon.logsTail(name, count);
+  const { isProbeNoise, echoesUserData } = definition;
+  if (isProbeNoise === undefined && echoesUserData === undefined) {
+    return daemon.logsTail(name, count);
+  }
   const raw = await daemon.logsTail(name, RAW_LOG_LINES);
-  return raw.filter((line) => !isProbeNoise(line)).slice(-count);
+  return raw
+    .filter((line) => isProbeNoise?.(line) !== true && echoesUserData?.(line) !== true)
+    .slice(-count);
 };
 
 /*

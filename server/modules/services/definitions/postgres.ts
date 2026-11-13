@@ -286,6 +286,12 @@ export const postgres: ServiceDefinition = {
     /\b(FATAL|DETAIL):\s+(the database system is (starting up|not yet accepting connections)|Consistent recovery state has not been yet reached)/.test(
       line,
     ),
+  // the statement text, the key and parameter values and the failing row of an earlier error: a
+  // start's lines come from the container's whole log, which holds what projects sent it
+  echoesUserData: (line) =>
+    /\b(STATEMENT|QUERY):|\bDETAIL:\s+(Key \(|parameters:|Failing row contains)|\bCONTEXT:\s+SQL statement/.test(
+      line,
+    ),
   namePattern: NAME,
 
   provision: async (admin, grant) => {

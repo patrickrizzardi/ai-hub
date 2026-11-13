@@ -426,7 +426,16 @@ describe('the one door', () => {
     const instances = make({ startTimeoutMs: 20, startingCapMs: 150, recoveryReportMs: 5 });
     fake.behaviour.health = 'never';
     const probe = '2026-11-12 23:01:38.785 UTC [2749] FATAL:  the database system is starting up';
-    fake.behaviour.logs = [...Array.from({ length: 80 }, () => probe), 'LOG:  redo in progress'];
+    // an earlier failed statement: its error names a constraint, and the lines after it carry what
+    // a project sent, which a start's lines must never show
+    const duplicate = 'ERROR:  duplicate key value violates unique constraint "users_email_key"';
+    fake.behaviour.logs = [
+      duplicate,
+      'DETAIL:  Key (email)=(someone@example.test) already exists.',
+      "STATEMENT:  INSERT INTO users (email) VALUES ('someone@example.test')",
+      ...Array.from({ length: 80 }, () => probe),
+      'LOG:  redo in progress',
+    ];
     const instance = await instances.findOrCreate(postgres18());
     const capped = await errorOf(instances.ensureRunning(instance.id));
     expect((capped as Error).message).toBe(
@@ -434,7 +443,10 @@ describe('the one door', () => {
     );
     // the Services page explains this failure on its own, reading its first line
     expect(startFailureCause((await instances.find(instance.id)).failure ?? '')).toBe('cap');
-    expect((capped as { logLines: Array<string> }).logLines).toEqual(['LOG:  redo in progress']);
+    expect((capped as { logLines: Array<string> }).logLines).toEqual([
+      duplicate,
+      'LOG:  redo in progress',
+    ]);
     expect([onlyContainer().status, (await instances.find(instance.id)).state]).toEqual([
       'exited',
       'failed',

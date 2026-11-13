@@ -226,6 +226,11 @@ export interface ServiceDefinition {
   // logs a FATAL line for every probe it refuses while it recovers), so the log lines shown for a
   // start leave it out; a service that logs nothing for a probe leaves this out
   isProbeNoise?: (line: string) => boolean;
+  // whether a container log line can carry a value somebody sent the service (Postgres writes the
+  // text of a failed statement, and the key or parameter values of a failed row, on lines of their
+  // own), so the log lines shown for a start leave it out; a service that echoes nothing leaves
+  // this out
+  echoesUserData?: (line: string) => boolean;
   // a user or database name this service accepts; checked before any statement uses one
   namePattern: RegExp;
   // creates the project's user and databases, or brings them up to date; safe to call any number of
