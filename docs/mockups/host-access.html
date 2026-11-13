@@ -358,7 +358,7 @@
                 <div><span class="mono" style="font-size:12.5px">deploy@web1.example.net</span><small>port 22 · host key confirmed</small></div>
                 <div><span class="fp">SHA256:q8Xb…T2wE</span><small>ed25519</small></div>
                 <div><span class="st done"><span class="g"></span>ok</span><small>uid 1001 · 13:02</small></div>
-                <div class="acts"><button class="btn sm">Test</button><button class="btn sm">Edit</button><span class="rel"><button class="btn sm" aria-label="More for web-1">⋯</button></span></div>
+                <div class="acts"><button class="btn sm">Test</button><button class="btn sm">Edit</button><span class="rel"><button class="btn sm" aria-label="More for web-1">⋯</button><span class="menu"><span class="hl">Replace key</span><span>Copy login</span><span class="crit">Delete server…</span></span></span></div>
               </div>
 
               <div class="r flag-warn">
@@ -390,7 +390,7 @@
                 <div><span class="mono" style="font-size:12.5px">agent@pi.lan.example.org</span><small>port 22 · host key not fetched</small></div>
                 <div><span class="dim" style="font-size:12.5px">No key</span><div style="margin-top:4px"><button class="btn sm">Set key</button></div></div>
                 <div><span class="dim" style="font-size:12.5px">Never tested</span><small>needs a key first</small></div>
-                <div class="acts"><button class="btn sm is-disabled" disabled title="Set a key first">Test</button><button class="btn sm">Edit</button><span class="rel"><button class="btn sm" aria-label="More for pi-sensors">⋯</button><span class="menu"><span class="hl">Set key</span><span>Copy login</span><span class="crit">Delete server…</span></span></span></div>
+                <div class="acts"><button class="btn sm is-disabled" disabled title="Set a key first">Test</button><button class="btn sm">Edit</button><span class="rel"><button class="btn sm" aria-label="More for pi-sensors">⋯</button></span></div>
               </div>
             </div>
 
@@ -867,12 +867,12 @@ REGISTRY_TOKEN=<span class="red">[scrubbed]</span></pre></div><span class="trunc
 <section class="sec" id="tools-states">
   <div><h2>3b · Grant states</h2></div>
   <div class="row">
-    <div class="frame" style="flex:1 1 440px">
+    <div class="frame" style="flex:1 1 100%">
       <p class="cap" style="padding:10px 14px 0"><b>no servers yet</b></p>
       <div class="grp"><span>▾ Server access</span><span class="badge yours">your servers</span></div>
       <div class="empty"><b>You have no servers yet</b><p>Add servers in Settings › Toolchains › SSH; each then gets a row here, with observe as the default.</p><a class="btn sm" href="#ssh">Open SSH settings</a></div>
     </div>
-    <div class="frame" style="flex:1 1 440px">
+    <div class="frame" style="flex:1 1 100%">
       <p class="cap" style="padding:10px 14px 0"><b>SSH switched off</b> · rows kept, dimmed, not editable</p>
       <div class="grp"><span>▾ Server access</span><span class="badge yours">your servers</span></div>
       <div style="padding:10px 14px 0"><div class="notice"><span class="ic" style="color:var(--prose)">○</span><span class="tx"><b>SSH is off,</b> so no agent can reach your servers. These grants apply again when you <a class="lnk" href="#ssh-switch">turn SSH on</a>.</span></div></div>
@@ -883,11 +883,11 @@ REGISTRY_TOKEN=<span class="red">[scrubbed]</span></pre></div><span class="trunc
     </div>
   </div>
   <div class="row">
-    <div class="frame" style="flex:1 1 440px">
+    <div class="frame" style="flex:1 1 100%">
       <p class="cap" style="padding:10px 14px 0"><b>change failed</b> · rolled back, said on the row</p>
       <div class="ga"><div class="r"><div class="srvn"><b>web-1</b><small>deploy@web1.example.net</small></div><div><span class="seg"><span class="none">None</span><span class="on obs">Observe</span><span class="adm">Admin</span></span></div><div class="timer"><span class="tstate" style="color:var(--crit)">✕ Admin not set: the hub answered "agent not found". Still observe.</span></div><div><button class="btn sm">Revoke</button></div></div></div>
     </div>
-    <div class="frame" style="flex:1 1 440px">
+    <div class="frame" style="flex:1 1 100%">
       <p class="cap" style="padding:10px 14px 0"><b>loading</b></p>
       <div class="ga"><div class="r"><div class="sk" style="width:90px"></div><div class="sk" style="width:200px;height:28px"></div><div class="sk" style="width:150px"></div><div></div></div></div>
       <p class="cap" style="padding:0 14px"><b>timer ending soon, standing admin</b></p>
