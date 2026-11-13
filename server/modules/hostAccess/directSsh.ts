@@ -119,6 +119,8 @@ const connectionArgs = (
 
 // What a command on the master's connection runs with. If the master is gone, ssh would connect
 // again by itself; these leave it nothing to do that with (no key, no program to reach the host).
+// A session asks the master for forwarding by its own options (the master's agent is the one
+// holding the key), so it carries the no-forwarding options too.
 const sessionArgs = (target: ServerTarget, controlPath: string): Array<string> => [
   '-F',
   '/dev/null',
@@ -131,8 +133,13 @@ const sessionArgs = (target: ServerTarget, controlPath: string): Array<string> =
     ControlMaster: 'no',
     ControlPath: controlPath,
     BatchMode: 'yes',
+    StrictHostKeyChecking: 'yes',
     IdentityAgent: 'none',
+    IdentityFile: 'none',
     PubkeyAuthentication: 'no',
+    ForwardAgent: 'no',
+    ForwardX11: 'no',
+    ClearAllForwardings: 'yes',
     ProxyCommand: '/bin/false',
     LogLevel: 'ERROR',
   }).flatMap(([name, value]) => ['-o', `${name}=${value}`]),
