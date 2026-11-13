@@ -72,7 +72,7 @@ export interface SortCell<Row> {
    * still lists its ties the way the owner reads them (newest first, A to Z); left out, ties keep
    * their incoming order.
    */
-  readonly tieBreak?: (a: Row, b: Row) => number;
+  readonly tieBreak?: (left: Row, right: Row) => number;
 }
 
 /**
