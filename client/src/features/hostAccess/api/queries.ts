@@ -6,7 +6,11 @@ import type {
 } from '@tanstack/react-query';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
-import type { HostCommandPage, HostCommandView } from '@shared/validation/HostCommand';
+import type {
+  HostCommandPage,
+  HostCommandShow,
+  HostCommandView,
+} from '@shared/validation/HostCommand';
 import type {
   ServerCreate,
   ServerKeyInput,
@@ -144,16 +148,15 @@ export const useAcknowledgeRisk = (
 };
 
 /** The command log, newest first, 50 a page; older pages are read with `fetchNextPage`. */
-export const useHostCommands = (): UseInfiniteQueryResult<
-  InfiniteData<HostCommandPage, number | null>,
-  ApiError
-> => {
+export const useHostCommands = (
+  show: HostCommandShow,
+): UseInfiniteQueryResult<InfiniteData<HostCommandPage, number | null>, ApiError> => {
   const request = useRequest();
   return useInfiniteQuery({
-    queryKey: hostKeys.commands,
+    queryKey: hostKeys.commandsShown(show),
     initialPageParam: null as number | null,
     queryFn: async ({ pageParam }) => {
-      const query = new URLSearchParams({ limit: String(COMMAND_PAGE_SIZE) });
+      const query = new URLSearchParams({ limit: String(COMMAND_PAGE_SIZE), show });
       if (pageParam !== null) {
         query.set('before', String(pageParam));
       }

@@ -1,8 +1,11 @@
 import type {
+  HostCommandEventKind,
   HostCommandLevel,
   HostCommandStatus,
   HostCommandSummary,
 } from '@shared/validation/HostCommand';
+
+import { assertNever } from '@/lib/assertNever';
 
 import { neutraliseTerminalText } from './terminal';
 
@@ -12,7 +15,8 @@ export interface CommandFilters {
   readonly serverId: number | 'any';
   readonly agentId: number | 'any';
   readonly level: HostCommandLevel | 'any';
-  readonly status: HostCommandStatus | 'any';
+  /** A command's status, or the kind of an access event (requested, approved, …). */
+  readonly status: HostCommandStatus | HostCommandEventKind | 'any';
 }
 
 export const noFilters: CommandFilters = {
@@ -50,7 +54,7 @@ export const filterCommands = (
     if (filters.level !== 'any' && row.level !== filters.level) {
       return false;
     }
-    if (filters.status !== 'any' && row.status !== filters.status) {
+    if (filters.status !== 'any' && (row.eventKind ?? row.status) !== filters.status) {
       return false;
     }
     if (needle === '') {
@@ -63,6 +67,58 @@ export const filterCommands = (
     ];
     return haystack.some((text) => text.toLowerCase().includes(needle));
   });
+};
+
+export const eventWords: Record<HostCommandEventKind, string> = {
+  requested: 'requested',
+  replaced: 'replaced',
+  approved: 'approved',
+  rejected: 'rejected',
+  withdrawn: 'withdrawn',
+  refused: 'not granted',
+};
+
+/** "for 4 hours" or "with no limit": the time an access request asked for. */
+const spanOf = (hours: number | null): string => {
+  if (hours === null) {
+    return 'with no limit';
+  }
+  return `for ${hours} ${hours === 1 ? 'hour' : 'hours'}`;
+};
+
+/**
+ * The sentence an access event row says, in two parts: the bold lead and what follows. The agent is
+ * the one that asked, whatever the event; the owner decides. The agent's reason, the owner's note
+ * or the cause comes from `reason`, neutralised like every text a server or agent supplied.
+ */
+export const eventSentence = (
+  row: HostCommandSummary,
+  agent: string,
+): { readonly lead: string; readonly rest: string } => {
+  const span = spanOf(row.accessHours);
+  const reason = neutraliseTerminalText(row.reason ?? '');
+  const quoted = reason === '' ? '' : `: “${reason}”`;
+  switch (row.eventKind) {
+    case 'requested':
+      return { lead: 'Asked', rest: ` for SSH access ${span}${quoted}` };
+    case 'replaced':
+      return { lead: 'Replaced', rest: ` its request for SSH access ${span} with a newer one.` };
+    case 'approved':
+      return { lead: 'Approved', rest: ` SSH access ${span} for ${agent}${quoted}` };
+    case 'rejected':
+      return {
+        lead: 'Rejected',
+        rest: ` ${agent}’s request for SSH access ${span}.${reason === '' ? ' No note.' : ` Note: “${reason}”`}`,
+      };
+    case 'withdrawn':
+      return { lead: 'Withdrawn', rest: ` ${agent}’s request for SSH access ${span}${quoted}` };
+    case 'refused':
+      return { lead: 'Not granted', rest: ` SSH access ${span} for ${agent}${quoted}` };
+    case null:
+      return { lead: '', rest: '' };
+    default:
+      return assertNever(row.eventKind);
+  }
 };
 
 export const statusWords: Record<HostCommandStatus, string> = {

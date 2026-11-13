@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 import { useEffect, useState } from 'react';
 
+import { Link } from 'react-router';
 import { Button } from '@/components/ui/Button';
 import type { SelectOption } from '@/components/ui/Select';
 import { Select } from '@/components/ui/Select';
@@ -9,8 +10,12 @@ import { inBackground } from '@/lib/background';
 import { useNow } from '@/lib/clock';
 import { cx } from '@/lib/cx';
 import { describeFailure } from '@/lib/failure';
-import type { HostCommandSummary } from '@shared/validation/HostCommand';
-import { hostCommandLevels, hostCommandStatuses } from '@shared/validation/HostCommand';
+import type { HostCommandShow, HostCommandSummary } from '@shared/validation/HostCommand';
+import {
+  hostCommandEventKinds,
+  hostCommandLevels,
+  hostCommandStatuses,
+} from '@shared/validation/HostCommand';
 
 import { useAgents } from '../../library/api/queries';
 import { useHostCommands } from '../api/queries';
@@ -18,6 +23,8 @@ import type { ServerRow } from '../api/types';
 import type { CommandFilters } from '../logic/commandLog';
 import {
   commandText,
+  eventSentence,
+  eventWords,
   filterCommands,
   filtersActive,
   noFilters,
@@ -26,7 +33,7 @@ import {
 } from '../logic/commandLog';
 import { neutraliseTerminalText } from '../logic/terminal';
 import { CommandOutput } from './CommandOutput';
-import { LevelMark, StatusMark } from './CommandMarks';
+import { EventMark, LevelMark, StatusMark } from './CommandMarks';
 
 /** Time, level, agent · server, command, reason, status, exit, Show; the phone stacks them. */
 const columns =
@@ -56,6 +63,67 @@ const exitLook = (exitCode: number | null): string | undefined => {
     return 'text-dim';
   }
   return exitCode === 0 ? undefined : 'text-crit';
+};
+
+/** An access event (a request and what became of it): a recessed row with a sentence, no exit and no output. */
+const EventRow = ({
+  row,
+  agent,
+  now,
+}: {
+  readonly row: HostCommandSummary;
+  readonly agent: string;
+  readonly now: number;
+}): ReactElement | null => {
+  if (row.eventKind === null) {
+    return null;
+  }
+  const decision =
+    row.eventKind === 'approved' || row.eventKind === 'rejected' || row.eventKind === 'refused';
+  const { lead, rest } = eventSentence(row, agent);
+  return (
+    <div
+      role="row"
+      className={cx(
+        'grid min-h-9 items-center gap-x-2.5 gap-y-1.5 border-t border-line bg-rail px-3.5 py-2 text-label',
+        columns,
+      )}
+    >
+      <span role="cell" className="font-mono text-small text-prose">
+        {startedLabel(row.startedAt, now)}
+      </span>
+      <span role="cell" className="font-mono text-micro text-dim">
+        —
+      </span>
+      <span role="cell" className="min-w-0">
+        <b className="block text-label font-medium [overflow-wrap:anywhere]">
+          {decision ? 'You' : agent}
+        </b>
+      </span>
+      <span
+        role="cell"
+        className="min-w-0 text-label leading-[1.45] [overflow-wrap:anywhere] text-prose sm:col-span-2"
+      >
+        <span className="mr-1.5 rounded-chip border border-dashed border-line-strong px-1 py-0.5 font-mono text-micro text-dim">
+          access
+        </span>
+        <b className="font-medium text-fg">{lead}</b>
+        {rest}
+      </span>
+      <span role="cell">
+        <EventMark kind={row.eventKind} />
+      </span>
+      <span role="cell" />
+      <span role="cell">
+        <Link
+          to="/inbox"
+          className="text-small text-acc underline decoration-acc-dash underline-offset-2"
+        >
+          View
+        </Link>
+      </span>
+    </div>
+  );
 };
 
 const Row = ({
@@ -140,7 +208,8 @@ export const CommandLog = ({
 }: {
   readonly servers: ReadonlyArray<ServerRow>;
 }): ReactElement => {
-  const commands = useHostCommands();
+  const [show, setShow] = useState<HostCommandShow>('all');
+  const commands = useHostCommands(show);
   const agents = useAgents();
   const now = useNow();
   const [filters, setFilters] = useState<CommandFilters>(noFilters);
@@ -265,24 +334,28 @@ export const CommandLog = ({
             Show
           </span>
         </div>
-        {visible.map((row) => (
-          <Row
-            key={row.id}
-            row={row}
-            who={{ agent: agentName(row.agentId), server: serverName(row.serverId) }}
-            open={opened.has(row.id)}
-            now={now}
-            onToggle={() =>
-              setOpened((previous) => {
-                const next = new Set(previous);
-                if (!next.delete(row.id)) {
-                  next.add(row.id);
-                }
-                return next;
-              })
-            }
-          />
-        ))}
+        {visible.map((row) =>
+          row.eventKind === null ? (
+            <Row
+              key={row.id}
+              row={row}
+              who={{ agent: agentName(row.agentId), server: serverName(row.serverId) }}
+              open={opened.has(row.id)}
+              now={now}
+              onToggle={() =>
+                setOpened((previous) => {
+                  const next = new Set(previous);
+                  if (!next.delete(row.id)) {
+                    next.add(row.id);
+                  }
+                  return next;
+                })
+              }
+            />
+          ) : (
+            <EventRow key={row.id} row={row} agent={agentName(row.agentId)} now={now} />
+          ),
+        )}
       </div>
     );
   };
@@ -328,16 +401,34 @@ export const CommandLog = ({
       ),
     },
     {
+      label: 'Show',
+      element: (
+        <Select
+          look="compact"
+          lead="Show"
+          aria-label="Show commands, requests or both"
+          options={[
+            { value: 'all', label: 'commands and requests' },
+            { value: 'commands', label: 'commands only' },
+            { value: 'requests', label: 'requests only' },
+          ]}
+          value={show}
+          onValueChange={(value) => setShow(value as HostCommandShow)}
+        />
+      ),
+    },
+    {
       label: 'Status',
       element: (
         <Select
           look="compact"
           lead="Status"
           aria-label="Filter by status"
-          options={[any, ...hostCommandStatuses].map((value) => ({
-            value,
-            label: value === any ? any : statusWords[value as keyof typeof statusWords],
-          }))}
+          options={[
+            { value: any, label: any },
+            ...hostCommandStatuses.map((value) => ({ value, label: statusWords[value] })),
+            ...hostCommandEventKinds.map((value) => ({ value, label: eventWords[value] })),
+          ]}
           value={filters.status}
           onValueChange={(value) => update({ status: value as CommandFilters['status'] })}
         />

@@ -1,9 +1,13 @@
 import type { ReactElement } from 'react';
 
-import type { HostCommandLevel, HostCommandStatus } from '@shared/validation/HostCommand';
+import type {
+  HostCommandEventKind,
+  HostCommandLevel,
+  HostCommandStatus,
+} from '@shared/validation/HostCommand';
 import { cx } from '@/lib/cx';
 
-import { statusWords } from '../logic/commandLog';
+import { eventWords, statusWords } from '../logic/commandLog';
 
 /** Observe is a hollow circle, admin a filled square: the shape says it as the word does. */
 export const LevelMark = ({ level }: { readonly level: HostCommandLevel }): ReactElement => (
@@ -31,6 +35,28 @@ const statusLook: Record<HostCommandStatus, { text: string; glyph: string }> = {
   interrupted: { text: 'text-warn', glyph: '▲' },
   detachedPending: { text: 'text-prose', glyph: '◌' },
 };
+
+const eventLook: Record<HostCommandEventKind, { text: string; glyph: string }> = {
+  requested: { text: 'text-acc', glyph: '◇' },
+  approved: { text: 'text-ok', glyph: '◆' },
+  rejected: { text: 'text-crit', glyph: '⊘' },
+  replaced: { text: 'text-dim', glyph: '⇄' },
+  withdrawn: { text: 'text-dim', glyph: '⊘' },
+  refused: { text: 'text-warn', glyph: '⊗' },
+};
+
+/** An access event's mark: a shape and a word never shared with a command status. */
+export const EventMark = ({ kind }: { readonly kind: HostCommandEventKind }): ReactElement => (
+  <span
+    className={cx(
+      'inline-flex items-center gap-1.5 font-mono text-meta font-medium whitespace-nowrap',
+      eventLook[kind].text,
+    )}
+  >
+    <span aria-hidden="true">{eventLook[kind].glyph}</span>
+    {eventWords[kind]}
+  </span>
+);
 
 /** A command's status as a glyph and a word, so colour is never alone. Running pulses while live. */
 export const StatusMark = ({ status }: { readonly status: HostCommandStatus }): ReactElement => (

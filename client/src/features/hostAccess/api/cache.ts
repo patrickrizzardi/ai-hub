@@ -2,6 +2,7 @@ import type { InfiniteData, QueryClient } from '@tanstack/react-query';
 
 import type {
   HostCommandPage,
+  HostCommandShow,
   HostCommandSummary,
   HostCommandView,
 } from '@shared/validation/HostCommand';
@@ -18,8 +19,10 @@ export const hostKeys = {
   servers: ['hostAccess', 'servers'] as const,
   /** The user's SSH switch (GET /server-settings). */
   settings: ['hostAccess', 'settings'] as const,
-  /** The command log, newest first, a page at a time (GET /host/commands). */
+  /** Every variant of the command log, newest first, a page at a time (GET /host/commands). */
   commands: ['hostAccess', 'commands'] as const,
+  /** One variant of it: commands and requests, commands only, or requests only (`?show=`). */
+  commandsShown: (show: HostCommandShow) => ['hostAccess', 'commands', show] as const,
   /** One command with its output (GET /host/commands/:id). */
   command: (id: number) => ['hostAccess', 'command', id] as const,
   /** One agent's live ssh grants (GET /agents/:id/ssh-access). */
@@ -81,6 +84,34 @@ const summaryOf = ({ output: _output, ...summary }: HostCommandView): HostComman
 
 type CommandPages = InfiniteData<HostCommandPage, number | null>;
 
+const swapInCommandPages = (
+  client: QueryClient,
+  show: HostCommandShow,
+  summary: HostCommandSummary,
+): void => {
+  client.setQueryData<CommandPages>(hostKeys.commandsShown(show), (held) => {
+    if (held === undefined) {
+      return undefined;
+    }
+    const known = held.pages.some((page) => page.commands.some((row) => row.id === summary.id));
+    if (known) {
+      return {
+        ...held,
+        pages: held.pages.map((page) => ({
+          ...page,
+          commands: page.commands.map((row) => (row.id === summary.id ? summary : row)),
+        })),
+      };
+    }
+    const [first, ...rest] = held.pages;
+    const loadedIds = held.pages.flatMap((page) => page.commands.map((row) => row.id));
+    if (first === undefined || summary.id < Math.max(...loadedIds, 0)) {
+      return held;
+    }
+    return { ...held, pages: [{ ...first, commands: [summary, ...first.commands] }, ...rest] };
+  });
+};
+
 /**
  * A command the hub pushed (begun, or ended): its view is cached by id, and the list takes its
  * summary. A row the list holds is replaced in place. A row it does not hold is put at the top of
@@ -91,25 +122,10 @@ type CommandPages = InfiniteData<HostCommandPage, number | null>;
 export const swapCommand = (client: QueryClient, view: HostCommandView): void => {
   client.setQueryData<HostCommandView>(hostKeys.command(view.id), view);
   const summary = summaryOf(view);
-  client.setQueryData<CommandPages>(hostKeys.commands, (held) => {
-    if (held === undefined) {
-      return undefined;
-    }
-    const known = held.pages.some((page) => page.commands.some((row) => row.id === view.id));
-    if (known) {
-      return {
-        ...held,
-        pages: held.pages.map((page) => ({
-          ...page,
-          commands: page.commands.map((row) => (row.id === view.id ? summary : row)),
-        })),
-      };
-    }
-    const [first, ...rest] = held.pages;
-    const loadedIds = held.pages.flatMap((page) => page.commands.map((row) => row.id));
-    if (first === undefined || view.id < Math.max(...loadedIds, 0)) {
-      return held;
-    }
-    return { ...held, pages: [{ ...first, commands: [summary, ...first.commands] }, ...rest] };
-  });
+  // a row is in the variants that show its kind: an access event is not a command
+  const shown: ReadonlyArray<HostCommandShow> =
+    view.eventKind === null ? ['all', 'commands'] : ['all', 'requests'];
+  for (const show of shown) {
+    swapInCommandPages(client, show, summary);
+  }
 };
