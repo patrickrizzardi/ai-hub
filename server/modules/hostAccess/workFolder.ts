@@ -1,4 +1,5 @@
 import { chmodSync, lstatSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import type { Stats } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -30,10 +31,14 @@ export interface WorkFolder {
 export const defaultWorkFolderPath = (): string =>
   join(tmpdir(), `hub-server-access-${process.getuid?.() ?? 0}`);
 
+// Whether lstat's answer is a real folder (not a symlink to one) of the hub's own user: the root
+// sits in a shared temp directory under a name anyone can predict, so someone else may have made it.
+export const isHubOwnedFolder = (stats: Stats): boolean =>
+  stats.isDirectory() && stats.uid === process.getuid?.();
+
 export const openWorkFolder = (path: string): WorkFolder => {
   mkdirSync(path, { recursive: true, mode: FOLDER_MODE });
-  const stats = lstatSync(path);
-  if (!stats.isDirectory() || stats.uid !== process.getuid?.()) {
+  if (!isHubOwnedFolder(lstatSync(path))) {
     throw new Error(`${path} is not a folder owned by the hub's user`);
   }
   chmodSync(path, FOLDER_MODE);

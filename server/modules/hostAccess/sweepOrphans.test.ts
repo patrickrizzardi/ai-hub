@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'bun:test';
@@ -40,4 +40,22 @@ test('a leftover agent and its socket are ended and removed; an agent elsewhere 
 
   bystander.kill('SIGKILL');
   expect(await sweepOrphans(join(root, 'never-made'))).toEqual({ ok: true, value: { ended: 0 } });
+});
+
+// High tier (data integrity). Bug caught: the folder's name in the shared temp directory is
+// predictable, so another local user can plant a symlink there; a sweep that follows it empties
+// whatever folder of the hub's user it points at.
+test('a symlink in place of the folder is refused and what it points at is left whole', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'sweep-'));
+  const victim = join(root, 'victim');
+  await mkdir(victim);
+  await writeFile(join(victim, 'precious'), 'x');
+  const planted = join(root, 'hub');
+  await symlink(victim, planted);
+
+  const swept = await sweepOrphans(planted);
+
+  expect(swept.ok).toBe(false);
+  expect(!swept.ok && swept.error.kind).toBe('notConfigured');
+  expect(await readdir(victim)).toEqual(['precious']);
 });
