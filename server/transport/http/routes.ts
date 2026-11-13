@@ -7,6 +7,7 @@ import { registerBoardRoutes } from './board';
 import { registerEditorRoutes } from './editor';
 import { registerHealthRoutes } from './health';
 import { registerHostRoutes } from './host';
+import { registerHubSuggestionRoutes } from './hubSuggestions';
 import { registerImageRoutes } from './images';
 import { registerLessonRoutes } from './lessons';
 import { registerLibraryChangeRoutes } from './libraryChanges';
@@ -27,6 +28,7 @@ import { registerSettingsRoutes } from './settings';
 import { registerServerRoutes } from './servers';
 import { registerToolchainRoutes } from './toolchains';
 import { registerToolRoutes } from './tools';
+import { registerUsageStatsRoutes } from './usageStats';
 import { registerWorktreeRoutes } from './worktrees';
 
 // Every resource mounts under one group so the API shares a prefix. Authentication is not the
@@ -49,6 +51,7 @@ export const registerRoutes = (app: YinzerFlow, auth: AuthRouteOptions): void =>
     registerQuestionRoutes(api);
     registerModelCallRoutes(api);
     registerPlanLimitRoutes(api);
+    registerUsageStatsRoutes(api);
     registerSettingsRoutes(api);
     registerSecretRoutes(api);
     registerAccountRoutes(api);
@@ -56,6 +59,7 @@ export const registerRoutes = (app: YinzerFlow, auth: AuthRouteOptions): void =>
     registerLibraryChangeRoutes(api);
     registerBoardRoutes(api);
     registerLessonRoutes(api);
+    registerHubSuggestionRoutes(api);
     registerWorktreeRoutes(api);
     registerServiceRoutes(api);
     registerToolchainRoutes(api);

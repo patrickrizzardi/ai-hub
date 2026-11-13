@@ -63,6 +63,7 @@ export const instanceOf = (
   port: 41530 + id,
   state: 'running',
   failure: null,
+  recovery: null,
   memoryMb: 512,
   leases: 0,
   idleStopAt: null,

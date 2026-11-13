@@ -90,6 +90,30 @@ export const toolCatalog = {
     },
     {
       source: 'custom',
+      category: 'notes',
+      label: 'Agent notes',
+      tools: [
+        {
+          name: 'mcp__hub__propose_notes_cleanup',
+          label: 'Propose Notes Cleanup',
+          description: 'Proposes archiving or merging notes',
+        },
+      ],
+    },
+    {
+      source: 'custom',
+      category: 'hubSuggestions',
+      label: 'Hub suggestions',
+      tools: [
+        {
+          name: 'mcp__hub__suggest_hub_change',
+          label: 'Hub Suggest Change',
+          description: 'Tells the owner what the hub needs',
+        },
+      ],
+    },
+    {
+      source: 'custom',
       category: 'library',
       label: 'Library tools',
       tools: [{ name: 'mcp__hub__view_org', label: 'Org View', description: 'Read the org chart' }],

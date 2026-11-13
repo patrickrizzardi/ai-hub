@@ -25,7 +25,7 @@ import type { InstanceUse } from './components/InstanceTable';
 import { ServiceCard } from './components/ServiceCard';
 import { WipeDialog } from './components/WipeDialog';
 import { TESTING_ONLY } from './logic/catalogText';
-import { instanceCounts } from './logic/instances';
+import { instanceCounts, isRecovering } from './logic/instances';
 
 /** Whose each instance is (its project) and what holds it, from the attachments on it. */
 const instanceUsages =
@@ -42,13 +42,10 @@ const instanceUsages =
     };
   };
 
-/** The failed instance after the one the address points at, so the header's link walks them all. */
-const nextFailed = (
-  failed: ReadonlyArray<ServiceInstanceView>,
-  hash: string,
-): number | undefined => {
-  const at = failed.findIndex((instance) => `#service-instance-${instance.id}` === hash);
-  return (failed[at + 1] ?? failed[0])?.id;
+/** The instance after the one the address points at, so a header link walks them all. */
+const nextOf = (list: ReadonlyArray<ServiceInstanceView>, hash: string): number | undefined => {
+  const at = list.findIndex((instance) => `#service-instance-${instance.id}` === hash);
+  return (list[at + 1] ?? list[0])?.id;
 };
 
 const Header = ({
@@ -59,7 +56,8 @@ const Header = ({
   const counts = instanceCounts(instances);
   const failed = instances.filter((instance) => instance.state === 'failed');
   const [hash, setHash] = useState(() => window.location.hash);
-  const target = nextFailed(failed, hash);
+  const target = nextOf(failed, hash);
+  const recovering = nextOf(instances.filter(isRecovering), hash);
   return (
     <header className="flex flex-col gap-1.5 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between sm:gap-x-8 sm:gap-y-3">
       <div className="flex max-w-[640px] min-w-0 flex-col gap-1.5">
@@ -84,6 +82,19 @@ const Header = ({
             <span aria-hidden="true" className="size-[7px] rounded-round bg-ok" />
             {counts.running} running
           </span>
+        )}
+        {recovering === undefined ? null : (
+          <a
+            href={`#service-instance-${recovering}`}
+            onClick={() => {
+              setHash(`#service-instance-${recovering}`);
+            }}
+            className="flex min-h-6 items-center gap-2 text-warn no-underline hover:underline max-sm:min-h-11"
+          >
+            <span aria-hidden="true" className="size-[7px] rounded-round bg-warn" />
+            {counts.recovering} recovering
+            {counts.recovering > 1 ? <span className="sr-only">, go to the next</span> : null}
+          </a>
         )}
         {target === undefined ? null : (
           <a

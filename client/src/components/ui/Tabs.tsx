@@ -8,8 +8,9 @@ export const Tabs = RadixTabs.Root;
 
 /**
  * The row of tabs. Where it is too narrow for them it scrolls sideways, and it keeps the active tab
- * in view: on load, when another tab becomes active, and when a count beside it arrives and pushes
- * it out.
+ * fully in view, a row's padding clear of the edge: on load, when another tab becomes active, when
+ * a count beside it arrives and pushes it out, and when a tab changes width (a web font arriving
+ * after the first scroll widens every label and pushes the active one past the edge).
  */
 export const TabsList = ({
   className,
@@ -21,13 +22,34 @@ export const TabsList = ({
     if (row === null) {
       return undefined;
     }
+    // Scrolls the row itself and nothing above it (scrollIntoView would also pull a page that has
+    // been scrolled down back up to the strip), leaving the row's scroll padding clear of the edge.
     const showActive = (): void => {
-      row
-        .querySelector<HTMLElement>('[data-state="active"]')
-        ?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+      const tab = row.querySelector<HTMLElement>('[data-state="active"]');
+      if (tab === null) {
+        return;
+      }
+      const edge = Number.parseFloat(getComputedStyle(row).scrollPaddingLeft) || 0;
+      const rowBox = row.getBoundingClientRect();
+      const box = tab.getBoundingClientRect();
+      if (box.right > rowBox.right - edge) {
+        row.scrollLeft += box.right - (rowBox.right - edge);
+      } else if (box.left < rowBox.left + edge) {
+        row.scrollLeft -= rowBox.left + edge - box.left;
+      }
     };
+    const resize = new ResizeObserver(showActive);
+    const watchTabs = (): void => {
+      for (const tab of row.querySelectorAll('[role="tab"]')) {
+        resize.observe(tab);
+      }
+    };
+    watchTabs();
     showActive();
-    const watch = new MutationObserver(showActive);
+    const watch = new MutationObserver(() => {
+      watchTabs();
+      showActive();
+    });
     watch.observe(row, {
       subtree: true,
       childList: true,
@@ -37,13 +59,14 @@ export const TabsList = ({
     });
     return (): void => {
       watch.disconnect();
+      resize.disconnect();
     };
   }, []);
   return (
     <RadixTabs.List
       ref={list}
       className={cx(
-        'flex flex-none [scrollbar-width:none] gap-1 overflow-x-auto border-b border-line px-3.5',
+        'flex flex-none scroll-px-3.5 [scrollbar-width:none] gap-1 overflow-x-auto border-b border-line px-3.5',
         className,
       )}
       {...rest}

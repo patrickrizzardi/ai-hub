@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import type { Turn, TurnResult } from '../modules/claude/execute';
 import { TurnError } from '../modules/claude/runError';
 import { startScratchDatabase } from './harness';
@@ -17,8 +17,11 @@ import type { ScratchDatabase } from './harness';
  * table of the ways a run ends (ten cases), one test of the interrupt, which ends one run and
  * opens the next, and one of the start-up close: twelve in all, past the usual eight, because the
  * brief named each ending path and each one is a separate place the outcome and its kind are
- * decided. Run with the
- * compose stack up: see harness.ts.
+ * decided. Four more for the tool-call capture each closed run sets off (usageStats/toolCapture.ts):
+ * that it lands, that every run of a burst the start-up close ends is captured too, that captures
+ * go four at a time in turn, and that one that fails leaves the run alone and names its session in
+ * the log. Run with the compose stack up: see
+ * harness.ts.
  */
 
 let db: ScratchDatabase;
@@ -40,6 +43,7 @@ beforeAll(async () => {
   ({ default: Session } = await import('../database/models/Session'));
   turns = await import('../modules/sessions/turns');
   runLog = await import('../modules/sessions/runLog');
+  (await import('../modules/usageStats/toolCapture')).startToolCallCapture();
 });
 
 afterAll(async () => {
@@ -352,5 +356,152 @@ describe('the start-up close', () => {
     });
     expect(cutOff.endedAt?.getTime() ?? 0).toBeGreaterThanOrEqual(before);
     expect(await runLog.reconcileRuns()).toBe(0);
+  });
+});
+
+describe('the tool-call capture', () => {
+  const sql = async (query: string, bind: Array<unknown> = []): Promise<Array<unknown>> => {
+    const { sequelize } = await import('../database/models');
+    const [rows] = await sequelize.query(query, { bind });
+    return rows;
+  };
+
+  // A call and its result in the session's transcript, stored as the SDK mirrors them, now.
+  const storeCall = async (sessionId: string, id: string): Promise<void> => {
+    const { sessionStore } = await import('../modules/claude/sessionStore');
+    const now = Date.now();
+    await sessionStore.append({ projectKey: 'unused', sessionId }, [
+      {
+        type: 'assistant',
+        uuid: crypto.randomUUID(),
+        timestamp: new Date(now).toISOString(),
+        message: {
+          role: 'assistant',
+          content: [{ type: 'tool_use', id, name: 'Bash', input: { command: 'bun test' } }],
+        },
+      },
+      {
+        type: 'user',
+        uuid: crypto.randomUUID(),
+        timestamp: new Date(now + 1).toISOString(),
+        message: {
+          role: 'user',
+          content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }],
+        },
+      },
+    ]);
+  };
+
+  // Settles when the session's next run is announced closed. The capture's own listener was
+  // registered first (beforeAll), so by then its capture has started.
+  const nextClose = (sessionId: string): Promise<void> =>
+    new Promise((resolve) => {
+      runLog.onRunClosed((run) => {
+        if (run.sessionId === sessionId) resolve();
+      });
+    });
+
+  // The session's captured calls once every capture started so far has settled.
+  const capturedCalls = async (sessionId: string): Promise<Array<unknown>> => {
+    const { runCapturesSettled } = await import('../modules/usageStats/toolCapture');
+    await runCapturesSettled();
+    return sql(
+      `SELECT "toolUseId", "runId" FROM "toolCalls" WHERE "sessionId" = $1 ORDER BY "id"`,
+      [sessionId],
+    );
+  };
+
+  // High tier (data integrity). Bug caught: a run's calls never written when it ends (the Tools
+  // tab reads nothing for every new run), or written with no run or another run.
+  test("a run's calls are written once its row is closed", async () => {
+    const sessionId = await newSession();
+    const c = controlled();
+    const runId = startWith(sessionId, c.turn);
+    await runsWhen(sessionId, (rows) => rows.length === 1);
+    await storeCall(sessionId, 'call-1');
+    const closed = nextClose(sessionId);
+    c.end(result());
+    await closed;
+    expect(await capturedCalls(sessionId)).toEqual([{ toolUseId: 'call-1', runId }]);
+  });
+
+  // High tier (data integrity). Bug caught: a run the hub's restart cut off closed at start-up
+  // without its calls captured, so the Tools tab never reads the work it did before the restart; or,
+  // with more runs closed at once than captures may run, the ones queued behind the first four
+  // never started (a slot not handed on).
+  test('every run of a burst the restart closes has its calls captured', async () => {
+    const runs = await Promise.all(
+      Array.from({ length: 6 }, async (_, index) => {
+        const sessionId = await newSession();
+        const runId = crypto.randomUUID();
+        await Run.create({ runId, sessionId, userId, startedAt: new Date(Date.now() - 1000) });
+        await storeCall(sessionId, `burst-${index}`);
+        return { sessionId, runId, index };
+      }),
+    );
+    await runLog.reconcileRuns();
+    for (const { sessionId, runId, index } of runs) {
+      expect(await capturedCalls(sessionId)).toEqual([{ toolUseId: `burst-${index}`, runId }]);
+    }
+  });
+
+  // High tier. Bug caught: a restart's closed runs all captured at once, crowding the
+  // shared pool the boot queries need; or a queued capture jumping its turn or never run.
+  test('captures go four at a time, in the order their runs closed', async () => {
+    const { CAPTURES_AT_ONCE, inCaptureSlot } = await import('../modules/usageStats/toolCapture');
+    let running = 0;
+    let peak = 0;
+    const started: Array<number> = [];
+    const release: Array<() => void> = [];
+    const all = Array.from({ length: 10 }, async (_, index) =>
+      inCaptureSlot(async () => {
+        running += 1;
+        peak = Math.max(peak, running);
+        started.push(index);
+        await new Promise<void>((resolve) => {
+          release[index] = resolve;
+        });
+        running -= 1;
+        return index;
+      }),
+    );
+    for (let next = 0; next < 10; next += 1) {
+      // a job queued behind a slot starts a few microtasks after the slot is handed on
+      for (let tick = 0; release[next] === undefined && tick < 100; tick += 1) {
+        await Promise.resolve();
+      }
+      release[next]?.();
+    }
+    expect(await Promise.all(all)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect([CAPTURES_AT_ONCE, peak, started]).toEqual([4, 4, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]]);
+  });
+
+  // High tier. Bug caught: a capture that fails (here its table is missing) failing the run,
+  // leaving it open, or throwing out of the run's end.
+  test('a capture that fails leaves the run closed as it ended', async () => {
+    const sessionId = await newSession();
+    const c = controlled();
+    startWith(sessionId, c.turn);
+    await runsWhen(sessionId, (rows) => rows.length === 1);
+    await storeCall(sessionId, 'call-2');
+    const logged = spyOn(console, 'error').mockImplementation(() => undefined);
+    await sql('ALTER TABLE "toolCalls" RENAME TO "toolCallsAway"');
+    try {
+      const announced = nextClose(sessionId);
+      c.end(result({ blocks: [{ kind: 'answer', text: 'done' }] }));
+      await announced;
+      const [closed] = await runsWhen(sessionId, allClosed(1));
+      expect(closed).toMatchObject({ outcome: 'finished', error: null, reply: 'done' });
+      const { runCapturesSettled } = await import('../modules/usageStats/toolCapture');
+      await runCapturesSettled();
+      expect(
+        logged.mock.calls.some((call) =>
+          String(call[0]).includes(`Session ${sessionId}: capturing the tool calls`),
+        ),
+      ).toBe(true);
+    } finally {
+      await sql('ALTER TABLE "toolCallsAway" RENAME TO "toolCalls"');
+      logged.mockRestore();
+    }
   });
 });

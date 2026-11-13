@@ -391,6 +391,21 @@ not reach` line; (2) a slow `bun install` or `git clone` inside a session, fixed
   calls slow; (3) the first IPv6 network on a stack; (4) a slot leak seen in a long session; (5)
   memory pressure with many sessions running, or the next Dockerfile edit.
 
+## A recovery that outlasts the 10 minute cap starts over every time
+
+- **What** — A container still `starting` at the cap (`STARTING_CAP_MS`, `server/modules/services/
+definition.ts`) fails its start like any other, and the failed start's stop ends the service
+  mid-recovery; the next start begins the replay again. Postgres crash recovery makes no restart
+  point of its own, so a replay needing more than 10 minutes can never finish through the hub.
+- **Why deferred** — The cap is the owner's number (10 minutes) and the one replay seen took 126 s;
+  a larger or per-service cap, or a wait that never ends while a log line keeps arriving, is a
+  decision about how long a stuck database may hold an agent's turn.
+- **Cost later** — A project whose database needs a longer replay is unusable until someone
+  recovers it by hand in the daemon, with no hint in the UI beyond the capped failure and the
+  recovery's last log lines (its `redo in progress` line shows the replay moving).
+- **Trigger** — The first start that fails with "It was still starting after 600 s, the longest the hub waits" while its log
+  shows progress.
+
 ## A daemon call the hub gave up on can still be carried out
 
 - **What** — Every call to the services daemon is bounded (30 s; a stop gets its grace plus 30 s).
@@ -405,23 +420,98 @@ not reach` line; (2) a slow `bun install` or `git clone` inside a session, fixed
   until the daemon settles) needs the daemon's behaviour under overload measured first.
 - **Cost later** — A stray database container holding memory and a port until someone presses Stop
   or the hub restarts; no data is lost.
-- **Trigger** — The first observed start timeout in real use, or a periodic reconcile being built
-  (see "Reconcile runs once, at the hub's start").
+- **Trigger** — The first observed daemon call that timed out on a create or a start in real use (a
+  failure reading "did not answer POST /containers/... within 30 s"), or a periodic reconcile being
+  built (see "Reconcile runs once, at the hub's start"). The start timeout seen in real use so far
+  was the health wait, not a call: a Postgres replaying its log after a crash, stopped at 60 s
+  (services-recovery); the longer health wait adds only inspect polls, each its own bounded call,
+  and makes no create or start.
 
-## Services lifecycle: two small review notes
+## Services lifecycle: small review notes
 
 - **What** — (1) `Instances.close()`, the module's close, wired to nothing but tests today
   (`reconcile.ts`, `services.ts`): called during a start in flight it makes `failStart` write
   `failed` and stop a healthy container, so the hub's shutdown does not call it yet. (2) The
-  deadline can hold the instance lock for about 130 s: the call in flight plus the failure path's
-  own bounded calls.
-- **Why deferred** — Each is latent or bounded; neither loses data or leaves a container unmanaged.
-  (2) was looked at again when start.ts last changed: shortening it means shorter deadlines on the
-  failure path's daemon calls, which nothing has measured.
-- **Cost later** — (1) a wrong `failed` row on shutdown once `close()` is wired; (2) a slow Stop or
-  Wipe behind a stuck start.
-- **Trigger** — (1) wiring `close()` into the hub's shutdown; (2) an observed Stop or Wipe waiting
-  behind a failing start.
+  deadline can hold the instance lock for a long time: a container still `starting` is waited for
+  up to 10 minutes from the start's beginning (`STARTING_CAP_MS`), then the hooks' own 60 s, then
+  the call in flight and the failure path's own bounded calls (about 100 s). A Stop of an instance
+  that shows a recovery ends the start first (`instances.ts` stop, `start.ts` `stopped`); a Wipe
+  still queues behind the wait, up to the cap. (3) A start the owner's Stop ended throws
+  `ServiceStartError` (`start.ts` `endStopped`), the same class as a start that really failed, so
+  `services_start` (`projectTools.ts` `coolsDown`) puts the instance on its retry cooldown and the
+  agent's next `services_start` is refused until it runs out; and a second caller that joins the
+  ended start (`instances.ts` `start`, shared `done`) is answered "did not start: It was stopped
+  while it was starting" rather than with the stopped instance. (4) The instance's recovery entry
+  (`instances.ts` `recoveries`) is cleared only by `finishStart` or a failure, so it stays set
+  through the start hooks after the health check passes: the page shows Recovering, with its
+  clock, for up to the hooks' 60 s after the database is healthy.
+- **Why deferred** — Each is latent or bounded; none loses data or leaves a container unmanaged.
+  (2) The Services page offers Stop, not Wipe data, on a recovering instance, so no button waits;
+  a wipe that aborted the start would have to judge its lease refusal before ending the start.
+  (3) Telling a stopped start apart needs its own error code through `ServicesError`, the tool's
+  cooldown and its description (the tool-descriptions rule), a change to the tool contract this
+  fix round was not reviewed for. (4) Clearing it at the health check moves the recovered log's
+  end before the hooks, which decides what "took 6 min 40 s" measures; the hooks run a few
+  provisioning statements, so the wrong label lasts that long in the normal case.
+- **Cost later** — (1) a wrong `failed` row on shutdown once `close()` is wired; (2) a Wipe sent
+  through the REST route while an instance recovers answers only when the start ends, up to 10
+  minutes. The fix is the stop's: abort the start through `startStops` once the lease check passes.
+  (3) An agent whose owner pressed Stop on a recovering database waits out a cooldown before it
+  may start it again, and tells its owner the start failed when it was stopped. The fix is an
+  error code for a stopped start that `coolsDown` skips, and its words in the tool description.
+  (4) A row that reads Recovering a few seconds after it is in fact ready; a hook that hangs shows
+  Recovering for its full 60 s.
+- **Trigger** — (1) wiring `close()` into the hub's shutdown; (2) the services page offering Wipe
+  data on an instance that shows a recovery, or an observed wipe waiting behind a start; (3) the
+  next edit to `coolsDown` or `endStopped`, or an agent seen refused by a cooldown after its
+  owner's Stop; (4) the next edit to `finishStart` or `runHooks`, or a start hook measured taking
+  over a second.
+
+## A wipe whose volume removal fails leaves old data behind a container made with a new password
+
+- **What** — A wipe or a removal (`instances.ts` `stopLocked` with `remove`) removes the
+  instance's containers, then its volume. When the volume removal fails (the daemon refuses or does
+  not answer within its 30 s), the container that held the admin password is gone and the old data
+  is still there. The next start finds no container, makes one with a new password over that
+  volume, and Postgres and MySQL keep the password their data directory was made with, so the
+  start hooks' admin connection fails and the start fails until the owner wipes again. Found while
+  fixing the same shape in the stale-container replacement (`containers.ts` `replaceContainer`).
+- **Why deferred** — The wipe's own retry cures it, and the data it leaves is data the owner asked
+  to delete, so no credential or data the owner wants is lost. A real fix needs the start to know a
+  volume is a half-wiped one (a row column, so a migration) or the wipe to remove the volume before
+  the container, which the daemon refuses while a container mounts it.
+- **Cost later** — An owner whose wipe failed part-way sees the next start fail with an
+  authentication error rather than a clear "the wipe did not finish", and has to wipe again.
+- **Trigger** — The first wipe or removal seen failing at its volume removal in real use, or the
+  next migration that touches `serviceInstances`.
+
+## The Services page's start log: three small review notes
+
+- **What** — (1) A GET of the instances answered after a push that already merged newer lines
+  (`client/src/features/services/api/queries.ts` `useServiceInstances`, `startLogs.ts` `nextLog`)
+  carries the older last ten lines, and `mergeLog` finds no overlap at the end of what is held, so
+  it can append lines already shown, out of order. The cache's `updatedAt` ordering guard does not
+  cover it, since a recovery push does not move `updatedAt`. The recovery clock is not affected: it
+  only moves forward on a newer report. (2) `dropInstance` (`api/cache.ts`), on a removed instance,
+  leaves that instance's entry in the start log store (`startLogs.ts`), held until the page reloads.
+  (3) After a websocket reconnect, the GET carries the hub's stored `elapsedMs`, a snapshot from the
+  last report (up to about 5 s old), and the clock (`startLogs.ts` `nextLog`, `logic/instances.ts`)
+  accepts it as newer than its own running count, so the visible clock steps back by up to that much
+  until the next push.
+- **Why deferred** — (1) needs a GET to be answered after a push about the same start, a window of
+  one request's round trip once in each five-second report; the cure is an order on the recovery
+  itself (a report number or `elapsedMs` compared before the merge), a change to the merge this
+  round did not review. (2) is one small entry per removed instance, gone on reload. (3) is a
+  display step the next push corrects, and no stored value is wrong; the cure is either computing
+  `elapsedMs` when the hub answers (`viewOf`, a server change) or keeping the larger of the running
+  count and the new report (a client change), and each belongs with the merge change in (1).
+- **Cost later** — (1) A few repeated log lines in a recovering start's live log after a reconnect
+  or a page focus refetch, and a paused log's "N new lines" counting them. (2) Memory held for
+  removed instances in a tab kept open for days. (3) A recovery clock that jumps back by up to 5 s
+  after a reconnect or a fresh page load.
+- **Trigger** — (1) A repeated or out-of-order line seen in a recovering start's log, or the next
+  edit to `nextLog` or `mergeLog`; (2) the next edit to `dropInstance` or to the start log store;
+  (3) a recovery clock seen jumping back, or the next edit to `viewOf`.
 
 ## A clone has no size limit
 
@@ -494,25 +584,6 @@ not reach` line; (2) a slow `bun install` or `git clone` inside a session, fixed
   tool's description or schema changing, a nudge's text changing (`sessions/hubMessage.ts`), or
   the first manager agent on a model other than haiku.
 
-## The relevance picker's numbers need a place on the dashboard or an analysis tab
-
-- **What** — The Haiku relevance picker records one row per call in `modelCalls` (migration 21),
-  and `GET /api/v1/model-calls/summary` sums them per user: tokens (input, cache write, cache read, output), latency, outcome
-  (ok, timeout, error), the timeout in force, the rule ids it picked, and the SDK's estimated
-  dollars. When the UI is built, show them on the dashboard or an analysis tab: calls, tokens,
-  estimated dollars, average and p95 latency, the timeout rate, picks per message and the
-  empty-answer rate.
-- **Why deferred** — No UI exists yet. The table and the summary endpoint are built with the
-  picker, so the data is collected from the first call and the view can come later without losing
-  history.
-- **Cost later** — Without the view the numbers fill a table nobody reads: the owner cannot tell how
-  often the picker times out (and so whether to raise its 2.5 s cap), whether it over-picks rules the
-  agent did not need (the scope creep it exists to prevent), or whether to switch it to another model
-  or remove it. The dollar figure is the SDK's estimate from a bundled price table, not a bill, so
-  the view must label it so; tokens are the hard numbers.
-- **Trigger** — The first dashboard or analysis page being built, or the picker serving a week of
-  real traffic, whichever comes first.
-
 ## A message dropped by the CLI is still reported delivered
 
 - **What** — `trackDelivery` in `server/modules/claude/execute.ts` emits `messageDelivered` for a
@@ -545,7 +616,8 @@ not reach` line; (2) a slow `bun install` or `git clone` inside a session, fixed
 - **Cost later** — About 0.4 s on every message that has RELEVANCE rules to pick from, and an
   occasional timeout (no rules for that message) on the first pick after a restart.
 - **Trigger** — The tracker showing a timeout rate above a few percent, or a p95 latency the owner
-  calls too slow.
+  calls too slow. Fired once already: the cap went from 2.5 s to 4 s for it (`git log
+--grep="raise the picker's cap"`), and the warm handle is still unbuilt.
 
 ## The relevance picker sees one message, never the conversation
 
@@ -673,11 +745,15 @@ not reach` line; (2) a slow `bun install` or `git clone` inside a session, fixed
   and the cost event under-report every stopped generation by what it had produced, about 120 output
   tokens per second of generation at that rate.
 - **Why deferred** — The hub has no number to record: the SDK does not report the partial call, and
-  estimating it from the streamed deltas would be an invented figure in a table read as tokens.
+  estimating it from the streamed deltas would be an invented figure in a table read as tokens. The
+  Usage page's tokens-per-1% estimate (`claude/planLimitHistory.ts`) was the "budget or quota
+  feature reading the usage table" this entry waited for; when it came, the answer was to document
+  the gap there, since there is still nothing to record.
 - **Cost later** — Session totals, the dashboard and any budget built on them read low for sessions
-  that interrupt often; the plan limit is still spent.
-- **Trigger** — A budget or quota feature reading the usage table, or an SDK release that reports
-  an aborted call's usage.
+  that interrupt often; the plan limit is still spent. The Usage page reads the usage table, so its
+  tokens-per-1% estimate inherits the under-count: the estimate runs low in weeks with many
+  interrupts, and every share of the week divided by it reads slightly high.
+- **Trigger** — An SDK release that reports an aborted call's usage.
 
 ## An interrupted command can leave half-done changes
 
@@ -1299,11 +1375,13 @@ editOnServer`) and the attach's second `ensureRunning` inside `provisionAndWrite
   stream while the session is open, and it is gone after a reload (the words-only entry above); the
   per-request numbers are not shown anywhere.
 - **Why deferred** — The page shows the notice only because the socket sends it; the numbers need
-  a view over `GET /sessions/:id/requests` that nobody has designed.
+  a view over `GET /sessions/:id/requests` that nobody has designed. The Usage page was built
+  without it: it shows rollups per agent, chat, task and plan, never one session's requests, and
+  its approved design (`docs/mockups/usage.html`) has no per-request view to put the warning in.
 - **Cost later** — A miss seen after a reload is seen only in the server log and the rows, and a
   miss on a very large conversation (500,000 tokens) costs about 1.9 times that many base-input
   tokens with nobody looking.
-- **Trigger** — The first UI screen that shows a session's usage.
+- **Trigger** — A screen that shows one session's per-request usage.
 
 ## A hub tool's description edit may not reach a resumed session
 
@@ -1622,6 +1700,11 @@ turn'`). Edits to a definition, ALWAYS rules and runbook lines now reach a runni
   row once (a MATERIALIZED CTE). Timed by the chat-images change on 4,000 entries of tool calls
   (4 KB results, 2 KB inputs): about 285 ms a page with the host at load 9, the same before and
   after that change, which made image-heavy rows cheaper only (`git log --grep=chat-images`).
+  Timed again when the tool-call capture moved the "stored" and "blocks" CTEs into
+  `sessions/transcriptSql.ts` (`git log --grep=toolCalls`): 480 to 495 ms a page on 4,000 entries
+  (2,000 calls, 2 KB commands, 4 KB results) at load 2.5, the same as the query before the move
+  (478 to 488 ms, both run side by side on the same rows). The tool calls now also have rows of
+  their own (`toolCalls`, migration 98), written at each run's end, which the reload does not read.
 - **Why deferred** — A personal hub's sessions are small, and the page size caps what a request
   returns; a number from a real long session is worth more than a guess at an index.
 - **Cost later** — A slow reload of a long session. The fix is a cheaper projection of the
@@ -1939,10 +2022,9 @@ turn'`). Edits to a definition, ALWAYS rules and runbook lines now reach a runni
   artifacts and notes each have their own page, are linked, and "are mechanically in sync all the
   time as tasks get checked off". The board already stores plans in `boardPlans` with a markdown
   `body`, and status flows one way (the plan holds intent, the board holds state), so the page reads
-  live card status rather than writing it. When the page exists, the Inbox's lesson detail links
-  its plan to it: the "from plan P-n <title>" in the status line and the plan under "Where it came
-  from" are plain text until then, because there is nowhere for them to go
-  (`docs/mockups/inbox-library-changes.html`).
+  live card status rather than writing it. When the page exists, the Lessons page's lesson cards
+  link their plan to it: the plan's number and title on a card are plain text until then, because
+  there is nowhere for them to go (`client/src/features/lessons/components/LessonCard.tsx`).
 - **Why deferred** — It is its own deliverable with its own approved design; the task board ships
   first and lays the table the page is written against.
 - **Cost later** — Until it exists a plan's body is set and read through the API and the board's plan
@@ -2420,17 +2502,6 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
   `makeRequest` in `library/api/http.tsx`; for (12), the next edit to `AgentPane.tsx` or
   `TextArea.tsx`'s grips; for
   (13), the next edit to `BulkItemEditor.tsx`.
-
-## Decided lessons filter on the client
-
-- **What** — The Inbox's Decided list reads every archived lesson (`GET /lessons?status=archived`)
-  and keeps the ones with `reviewedByKind === 'owner'` on the client; the lessons route has no
-  reviewer filter.
-- **Why deferred** — Archived lessons are few today, and the filter is a backend route change owned
-  by the backend session, not this client build.
-- **Cost later** — One query param plus a where clause on `GET /lessons`, then the client drops its
-  filter in `useDismissedLessons`.
-- **Trigger** — Archived lessons passing about 200, or the next edit to the lessons route.
 
 ## A merged message row records one sender for all its messages
 
@@ -4449,3 +4520,559 @@ https://example.com` was not tried. The prompt says so (`definitions/playwright.
 - **Cost later** — Twice the reconnect work and subscriptions while the tab shows.
 - **Trigger** — A third view on the project page that needs a session socket, or the next edit to
   `useSessionSocket.ts` or `useReconnectingSocket.ts`.
+
+## The Usage page's reviewer query scans taskVerifications for the user's reviewers
+
+- **What** — The Agents lens's reviewer figures (`server/modules/usageStats/agents.ts`, `reviewers`)
+  start from `SELECT DISTINCT "agentId" FROM "taskVerifications" WHERE "userId" = $1`, and no index
+  on `taskVerifications` leads with `userId` (it has `("taskId", "round")` and the unique
+  `"sessionId"`), so Postgres reads the whole table on every Agents lens and agent detail request.
+  The fix is a migration adding an index on `("userId", "agentId")`, with its chain-test step.
+- **Why deferred** — A verification row is one per verifier session, so the table grows with
+  verifier runs only and is small; a scan of it costs less than a migration, its step file and a
+  rehearsal before the next live migrate, and nothing has measured the query as slow.
+- **Cost later** — The scan grows linearly with every verification of every user, and runs on each
+  Agents lens and agent detail read. The fix is one additive index migration (no data change, about
+  an hour with its step file), plus the rehearsal before it reaches a live database.
+- **Trigger** — The usage endpoints (`/api/v1/usage/*`) take over 300 ms at the 95th percentile, or
+  `taskVerifications` passes 50,000 rows.
+
+## planLimitReports: a rollback drops the history uncounted, the no-duplicate guard rests on one queue, and nothing prunes
+
+- **What** — Three loose ends in the plan-limit history (`server/database/migrations/100-plan-limit-reports.ts`,
+  `server/modules/claude/planLimitHistory.ts`). (1) The migration's `down` is `DROP TABLE` with no count
+  of the rows it deletes, so a rollback silently resets the Usage page's tokens-per-1% estimate to
+  learning. (2) `recordReport` writes a row only when the newest stored one differs, and that check
+  and the insert are not one atomic step: nothing in the table stops two writers from storing the
+  same figures twice. What prevents it today is the single in-process queue in `planLimits.ts`; there
+  is no unique key behind it. (3) Nothing deletes old rows; every change of either window adds one.
+- **Why deferred** — The hub runs as one process, so the queue serializes every write; a unique key
+  needs a rule for what makes two reports "the same" across a window's reset that nobody has needed
+  to state. Rows are a few per day per account, so the table is small, and a rollback of 97 is a
+  decision made with the rehearsal's report in hand.
+- **Cost later** — (1) A rollback costs weeks of calibration (about an hour to say so in the down's
+  header and log the count). (2) A second process writing the table would store duplicates, which
+  count twice in the list of reports and, for samples, in the pooled estimate; fixing it means a
+  unique index on `(accountId, window, resetsAt, percent, measuredAt)` or an upsert, plus a chain-test
+  step. (3) Growth is linear and slow; a prune by age is one statement.
+- **Trigger** — A second hub process sharing a database, the table passing 100,000 rows, or the first
+  rollback of 97.
+
+## The Usage page's parent-chain walks carry no user filter
+
+- **What** — The recursive queries that climb a session's parents to its chat root
+  (`server/modules/usageStats/attribution.ts` `ATTRIBUTED`, `agents.ts` `runsOf`, `chats.ts`
+  `liveRoot`) join `sessions` on `parentSessionId` alone, with no `userId` condition on the recursive
+  step. The usage rows and the starting sessions are filtered by user; the parents above them are not.
+- **Why deferred** — Nothing in the hub can parent a session to another user's session today (a
+  dispatch is made from the caller's own session), so no query can reach a foreign row.
+- **Cost later** — If a change ever lets a session be parented across users, another user's session
+  title and id would reach the caller's chat names and roots. Adding `AND s."userId" = $1` to each
+  recursive step is about an hour and costs one index-friendly condition per level.
+- **Trigger** — Any change that lets a session be parented across users, or the next security pass
+  over these queries.
+
+## Accessibility notes on the Usage page
+
+- **What** — Findings from the accessibility review of the Usage page that this round did not fix.
+  Faint text (`#5d636b` on `#0c0d0f`, about 3.2 to 1) is below AA across the Cost column, counts, card
+  labels and axis ticks, and the token is project-wide. The scatter dots are smaller than the 24px
+  minimum target (the same action exists on every row and card). Some information lives only in
+  tooltips a keyboard cannot reach: the token share percentage, the status badge tips (a verifier's
+  findings are page text now) and the model chip. The dot used for an empty cell is read aloud as "middle dot". Sub-agent nesting is conveyed by
+  indent only. The share bar is a focusable image inside a row that toggles on Enter (the tab sparklines were
+  made plain images in the Usage review's fix round; this bar is the same class and was left). The idle sort
+  arrow shows only on hover. Heading levels in the lens list and the estimate panel skip a level.
+  Escape in the search box pulls focus out of it.
+- **Why deferred** — None breaks a task: every action has a keyboard path, and the contrast token is
+  shared by every page, so changing it for this one page would make it the odd one out.
+- **Cost later** — The faint token is a design decision across the whole app (about half a day to
+  pick and check a lighter value against every surface); the rest are small edits, about two hours
+  together, each in one component.
+- **Trigger** — The next change to the project's colour tokens, or an accessibility pass on the page.
+
+## The Usage page's summary, lenses and agent detail are read separately
+
+- **What** — Three reconciliation gaps in the usage endpoints (`server/modules/usageStats`). (1) The
+  summary and each lens are separate requests with their own `now`, so while a run is writing the
+  Tokens tile and a lens total can differ by a few rows. (2) The Agents lens answer carries `total`
+  and `noAgent`; the client reads only `total.runs` (`LensList.tsx`, to show "nothing ran" for an
+  empty range) and never renders `noAgent` or the total's figures, so its column cannot be reconciled
+  with the tile the way the other three lenses' outside rows can. (3) `agentUsageDetail` runs the whole Agents lens
+  to build one agent's row.
+- **Why deferred** — (1) settles on the next read and no figure is wrong for more than a few seconds;
+  fixing it means one endpoint answering everything at one `now`, a contract change for the client.
+  (2) is data the page does not show, not a wrong figure. (3) is one extra query set per detail open, on a table the
+  indexes serve.
+- **Cost later** — (1) A user comparing two numbers mid-run sees a small mismatch and reports a bug.
+  (2) Showing a "No agent" row in the Agents lens needs the client to render `noAgent`, about an
+  hour. (3) The detail endpoint's time grows with the number of agents; computing one agent's row
+  directly is about half a day with the tests.
+- **Trigger** — A report that the totals disagree, or the detail endpoint (`/api/v1/usage/agents/:id`)
+  passing 300 ms at the 95th percentile.
+
+## The Usage page differs from its mockup in two places the estimator decides
+
+- **What** — Two differences from `docs/mockups/usage.html`, recorded as the current state. The list of
+  plan-limit reports in the right-hand column shows each report's reported percent where the mockup
+  shows a from-to rise (the built estimator pools tokens from the window's start, so a rise between
+  two reports is not a quantity it has). When the estimate is learning, the weekly chart plots tokens
+  where the mockup plots percent (with no estimate there is no percent).
+- **Why deferred** — Matching the mockup needs a decision on what the estimator should be: a rise
+  between consecutive reports would pair each report's tokens with the span since the previous one, a
+  different estimator from the pooled one. The percent axis cannot exist without an estimate.
+- **Cost later** — A from-to rise means a new estimator, its tests and a change to the reports query,
+  about a day; showing percent while learning would need a stand-in estimate the hub does not have.
+- **Trigger** — The owner asking for either to match the mockup.
+
+## A run records no account
+
+- **What** — `runs` has no `accountId`, so the Usage page's Reliability tab, and the Efficiency tab's
+  API requests (`sessionRequests`, which carry none either), place a run on an account through its
+  usage rows: those of its session written from its start up to the next run's start
+  (`server/modules/usageStats/sql.ts` `RUN_RESULT`, `RUN_ACCOUNT`). A run that wrote no usage row
+  (one that failed or was stopped before its first result) takes `sessions.accountId`, the account
+  the session ran on last, so such a run of a session that has since moved accounts is counted on
+  the later account. The fix is a migration adding `runs.accountId`, written when the run starts
+  (`server/modules/sessions/runLog.ts`), with a backfill from the usage rows for the runs that have
+  them, and its chain-test step; the two SQL pieces then read the column.
+- **Why deferred** — The usage-tabs work order forbids a migration unless a query cannot run
+  without one, and these queries run. Only runs with no usage row on a session that changed
+  accounts are misplaced, and a session changes account only when a pin, its project's account or
+  the default changes.
+- **Cost later** — An early failure (an `auth` or `service` error, say) of a session that has since
+  moved is shown on the other account's Reliability tab, where it reads as that account's error.
+  The fix is about half a day: the migration, the backfill with its rehearsal, the write in
+  `runLog.ts`, and the two SQL pieces.
+- **Trigger** — The next migration that touches `runs`, a report of a run shown on the wrong
+  account, or the first feature that needs a run's account on its own (a per-account run list or
+  budget).
+
+## The Usage page's `all` range re-reads every usage row once per figure
+
+- **What** — Measured on a scratch database of 360,000 usage rows (two models per result), 7,200
+  runs and 21,600 requests over 60 days: on `week` every usage read takes under 300 ms (Efficiency
+  about 280 ms, Reliability 97 ms, Trends 17 to 55 ms, the Spend tab's summary and lenses 80 to
+  125 ms); on `all` Efficiency takes about 2.2 s, Reliability 0.9 s, the chats lens 1.1 s, the
+  agents lens 0.76 s and the summary 0.45 s (0.19 s, 0.45 s and 0.51 s for those three before each
+  result's time was counted once). Each query recomputes the span's usage rows with the window that
+  picks each result's lead row (`sql.ts` `LEAD`, a sort of every row by `resultUuid`), and
+  Efficiency runs five such queries (usage, runs, requests, the misses' agents, the alarms list),
+  each from the same CTEs. The fix is either a `lead` flag on `usage` written at record time
+  (`claude/usage.ts` `recordUsage` knows each result's rows; a migration with a backfill), which
+  turns the window into a column read, or one query per tab that computes the CTEs once.
+- **Why deferred** — `week` is the page's default and answers well inside the page's budget; `all`
+  is read on demand. The flag needs a migration, which the usage-tabs order allows only when a
+  query cannot run without one.
+- **Cost later** — An `all` read of the Efficiency tab grows with every usage row, about 6 µs a
+  row today. The flag with its backfill and rehearsal is about half a day; merging Efficiency's
+  queries is about the same, with the tests in `usage-tabs.test.ts` unchanged.
+- **Trigger** — Any `/api/v1/usage/*` read on the real database taking over 3 s, or `usage`
+  passing 500,000 rows.
+
+## The Quality and Waiting tabs work out each card's account from usage on every read
+
+- **What** — A card has no account, so the Usage page's Quality and Waiting tabs
+  (`server/modules/usageStats/quality.ts`, `waiting.ts`) place each card on the account holding most
+  of its workers' tokens, read on every request from the usage rows its worker sessions wrote while
+  they held it (`cards.ts` `cardWork`). Measured on a scratch database of 6,000 cards (about 100 a
+  day), 49,800 card events, 21,600 verifier runs and 428,000 usage rows: on `week` Quality takes
+  about 400 ms (two statements of about 225 ms each, the first resolving the accounts of the 4 weeks
+  of cards its recurring findings read) and Waiting 220 ms; on `all` Quality 1.3 s and Waiting
+  0.6 s. The fix is a stored card account: a column on `tasks` written as worker usage is recorded
+  (`claude/usage.ts` `recordUsage` knows the session; the card is the one it holds in inProgress),
+  with a backfill from the usage rows and its chain-test step, after which both tabs read the column.
+- **Why deferred** — The usage-tabs work order forbids a migration unless a query cannot run without
+  one, and these run; `week`, the page's default, answers in under half a second on a board far
+  busier than today's.
+- **Cost later** — Each read grows with the cards in the range and the four weeks before it, about
+  0.15 ms a card on Quality. The column, its write in `recordUsage`, the backfill with its rehearsal
+  and the two queries' rewrite are about a day, with `usage-tabs-cards.test.ts` unchanged.
+- **Trigger** — A Quality or Waiting read (`/api/v1/usage/tabs/quality`, `/tabs/waiting`) on the
+  real database taking over 300 ms on `week` or 3 s on `all`, or `tasks` passing 20,000 rows.
+
+## The Tools tab's `all` range sorts every call the account's runs made
+
+- **What** — The Usage page's Tools tab (`server/modules/usageStats/tools.ts`) and Efficiency's time
+  in tools (`efficiency.ts` `toolGroups`) read every call of the range's runs from `toolCalls` and
+  work out each run's time in tools (the union of its calls' intervals, `runToolMs`) with two window
+  functions over the calls sorted by run and start. Measured on a scratch database of 499,200 calls
+  over 2,400 runs (about 208 a run, 60 days): on `week` the Tools tab takes 250 to 290 ms and
+  Efficiency 180 to 190 ms; on `all` the Tools tab about 2.0 s and Efficiency about 1.3 s, of which
+  the union over every call is about 1.1 s. The fix is a run's time in tools stored once, when its
+  calls are captured (a column on `runs`, or a row per run, written by `toolCapture.ts` with a
+  backfill), so both tabs add stored figures; the per-call figures stay as they are.
+- **Why deferred** — `week`, the page's default, answers in under 300 ms on a history far longer
+  than the hub has; the stored figure needs a second migration and a backfill, and the union's
+  definition (calls side by side counted once) was decided in this order, so it is better stored
+  once the client has shown it is the figure wanted.
+- **Cost later** — An `all` read grows with every call, about 4 µs a call on the Tools tab. The
+  column, its write in the capture, the backfill and the two queries' rewrite are about half a day,
+  with `usage-tools.test.ts` unchanged.
+- **Trigger** — A Tools or Efficiency read (`/api/v1/usage/tabs/tools`, `/tabs/efficiency`) on the
+  real database taking over 3 s on `all` or 300 ms on `week`, or `toolCalls` passing 500,000 rows.
+
+## A run's tool calls that its own capture cannot see wait for the backfill
+
+- **What** — Each run's end captures the calls stored since the run started, less a minute
+  (`server/modules/usageStats/toolCapture.ts` `startToolCallCapture`). Two kinds of call are left
+  out until `bun run tools:capture --all` is run by hand: those of a run whose capture failed (it is
+  logged, "capturing the tool calls of run … failed"), and a call whose tool_use entry was stored
+  more than a minute before the run that stored its result started (a call left waiting across
+  runs). Both stay in the transcript, so `--all` takes them, and no call is ever written twice.
+- **Why deferred** — Neither has been seen: a capture fails only when the database does, and the CLI
+  writes an interrupted call's result in the same run. Reaching back further on every run's end
+  would re-read a session's whole transcript each time (300 ms on 4,000 entries against 3 ms for
+  one run's rows), work that grows with the session for calls that are not there.
+- **Cost later** — Until `--all` runs, the Tools tab and Efficiency's In tools read those calls as
+  never made. A retry of a failed capture at the next run's end (remembering the failed run's start)
+  is about an hour.
+- **Trigger** — The first "capturing the tool calls of run … failed" line in the hub's log, or a run
+  whose Tools figures miss a call its session view shows.
+
+## The Tools tab shows tool labels as they were scrubbed when the run closed
+
+- **What** — A tool call's label is scrubbed once, with the session owner's redactor as it stood
+  when the call was captured (`server/modules/usageStats/toolCapture.ts`, where `toolLabel` runs
+  with `loadRedactor` and the labels are written), and the Tools tab returns it as stored
+  (`server/modules/usageStats/tools.ts`: a group's `slowestLabel`, a call's `label`, a test
+  command's `testKey`, which is derived from the label). The session view scrubs on every read
+  (`server/modules/secrets/redact.ts` says so), so a secret the owner registers after a call was
+  captured shows in plain text on the Tools tab and nowhere else. Only the owner can read his Tools
+  tab. Beside it: a session whose `userId` is null is captured with no redaction at all
+  (`NO_REDACTION`), since it has no owner whose secrets could be loaded.
+- **Why deferred** — Patrick ruled it parked, not fixed, in the Usage review's fix round
+  (`git log --grep=usage-review`): the exposure is to the owner alone, of a secret he typed into a command
+  before registering it, and the fix touches every Tools read path.
+- **Cost later** — Scrubbing with the current redactor in the Tools read paths (the slowest label,
+  the call lists and the test commands' keys), plus a test that seeds a label holding a secret
+  registered after the capture: about an hour. A `testKey` grouped before the scrub would also need
+  the grouping to run on the scrubbed text.
+- **Trigger** — The owner registering a secret that already appears in a Bash command, or any change
+  to the Tools tab's read paths, whichever comes first.
+
+## The plan-limit estimate re-sums usage once per weekly report
+
+- **What** — `tokensPerPercent` (`server/modules/claude/planLimitHistory.ts`) reads every sevenDay
+  report of the account with no LIMIT, and for each one sums the account's usage over that report's
+  window (`SAMPLE_TOKENS`, a correlated subquery per report). Reports land about 96 times a week,
+  so each read of the Usage summary sums a week of usage once per report ever stored, and the cost
+  grows every week.
+- **Why deferred** — The history is weeks old, so the read is a few dozen sums over the (accountId,
+  createdAt) index, which the index's INCLUDE columns answer without the table; nothing has
+  measured it as slow.
+- **Cost later** — The summary's read grows linearly with weeks of history. The fix is to keep only
+  each window's last report as a sample (one per reset), or to cap the samples at the newest N
+  windows, with the estimator's tests rerun: about two hours.
+- **Trigger** — The Usage summary read (`/api/v1/usage/summary`) over 300 ms, or 20 weeks of
+  reports on one account.
+
+## The picker tab's cap changes read every call before the range's end
+
+- **What** — `capChangesOver` (`server/modules/usageStats/picker.ts`) runs `lag()` over all of the
+  user's picker calls of the purpose from the first one up to the range's end, to find where the
+  timeout cap changed, whatever the range.
+- **Why deferred** — Picker calls are one per message sent, so the table is small, and the window
+  needs every earlier call to know the cap before the range's first one.
+- **Cost later** — Every Rules and picker read sorts the whole history of calls. The fix is a
+  lateral read of the one call before the range's start plus the range's own calls, about an hour
+  with `usage-picker.test.ts` unchanged.
+- **Trigger** — A Rules or picker tab read over 300 ms, or 20,000 picker calls for one user.
+
+## The rules' effect reads sessionRuleInjections by time with no index on it
+
+- **What** — `sessionRuleInjections` is indexed on `ruleId` alone (migration 19), while the Rules
+  tab's effect query (`server/modules/usageStats/ruleEffect.ts`) filters it by `createdAt` over
+  the range, so Postgres reads the whole table on every Rules read.
+- **Why deferred** — An injection is a rule sent into a session, a few per session, so the table
+  is small; an index is a migration with its chain-test step and a rehearsal before the next live
+  migrate, for a scan nobody has measured.
+- **Cost later** — The scan grows with every injection of every user. The fix is one additive index
+  migration on `("userId", "createdAt")` (or `("createdAt")`) with its step file, about an hour.
+- **Trigger** — 50,000 rows in `sessionRuleInjections`, or the Rules read over 300 ms.
+
+## runs has no index for a user's runs by start
+
+- **What** — The Usage tabs read a user's runs started in the range (`server/modules/usageStats/tools.ts`
+  `SPAN_RUNS`, Reliability, Efficiency's tool time) with `"userId" = $1 AND "startedAt"` in the
+  range, and `runs` is indexed on `("sessionId", "id")` and its open rows only, so each read scans
+  the table.
+- **Why deferred** — The table is one row per run, tens of thousands a year, and the scan is
+  cheap at that size; an index is a migration and a rehearsal.
+- **Cost later** — Every such read grows with all runs of all users. The fix is one additive index
+  on `("userId", "startedAt")` with its step file, about an hour.
+- **Trigger** — 50,000 rows in `runs`, or any `/api/v1/usage/*` read over 300 ms.
+
+## The Chats, Tasks and Plans lenses answer every row at once
+
+- **What** — The Spend tab's Chats, Tasks and Plans lenses (`server/modules/usageStats/chats.ts`,
+  `tasks.ts`, `plans.ts`) return every row of the range in one answer, with no page or cap, and the
+  client filters and sorts them in memory.
+- **Why deferred** — The rows are a few dozen to a few hundred a week; paging needs the client's
+  search and sort to move to the server.
+- **Cost later** — A long range on a busy account sends thousands of rows and a search keystroke
+  re-filters them all. Paging with server-side search and sort is about a day across both sides.
+- **Trigger** — A lens answering over about 1,000 rows, or a search keystroke visibly lagging.
+
+## A replaced token keeps learning from the old plan's reports
+
+- **What** — Removing an account's token (`server/modules/secrets/accounts.ts` `removeToken`)
+  keeps the account and its `planLimitReports`. A token for another plan added to the same account
+  then calibrates the tokens-per-1% estimate (`planLimitHistory.ts` `tokensPerPercent`) from the old
+  plan's samples pooled with its own, so a share of the weekly limit reads against the wrong plan
+  for as long as the old reports are kept, and nothing prunes them.
+- **Why deferred** — An account's token is replaced for a different plan rarely, and the hub has no
+  record of which plan a report came from to tell the samples apart.
+- **Cost later** — Weeks of wrong weekly-limit shares after such a change. The fix is to delete the
+  account's reports when its token is removed (or to stamp each report with the token's plan and
+  read only the current one's), with a test, about two hours.
+- **Trigger** — An account's token replaced with one for a different plan.
+
+## A tool call's run is matched on runId alone
+
+- **What** — `toolCalls.runId` references `runs ("runId")` alone, not `("runId", "sessionId")`, so
+  the schema lets a call name a run of another session; only the capture
+  (`server/modules/usageStats/toolCapture.ts`, which picks the run among the call's own session's)
+  keeps a call and its run in one session.
+- **Why deferred** — The capture is the only writer, and it cannot name another session's run. A
+  composite key is a migration (a unique key on runs over both columns, and the new foreign key)
+  with its step file and rehearsal.
+- **Cost later** — A second writer that gets the run wrong would put one session's calls on another
+  session's run, and the Tools tab would read them under the wrong agent and project. The migration
+  is about two hours.
+- **Trigger** — A second writer of `toolCalls`.
+
+## Client test debts the Usage review found
+
+- **What** — From the Usage page's review, in `client/src/features/usage`: (1) tests with no line
+  naming the bug they catch and their tier; (2) date-dependent tests that assume the host's time
+  zone; (3) the per-tab flow tests repeat the same render-and-switch setup in each file; (4) no
+  test joins a real server answer to the client's valibot schemas, so the two sides' shapes are
+  checked only against hand-written fixtures.
+- **Why deferred** — None is a wrong figure on the page; each is suite hygiene, and (4) needs a
+  fixture pipeline from server answers to client tests that nobody has designed.
+- **Cost later** — (1) Tests no reviewer can grade for tier; (2) a red suite on a machine in
+  another zone; (3) every flow change edited in each file; (4) a server answer that drifts from the
+  client schema fails only in the browser. (1) to (3) are about half a day; (4) about a day.
+- **Trigger** — The first shape drift between a server answer and its client schema, or the next
+  edit to the usage feature's tests.
+
+## The Usage page finds each worker row's run with a sort per row
+
+- **What** — The row attribution (`server/modules/usageStats/attribution.ts` `heldCards`, the
+  `"<name>_r"` CTE) finds the run holding each usage row with a lateral `ORDER BY "startedAt" DESC
+LIMIT 1` over `runs`, served by the `("sessionId", "id")` index, so each row reads and sorts every
+  run of its session. An index on `runs ("sessionId", "startedAt")` would make it one backward probe.
+- **Why deferred** — A worker session has a few runs, so the per-row sort is over a handful of rows;
+  the index is a migration with its chain-test step and a rehearsal before the next live migrate,
+  for a cost nobody has measured.
+- **Cost later** — Every Tasks, Plans, Quality and Waiting read pays a sort per worker row that grows
+  with the session's runs. The index migration and its step file are about an hour, with no query
+  change.
+- **Trigger** — A worker session with a run count in the hundreds, or the Tasks or Plans lens taking
+  more than about a second at `all`.
+
+## The card-account read rejoins usage for columns it already read past
+
+- **What** — `cardWork` (`server/modules/usageStats/cards.ts`) reads the usage rows of its worker
+  sessions in `"cw_u"` with only id, session and time, then `"cw"` joins `usage` again by id for
+  `accountId` and the tokens. Selecting those in `"cw_u"` and dropping the rejoin reads each row
+  once.
+- **Why deferred** — The rejoin is by primary key over the rows the attribution kept, and the Quality
+  and Waiting reads are measured well under their budgets at today's size.
+- **Cost later** — A second index probe per worker row on every Quality and Waiting read. The change
+  is a few lines with `usage-tabs-cards.test.ts` unchanged, about half an hour.
+- **Trigger** — The Quality or Waiting read over 500 ms at `all`.
+
+## A run whose close write failed stays open until the next restart
+
+- **What** — When a run's close write fails, `finish` in `server/modules/sessions/runLog.ts` logs it
+  ("Session <id>: … run <runId> failed") and moves on, so the row keeps a null `endedAt` until the
+  next start's `reconcileRuns` closes it. Meanwhile a later usage row of the same session that no
+  newer run holds can take its start from that old open run (`attribution.ts` `heldCards` reads the
+  run whose start and end, or open end, hold the row), stretching the row's span back to the old
+  run's start.
+- **Why deferred** — It needs two failures in a row, the close write and the next run's row, and the
+  restart's `reconcileRuns` ends it; neither has been reported.
+- **Cost later** — Until a restart, such a row can be given to a card the session held earlier in the
+  old run's span. A retry of the close, or closing a session's older open runs when its next run
+  opens, is about an hour with a test in `runs.test.ts`.
+- **Trigger** — A second report of a run left open without a restart.
+
+## The Tools tab writes the epoch expression more than once per call
+
+- **What** — `callSpan` in `server/modules/usageStats/tools.ts` builds `extract(epoch FROM …)` for a
+  call's start and its run's end and repeats each inside `least(…)` twice, so Postgres works each out
+  more than once per call.
+- **Why deferred** — At about 27,000 calls the repeated arithmetic is noise against the reads around
+  it.
+- **Cost later** — A few redundant expressions per call on every Tools and Efficiency read. Computing
+  the two epochs once in a subquery is about half an hour with `usage-tools.test.ts` unchanged.
+- **Trigger** — `toolCalls` past a few million rows.
+
+## The hub records no reassignment, so the Usage page credits a card reassigned in work to its first worker
+
+- **What** — A lead changing a card's assignee (`server/modules/board/tasks.ts` `applyFields` through
+  `updateTaskAsAgent` or the owner's `updateTask`, and `verify.ts` `escalateTask`) keeps the card's
+  status and writes no `taskEvents` row for the assignee, and `tasks.acceptedSessionId` has no
+  history. `server/modules/usageStats/attribution.ts` `holds` takes a stretch's worker from its
+  accept, so a card reassigned from W to W2 while in work stays W's on the Usage page: W2's turns on
+  it count for no card in the Tasks and Plans lenses and Quality's worker tokens, and W2 is not
+  listed as its worker, until the card is queued and W2 accepts it. The fixture "a card reassigned
+  while in work stays with the agent that accepted it" in `server/test/usage-stats-lenses.test.ts`
+  pins this.
+- **Why deferred** — The page cannot credit a worker the hub never recorded; fixing it means a new
+  board event (or an assignee column on `taskEvents`) written by every reassigning path, a migration
+  and its chain step, and a rule that reads it, which is board work, not a Usage page fix. On the real
+  hub database no stretch has shown this (of 127 working stretches every one an agent began came
+  from queued), and every lens still adds up to the Tokens tile, so the cost is a smaller card figure,
+  never a wrong total.
+- **Cost later** — An "assigned" history line written in `applyFields` and `escalateTask` (with
+  `actorKind`, the old and new assignee), a migration with its step file, and `holds` taking the
+  worker from the latest of accept or reassignment in the stretch, about half a day with a fixture per
+  path. Every reassignment made before it lands stays uncredited, since there is nothing to backfill
+  from.
+- **Trigger** — The first card reassigned while in work on the real hub (a reassignment while the
+  card's status is inProgress, needsReview, inReview or blocked), or the next change to how the board
+  reassigns a card, whichever comes first.
+
+## The Usage page's per-card worker lookups rescan the computed holds once per card
+
+- **What** — Two statements in the attribution rule's users rescan an indexless CTE per row where
+  the rule it replaced used an index. `tasks.ts` (lines 52 and 59 to 62) reads each card's worker
+  from a correlated scalar subquery over the materialised holds (`wk`), so it runs once per card:
+  measured on a scratch database, 47 ms at 264 cards and 3,123 ms at 2,640, about 66 times slower for
+  10 times the cards. `attribution.ts` `cardOf` with `chats.ts` line 174 scans `worked_h` per usage
+  row of a chat detail. The side panels' `tookBy` reads have the same shape but are bounded by their
+  page limits.
+- **Why deferred** — About 264 cards and 805 events today, so the Tasks lens costs 30 to 50 ms and a
+  chat detail is a few hundred thousand comparisons; nothing is felt, and the review graded neither a
+  blocker.
+- **Cost later** — At about 10 times today's cards the Tasks lens takes seconds and at 100 times
+  minutes. Computing the worker once per card in a CTE (`DISTINCT ON ("taskId")` over `wk` where
+  `take`, newest first) and joining it, and aggregating a chat's usage per session before joining
+  `cardOf` once, is about two hours with the exactness tests unchanged.
+- **Trigger** — The Tasks lens taking more than 300 ms at `all`, or `tasks` passing about 1,000
+  cards, or the next change to `holds`, whichever comes first.
+
+## The Usage page's `until` frame and holds are computed twice and re-scan a long card
+
+- **What** — The `min() … ROWS BETWEEN 1 FOLLOWING AND UNBOUNDED FOLLOWING` window that gives a
+  hold's end has no inverse transition, so its cost is quadratic in one card's events, and the Tasks
+  lens (`worked_h` and `wk`) and Quality and Waiting (`cw_h` and `workers_h`) each compute `holds`
+  twice over overlapping card sets.
+- **Why deferred** — A card has about three events today; the doubled pass is a small multiple of a
+  few hundred rows.
+- **Cost later** — A card with several hundred events (a long block, unblock and take loop) makes its
+  own hold slow, and every read pays the second pass. Reusing one `holds` per statement and a bounded
+  frame is about an hour.
+- **Trigger** — A card with more than 100 events, or the next change to `holds`.
+
+## Two small notes from the Usage review's last round
+
+- **What** — (A) `client/src/features/usage/components/TabCards.tsx` lines 53 and 59 wrap the row's
+  name cell and its chip in one id, so a screen reader hears the name twice, once in the label and
+  again at the start of the description; `LensCards.tsx` gives each chip its own id and does it
+  right. (B) `server/modules/usageStats/agents.ts` line 284 (`runsOf`) keeps its own copy of
+  `placeWith`'s `"up"` and `"root"` next to `tookBy`; `placeWith('"page"')` covers it.
+- **Why deferred** — (A) is a repeated name on a phone card, not a lost control; (B) repeats a
+  duplication that was already there. Neither ships wrong.
+- **Cost later** — (A) one id per chip in `TabCards.tsx`, about 20 minutes with the card-description
+  test. (B) one call to `placeWith`, about 20 minutes.
+- **Trigger** — The next edit to `TabCards.tsx` or `agents.ts`.
+
+## Owner-facing agent text is still plain text on several hub surfaces
+
+- **What** — Agent-written text the owner reads that the client shows as plain text, so markdown
+  marks arrive literal and a long reason reads as one block. (A) Inbox change-request reasons
+  (git, library, org, project and service requests): `client/src/features/inbox/components/ChangeDetail.tsx`
+  renders `detail.reason` through `Quote` (`white-space: pre-wrap`), while a blocked card's approval
+  request already uses `QuotedMarkdown`. (B) Plan viewer fields: a card's `exitTest`, a claim's
+  criterion and evidence, and a check's findings (`client/src/features/plan/components/ItemPanes.tsx`),
+  and `exitTest` in `client/src/features/board/components/Properties.tsx`. (C) The older planning
+  waits (R3 intent, S1 mission, S2 spend cap, E4 round, R5 hard-to-undo, filed in
+  `server/modules/planning/record.ts`) got the new chat footer from `chatQuestionOf` but not an
+  "On this card" list, because their reason and detail are single sentences built there. (D) Not
+  checked: lesson fields, the `report_understanding` restatement and unclear points, and board
+  history reasons. The tool descriptions for A's reasons (`reasonField`, the library, org, project
+  and service `reason` fields) carry no markdown guidance, because the client would show it literal.
+- **Why deferred** — Patrick approved markdown for the `ask_user_question` card and for the plan
+  viewer's reading of the intent and its questions only (`git log --grep=readable-owner-text`).
+  The rest are separate surfaces he has not approved, and each needs the render change and the
+  matching description change together, or an agent is told to write markup the screen shows as marks.
+- **Cost later** — A long agent-written reason, exit test or finding on these surfaces reads as one
+  mashed block with literal markdown marks, the complaint that started the owner-text work. Each
+  surface is a small change (swap the component for `Markdown`, add the shared four-property text to
+  the tool description, one assertion in its existing test), about an hour each; D also needs a
+  first look at how each field renders.
+- **Trigger** — The next edit to `ChangeDetail.tsx`, `ItemPanes.tsx` or `Properties.tsx`, or to
+  the intent, mission, cap, round or hard-to-undo asks in `record.ts`, or Patrick reporting any one
+  of these unreadable.
+
+## Eager transcript flush writes one row per entry, and a mid-turn open can show a row twice
+
+- **What** — Two notes on `sessionStoreFlush: 'eager'` (`server/modules/claude/spawnCli.ts`).
+  (A) Each transcript entry is its own `sessionStore.append` (`server/modules/claude/sessionStore.ts`)
+  and so its own INSERT, where the SDK's default batches a turn's entries into a few. If that ever
+  measures slow, the move is a live feed that already exists (the session socket) plus batched
+  writes behind it, with Redis only if one process's batching is not enough. (B) The Sessions page
+  assumed the stored transcript never holds the open turn (`useTranscript` in
+  `client/src/features/sessions/api/queries.ts`), so a page opened mid-turn can show an entry twice
+  when it was stored between the page subscribing and its first transcript read; the live copy
+  drops at the turn's end, so it clears itself. (C) The Overview's Activity dock follows working
+  sessions through its own live store (`useRunning`), so at a turn's end a session's cached
+  transcript is re-read once by the dock's socket and once by the Sessions page's, and the dock
+  folds the full thinking and answer text it never shows.
+- **Why deferred** — (A) Patrick judged one small INSERT per entry cheap for Postgres, and no
+  measurement says otherwise. (B) Not seen yet, short-lived, and fixing it means the client merge
+  dedupes live items against stored ones by entry, which is a change to `live.ts` and
+  `transcript.ts` with nothing yet showing the need.
+- **Cost later** — (A) Longer turns and many agents at once raise insert count and lock traffic on
+  `sessionMessages`; moving to batched writes behind the feed is about a day. (B) A repeated
+  thinking or answer block on a page opened mid-turn until the turn ends; the dedupe is about half a day.
+- **Trigger** — (A) Append latency over 50 ms at p95, or more than 200 inserts a second sustained,
+  read from the server's logs. (B) Patrick or anyone seeing a row twice in a session opened
+  mid-turn, or the next edit to `useTranscript` or the live and stored merge.
+
+## A relevance note about the notes feature itself can be missed
+
+- **What** — On a message that asks about a note and also tells the agent to report what reached it,
+  the picker answers `{"rules":[],"notes":[]}` about one time in nine (8 of 9 picked the note on the
+  live prompt, at effort low). The miss is Haiku's quick answer with no thinking: with `thinking:
+{type: 'disabled'}` the same messages picked the note 3 of 12 times, so thinking stays on. The
+  instructions were not the cause: 12 of 12 plain questions picked their note on the current
+  wording, which was left alone. `bun run eval:relevance -- --notes-only` holds both shapes.
+- **Why deferred** — Telling a wording line (`Pick a note when the message is about what its
+read-when line names, a question included.`) or `effort: 'medium'` (longer thinking on every
+  pick, toward the 4 s cap) from noise takes about 20 calls per arm on the owner's subscription,
+  and the one live miss was a message written to test the notes feature.
+- **Cost later** — A matching note is missed on roughly one message in nine of that shape, and the
+  tracker cannot show it: an empty pick looks the same as a correct one.
+- **Trigger** — The next edit to `PICKER_INSTRUCTIONS_WITH_NOTES` or to the picker's `effort` or
+  `thinking` options, or anyone seeing a note not arrive on a plain question; run the notes-only
+  eval with `--runs=5` before and after.
+
+## The idle hour before a finished worktree is removed is a constant, not a setting
+
+- **What** — `FINISHED_IDLE_MS` (`server/modules/worktrees/reconcile.ts`) is 1 hour, fixed in code. The
+  sibling `worktreeIdleDays` is a `hubSettings` column the owner can change; this one is not.
+- **Why deferred** — A `hubSettings` column needs a migration (with its chain-test step and a settings
+  page entry), and nobody has asked to tune the grace.
+- **Cost later** — Changing the hour is a code change and a deploy instead of a setting; adding the
+  column afterwards is one migration plus the settings text, about half a day.
+- **Trigger** — The owner wanting a different grace, or a second place needing the same value.
+
+## Hub suggestions are owner-only until the hub has an admin
+
+- **What** — Hub suggestions (`server/modules/board/hubSuggestions.ts`, the Lessons page's Hub
+  suggestions tab) are visible only to the user whose agent wrote them. The hub has no admin role:
+  `users` has no role column and nothing reads one. When the hub goes public, the suggestions from
+  every user's agents should reach the hub's owner or admin.
+- **Why deferred** — With one user there is no one else to see them, and an admin role is its own
+  piece of work: a migration, a check on every cross-user read, and care that one user's agent text
+  never reaches another user's agents.
+- **Cost later** — A role column, a cross-user read path guarded by an admin check, and a rule for
+  what an ordinary user sees of their own suggestions. Rows already record the submitting user and
+  agent, so nothing is lost meanwhile.
+- **Trigger** — A second user signing up on a hub that is not the owner's alone, or the hub being
+  opened to the public.

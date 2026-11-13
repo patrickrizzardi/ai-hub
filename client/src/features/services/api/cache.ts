@@ -9,6 +9,7 @@ import type {
 
 import { isSameOrLater, removeRow, upsertLatestRow } from '../../library/api/cache';
 import { dropVariables, mergeVariables } from '../logic/variables';
+import { noteInstance } from './startLogs';
 
 /** Every key the services screens cache under; one place, so a swap and a fetch never disagree. */
 export const serviceKeys = {
@@ -55,8 +56,17 @@ export const swapServiceSettings = (client: QueryClient, setting: ServiceSetting
   });
 };
 
-/** An instance the hub answered (a start, stop or wipe) or pushed, into the list and its attachments. */
+/**
+ * An instance the hub answered (a start, stop or wipe) or pushed, into the list, its attachments
+ * and its start's log (startLogs.ts); one older than the held copy changes nothing.
+ */
 export const swapInstance = (client: QueryClient, instance: ServiceInstanceView): void => {
+  const held = client
+    .getQueryData<Array<ServiceInstanceView>>(serviceKeys.instances)
+    ?.find((row) => row.id === instance.id);
+  if (held === undefined || isSameOrLater(held, instance)) {
+    noteInstance(client, instance);
+  }
   client.setQueryData<Array<ServiceInstanceView>>(serviceKeys.instances, (list) =>
     upsertLatestRow(list, instance),
   );

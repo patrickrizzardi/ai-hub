@@ -2,10 +2,11 @@ import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../database/models';
 import ServiceInstance from '../../database/models/ServiceInstance';
 import type { Transaction } from 'sequelize';
-import type { ServiceInstanceView } from '../../../shared/validation/Services';
+import type { ServiceInstanceView, ServiceRecovery } from '../../../shared/validation/Services';
 import { idleMinutesSpec } from '../../../shared/validation/Services';
-import { adminTargetOf, containerName, volumeName } from './containers';
+import { adminTargetOf, containerName, removeInstanceContainers, volumeName } from './containers';
 import type { Daemon } from './daemon';
+import { STARTING_CAP_MS } from './definition';
 import type { AdminTarget } from './definition';
 import { ServicesError } from './errors';
 import {
@@ -41,12 +42,14 @@ import type { InstanceEvent, TransitionFields } from './state';
  * ensureRunning is the one door: a running instance returns at once; a stopped or failed one is
  * started (start.ts), and the call waits for its image (pulled when the daemon lacks it, within the
  * daemon client's own pull limit, daemon.ts), then for the health check and the start hooks, both
- * within startTimeoutMs (60 s). Two callers at once share one start. A failed start leaves the
- * instance failed with the reason and the container's last log lines, both scrubbed of its admin
- * password (containers.ts instanceRedactor), stops the container so its restart policy does not
- * loop it, and throws ServiceStartError carrying those lines; its lock is released either way, once
- * the call in flight when the deadline passed has finished (each daemon call is bounded) and the
- * failure path has done its own bounded calls. A start of a service switched off, or of a version no
+ * within startTimeoutMs (60 s), except that a container still `starting` after that is waited for
+ * up to startingCapMs (10 minutes; start.ts), the instance showing a recovery meanwhile. Two
+ * callers at once share one start. A failed start leaves the instance failed with the reason and
+ * the container's last log lines, both scrubbed of its admin password (containers.ts
+ * instanceRedactor), stops the container so its restart policy does not loop it, and throws
+ * ServiceStartError carrying those lines; its lock is released either way, once the call in flight
+ * when the deadline passed has finished (each daemon call is bounded) and the failure path has
+ * done its own bounded calls. A start of a service switched off, or of a version no
  * longer allowed, is refused before anything changes.
  *
  * A running instance whose container restarted without the hub (a daemon restart, the restart
@@ -57,7 +60,9 @@ import type { InstanceEvent, TransitionFields } from './state';
  * One action per instance at a time: start, stop and wipe queue on a lock per instance (process
  * memory: the hub is one process, and its start runs reconcile, which reads the daemon for what is
  * running). Each answers an Action: `begun` once its first state is written, for a route that
- * answers at once, and `done` once it has ended.
+ * answers at once, and `done` once it has ended. The one exception to waiting in turn: a stop of an
+ * instance that shows a recovery ends that start first (start.ts), so it stops at once rather than
+ * after the cap.
  *
  * Leases and the idle timer are keeper.ts's: a running instance that starts with no lease, or loses
  * its last, starts its idle timer, and stops when it runs out, unless, by the time the stop holds the
@@ -87,6 +92,10 @@ export interface InstancesOptions {
   host: string;
   clock?: Clock;
   startTimeoutMs?: number;
+  // the longest a container whose health check is still starting is waited for (STARTING_CAP_MS)
+  startingCapMs?: number;
+  // how often the wait past startTimeoutMs reports its log lines
+  recoveryReportMs?: number;
   pollMs?: number;
   leaseTtlMs?: number;
   // seconds a stop gives the service before the daemon kills it
@@ -224,6 +233,8 @@ export const createInstances = (options: InstancesOptions): Instances => {
     host,
     clock = realClock,
     startTimeoutMs = 60_000,
+    startingCapMs = STARTING_CAP_MS,
+    recoveryReportMs = 5000,
     pollMs = 250,
     stopTimeoutSeconds = 60,
     portRange = { min: 20_000, max: 29_999 },
@@ -231,6 +242,11 @@ export const createInstances = (options: InstancesOptions): Instances => {
   } = options;
   const withLock = createLocks();
   const starts = new Map<number, Promise<ServiceInstanceView>>();
+  // what ends each start in flight early: a stop aborts it while the instance shows a recovery
+  const startStops = new Map<number, AbortController>();
+  // the recovery each starting instance shows, in memory: it belongs to a start in flight, which a
+  // restart of the hub ends, so there is nothing to rebuild after one (the GET reads it from here)
+  const recoveries = new Map<number, ServiceRecovery>();
   const hooks: Array<StartHook> = [];
   // aborted by close, which ends every wait still under way
   const lifetime = new AbortController();
@@ -254,6 +270,7 @@ export const createInstances = (options: InstancesOptions): Instances => {
       port: row.port,
       state: row.state,
       failure: row.failure,
+      recovery: row.state === 'starting' ? (recoveries.get(row.id) ?? null) : null,
       memoryMb: registry.find(row.service)?.memoryMb ?? 0,
       leases: keeper.count(row.id),
       idleStopAt:
@@ -335,7 +352,7 @@ export const createInstances = (options: InstancesOptions): Instances => {
     if (!isSettled(row.state)) await transition(row, 'stop');
     began(viewOf(row));
     if (remove) {
-      await daemon.removeContainer(containerName(row));
+      await removeInstanceContainers(daemon, row);
       await daemon.removeVolume(volumeName(row));
     } else {
       await daemon.stopContainer(containerName(row), stopTimeoutSeconds);
@@ -351,7 +368,14 @@ export const createInstances = (options: InstancesOptions): Instances => {
     return viewOf(row);
   };
 
-  const stop = (id: number): Action => action(id, async (began) => stopLocked(id, began, false));
+  // A stop of an instance that shows a recovery first ends its start (start.ts `stopped`), which
+  // would otherwise hold the lock until the cap; any other start is short and is waited for.
+  const stop = (id: number): Action => {
+    if (recoveries.has(id)) {
+      startStops.get(id)?.abort(new Error('Stopped while it was starting'));
+    }
+    return action(id, async (began) => stopLocked(id, began, false));
+  };
 
   stopIdle = (id, stillDue): void => {
     action(id, async (began) => {
@@ -376,6 +400,8 @@ export const createInstances = (options: InstancesOptions): Instances => {
     host,
     clock,
     startTimeoutMs,
+    startingCapMs,
+    recoveryReportMs,
     pollMs,
     stopTimeoutSeconds,
     closing: lifetime.signal,
@@ -383,6 +409,15 @@ export const createInstances = (options: InstancesOptions): Instances => {
     rowOf,
     transition,
     viewOf,
+    recovery: {
+      set: (row, recovery) => {
+        recoveries.set(row.id, recovery);
+        publish(row);
+      },
+      clear: (id) => {
+        recoveries.delete(id);
+      },
+    },
     startIdle: keeper.startIdle,
   });
 
@@ -391,10 +426,13 @@ export const createInstances = (options: InstancesOptions): Instances => {
   const start = (id: number): Action => {
     const inFlight = starts.get(id);
     if (inFlight !== undefined) return handled({ begun: find(id), done: inFlight });
-    const started = action(id, async (began) => startLocked(id, began));
+    const stopped = new AbortController();
+    const started = action(id, async (began) => startLocked(id, began, stopped.signal));
     starts.set(id, started.done);
+    startStops.set(id, stopped);
     const clear = (): void => {
       if (starts.get(id) === started.done) starts.delete(id);
+      if (startStops.get(id) === stopped) startStops.delete(id);
     };
     started.done.then(clear, clear);
     return started;

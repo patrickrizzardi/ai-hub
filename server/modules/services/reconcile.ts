@@ -1,5 +1,13 @@
 import ServiceInstance from '../../database/models/ServiceInstance';
-import { CONTAINER_LABEL, containerName, isUp, sameStart, sleep, volumeName } from './containers';
+import {
+  CONTAINER_LABEL,
+  containerName,
+  isUp,
+  removeInstanceContainers,
+  sameStart,
+  sleep,
+  volumeName,
+} from './containers';
 import { DaemonError } from './daemon';
 import type { Daemon } from './daemon';
 import type { Clock } from './keeper';
@@ -79,7 +87,7 @@ export const createReconcile = (deps: ReconcileDeps): (() => Promise<void>) => {
   const retireLocked = async (id: number): Promise<void> => {
     const row = await ServiceInstance.findByPk(id);
     if (row === null || row.projectId !== null) return;
-    await daemon.removeContainer(containerName(row));
+    await removeInstanceContainers(daemon, row);
     await daemon.removeVolume(volumeName(row));
     await ServiceInstance.destroy({ where: { id } });
     console.warn(

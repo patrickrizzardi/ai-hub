@@ -119,9 +119,9 @@ export const Intent = ({
           <span className="-mt-[3px] text-meta text-faint">
             The planning agent&apos;s interpretation, not your words
           </span>
-          <p className="m-0 max-w-[75ch] text-ui leading-[1.55] whitespace-pre-line text-fg">
-            {reading.reading}
-          </p>
+          <div className="max-w-[75ch] text-ui leading-[1.55] text-fg">
+            <Markdown source={reading.reading} size="bubble" />
+          </div>
           {reading.unsure.length === 0 ? null : (
             <>
               <h4 className="m-0 mt-1 text-meta leading-[1.3] font-medium text-dim">
@@ -133,7 +133,7 @@ export const Intent = ({
                     key={item}
                     className="flex gap-2 text-label leading-[1.45] text-dim before:mt-px before:grid before:size-[15px] before:flex-none before:place-items-center before:rounded-round before:font-mono before:text-[10px] before:font-semibold before:text-acc-2 before:shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--color-acc-2)_45%,transparent)] before:content-['?']"
                   >
-                    {item}
+                    <Markdown source={item} size="inline" />
                   </li>
                 ))}
               </ul>

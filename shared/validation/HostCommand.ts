@@ -2,7 +2,7 @@ import * as v from 'valibot';
 import { queryNumber } from './queryNumber';
 
 /*
- * The per-user audit log of server access (hostCommands, migration 100; server/modules/hostAccess/audit.ts):
+ * The per-user audit log of server access (hostCommands, migration 103; server/modules/hostAccess/audit.ts):
  * one row per command an agent runs on a server. The row is written before the command runs
  * (status running) and closed when it ends. Command text, reason and output are stored, and shown,
  * scrubbed of the secret values the hub holds for the user (modules/secrets/redact.ts): each is
@@ -49,7 +49,7 @@ export const hostCommandStatuses = [
 ] as const;
 export type HostCommandStatus = (typeof hostCommandStatuses)[number];
 
-// The most output a row keeps, in UTF-8 bytes; the table refuses more (migration 100).
+// The most output a row keeps, in UTF-8 bytes; the table refuses more (migration 103).
 export const hostCommandOutputMaxBytes = 256 * 1024;
 
 export const HOST_COMMAND_PAGE_DEFAULT = 20;

@@ -2,7 +2,7 @@ import type { LessonView } from '@shared/validation/Lesson';
 import type { OrgChartView } from '@shared/validation/Org';
 import type { SessionView } from '@shared/validation/Session';
 
-import { targetWord } from '../../inbox/logic/lessons';
+import { targetWord } from './words';
 import type { Agent } from '../../library/api/types';
 
 /*

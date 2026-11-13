@@ -1,20 +1,19 @@
 import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { LessonSend, LessonView } from '@shared/validation/Lesson';
+import { LessonViewSchema } from '@shared/validation/Lesson';
 import type { PlanReviewRow } from '@shared/validation/PlanReview';
+import * as v from 'valibot';
 
-import { lessonConflict } from '../../inbox/api/queries';
-import { applyLesson } from '../../inbox/api/lessonCache';
-import type { ApiError } from '../../library/api/http';
-import { useRequest } from '../../library/api/http';
+import { ApiError, useRequest } from '../../library/api/http';
 import { sessionKeys } from '../../sessions/api/cache';
 import { inBackground } from '@/lib/background';
 import type { OwnerMove } from '../logic/review';
-import { lessonsKeys } from './cache';
+import { applyLesson, lessonsKeys } from './cache';
 
 /* The Lessons page's reads and its two writes. Paths follow server/transport/http/lessons.ts and board.ts. */
 
-/** Every lesson, newest first; pushes keep it current (applyLesson, from the Inbox's socket). */
+/** Every lesson, newest first; pushes keep it current (applyLesson, from the app shell's socket). */
 export const useAllLessons = (): UseQueryResult<Array<LessonView>, ApiError> => {
   const request = useRequest();
   return useQuery({
@@ -23,6 +22,10 @@ export const useAllLessons = (): UseQueryResult<Array<LessonView>, ApiError> => 
   });
 };
 
+/** How many lessons wait on the owner (approved): the top bar's Lessons count. Zero until the list is read. */
+export const useApprovedLessonCount = (): number =>
+  useAllLessons().data?.filter((lesson) => lesson.status === 'approved').length ?? 0;
+
 /** The plans the page reviews: finished, asked, answered, or linked from a lesson. */
 export const usePlanReviews = (): UseQueryResult<Array<PlanReviewRow>, ApiError> => {
   const request = useRequest();
@@ -30,6 +33,17 @@ export const usePlanReviews = (): UseQueryResult<Array<PlanReviewRow>, ApiError>
     queryKey: lessonsKeys.plans,
     queryFn: async () => request('GET', '/board/reviews'),
   });
+};
+
+const LessonConflictSchema = v.object({ error: v.string(), current: LessonViewSchema });
+
+/** The lesson a 409 carries, when the failure is a lesson's conflict. */
+export const lessonConflict = (error: unknown): LessonView | null => {
+  if (!(error instanceof ApiError) || error.status !== 409) {
+    return null;
+  }
+  const parsed = v.safeParse(LessonConflictSchema, error.body);
+  return parsed.success ? parsed.output.current : null;
 };
 
 export interface LessonMove {

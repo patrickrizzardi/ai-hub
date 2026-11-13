@@ -20,6 +20,8 @@ interface CatalogText {
   readonly registry: string;
   /** What it is beyond its image, before its one container per project. */
   readonly speaks?: string;
+  /** What a project keeps in it, when not a database: "cache". */
+  readonly holds?: string;
 }
 
 const texts: Partial<Record<string, CatalogText>> = {
@@ -41,8 +43,12 @@ const texts: Partial<Record<string, CatalogText>> = {
     tagsUrl: 'https://github.com/dragonflydb/dragonfly/releases',
     registry: 'GitHub Container Registry',
     speaks: 'speaks the Redis protocol',
+    holds: 'cache',
   },
 };
+
+/** What a project keeps in the service, as a sentence names it: "database", or "cache". */
+export const holdsWord = (service: string): string => texts[service]?.holds ?? 'database';
 
 /** The image's short name, as the card's line says it ("dragonfly" for its registry path). */
 export const imageName = (setting: ServiceSettingsView): string =>

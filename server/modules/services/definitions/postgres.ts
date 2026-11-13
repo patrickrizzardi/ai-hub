@@ -8,6 +8,7 @@ import {
   DATABASE_ENV,
   databasesToDrop,
   passwordLiteral,
+  STARTING_CAP_MS,
 } from '../definition';
 import type { AdminTarget, DropGrant, Reversal, ServiceDefinition } from '../definition';
 
@@ -270,13 +271,27 @@ export const postgres: ServiceDefinition = {
   adminPasswordEnv: 'POSTGRES_PASSWORD',
   healthcheck: {
     // over TCP, so it answers only once the server listens: the image's first-run setup listens on
-    // its socket alone
+    // its socket alone. While the server replays its log after a crash it refuses every probe, so
+    // the check stays `starting` for STARTING_CAP_MS, as long as the hub waits.
     test: ['CMD-SHELL', `pg_isready -U ${ADMIN_USER} -h 127.0.0.1`],
     intervalMs: 1000,
     startIntervalMs: 200,
-    startPeriodMs: 120_000,
+    startPeriodMs: STARTING_CAP_MS,
     retries: 3,
   },
+  // Postgres 18, replaying its log after a crash, writes a `redo in progress` line every 10 s and
+  // two lines for each probe the health check sends once a second, so without this the last lines
+  // of a recovering container are all probes (tested on Postgres 18.7: 4.6 GB of log, 126 s)
+  isProbeNoise: (line) =>
+    /\b(FATAL|DETAIL):\s+(the database system is (starting up|not yet accepting connections)|Consistent recovery state has not been yet reached)/.test(
+      line,
+    ),
+  // the statement text, the key and parameter values and the failing row of an earlier error: a
+  // start's lines come from the container's whole log, which holds what projects sent it
+  echoesUserData: (line) =>
+    /\b(STATEMENT|QUERY):|\bDETAIL:\s+(Key \(|parameters:|Failing row contains)|\bCONTEXT:\s+SQL statement/.test(
+      line,
+    ),
   namePattern: NAME,
 
   provision: async (admin, grant) => {

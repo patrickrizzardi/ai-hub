@@ -2,7 +2,7 @@ import { DataTypes, Model } from 'sequelize';
 import { sequelize } from '.';
 
 /*
- * One SSH server a user added (migration 102, modules/hostAccess/servers.ts). Only the hostAccess
+ * One SSH server a user added (migration 104, modules/hostAccess/servers.ts). Only the hostAccess
  * module writes this model. keySecretId is the sealed private key, a secret of kind `server`; the
  * key never leaves the server side, and keyFingerprint (its public SHA256 fingerprint) is all any
  * answer shows of it. hostKey, hostKeyConfirmedAt, loginUid and loginUidCheckedAt are filled by

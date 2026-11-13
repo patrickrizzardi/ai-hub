@@ -2,7 +2,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test } from 'bun:test';
 
-import { waitingCard } from './testCards';
+import { approvedLesson, waitingCard } from './testCards';
 import { agentUpdate, fakeInboxServer, InboxHarness } from './testServer';
 
 afterEach(cleanup);
@@ -10,14 +10,17 @@ afterEach(cleanup);
 // Bug: a card blocked on the owner never reaches the Inbox, or rejecting it sends no note (the agent
 // is told nothing) or a bare rejection, or answering it disturbs the library change listed beside
 // it, which must stay decidable. Tier: Medium (the Inbox's Approvals flow, beside the live
-// library-change flow).
+// library-change flow). Lessons are not the Inbox's: an approved lesson the hub holds shows no row and no
+// filter chip (the Lessons page has every owner move), so the count and the list stay the two items.
 test('the owner rejects a waiting card with a note while a library change stays listed and decidable', async () => {
   const user = userEvent.setup({ delay: null });
-  const server = fakeInboxServer([agentUpdate()], [waitingCard()]);
+  const server = fakeInboxServer([agentUpdate()], [waitingCard()], [approvedLesson()]);
   render(<InboxHarness transport={server.transport} />);
 
   const waiting = await screen.findByRole('listbox', { name: 'Waiting on you' });
   expect(within(waiting).getAllByRole('option')).toHaveLength(2);
+  expect(within(waiting).queryByRole('option', { name: /Tests over the 1 s limit/ })).toBeNull();
+  expect(screen.queryByRole('button', { name: /Lessons/ })).toBeNull();
   expect(await screen.findByRole('link', { name: 'Inbox, 2 waiting' })).toBeDefined();
 
   // the card shows the agent's question; rejecting asks why and sends the owner's note

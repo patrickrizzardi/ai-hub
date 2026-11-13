@@ -75,6 +75,7 @@ const refusedBy = (tool: AttachedTool): string => {
   if (tool === 'mcp__hub__change_project') return 'moves nothing';
   if (tool === 'mcp__hub__services_start') return 'starts nothing';
   if (tool === 'mcp__hub__ask_user_question') return 'asks nothing';
+  if (tool === 'mcp__hub__suggest_hub_change') return 'files nothing';
   if (WRITE_TOOLS.includes(tool)) return 'submits nothing';
   return BOARD_WRITE_TOOLS.includes(tool) || GIT_WRITE_TOOLS.includes(tool)
     ? 'changes nothing'

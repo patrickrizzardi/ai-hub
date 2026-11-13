@@ -22,7 +22,7 @@ import type { HostAccessResult } from './errors';
 
 /*
  * The audit log of host access: every command an agent runs on the hub's host, an observe probe or
- * an admin command, recorded in `hostCommands` (migration 100; shared/validation/HostCommand.ts has
+ * an admin command, recorded in `hostCommands` (migration 103; shared/validation/HostCommand.ts has
  * the rows, the routes and the statuses).
  *
  * The order is the contract. beginCommand writes the row, status running, before the caller runs
@@ -82,7 +82,7 @@ const BeginInputSchema = v.pipe(
 
 export type BeginCommandInput = v.InferInput<typeof BeginInputSchema>;
 
-// The exitCode column is an INTEGER (migration 100): a wider value is refused here, by name, not
+// The exitCode column is an INTEGER (migration 103): a wider value is refused here, by name, not
 // by the database after the command has already run.
 const INT32_MIN = -(2 ** 31);
 const INT32_MAX = 2 ** 31 - 1;

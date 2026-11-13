@@ -40,7 +40,8 @@ export const claudeTools = [
  * server/modules/library/changes.ts), and work the task board
  * (read_board, read_task, read_plan, accept_task, report_understanding, move_task, update_task, create_task,
  * watch, unwatch), verify finished cards (submit_verdict), review a finished plan (read_aar_pack, submit_aar), record and review after action review lessons (record_lesson, review_lesson;
- * server/modules/board/), edit, cancel and list the cancelled plans they lead (edit_plan,
+ * server/modules/board/), suggest changes to the hub itself for the owner to read (suggest_hub_change;
+ * server/modules/board/hubSuggestions.ts), edit, cancel and list the cancelled plans they lead (edit_plan,
  * archive_plan, read_cancelled_plans; server/modules/board/agentPlans.ts), and plan through the
  * guided planning questions (plan_start, plan_answer, plan_defer, plan_revisit, plan_abandon,
  * plan_status, plan_revise_parent; server/modules/planning/), and work in git and on GitHub
@@ -58,7 +59,7 @@ export const claudeTools = [
  * server/modules/recon/), and keep notes for themselves and other agents (create_note, update_note,
  * delete_note, read_note, list_notes, which every agent has, and read_archived_notes, which is
  * attached; server/modules/sessions/hubNotes.ts over server/modules/notes/). Each
- * is granted one of three ways (server/modules/org/reach.ts grantedHubTools): the ones in
+ * has one grant path (hubToolGrantPath; server/modules/org/reach.ts grantedHubTools): the ones in
  * attachedHubTools by naming them in the agent's own tool list, and every other one by the agent's
  * org chart lines alone, where a name in the tool list grants nothing; share_image (see
  * alwaysOnHubTools) and the five note tools are the exception to both: every agent has them.
@@ -141,6 +142,7 @@ export const hubTools = [
   'mcp__hub__stop_agent',
   'mcp__hub__submit_aar',
   'mcp__hub__submit_verdict',
+  'mcp__hub__suggest_hub_change',
   'mcp__hub__unwatch',
   'mcp__hub__update_note',
   'mcp__hub__update_task',
@@ -231,6 +233,7 @@ export const attachedHubTools = [
   'mcp__hub__services_start',
   'mcp__hub__services_status',
   'mcp__hub__submit_aar',
+  'mcp__hub__suggest_hub_change',
   'mcp__hub__unwatch',
   'mcp__hub__update_task',
   'mcp__hub__view_org',
@@ -294,9 +297,24 @@ export const isAttachedHubTool = (name: string): boolean =>
 export const isAlwaysOnHubTool = (name: string): boolean =>
   (alwaysOnHubTools as ReadonlyArray<string>).includes(name);
 
+export const isCleanupSessionHubTool = (name: string): boolean =>
+  (cleanupSessionHubTools as ReadonlyArray<string>).includes(name);
+
+/** How a hub tool reaches an agent; each hub tool has exactly one path. */
+export type HubToolGrantPath = 'attached' | 'always-on' | 'cleanup-session' | 'lines';
+
+/** The grant path of a hub tool; undefined for a name that is not a hub tool (a built-in tool). */
+export const hubToolGrantPath = (name: string): HubToolGrantPath | undefined => {
+  if (!isHubTool(name)) return undefined;
+  if (isAttachedHubTool(name)) return 'attached';
+  if (isAlwaysOnHubTool(name)) return 'always-on';
+  if (isCleanupSessionHubTool(name)) return 'cleanup-session';
+  return 'lines';
+};
+
 // A hub tool the org chart lines alone grant: naming it in the agent's tool list grants nothing.
 export const isLineGrantedHubTool = (name: string): name is HubToolName =>
-  isHubTool(name) && !isAttachedHubTool(name) && !isAlwaysOnHubTool(name);
+  hubToolGrantPath(name) === 'lines';
 
 export const claudeEffort = {
   LOW: 'low',

@@ -4,7 +4,7 @@ import { SshSettingsPatchSchema } from '../../../shared/validation/Server';
 import type { SshSettingsView } from '../../../shared/validation/Server';
 
 /*
- * A user's SSH switch (migration 102): with it off, no server tool of theirs runs and their grants
+ * A user's SSH switch (migration 104): with it off, no server tool of theirs runs and their grants
  * are kept but inactive. It starts off: a user with no row has never turned it on, which is the
  * contract's default, not a fallback.
  */

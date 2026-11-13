@@ -3,6 +3,8 @@ import { expect, test } from 'bun:test';
 import type { ServiceInstanceView, ServiceState } from '@shared/validation/Services';
 
 import { instanceSummary } from './instances';
+import type { RecoveryCause } from './recovery';
+import { MAX_LOG_LINES, mergeLog, recoveryCause, recoveryClock } from './recovery';
 import { tagProblem, withVersion } from './versions';
 
 const now = Date.parse('2026-11-04T12:00:00.000Z');
@@ -18,6 +20,7 @@ const instance = (
   port: 41533,
   state,
   failure: null,
+  recovery: null,
   memoryMb: 512,
   leases: 0,
   idleStopAt: null,
@@ -107,11 +110,56 @@ test.each<
     [],
     {
       label: 'Starting',
-      line: '1 session waiting for it · 14 s',
+      line: 'A session is waiting for it · 14 s',
       action: 'stop',
       actionEnabled: false,
       wipeEnabled: false,
       wipeBlocked: '1 session is using it. Wipe it when it ends.',
+    },
+  ],
+  [
+    'recovering past the window: Stop can end it, Wipe data still waits, the clock is the hub report, not this browser clock against since',
+    instance('starting', {
+      // `since` on a hub clock two hours behind this browser's
+      recovery: { since: '2026-11-04T09:56:48.000Z', elapsedMs: 190_000, logLines: [] },
+    }),
+    [],
+    {
+      label: 'Recovering',
+      line: '3 min 10 s of 10 min',
+      action: 'stop',
+      actionEnabled: true,
+      wipeEnabled: false,
+      wipeBlocked: null,
+    },
+  ],
+  [
+    'failed at the limit while replaying its log',
+    instance('failed', {
+      failure:
+        'It was still starting after 600 s, the longest the hub waits\nLOG:  redo in progress, elapsed time: 590.00 s',
+    }),
+    [],
+    {
+      label: 'Failed',
+      line: 'Still recovering at the 10 min limit · 4 min ago',
+      action: 'start',
+      actionEnabled: true,
+      wipeEnabled: true,
+      wipeBlocked: null,
+    },
+  ],
+  [
+    'failed because its container exited while starting',
+    instance('failed', { failure: 'Its container exited\nCould not load the saved data, exiting' }),
+    [],
+    {
+      label: 'Failed',
+      line: 'Stopped on its own while starting · 4 min ago',
+      action: 'start',
+      actionEnabled: true,
+      wipeEnabled: true,
+      wipeBlocked: null,
     },
   ],
   [
@@ -192,6 +240,90 @@ test.each<
     wipeEnabled: summary.wipeEnabled,
     wipeBlocked: summary.wipeBlocked,
   }).toEqual(expected);
+});
+
+// Bug: a push's last ten lines appended whole, so every line already on screen shows again each 5 s;
+// or a push that moved past the held lines dropped as a repeat; or the paused log's count off by
+// the overlap. Tier: High (a reducer: it folds every push into what the page shows and counts).
+test.each<[string, ReadonlyArray<string>, ReadonlyArray<string>, ReadonlyArray<string>, number]>([
+  ['nothing held yet', [], ['a', 'b'], ['a', 'b'], 2],
+  ['the same window again', ['a', 'b', 'c'], ['a', 'b', 'c'], ['a', 'b', 'c'], 0],
+  ['a window that moved on by one', ['a', 'b', 'c'], ['b', 'c', 'd'], ['a', 'b', 'c', 'd'], 1],
+  ['a window shorter than what is held', ['a', 'b', 'c'], ['c', 'd'], ['a', 'b', 'c', 'd'], 1],
+  ['no overlap: more came than a push carries', ['a', 'b'], ['x', 'y'], ['a', 'b', 'x', 'y'], 2],
+  ['an empty push', ['a'], [], ['a'], 0],
+  [
+    'a repeated line is matched at its longest overlap',
+    ['x', 'x'],
+    ['x', 'x', 'y'],
+    ['x', 'x', 'y'],
+    1,
+  ],
+])('mergeLog: %s', (_name, held, incoming, lines, added) => {
+  expect(mergeLog(held, incoming)).toEqual({ lines: [...lines], added });
+});
+
+// Bug: the kept log grows without bound over a ten minute recovery. Tier: High (the same reducer's
+// upper edge).
+test('mergeLog keeps the newest lines up to its limit', () => {
+  const held = Array.from({ length: MAX_LOG_LINES }, (_unused, index) => `line ${index}`);
+  const { lines, added } = mergeLog(held, ['line 499', 'new']);
+  expect([lines.length, lines.at(0), lines.at(-1), added]).toEqual([
+    MAX_LOG_LINES,
+    'line 1',
+    'new',
+    1,
+  ]);
+});
+
+// Bug: the first line under Recovering names the wrong work (a Dragonfly snapshot called a crash
+// replay, a Postgres crash replay called "taking longer than usual"), or a service's line is read
+// for another's pattern. Tier: High (a parser of untrusted log text deciding what the owner reads).
+test.each<[string, string, ReadonlyArray<string>, RecoveryCause]>([
+  [
+    'postgres',
+    'a crash replay',
+    ['LOG:  database system was not properly shut down; automatic recovery in progress'],
+    'crash',
+  ],
+  [
+    'postgres',
+    'its progress line alone',
+    ['LOG:  redo in progress, elapsed time: 10.00 s'],
+    'crash',
+  ],
+  [
+    'mysql',
+    'a crash replay',
+    ['[Note] [MY-012551] [InnoDB] Database was not shutdown normally!'],
+    'crash',
+  ],
+  [
+    'dragonfly',
+    'its saved data loading',
+    ['I20261112 09:41:02.141932 9 server_family.cc:1102] Loading /data/dump-summary.dfs'],
+    'loading',
+  ],
+  ['dragonfly', 'a Postgres-looking line', ['redo in progress'], 'unknown'],
+  ['postgres', 'nothing telling', ['LOG:  starting PostgreSQL 17.6'], 'unknown'],
+  ['postgres', 'no lines', [], 'unknown'],
+])('recoveryCause: %s, %s', (service, _name, lines, cause) => {
+  expect(recoveryCause(service, lines)).toBe(cause);
+});
+
+// Bug: the clock reads past the hub's limit (11 min of 10 min) or below zero, drops the seconds
+// the owner watches tick, or does not count on between the hub's reports (about every 5 s). Tier:
+// High (a formatter the recovering row shows every second).
+test.each<[string, number, number, string]>([
+  ['the start itself', 0, 0, '0 s of 10 min'],
+  ['under a minute', 59_900, 0, '59 s of 10 min'],
+  ['a whole minute, counted on from the report', 55_000, 5_000, '1 min of 10 min'],
+  ['minutes and seconds', 190_000, 2_000, '3 min 12 s of 10 min'],
+  ['past the limit', 590_000, 20_000, '10 min of 10 min'],
+  ['a report stamped after now on this browser', 30_000, -5_000, '30 s of 10 min'],
+])('recoveryClock: %s', (_name, elapsedMs, sinceReport, words) => {
+  const clock = recoveryClock({ elapsedMs, reportedAt: now - sinceReport }, now);
+  expect(`${clock.elapsed} ${clock.limit}`).toBe(words);
 });
 
 // Bug: an added version lands at the end, so an older tag added after the newest becomes the

@@ -32,7 +32,9 @@ volume is not mounted into any agent sandbox.
 - Its rootlesskit binary lives at `/usr/bin/rootlesskit`, the path the host's AppArmor profile
   attaches to. The daemon runs as a uid the host's user does not use.
 - Memory is capped for the daemon as a whole (`mem_limit`, with `memswap_limit` equal), by
-  `SERVICES_HOST_MEMORY` in compose, 3 GB when unset. A cap on one service container is ignored
+  `SERVICES_HOST_MEMORY` in compose, 3 GB when unset. It is one share of the stack's 50 GB: every
+  other service carries a cap too, and the defaults sum to 49.5 GB (comment on `server` in
+  compose). A cap on one service container is ignored
   under rootless, so each service is sized through its own configuration: Postgres for 512 MB
   (`shared_buffers` 128 MB), MySQL for 768 MB (`innodb_buffer_pool_size` 256 MB) and Dragonfly for
   256 MB (`--maxmemory`). Every instance is one project's, so the cap is shared by every instance
@@ -48,7 +50,8 @@ volume is not mounted into any agent sandbox.
 ## The catalog and the settings
 
 The catalog is code: a registry of service definitions. A definition declares the official image
-repository, the default port, how a version maps to an image tag, the health check, the
+repository, the default port, how a version maps to an image tag, the health check (whose start
+period is always the hub's 10 minute cap, and which log lines are only its own probes), the
 configuration flags that size it, the values it exposes (host, port, user, password, database,
 URL, and the admin), and how it provisions and removes a project's user and database.
 
@@ -75,8 +78,13 @@ value, else `HUB_SERVICE_IDLE_MINUTES`, else 30) and shows the instances the sig
 version cannot be removed from the list while an attachment uses it. Wipe data is blocked while any
 lease holds the instance (a session's, but also an attach or an edit under way); Stop stays
 allowed, since the next turn starts it again. A wipe deletes every database on the instance, which
-is the project's alone, and gives it a new admin password. The approved mockups are in
-`docs/mockups/services/`.
+is the project's alone, and gives it a new admin password. An instance whose start shows a
+recovery (below) is tagged Recovering, with a clock against the 10 minutes and its start's log open
+under the row: the log keeps the lines the pushes have brought (each push carries the last ten, and
+the page adds the ones it has not seen), can be paused, and goes quiet with how long no line has
+come; Stop is offered then, Wipe data is not. The page remembers the log of a start that recovered
+until the instance stops, in the browser's memory only, so a reload loses it. The approved mockups
+are in `docs/mockups/services/`.
 
 ## Who sees an instance
 
@@ -108,12 +116,39 @@ websocket message, like every other row.
 
 `ensureRunning` is the one door. It is idempotent: a running instance returns at once, a stopped
 one starts. The call waits for the image when the daemon lacks it (a pull has a limit of its own,
-ten minutes, which the module's `close()` ends; nothing calls it at the hub's shutdown yet), then for the health check and the start hooks, 60
-seconds at most for both. Every other call to the daemon has its own deadline (30 seconds, a ping 5, or a
+ten minutes, which the module's `close()` ends; nothing calls it at the hub's shutdown yet), then for the container, the
+health check and the start hooks: the container and the health check 60 seconds from the start's
+beginning, the hooks 60 seconds of their own once the check passes. Every other call to the daemon has its own deadline (30 seconds, a ping 5, or a
 stop's grace period more), so a daemon or a hook that hangs fails the start instead of holding it.
 A start whose 60 seconds run out makes no daemon call after the one in flight, and its failure is
 recorded and its container stopped once that call has answered, so the stop is the start's last
-word to the daemon and nothing it began is left running. Concurrent callers share one
+word to the daemon and nothing it began is left running.
+
+The one exception is a container that is running with its health check still `starting` when the
+60 seconds are over: a database replaying its log after a crash (Postgres 18, 4.6 GB of log: 126 s)
+is doing legitimate work, and stopping it only begins the replay again. The start keeps waiting for
+it up to 10 minutes from its beginning (`STARTING_CAP_MS`), and the instance, still `starting`,
+carries a `recovery`: when the start began, how long it has gone on, and the container's last ten
+log lines with the service's own health-check noise left out (Postgres logs two FATAL lines a
+second for the check's probes, which would fill any short tail) and the admin password scrubbed.
+It is held in the hub's memory and arrives like any change: in the answer of a GET, and as a "row
+updated" message about every five seconds while the wait lasts; it is gone with the start, which a
+restart of the hub also ends. A container the daemon reports unhealthy, exited or restarting, or one
+still `starting` at the 10 minutes, fails the start as before; the last two say so in the failure's
+first line in words the Services page reads (`startFailureReasons` in
+`shared/validation/Services.ts`). A stop of an instance that shows a recovery does not wait for the
+start's lock: it ends the start at once (its callers get "It was stopped while it was starting"),
+then stops the container with its full grace and marks the instance stopped, its data kept. A wipe
+still waits for the start, which is why the Services page offers Stop, not Wipe data, while an
+instance recovers. The daemon only keeps the check
+`starting` that long because every definition's health check has a start period of the same 10
+minutes (measured: a 120 s period went `unhealthy` at 124 s of the 126 s replay and `healthy` again
+at 136 s); a stopped container made with another start period is made again, over its volume and
+with its admin password, before it starts. That password is in no other place, and the data
+directory keeps the one it was made with, so the old container is renamed aside, the new one made,
+and only then the old one removed; a start cut short part-way leaves the password in one of the
+two, and the next start finishes the job (`containers.ts` `replaceContainer`, `settleReplacement`).
+A wipe or a removal takes a container left aside with the instance's own. Concurrent callers share one
 start, guarded by a lock per instance. A failed start throws an error that carries the log lines and says whether the instance is still
 there (`instanceKept`: false only when a first attach removed the instance it had made, so the lines
 are nowhere else),

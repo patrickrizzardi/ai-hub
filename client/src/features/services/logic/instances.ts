@@ -3,6 +3,9 @@ import type { ServiceInstanceView, ServiceState } from '@shared/validation/Servi
 import type { BadgeTone } from '@/components/ui/Badge';
 
 import { listNames, plural } from '../../secrets/logic/format';
+import type { StartLog } from '../api/startLogs';
+import { isRecovered } from '../api/startLogs';
+import { failedLine, recoveredLine, recoveryClock, startingLine } from './recovery';
 
 /** The state chip of an instance row: its tone, its word, and whether it turns or carries a dot. */
 export interface StateBadge {
@@ -22,6 +25,18 @@ const badges: Record<ServiceState, StateBadge> = {
   failed: { tone: 'crit', label: 'Failed', spinner: false, dot: false },
 };
 
+/** A start that has waited past the normal window for a service still doing its start-up work. */
+const recoveringBadge: StateBadge = {
+  tone: 'warn',
+  label: 'Recovering',
+  spinner: true,
+  dot: false,
+};
+
+/** Whether the instance's start shows a recovery: it is starting, and slow. */
+export const isRecovering = (instance: ServiceInstanceView): boolean =>
+  instance.state === 'starting' && instance.recovery !== null;
+
 /** What a row offers: Start on a stopped or failed instance, Stop on a running one. */
 export type InstanceAction = 'start' | 'stop';
 
@@ -38,6 +53,8 @@ export interface InstanceSummary {
   readonly badgeRepeated: boolean;
   /** A clock leads the line while the idle timer runs. */
   readonly idle: boolean;
+  /** While the start recovers, its clock, which the row shows in place of the line. */
+  readonly clock: { readonly elapsed: string; readonly limit: string } | null;
   /** The one of Start and Stop the row shows, and whether it can be pressed now. */
   readonly action: InstanceAction;
   readonly actionEnabled: boolean;
@@ -90,10 +107,41 @@ const blockedReason = (leases: number, sessions: ReadonlyArray<string>): string 
   return `${lead} using it: ${listNames(sessions)}. Wipe it when ${sessions.length === 1 ? 'it ends' : 'they end'}.`;
 };
 
-const lineOf = (instance: ServiceInstanceView, now: number): string => {
+/** What the row knows beyond the instance: its project's name, and its slow start's log. */
+export interface SummaryContext {
+  readonly project?: string | undefined;
+  readonly log?: StartLog | undefined;
+}
+
+/**
+ * A recovering instance's clock: from its start log, which keeps the hub's latest report and when
+ * it arrived; with no log yet, the instance's own report as it stands.
+ */
+const liveClock = (
+  instance: ServiceInstanceView,
+  log: StartLog | undefined,
+  now: number,
+): ReturnType<typeof recoveryClock> | null => {
+  const { recovery } = instance;
+  if (recovery === null || instance.state !== 'starting') {
+    return null;
+  }
+  const report =
+    log !== undefined && log.since === recovery.since && log.endedAt === null
+      ? log
+      : { elapsedMs: recovery.elapsedMs, reportedAt: now };
+  return recoveryClock(report, now);
+};
+
+const lineOf = (instance: ServiceInstanceView, now: number, context: SummaryContext): string => {
   const since = now - Date.parse(instance.updatedAt);
+  const { log } = context;
   const lines: Record<ServiceState, () => string> = {
     running: () => {
+      // a start that recovered says so until the instance stops
+      if (isRecovered(log)) {
+        return recoveredLine(log.cause, Date.parse(log.endedAt) - Date.parse(log.since));
+      }
       if (instance.leases > 0) {
         return `${plural(instance.leases, 'session')} using it`;
       }
@@ -101,13 +149,16 @@ const lineOf = (instance: ServiceInstanceView, now: number): string => {
         ? 'Unused · kept running'
         : `Unused · stops in ${untilWords(Date.parse(instance.idleStopAt) - now)}`;
     },
-    starting: () =>
-      instance.leases > 0
-        ? `${plural(instance.leases, 'session')} waiting for it · ${seconds(since)}`
-        : `Starting · ${seconds(since)}`,
+    starting: () => {
+      const clock = liveClock(instance, log, now);
+      if (clock !== null) {
+        return `${clock.elapsed} ${clock.limit}`;
+      }
+      return startingLine(context.project, instance.leases, seconds(since));
+    },
     // a stop says nothing about the data: a wipe stops the instance too
     stopping: () => `Stopping · ${seconds(since)}`,
-    failed: () => `Failed to start · ${agoWords(since)}`,
+    failed: () => `${failedLine(instance.service, instance.failure ?? '')} · ${agoWords(since)}`,
     stopped: () =>
       instance.wipedAt === null
         ? `Data kept · stopped ${agoWords(since)}`
@@ -118,40 +169,54 @@ const lineOf = (instance: ServiceInstanceView, now: number): string => {
 
 /**
  * One instance as its row shows it at `now`: the chip, the line under it, and which actions it
- * allows. Start and Stop wait while the hub is moving the instance; Wipe data waits too, and is
- * blocked with its reason while a session holds the instance (`sessions` are the names of the
- * sessions the attachments on it report, which can be fewer than its leases). Stop stays allowed
- * under a lease, since the next turn starts it again.
+ * allows. Start and Stop wait while the hub is moving the instance, except that a recovering start
+ * can be stopped (the hub ends it at once, docs/services.md); Wipe data waits too, and is blocked
+ * with its reason while a session holds the instance (`sessions` are the names of the sessions the
+ * attachments on it report, which can be fewer than its leases). Stop stays allowed under a lease,
+ * since the next turn starts it again.
  */
 export const instanceSummary = (
   instance: ServiceInstanceView,
   sessions: ReadonlyArray<string>,
   now: number,
+  context: SummaryContext = {},
 ): InstanceSummary => {
   const moving = instance.state === 'starting' || instance.state === 'stopping';
+  const recovering = isRecovering(instance);
   const held = instance.leases > 0;
   const action: InstanceAction =
     instance.state === 'running' || instance.state === 'starting' ? 'stop' : 'start';
-  const badge = badges[instance.state];
-  const line = lineOf(instance, now);
+  const badge = recovering ? recoveringBadge : badges[instance.state];
+  const line = lineOf(instance, now, context);
   return {
     badge,
     line,
     badgeRepeated: line.startsWith(badge.label),
     lineTone: instance.state === 'failed' ? 'crit' : 'dim',
-    idle: instance.state === 'running' && !held && instance.idleStopAt !== null,
+    idle:
+      instance.state === 'running' &&
+      !held &&
+      instance.idleStopAt !== null &&
+      !isRecovered(context.log),
+    clock: liveClock(instance, context.log, now),
     action,
-    actionEnabled: !moving,
+    actionEnabled: !moving || recovering,
     wipeEnabled: !moving && !held,
     wipeBlocked: held ? blockedReason(instance.leases, sessions) : null,
   };
 };
 
-/** The header's counts: running, failed, and every instance. */
+/** The header's counts: running, recovering, failed, and every instance. */
 export const instanceCounts = (
   instances: ReadonlyArray<ServiceInstanceView>,
-): { readonly running: number; readonly failed: number; readonly total: number } => ({
+): {
+  readonly running: number;
+  readonly recovering: number;
+  readonly failed: number;
+  readonly total: number;
+} => ({
   running: instances.filter((instance) => instance.state === 'running').length,
+  recovering: instances.filter(isRecovering).length,
   failed: instances.filter((instance) => instance.state === 'failed').length,
   total: instances.length,
 });

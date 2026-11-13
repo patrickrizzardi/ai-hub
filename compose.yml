@@ -54,6 +54,13 @@ services:
       - services
       - edge
     working_dir: /app
+    # Memory: the whole stack stays under 50 GB because every service below carries a cap and the
+    # defaults sum to 49.5 GB (server 35, client-build 3, postgres 4, dragonfly 2, client 2, caddy
+    # 0.5, services-host 3). Raising one means lowering another. The hub and every agent session run
+    # in this container, so it holds the large share. memswap_limit equals mem_limit, so swap never
+    # stretches a cap; the kernel kills the biggest process in a container that reaches it.
+    mem_limit: '${HUB_SERVER_MEMORY:-35g}'
+    memswap_limit: '${HUB_SERVER_MEMORY:-35g}'
     # A fresh database needs `bun run migrate` in this service before the hub starts. It then has no
     # users: whoever signs up first (POST /api/v1/auth/signup) gets an ordinary user and its default
     # Claude account, whose token they add in Settings › Secrets. Every route but sign-up, sign-in
@@ -160,6 +167,9 @@ services:
       - ./:/app
     working_dir: /app
     command: bun run dev:client
+    # share of the stack's 50 GB (see `server`)
+    mem_limit: '${HUB_CLIENT_MEMORY:-2g}'
+    memswap_limit: '${HUB_CLIENT_MEMORY:-2g}'
 
   # The LAN front door (docs/lan.md), off unless asked for: it starts only with the `lan` profile
   # (`docker compose --profile lan up -d`), so a plain `up`, a worktree's stack and the tests never
@@ -175,6 +185,9 @@ services:
       context: ./docker/caddy
     image: ai-hub-caddy
     restart: unless-stopped
+    # share of the stack's 50 GB (see `server`)
+    mem_limit: '${HUB_CADDY_MEMORY:-512m}'
+    memswap_limit: '${HUB_CADDY_MEMORY:-512m}'
     ports:
       # Caddy listens on 8443 inside the container (the Caddyfile's https_port), a port it needs no
       # capability to bind. CADDY_HOST_PORT moves the published one for a rehearsal beside the real one
@@ -235,6 +248,9 @@ services:
     network_mode: none
     working_dir: /app
     command: bun run --cwd client build --watch
+    # share of the stack's 50 GB (see `server`); a build measured 1 GB, this leaves room for a spike
+    mem_limit: '${HUB_CLIENT_BUILD_MEMORY:-3g}'
+    memswap_limit: '${HUB_CLIENT_BUILD_MEMORY:-3g}'
 
   # Redis-protocol store for the rate limiter's counters. No published port: only the server
   # container reaches it, and it needs the password (DFLY_requirepass is Dragonfly's requirepass
@@ -246,6 +262,13 @@ services:
       DFLY_requirepass: '${DRAGONFLY_PASSWORD:?set DRAGONFLY_PASSWORD in the root .env}'
     ulimits:
       memlock: -1
+    # Dragonfly starts one thread per core and exits unless it has 256 MB for each (16 cores need
+    # 4 GB, and it reads the cap below as its memory), so a small cap crash-loops it. Two threads
+    # carry the rate limiter's counters and need 512 MB.
+    command: ['--proactor_threads=2']
+    # share of the stack's 50 GB (see `server`); tens of MB in use
+    mem_limit: '${HUB_DRAGONFLY_MEMORY:-2g}'
+    memswap_limit: '${HUB_DRAGONFLY_MEMORY:-2g}'
 
   postgres:
     image: postgres:16-alpine
@@ -263,6 +286,9 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     shm_size: 128mb
+    # share of the stack's 50 GB (see `server`)
+    mem_limit: '${HUB_POSTGRES_MEMORY:-4g}'
+    memswap_limit: '${HUB_POSTGRES_MEMORY:-4g}'
 
   # A rootless Docker daemon of the hub's own for project services: the databases and caches the
   # agents' projects use (docs/services.md, services-host/Dockerfile). The host's Docker socket is
@@ -301,7 +327,8 @@ services:
     init: true
     # Rootless dockerd without systemd has no cgroups, so a per-container --memory is discarded:
     # each service is sized through its own flags (server/modules/services/definitions/), and this
-    # cap on the whole daemon is the only enforced memory limit, with no swap on top of it.
+    # cap on the whole daemon is the only enforced memory limit, with no swap on top of it. It is
+    # also this stack's share of the 50 GB (see `server`).
     mem_limit: '${SERVICES_HOST_MEMORY:-3g}'
     memswap_limit: '${SERVICES_HOST_MEMORY:-3g}'
     pids_limit: 4096

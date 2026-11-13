@@ -14,6 +14,7 @@ import type {
 import type { ApiError } from '../../library/api/http';
 import { useRequest } from '../../library/api/http';
 import { serviceKeys, swapInstance, swapServicesView, swapServiceSettings } from './cache';
+import { noteInstances } from './startLogs';
 
 /*
  * Settings › Services' reads and writes. Paths follow server/transport/http/services.ts. Each write
@@ -30,12 +31,17 @@ export const useServicesView = (): UseQueryResult<ServicesView, ApiError> => {
   });
 };
 
-/** Every instance, oldest first. */
+/** Every instance, oldest first; each recovering start's lines go into its log (startLogs.ts). */
 export const useServiceInstances = (): UseQueryResult<Array<ServiceInstanceView>, ApiError> => {
   const request = useRequest();
+  const client = useQueryClient();
   return useQuery({
     queryKey: serviceKeys.instances,
-    queryFn: async () => request('GET', '/service-instances'),
+    queryFn: async () => {
+      const list = await request<Array<ServiceInstanceView>>('GET', '/service-instances');
+      noteInstances(client, list);
+      return list;
+    },
   });
 };
 

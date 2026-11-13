@@ -17,6 +17,7 @@ import { restorePauses } from './modules/sessions/pause';
 import { reconcileRuns } from './modules/sessions/runLog';
 import { activeKeyring } from './modules/secrets/crypto';
 import { startServicesReconcile } from './modules/services/services';
+import { startToolCallCapture } from './modules/usageStats/toolCapture';
 import { sweepToolchainStaging } from './modules/toolchains/install';
 import { refreshAllShared } from './modules/worktrees/fetch';
 import { startWorktreeReconcile } from './modules/worktrees/reconcile';
@@ -42,6 +43,10 @@ if (!selfAddresses.ok) {
 }
 
 await failInterruptedClones();
+// each run's tool calls, written into toolCalls once its row is closed, for the Usage page's Tools
+// tab (modules/usageStats/toolCapture.ts); started before the runs below are closed, so the calls of
+// a run the restart cut off are captured too
+startToolCallCapture();
 // Before the hub answers anything: runs a previous process left open are closed as failed
 // (modules/sessions/runLog.ts), so no session reads as running when nothing runs it.
 const closed = await reconcileRuns();

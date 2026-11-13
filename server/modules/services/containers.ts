@@ -1,4 +1,5 @@
 import type ServiceInstance from '../../database/models/ServiceInstance';
+import { startFailureReasons } from '../../../shared/validation/Services';
 import { createRedactor } from '../secrets/redact';
 import type { RedactionEntry, Redactor } from '../secrets/redact';
 import type { ContainerState, Daemon } from './daemon';
@@ -22,6 +23,11 @@ export const CONTAINER_LABEL = 'ai-hub.service-instance';
 
 const LOG_LINES = 40;
 
+// How many raw lines are read before a service's probe noise is taken out of them: Postgres
+// writes two such lines a second while it recovers, so the 40 lines a failure shows would be all
+// noise after 20 s without a wider read.
+const RAW_LOG_LINES = 400;
+
 // seconds a failed start's container gets to stop: it is broken, and nothing is waiting on it
 const FAILED_STOP_SECONDS = 10;
 
@@ -36,13 +42,32 @@ export const isUp = (container: ContainerState | null): boolean =>
   container.status === 'running' &&
   (container.health === 'healthy' || container.health === 'none');
 
+// Whether a container that is not running was made with a health check that waits a different
+// time than its definition's now does (the start period changed): it is made again, over the same
+// volume and with its admin password (replaceContainer), before it starts, since a container's
+// health check is fixed when it is made. A container that is running is left to finish its start.
+export const hasStaleHealthWindow = (
+  container: ContainerState,
+  definition: ServiceDefinition,
+): boolean =>
+  container.status !== 'running' &&
+  container.healthStartPeriodMs !== null &&
+  container.healthStartPeriodMs !== definition.healthcheck.startPeriodMs &&
+  (container.env[definition.adminPasswordEnv] ?? '') !== '';
+
 // Makes the volume, then the container; throws the signal's reason between and after the two, so
-// a start whose deadline passed makes nothing more.
+// a start whose deadline passed makes nothing more. `password` is the admin password of a
+// container made again over data that already holds it; left out, a new one is generated.
 export const createServiceContainer = async (
   daemon: Daemon,
   row: ServiceInstance,
   definition: ServiceDefinition,
-  options: { image: string; stopTimeoutSeconds: number; signal: AbortSignal },
+  options: {
+    image: string;
+    stopTimeoutSeconds: number;
+    signal: AbortSignal;
+    password?: string | undefined;
+  },
 ): Promise<void> => {
   const { image, stopTimeoutSeconds, signal } = options;
   const labels = { [CONTAINER_LABEL]: row.containerKey, 'ai-hub.service': row.service };
@@ -51,7 +76,7 @@ export const createServiceContainer = async (
   await daemon.createContainer({
     name: containerName(row),
     image,
-    env: { [definition.adminPasswordEnv]: generatePassword() },
+    env: { [definition.adminPasswordEnv]: options.password ?? generatePassword() },
     cmd: definition.command(definition.memoryMb),
     labels,
     containerPort: definition.containerPort,
@@ -61,6 +86,59 @@ export const createServiceContainer = async (
     stopTimeoutSeconds,
   });
   signal.throwIfAborted();
+};
+
+/*
+ * Making an instance's container again (hasStaleHealthWindow) without its admin password ever being
+ * nowhere: the password lives only in the container's environment, and a new one is useless to data
+ * that already holds the old one (Postgres and MySQL read it only when they make their data
+ * directory), so a container made with a new password over the same volume locks the hub out until
+ * a wipe. The old container is therefore renamed aside (replacedName), the new one is made under
+ * the instance's name with the old one's password over the same volume, and only then is the old
+ * one removed. At every point some container holds the password: the old one under one of its two
+ * names until the new one exists, both after that. A replacement cut short (the start's deadline,
+ * the hub closing or crashing, a daemon that refuses or does not answer) is finished at the next
+ * start by settleReplacement, before anything else looks at the container.
+ */
+export const replacedName = (row: ServiceInstance): string => `${containerName(row)}-replaced`;
+
+export const replaceContainer = async (
+  daemon: Daemon,
+  row: ServiceInstance,
+  definition: ServiceDefinition,
+  options: { image: string; stopTimeoutSeconds: number; signal: AbortSignal; password: string },
+): Promise<void> => {
+  await daemon.renameContainer(containerName(row), replacedName(row));
+  options.signal.throwIfAborted();
+  await createServiceContainer(daemon, row, definition, options);
+  await daemon.removeContainer(replacedName(row));
+  options.signal.throwIfAborted();
+};
+
+/*
+ * Finishes a replacement that was cut short (replaceContainer). A container under replacedName with
+ * none under the instance's name is the only one holding the password, so it gets the instance's
+ * name back and the next start replaces it again from the beginning. One under both names means
+ * the new container was made, with the old one's password (nothing else makes a container while an
+ * old one is aside, since this runs first at every start), so the old one is removed.
+ */
+export const settleReplacement = async (daemon: Daemon, row: ServiceInstance): Promise<void> => {
+  if ((await daemon.inspectContainer(replacedName(row))) === null) return;
+  if ((await daemon.inspectContainer(containerName(row))) === null) {
+    await daemon.renameContainer(replacedName(row), containerName(row));
+  } else {
+    await daemon.removeContainer(replacedName(row));
+  }
+};
+
+// Removes an instance's container, and one a replacement cut short left aside (replaceContainer),
+// for a wipe or a removal: its volume can go only once no container uses it.
+export const removeInstanceContainers = async (
+  daemon: Daemon,
+  row: ServiceInstance,
+): Promise<void> => {
+  await daemon.removeContainer(containerName(row));
+  await daemon.removeContainer(replacedName(row));
 };
 
 // Waits ms on the clock; rejects with the signal's reason once it aborts.
@@ -82,27 +160,65 @@ export const sleep = async (clock: Clock, ms: number, signal: AbortSignal): Prom
   });
 
 /*
+ * What a start reports while it waits for a container whose health check is still `starting`
+ * after the normal window: the container as last inspected and how long the start has gone on.
+ */
+export interface StillStarting {
+  container: ContainerState;
+  waitedMs: number;
+}
+
+/*
  * Waits for the container's health check, polling every pollMs; throws saying why when it fails,
  * and with the signal's reason once the signal aborts (the caller's deadline, or the module
  * closing), so no poll outlives its start.
+ *
+ * `began` is the clock reading the start began at. Within `windowMs` of it a container that is
+ * running with its health check `starting` is simply waited for. Past it, one still running with
+ * its check `starting` is a service doing legitimate start-up work (a database replaying its log
+ * after a crash): the wait goes on, calls `stillStarting` at most every reportMs, and ends only
+ * when the check passes, the daemon reports the container unhealthy, exited or restarting, or the
+ * caller's deadline (the cap, start.ts) aborts. Past the window, a container in any other state
+ * (running with no health check) fails the wait as it would have at the window's end.
  */
 export const waitHealthy = async (
   daemon: Daemon,
   name: string,
-  timing: { clock: Clock; pollMs: number; signal: AbortSignal },
+  timing: {
+    clock: Clock;
+    pollMs: number;
+    signal: AbortSignal;
+    began: number;
+    windowMs: number;
+    reportMs: number;
+    stillStarting: (state: StillStarting) => Promise<void>;
+  },
 ): Promise<ContainerState> => {
+  const { clock, signal } = timing;
+  let reportedAt = Number.NEGATIVE_INFINITY;
   for (;;) {
-    timing.signal.throwIfAborted();
+    signal.throwIfAborted();
     const container = await daemon.inspectContainer(name);
-    timing.signal.throwIfAborted();
+    signal.throwIfAborted();
     if (container === null) throw new Error('Its container is gone');
     if (container.status === 'running' && container.health === 'healthy') return container;
     if (container.health === 'unhealthy') throw new Error('Its health check failed');
     if (container.status === 'exited' || container.status === 'dead') {
-      throw new Error('Its container exited');
+      throw new Error(startFailureReasons.exited);
     }
     if (container.status === 'restarting') throw new Error('Its container keeps restarting');
-    await sleep(timing.clock, timing.pollMs, timing.signal);
+    const waitedMs = clock.now() - timing.began;
+    if (waitedMs >= timing.windowMs) {
+      if (container.status !== 'running' || container.health !== 'starting') {
+        throw new Error(`It was not healthy after ${timing.windowMs / 1000} s`);
+      }
+      if (clock.now() - reportedAt >= timing.reportMs) {
+        reportedAt = clock.now();
+        await timing.stillStarting({ container, waitedMs });
+        signal.throwIfAborted();
+      }
+    }
+    await sleep(clock, timing.pollMs, signal);
   }
 };
 
@@ -141,10 +257,14 @@ export const untilAborted = async <T>(signal: AbortSignal, work: Promise<T>): Pr
  * after every daemon call, each of which ends within its own limit (daemon.ts), and races the
  * signal on anything unbounded (a health poll's sleep, a start hook through untilAborted), so the
  * lock above it is held at most the deadline plus one daemon call.
+ *
+ * Work may move the deadline with `rearm(ms, expired)`: ms from now, rejecting with the new
+ * expired(). That is how a start gives each step its own window, and how the wait for a service
+ * still starting runs on to its cap. A rearm after the deadline has passed changes nothing.
  */
 export const withinDeadline = async <T>(
   limit: { clock: Clock; closing: AbortSignal; ms: number; expired: () => Error },
-  work: (signal: AbortSignal) => Promise<T>,
+  work: (signal: AbortSignal, rearm: (ms: number, expired: () => Error) => void) => Promise<T>,
 ): Promise<T> => {
   const { clock, closing } = limit;
   const controller = new AbortController();
@@ -152,12 +272,21 @@ export const withinDeadline = async <T>(
     controller.abort(closing.reason);
   };
   closing.addEventListener('abort', onClose, { once: true });
-  const timer = clock.setTimeout(() => {
-    controller.abort(limit.expired());
+  let { expired } = limit;
+  let timer = clock.setTimeout(() => {
+    controller.abort(expired());
   }, limit.ms);
+  const rearm = (ms: number, next: () => Error): void => {
+    if (controller.signal.aborted) return;
+    clock.clearTimeout(timer);
+    expired = next;
+    timer = clock.setTimeout(() => {
+      controller.abort(expired());
+    }, ms);
+  };
   try {
     if (closing.aborted) onClose();
-    const result = await work(controller.signal);
+    const result = await work(controller.signal, rearm);
     controller.signal.throwIfAborted();
     return result;
   } catch (error) {
@@ -172,6 +301,28 @@ export const withinDeadline = async <T>(
 // time of the container they ran on, and a restart the hub did not make changes the container's.
 export const sameStart = (row: ServiceInstance, container: ContainerState): boolean =>
   row.startedAt !== null && row.startedAt.getTime() === container.startedAt;
+
+/*
+ * The container's last `count` log lines that are not its service answering the health check's
+ * own probes (definition.isProbeNoise) and do not echo what somebody sent it
+ * (definition.echoesUserData), oldest first. Not yet scrubbed: the caller passes them through
+ * instanceRedactor.
+ */
+export const logTail = async (
+  daemon: Daemon,
+  definition: ServiceDefinition,
+  name: string,
+  count: number,
+): Promise<Array<string>> => {
+  const { isProbeNoise, echoesUserData } = definition;
+  if (isProbeNoise === undefined && echoesUserData === undefined) {
+    return daemon.logsTail(name, count);
+  }
+  const raw = await daemon.logsTail(name, RAW_LOG_LINES);
+  return raw
+    .filter((line) => isProbeNoise?.(line) !== true && echoesUserData?.(line) !== true)
+    .slice(-count);
+};
 
 /*
  * The redactor for an instance's admin password, which lives in its container's environment, and
@@ -232,7 +383,9 @@ export const stopFailed = async (
       ? createRedactor(held).text(reasonOf(error, NO_REASON))
       : redactor.text(reasonOf(error, NO_REASON));
   const lines =
-    redactor === null ? [] : redactor.value(await daemon.logsTail(name, LOG_LINES).catch(() => []));
+    redactor === null
+      ? []
+      : redactor.value(await logTail(daemon, definition, name, LOG_LINES).catch(() => []));
   await daemon.stopContainer(name, FAILED_STOP_SECONDS).catch(() => undefined);
   return { reason, lines };
 };

@@ -49,6 +49,8 @@
   --color-acc-deep: #2f7fa6; /* a second cyan for charts that split one total into parts */
   --color-acc-edge: rgb(79 209 255 / 0.45); /* the cyan edge of a focused field */
   --color-acc-wash: rgb(79 209 255 / 0.05); /* a row with a staged change */
+  --color-acc-rev: rgb(79 209 255 / 0.035); /* the Usage table's reviewer columns */
+  --color-acc-rev-head: #111d22; /* the same columns' header, the work area with 8% cyan */
   --color-acc-tint: rgb(79 209 255 / 0.09); /* the fill of your message bubble */
   --color-acc-hair: rgb(79 209 255 / 0.16); /* the edge of your message bubble */
   --color-acc-dash: rgb(79 209 255 / 0.35); /* a queued message's dashed edge, a link's underline */
@@ -102,6 +104,21 @@
   /* the org chart's two line kinds: delegate is blue and solid, consult purple and dashed */
   --color-line-delegate: #5b8def;
   --color-line-consult: #a77cf0;
+  /* one colour per agent in a stacked bar that splits a total by agent (the Usage page's Plans) */
+  --color-series-1: #4fd1ff;
+  --color-series-2: #2f7fa6;
+  --color-series-3: #9fe6ff;
+  --color-series-4: #3ecf8e;
+  --color-series-5: #f5a524;
+  --color-series-6: #a77cf0;
+  --color-series-7: #5b8def;
+  --color-series-8: #e07b9a;
+  --color-series-9: #8b9199;
+  --color-series-10: #c9d36b;
+  --color-series-11: #6fd6c6;
+  --color-series-12: #d88a4f;
+  --color-series-13: #b2b8bf;
+  --color-series-14: #5d636b;
 
   /* 3px on panels and controls, 2px on chips, no pills. `round` is for dots and the avatar. */
   --radius-*: initial;

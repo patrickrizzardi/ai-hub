@@ -100,6 +100,22 @@ test('line-granted hub tools show what the org lines grant, locked, and an attac
   });
 });
 
+// Bug: the Tools tab offers the propose_notes_cleanup box ticked-able, or tells the owner the org lines grant it, when only a notes cleanup session is served it. Tier: Low (the tip text and lock are data in existing components, named by the card).
+test('propose_notes_cleanup is locked on the Tools tab and its tip names the cleanup session', async () => {
+  const user = userEvent.setup();
+  const server = fakeServer();
+  render(<LibraryHarness transport={server.transport} entry="/library?section=agents&id=1" />);
+
+  await user.click(await screen.findByRole('tab', { name: /Tools/ }));
+  const proposeCleanup = screen.getByRole('checkbox', { name: /Propose Notes Cleanup/ });
+  expect(proposeCleanup.hasAttribute('disabled')).toBe(true);
+  expect(proposeCleanup.getAttribute('aria-checked')).toBe('false');
+  await user.hover(proposeCleanup);
+  const tip = (await screen.findByRole('tooltip')).textContent;
+  expect(tip).toContain('notes cleanup session');
+  expect(tip).not.toContain('org lines');
+});
+
 // Bug: a grant, read access or default watch set on the Board tab is not part of the agent's draft, so Save drops it or the saved row is not swapped in. Tier: Medium (user flow).
 test('board settings are edited on the Board tab and saved with the agent', async () => {
   const user = userEvent.setup();

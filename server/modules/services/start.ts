@@ -1,11 +1,17 @@
 import type ServiceInstance from '../../database/models/ServiceInstance';
-import type { ServiceInstanceView } from '../../../shared/validation/Services';
+import type { ServiceInstanceView, ServiceRecovery } from '../../../shared/validation/Services';
+import { startFailureReasons } from '../../../shared/validation/Services';
 import {
   adminTargetOf,
   containerName,
   createServiceContainer,
+  hasStaleHealthWindow,
+  instanceRedactor,
   isUp,
+  logTail,
+  replaceContainer,
   sameStart,
+  settleReplacement,
   stopFailed,
   untilAborted,
   waitHealthy,
@@ -37,6 +43,26 @@ import type { InstanceEvent, TransitionFields } from './state';
  * failed start's stop is the last call the start makes. A failed start leaves the instance failed
  * with the reason and the container's last log lines (containers.ts stopFailed) and throws
  * ServiceStartError carrying those lines.
+ *
+ * Time: the container gets startTimeoutMs, the health check startTimeoutMs from the start's
+ * beginning, and the start hooks startTimeoutMs of their own once the check passes. A container
+ * that is running with its health check still `starting` when the health window is over is a
+ * service doing legitimate start-up work (a database replaying its log after a crash, which stopping
+ * would only begin again), so the wait goes on up to startingCapMs from the start's beginning, and
+ * the instance shows a recovery (state.ts, ServiceRecovery: how long, and the container's last log
+ * lines, scrubbed like a failure's) in its view and its pushes. A container the daemon reports
+ * unhealthy, exited or restarting, or one still starting at the cap, fails the start as ever.
+ * The daemon keeps the check `starting`, not `unhealthy`, for as long as the hub waits because
+ * every definition's start period is STARTING_CAP_MS (definition.ts); a container made with a
+ * different start period, before it changed, is made again first (hasStaleHealthWindow), in an
+ * order that never leaves its admin password in no container (containers.ts replaceContainer); a
+ * replacement an earlier start was cut short in is finished first (settleReplacement).
+ *
+ * A start is given `stopped`, which instances.ts aborts when a stop arrives while the instance shows
+ * a recovery, so the owner's Stop does not wait out the cap behind the lock. The start then ends at
+ * once, throws ServiceStartError to its callers, and leaves the row `starting` with its container
+ * as it is: the stop, queued next on the lock, stops the container with its full grace and marks
+ * the instance stopped, its data kept.
  */
 
 // What a start hook is given: the instance, its definition, and the admin connection to it, with
@@ -62,6 +88,10 @@ export interface StartDeps {
   host: string;
   clock: Clock;
   startTimeoutMs: number;
+  // the longest a container still `starting` is waited for, from the start's beginning
+  startingCapMs: number;
+  // how often the wait past startTimeoutMs reports (reads the log and pushes the instance)
+  recoveryReportMs: number;
   pollMs: number;
   stopTimeoutSeconds: number;
   // aborts when the module closes, which ends the start
@@ -75,14 +105,30 @@ export interface StartDeps {
     fields?: TransitionFields,
   ) => Promise<void>;
   viewOf: (row: ServiceInstance) => ServiceInstanceView;
+  // what the instance shows while its start waits past startTimeoutMs: `set` keeps it and pushes
+  // the instance; `clear` drops it, before the transition that ends the wait pushes the row
+  recovery: {
+    set: (row: ServiceInstance, recovery: ServiceRecovery) => void;
+    clear: (id: number) => void;
+  };
   startIdle: (id: number) => Promise<void>;
 }
 
 const seconds = (ms: number): string => `${ms / 1000} s`;
 
+// the container's log lines a recovering instance shows
+const RECOVERY_LOG_LINES = 10;
+
+// what a start ended by a stop throws to its callers (the header's `stopped`)
+const STOPPED_WHILE_STARTING = 'It was stopped while it was starting';
+
 export const createStart = (
   deps: StartDeps,
-): ((id: number, began: (view: ServiceInstanceView) => void) => Promise<ServiceInstanceView>) => {
+): ((
+  id: number,
+  began: (view: ServiceInstanceView) => void,
+  stopped: AbortSignal,
+) => Promise<ServiceInstanceView>) => {
   const { daemon, clock, startTimeoutMs, transition, viewOf } = deps;
 
   const hooksLate = (): Error =>
@@ -90,9 +136,10 @@ export const createStart = (
 
   const deadline = (
     expired: () => Error,
+    stopped: AbortSignal,
   ): { clock: Clock; closing: AbortSignal; ms: number; expired: () => Error } => ({
     clock,
-    closing: deps.closing,
+    closing: AbortSignal.any([deps.closing, stopped]),
     ms: startTimeoutMs,
     expired,
   });
@@ -128,6 +175,7 @@ export const createStart = (
     error: unknown,
     held: ReadonlyArray<RedactionEntry>,
   ): Promise<never> => {
+    deps.recovery.clear(row.id);
     const { reason, lines } = await stopFailed(daemon, definition, containerName(row), {
       error,
       held,
@@ -148,6 +196,7 @@ export const createStart = (
     row: ServiceInstance,
     container: ContainerState,
   ): Promise<ServiceInstanceView> => {
+    deps.recovery.clear(row.id);
     await transition(row, 'healthy', {
       startedAt: container.startedAt === null ? new Date() : new Date(container.startedAt),
       wipedAt: null,
@@ -156,15 +205,17 @@ export const createStart = (
     return viewOf(row);
   };
 
-  // Brings an instance's container up and runs its start hooks, within startTimeoutMs; throws
-  // whatever stopped it. The image is already there.
+  // Brings an instance's container up and runs its start hooks; throws whatever stopped it. The
+  // image is already there. Each step has its own window (see the header): the container
+  // startTimeoutMs, the health check up to the cap, the hooks startTimeoutMs.
   const bringUp = async (
     row: ServiceInstance,
     definition: ServiceDefinition,
     image: string,
-    held: Array<RedactionEntry>,
+    { held, stopped }: { held: Array<RedactionEntry>; stopped: AbortSignal },
   ): Promise<ContainerState> => {
     const name = containerName(row);
+    const began = clock.now();
     // what the start was waiting on when its deadline passed, for the reason it stores
     let phase: 'container' | 'health' | 'hooks' = 'container';
     const expired = (): Error => {
@@ -172,25 +223,50 @@ export const createStart = (
         return new Error(`Its container was not up after ${seconds(startTimeoutMs)}`);
       }
       return phase === 'health'
-        ? new Error(`It was not healthy after ${seconds(startTimeoutMs)}`)
+        ? new Error(startFailureReasons.stillStarting(deps.startingCapMs))
         : hooksLate();
     };
-    return withinDeadline(deadline(expired), async (signal) => {
+    return withinDeadline(deadline(expired, stopped), async (signal, rearm) => {
+      await settleReplacement(daemon, row);
+      signal.throwIfAborted();
       const existing = await daemon.inspectContainer(name);
       signal.throwIfAborted();
+      const making = { image, stopTimeoutSeconds: deps.stopTimeoutSeconds, signal };
+      const password = existing?.env[definition.adminPasswordEnv];
       if (existing === null) {
-        const { stopTimeoutSeconds } = deps;
-        await createServiceContainer(daemon, row, definition, {
-          image,
-          stopTimeoutSeconds,
-          signal,
-        });
+        await createServiceContainer(daemon, row, definition, making);
+      } else if (hasStaleHealthWindow(existing, definition) && password !== undefined) {
+        await replaceContainer(daemon, row, definition, { ...making, password });
       }
       await daemon.startContainer(name);
       signal.throwIfAborted();
       phase = 'health';
-      const container = await waitHealthy(daemon, name, { clock, pollMs: deps.pollMs, signal });
+      rearm(Math.max(0, began + deps.startingCapMs - clock.now()), expired);
+      const container = await waitHealthy(daemon, name, {
+        clock,
+        pollMs: deps.pollMs,
+        signal,
+        began,
+        windowMs: startTimeoutMs,
+        reportMs: deps.recoveryReportMs,
+        stillStarting: async ({ container: current, waitedMs }) => {
+          const redactor = instanceRedactor(definition, current, held);
+          const lines =
+            redactor === null
+              ? []
+              : redactor.value(
+                  await logTail(daemon, definition, name, RECOVERY_LOG_LINES).catch(() => []),
+                );
+          signal.throwIfAborted();
+          deps.recovery.set(row, {
+            since: new Date(began).toISOString(),
+            elapsedMs: waitedMs,
+            logLines: lines,
+          });
+        },
+      });
       phase = 'hooks';
+      rearm(startTimeoutMs, expired);
       await runHooks(row, definition, container, { signal, held });
       return container;
     });
@@ -201,25 +277,35 @@ export const createStart = (
     row: ServiceInstance,
     definition: ServiceDefinition,
     current: ContainerState,
-    began: (view: ServiceInstanceView) => void,
+    { began, stopped }: { began: (view: ServiceInstanceView) => void; stopped: AbortSignal },
   ): Promise<ServiceInstanceView> => {
     await transition(row, 'restarted');
     began(viewOf(row));
     const held: Array<RedactionEntry> = [];
-    await withinDeadline(deadline(hooksLate), async (signal) =>
+    await withinDeadline(deadline(hooksLate, stopped), async (signal) =>
       runHooks(row, definition, current, { signal, held }),
     ).catch(async (error: unknown) => failStart(row, definition, error, held));
     return finishStart(row, current);
   };
 
-  return async (id, began) => {
+  // Ends a start a stop cut short (the header's `stopped`): its recovery goes, and the row and the
+  // container are left for the stop that comes next on the lock.
+  const endStopped = (row: ServiceInstance, definition: ServiceDefinition): never => {
+    deps.recovery.clear(row.id);
+    throw new ServiceStartError({
+      message: `${definition.label} ${row.version} did not start: ${STOPPED_WHILE_STARTING}`,
+      logLines: [],
+    });
+  };
+
+  return async (id, began, stopped) => {
     const row = await deps.rowOf(id);
     const definition = deps.registry.get(row.service);
     const current = await daemon.inspectContainer(containerName(row));
     if (row.state === 'running' && current !== null && isUp(current)) {
       if (sameStart(row, current)) return viewOf(row);
       // restarted without the hub: what the start hooks made in memory is gone
-      return rerunHooks(row, definition, current, began);
+      return rerunHooks(row, definition, current, { began, stopped });
     }
     await refuseStart(definition, row.version);
     const image = imageOf(definition, row.version, await allowedVersionsOf(definition));
@@ -231,8 +317,10 @@ export const createStart = (
     const held: Array<RedactionEntry> = [];
     const container = await daemon
       .ensureImage(image, deps.closing)
-      .then(async () => bringUp(row, definition, image, held))
-      .catch(async (error: unknown) => failStart(row, definition, error, held));
+      .then(async () => bringUp(row, definition, image, { held, stopped }))
+      .catch(async (error: unknown) =>
+        stopped.aborted ? endStopped(row, definition) : failStart(row, definition, error, held),
+      );
     return finishStart(row, container);
   };
 };

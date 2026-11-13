@@ -73,6 +73,10 @@ export interface ProjectsSeed {
   readonly changes?: Readonly<Record<number, WorktreeChangesView>>;
   /** The org's allowed verifier agents (GET /org/verifiers); none when left out. */
   readonly orgVerifierIds?: ReadonlyArray<number>;
+  /** Each seeded plan's reading of the intent, by plan id; none when left out. */
+  readonly intentReadings?: Readonly<
+    Record<number, NonNullable<BoardPlanPageView['intentReading']>>
+  >;
 }
 
 export interface ProjectsServer {
@@ -90,6 +94,12 @@ export interface ProjectsServer {
   readonly pushWorktree: (row: WorktreeView) => Promise<void>;
   /** Delivers an editor's "row updated" frame to every open socket, as its launch does. */
   readonly pushEditor: (row: EditorView) => Promise<void>;
+  /** Every frame the page has sent over its sockets, parsed, in order. */
+  readonly sentFrames: ReadonlyArray<Record<string, unknown>>;
+  /** The page's sockets report open, as a browser does once the connection is made. */
+  readonly openSockets: () => Promise<void>;
+  /** Delivers one server frame (a session's live event, say) to every socket, as the hub does. */
+  readonly pushFrame: (frame: unknown) => Promise<void>;
   /**
    * Holds the answer to the next `method path` request: the hub acts on it at once, but the answer
    * reaches the client only on `release`. `answered` resolves with the body it will carry.
@@ -134,6 +144,7 @@ const later = (stamp: string): string => new Date(Date.parse(stamp) + 1_000).toI
 /** What the Plan section can change of a seeded plan: its own verifier list, and the version. */
 interface PlanEdits {
   readonly orgVerifierIds: ReadonlyArray<number>;
+  readonly readings: NonNullable<ProjectsSeed['intentReadings']>;
   readonly edits: Map<number, { version: number; verifierAgentIds: Array<number> | null }>;
 }
 
@@ -180,7 +191,7 @@ const planRoutes = (
       styleFields: null,
       measures: [],
       verifierAgentIds: now?.verifierAgentIds ?? null,
-      intentReading: null,
+      intentReading: state.readings[seededPlan.id] ?? null,
       aar: null,
       aarStartedAt: null,
     };
@@ -200,11 +211,24 @@ export const fakeProjectsServer = (seed: ProjectsSeed = {}): ProjectsServer => {
   seed.library?.(library);
   const tasks = seed.tasks ?? [];
   const plans = seed.plans ?? [];
-  const planEdits: PlanEdits = { orgVerifierIds: seed.orgVerifierIds ?? [], edits: new Map() };
+  const planEdits: PlanEdits = {
+    orgVerifierIds: seed.orgVerifierIds ?? [],
+    readings: seed.intentReadings ?? {},
+    edits: new Map(),
+  };
   const base = fakeServer(library);
   const secrets = secretsHub(library, seed.secrets);
   const { requests } = base;
   const sockets: Array<SocketLike> = [];
+  const sentFrames: Array<Record<string, unknown>> = [];
+  /** One server frame to every socket the page has opened. */
+  const deliver = async (frame: unknown): Promise<void> =>
+    act(async () => {
+      for (const socket of sockets) {
+        socket.onmessage?.({ data: JSON.stringify(frame) } as MessageEvent);
+      }
+      await settle();
+    });
   let bulkRefusal: { status: number; message: string } | null = null;
   const holds: Array<Hold> = [];
   const drops: Array<{ method: string; path: string }> = [];
@@ -420,7 +444,9 @@ export const fakeProjectsServer = (seed: ProjectsSeed = {}): ProjectsServer => {
         onmessage: null,
         onclose: null,
         readyState: 1,
-        send: () => undefined,
+        send: (data) => {
+          sentFrames.push(JSON.parse(data) as Record<string, unknown>);
+        },
         close: () => undefined,
       };
       sockets.push(socket);
@@ -470,35 +496,20 @@ export const fakeProjectsServer = (seed: ProjectsSeed = {}): ProjectsServer => {
     dropNext: (method, path) => {
       drops.push({ method, path });
     },
+    // the pushed row is the stored one whole, its owner included (ProjectSchema)
     pushProject: async (row) =>
+      deliver({ type: 'rowUpdated', kind: 'project', row: { ...row, userId: 1 } }),
+    pushWorktree: async (row) => deliver({ type: 'rowUpdated', kind: 'worktree', row }),
+    pushEditor: async (row) => deliver({ type: 'rowUpdated', kind: 'editor', row }),
+    sentFrames,
+    openSockets: async () =>
       act(async () => {
-        // the pushed row is the stored one whole, its owner included (ProjectSchema)
-        const frame = JSON.stringify({
-          type: 'rowUpdated',
-          kind: 'project',
-          row: { ...row, userId: 1 },
-        });
         for (const socket of sockets) {
-          socket.onmessage?.({ data: frame } as MessageEvent);
+          socket.onopen?.(new Event('open'));
         }
         await settle();
       }),
-    pushWorktree: async (row) =>
-      act(async () => {
-        const frame = JSON.stringify({ type: 'rowUpdated', kind: 'worktree', row });
-        for (const socket of sockets) {
-          socket.onmessage?.({ data: frame } as MessageEvent);
-        }
-        await settle();
-      }),
-    pushEditor: async (row) =>
-      act(async () => {
-        const frame = JSON.stringify({ type: 'rowUpdated', kind: 'editor', row });
-        for (const socket of sockets) {
-          socket.onmessage?.({ data: frame } as MessageEvent);
-        }
-        await settle();
-      }),
+    pushFrame: deliver,
   };
 };
 

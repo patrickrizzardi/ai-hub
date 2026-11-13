@@ -208,7 +208,7 @@ export const swapRole = (client: QueryClient, role: Role): void => {
  * secrets and the accounts, the Services socket the services' rows (instances, settings,
  * attachments), and the toolchains socket the toolchains' rows (a toolchain's, a project's picks),
  * and the sessions page the questions agents ask you in their sessions, and the Inbox socket the
- * notes cleanup proposals.
+ * notes cleanup proposals, and the Lessons page the hub suggestions.
  * The library holds none of them.
  */
 const elsewhereKinds = [
@@ -216,6 +216,7 @@ const elsewhereKinds = [
   'planLimits',
   'orgChart',
   'lesson',
+  'hubSuggestion',
   'secret',
   'account',
   'serviceInstance',

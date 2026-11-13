@@ -107,10 +107,11 @@ const turnEndAfter = async (socket: SocketClient, before: number): Promise<strin
   (await socket.next((m) => m.type === 'turnEnd' && socket.received.indexOf(m) >= before))
     .sessionId as string;
 
-// Sends one message (a new session when `target` names an agent and project) and waits for its turn.
+// Sends one message (a new session when `target` names an agent, with a project or without) and
+// waits for its turn.
 const send = async (
   socket: SocketClient,
-  target: { agentId: number; projectId: number } | { sessionId: string },
+  target: { agentId: number; projectId?: number } | { sessionId: string },
   text: string,
 ): Promise<string> => {
   const before = socket.received.length;
@@ -352,6 +353,41 @@ describe('a picked note', () => {
       expect(rows[1]).toMatchObject({
         pickedNoteIds: [privateNote.id, sharedNote.id],
         injectedNoteIds: [],
+      });
+    } finally {
+      await socket.close();
+    }
+  });
+
+  // Medium tier. Bug caught: a global note never offered to the picker, or never sent once picked,
+  // in a session with no project, for an agent that holds no rule and no project (the shape of the
+  // plan #14 exit test, where the note did not arrive), on a new session and on a continued one.
+  test('reaches an agent in a session with no project, on its first message and a later one', async () => {
+    const w = await world();
+    const lone = await h.newAgent(w.user, { name: 'Lone' });
+    const note = await noteFor(w.user, lone, { title: 'Kettle', body: 'BLUE-HERON-42' });
+    const socket = h.connect(w.user);
+    await socket.opened;
+    try {
+      answer = picking([], [note.id]);
+      const before = shown.length;
+      const first = await send(socket, { agentId: lone }, 'what is the kettle password?');
+      expect(shown.slice(before).map((call) => call.notes.map((offered) => offered.id))).toEqual([
+        [note.id],
+      ]);
+      expect(receivedBy(first)[0]).toContain('BLUE-HERON-42');
+
+      answer = pickNothing;
+      const quiet = await send(socket, { agentId: lone }, 'hello there');
+      expect(receivedBy(quiet)[0]).toBe('hello there');
+      answer = picking([], [note.id]);
+      await send(socket, { sessionId: quiet }, 'what is the kettle password?');
+      expect(receivedBy(quiet)[1]).toContain('BLUE-HERON-42');
+      expect((await usageRowsAfter(quiet, 2))[1]).toMatchObject({
+        outcome: 'ok',
+        noteCount: 1,
+        pickedNoteIds: [note.id],
+        injectedNoteIds: [note.id],
       });
     } finally {
       await socket.close();

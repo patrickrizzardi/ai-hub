@@ -2,7 +2,7 @@ import { DataTypes, Model } from 'sequelize';
 import { sequelize } from '.';
 
 /*
- * A user's SSH switch (migration 102, modules/hostAccess/sshSwitch.ts): with it off, no server tool
+ * A user's SSH switch (migration 104, modules/hostAccess/sshSwitch.ts): with it off, no server tool
  * of theirs runs and their grants are kept but inactive. No row means off.
  */
 export interface ServerSettingsAttributes {

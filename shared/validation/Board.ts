@@ -87,6 +87,16 @@ export const taskStatuses = [
 
 export type TaskStatus = (typeof taskStatuses)[number];
 
+// A card that was accepted and not finished: still in its worker's hands. A dependency falling back
+// below the gate flags such a card (board/write.ts), and the Usage page keeps it with the session
+// that took it (usageStats/attribution.ts holds); any other status ends that hold.
+export const workingStatuses: ReadonlyArray<TaskStatus> = [
+  'inProgress',
+  'needsReview',
+  'inReview',
+  'blocked',
+];
+
 // The order of the flow the dependency gate reads. Blocked, parked and cancelled sit outside it.
 const flowOrder: ReadonlyArray<TaskStatus> = [
   'backlog',

@@ -1,5 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { BoardPlanPageView } from '@shared/validation/Board';
+import type { HubSuggestionView } from '@shared/validation/HubSuggestion';
+import { OWNER_SUGGESTION_MOVES } from '@shared/validation/HubSuggestion';
 import type { LessonStatus, LessonView } from '@shared/validation/Lesson';
 import { OWNER_MOVES } from '@shared/validation/Lesson';
 import type { OrgChartView } from '@shared/validation/Org';
@@ -28,13 +30,15 @@ const owner = { id: 1, name: 'Grace Hopper', email: 'grace@example.com' };
  * boundary (the injected fetch answers GET /board/reviews, GET /plans/:id, GET /org, GET /sessions
  * and the lesson routes as server/transport/http/board.ts, org.ts, sessions.ts and lessons.ts do,
  * and hands the agents and projects to the Library's test server), and the sockets are stand-ins
- * the test pushes frames through. A send to a new session makes the session and lists it. The page is
+ * the test pushes frames through. The hub suggestions' routes answer as server/transport/http/
+ * hubSuggestions.ts does, and a card made from one is numbered and put on the project asked for. A send to a new session makes the session and lists it. The page is
  * rendered in the app shell, which owns the socket and the top bar's counts.
  */
 
 export interface LessonsServer {
   readonly transport: Transport;
   readonly lessons: Map<number, LessonView>;
+  readonly suggestions: Map<number, HubSuggestionView>;
   /** The body of the last PATCH to `path`. */
   readonly patched: (path: string) => unknown;
   /** The body of the last POST to `path`. */
@@ -82,6 +86,7 @@ export const sessionRow = (
 export interface LessonsWorld {
   readonly sessions?: ReadonlyArray<SessionView>;
   readonly org?: OrgChartView;
+  readonly suggestions?: ReadonlyArray<HubSuggestionView>;
 }
 
 const emptyChart: OrgChartView = { seats: [], lines: [], ownerLines: [], ownerName: owner.name };
@@ -95,6 +100,7 @@ export const fakeLessonsServer = (
   const sessions = [...(world.sessions ?? [])];
   const library = fakeServer();
   const lessons = new Map(initial.map((lesson) => [lesson.id, lesson]));
+  const suggestions = new Map((world.suggestions ?? []).map((one) => [one.id, one]));
   const patches: Array<{ path: string; body: unknown }> = [];
   const posts: Array<{ path: string; body: unknown }> = [];
   const refuseNext = new Set<number>();
@@ -190,6 +196,51 @@ export const fakeLessonsServer = (
     return undefined;
   };
 
+  /** PATCH /hub-suggestions/:id and POST /hub-suggestions/:id/card, recorded; undefined for any other write. */
+  const suggestionWrite = (path: string, method: string, body: unknown): Response | undefined => {
+    const card = /^\/hub-suggestions\/(\d+)\/card$/.exec(path);
+    const one = /^\/hub-suggestions\/(\d+)$/.exec(path);
+    const id = Number(card?.[1] ?? one?.[1]);
+    if (card === null && (one === null || method !== 'PATCH')) {
+      return undefined;
+    }
+    (method === 'PATCH' ? patches : posts).push({ path, body });
+    const held = suggestions.get(id);
+    if (held === undefined) {
+      return json({ error: 'Hub suggestion not found' }, 404);
+    }
+    const asked = body as {
+      version: number;
+      status?: HubSuggestionView['status'];
+      reason?: string;
+      projectId?: number;
+    };
+    const allowed =
+      card === null
+        ? (OWNER_SUGGESTION_MOVES[held.status] ?? []).includes(asked.status ?? 'filed')
+        : held.status === 'open';
+    if (asked.version !== held.version || !allowed) {
+      return json({ error: 'This suggestion changed since you loaded it', current: held }, 409);
+    }
+    const moved: HubSuggestionView =
+      card === null
+        ? {
+            ...held,
+            status: asked.status ?? held.status,
+            statusReason: asked.reason ?? null,
+            version: held.version + 1,
+          }
+        : {
+            ...held,
+            status: 'filed',
+            taskId: 500 + id,
+            taskProjectId: asked.projectId ?? null,
+            version: held.version + 1,
+          };
+    suggestions.set(id, moved);
+    return json(moved);
+  };
+
   const answer = (input: string, init?: RequestInit): Response | undefined => {
     const url = new URL(input, 'http://localhost');
     const path = url.pathname.replace(/^\/api\/v1/, '');
@@ -211,7 +262,13 @@ export const fakeLessonsServer = (
           .sort(newestFirst),
       );
     }
-    const write = method === 'GET' ? undefined : lessonWrite(path, method, body);
+    if (path === '/hub-suggestions') {
+      return json([...suggestions.values()].sort((a, b) => b.id - a.id));
+    }
+    const write =
+      method === 'GET'
+        ? undefined
+        : (lessonWrite(path, method, body) ?? suggestionWrite(path, method, body));
     if (write !== undefined) {
       return write;
     }
@@ -252,6 +309,7 @@ export const fakeLessonsServer = (
       },
     },
     lessons,
+    suggestions,
     refuseNext,
     patched: (path) => patches.filter((one) => one.path === path).at(-1)?.body,
     posted: (path) => posts.filter((one) => one.path === path).at(-1)?.body,

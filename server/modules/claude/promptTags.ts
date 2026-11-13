@@ -9,6 +9,7 @@ export const PROMPT_TAGS = {
   // system prompt parts (claude/platformPrompt.ts wrapPart)
   agentDefinition: 'agent-definition', // AGENT_TAG, platformPrompt.ts
   midTurnMessages: 'mid-turn-messages', // hub block, platformPrompt.ts HUB_BLOCK_TAGS
+  writingForTheOwner: 'writing-for-the-owner', // hub block, platformPrompt.ts HUB_BLOCK_TAGS
   toolchains: 'toolchains', // hub block, platformPrompt.ts HUB_BLOCK_TAGS
   runbooks: 'runbooks', // context/runbookIndex.ts
   alwaysRules: 'always-rules', // context/alwaysRules.ts

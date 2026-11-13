@@ -12,6 +12,7 @@ import type { BoardPlanPageView } from '../../../../shared/validation/Board';
 import { AGENT_PLAN_CAPS, CANCELLED_MARK, cancelNoteOf } from '../../board/agentPlans';
 import { failure, toolText } from './contract';
 import type { HubOps } from './contract';
+import { OWNER_MARKDOWN, OWNER_MARKDOWN_FIELD, PLAN_SHAPE } from '../../../../shared/ownerText';
 
 /*
  * edit_plan, archive_plan and read_cancelled_plans: an agent changing a plan it leads, cancelling
@@ -24,7 +25,7 @@ const PARAGRAPH_KEYS = opordParagraphs.map(([key]) => key).join(', ');
 
 const WHO = `Only the plan's leader (the agent whose planning session made the plan) or an agent that leads its leader may call it; a plan no planning session made has no leader, and only the owner changes it. A plan still being planned (its planning session open or waiting on the owner) is refused until that session commits or is abandoned. Another user's plan, or a missing one, answers "Plan <id> not found".`;
 
-const EDIT_PLAN_DESCRIPTION = `Change a plan: its title, project, level, style and styleFields, rigor, parent plan, the plan it supersedes, its OPORD paragraphs (or its hand-written body), its measures and its own verifier list. Everything but the intent and the status. The intent paragraph is the owner's words, so no agent changes, adds or drops it, and intentSource and intentMessageId cannot be sent: when the intent is wrong, cancel the plan with archive_plan and plan the work again with plan_start. The status is moved by archive_plan (cancel) and by the owner, not here; cards move with move_task. ${WHO} Name the plan by planId (read_board lists plans with their ids and versions) and send version, the plan's version as you last read it: if the plan changed since, nothing is written and the refusal shows the current plan whole, its version and its paragraphs, to merge your change into and send again. Send only the fields you change: a field left out keeps its value, and at least one is needed. paragraphs replaces every paragraph at once (${PARAGRAPH_KEYS}): send each paragraph you keep, and the intent exactly as the plan holds it, character for character, copied from the paragraphs this tool's reply or refusal shows; an intent that differs, or one left out while the plan has one, is refused, and a plan with no intent paragraph takes none. While a plan has paragraphs its body is rendered from them and body is refused. Answers at once with the plan as saved, with its new version and paragraphs; the owner's open board shows the change. It does not cancel the plan (archive_plan), move cards (move_task) or write cards (create_task, update_task).`;
+const EDIT_PLAN_DESCRIPTION = `Change a plan: its title, project, level, style and styleFields, rigor, parent plan, the plan it supersedes, its OPORD paragraphs (or its hand-written body), its measures and its own verifier list. Everything but the intent and the status. The intent paragraph is the owner's words, so no agent changes, adds or drops it, and intentSource and intentMessageId cannot be sent: when the intent is wrong, cancel the plan with archive_plan and plan the work again with plan_start. The status is moved by archive_plan (cancel) and by the owner, not here; cards move with move_task. ${WHO} Name the plan by planId (read_board lists plans with their ids and versions) and send version, the plan's version as you last read it: if the plan changed since, nothing is written and the refusal shows the current plan whole, its version and its paragraphs, to merge your change into and send again. Send only the fields you change: a field left out keeps its value, and at least one is needed. paragraphs replaces every paragraph at once (${PARAGRAPH_KEYS}): send each paragraph you keep, and the intent exactly as the plan holds it, character for character, copied from the paragraphs this tool's reply or refusal shows; an intent that differs, or one left out while the plan has one, is refused, and a plan with no intent paragraph takes none. While a plan has paragraphs its body is rendered from them and body is refused. Paragraphs and body: ${OWNER_MARKDOWN} ${PLAN_SHAPE} Answers at once with the plan as saved, with its new version and paragraphs; the owner's open board shows the change. It does not cancel the plan (archive_plan), move cards (move_task) or write cards (create_task, update_task).`;
 
 const ARCHIVE_PLAN_DESCRIPTION = `Archive a plan by cancelling it: its status becomes cancelled, the board's word for a plan nobody will carry out. A cancelled plan drops out of read_board's plan list and out of the owner's plan lists; read_cancelled_plans lists cancelled plans, and read_board with the plan's planId still shows it. reason (required, 1 to ${AGENT_PLAN_CAPS.reason} characters) says why: the hub appends a line "${CANCELLED_MARK} by agent <your name> #<your id>: <reason>" to the plan's command and signal paragraph, or to its body when the plan has no paragraphs, so the owner reads it on the plan. ${WHO} Refused while any card on the plan is open (any status but done and cancelled): the refusal names those cards, and you cancel or finish each with move_task first. Refused for a plan that is cancelled already. A done plan can be cancelled, to archive it. An agent cannot undo it: only the owner moves a cancelled plan back. Answers at once with the plan as saved and its new version; the sessions watching the plan are woken with the news. It changes no card, deletes nothing and edits nothing else (edit_plan edits).`;
 
@@ -55,7 +56,7 @@ const editInput = {
     .max(200_000)
     .optional()
     .describe(
-      'The markdown body, up to 200000 characters, only for a plan with no paragraphs (refused while it has them)',
+      `The body, up to 200000 characters, only for a plan with no paragraphs (refused while it has them). ${OWNER_MARKDOWN_FIELD}; ${PLAN_SHAPE}`,
     ),
   level: z.enum(planLevels).nullable().optional().describe('The level; null clears it'),
   style: z
@@ -99,7 +100,7 @@ const editInput = {
     .nullable()
     .optional()
     .describe(
-      `Every paragraph the plan keeps, each up to 50000 characters; it replaces all of them, and a paragraph left out is dropped (except the intent, which must come back unchanged). The body is rendered from them. null turns the paragraphs off and keeps the last rendered body as a hand-written one; refused when the plan has an intent paragraph`,
+      `Every paragraph the plan keeps, each up to 50000 characters; it replaces all of them, and a paragraph left out is dropped (except the intent, which must come back unchanged). The body is rendered from them. Each paragraph: ${OWNER_MARKDOWN_FIELD}; ${PLAN_SHAPE} null turns the paragraphs off and keeps the last rendered body as a hand-written one; refused when the plan has an intent paragraph`,
     ),
   measures: z
     .array(

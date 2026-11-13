@@ -1,3 +1,4 @@
+import type { HubSuggestionStatus } from '@shared/validation/HubSuggestion';
 import type { LessonStatus, LessonView } from '@shared/validation/Lesson';
 import { lessonStatuses } from '@shared/validation/Lesson';
 import type { PlanReviewRow } from '@shared/validation/PlanReview';
@@ -10,21 +11,27 @@ import { InlineNotice } from '@/components/ui/InlineNotice';
 import type { SelectOption } from '@/components/ui/Select';
 import { Select } from '@/components/ui/Select';
 import { Spinner } from '@/components/ui/Spinner';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/Tabs';
 import { cx } from '@/lib/cx';
 import { describeFailure } from '@/lib/failure';
 
 import { useAgents, useProjects } from '../library/api/queries';
 import type { Agent } from '../library/api/types';
 import { useAllLessons, usePlanReviews } from './api/queries';
+import { useSuggestions } from './api/suggestionQueries';
+import { useSuggestionsSocket } from './api/useSuggestionsSocket';
 import { AllLessons } from './components/AllLessons';
+import { HubSuggestions } from './components/HubSuggestions';
 import { PlanList } from './components/PlanList';
 import { PlanReview } from './components/PlanReview';
 import type { PlanGroups, ProjectFilter } from './logic/review';
 import { groupPlans, lessonsInProject, listedPlans } from './logic/review';
+import { filterOf, suggestionCounts } from './logic/suggestions';
 
 /*
- * The Lessons tab (docs/mockups/lessons-page.html): the after action reviews of finished plans across
- * every project, beside the Inbox. By plan lists the finished plans by where their review stands and
+ * The Lessons tab (docs/mockups/lessons-page.html), the first of the page's two tabs (the second is
+ * Hub suggestions, below): the after action reviews of finished plans across every project, beside
+ * the Inbox. By plan lists the finished plans by where their review stands and
  * opens one plan's answers and lessons; All lessons lists every lesson by what it changes. What is
  * shown lives in the address (?view=all, ?plan=212, ?project=3, ?status=approved), so a link
  * or a reload opens it. On a phone the plan list and the picked plan take turns, as in the Inbox.
@@ -202,7 +209,7 @@ const Header = ({
   </div>
 );
 
-export const LessonsPage = (): ReactElement => {
+const LessonsTab = (): ReactElement => {
   const [params, setParams] = useSearchParams();
   const lessonsQuery = useAllLessons();
   const plansQuery = usePlanReviews();
@@ -288,7 +295,7 @@ export const LessonsPage = (): ReactElement => {
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="flex min-h-0 flex-1 flex-col">
       <Header
         where={whereOf(project, projectName)}
         view={view}
@@ -303,5 +310,62 @@ export const LessonsPage = (): ReactElement => {
       />
       {body()}
     </div>
+  );
+};
+
+const PAGE_TABS = ['lessons', 'suggestions'] as const;
+
+/**
+ * The page: the Lessons tab above, and the Hub suggestions tab for what the owner's agents say the
+ * hub needs (components/HubSuggestions.tsx). The tab and the suggestions' status live in the address
+ * (?tab=suggestions&filter=filed) beside the Lessons tab's own, so a link or a reload opens them.
+ * The suggestions are read, and kept live, while the page is open, so the tab's count of open ones
+ * follows an agent's new suggestion from either tab.
+ */
+export const LessonsPage = (): ReactElement => {
+  const [params, setParams] = useSearchParams();
+  useSuggestionsSocket();
+  const suggestions = useSuggestions().data;
+  const page = PAGE_TABS.find((one) => one === params.get('tab')) ?? 'lessons';
+  const open = suggestions === undefined ? undefined : suggestionCounts(suggestions).open;
+
+  const setTab = (next: string): void => {
+    setParams((current) => {
+      const changed = new URLSearchParams(current);
+      if (next === 'suggestions') {
+        changed.set('tab', next);
+      } else {
+        changed.delete('tab');
+      }
+      return changed;
+    });
+  };
+  const setFilter = (status: HubSuggestionStatus): void => {
+    setParams((current) => {
+      const changed = new URLSearchParams(current);
+      if (status === 'open') {
+        changed.delete('filter');
+      } else {
+        changed.set('filter', status);
+      }
+      return changed;
+    });
+  };
+
+  return (
+    <Tabs value={page} onValueChange={setTab} className="flex h-full min-h-0 flex-col">
+      <TabsList aria-label="Lessons page" className="bg-region">
+        <TabsTrigger value="lessons">Lessons</TabsTrigger>
+        <TabsTrigger value="suggestions" {...(open === undefined ? {} : { count: open })}>
+          Hub suggestions
+        </TabsTrigger>
+      </TabsList>
+      <TabsContent value="lessons" className="flex min-h-0 flex-1 flex-col">
+        <LessonsTab />
+      </TabsContent>
+      <TabsContent value="suggestions" className="flex min-h-0 flex-1 flex-col">
+        <HubSuggestions status={filterOf(params.get('filter'))} onStatus={setFilter} />
+      </TabsContent>
+    </Tabs>
   );
 };

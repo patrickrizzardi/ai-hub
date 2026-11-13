@@ -34,21 +34,8 @@ export const RunOutcomeSchema = v.picklist(runOutcomes);
 export type RunOutcome = v.InferOutput<typeof RunOutcomeSchema>;
 
 /*
- * Why a run failed, as the hub classifies it (modules/claude/runError.ts):
- *   overloaded        the API answered "overloaded" (529)
- *   rate_limit        the API rate limit or the plan's usage limit stopped it
- *   auth              the API refused the account's credentials
- *   context_overflow  the conversation no longer fits the model's context window
- *   max_turns         the run hit its turn limit
- *   api_error         any other error the API or the model returned
- *   tool_error        the model's tool calls kept failing
- *   crash             the agent process exited or was killed
- *   restart           the hub restarted while the run was going
- *   stall             the hub's stall watchdog stopped it
- *   no_result         the agent's stream ended without a result
- *   service           a service the project attaches (its database or cache) would not start or
- *                     could not be reached, so the agent never ran (migration 77)
- *   unknown           anything else
+ * Why a run failed, as the hub classifies it (modules/claude/runError.ts); runErrorKindMeanings
+ * says what each one means, in the words the Usage page shows. `service` came with migration 77.
  */
 export const runErrorKinds = [
   'overloaded',
@@ -66,9 +53,26 @@ export const runErrorKinds = [
   'unknown',
 ] as const;
 
-export const RunErrorKindSchema = v.picklist(runErrorKinds);
+export type RunErrorKind = (typeof runErrorKinds)[number];
 
-export type RunErrorKind = v.InferOutput<typeof RunErrorKindSchema>;
+export const runErrorKindMeanings: Record<RunErrorKind, string> = {
+  overloaded: 'The API answered overloaded (529)',
+  rate_limit: 'The API rate limit or the plan’s usage limit stopped it',
+  auth: 'The API refused the account’s credentials',
+  context_overflow: 'The conversation no longer fit the model’s context window',
+  max_turns: 'The run hit its turn limit',
+  api_error: 'Another error the API or the model returned',
+  tool_error: 'The model’s tool calls kept failing',
+  crash: 'The agent process exited or was killed',
+  restart: 'The hub restarted while the run was going',
+  stall: 'The hub’s stall watchdog stopped it',
+  no_result: 'The agent’s stream ended without a result',
+  service:
+    'A service the project attaches (its database or cache) would not start or could not be reached, so the agent never ran',
+  unknown: 'Anything else',
+};
+
+export const RunErrorKindSchema = v.picklist(runErrorKinds);
 
 export const REPLY_MAX_LENGTH = 32_000;
 

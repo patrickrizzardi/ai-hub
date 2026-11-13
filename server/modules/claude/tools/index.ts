@@ -22,6 +22,7 @@ import { readBoardTool, readPlanTool, readTaskTool } from './boardRead';
 import { unwatchTool, watchTool } from './boardWatch';
 import { createTaskTool, updateTaskTool } from './boardWrite';
 import { recordLessonTool, reviewLessonTool } from './lessons';
+import { suggestHubChangeTool } from './suggestions';
 import {
   planAnswerTool,
   planDeferTool,
@@ -196,6 +197,7 @@ const registry: Record<HubToolName, ToolBuilder> = {
   mcp__hub__review_lesson: (ops) => asMember(reviewLessonTool(ops)),
   mcp__hub__resume_agent: (ops) => asMember(resumeAgentTool(ops)),
   mcp__hub__stop_agent: (ops) => asMember(stopAgentTool(ops)),
+  mcp__hub__suggest_hub_change: (ops) => asMember(suggestHubChangeTool(ops)),
   mcp__hub__submit_aar: (ops) => asMember(submitAarTool(ops)),
   mcp__hub__submit_verdict: (ops) => asMember(submitVerdictTool(ops)),
   mcp__hub__unwatch: (ops) => asMember(unwatchTool(ops)),
@@ -322,6 +324,7 @@ export const hubToolsToMeasure = (granted: Array<HubToolName>, limits: HubToolLi
       lessonRecord: notForUse,
       lessonReview: notForUse,
       lessonsReviewable: notForUse,
+      suggestionFile: notForUse,
       planStart: notForUse,
       planAnswer: notForUse,
       planDefer: notForUse,

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { cardHeader } from './boardText';
 import { failure, toolText } from './contract';
 import type { HubOps } from './contract';
+import { OWNER_MARKDOWN, OWNER_MARKDOWN_FIELD } from '../../../../shared/ownerText';
 
 /*
  * update_task and create_task: an agent's edits to the task board. update_task works
@@ -13,11 +14,9 @@ import type { HubOps } from './contract';
  * attachedHubTools).
  */
 
-export const UPDATE_TASK_DESCRIPTION =
-  'Edit a task board card you may change (your own, one you lead, one you created, or a status you hold a grant on): title, notes, exitTest, links, dependsOn, assignedAgentId, projectId, planId, trigger, and its checklist; a field left out stays as it is. trigger, on a parked card only (null clears it): text; cardDone with the taskId of a card you see; date with at, an ISO time (a past time fires at once); or fileChange with path, a path, folder or glob in the project of the card, firing when a commit touching it lands on the main branch of that project workspace (the hub does not fetch). Fields other than notes apply to the card as it is now. Editing notes needs version, the one read_task showed; if the card changed since, nothing is saved and you get the current title, version and notes to merge from. Checklist: addSteps appends steps, tickSteps sets done on steps by stepId, orderSteps lists stepIds to put first in that order. Changing planId is refused for a card whose plan, or a plan above it, awaits the approval of the owner or was rejected by them: only the owner moves a card off such a plan, and a card put onto one is held with it. Status changes are move_task.';
+export const UPDATE_TASK_DESCRIPTION = `Edit a task board card you may change (your own, one you lead, one you created, or a status you hold a grant on): title, notes, exitTest, links, dependsOn, assignedAgentId, projectId, planId, trigger, and its checklist; a field left out stays as it is. trigger, on a parked card only (null clears it): text; cardDone with the taskId of a card you see; date with at, an ISO time (a past time fires at once); or fileChange with path, a path, folder or glob in the project of the card, firing when a commit touching it lands on the main branch of that project workspace (the hub does not fetch). Fields other than notes apply to the card as it is now. Editing notes needs version, the one read_task showed; if the card changed since, nothing is saved and you get the current title, version and notes to merge from. Notes: ${OWNER_MARKDOWN} Checklist: addSteps appends steps, tickSteps sets done on steps by stepId, orderSteps lists stepIds to put first in that order. Changing planId is refused for a card whose plan, or a plan above it, awaits the approval of the owner or was rejected by them: only the owner moves a card off such a plan, and a card put onto one is held with it. Status changes are move_task.`;
 
-export const CREATE_TASK_DESCRIPTION =
-  'Add a card to the task board backlog and answer with it. Only title is required. Lead sequence: create the card assigned to the worker, move it to queued, watch it (or rely on the default watch), then dispatch the worker naming the card number. A backlog card cannot be accepted. You can read and edit a card you created. You may assign the card only to an agent you lead (one your delegate lines reach), or leave it unassigned. It does not write a plan: plan_start opens the guided planning session that does, and planId here only puts the card under a plan that exists (read_board lists them); a card put under a plan that awaits the approval of the owner, or that they rejected, cannot be started until they approve it.';
+export const CREATE_TASK_DESCRIPTION = `Add a card to the task board backlog and answer with it. Only title is required. Lead sequence: create the card assigned to the worker, move it to queued, watch it (or rely on the default watch), then dispatch the worker naming the card number. A backlog card cannot be accepted. You can read and edit a card you created. You may assign the card only to an agent you lead (one your delegate lines reach), or leave it unassigned. It does not write a plan: plan_start opens the guided planning session that does, and planId here only puts the card under a plan that exists (read_board lists them); a card put under a plan that awaits the approval of the owner, or that they rejected, cannot be started until they approve it. Notes: ${OWNER_MARKDOWN}`;
 
 const id = z.number().int().positive();
 
@@ -44,7 +43,7 @@ const updateInput = {
   notes: z
     .string()
     .optional()
-    .describe('The notes, whole; markdown, up to 200,000 characters. Needs version'),
+    .describe(`The notes, whole, up to 200,000 characters. Needs version. ${OWNER_MARKDOWN_FIELD}`),
   exitTest: z.string().nullable().optional().describe('What proves the card done; null clears it'),
   links: z.array(z.string()).optional().describe(`${LINKS}; replaces the list`),
   dependsOn: z
@@ -90,7 +89,7 @@ const updateInput = {
 
 const createInput = {
   title: z.string().describe(TITLE),
-  notes: z.string().optional().describe('Markdown, up to 200,000 characters'),
+  notes: z.string().optional().describe(`Up to 200,000 characters. ${OWNER_MARKDOWN_FIELD}`),
   exitTest: z.string().optional().describe('What proves the card done'),
   links: z.array(z.string()).optional().describe(LINKS),
   dependsOn: z

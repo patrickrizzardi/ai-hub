@@ -1,5 +1,5 @@
 import { RedisClient } from 'bun';
-import { adminDeadline, checkNames, passwordLiteral } from '../definition';
+import { adminDeadline, checkNames, passwordLiteral, STARTING_CAP_MS } from '../definition';
 import type { AdminTarget, ServiceDefinition } from '../definition';
 
 // cspell:words nopass REPLICAOF
@@ -96,7 +96,7 @@ export const dragonfly: ServiceDefinition = {
     test: ['CMD-SHELL', 'redis-cli -a "$DFLY_requirepass" --no-auth-warning ping | grep -q PONG'],
     intervalMs: 1000,
     startIntervalMs: 200,
-    startPeriodMs: 60_000,
+    startPeriodMs: STARTING_CAP_MS,
     retries: 3,
   },
   namePattern: NAME,

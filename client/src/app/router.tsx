@@ -17,6 +17,7 @@ import { SessionsPage } from '@/features/sessions/SessionsPage';
 import { SettingsLayout } from '@/features/settings/SettingsLayout';
 import { SettingsPage } from '@/features/settings/SettingsPage';
 import { ToolchainsPage } from '@/features/toolchains/ToolchainsPage';
+import { UsagePage } from '@/features/usage/UsagePage';
 import { ShowcasePage } from '@/features/dev/ShowcasePage';
 
 import { AppShell } from './AppShell';
@@ -40,6 +41,7 @@ export const router = createBrowserRouter(
       { path: 'projects/:projectId', element: <ProjectsPage /> },
       // a project's Library and Credentials sections; Overview is the project's own address
       { path: 'projects/:projectId/:section', element: <ProjectsPage /> },
+      { path: 'usage', element: <UsagePage /> },
       {
         path: 'settings',
         element: <SettingsLayout />,

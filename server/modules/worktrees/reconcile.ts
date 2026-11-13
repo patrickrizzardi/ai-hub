@@ -43,7 +43,9 @@ import { pullOfWorktree } from './pull';
  *    GitHub repository its branch merged by git_merge ('merged'), its branch
  *    deleted on GitHub after the hub pushed it ('removed'), or its session retired or deleted and
  *    the session (or, with none, the worktree) idle longer than worktreeIdleDays ('abandoned'; 0
- *    turns this off). Nothing of this step wants an owner worktree (kind owner) gone: it has no
+ *    turns this off), or an agent's session idle longer than FINISHED_IDLE_MS (an hour since its
+ *    last finished turn) while the worktree holds nothing removal would lose ('abandoned'; this one
+ *    never marks needsAttention: a worktree that holds work stays active). Nothing of this step wants an owner worktree (kind owner) gone: it has no
  *    session, no pull request and nothing the hub pushed, and only the owner removes it, so it only
  *    ever goes back to active here. One that wants it gone is removed when everything in it is on GitHub
  *    (removeWorktree checks again under the lock, right before it deletes, and refuses while the
@@ -68,6 +70,8 @@ const RECONCILE_EVERY_MS = 5 * 60_000;
 const DAY_MS = 86_400_000;
 const SWEEP_GRACE_MS = 10 * 60_000;
 const FETCH_EVERY_MS = 60_000;
+// How long a session sits idle before its clean worktree is removed (finishedTrigger).
+const FINISHED_IDLE_MS = 60 * 60_000;
 
 const LIVE = [...liveWorktreeStatuses];
 
@@ -105,6 +109,26 @@ const idleTrigger = (row: Worktree, pass: UserPass): Trigger => {
   };
 };
 
+// A session idle for FINISHED_IDLE_MS (updatedAt, the last finished turn) whose worktree holds
+// nothing that removal would lose. Unlike the other triggers it fires only when the removal will go
+// ahead: a worktree that holds work is left active, never marked needsAttention, since an agent
+// keeping unpushed work in a session it will come back to is not a problem to report.
+const finishedTrigger = async (
+  row: Worktree,
+  view: ProjectView,
+  pass: UserPass,
+): Promise<Trigger> => {
+  const session = row.sessionId === null ? null : (pass.sessions.get(row.sessionId) ?? null);
+  if (session === null || Date.now() - session.updatedAt.getTime() < FINISHED_IDLE_MS) return null;
+  const loss = await assessLoss(row);
+  if (loss.lost !== null || !judgeable(view, loss)) return null;
+  return {
+    reason: 'abandoned',
+    why: 'its session has been idle more than an hour and everything in it is on GitHub',
+    safe: [],
+  };
+};
+
 // What wants the worktree gone; 'unknown' when that depends on GitHub and GitHub cannot be asked.
 const triggerOf = async (
   row: Worktree,
@@ -117,7 +141,7 @@ const triggerOf = async (
     if (row.mergedAt !== null) {
       return { reason: 'merged', why: `git_merge landed it on ${row.baseBranch}`, safe: [] };
     }
-    return idleTrigger(row, pass);
+    return idleTrigger(row, pass) ?? finishedTrigger(row, view, pass);
   }
   if (view.github === null || pass.down) return 'unknown';
   const { token, project } = view.github;
@@ -145,7 +169,7 @@ const triggerOf = async (
   ) {
     return { reason: 'removed', why: `its branch ${row.branch} was deleted on GitHub`, safe: [] };
   }
-  return idleTrigger(row, pass);
+  return idleTrigger(row, pass) ?? finishedTrigger(row, view, pass);
 };
 
 const hold = async (row: Worktree, why: string): Promise<void> => {

@@ -102,6 +102,20 @@
       "x": 1280,
       "y": 5900,
       "title": "8 \u00b7 Secrets page: where service passwords live"
+    },
+    "ServicesRecovery.dc.html": {
+      "h": 3433,
+      "w": 1120,
+      "x": 0,
+      "y": 7000,
+      "title": "9 \u00b7 Starting and recovering: the Recovering tag, the live log, its quiet state, and how a start fails"
+    },
+    "ServicesRecoveryPhone.dc.html": {
+      "h": 5050,
+      "w": 400,
+      "x": 1200,
+      "y": 7000,
+      "title": "9 \u00b7 Starting and recovering on a phone"
     }
   },
   "createdOnFiles": {
@@ -136,7 +150,9 @@
     "EditAttachment.dc.html",
     "SecretTyped.dc.html",
     "SecretFromService.dc.html",
-    "SecretsCrossLink.dc.html"
+    "SecretsCrossLink.dc.html",
+    "ServicesRecovery.dc.html",
+    "ServicesRecoveryPhone.dc.html"
   ],
   "pages": [],
   "title": "Services Mockups"

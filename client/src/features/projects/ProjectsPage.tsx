@@ -451,8 +451,13 @@ export const ProjectsPage = (): ReactElement => {
   const { projectId: routeId, section: sectionWord } = useParams<'projectId' | 'section'>();
   const navigate = useNavigate();
   const projects = useProjects();
-  // the page's one running state: the rail's activity, the Overview's dock and the card panel's link
-  const running = useRunning();
+  // the page's one running state: the rail's activity, the Overview's dock and the card panel's link.
+  // Only the Overview shows what a working session is doing now, so only it follows their streams
+  // (the Sessions tab opens its own socket for the session it shows).
+  const selectedId = routeId === undefined ? null : Number(routeId);
+  const running = useRunning({
+    followProject: sectionOf(sectionWord) === 'overview' ? selectedId : null,
+  });
   const [controls, setControls] = useState<RailControls>(initialRail);
   const [creating, setCreating] = useState(false);
   // projects created on this visit: once cloned and before anything runs they read Ready
@@ -465,7 +470,6 @@ export const ProjectsPage = (): ReactElement => {
   const activityOf = (id: number): ProjectActivity => activity.get(id) ?? quietProject;
 
   const list = projects.data;
-  const selectedId = routeId === undefined ? null : Number(routeId);
   const selected = list?.find((project) => project.id === selectedId) ?? null;
 
   const [first] =

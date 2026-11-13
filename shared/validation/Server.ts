@@ -2,7 +2,7 @@ import * as v from 'valibot';
 import { objectMessage } from './Secret';
 
 /*
- * Server access (server/modules/hostAccess, migration 102): the SSH servers each user adds, the
+ * Server access (server/modules/hostAccess, migration 104): the SSH servers each user adds, the
  * private key that logs in to one, and the user's SSH switch. Everything here is the signed-in
  * user's own; another user's server answers 404 as one that does not exist.
  *

@@ -1,9 +1,23 @@
-import { isLineGrantedHubTool } from '@shared/validation/Claude';
+import { hubToolGrantPath } from '@shared/validation/Claude';
 import type { Tool, ToolGroup } from '@shared/validation/ToolCatalog';
 
 /** Why a line-granted hub tool's box cannot be ticked here: the org chart's lines grant it, nothing else does. */
 export const hubToolLockTip =
   'These tools are injected automatically based on the org lines drawn from one agent to another. Change the lines in the org chart to change them.';
+
+/** Why a cleanup-session hub tool's box cannot be ticked here: only a notes cleanup session is served it. */
+export const cleanupSessionLockTip =
+  'Served only in a notes cleanup session you start from the Notes page; no setting here grants it.';
+
+/** Whether the Tools tab cannot grant the hub tool: the org lines or a cleanup session do, never the tab. */
+export const isGrantLockedHubTool = (name: string): boolean => {
+  const path = hubToolGrantPath(name);
+  return path === 'lines' || path === 'cleanup-session';
+};
+
+/** The tip for a grant-locked hub tool, by how it is granted. */
+export const grantLockTip = (name: string): string =>
+  hubToolGrantPath(name) === 'cleanup-session' ? cleanupSessionLockTip : hubToolLockTip;
 
 /** What an attach-granted hub tool's details add: ticking it here is what grants it. */
 export const attachedHubToolHint = 'Granted by attaching it here, whatever the org lines.';
@@ -19,15 +33,20 @@ export const toolDetail = (tool: Tool): string | undefined =>
 export type HeldTools = ReadonlyMap<string, 'scope' | 'grants'>;
 
 /**
- * Whether an agent has the tool: a line-granted hub tool when the org lines grant it, any other
- * (an attach-granted hub tool included) when it is listed.
+ * Whether an agent has the tool: a line-granted hub tool when the org lines grant it, a
+ * cleanup-session one never (no setting grants it), any other (an attach-granted hub tool
+ * included) when it is listed.
  */
 export const isToolOn = (
   name: string,
   tools: ReadonlyArray<string>,
   granted: ReadonlyArray<string>,
   held: HeldTools,
-): boolean => held.has(name) || (isLineGrantedHubTool(name) ? granted : tools).includes(name);
+): boolean => {
+  const path = hubToolGrantPath(name);
+  if (path === 'cleanup-session') return false;
+  return held.has(name) || (path === 'lines' ? granted : tools).includes(name);
+};
 
 /** How many catalog tools the agent has, as the Tools tab and its badge both show. */
 export const attachedToolCount = (

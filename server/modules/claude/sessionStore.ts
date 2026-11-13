@@ -3,8 +3,9 @@ import SessionMessage from '../../database/models/SessionMessage';
 
 /*
  * The SDK's transcript mirror, backed by the sessionMessages table. The subprocess still writes
- * its own local JSONL; append() receives a copy of every entry, and load() hands the whole
- * transcript back on resume.
+ * its own local JSONL; append() receives a copy of every entry as it is written (execute.ts asks
+ * for sessionStoreFlush 'eager', so each entry is its own call, one after another in order, and a
+ * turn's steps can be read while it runs), and load() hands the whole transcript back on resume.
  *
  * key.projectKey is ignored: session ids are uuids minted by the hub, so the id alone names a
  * transcript wherever the session runs. The SDK omits key.subpath for the main transcript, which

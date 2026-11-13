@@ -9,6 +9,7 @@ import {
 } from './Board';
 import { EditorViewSchema } from './Editor';
 import { HostCommandViewSchema } from './HostCommand';
+import { HubSuggestionViewSchema } from './HubSuggestion';
 import { LessonViewSchema } from './Lesson';
 import { LibraryChangeEntrySchema } from './LibraryChange';
 import { NoteViewSchema } from './Note';
@@ -109,6 +110,14 @@ export const RowUpdatedMessageSchema = v.variant('kind', [
   // a lesson recorded by an agent, or reviewed by an agent or the owner (Lesson.ts LessonView, the
   // row GET /api/v1/lessons/:id answers with)
   v.object({ type: v.literal('rowUpdated'), kind: v.literal('lesson'), row: LessonViewSchema }),
+  // a hub suggestion an agent filed, or the owner archived, reopened or made a card from
+  // (HubSuggestion.ts HubSuggestionView, the row GET /api/v1/hub-suggestions/:id answers with), to
+  // its owner
+  v.object({
+    type: v.literal('rowUpdated'),
+    kind: v.literal('hubSuggestion'),
+    row: HubSuggestionViewSchema,
+  }),
   // the whole org chart, the shape GET /api/v1/org answers with, after an approved write_org request
   // changed it from the Inbox: the one chart write that is not the client's own
   v.object({ type: v.literal('rowUpdated'), kind: v.literal('orgChart'), row: OrgChartViewSchema }),
