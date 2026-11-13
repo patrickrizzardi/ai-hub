@@ -12,6 +12,7 @@ import type { BoardScope, TaskStatus } from '../../../shared/validation/Board';
 import type { OrgLineKind } from '../../../shared/validation/Org';
 import type { SessionMode } from '../../../shared/validation/Session';
 import { toolsGrantedByLines } from '../../../shared/utils/orgChart';
+import { sshToolsFor } from '../hostAccess/sshAccess';
 
 /*
  * What the org chart lets an agent reach through its hub tools (modules/sessions/hubOps.ts). Reach
@@ -285,6 +286,8 @@ const boardGrantsOf = async (userId: number, agentId: number): Promise<Array<Tas
  * read_board, read_task and move_task for an agent with any boardGrants row, read_board and
  * read_task for boardScope 'all'. A board setting only adds: a tool the tool list names stays
  * granted whatever the settings say.
+ * The user's SSH access for the agent (hostAccess/sshAccess.ts) grants the ssh tool while it is live,
+ * and nothing else does: the tool list cannot name it (Agent.ts AgentToolsSchema).
  * Its verifierLens grants submit_verdict (board/verify.ts), which only a session launched to verify
  * a card can use on that card.
  * Reach is still checked on every call (above, and the attach-granted tools' own check,
@@ -325,19 +328,20 @@ export const grantedHubTools = async (
   userId: number,
   agentId: number,
 ): Promise<Array<HubToolName>> => {
-  const [{ seatId, lines }, { exists, attached, boardScope, verifier }, grants] = await Promise.all(
-    [
+  const [{ seatId, lines }, { exists, attached, boardScope, verifier }, grants, sshTools] =
+    await Promise.all([
       seatLinesOf(userId, agentId),
       agentGrantRowOf(userId, agentId),
       boardGrantsOf(userId, agentId),
-    ],
-  );
+      sshToolsFor(userId, agentId),
+    ]);
   const granted = new Set<HubToolName>([
     ...(seatId === null ? [] : toolsGrantedByLines(lines, seatId)),
     ...attached,
     ...(exists ? alwaysOnHubTools : []),
     ...boardHeldTools({ boardScope, grants }).map(({ tool }) => tool),
     ...(verifier ? (['mcp__hub__submit_verdict'] as const) : []),
+    ...sshTools,
   ]);
   return hubTools.filter((name) => granted.has(name));
 };

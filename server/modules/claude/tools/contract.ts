@@ -456,6 +456,19 @@ export interface ServicesOps {
   }) => Promise<StartResult>;
 }
 
+/*
+ * What the ssh tool's operation answers (sessions/hubSsh.ts): the command's streams as scrubbed of the
+ * user's secret values, its exit code (null when the hub ended it because an output passed its
+ * cap), and whether either stream was cut. logNote says when the log row could not be closed.
+ */
+export interface SshAnswer {
+  exitCode: number | null;
+  stdout: string;
+  stderr: string;
+  truncated: boolean;
+  logNote: string | null;
+}
+
 export interface HubOps
   extends
     ExecutionOps,
@@ -606,13 +619,21 @@ export interface HubOps
   git: GitOps;
   // the Services tools (ServicesOps above)
   services: ServicesOps;
+  // the ssh tool: one command on one of the user's servers, refused unless the agent's SSH access is
+  // live (sessions/hubSsh.ts); `signal` is the call's abort
+  ssh: (input: {
+    server: string;
+    command: string;
+    timeoutSeconds?: number | undefined;
+    signal: AbortSignal | undefined;
+  }) => Promise<SshAnswer>;
 }
 
 // The ops sessions/hubOps.ts leaves to the files that make them: the dispatchable agents
 // (hubAgents.ts), pause and resume (pause.ts), stop (stop.ts), a question to the owner (ownerQuestions.ts),
 // the org chart (hubOrg.ts), the library reads roles and projects (hubLibrary.ts), the library change
 // proposals (hubLibraryWrite.ts), the task board (hubBoard.ts), guided planning (hubPlan.ts), the session's own project (hubProject.ts), its
-// git worktree and GitHub repository (hubGit.ts), its project's services (hubServices.ts), its code (hubRecon.ts), its notes (hubNotes.ts).
+// git worktree and GitHub repository (hubGit.ts), its project's services (hubServices.ts), its servers over SSH (hubSsh.ts), its code (hubRecon.ts), its notes (hubNotes.ts).
 export type OpsMadeElsewhere =
   | 'agents'
   | 'pause'
@@ -664,6 +685,7 @@ export type OpsMadeElsewhere =
   | 'watchHeld'
   | 'git'
   | 'services'
+  | 'ssh'
   | keyof NoteOps
   | keyof NoteCleanupOps;
 

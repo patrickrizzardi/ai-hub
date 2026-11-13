@@ -55,6 +55,7 @@ import { readRuleTool } from './readRule';
 import { readToolsTool } from './readTools';
 import { readRunbookTool } from './readRunbook';
 import { servicesStartTool, servicesStatusTool } from './services';
+import { sshTool } from './ssh';
 import type { HubToolLimits } from './settings';
 import { stopAgentTool } from './stopAgent';
 import { viewOrgTool } from './viewOrg';
@@ -241,6 +242,7 @@ const registry: Record<HubToolName, ToolBuilder> = {
   mcp__hub__ci_rerun_failed: (ops) => asMember(ciRerunFailedTool(ops)),
   mcp__hub__services_status: (ops) => asMember(servicesStatusTool(ops)),
   mcp__hub__services_start: (ops) => asMember(servicesStartTool(ops)),
+  mcp__hub__ssh: (ops, limits) => asMember(sshTool(ops, limits)),
 };
 
 // The hub tools one run gets, with the timeout the CLI is to enforce on each call.
@@ -341,6 +343,7 @@ export const hubToolsToMeasure = (granted: Array<HubToolName>, limits: HubToolLi
       watchHeld: notForUse,
       git: Object.fromEntries(gitOpNames.map((name) => [name, notForUse])) as unknown as GitOps,
       services: { status: notForUse, start: notForUse },
+      ssh: notForUse,
       noteCreate: notForUse,
       noteUpdate: notForUse,
       noteArchive: notForUse,
