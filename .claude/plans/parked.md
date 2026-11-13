@@ -2022,10 +2022,9 @@ turn'`). Edits to a definition, ALWAYS rules and runbook lines now reach a runni
   artifacts and notes each have their own page, are linked, and "are mechanically in sync all the
   time as tasks get checked off". The board already stores plans in `boardPlans` with a markdown
   `body`, and status flows one way (the plan holds intent, the board holds state), so the page reads
-  live card status rather than writing it. When the page exists, the Inbox's lesson detail links
-  its plan to it: the "from plan P-n <title>" in the status line and the plan under "Where it came
-  from" are plain text until then, because there is nowhere for them to go
-  (`docs/mockups/inbox-library-changes.html`).
+  live card status rather than writing it. When the page exists, the Lessons page's lesson cards
+  link their plan to it: the plan's number and title on a card are plain text until then, because
+  there is nowhere for them to go (`client/src/features/lessons/components/LessonCard.tsx`).
 - **Why deferred** — It is its own deliverable with its own approved design; the task board ships
   first and lays the table the page is written against.
 - **Cost later** — Until it exists a plan's body is set and read through the API and the board's plan
@@ -2503,17 +2502,6 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
   `makeRequest` in `library/api/http.tsx`; for (12), the next edit to `AgentPane.tsx` or
   `TextArea.tsx`'s grips; for
   (13), the next edit to `BulkItemEditor.tsx`.
-
-## Decided lessons filter on the client
-
-- **What** — The Inbox's Decided list reads every archived lesson (`GET /lessons?status=archived`)
-  and keeps the ones with `reviewedByKind === 'owner'` on the client; the lessons route has no
-  reviewer filter.
-- **Why deferred** — Archived lessons are few today, and the filter is a backend route change owned
-  by the backend session, not this client build.
-- **Cost later** — One query param plus a where clause on `GET /lessons`, then the client drops its
-  filter in `useDismissedLessons`.
-- **Trigger** — Archived lessons passing about 200, or the next edit to the lessons route.
 
 ## A merged message row records one sender for all its messages
 

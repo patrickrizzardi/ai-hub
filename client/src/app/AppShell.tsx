@@ -2,8 +2,9 @@ import type { ReactElement } from 'react';
 import { Outlet } from 'react-router';
 
 import { useAccountMenu } from '../features/auth/useAccountMenu';
-import { useOpenLessons, usePendingCount } from '../features/inbox/api/queries';
+import { usePendingCount } from '../features/inbox/api/queries';
 import { useInboxSocket } from '../features/inbox/api/useInboxSocket';
+import { useApprovedLessonCount } from '../features/lessons/api/queries';
 import { useSecretsSocket } from '../features/secrets/api/useSecretsSocket';
 import { useServicesSocket } from '../features/services/api/useServicesSocket';
 import { useToolchainsSocket } from '../features/toolchains/api/useToolchainsSocket';
@@ -26,7 +27,7 @@ export const AppShell = (): ReactElement => {
   const account = useAccountMenu();
   const waiting = usePendingCount();
   // the approved lessons: an agent's lead approved them and the owner makes the change
-  const lessons = useOpenLessons().data?.length ?? 0;
+  const lessons = useApprovedLessonCount();
   return (
     <div className="@container grid h-full grid-cols-[minmax(0,1fr)] grid-rows-[52px_minmax(0,1fr)] gap-px bg-line-solid">
       <TopBar

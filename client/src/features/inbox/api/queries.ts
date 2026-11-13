@@ -1,20 +1,17 @@
 import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { TaskView } from '@shared/validation/Board';
-import type { LessonView } from '@shared/validation/Lesson';
-import { LessonViewSchema } from '@shared/validation/Lesson';
 import type { LibraryChangeDetail, LibraryChangeEntry } from '@shared/validation/LibraryChange';
-import * as v from 'valibot';
 
 import { useOpenCleanups } from '../../notes/api/cleanups';
 import { libraryKeys } from '@/features/library/api/cache';
 import { inBackground } from '@/lib/background';
 import { conflictCard } from '@/lib/failure';
 
-import { ApiError, useRequest } from '../../library/api/http';
+import type { ApiError } from '../../library/api/http';
+import { useRequest } from '../../library/api/http';
 import type { Answered } from '../logic/waiting';
 import { inboxKeys, swapChange } from './cache';
-import { applyLesson } from './lessonCache';
 import { applyPushedTask, loadWaiting, recordDecision } from './waitingCache';
 
 /* Every Inbox read and write. Paths follow server/transport/http/libraryChanges.ts. */
@@ -56,18 +53,16 @@ export const useStaleIds = (ids: ReadonlyArray<number>): ReadonlySet<number> => 
 };
 
 /**
- * How many items wait on the user, library changes, cards, lessons and notes cleanups: the top bar's badge. Zero until the
+ * How many items wait on the user, library changes, cards and notes cleanups: the top bar's badge. Zero until the
  * lists are read.
  */
 export const usePendingCount = (): number => {
   const { data } = useChanges();
   const cards = useWaiting().data;
-  const lessons = useOpenLessons().data;
   const cleanups = useOpenCleanups().data;
   return (
     (data?.filter((entry) => entry.status === 'pending').length ?? 0) +
     (cards?.length ?? 0) +
-    (lessons?.length ?? 0) +
     (cleanups?.length ?? 0)
   );
 };
@@ -186,82 +181,6 @@ export const useAnswerCard = (): UseMutationResult<AnswerResult, ApiError, Answe
       const current = conflictCard(error);
       if (current !== null) {
         applyPushedTask(client, current);
-      }
-    },
-  });
-};
-
-/** The approved lessons waiting on the owner, newest first; a push keeps them current (useInboxSocket). */
-export const useOpenLessons = (): UseQueryResult<Array<LessonView>, ApiError> => {
-  const request = useRequest();
-  return useQuery({
-    queryKey: inboxKeys.lessonsOpen,
-    queryFn: async () => request('GET', '/lessons?status=approved'),
-  });
-};
-
-/** The lessons the owner dismissed: the archived ones whose reviewer was the owner. */
-export const useDismissedLessons = (): UseQueryResult<Array<LessonView>, ApiError> => {
-  const request = useRequest();
-  return useQuery({
-    queryKey: inboxKeys.lessonsDecided,
-    queryFn: async () => {
-      const archived = await request<Array<LessonView>>('GET', '/lessons?status=archived');
-      return archived.filter((lesson) => lesson.reviewedByKind === 'owner');
-    },
-  });
-};
-
-/** Every lesson the page has seen, by id: a lesson that left both lists stays readable from here. */
-export const useSeenLessons = (): Readonly<Record<number, LessonView>> => {
-  const { data } = useQuery({
-    queryKey: inboxKeys.lessonsSeen,
-    queryFn: async () => Promise.resolve<Record<number, LessonView>>({}),
-    initialData: {},
-    staleTime: Infinity,
-    enabled: false,
-  });
-  return data;
-};
-
-const LessonConflictSchema = v.object({ error: v.string(), current: LessonViewSchema });
-
-/** The lesson a 409 carries, when the failure is a lesson's conflict. */
-export const lessonConflict = (error: unknown): LessonView | null => {
-  if (!(error instanceof ApiError) || error.status !== 409) {
-    return null;
-  }
-  const parsed = v.safeParse(LessonConflictSchema, error.body);
-  return parsed.success ? parsed.output.current : null;
-};
-
-export interface Dismissal {
-  readonly lesson: LessonView;
-  /** The owner's reason, already trimmed: required. */
-  readonly reason: string;
-}
-
-/**
- * Dismisses a lesson: archives it with the owner's reason, at the version the owner read. The
- * answer is the lesson whole and is swapped into the lists with no refetch; a 409 (stale version,
- * or a status it cannot move from) swaps in the `current` it carries, and the error carries the
- * message.
- */
-export const useDismissLesson = (): UseMutationResult<LessonView, ApiError, Dismissal> => {
-  const request = useRequest();
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ lesson, reason }) =>
-      request<LessonView>('PATCH', `/lessons/${lesson.id}`, {
-        status: 'archived',
-        reason,
-        version: lesson.version,
-      }),
-    onSuccess: (lesson) => applyLesson(client, lesson),
-    onError: (error) => {
-      const current = lessonConflict(error);
-      if (current !== null) {
-        applyLesson(client, current);
       }
     },
   });

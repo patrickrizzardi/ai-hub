@@ -9,7 +9,7 @@ import { applyVersioned } from '@/lib/liveCache';
 /*
  * The Lessons page's cache: every lesson (GET /lessons) and the plans it reviews (GET /board/reviews).
  * A lesson written anywhere (a push, the owner's own move, a 409's `current`) is laid over the list
- * by the Inbox's applyLesson, the one entry point for lesson writes, under the shared version rule.
+ * by applyLesson, the one entry point for lesson writes, under the shared version rule.
  * The plans' review state arrives in no pushed row (a plan's light row does not carry it), so a push
  * that can move it, the plan's own row or a card of it closing or reopening, reads the list again.
  */
@@ -26,8 +26,12 @@ export const lessonsKeys = {
 const newestFirst = (a: LessonView, b: LessonView): number =>
   Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.id - a.id;
 
-/** A lesson laid over the page's list: added when new, swapped when newer, kept otherwise. */
-export const layLesson = (client: QueryClient, lesson: LessonView): void => {
+/**
+ * A lesson written by anyone laid over the page's list: added when new, swapped when newer, kept
+ * otherwise. Every write goes through here: a push (the app shell's socket), the owner's own move,
+ * a 409's `current`.
+ */
+export const applyLesson = (client: QueryClient, lesson: LessonView): void => {
   client.setQueryData<Array<LessonView>>(lessonsKeys.list, (list) => {
     if (list === undefined) {
       return undefined;

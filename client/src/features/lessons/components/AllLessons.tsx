@@ -3,7 +3,7 @@ import type { ReactElement } from 'react';
 
 import { FilterChip } from '@/components/ui/FilterChip';
 
-import { targetWord } from '../../inbox/logic/lessons';
+import { targetWord } from '../logic/words';
 import { shortDate } from '../../plan/logic/labels';
 import { groupByTarget, statusCounts } from '../logic/review';
 import { GroupHead, LessonPill, PlanNumber, SentChip } from './Atoms';

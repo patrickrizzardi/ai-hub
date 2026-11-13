@@ -5,13 +5,9 @@ interface Named {
   readonly name: string;
 }
 
-/** The target kind as the Inbox words it: a planning question, every other by its lowercase word. */
+/** The target kind as the Lessons page words it: a planning question, every other by its lowercase word. */
 export const targetWord = (kind: ChangeTargetKind): string =>
   kind === 'planQuestion' ? 'planning question' : kind;
-
-/** The row's third line: what kind of change, and which one. */
-export const lessonTargetLine = (lesson: LessonView): string =>
-  `${targetWord(lesson.changeTargetKind)} · ${lesson.changeTarget}`;
 
 const agentNamed = (agents: ReadonlyArray<Named> | undefined, id: number | null): string | null =>
   id === null ? null : (agents?.find((agent) => agent.id === id)?.name ?? null);
