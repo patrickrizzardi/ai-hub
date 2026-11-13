@@ -62,10 +62,10 @@ const adminConnector = (): DirectSshConnector =>
 const run = async (
   server: DirectSshConnector,
   target: ServerTarget,
-  cmd: ServerCommand,
+  command: ServerCommand,
   options: Partial<{ timeoutMs: number; maxBytes: number; signal: AbortSignal }> = {},
 ): Promise<Result<RunOutput>> =>
-  server.run(target, cmd, {
+  server.run(target, command, {
     timeoutMs: 900,
     maxBytes: 10_000,
     signal: new AbortController().signal,
@@ -222,6 +222,7 @@ describe('the errors a run returns', () => {
     });
   });
 
+  // Bug caught: a closed port reported as a refusal, or as a success with nothing run.
   test('a closed port is unreachable', async () => {
     const result = await run(adminConnector(), fixtures.target({ port: 1 }), { shell: 'true' });
     expect(errorOf(result).kind).toBe('unreachable');
@@ -269,8 +270,8 @@ describe('the errors a run returns', () => {
       { signal: AbortSignal.abort() },
       'cancelled',
     ],
-  ])('%s is answered before anything connects', async (_name, cmd, options, kind) => {
-    const result = await run(adminConnector(), fixtures.target(), cmd, options);
+  ])('%s is answered before anything connects', async (_name, command, options, kind) => {
+    const result = await run(adminConnector(), fixtures.target(), command, options);
     expect(errorOf(result).kind).toBe(kind);
     // nothing was made: no connection folder, so no agent and no master
     expect(await readdir(connectorRoot)).toEqual([]);
@@ -441,17 +442,17 @@ describe('the connection', () => {
     const keyBody = fixtures.keys.admin.split('\n')[1] ?? '';
     const agentSocket = join(folder, 'agent.sock');
     let agentPid = 0;
-    for (const process_ of await readdir('/proc')) {
-      if (!/^[0-9]+$/.test(process_)) continue;
+    for (const processId of await readdir('/proc')) {
+      if (!/^[0-9]+$/.test(processId)) continue;
       const commandLine = (
-        await readFile(`/proc/${process_}/cmdline`, 'utf8').catch(() => '')
+        await readFile(`/proc/${processId}/cmdline`, 'utf8').catch(() => '')
       ).replaceAll('\0', ' ');
       expect(commandLine).not.toContain(keyBody);
       if (
         commandLine.includes(agentSocket) &&
         basename(commandLine.split(' ')[0] ?? '') === 'ssh-agent'
       ) {
-        agentPid = Number(process_);
+        agentPid = Number(processId);
       }
     }
     expect(agentPid).toBeGreaterThan(0);

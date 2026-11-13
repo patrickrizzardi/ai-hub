@@ -85,7 +85,11 @@ export interface RunOutput {
 }
 
 export interface ServerConnector {
-  run(target: ServerTarget, cmd: ServerCommand, opts: RunOptions): Promise<Result<RunOutput>>;
+  run(
+    target: ServerTarget,
+    command: ServerCommand,
+    options: RunOptions,
+  ): Promise<Result<RunOutput>>;
   // ends the target's connection: the master, the agent and the folder holding their sockets
   close(target: ServerTarget): Promise<void>;
 }

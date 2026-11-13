@@ -4,7 +4,6 @@ import { failed, succeeded } from './transport';
 import type { Result, RunOutput } from './transport';
 
 /*
-/*
  * One ssh client process, argv only (never a shell), from a clean environment: the hub's own holds
  * its secrets and ssh needs none of them; `env` adds what this connection needs (its agent socket,
  * its pinned host key). Ends it when the time is up (SIGTERM, SIGKILL KILL_GRACE_MS later), when

@@ -185,20 +185,20 @@ const connectionKey = (target: ServerTarget): string => `${target.userId}:${targ
 const refused = (detail: string): Result<never> => failed({ kind: 'refused', detail });
 
 // The command line to send, or why the request is refused before anything connects.
-const requestProblem = (cmd: ServerCommand, opts: RunOptions): Result<string> => {
-  if (opts.signal.aborted) return failed({ kind: 'cancelled' });
-  if (opts.detachedJobId !== undefined) return refused('detached runs are not built yet');
-  if (!Number.isInteger(opts.timeoutMs) || opts.timeoutMs <= 0) {
+const requestProblem = (command: ServerCommand, options: RunOptions): Result<string> => {
+  if (options.signal.aborted) return failed({ kind: 'cancelled' });
+  if (options.detachedJobId !== undefined) return refused('detached runs are not built yet');
+  if (!Number.isInteger(options.timeoutMs) || options.timeoutMs <= 0) {
     return refused('timeoutMs must be a positive whole number');
   }
-  if (!Number.isInteger(opts.maxBytes) || opts.maxBytes <= 0) {
+  if (!Number.isInteger(options.maxBytes) || options.maxBytes <= 0) {
     return refused('maxBytes must be a positive whole number');
   }
-  const command = 'argv' in cmd ? quoteArgv(cmd.argv) : cmd.shell;
-  if (('argv' in cmd && cmd.argv.length === 0) || command.trim() === '') {
+  const commandLine = 'argv' in command ? quoteArgv(command.argv) : command.shell;
+  if (('argv' in command && command.argv.length === 0) || commandLine.trim() === '') {
     return refused('a command is needed; an empty one would open a shell');
   }
-  return succeeded(command);
+  return succeeded(commandLine);
 };
 
 export const createDirectSsh = ({
@@ -435,24 +435,24 @@ export const createDirectSsh = ({
 
   const run = async (
     target: ServerTarget,
-    cmd: ServerCommand,
-    opts: RunOptions,
+    command: ServerCommand,
+    options: RunOptions,
   ): Promise<Result<RunOutput>> => {
-    const command = requestProblem(cmd, opts);
-    if (!command.ok) return command;
-    const deadline = Date.now() + opts.timeoutMs;
-    const connection = await connectionFor(target, { deadline, signal: opts.signal });
+    const commandLine = requestProblem(command, options);
+    if (!commandLine.ok) return commandLine;
+    const deadline = Date.now() + options.timeoutMs;
+    const connection = await connectionFor(target, { deadline, signal: options.signal });
     if (!connection.ok) return connection;
     const ran = await runSsh({
       argv: [
         ...sessionArgs(target, connection.value.controlPath),
         '--',
         target.address,
-        command.value,
+        commandLine.value,
       ],
       timeoutMs: Math.max(1, deadline - Date.now()),
-      maxBytes: opts.maxBytes,
-      signal: opts.signal,
+      maxBytes: options.maxBytes,
+      signal: options.signal,
     });
     if (!ran.ok || ran.value.exitCode !== SSH_FAILURE_EXIT_CODE) return ran;
     if (await isMasterAlive(target, connection.value)) return ran;

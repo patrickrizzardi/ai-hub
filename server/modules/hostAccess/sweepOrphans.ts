@@ -7,8 +7,8 @@ import { isHubOwnedFolder } from './workFolder';
 /*
  * At hub start, before any connection: ends the ssh-agent and ssh master processes a crashed hub
  * left behind and empties the hub-only folder (workFolder.ts). A process belongs to the folder when
- * it is an ssh-agent or ssh program and its command line names a path inside it (the agent's \`-a <folder>/…/agent.sock\`, a master's
- * \`ControlPath=<folder>/…/cm\`); nothing else is touched. Without it an orphaned agent would hold a
+ * it is an ssh-agent or ssh program and its command line names a path inside it (the agent's
+ * `-a <folder>/…/agent.sock`, a master's `ControlPath=<folder>/…/cm`); nothing else is touched. Without it an orphaned agent would hold a
  * server's private key until its own 1 hour limit (sshAgent.ts). Linux only (/proc), as the hub is.
  * O(processes) reads of /proc. A missing folder has nothing to empty. One that is not a real folder
  * of the hub's user (a symlink planted under the predictable name) is never emptied, since that

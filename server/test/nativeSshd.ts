@@ -12,7 +12,8 @@ import { sshBinDir } from '../modules/hostAccess/sshBinaries';
  * sshd runs as the user running the tests, the only account an unprivileged sshd can log in, so the
  * observe and admin accounts are that user told apart by their keys, and the denied account is a
  * name AllowUsers does not list. It starts once per test process and is stopped, and its folder
- * removed, by a watchdog shell when the test process is gone, however it went (a crash included). O(1) process starts: four ssh-keygen in parallel, one sshd, a poll of its port.
+ * removed, by a watchdog shell when the test process is gone, however it went (a crash included).
+ * O(1) process starts: four ssh-keygen in parallel, one sshd, a poll of its port.
  *
  * The programs come from HUB_SSH_BIN_DIR, else PATH. The connector reads only HUB_SSH_BIN_DIR, so
  * when it does not hold ssh, ssh-agent and ssh-add, this points it at a folder of links to the ones
@@ -54,11 +55,11 @@ const findProgram = (name: string): string | null => {
   return existsSync(inBinDir) ? inBinDir : Bun.which(name);
 };
 
-const needProgram = (name: string, package_: string): string => {
+const needProgram = (name: string, packageName: string): string => {
   const found = findProgram(name);
   if (found === null) {
     throw new Error(
-      `${name} was not found in HUB_SSH_BIN_DIR (${sshBinDir()}) or on PATH; the host-access tests start their own sshd and need it. Install the ${package_} package ${INSTALL_HINT}`,
+      `${name} was not found in HUB_SSH_BIN_DIR (${sshBinDir()}) or on PATH; the host-access tests start their own sshd and need it. Install the ${packageName} package ${INSTALL_HINT}`,
     );
   }
   return found;

@@ -22,8 +22,9 @@ import { loadSshdFixtures } from './sshdFixtures';
  * Also: the ssh client is not there to run. The image keeps it outside /usr (Dockerfile), because the
  * sandbox mounts /usr; a sandbox that could run it would have a new network client.
  *
- * Bug caught: the ssh programs left under /usr/bin (or on PATH) so every agent can run them; the work folder placed somewhere an agent can see (a project folder, a mounted
- * volume), or the agent's socket reachable through the sandbox's /proc or /tmp.
+ * Bug caught: the ssh programs left under /usr/bin (or on PATH) so every agent can run them; the
+ * work folder placed somewhere an agent can see (a project folder, a mounted volume), or the
+ * agent's socket reachable through the sandbox's /proc or /tmp.
  */
 
 let agent: SshAgent;

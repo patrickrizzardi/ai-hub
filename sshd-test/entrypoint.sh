@@ -17,7 +17,7 @@ cp "$fixtures/authorized_admin" /etc/ssh/authorized_keys/admin
 cp "$fixtures/authorized_admin" /etc/ssh/authorized_keys/denied
 chmod 644 /etc/ssh/authorized_keys/*
 
-# `<type> <base64>`, the value the hub's HOST_SSH_HOST_KEY takes
+# the host key as a pinned `<type> <base64>` line, the target's hostKey in the tests
 cut -d ' ' -f 1,2 /etc/ssh/ssh_host_ed25519_key.pub >"$fixtures/host_key"
 chmod 644 "$fixtures/host_key"
 touch "$fixtures/ready"
