@@ -7,8 +7,8 @@ import * as v from 'valibot';
  *   agent  a session's: where that one session works while it is live. The hub creates it when the
  *          session's agent asks (worktree_create, or a dispatch), runs every commit, push and merge
  *          for it (the git_* and pr_* hub tools), and removes it when its pull request is merged,
- *          when its session has been retired and idle long enough, or when the agent or the owner
- *          removes it.
+ *          when its session has been retired and idle long enough, when its session has been idle
+ *          an hour and it holds nothing unsaved, or when the agent or the owner removes it.
  *   owner  the owner's own, made from the Editor (POST /api/v1/projects/:id/worktrees). It has no
  *          session, so nothing a session does or stops doing removes it, and no agent's tool lists or
  *          touches it. Only the owner commits in it (the Editor's hub bar) or removes it; nothing
@@ -22,7 +22,8 @@ import * as v from 'valibot';
  *                   hub's own clean-up never throws that work away: only the owner's removal, or a
  *                   worktree_remove the owner approved or the project's switch let run, does
  *   merged          removed because its pull request was merged
- *   abandoned       removed because its session was retired and idle past the setting
+ *   abandoned       removed because its session was retired and idle past the setting, or idle
+ *                   for an hour with nothing unsaved in the worktree
  *   removed         removed by the worktree_remove tool, an approval of one, or the owner; because
  *                   its branch was deleted on GitHub or its folder was found gone with nothing
  *                   unpushed; or closed by a create that failed

@@ -5063,3 +5063,13 @@ read-when line names, a question included.`) or `effort: 'medium'` (longer think
 - **Trigger** — The next edit to `PICKER_INSTRUCTIONS_WITH_NOTES` or to the picker's `effort` or
   `thinking` options, or anyone seeing a note not arrive on a plain question; run the notes-only
   eval with `--runs=5` before and after.
+
+## The idle hour before a finished worktree is removed is a constant, not a setting
+
+- **What** — `FINISHED_IDLE_MS` (`server/modules/worktrees/reconcile.ts`) is 1 hour, fixed in code. The
+  sibling `worktreeIdleDays` is a `hubSettings` column the owner can change; this one is not.
+- **Why deferred** — A `hubSettings` column needs a migration (with its chain-test step and a settings
+  page entry), and nobody has asked to tune the grace.
+- **Cost later** — Changing the hour is a code change and a deploy instead of a setting; adding the
+  column afterwards is one migration plus the settings text, about half a day.
+- **Trigger** — The owner wanting a different grace, or a second place needing the same value.

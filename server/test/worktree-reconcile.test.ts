@@ -302,7 +302,10 @@ describe('what makes the reconcile pass remove a worktree', () => {
   // read as deleted; a retired session's worktree removed before worktreeIdleDays or never; 0 not
   // turning idle removal off; a worktree removed, or marked for the owner, under a session that is
   // mid-turn in it; the idle limit off by one at its exact boundary (idle exactly 7 days is past it).
-  // The clock is held still from the ageing on, so "exactly" means to the millisecond.
+  // The clock is held still from the ageing on, so "exactly" means to the millisecond. The cases that
+  // stay active hold an unsaved file: every session here is idle over an hour, so a clean worktree
+  // would go by the finished-session rule (next describe), and with unsaved work this rule firing
+  // wrongly would show as needsAttention.
   test.each<[string, Case, string]>([
     [
       'its branch deleted on GitHub',
@@ -318,7 +321,7 @@ describe('what makes the reconcile pass remove a worktree', () => {
     ],
     [
       'retired, idle less than the default 7 days',
-      { ...live, retiredDays: 6, idleDays: undefined },
+      { ...live, retiredDays: 6, idleDays: undefined, unsaved: true },
       'active',
     ],
     [
@@ -328,13 +331,13 @@ describe('what makes the reconcile pass remove a worktree', () => {
     ],
     [
       'retired and idle 7 days less a millisecond',
-      { ...live, retiredDays: 7, lessMs: 1, idleDays: undefined },
+      { ...live, retiredDays: 7, lessMs: 1, idleDays: undefined, unsaved: true },
       'active',
     ],
     ['retired and idle past a set 2 days', { ...live, retiredDays: 3, idleDays: '2' }, 'abandoned'],
     [
       'retired and idle, with idle removal off (0)',
-      { ...live, retiredDays: 30, idleDays: '0' },
+      { ...live, retiredDays: 30, idleDays: '0', unsaved: true },
       'active',
     ],
     [
@@ -393,6 +396,81 @@ describe('what makes the reconcile pass remove a worktree', () => {
       status,
       null,
       status === 'active',
+    ]);
+  });
+});
+
+describe('a finished session: its worktree goes after an hour when nothing in it would be lost', () => {
+  interface Finished {
+    // minutes since the session's last finished turn; the session is never retired
+    idleMin: number;
+    unpushedCommit: boolean;
+    unsaved: boolean;
+    midTurn: boolean;
+  }
+  const base = { idleMin: 61, unpushedCommit: false, unsaved: false, midTurn: false };
+
+  // Tier: High (it deletes a folder and a branch). Bug caught, per case: (a) the finished worktrees of
+  // live, never-retired sessions piling up, or their removal taking the session or its conversation
+  // with it; (b) a worktree taken from a session that finished less than an hour ago; (c) a commit not
+  // on GitHub deleted, or left flagged needsAttention (the pass would flag every worktree holding
+  // work); (d) an uncommitted change deleted or flagged the same way; (e) a worktree removed under a
+  // session with a run going.
+  test.each<[string, Finished, string]>([
+    ['idle over an hour, everything on GitHub', base, 'abandoned'],
+    ['idle under an hour', { ...base, idleMin: 59 }, 'active'],
+    ['idle over an hour, a commit not on GitHub', { ...base, unpushedCommit: true }, 'active'],
+    ['idle over an hour, an uncommitted change', { ...base, unsaved: true }, 'active'],
+    ['a run going', { ...base, midTurn: true }, 'active'],
+  ])('%s', async (_name, scenario, status) => {
+    const { default: Session } = await import('../database/models/Session');
+    const { default: SessionMessage } = await import('../database/models/SessionMessage');
+    const { sequelize } = await import('../database/models');
+    const { repoGit } = await import('../modules/git/repoGit');
+    const { repoPath } = await import('../modules/worktrees/paths');
+    const { reconcileWorktrees } = await import('../modules/worktrees/reconcile');
+    const { runningTurn } = await import('../modules/sessions/turns');
+    const { sessionId, row } = await worktreeOn(`finished/${crypto.randomUUID().slice(0, 8)}`);
+    await SessionMessage.create({ sessionId, subpath: '', type: 'user', payload: {} });
+    if (scenario.unsaved) await writeFile(join(row.path, 'draft.md'), 'not saved\n');
+    if (scenario.unpushedCommit) {
+      await writeFile(join(row.path, 'work.ts'), 'export const w = 1;\n');
+      await repoGit.commit(repoPath(world.project), row.path, {
+        message: 'work',
+        paths: ['work.ts'],
+        trailers: [],
+        by: { name: 'Coder', email: 'agent-1@noreply.ai-hub.invalid' },
+      });
+    }
+    if (scenario.midTurn) {
+      const { dispatch } = await import('../modules/sessions/dispatch');
+      await dispatch({
+        userId: world.user,
+        sessionId,
+        text: 'work',
+        skipRelevance: true,
+        attach: () => () => undefined,
+      });
+    }
+    await sequelize.query(`UPDATE "sessions" SET "updatedAt" = $1 WHERE "id" = $2`, {
+      bind: [new Date(Date.now() - scenario.idleMin * 60_000), sessionId],
+    });
+    try {
+      await reconcileWorktrees([row]);
+    } finally {
+      const turn = runningTurn(sessionId);
+      releases.get(sessionId)?.();
+      await turn?.done.catch(() => undefined);
+    }
+    await row.reload();
+    const sessions = await Session.count({ where: { id: sessionId } });
+    const messages = await SessionMessage.count({ where: { sessionId } });
+    expect([row.status, row.attention, existsSync(row.path), sessions, messages > 0]).toEqual([
+      status,
+      null,
+      status === 'active',
+      1,
+      true,
     ]);
   });
 });
