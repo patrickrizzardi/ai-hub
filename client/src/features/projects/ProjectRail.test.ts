@@ -32,7 +32,6 @@ const names = (direction: 'asc' | 'desc'): Array<string> =>
 // Bug: the rail opens by name, so a project with a session working or waiting on you sits among
 // the idle ones; or its ties come out in the order the hub listed them. Tier: High (pure ordering).
 test('the Running rail lists projects working, then needing you, then the rest, ties by name', () => {
-  expect(initialRail.sort).toEqual({ key: 'running', direction: 'desc' });
   expect(railRows(projects, activityOf, initialRail).map((row) => row.name)).toEqual([
     'Mid',
     'zeta',

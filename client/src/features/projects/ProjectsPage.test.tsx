@@ -325,4 +325,12 @@ test('/projects waits for the sessions, then opens the project a session is work
   // the one session running is in ai-hub, which sorts after aardvark by name
   releaseSessions();
   await screen.findByRole('heading', { level: 1, name: 'ai-hub' });
+
+  // the rail itself opens in Running order: the working project above the one before it by name
+  const railNames = screen
+    .getAllByRole('link')
+    .map((link) => link.textContent)
+    .filter((text) => /aardvark|ai-hub/.test(text));
+  expect(railNames[0]).toContain('ai-hub');
+  expect(railNames[1]).toContain('aardvark');
 });

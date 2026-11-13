@@ -715,3 +715,31 @@ test('a refused hand-over shows the server reason under the buttons and keeps th
   expect((note as HTMLTextAreaElement).value).toBe('Keep it moving');
   expect(screen.queryByText(/^Handed to/)).toBeNull();
 });
+
+// Bug: the list opens by Recent, so a session that finished a minute ago sits above the ones working
+// or waiting on you. Tier: Medium (the list's default order, as the owner sees it).
+test('the list opens with the working session above an idle one that ran more recently', async () => {
+  const server = fakeSessionsServer(
+    {},
+    {
+      others: [
+        sessionEntry('44444444-4444-4444-8444-444444444444', {
+          title: 'Tidy the changelog',
+          state: 'idle',
+          lastOutcome: 'finished',
+          lastRunAt: '2026-10-30T12:30:00.000Z',
+        }),
+      ],
+    },
+  );
+  render(<SessionsHarness transport={server.transport} entry={`/sessions?id=${rootId}`} />);
+
+  const list = await screen.findByRole('listbox', { name: 'Sessions' });
+  await within(list).findByRole('option', { name: /Tidy the changelog/ });
+  const rowTexts = within(list)
+    .getAllByRole('option')
+    .map((row) => row.textContent);
+  const positionOf = (title: string): number => rowTexts.findIndex((text) => text.includes(title));
+  expect(positionOf('Wire session sockets')).toBe(0);
+  expect(positionOf('Tidy the changelog')).toBe(1);
+});

@@ -3,7 +3,7 @@ import { expect, test } from 'bun:test';
 import { sortedBy } from '../../library/logic/libraryLists';
 import { projectRows } from '../SessionsPage';
 import type { SessionView } from '../api/types';
-import { defaultSessionSort, rowOf, sessionColumns } from './sessionList';
+import { rowOf, sessionColumns } from './sessionList';
 
 const stamp = (minute: number): string =>
   `2026-11-01T12:${String(minute).padStart(2, '0')}:00.000Z`;
@@ -67,7 +67,6 @@ const mixed = [
 // needs you, or breaks ties arbitrarily, or loses "newest first" among ties when reversed.
 // Tier: High (pure ordering logic).
 test('the Running sort lists open runs, then sessions needing you, then the rest, ties newest first', () => {
-  expect(defaultSessionSort).toEqual({ key: 'running', direction: 'desc' });
   expect(order(mixed, 'desc')).toEqual([
     'running-new',
     'waiting',
