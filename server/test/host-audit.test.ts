@@ -28,6 +28,9 @@ const MAX_BYTES = hostCommandOutputMaxBytes;
 let harness: Harness;
 let owner = 0;
 let other = 0;
+// a server and an access grant of each user: the log's keys (migration 105) refuse ids that name none
+const owned = { server: 0, grant: 0 };
+const others = { server: 0, grant: 0 };
 const published: Array<{ userId: number; row: { id: number; output: string | null } }> = [];
 
 beforeAll(async () => {
@@ -35,6 +38,29 @@ beforeAll(async () => {
   owner = await harness.newUser();
   other = await harness.newUser();
   await harness.newGitToken(owner);
+  for (const [user, into] of [
+    [owner, owned],
+    [other, others],
+  ] as const) {
+    const { default: Server } = await import('../database/models/Server');
+    const { default: SshAccess } = await import('../database/models/SshAccess');
+    into.server = (
+      await Server.create({
+        userId: user,
+        name: 'box',
+        host: 'box.example.com',
+        port: 22,
+        sshUser: 'ops',
+      })
+    ).id;
+    into.grant = (
+      await SshAccess.create({
+        userId: user,
+        agentId: await harness.newAgent(user, { name: 'ops agent' }),
+        kind: 'base',
+      })
+    ).id;
+  }
   setRowUpdatePublisher((userId, message) => {
     if (message.type === 'rowUpdated' && message.kind === 'hostCommand') {
       published.push({ userId, row: message.row });
@@ -56,8 +82,8 @@ const begin = async (fields: Partial<BeginCommandInput> = {}): Promise<number> =
     sessionId: null,
     agentId: null,
     level: 'admin',
-    serverId: 3,
-    grantId: 4,
+    serverId: owned.server,
+    grantId: owned.grant,
     probe: null,
     command: 'uptime',
     reason: 'checking load',
@@ -457,8 +483,8 @@ describe('begin refuses input the log cannot hold', () => {
       sessionId: null,
       agentId: null,
       level: 'admin',
-      serverId: 3,
-      grantId: 4,
+      serverId: owned.server,
+      grantId: owned.grant,
       probe: null,
       command: null,
       reason: 'why',
@@ -510,8 +536,8 @@ describe('begin refuses input the log cannot hold', () => {
       sessionId: null,
       agentId: 2_000_000_000,
       level: 'admin',
-      serverId: 3,
-      grantId: 4,
+      serverId: owned.server,
+      grantId: owned.grant,
       probe: null,
       command: 'uptime',
       reason: null,
@@ -574,8 +600,8 @@ describe('a redactor that cannot be loaded', () => {
         sessionId: null,
         agentId: null,
         level: 'admin',
-        serverId: 3,
-        grantId: 4,
+        serverId: owned.server,
+        grantId: owned.grant,
         probe: null,
         command: `echo ${TEST_GITHUB_TOKEN}`,
         reason: null,
@@ -595,14 +621,23 @@ describe('GET /api/v1/host/commands', () => {
   // commands are refused; and a row losing the server and grant it names, or still carrying the
   // dropped adminSessionId. High tier (authz, data integrity).
   test('any user reads their own log, rows carry serverId and grantId', async () => {
-    const id = await begin({ userId: other, serverId: 11, grantId: 12 });
+    const id = await begin({ userId: other, serverId: others.server, grantId: others.grant });
     const read = await harness.api(other, 'GET', `/api/v1/host/commands/${id}`);
     expect(read.status).toBe(200);
-    expect(read.json).toMatchObject({ id, serverId: 11, grantId: 12, status: 'running' });
+    expect(read.json).toMatchObject({
+      id,
+      serverId: others.server,
+      grantId: others.grant,
+      status: 'running',
+    });
     expect(read.json).not.toHaveProperty('adminSessionId');
     const page = await list(other);
     expect(page.status).toBe(200);
-    expect(page.json.commands[0]).toMatchObject({ id, serverId: 11, grantId: 12 });
+    expect(page.json.commands[0]).toMatchObject({
+      id,
+      serverId: others.server,
+      grantId: others.grant,
+    });
   });
 
   // Bug caught: another user's commands in the list or the detail (a second user's rows in the
