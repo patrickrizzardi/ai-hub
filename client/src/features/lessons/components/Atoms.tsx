@@ -7,7 +7,7 @@ import type { ReviewState } from '../logic/review';
 
 /* The small pieces of the Lessons page (docs/mockups/lessons-page.html): its pills and headings. */
 
-interface Look {
+export interface Look {
   readonly label: string;
   /** The colour the pill's dot and tint are drawn in. */
   readonly colour: string;
@@ -34,7 +34,7 @@ const lessonLooks: Record<LessonStatus, Look> = {
 export const lessonStatusLabel = (status: LessonStatus): string => lessonLooks[status].label;
 
 /** A tinted chip with its dot, as the board draws a card's status. */
-const Pill = ({ look }: { readonly look: Look }): ReactElement => (
+export const Pill = ({ look }: { readonly look: Look }): ReactElement => (
   <span
     style={{ '--c': look.colour } as CSSProperties}
     className={cx(
