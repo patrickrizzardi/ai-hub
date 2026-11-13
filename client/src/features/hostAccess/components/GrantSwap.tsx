@@ -43,7 +43,7 @@ const HoldingLine = ({
 };
 
 /** "then returns to …": what the agent holds again when the temporary access ends. */
-const ReturnsLine = ({
+export const ReturnsLine = ({
   returns,
   now,
 }: {

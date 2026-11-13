@@ -653,6 +653,19 @@ const routes: Array<[string, RegExp, Handler]> = [
   ['GET', /^\/server-settings$/, () => json({ sshEnabled: false, updatedAt: null })],
   ['GET', /^\/servers$/, () => json([])],
   ['GET', /^\/agents\/\d+\/ssh-access$/, () => json({ base: null, layer: null })],
+  [
+    'GET',
+    /^\/agents\/(\d+)\/ssh-request-setting$/,
+    (_library, match) =>
+      json({
+        agentId: Number(match[1]),
+        canAsk: true,
+        optedOutAt: null,
+        unavailable: 'sshSwitchOff',
+        withdrawnRequestIds: [],
+      }),
+  ],
+  ['GET', /^\/library-changes$/, () => json([])],
   ['GET', /^\/projects$/, (library) => json(library.projects)],
   // the Board tab's verifier lens says whether the org's list allows the agent
   ['GET', /^\/org\/verifiers$/, () => json({ verifierAgentIds: [], updatedAt: null })],

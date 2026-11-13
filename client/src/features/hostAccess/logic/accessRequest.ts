@@ -1,3 +1,4 @@
+import type { SshAccess } from '../api/types';
 import { timeLeftLabel } from './grantClock';
 
 import type {
@@ -30,6 +31,14 @@ export const holdingOf = (snapshot: SshAccessSnapshot, now: number): Holding => 
   }
   const endsAt = Date.parse(snapshot.expiresAt);
   return endsAt <= now ? { kind: 'none' } : { kind: 'timed', endsAt, msLeft: endsAt - now };
+};
+
+/** A live grant row as it holds at `now`: a revoked or lapsed one, or none, is no access. */
+export const holdingOfAccess = (access: SshAccess | null, now: number): Holding => {
+  if (access === null || access.revokedAt !== null) {
+    return { kind: 'none' };
+  }
+  return holdingOf({ kind: access.kind, expiresAt: access.expiresAt }, now);
 };
 
 /** How far into the future a holding reaches: none is 0, no limit is infinite. */
@@ -74,6 +83,13 @@ const returnsTo = (base: Holding, endsAt: number | null): Returns => {
   }
   return { kind: 'base', holding: base };
 };
+
+/** What a running layer returns to when it ends: the base underneath, if that is still there by then. */
+export const layerReturns = (layer: SshAccess, base: SshAccess | null, now: number): Returns =>
+  returnsTo(
+    holdingOfAccess(base, now),
+    layer.expiresAt === null ? null : Date.parse(layer.expiresAt),
+  );
 
 /**
  * The "Now → If you approve" swap of a request at `now`: what the agent holds, what approving makes

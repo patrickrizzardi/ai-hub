@@ -12,6 +12,8 @@ import { useNow } from '@/lib/clock';
 import { cx } from '@/lib/cx';
 import { describeFailure } from '@/lib/failure';
 
+import { CanAskSwitch } from './CanAskSwitch';
+import { LayerLine } from './LayerLine';
 import {
   useGrantSshAccess,
   useRevokeSshAccess,
@@ -273,6 +275,10 @@ export const SshGrantGroup = ({
   const clock = grantClock(base, now);
   const granted = clock.kind === 'timed' || clock.kind === 'noLimit';
   const failure = grant.error ?? revoke.error;
+  // temporary access from an approved request, over the base: read-only here, with its own Revoke
+  const layer = access.data?.layer ?? null;
+  const layerClock = grantClock(layer, now);
+  const layered = layerClock.kind === 'timed' || layerClock.kind === 'noLimit';
 
   const give = (next: TimerChoice): void => {
     const hours = hoursOf(next);
@@ -302,56 +308,75 @@ export const SshGrantGroup = ({
       );
     }
     return (
-      <div className="grid gap-x-4 gap-y-2.5 sm:grid-cols-[minmax(150px,1fr)_auto_minmax(200px,1.15fr)_auto] sm:items-center">
-        <label className="flex min-w-0 items-start gap-2.5">
-          <Checkbox
-            checked={granted}
-            disabled={pending}
-            aria-label={`Give ${agentName} the ssh tool`}
-            onCheckedChange={(tick) => {
-              if (tick) {
-                give(choice);
-              } else {
-                take();
+      <>
+        {layer !== null && layered ? (
+          <LayerLine
+            layer={layer}
+            base={base}
+            now={now}
+            clockView={
+              <div className="grid min-w-0 gap-1.5">
+                <TimerState clock={layerClock} now={now} />
+                {layerClock.kind === 'timed' ? <Ticks clock={layerClock} /> : null}
+              </div>
+            }
+          />
+        ) : null}
+        <div className="grid gap-x-4 gap-y-2.5 sm:grid-cols-[minmax(150px,1fr)_auto_minmax(200px,1.15fr)_auto] sm:items-center">
+          <label className="flex min-w-0 items-start gap-2.5">
+            <Checkbox
+              checked={granted}
+              disabled={pending}
+              aria-label={`Give ${agentName} the ssh tool`}
+              onCheckedChange={(tick) => {
+                if (tick) {
+                  give(choice);
+                } else {
+                  take();
+                }
+              }}
+            />
+            <span className="grid gap-0.5">
+              <b className="font-mono text-row leading-[1.3] font-medium">
+                {layered ? '↳ ssh, underneath' : 'ssh'}
+              </b>
+              <small className="text-small leading-[1.4] text-dim">
+                {layered
+                  ? 'The tick and timer set the base access, which takes over when the temporary access ends.'
+                  : 'Runs probes and commands on your servers, as each server’s SSH user.'}
+              </small>
+            </span>
+          </label>
+          <TimerPicker
+            trigger={triggerWords(base, clock, choice)}
+            choice={choice}
+            granted={granted}
+            pending={pending}
+            now={now}
+            onApply={(next) => {
+              setChoice(next);
+              if (granted) {
+                give(next);
               }
             }}
           />
-          <span className="grid gap-0.5">
-            <b className="font-mono text-row leading-[1.3] font-medium">ssh</b>
-            <small className="text-small leading-[1.4] text-dim">
-              Runs probes and commands on your servers, as each server’s SSH user.
-            </small>
-          </span>
-        </label>
-        <TimerPicker
-          trigger={triggerWords(base, clock, choice)}
-          choice={choice}
-          granted={granted}
-          pending={pending}
-          now={now}
-          onApply={(next) => {
-            setChoice(next);
-            if (granted) {
-              give(next);
-            }
-          }}
-        />
-        <div className="grid min-w-0 gap-1.5">
-          <TimerState clock={clock} now={now} />
-          {clock.kind === 'timed' ? <Ticks clock={clock} /> : null}
+          <div className="grid min-w-0 gap-1.5">
+            <TimerState clock={clock} now={now} />
+            {clock.kind === 'timed' ? <Ticks clock={clock} /> : null}
+          </div>
+          <div>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={!granted || pending}
+              className="max-sm:min-h-11 max-sm:w-full"
+              onClick={take}
+            >
+              Revoke
+            </Button>
+          </div>
         </div>
-        <div>
-          <Button
-            variant="secondary"
-            size="sm"
-            disabled={!granted || pending}
-            className="max-sm:min-h-11 max-sm:w-full"
-            onClick={take}
-          >
-            Revoke
-          </Button>
-        </div>
-      </div>
+      </>
     );
   };
   const notice = ((): ReactElement | null => {
@@ -401,6 +426,7 @@ export const SshGrantGroup = ({
         </span>
       </div>
       <div className="grid gap-2.5 border-t border-line px-3.5 py-3">
+        <CanAskSwitch agentId={agentId} agentName={agentName} />
         {notice}
         {renderBody()}
         {failure === null ? null : (

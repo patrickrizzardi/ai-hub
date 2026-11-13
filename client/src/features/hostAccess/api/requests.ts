@@ -9,7 +9,8 @@ import type { ApiError } from '../../library/api/http';
 import { useRequest } from '../../library/api/http';
 import type { AccessRequest } from '../logic/accessRequest';
 import { isAccessRequest } from '../logic/accessRequest';
-import { hostKeys, swapAccessRequest } from './cache';
+import { hostKeys, swapAccessRequest, swapSshAccess } from './cache';
+import type { SshAccess } from './types';
 
 /*
  * The reads and writes of agents' SSH access requests that are not the Inbox's own: the requests
@@ -45,6 +46,18 @@ export const useRestoreRequest = (): UseMutationResult<LibraryChangeDetail, ApiE
         swapAccessRequest(client, detail);
       }
     },
+  });
+};
+
+/** Ends the agent's temporary access (the layer) at once; the base underneath is kept. */
+export const useRevokeSshLayer = (
+  agentId: number,
+): UseMutationResult<SshAccess, ApiError, undefined> => {
+  const request = useRequest();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async () => request<SshAccess>('DELETE', `/agents/${agentId}/ssh-access/layer`),
+    onSuccess: (access) => swapSshAccess(client, access),
   });
 };
 
