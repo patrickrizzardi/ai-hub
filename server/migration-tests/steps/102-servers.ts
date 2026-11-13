@@ -178,7 +178,9 @@ const step: Step = {
     await expect(db.migrate('102-servers', 'down')).rejects.toThrow(/1 server holds its only/);
     await db.rows(`DELETE FROM "servers" WHERE "id" = $1`, [server]);
     const secret = await serverSecret(db, fixture.user);
-    await expect(db.migrate('102-servers', 'down')).rejects.toThrow(/1 server secret is left/);
+    await expect(db.migrate('102-servers', 'down')).rejects.toThrow(
+      /1 server secret remains with no server row/,
+    );
     await db.rows(`DELETE FROM "secrets" WHERE "id" = $1`, [secret]);
     await db.rows(
       `INSERT INTO "secretEvents" ("userId", "secretId", "kind", "action", "name")

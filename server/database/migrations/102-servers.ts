@@ -34,7 +34,7 @@ import { sequelize } from '../models';
  *
  * The down refuses while any server exists, with how many, since dropping one would lose the only
  * copy of its private key (delete each one first: DELETE /api/v1/servers/:id), then while a secret
- * of kind 'server' is left with no server. Run with none of either, it deletes the change log's
+ * of kind 'server' remains with no server row to own it. Run with none of either, it deletes the change log's
  * lines of kind 'server' (the older code cannot read the kind), printing how many, drops the two
  * tables (the SSH switches go with serverSettings: off is the default, so every user starts again
  * with SSH off), drops secrets_id_userId_kind_key and narrows both checks again.
@@ -139,7 +139,7 @@ export const down = async (transaction: Transaction): Promise<void> => {
   );
   if (stray > 0) {
     throw new Error(
-      `Cannot roll back migration 102: ${stray} server ${stray === 1 ? 'secret is' : 'secrets are'} left with no server. ` +
+      `Cannot roll back migration 102: ${stray} server ${stray === 1 ? 'secret remains' : 'secrets remain'} with no server row to own ${stray === 1 ? 'it' : 'them'}. ` +
         `Delete them (DELETE FROM "secrets" WHERE "kind" = 'server'), then roll back again.`,
     );
   }

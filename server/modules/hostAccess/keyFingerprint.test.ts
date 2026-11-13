@@ -154,6 +154,9 @@ describe('a key that is refused', () => {
       'keyTypeUnsupported',
     ],
     ['an X25519 key', x25519(), 'keyTypeUnsupported'],
+    // fixed fixtures: Bun cannot generate either (made with `openssl genpkey`)
+    ['a PKCS#8 DSA key', DSA_PKCS8, 'keyTypeUnsupported'],
+    ['a PKCS#8 Ed448 key', ED448_PKCS8, 'keyTypeUnsupported'],
   ] as const)('%s is %s', (_, text, code) => {
     const failure = failureOf(text);
     expect(failure.code).toBe(code);
@@ -161,6 +164,22 @@ describe('a key that is refused', () => {
     expect(failure.message).not.toContain('AAAA');
   });
 });
+
+const DSA_PKCS8 = `-----BEGIN PRIVATE KEY-----
+MIIBXAIBADCCATQGByqGSM44BAEwggEnAoGBAMhqIOm6I0+1+sM5lGRiqTiIxcMw
+BJHemp5G2mXWWYK9XZmyM6RcyOLGlgnuUzB+A9l/tJHApmxUHvsdy27tcf5W/bFj
+pqM2ng2lGC28AgNYPRbNBjNMHljJ95bcW4KiDL7j6NunWjVsUWzrXA0HFhYFvprd
+EMYx51koHLqL+ZYVAh0A6aMY3ld6EElcZKBM782GzBv1w0d1FW/I9siVrwKBgQC/
+8wrcqAoLnRPQebsTU2oquxaeaFixnK+osQss0USJEsOKqMARbJjwHniSWugVj+pI
+C5sKJBcMl9+HBHxFYU7G0SKvgrKvwoI+dMefxTfdoF0KFDWVt78Fjc8xI7x5eITv
+GUpH/JRG7bwvHUbHymW4H/2Bx0EnRcU4iKoT+liSnwQfAh0A5E2OIWf7o0xUMkPK
+XSRBgDoMRARCHs34yaT94A==
+-----END PRIVATE KEY-----`;
+
+const ED448_PKCS8 = `-----BEGIN PRIVATE KEY-----
+MEcCAQAwBQYDK2VxBDsEOYH1IUG8NwBM8Z1lOQt6pbnYgcOEscxahxy8CQmONzpD
+fvvwvTZZoOZSWvDFB+X0kFenM3BX9GCqPg==
+-----END PRIVATE KEY-----`;
 
 function x25519(): string {
   return generateKeyPairSync('x25519').privateKey.export({

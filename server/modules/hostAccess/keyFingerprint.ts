@@ -1,4 +1,4 @@
-// cspell:words nistp mpint
+// cspell:words nistp mpint OSSL
 import { createHash, createPrivateKey, createPublicKey } from 'node:crypto';
 import type { KeyObject } from 'node:crypto';
 import { ServersError } from './errors';
@@ -123,19 +123,20 @@ const fromOpenSsh = (body: string): string => {
 };
 
 const publicBlobOf = (key: KeyObject): Buffer => {
+  // the type first: exporting a DSA key as a JWK throws, which would answer 500 rather than 400
+  const type = key.asymmetricKeyType;
+  if (type !== 'ed25519' && type !== 'rsa' && type !== 'ec') throw unsupported();
   const jwk = createPublicKey(key).export({ format: 'jwk' });
   const part = (field: string | undefined): Buffer => {
     if (field === undefined) throw unreadable();
     return Buffer.from(field, 'base64url');
   };
-  const type = key.asymmetricKeyType;
   if (type === 'ed25519') {
     return Buffer.concat([sshText('ssh-ed25519'), sshString(part(jwk.x))]);
   }
   if (type === 'rsa') {
     return Buffer.concat([sshText('ssh-rsa'), mpint(part(jwk.e)), mpint(part(jwk.n))]);
   }
-  if (type !== 'ec') throw unsupported();
   const curve = CURVES[jwk.crv ?? ''];
   if (curve === undefined) throw unsupported();
   // the uncompressed point: 0x04, then x and y, each as wide as the curve's field
@@ -154,7 +155,11 @@ const publicBlobOf = (key: KeyObject): Buffer => {
 const parsePem = (text: string): KeyObject => {
   try {
     return createPrivateKey(text);
-  } catch {
+  } catch (error) {
+    // Bun cannot load a key of an algorithm it lacks (Ed448): well formed, but not one we accept
+    if ((error as { code?: string }).code === 'ERR_OSSL_EVP_UNSUPPORTED_ALGORITHM') {
+      throw unsupported();
+    }
     throw unreadable();
   }
 };
