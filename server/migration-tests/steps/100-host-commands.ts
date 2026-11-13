@@ -48,7 +48,7 @@ const step: Step = {
   // Bug caught: rows made at migrate time; a command logged under another user's agent or session
   // (their log would show it); a level or status outside the vocabulary; a finished command still
   // reading as running, or a running one with an end; a command with neither probe nor command; an
-  // admin session on an observe command; output past 256 KiB of UTF-8 bytes (a multi-byte text can be
+  // server or grant id that is zero or negative; output past 256 KiB of UTF-8 bytes (a multi-byte text can be
   // under the cap in characters and over it in bytes) or truncated with no output; an agent's or a
   // session's delete that deletes the log line or nulls the user, or a user's delete that leaves
   // the log.
@@ -81,15 +81,12 @@ const step: Step = {
           [mine.user],
         ),
       ).toBe('hostCommands_status_check');
-      const observe = `INSERT INTO "hostCommands" ("userId", "level", "status", "probe", "adminSessionId")
-                       VALUES ($1, $2, 'running', 'df', $3)`;
-      expect(await q.refusal(observe, [mine.user, 'observe', 4])).toBe(
-        'hostCommands_adminSession_check',
-      );
-      expect(await q.refusal(observe, [mine.user, 'admin', 4])).toBeNull();
-      expect(await q.refusal(observe, [mine.user, 'admin', 0])).toBe(
-        'hostCommands_adminSession_check',
-      );
+      const named = `INSERT INTO "hostCommands" ("userId", "level", "status", "probe", "serverId", "grantId")
+                     VALUES ($1, 'observe', 'running', 'df', $2, $3)`;
+      expect(await q.refusal(named, [mine.user, 4, 5])).toBeNull();
+      expect(await q.refusal(named, [mine.user, null, null])).toBeNull();
+      expect(await q.refusal(named, [mine.user, 0, 5])).toBe('hostCommands_serverId_check');
+      expect(await q.refusal(named, [mine.user, 4, -1])).toBe('hostCommands_grantId_check');
 
       const finish = `UPDATE "hostCommands" SET "status" = $2, "finishedAt" = $3 WHERE "userId" = $1`;
       expect(await q.refusal(finish, [mine.user, 'done', null])).toBe(

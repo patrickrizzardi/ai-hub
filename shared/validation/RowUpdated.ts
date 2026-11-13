@@ -177,7 +177,7 @@ export const RowUpdatedMessageSchema = v.variant('kind', [
   // GET /api/v1/projects/:id/editor/:worktreeId answers with), to its owner
   v.object({ type: v.literal('rowUpdated'), kind: v.literal('editor'), row: EditorViewSchema }),
   // a host command logged, or ended (HostCommand.ts HostCommandView, the row
-  // GET /api/v1/host/commands/:id answers with), to the hub admin who owns it
+  // GET /api/v1/host/commands/:id answers with), to the user who owns it
   v.object({
     type: v.literal('rowUpdated'),
     kind: v.literal('hostCommand'),

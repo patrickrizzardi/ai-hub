@@ -5,10 +5,10 @@ import type { AuthedContext } from '../hooks/auth';
 import { idParam } from './params';
 
 /*
- * /host: the audit log of host access (modules/hostAccess/audit.ts; shared/validation/HostCommand.ts
+ * /host: the per-user audit log of server access (modules/hostAccess/audit.ts; shared/validation/HostCommand.ts
  * has every route and answer). Read only: rows are written by the hub as an agent's host command
- * begins and ends. Each handler passes the signed-in user to the module, which answers 403 to anyone
- * who is not the hub admin and 404 to a command that is not the caller's; `unwrapHostAccess` throws
+ * begins and ends. Each handler passes the signed-in user to the module, which lists only the
+ * caller's commands and answers 404 to a command that is not the caller's; `unwrapHostAccess` throws
  * a refusal for onError to turn into a response (transport/errors.ts).
  */
 export const registerHostRoutes = (api: RouteGroup): void => {

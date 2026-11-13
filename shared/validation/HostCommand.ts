@@ -2,17 +2,18 @@ import * as v from 'valibot';
 import { queryNumber } from './queryNumber';
 
 /*
- * The audit log of host access (hostCommands, migration 100; server/modules/hostAccess/audit.ts):
- * one row per command an agent runs on the hub's host. The row is written before the command runs
+ * The per-user audit log of server access (hostCommands, migration 100; server/modules/hostAccess/audit.ts):
+ * one row per command an agent runs on a server. The row is written before the command runs
  * (status running) and closed when it ends. Command text, reason and output are stored, and shown,
  * scrubbed of the secret values the hub holds for the user (modules/secrets/redact.ts): each is
- * replaced by `[secret: <name>]`. A secret the hub does not hold, one that exists only on the host,
+ * replaced by `[secret: <name>]`. A secret the hub does not hold, one that exists only on the server,
  * is not scrubbed. The raw text is never stored.
  *
  * level:
  *   observe  a probe from the registry, named in `probe`
- *   admin    a command (`command`) run in an admin host session (`adminSessionId`), with the agent's
- *            `reason`. `adminSessionId` is a plain number with no key to a table yet.
+ *   admin    a command (`command`), with the agent's `reason`
+ * `serverId` and `grantId` name the server the command ran on and the grant that allowed it: plain
+ * numbers with no key to a table yet, null until a command names them.
  *
  * status:
  *   running          the command has not ended
@@ -29,10 +30,9 @@ import { queryNumber } from './queryNumber';
  * GET /api/v1/host/commands?limit=<1-100, default 20>&before=<id>
  *   HostCommandPage: the caller's commands, newest first, without `output` (a page of full outputs
  *   could weigh megabytes), `nextBefore` the id to send as `before` for the next older page, null at
- *   the end. 403 for any user who is not the hub admin (HUB_ADMIN_USER_ID).
+ *   the end. Every user reads only their own commands.
  * GET /api/v1/host/commands/:id
- *   HostCommandView, with its output. 403 for a user who is not the hub admin; 404 for a command
- *   that does not exist or is another user's.
+ *   HostCommandView, with its output. 404 for a command that does not exist or is another user's.
  * A command that is begun, or that ends, reaches the owner's clients as a rowUpdated message of kind
  * hostCommand carrying the HostCommandView (RowUpdated.ts). Times are ISO text, as in JSON.
  */
@@ -61,7 +61,8 @@ export const HostCommandSummarySchema = v.object({
   sessionId: v.nullable(v.string()),
   agentId: v.nullable(v.number()),
   level: v.picklist(hostCommandLevels),
-  adminSessionId: v.nullable(v.number()),
+  serverId: v.nullable(v.number()),
+  grantId: v.nullable(v.number()),
   probe: v.nullable(v.string()),
   command: v.nullable(v.string()),
   reason: v.nullable(v.string()),

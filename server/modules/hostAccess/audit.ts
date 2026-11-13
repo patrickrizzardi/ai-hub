@@ -17,9 +17,8 @@ import type {
 import { publishRowUpdated } from '../library/rowUpdated';
 import type { Redactor } from '../secrets/redact';
 import { loadRedactor } from '../secrets/userRedactor';
-import { alreadyEnded, attempt, fail, noSuchCommand, notHubAdmin, parseInput } from './errors';
+import { alreadyEnded, attempt, noSuchCommand, parseInput } from './errors';
 import type { HostAccessResult } from './errors';
-import { isHubAdmin } from './hubAdmin';
 
 /*
  * The audit log of host access: every command an agent runs on the hub's host, an observe probe or
@@ -40,7 +39,8 @@ import { isHubAdmin } from './hubAdmin';
  * cannot be loaded the write is refused as 'failed' and nothing is stored: the row stays running
  * until the next start marks it interrupted, never holding text that was not scrubbed.
  *
- * Only the hub admin (hubAdmin.ts) reads the log. Every function answers a HostAccessResult
+ * Each user reads only their own rows (listCommands, findCommand); another user's row is 'notFound'.
+ * Every function answers a HostAccessResult
  * (errors.ts) and none throws; a thrown database error is caught here and answered as 'failed'.
  */
 
@@ -60,7 +60,8 @@ const BeginInputSchema = v.pipe(
     sessionId: v.nullable(v.pipe(v.string(), v.uuid())),
     agentId: v.nullable(v.pipe(v.number(), v.safeInteger(), v.minValue(1))),
     level: v.picklist(hostCommandLevels),
-    adminSessionId: v.nullable(v.pipe(v.number(), v.safeInteger(), v.minValue(1))),
+    serverId: v.nullable(v.pipe(v.number(), v.safeInteger(), v.minValue(1))),
+    grantId: v.nullable(v.pipe(v.number(), v.safeInteger(), v.minValue(1))),
     probe: v.nullable(
       v.pipe(v.string(), v.minLength(1, 'Must not be empty'), v.maxLength(MAX_PROBE_CHARACTERS)),
     ),
@@ -74,13 +75,6 @@ const BeginInputSchema = v.pipe(
       'An observe command needs its probe, an admin command its command',
     ),
     ['level'],
-  ),
-  v.forward(
-    v.check(
-      (input) => input.level === 'admin' || input.adminSessionId === null,
-      'Only an admin command belongs to an admin session',
-    ),
-    ['adminSessionId'],
   ),
 );
 
@@ -106,7 +100,8 @@ interface HostCommandRow {
   sessionId: string | null;
   agentId: string | null;
   level: HostCommandLevel;
-  adminSessionId: string | null;
+  serverId: string | null;
+  grantId: string | null;
   probe: string | null;
   command: string | null;
   reason: string | null;
@@ -119,7 +114,7 @@ interface HostCommandRow {
   output?: string | null;
 }
 
-const SUMMARY_COLUMNS = `"id", "sessionId", "agentId", "level", "adminSessionId", "probe", "command",
+const SUMMARY_COLUMNS = `"id", "sessionId", "agentId", "level", "serverId", "grantId", "probe", "command",
   "reason", "detached", "status", "startedAt", "finishedAt", "exitCode", "truncated"`;
 const VIEW_COLUMNS = `${SUMMARY_COLUMNS}, "output"`;
 
@@ -131,7 +126,8 @@ const summaryOf = (row: HostCommandRow): HostCommandSummary => ({
   sessionId: row.sessionId,
   agentId: optionalNumber(row.agentId),
   level: row.level,
-  adminSessionId: optionalNumber(row.adminSessionId),
+  serverId: optionalNumber(row.serverId),
+  grantId: optionalNumber(row.grantId),
   probe: row.probe,
   command: row.command,
   reason: row.reason,
@@ -189,9 +185,9 @@ export const beginCommand = async (input: BeginCommandInput): Promise<HostAccess
   return attempt(async () => {
     const redactor = await loadRedactor(row.userId);
     const [inserted] = await sequelize.query<HostCommandRow>(
-      `INSERT INTO "hostCommands" ("userId", "sessionId", "agentId", "level", "adminSessionId",
-         "probe", "command", "reason", "detached", "status")
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'running')
+      `INSERT INTO "hostCommands" ("userId", "sessionId", "agentId", "level", "serverId",
+         "grantId", "probe", "command", "reason", "detached", "status")
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'running')
        RETURNING ${VIEW_COLUMNS}`,
       {
         bind: [
@@ -199,7 +195,8 @@ export const beginCommand = async (input: BeginCommandInput): Promise<HostAccess
           row.sessionId,
           row.agentId,
           row.level,
-          row.adminSessionId,
+          row.serverId,
+          row.grantId,
           scrubbedOrNull(redactor, row.probe),
           scrubbedOrNull(redactor, row.command),
           scrubbedOrNull(redactor, row.reason),
@@ -301,14 +298,13 @@ export const interruptRunning = async (): Promise<HostAccessResult<number>> =>
   });
 
 /*
- * A page of the hub admin's own commands, newest first, without their outputs
- * (HostCommand.ts HostCommandListQuerySchema). Any other user is 'forbidden'.
+ * A page of the user's own commands, newest first, without their outputs
+ * (HostCommand.ts HostCommandListQuerySchema).
  */
 export const listCommands = async (
   userId: number,
   query: unknown,
 ): Promise<HostAccessResult<HostCommandPage>> => {
-  if (!isHubAdmin(userId)) return fail(notHubAdmin());
   const parsed = parseInput(HostCommandListQuerySchema, query ?? {});
   if (!parsed.ok) return parsed;
   const { before, limit = HOST_COMMAND_PAGE_DEFAULT } = parsed.value;
@@ -330,13 +326,12 @@ export const listCommands = async (
   });
 };
 
-// One of the hub admin's own commands with its output. Another user's is 'notFound'.
+// One of the user's own commands with its output. Another user's is 'notFound'.
 export const findCommand = async (
   userId: number,
   id: number,
-): Promise<HostAccessResult<HostCommandView>> => {
-  if (!isHubAdmin(userId)) return fail(notHubAdmin());
-  return attempt(async () => {
+): Promise<HostAccessResult<HostCommandView>> =>
+  attempt(async () => {
     const [row] = await sequelize.query<HostCommandRow>(
       `SELECT ${VIEW_COLUMNS} FROM "hostCommands" WHERE "id" = $1 AND "userId" = $2`,
       { bind: [id, userId], type: QueryTypes.SELECT },
@@ -344,4 +339,3 @@ export const findCommand = async (
     if (row === undefined) throw noSuchCommand();
     return viewOf(row);
   });
-};

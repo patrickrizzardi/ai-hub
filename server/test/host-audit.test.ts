@@ -24,40 +24,38 @@ import type { Harness } from './harness';
 const MAX_BYTES = hostCommandOutputMaxBytes;
 
 let h: Harness;
-let admin = 0;
+let owner = 0;
 let other = 0;
 const published: Array<{ userId: number; row: { id: number; output: string | null } }> = [];
 
 beforeAll(async () => {
   h = await startHarness();
-  admin = await h.newUser();
+  owner = await h.newUser();
   other = await h.newUser();
-  await h.newGitToken(admin);
+  await h.newGitToken(owner);
   setRowUpdatePublisher((userId, message) => {
     if (message.type === 'rowUpdated' && message.kind === 'hostCommand') {
       published.push({ userId, row: message.row });
     }
   });
-  process.env['HUB_ADMIN_USER_ID'] = String(admin);
 });
 
 afterEach(() => {
   published.length = 0;
-  process.env['HUB_ADMIN_USER_ID'] = String(admin);
 });
 
 afterAll(async () => {
-  delete process.env['HUB_ADMIN_USER_ID'];
   await h.stop();
 });
 
 const begin = async (fields: Partial<BeginCommandInput> = {}): Promise<number> => {
   const result = await beginCommand({
-    userId: admin,
+    userId: owner,
     sessionId: null,
     agentId: null,
     level: 'admin',
-    adminSessionId: 7,
+    serverId: 3,
+    grantId: 4,
     probe: null,
     command: 'uptime',
     reason: 'checking load',
@@ -134,10 +132,10 @@ describe('scrubbing', () => {
   // Bug caught: the redactor cached from an earlier load, so a value saved while the command was
   // running comes out in clear. High tier (secrets).
   test('a value saved after the row was begun is scrubbed from the output', async () => {
-    const projectId = await h.newProject(admin, 'late');
+    const projectId = await h.newProject(owner, 'late');
     const late = `late-secret-${crypto.randomUUID()}`;
     const id = await begin();
-    const saved = await h.api(admin, 'POST', '/api/v1/secrets', {
+    const saved = await h.api(owner, 'POST', '/api/v1/secrets', {
       kind: 'project',
       projectId,
       name: 'LATE_KEY',
@@ -316,35 +314,25 @@ describe('begin refuses input the log cannot hold', () => {
   test('a row of the wrong shape for its level is refused and nothing is written', async () => {
     const before = await inserted();
     const noProbe = await beginCommand({
-      userId: admin,
+      userId: owner,
       sessionId: null,
       agentId: null,
       level: 'observe',
-      adminSessionId: null,
+      serverId: null,
+      grantId: null,
       probe: null,
       command: 'df',
       reason: null,
       detached: false,
     });
     expect(noProbe.ok ? null : noProbe.error.kind).toBe('invalid');
-    const observeInAdminSession = await beginCommand({
-      userId: admin,
-      sessionId: null,
-      agentId: null,
-      level: 'observe',
-      adminSessionId: 3,
-      probe: 'disk',
-      command: null,
-      reason: null,
-      detached: false,
-    });
-    expect(observeInAdminSession.ok ? null : observeInAdminSession.error.kind).toBe('invalid');
     const noCommand = await beginCommand({
-      userId: admin,
+      userId: owner,
       sessionId: null,
       agentId: null,
       level: 'admin',
-      adminSessionId: 3,
+      serverId: 3,
+      grantId: 4,
       probe: null,
       command: null,
       reason: 'why',
@@ -358,11 +346,12 @@ describe('begin refuses input the log cannot hold', () => {
   // user's) instead of answered as a value.
   test('a refused write is a value, not a throw', async () => {
     const result = await beginCommand({
-      userId: admin,
+      userId: owner,
       sessionId: null,
       agentId: 2_000_000_000,
       level: 'admin',
-      adminSessionId: 3,
+      serverId: 3,
+      grantId: 4,
       probe: null,
       command: 'uptime',
       reason: null,
@@ -376,20 +365,21 @@ describe('GET /api/v1/host/commands', () => {
   const list = async (user: number, query = ''): Promise<{ status: number; json: any }> =>
     h.api(user, 'GET', `/api/v1/host/commands${query}`);
 
-  // Bug caught: the log readable by a user who is not the hub admin, or by anyone when no admin is
-  // set. High tier (authz).
-  test('answers 403 to any user but the hub admin, and to everyone when none is set', async () => {
-    const id = await begin();
-    expect((await list(other)).status).toBe(403);
-    expect((await h.api(other, 'GET', `/api/v1/host/commands/${id}`)).status).toBe(403);
-    expect((await list(admin)).status).toBe(200);
-    delete process.env['HUB_ADMIN_USER_ID'];
-    expect((await list(admin)).status).toBe(403);
-    process.env['HUB_ADMIN_USER_ID'] = 'not-a-number';
-    expect((await list(admin)).status).toBe(403);
+  // Bug caught: the log still limited to one user (the first design), so every other user's own
+  // commands are refused; and a row losing the server and grant it names, or still carrying the
+  // dropped adminSessionId. High tier (authz, data integrity).
+  test('any user reads their own log, rows carry serverId and grantId', async () => {
+    const id = await begin({ userId: other, serverId: 11, grantId: 12 });
+    const read = await h.api(other, 'GET', `/api/v1/host/commands/${id}`);
+    expect(read.status).toBe(200);
+    expect(read.json).toMatchObject({ id, serverId: 11, grantId: 12, status: 'running' });
+    expect(read.json).not.toHaveProperty('adminSessionId');
+    const page = await list(other);
+    expect(page.status).toBe(200);
+    expect(page.json.commands[0]).toMatchObject({ id, serverId: 11, grantId: 12 });
   });
 
-  // Bug caught: another user's commands in the list or the detail (the hub admin changing, or a
+  // Bug caught: another user's commands in the list or the detail (a
   // second user's rows in the table). High tier (authz, cross-user).
   test("returns only the caller's rows, newest first, in pages, without outputs", async () => {
     const mine: Array<number> = [];
@@ -400,33 +390,33 @@ describe('GET /api/v1/host/commands', () => {
     }
     const theirs = await begin({ userId: other, command: 'whoami' });
 
-    const first = await list(admin, '?limit=2');
+    const first = await list(owner, '?limit=2');
     expect(first.status).toBe(200);
     expect(first.json.commands.map((row: { id: number }) => row.id)).toEqual([mine[2], mine[1]]);
     expect(first.json.nextBefore).toBe(mine[1]);
     expect(first.json.commands[0]).not.toHaveProperty('output');
-    const second = await list(admin, `?limit=2&before=${first.json.nextBefore}`);
+    const second = await list(owner, `?limit=2&before=${first.json.nextBefore}`);
     expect(second.json.commands[0].id).toBe(mine[0]);
-    const all = (await list(admin, '?limit=100')).json.commands.map(
+    const all = (await list(owner, '?limit=100')).json.commands.map(
       (row: { id: number }) => row.id,
     );
     expect(all).not.toContain(theirs);
 
     // the detail has the output; another user's row is not found, though it exists
-    expect((await h.api(admin, 'GET', `/api/v1/host/commands/${mine[0]}`)).json.output).toBe(
+    expect((await h.api(owner, 'GET', `/api/v1/host/commands/${mine[0]}`)).json.output).toBe(
       'out 0',
     );
-    expect((await h.api(admin, 'GET', `/api/v1/host/commands/${theirs}`)).status).toBe(404);
-    process.env['HUB_ADMIN_USER_ID'] = String(other);
-    expect((await list(other)).json.commands.map((row: { id: number }) => row.id)).toEqual([
-      theirs,
-    ]);
+    expect((await h.api(owner, 'GET', `/api/v1/host/commands/${theirs}`)).status).toBe(404);
+    // the other user's log holds their rows, and none of the first user's
+    const theirIds = (await list(other)).json.commands.map((row: { id: number }) => row.id);
+    expect(theirIds).toContain(theirs);
+    expect(theirIds.filter((id: number) => mine.includes(id))).toEqual([]);
     expect((await h.api(other, 'GET', `/api/v1/host/commands/${mine[0]}`)).status).toBe(404);
   });
 
   // Bug caught: an unbounded or malformed page parameter reaching the query.
   test('refuses a limit past 100 and a malformed cursor with 400', async () => {
-    expect((await list(admin, '?limit=101')).status).toBe(400);
-    expect((await list(admin, '?before=abc')).status).toBe(400);
+    expect((await list(owner, '?limit=101')).status).toBe(400);
+    expect((await list(owner, '?before=abc')).status).toBe(400);
   });
 });

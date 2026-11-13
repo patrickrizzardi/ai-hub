@@ -103,7 +103,6 @@ const imageStatus: Record<ImageError['kind'], InternalHttpStatusCode> = {
 };
 
 const hostAccessStatus: Record<HostAccessError['kind'], InternalHttpStatusCode> = {
-  forbidden: httpStatusCode.forbidden,
   notFound: httpStatusCode.notFound,
   invalid: httpStatusCode.badRequest,
   conflict: httpStatusCode.conflict,

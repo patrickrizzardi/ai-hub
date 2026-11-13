@@ -2,16 +2,16 @@ import type { Transaction } from 'sequelize';
 import { sequelize } from '../models';
 
 /*
- * The audit log of host access (modules/hostAccess/audit.ts): one row per command an agent runs on
- * the hub's host, an observe probe or an admin command, written before the command runs and closed
+ * The per-user audit log of server access (modules/hostAccess/audit.ts): one row per command an agent
+ * runs on a server, an observe probe or an admin command, written before the command runs and closed
  * when it ends. Command text, reason and output are stored scrubbed of the secret values the hub
  * holds for the user; the raw text is never written.
  *
  *  - `level`: observe (a probe from the registry, named in `probe`) or admin (`command`, with the
  *    reason the agent gave). At least one of probe and command is set.
- *  - `adminSessionId`: the admin host session an admin command ran in. A plain nullable integer for
- *    now with no key; the migration that adds the admin sessions table adds the key. Only an admin
- *    command has one.
+ *  - `serverId` and `grantId`: the server the command ran on and the grant that allowed it. Plain
+ *    nullable integers for now with no key; the migrations that add the servers and grants tables
+ *    add the keys.
  *  - `status`: running (the command has not ended), done, failed, interrupted (the hub stopped
  *    while it was running), detachedPending (a detached admin run whose result is not in yet).
  *    Exactly the two unfinished states have no `finishedAt`.
@@ -40,7 +40,8 @@ export const up = async (transaction: Transaction): Promise<void> => {
        "sessionId" UUID,
        "agentId" BIGINT,
        "level" TEXT NOT NULL,
-       "adminSessionId" BIGINT,
+       "serverId" BIGINT,
+       "grantId" BIGINT,
        "probe" TEXT,
        "command" TEXT,
        "reason" TEXT,
@@ -59,9 +60,8 @@ export const up = async (transaction: Transaction): Promise<void> => {
          REFERENCES "sessions" ("id", "userId") ON DELETE SET NULL ("sessionId") ON UPDATE CASCADE,
        CONSTRAINT "hostCommands_level_check" CHECK ("level" IN ('observe', 'admin')),
        CONSTRAINT "hostCommands_what_check" CHECK ("probe" IS NOT NULL OR "command" IS NOT NULL),
-       CONSTRAINT "hostCommands_adminSession_check" CHECK (
-         "adminSessionId" IS NULL OR ("level" = 'admin' AND "adminSessionId" > 0)
-       ),
+       CONSTRAINT "hostCommands_serverId_check" CHECK ("serverId" IS NULL OR "serverId" > 0),
+       CONSTRAINT "hostCommands_grantId_check" CHECK ("grantId" IS NULL OR "grantId" > 0),
        CONSTRAINT "hostCommands_status_check" CHECK (
          "status" IN ('running', 'done', 'failed', 'interrupted', 'detachedPending')
        ),

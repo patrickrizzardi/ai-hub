@@ -228,6 +228,8 @@ const elsewhereKinds = [
   'projectToolchains',
   'question',
   'noteCleanup',
+  // the server command log's page owns its rows (not built yet; the log reloads over GET)
+  'hostCommand',
 ] as const;
 
 type ElsewhereKind = (typeof elsewhereKinds)[number];
