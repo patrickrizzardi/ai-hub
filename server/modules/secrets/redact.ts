@@ -32,7 +32,8 @@ export interface RedactionEntry {
  *
  * Matching is exact, on the value with its leading and trailing whitespace trimmed (a key file's
  * last line break is often lost on the way), and a multi-line value is matched with \n and with
- * \r\n line ends. A value shorter than REDACT_MIN_LENGTH characters after trimming is not scrubbed:
+ * \r\n line ends, and each of its lines long enough to scrub (secretLines) is a value of its own, so a
+ * key printed line by line is scrubbed on every line. A value shorter than REDACT_MIN_LENGTH characters after trimming is not scrubbed:
  * a four-digit port or a word like `staging` would wreck ordinary text, and such a value guards
  * nothing worth the damage. Longer values are replaced first, so one that contains another is
  * replaced whole, and a stream holds a whole value back while it may still be the start of a
@@ -92,13 +93,33 @@ const firstPoints = (text: string, max: number): string => {
   return points.length <= max ? text : points.slice(0, max).join('');
 };
 
+// A line of a key file that only says what the file is; it holds no secret and would only wreck
+// ordinary text that mentions a key.
+const PEM_BOUNDARY = /^-----(?:BEGIN|END) [A-Z0-9 ]+-----$/;
+
+/*
+ * Each line of a multi-line value that is long enough to guard something, trimmed: a key printed
+ * line by line (`cat` through a pager, a log that wraps, an agent that prints it in pieces) matches
+ * no whole-value needle, but every line is the secret's own. A line shorter than REDACT_MIN_LENGTH
+ * after trimming, and a PEM BEGIN or END line, is left out. O(n) time and memory in the value.
+ */
+const secretLines = (value: string): Array<string> =>
+  value
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length >= REDACT_MIN_LENGTH && !PEM_BOUNDARY.test(line));
+
 const needlesOf = (entries: ReadonlyArray<RedactionEntry>): Array<Needle> => {
   const byValue = new Map<string, string>();
   for (const { label, value } of entries) {
     const trimmed = value.trim();
     if (trimmed.length < REDACT_MIN_LENGTH) continue;
     const variants = /[\r\n]/.test(trimmed)
-      ? [trimmed.replaceAll(/\r\n/g, '\n'), trimmed.replaceAll(/\r?\n/g, '\r\n')]
+      ? [
+          trimmed.replaceAll(/\r\n/g, '\n'),
+          trimmed.replaceAll(/\r?\n/g, '\r\n'),
+          ...secretLines(trimmed),
+        ]
       : [trimmed];
     for (const variant of variants) {
       if (!byValue.has(variant)) byValue.set(variant, `[secret: ${label}]`);

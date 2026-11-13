@@ -1,6 +1,7 @@
 import { startTriggerSweep } from './modules/board/triggers';
 import { stopEditorsOnSignals, sweepEditorScratch } from './modules/editor/editors';
 import { startEditorProxy } from './modules/editor/proxy';
+import { closeServerConnectionsOnSignals } from './modules/hostAccess/serverConnector';
 import { defaultWorkFolderPath } from './modules/hostAccess/workFolder';
 import { sweepOrphans } from './modules/hostAccess/sweepOrphans';
 import { interruptRunning } from './modules/hostAccess/audit';
@@ -108,6 +109,8 @@ await app.listen();
 // stopped when the hub is told to stop
 await startEditorProxy();
 stopEditorsOnSignals();
+// and every server connection (ssh-agent, master) ended with it (modules/hostAccess/serverConnector.ts)
+closeServerConnectionsOnSignals();
 // the bytes of chat images, a chunk going up and an image coming down, on a listener of their own
 // that the client's dev server forwards /api/v1/media to (modules/images/media.ts)
 await startMediaListener();

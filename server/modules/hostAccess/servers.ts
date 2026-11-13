@@ -10,20 +10,14 @@ import {
   ServerPatchSchema,
 } from '../../../shared/validation/Server';
 import type { ServerTarget, ServerView } from '../../../shared/validation/Server';
-import { SecretOpenError } from '../secrets/crypto';
+import { publishRowUpdated } from '../library/rowUpdated';
 import { recordEvents } from '../secrets/events';
 import { constraintOf, statementFreeError } from '../secrets/guarded';
-import {
-  eventOf,
-  findSecretRow,
-  insertSecret,
-  plainRow,
-  readServerKey,
-  replaceValue,
-} from '../secrets/store';
-import { SecretsError } from '../secrets/errors';
+import { eventOf, findSecretRow, insertSecret, plainRow, replaceValue } from '../secrets/store';
 import { ServersError, serverNotFound } from './serversErrors';
 import { readPrivateKey } from './keyFingerprint';
+import { openKeyOf, stillUnusable } from './serverKey';
+import { closeServerConnections } from './serverConnector';
 import { sshEnabledFor } from './sshSwitch';
 
 /*
@@ -60,8 +54,13 @@ export const viewOf = (server: Server): ServerView => ({
   updatedAt: server.updatedAt.toISOString(),
 });
 
+// Tells the owner's open clients the server was added or changed (RowUpdated.ts kind server).
+export const publishServer = (userId: number, view: ServerView): void => {
+  publishRowUpdated(userId, { type: 'rowUpdated', kind: 'server', row: view });
+};
+
 // A write's database error replaced by one that holds nothing of the statement.
-const guardedWrite = async <T>(work: () => Promise<T>): Promise<T> => {
+export const guardedWrite = async <T>(work: () => Promise<T>): Promise<T> => {
   try {
     return await work();
   } catch (error) {
@@ -75,7 +74,7 @@ const guardedWrite = async <T>(work: () => Promise<T>): Promise<T> => {
 };
 
 // One of the user's servers, locked for the rest of the transaction.
-const lockServer = async (
+export const lockServer = async (
   userId: number,
   id: number,
   transaction: Transaction,
@@ -89,7 +88,7 @@ const lockServer = async (
   return server;
 };
 
-const ownServerOrThrow = async (userId: number, id: number): Promise<Server> => {
+export const ownServerOrThrow = async (userId: number, id: number): Promise<Server> => {
   const server = await Server.findOne({ where: { id, userId } });
   if (server === null) throw serverNotFound();
   return server;
@@ -140,13 +139,15 @@ export const createServer = async (userId: number, input: unknown): Promise<Serv
       );
     }),
   );
-  return viewOf(created);
+  const view = viewOf(created);
+  publishServer(userId, view);
+  return view;
 };
 
 /*
- * Edits a server. A new host, port or SSH user is a different login target, so the confirmed host
- * key and the login uid found for the old one are cleared with it, to be confirmed and tested
- * again. riskAcknowledged true stamps the time and keeps an earlier one.
+ * Edits a server. A new host, port or SSH user is a different login target, so the host key (the
+ * pin, its confirmation and any change mark) and the login uid found for the old one are cleared
+ * with it, to be confirmed and tested again, and the server's open connections are ended. riskAcknowledged true stamps the time and keeps an earlier one.
  */
 export const updateServer = async (
   userId: number,
@@ -154,14 +155,14 @@ export const updateServer = async (
   input: unknown,
 ): Promise<ServerView> => {
   const patch = v.parse(ServerPatchSchema, input);
-  const updated = await guardedWrite(async () =>
+  const { updated, retargeted } = await guardedWrite(async () =>
     sequelize.transaction(async (transaction) => {
       const server = await lockServer(userId, id, transaction);
       const retargeted =
         (patch.host !== undefined && patch.host !== server.host) ||
         (patch.port !== undefined && patch.port !== server.port) ||
         (patch.sshUser !== undefined && patch.sshUser !== server.sshUser);
-      return server.update(
+      const changed = await server.update(
         {
           ...(patch.name === undefined ? {} : { name: patch.name }),
           ...(patch.host === undefined ? {} : { host: patch.host }),
@@ -176,14 +177,25 @@ export const updateServer = async (
                 ),
               }),
           ...(retargeted
-            ? { hostKey: null, hostKeyConfirmedAt: null, loginUid: null, loginUidCheckedAt: null }
+            ? {
+                hostKey: null,
+                hostKeyConfirmedAt: null,
+                hostKeyChangedAt: null,
+                loginUid: null,
+                loginUidCheckedAt: null,
+              }
             : {}),
         },
         { transaction },
       );
+      return { updated: changed, retargeted };
     }),
   );
-  return viewOf(updated);
+  // a connection kept for the old target would go on running commands there
+  if (retargeted) await closeServerConnections(userId, id);
+  const view = viewOf(updated);
+  publishServer(userId, view);
+  return view;
 };
 
 const keySecretName = (serverId: number): string => `Server ${serverId} key`;
@@ -223,7 +235,11 @@ export const setServerKey = async (
       return server.update({ keyFingerprint: read.fingerprint }, { transaction });
     }),
   );
-  return viewOf(updated);
+  // a connection logged in with the old key would go on running commands with it
+  await closeServerConnections(userId, id);
+  const view = viewOf(updated);
+  publishServer(userId, view);
+  return view;
 };
 
 // Removes the server's key (and its sealed secret); a server with no key answers as it is.
@@ -241,7 +257,10 @@ export const clearServerKey = async (userId: number, id: number): Promise<Server
       return cleared;
     }),
   );
-  return viewOf(updated);
+  await closeServerConnections(userId, id);
+  const view = viewOf(updated);
+  publishServer(userId, view);
+  return view;
 };
 
 // Deletes the secret a server's key was, with its 'deleted' line; the server no longer points at it.
@@ -264,39 +283,18 @@ export const deleteServer = async (userId: number, id: number): Promise<void> =>
       if (server.keySecretId !== null) await dropKeySecret(userId, server.keySecretId, transaction);
     }),
   );
-};
-
-const stillUnusable = (message: string, code: ServersError['code']): ServersError =>
-  new ServersError(message, 'conflict', code);
-
-// The server's stored private key, opened; a key this hub cannot open is a named refusal.
-const openKeyOf = async (server: Server): Promise<string> => {
-  if (server.keySecretId === null) throw new Error('A server with no key has none to open');
-  try {
-    return await readServerKey(server.userId, server.keySecretId);
-  } catch (error) {
-    if (error instanceof SecretOpenError || error instanceof SecretsError) {
-      throw stillUnusable(
-        `The private key of server "${server.name}" can't be read with the hub's key. Set it again.`,
-        'keyUnopenable',
-      );
-    }
-    throw error;
-  }
+  await closeServerConnections(userId, id);
 };
 
 /*
- * What a connector needs to log in to one server: the target, and the opened private key, for the
- * hub's own server side only (never an answer, never a log line, never stored past the call). Refused
+ * The target of a login to one server, with the checks that make it usable and no key opened: refused
  * with a named ServersError unless the server is the user's, the user's SSH switch is on, the user
- * has acknowledged the risk on this server, and a key is set. The host key may still be null: the
- * connection test that confirms it runs through this too. `address` is the host as stored; the
- * address policy vets it before the connect.
+ * has acknowledged the risk on this server, and a key is set. `address` is the host as stored; the
+ * address policy vets it before the connect. The host key is the pin only while it is confirmed:
+ * after a connection found a different key the old pin stays on the row but is not confirmed, and
+ * the target then has none, so the connector refuses the connection until it is confirmed again.
  */
-export const targetOf = async (
-  userId: number,
-  serverId: number,
-): Promise<{ target: ServerTarget; credential: ServerCredential }> => {
+export const usableTarget = async (userId: number, serverId: number): Promise<ServerTarget> => {
   const server = await ownServerOrThrow(userId, serverId);
   if (!(await sshEnabledFor(userId))) {
     throw stillUnusable(
@@ -313,18 +311,25 @@ export const targetOf = async (
   if (server.keySecretId === null) {
     throw stillUnusable(`Server "${server.name}" has no private key yet`, 'noKey');
   }
-  const privateKey = await openKeyOf(server);
   return {
-    target: {
-      userId,
-      serverId: server.id,
-      address: server.host,
-      hostKeyAlias: `hub-server-${userId}-${server.id}`,
-      port: server.port,
-      sshUser: server.sshUser,
-      hostKey: server.hostKey,
-      adapter: 'direct',
-    },
-    credential: { privateKey },
+    userId,
+    serverId: server.id,
+    address: server.host,
+    hostKeyAlias: `hub-server-${userId}-${server.id}`,
+    port: server.port,
+    sshUser: server.sshUser,
+    hostKey: server.hostKeyConfirmedAt === null ? null : server.hostKey,
+    adapter: 'direct',
   };
+};
+
+// usableTarget and the opened private key, for the hub's own server side only (never an answer,
+// never a log line, never stored past the call).
+export const targetOf = async (
+  userId: number,
+  serverId: number,
+): Promise<{ target: ServerTarget; credential: ServerCredential }> => {
+  const target = await usableTarget(userId, serverId);
+  const privateKey = await openKeyOf(await ownServerOrThrow(userId, serverId));
+  return { target, credential: { privateKey } };
 };

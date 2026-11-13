@@ -126,7 +126,7 @@ const agentInput = {
     .array(z.string())
     .optional()
     .describe(
-      'Every tool the agent has after the change, by name; replaces the list (read_agent shows it now). Dispatch, consult and ask tools come from org lines, not from this list',
+      'Every tool the agent has after the change, by name; replaces the list (read_agent shows it now). Dispatch, consult and ask tools come from org lines, not from this list. The ssh tool cannot be named here: the user grants it with SSH access on the Tools tab of the agent, and the request is refused if the list names it',
     ),
   roleIds: agentRoles,
   ruleIds: ids('rule attached by hand (read_rule lists them), never a project rule'),

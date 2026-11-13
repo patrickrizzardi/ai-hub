@@ -16,6 +16,7 @@ import { imageOps } from './hubImages';
 import { projectOps } from './hubProject';
 import { reconOps } from './hubRecon';
 import { servicesOps } from './hubServices';
+import { sshOps } from './hubSsh';
 import { pauseOps } from './pause';
 import { stopOps } from './stop';
 
@@ -42,6 +43,7 @@ export const opsMadeElsewhere = (
   ...ownerQuestionOps(caller, limits),
   ...gitOps(caller, limits, move),
   ...servicesOps(caller, limits),
+  ...sshOps(caller, limits),
   ...reconOps(caller),
   ...noteToolOps(caller, limits),
   ...noteCleanupOps(caller, limits),

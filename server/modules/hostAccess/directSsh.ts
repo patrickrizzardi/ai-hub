@@ -58,6 +58,9 @@ export interface DirectSshOptions {
 }
 
 export interface DirectSshConnector extends ServerConnector {
+  // ends one server's connection, as close does, when only its ids are at hand (its key, host,
+  // user or port changed, or it was deleted)
+  closeServer(userId: number, serverId: number): Promise<void>;
   // ends every connection (the hub stopping)
   closeAll(): Promise<void>;
 }
@@ -498,7 +501,7 @@ export const createDirectSsh = ({
       const existing = connections.get(key);
       if (existing?.signature === signature) return succeeded(existing);
       if (existing !== undefined) {
-        await closeConnection(target);
+        await closeConnection(key);
         continue;
       }
       const hostKey = checkTarget(target);
@@ -511,8 +514,7 @@ export const createDirectSsh = ({
   // waited for CLOSE_TIMEOUT_MS at most, so a stuck key store or adapter cannot hang the caller.
   // With `only`, ends that connection if it is still the target's: a run that found its own
   // connection dead must not end the newer one another run has made since.
-  const closeConnection = async (target: ServerTarget, only?: Connection): Promise<void> => {
-    const key = connectionKey(target);
+  const closeConnection = async (key: string, only?: Connection): Promise<void> => {
     const opening = connecting.get(key);
     if (only === undefined && opening !== undefined) {
       opening.closing.abort();
@@ -558,13 +560,14 @@ export const createDirectSsh = ({
     });
     if (!ran.ok || ran.value.exitCode !== SSH_FAILURE_EXIT_CODE) return ran;
     if (await isMasterAlive(target, connection.value)) return ran;
-    await closeConnection(target, connection.value);
+    await closeConnection(connectionKey(target), connection.value);
     return failed({ kind: 'unreachable', detail: 'connection lost' });
   };
 
   return {
     run,
-    close: async (target) => closeConnection(target),
+    close: async (target) => closeConnection(connectionKey(target)),
+    closeServer: async (userId, serverId) => closeConnection(`${userId}:${serverId}`),
     closeAll: async () => {
       const live = [...connections.values()];
       connections.clear();
