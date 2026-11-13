@@ -4,10 +4,12 @@ import { sequelize } from '../../database/models';
 import {
   HOST_COMMAND_PAGE_DEFAULT,
   HostCommandListQuerySchema,
+  hostCommandEventKinds,
   hostCommandLevels,
   hostCommandOutputMaxBytes,
 } from '../../../shared/validation/HostCommand';
 import type {
+  HostCommandEventKind,
   HostCommandLevel,
   HostCommandPage,
   HostCommandStatus,
@@ -132,11 +134,15 @@ interface HostCommandRow {
   finishedAt: Date | null;
   exitCode: number | null;
   truncated: boolean;
+  eventKind: HostCommandEventKind | null;
+  requestId: string | null;
+  accessHours: number | null;
   output?: string | null;
 }
 
 const SUMMARY_COLUMNS = `"id", "sessionId", "agentId", "level", "serverId", "grantId", "probe", "command",
-  "reason", "detached", "status", "startedAt", "finishedAt", "exitCode", "truncated"`;
+  "reason", "detached", "status", "startedAt", "finishedAt", "exitCode", "truncated", "eventKind",
+  "requestId", "accessHours"`;
 const VIEW_COLUMNS = `${SUMMARY_COLUMNS}, "output"`;
 
 const optionalNumber = (value: string | null): number | null =>
@@ -158,6 +164,9 @@ const summaryOf = (row: HostCommandRow): HostCommandSummary => ({
   finishedAt: row.finishedAt === null ? null : row.finishedAt.toISOString(),
   exitCode: row.exitCode,
   truncated: row.truncated,
+  eventKind: row.eventKind,
+  requestId: optionalNumber(row.requestId),
+  accessHours: row.accessHours,
 });
 
 const viewOf = (row: HostCommandRow): HostCommandView => ({
@@ -251,6 +260,62 @@ export const beginCommand = async (input: BeginCommandInput): Promise<HostAccess
     );
     if (inserted === undefined) throw new Error('The insert of a host command returned no row');
     publishRowUpdated(row.userId, {
+      type: 'rowUpdated',
+      kind: 'hostCommand',
+      row: viewOf(inserted),
+    });
+    return Number(inserted.id);
+  });
+};
+
+const EventInputSchema = v.object({
+  userId: v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
+  sessionId: v.nullable(v.pipe(v.string(), v.uuid())),
+  agentId: v.nullable(v.pipe(v.number(), v.safeInteger(), v.minValue(1))),
+  eventKind: v.picklist(hostCommandEventKinds),
+  requestId: v.nullable(v.pipe(v.number(), v.safeInteger(), v.minValue(1))),
+  accessHours: v.nullable(v.pipe(v.number(), v.safeInteger(), v.minValue(1), v.maxValue(720))),
+  grantId: v.nullable(v.pipe(v.number(), v.safeInteger(), v.minValue(1))),
+  reason: v.nullable(TextSchema),
+});
+
+export type AccessEventInput = v.InferInput<typeof EventInputSchema>;
+
+/*
+ * Writes an access event of a request for SSH access (HostCommand.ts: requested, replaced, approved,
+ * rejected, withdrawn, refused) as a row of the log, already done: level admin, no command, exit
+ * code or output. The reason (the agent's, the owner's note, or why) is stored scrubbed. Announces
+ * the row. Answers the row's id. Never throws; a caller that must not fail on it logs the refusal.
+ */
+export const recordAccessEvent = async (
+  input: AccessEventInput,
+): Promise<HostAccessResult<number>> => {
+  const parsed = parseInput(EventInputSchema, input);
+  if (!parsed.ok) return parsed;
+  const event = parsed.value;
+  return attempt(async () => {
+    const redactor = await loadRedactor(event.userId);
+    const [inserted] = await sequelize.query<HostCommandRow>(
+      `INSERT INTO "hostCommands" ("userId", "sessionId", "agentId", "level", "grantId", "reason",
+         "detached", "status", "finishedAt", "eventKind", "requestId", "accessHours")
+       VALUES ($1, $2, $3, 'admin', $4, $5, false, 'done', now(), $6, $7, $8)
+       RETURNING ${VIEW_COLUMNS}`,
+      {
+        bind: [
+          event.userId,
+          event.sessionId,
+          event.agentId,
+          event.grantId,
+          scrubbedOrNull(redactor, event.reason),
+          event.eventKind,
+          event.requestId,
+          event.accessHours,
+        ],
+        type: QueryTypes.SELECT,
+      },
+    );
+    if (inserted === undefined) throw new Error('The insert of an access event returned no row');
+    publishRowUpdated(event.userId, {
       type: 'rowUpdated',
       kind: 'hostCommand',
       row: viewOf(inserted),
@@ -377,15 +442,16 @@ export const listCommands = async (
 ): Promise<HostAccessResult<HostCommandPage>> => {
   const parsed = parseInput(HostCommandListQuerySchema, query ?? {});
   if (!parsed.ok) return parsed;
-  const { before, limit = HOST_COMMAND_PAGE_DEFAULT } = parsed.value;
+  const { before, limit = HOST_COMMAND_PAGE_DEFAULT, show } = parsed.value;
   return attempt(async () => {
     // one more than the page, to know whether an older page exists
     const rows = await sequelize.query<HostCommandRow>(
       `SELECT ${SUMMARY_COLUMNS} FROM "hostCommands"
         WHERE "userId" = $1 AND ($2::bigint IS NULL OR "id" < $2::bigint)
+          AND ($4 = 'all' OR ($4 = 'commands') = ("eventKind" IS NULL))
         ORDER BY "id" DESC
         LIMIT $3`,
-      { bind: [userId, before ?? null, limit + 1], type: QueryTypes.SELECT },
+      { bind: [userId, before ?? null, limit + 1, show], type: QueryTypes.SELECT },
     );
     const redactor = await loadRedactor(userId);
     const page = rows.slice(0, limit).map((row) => shownSummary(redactor, summaryOf(row)));

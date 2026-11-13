@@ -13,6 +13,7 @@ import type { OrgLineKind } from '../../../shared/validation/Org';
 import type { SessionMode } from '../../../shared/validation/Session';
 import { toolsGrantedByLines } from '../../../shared/utils/orgChart';
 import { sshToolsFor } from '../hostAccess/sshAccess';
+import { sshRequestToolsFor } from '../hostAccess/sshRequestAvailability';
 
 /*
  * What the org chart lets an agent reach through its hub tools (modules/sessions/hubOps.ts). Reach
@@ -328,12 +329,13 @@ export const grantedHubTools = async (
   userId: number,
   agentId: number,
 ): Promise<Array<HubToolName>> => {
-  const [{ seatId, lines }, { exists, attached, boardScope, verifier }, grants, sshTools] =
+  const [{ seatId, lines }, { exists, attached, boardScope, verifier }, grants, sshTools, askTools] =
     await Promise.all([
       seatLinesOf(userId, agentId),
       agentGrantRowOf(userId, agentId),
       boardGrantsOf(userId, agentId),
       sshToolsFor(userId, agentId),
+      sshRequestToolsFor(userId, agentId),
     ]);
   const granted = new Set<HubToolName>([
     ...(seatId === null ? [] : toolsGrantedByLines(lines, seatId)),
@@ -342,6 +344,7 @@ export const grantedHubTools = async (
     ...boardHeldTools({ boardScope, grants }).map(({ tool }) => tool),
     ...(verifier ? (['mcp__hub__submit_verdict'] as const) : []),
     ...sshTools,
+    ...askTools,
   ]);
   return hubTools.filter((name) => granted.has(name));
 };

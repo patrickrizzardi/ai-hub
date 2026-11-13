@@ -469,6 +469,18 @@ export interface SshAnswer {
   logNote: string | null;
 }
 
+/*
+ * What the ssh_access_request tool's operation answers (sessions/sshAccessRequests.ts): the text the
+ * agent reads, and the request's id. `decided` says the owner's decision came back in this call (an
+ * approval or a rejection, or the request withdrawn or replaced), `submitted` that it did not (a
+ * sub-agent's request, which is the owner's Inbox's, or a chat request the owner left unanswered).
+ */
+export interface SshRequestAnswer {
+  changeId: number;
+  state: 'decided' | 'submitted';
+  text: string;
+}
+
 export interface HubOps
   extends
     ExecutionOps,
@@ -627,6 +639,13 @@ export interface HubOps
     timeoutSeconds?: number | undefined;
     signal: AbortSignal | undefined;
   }) => Promise<SshAnswer>;
+  // the ssh_access_request tool: asks the owner for SSH access for the agent's own sake
+  // (sessions/sshAccessRequests.ts); `signal` is the call's abort
+  sshAccessRequest: (input: {
+    hours: number | null;
+    reason: string;
+    signal: AbortSignal | undefined;
+  }) => Promise<SshRequestAnswer>;
 }
 
 // The ops sessions/hubOps.ts leaves to the files that make them: the dispatchable agents
@@ -686,6 +705,7 @@ export type OpsMadeElsewhere =
   | 'git'
   | 'services'
   | 'ssh'
+  | 'sshAccessRequest'
   | keyof NoteOps
   | keyof NoteCleanupOps;
 

@@ -666,3 +666,29 @@ export const restoreChange = async (userId: number, id: number): Promise<Library
   await publishChange(userId, id);
   return findChange(userId, id);
 };
+
+/*
+ * Ends a request's wait in chat: it was waiting only in the asking session's chat (inChat) and is
+ * now the Inbox's too, because the call stopped waiting for the owner (its time ran out or its run
+ * ended). Only a request still pending and in chat changes; one decided meanwhile is left alone.
+ * Answers whether it moved, and pushes the entry when it did.
+ */
+export const moveToInbox = async (userId: number, id: number): Promise<boolean> => {
+  const [, rows] = await LibraryChange.update(
+    { inChat: false },
+    { where: { id, userId, status: 'pending', inChat: true }, returning: true },
+  );
+  if (rows.length === 0) return false;
+  await publishChange(userId, id);
+  return true;
+};
+
+// At start, before the hub answers anything: the calls that waited on requests in chat died with
+// the last process, so each request moves to the Inbox. Answers how many.
+export const endChatHolds = async (): Promise<number> => {
+  const [, rows] = await LibraryChange.update(
+    { inChat: false },
+    { where: { inChat: true }, returning: ['id'] },
+  );
+  return rows.length;
+};

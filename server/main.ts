@@ -13,6 +13,7 @@ import { startNoteExpirySweep } from './modules/notes/expiry';
 import { failInterruptedClones } from './modules/projects/projects';
 import { sweepScratch } from './modules/projects/workspace';
 import { restoreHandovers } from './modules/sessions/handover';
+import { endChatHolds } from './modules/library/changes';
 import { endOpenQuestions } from './modules/sessions/ownerQuestions';
 import { restorePauses } from './modules/sessions/pause';
 import { reconcileRuns } from './modules/sessions/runLog';
@@ -57,6 +58,12 @@ if (closed > 0) console.warn(`Closed ${closed} run(s) the last hub process left 
 const ended = await endOpenQuestions();
 if (ended > 0) {
   console.warn(`Closed ${ended} question(s) to the owner the last hub process left open`);
+}
+// and the SSH access requests waiting only in a chat for the same reason: they move to the Inbox
+// (modules/library/changes.ts)
+const movedRequests = await endChatHolds();
+if (movedRequests > 0) {
+  console.warn(`Moved ${movedRequests} SSH access request(s) from a chat to the Inbox`);
 }
 // and the host commands those runs had going: their processes are gone, so no result will come
 // (modules/hostAccess/audit.ts). A detached run's row is left. A failure is logged; the rows

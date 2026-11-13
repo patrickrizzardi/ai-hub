@@ -380,3 +380,46 @@ export const withoutHubMessage = (text: string): { text: string; fromHub: boolea
   }
   return { text: trimmed.slice(OPEN.length + 1, -CLOSE.length - 1), fromHub: true };
 };
+
+/*
+ * The owner's decision on an agent's request for SSH access (hostAccess/sshRequestSpec.ts), in the
+ * words the agent reads: in the tool's answer when its call waited for it in the chat, and as a hub
+ * message when it did not (a sub-agent, or a call that stopped waiting). `layerEnds` is when the
+ * access an approval wrote ends (ISO text; null for no time limit). `note` is the owner's, for a
+ * rejection, or why a request was withdrawn (the hub's words).
+ */
+export type SshAccessDecision = {
+  changeId: number;
+  name: string;
+  status: 'approved' | 'rejected' | 'withdrawn' | 'replaced';
+  layerEnds: string | null;
+  note: string | null;
+  // a replaced request: the one that replaced it
+  replacedById: number | null;
+};
+
+export const sshAccessDecisionSentence = (decision: SshAccessDecision): string => {
+  const what = `Your SSH access request ${decision.changeId} (${decision.name})`;
+  if (decision.status === 'approved') {
+    const until =
+      decision.layerEnds === null ? 'with no time limit' : `until ${decision.layerEnds}`;
+    return `${what} was approved by the owner: you have SSH access ${until}. The ssh tool is in your tools from your next turn on, because the hub reads your tools at the start of each turn. When this access ends you are back on the SSH access you had before it, if that is still live.`;
+  }
+  if (decision.status === 'rejected') {
+    return `${what} was rejected by the owner; nothing was granted.`;
+  }
+  if (decision.status === 'replaced') {
+    const newer =
+      decision.replacedById === null ? 'a newer request' : `your newer request ${decision.replacedById}`;
+    return `${what} was replaced by ${newer}; the owner decides that one.`;
+  }
+  return `${what} was withdrawn because ${decision.note ?? 'the owner turned off asking for SSH access'}; nothing was granted and nobody will decide it. If the owner turns it back on and restores the request, its decision still reaches you.`;
+};
+
+export const sshAccessDecisionMessage = (decision: SshAccessDecision): string =>
+  hubBlock(
+    `${sshAccessDecisionSentence(decision)} This message is from the hub, not from the user.`,
+    ...(decision.status === 'rejected' && decision.note !== null
+      ? [`The user's note:\n${decision.note}`]
+      : []),
+  );

@@ -250,3 +250,16 @@ export const sshToolsFor = async (
   agentId: number,
 ): Promise<Array<SshAccessHubToolName>> =>
   (await effectiveAccess(userId, agentId)) === null ? [] : [...sshAccessHubTools];
+
+// One of the user's own access rows by id, live or ended (the layer an approved request wrote), or
+// null. Throws on a database error.
+export const findAccessRow = async (
+  userId: number,
+  id: number,
+): Promise<SshAccessView | null> => {
+  const [row] = await sequelize.query<AccessRow>(
+    `SELECT ${COLUMNS} FROM "sshAccess" WHERE "id" = $1 AND "userId" = $2`,
+    { bind: [id, userId], type: QueryTypes.SELECT },
+  );
+  return row === undefined ? null : viewOf(row);
+};
