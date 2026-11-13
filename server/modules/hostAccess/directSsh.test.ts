@@ -23,8 +23,9 @@ import { openWorkFolder } from './workFolder';
 /*
  * The direct SSH connector against the real sshd test service (compose.test.yml `sshd-test`): every
  * value of the seam, through the real ssh, ssh-agent and ssh-add. High tier (it gates every
- * connection to a user's server). Nothing here waits on a clock: the longest wait is a run that a
- * 300 ms timeout or a 150 ms abort ends.
+ * connection to a user's server). No verdict depends on which of two timers fires first: where two
+ * limits meet, the one that must come second is held by a promise the test releases. The longest
+ * wait is a run that a 300 ms timeout or a 150 ms abort ends.
  */
 
 let fixtures: SshdFixtures;
@@ -91,6 +92,12 @@ const processWith = async (marker: string, within = workRoot): Promise<number> =
     }
   }
   throw new Error(`no ssh process with ${marker} under ${within}`);
+};
+
+// Resolves once a master of a connection under `within` is running; against a server that never
+// answers it stays mid-login.
+const masterIsRunning = async (within: string): Promise<void> => {
+  while ((await processWith(' -M ', within).catch(() => 0)) === 0) await Bun.sleep(5);
 };
 
 // The command line of every process on the machine.
@@ -303,8 +310,9 @@ describe('the errors a run returns', () => {
 
   // Bug caught: two runs on one target share its opening, and the run that opened it ending on its
   // own limit (an abort, a short timeout) ended the other with the same error though that run's own
-  // limits had not been reached. The first run's limit is hit while its connection is being made;
-  // the second joins that opening and must open its own.
+  // limits had not been reached. The first run's limit is hit while its key is held; the second
+  // joins that opening and must open its own. The key is held until the first run has answered, so
+  // no clock decides which run's limit comes first.
   test.each<[string, () => Partial<{ timeoutMs: number; signal: AbortSignal }>, TransportError]>([
     [
       'aborted',
@@ -322,16 +330,20 @@ describe('the errors a run returns', () => {
     "a run that shares another's opening is not ended by that run being %s",
     async (_name, firstLimit, firstError) => {
       let keyLoads = 0;
+      let releaseFirstKey = (): void => undefined;
+      const firstKeyHeld = new Promise<void>((resolve) => {
+        releaseFirstKey = resolve;
+      });
       const server = connectorWith(async () => {
-        // the first run's limit is reached in this wait; the second run's is not
         keyLoads += 1;
-        if (keyLoads === 1) await Bun.sleep(100);
+        if (keyLoads === 1) await firstKeyHeld;
         return succeeded(fixtures.keys.admin);
       });
       const target = fixtures.target();
       const first = run(server, target, { shell: 'true' }, firstLimit());
-      const second = run(server, target, { argv: ['echo', 'second'] });
+      const second = run(server, target, { argv: ['echo', 'second'] }, { timeoutMs: 30_000 });
       expect(errorOf(await first)).toEqual(firstError);
+      releaseFirstKey();
       const result = await second;
       expect(result.ok && result.value.stdout).toBe('second\n');
     },
@@ -339,7 +351,8 @@ describe('the errors a run returns', () => {
 
   // Bug caught: a run that joins another's opening waits on that opening's limits, not its own: an
   // owner's Stop or the run's own timeout goes unanswered until the slower run's connection is
-  // made. The opening outlasts the second run's limit (a slow key store).
+  // made. The key is held until the second run has answered or 500 ms have passed (a run that waits
+  // on the opening never answers), so no clock decides which comes first.
   test.each<[string, () => Partial<{ timeoutMs: number; signal: AbortSignal }>, TransportError]>([
     [
       'aborted',
@@ -356,21 +369,22 @@ describe('the errors a run returns', () => {
   ])(
     "a run that joins another's opening is answered when it is %s, before that opening ends",
     async (_name, secondLimit, secondError) => {
-      const happened: Array<string> = [];
+      let releaseKey = (): void => undefined;
+      const keyHeld = new Promise<void>((resolve) => {
+        releaseKey = resolve;
+      });
       const server = connectorWith(async () => {
-        await Bun.sleep(300);
-        happened.push('key given');
+        await keyHeld;
         return succeeded(fixtures.keys.admin);
       });
       const target = fixtures.target();
-      const first = run(server, target, { shell: 'true' });
-      const second = run(server, target, { shell: 'true' }, secondLimit()).then((result) => {
-        happened.push('second answered');
-        return result;
-      });
-      expect(errorOf(await second)).toEqual(secondError);
+      const first = run(server, target, { shell: 'true' }, { timeoutMs: 30_000 });
+      const second = run(server, target, { shell: 'true' }, secondLimit());
+      const stillWaiting = 'still waiting for the opening';
+      const answered = await Promise.race([second, Bun.sleep(500).then(() => stillWaiting)]);
+      releaseKey();
+      expect(typeof answered === 'string' ? answered : errorOf(answered)).toEqual(secondError);
       expect((await first).ok).toBe(true);
-      expect(happened).toEqual(['second answered', 'key given']);
     },
   );
 
@@ -514,17 +528,22 @@ describe('the connection', () => {
   });
 
   // Bug caught (High tier, the seam): a folder that cannot be removed throwing out of the cleanup of
-  // an opening that close ended, so run rejected, and out of close itself; both never throw.
+  // an opening that close ended (run would answer notConfigured, not cancelled), and out of close
+  // itself; both never throw. The first connection is held mid-login by a server that never
+  // answers, so close always ends an opening (no clock decides whether it is made yet); a made
+  // connection is closed after it.
   test('a folder that cannot be removed does not make run or close throw', async () => {
     const root = join(workRoot, 'unremovable-root');
     const realFolder = openWorkFolder(root);
     const logged = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const silent = Bun.listen({
+      hostname: '127.0.0.1',
+      port: 0,
+      socket: { data: () => undefined },
+    });
     try {
       const server = createDirectSsh({
-        loadPrivateKey: async () => {
-          await Bun.sleep(100);
-          return succeeded(fixtures.keys.admin);
-        },
+        loadPrivateKey: () => Promise.resolve(succeeded(fixtures.keys.admin)),
         workFolder: {
           path: realFolder.path,
           connectionFolder: () => {
@@ -540,16 +559,19 @@ describe('the connection', () => {
         },
       });
       connector = server;
-      const target = fixtures.target();
-      const pending = run(server, target, { shell: 'true' });
-      await Bun.sleep(150);
-      await server.close(target);
+      const stuck = fixtures.target({ address: '127.0.0.1', port: silent.port });
+      const pending = run(server, stuck, { shell: 'true' }, { timeoutMs: 60_000 });
+      await masterIsRunning(realFolder.path);
+      await server.close(stuck);
       expect(errorOf(await pending)).toEqual({ kind: 'cancelled' });
+      expect(logged).toHaveBeenCalledTimes(1);
+      const target = fixtures.target();
       const made = await run(server, target, { shell: 'echo up' });
       expect(made.ok && made.value.stdout).toBe('up\n');
       await server.close(target);
-      expect(logged).toHaveBeenCalled();
+      expect(logged).toHaveBeenCalledTimes(2);
     } finally {
+      silent.stop(true);
       logged.mockRestore();
     }
   });
@@ -639,11 +661,7 @@ describe('the connection', () => {
       const server = adminConnector();
       const target = fixtures.target({ address: '127.0.0.1', port: silent.port });
       const pending = run(server, target, { shell: 'true' }, { timeoutMs: 60_000 });
-      for (;;) {
-        const master = await processWith(' -M ', connectorRoot).catch(() => 0);
-        if (master > 0) break;
-        await Bun.sleep(5);
-      }
+      await masterIsRunning(connectorRoot);
       await end(server, target);
       expect(await readdir(connectorRoot)).toEqual([]);
       expect((await allCommandLines()).filter((line) => line.includes(connectorRoot))).toEqual([]);
