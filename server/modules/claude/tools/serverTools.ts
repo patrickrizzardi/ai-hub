@@ -1,5 +1,6 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
+import { serverToolShortName } from '../../../../shared/validation/Claude';
 import type { ServerToolName } from '../../../../shared/validation/Claude';
 import { failure } from './contract';
 import type { HubOps, ToolText } from './contract';
@@ -16,17 +17,26 @@ import type { HubOps, ToolText } from './contract';
 
 const NOT_BUILT = 'is not built yet in this hub, so it does nothing. Do not retry it.';
 
+const NEEDS_SSH =
+  'It also needs SSH access switched on for your user; with it off every server tool is refused.';
+
 const GRANTED_BY =
   "Only the user's grant gives it (an agent cannot add it to itself with write_agent), on the agent's Tools tab, for one server and for a time.";
 
 const DESCRIPTIONS: Record<ServerToolName, string> = {
-  mcp__hub__server_list: `List the servers you hold an active grant for. It ${NOT_BUILT} ${GRANTED_BY} Takes no input and changes nothing.`,
-  mcp__hub__server_observe: `Read the state of one server you hold an active grant for. It ${NOT_BUILT} ${GRANTED_BY} Changes nothing.`,
-  mcp__hub__server_run: `Run one command on one server you hold an admin grant for. It ${NOT_BUILT} ${GRANTED_BY} An observe grant does not allow it.`,
+  mcp__hub__server_list: `List the servers you hold an active grant for. It ${NOT_BUILT} ${GRANTED_BY} ${NEEDS_SSH} Takes no input and changes nothing.`,
+  mcp__hub__server_observe: `Read the state of one server you hold an active grant for. It ${NOT_BUILT} ${GRANTED_BY} ${NEEDS_SSH} Changes nothing. Take the server id from server_list.`,
+  mcp__hub__server_run: `Run one command on one server you hold an admin grant for. It ${NOT_BUILT} ${GRANTED_BY} ${NEEDS_SSH} Take the server id from server_list. An observe grant does not allow it.`,
 };
 
 const serverIdInput = {
-  serverId: z.number().int().positive().describe('The id of the server, one you hold a grant for'),
+  serverId: z
+    .number()
+    .int()
+    .positive()
+    .describe(
+      'Required. The id of the server, as server_list gives it; you must hold an active grant for that server (admin for server_run)',
+    ),
 };
 
 const handlerOf =
@@ -39,16 +49,17 @@ const handlerOf =
     }
   };
 
-const shortName = (name: ServerToolName): string => name.replace('mcp__hub__', '');
-
 export const serverListTool = (ops: HubOps): ReturnType<typeof tool<Record<string, never>>> =>
-  tool(shortName('mcp__hub__server_list'), DESCRIPTIONS['mcp__hub__server_list'], {}, async () =>
-    handlerOf(ops, 'mcp__hub__server_list')({}),
+  tool(
+    serverToolShortName('mcp__hub__server_list'),
+    DESCRIPTIONS['mcp__hub__server_list'],
+    {},
+    async () => handlerOf(ops, 'mcp__hub__server_list')({}),
   );
 
 export const serverObserveTool = (ops: HubOps): ReturnType<typeof tool<typeof serverIdInput>> =>
   tool(
-    shortName('mcp__hub__server_observe'),
+    serverToolShortName('mcp__hub__server_observe'),
     DESCRIPTIONS['mcp__hub__server_observe'],
     serverIdInput,
     handlerOf(ops, 'mcp__hub__server_observe'),
@@ -56,7 +67,7 @@ export const serverObserveTool = (ops: HubOps): ReturnType<typeof tool<typeof se
 
 export const serverRunTool = (ops: HubOps): ReturnType<typeof tool<typeof serverIdInput>> =>
   tool(
-    shortName('mcp__hub__server_run'),
+    serverToolShortName('mcp__hub__server_run'),
     DESCRIPTIONS['mcp__hub__server_run'],
     serverIdInput,
     handlerOf(ops, 'mcp__hub__server_run'),

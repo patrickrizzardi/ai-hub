@@ -1,3 +1,4 @@
+import { serverToolShortName } from '../../../shared/validation/Claude';
 import type { ServerToolName } from '../../../shared/validation/Claude';
 import { HubToolError } from '../claude/tools/contract';
 import { grantsForCall } from './serverGrants';
@@ -15,14 +16,12 @@ import { sshSwitchOn } from './serverSeam';
  * The newest grant for the pair decides, so a revoked grant replaced by a new one does not refuse.
  */
 
-const shortName = (tool: ServerToolName): string => tool.replace('mcp__hub__', '');
-
 export const assertServerCall = async (
   { userId, agentId }: { userId: number; agentId: number },
   tool: ServerToolName,
   serverId: number | null,
 ): Promise<void> => {
-  const name = shortName(tool);
+  const name = serverToolShortName(tool);
   if (!(await sshSwitchOn(userId))) {
     throw new HubToolError(
       `${name} is refused, so it runs nothing: SSH access is switched off for your user, so no server tool works. The owner switches it on in the server settings.`,

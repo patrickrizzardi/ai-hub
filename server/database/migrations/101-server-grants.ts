@@ -36,8 +36,8 @@ const run = async (transaction: Transaction, sql: string): Promise<void> => {
 // The tables whose move into done or cancelled ends a grant, the grant column naming their row, and
 // the trigger function that records the end.
 const ENDING_TABLES = [
-  { table: 'tasks', column: 'taskId', fn: 'end_server_grants_of_task' },
-  { table: 'boardPlans', column: 'planId', fn: 'end_server_grants_of_plan' },
+  { table: 'tasks', column: 'taskId', triggerFunction: 'end_server_grants_of_task' },
+  { table: 'boardPlans', column: 'planId', triggerFunction: 'end_server_grants_of_plan' },
 ] as const;
 
 export const up = async (transaction: Transaction): Promise<void> => {
@@ -97,10 +97,10 @@ export const up = async (transaction: Transaction): Promise<void> => {
     `CREATE INDEX "serverGrants_planId_idx" ON "serverGrants" ("planId") WHERE "planId" IS NOT NULL`,
   );
   // a card's or plan's move into done or cancelled ends its grants for good (endedAt above)
-  for (const { table, column, fn } of ENDING_TABLES) {
+  for (const { table, column, triggerFunction } of ENDING_TABLES) {
     await run(
       transaction,
-      `CREATE FUNCTION ${fn}() RETURNS trigger AS $$
+      `CREATE FUNCTION ${triggerFunction}() RETURNS trigger AS $$
        BEGIN
          UPDATE "serverGrants" SET "endedAt" = now(), "endedStatus" = NEW."status"
           WHERE "${column}" = NEW."id" AND "userId" = NEW."userId" AND "endedAt" IS NULL;
@@ -113,15 +113,15 @@ export const up = async (transaction: Transaction): Promise<void> => {
       `CREATE TRIGGER "${table}_end_server_grants" AFTER UPDATE OF "status" ON "${table}"
          FOR EACH ROW
          WHEN (NEW."status" IN ('done', 'cancelled') AND OLD."status" IS DISTINCT FROM NEW."status")
-         EXECUTE FUNCTION ${fn}()`,
+         EXECUTE FUNCTION ${triggerFunction}()`,
     );
   }
 };
 
 export const down = async (transaction: Transaction): Promise<void> => {
-  for (const { table, fn } of ENDING_TABLES) {
+  for (const { table, triggerFunction } of ENDING_TABLES) {
     await run(transaction, `DROP TRIGGER "${table}_end_server_grants" ON "${table}"`);
-    await run(transaction, `DROP FUNCTION ${fn}()`);
+    await run(transaction, `DROP FUNCTION ${triggerFunction}()`);
   }
   await run(transaction, `DROP TABLE "serverGrants"`);
 };

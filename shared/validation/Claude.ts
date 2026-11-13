@@ -277,6 +277,9 @@ export const serverObserveTools = [
 export const isServerTool = (name: string): name is ServerToolName =>
   (serverTools as ReadonlyArray<string>).includes(name);
 
+// The name an agent calls a server tool by (server_run), as its refusals and descriptions say it.
+export const serverToolShortName = (name: ServerToolName): string => name.replace('mcp__hub__', '');
+
 /*
  * The hub tools every agent has, whatever its tool list, its seat or its org lines say: share_image,
  * which shows the owner an image in the session's chat, and the note tools (create_note,

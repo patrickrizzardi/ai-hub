@@ -1,3 +1,4 @@
+import { serverToolShortName } from '../../../shared/validation/Claude';
 import type { ServerToolName } from '../../../shared/validation/Claude';
 import { HubToolError } from '../claude/tools/contract';
 import type { HubCaller, HubOps } from '../claude/tools/contract';
@@ -15,7 +16,7 @@ export const hostAccessOps = (
   serverAccess: async (tool: ServerToolName, serverId: number | null) => {
     await assertServerCall(caller, tool, serverId);
     throw new HubToolError(
-      `${tool.replace('mcp__hub__', '')} is not built yet in this hub, so it ran nothing.`,
+      `${serverToolShortName(tool)} is not built yet in this hub, so it ran nothing.`,
     );
   },
 });
