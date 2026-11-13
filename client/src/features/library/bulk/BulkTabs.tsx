@@ -6,16 +6,16 @@ import { NoteTag } from '@/components/ui/NoteTag';
 import { RoleChip } from '@/components/ui/RoleChip';
 import { formatTokenDelta } from '@/lib/tokens';
 import type { ToolGroup } from '@shared/validation/ToolCatalog';
-import {
-  claudeEffort,
-  claudeModel,
-  isAttachedHubTool,
-  isLineGrantedHubTool,
-} from '@shared/validation/Claude';
+import { claudeEffort, claudeModel, isAttachedHubTool } from '@shared/validation/Claude';
 
 import type { Agent, BulkPreview, Project, Role, Rule, Runbook } from '../api/types';
 import { projectPlace } from '../agent/ProjectsTab';
-import { attachedHubToolHint, hubToolLockTip, toolDetail } from '../logic/hubTools';
+import {
+  attachedHubToolHint,
+  grantLockTip,
+  isGrantLockedHubTool,
+  toolDetail,
+} from '../logic/hubTools';
 import { byName, ruleScope, sortRoles, triggerTips } from '../logic/libraryLists';
 import type { ItemChange, ListField, Staged, StagedAction, StagedList } from '../logic/staged';
 import { itemChange, nextItemChange, shownCheck } from '../logic/staged';
@@ -192,11 +192,11 @@ export const BulkTools = ({
     key: `${group.source}:${group.category}`,
     label: group.label,
     source: group.source === 'custom' ? <span className="text-acc-2">custom</span> : 'built-in',
-    groupBox: group.tools.some((tool) => !isLineGrantedHubTool(tool.name)),
+    groupBox: group.tools.some((tool) => !isGrantLockedHubTool(tool.name)),
     entries: group.tools.map((tool) =>
       entry(
         {
-          ...(isLineGrantedHubTool(tool.name) ? { locked: hubToolLockTip } : {}),
+          ...(isGrantLockedHubTool(tool.name) ? { locked: grantLockTip(tool.name) } : {}),
           id: tool.name,
           name: tool.label,
           ...(toolDetail(tool) === undefined ? {} : { detail: tool.name }),
