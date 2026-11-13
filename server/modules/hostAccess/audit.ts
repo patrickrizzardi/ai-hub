@@ -40,6 +40,8 @@ import type { HostAccessResult } from './errors';
  * until the next start marks it interrupted, never holding text that was not scrubbed.
  *
  * Each user reads only their own rows (listCommands, findCommand); another user's row is 'notFound'.
+ * What is read, or pushed when a row ends, is scrubbed again with the values the user holds then, so
+ * a value saved after a row was written is not shown either.
  * Every function answers a HostAccessResult
  * (errors.ts) and none throws; a thrown database error is caught here and answered as 'failed'.
  */
@@ -153,6 +155,29 @@ const scrubbed = (redactor: Redactor, text: string): string => redactor.text(wit
 const scrubbedOrNull = (redactor: Redactor, text: string | null): string | null =>
   text === null ? null : scrubbed(redactor, text);
 
+/*
+ * A row as it may be shown: its texts scrubbed again with the user's values as they stand now, since
+ * a value saved after the row was written (mid-run, or long after) is not scrubbed in what was
+ * stored. A cut output may end in the first part of such a value, so its tail is dropped as `settled`
+ * drops it. O(n) time and memory in the row's text, times the number of values the user holds.
+ */
+const shownSummary = (redactor: Redactor, row: HostCommandSummary): HostCommandSummary => ({
+  ...row,
+  probe: scrubbedOrNull(redactor, row.probe),
+  command: scrubbedOrNull(redactor, row.command),
+  reason: scrubbedOrNull(redactor, row.reason),
+});
+
+const shownOutput = (redactor: Redactor, row: HostCommandView): string | null => {
+  if (row.output === null) return null;
+  return row.truncated ? redactor.settled(row.output) : redactor.text(row.output);
+};
+
+const shownView = (redactor: Redactor, row: HostCommandView): HostCommandView => ({
+  ...shownSummary(redactor, row),
+  output: shownOutput(redactor, row),
+});
+
 // A UTF-8 byte of 10xxxxxx, which continues a character that started in an earlier byte.
 const isContinuationByte = (byte: number | undefined): boolean =>
   byte !== undefined && byte >= 0x80 && byte <= 0xbf;
@@ -253,7 +278,12 @@ const closeCommand = async (
       { bind: [id, status, exitCode, kept.text, truncated], type: QueryTypes.SELECT },
     );
     if (closed === undefined) throw alreadyEnded();
-    publishRowUpdated(userId, { type: 'rowUpdated', kind: 'hostCommand', row: viewOf(closed) });
+    // the command, probe and reason were scrubbed at begin, with the values held then
+    publishRowUpdated(userId, {
+      type: 'rowUpdated',
+      kind: 'hostCommand',
+      row: shownView(redactor, viewOf(closed)),
+    });
     return { output: kept.text, truncated };
   });
 
@@ -321,7 +351,8 @@ export const listCommands = async (
         LIMIT $3`,
       { bind: [userId, before ?? null, limit + 1], type: QueryTypes.SELECT },
     );
-    const page = rows.slice(0, limit).map(summaryOf);
+    const redactor = await loadRedactor(userId);
+    const page = rows.slice(0, limit).map((row) => shownSummary(redactor, summaryOf(row)));
     const last = page.at(-1);
     return {
       commands: page,
@@ -341,5 +372,5 @@ export const findCommand = async (
       { bind: [id, userId], type: QueryTypes.SELECT },
     );
     if (row === undefined) throw noSuchCommand();
-    return viewOf(row);
+    return shownView(await loadRedactor(userId), viewOf(row));
   });

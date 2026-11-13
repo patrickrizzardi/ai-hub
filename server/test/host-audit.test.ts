@@ -130,11 +130,12 @@ describe('scrubbing', () => {
   });
 
   // Bug caught: the redactor cached from an earlier load, so a value saved while the command was
-  // running comes out in clear. High tier (secrets).
-  test('a value saved after the row was begun is scrubbed from the output', async () => {
+  // running comes out in clear; or the command, stored scrubbed with the values held at begin,
+  // shown in clear by the push, the detail or the list once the value is saved. High tier (secrets).
+  test('a value saved after the row was begun is scrubbed from the output and every read', async () => {
     const projectId = await harness.newProject(owner, 'late');
     const late = `late-secret-${crypto.randomUUID()}`;
-    const id = await begin();
+    const id = await begin({ command: `echo ${late}`, reason: `uses ${late}` });
     const saved = await harness.api(owner, 'POST', '/api/v1/secrets', {
       kind: 'project',
       projectId,
@@ -147,6 +148,15 @@ describe('scrubbing', () => {
     if (!finished.ok) throw finished.error;
     expect(finished.value.output).toBe('found [secret: LATE_KEY]');
     expect((await stored(id)).output).toBe('found [secret: LATE_KEY]');
+    const detail = await harness.api(owner, 'GET', `/api/v1/host/commands/${id}`);
+    const page = await harness.api(owner, 'GET', '/api/v1/host/commands?limit=100');
+    expect(detail.status).toBe(200);
+    expect(page.status).toBe(200);
+    expect(detail.json).toMatchObject({
+      command: 'echo [secret: LATE_KEY]',
+      reason: 'uses [secret: LATE_KEY]',
+    });
+    expect(JSON.stringify([published.at(-1), detail.json, page.json])).not.toContain(late);
   });
 
   // Bug caught: an error message (a transport's, which can echo the command line) stored raw.
