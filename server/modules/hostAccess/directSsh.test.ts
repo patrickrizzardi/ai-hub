@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { lstat, mkdtemp, readdir, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { afterEach, beforeAll, describe, expect, test } from 'bun:test';
 import { loadSshdFixtures } from '../../test/sshdFixtures';
 import type { SshdFixtures } from '../../test/sshdFixtures';
@@ -78,7 +78,7 @@ const processWith = async (marker: string, within = workRoot): Promise<number> =
       await readFile(`/proc/${entry}/cmdline`, 'utf8').catch(() => '')
     ).replaceAll('\0', ' ');
     if (
-      commandLine.startsWith('ssh ') &&
+      basename(commandLine.split(' ')[0] ?? '') === 'ssh' &&
       commandLine.includes(marker) &&
       commandLine.includes(within)
     ) {
@@ -309,7 +309,10 @@ describe('the connection', () => {
       if (!/^[0-9]+$/.test(process_)) continue;
       const commandLine = await readFile(`/proc/${process_}/cmdline`, 'utf8').catch(() => '');
       expect(commandLine).not.toContain(keyBody);
-      if (commandLine.includes(agentSocket) && commandLine.startsWith('ssh-agent')) {
+      if (
+        commandLine.includes(agentSocket) &&
+        basename(commandLine.split(' ')[0] ?? '') === 'ssh-agent'
+      ) {
         agentPid = Number(process_);
       }
     }

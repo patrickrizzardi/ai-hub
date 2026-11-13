@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { sshBinary } from './sshBinaries';
 import { waitForSocket } from './socketWait';
 import { failed, succeeded } from './transport';
 import type { Result } from './transport';
@@ -36,7 +37,7 @@ export const startAgent = async (folder: string): Promise<Result<SshAgent>> => {
   const socket = join(folder, SOCKET_NAME);
   try {
     const child = Bun.spawn(
-      ['ssh-agent', '-D', '-t', String(MAX_KEY_LIFETIME_SECONDS), '-a', socket],
+      [sshBinary('ssh-agent'), '-D', '-t', String(MAX_KEY_LIFETIME_SECONDS), '-a', socket],
       { env: agentEnvironment(), stdin: 'ignore', stdout: 'ignore', stderr: 'pipe' },
     );
     const listening = await waitForSocket(socket, child.exited, STEP_TIMEOUT_MS);
@@ -61,7 +62,7 @@ export const startAgent = async (folder: string): Promise<Result<SshAgent>> => {
 // asks for a passphrase, is unusable config.
 export const loadKey = async (agent: SshAgent, privateKey: string): Promise<Result<void>> => {
   try {
-    const child = Bun.spawn(['ssh-add', '-'], {
+    const child = Bun.spawn([sshBinary('ssh-add'), '-'], {
       env: agentEnvironment({ SSH_AUTH_SOCK: agent.socket }),
       stdin: 'pipe',
       stdout: 'ignore',

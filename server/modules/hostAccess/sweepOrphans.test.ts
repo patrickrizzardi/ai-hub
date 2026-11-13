@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, readdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'bun:test';
+import { sshBinary } from './sshBinaries';
 import { waitForSocket } from './socketWait';
 import { sweepOrphans } from './sweepOrphans';
 
@@ -17,12 +18,12 @@ test('a leftover agent and its socket are ended and removed; an agent elsewhere 
   const connection = join(hubFolder, 'c-leftover');
   await mkdir(connection, { recursive: true });
   const socket = join(connection, 'agent.sock');
-  const orphan = Bun.spawn(['ssh-agent', '-D', '-a', socket], {
+  const orphan = Bun.spawn([sshBinary('ssh-agent'), '-D', '-a', socket], {
     stdout: 'ignore',
     stderr: 'ignore',
   });
   const bystanderSocket = join(root, 'bystander.sock');
-  const bystander = Bun.spawn(['ssh-agent', '-D', '-a', bystanderSocket], {
+  const bystander = Bun.spawn([sshBinary('ssh-agent'), '-D', '-a', bystanderSocket], {
     stdout: 'ignore',
     stderr: 'ignore',
   });

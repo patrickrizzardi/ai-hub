@@ -1,4 +1,5 @@
 import { readCapped } from '../git/git';
+import { sshBinary } from './sshBinaries';
 import { failed, succeeded } from './transport';
 import type { Result, RunOutput } from './transport';
 
@@ -39,7 +40,7 @@ export const startSsh = (
 ): Result<SshChild> => {
   try {
     return succeeded(
-      Bun.spawn(['ssh', ...argv], {
+      Bun.spawn([sshBinary('ssh'), ...argv], {
         env: sshEnvironment(env),
         stdin: 'ignore',
         stdout: 'pipe',

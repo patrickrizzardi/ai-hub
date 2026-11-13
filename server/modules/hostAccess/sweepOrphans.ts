@@ -1,18 +1,18 @@
 import { readdir, rm } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { failed, succeeded } from './transport';
 import type { Result } from './transport';
 
 /*
  * At hub start, before any connection: ends the ssh-agent and ssh master processes a crashed hub
  * left behind and empties the hub-only folder (workFolder.ts). A process belongs to the folder when
- * its command line names a path inside it (the agent's \`-a <folder>/…/agent.sock\`, a master's
+ * it is an ssh-agent or ssh program and its command line names a path inside it (the agent's \`-a <folder>/…/agent.sock\`, a master's
  * \`ControlPath=<folder>/…/cm\`); nothing else is touched. Without it an orphaned agent would hold a
  * server's private key until its own 1 hour limit (sshAgent.ts). Linux only (/proc), as the hub is.
  * O(processes) reads of /proc. A missing folder is nothing to sweep; errors come back as values.
  */
 
-const PROGRAMS = ['ssh-agent ', 'ssh '];
+const PROGRAMS = new Set(['ssh', 'ssh-agent']);
 
 const commandLineOf = async (pid: string): Promise<string> => {
   try {
@@ -24,8 +24,9 @@ const commandLineOf = async (pid: string): Promise<string> => {
   }
 };
 
+// the program is named by its path (sshBinaries.ts), so it is the file name that identifies it
 const belongsTo = (commandLine: string, folder: string): boolean =>
-  PROGRAMS.some((program) => commandLine.startsWith(program)) && commandLine.includes(`${folder}/`);
+  PROGRAMS.has(basename(commandLine.split(' ')[0] ?? '')) && commandLine.includes(`${folder}/`);
 
 export const sweepOrphans = async (folder: string): Promise<Result<{ ended: number }>> => {
   let ended = 0;
