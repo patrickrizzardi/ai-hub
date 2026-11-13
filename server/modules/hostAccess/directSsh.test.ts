@@ -514,8 +514,9 @@ describe('the connection', () => {
   });
 
   // Bug caught: closeAll (the hub stopping) ends only the connections already made, so one still
-  // being made comes up after it with an agent holding the key that nothing will end.
-  test('a connection being made when closeAll runs is ended once it is made', async () => {
+  // being made comes up after it with an agent holding the key that nothing will end. closeAll runs
+  // while the key is being loaded, so the opening is stopped before it starts a master.
+  test('a connection being made when closeAll runs is stopped and leaves nothing behind', async () => {
     const server = connectorWith(async () => {
       await Bun.sleep(100);
       return succeeded(fixtures.keys.admin);
