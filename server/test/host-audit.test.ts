@@ -173,20 +173,41 @@ describe('scrubbing', () => {
     expect(finished.value.output.startsWith('a'.repeat(MAX_BYTES - 10))).toBe(true);
   });
 
-  // Bug caught: output the caller cut itself ending in the first part of a secret, which no exact
-  // match catches, stored and returned in clear. High tier (secrets).
-  test("a caller's cut that splits a secret keeps none of it", async () => {
-    const id = await begin();
-    const firstPart = TEST_GITHUB_TOKEN.slice(0, TEST_GITHUB_TOKEN.length - 1);
-    const finished = await finishCommand(id, {
-      exitCode: 0,
-      output: `head ${firstPart}`,
-      truncated: true,
+  // Bug caught: output the caller cut itself (truncated: true) storing or returning a secret in
+  // clear: the start of one the cut split (no exact match catches it), or a whole one at the end
+  // or inside the text (a cut path that drops the tail but forgets the scrub). High tier (secrets). The boundaries: one character of the
+  // value, all but its last character, the whole value at the end, the whole value mid-text.
+  const CUT_CASES: Array<{ name: string; output: () => string; expected: string }> = [
+    {
+      name: 'its first character',
+      output: () => `head ${TEST_GITHUB_TOKEN.slice(0, 1)}`,
+      expected: 'head ',
+    },
+    {
+      name: 'all but its last character',
+      output: () => `head ${TEST_GITHUB_TOKEN.slice(0, -1)}`,
+      expected: 'head ',
+    },
+    {
+      name: 'the whole value at the end',
+      output: () => `head ${TEST_GITHUB_TOKEN}`,
+      expected: 'head [secret: GitHub token]',
+    },
+    {
+      name: 'the whole value mid-text',
+      output: () => `head ${TEST_GITHUB_TOKEN} |`,
+      expected: 'head [secret: GitHub token] |',
+    },
+  ];
+  for (const { name, output, expected } of CUT_CASES) {
+    test(`a caller's cut at ${name} of a secret keeps none of it`, async () => {
+      const id = await begin();
+      const finished = await finishCommand(id, { exitCode: 0, output: output(), truncated: true });
+      if (!finished.ok) throw finished.error;
+      expect(finished.value).toEqual({ output: expected, truncated: true });
+      expect(await stored(id)).toMatchObject({ output: expected, truncated: true });
     });
-    if (!finished.ok) throw finished.error;
-    expect(finished.value).toEqual({ output: 'head ', truncated: true });
-    expect(await stored(id)).toMatchObject({ output: 'head ', truncated: true });
-  });
+  }
 });
 
 describe('the 256 KiB cap', () => {
@@ -234,13 +255,33 @@ describe('the 256 KiB cap', () => {
     expect(await stored(id)).toMatchObject({ output: 'short', truncated: true });
   });
 
-  // Bug caught: a scrub that makes the text longer pushing a text that fit over the cap.
+  // Bug caught: the cap applied to the text as the command wrote it, so a scrub that makes the text
+  // longer (an 8-character value becomes `[secret: <name>]`) pushes a text that fit past 256 KiB,
+  // which the table refuses and the result of a command that ran is lost. High tier (data integrity).
   test('the cap applies to the scrubbed text', async () => {
+    const projectId = await h.newProject(owner, 'cap');
+    const shortValue = crypto.randomUUID().slice(0, 8);
+    const saved = await h.api(owner, 'POST', '/api/v1/secrets', {
+      kind: 'project',
+      projectId,
+      name: 'CAP_TEST_SECRET_WITH_A_LONG_NAME',
+      envName: 'CAP_TEST_SECRET_WITH_A_LONG_NAME',
+      value: shortValue,
+    });
+    expect(saved.status).toBe(201);
+    const marker = '[secret: CAP_TEST_SECRET_WITH_A_LONG_NAME]';
     const id = await begin();
-    const output = TEST_GITHUB_TOKEN.repeat(Math.floor(MAX_BYTES / TEST_GITHUB_TOKEN.length));
-    const finished = await finishCommand(id, { exitCode: 0, output });
+    // exactly the cap as written; scrubbed it is longer
+    const finished = await finishCommand(id, {
+      exitCode: 0,
+      output: shortValue.repeat(MAX_BYTES / shortValue.length),
+    });
     if (!finished.ok) throw finished.error;
-    expect((await stored(id)).bytes).toBeLessThanOrEqual(MAX_BYTES);
+    expect(finished.value.truncated).toBe(true);
+    const row = await stored(id);
+    expect(row).toMatchObject({ truncated: true, bytes: MAX_BYTES });
+    expect(row.output?.startsWith(marker)).toBe(true);
+    expect(row.output).not.toContain(shortValue);
   });
 
   // Bug caught: the cut helper keeping a half character.
@@ -262,16 +303,35 @@ describe('the 256 KiB cap', () => {
 });
 
 describe('a row that ended never changes', () => {
-  // Bug caught: a late or repeated result overwriting the first one in an audit trail; a result for
-  // a command nobody begun being accepted.
-  test('finish after finish, fail after done and finish of a missing id are refused', async () => {
-    const id = await begin();
-    expect((await finishCommand(id, { exitCode: 0, output: 'first' })).ok).toBe(true);
-    const again = await finishCommand(id, { exitCode: 1, output: 'second' });
-    expect(again.ok ? null : again.error.kind).toBe('conflict');
-    const failed = await failCommand(id, 'late error');
-    expect(failed.ok ? null : failed.error.kind).toBe('conflict');
-    expect(await stored(id)).toMatchObject({ status: 'done', output: 'first', exitCode: 0 });
+  // Bug caught: a late or repeated result overwriting the first one in an audit trail, whichever
+  // way the row ended (done, failed, or interrupted by a restart whose command then reports in).
+  // High tier (data integrity).
+  const ENDINGS: Array<{ ended: 'done' | 'failed' | 'interrupted'; output: string | null }> = [
+    { ended: 'done', output: 'first' },
+    { ended: 'failed', output: 'first error' },
+    { ended: 'interrupted', output: null },
+  ];
+  for (const { ended, output } of ENDINGS) {
+    test(`a row ${ended} is refused a later finish and a later fail`, async () => {
+      const id = await begin();
+      if (ended === 'done') await finishCommand(id, { exitCode: 0, output: 'first' });
+      else if (ended === 'failed') await failCommand(id, 'first error');
+      else {
+        await sequelize.query(
+          `UPDATE "hostCommands" SET "status" = 'interrupted', "finishedAt" = now() WHERE "id" = $1`,
+          { bind: [id] },
+        );
+      }
+      const again = await finishCommand(id, { exitCode: 1, output: 'second' });
+      expect(again.ok ? null : again.error.kind).toBe('conflict');
+      const failed = await failCommand(id, 'late error');
+      expect(failed.ok ? null : failed.error.kind).toBe('conflict');
+      expect(await stored(id)).toMatchObject({ status: ended, output });
+    });
+  }
+
+  // Bug caught: a result for a command nobody begun being accepted.
+  test('a finish of a missing id is notFound', async () => {
     const missing = await finishCommand(2_000_000_000, { exitCode: 0, output: 'x' });
     expect(missing.ok ? null : missing.error.kind).toBe('notFound');
   });
