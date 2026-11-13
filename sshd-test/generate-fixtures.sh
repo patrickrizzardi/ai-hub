@@ -1,6 +1,6 @@
 #!/bin/sh
 # Makes the test keys the tests read, in the folder given, and the authorized_keys lines for the
-# keys. Test material for the sshd test service only (compose.yml `sshd-test`): the private keys are
+# keys. Test material for the sshd test service only (compose.test.yml `sshd-test`): the private keys are
 # world-readable on purpose, so the server container's tests can read them from the shared volume
 # (and copy them to a 0600 file, as the hub does with a real key). Keys already there are kept.
 #   generate-fixtures.sh <folder> <path of the probe wrapper on the sshd host>

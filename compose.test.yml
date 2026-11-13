@@ -1,0 +1,47 @@
+# The test stack: compose.yml plus the sshd the host-access tests log in to
+# (server/modules/hostAccess/directSsh.test.ts, server/test/sshdFixtures.ts). Not part of a hub's
+# stack on purpose: the test keys are world-readable and the fixtures volume must never be mounted
+# into a hub that holds real secrets. A checkout that runs the tests puts
+#   COMPOSE_FILE=compose.yml:compose.test.yml
+# in its root .env (compose reads it from there), so `docker compose up`, `exec` and
+# `run --rm server bun run test` all see this file; a stack without that line has no sshd-test and
+# the host-access tests fail naming SSHD_TEST_FIXTURES (they never skip).
+services:
+  server:
+    depends_on:
+      # healthy once its test keys are written
+      sshd-test:
+        condition: service_healthy
+    volumes:
+      # the sshd test service's keys and host key, read-only: what the host-access tests read
+      - sshd_test_fixtures:/sshd-fixtures:ro
+    environment:
+      # where the host-access tests find the sshd test service below (server/test/sshdFixtures.ts)
+      SSHD_TEST_HOST: 'sshd-test'
+      SSHD_TEST_PORT: '22'
+      SSHD_TEST_FIXTURES: '/sshd-fixtures'
+
+  # An openssh-server (sshd-test/Dockerfile) with the accounts observe (its key may only run the
+  # probe wrapper), admin and denied (refused by sshd itself). It makes its own test keys into the
+  # sshd_test_fixtures volume when it starts. Started with the test stack, never by a test hook; no
+  # published port, so only the compose network reaches it, and it holds nothing of the hub's.
+  sshd-test:
+    build:
+      context: ./sshd-test
+    image: ai-hub-sshd-test
+    restart: unless-stopped
+    volumes:
+      - sshd_test_fixtures:/fixtures
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'test -f /fixtures/ready && ssh-keyscan -T 1 127.0.0.1 2>/dev/null | grep -q ssh-ed25519',
+        ]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+      start_period: 5s
+
+volumes:
+  sshd_test_fixtures:

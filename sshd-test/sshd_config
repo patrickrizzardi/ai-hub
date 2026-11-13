@@ -1,4 +1,4 @@
-# The sshd test service's whole configuration (compose.yml `sshd-test`). Keys only, no root, and
+# The sshd test service's whole configuration (compose.test.yml `sshd-test`). Keys only, no root, and
 # only the two accounts the tests log in as: the third account (denied) holds the admin key too, so
 # a login as it is refused by this file's AllowUsers, not by a wrong key.
 Port 22

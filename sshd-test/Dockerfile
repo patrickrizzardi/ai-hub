@@ -1,4 +1,4 @@
-# The sshd the host-access tests log in to (compose.yml `sshd-test`, server/modules/hostAccess):
+# The sshd the host-access tests log in to (compose.test.yml `sshd-test`, server/modules/hostAccess):
 # three accounts, one probe, keys made when it starts. Test infrastructure only; it publishes no
 # port and holds nothing of the hub's.
 FROM debian:trixie-slim

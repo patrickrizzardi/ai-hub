@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import type { ServerTarget } from '../modules/hostAccess/transport';
 
 /*
- * The sshd test service the server-access tests log in to (compose.yml `sshd-test`, sshd-test/), as
+ * The sshd test service the server-access tests log in to (compose.test.yml `sshd-test`, sshd-test/), as
  * its fixtures volume shows it. SSHD_TEST_HOST, SSHD_TEST_PORT and SSHD_TEST_FIXTURES come from the
  * server service's environment; SSHD_TEST_OBSERVE_USER, SSHD_TEST_ADMIN_USER and
  * SSHD_TEST_DENIED_USER name the accounts and default to the service's own. A missing variable
@@ -26,7 +26,7 @@ const needed = (name: string): string => {
   const value = Bun.env[name];
   if (value === undefined || value === '') {
     throw new Error(
-      `${name} is not set; the server-access tests need the compose sshd-test service`,
+      `${name} is not set; the server-access tests need the compose sshd-test service (compose.test.yml, put in COMPOSE_FILE)`,
     );
   }
   return value;
