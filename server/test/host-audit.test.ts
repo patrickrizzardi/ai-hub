@@ -488,11 +488,12 @@ describe('begin refuses input the log cannot hold', () => {
 });
 
 const countRows = async (): Promise<number> => {
-  const [row] = await sequelize.query<{ n: number }>(
-    'SELECT count(*)::int AS "n" FROM "hostCommands"',
+  const [row] = await sequelize.query<{ rowCount: number }>(
+    'SELECT count(*)::int AS "rowCount" FROM "hostCommands"',
     { type: QueryTypes.SELECT },
   );
-  return row?.n ?? 0;
+  if (row === undefined) throw new Error('count of hostCommands returned no row');
+  return row.rowCount;
 };
 
 describe('a redactor that cannot be loaded', () => {
