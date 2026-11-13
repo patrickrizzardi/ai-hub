@@ -227,15 +227,19 @@ const isBlocked = (address: string, selfKeys: ReadonlySet<string>): boolean => {
   );
 };
 
-// The hub's own addresses as lookup keys, each also by the IPv4 form it carries.
-const selfKeysOf = (addresses: ReadonlyArray<string>): Set<string> => {
+/*
+ * The hub's own addresses as lookup keys, each also by the IPv4 form it carries. An entry that is
+ * not an IP literal is an error, never skipped: a skipped entry would leave that address open.
+ * O(addresses) time and memory.
+ */
+const selfKeysOf = (addresses: ReadonlyArray<string>): PolicyResult<Set<string>, string> => {
   const keys = new Set<string>();
   for (const address of addresses) {
     const parsed = parseIp(address);
-    if (parsed === null) continue;
+    if (parsed === null) return { ok: false, error: `"${address}" is not an IP address` };
     for (const form of judgedForms(parsed)) keys.add(keyOf(form));
   }
-  return keys;
+  return { ok: true, value: keys };
 };
 
 /*
@@ -279,15 +283,25 @@ export const checkSelfAddressesConfig = (): PolicyResult<
   InvalidSelfAddresses
 > => parseSelfAddresses(process.env[HUB_SELF_ADDRESSES_ENV]);
 
-const interfaceAddresses = (): Array<string> =>
-  Object.values(networkInterfaces()).flatMap((entries) =>
-    (entries ?? []).map((entry) => entry.address),
-  );
+// networkInterfaces throws when the operating system cannot list the interfaces; here that is a value.
+const interfaceAddresses = (): PolicyResult<Array<string>, string> => {
+  try {
+    const addresses = Object.values(networkInterfaces()).flatMap((entries) =>
+      (entries ?? []).map((entry) => entry.address),
+    );
+    return { ok: true, value: addresses };
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : 'the interfaces could not be listed';
+    return { ok: false, error: reason };
+  }
+};
 
 const defaultSelfAddresses = (): PolicyResult<ReadonlyArray<string>, string> => {
   const configured = checkSelfAddressesConfig();
   if (!configured.ok) return { ok: false, error: configured.error.detail };
-  return { ok: true, value: [...interfaceAddresses(), ...configured.value] };
+  const onInterfaces = interfaceAddresses();
+  if (!onInterfaces.ok) return onInterfaces;
+  return { ok: true, value: [...onInterfaces.value, ...configured.value] };
 };
 
 const defaultResolve = async (
@@ -314,7 +328,9 @@ const unreachable = (detail: string): PolicyResult<never, AddressRefusal> => ({
 
 /*
  * The addresses to vet for a host: the host itself when it is an IP literal (no lookup), otherwise
- * every answer for it. A host that cannot be resolved, or resolves to nothing, is 'unreachable'.
+ * every answer for it. A host that cannot be resolved, resolves to nothing, or has an answer that
+ * is not an IP literal is 'unreachable'. That holds for the hub admin too: the connector gets the
+ * first answer as written, so it must be an IP literal whoever asks.
  */
 const addressesOf = async (
   host: string,
@@ -324,6 +340,10 @@ const addressesOf = async (
   const resolved = await deps.resolve(host);
   if (!resolved.ok) return unreachable(`${host} could not be resolved: ${resolved.error}`);
   if (resolved.value.length === 0) return unreachable(`${host} resolved to no address`);
+  const notAnIp = resolved.value.find((answer) => parseIp(answer) === null);
+  if (notAnIp !== undefined) {
+    return unreachable(`${host} resolved to "${notAnIp}", which is not an IP address`);
+  }
   return resolved;
 };
 
@@ -331,7 +351,8 @@ const addressesOf = async (
  * Resolves `host` and returns the one IP the connector must connect to, or why not:
  * - 'blockedAddress' (with the offending address) when any answer is blocked for this user;
  * - 'unreachable' (with why) when the host is empty or too long, cannot be resolved, resolves to
- *   nothing, or the hub's own address list cannot be read.
+ *   nothing or to an answer that is not an IP literal, or the hub's own address list cannot be read
+ *   or holds an entry that is not an IP literal.
  * The hub admin is exempt from the blocklist, not from resolution. The vetted IP is the first answer
  * in the resolver's order, as the resolver gave it. O(answers x ranges) time, O(answers) memory,
  * plus one DNS lookup for a name.
@@ -355,7 +376,10 @@ export const vetAddress = async (
   const self = deps.selfAddresses();
   if (!self.ok) return unreachable(`The hub's own addresses could not be read: ${self.error}`);
   const selfKeys = selfKeysOf(self.value);
-  const blocked = answers.value.find((address) => isBlocked(address, selfKeys));
+  if (!selfKeys.ok) {
+    return unreachable(`The hub's own addresses could not be read: ${selfKeys.error}`);
+  }
+  const blocked = answers.value.find((address) => isBlocked(address, selfKeys.value));
   if (blocked !== undefined) {
     return { ok: false, error: { kind: 'blockedAddress', address: blocked } };
   }

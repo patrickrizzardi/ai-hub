@@ -308,7 +308,6 @@ describe('hostnames', () => {
       'ok 2001:4860:4860::8888',
     ],
     ['one public answer', ['93.184.216.34'], 'ok 93.184.216.34'],
-    ['an answer that is not an IP', ['not-an-address'], 'blocked not-an-address'],
   ])('%s', async (_name, answers, expected) => {
     expect(await outcomeOf('server.example.com', resolving(answers))).toBe(expected);
   });
@@ -347,15 +346,27 @@ describe('hostnames', () => {
     expect(await outcomeOf(' 8.8.8.8 ', literal())).toBe('ok 8.8.8.8');
   });
 
-  test("a host that cannot be vetted because the hub's own addresses cannot be read is unreachable", async () => {
-    const unreadable: AddressPolicyDeps = {
+  // Bug caught: a self address that is unreadable, or not an IP, is dropped and so left open.
+  test.each([
+    ['cannot be read', { ok: false, error: 'bad' }],
+    ['holds an entry that is not an IP', { ok: true, value: ['not-an-ip'] }],
+  ] as const)("a host is unreachable when the hub's own address list %s", async (_what, own) => {
+    const deps: AddressPolicyDeps = {
       resolve: noDnsAllowed,
-      selfAddresses: (): PolicyResult<ReadonlyArray<string>, string> => ({
-        ok: false,
-        error: 'bad',
-      }),
+      selfAddresses: (): PolicyResult<ReadonlyArray<string>, string> => own,
     };
-    expect(await outcomeOf('8.8.8.8', unreadable)).toBe('unreachable');
+    expect(await outcomeOf('8.8.8.8', deps)).toBe('unreachable');
+  });
+
+  // Bug caught: a resolver answer that is not an IP is handed on as the "vetted" IP; the hub admin
+  // skips the blocklist, so only this check stops it.
+  test.each([
+    ['an ordinary user', ORDINARY_USER],
+    ['the hub admin', HUB_ADMIN],
+  ])('an answer that is not an IP literal is unreachable for %s', async (_who, userId) => {
+    expect(await outcomeOf('server.example.com', resolving(['8.8.8.8', '$(id)']), userId)).toBe(
+      'unreachable',
+    );
   });
 });
 
