@@ -22,42 +22,42 @@ import { idParam } from './params';
  * transport/errors.ts.
  */
 export const registerServerRoutes = (api: RouteGroup): void => {
-  api.get('/servers', async (ctx: AuthedContext): Promise<Array<ServerView>> =>
-    listServers(ctx.state.userId),
+  api.get('/servers', async (context: AuthedContext): Promise<Array<ServerView>> =>
+    listServers(context.state.userId),
   );
 
-  api.post('/servers', async (ctx: AuthedContext): Promise<ServerView> => {
-    const server = await createServer(ctx.state.userId, ctx.request.body);
-    ctx.response.setStatusCode(httpStatusCode.created);
+  api.post('/servers', async (context: AuthedContext): Promise<ServerView> => {
+    const server = await createServer(context.state.userId, context.request.body);
+    context.response.setStatusCode(httpStatusCode.created);
     return server;
   });
 
-  api.get('/servers/:id', async (ctx: AuthedContext): Promise<ServerView> =>
-    findServer(ctx.state.userId, idParam(ctx)),
+  api.get('/servers/:id', async (context: AuthedContext): Promise<ServerView> =>
+    findServer(context.state.userId, idParam(context)),
   );
 
-  api.patch('/servers/:id', async (ctx: AuthedContext): Promise<ServerView> =>
-    updateServer(ctx.state.userId, idParam(ctx), ctx.request.body),
+  api.patch('/servers/:id', async (context: AuthedContext): Promise<ServerView> =>
+    updateServer(context.state.userId, idParam(context), context.request.body),
   );
 
-  api.delete('/servers/:id', async (ctx: AuthedContext): Promise<void> => {
-    await deleteServer(ctx.state.userId, idParam(ctx));
-    ctx.response.setStatusCode(httpStatusCode.noContent);
+  api.delete('/servers/:id', async (context: AuthedContext): Promise<void> => {
+    await deleteServer(context.state.userId, idParam(context));
+    context.response.setStatusCode(httpStatusCode.noContent);
   });
 
-  api.put('/servers/:id/key', async (ctx: AuthedContext): Promise<ServerView> =>
-    setServerKey(ctx.state.userId, idParam(ctx), ctx.request.body),
+  api.put('/servers/:id/key', async (context: AuthedContext): Promise<ServerView> =>
+    setServerKey(context.state.userId, idParam(context), context.request.body),
   );
 
-  api.delete('/servers/:id/key', async (ctx: AuthedContext): Promise<ServerView> =>
-    clearServerKey(ctx.state.userId, idParam(ctx)),
+  api.delete('/servers/:id/key', async (context: AuthedContext): Promise<ServerView> =>
+    clearServerKey(context.state.userId, idParam(context)),
   );
 
-  api.get('/server-settings', async (ctx: AuthedContext): Promise<SshSettingsView> =>
-    findSshSettings(ctx.state.userId),
+  api.get('/server-settings', async (context: AuthedContext): Promise<SshSettingsView> =>
+    findSshSettings(context.state.userId),
   );
 
-  api.patch('/server-settings', async (ctx: AuthedContext): Promise<SshSettingsView> =>
-    updateSshSettings(ctx.state.userId, ctx.request.body),
+  api.patch('/server-settings', async (context: AuthedContext): Promise<SshSettingsView> =>
+    updateSshSettings(context.state.userId, context.request.body),
   );
 };

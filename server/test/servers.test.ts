@@ -15,26 +15,26 @@ import type { ApiResponse, Harness } from './harness';
  * edges. Run with the compose stack up: see harness.ts.
  */
 
-let h: Harness;
+let harness: Harness;
 let servers: typeof import('../modules/hostAccess/servers');
 let store: typeof import('../modules/secrets/store');
 const api = '/api/v1';
 
 beforeAll(async () => {
-  h = await startHarness();
+  harness = await startHarness();
   servers = await import('../modules/hostAccess/servers');
   store = await import('../modules/secrets/store');
 });
 
 afterAll(async () => {
-  await h.stop();
+  await harness.stop();
 });
 
-const view = (res: ApiResponse): v.InferOutput<typeof ServerViewSchema> =>
-  v.parse(ServerViewSchema, res.json);
+const view = (response: ApiResponse): v.InferOutput<typeof ServerViewSchema> =>
+  v.parse(ServerViewSchema, response.json);
 
-const failure = (res: ApiResponse): v.InferOutput<typeof ErrorResponseSchema> =>
-  v.parse(ErrorResponseSchema, res.json);
+const failure = (response: ApiResponse): v.InferOutput<typeof ErrorResponseSchema> =>
+  v.parse(ErrorResponseSchema, response.json);
 
 const newKey = (): string =>
   generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' }) as string;
@@ -46,7 +46,7 @@ const addServer = async (
   user: number,
   fields: Record<string, unknown> = {},
 ): Promise<v.InferOutput<typeof ServerViewSchema>> => {
-  const created = await h.api(user, 'POST', `${api}/servers`, {
+  const created = await harness.api(user, 'POST', `${api}/servers`, {
     name: `box ${crypto.randomUUID()}`,
     host: 'build.example.com',
     sshUser: 'deploy',
@@ -57,7 +57,9 @@ const addServer = async (
 };
 
 const switchSsh = async (user: number, sshEnabled: boolean): Promise<void> => {
-  expect((await h.api(user, 'PATCH', `${api}/server-settings`, { sshEnabled })).status).toBe(200);
+  expect((await harness.api(user, 'PATCH', `${api}/server-settings`, { sshEnabled })).status).toBe(
+    200,
+  );
 };
 
 describe('a server', () => {
@@ -65,9 +67,9 @@ describe('a server', () => {
   // refetch), a default that is not applied, or an edit that keeps a host key confirmed for the old
   // address.
   test('is created, read, listed, edited and deleted, each write answering the full row', async () => {
-    const user = await h.newUser();
+    const user = await harness.newUser();
     const created = view(
-      await h.api(user, 'POST', `${api}/servers`, {
+      await harness.api(user, 'POST', `${api}/servers`, {
         name: 'Build box',
         host: 'Build.Example.com',
         sshUser: 'deploy',
@@ -84,9 +86,9 @@ describe('a server', () => {
       riskAcknowledgedAt: null,
       loginUid: null,
     });
-    expect(view(await h.api(user, 'GET', `${api}/servers/${created.id}`))).toEqual(created);
+    expect(view(await harness.api(user, 'GET', `${api}/servers/${created.id}`))).toEqual(created);
     expect(
-      v.parse(v.array(ServerViewSchema), (await h.api(user, 'GET', `${api}/servers`)).json),
+      v.parse(v.array(ServerViewSchema), (await harness.api(user, 'GET', `${api}/servers`)).json),
     ).toEqual([created]);
 
     // a confirmed host key and a login uid, as the host-key confirm and the test connection leave them
@@ -101,7 +103,7 @@ describe('a server', () => {
       { where: { id: created.id } },
     );
     const renamed = view(
-      await h.api(user, 'PATCH', `${api}/servers/${created.id}`, {
+      await harness.api(user, 'PATCH', `${api}/servers/${created.id}`, {
         name: 'Renamed',
         riskAcknowledged: true,
       }),
@@ -110,7 +112,7 @@ describe('a server', () => {
     const acknowledgedAt = renamed.riskAcknowledgedAt;
     expect(acknowledgedAt).not.toBeNull();
     const moved = view(
-      await h.api(user, 'PATCH', `${api}/servers/${created.id}`, {
+      await harness.api(user, 'PATCH', `${api}/servers/${created.id}`, {
         port: 2222,
         riskAcknowledged: true,
       }),
@@ -123,12 +125,15 @@ describe('a server', () => {
     });
     expect(moved.riskAcknowledgedAt).toBe(acknowledgedAt);
     expect(
-      view(await h.api(user, 'PATCH', `${api}/servers/${created.id}`, { riskAcknowledged: false }))
-        .riskAcknowledgedAt,
+      view(
+        await harness.api(user, 'PATCH', `${api}/servers/${created.id}`, {
+          riskAcknowledged: false,
+        }),
+      ).riskAcknowledgedAt,
     ).toBeNull();
 
-    expect((await h.api(user, 'DELETE', `${api}/servers/${created.id}`)).status).toBe(204);
-    expect((await h.api(user, 'GET', `${api}/servers/${created.id}`)).status).toBe(404);
+    expect((await harness.api(user, 'DELETE', `${api}/servers/${created.id}`)).status).toBe(204);
+    expect((await harness.api(user, 'GET', `${api}/servers/${created.id}`)).status).toBe(404);
   });
 
   // High tier (a changed login target must be confirmed again). Bug caught: an edit of the host or
@@ -145,7 +150,7 @@ describe('a server', () => {
     ],
     ['the name only', { name: 'Renamed' }, false],
   ] as const)('an edit of %s settles its confirmed host key', async (_, change, clears) => {
-    const user = await h.newUser();
+    const user = await harness.newUser();
     const server = await addServer(user);
     const { default: Server } = await import('../database/models/Server');
     await Server.update(
@@ -157,7 +162,7 @@ describe('a server', () => {
       },
       { where: { id: server.id } },
     );
-    const edited = view(await h.api(user, 'PATCH', `${api}/servers/${server.id}`, change));
+    const edited = view(await harness.api(user, 'PATCH', `${api}/servers/${server.id}`, change));
     expect([
       edited.hostKey,
       edited.hostKeyConfirmedAt === null,
@@ -169,7 +174,7 @@ describe('a server', () => {
   // High tier (untrusted input), edges at the boundary. Bug caught: a value ssh would read as an
   // option or another address saved, an error that names no field, a second server of one name.
   test('refuses a bad host, port, user or name by field, and a taken name', async () => {
-    const user = await h.newUser();
+    const user = await harness.newUser();
     const first = await addServer(user, { name: 'Taken' });
     const base = { name: 'Fresh', host: 'build.example.com', sshUser: 'deploy' };
     const tries: Array<[Record<string, unknown>, string]> = [
@@ -183,24 +188,29 @@ describe('a server', () => {
       [{ name: '' }, 'name'],
     ];
     for (const [change, path] of tries) {
-      const res = await h.api(user, 'POST', `${api}/servers`, { ...base, ...change });
-      expect([res.status, failure(res).issues?.map((issue) => issue.path)]).toEqual([400, [path]]);
-      const edit = await h.api(user, 'PATCH', `${api}/servers/${first.id}`, change);
+      const response = await harness.api(user, 'POST', `${api}/servers`, { ...base, ...change });
+      expect([response.status, failure(response).issues?.map((issue) => issue.path)]).toEqual([
+        400,
+        [path],
+      ]);
+      const edit = await harness.api(user, 'PATCH', `${api}/servers/${first.id}`, change);
       expect([edit.status, failure(edit).issues?.map((issue) => issue.path)]).toEqual([
         400,
         [path],
       ]);
     }
-    const taken = await h.api(user, 'POST', `${api}/servers`, { ...base, name: 'Taken' });
+    const taken = await harness.api(user, 'POST', `${api}/servers`, { ...base, name: 'Taken' });
     expect([taken.status, failure(taken).code]).toEqual([409, 'nameTaken']);
     const other = await addServer(user);
-    const clash = await h.api(user, 'PATCH', `${api}/servers/${other.id}`, { name: 'Taken' });
+    const clash = await harness.api(user, 'PATCH', `${api}/servers/${other.id}`, { name: 'Taken' });
     expect([clash.status, failure(clash).code]).toEqual([409, 'nameTaken']);
-    expect((await h.api(user, 'POST', `${api}/servers`, { ...base, extra: 1 })).status).toBe(400);
+    expect((await harness.api(user, 'POST', `${api}/servers`, { ...base, extra: 1 })).status).toBe(
+      400,
+    );
     // the same name is free for another user
-    const stranger = await h.newUser();
+    const stranger = await harness.newUser();
     expect(
-      (await h.api(stranger, 'POST', `${api}/servers`, { ...base, name: 'Taken' })).status,
+      (await harness.api(stranger, 'POST', `${api}/servers`, { ...base, name: 'Taken' })).status,
     ).toBe(201);
   });
 });
@@ -209,8 +219,8 @@ describe('the per-user cap', () => {
   // High tier (a limit that must hold under concurrency). Bug caught: a count-then-insert race that
   // lets simultaneous creates pass the cap together; the cap counted across users, or never freed.
   test('holds at 100 servers under concurrent creates, per user, and frees on delete', async () => {
-    const user = await h.newUser();
-    const other = await h.newUser();
+    const user = await harness.newUser();
+    const other = await harness.newUser();
     const { default: Server } = await import('../database/models/Server');
     const { MAX_SERVERS_PER_USER } = await import('../../shared/validation/Server');
     await Server.bulkCreate(
@@ -224,7 +234,7 @@ describe('the per-user cap', () => {
     );
     const results = await Promise.all(
       Array.from({ length: 6 }, (_, index) =>
-        h.api(user, 'POST', `${api}/servers`, {
+        harness.api(user, 'POST', `${api}/servers`, {
           name: `race ${index}`,
           host: 'build.example.com',
           sshUser: 'deploy',
@@ -233,15 +243,15 @@ describe('the per-user cap', () => {
     );
     const created = results.filter(({ status }) => status === 201);
     expect(created).toHaveLength(2);
-    expect(results.filter(({ status }) => status === 409).map((res) => failure(res).code)).toEqual(
-      Array(4).fill('tooManyServers'),
-    );
+    expect(
+      results.filter(({ status }) => status === 409).map((response) => failure(response).code),
+    ).toEqual(Array(4).fill('tooManyServers'));
     expect(await Server.count({ where: { userId: user } })).toBe(MAX_SERVERS_PER_USER);
     // another user's servers are not counted, and a delete frees a place
     await addServer(other);
     const [first] = created;
     expect(
-      (await h.api(user, 'DELETE', `${api}/servers/${view(first as ApiResponse).id}`)).status,
+      (await harness.api(user, 'DELETE', `${api}/servers/${view(first as ApiResponse).id}`)).status,
     ).toBe(204);
     await addServer(user);
     expect(await Server.count({ where: { userId: user } })).toBe(MAX_SERVERS_PER_USER);
@@ -253,11 +263,11 @@ describe("another user's servers", () => {
   // deleting, setting or clearing the key of, or listing user A's server, or a secret of A's key
   // reached through the secrets routes.
   test('are invisible and untouchable, the key included', async () => {
-    const owner = await h.newUser();
-    const stranger = await h.newUser();
+    const owner = await harness.newUser();
+    const stranger = await harness.newUser();
     const server = await addServer(owner);
     const keyed = view(
-      await h.api(owner, 'PUT', `${api}/servers/${server.id}/key`, { privateKey: newKey() }),
+      await harness.api(owner, 'PUT', `${api}/servers/${server.id}/key`, { privateKey: newKey() }),
     );
     const { default: Secret } = await import('../database/models/Secret');
     const secretId = (await Secret.findOne({ where: { userId: owner, kind: 'server' } }))?.id ?? 0;
@@ -265,22 +275,22 @@ describe("another user's servers", () => {
 
     const path = `${api}/servers/${server.id}`;
     const tries = [
-      await h.api(stranger, 'GET', path),
-      await h.api(stranger, 'PATCH', path, { name: 'Stolen' }),
-      await h.api(stranger, 'DELETE', path),
-      await h.api(stranger, 'PUT', `${path}/key`, { privateKey: newKey() }),
-      await h.api(stranger, 'DELETE', `${path}/key`),
-      await h.api(stranger, 'PATCH', `${api}/secrets/${secretId}`, { value: 'stolen' }),
-      await h.api(stranger, 'DELETE', `${api}/secrets/${secretId}`),
+      await harness.api(stranger, 'GET', path),
+      await harness.api(stranger, 'PATCH', path, { name: 'Stolen' }),
+      await harness.api(stranger, 'DELETE', path),
+      await harness.api(stranger, 'PUT', `${path}/key`, { privateKey: newKey() }),
+      await harness.api(stranger, 'DELETE', `${path}/key`),
+      await harness.api(stranger, 'PATCH', `${api}/secrets/${secretId}`, { value: 'stolen' }),
+      await harness.api(stranger, 'DELETE', `${api}/secrets/${secretId}`),
     ];
     expect(tries.map(({ status }) => status)).toEqual([404, 404, 404, 404, 404, 404, 404]);
-    expect((await h.api(stranger, 'GET', `${api}/servers`)).json).toEqual([]);
-    expect(view(await h.api(owner, 'GET', path))).toEqual(keyed);
+    expect((await harness.api(stranger, 'GET', `${api}/servers`)).json).toEqual([]);
+    expect(view(await harness.api(owner, 'GET', path))).toEqual(keyed);
     expect(await servers.ownServer(owner, server.id)).toBe(true);
     expect(await servers.ownServer(stranger, server.id)).toBe(false);
     // the key is still the owner's, still opens
     await switchSsh(owner, true);
-    await h.api(owner, 'PATCH', path, { riskAcknowledged: true });
+    await harness.api(owner, 'PATCH', path, { riskAcknowledged: true });
     expect((await servers.targetOf(owner, server.id)).credential.privateKey).toContain(
       'PRIVATE KEY',
     );
@@ -296,7 +306,7 @@ describe("a server's key", () => {
   // key missing from the scrub set; a key a user can read back through the secrets store's
   // generic reader.
   test('is write-only: no answer, push, log line or audit row carries it, and it is scrubbed', async () => {
-    const user = await h.newUser();
+    const user = await harness.newUser();
     const key = newKey();
     const marker = markerOf(key);
     const logged: Array<unknown> = [];
@@ -305,36 +315,40 @@ describe("a server's key", () => {
         logged.push(args);
       }),
     );
-    const client = h.connect(user);
+    const client = harness.connect(user);
     await client.opened;
     try {
       const server = await addServer(user);
-      const set = await h.api(user, 'PUT', `${api}/servers/${server.id}/key`, { privateKey: key });
+      const set = await harness.api(user, 'PUT', `${api}/servers/${server.id}/key`, {
+        privateKey: key,
+      });
       expect(set.status).toBe(200);
       const keyed = view(set);
       expect(keyed.hasKey).toBe(true);
       expect(keyed.keyFingerprint).toMatch(/^SHA256:[A-Za-z0-9+/]{43}$/);
       const answers: Array<ApiResponse> = [
         set,
-        await h.api(user, 'GET', `${api}/servers`),
-        await h.api(user, 'GET', `${api}/servers/${server.id}`),
-        await h.api(user, 'GET', `${api}/secrets`),
-        await h.api(user, 'GET', `${api}/secrets?kind=model`),
-        await h.api(user, 'GET', `${api}/secrets/events`),
+        await harness.api(user, 'GET', `${api}/servers`),
+        await harness.api(user, 'GET', `${api}/servers/${server.id}`),
+        await harness.api(user, 'GET', `${api}/secrets`),
+        await harness.api(user, 'GET', `${api}/secrets?kind=model`),
+        await harness.api(user, 'GET', `${api}/secrets/events`),
         // refused inputs must not quote the key either
-        await h.api(user, 'PUT', `${api}/servers/${server.id}/key`, { privateKey: `${key}\0` }),
-        await h.api(user, 'PUT', `${api}/servers/${server.id}/key`, {
+        await harness.api(user, 'PUT', `${api}/servers/${server.id}/key`, {
+          privateKey: `${key}\0`,
+        }),
+        await harness.api(user, 'PUT', `${api}/servers/${server.id}/key`, {
           privateKey: key,
           extra: key,
         }),
-        await h.api(user, 'PUT', `${api}/servers/${server.id}/key`, {
+        await harness.api(user, 'PUT', `${api}/servers/${server.id}/key`, {
           privateKey: key.replace('END PRIVATE KEY', 'END RSA PRIVATE KEY'),
         }),
       ];
       expect(answers.map(({ status }) => status)).toEqual([
         200, 200, 200, 200, 200, 200, 400, 400, 400,
       ]);
-      expect(JSON.stringify((await h.api(user, 'GET', `${api}/secrets`)).json)).toBe('[]');
+      expect(JSON.stringify((await harness.api(user, 'GET', `${api}/secrets`)).json)).toBe('[]');
 
       // sealed once, as kind server, never in plain text; replacing it reuses the row
       const { default: Secret } = await import('../database/models/Secret');
@@ -349,14 +363,14 @@ describe("a server's key", () => {
       expect(rows[0]?.ciphertext.toString('utf8')).not.toContain(marker);
       const second = newKey();
       const replaced = view(
-        await h.api(user, 'PUT', `${api}/servers/${server.id}/key`, { privateKey: second }),
+        await harness.api(user, 'PUT', `${api}/servers/${server.id}/key`, { privateKey: second }),
       );
       expect(replaced.keyFingerprint).not.toBe(keyed.keyFingerprint);
       expect(await Secret.count({ where: { userId: user } })).toBe(1);
 
       const events = v.parse(
         SecretEventPageSchema,
-        (await h.api(user, 'GET', `${api}/secrets/events`)).json,
+        (await harness.api(user, 'GET', `${api}/secrets/events`)).json,
       );
       expect(events.events.map(({ kind, action }) => [kind, action])).toEqual([
         ['server', 'replaced'],
@@ -364,7 +378,7 @@ describe("a server's key", () => {
       ]);
       // the change log's kind filter names the key's secret by its name alone; the list's filter
       // refuses the kind outright
-      const serverEvents = await h.api(user, 'GET', `${api}/secrets/events?kind=server`);
+      const serverEvents = await harness.api(user, 'GET', `${api}/secrets/events?kind=server`);
       expect(
         v
           .parse(SecretEventPageSchema, serverEvents.json)
@@ -374,7 +388,7 @@ describe("a server's key", () => {
         ['server', 'created', `Server ${server.id} key`],
       ]);
       answers.push(serverEvents);
-      expect((await h.api(user, 'GET', `${api}/secrets?kind=server`)).status).toBe(400);
+      expect((await harness.api(user, 'GET', `${api}/secrets?kind=server`)).status).toBe(400);
       // the scrub set holds the stored key, so an agent's output cannot show it
       const entries = await store.redactionEntries(user);
       expect(entries.map(({ value }) => value)).toEqual([second]);
@@ -402,12 +416,13 @@ describe("a server's key", () => {
       // a key sets only through the server's own route: the generic ones refuse it
       const secretId = rows[0]?.id ?? 0;
       expect([
-        (await h.api(user, 'PATCH', `${api}/secrets/${secretId}`, { value: 'swapped value' }))
+        (await harness.api(user, 'PATCH', `${api}/secrets/${secretId}`, { value: 'swapped value' }))
           .status,
-        (await h.api(user, 'PATCH', `${api}/secrets/${secretId}`, { name: 'renamed' })).status,
-        (await h.api(user, 'DELETE', `${api}/secrets/${secretId}`)).status,
-        (await h.api(user, 'POST', `${api}/secrets/${secretId}/test`)).status,
-        (await h.api(user, 'POST', `${api}/secrets`, { kind: 'server', value: key })).status,
+        (await harness.api(user, 'PATCH', `${api}/secrets/${secretId}`, { name: 'renamed' }))
+          .status,
+        (await harness.api(user, 'DELETE', `${api}/secrets/${secretId}`)).status,
+        (await harness.api(user, 'POST', `${api}/secrets/${secretId}/test`)).status,
+        (await harness.api(user, 'POST', `${api}/secrets`, { kind: 'server', value: key })).status,
       ]).toEqual([400, 400, 409, 400, 400]);
     } finally {
       for (const spy of spies) spy.mockRestore();
@@ -418,7 +433,7 @@ describe("a server's key", () => {
   // High tier (untrusted input). Bug caught: a key stored that ssh cannot use unattended, and the
   // failure named wrongly or not at all.
   test('is refused by name when it is not an unencrypted private key of a supported type', async () => {
-    const user = await h.newUser();
+    const user = await harness.newUser();
     const server = await addServer(user);
     const tries: Array<[string, ServersErrorCode]> = [
       ['not a key', 'keyUnreadable'],
@@ -432,30 +447,34 @@ describe("a server's key", () => {
       ],
     ];
     for (const [privateKey, code] of tries) {
-      const res = await h.api(user, 'PUT', `${api}/servers/${server.id}/key`, { privateKey });
-      expect([res.status, failure(res).code]).toEqual([400, code]);
+      const response = await harness.api(user, 'PUT', `${api}/servers/${server.id}/key`, {
+        privateKey,
+      });
+      expect([response.status, failure(response).code]).toEqual([400, code]);
     }
-    const tooLong = await h.api(user, 'PUT', `${api}/servers/${server.id}/key`, {
+    const tooLong = await harness.api(user, 'PUT', `${api}/servers/${server.id}/key`, {
       privateKey: 'x'.repeat(16_385),
     });
     expect(tooLong.status).toBe(400);
-    expect(view(await h.api(user, 'GET', `${api}/servers/${server.id}`)).hasKey).toBe(false);
+    expect(view(await harness.api(user, 'GET', `${api}/servers/${server.id}`)).hasKey).toBe(false);
   });
 
   // Bug caught: a delete (of the key or the server) that leaves the sealed secret behind, a key
   // clear that is not repeatable.
   test('goes with the server, or alone when cleared', async () => {
-    const user = await h.newUser();
+    const user = await harness.newUser();
     const { default: Secret } = await import('../database/models/Secret');
     const server = await addServer(user);
-    await h.api(user, 'PUT', `${api}/servers/${server.id}/key`, { privateKey: newKey() });
-    const cleared = view(await h.api(user, 'DELETE', `${api}/servers/${server.id}/key`));
+    await harness.api(user, 'PUT', `${api}/servers/${server.id}/key`, { privateKey: newKey() });
+    const cleared = view(await harness.api(user, 'DELETE', `${api}/servers/${server.id}/key`));
     expect([cleared.hasKey, cleared.keyFingerprint]).toEqual([false, null]);
     expect(await Secret.count({ where: { userId: user } })).toBe(0);
-    expect(view(await h.api(user, 'DELETE', `${api}/servers/${server.id}/key`)).hasKey).toBe(false);
-    await h.api(user, 'PUT', `${api}/servers/${server.id}/key`, { privateKey: newKey() });
+    expect(view(await harness.api(user, 'DELETE', `${api}/servers/${server.id}/key`)).hasKey).toBe(
+      false,
+    );
+    await harness.api(user, 'PUT', `${api}/servers/${server.id}/key`, { privateKey: newKey() });
     expect(await Secret.count({ where: { userId: user } })).toBe(1);
-    expect((await h.api(user, 'DELETE', `${api}/servers/${server.id}`)).status).toBe(204);
+    expect((await harness.api(user, 'DELETE', `${api}/servers/${server.id}`)).status).toBe(204);
     expect(await Secret.count({ where: { userId: user } })).toBe(0);
   });
 });
@@ -463,30 +482,34 @@ describe("a server's key", () => {
 describe('the SSH switch', () => {
   // Medium tier. Bug caught: the switch not stored per user, or on by default.
   test('is off by default, stored per user and returned in full', async () => {
-    const user = await h.newUser();
-    const other = await h.newUser();
+    const user = await harness.newUser();
+    const other = await harness.newUser();
     const off = v.parse(
       SshSettingsViewSchema,
-      (await h.api(user, 'GET', `${api}/server-settings`)).json,
+      (await harness.api(user, 'GET', `${api}/server-settings`)).json,
     );
     expect(off).toEqual({ sshEnabled: false, updatedAt: null });
     const on = v.parse(
       SshSettingsViewSchema,
-      (await h.api(user, 'PATCH', `${api}/server-settings`, { sshEnabled: true })).json,
+      (await harness.api(user, 'PATCH', `${api}/server-settings`, { sshEnabled: true })).json,
     );
     expect([on.sshEnabled, on.updatedAt === null]).toEqual([true, false]);
     expect(
-      v.parse(SshSettingsViewSchema, (await h.api(user, 'GET', `${api}/server-settings`)).json)
-        .sshEnabled,
+      v.parse(
+        SshSettingsViewSchema,
+        (await harness.api(user, 'GET', `${api}/server-settings`)).json,
+      ).sshEnabled,
     ).toBe(true);
     expect(
-      v.parse(SshSettingsViewSchema, (await h.api(other, 'GET', `${api}/server-settings`)).json)
-        .sshEnabled,
+      v.parse(
+        SshSettingsViewSchema,
+        (await harness.api(other, 'GET', `${api}/server-settings`)).json,
+      ).sshEnabled,
     ).toBe(false);
     expect(
-      (await h.api(user, 'PATCH', `${api}/server-settings`, { sshEnabled: 'yes' })).status,
+      (await harness.api(user, 'PATCH', `${api}/server-settings`, { sshEnabled: 'yes' })).status,
     ).toBe(400);
-    expect((await h.api(user, 'PATCH', `${api}/server-settings`, {})).status).toBe(400);
+    expect((await harness.api(user, 'PATCH', `${api}/server-settings`, {})).status).toBe(400);
   });
 });
 
@@ -495,7 +518,7 @@ describe('targetOf', () => {
   // risk is acknowledged or with no key; the target built from anything but the stored row; the
   // key given to the wrong user.
   test('gives the target and the opened key only when the switch, the risk and the key allow it', async () => {
-    const user = await h.newUser();
+    const user = await harness.newUser();
     const server = await addServer(user, {
       name: 'Gate',
       host: 'Gate.Example.com',
@@ -510,10 +533,10 @@ describe('targetOf', () => {
     expect(await codeOf()).toEqual(['conflict', 'sshDisabled']);
     await switchSsh(user, true);
     expect(await codeOf()).toEqual(['conflict', 'riskNotAcknowledged']);
-    await h.api(user, 'PATCH', `${api}/servers/${server.id}`, { riskAcknowledged: true });
+    await harness.api(user, 'PATCH', `${api}/servers/${server.id}`, { riskAcknowledged: true });
     expect(await codeOf()).toEqual(['conflict', 'noKey']);
     const key = newKey();
-    await h.api(user, 'PUT', `${api}/servers/${server.id}/key`, { privateKey: key });
+    await harness.api(user, 'PUT', `${api}/servers/${server.id}/key`, { privateKey: key });
     const { default: Server } = await import('../database/models/Server');
     await Server.update(
       { hostKey: 'ssh-ed25519 AAAA', hostKeyConfirmedAt: new Date() },

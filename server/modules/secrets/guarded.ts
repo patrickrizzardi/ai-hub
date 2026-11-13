@@ -21,6 +21,18 @@ export const constraintOf = (error: BaseError): string | undefined => {
 };
 
 /*
+ * The plain error that stands for a database error that is neither a conflict nor a missing owner:
+ * it names the error class and the constraint, never the statement. Shared by every module that
+ * guards its writes (secrets here, hostAccess/servers.ts).
+ */
+export const statementFreeError = (store: string, error: BaseError): Error => {
+  const constraint = constraintOf(error);
+  return new Error(
+    `A write to ${store} failed (${error.name}${constraint === undefined ? '' : `, ${constraint}`})`,
+  );
+};
+
+/*
  * Runs a write and replaces a database error with one that holds nothing of the statement: a
  * name already taken becomes the 'conflict' a user can act on, a project that is not the user's a
  * 'notFound', and anything else a plain error naming only the error class and the constraint.
@@ -40,8 +52,6 @@ export const guarded = async <T>(work: () => Promise<T>): Promise<T> => {
     if (error instanceof ForeignKeyConstraintError && constraint === 'secrets_project_fkey') {
       throw new SecretsError('No such project', 'notFound');
     }
-    throw new Error(
-      `A write to the secrets store failed (${error.name}${constraint === undefined ? '' : `, ${constraint}`})`,
-    );
+    throw statementFreeError('the secrets store', error);
   }
 };

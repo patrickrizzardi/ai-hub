@@ -28,8 +28,8 @@ const catchWarnings = (): void => {
   warned = lines;
 };
 
-const serverSecret = async (q: Queries, userId: number, kind = 'server'): Promise<number> =>
-  q.id(
+const serverSecret = async (queries: Queries, userId: number, kind = 'server'): Promise<number> =>
+  queries.id(
     `INSERT INTO "secrets" ("userId", "kind", "name", "ciphertext", "nonce", "keyVersion",
        "multiline", "createdAt", "updatedAt")
      VALUES ($1, $2, $3, $4, $5, 1, true, now(), now())`,
@@ -37,7 +37,7 @@ const serverSecret = async (q: Queries, userId: number, kind = 'server'): Promis
   );
 
 const insertServer = async (
-  q: Queries,
+  queries: Queries,
   fields: Record<string, unknown> = {},
 ): Promise<string | null> => {
   const row: Record<string, unknown> = {
@@ -48,7 +48,7 @@ const insertServer = async (
     ...fields,
   };
   const names = Object.keys(row);
-  return q.refusal(
+  return queries.refusal(
     `INSERT INTO "servers" (${names.map((name) => `"${name}"`).join(', ')})
      VALUES (${names.map((_, index) => `$${index + 1}`).join(', ')})`,
     Object.values(row),
@@ -85,24 +85,24 @@ const step: Step = {
     expect(
       await db.one(`SELECT "kind", "name" FROM "secrets" WHERE "id" = $1`, [fixture.secretBefore]),
     ).toEqual({ kind: 'git', name: 'GitHub token' });
-    await db.probe(async (q) => {
-      expect(await serverSecret(q, fixture.user)).toBeGreaterThan(0);
-      expect(await insertServer(q, { name: 'one' })).toBeNull();
+    await db.probe(async (queries) => {
+      expect(await serverSecret(queries, fixture.user)).toBeGreaterThan(0);
+      expect(await insertServer(queries, { name: 'one' })).toBeNull();
       expect([
-        await insertServer(q, { name: 'one' }),
-        await insertServer(q, { host: 'bad host' }),
-        await insertServer(q, { host: 'a;b' }),
-        await insertServer(q, { host: '' }),
-        await insertServer(q, { host: '-oProxyCommand=x' }),
-        await insertServer(q, { port: 0 }),
-        await insertServer(q, { port: 65_536 }),
-        await insertServer(q, { sshUser: '-oProxyCommand=x' }),
-        await insertServer(q, { sshUser: 'Root' }),
-        await insertServer(q, { name: '  ' }),
-        await insertServer(q, { hostKey: 'ssh-ed25519 AAAA' }),
-        await insertServer(q, { loginUid: 0 }),
-        await insertServer(q, { keyFingerprint: FINGERPRINT }),
-        await insertServer(q, { userId: 0 }),
+        await insertServer(queries, { name: 'one' }),
+        await insertServer(queries, { host: 'bad host' }),
+        await insertServer(queries, { host: 'a;b' }),
+        await insertServer(queries, { host: '' }),
+        await insertServer(queries, { host: '-oProxyCommand=x' }),
+        await insertServer(queries, { port: 0 }),
+        await insertServer(queries, { port: 65_536 }),
+        await insertServer(queries, { sshUser: '-oProxyCommand=x' }),
+        await insertServer(queries, { sshUser: 'Root' }),
+        await insertServer(queries, { name: '  ' }),
+        await insertServer(queries, { hostKey: 'ssh-ed25519 AAAA' }),
+        await insertServer(queries, { loginUid: 0 }),
+        await insertServer(queries, { keyFingerprint: FINGERPRINT }),
+        await insertServer(queries, { userId: 0 }),
       ]).toEqual([
         'servers_userId_name_key',
         'servers_host_check',
@@ -119,16 +119,16 @@ const step: Step = {
         'servers_keyFingerprint_check',
         'servers_user_fkey',
       ]);
-      const mine = await serverSecret(q, fixture.user);
-      const theirs = await serverSecret(q, fixture.other);
-      const typed = await serverSecret(q, fixture.user, 'model');
+      const mine = await serverSecret(queries, fixture.user);
+      const theirs = await serverSecret(queries, fixture.other);
+      const typed = await serverSecret(queries, fixture.user, 'model');
       expect([
-        await insertServer(q, { keySecretId: theirs, keyFingerprint: FINGERPRINT }),
-        await insertServer(q, { keySecretId: typed, keyFingerprint: FINGERPRINT }),
-        await insertServer(q, { keySecretId: mine }),
-        await insertServer(q, { keySecretId: mine, keyFingerprint: 'SHA256:short' }),
-        await insertServer(q, { keySecretId: mine, keyFingerprint: FINGERPRINT }),
-        await insertServer(q, { keySecretId: mine, keyFingerprint: FINGERPRINT }),
+        await insertServer(queries, { keySecretId: theirs, keyFingerprint: FINGERPRINT }),
+        await insertServer(queries, { keySecretId: typed, keyFingerprint: FINGERPRINT }),
+        await insertServer(queries, { keySecretId: mine }),
+        await insertServer(queries, { keySecretId: mine, keyFingerprint: 'SHA256:short' }),
+        await insertServer(queries, { keySecretId: mine, keyFingerprint: FINGERPRINT }),
+        await insertServer(queries, { keySecretId: mine, keyFingerprint: FINGERPRINT }),
       ]).toEqual([
         'servers_key_fkey',
         'servers_key_fkey',
@@ -137,28 +137,30 @@ const step: Step = {
         null,
         'servers_keySecretId_key',
       ]);
-      expect(await q.refusal(`DELETE FROM "secrets" WHERE "id" = $1`, [mine])).toBe(
+      expect(await queries.refusal(`DELETE FROM "secrets" WHERE "id" = $1`, [mine])).toBe(
         'servers_key_fkey',
       );
       expect(
-        await q.refusal(
+        await queries.refusal(
           `INSERT INTO "secretEvents" ("userId", "secretId", "kind", "action", "name")
            VALUES ($1, $2, 'server', 'created', 'Server 1 key')`,
           [fixture.user, mine],
         ),
       ).toBeNull();
       expect(
-        await q.refusal(`INSERT INTO "serverSettings" ("userId") VALUES ($1)`, [fixture.user]),
+        await queries.refusal(`INSERT INTO "serverSettings" ("userId") VALUES ($1)`, [
+          fixture.user,
+        ]),
       ).toBeNull();
       expect(
-        await q.one(`SELECT "sshEnabled" FROM "serverSettings" WHERE "userId" = $1`, [
+        await queries.one(`SELECT "sshEnabled" FROM "serverSettings" WHERE "userId" = $1`, [
           fixture.user,
         ]),
       ).toEqual({ sshEnabled: false });
-      await q.rows(`DELETE FROM "users" WHERE "id" = $1`, [fixture.user]);
+      await queries.rows(`DELETE FROM "users" WHERE "id" = $1`, [fixture.user]);
       for (const table of ['servers', 'serverSettings']) {
         expect(
-          await q.count(`SELECT count(*)::int AS "n" FROM "${table}" WHERE "userId" = $1`, [
+          await queries.count(`SELECT count(*)::int AS "n" FROM "${table}" WHERE "userId" = $1`, [
             fixture.user,
           ]),
         ).toBe(0);

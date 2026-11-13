@@ -12,7 +12,7 @@ import {
 import type { ServerTarget, ServerView } from '../../../shared/validation/Server';
 import { SecretOpenError } from '../secrets/crypto';
 import { recordEvents } from '../secrets/events';
-import { constraintOf } from '../secrets/guarded';
+import { constraintOf, statementFreeError } from '../secrets/guarded';
 import {
   eventOf,
   findSecretRow,
@@ -69,9 +69,7 @@ const guardedWrite = async <T>(work: () => Promise<T>): Promise<T> => {
     if (error instanceof UniqueConstraintError && constraint === 'servers_userId_name_key') {
       throw new ServersError('You already have a server with that name', 'conflict', 'nameTaken');
     }
-    throw new Error(
-      `A write to the servers failed (${error.name}${constraint === undefined ? '' : `, ${constraint}`})`,
-    );
+    throw statementFreeError('the servers', error);
   }
 };
 

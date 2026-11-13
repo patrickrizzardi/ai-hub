@@ -25,8 +25,9 @@ import { toolchainsErrorCodes } from './Toolchains';
  * (ServiceAttachment.ts ServicesErrorCode), `issues` naming the field a refused name is in, and,
  * when a database server refused a statement, `detail` with its own words, scrubbed of every
  * password, while `error` says the cause in plain words. A refusal from the toolchains routes carries
- * `code` too (Toolchains.ts ToolchainsErrorCode), as one from the servers routes does (Server.ts ServersErrorCode); the two lists share a few names (versionNotFound,
- * versionInUse, versionNotAllowed), each meaning the same refusal of its own feature. The server builds these and a client can
+ * `code` too (Toolchains.ts ToolchainsErrorCode); the services and toolchains lists share a few names (versionNotFound,
+ * versionInUse, versionNotAllowed), each meaning the same refusal of its own feature. A refusal from the
+ * servers routes carries `code` as well (Server.ts ServersErrorCode), names of its own. The server builds these and a client can
  * parse a failed response with the same schema to show each message under its field.
  */
 export const ErrorResponseSchema = v.object({

@@ -8,7 +8,7 @@ import { sequelize } from '../models';
  * fifth kind, `server`.
  *
  *  - servers: one per user-owned server. host is a hostname or an IP address (the database holds
- *    the character set, the code the full form: modules/hostAccess/serverFields.ts), port 1-65535,
+ *    the character set, the code the full form: shared/validation/Server.ts hostProblem), port 1-65535,
  *    sshUser the form `^[a-z_][a-z0-9_.-]{0,31}$`, which cannot start with `-` and so cannot be read
  *    by ssh as an option. keySecretId is the sealed private key, a secret of kind `server` of the
  *    same user (a composite key over the secret's id, user and kind, the key's kind held to
@@ -45,11 +45,11 @@ const run = async (transaction: Transaction, sql: string): Promise<void> => {
 };
 
 const countOf = async (transaction: Transaction, sql: string): Promise<number> => {
-  const [row] = await sequelize.query<{ n: number }>(sql, {
+  const [row] = await sequelize.query<{ total: number }>(sql, {
     type: QueryTypes.SELECT,
     transaction,
   });
-  return row?.n ?? 0;
+  return row?.total ?? 0;
 };
 
 export const up = async (transaction: Transaction): Promise<void> => {
@@ -125,7 +125,7 @@ export const up = async (transaction: Transaction): Promise<void> => {
 export const down = async (transaction: Transaction): Promise<void> => {
   await run(transaction, `SET LOCAL lock_timeout = '10s'`);
   await run(transaction, 'LOCK TABLE "servers" IN SHARE MODE');
-  const servers = await countOf(transaction, `SELECT count(*)::int AS "n" FROM "servers"`);
+  const servers = await countOf(transaction, `SELECT count(*)::int AS "total" FROM "servers"`);
   if (servers > 0) {
     throw new Error(
       `Cannot roll back migration 102: ${servers} ${servers === 1 ? 'server holds its' : 'servers hold their'} only stored private key. ` +
@@ -135,7 +135,7 @@ export const down = async (transaction: Transaction): Promise<void> => {
   await run(transaction, 'LOCK TABLE "secrets" IN SHARE MODE');
   const stray = await countOf(
     transaction,
-    `SELECT count(*)::int AS "n" FROM "secrets" WHERE "kind" = 'server'`,
+    `SELECT count(*)::int AS "total" FROM "secrets" WHERE "kind" = 'server'`,
   );
   if (stray > 0) {
     throw new Error(
@@ -148,7 +148,7 @@ export const down = async (transaction: Transaction): Promise<void> => {
   const lines = await countOf(
     transaction,
     `WITH gone AS (DELETE FROM "secretEvents" WHERE "kind" = 'server' RETURNING 1)
-     SELECT count(*)::int AS "n" FROM gone`,
+     SELECT count(*)::int AS "total" FROM gone`,
   );
   await run(
     transaction,
