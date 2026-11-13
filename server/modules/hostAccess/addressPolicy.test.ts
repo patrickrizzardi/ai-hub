@@ -272,11 +272,13 @@ describe("the hub's own addresses", () => {
       family: 'IPv4',
       mac: '00:00:00:00:00:00',
       internal: false,
-      cidr: `${interfaceAddress}/32`,
+      // Deliberately not the subnet of `address`: a real cidr contains its own address, so the
+      // subnet check would block it too and this test would pass with the address list unread.
+      cidr: '192.0.2.0/24',
     };
 
     // Bug caught: the interface addresses are never read, so the hub can be pointed at its own
-    // public interface address, which no range lists.
+    // public interface address, which no range lists. (The subnet check alone would hide it.)
     test('an address on a network interface is refused and its neighbour is allowed', async () => {
       const listing = spyOn(os, 'networkInterfaces').mockReturnValue({ eth0: [interfaceEntry] });
       try {
@@ -360,12 +362,12 @@ describe("the hub's own subnets", () => {
       ...(family === 'IPv6' ? { scopeid: 0 } : {}),
     }) as os.NetworkInterfaceInfo;
 
-  const vetWithInterfaces = async (
-    entries: ReadonlyArray<os.NetworkInterfaceInfo>,
+  const vetWithListing = async (
+    interfaces: NodeJS.Dict<Array<os.NetworkInterfaceInfo>>,
     address: string,
     userId = ORDINARY_USER,
   ): Promise<string> => {
-    const listing = spyOn(os, 'networkInterfaces').mockReturnValue({ eth0: [...entries] });
+    const listing = spyOn(os, 'networkInterfaces').mockReturnValue(interfaces);
     try {
       const result = await vetAddress(userId, address);
       if (result.ok) return `ok ${result.value.address}`;
@@ -376,6 +378,12 @@ describe("the hub's own subnets", () => {
       listing.mockRestore();
     }
   };
+
+  const vetWithInterfaces = (
+    entries: ReadonlyArray<os.NetworkInterfaceInfo>,
+    address: string,
+    userId = ORDINARY_USER,
+  ): Promise<string> => vetWithListing({ eth0: [...entries] }, address, userId);
 
   const ipv4Subnet = [interfaceEntry('198.51.100.9', '198.51.100.9/24', 'IPv4')];
   const ipv6Subnet = [interfaceEntry('2001:db8:1:2::9', '2001:db8:1:2::9/64', 'IPv6')];
@@ -432,13 +440,64 @@ describe("the hub's own subnets", () => {
   test.each([
     ['text', 'not-a-cidr'],
     ['no prefix length', '198.51.100.9'],
-    ['a prefix longer than the family', '198.51.100.9/33'],
+    ['a prefix longer than IPv4', '198.51.100.9/33'],
+    ['a prefix longer than IPv6', '2001:db8::9/129'],
     ['a signed prefix length', '198.51.100.9/-1'],
     ['an address that is not an IP', 'nope/24'],
     ['no cidr at all', null],
   ])('a non-loopback interface cidr of %s makes the host unreachable', async (_what, cidr) => {
     const entries = [interfaceEntry('198.51.100.9', cidr, 'IPv4')];
     expect(await vetWithInterfaces(entries, '8.8.8.8')).toBe('unreachable');
+  });
+
+  // Bugs caught: a /0 read as "no subnet" (the whole network stays open); a /0 of one family
+  // spilling over to the other; a /128 widened past the single address.
+  test.each([
+    ['IPv4 /0 covers every IPv4 address', '198.51.100.9/0', 'IPv4', '8.8.8.8', 'blocked 8.8.8.8'],
+    [
+      'IPv6 /0 covers every IPv6 address',
+      '2001:db8::9/0',
+      'IPv6',
+      '2001:4860:4860::8888',
+      'blocked 2001:4860:4860::8888',
+    ],
+    ['IPv6 /0 does not cover an IPv4 address', '2001:db8::9/0', 'IPv6', '8.8.8.8', 'ok 8.8.8.8'],
+    [
+      'IPv6 /128 ends below the address',
+      '2001:db8::9/128',
+      'IPv6',
+      '2001:db8::8',
+      'ok 2001:db8::8',
+    ],
+    [
+      'IPv6 /128 ends above the address',
+      '2001:db8::9/128',
+      'IPv6',
+      '2001:db8::a',
+      'ok 2001:db8::a',
+    ],
+  ] as const)('%s', async (_what, cidr, family, address, expected) => {
+    const [interfaceAddress = ''] = cidr.split('/');
+    const entries = [interfaceEntry(interfaceAddress, cidr, family)];
+    expect(await vetWithInterfaces(entries, address)).toBe(expected);
+  });
+
+  // Bugs caught: only the first interface (or the first entry of one) is read, or an interface the
+  // operating system lists without entries ends the scan, so the subnets after it stay open.
+  test.each([
+    ['a neighbour on the first interface', '198.51.100.200', 'blocked 198.51.100.200'],
+    ['a neighbour on the IPv6 entry of the second', '2001:db8:1:2::77', 'blocked 2001:db8:1:2::77'],
+    ['a neighbour on the IPv4 entry of the second', '203.0.113.12', 'blocked 203.0.113.12'],
+    ['just outside the IPv4 entry of the second', '203.0.113.16', 'ok 203.0.113.16'],
+    ['an address on none of them', '8.8.8.8', 'ok 8.8.8.8'],
+  ])('with several interfaces, %s (%s) is %p', async (_what, address, expected) => {
+    const interfaces = {
+      lo: [interfaceEntry('127.0.0.1', '127.0.0.1/8', 'IPv4', true)],
+      down0: undefined,
+      eth0: ipv4Subnet,
+      eth1: [...ipv6Subnet, interfaceEntry('203.0.113.5', '203.0.113.5/28', 'IPv4')],
+    };
+    expect(await vetWithListing(interfaces, address)).toBe(expected);
   });
 
   test('a loopback interface is not a hub subnet and its cidr is not read', async () => {
