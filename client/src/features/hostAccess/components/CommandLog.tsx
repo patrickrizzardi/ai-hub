@@ -200,7 +200,8 @@ export const CommandLog = ({
           ))}
         </div>
       );
-    } else if (commands.isError && commands.data === undefined) {
+    }
+    if (commands.isError && commands.data === undefined) {
       return (
         <div className="border-t border-line px-3.5 py-3">
           <div
@@ -217,14 +218,16 @@ export const CommandLog = ({
           </div>
         </div>
       );
-    } else if (rows.length === 0) {
+    }
+    if (rows.length === 0) {
       return (
         <Empty title="No commands yet">
           When an agent runs a probe or command on one of your servers, it lands here with its
           reason, status and scrubbed output.
         </Empty>
       );
-    } else if (visible.length === 0) {
+    }
+    if (visible.length === 0) {
       return (
         <Empty
           title="No entries match"
@@ -239,50 +242,49 @@ export const CommandLog = ({
             : 'No entry matches these filters.'}
         </Empty>
       );
-    } else {
-      return (
-        <div role="table" aria-label="Command log">
-          <div
-            role="row"
-            className={cx(
-              'hidden h-[30px] items-center gap-x-2.5 border-t border-line px-3.5 text-meta font-medium text-dim sm:grid',
-              columns,
-            )}
-          >
-            <span role="columnheader">Time ↓</span>
-            <span role="columnheader">Level</span>
-            <span role="columnheader">Agent · server</span>
-            <span role="columnheader">Probe or command</span>
-            <span role="columnheader">Reason</span>
-            <span role="columnheader">Status</span>
-            <span role="columnheader" className="text-right">
-              Exit
-            </span>
-            <span role="columnheader" className="sr-only">
-              Show
-            </span>
-          </div>
-          {visible.map((row) => (
-            <Row
-              key={row.id}
-              row={row}
-              who={{ agent: agentName(row.agentId), server: serverName(row.serverId) }}
-              open={opened.has(row.id)}
-              now={now}
-              onToggle={() =>
-                setOpened((previous) => {
-                  const next = new Set(previous);
-                  if (!next.delete(row.id)) {
-                    next.add(row.id);
-                  }
-                  return next;
-                })
-              }
-            />
-          ))}
-        </div>
-      );
     }
+    return (
+      <div role="table" aria-label="Command log">
+        <div
+          role="row"
+          className={cx(
+            'hidden h-[30px] items-center gap-x-2.5 border-t border-line px-3.5 text-meta font-medium text-dim sm:grid',
+            columns,
+          )}
+        >
+          <span role="columnheader">Time ↓</span>
+          <span role="columnheader">Level</span>
+          <span role="columnheader">Agent · server</span>
+          <span role="columnheader">Probe or command</span>
+          <span role="columnheader">Reason</span>
+          <span role="columnheader">Status</span>
+          <span role="columnheader" className="text-right">
+            Exit
+          </span>
+          <span role="columnheader" className="sr-only">
+            Show
+          </span>
+        </div>
+        {visible.map((row) => (
+          <Row
+            key={row.id}
+            row={row}
+            who={{ agent: agentName(row.agentId), server: serverName(row.serverId) }}
+            open={opened.has(row.id)}
+            now={now}
+            onToggle={() =>
+              setOpened((previous) => {
+                const next = new Set(previous);
+                if (!next.delete(row.id)) {
+                  next.add(row.id);
+                }
+                return next;
+              })
+            }
+          />
+        ))}
+      </div>
+    );
   };
 
   const selectors: ReadonlyArray<{ label: string; element: ReactElement }> = [

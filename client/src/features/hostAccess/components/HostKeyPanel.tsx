@@ -55,7 +55,7 @@ const KeyBox = ({
         }
       }),
     );
-    return () => {
+    return (): void => {
       current = false;
     };
   }, [changed, hostKey]);

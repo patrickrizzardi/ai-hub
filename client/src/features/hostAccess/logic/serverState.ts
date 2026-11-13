@@ -8,7 +8,7 @@ import type { ServerRow } from '../api/types';
 export type HostKeyState = 'changed' | 'confirmed' | 'unconfirmed';
 
 export const hostKeyState = (server: ServerRow): HostKeyState => {
-  if (server.hostKeyChangedAt !== undefined && server.hostKeyChangedAt !== null) {
+  if (server.hostKeyChangedAt !== null) {
     return 'changed';
   }
   return server.hostKeyConfirmedAt === null ? 'unconfirmed' : 'confirmed';

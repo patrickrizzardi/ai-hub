@@ -4,13 +4,13 @@ import { inBackground } from '@/lib/background';
 
 import { readRowUpdated } from '../../library/api/rowUpdated';
 import { useReconnectingSocket } from '../../library/api/useReconnectingSocket';
-import { hostKeys, swapCommand } from './cache';
+import { hostKeys, swapCommand, swapServer, swapSshAccess } from './cache';
 
 /**
- * Keeps the command log live on every page (the app shell holds it): a command that begins, ends
- * or is interrupted arrives as a pushed row and lands in the log and in its opened view. Servers
- * and the SSH switch have no push, so every open after a gap reads them, the log and every agent's
- * grants again over GET.
+ * Keeps server access live on every page (the app shell holds it): a command that begins, ends or
+ * is interrupted lands in the log and in its opened view, a server added or changed lands in the
+ * servers list, and an agent's grant made, replaced or revoked lands in its Tools tab. The SSH
+ * switch has no push. Every open after a gap reads all of it again over GET.
  */
 export const useHostAccessSocket = (): void => {
   const client = useQueryClient();
@@ -19,6 +19,10 @@ export const useHostAccessSocket = (): void => {
       const message = readRowUpdated(data);
       if (message?.kind === 'hostCommand') {
         swapCommand(client, message.row);
+      } else if (message?.kind === 'server') {
+        swapServer(client, message.row);
+      } else if (message?.kind === 'sshAccess') {
+        swapSshAccess(client, message.row);
       }
     },
     onOpen: (afterGap) => {

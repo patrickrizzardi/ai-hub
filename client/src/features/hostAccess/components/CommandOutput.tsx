@@ -72,7 +72,8 @@ export const CommandOutput = ({
   const renderBody = (): ReactElement => {
     if (view.isPending) {
       return <Spinner label="Loading the output" />;
-    } else if (view.isError) {
+    }
+    if (view.isError) {
       return (
         <div role="alert" className="flex flex-wrap items-center gap-2.5 text-small text-crit">
           ✕ Couldn’t load the output: {describeFailure(view.error).message}
@@ -81,40 +82,42 @@ export const CommandOutput = ({
           </Button>
         </div>
       );
-    } else if (row.status === 'detachedPending') {
+    }
+    if (row.status === 'detachedPending') {
       return (
         <Note>
           ◌ Running on the server apart from the hub. Its result is collected when it ends, even if
           the hub restarts or the access has ended by then, and is sent to the agent.
         </Note>
       );
-    } else if (row.status === 'running' || view.data.output === null) {
-      return <Note>Still running. Its output shows here when it ends.</Note>;
-    } else if (view.data.output === '') {
-      return <Note>The command wrote no output.</Note>;
-    } else {
-      const output = neutraliseTerminalText(view.data.output);
-      return (
-        <>
-          <div className="min-w-0 overflow-hidden rounded-control bg-bg ring-1 ring-line ring-inset">
-            <div className="flex h-[30px] items-center gap-2.5 border-b border-line pr-1.5 pl-2.5 text-meta font-medium text-dim">
-              Output, scrubbed
-              <span className="flex-1" />
-              <CopyButton text={output} idleWord="Copy output" variant="secondary" />
-            </div>
-            <pre className="m-0 max-h-[220px] overflow-auto px-3 py-2.5 font-mono text-small leading-[1.55] [overflow-wrap:anywhere] whitespace-pre-wrap text-prose">
-              <Scrubbed text={output} />
-            </pre>
-          </div>
-          {row.truncated ? (
-            <p className="m-0 text-small text-warn">
-              ▲ Truncated: the hub keeps the first 256 KiB of a command’s output; the rest was not
-              stored.
-            </p>
-          ) : null}
-        </>
-      );
     }
+    if (row.status === 'running' || view.data.output === null) {
+      return <Note>Still running. Its output shows here when it ends.</Note>;
+    }
+    if (view.data.output === '') {
+      return <Note>The command wrote no output.</Note>;
+    }
+    const output = neutraliseTerminalText(view.data.output);
+    return (
+      <>
+        <div className="min-w-0 overflow-hidden rounded-control bg-bg ring-1 ring-line ring-inset">
+          <div className="flex h-[30px] items-center gap-2.5 border-b border-line pr-1.5 pl-2.5 text-meta font-medium text-dim">
+            Output, scrubbed
+            <span className="flex-1" />
+            <CopyButton text={output} idleWord="Copy output" variant="secondary" />
+          </div>
+          <pre className="m-0 max-h-[220px] overflow-auto px-3 py-2.5 font-mono text-small leading-[1.55] [overflow-wrap:anywhere] whitespace-pre-wrap text-prose">
+            <Scrubbed text={output} />
+          </pre>
+        </div>
+        {row.truncated ? (
+          <p className="m-0 text-small text-warn">
+            ▲ Truncated: the hub keeps the first 256 KiB of a command’s output; the rest was not
+            stored.
+          </p>
+        ) : null}
+      </>
+    );
   };
 
   return (

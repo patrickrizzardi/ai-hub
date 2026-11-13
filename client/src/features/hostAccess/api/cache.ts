@@ -8,7 +8,7 @@ import type {
 import type { SshSettingsView } from '@shared/validation/Server';
 
 import { removeRow, upsertLatestRow } from '../../library/api/cache';
-import type { ServerRow, SshAccess, SshAccessView } from './types';
+import type { ServerRow, SshAccess, SshAccessLive } from './types';
 
 /** Every key the server-access screens cache under; one place, so a swap and a fetch never disagree. */
 export const hostKeys = {
@@ -38,14 +38,22 @@ export const swapSshSettings = (client: QueryClient, settings: SshSettingsView):
   client.setQueryData<SshSettingsView>(hostKeys.settings, settings);
 };
 
-/** An agent's live grants after a write: the live base row, or none once it is revoked. */
+/**
+ * An agent's grant as a write answered or the hub pushed it. A live row fills the slot of its kind;
+ * a revoked row empties it only when it is the row the slot holds (a replaced grant's ended row can
+ * arrive after the new one, and must not empty it).
+ */
 export const swapSshAccess = (client: QueryClient, access: SshAccess): void => {
-  client.setQueryData<SshAccessView>(hostKeys.access(access.agentId), (held) => {
-    const live = access.revokedAt === null ? access : null;
-    if (access.kind === 'layer') {
-      return { base: held?.base ?? null, layer: live };
+  client.setQueryData<SshAccessLive>(hostKeys.access(access.agentId), (held) => {
+    const slot = held?.[access.kind] ?? null;
+    let next: SshAccess | null = access;
+    if (access.revokedAt !== null) {
+      next = slot !== null && slot.id !== access.id ? slot : null;
     }
-    return { base: live, layer: held?.layer ?? null };
+    return {
+      base: access.kind === 'base' ? next : (held?.base ?? null),
+      layer: access.kind === 'layer' ? next : (held?.layer ?? null),
+    };
   });
 };
 

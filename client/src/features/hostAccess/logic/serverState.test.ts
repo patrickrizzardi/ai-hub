@@ -16,6 +16,7 @@ const server = (change: Partial<ServerRow>): ServerRow => ({
   keyFingerprint: 'SHA256:q8Xb1fKzT2wE',
   hostKey: null,
   hostKeyConfirmedAt: null,
+  hostKeyChangedAt: null,
   riskAcknowledgedAt: null,
   loginUid: null,
   loginUidCheckedAt: null,

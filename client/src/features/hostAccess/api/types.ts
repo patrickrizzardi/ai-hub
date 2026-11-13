@@ -1,31 +1,19 @@
-import type { ServerView } from '@shared/validation/Server';
+import type { HostKeyFetchView, ServerView } from '@shared/validation/Server';
+import type { SshAccessState, SshAccessView } from '@shared/validation/SshAccess';
 
 /*
- * The shapes of the routes the hostAccess screens call that the shared schemas do not carry yet:
- * per-agent ssh access and the host-key fetch (card #425). Dates are ISO strings, as on the wire.
+ * The shared shapes the server-access screens use, under the names they read best by. Dates are
+ * ISO strings, as on the wire.
  */
 
-/** A server as the API shows it; `hostKeyChangedAt` is set when a connect saw a different host key. */
-export type ServerRow = ServerView & { readonly hostKeyChangedAt?: string | null };
+/** A server as the API shows it. */
+export type ServerRow = ServerView;
 
-/** An agent's ssh access: the live base grant, or a revoked one. `expiresAt` null is no limit. */
-export interface SshAccess {
-  readonly id: number;
-  readonly agentId: number;
-  readonly kind: 'base' | 'layer';
-  readonly expiresAt: string | null;
-  readonly createdAt: string;
-  readonly revokedAt: string | null;
-}
+/** An agent's ssh grant: the live base or layer, or a revoked one. `expiresAt` null is no limit. */
+export type SshAccess = SshAccessView;
 
 /** GET /agents/:id/ssh-access: the live rows only. */
-export interface SshAccessView {
-  readonly base: SshAccess | null;
-  readonly layer: SshAccess | null;
-}
+export type SshAccessLive = SshAccessState;
 
 /** POST /servers/:id/host-key/fetch: the key the server offered. Nothing is pinned by it. */
-export interface HostKeyOffer {
-  readonly fingerprint: string;
-  readonly keyType: string;
-}
+export type HostKeyOffer = HostKeyFetchView;

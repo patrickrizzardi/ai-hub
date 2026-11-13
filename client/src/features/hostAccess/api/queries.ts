@@ -17,7 +17,7 @@ import type {
 import type { ApiError } from '../../library/api/http';
 import { useRequest } from '../../library/api/http';
 import { dropServer, hostKeys, swapServer, swapSshAccess, swapSshSettings } from './cache';
-import type { HostKeyOffer, ServerRow, SshAccess, SshAccessView } from './types';
+import type { HostKeyOffer, ServerRow, SshAccess, SshAccessLive } from './types';
 
 /*
  * Every server-access read and write. Paths follow server/transport/http/servers.ts, host.ts and the
@@ -173,7 +173,7 @@ export const useHostCommand = (id: number): UseQueryResult<HostCommandView, ApiE
 };
 
 /** An agent's live ssh grants: the base (shown on its Tools tab) and the layer (#371). */
-export const useSshAccess = (agentId: number): UseQueryResult<SshAccessView, ApiError> => {
+export const useSshAccess = (agentId: number): UseQueryResult<SshAccessLive, ApiError> => {
   const request = useRequest();
   return useQuery({
     queryKey: hostKeys.access(agentId),

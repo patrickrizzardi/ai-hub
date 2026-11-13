@@ -38,6 +38,8 @@ const stringTimeKinds = new Set([
   'serviceAttachmentRemoved',
   'serviceInstanceRemoved',
   'toolchain',
+  'server',
+  'sshAccess',
   'question',
 ]);
 
