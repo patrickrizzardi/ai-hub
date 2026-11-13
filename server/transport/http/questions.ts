@@ -3,7 +3,9 @@ import type {
   SessionQuestionList,
   SessionQuestionView,
 } from '../../../shared/validation/SessionQuestion';
+import type { LibraryChangeDetail } from '../../../shared/validation/LibraryChange';
 import { answerQuestion, listQuestions } from '../../modules/sessions/ownerQuestions';
+import { listSessionRequests } from '../../modules/sessions/sshAccessRequests';
 import type { AuthedContext } from '../hooks/auth';
 
 /*
@@ -15,6 +17,14 @@ export const registerQuestionRoutes = (api: RouteGroup): void => {
   api.get('/sessions/:id/questions', async (ctx: AuthedContext): Promise<SessionQuestionList> => ({
     questions: await listQuestions(ctx.state.userId, ctx.request.params?.['id'] ?? ''),
   }));
+
+  // the SSH access requests a session's agent made, whole, oldest first: the chat's cards
+  // (shared/validation/SshAccess.ts)
+  api.get(
+    '/sessions/:id/ssh-access-requests',
+    async (ctx: AuthedContext): Promise<Array<LibraryChangeDetail>> =>
+      listSessionRequests(ctx.state.userId, ctx.request.params?.['id'] ?? ''),
+  );
 
   api.post('/questions/:id/answer', async (ctx: AuthedContext): Promise<SessionQuestionView> =>
     answerQuestion(ctx.state.userId, ctx.request.params?.['id'] ?? '', ctx.request.body),

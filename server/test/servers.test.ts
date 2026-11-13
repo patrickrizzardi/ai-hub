@@ -488,7 +488,7 @@ describe('the SSH switch', () => {
       SshSettingsViewSchema,
       (await harness.api(user, 'GET', `${api}/server-settings`)).json,
     );
-    expect(off).toEqual({ sshEnabled: false, updatedAt: null });
+    expect(off).toEqual({ sshEnabled: false, updatedAt: null, withdrawnRequestIds: [] });
     const on = v.parse(
       SshSettingsViewSchema,
       (await harness.api(user, 'PATCH', `${api}/server-settings`, { sshEnabled: true })).json,

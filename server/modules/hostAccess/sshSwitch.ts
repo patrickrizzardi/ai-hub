@@ -17,6 +17,7 @@ export const findSshSettings = async (userId: number): Promise<SshSettingsView> 
   return {
     sshEnabled: row?.sshEnabled ?? false,
     updatedAt: row === null ? null : row.updatedAt.toISOString(),
+    withdrawnRequestIds: [],
   };
 };
 
@@ -27,5 +28,10 @@ export const updateSshSettings = async (
 ): Promise<SshSettingsView> => {
   const { sshEnabled } = v.parse(SshSettingsPatchSchema, input);
   const [row] = await ServerSettings.upsert({ userId, sshEnabled }, { returning: true });
-  return { sshEnabled: row.sshEnabled, updatedAt: row.updatedAt.toISOString() };
+  // the requests it withdrew are the caller's to add (sessions/sshAccessRequests.ts changeSshSwitch)
+  return {
+    sshEnabled: row.sshEnabled,
+    updatedAt: row.updatedAt.toISOString(),
+    withdrawnRequestIds: [],
+  };
 };

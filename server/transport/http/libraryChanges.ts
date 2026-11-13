@@ -3,7 +3,7 @@ import type {
   LibraryChangeDetail,
   LibraryChangeEntry,
 } from '../../../shared/validation/LibraryChange';
-import { findChange, findChanges } from '../../modules/library/changes';
+import { findChange, findChanges, restoreChange } from '../../modules/library/changes';
 import { approveAndTell, rejectAndTell } from '../../modules/sessions/changeDecisions';
 import type { AuthedContext } from '../hooks/auth';
 import { idParam } from './params';
@@ -30,6 +30,13 @@ export const registerLibraryChangeRoutes = (api: RouteGroup): void => {
     '/library-changes/:id/approve',
     async (ctx: AuthedContext): Promise<LibraryChangeDetail> =>
       approveAndTell(ctx.state.userId, idParam(ctx)),
+  );
+
+  // the owner's Undo of a withdrawal: the request is pending again
+  api.post(
+    '/library-changes/:id/restore',
+    async (ctx: AuthedContext): Promise<LibraryChangeDetail> =>
+      restoreChange(ctx.state.userId, idParam(ctx)),
   );
 
   api.post(

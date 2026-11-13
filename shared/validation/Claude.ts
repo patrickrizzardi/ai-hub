@@ -65,7 +65,9 @@ export const claudeTools = [
  * alwaysOnHubTools) and the five note tools are the exception to both: every agent has them.
  * ssh (a command on one of the user's own servers; server/modules/claude/tools/ssh.ts) is granted by a
  * third way: the user's per-agent SSH access (sshAccessHubTools), never by the tool list or the org
- * chart lines, so the tool list cannot name it (AgentToolsSchema).
+ * chart lines, so the tool list cannot name it (AgentToolsSchema). ssh_access_request (an agent asks
+ * the owner for SSH access) is every agent's by default and off only by the owner's per-agent switch,
+ * the user's SSH switch or having no server (sshRequestHubTools), likewise never named in a tool list.
  * propose_notes_cleanup is granted by neither: only a notes cleanup session (shared/validation/
  * NoteCleanup.ts) is served it, whatever the agent's tools say (sessions/libraryDelivery.ts). The agent's board settings
  * also grant read_board, read_task and move_task, on top of its tool list (Board.ts boardHeldTools),

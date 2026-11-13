@@ -15,7 +15,8 @@ import {
   updateServer,
 } from '../../modules/hostAccess/servers';
 import { confirmHostKey, fetchHostKey } from '../../modules/hostAccess/serverHostKey';
-import { findSshSettings, updateSshSettings } from '../../modules/hostAccess/sshSwitch';
+import { findSshSettings } from '../../modules/hostAccess/sshSwitch';
+import { changeSshSwitch } from '../../modules/sessions/sshAccessRequests';
 import type { AuthedContext } from '../hooks/auth';
 import { idParam } from './params';
 
@@ -80,6 +81,6 @@ export const registerServerRoutes = (api: RouteGroup): void => {
   );
 
   api.patch('/server-settings', async (context: AuthedContext): Promise<SshSettingsView> =>
-    updateSshSettings(context.state.userId, context.request.body),
+    changeSshSwitch(context.state.userId, context.request.body),
   );
 };
