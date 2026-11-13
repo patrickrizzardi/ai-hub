@@ -8,7 +8,7 @@ import {
   claudeTools,
   hubTools,
   isRetiredHubTool,
-  isSshAccessHubTool,
+  isSshToolName,
   retiredHubTools,
   sshToolInListMessage,
 } from './Claude';
@@ -78,7 +78,7 @@ export const AgentToolsSchema = v.pipe(
           `${String(issue.input)} was retired; use ${retiredHubTools[String(issue.input)] ?? 'its replacement'}`,
       ),
       v.check(
-        (name) => !isSshAccessHubTool(name) && name !== 'ssh',
+        (name) => !isSshToolName(name),
         (issue) => sshToolInListMessage(String(issue.input)),
       ),
       v.picklist([...claudeTools, ...hubTools]),

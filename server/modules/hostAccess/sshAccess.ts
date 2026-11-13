@@ -8,6 +8,7 @@ import type {
   SshAccessState,
   SshAccessView,
 } from '../../../shared/validation/SshAccess';
+import type { SshAccessStanding } from '../../../shared/validation/LibraryChange';
 import { sshAccessHubTools } from '../../../shared/validation/Claude';
 import type { SshAccessHubToolName } from '../../../shared/validation/Claude';
 import { publishRowUpdated } from '../library/rowUpdated';
@@ -94,6 +95,68 @@ export const readAccess = async (
   });
 
 /*
+ * Writes the agent's SSH access of this kind for `hours` (1 to 720; null for no limit) in the
+ * caller's transaction: the new live row, which ends the live one of the kind if there is one (a
+ * replace). The agent must be the user's own (the table's key refuses another's). Nothing is pushed:
+ * the caller pushes `ended` and `created` once its transaction has committed (publish). An unrevoked
+ * row that ran out of time ended at its time, not now.
+ */
+const writeAccess = async (
+  userId: number,
+  agentId: number,
+  kind: SshAccessKind,
+  hours: number | null,
+  transaction: Transaction,
+): Promise<{ ended: Array<AccessRow>; created: AccessRow }> => {
+  await lockAgent(agentId, transaction);
+  const ended = await sequelize.query<AccessRow>(
+    `UPDATE "sshAccess" SET "revokedAt" = LEAST(now(), COALESCE("expiresAt", now()))
+      WHERE "userId" = $1 AND "agentId" = $2 AND "kind" = $3 AND "revokedAt" IS NULL
+      RETURNING ${COLUMNS}`,
+    { bind: [userId, agentId, kind], type: QueryTypes.SELECT, transaction },
+  );
+  const [created] = await sequelize.query<AccessRow>(
+    `INSERT INTO "sshAccess" ("userId", "agentId", "kind", "expiresAt")
+     VALUES ($1, $2, $3, CASE WHEN $4::int IS NULL THEN NULL ELSE now() + $4::int * interval '1 hour' END)
+     RETURNING ${COLUMNS}`,
+    { bind: [userId, agentId, kind, hours], type: QueryTypes.SELECT, transaction },
+  );
+  if (created === undefined) throw new Error('The insert of an SSH access row returned no row');
+  return { ended, created };
+};
+
+/*
+ * An approved access request's layer: the agent's SSH access layer for `hours` from now, in the
+ * approval's transaction, replacing any live layer and keeping the base. Answers the new row's id;
+ * pushLayer announces it after the commit. Throws on a database error (the approval rolls back).
+ */
+export const writeLayerIn = async (
+  userId: number,
+  agentId: number,
+  hours: number | null,
+  transaction: Transaction,
+): Promise<number> => Number((await writeAccess(userId, agentId, 'layer', hours, transaction)).created.id);
+
+/*
+ * Announces the layer an approval wrote (its id), and first the layer it ended, if the agent had
+ * one: the latest layer row of the agent before it, which is ended whenever there is one.
+ */
+export const pushLayer = async (userId: number, layerId: number): Promise<void> => {
+  const [created] = await sequelize.query<AccessRow>(
+    `SELECT ${COLUMNS} FROM "sshAccess" WHERE "id" = $1 AND "userId" = $2 AND "kind" = 'layer'`,
+    { bind: [layerId, userId], type: QueryTypes.SELECT },
+  );
+  if (created === undefined) return;
+  const [replaced] = await sequelize.query<AccessRow>(
+    `SELECT ${COLUMNS} FROM "sshAccess"
+      WHERE "userId" = $1 AND "agentId" = $2 AND "kind" = 'layer' AND "id" < $3 AND "revokedAt" IS NOT NULL
+      ORDER BY "id" DESC LIMIT 1`,
+    { bind: [userId, created.agentId, layerId], type: QueryTypes.SELECT },
+  );
+  publish(userId, replaced === undefined ? [created] : [replaced, created]);
+};
+
+/*
  * Grants the agent SSH access of this kind for `hours` (1 to 720; null for no limit): the new live
  * row, which ends the live one of the kind if there is one (a replace). The ended row is pushed
  * first, then the new one. `input` is SshAccessPutSchema's body, so a bad `hours` is 'invalid' naming
@@ -110,24 +173,9 @@ export const replaceAccess = async (
   const { hours } = parsed.value;
   return attempt(async () => {
     await ownAgentOrThrow(userId, agentId);
-    const { ended, created } = await sequelize.transaction(async (transaction) => {
-      await lockAgent(agentId, transaction);
-      // an unrevoked row that ran out of time ended at its time, not now
-      const endedRows = await sequelize.query<AccessRow>(
-        `UPDATE "sshAccess" SET "revokedAt" = LEAST(now(), COALESCE("expiresAt", now()))
-          WHERE "userId" = $1 AND "agentId" = $2 AND "kind" = $3 AND "revokedAt" IS NULL
-          RETURNING ${COLUMNS}`,
-        { bind: [userId, agentId, kind], type: QueryTypes.SELECT, transaction },
-      );
-      const [row] = await sequelize.query<AccessRow>(
-        `INSERT INTO "sshAccess" ("userId", "agentId", "kind", "expiresAt")
-         VALUES ($1, $2, $3, CASE WHEN $4::int IS NULL THEN NULL ELSE now() + $4::int * interval '1 hour' END)
-         RETURNING ${COLUMNS}`,
-        { bind: [userId, agentId, kind, hours], type: QueryTypes.SELECT, transaction },
-      );
-      if (row === undefined) throw new Error('The insert of an SSH access row returned no row');
-      return { ended: endedRows, created: row };
-    });
+    const { ended, created } = await sequelize.transaction(async (transaction) =>
+      writeAccess(userId, agentId, kind, hours, transaction),
+    );
     publish(userId, [...ended, created]);
     return viewOf(created);
   });
@@ -172,6 +220,28 @@ export const effectiveAccess = async (
     { bind: [userId, agentId], type: QueryTypes.SELECT },
   );
   return row === undefined ? null : viewOf(row);
+};
+
+/*
+ * The agent's standing SSH access (LibraryChange.ts SshAccessStanding): what it has now, and the live
+ * base under it, which it returns to when a layer ends. Read in `transaction` when one is given.
+ * O(1) queries. Throws on a database error.
+ */
+export const standingOf = async (
+  userId: number,
+  agentId: number,
+  transaction?: Transaction,
+): Promise<SshAccessStanding> => {
+  const live = await sequelize.query<AccessRow>(
+    `SELECT ${COLUMNS} FROM "sshAccess" WHERE "userId" = $1 AND "agentId" = $2 AND ${LIVE}`,
+    { bind: [userId, agentId], type: QueryTypes.SELECT, ...(transaction === undefined ? {} : { transaction }) },
+  );
+  const snapshotOf = (row: AccessRow | undefined): SshAccessStanding['base'] =>
+    row === undefined
+      ? { kind: null, expiresAt: null }
+      : { kind: row.kind, expiresAt: row.expiresAt === null ? null : row.expiresAt.toISOString() };
+  const base = live.find((row) => row.kind === 'base');
+  return { effective: snapshotOf(live.find((row) => row.kind === 'layer') ?? base), base: snapshotOf(base) };
 };
 
 // The hub tools the agent's SSH access gives: the ssh tool while the agent has effective access.

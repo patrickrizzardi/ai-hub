@@ -62,6 +62,14 @@ import { publishRowUpdated } from './rowUpdated';
  * request. rejectChange marks it rejected with the owner's note. Only a pending request can be
  * decided; a second decision, or one on a replaced request, is a 'conflict'.
  *
+ * An SSH access request (kind sshAccess, hostAccess/sshRequestSpec.ts) goes the same way, always a
+ * create, replacing the agent's pending request of the kind whatever hours it asks for (replacesAny).
+ * Its approval is refused, leaving it pending, while the agent is gone or may not ask, SSH is
+ * switched off or the user has no server (the kind's `refusal`), and writes the agent's SSH access
+ * layer in the approval's transaction. A pending one is withdrawn (status withdrawn, a reason in
+ * decisionNote) when the owner switches asking off for the agent, or SSH off, and restored
+ * (restoreChange) by the owner's Undo while nothing newer is waiting and nothing refuses it.
+ *
  * Every write here (a new request, the one it replaced, a decision, an applyError) is pushed to the owner's clients as a
  * rowUpdated libraryChange with the request's entry, and an approval also pushes the item it
  * changed, as its own REST save would return it. Telling the proposing session is the caller's
@@ -103,7 +111,8 @@ const predecessorsOf = async (
     kind: LibraryChangeKind;
     operation: LibraryChangeOperation;
     targetId: number | null;
-    name: string;
+    // null: every pending create of the kind, whatever it asks for
+    name: string | null;
   },
   transaction: Transaction,
 ): Promise<Array<number>> =>
@@ -111,9 +120,10 @@ const predecessorsOf = async (
     await sequelize.query<{ id: number }>(
       `SELECT "id" FROM "libraryChanges"
        WHERE "userId" = :userId AND "proposerAgentId" = :agentId AND "status" = 'pending'
-         AND "kind" = :kind AND "operation" = :operation AND (CASE WHEN :targetId::bigint IS NULL
-           THEN "proposed"->>'name' = :name
-           ELSE "targetId" = :targetId::bigint END)
+         AND "kind" = :kind AND "operation" = :operation AND (CASE WHEN :targetId::bigint IS NOT NULL
+           THEN "targetId" = :targetId::bigint
+           WHEN :name::text IS NULL THEN true
+           ELSE "proposed"->>'name' = :name END)
        ORDER BY "id"`,
       {
         replacements: {
@@ -153,7 +163,7 @@ const ENTRY_COLUMNS = `"c"."id", "c"."kind", "c"."operation", "c"."targetId",
   COALESCE("c"."base"->>'name', "c"."proposed"->>'name') AS "targetName",
   "c"."proposerAgentId", "a"."name" AS "proposerAgentName", "c"."proposerSessionId", "c"."reason",
   "c"."status", "c"."changedFields", "c"."decisionNote", "c"."applyError", "c"."createdAt",
-  "c"."decidedAt", "c"."replacedById"`;
+  "c"."decidedAt", "c"."replacedById", "c"."inChat"`;
 
 type EntryRow = Omit<LibraryChangeEntry, 'createdAt' | 'decidedAt'> & {
   createdAt: Date;
@@ -168,8 +178,8 @@ const entryOf = ({ createdAt, decidedAt, ...row }: EntryRow): LibraryChangeEntry
 
 const STATUSES = {
   pending: ['pending'],
-  decided: ['approved', 'rejected', 'replaced'],
-  all: ['pending', 'approved', 'rejected', 'replaced'],
+  decided: ['approved', 'rejected', 'replaced', 'withdrawn'],
+  all: ['pending', 'approved', 'rejected', 'replaced', 'withdrawn'],
 } as const;
 
 // The user's requests, newest first; status picks pending (the default), decided, or all.
@@ -181,7 +191,7 @@ export const findChanges = async (
   const rows = await sequelize.query<EntryRow>(
     `SELECT ${ENTRY_COLUMNS}
      FROM "libraryChanges" AS "c" LEFT JOIN "agents" AS "a" ON "a"."id" = "c"."proposerAgentId"
-     WHERE "c"."userId" = :userId AND "c"."status" IN (:statuses)
+     WHERE "c"."userId" = :userId AND "c"."status" IN (:statuses) AND NOT "c"."inChat"
      ORDER BY "c"."createdAt" DESC, "c"."id" DESC`,
     { replacements: { userId, statuses: [...STATUSES[status]] }, type: QueryTypes.SELECT },
   );
@@ -241,6 +251,8 @@ const refusalOf = async (
       return `The ${change.kind} has changed since this change was proposed.`;
     }
   }
+  const own = await spec.refusal?.(userId, change.proposed);
+  if (own !== undefined && own !== null) return own;
   const { name } = change.proposed;
   if (await spec.nameTaken(userId, name, change.targetId, transaction)) {
     return `You already have another ${change.kind} named ${name}.`;
@@ -262,13 +274,24 @@ export const findChange = async (userId: number, id: number): Promise<LibraryCha
   const row = await detailRow(userId, id);
   const current = await currentOf(userId, row);
   const stale = row.status === 'pending' && (await refusalOf(userId, row, current)) !== null;
+  const standing =
+    row.status === 'pending' && row.kind === 'sshAccess'
+      ? ((await specs.sshAccess.standing?.(userId, row.proposed)) ?? null)
+      : null;
   const impact: LibraryDeleteImpact | null =
     row.operation === 'delete' && current !== null && row.targetId !== null
       ? await specs[row.kind].impact(userId, row.targetId)
       : null;
   const { base, proposed, ...entry } = row;
   // the row's kind decides which field set base, proposed and current are; SQL cannot say so
-  return { ...entryOf(entry), base, proposed, current, stale, impact } as LibraryChangeDetail;
+  return {
+    ...entryOf(entry),
+    base,
+    proposed,
+    current: standing ?? current,
+    stale,
+    impact,
+  } as LibraryChangeDetail;
 };
 
 const publishChange = async (userId: number, id: number): Promise<void> => {
@@ -298,7 +321,7 @@ const replacePending = async (
 ): Promise<Array<number>> => {
   if (predecessors.length === 0) return [];
   const [, rows] = await LibraryChange.update(
-    { status: 'replaced', decidedAt: new Date(), replacedById: by },
+    { status: 'replaced', decidedAt: new Date(), replacedById: by, inChat: false },
     { where: { id: predecessors, userId, status: 'pending' }, transaction, returning: true },
   );
   return rows.map(({ id }) => id).toSorted((a, b) => a - b);
@@ -335,7 +358,12 @@ export const proposeChange = async (
     }
     const predecessors = await predecessorsOf(
       proposer,
-      { kind: proposal.kind, operation, targetId, name: proposed.name },
+      {
+        kind: proposal.kind,
+        operation,
+        targetId,
+        name: spec.replacesAny === true ? null : proposed.name,
+      },
       transaction,
     );
     await checkCap(proposer, predecessors.length, transaction);
@@ -351,6 +379,7 @@ export const proposeChange = async (
         proposed,
         changedFields,
         reason,
+        inChat: spec.startsInChat?.(proposed) ?? false,
       },
       { transaction },
     );
@@ -508,7 +537,13 @@ export const approveChange = async (userId: number, id: number): Promise<Library
         throw new ApplyFailure(error);
       });
       await LibraryChange.update(
-        { status: 'approved', decidedAt: new Date(), targetId: applied, applyError: null },
+        {
+          status: 'approved',
+          decidedAt: new Date(),
+          targetId: applied,
+          applyError: null,
+          inChat: false,
+        },
         { where: { id, userId }, transaction },
       );
       return { kind: change.kind, targetId: change.operation === 'delete' ? null : applied };
@@ -538,9 +573,93 @@ export const rejectChange = async (
     await LibraryChange.update(
       {
         status: 'rejected',
+        inChat: false,
         decidedAt: new Date(),
         decisionNote: note === undefined || note === '' ? null : note,
       },
+      { where: { id, userId }, transaction },
+    );
+  });
+  await publishChange(userId, id);
+  return findChange(userId, id);
+};
+
+/*
+ * Withdraws the user's pending requests of one kind, all of them or one proposing agent's: status
+ * withdrawn, decidedAt now, `why` in decisionNote, and each pushed. The owner did it by switching
+ * something off, so no request is decided either way. A request being approved at this moment is
+ * decided first (the update waits for its row lock and then finds it no longer pending). Answers the
+ * withdrawn entries, oldest first. The proposing session is the caller's to tell
+ * (sessions/changeDecisions.ts).
+ */
+export const withdrawPending = async (
+  userId: number,
+  scope: { kind: LibraryChangeKind; agentId?: number },
+  why: string,
+): Promise<Array<LibraryChangeEntry>> => {
+  const [, rows] = await LibraryChange.update(
+    { status: 'withdrawn', decidedAt: new Date(), decisionNote: why, inChat: false },
+    {
+      where: {
+        userId,
+        kind: scope.kind,
+        status: 'pending',
+        ...(scope.agentId === undefined ? {} : { proposerAgentId: scope.agentId }),
+      },
+      returning: true,
+    },
+  );
+  const ids = rows.map(({ id }) => id).toSorted((a, b) => a - b);
+  const entries: Array<LibraryChangeEntry> = [];
+  for (const id of ids) {
+    await publishChange(userId, id);
+    entries.push(await findEntry(userId, id));
+  }
+  return entries;
+};
+
+/*
+ * The owner's Undo of a withdrawal: the withdrawn request is pending again, as it was, with no
+ * decision. Refused ('conflict') unless it is withdrawn, while its kind's own refusal holds (the
+ * agent may ask, SSH is on, the user has a server), or while the agent has a newer request waiting,
+ * since an agent has one at a time. 'notFound' for a request that is not the user's.
+ */
+export const restoreChange = async (userId: number, id: number): Promise<LibraryChangeDetail> => {
+  await sequelize.transaction(async (transaction) => {
+    const change = await LibraryChange.findOne({
+      where: { id, userId },
+      lock: transaction.LOCK.UPDATE,
+      transaction,
+    });
+    if (change === null) throw new LibraryError('No such change', 'notFound');
+    if (change.status !== 'withdrawn') {
+      throw conflict(`Change ${id} is ${change.status}, not withdrawn, so there is nothing to restore.`);
+    }
+    if (change.proposerAgentId === null) {
+      throw conflict(`The agent that asked for change ${id} no longer exists.`);
+    }
+    const proposer = {
+      userId,
+      agentId: change.proposerAgentId,
+      sessionId: change.proposerSessionId ?? '',
+    };
+    await holdProposer(proposer, transaction);
+    const refusal = await refusalOf(userId, change, null, transaction);
+    if (refusal !== null) throw conflict(`Change ${id} was not restored: ${refusal}`);
+    const newer = await LibraryChange.count({
+      where: {
+        userId,
+        kind: change.kind,
+        proposerAgentId: change.proposerAgentId,
+        status: 'pending',
+      },
+      transaction,
+    });
+    if (newer > 0) {
+      throw conflict(`Change ${id} was not restored: the agent has a newer request waiting.`);
+    }
+    await LibraryChange.update(
+      { status: 'pending', decidedAt: null, decisionNote: null },
       { where: { id, userId }, transaction },
     );
   });

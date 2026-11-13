@@ -231,6 +231,10 @@ export type ServerView = v.InferOutput<typeof ServerViewSchema>;
 export const SshSettingsViewSchema = v.object({
   sshEnabled: v.boolean(),
   updatedAt: v.nullable(v.string()),
+  // the agents' SSH access requests this PATCH withdrew because it switched SSH off (status
+  // withdrawn; the Undo of the toast restores each with POST /api/v1/library-changes/:id/restore);
+  // empty otherwise
+  withdrawnRequestIds: v.array(v.number()),
 });
 export type SshSettingsView = v.InferOutput<typeof SshSettingsViewSchema>;
 

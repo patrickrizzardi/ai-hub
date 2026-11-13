@@ -78,3 +78,46 @@ export const SshAccessStateSchema = v.object({
   layer: v.nullable(SshAccessViewSchema),
 });
 export type SshAccessState = v.InferOutput<typeof SshAccessStateSchema>;
+
+/*
+ * Access requests: an agent asks for the `ssh` tool with the tool ssh_access_request (hours 1 to
+ * 720 or null for no limit, and a reason), and the owner approves or rejects it in the chat or the
+ * Inbox. The request is a library change of kind sshAccess (LibraryChange.ts); approving it writes
+ * the agent's `layer` (above) for the hours it asked for, over the base, which is kept. The
+ * request's own routes are the library-changes routes; the ones below are the owner's switch.
+ *
+ * Every agent may ask unless the owner switched it off for that agent (an owner-only setting, not
+ * a tool-list entry: an agent's save or write_agent can neither add nor remove it). The tool is
+ * also off for every agent while the user's SSH switch is off or the user has no servers: the
+ * setting says which (`unavailable`), and its switch is shown disabled with those words.
+ *
+ * GET /api/v1/agents/:id/ssh-request-setting     SshRequestSetting; 404 for another user's agent
+ * PUT /api/v1/agents/:id/ssh-request-setting     SshRequestSettingPut -> SshRequestSetting, applied
+ *        at once. Turning it off withdraws the agent's waiting requests (status withdrawn, each
+ *        pushed as a libraryChange row) and lists their ids in `withdrawnRequestIds`; turning it on
+ *        again lists none. The Undo of the toast turns it on and restores them with
+ *        POST /api/v1/library-changes/:id/restore
+ * 400 for a bad body, naming the field in `issues`.
+ */
+export const SshRequestSettingPutSchema = v.strictObject(
+  { canAsk: v.boolean('Must be true or false') },
+  objectMessage,
+);
+export type SshRequestSettingPut = v.InferOutput<typeof SshRequestSettingPutSchema>;
+
+// Why the request tool is off for every agent of the user, whatever the agent's own switch says.
+export const sshRequestUnavailableReasons = ['sshSwitchOff', 'noServers'] as const;
+export type SshRequestUnavailableReason = (typeof sshRequestUnavailableReasons)[number];
+
+export const SshRequestSettingSchema = v.object({
+  agentId: v.number(),
+  // the owner's switch for this agent: false once switched off, whatever `unavailable` says
+  canAsk: v.boolean(),
+  // when it was switched off; null while it is on
+  optedOutAt: v.nullable(v.string()),
+  // sshSwitchOff: the user's SSH switch is off; noServers: the user has no server; null: neither
+  unavailable: v.nullable(v.picklist(sshRequestUnavailableReasons)),
+  // the requests this call withdrew
+  withdrawnRequestIds: v.array(v.number()),
+});
+export type SshRequestSetting = v.InferOutput<typeof SshRequestSettingSchema>;

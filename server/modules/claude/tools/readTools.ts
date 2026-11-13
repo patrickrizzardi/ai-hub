@@ -23,6 +23,7 @@ const grantWords: Record<HubToolGrantPath, string> = {
   lines: 'org lines',
   'cleanup-session': 'notes cleanup session',
   'ssh-access': 'the SSH access the owner gives an agent',
+  'ssh-request': 'the owner, unless switched off for the agent',
   'always-on': 'attach',
   attached: 'attach',
 };

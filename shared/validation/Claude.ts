@@ -143,6 +143,7 @@ export const hubTools = [
   'mcp__hub__services_status',
   'mcp__hub__share_image',
   'mcp__hub__ssh',
+  'mcp__hub__ssh_access_request',
   'mcp__hub__stop_agent',
   'mcp__hub__submit_aar',
   'mcp__hub__submit_verdict',
@@ -283,6 +284,22 @@ export const sshAccessHubTools = ['mcp__hub__ssh'] as const satisfies ReadonlyAr
 
 export type SshAccessHubToolName = (typeof sshAccessHubTools)[number];
 
+/*
+ * The hub tool an agent asks for SSH access with (server/modules/claude/tools/sshAccessRequest.ts):
+ * every agent has it by default, and not otherwise only while the user's SSH switch is on, the user
+ * has a server, and the owner has not switched "Can ask for SSH access" off for that agent
+ * (server/modules/hostAccess/sshRequestAvailability.ts). Like ssh it is not attachable: the tool
+ * list cannot name it, and the owner's per-agent switch is a setting of its own (SshAccess.ts).
+ */
+export const sshRequestHubTools = [
+  'mcp__hub__ssh_access_request',
+] as const satisfies ReadonlyArray<HubToolName>;
+
+export type SshRequestHubToolName = (typeof sshRequestHubTools)[number];
+
+// Both tools of the SSH feature, which only the user's SSH settings grant, never a tool list.
+export const sshFeatureHubTools = [...sshAccessHubTools, ...sshRequestHubTools] as const;
+
 // The hub tools served only to a session of a kind, never granted by an agent's tool list or chart:
 // a notes cleanup session (shared/validation/NoteCleanup.ts) is served these.
 export const cleanupSessionHubTools = [
@@ -317,14 +334,23 @@ export const isCleanupSessionHubTool = (name: string): boolean =>
 export const isSshAccessHubTool = (name: string): name is SshAccessHubToolName =>
   (sshAccessHubTools as ReadonlyArray<string>).includes(name);
 
-// The refusal when a tool list names the ssh tool: shown to the owner by a save and to the agent by a
-// write_agent proposal. The bare name `ssh` is the one an agent calls it by.
+export const isSshRequestHubTool = (name: string): name is SshRequestHubToolName =>
+  (sshRequestHubTools as ReadonlyArray<string>).includes(name);
+
+// The refusal when a tool list names one of the SSH tools: shown to the owner by a save and to the
+// agent by a write_agent proposal. The bare names `ssh` and `ssh_access_request` are the ones an agent
+// calls them by.
+export const isSshToolName = (name: string): boolean =>
+  isSshAccessHubTool(name) || isSshRequestHubTool(name) || name === 'ssh' || name === 'ssh_access_request';
+
 export const sshToolInListMessage = (name: string): string =>
-  `${name} cannot be in a tool list: the ssh tool comes only from the user's SSH access for the agent, which an agent's request cannot change`;
+  isSshRequestHubTool(name) || name === 'ssh_access_request'
+    ? `${name} cannot be in a tool list: every agent may ask for SSH access unless the owner switches it off for that agent on its Tools tab, which an agent's request cannot change`
+    : `${name} cannot be in a tool list: the ssh tool comes only from the user's SSH access for the agent, which an agent's request cannot change`;
 
 /** How a hub tool reaches an agent; each hub tool has exactly one path. */
 export type HubToolGrantPath =
-  'attached' | 'always-on' | 'cleanup-session' | 'ssh-access' | 'lines';
+  'attached' | 'always-on' | 'cleanup-session' | 'ssh-access' | 'ssh-request' | 'lines';
 
 /** The grant path of a hub tool; undefined for a name that is not a hub tool (a built-in tool). */
 export const hubToolGrantPath = (name: string): HubToolGrantPath | undefined => {
@@ -333,6 +359,7 @@ export const hubToolGrantPath = (name: string): HubToolGrantPath | undefined => 
   if (isAlwaysOnHubTool(name)) return 'always-on';
   if (isCleanupSessionHubTool(name)) return 'cleanup-session';
   if (isSshAccessHubTool(name)) return 'ssh-access';
+  if (isSshRequestHubTool(name)) return 'ssh-request';
   return 'lines';
 };
 
