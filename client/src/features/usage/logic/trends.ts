@@ -48,7 +48,7 @@ export const metricInfo: Readonly<Record<TrendMetric, MetricInfo>> = {
     label: 'Findings',
     format: 'count',
     show: formatCount,
-    tip: 'Findings of the reviewer runs that ended, every round counted, placed as their run is; a run that ended without a verdict is counted here although the Quality tab leaves it out',
+    tip: 'Findings of the reviewer runs that gave a verdict, every round counted, placed as their run is; a run that ended without a verdict reviewed nothing and has none',
   },
 };
 
@@ -292,6 +292,6 @@ export const dayColumns = (
 /** What the tab says about where its figures come from (the side panel with nothing picked). */
 export const trendsAbout: ReadonlyArray<string> = [
   'Every series sums the same run list as the Spend tab, so a day’s tokens here add up to that day there: the chart’s columns add up to the first tile, and the table’s rows with the sessions of no agent to the same total. A day runs midnight to midnight in your time zone, an hour on Today.',
-  'Runs are counted in the bucket of their first usage row in the range. Findings are those of reviewer runs that ended, placed as their run is; that includes a run that ended without a verdict, which the Quality tab leaves out of reviewer yield and recurring findings.',
+  'Runs are counted in the bucket of their first usage row in the range. Findings are those of finished reviewer runs, placed as their run is; a run that ended without a verdict is not finished and its reason is no finding, as on the Quality tab, though its tokens and time stay in the series.',
   'The tick across a column is the same day (or hour) seven days earlier; there is none where that stretch starts before the account’s first usage row. Week over week adds up the columns that have a tick and sets them against the ticks added up.',
 ];

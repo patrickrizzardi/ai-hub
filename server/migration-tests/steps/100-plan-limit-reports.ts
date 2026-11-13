@@ -3,7 +3,7 @@ import { newAccount, newUser } from '../seeds';
 import type { Step } from '../step';
 
 /*
- * Migration 97 (planLimitReports: the history of an account's plan-limit windows), over an account
+ * Migration 100 (planLimitReports: the history of an account's plan-limit windows), over an account
  * from before it. High tier (migration; data integrity): the checks are what keep a report to the
  * two windows the estimator reads and to a percent it can divide by, and the key is what takes an
  * account's reports with it. A pure add: no row is lost or rewritten, which the chain's judgement

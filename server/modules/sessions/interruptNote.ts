@@ -1,3 +1,5 @@
+import { PROMPT_TAGS } from '../claude/promptTags';
+
 /*
  * The note the hub puts in front of a message sent with `interrupt` when that message stopped a
  * running turn (dispatch.ts). It tells the agent that its previous step was cut short, so it checks
@@ -16,8 +18,8 @@ export const INTERRUPT_NOTE =
   'running was killed part-way and may have left partial changes, even if its result says it ' +
   'was rejected; text you were still writing was discarded. Check the state before you continue.';
 
-const OPEN = '<hub-note>';
-const CLOSE = '</hub-note>';
+const OPEN = `<${PROMPT_TAGS.hubNote}>`;
+const CLOSE = `</${PROMPT_TAGS.hubNote}>`;
 
 // The note as the agent receives it: one delimited block, so it reads as the hub's and not the user's.
 export const INTERRUPT_NOTE_BLOCK = `${OPEN}\n${INTERRUPT_NOTE}\n${CLOSE}`;

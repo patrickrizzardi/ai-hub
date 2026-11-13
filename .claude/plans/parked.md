@@ -4550,7 +4550,7 @@ https://example.com` was not tried. The prompt says so (`definitions/playwright.
 
 ## planLimitReports: a rollback drops the history uncounted, the no-duplicate guard rests on one queue, and nothing prunes
 
-- **What** — Three loose ends in the plan-limit history (`server/database/migrations/97-plan-limit-reports.ts`,
+- **What** — Three loose ends in the plan-limit history (`server/database/migrations/100-plan-limit-reports.ts`,
   `server/modules/claude/planLimitHistory.ts`). (1) The migration's `down` is `DROP TABLE` with no count
   of the rows it deletes, so a rollback silently resets the Usage page's tokens-per-1% estimate to
   learning. (2) `recordReport` writes a row only when the newest stored one differs, and that check
@@ -4868,26 +4868,6 @@ https://example.com` was not tried. The prompt says so (`definitions/playwright.
 - **Trigger** — The first shape drift between a server answer and its client schema, or the next
   edit to the usage feature's tests.
 
-## The Spend tab counts a verifier run with no verdict as finished
-
-- **What** — The Quality tab now counts a verifier run as finished only when it gave a verdict,
-  pass or fail (`shared/validation/UsageCards.ts`); a run that ended without one (`'none'`: it
-  failed, stopped or could not start) is not finished and its recorded reason is no finding. The
-  Spend tab still counts `'none'` as finished, as its contract says (`shared/validation/UsageStats.ts`,
-  the Agents lens: "Finished means a verdict was given ('none' included)"): the Agents lens's
-  finished, findings, perRun and foundAny (`server/modules/usageStats/agents.ts`), the summary's
-  findings tile (`summary.ts`), the Tasks lens's findings (`tasks.ts`) and Trends' findings
-  (`trends.ts`) all test `verdict IS NOT NULL`, so a `'none'` run's reason ("The session could not
-  start") counts as a finding there.
-- **Why deferred** — The Usage review's fix round scoped the definition to the Quality tab; the
-  Spend tab's is a stated contract, so changing it is a decision for the owner, not a fix.
-- **Cost later** — The two tabs give different findings counts for the same reviewer, and the Spend
-  tab's read high by every run that could not start. Aligning them is one shared condition in
-  `sql.ts` used by the five queries, the contract line, and their tests: about an hour.
-- **Trigger** — The owner comparing a reviewer's findings across the two tabs, or any change to the
-  Spend tab's findings queries. (The client copy now says the two tabs differ: the Quality tab's
-  about text, its tooltips and `docs/design/ui-standards.md`.)
-
 ## The Usage page finds each worker row's run with a sort per row
 
 - **What** — The row attribution (`server/modules/usageStats/attribution.ts` `heldCards`, the
@@ -5039,3 +5019,28 @@ LIMIT 1` over `runs`, served by the `("sessionId", "id")` index, so each row rea
 - **Trigger** — The next edit to `ChangeDetail.tsx`, `ItemPanes.tsx` or `Properties.tsx`, or to
   the intent, mission, cap, round or hard-to-undo asks in `record.ts`, or Patrick reporting any one
   of these unreadable.
+
+## Eager transcript flush writes one row per entry, and a mid-turn open can show a row twice
+
+- **What** — Two notes on `sessionStoreFlush: 'eager'` (`server/modules/claude/spawnCli.ts`).
+  (A) Each transcript entry is its own `sessionStore.append` (`server/modules/claude/sessionStore.ts`)
+  and so its own INSERT, where the SDK's default batches a turn's entries into a few. If that ever
+  measures slow, the move is a live feed that already exists (the session socket) plus batched
+  writes behind it, with Redis only if one process's batching is not enough. (B) The Sessions page
+  assumed the stored transcript never holds the open turn (`useTranscript` in
+  `client/src/features/sessions/api/queries.ts`), so a page opened mid-turn can show an entry twice
+  when it was stored between the page subscribing and its first transcript read; the live copy
+  drops at the turn's end, so it clears itself. (C) The Overview's Activity dock follows working
+  sessions through its own live store (`useRunning`), so at a turn's end a session's cached
+  transcript is re-read once by the dock's socket and once by the Sessions page's, and the dock
+  folds the full thinking and answer text it never shows.
+- **Why deferred** — (A) Patrick judged one small INSERT per entry cheap for Postgres, and no
+  measurement says otherwise. (B) Not seen yet, short-lived, and fixing it means the client merge
+  dedupes live items against stored ones by entry, which is a change to `live.ts` and
+  `transcript.ts` with nothing yet showing the need.
+- **Cost later** — (A) Longer turns and many agents at once raise insert count and lock traffic on
+  `sessionMessages`; moving to batched writes behind the feed is about a day. (B) A repeated
+  thinking or answer block on a page opened mid-turn until the turn ends; the dedupe is about half a day.
+- **Trigger** — (A) Append latency over 50 ms at p95, or more than 200 inserts a second sustained,
+  read from the server's logs. (B) Patrick or anyone seeing a row twice in a session opened
+  mid-turn, or the next edit to `useTranscript` or the live and stored merge.

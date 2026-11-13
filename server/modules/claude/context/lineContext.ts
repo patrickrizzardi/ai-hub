@@ -5,6 +5,7 @@ import type { LineContextBlock } from '../../../../shared/validation/ContextBrea
 import { chainOfCommand, consultReach, delegateReach, delegatorReach } from '../../org/reach';
 import { wrapPart } from '../platformPrompt';
 import { measureFixed } from './contextConstants';
+import { PROMPT_TAGS } from '../promptTags';
 import { lineBlockBody } from './lineBlockBody';
 import { promptSafeOwnerName } from './ownerName';
 import type { ContextPiece } from './piece';
@@ -307,15 +308,15 @@ const debriefBlock = async ({ userId, agentId }: Seat): Promise<BlockText | null
 // Each block by its kind: the tag its text is wrapped in (wrapPart, platformPrompt.ts) and the
 // function that builds it. The order of the keys is the order the blocks are sent in.
 const BLOCKS: Record<string, { tag: string; build: (seat: Seat) => Promise<BlockText | null> }> = {
-  owner: { tag: 'reports-to', build: ownerBlock },
-  chain: { tag: 'chain-of-command', build: chainBlock },
-  delegate: { tag: 'can-dispatch', build: delegateBlock },
-  approve: { tag: 'back-briefs-to-approve', build: approveBlock },
-  consult: { tag: 'can-consult', build: consultBlock },
-  ask: { tag: 'can-ask', build: askBlock },
-  backBrief: { tag: 'your-back-brief', build: backBriefBlock },
-  answer: { tag: 'questions-from-agents', build: answerBlock },
-  debrief: { tag: 'closing-reply', build: debriefBlock },
+  owner: { tag: PROMPT_TAGS.reportsTo, build: ownerBlock },
+  chain: { tag: PROMPT_TAGS.chainOfCommand, build: chainBlock },
+  delegate: { tag: PROMPT_TAGS.canDispatch, build: delegateBlock },
+  approve: { tag: PROMPT_TAGS.backBriefsToApprove, build: approveBlock },
+  consult: { tag: PROMPT_TAGS.canConsult, build: consultBlock },
+  ask: { tag: PROMPT_TAGS.canAsk, build: askBlock },
+  backBrief: { tag: PROMPT_TAGS.yourBackBrief, build: backBriefBlock },
+  answer: { tag: PROMPT_TAGS.questionsFromAgents, build: answerBlock },
+  debrief: { tag: PROMPT_TAGS.closingReply, build: debriefBlock },
 };
 
 // The blocks the agent's seat gets now, in BLOCKS order, unmeasured: what buildLineContext stores,

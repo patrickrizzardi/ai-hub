@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactElement } from 'react';
 import { useState } from 'react';
+import { MemoryRouter } from 'react-router';
 import * as v from 'valibot';
 
 import type {
@@ -57,14 +58,19 @@ export interface SettingsServer {
   readonly requests: Array<Recorded>;
 }
 
-/** The hub with every setting at its default. */
-export const fakeSettingsServer = (): SettingsServer => {
+/**
+ * The hub's /settings route with every setting at its default: undefined for any other path. Other
+ * features' fake hubs (the Notes page's Budget tab edits a setting) take it for their /settings.
+ */
+export const fakeSettingsRoute = (): ((
+  path: string,
+  method: string,
+  body: unknown,
+) => Response | undefined) => {
   let settings = fresh();
-  const requests: Array<Recorded> = [];
-  const answer = (path: string, method: string, body: unknown): Response => {
-    requests.push({ method, path, body });
+  return (path, method, body) => {
     if (path !== '/settings') {
-      return json({ error: `No fake route for ${method} ${path}` }, 404);
+      return undefined;
     }
     if (method === 'GET') {
       return json(settings);
@@ -87,6 +93,16 @@ export const fakeSettingsServer = (): SettingsServer => {
     }
     settings = next as unknown as HubSettingsView;
     return json(settings);
+  };
+};
+
+/** The hub with every setting at its default. */
+export const fakeSettingsServer = (): SettingsServer => {
+  const route = fakeSettingsRoute();
+  const requests: Array<Recorded> = [];
+  const answer = (path: string, method: string, body: unknown): Response => {
+    requests.push({ method, path, body });
+    return route(path, method, body) ?? json({ error: `No fake route for ${method} ${path}` }, 404);
   };
   return {
     requests,
@@ -113,7 +129,9 @@ export const SettingsHarness = ({ transport }: { readonly transport: Transport }
   return (
     <QueryClientProvider client={client}>
       <TransportProvider transport={transport}>
-        <SettingsPage />
+        <MemoryRouter>
+          <SettingsPage />
+        </MemoryRouter>
       </TransportProvider>
     </QueryClientProvider>
   );

@@ -906,6 +906,62 @@ test('every lens adds up to the Tokens tile', async () => {
   expect(tokensByKey(lenses[2]?.rows ?? [])).toEqual({ [plan]: 650_020 });
 });
 
+/*
+ * Medium tier, one test for the contract. Bug caught: a reviewer run that ended without a verdict
+ * ('none': it could not start) counted as finished on the Spend tab and Trends, with its recorded
+ * reason as a finding, so the same reviewer read 3 finished runs and 4 findings there and 2 and 3
+ * on the Quality tab; and, the other way, that run's tokens or run count dropped with it, so a
+ * lens stopped adding up to the Tokens tile.
+ */
+test('a reviewer run with no verdict is not finished, but its tokens and run still count', async () => {
+  const world = await newWorld();
+  const ux = await h.newAgent(world.userId, { name: 'ux' });
+  const card = await newTask(world, 'Empty state');
+  const runs: Array<[1 | 2 | 3, 'pass' | 'fail' | 'none', Array<string>, number]> = [
+    [1, 'fail', ['No next step', 'Vague label', 'Low contrast'], 200],
+    [2, 'none', ['The session could not start'], 400],
+    [3, 'pass', [], 100],
+  ];
+  for (const [round, verdict, findings, tokens] of runs) {
+    const sessionId = await run(world, ux, before(NOW, (4 - round) * HOUR), tokens);
+    await verify(world, card, sessionId, { agent: ux, round, verdict, findings });
+  }
+  const { agentUsageRows } = await import('../modules/usageStats/agents');
+  const { usageSummary } = await import('../modules/usageStats/summary');
+  const { usageTrends } = await import('../modules/usageStats/trends');
+  const range = await bounds(world, 'all');
+
+  const [agent] = (await agentUsageRows(world.userId, range)).rows;
+  expect(agent).toMatchObject({
+    runs: 3,
+    tokens: 700,
+    reviewer: { finished: 2, findings: 3, perRun: 1.5, foundAny: 0.5 },
+  });
+
+  const { tiles } = await usageSummary(world.userId, range, NOW);
+  expect({ tokens: tiles.tokens.value, runs: tiles.runs.value }).toEqual({ tokens: 700, runs: 3 });
+  expect({ findings: tiles.findings.value, reviews: tiles.reviews.value }).toEqual({
+    findings: 3,
+    reviews: 2,
+  });
+
+  for (const [metric, total] of [
+    ['findings', 3],
+    ['runs', 3],
+    ['tokens', 700],
+  ] as const) {
+    const answer = await usageTrends(world.userId, range, metric, 'agent');
+    expect({ metric, total: answer.tiles.total.value }).toEqual({ metric, total });
+  }
+
+  const [task] = (await tasks(world)).rows;
+  expect(task).toMatchObject({ findings: 3, tokens: 700 });
+  for (const lens of [await tasks(world), await chats(world)]) {
+    const column = lens.rows.reduce((sum, row) => sum + row.tokens, lens.outside.tokens);
+    expect({ lens: lens.lens, column }).toEqual({ lens: lens.lens, column: tiles.tokens.value });
+  }
+});
+
 describe('the endpoints', () => {
   const recent = (ago = 1): Date => new Date(Date.now() - ago * MINUTE);
   const path = (route: string, query: Record<string, string> = {}): string =>

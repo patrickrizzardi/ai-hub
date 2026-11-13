@@ -1,4 +1,5 @@
 import type { Decision } from '../../../shared/validation/Board';
+import { PROMPT_TAGS } from '../claude/promptTags';
 import { questionText, reportText } from '../claude/tools/agentReportText';
 import { endSentence } from '../claude/tools/contract';
 import type { AgentReport, AskedQuestion } from '../claude/tools/contract';
@@ -22,8 +23,8 @@ import type { AgentReport, AskedQuestion } from '../claude/tools/contract';
  * inside it, so text an agent, a check or the user wrote cannot end the block or forge one.
  */
 
-const OPEN = '<hub-message>';
-const CLOSE = '</hub-message>';
+const OPEN = `<${PROMPT_TAGS.hubMessage}>`;
+const CLOSE = `</${PROMPT_TAGS.hubMessage}>`;
 
 // Text with every hub-message tag removed, closed or not (`<hub-message`, `</hub-message` with
 // whatever follows on its line up to a `>`), again until none is left, so a tag cannot be rebuilt

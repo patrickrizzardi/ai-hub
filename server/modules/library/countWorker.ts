@@ -1,7 +1,8 @@
 import { measureMissing } from './tokenCounts';
 
 /*
- * Keeps every token count filled in without anything having to ask. Counts are derived data: a
+ * Keeps every token count (rules, runbooks, agents and notes) filled in without anything having to
+ * ask. Counts are derived data: a
  * row is saved with null counts (and the database nulls them again whenever the text changes), and
  * this worker measures whatever is null. Nothing that writes a rule, runbook or agent has to know
  * counts exist, and a row written any other way (a script, SQL, a future import) is picked up too.

@@ -1,6 +1,7 @@
 import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../database/models';
 import type Session from '../../database/models/Session';
+import { cleanupSessionHubTools, hubTools } from '../../../shared/validation/Claude';
 import type { HubToolName } from '../../../shared/validation/Claude';
 import type { LineContextBlock } from '../../../shared/validation/ContextBreakdown';
 import type { LibraryItem } from '../../../shared/validation/Session';
@@ -14,6 +15,10 @@ import {
 } from '../claude/context/libraryNote';
 import type { CurrentLibraryItem } from '../claude/context/libraryNote';
 import { loadContextRows } from '../claude/context/loadContext';
+import type { ContextRows } from '../claude/context/loadContext';
+import { isCleanupSession } from '../notes/cleanups';
+import { succeed } from '../notes/errors';
+import type { NoteResult } from '../notes/errors';
 import { grantedHubTools } from '../org/reach';
 
 /*
@@ -102,37 +107,65 @@ export interface SessionLibrary {
   granted: Array<HubToolName>;
   lineContext: Array<LineContextBlock>;
   // the agent's runbooks and rules, which the turn's options are built from as well
-  rows: Awaited<ReturnType<typeof loadContextRows>>;
+  rows: ContextRows;
   items: Array<CurrentLibraryItem>;
 }
 
 /*
  * What a session's agent is served and told as everything stands now, read fresh: the hub tools its
- * org chart lines and attachments grant, the org chart text, and the definition, rules and runbooks,
- * the session's project's own items among them (`projectId`, the session's project, null for none:
- * loadContext.ts). A session moved to another project (change_project) is read with the project it
+ * org chart lines and attachments grant, the org chart text, and the definition, rules, runbooks and
+ * always-on notes, the session's project's own items among them (`projectId`, the session's project,
+ * null for none: loadContext.ts). The notes are the audience of `agent` (the session's own agent,
+ * read from its stored record) for `userId` and `projectId` (notes/audience.ts): a note created,
+ * edited or archived since the session began is an item that was added, changed or went. A session
+ * moved to another project (change_project) is read with the project it
  * is in now, so the note tells it the old project's items no longer apply and quotes the new one's.
  * A consult session is served no hub tools and told nothing about its lines, since it can use
- * neither.
+ * neither. A failed read of the rows (database error) is answered as the refusal `loadContextRows`
+ * gives, never as a library missing its notes.
  */
+/*
+ * The hub tools a session is served: those its agent is granted (`granted`, readLibrary's) and, in
+ * a notes cleanup session (notes/cleanups.ts), propose_notes_cleanup, which no agent's grant
+ * includes. A consult session is served none. In hubTools order.
+ */
+export const sessionGranted = async (
+  granted: Array<HubToolName>,
+  session: { userId: number; sessionId: string; agentId: number; consult: boolean },
+): Promise<NoteResult<Array<HubToolName>>> => {
+  if (session.consult) return succeed(granted);
+  const cleanup = await isCleanupSession(session.userId, session.sessionId, session.agentId);
+  if (!cleanup.ok) return cleanup;
+  if (!cleanup.value) return succeed(granted);
+  return succeed(
+    hubTools.filter(
+      (name) =>
+        granted.includes(name) || (cleanupSessionHubTools as ReadonlyArray<string>).includes(name),
+    ),
+  );
+};
+
 export const readLibrary = async (
   agent: AgentView,
   userId: number,
   consult: boolean,
   projectId: number | null,
-): Promise<SessionLibrary> => {
-  const [granted, lineContext, rows] = await Promise.all([
+): Promise<NoteResult<SessionLibrary>> => {
+  const [granted, lineContext, read] = await Promise.all([
     consult ? [] : grantedHubTools(userId, agent.id),
     consult ? [] : buildLineContext(agent),
     loadContextRows(agent, projectId),
   ]);
+  if (!read.ok) return read;
+  const rows = read.value;
   const items = libraryItems({
     definition: agent.definition,
     rules: rows.rules,
     runbooks: rows.runbooks,
     lineContext,
+    notes: rows.notes,
   });
-  return { granted, lineContext, rows, items };
+  return succeed({ granted, lineContext, rows, items });
 };
 
 /*

@@ -2,11 +2,12 @@ import type { TaskView } from '@shared/validation/Board';
 import type { LessonView } from '@shared/validation/Lesson';
 import type { LibraryChangeEntry } from '@shared/validation/LibraryChange';
 
+import type { NoteCleanup } from '../../notes/api/types';
 import type { Answered } from './waiting';
 
-/** What is open in the detail: a library change, a card or a lesson, whose ids are separate number spaces. */
+/** What is open in the detail: a library change, a card, a lesson or a notes cleanup, whose ids are separate number spaces. */
 export interface Selected {
-  readonly kind: 'change' | 'approval' | 'lesson';
+  readonly kind: 'change' | 'approval' | 'lesson' | 'cleanup';
   readonly id: number;
 }
 
@@ -33,6 +34,13 @@ export type InboxItem =
       /** When it entered the list: written for an open lesson, dismissed for a decided one. */
       readonly at: string;
       readonly lesson: LessonView;
+    }
+  | {
+      readonly kind: 'cleanup';
+      readonly id: number;
+      /** When it entered the list: proposed for an open one, decided for a decided one. */
+      readonly at: string;
+      readonly cleanup: NoteCleanup;
     };
 
 /** Whether `item` is the one `selected` names. */
@@ -62,22 +70,37 @@ export const findLesson = (
     ? (lessons.find((lesson) => lesson.id === selected.id) ?? seen[selected.id])
     : undefined;
 
+/** The cleanup `selected` names: open, or decided. */
+export const findCleanup = (
+  cleanups: ReadonlyArray<NoteCleanup>,
+  selected: Selected | null,
+): NoteCleanup | undefined =>
+  selected?.kind === 'cleanup' ? cleanups.find((one) => one.id === selected.id) : undefined;
+
 const newestFirst = (a: InboxItem, b: InboxItem): number =>
   Date.parse(b.at) - Date.parse(a.at) || b.id - a.id || a.kind.localeCompare(b.kind);
 
 /**
- * The list's rows: library changes, cards and lessons together, newest first. What waits on the owner is
+ * The list's rows: library changes, cards, lessons and notes cleanups together, newest first. What waits on the owner is
  * `open`; what was approved, rejected, replaced or answered elsewhere is `decided`.
  */
 export const mergeItems = (
   entries: ReadonlyArray<LibraryChangeEntry>,
   cards: ReadonlyArray<TaskView>,
   answered: ReadonlyArray<Answered>,
-  lessons: {
-    readonly open: ReadonlyArray<LessonView>;
-    readonly dismissed: ReadonlyArray<LessonView>;
-  } = { open: [], dismissed: [] },
+  more: {
+    readonly lessons?: {
+      readonly open: ReadonlyArray<LessonView>;
+      readonly dismissed: ReadonlyArray<LessonView>;
+    };
+    readonly cleanups?: {
+      readonly open: ReadonlyArray<NoteCleanup>;
+      readonly decided: ReadonlyArray<NoteCleanup>;
+    };
+  } = {},
 ): { open: Array<InboxItem>; decided: Array<InboxItem> } => {
+  const lessons = more.lessons ?? { open: [], dismissed: [] };
+  const cleanups = more.cleanups ?? { open: [], decided: [] };
   const changes = entries.map((entry): InboxItem => ({
     kind: 'change',
     id: entry.id,
@@ -104,15 +127,23 @@ export const mergeItems = (
     at,
     lesson: one,
   });
+  const cleanup = (one: NoteCleanup, at: string): InboxItem => ({
+    kind: 'cleanup',
+    id: one.id,
+    at,
+    cleanup: one,
+  });
   const open = [
     ...changes.filter((item) => item.kind === 'change' && item.entry.status === 'pending'),
     ...waiting,
     ...lessons.open.map((one) => lesson(one, one.createdAt)),
+    ...cleanups.open.map((one) => cleanup(one, one.proposedAt ?? one.createdAt)),
   ];
   const decided = [
     ...changes.filter((item) => item.kind === 'change' && item.entry.status !== 'pending'),
     ...gone,
     ...lessons.dismissed.map((one) => lesson(one, one.updatedAt)),
+    ...cleanups.decided.map((one) => cleanup(one, one.decidedAt ?? one.updatedAt)),
   ];
   return { open: open.sort(newestFirst), decided: decided.sort(newestFirst) };
 };

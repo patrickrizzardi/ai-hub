@@ -25,6 +25,7 @@
   "words": [
     "acked", // a send the hub answered with its `sent` ack (sessions socket)
     "acks",
+    "nids", // the note ids ("n12") the relevance picker answers with (relevance/haikuPicker.ts)
     "bwrap", // bubblewrap's binary name (confine.ts, compose.yml)
     "dind", // the services daemon and its image, docker:dind-rootless (services-host/, compose.yml)
     "fusermount",

@@ -203,7 +203,8 @@ export const UsagePointSchema = v.object({ hour: v.number(), tokens: v.number() 
  *  - perPercent          null when the caller has no account to count
  *  - reports             the account's last 14 weekly reports
  *  - tiles               tokens, secs and runs over every run; findings over finished
- *                        verifications (verdict given), and reviews counts those verifications
+ *                        verifications (a pass or fail verdict; a 'none' run, or one still going,
+ *                        is not finished), and reviews counts those verifications
  *  - weekly              the weekly chart: `start` is the current window's start (the `week`
  *                        range's from); `current` is the cumulative tokens every 3 hours from it
  *                        up to now, plus a last point at now; `previous` the same across the 7 days
@@ -269,8 +270,10 @@ const rowBase = {
 
 /*
  * A reviewer's figures over its verifications of tasks (taskVerifications) whose sessions ran in
- * the range on the account. Finished means a verdict was given ('none' included); a verification still running
- * counts in no figure.
+ * the range on the account. Finished means a pass or fail verdict was given; a verification that
+ * ended without one ('none': it failed, stopped or could not start, and the reason it records is no
+ * finding) or is still running is not finished and counts in no figure here; its tokens and time
+ * stay in the row's runs, tokens and time. The Quality tab counts the same way.
  *  - findings  findings across finished verifications
  *  - finished  finished verifications
  *  - perRun    findings over finished; null with none finished

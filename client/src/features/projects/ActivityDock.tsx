@@ -9,6 +9,8 @@ import { ATTENTION, formatAge } from '@/features/org/running/runStates';
 import { SessionGlyph } from '@/features/org/running/SessionGlyph';
 import type { RunState } from '@/features/org/running/sessionTrees';
 import type { Running, RunningSession } from '@/features/org/running/useRunning';
+import type { LiveStore } from '@/features/sessions/logic/liveStore';
+import { useLiveSession } from '@/features/sessions/logic/liveStore';
 import { stepLine } from '@/features/sessions/logic/present';
 import { useNow } from '@/lib/clock';
 import { cx } from '@/lib/cx';
@@ -51,6 +53,10 @@ const rank = (state: RunState): number => {
 
 const recency = (node: RunningSession): string => node.session.lastRunAt ?? node.session.createdAt;
 
+/** How long a working session has been quiet: seconds under a minute so the number moves, then minutes. */
+const quietFor = (ms: number): string =>
+  ms < 60_000 ? `${Math.floor(Math.max(0, ms) / 1_000)}s` : formatAge(ms);
+
 const tileLook: Partial<Record<RunState, string>> = {
   need: 'border-warn-hair bg-warn-wash',
   stall: 'border-warn-hair bg-warn-wash',
@@ -75,12 +81,18 @@ const Tile = ({
   node,
   projectId,
   work,
+  live,
 }: {
   readonly node: RunningSession;
   readonly projectId: number;
   readonly work: string;
+  readonly live: LiveStore;
 }): ReactElement => {
   const now = useNow();
+  const streamed = useLiveSession(live, node.id);
+  // a working session's clock counts from its last streamed event; until this page has seen one
+  // (the stream starts when the page subscribes) it counts from the start of the run
+  const heardAt = node.state === 'run' || node.state === 'wait' ? streamed.lastEventAt : null;
   return (
     <li
       className={cx(
@@ -91,15 +103,18 @@ const Tile = ({
       <div className="flex items-center gap-[7px] text-ui font-medium">
         <SessionGlyph state={node.state} />
         <span className="min-w-0 truncate">{node.agentName}</span>
-        <span className="ml-auto font-mono text-micro font-normal text-dim">
-          {formatAge(now - Date.parse(recency(node)))}
+        <span
+          className="ml-auto font-mono text-micro font-normal text-dim"
+          title={heardAt === null ? 'Since this run started' : 'Since its last activity'}
+        >
+          {heardAt === null ? formatAge(now - Date.parse(recency(node))) : quietFor(now - heardAt)}
         </span>
       </div>
       <div className="truncate text-small text-dim" title={work}>
         {work}
       </div>
       <div className="truncate rounded-control bg-bg px-2 py-1.5 font-mono text-meta leading-[1.45] text-prose">
-        {stepLine(node.session, now, undefined, 0)}
+        {stepLine(node.session, now, streamed, 0)}
       </div>
       <Link
         to={sessionPath(projectId, node.id)}
@@ -118,7 +133,9 @@ const Tile = ({
 /**
  * The Overview's foot: the project's sessions from the running state as a row of tiles, each with
  * its agent, state, the card it is on, its latest line and a way into its conversation in the
- * Sessions tab. Live and Needs you narrow the row; neither pressed shows every session the running
+ * Sessions tab. A working tile reads what its agent is doing from the live stream `running` follows
+ * (the open tool call, Thinking, Writing its answer, else Working) and how long since it last
+ * streamed anything. Live and Needs you narrow the row; neither pressed shows every session the running
  * state holds. Live is pressed to begin with.
  */
 export const ActivityDock = ({
@@ -176,6 +193,7 @@ export const ActivityDock = ({
               node={node}
               projectId={projectId}
               work={workOf(node, cards, plans)}
+              live={running.live}
             />
           ))}
         </ul>

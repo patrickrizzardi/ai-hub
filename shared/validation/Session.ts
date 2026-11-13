@@ -6,12 +6,12 @@ import { RunOutcomeSchema } from './Run';
 
 /*
  * One item of the library an agent was told of: `key` names it (agent, rule:<id>, runbook:<id>,
- * line:<kind>), `kind` says what it is, `name` is what the owner calls it, and `hash` is a SHA-256 of
+ * line:<kind>, note:<id>), `kind` says what it is, `name` is what the owner calls it, and `hash` is a SHA-256 of
  * its name and the text sent, so the record says when an item changed without keeping its text.
  */
 export const LibraryItemSchema = v.object({
   key: v.string(),
-  kind: v.picklist(['agent', 'rule', 'runbook', 'line']),
+  kind: v.picklist(['agent', 'rule', 'runbook', 'line', 'note']),
   name: v.string(),
   hash: v.string(),
 });

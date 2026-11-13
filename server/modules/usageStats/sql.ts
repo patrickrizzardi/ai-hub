@@ -1,3 +1,4 @@
+import { verdicts } from '../../../shared/validation/Verification';
 import type { Bounds, Span } from './range';
 
 /*
@@ -5,6 +6,16 @@ import type { Bounds, Span } from './range';
  * for no start), $3 its end and $4 the account the page counts (null for a user with no account, so
  * nothing matches), and reads the usage table as `u`. A query's own binds start at $5.
  */
+
+/*
+ * Whether a verifier run (a row of taskVerifications, aliased `alias`) is finished: it gave a
+ * verdict, pass or fail. A run whose verdict is 'none' (it failed, stopped or could not start) or
+ * NULL (still going) reviewed nothing: it counts in no finished-run figure, no finding and no rate
+ * over finished runs, and still counts in runs, tokens and time. Every Usage tab uses this one
+ * condition (shared/validation/Verification.ts isFinishedRun is its TypeScript twin).
+ */
+export const finishedRun = (alias: string): string =>
+  `${alias}."verdict" IN (${verdicts.map((verdict) => `'${verdict}'`).join(', ')})`;
 
 // A usage row's tokens: the four counted kinds; thinkingTokens is already inside outputTokens.
 export const TOKENS = `(u."inputTokens"::bigint + u."outputTokens" + u."cacheReadTokens"

@@ -6,12 +6,17 @@ import type { SessionImage } from '../../../shared/validation/SessionImage';
 import type { Message, PromptImage } from '../claude/turnInput';
 import { handOverWithImages } from '../images/send';
 import { toDelivered } from '../claude/context/libraryNote';
-import { loadContextRows, loadRelevanceRules } from '../claude/context/loadContext';
+import {
+  loadContextRows,
+  loadRelevanceNotes,
+  loadRelevanceRules,
+} from '../claude/context/loadContext';
 import { hubToolsFor } from '../claude/tools';
 import type { HubToolSet } from '../claude/tools';
 import { hubToolLimits } from '../claude/tools/settings';
 import { findAgent } from '../library/agents';
 import { LibraryError } from '../library/errors';
+import { unwrapNote } from '../notes/errors';
 import { resolveLaunchProject } from '../projects/launch';
 import { sessionPlace } from './sessionPlace';
 import { makeChildWorktree } from './childWorktree';
@@ -26,7 +31,7 @@ import { opsMadeElsewhere } from './hubOpsElsewhere';
 import { createHubOps } from './hubOps';
 import type { HubContext } from './hubOps';
 import { inboxOf } from './inbox';
-import { carryingLibrary, readLibrary, refreshSeat } from './libraryDelivery';
+import { carryingLibrary, readLibrary, refreshSeat, sessionGranted } from './libraryDelivery';
 import type { LibraryAtMessage } from './libraryDelivery';
 import { pickRelevantRules } from './relevance';
 import { startInterrupted } from './startInterrupted';
@@ -281,7 +286,10 @@ const handOver = async (
     from,
     library,
   }: Handover,
-  rules: Awaited<ReturnType<typeof loadRelevanceRules>>,
+  relevant: {
+    rules: Awaited<ReturnType<typeof loadRelevanceRules>>;
+    notes: Awaited<ReturnType<typeof loadRelevanceNotes>>;
+  },
   picker: RulePicker,
 ): Promise<void> => {
   // an interrupt with no text or images has no message to send (see the header)
@@ -292,7 +300,14 @@ const handOver = async (
   const stopping = next === null ? null : stopTurn(sessionId);
   const [picked, stopped] = await Promise.all([
     pickRelevantRules(
-      { userId, agentId, sessionId, text, rules, skip: skipRelevance || text === '' },
+      {
+        userId,
+        agentId,
+        sessionId,
+        text,
+        ...relevant,
+        skip: skipRelevance || text === '',
+      },
       picker,
     ),
     stopping,
@@ -443,11 +458,11 @@ const startSession = async (
   const title = sessionTitle((await loadRedactor(userId)).text(givenTitle ?? given));
   const consult = mode === 'consult';
   // what the agent is served and told now; every later message works both out again
-  const { granted, lineContext, rows, items } = await readLibrary(
-    agent,
-    userId,
-    consult,
-    projectId,
+  // a failed read is thrown as the database's own error, which the socket logs (ws/sessions.ts)
+  const library = unwrapNote(await readLibrary(agent, userId, consult, projectId));
+  const { lineContext, rows, items } = library;
+  const granted = unwrapNote(
+    await sessionGranted(library.granted, { userId, sessionId: id, agentId: agent.id, consult }),
   );
   const hubTools = consult
     ? null
@@ -457,7 +472,10 @@ const startSession = async (
         runner,
         picker,
       );
-  const rules = await loadRelevanceRules(agent, projectId);
+  const relevant = {
+    rules: await loadRelevanceRules(agent, projectId),
+    notes: await loadRelevanceNotes(agent, projectId),
+  };
   await Session.create({
     id,
     accountId,
@@ -511,7 +529,7 @@ const startSession = async (
         from: fromSessionId ?? null,
         library: null,
       },
-      rules,
+      relevant,
       picker,
     );
     return id;
@@ -559,14 +577,16 @@ const continueSession = async (
     // again, as the definition, rules and runbooks are read again, and what differs from what the
     // session was last told goes with the message (libraryDelivery.ts).
     const consult = session.mode === 'consult';
-    const {
-      granted,
-      lineContext,
-      rows,
-      items: now,
-    } = await readLibrary(agent, userId, consult, session.projectId);
+    const library = unwrapNote(await readLibrary(agent, userId, consult, session.projectId));
+    const { lineContext, rows, items: now } = library;
+    const granted = unwrapNote(
+      await sessionGranted(library.granted, { userId, sessionId: session.id, agentId, consult }),
+    );
     await refreshSeat(session, granted, lineContext);
-    const rules = await loadRelevanceRules(agent, session.projectId);
+    const relevant = {
+      rules: await loadRelevanceRules(agent, session.projectId),
+      notes: await loadRelevanceNotes(agent, session.projectId),
+    };
     const emit = attach(session.id);
     // A running turn ignores options, so they are built only for a message that starts a turn:
     // here when none is running, or after the pick if the running one ended meanwhile. The session's
@@ -582,7 +602,7 @@ const continueSession = async (
       const turnRows =
         current.projectId === session.projectId
           ? rows
-          : await loadContextRows(agent, current.projectId);
+          : unwrapNote(await loadContextRows(agent, current.projectId));
       return turnStarter(
         {
           sessionId: session.id,
@@ -639,7 +659,7 @@ const continueSession = async (
             from: fromSessionId ?? null,
             library: { told: session.deliveredLibrary, now },
           },
-          rules,
+          relevant,
           picker,
         ),
     );

@@ -20,7 +20,7 @@ import {
 import type { FigureColumns, RunSpreadColumns } from './attribution';
 import type { Bounds } from './range';
 import { rangeOf } from './range';
-import { count, spanBinds } from './sql';
+import { count, finishedRun, spanBinds } from './sql';
 
 /*
  * The Tasks lens of the Usage page and one card's worker and rounds
@@ -54,7 +54,7 @@ export const taskUsageRows = async (userId: number, bounds: Bounds): Promise<Tas
             (SELECT count(DISTINCT v."round") FROM "taskVerifications" v
               WHERE v."taskId" = t."id" AND v."userId" = $1) AS "rounds",
             (SELECT coalesce(sum(cardinality(v."findings")), 0) FROM "taskVerifications" v
-              WHERE v."taskId" = t."id" AND v."userId" = $1 AND v."verdict" IS NOT NULL)
+              WHERE v."taskId" = t."id" AND v."userId" = $1 AND ${finishedRun('v')})
               AS "findings",
             (SELECT ag."name" FROM "wk" k
                LEFT JOIN "agents" ag ON ag."id" = k."agentId" AND ag."userId" = $1

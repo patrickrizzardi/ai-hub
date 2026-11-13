@@ -18,6 +18,7 @@ import { wakeUpMessage } from '../modules/sessions/hubMessage';
 import { INTERRUPT_NOTE_BLOCK } from '../modules/sessions/interruptNote';
 import type { IndexedRule, PickAnswer, RulePicker } from '../modules/relevance/picker';
 import { renderHeader, renderRule } from '../../shared/utils/libraryText';
+import { alwaysOnHubTools } from '../../shared/validation/Claude';
 import type { ContextBreakdown } from '../../shared/validation/ContextBreakdown';
 import type { SessionEvent } from '../../shared/validation/SessionEvent';
 import { SessionRequestsSchema } from '../../shared/validation/SessionRequest';
@@ -28,6 +29,7 @@ import { TranscriptSchema } from '../../shared/validation/Transcript';
 import { freePort, openSocket, startHarness, TEST_ORIGIN, upgradeStatus } from './harness';
 import type { Harness, SocketClient } from './harness';
 import { standInSession } from './signInStandIn';
+import { unwrapNote } from '../modules/notes/errors';
 import { textOf } from '../modules/claude/turnInput';
 import type { Message } from '../modules/claude/turnInput';
 
@@ -579,7 +581,7 @@ describe("one user's session, reached by another", () => {
       hubTools: null,
       lineContext: [],
       mode: 'work',
-      rows: await loadContextRows(forgedAgent, a.projectId),
+      rows: unwrapNote(await loadContextRows(forgedAgent, a.projectId)),
     });
     expect(forged.context).toEqual([]);
     expect(forged.hooks).toBeUndefined();
@@ -589,7 +591,7 @@ describe("one user's session, reached by another", () => {
       hubTools: null,
       lineContext: [],
       mode: 'work',
-      rows: await loadContextRows(ownAgent, a.projectId),
+      rows: unwrapNote(await loadContextRows(ownAgent, a.projectId)),
     });
     expect(own.context.map((part) => part.source)).toEqual(['runbookIndex', 'alwaysRules']);
     expect(own.context.find((part) => part.source === 'alwaysRules')?.text).toContain(
@@ -704,7 +706,7 @@ describe('a conversation over the session socket', () => {
     expect(first?.options).toMatchObject({
       model: 'haiku',
       effort: 'low',
-      tools: ['Read', 'mcp__hub__share_image'],
+      tools: ['Read', ...alwaysOnHubTools],
       systemPrompt: 'You are Helper.',
       title: 'hello',
       context: [],
@@ -1220,7 +1222,7 @@ describe("an agent's runbooks and rules in its system prompt", () => {
     const { claimLibrary } = await import('../modules/sessions/libraryDelivery');
     const { default: Session } = await import('../database/models/Session');
     const items = (definition: string) =>
-      libraryItems({ definition, rules: [], runbooks: [], lineContext: [] });
+      libraryItems({ definition, rules: [], runbooks: [], lineContext: [], notes: [] });
     const told = toDelivered(items('You are Helper.'));
     const now = items('You are Helper, edited.');
     const stored = async () => (await Session.findByPk(sessionId))?.deliveredLibrary;
@@ -2059,6 +2061,7 @@ describe("a session's transcript", () => {
         rules: [],
         runbooks: [],
         lineContext: [],
+        notes: [],
       }),
     ) ?? '';
   const at = (second: number): string => `2026-10-29T06:00:0${second}.000Z`;
@@ -2746,6 +2749,9 @@ describe('the model-call summary', () => {
       outputTokens: 5,
       estimatedUsd: 0.001,
       ruleCount: 4,
+      noteCount: 0,
+      pickedNoteIds: [],
+      injectedNoteIds: [],
       injectedRuleIds: [],
     };
     await recordModelCall({
