@@ -23,12 +23,27 @@ export const durationWords = (ms: number): string => {
 
 const capMinutes = Math.round(STARTING_CAP_MS / 60_000);
 
-/** A recovering start's clock at `now`: how long it has gone on, never past the limit, and the limit. */
+/**
+ * The hub's last report of how long a start has gone on (`elapsedMs`, measured on the hub's clock)
+ * and when this browser got it (`reportedAt`, on this browser's clock).
+ */
+export interface RecoveryReport {
+  readonly elapsedMs: number;
+  readonly reportedAt: number;
+}
+
+/**
+ * A recovering start's clock at `now` (this browser's clock): the hub's report counted on by the
+ * time since it arrived, never past the limit, and the limit. The two clocks are never compared, so
+ * a browser whose clock is set wrong still shows the right time.
+ */
 export const recoveryClock = (
-  since: string,
+  report: RecoveryReport,
   now: number,
 ): { readonly elapsed: string; readonly limit: string } => ({
-  elapsed: durationWords(Math.min(STARTING_CAP_MS, now - Date.parse(since))),
+  elapsed: durationWords(
+    Math.min(STARTING_CAP_MS, report.elapsedMs + Math.max(0, now - report.reportedAt)),
+  ),
   limit: `of ${durationWords(STARTING_CAP_MS)}`,
 });
 

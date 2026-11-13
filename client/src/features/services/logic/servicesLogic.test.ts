@@ -118,14 +118,15 @@ test.each<
     },
   ],
   [
-    'recovering past the window: Stop can end it, Wipe data still waits, the clock counts from its start',
+    'recovering past the window: Stop can end it, Wipe data still waits, the clock is the hub report, not this browser clock against since',
     instance('starting', {
-      recovery: { since: '2026-11-04T11:56:48.000Z', elapsedMs: 190_000, logLines: [] },
+      // `since` on a hub clock two hours behind this browser's
+      recovery: { since: '2026-11-04T09:56:48.000Z', elapsedMs: 190_000, logLines: [] },
     }),
     [],
     {
       label: 'Recovering',
-      line: '3 min 12 s of 10 min',
+      line: '3 min 10 s of 10 min',
       action: 'stop',
       actionEnabled: true,
       wipeEnabled: false,
@@ -310,17 +311,18 @@ test.each<[string, string, ReadonlyArray<string>, RecoveryCause]>([
   expect(recoveryCause(service, lines)).toBe(cause);
 });
 
-// Bug: the clock reads past the hub's limit (11 min of 10 min) or below zero, or drops the seconds
-// the owner watches tick. Tier: High (a formatter the recovering row shows every second).
-test.each<[string, number, string]>([
-  ['the start itself', 0, '0 s of 10 min'],
-  ['under a minute', 59_900, '59 s of 10 min'],
-  ['a whole minute', 60_000, '1 min of 10 min'],
-  ['minutes and seconds', 192_000, '3 min 12 s of 10 min'],
-  ['past the limit', 11 * 60_000, '10 min of 10 min'],
-  ['a clock behind the server', -5_000, '0 s of 10 min'],
-])('recoveryClock: %s', (_name, elapsed, words) => {
-  const clock = recoveryClock(new Date(now - elapsed).toISOString(), now);
+// Bug: the clock reads past the hub's limit (11 min of 10 min) or below zero, drops the seconds
+// the owner watches tick, or does not count on between the hub's reports (about every 5 s). Tier:
+// High (a formatter the recovering row shows every second).
+test.each<[string, number, number, string]>([
+  ['the start itself', 0, 0, '0 s of 10 min'],
+  ['under a minute', 59_900, 0, '59 s of 10 min'],
+  ['a whole minute, counted on from the report', 55_000, 5_000, '1 min of 10 min'],
+  ['minutes and seconds', 190_000, 2_000, '3 min 12 s of 10 min'],
+  ['past the limit', 590_000, 20_000, '10 min of 10 min'],
+  ['a report stamped after now on this browser', 30_000, -5_000, '30 s of 10 min'],
+])('recoveryClock: %s', (_name, elapsedMs, sinceReport, words) => {
+  const clock = recoveryClock({ elapsedMs, reportedAt: now - sinceReport }, now);
   expect(`${clock.elapsed} ${clock.limit}`).toBe(words);
 });
 

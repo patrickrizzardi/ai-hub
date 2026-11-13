@@ -18,6 +18,10 @@ import { mergeLog, recoveryCause } from '../logic/recovery';
 export interface StartLog {
   /** When the start began (the recovery's `since`); a new start has another. */
   readonly since: string;
+  /** The hub's latest report of how long the start has gone on, on its clock (recoveryClock). */
+  readonly elapsedMs: number;
+  /** When this browser got that report, in ms on its own clock. */
+  readonly reportedAt: number;
   /** Every line seen so far, oldest first, up to MAX_LOG_LINES. */
   readonly lines: ReadonlyArray<string>;
   /** Lines ever added, which only grows: the paused log counts what came after its pause. */
@@ -75,6 +79,8 @@ const nextLog = (
   if (held === undefined || held.since !== recovery.since) {
     return {
       since: recovery.since,
+      elapsedMs: recovery.elapsedMs,
+      reportedAt: now,
       lines: recovery.logLines,
       total: recovery.logLines.length,
       lastLineAt: now,
@@ -82,12 +88,18 @@ const nextLog = (
       endedAt: null,
     };
   }
+  // a GET answered after a newer push carries an older report, which would move the clock back
+  const report =
+    recovery.elapsedMs > held.elapsedMs
+      ? { elapsedMs: recovery.elapsedMs, reportedAt: now }
+      : { elapsedMs: held.elapsedMs, reportedAt: held.reportedAt };
   const { lines, added } = mergeLog(held.lines, recovery.logLines);
   if (added === 0) {
-    return held;
+    return report.elapsedMs === held.elapsedMs ? held : { ...held, ...report };
   }
   return {
     ...held,
+    ...report,
     lines,
     total: held.total + added,
     lastLineAt: now,

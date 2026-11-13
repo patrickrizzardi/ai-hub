@@ -329,7 +329,7 @@ const LiveLog = ({
         <QuietNote
           quietFor={quietFor}
           reason={quietReason(label, cause)}
-          waited={recoveryClock(log.since, now)}
+          waited={recoveryClock(log, now)}
         />
       ) : null}
       {log !== undefined && !quiet ? (

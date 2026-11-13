@@ -113,6 +113,26 @@ export interface SummaryContext {
   readonly log?: StartLog | undefined;
 }
 
+/**
+ * A recovering instance's clock: from its start log, which keeps the hub's latest report and when
+ * it arrived; with no log yet, the instance's own report as it stands.
+ */
+const liveClock = (
+  instance: ServiceInstanceView,
+  log: StartLog | undefined,
+  now: number,
+): ReturnType<typeof recoveryClock> | null => {
+  const { recovery } = instance;
+  if (recovery === null || instance.state !== 'starting') {
+    return null;
+  }
+  const report =
+    log !== undefined && log.since === recovery.since && log.endedAt === null
+      ? log
+      : { elapsedMs: recovery.elapsedMs, reportedAt: now };
+  return recoveryClock(report, now);
+};
+
 const lineOf = (instance: ServiceInstanceView, now: number, context: SummaryContext): string => {
   const since = now - Date.parse(instance.updatedAt);
   const { log } = context;
@@ -130,8 +150,8 @@ const lineOf = (instance: ServiceInstanceView, now: number, context: SummaryCont
         : `Unused · stops in ${untilWords(Date.parse(instance.idleStopAt) - now)}`;
     },
     starting: () => {
-      if (instance.recovery !== null) {
-        const clock = recoveryClock(instance.recovery.since, now);
+      const clock = liveClock(instance, log, now);
+      if (clock !== null) {
         return `${clock.elapsed} ${clock.limit}`;
       }
       return startingLine(context.project, instance.leases, seconds(since));
@@ -178,10 +198,7 @@ export const instanceSummary = (
       !held &&
       instance.idleStopAt !== null &&
       !isRecovered(context.log),
-    clock:
-      instance.recovery !== null && instance.state === 'starting'
-        ? recoveryClock(instance.recovery.since, now)
-        : null,
+    clock: liveClock(instance, context.log, now),
     action,
     actionEnabled: !moving || recovering,
     wipeEnabled: !moving && !held,

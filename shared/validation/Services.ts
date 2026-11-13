@@ -193,13 +193,6 @@ export const ServicesViewSchema = v.object({
 export type ServicesView = v.InferOutput<typeof ServicesViewSchema>;
 
 /*
- * What a starting instance shows once its start has waited past the normal window for a service
- * that is still starting (a database replaying its log after a crash can take minutes): how long the
- * start has gone on, and the container's latest log lines, newest last, with the service's own
- * health-check noise left out and the admin password scrubbed. `elapsedMs` is as of the last report
- * (about every 5 s); a client that shows a running clock counts from `since`.
- */
-/*
  * The longest the hub waits for a container whose health check is still `starting`, from the moment
  * its start began (server/modules/services/definition.ts, start.ts); the Services page shows a
  * recovering instance's clock against it.
@@ -229,6 +222,14 @@ export const startFailureCause = (failure: string): StartFailureCause => {
   return reason === startFailureReasons.exited ? 'exited' : 'other';
 };
 
+/*
+ * What a starting instance shows once its start has waited past the normal window for a service
+ * that is still starting (a database replaying its log after a crash can take minutes): how long the
+ * start has gone on, and the container's latest log lines, newest last, with the service's own
+ * health-check noise left out and the admin password scrubbed. `elapsedMs` is as of the last report
+ * (about every 5 s), on the server's clock; a client that shows a running clock counts on from it by
+ * its own time since the report arrived, so a client clock set wrong does not skew it.
+ */
 export const ServiceRecoverySchema = v.object({
   // when the start began
   since: v.string(),
