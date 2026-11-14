@@ -17,6 +17,7 @@ import type {
   ServerPatch,
   SshSettingsView,
 } from '@shared/validation/Server';
+import type { SshUntil } from '@shared/validation/SshAccess';
 
 import type { ApiError } from '../../library/api/http';
 import { useRequest } from '../../library/api/http';
@@ -184,15 +185,16 @@ export const useSshAccess = (agentId: number): UseQueryResult<SshAccessLive, Api
   });
 };
 
-/** What a base grant is: its level, and `hours` (1..720), or null for no limit. */
+/** What a base grant is: its level, and how long it lasts (`until`: hours, no limit, a card or a plan). */
 export interface SshGrantChoice {
   readonly level: SshAccessLevel;
-  readonly hours: number | null;
+  readonly until: SshUntil;
 }
 
 /**
- * Grants the agent ssh at `level` for `hours`, or with no limit for null; replaces a live base, so a
- * flip of the level is one more call here with the other level (the timer restarts).
+ * Grants the agent ssh at `level` until `until`; replaces a live base, so a flip of the level is one
+ * more call here with the other level and the same `until` (an hours timer restarts). The hub answers
+ * 404 for a card or plan that is not the user's and 409 for one already done or cancelled.
  */
 export const useGrantSshAccess = (
   agentId: number,
@@ -203,7 +205,7 @@ export const useGrantSshAccess = (
     mutationFn: async (choice) =>
       request<SshAccess>('PUT', `/agents/${agentId}/ssh-access`, {
         level: choice.level,
-        hours: choice.hours,
+        until: choice.until,
       }),
     onSuccess: (access) => swapSshAccess(client, access),
   });

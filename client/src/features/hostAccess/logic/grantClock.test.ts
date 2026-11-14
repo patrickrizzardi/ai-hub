@@ -1,12 +1,14 @@
 import { expect, test } from 'bun:test';
 
+import type { SshUntil } from '@shared/validation/SshAccess';
+
 import type { SshAccess } from '../api/types';
 import {
   grantClock,
-  hoursToKeep,
   MAX_GRANT_HOURS,
   parseGrantHours,
   timeLeftLabel,
+  untilToKeep,
 } from './grantClock';
 
 const HOUR = 3_600_000;
@@ -77,12 +79,28 @@ test.each<[number, string]>([
   expect(timeLeftLabel(ms)).toBe(label);
 });
 
-// Bug: flipping the level sends hours that lengthen the access, send 0 (a 400), or lose "no limit". Tier: High (permission state).
-test('a flip keeps the whole hours left, at least 1, and no limit as null', () => {
-  const left = (hours: number, spent: number): number | null =>
-    hoursToKeep(grantClock(grant(hours), start + spent));
-  expect(left(4, HOUR + 19 * MINUTE)).toBe(2);
-  expect(left(4, 4 * HOUR - 10 * MINUTE)).toBe(1);
-  expect(left(MAX_GRANT_HOURS, 0)).toBe(MAX_GRANT_HOURS);
-  expect(hoursToKeep(grantClock(grant(null), start))).toBeNull();
+// Bug: flipping the level sends hours that lengthen the access, send 0 (a 400), lose "no limit", or turn a card or plan timer into a clock one. Tier: High (permission state).
+test('a flip keeps the whole hours left, at least 1, no limit as none, and a card or plan as it was', () => {
+  const left = (hours: number, spent: number): SshUntil =>
+    untilToKeep(grantClock(grant(hours), start + spent));
+  expect(left(4, HOUR + 19 * MINUTE)).toEqual({ kind: 'hours', hours: 2 });
+  expect(left(4, 4 * HOUR - 10 * MINUTE)).toEqual({ kind: 'hours', hours: 1 });
+  expect(left(MAX_GRANT_HOURS, 0)).toEqual({ kind: 'hours', hours: MAX_GRANT_HOURS });
+  expect(untilToKeep(grantClock(grant(null), start))).toEqual({ kind: 'none' });
+  const cardGrant: SshAccess = { ...grant(null), until: { kind: 'task', taskId: 12 } };
+  expect(untilToKeep(grantClock(cardGrant, start))).toEqual({ kind: 'task', taskId: 12 });
+});
+
+// Bug: a grant that waits on a card or plan reads as "no limit" (it has no expiresAt), so the user thinks it never ends. Tier: High (permission state).
+test('a grant until a card or plan is done reads as waiting on it, not as no limit', () => {
+  const cardGrant: SshAccess = { ...grant(null), until: { kind: 'task', taskId: 12 } };
+  expect(grantClock(cardGrant, start)).toEqual({
+    kind: 'waits',
+    until: { kind: 'task', taskId: 12 },
+  });
+  const planGrant: SshAccess = { ...grant(null), until: { kind: 'plan', planId: 7 } };
+  expect(grantClock(planGrant, start).kind).toBe('waits');
+  expect(grantClock({ ...cardGrant, revokedAt: new Date(start).toISOString() }, start)).toEqual({
+    kind: 'none',
+  });
 });

@@ -67,7 +67,7 @@ const AccessRowStatus = ({ entry }: { readonly entry: LibraryChangeEntry }): Rea
   if (request === null || request.current === null || entry.status !== 'pending') {
     return <span>SSH access</span>;
   }
-  const swap = accessSwap(request.current, request.proposed.hours, now);
+  const swap = accessSwap(request.current, request.proposed.until, now);
   return (
     <>
       <span>

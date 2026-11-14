@@ -21,6 +21,7 @@ import {
   chatWaitUntil,
 } from '../logic/accessRequest';
 import { endsLabel } from '../logic/grantClock';
+import { untilWords } from '../logic/until';
 import { GrantSwap } from './GrantSwap';
 
 const cardLook = 'ml-6 grid min-w-0 rounded-control border max-sm:ml-0';
@@ -93,14 +94,14 @@ const FoldedState = ({
   if (status === 'approved') {
     const decided = Date.parse(at);
     const ends =
-      proposed.hours === null ? null : endsLabel(decided + proposed.hours * 3_600_000, now);
+      proposed.until.kind === 'hours'
+        ? endsLabel(decided + proposed.until.hours * 3_600_000, now)
+        : null;
     return (
       <FoldedCard request={request} mark="✓" word="Approved" tone="ok" at={at}>
         <>
           You granted {accessWords(proposed.level)}
-          {proposed.hours === null
-            ? ' with no limit'
-            : ` for ${proposed.hours} ${proposed.hours === 1 ? 'hour' : 'hours'}`}
+          {` ${untilWords(proposed.until)}`}
           {ends === null ? '' : `, ends ${ends}`}
           {proposed.atRequest.base.kind === null
             ? ', then no access again. '
@@ -189,7 +190,7 @@ export const AccessRequestCard = ({
     return <FoldedState request={request} now={now} />;
   }
   const { proposed, current } = request;
-  const swap = current === null ? null : accessSwap(current, proposed.hours, now);
+  const swap = current === null ? null : accessSwap(current, proposed.until, now);
   const run = (how: 'approve' | 'reject'): void => {
     const trimmed = note.trim();
     decide.mutate(
@@ -218,7 +219,7 @@ export const AccessRequestCard = ({
     if (rejecting) {
       return `${proposed.agentName} reads the note and carries on without the access.`;
     }
-    const effect = swap === null ? '' : approveEffect(swap, proposed.hours, proposed.level);
+    const effect = swap === null ? '' : approveEffect(swap, proposed.until, proposed.level);
     return `${effect} You can revoke it any time on ${proposed.agentName}’s Tools tab.${wait}`;
   };
   return (
@@ -258,7 +259,7 @@ export const AccessRequestCard = ({
       ) : null}
       {!rejecting && swap !== null ? (
         <div className="grid gap-2.5 px-3 pt-2.5 pb-3">
-          <GrantSwap swap={swap} hours={proposed.hours} now={now} />
+          <GrantSwap swap={swap} until={proposed.until} now={now} />
         </div>
       ) : null}
       <div className="flex flex-wrap items-center gap-2.5 border-t border-line px-3 py-2.5 max-sm:[&_button]:min-h-11">
@@ -293,7 +294,7 @@ export const AccessRequestCard = ({
               Reject
             </Button>
             <Button disabled={busy || request.stale} onClick={() => run('approve')}>
-              {approving ? 'Approving…' : approveLabel(proposed.hours, proposed.level)}
+              {approving ? 'Approving…' : approveLabel(proposed.until, proposed.level)}
             </Button>
           </>
         )}
