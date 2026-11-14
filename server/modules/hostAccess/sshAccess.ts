@@ -7,7 +7,9 @@ import type {
   SshAccessKind,
   SshAccessLevel,
   SshAccessState,
+  SshAccessUntilKind,
   SshAccessView,
+  SshUntil,
 } from '../../../shared/validation/SshAccess';
 import type { SshAccessStanding } from '../../../shared/validation/LibraryChange';
 import { sshAdminHubTools, sshObserveHubTools } from '../../../shared/validation/Claude';
@@ -15,11 +17,14 @@ import type { SshAccessHubToolName } from '../../../shared/validation/Claude';
 import { publishRowUpdated } from '../library/rowUpdated';
 import { attempt, HostAccessError, parseInput } from './errors';
 import type { HostAccessResult } from './errors';
+import { findUntilTarget } from './sshUntilTarget';
 
 /*
  * Per-agent SSH access (shared/validation/SshAccess.ts has the routes, the kinds and what a push
  * carries; migration 105 the table). A row is live while it is not revoked and its time has not
- * passed, judged by the database's clock on every read: nothing here relies on a timer. The agent's
+ * passed, judged by the database's clock on every read: nothing here relies on a timer. A row that
+ * lasts until a board card or plan is done or cancelled (`until` task or plan, migration 109) is
+ * ended by the database in the move itself (a trigger sets revokedAt), so it is never live again. The agent's
  * effective access is its live layer, else its live base, else none, and a row that ended (a revoke,
  * a replace, its time) is never changed again, so a layer that ends returns the agent to a base that
  * is still live, and a revoked base stays gone while a layer runs.
@@ -36,12 +41,30 @@ interface AccessRow {
   agentId: string;
   kind: SshAccessKind;
   level: SshAccessLevel;
+  until: SshAccessUntilKind;
+  hours: number | null;
+  taskId: string | null;
+  planId: string | null;
   expiresAt: Date | null;
   createdAt: Date;
   revokedAt: Date | null;
 }
 
-const COLUMNS = `"id", "agentId", "kind", "level", "expiresAt", "createdAt", "revokedAt"`;
+const COLUMNS = `"id", "agentId", "kind", "level", "until", "hours", "taskId", "planId", "expiresAt", "createdAt", "revokedAt"`;
+
+// The row's `until` as the API says it. The table's check keeps the pieces that go with each kind.
+const untilOf = (row: AccessRow): SshUntil => {
+  switch (row.until) {
+    case 'none':
+      return { kind: 'none' };
+    case 'task':
+      return { kind: 'task', taskId: Number(row.taskId) };
+    case 'plan':
+      return { kind: 'plan', planId: Number(row.planId) };
+    case 'hours':
+      return { kind: 'hours', hours: Number(row.hours) };
+  }
+};
 const LIVE = `"revokedAt" IS NULL AND ("expiresAt" IS NULL OR "expiresAt" > now())`;
 
 const viewOf = (row: AccessRow): SshAccessView => ({
@@ -49,6 +72,7 @@ const viewOf = (row: AccessRow): SshAccessView => ({
   agentId: Number(row.agentId),
   kind: row.kind,
   level: row.level,
+  until: untilOf(row),
   expiresAt: row.expiresAt === null ? null : row.expiresAt.toISOString(),
   createdAt: row.createdAt.toISOString(),
   revokedAt: row.revokedAt === null ? null : row.revokedAt.toISOString(),
@@ -98,7 +122,8 @@ export const readAccess = async (
   });
 
 /*
- * Writes the agent's SSH access of this kind at `level` for `hours` (1 to 720; null for no limit) in
+ * Writes the agent's SSH access of this kind at `level` lasting `until` (hours, no limit, or a board
+ * card or plan, which must be the user's own and still open: findUntilTarget) in
  * the caller's transaction: the new live row, which ends the live one of the kind if there is one (a
  * replace). A `level` left out keeps the level of the live row it replaces, and is refused ('invalid'
  * naming `level`) when there is none: a level is chosen once, when the access is first given. The agent must be the user's own (the table's key refuses another's). Nothing is pushed:
@@ -110,13 +135,14 @@ const writeAccess = async (
     userId: number;
     agentId: number;
     kind: SshAccessKind;
-    hours: number | null;
+    until: SshUntil;
     level: SshAccessLevel | undefined;
   },
   transaction: Transaction,
 ): Promise<{ ended: Array<AccessRow>; created: AccessRow }> => {
-  const { userId, agentId, kind, hours } = grant;
+  const { userId, agentId, kind, until } = grant;
   await lockAgent(agentId, transaction);
+  await findUntilTarget(userId, until, transaction);
   const ended = await sequelize.query<AccessRow & { wasLive: boolean }>(
     `UPDATE "sshAccess" SET "revokedAt" = LEAST(now(), COALESCE("expiresAt", now()))
       WHERE "userId" = $1 AND "agentId" = $2 AND "kind" = $3 AND "revokedAt" IS NULL
@@ -135,24 +161,38 @@ const writeAccess = async (
     });
   }
   const [created] = await sequelize.query<AccessRow>(
-    `INSERT INTO "sshAccess" ("userId", "agentId", "kind", "level", "expiresAt")
-     VALUES ($1, $2, $3, $4, CASE WHEN $5::int IS NULL THEN NULL ELSE now() + $5::int * interval '1 hour' END)
+    `INSERT INTO "sshAccess" ("userId", "agentId", "kind", "level", "until", "hours", "taskId", "planId", "expiresAt")
+     VALUES ($1, $2, $3, $4, $5, $6::int, $7, $8,
+       CASE WHEN $6::int IS NULL THEN NULL ELSE now() + $6::int * interval '1 hour' END)
      RETURNING ${COLUMNS}`,
-    { bind: [userId, agentId, kind, level, hours], type: QueryTypes.SELECT, transaction },
+    {
+      bind: [
+        userId,
+        agentId,
+        kind,
+        level,
+        until.kind,
+        until.kind === 'hours' ? until.hours : null,
+        until.kind === 'task' ? until.taskId : null,
+        until.kind === 'plan' ? until.planId : null,
+      ],
+      type: QueryTypes.SELECT,
+      transaction,
+    },
   );
   if (created === undefined) throw new Error('The insert of an SSH access row returned no row');
   return { ended: ended.map(({ wasLive: _wasLive, ...row }) => row), created };
 };
 
 /*
- * An approved access request's layer: the agent's SSH access layer at `level` for `hours` from now, in the
+ * An approved access request's layer: the agent's SSH access layer at `level` lasting `until`, in the
  * approval's transaction, replacing any live layer and keeping the base. Answers the new row's id;
  * pushLayer announces it after the commit. Throws on a database error (the approval rolls back).
  */
 export const writeLayerIn = async (
   userId: number,
   agentId: number,
-  layer: { hours: number | null; level: SshAccessLevel },
+  layer: { until: SshUntil; level: SshAccessLevel },
   transaction: Transaction,
 ): Promise<number> =>
   Number((await writeAccess({ userId, agentId, kind: 'layer', ...layer }, transaction)).created.id);
@@ -177,10 +217,11 @@ export const pushLayer = async (userId: number, layerId: number): Promise<void> 
 };
 
 /*
- * Grants the agent SSH access of this kind at a level for `hours` (1 to 720; null for no limit): the
+ * Grants the agent SSH access of this kind at a level lasting `until` (SshUntil): the
  * new live row, which ends the live one of the kind if there is one (a replace, which is also how a
  * level is flipped). The ended row is pushed first, then the new one. `input` is SshAccessPutSchema's
- * body, so a bad `hours` or `level` is 'invalid' naming the field; a level left out keeps the live
+ * body, so a bad `until` or `level` is 'invalid' naming the field, a card or plan that is not the
+ * user's own is 'notFound' and one that is done or cancelled 'conflict' (sshUntilTarget.ts); a level left out keeps the live
  * row's.
  */
 export const replaceAccess = async (
@@ -191,11 +232,11 @@ export const replaceAccess = async (
 ): Promise<HostAccessResult<SshAccessView>> => {
   const parsed = parseInput(SshAccessPutSchema, input);
   if (!parsed.ok) return parsed;
-  const { hours, level } = parsed.value;
+  const { until, level } = parsed.value;
   return attempt(async () => {
     await ownAgentOrThrow(userId, agentId);
     const { ended, created } = await sequelize.transaction(async (transaction) =>
-      writeAccess({ userId, agentId, kind, hours, level }, transaction),
+      writeAccess({ userId, agentId, kind, until, level }, transaction),
     );
     publish(userId, [...ended, created]);
     return viewOf(created);
@@ -293,4 +334,25 @@ export const findAccessRow = async (userId: number, id: number): Promise<SshAcce
     { bind: [id, userId], type: QueryTypes.SELECT },
   );
   return row === undefined ? null : viewOf(row);
+};
+
+/*
+ * Announces the grants the database ended with their card or plan (migration 109's triggers set
+ * revokedAt in the move itself), after the move has committed: every ended row of that card or plan,
+ * to the user's open clients. A row a client already holds as ended changes nothing there (a revoked
+ * row empties a slot only when it is the row the slot holds). Throws on a database error.
+ */
+export const pushEndedWith = async (
+  userId: number,
+  target: { taskId: number } | { planId: number },
+): Promise<void> => {
+  const column = 'taskId' in target ? 'taskId' : 'planId';
+  const id = 'taskId' in target ? target.taskId : target.planId;
+  const rows = await sequelize.query<AccessRow>(
+    `SELECT ${COLUMNS} FROM "sshAccess"
+      WHERE "userId" = $1 AND "${column}" = $2 AND "revokedAt" IS NOT NULL
+      ORDER BY "id"`,
+    { bind: [userId, id], type: QueryTypes.SELECT },
+  );
+  publish(userId, rows);
 };

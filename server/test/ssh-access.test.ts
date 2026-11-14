@@ -199,11 +199,15 @@ describe('the access routes', () => {
     expect(noLimit.id).not.toBe(row.id);
     expect(await state(owner, agent)).toEqual({ base: noLimit.id, layer: null });
 
-    for (const body of [{ hours: 0 }, { hours: 721 }, { hours: 1.5 }, { hours: '3' }, {}]) {
+    for (const body of [{ hours: 0 }, { hours: 721 }, { hours: 1.5 }, { hours: '3' }]) {
       const refused = await h.api(owner, 'PUT', accessPath(agent), body);
       expect(refused.status).toBe(400);
       expect(refused.json.issues.map((issue: { path: string }) => issue.path)).toEqual(['hours']);
     }
+    // neither until nor hours is a 400 naming until
+    const neither = await h.api(owner, 'PUT', accessPath(agent), {});
+    expect(neither.status).toBe(400);
+    expect(neither.json.issues.map((issue: { path: string }) => issue.path)).toEqual(['until']);
     expect((await h.api(owner, 'PUT', accessPath(agent), { hours: 720 })).status).toBe(200);
     expect((await h.api(owner, 'PUT', accessPath(agent), { hours: 1 })).status).toBe(200);
 

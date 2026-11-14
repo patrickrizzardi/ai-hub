@@ -1,4 +1,4 @@
-import type { SshAccessLevel } from '../../../../shared/validation/SshAccess';
+import type { SshAccessLevel, SshUntil } from '../../../../shared/validation/SshAccess';
 
 /*
  * The ops behind the ssh, ssh_probe and ssh_access_request tools, part of HubOps (contract.ts).
@@ -46,7 +46,9 @@ export interface SshOps {
   // the ssh_access_request tool: asks the owner for SSH access for the agent's own sake
   // (sessions/sshAccessRequests.ts); `signal` is the call's abort
   sshAccessRequest: (input: {
-    hours: number | null;
+    // give exactly one of until and hours (hours is the older way to say hours or no limit)
+    until?: SshUntil | undefined;
+    hours?: number | null | undefined;
     // left out: admin
     level?: SshAccessLevel | undefined;
     reason: string;

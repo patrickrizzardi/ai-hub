@@ -5,8 +5,8 @@ import { boardScopes, watchKinds } from './Board';
 import { RoleDeleteImpactSchema } from './RoleImpact';
 import { GithubUrlSchema } from './Project';
 import { RuleTriggerSchema } from './Rule';
-import { LevelSchema, sshAccessKinds } from './SshAccess';
-import type { SshAccessLevel } from './SshAccess';
+import { LevelSchema, SshUntilSchema, sshAccessKinds } from './SshAccess';
+import type { SshAccessLevel, SshUntil } from './SshAccess';
 
 /*
  * A library change request (libraryChanges, migrations 50, 51, 53, 56 and 57; server/modules/library/
@@ -242,7 +242,9 @@ export type GitChangeFields = v.InferOutput<typeof GitChangeFieldsSchema>;
 /*
  * An agent's request for SSH access (server/modules/hostAccess/sshRequestSpec.ts; migration 106;
  * the tool is ssh_access_request). It is only ever a create: approving it writes the agent's SSH
- * access layer (SshAccess.ts) at `level`, for `hours` from the approval (null: no time limit), and the
+ * access layer (SshAccess.ts) at `level`, for `until` (hours counted from the approval, no limit, or
+ * until a board card or plan is done or cancelled; approval checks the card or plan is the user's own and
+ * still open), and the
  * request's targetId is then the layer's id. `name` is the request in one line ("SSH access for 4
  * hours"). `atRequest` is the agent's standing access when it asked; the same shape is the detail's
  * `current` while the request is pending, the standing access now.
@@ -267,7 +269,11 @@ export const SshAccessChangeFieldsSchema = v.object({
   name: v.string(),
   agentId: v.number(),
   agentName: v.string(),
-  // 1 to 720, or null for no time limit
+  // how long the layer lasts: SshAccess.ts SshUntil
+  until: SshUntilSchema,
+  // The hours of an `until` of hours, null for every other kind. Kept only until the client reads
+  // `until` (its request card still reads this); the client update of the same pull request removes
+  // it. A stored request holds both, written together.
   hours: v.nullable(v.number()),
   // what the layer gives: observe (ssh_probe only) or admin (ssh too)
   level: LevelSchema,
@@ -492,13 +498,13 @@ export type LibraryChangeProposal = { targetId: number | null; reason: string } 
   | { kind: 'org'; targetId: null; fields: Pick<OrgProposedFields, 'edits'> }
   // a git action, whole, as the hub's git tools build it (worktrees/gated.ts)
   | { kind: 'git'; targetId: null; fields: GitChangeFields }
-  // an SSH access request: the agent and the hours; the hub fills in the rest
+  // an SSH access request: the agent and how long; the hub fills in the rest
   | {
       kind: 'sshAccess';
       targetId: null;
       fields: {
         agentId: number;
-        hours: number | null;
+        until: SshUntil;
         level: SshAccessLevel;
         chatUntil: string | null;
       };

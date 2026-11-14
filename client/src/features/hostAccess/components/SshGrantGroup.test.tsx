@@ -57,12 +57,14 @@ const fakeHub = (): { transport: Transport; puts: Array<SshAccessPut> } => {
           return json({ error: 'Invalid request', issues: [{ path: 'level' }] }, 400);
         }
         const now = Date.now();
+        const hours = body.hours ?? null;
         base = {
           id: puts.length,
           agentId: 7,
           kind: 'base',
           level,
-          expiresAt: body.hours === null ? null : new Date(now + body.hours * HOUR).toISOString(),
+          until: hours === null ? { kind: 'none' } : { kind: 'hours', hours },
+          expiresAt: hours === null ? null : new Date(now + hours * HOUR).toISOString(),
           createdAt: new Date(now).toISOString(),
           revokedAt: null,
         };

@@ -59,6 +59,7 @@ beforeAll(async () => {
         agentId: await harness.newAgent(user, { name: 'ops agent' }),
         kind: 'base',
         level: 'admin',
+        until: 'none',
       })
     ).id;
   }

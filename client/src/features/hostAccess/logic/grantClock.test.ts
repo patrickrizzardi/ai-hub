@@ -18,6 +18,7 @@ const grant = (hours: number | null, revokedAt: string | null = null): SshAccess
   agentId: 7,
   kind: 'base',
   level: 'admin',
+  until: hours === null ? { kind: 'none' } : { kind: 'hours', hours },
   expiresAt: hours === null ? null : new Date(start + hours * HOUR).toISOString(),
   createdAt: new Date(start).toISOString(),
   revokedAt,

@@ -1,4 +1,5 @@
 import type { Decision } from '../../../shared/validation/Board';
+import type { SshUntil } from '../../../shared/validation/SshAccess';
 import { PROMPT_TAGS } from '../claude/promptTags';
 import { questionText, reportText } from '../claude/tools/agentReportText';
 import { endSentence } from '../claude/tools/contract';
@@ -384,25 +385,37 @@ export const withoutHubMessage = (text: string): { text: string; fromHub: boolea
 /*
  * The owner's decision on an agent's request for SSH access (hostAccess/sshRequestSpec.ts), in the
  * words the agent reads: in the tool's answer when its call waited for it in the chat, and as a hub
- * message when it did not (a sub-agent, or a call that stopped waiting). `layerEnds` is when the
- * access an approval wrote ends (ISO text; null for no time limit). `note` is the owner's, for a
+ * message when it did not (a sub-agent, or a call that stopped waiting). `layer` is the access an
+ * approval wrote: how long it lasts and, for hours, when it ends (ISO text). `note` is the owner's, for a
  * rejection, or why a request was withdrawn (the hub's words).
  */
 export interface SshAccessDecision {
   changeId: number;
   name: string;
   status: 'approved' | 'rejected' | 'withdrawn' | 'replaced';
-  layerEnds: string | null;
+  layer: { until: SshUntil; endsAt: string | null } | null;
   note: string | null;
   // a replaced request: the one that replaced it
   replacedById: number | null;
 }
 
+// "until 2026-…", "with no time limit", "until card #12 is done or cancelled (it is gone for good once that happens)"
+const accessLasts = (layer: SshAccessDecision['layer']): string => {
+  if (layer === null || layer.until.kind === 'none') return 'with no time limit';
+  switch (layer.until.kind) {
+    case 'hours':
+      return `until ${layer.endsAt ?? ''}`;
+    case 'task':
+      return `until card #${layer.until.taskId} is done or cancelled, and not again if it is reopened`;
+    case 'plan':
+      return `until plan #${layer.until.planId} is done or cancelled, and not again if it is reopened`;
+  }
+};
+
 export const sshAccessDecisionSentence = (decision: SshAccessDecision): string => {
   const what = `Your SSH access request ${decision.changeId} (${decision.name})`;
   if (decision.status === 'approved') {
-    const until =
-      decision.layerEnds === null ? 'with no time limit' : `until ${decision.layerEnds}`;
+    const until = accessLasts(decision.layer);
     return `${what} was approved by the owner: you have SSH access ${until}. The ssh tool is in your tools from your next turn on, because the hub reads your tools at the start of each turn. When this access ends you are back on the SSH access you had before it, if that is still live.`;
   }
   if (decision.status === 'rejected') {
