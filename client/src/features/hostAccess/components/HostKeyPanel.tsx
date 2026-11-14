@@ -11,7 +11,7 @@ import { hostKeyFingerprint } from '../logic/serverState';
 const checkCommand = 'ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub';
 
 /** The compare-on-the-server line both host-key states end with. */
-const CheckHint = ({ confirmLine }: { readonly confirmLine: string }): ReactElement => (
+export const CheckHint = ({ confirmLine }: { readonly confirmLine: string }): ReactElement => (
   <span className="min-w-[260px] flex-1 text-small leading-normal text-dim">
     {confirmLine} <code className="font-mono text-prose">{checkCommand}</code>
   </span>
@@ -31,7 +31,8 @@ const confirmLabel = (confirming: boolean, changed: boolean): string => {
   return changed ? 'Confirm new host key' : 'Confirm host key';
 };
 
-const KeyBox = ({
+/** The host key the server offered; a changed one shows the key confirmed before, struck through. */
+export const KeyBox = ({
   server,
   offer,
   changed,

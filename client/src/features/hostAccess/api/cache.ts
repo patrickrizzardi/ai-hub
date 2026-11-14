@@ -53,6 +53,17 @@ export const swapServer = (client: QueryClient, server: ServerRow): void => {
   client.setQueryData<Array<ServerRow>>(hostKeys.servers, (list) => upsertLatestRow(list, server));
 };
 
+/**
+ * The server row inside a key-set or host-key-confirm answer. The login result and the offered host
+ * key belong to the dialog that asked, never to the cached row, so they are left out of it.
+ */
+export const serverRowOf = ({
+  connection: _connection,
+  hostKeyOffer: _hostKeyOffer,
+  ...server
+}: ServerRow & { readonly connection: unknown; readonly hostKeyOffer?: unknown }): ServerRow =>
+  server;
+
 export const dropServer = (client: QueryClient, id: number): void => {
   client.setQueryData<Array<ServerRow>>(hostKeys.servers, (list) => removeRow(list, id));
 };
