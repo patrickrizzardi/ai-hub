@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import * as dns from 'node:dns/promises';
 import * as os from 'node:os';
-import { parseIp, parseSelfAddresses, vetAddress } from './addressPolicy';
+import { checkSelfAddressesConfig, parseIp, parseSelfAddresses, vetAddress } from './addressPolicy';
 import type { AddressPolicyDependencies, PolicyResult } from './addressPolicy';
 
 /*
@@ -334,7 +334,7 @@ describe("the hub's own addresses", () => {
 
   // Bug caught: a malformed list is dropped silently at connect time, leaving the address open.
   test("a malformed HUB_SELF_ADDRESSES makes every ordinary user's host unreachable, naming the variable", async () => {
-    process.env['HUB_SELF_ADDRESSES'] = 'not-an-ip';
+    process.env['HUB_SELF_ADDRESSES'] = 'https://hub.example.com';
     const result = await vetAddress(ORDINARY_USER, '8.8.8.8');
     expect(result.ok).toBe(false);
     if (result.ok) return;
@@ -598,7 +598,10 @@ describe('hostnames', () => {
   // Bug caught: a self address that is unreadable, or not an IP, is dropped and so left open.
   test.each([
     ['cannot be read', { ok: false, error: 'bad' }],
-    ['holds an entry that is not an IP', { ok: true, value: ['not-an-ip'] }],
+    [
+      'holds an entry that is neither an IP nor a hostname',
+      { ok: true, value: ['hub.example.com:22'] },
+    ],
   ] as const)("a host is unreachable when the hub's own address list %s", async (_what, own) => {
     const dependencies: AddressPolicyDependencies = {
       resolve: noDnsAllowed,
@@ -733,7 +736,14 @@ describe('the hub admin', () => {
   });
 });
 
-// Bug caught: a typo in HUB_SELF_ADDRESSES is dropped, leaving the hub's own address open.
+const LONGEST_HOSTNAME = [...'abcd']
+  .map((first) => `${first}${'a'.repeat(62)}`)
+  .join('.')
+  .slice(0, 253);
+
+// Bug caught: a typo in HUB_SELF_ADDRESSES is dropped, leaving the hub's own address open, or a good
+// name is refused. Each table row is one malformed (or accepted) form of an entry; the parser holds
+// the only start-time check, so each form is its own way to be wrong.
 describe('parseSelfAddresses', () => {
   test.each([
     ['unset', undefined, []],
@@ -741,16 +751,34 @@ describe('parseSelfAddresses', () => {
     ['blank', '  ', []],
     ['one', '203.0.113.7', ['203.0.113.7']],
     ['two, padded', ' 203.0.113.7 , 2001:db8::5 ', ['203.0.113.7', '2001:db8::5']],
+    ['a single-label name', 'localhost', ['localhost']],
+    ['a mix of names and IPs', 'hub.example.com,203.0.113.7', ['hub.example.com', '203.0.113.7']],
+    ['a 63-character label', `${'a'.repeat(63)}.example`, [`${'a'.repeat(63)}.example`]],
+    ['a 253-character name', LONGEST_HOSTNAME, [LONGEST_HOSTNAME]],
   ])('%s is accepted', (_name, raw, expected) => {
     expect(parseSelfAddresses(raw)).toEqual({ ok: true, value: expected });
   });
 
   test.each([
-    ['a hostname', 'localhost', 'entry 1 ("localhost") is not an IP address'],
-    ['a bad octet', '10.0.0.1,999.1.1.1', 'entry 2 ("999.1.1.1") is not an IP address'],
-    ['a CIDR', '10.0.0.0/8', 'entry 1 ("10.0.0.0/8") is not an IP address'],
+    [
+      'a bad octet',
+      '10.0.0.1,999.1.1.1',
+      'entry 2 ("999.1.1.1") is not an IP address or a hostname',
+    ],
+    ['a CIDR', '10.0.0.0/8', 'entry 1 ("10.0.0.0/8") is not an IP address or a hostname'],
     ['a trailing comma', '10.0.0.1,', 'entry 2 is empty'],
     ['a doubled comma', '10.0.0.1,,10.0.0.2', 'entry 2 is empty'],
+    ['a scheme', 'https://hub.example.com', 'entry 1 ("https://hub.example.com") is not'],
+    ['a port', 'hub.example.com:22', 'entry 1 ("hub.example.com:22") is not'],
+    ['a path', 'hub.example.com/admin', 'entry 1 ("hub.example.com/admin") is not'],
+    ['a space inside', 'hub example.com', 'entry 1 ("hub example.com") is not'],
+    ['an underscore', 'hub_1.example.com', 'entry 1 ("hub_1.example.com") is not'],
+    ['a label starting with a hyphen', '-hub.example.com', 'entry 1 ("-hub.example.com") is not'],
+    ['a label ending with a hyphen', 'hub-.example.com', 'entry 1 ("hub-.example.com") is not'],
+    ['an empty label', 'hub..example.com', 'entry 1 ("hub..example.com") is not'],
+    ['a trailing dot', 'hub.example.com.', 'entry 1 ("hub.example.com.") is not'],
+    ['a 64-character label', `${'a'.repeat(64)}.example`, 'entry 1 ("aaaa'],
+    ['a name over 253 characters', `a${LONGEST_HOSTNAME}`, 'entry 1 ("aaaa'],
   ])('%s is refused, naming the variable and the entry', (_name, raw, expectedPart) => {
     const result = parseSelfAddresses(raw);
     expect(result.ok).toBe(false);
@@ -758,5 +786,124 @@ describe('parseSelfAddresses', () => {
     expect(result.error.kind).toBe('invalidSelfAddresses');
     expect(result.error.detail).toContain('HUB_SELF_ADDRESSES');
     expect(result.error.detail).toContain(expectedPart);
+  });
+});
+
+/*
+ * Hostnames in HUB_SELF_ADDRESSES: High tier (security: the hub's own public address, which a home
+ * connection changes). DNS is the injected `resolve`; the answers sit in a table the test changes
+ * between checks.
+ */
+describe('HUB_SELF_ADDRESSES hostnames', () => {
+  type Answer = PolicyResult<ReadonlyArray<string>, string>;
+  const answering = (table: Map<string, Answer>) => {
+    const asked: Array<string> = [];
+    const dependencies: AddressPolicyDependencies = {
+      resolve: (host) => {
+        asked.push(host);
+        return Promise.resolve(table.get(host) ?? { ok: false, error: 'ENOTFOUND' });
+      },
+      selfAddresses: () => ({ ok: true, value: ['hub.example.com'] }),
+      selfSubnets: noSelfSubnets,
+    };
+    return { dependencies, asked };
+  };
+  const found = (...addresses: Array<string>): Answer => ({ ok: true, value: addresses });
+
+  // Bug caught: Chief's own line is refused at start, or a hostname is looked up at start (a DNS
+  // outage would then keep the hub from starting).
+  test("Chief's line parses and starts the hub with no lookup", () => {
+    process.env['HUB_SELF_ADDRESSES'] = 'hub.redact.digital,editor.redact.digital';
+    const lookup = spyOn(dns, 'lookup');
+    try {
+      expect(checkSelfAddressesConfig()).toEqual({
+        ok: true,
+        value: ['hub.redact.digital', 'editor.redact.digital'],
+      });
+      expect(lookup).not.toHaveBeenCalled();
+    } finally {
+      lookup.mockRestore();
+    }
+  });
+
+  // Bug caught: a listed name is not resolved at connect time, or its answers are not read as the
+  // hub's own, so a user reaches the hub through its public IP. The neighbour proves it is exact.
+  test.each([
+    ['the hub IP', HUB_PUBLIC_ADDRESS, `blocked ${HUB_PUBLIC_ADDRESS}`],
+    ['its neighbour', '203.0.113.8', 'ok 203.0.113.8'],
+  ])('a name resolving to the hub blocks a user: target %s', async (_what, target, expected) => {
+    const { dependencies } = answering(new Map([['hub.example.com', found(HUB_PUBLIC_ADDRESS)]]));
+    expect(await outcomeOf(target, dependencies)).toBe(expected);
+  });
+
+  // Bug caught: the lookup is cached or done once, so after the ISP changes the IP the old address
+  // stays blocked and the new one is open.
+  test('the block follows the name when its answer changes between two checks', async () => {
+    const table = new Map([['hub.example.com', found('203.0.113.7')]]);
+    const { dependencies, asked } = answering(table);
+    const before = [
+      await outcomeOf('203.0.113.7', dependencies),
+      await outcomeOf('198.51.100.9', dependencies),
+    ];
+    table.set('hub.example.com', found('198.51.100.9'));
+    const after = [
+      await outcomeOf('203.0.113.7', dependencies),
+      await outcomeOf('198.51.100.9', dependencies),
+    ];
+    expect(before).toEqual(['blocked 203.0.113.7', 'ok 198.51.100.9']);
+    expect(after).toEqual(['ok 203.0.113.7', 'blocked 198.51.100.9']);
+    expect(asked).toHaveLength(4);
+  });
+
+  // Bug caught: a listed name that does not resolve is skipped, which leaves the hub's own address
+  // open exactly when DNS is down (fail open); or the message does not name the entry.
+  test.each([
+    ['cannot be resolved', { ok: false, error: 'ENOTFOUND' } as Answer],
+    ['resolves to nothing', found()],
+    ['answers with a non-IP', found('$(id)')],
+  ])('a listed name that %s refuses a user, naming it', async (_what, answer) => {
+    const { dependencies } = answering(new Map([['hub.example.com', answer]]));
+    const result = await vetAddress(ORDINARY_USER, '8.8.8.8', dependencies);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error.kind).toBe('unreachable');
+    const detail = (result.error as { detail: string }).detail;
+    expect(detail).toContain('hub.example.com');
+    expect(detail).toContain("The hub's own address list could not be checked");
+  });
+
+  // Bug caught: the hub admin is refused (or made to wait on DNS) because a listed name fails, so
+  // one DNS outage locks the owner out of their own server.
+  test('the hub admin passes when a listed name fails, with no lookup of it', async () => {
+    const { dependencies, asked } = answering(new Map());
+    expect(await outcomeOf('127.0.0.1', dependencies, HUB_ADMIN)).toBe('ok 127.0.0.1');
+    expect(asked).toEqual([]);
+  });
+
+  // Bug caught: only IPv4 answers are read as the hub's own, so an IPv4-mapped IPv6 answer lets the
+  // IPv4 target through (the same rule as for an IP literal).
+  test.each([
+    ['an IPv4 target', '203.0.113.7'],
+    ['the mapped form of it', '::ffff:203.0.113.7'],
+  ])('a mapped answer of a listed name blocks %s', async (_what, target) => {
+    const { dependencies } = answering(new Map([['hub.example.com', found('::ffff:203.0.113.7')]]));
+    expect(await outcomeOf(target, dependencies)).toBe(`blocked ${target}`);
+  });
+
+  // Bug caught: the listed names are looked up one after the other, so each connect check waits for
+  // the sum of the lookups. The first name answers only once the second has been asked, which
+  // would stall (and time out) if the lookups were sequential.
+  test('the listed names are looked up in parallel', async () => {
+    const secondAsked = Promise.withResolvers<void>();
+    const dependencies: AddressPolicyDependencies = {
+      resolve: async (host) => {
+        if (host === 'first.example.com') await secondAsked.promise;
+        else secondAsked.resolve();
+        return { ok: true, value: ['198.51.100.9'] };
+      },
+      selfAddresses: () => ({ ok: true, value: ['first.example.com', 'second.example.com'] }),
+      selfSubnets: noSelfSubnets,
+    };
+    expect(await outcomeOf('8.8.8.8', dependencies)).toBe('ok 8.8.8.8');
   });
 });
