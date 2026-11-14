@@ -48,7 +48,7 @@ const operationTone: Record<LibraryChangeDetail['operation'], BadgeTone> = {
 /** The solid button: Delete for a delete, the exact grant for an SSH access request, else Approve. */
 const approveWordOf = (detail: LibraryChangeDetail): string => {
   if (isAccessRequest(detail)) {
-    return approveLabel(detail.proposed.hours);
+    return approveLabel(detail.proposed.hours, detail.proposed.level);
   }
   return detail.operation === 'delete' ? 'Delete' : 'Approve';
 };
@@ -59,7 +59,7 @@ const hintOf = (detail: LibraryChangeDetail): string => {
     return staleHint(detail);
   }
   if (isAccessRequest(detail) && detail.current !== null) {
-    return `${approveEffect(accessSwap(detail.current, detail.proposed.hours, Date.now()), detail.proposed.hours)}`;
+    return `${approveEffect(accessSwap(detail.current, detail.proposed.hours, Date.now()), detail.proposed.hours, detail.proposed.level)}`;
   }
   return idleHint(detail);
 };
@@ -97,6 +97,7 @@ const Header = ({
           )}
           <Badge>{kindWord(detail.kind)}</Badge>
           {detail.kind === 'sshAccess' ? <Badge>your servers</Badge> : null}
+          {detail.kind === 'sshAccess' ? <Badge>{detail.proposed.level}</Badge> : null}
           {detail.status === 'withdrawn' ? <Badge>Withdrawn</Badge> : null}
           {waiting && detail.stale ? <Badge tone="warn">Stale</Badge> : null}
           {detail.status === 'approved' ? <Badge tone="ok">Approved</Badge> : null}

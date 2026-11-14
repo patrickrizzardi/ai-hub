@@ -13,7 +13,13 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useDecideChange } from '../../inbox/api/queries';
 import { swapAccessRequest } from '../api/cache';
 import type { AccessRequest } from '../logic/accessRequest';
-import { accessSwap, approveEffect, approveLabel, chatWaitUntil } from '../logic/accessRequest';
+import {
+  accessSwap,
+  accessWords,
+  approveEffect,
+  approveLabel,
+  chatWaitUntil,
+} from '../logic/accessRequest';
 import { endsLabel } from '../logic/grantClock';
 import { GrantSwap } from './GrantSwap';
 
@@ -62,7 +68,7 @@ const FoldedCard = ({
         {word}
       </span>
       <span className={fromLook}>{request.proposed.agentName} asked</span>
-      <span className="ml-auto text-dim">SSH access</span>
+      <span className="ml-auto text-dim">{accessWords(request.proposed.level)}</span>
       <time dateTime={at} className="font-mono text-micro tracking-normal text-dim normal-case">
         {clock(at)}
       </time>
@@ -91,7 +97,7 @@ const FoldedState = ({
     return (
       <FoldedCard request={request} mark="✓" word="Approved" tone="ok" at={at}>
         <>
-          You granted SSH access
+          You granted {accessWords(proposed.level)}
           {proposed.hours === null
             ? ' with no limit'
             : ` for ${proposed.hours} ${proposed.hours === 1 ? 'hour' : 'hours'}`}
@@ -212,7 +218,7 @@ export const AccessRequestCard = ({
     if (rejecting) {
       return `${proposed.agentName} reads the note and carries on without the access.`;
     }
-    const effect = swap === null ? '' : approveEffect(swap, proposed.hours);
+    const effect = swap === null ? '' : approveEffect(swap, proposed.hours, proposed.level);
     return `${effect} You can revoke it any time on ${proposed.agentName}’s Tools tab.${wait}`;
   };
   return (
@@ -227,7 +233,7 @@ export const AccessRequestCard = ({
           Waiting on you
         </span>
         <span className={fromLook}>{proposed.agentName} asks</span>
-        <span className="ml-auto text-dim">SSH access</span>
+        <span className="ml-auto text-dim">{accessWords(proposed.level)}</span>
       </div>
       <h4 className="m-0 px-3 pt-2 text-body leading-[1.45] font-medium text-fg">
         {proposed.name}
@@ -287,7 +293,7 @@ export const AccessRequestCard = ({
               Reject
             </Button>
             <Button disabled={busy || request.stale} onClick={() => run('approve')}>
-              {approving ? 'Approving…' : approveLabel(proposed.hours)}
+              {approving ? 'Approving…' : approveLabel(proposed.hours, proposed.level)}
             </Button>
           </>
         )}

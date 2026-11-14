@@ -14,6 +14,7 @@ import { describeFailure } from '@/lib/failure';
 
 import { CanAskSwitch } from './CanAskSwitch';
 import { LayerLine } from './LayerLine';
+import { LevelToggle } from './LevelToggle';
 import {
   useGrantSshAccess,
   useRevokeSshAccess,
@@ -21,11 +22,12 @@ import {
   useSshAccess,
   useSshSettings,
 } from '../api/queries';
-import type { SshAccess } from '../api/types';
+import type { SshAccess, SshAccessLevel } from '../api/types';
 import type { GrantClock, TickState } from '../logic/grantClock';
 import {
   endsLabel,
   grantClock,
+  hoursToKeep,
   MAX_GRANT_HOURS,
   parseGrantHours,
   timeLeftLabel,
@@ -248,10 +250,12 @@ const TimerPicker = ({
 };
 
 /**
- * The agent's Tools tab › Server access: one `ssh` tick with a timer of N hours or no limit, the
- * time left, and Revoke. A change applies at once (PUT or DELETE on /agents/:id/ssh-access, the
+ * The agent's Tools tab › Server access: one `ssh` tick with an observe/admin toggle and a timer of N
+ * hours or no limit, the time left, and Revoke. A change applies at once (PUT or DELETE on /agents/:id/ssh-access, the
  * hub's answer swapped in), not with Save agent: the grant is the user's own, kept on the hub, not
- * part of the agent's definition. Ticking grants for the chosen timer, 1 hour unless changed; the
+ * part of the agent's definition. Ticking grants for the chosen timer, 1 hour unless changed, at the chosen level (observe unless
+ * changed); the toggle on a live grant flips its level, sending the whole hours left again (the
+ * hub restarts the timer), and before a tick it only picks the level the tick will grant; the
  * timer picker on a live grant replaces it with a new one from now; unticking or Revoke ends it.
  * When a timer runs out access ends and the row reads "No access". The base grant only: a layer
  * from an approved request is not shown here.
@@ -270,6 +274,7 @@ export const SshGrantGroup = ({
   const revoke = useRevokeSshAccess(agentId);
   const now = useNow();
   const [choice, setChoice] = useState<TimerChoice>(defaultChoice);
+  const [nextLevel, setNextLevel] = useState<SshAccessLevel>('observe');
   const pending = grant.isPending || revoke.isPending;
   const base = access.data?.base ?? null;
   const clock = grantClock(base, now);
@@ -280,13 +285,25 @@ export const SshGrantGroup = ({
   const layerClock = grantClock(layer, now);
   const layered = layerClock.kind === 'timed' || layerClock.kind === 'noLimit';
 
-  const give = (next: TimerChoice): void => {
+  // a live base is read at its own level; with none, the level the next grant will have
+  const level = granted && base !== null ? base.level : nextLevel;
+
+  const give = (next: TimerChoice, giveLevel: SshAccessLevel): void => {
     const hours = hoursOf(next);
     if (hours === undefined) {
       return;
     }
     revoke.reset();
-    grant.mutate(hours);
+    grant.mutate({ level: giveLevel, hours });
+  };
+  const pickLevel = (next: SshAccessLevel): void => {
+    if (!granted) {
+      setNextLevel(next);
+      return;
+    }
+    // a flip is one more grant at the other level; the timer restarts, so the hours left are sent again
+    revoke.reset();
+    grant.mutate({ level: next, hours: hoursToKeep(clock) });
   };
   const take = (): void => {
     grant.reset();
@@ -322,7 +339,7 @@ export const SshGrantGroup = ({
             }
           />
         ) : null}
-        <div className="grid gap-x-4 gap-y-2.5 sm:grid-cols-[minmax(150px,1fr)_auto_minmax(200px,1.15fr)_auto] sm:items-center">
+        <div className="grid gap-x-4 gap-y-2.5 sm:grid-cols-[minmax(150px,1fr)_auto_auto_minmax(200px,1.15fr)_auto] sm:items-center">
           <label className="flex min-w-0 items-start gap-2.5">
             <Checkbox
               checked={granted}
@@ -330,7 +347,7 @@ export const SshGrantGroup = ({
               aria-label={`Give ${agentName} the ssh tool`}
               onCheckedChange={(tick) => {
                 if (tick) {
-                  give(choice);
+                  give(choice, level);
                 } else {
                   take();
                 }
@@ -347,6 +364,7 @@ export const SshGrantGroup = ({
               </small>
             </span>
           </label>
+          <LevelToggle level={level} disabled={pending} onChange={pickLevel} />
           <TimerPicker
             trigger={triggerWords(base, clock, choice)}
             choice={choice}
@@ -356,7 +374,7 @@ export const SshGrantGroup = ({
             onApply={(next) => {
               setChoice(next);
               if (granted) {
-                give(next);
+                give(next, level);
               }
             }}
           />

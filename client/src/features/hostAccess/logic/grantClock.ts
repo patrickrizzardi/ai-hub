@@ -110,3 +110,15 @@ export const endsLabel = (at: number, now: number): string => {
   const month = date.toLocaleString('en-GB', { month: 'short' });
   return `${clock} on ${date.getDate()} ${month}`;
 };
+
+/**
+ * The hours to send when a live grant flips level, so the new grant ends as near as possible where
+ * the old one would have: the whole hours left (at least 1, at most 720), or null for no limit. The
+ * hub restarts the timer on a flip, and rounds down here so a flip never lengthens the access.
+ */
+export const hoursToKeep = (clock: GrantClock): number | null => {
+  if (clock.kind !== 'timed') {
+    return null;
+  }
+  return Math.min(MAX_GRANT_HOURS, Math.max(1, Math.floor(clock.msLeft / HOUR)));
+};

@@ -1,7 +1,13 @@
 import { expect, test } from 'bun:test';
 
 import type { SshAccess } from '../api/types';
-import { grantClock, MAX_GRANT_HOURS, parseGrantHours, timeLeftLabel } from './grantClock';
+import {
+  grantClock,
+  hoursToKeep,
+  MAX_GRANT_HOURS,
+  parseGrantHours,
+  timeLeftLabel,
+} from './grantClock';
 
 const HOUR = 3_600_000;
 const MINUTE = 60_000;
@@ -68,4 +74,14 @@ test.each<[number, string]>([
   [5_000, '1m left'],
 ])('timeLeftLabel(%p) is %s', (ms, label) => {
   expect(timeLeftLabel(ms)).toBe(label);
+});
+
+// Bug: flipping the level sends hours that lengthen the access, send 0 (a 400), or lose "no limit". Tier: High (permission state).
+test('a flip keeps the whole hours left, at least 1, and no limit as null', () => {
+  const left = (hours: number, spent: number): number | null =>
+    hoursToKeep(grantClock(grant(hours), start + spent));
+  expect(left(4, HOUR + 19 * MINUTE)).toBe(2);
+  expect(left(4, 4 * HOUR - 10 * MINUTE)).toBe(1);
+  expect(left(MAX_GRANT_HOURS, 0)).toBe(MAX_GRANT_HOURS);
+  expect(hoursToKeep(grantClock(grant(null), start))).toBeNull();
 });

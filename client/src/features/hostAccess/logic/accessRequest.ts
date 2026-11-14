@@ -1,4 +1,4 @@
-import type { SshAccess } from '../api/types';
+import type { SshAccess, SshAccessLevel } from '../api/types';
 import { timeLeftLabel } from './grantClock';
 
 import type {
@@ -125,22 +125,32 @@ export const accessSwap = (
   };
 };
 
-/** "SSH access for 4 hours" is the request's own name; this is the exact grant on the solid button. */
-export const approveLabel = (hours: number | null): string =>
-  hours === null ? 'Approve: SSH access, no limit' : `Approve: SSH access for ${hours} h`;
+/** What the level gives, in the words the cards use: "SSH observe access", "SSH admin access". */
+export const accessWords = (level: SshAccessLevel): string => `SSH ${level} access`;
+
+/** The request's own name says the hours; this is the exact grant, level included, on the solid button. */
+export const approveLabel = (hours: number | null, level: SshAccessLevel): string =>
+  hours === null
+    ? `Approve: ${accessWords(level)}, no limit`
+    : `Approve: ${accessWords(level)} for ${hours} h`;
 
 /** The same, as a sentence about what happens, for the line by the buttons. */
-export const approveEffect = (swap: AccessSwap, hours: number | null): string => {
+export const approveEffect = (
+  swap: AccessSwap,
+  hours: number | null,
+  level: SshAccessLevel,
+): string => {
+  const words = accessWords(level);
   const span = hours === null ? 'with no limit' : `for ${hours} ${hours === 1 ? 'hour' : 'hours'}`;
   if (swap.returns.kind === 'none') {
     return hours === null
-      ? 'SSH access with no limit, until you revoke it.'
-      : `SSH access ${span}, then no access again.`;
+      ? `${words} with no limit, until you revoke it.`
+      : `${words} ${span}, then no access again.`;
   }
   if (swap.returns.kind === 'baseEndsFirst') {
-    return `SSH access ${span}; the access underneath ends first, so after that no access.`;
+    return `${words} ${span}; the access underneath ends first, so after that no access.`;
   }
-  return `SSH access ${span}, then back to the access it has now underneath.`;
+  return `${words} ${span}, then back to the access it has now underneath.`;
 };
 
 const directionWords: Record<Direction, string> = {

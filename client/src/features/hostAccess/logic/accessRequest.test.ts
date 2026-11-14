@@ -59,6 +59,6 @@ test('a layer already running is temporary and returns to the base; a lapsed gra
 });
 
 test('the solid button names the exact grant', () => {
-  expect(approveLabel(4)).toBe('Approve: SSH access for 4 h');
-  expect(approveLabel(null)).toBe('Approve: SSH access, no limit');
+  expect(approveLabel(4, 'admin')).toBe('Approve: SSH admin access for 4 h');
+  expect(approveLabel(null, 'observe')).toBe('Approve: SSH observe access, no limit');
 });

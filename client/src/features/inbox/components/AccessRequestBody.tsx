@@ -28,9 +28,9 @@ export const AccessRequestBody = ({
     <Section title="Access" label="Access">
       <GrantSwap swap={swap} hours={proposed.hours} now={now} />
       <p className="m-0 text-label leading-normal text-dim">
-        {approveEffect(swap, proposed.hours)} You can revoke it any time on {proposed.agentName}’s
-        Tools tab. {proposed.agentName} did not wait for this: it carries on without the access. The
-        request waits here until you decide; it never expires.
+        {approveEffect(swap, proposed.hours, proposed.level)} You can revoke it any time on{' '}
+        {proposed.agentName}’s Tools tab. {proposed.agentName} did not wait for this: it carries on
+        without the access. The request waits here until you decide; it never expires.
       </p>
     </Section>
   );

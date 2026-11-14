@@ -21,7 +21,7 @@ import type {
 import type { ApiError } from '../../library/api/http';
 import { useRequest } from '../../library/api/http';
 import { dropServer, hostKeys, swapServer, swapSshAccess, swapSshSettings } from './cache';
-import type { HostKeyOffer, ServerRow, SshAccess, SshAccessLive } from './types';
+import type { HostKeyOffer, ServerRow, SshAccess, SshAccessLevel, SshAccessLive } from './types';
 
 /*
  * Every server-access read and write. Paths follow server/transport/http/servers.ts, host.ts and the
@@ -184,15 +184,27 @@ export const useSshAccess = (agentId: number): UseQueryResult<SshAccessLive, Api
   });
 };
 
-/** Grants the agent ssh for `hours` (1..720), or with no limit for null; replaces a live base. */
+/** What a base grant is: its level, and `hours` (1..720), or null for no limit. */
+export interface SshGrantChoice {
+  readonly level: SshAccessLevel;
+  readonly hours: number | null;
+}
+
+/**
+ * Grants the agent ssh at `level` for `hours`, or with no limit for null; replaces a live base, so a
+ * flip of the level is one more call here with the other level (the timer restarts).
+ */
 export const useGrantSshAccess = (
   agentId: number,
-): UseMutationResult<SshAccess, ApiError, number | null> => {
+): UseMutationResult<SshAccess, ApiError, SshGrantChoice> => {
   const request = useRequest();
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async (hours) =>
-      request<SshAccess>('PUT', `/agents/${agentId}/ssh-access`, { hours }),
+    mutationFn: async (choice) =>
+      request<SshAccess>('PUT', `/agents/${agentId}/ssh-access`, {
+        level: choice.level,
+        hours: choice.hours,
+      }),
     onSuccess: (access) => swapSshAccess(client, access),
   });
 };

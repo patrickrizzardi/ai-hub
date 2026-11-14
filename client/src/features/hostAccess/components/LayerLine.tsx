@@ -6,7 +6,7 @@ import { describeFailure } from '@/lib/failure';
 
 import { useRevokeSshLayer } from '../api/requests';
 import type { SshAccess } from '../api/types';
-import { layerReturns } from '../logic/accessRequest';
+import { accessWords, layerReturns } from '../logic/accessRequest';
 import { ReturnsLine } from './GrantSwap';
 
 const clockTime = (iso: string): string =>
@@ -39,7 +39,7 @@ export const LayerLine = ({
         </Badge>
         <span className="text-small text-dim">approved {clockTime(layer.createdAt)}</span>
         <span className="rounded-control bg-acc-wash px-2.5 py-[7px] text-label leading-none font-medium text-fg ring-1 ring-acc-hair ring-inset">
-          SSH access in effect
+          {accessWords(layer.level)} in effect
         </span>
         <span className="flex-1" />
         <Button
