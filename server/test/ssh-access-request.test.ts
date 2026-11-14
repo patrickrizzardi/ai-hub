@@ -232,7 +232,7 @@ interface RequestView {
   targetId: number | null;
   decisionNote: string | null;
   stale: boolean;
-  proposed: { hours: number | null; chatUntil: string | null; name: string };
+  proposed: { hours: number | null; level: string; chatUntil: string | null; name: string };
   current: {
     effective: { kind: string | null; expiresAt: string | null };
     base: { kind: string | null; expiresAt: string | null };
@@ -267,8 +267,8 @@ const access = async (w: {
   user: number;
   agent: number;
 }): Promise<{
-  base: { id: number; expiresAt: string | null } | null;
-  layer: { id: number; expiresAt: string | null } | null;
+  base: { id: number; level: string; expiresAt: string | null } | null;
+  layer: { id: number; level: string; expiresAt: string | null } | null;
 }> => (await h.api(w.user, 'GET', `${api}/agents/${w.agent}/ssh-access`)).json;
 
 interface LogEvent {
@@ -332,7 +332,12 @@ describe('routing', () => {
   test('a request in a direct chat is a chat card, the call returns the approval, and the layer is the one it shows over the base', async () => {
     const w = await world();
     expect(
-      (await h.api(w.user, 'PUT', `${api}/agents/${w.agent}/ssh-access`, { hours: 2, level: 'admin' })).status,
+      (
+        await h.api(w.user, 'PUT', `${api}/agents/${w.agent}/ssh-access`, {
+          hours: 2,
+          level: 'admin',
+        })
+      ).status,
     ).toBe(200);
     const base = (await access(w)).base;
     const asking = ask(w.run, { hours: 4, reason: 'Prune the Docker build cache on web-1' });
@@ -343,7 +348,7 @@ describe('routing', () => {
       status: 'pending',
       inChat: true,
       stale: false,
-      proposed: { hours: 4, name: 'SSH access for 4 hours' },
+      proposed: { hours: 4, level: 'admin', name: 'SSH access for 4 hours' },
     });
     expect(card.proposed.chatUntil).not.toBeNull();
     expect(card.current).toEqual({
@@ -364,6 +369,7 @@ describe('routing', () => {
     const after = await access(w);
     expect(after.base).toEqual(base);
     expect(after.layer?.id).toBe(approved.json.targetId);
+    expect(after.layer?.level).toBe('admin');
     const ends = Date.parse(after.layer?.expiresAt ?? '') - Date.now();
     expect(Math.abs(ends - 4 * 3_600_000)).toBeLessThan(120_000);
     expect(textOf(result)).toContain(`until ${after.layer?.expiresAt}`);
@@ -383,6 +389,35 @@ describe('routing', () => {
     );
     expect(await events(w.user, [w.agent], 'commands')).toEqual([]);
     expect((await events(w.user, [w.agent], 'all')).length).toBe(2);
+  });
+
+  // High tier (authorization). Bug caught: a requested level that is dropped (the agent asks for
+  // observe and the owner approves admin), shown to the owner differently from what approval writes,
+  // or an invalid level accepted; an approved observe layer that does not sit over an admin base.
+  test('a request names its level, the card shows it, and approval writes it into the layer', async () => {
+    const w = await world();
+    await h.api(w.user, 'PUT', `${api}/agents/${w.agent}/ssh-access`, { hours: 2, level: 'admin' });
+    const asking = ask(w.run, { hours: 3, level: 'observe', reason: 'Read the logs of web-1' });
+    const card = await filed(w);
+    expect(card.proposed).toMatchObject({
+      hours: 3,
+      level: 'observe',
+      name: 'SSH observe access for 3 hours',
+    });
+    const approved = await decide(w.user, card.id, 'approve');
+    expect(approved.status).toBe(200);
+    expect(textOf(await asking)).toContain('was approved');
+    const after = await access(w);
+    expect(after.layer).toMatchObject({ id: approved.json.targetId, level: 'observe' });
+    expect(after.base?.level).toBe('admin');
+  });
+
+  // Bug caught: a level outside observe and admin stored in a request.
+  test('an unknown level asks nothing', async () => {
+    const w = await world();
+    const result = await ask(w.run, { hours: 1, level: 'root', reason: 'because' });
+    expect(result.isError).toBe(true);
+    expect(await sessionRequests(w)).toEqual([]);
   });
 
   // High tier. Bug caught: a sub-agent's call that waits for the owner (it is never to block), a
@@ -508,7 +543,10 @@ describe('the layer', () => {
   const approvedOverBase = async (): Promise<Awaited<ReturnType<typeof subAgent>>> => {
     const owner = await ownerOf();
     const sub = await subAgent(owner);
-    await h.api(owner.user, 'PUT', `${api}/agents/${sub.agent}/ssh-access`, { hours: 5, level: 'admin' });
+    await h.api(owner.user, 'PUT', `${api}/agents/${sub.agent}/ssh-access`, {
+      hours: 5,
+      level: 'admin',
+    });
     await ask(sub.run, { hours: 1, reason: 'More time' });
     const [request] = await sessionRequests(sub);
     await decide(owner.user, request?.id as number, 'approve');
