@@ -232,7 +232,13 @@ interface RequestView {
   targetId: number | null;
   decisionNote: string | null;
   stale: boolean;
-  proposed: { hours: number | null; level: string; chatUntil: string | null; name: string };
+  proposed: {
+    hours: number | null;
+    until: { kind: string; taskId?: number; planId?: number; hours?: number };
+    level: string;
+    chatUntil: string | null;
+    name: string;
+  };
   current: {
     effective: { kind: string | null; expiresAt: string | null };
     base: { kind: string | null; expiresAt: string | null };
@@ -884,5 +890,96 @@ describe('who may', () => {
     expect(description).toContain('submitted as request N');
     expect(description).toContain('minutes for the owner');
     expect(description).not.toMatch(/library|\brules?\b|runbook/i);
+  });
+});
+
+describe('a request until a card or plan', () => {
+  const newCard = async (user: number): Promise<{ id: number; version: number }> => {
+    const made = await h.api(user, 'POST', `${api}/tasks`, { title: 'Fix the login' });
+    expect(made.status).toBe(200);
+    return { id: made.json.id as number, version: made.json.version as number };
+  };
+
+  const closeCard = async (user: number, card: { id: number; version: number }, to: string) => {
+    const moved = await h.api(user, 'POST', `${api}/tasks/${card.id}/move`, {
+      version: card.version,
+      to,
+    });
+    expect(moved.status).toBe(200);
+  };
+
+  // High tier (authorization). Bug caught: an approval that writes a plain layer (hours or no limit)
+  // instead of the card the request asked until, or one that shows the owner different words than it
+  // writes; a layer that outlives its card; a stored request that loses its `until`.
+  test('approving a request until a card writes a layer until that card, which ends with the card', async () => {
+    const sub = await subAgent(await ownerOf());
+    const card = await newCard(sub.user);
+    await ask(sub.run, {
+      until: { kind: 'task', taskId: card.id },
+      level: 'observe',
+      reason: 'Watch the logs while I fix the login',
+    });
+    const [request] = await sessionRequests(sub);
+    expect(request).toMatchObject({
+      status: 'pending',
+      proposed: {
+        until: { kind: 'task', taskId: card.id },
+        hours: null,
+        level: 'observe',
+        name: `SSH observe access until card #${card.id} "Fix the login" is done or cancelled`,
+      },
+    });
+
+    const approved = await decide(sub.user, request?.id as number, 'approve');
+    expect([approved.status, approved.json.status]).toEqual([200, 'approved']);
+    const layer = (await access(sub)).layer;
+    expect(layer).toMatchObject({
+      id: approved.json.targetId,
+      level: 'observe',
+      expiresAt: null,
+      until: { kind: 'task', taskId: card.id },
+    });
+    const { effectiveAccess } = await import('../modules/hostAccess/sshAccess');
+    expect((await effectiveAccess(sub.user, sub.agent))?.kind).toBe('layer');
+
+    await closeCard(sub.user, card, 'cancelled');
+    expect(await effectiveAccess(sub.user, sub.agent)).toBeNull();
+    expect((await access(sub)).layer).toBeNull();
+  });
+
+  // High tier (authorization). Bug caught: a request that names another user's card or one that does
+  // not exist (filed, so the owner is asked to approve it, and a stranger's board ends the access);
+  // both until and hours, or neither, taken.
+  test("another user's card, a missing one, and a doubled or missing timer ask nothing", async () => {
+    const sub = await subAgent(await ownerOf());
+    const strangers = await newCard(await h.newUser());
+    for (const input of [
+      { until: { kind: 'task', taskId: strangers.id } },
+      { until: { kind: 'task', taskId: 999_999_999 } },
+      { until: { kind: 'plan', planId: 999_999_999 } },
+      { until: { kind: 'none' }, hours: 2 },
+      {},
+    ]) {
+      const result = await ask(sub.run, { ...input, reason: 'because' });
+      expect(result.isError).toBe(true);
+    }
+    expect(await sessionRequests(sub)).toEqual([]);
+  });
+
+  // High tier (authorization). Bug caught: an approval of a request whose card finished since it was
+  // asked, which writes a layer that has ended already (or that a later reopen could revive); a
+  // refusal that leaves the request undecidable.
+  test('approval checks the card again: a card finished meanwhile refuses it and the request stays pending', async () => {
+    const sub = await subAgent(await ownerOf());
+    const card = await newCard(sub.user);
+    await ask(sub.run, { until: { kind: 'task', taskId: card.id }, reason: 'Fix the login' });
+    const [request] = await sessionRequests(sub);
+    await closeCard(sub.user, card, 'cancelled');
+
+    const refused = await decide(sub.user, request?.id as number, 'approve');
+    expect(refused.status).toBe(409);
+    expect(refused.json.error).toContain(`card #${card.id} is already cancelled`);
+    expect((await sessionRequests(sub))[0]).toMatchObject({ status: 'pending', stale: true });
+    expect((await access(sub)).layer).toBeNull();
   });
 });
