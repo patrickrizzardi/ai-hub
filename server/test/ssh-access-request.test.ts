@@ -332,7 +332,7 @@ describe('routing', () => {
   test('a request in a direct chat is a chat card, the call returns the approval, and the layer is the one it shows over the base', async () => {
     const w = await world();
     expect(
-      (await h.api(w.user, 'PUT', `${api}/agents/${w.agent}/ssh-access`, { hours: 2 })).status,
+      (await h.api(w.user, 'PUT', `${api}/agents/${w.agent}/ssh-access`, { hours: 2, level: 'admin' })).status,
     ).toBe(200);
     const base = (await access(w)).base;
     const asking = ask(w.run, { hours: 4, reason: 'Prune the Docker build cache on web-1' });
@@ -508,7 +508,7 @@ describe('the layer', () => {
   const approvedOverBase = async (): Promise<Awaited<ReturnType<typeof subAgent>>> => {
     const owner = await ownerOf();
     const sub = await subAgent(owner);
-    await h.api(owner.user, 'PUT', `${api}/agents/${sub.agent}/ssh-access`, { hours: 5 });
+    await h.api(owner.user, 'PUT', `${api}/agents/${sub.agent}/ssh-access`, { hours: 5, level: 'admin' });
     await ask(sub.run, { hours: 1, reason: 'More time' });
     const [request] = await sessionRequests(sub);
     await decide(owner.user, request?.id as number, 'approve');

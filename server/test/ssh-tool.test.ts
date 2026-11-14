@@ -90,7 +90,7 @@ const world = async (setup: Setup = {}): Promise<World> => {
   const user = setup.user === 'ordinary' ? ordinary : admin;
   const agent = await h.newAgent(user, { name: `agent ${crypto.randomUUID()}` });
   if (setup.access !== 'none') {
-    const granted = await h.api(user, 'PUT', `${api}/agents/${agent}/ssh-access`, { hours: 1 });
+    const granted = await h.api(user, 'PUT', `${api}/agents/${agent}/ssh-access`, { hours: 1, level: 'admin' });
     expect(granted.status, failureOf(granted)).toBe(200);
   }
   const made = await h.api(user, 'POST', `${api}/servers`, {
