@@ -59,7 +59,9 @@ const inputShape = (maxCallSeconds: number): Record<string, z.ZodType> => ({
 
 // The answer's text: the exit code, whether the output was cut, then each stream.
 export const sshAnswerText = (answer: SshAnswer): string =>
-  answer.detachedJobId === null ? attachedAnswerText(answer) : detachedAnswerText(answer.detachedJobId);
+  answer.detachedJobId === null
+    ? attachedAnswerText(answer)
+    : detachedAnswerText(answer.detachedJobId);
 
 // What a detached call answers: the job is started, and its result comes later.
 const detachedAnswerText = (jobId: string): string =>

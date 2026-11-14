@@ -1,7 +1,11 @@
 import Server from '../../database/models/Server';
-import { capUtf8Bytes, failCommand, pendingDetachedCommands } from '../hostAccess/audit';
+import {
+  capUtf8Bytes,
+  failCommand,
+  finishCommand,
+  pendingDetachedCommands,
+} from '../hostAccess/audit';
 import type { PendingDetachedCommand } from '../hostAccess/audit';
-import { closeWithOutput, connectableServer, transportText } from '../hostAccess/commandOutcome';
 import {
   isJobStarting,
   parseJobState,
@@ -9,13 +13,18 @@ import {
   removeJobCommand,
   statusCommand,
 } from '../hostAccess/detachedJob';
+import { vetServerAddress } from '../hostAccess/serverAddress';
 import { serverConnector } from '../hostAccess/serverConnector';
 import { markHostKeyChanged } from '../hostAccess/serverHostKey';
+import { ServersError } from '../hostAccess/serversErrors';
+import { usableTarget } from '../hostAccess/servers';
 import { SSH_STREAM_MAX_BYTES } from '../hostAccess/sshLimits';
-import type { ServerTarget } from '../hostAccess/transport';
+import type { RunOutput, ServerTarget } from '../hostAccess/transport';
+import { loadRedactor } from '../secrets/userRedactor';
 import { sendHubMessage } from './dispatch';
 import { sshJobEndMessage } from './hubMessage';
 import type { SshJobEnd } from './hubMessage';
+import { combined, transportText } from './hubSsh';
 
 /*
  * The collection of detached ssh jobs (card #427; hubSsh.ts starts them, hostAccess/detachedJob.ts
@@ -63,6 +72,66 @@ const warnOnce = (jobId: string, text: string): void => {
   console.warn(`Detached ssh job ${jobId} could not be collected yet: ${text}`);
 };
 
+type ConnectableServer = { ok: true; target: ServerTarget } | { ok: false; message: string };
+
+/*
+ * The target of a server the collector may connect to, or why not: the checks of an ssh call that
+ * do not depend on the agent (hubSsh.ts steps 2 to 5: the user's SSH switch, a key, the address
+ * policy, a confirmed host key). The agent's access is left out on purpose.
+ */
+const connectableServer = async (userId: number, server: Server): Promise<ConnectableServer> => {
+  const vetted = await vetServerAddress(userId, server.name, server.host);
+  if (!vetted.ok) return { ok: false, message: vetted.message };
+  try {
+    const target = await usableTarget(userId, server.id);
+    if (target.hostKey === null) {
+      return {
+        ok: false,
+        message: `the host key of server "${server.name}" is not confirmed (or it changed since it was confirmed)`,
+      };
+    }
+    return { ok: true, target: { ...target, address: vetted.address } };
+  } catch (error) {
+    if (error instanceof ServersError) return { ok: false, message: error.message };
+    throw error;
+  }
+};
+
+interface ClosedJob {
+  exitCode: number | null;
+  stdout: string;
+  stderr: string;
+  truncated: boolean;
+  rowOpen: boolean;
+}
+
+// Closes the job's log row with its result as hubSsh.ts closes an attached call's: scrubbed of the
+// user's secret values, the row's own scrub the authority.
+const closeWithOutput = async (
+  userId: number,
+  commandId: number,
+  output: RunOutput,
+): Promise<ClosedJob> => {
+  const { exitCode, stdout, stderr, truncated } = output;
+  const redactor = await loadRedactor(userId);
+  // a cut stream may end in the first part of a secret: scrub it as one that is still growing
+  const scrub = truncated ? redactor.settled : redactor.text;
+  const shownStdout = scrub(stdout);
+  const shownStderr = scrub(stderr);
+  const logged = await finishCommand(commandId, {
+    exitCode: truncated ? null : exitCode,
+    output: combined(shownStdout, shownStderr),
+    truncated,
+  });
+  return {
+    exitCode: truncated ? null : exitCode,
+    stdout: shownStdout,
+    stderr: shownStderr,
+    truncated,
+    rowOpen: !logged.ok,
+  };
+};
+
 const tellSession = async (row: PendingDetachedCommand, end: SshJobEnd): Promise<void> => {
   if (row.sessionId === null) {
     console.warn(`Detached ssh job ${row.jobId} ended, but its session is gone: nobody was told`);
@@ -71,7 +140,10 @@ const tellSession = async (row: PendingDetachedCommand, end: SshJobEnd): Promise
   try {
     await sendHubMessage(row.userId, row.sessionId, sshJobEndMessage(end), null);
   } catch (error) {
-    console.error(`Telling session ${row.sessionId} of detached ssh job ${row.jobId} failed`, error);
+    console.error(
+      `Telling session ${row.sessionId} of detached ssh job ${row.jobId} failed`,
+      error,
+    );
   }
 };
 
@@ -100,11 +172,7 @@ const runOnServer = async (
   shell: string,
   limits: { timeoutMs: number; maxBytes: number },
 ): ReturnType<ReturnType<typeof serverConnector>['run']> =>
-  serverConnector().run(
-    target,
-    { shell },
-    { ...limits, signal: new AbortController().signal },
-  );
+  serverConnector().run(target, { shell }, { ...limits, signal: new AbortController().signal });
 
 // What came of one job at this pass: unreachable when nothing could be read, to try again later.
 type Collected = 'pending' | 'ended' | 'unreachable';

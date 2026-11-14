@@ -68,6 +68,7 @@ interface World {
   user: number;
   agent: number;
   server: { id: number; name: string };
+  sessionId: string;
   call: (input: Record<string, unknown>, signal?: AbortSignal) => Promise<Called>;
 }
 
@@ -145,6 +146,7 @@ const world = async (setup: Setup = {}): Promise<World> => {
     user,
     agent,
     server,
+    sessionId,
     call: async (input, signal) => {
       const definition = set.tools[0];
       if (definition === undefined) throw new Error('no ssh tool');
@@ -517,4 +519,157 @@ describe('the connection and the host key', () => {
       expect(await masters(w.user, w.server.id)).toBe(kept ? 1 : 0);
     },
   );
+});
+
+describe('a detached command', () => {
+  // The hub messages a session is sent: the session's inbox, as a running session has.
+  const inboxOf = async (sessionId: string): Promise<Array<string>> => {
+    const { setInbox } = await import('../modules/sessions/inbox');
+    const messages: Array<string> = [];
+    setInbox(sessionId, async (text) => {
+      messages.push(text);
+    });
+    return messages;
+  };
+
+  // Collection passes until the session has been sent `count` messages.
+  const collectUntil = async (messages: Array<string>, count = 1): Promise<void> => {
+    const { collectDetachedJobs } = await import('../modules/sessions/sshJobs');
+    for (let tries = 0; tries < 40 && messages.length < count; tries += 1) {
+      await collectDetachedJobs();
+      if (messages.length < count) await Bun.sleep(50);
+    }
+  };
+
+  // What a hub that restarts does before it collects (main.ts): its connections are gone and the
+  // rows its process left running are marked interrupted.
+  const restartHub = async (): Promise<void> => {
+    const { closeAllServerConnections } = await import('../modules/hostAccess/serverConnector');
+    const { interruptRunning } = await import('../modules/hostAccess/audit');
+    await closeAllServerConnections();
+    await interruptRunning();
+  };
+
+  const detachedRows = async (agent: number): Promise<Array<LoggedRow & { detached: boolean }>> => {
+    const { sequelize } = await import('../database/models');
+    return sequelize.query<LoggedRow & { detached: boolean }>(
+      `SELECT "id", "status", "command", "output", "exitCode", "truncated", "serverId", "grantId",
+              "agentId", "sessionId", "level", "detached"
+         FROM "hostCommands" WHERE "agentId" = $1 AND "detached" ORDER BY "id"`,
+      { bind: [agent], type: QueryTypes.SELECT },
+    );
+  };
+
+  const jobIdOf = (answer: Called): string => {
+    const jobId = /job ([0-9a-f-]{36})/.exec(answer.text)?.[1];
+    if (jobId === undefined) throw new Error(`no job id in: ${answer.text}`);
+    return jobId;
+  };
+
+  // High tier (data integrity, state machine). Bug caught: a detached command that dies with the
+  // connection or the hub; an answer that waits for the command; a row that does not show it
+  // pending, or that a restart marks interrupted; a result that is not collected afterwards, or is
+  // collected with the wrong exit code, streams or log row; a job folder left on the server.
+  test('outlives the connection and a hub restart, and its result is delivered and logged', async () => {
+    const w = await world();
+    const messages = await inboxOf(w.sessionId);
+    const gate = sentinel();
+    const answer = await w.call({
+      server: w.server.name,
+      command: `while [ ! -e ${gate} ]; do sleep 0.05; done; echo out; echo err >&2; exit 3`,
+      detached: true,
+    });
+    expect(answer.error).toBe(false);
+    expect(answer.text).not.toContain('Exit code');
+    const jobId = jobIdOf(answer);
+    expect(await detachedRows(w.agent)).toMatchObject([
+      { status: 'detachedPending', exitCode: null, serverId: w.server.id, level: 'admin' },
+    ]);
+
+    await restartHub();
+    expect((await detachedRows(w.agent))[0]?.status).toBe('detachedPending');
+    const { collectDetachedJobs } = await import('../modules/sessions/sshJobs');
+    // still running: nothing is closed or sent
+    expect(await collectDetachedJobs()).toBe(0);
+    expect(messages).toEqual([]);
+
+    await writeFile(gate, '');
+    await collectUntil(messages);
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain(jobId);
+    expect(messages[0]).toContain('Exit code: 3');
+    expect(messages[0]).toContain('--- stdout ---\nout\n');
+    expect(messages[0]).toContain('--- stderr ---\nerr');
+    expect(await detachedRows(w.agent)).toMatchObject([
+      { status: 'done', exitCode: 3, output: 'out\n--- stderr ---\nerr\n', truncated: false },
+    ]);
+    const left = await w.call({
+      server: w.server.name,
+      command: 'ls "$HOME/.cache/chief-hub-jobs"',
+    });
+    expect(left.text).not.toContain(jobId);
+    await rm(gate, { force: true });
+  });
+
+  // High tier (authorization). Bug caught: a result that is dropped, or a collection that is
+  // refused, because the agent's access ended after the command was started.
+  test('is collected after the agent access has ended', async () => {
+    const w = await world();
+    const messages = await inboxOf(w.sessionId);
+    const started = await w.call({ server: w.server.name, command: 'echo late', detached: true });
+    expect(started.error).toBe(false);
+    await h.api(w.user, 'DELETE', `${api}/agents/${w.agent}/ssh-access`);
+    expect((await w.call({ server: w.server.name, command: 'true' })).text).toContain(
+      'no live SSH access',
+    );
+    await collectUntil(messages);
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain('--- stdout ---\nlate\n');
+    expect((await detachedRows(w.agent))[0]?.status).toBe('done');
+  });
+
+  // High tier (untrusted input, caps). Bug caught: a detached command that fills the server's disk
+  // or the log with output past the cap an attached run keeps, or reports an exit code for a
+  // command the cap ended.
+  test('keeps each stream to the cap and reports no exit code when it was cut', async () => {
+    const w = await world();
+    const messages = await inboxOf(w.sessionId);
+    await w.call({
+      server: w.server.name,
+      command: "head -c 70000 /dev/zero | tr '\\0' a",
+      detached: true,
+    });
+    await collectUntil(messages);
+    expect(messages[0]).toContain('Exit code: none');
+    expect(messages[0]).toContain('Truncated: yes');
+    const [row] = await detachedRows(w.agent);
+    expect(row).toMatchObject({ status: 'done', exitCode: null, truncated: true });
+    expect(row?.output?.length).toBeLessThanOrEqual(64 * 1024);
+  });
+
+  // High tier (state machine). Bug caught: a pending row whose job never started (the hub died
+  // while starting it) that stays pending for ever, or one closed without telling the session.
+  test('a job that left no folder on the server is closed as failed and the session told', async () => {
+    const w = await world();
+    const messages = await inboxOf(w.sessionId);
+    const { beginCommand } = await import('../modules/hostAccess/audit');
+    const begun = await beginCommand({
+      userId: w.user,
+      sessionId: w.sessionId,
+      agentId: w.agent,
+      level: 'admin',
+      serverId: w.server.id,
+      grantId: null,
+      probe: null,
+      command: 'never started',
+      reason: null,
+      detached: true,
+      jobId: crypto.randomUUID(),
+    });
+    expect(begun.ok).toBe(true);
+    await collectUntil(messages);
+    expect(messages[0]).toContain('has no result');
+    expect(messages[0]).toContain('never started');
+    expect((await detachedRows(w.agent))[0]?.status).toBe('failed');
+  });
 });

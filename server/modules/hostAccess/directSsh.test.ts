@@ -393,7 +393,12 @@ describe('the errors a run returns', () => {
     const result = await adminConnector().run(
       fixtures.target(),
       { shell: 'true' },
-      { timeoutMs: 900, maxBytes: 100, detachedJobId: '../j1', signal: new AbortController().signal },
+      {
+        timeoutMs: 900,
+        maxBytes: 100,
+        detachedJobId: '../j1',
+        signal: new AbortController().signal,
+      },
     );
     expect(errorOf(result)).toEqual({
       kind: 'refused',

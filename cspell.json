@@ -27,6 +27,7 @@
     "acks",
     "nids", // the note ids ("n12") the relevance picker answers with (relevance/haikuPicker.ts)
     "bwrap", // bubblewrap's binary name (confine.ts, compose.yml)
+    "nohup", // the POSIX command a detached ssh job falls back to without setsid (hostAccess/detachedJob.ts)
     "dind", // the services daemon and its image, docker:dind-rootless (services-host/, compose.yml)
     "fusermount",
     "keyctl",

@@ -63,11 +63,7 @@ const step: Step = {
       await db.rows(`SELECT "status" FROM "hostCommands" WHERE "userId" = $1 ORDER BY "id"`, [
         userId,
       ]),
-    ).toEqual([
-      { status: 'running' },
-      { status: 'interrupted' },
-      { status: 'interrupted' },
-    ]);
+    ).toEqual([{ status: 'running' }, { status: 'interrupted' }, { status: 'interrupted' }]);
     expect(
       await db.rows(
         `SELECT column_name FROM information_schema.columns
