@@ -38,6 +38,8 @@ try {
 
 // and a malformed HUB_SELF_ADDRESSES stops the hub here, naming the entry: server access's address
 // policy (modules/hostAccess/addressPolicy.ts) would otherwise leave the hub's own address open.
+// Only the syntax is checked: a listed hostname is looked up at each connect, never at start, so a
+// DNS outage cannot keep the hub from starting.
 const selfAddresses = checkSelfAddressesConfig();
 if (!selfAddresses.ok) {
   console.error(selfAddresses.error.detail);

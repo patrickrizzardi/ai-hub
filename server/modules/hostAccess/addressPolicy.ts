@@ -23,8 +23,12 @@ import { isHubAdmin } from './hubAdmin';
  * - IPv4 inside IPv6: ::ffff:a.b.c.d (mapped), ::ffff:0:a.b.c.d (translated, RFC 6145),
  *   64:ff9b::a.b.c.d (NAT64) and 2002:ab:cd::/48 (6to4) are judged by the IPv4 address they carry,
  *   so `::ffff:127.0.0.1` is as blocked as 127.0.0.1.
- * - The hub's own addresses: every address on its network interfaces plus HUB_SELF_ADDRESSES (see
- *   parseSelfAddresses), by the same IPv4-inside-IPv6 rule.
+ * - The hub's own addresses: every address on its network interfaces, plus HUB_SELF_ADDRESSES (see
+ *   parseSelfAddresses): its IP literals and every answer for its hostnames, by the same
+ *   IPv4-inside-IPv6 rule. The hostnames are looked up afresh at every connect check (never cached,
+ *   never at start), because a home connection's public IP changes. A listed hostname that cannot be
+ *   resolved, resolves to nothing or answers with a non-IP makes the check 'unreachable' for every
+ *   user but the hub admin: the hub's own address list could not be checked, so nothing passes.
  * - The hub's own subnets: the `cidr` of every non-loopback network interface, IPv4 and IPv6, by the
  *   same IPv4-inside-IPv6 rule. In a cloud VPC or on a public subnet the hub's neighbours are
  *   firewalled from the internet but not from the hub, so a user must not reach them through it.
@@ -48,11 +52,13 @@ export interface InvalidSelfAddresses {
   detail: string;
 }
 
-// The two things the policy reads from outside, injectable so a test needs neither network nor DNS.
+// The things the policy reads from outside, injectable so a test needs neither network nor DNS.
 export interface AddressPolicyDependencies {
   // Every A and AAAA answer for a host, in the resolver's preference order; `detail` says why not.
+  // It looks up the user's host and the hostnames listed in HUB_SELF_ADDRESSES alike.
   resolve: (host: string) => Promise<PolicyResult<ReadonlyArray<string>, string>>;
-  // The hub's own addresses, as text
+  // The hub's own addresses as text: IP literals, and the hostnames of HUB_SELF_ADDRESSES, which
+  // vetAddress resolves through `resolve` at each check
   selfAddresses: () => PolicyResult<ReadonlyArray<string>, string>;
   // The subnets of the hub's non-loopback interfaces, in CIDR text ("10.1.2.3/24")
   selfSubnets: () => PolicyResult<ReadonlyArray<string>, string>;
@@ -79,6 +85,10 @@ const IPV4_MAX_OCTET = 255;
 const IPV4_OCTET_VALUES = 256n;
 const IPV6_HEXTETS = 8;
 const MAX_HOST_LENGTH = 253;
+const MAX_LABEL_LENGTH = 63;
+// An RFC 1123 label: letters, digits and inner hyphens
+const HOSTNAME_LABEL = /^[0-9a-z](?:[0-9a-z-]*[0-9a-z])?$/i;
+const ALL_DIGITS = /^[0-9]+$/;
 const DOTTED_QUAD = /^[0-9]{1,3}(?:\.[0-9]{1,3}){3}$/;
 const HEXTET = /^[0-9a-f]{1,4}$/i;
 // A Linux interface name (at most 15 characters, the kernel's limit) or index, in a safe character set
@@ -156,6 +166,19 @@ export const parseIp = (text: string): ParsedIp | null => {
   }
   const value = parseIpv4(text);
   return value === null ? null : { family: 4, value };
+};
+
+/*
+ * Whether `text` is a hostname: dot-separated RFC 1123 labels (1 to 63 letters, digits and inner
+ * hyphens), at most 253 characters in all, with no scheme, port, path or trailing dot. The last
+ * label is not all digits (RFC 3696), so a malformed IPv4 such as "999.1.1.1" is no hostname.
+ * O(length) time and memory.
+ */
+const isHostname = (text: string): boolean => {
+  if (text.length > MAX_HOST_LENGTH) return false;
+  const labels = text.split('.');
+  if (ALL_DIGITS.test(labels.at(-1) ?? '')) return false;
+  return labels.every((label) => label.length <= MAX_LABEL_LENGTH && HOSTNAME_LABEL.test(label));
 };
 
 const PREFIX_LENGTH = /^[0-9]{1,3}$/;
@@ -261,7 +284,7 @@ const isBlocked = (
 /*
  * The hub's own addresses as lookup keys, each also by the IPv4 form it carries. An entry that is
  * not an IP literal is an error, never skipped: a skipped entry would leave that address open.
- * O(addresses) time and memory.
+ * (Hostnames are resolved into literals before this.) O(addresses) time and memory.
  */
 const selfKeysOf = (addresses: ReadonlyArray<string>): PolicyResult<Set<string>, string> => {
   const keys = new Set<string>();
@@ -288,11 +311,12 @@ const selfSubnetsOf = (subnets: ReadonlyArray<string>): PolicyResult<Array<Cidr>
 };
 
 /*
- * HUB_SELF_ADDRESSES: a comma-separated list of IP literals (IPv4 or IPv6) that are the hub's own
- * but are not on its network interfaces, such as the public address a NAT or a load balancer gives
- * it. Unset or empty means none. An entry that is not an IP literal, or an empty one (a stray or
- * trailing comma), is refused by name, so a typo cannot quietly leave the hub's own address open.
- * O(length) time and memory.
+ * HUB_SELF_ADDRESSES: a comma-separated list of the hub's own addresses that are not on its network
+ * interfaces, such as the public address a NAT or a load balancer gives it. Each entry is an IP
+ * literal (IPv4 or IPv6) or a hostname (isHostname). Unset or empty means none. An entry that is
+ * neither, or an empty one (a stray or trailing comma), is refused by name, so a typo cannot quietly
+ * leave the hub's own address open. A hostname is not looked up here, so the hub starts whether or
+ * not DNS answers; vetAddress looks it up at each check. O(length) time and memory.
  */
 export const parseSelfAddresses = (
   raw: string | undefined,
@@ -305,16 +329,16 @@ export const parseSelfAddresses = (
         ok: false,
         error: {
           kind: 'invalidSelfAddresses',
-          detail: `${HUB_SELF_ADDRESSES_ENV} entry ${index + 1} is empty; it is a comma-separated list of IP addresses`,
+          detail: `${HUB_SELF_ADDRESSES_ENV} entry ${index + 1} is empty; it is a comma-separated list of IP addresses or hostnames`,
         },
       };
     }
-    if (parseIp(entry) === null) {
+    if (parseIp(entry) === null && !isHostname(entry)) {
       return {
         ok: false,
         error: {
           kind: 'invalidSelfAddresses',
-          detail: `${HUB_SELF_ADDRESSES_ENV} entry ${index + 1} ("${entry}") is not an IP address`,
+          detail: `${HUB_SELF_ADDRESSES_ENV} entry ${index + 1} ("${entry}") is not an IP address or a hostname`,
         },
       };
     }
@@ -388,7 +412,9 @@ const DEFAULT_DEPENDENCIES: AddressPolicyDependencies = {
   selfSubnets: interfaceSubnets,
 };
 
-const unreachable = (detail: string): PolicyResult<never, AddressRefusal> => ({
+type Unreachable = Extract<AddressRefusal, { kind: 'unreachable' }>;
+
+const unreachable = (detail: string): PolicyResult<never, Unreachable> => ({
   ok: false,
   error: { kind: 'unreachable', detail },
 });
@@ -402,7 +428,7 @@ const unreachable = (detail: string): PolicyResult<never, AddressRefusal> => ({
 const addressesOf = async (
   host: string,
   dependencies: AddressPolicyDependencies,
-): Promise<PolicyResult<ReadonlyArray<string>, AddressRefusal>> => {
+): Promise<PolicyResult<ReadonlyArray<string>, Unreachable>> => {
   if (parseIp(host) !== null) return { ok: true, value: [host] };
   const resolved = await dependencies.resolve(host);
   if (!resolved.ok) return unreachable(`${host} could not be resolved: ${resolved.error}`);
@@ -415,16 +441,50 @@ const addressesOf = async (
 };
 
 /*
+ * The hub's own addresses as IP literals: the IP entries as written, and every answer for each
+ * hostname entry, looked up now, in parallel and never cached (the hub's public IP changes). An entry
+ * that is neither an IP literal nor a hostname is an error; so is a hostname that cannot be resolved,
+ * resolves to nothing or answers with a non-IP. Either way the caller refuses: with the address list
+ * unchecked, nothing passes. O(S) time and memory for S entries, plus M parallel DNS lookups for M
+ * hostnames.
+ */
+const resolveSelfEntries = async (
+  entries: ReadonlyArray<string>,
+  dependencies: AddressPolicyDependencies,
+): Promise<PolicyResult<Array<string>, Unreachable>> => {
+  const hostnames = entries.filter((entry) => parseIp(entry) === null);
+  const malformed = hostnames.find((entry) => !isHostname(entry));
+  if (malformed !== undefined) {
+    return unreachable(
+      `The hub's own addresses could not be read: "${malformed}" is not an IP address or a hostname`,
+    );
+  }
+  const lookups = await Promise.all(
+    hostnames.map(async (hostname) => addressesOf(hostname, dependencies)),
+  );
+  const addresses = entries.filter((entry) => parseIp(entry) !== null);
+  for (const lookup of lookups) {
+    if (!lookup.ok) {
+      return unreachable(`The hub's own address list could not be checked: ${lookup.error.detail}`);
+    }
+    addresses.push(...lookup.value);
+  }
+  return { ok: true, value: addresses };
+};
+
+/*
  * Resolves `host` and returns the one IP the connector must connect to, or why not:
  * - 'blockedAddress' (with the offending address) when any answer is blocked for this user;
  * - 'unreachable' (with why) when the host is empty or too long, cannot be resolved, resolves to
  *   nothing or to an answer that is not an IP literal, or the hub's own address list cannot be read
- *   or holds an entry that is not an IP literal, or the hub's own subnets cannot be read or hold an
- *   entry that is not a CIDR.
- * The hub admin is exempt from the blocklist, not from resolution. The vetted IP is the first answer
- * in the resolver's order, as the resolver gave it. With A answers, S own addresses, N own subnets
- * and R blocked ranges: O(S + N + A x (R + N)) time, O(S + N + A) memory, plus one DNS lookup for a
- * name.
+ *   or holds an entry that is neither an IP literal nor a hostname, or a hostname in it cannot be
+ *   resolved (see resolveSelfEntries), or the hub's own subnets cannot be read or hold an entry that
+ *   is not a CIDR.
+ * The hub admin is exempt from the blocklist, and from the lookups of the hub's own hostnames, not
+ * from resolving the host. The vetted IP is the first answer in the resolver's order, as the resolver
+ * gave it. With A answers, S own addresses, N own subnets and R blocked ranges: O(S + N + A x (R + N))
+ * time, O(S + N + A) memory, plus one DNS lookup for a name and, for an ordinary user, one parallel
+ * lookup per hostname in the hub's own address list.
  */
 export const vetAddress = async (
   userId: number,
@@ -444,7 +504,9 @@ export const vetAddress = async (
 
   const self = dependencies.selfAddresses();
   if (!self.ok) return unreachable(`The hub's own addresses could not be read: ${self.error}`);
-  const selfKeys = selfKeysOf(self.value);
+  const selfLiterals = await resolveSelfEntries(self.value, dependencies);
+  if (!selfLiterals.ok) return selfLiterals;
+  const selfKeys = selfKeysOf(selfLiterals.value);
   if (!selfKeys.ok) {
     return unreachable(`The hub's own addresses could not be read: ${selfKeys.error}`);
   }

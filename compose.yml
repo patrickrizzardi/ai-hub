@@ -122,8 +122,8 @@ services:
       # the one user id that may ssh to internal addresses (private ranges, the hub's own host);
       # unset or empty means nobody is hub admin (server/modules/hostAccess/hubAdmin.ts)
       HUB_ADMIN_USER_ID: '${HUB_ADMIN_USER_ID:-}'
-      # the hub's own public IP addresses, comma-separated, blocked for everyone but the hub admin;
-      # IP addresses only, a host name stops the hub at start; unset or empty means none
+      # the hub's own public IP addresses or host names, comma-separated, blocked for everyone but the
+      # hub admin; host names are looked up at each connect, not at start; unset or empty means none
       # (server/modules/hostAccess/addressPolicy.ts)
       HUB_SELF_ADDRESSES: '${HUB_SELF_ADDRESSES:-}'
       # where sessions' git worktrees live (server/modules/worktrees/paths.ts); the volume above
