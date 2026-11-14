@@ -496,7 +496,12 @@ export type LibraryChangeProposal = { targetId: number | null; reason: string } 
   | {
       kind: 'sshAccess';
       targetId: null;
-      fields: { agentId: number; hours: number | null; level: SshAccessLevel; chatUntil: string | null };
+      fields: {
+        agentId: number;
+        hours: number | null;
+        level: SshAccessLevel;
+        chatUntil: string | null;
+      };
     }
 );
 

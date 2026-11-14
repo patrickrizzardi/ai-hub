@@ -91,7 +91,12 @@ export const sshRequestSpec = {
   ): Promise<number> => {
     const refusal = await sshRequestSpec.refusal(userId, fields);
     if (refusal !== null) throw refuse(refusal);
-    return writeLayerIn(userId, fields.agentId, fields.hours, fields.level, transaction);
+    return writeLayerIn(
+      userId,
+      fields.agentId,
+      { hours: fields.hours, level: fields.level },
+      transaction,
+    );
   },
 
   // After the commit: the layer, and the one it ended, to the user's open clients.

@@ -21,7 +21,10 @@ const run = async (transaction: Transaction, sql: string): Promise<void> => {
 };
 
 export const up = async (transaction: Transaction): Promise<void> => {
-  await run(transaction, `ALTER TABLE "sshAccess" ADD COLUMN "level" TEXT NOT NULL DEFAULT 'admin'`);
+  await run(
+    transaction,
+    `ALTER TABLE "sshAccess" ADD COLUMN "level" TEXT NOT NULL DEFAULT 'admin'`,
+  );
   await run(transaction, 'ALTER TABLE "sshAccess" ALTER COLUMN "level" DROP DEFAULT');
   await run(
     transaction,

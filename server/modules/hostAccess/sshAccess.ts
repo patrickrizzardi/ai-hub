@@ -152,13 +152,10 @@ const writeAccess = async (
 export const writeLayerIn = async (
   userId: number,
   agentId: number,
-  hours: number | null,
-  level: SshAccessLevel,
+  layer: { hours: number | null; level: SshAccessLevel },
   transaction: Transaction,
 ): Promise<number> =>
-  Number(
-    (await writeAccess({ userId, agentId, kind: 'layer', hours, level }, transaction)).created.id,
-  );
+  Number((await writeAccess({ userId, agentId, kind: 'layer', ...layer }, transaction)).created.id);
 
 /*
  * Announces the layer an approval wrote (its id), and first the layer it ended, if the agent had

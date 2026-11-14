@@ -27,7 +27,10 @@ const CONTAINER_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
 
 const unitSchema = v.pipe(
   v.string('Must be a unit name'),
-  v.regex(UNIT_PATTERN, 'Must be a systemd unit name such as nginx.service (at most 128 characters)'),
+  v.regex(
+    UNIT_PATTERN,
+    'Must be a systemd unit name such as nginx.service (at most 128 characters)',
+  ),
 );
 const containerSchema = v.pipe(
   v.string('Must be a container name or id'),
@@ -63,82 +66,106 @@ export interface Probe {
 
 const noArguments = v.strictObject({}, objectMessage);
 
-const defineProbe = <TArguments extends v.GenericSchema<Record<string, unknown>, Record<string, unknown>>>(
-  name: string,
-  summary: string,
-  argumentNotes: ReadonlyArray<ArgumentNote>,
-  schema: TArguments,
-  build: (args: v.InferOutput<TArguments>) => Array<string>,
-): Probe => ({
-  name,
-  summary,
-  argumentNotes,
+const defineProbe = <
+  TArguments extends v.GenericSchema<Record<string, unknown>, Record<string, unknown>>,
+>(definition: {
+  name: string;
+  summary: string;
+  argumentNotes: ReadonlyArray<ArgumentNote>;
+  schema: TArguments;
+  build: (args: v.InferOutput<TArguments>) => Array<string>;
+}): Probe => ({
+  name: definition.name,
+  summary: definition.summary,
+  argumentNotes: definition.argumentNotes,
   plan: (input) => {
-    const parsed = parseInput(schema, input);
+    const parsed = parseInput(definition.schema, input);
     if (!parsed.ok) return parsed;
     const args = parsed.value;
     const given = Object.entries(args).map(([argName, value]) => `${argName}=${String(value)}`);
-    return succeed({ argv: build(args), label: [name, ...given].join(' ') });
+    return succeed({ argv: definition.build(args), label: [definition.name, ...given].join(' ') });
   },
 });
 
+const lines = {
+  name: 'lines',
+  note: `optional, from 1 to ${PROBE_MAX_LINES}, default ${PROBE_DEFAULT_LINES}`,
+};
+const unitNote = { name: 'unit', note: 'a systemd unit name such as nginx.service' };
+
 const probeList: ReadonlyArray<Probe> = [
-  defineProbe('ports', 'the TCP ports listening, with the process that holds each', [], noArguments, () => [
-    'ss',
-    '-tlnp',
-  ]),
-  defineProbe('services', 'the systemd services and their state', [], noArguments, () => [
-    'systemctl',
-    'list-units',
-    '--type=service',
-    '--no-pager',
-  ]),
-  defineProbe(
-    'service-status',
-    "one systemd service's status and its latest log lines",
-    [{ name: 'unit', note: 'a systemd unit name such as nginx.service' }],
-    v.strictObject({ unit: unitSchema }, objectMessage),
-    ({ unit }) => ['systemctl', 'status', '--no-pager', unit],
-  ),
-  defineProbe(
-    'unit-logs',
-    "the last lines of one systemd unit's journal",
-    [
-      { name: 'unit', note: 'a systemd unit name such as nginx.service' },
-      {
-        name: 'lines',
-        note: `optional, from 1 to ${PROBE_MAX_LINES}, default ${PROBE_DEFAULT_LINES}`,
-      },
+  defineProbe({
+    name: 'ports',
+    summary: 'the TCP ports listening, with the process that holds each',
+    argumentNotes: [],
+    schema: noArguments,
+    build: () => ['ss', '-tlnp'],
+  }),
+  defineProbe({
+    name: 'services',
+    summary: 'the systemd services and their state',
+    argumentNotes: [],
+    schema: noArguments,
+    build: () => ['systemctl', 'list-units', '--type=service', '--no-pager'],
+  }),
+  defineProbe({
+    name: 'service-status',
+    summary: "one systemd service's status and its latest log lines",
+    argumentNotes: [unitNote],
+    schema: v.strictObject({ unit: unitSchema }, objectMessage),
+    build: ({ unit }) => ['systemctl', 'status', '--no-pager', unit],
+  }),
+  defineProbe({
+    name: 'unit-logs',
+    summary: "the last lines of one systemd unit's journal",
+    argumentNotes: [unitNote, lines],
+    schema: v.strictObject({ unit: unitSchema, lines: linesSchema }, objectMessage),
+    build: ({ unit, lines: lineCount }) => [
+      'journalctl',
+      '--no-pager',
+      '-u',
+      unit,
+      '-n',
+      String(lineCount),
     ],
-    v.strictObject({ unit: unitSchema, lines: linesSchema }, objectMessage),
-    ({ unit, lines }) => ['journalctl', '--no-pager', '-u', unit, '-n', String(lines)],
-  ),
-  defineProbe('containers', 'the docker containers, running and stopped', [], noArguments, () => [
-    'docker',
-    'ps',
-    '--all',
-  ]),
-  defineProbe(
-    'container-logs',
-    "the last lines of one docker container's log",
-    [
+  }),
+  defineProbe({
+    name: 'containers',
+    summary: 'the docker containers, running and stopped',
+    argumentNotes: [],
+    schema: noArguments,
+    build: () => ['docker', 'ps', '--all'],
+  }),
+  defineProbe({
+    name: 'container-logs',
+    summary: "the last lines of one docker container's log",
+    argumentNotes: [
       { name: 'container', note: 'a container name or id as `containers` shows it' },
-      {
-        name: 'lines',
-        note: `optional, from 1 to ${PROBE_MAX_LINES}, default ${PROBE_DEFAULT_LINES}`,
-      },
+      lines,
     ],
-    v.strictObject({ container: containerSchema, lines: linesSchema }, objectMessage),
-    ({ container, lines }) => ['docker', 'logs', '--tail', String(lines), container],
-  ),
-  defineProbe('disk', 'the disk space used and free on each filesystem', [], noArguments, () => [
-    'df',
-    '-h',
-  ]),
-  defineProbe('processes', 'every process with its owner, CPU and memory', [], noArguments, () => [
-    'ps',
-    'aux',
-  ]),
+    schema: v.strictObject({ container: containerSchema, lines: linesSchema }, objectMessage),
+    build: ({ container, lines: lineCount }) => [
+      'docker',
+      'logs',
+      '--tail',
+      String(lineCount),
+      container,
+    ],
+  }),
+  defineProbe({
+    name: 'disk',
+    summary: 'the disk space used and free on each filesystem',
+    argumentNotes: [],
+    schema: noArguments,
+    build: () => ['df', '-h'],
+  }),
+  defineProbe({
+    name: 'processes',
+    summary: 'every process with its owner, CPU and memory',
+    argumentNotes: [],
+    schema: noArguments,
+    build: () => ['ps', 'aux'],
+  }),
 ];
 
 const probesByName = new Map(probeList.map((probe) => [probe.name, probe]));

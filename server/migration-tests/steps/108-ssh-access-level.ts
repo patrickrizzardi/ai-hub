@@ -19,7 +19,10 @@ const requestOf = (level: string | null): string =>
     agentName: 'a',
     hours: 4,
     ...(level === null ? {} : { level }),
-    atRequest: { effective: { kind: null, expiresAt: null }, base: { kind: null, expiresAt: null } },
+    atRequest: {
+      effective: { kind: null, expiresAt: null },
+      base: { kind: null, expiresAt: null },
+    },
     chatUntil: null,
   });
 

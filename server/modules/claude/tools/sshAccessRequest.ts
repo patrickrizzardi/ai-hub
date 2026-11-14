@@ -44,7 +44,7 @@ const inputShape = {
     .enum(sshAccessLevels)
     .optional()
     .describe(
-      'Optional. observe: the ssh_probe tool only, the hub\'s fixed read-only probes. admin: ssh_probe and the ssh tool, which runs any command. Left out it is admin. Ask for the lowest level the work needs: the owner reads it',
+      "Optional. observe: the ssh_probe tool only, the hub's fixed read-only probes. admin: ssh_probe and the ssh tool, which runs any command. Left out it is admin. Ask for the lowest level the work needs: the owner reads it",
     ),
   reason: z
     .string()

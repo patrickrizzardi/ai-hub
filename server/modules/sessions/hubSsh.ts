@@ -79,6 +79,39 @@ const combined = (stdout: string, stderr: string): string =>
     ? stdout
     : `${stdout}${stdout.endsWith('\n') || stdout === '' ? '' : '\n'}${STDERR_MARKER}\n${stderr}`;
 
+/*
+ * The user's server by name with everything its use needs checked (steps 3 to 5 above): the refusal
+ * names the reason, and an internal address is never shown to a user who may not reach it.
+ */
+const resolveServer = async (
+  toolName: ToolName,
+  userId: number,
+  serverName: string,
+): Promise<{ server: Server; target: ServerTarget; address: string }> => {
+  const server = await Server.findOne({ where: { userId, name: serverName } });
+  if (server === null) {
+    const names = (await Server.findAll({ where: { userId }, order: [['name', 'ASC']] })).map(
+      ({ name }) => `"${name}"`,
+    );
+    throw refuse(
+      toolName,
+      names.length === 0
+        ? `there is no server named "${serverName}": the user has added no server`
+        : `there is no server named "${serverName}". The user's servers are: ${names.join(', ')}`,
+    );
+  }
+  const vetted = await vetServerAddress(userId, server.name, server.host);
+  if (!vetted.ok) throw refuse(toolName, vetted.message);
+  const target = await usableOrRefuse(toolName, userId, server.id);
+  if (target.hostKey === null) {
+    throw refuse(
+      toolName,
+      `the host key of server "${server.name}" is not confirmed (or it changed since it was confirmed). The user confirms it on the server's page`,
+    );
+  }
+  return { server, target, address: vetted.address };
+};
+
 // What one call runs: its tool, how it is logged and what is handed to the server.
 type Call =
   | { toolName: 'ssh'; command: string }
@@ -120,27 +153,7 @@ export const sshOps = (
         'SSH is switched off for your user, so no server can be reached. The user switches it on in Settings › Toolchains › SSH',
       );
     }
-    const server = await Server.findOne({ where: { userId, name: serverName } });
-    if (server === null) {
-      const names = (await Server.findAll({ where: { userId }, order: [['name', 'ASC']] })).map(
-        ({ name }) => `"${name}"`,
-      );
-      throw refuse(
-        toolName,
-        names.length === 0
-          ? `there is no server named "${serverName}": the user has added no server`
-          : `there is no server named "${serverName}". The user's servers are: ${names.join(', ')}`,
-      );
-    }
-    const vetted = await vetServerAddress(userId, server.name, server.host);
-    if (!vetted.ok) throw refuse(toolName, vetted.message);
-    const target = await usableOrRefuse(toolName, userId, server.id);
-    if (target.hostKey === null) {
-      throw refuse(
-        toolName,
-        `the host key of server "${server.name}" is not confirmed (or it changed since it was confirmed). The user confirms it on the server's page`,
-      );
-    }
+    const { server, target, address } = await resolveServer(toolName, userId, serverName);
 
     const begun = await beginCommand(
       call.toolName === 'ssh'
@@ -177,15 +190,11 @@ export const sshOps = (
 
     const maxSeconds = Math.floor(limits.waitMs / 1000);
     const seconds = Math.min(timeoutSeconds ?? SSH_DEFAULT_TIMEOUT_SECONDS, maxSeconds);
-    const ran = await serverConnector().run(
-      { ...target, address: vetted.address },
-      serverCommandOf(call),
-      {
-        timeoutMs: seconds * 1000,
-        maxBytes: SSH_STREAM_MAX_BYTES,
-        signal: signal ?? new AbortController().signal,
-      },
-    );
+    const ran = await serverConnector().run({ ...target, address }, serverCommandOf(call), {
+      timeoutMs: seconds * 1000,
+      maxBytes: SSH_STREAM_MAX_BYTES,
+      signal: signal ?? new AbortController().signal,
+    });
 
     if (!ran.ok) {
       if (ran.error.kind === 'hostKeyChanged') await markHostKeyChanged(userId, server.id);
@@ -225,7 +234,12 @@ export const sshOps = (
       const planned = planProbe(probe, args);
       if (!planned.ok) throw refuse('ssh_probe', planned.error.message);
       const { label, argv } = planned.value;
-      return runCall({ toolName: 'ssh_probe', probeLabel: label, argv }, server, timeoutSeconds, signal);
+      return runCall(
+        { toolName: 'ssh_probe', probeLabel: label, argv },
+        server,
+        timeoutSeconds,
+        signal,
+      );
     },
   };
 };
