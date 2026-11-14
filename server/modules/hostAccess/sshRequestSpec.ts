@@ -7,11 +7,7 @@ import type {
   SshAccessChangeFields,
   SshAccessStanding,
 } from '../../../shared/validation/LibraryChange';
-import {
-  hoursOfUntil,
-  LevelSchema,
-  SshUntilSchema,
-} from '../../../shared/validation/SshAccess';
+import { hoursOfUntil, LevelSchema, SshUntilSchema } from '../../../shared/validation/SshAccess';
 import { LibraryError } from '../library/errors';
 import { HostAccessError } from './errors';
 import { pushLayer, standingOf, writeLayerIn } from './sshAccess';
@@ -34,9 +30,15 @@ import type { UntilTarget } from './sshUntilTarget';
 
 // "SSH access for 4 hours" for admin, "SSH observe access for 4 hours" for observe,
 // "SSH access until card #12 "Fix login" is done or cancelled"
-const requestLabel = (until: SshUntil, level: SshAccessLevel, target: UntilTarget | null): string => {
+const requestLabel = (
+  until: SshUntil,
+  level: SshAccessLevel,
+  target: UntilTarget | null,
+): string => {
   const access = level === 'admin' ? 'SSH access' : `SSH ${level} access`;
-  if (target !== null) return `${access} until ${target.label} "${target.title}" is done or cancelled`;
+  if (target !== null) {
+    return `${access} until ${target.label} "${target.title}" is done or cancelled`;
+  }
   if (until.kind === 'hours') {
     return `${access} for ${until.hours} ${until.hours === 1 ? 'hour' : 'hours'}`;
   }

@@ -54,16 +54,10 @@ const COLUMNS = `"id", "agentId", "kind", "level", "until", "hours", "taskId", "
 
 // The row's `until` as the API says it. The table's check keeps the pieces that go with each kind.
 const untilOf = (row: AccessRow): SshUntil => {
-  switch (row.until) {
-    case 'none':
-      return { kind: 'none' };
-    case 'task':
-      return { kind: 'task', taskId: Number(row.taskId) };
-    case 'plan':
-      return { kind: 'plan', planId: Number(row.planId) };
-    case 'hours':
-      return { kind: 'hours', hours: Number(row.hours) };
-  }
+  if (row.until === 'task') return { kind: 'task', taskId: Number(row.taskId) };
+  if (row.until === 'plan') return { kind: 'plan', planId: Number(row.planId) };
+  if (row.until === 'hours') return { kind: 'hours', hours: Number(row.hours) };
+  return { kind: 'none' };
 };
 const LIVE = `"revokedAt" IS NULL AND ("expiresAt" IS NULL OR "expiresAt" > now())`;
 

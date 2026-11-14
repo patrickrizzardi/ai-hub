@@ -35,7 +35,11 @@ export const findUntilTarget = async (
     `SELECT "title", "status" FROM "${table}" WHERE "id" = $1 AND "userId" = $2 ${
       transaction === undefined ? '' : 'FOR SHARE'
     }`,
-    { bind: [id, userId], type: QueryTypes.SELECT, ...(transaction === undefined ? {} : { transaction }) },
+    {
+      bind: [id, userId],
+      type: QueryTypes.SELECT,
+      ...(transaction === undefined ? {} : { transaction }),
+    },
   );
   if (row === undefined) {
     throw new HostAccessError(`No such ${noun}`, 'notFound');

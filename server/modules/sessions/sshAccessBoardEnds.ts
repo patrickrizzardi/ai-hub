@@ -11,9 +11,11 @@ import { onBoardChanges } from '../board/write';
 
 const FINISHED = ['done', 'cancelled'];
 
-const failed = (what: string) => (error: unknown) => {
-  console.error(what, error);
-};
+const failed =
+  (what: string): ((error: unknown) => void) =>
+  (error: unknown) => {
+    console.error(what, error);
+  };
 
 let watching = false;
 

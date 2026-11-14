@@ -401,15 +401,16 @@ export interface SshAccessDecision {
 
 // "until 2026-…", "with no time limit", "until card #12 is done or cancelled (it is gone for good once that happens)"
 const accessLasts = (layer: SshAccessDecision['layer']): string => {
-  if (layer === null || layer.until.kind === 'none') return 'with no time limit';
-  switch (layer.until.kind) {
-    case 'hours':
-      return `until ${layer.endsAt ?? ''}`;
-    case 'task':
-      return `until card #${layer.until.taskId} is done or cancelled, and not again if it is reopened`;
-    case 'plan':
-      return `until plan #${layer.until.planId} is done or cancelled, and not again if it is reopened`;
+  if (layer === null) return 'with no time limit';
+  const { until } = layer;
+  if (until.kind === 'hours') return `until ${layer.endsAt ?? ''}`;
+  if (until.kind === 'task') {
+    return `until card #${until.taskId} is done or cancelled, and not again if it is reopened`;
   }
+  if (until.kind === 'plan') {
+    return `until plan #${until.planId} is done or cancelled, and not again if it is reopened`;
+  }
+  return 'with no time limit';
 };
 
 export const sshAccessDecisionSentence = (decision: SshAccessDecision): string => {

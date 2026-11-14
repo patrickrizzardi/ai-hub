@@ -26,6 +26,10 @@ const fixture = {
   planId: 0,
 };
 
+// what a stored request holds, as the object the database answers with
+const storedRequest = (hours: number | null, until: unknown): unknown =>
+  JSON.parse(requestOf(hours, until)) as unknown;
+
 const requestOf = (hours: number | null, until: unknown): string =>
   JSON.stringify({
     name: 'SSH access',
@@ -65,8 +69,10 @@ const grant = async (queries: Queries, fields: Record<string, unknown>): Promise
   );
 };
 
-
-const insertRequest = async (db: Parameters<NonNullable<Step['seed']>>[0], proposed: string) =>
+const insertRequest = async (
+  db: Parameters<NonNullable<Step['seed']>>[0],
+  proposed: string,
+): Promise<number> =>
   db.id(
     `INSERT INTO "libraryChanges" ("userId", "proposerAgentId", "kind", "operation", "proposed", "reason")
      VALUES ($1, $2, 'sshAccess', 'create', $3, 'to read the logs')`,
@@ -76,7 +82,8 @@ const insertRequest = async (db: Parameters<NonNullable<Step['seed']>>[0], propo
 const step: Step = {
   declares: {
     columns: {
-      'libraryChanges.proposed': 'a stored SSH access request gains until, from the hours it asked for',
+      'libraryChanges.proposed':
+        'a stored SSH access request gains until, from the hours it asked for',
     },
   },
 
@@ -125,10 +132,10 @@ const step: Step = {
     const proposedOf = async (id: number): Promise<unknown> =>
       db.one(`SELECT "proposed" FROM "libraryChanges" WHERE "id" = $1`, [id]);
     expect(await proposedOf(fixture.hoursRequestId)).toEqual({
-      proposed: JSON.parse(requestOf(4, { kind: 'hours', hours: 4 })),
+      proposed: storedRequest(4, { kind: 'hours', hours: 4 }),
     });
     expect(await proposedOf(fixture.noLimitRequestId)).toEqual({
-      proposed: JSON.parse(requestOf(null, { kind: 'none' })),
+      proposed: storedRequest(null, { kind: 'none' }),
     });
     expect(await proposedOf(fixture.ruleId)).toEqual({ proposed: { name: 'Style' } });
 
@@ -154,7 +161,11 @@ const step: Step = {
       expect(await grant(queries, { until: 'plan', planId: fixture.planId })).toBeNull();
       expect(await grant(queries, { until: 'none' })).toBeNull();
       expect(
-        await grant(queries, { until: 'hours', hours: 1, expiresAt: new Date(Date.now() + 3_600_000) }),
+        await grant(queries, {
+          until: 'hours',
+          hours: 1,
+          expiresAt: new Date(Date.now() + 3_600_000),
+        }),
       ).toBeNull();
       // each shape refused
       expect(await grant(queries, { until: 'task' })).toBe('sshAccess_until_check');
@@ -233,11 +244,7 @@ const step: Step = {
     fixture.hoursRequestId = await db.id(
       `INSERT INTO "libraryChanges" ("userId", "proposerAgentId", "kind", "operation", "proposed", "reason")
        VALUES ($1, $2, 'sshAccess', 'create', $3, 'for the plan')`,
-      [
-        fixture.user,
-        fixture.agent,
-        requestOf(null, { kind: 'plan', planId: fixture.planId }),
-      ],
+      [fixture.user, fixture.agent, requestOf(null, { kind: 'plan', planId: fixture.planId })],
     );
   },
 
@@ -252,7 +259,9 @@ const step: Step = {
       ),
     ).toBe(0);
     expect(
-      await db.one(`SELECT "status" FROM "libraryChanges" WHERE "id" = $1`, [fixture.hoursRequestId]),
+      await db.one(`SELECT "status" FROM "libraryChanges" WHERE "id" = $1`, [
+        fixture.hoursRequestId,
+      ]),
     ).toEqual({ status: 'withdrawn' });
     expect(
       await db.count(

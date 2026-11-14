@@ -15,6 +15,21 @@ afterEach(cleanup);
 
 const HOUR = 3_600_000;
 
+// A base as the hub answers a PUT: `hours` null is no limit.
+const baseOf = (id: number, level: SshAccess['level'], hours: number | null): SshAccess => {
+  const now = Date.now();
+  return {
+    id,
+    agentId: 7,
+    kind: 'base',
+    level,
+    until: hours === null ? { kind: 'none' } : { kind: 'hours', hours },
+    expiresAt: hours === null ? null : new Date(now + hours * HOUR).toISOString(),
+    createdAt: new Date(now).toISOString(),
+    revokedAt: null,
+  };
+};
+
 /**
  * The agent's ssh-access routes over the injected fetch, as the server answers them: a PUT with no
  * live base and no level is a 400, a PUT replaces the base (keeping its level when none is sent),
@@ -56,18 +71,7 @@ const fakeHub = (): { transport: Transport; puts: Array<SshAccessPut> } => {
         if (level === undefined) {
           return json({ error: 'Invalid request', issues: [{ path: 'level' }] }, 400);
         }
-        const now = Date.now();
-        const hours = body.hours ?? null;
-        base = {
-          id: puts.length,
-          agentId: 7,
-          kind: 'base',
-          level,
-          until: hours === null ? { kind: 'none' } : { kind: 'hours', hours },
-          expiresAt: hours === null ? null : new Date(now + hours * HOUR).toISOString(),
-          createdAt: new Date(now).toISOString(),
-          revokedAt: null,
-        };
+        base = baseOf(puts.length, level, body.hours ?? null);
         return json(base);
       }
       return json({ error: `No fake route for ${method} ${path}` }, 404);

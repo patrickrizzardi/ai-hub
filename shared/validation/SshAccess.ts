@@ -66,12 +66,18 @@ export type SshAccessLevel = HostCommandLevel;
 export const LevelSchema = v.picklist(sshAccessLevels, 'Must be observe or admin');
 
 // 1 to 720 whole hours; `notANumber` is what a value that is not a number is told
-const hoursSchema = (notANumber: string) =>
+const hoursSchema = (notANumber: string): v.GenericSchema<number, number> =>
   v.pipe(
     v.number(notANumber),
     v.integer('Must be a whole number of hours'),
-    v.minValue(SSH_ACCESS_MIN_HOURS, `Must be from ${SSH_ACCESS_MIN_HOURS} to ${SSH_ACCESS_MAX_HOURS}`),
-    v.maxValue(SSH_ACCESS_MAX_HOURS, `Must be from ${SSH_ACCESS_MIN_HOURS} to ${SSH_ACCESS_MAX_HOURS}`),
+    v.minValue(
+      SSH_ACCESS_MIN_HOURS,
+      `Must be from ${SSH_ACCESS_MIN_HOURS} to ${SSH_ACCESS_MAX_HOURS}`,
+    ),
+    v.maxValue(
+      SSH_ACCESS_MAX_HOURS,
+      `Must be from ${SSH_ACCESS_MIN_HOURS} to ${SSH_ACCESS_MAX_HOURS}`,
+    ),
   );
 
 const BoardIdSchema = v.pipe(
@@ -88,7 +94,10 @@ export type SshAccessUntilKind = (typeof sshAccessUntilKinds)[number];
 export const SshUntilSchema = v.variant(
   'kind',
   [
-    v.strictObject({ kind: v.literal('hours'), hours: hoursSchema('Must be a number of hours') }, objectMessage),
+    v.strictObject(
+      { kind: v.literal('hours'), hours: hoursSchema('Must be a number of hours') },
+      objectMessage,
+    ),
     v.strictObject({ kind: v.literal('none') }, objectMessage),
     v.strictObject({ kind: v.literal('task'), taskId: BoardIdSchema }, objectMessage),
     v.strictObject({ kind: v.literal('plan'), planId: BoardIdSchema }, objectMessage),
