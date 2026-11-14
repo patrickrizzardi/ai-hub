@@ -17,6 +17,8 @@ import type {
   HostCommandView,
 } from '../../../shared/validation/HostCommand';
 import { publishRowUpdated } from '../library/rowUpdated';
+import { hoursOfUntil, SshUntilSchema } from '../../../shared/validation/SshUntil';
+import type { SshUntil } from '../../../shared/validation/SshUntil';
 import type { Redactor } from '../secrets/redact';
 import { loadRedactor } from '../secrets/userRedactor';
 import { alreadyEnded, attempt, noSuchCommand, parseInput } from './errors';
@@ -137,12 +139,15 @@ interface HostCommandRow {
   eventKind: HostCommandEventKind | null;
   requestId: string | null;
   accessHours: number | null;
+  accessUntil: SshUntil | null;
+  accessLevel: HostCommandLevel | null;
+  accessAskedUntil: SshUntil | null;
   output?: string | null;
 }
 
 const SUMMARY_COLUMNS = `"id", "sessionId", "agentId", "level", "serverId", "grantId", "probe", "command",
   "reason", "detached", "status", "startedAt", "finishedAt", "exitCode", "truncated", "eventKind",
-  "requestId", "accessHours"`;
+  "requestId", "accessHours", "accessUntil", "accessLevel", "accessAskedUntil"`;
 const VIEW_COLUMNS = `${SUMMARY_COLUMNS}, "output"`;
 
 const optionalNumber = (value: string | null): number | null =>
@@ -167,6 +172,9 @@ const summaryOf = (row: HostCommandRow): HostCommandSummary => ({
   eventKind: row.eventKind,
   requestId: optionalNumber(row.requestId),
   accessHours: row.accessHours,
+  accessUntil: row.accessUntil,
+  accessLevel: row.accessLevel,
+  accessAskedUntil: row.accessAskedUntil,
 });
 
 const viewOf = (row: HostCommandRow): HostCommandView => ({
@@ -274,17 +282,25 @@ const EventInputSchema = v.object({
   agentId: v.nullable(v.pipe(v.number(), v.safeInteger(), v.minValue(1))),
   eventKind: v.picklist(hostCommandEventKinds),
   requestId: v.nullable(v.pipe(v.number(), v.safeInteger(), v.minValue(1))),
-  accessHours: v.nullable(v.pipe(v.number(), v.safeInteger(), v.minValue(1), v.maxValue(720))),
+  // what the access of the event lasts (accessHours is derived from it), its level, and for an approval
+  // the owner changed what the agent asked for (HostCommand.ts)
+  accessUntil: v.nullable(SshUntilSchema),
+  accessLevel: v.nullable(v.picklist(hostCommandLevels)),
+  accessAskedUntil: v.nullable(SshUntilSchema),
   grantId: v.nullable(v.pipe(v.number(), v.safeInteger(), v.minValue(1))),
   reason: v.nullable(TextSchema),
 });
+
+// A value for a jsonb column; the driver would send an object as a Postgres array
+const jsonOrNull = (value: SshUntil | null): string | null =>
+  value === null ? null : JSON.stringify(value);
 
 export type AccessEventInput = v.InferInput<typeof EventInputSchema>;
 
 /*
  * Writes an access event of a request for SSH access (HostCommand.ts: requested, replaced, approved,
  * rejected, withdrawn, refused) as a row of the log, already done: level admin, no command, exit
- * code or output. The reason (the agent's, the owner's note, or why) is stored scrubbed. Announces
+ * code or output. accessHours is the hours of accessUntil. The reason (the agent's, the owner's note, or why) is stored scrubbed. Announces
  * the row. Answers the row's id. Never throws; a caller that must not fail on it logs the refusal.
  */
 export const recordAccessEvent = async (
@@ -297,8 +313,9 @@ export const recordAccessEvent = async (
     const redactor = await loadRedactor(event.userId);
     const [inserted] = await sequelize.query<HostCommandRow>(
       `INSERT INTO "hostCommands" ("userId", "sessionId", "agentId", "level", "grantId", "reason",
-         "detached", "status", "finishedAt", "eventKind", "requestId", "accessHours")
-       VALUES ($1, $2, $3, 'admin', $4, $5, false, 'done', now(), $6, $7, $8)
+         "detached", "status", "finishedAt", "eventKind", "requestId", "accessHours", "accessUntil",
+         "accessLevel", "accessAskedUntil")
+       VALUES ($1, $2, $3, 'admin', $4, $5, false, 'done', now(), $6, $7, $8, $9::jsonb, $10, $11::jsonb)
        RETURNING ${VIEW_COLUMNS}`,
       {
         bind: [
@@ -309,7 +326,10 @@ export const recordAccessEvent = async (
           scrubbedOrNull(redactor, event.reason),
           event.eventKind,
           event.requestId,
-          event.accessHours,
+          event.accessUntil === null ? null : hoursOfUntil(event.accessUntil),
+          jsonOrNull(event.accessUntil),
+          event.accessLevel,
+          jsonOrNull(event.accessAskedUntil),
         ],
         type: QueryTypes.SELECT,
       },

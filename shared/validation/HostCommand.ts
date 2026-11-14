@@ -1,5 +1,6 @@
 import * as v from 'valibot';
 import { queryNumber } from './queryNumber';
+import { SshUntilSchema } from './SshUntil';
 
 /*
  * The per-user audit log of server access (hostCommands, migration 103; server/modules/hostAccess/audit.ts):
@@ -38,9 +39,16 @@ import { queryNumber } from './queryNumber';
  * agent's), approved (`grantId` is the layer it wrote), rejected (`reason` is the owner's note),
  * withdrawn (`reason` is why) and refused (an approval the hub could not apply; `reason` says why).
  * An event row has level admin, status done, no probe, command, exit code or output; `requestId`
- * is the request it is about (null once that is deleted), `accessHours` the hours the request
- * asked for (null: no time limit), `agentId` the asking agent for every event (the one deciding
- * is the owner), and `reason` the agent's reason for requested and approved.
+ * is the request it is about (null once that is deleted), `accessUntil` how long the access it is about lasts
+ * (SshAccess.ts SshUntil: hours, no limit, a card or a plan) and `accessLevel` its level, `accessHours`
+ * the hours when accessUntil is hours (null for every other kind), `agentId` the asking agent for
+ * every event (the one deciding is the owner), and `reason` the agent's reason for requested and
+ * approved. For requested, replaced, rejected, withdrawn and refused accessUntil is what the agent
+ * asked for; for approved it is what the owner granted, and `accessAskedUntil` is what the agent
+ * asked for when the owner changed it (null when granted as asked). An event written before
+ * migration 111 has them from its request, or accessUntil from accessHours (null when that is null too)
+ * when the request is gone
+ * (accessLevel then null).
  * GET /api/v1/host/commands also takes `show`: commands (rows with no eventKind), requests (events
  * only) or all (the default).
  * A command that is begun, or that ends, reaches the owner's clients as a rowUpdated message of kind
@@ -99,6 +107,14 @@ export const HostCommandSummarySchema = v.object({
   eventKind: v.nullable(v.picklist(hostCommandEventKinds)),
   requestId: v.nullable(v.number()),
   accessHours: v.nullable(v.number()),
+  // how long the access of the event lasts (null for a command, and for an event whose request is gone
+  // and whose hours were never kept); accessHours is its hours when it is hours
+  accessUntil: v.nullable(SshUntilSchema),
+  // the level of the access the event is about; null when it was not kept
+  accessLevel: v.nullable(v.picklist(hostCommandLevels)),
+  // an approval the owner changed: what the agent asked for, which accessUntil differs from; null
+  // on every other event
+  accessAskedUntil: v.nullable(SshUntilSchema),
 });
 export type HostCommandSummary = v.InferOutput<typeof HostCommandSummarySchema>;
 

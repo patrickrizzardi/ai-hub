@@ -5,6 +5,7 @@ import { boardScopes, watchKinds } from './Board';
 import { RoleDeleteImpactSchema } from './RoleImpact';
 import { GithubUrlSchema } from './Project';
 import { RuleTriggerSchema } from './Rule';
+import { objectMessage } from './Secret';
 import { LevelSchema, SshUntilSchema, sshAccessKinds } from './SshAccess';
 import type { SshAccessLevel, SshUntil } from './SshAccess';
 
@@ -43,10 +44,14 @@ import type { SshAccessLevel, SshUntil } from './SshAccess';
  *        status defaults to pending, decided is approved, rejected, replaced and withdrawn together;
  *        a request that waits only in its asking session's chat (inChat) is not listed
  *   GET  /api/v1/library-changes/:id                          LibraryChangeDetail
- *   POST /api/v1/library-changes/:id/approve                  LibraryChangeDetail; 409 when the
+ *   POST /api/v1/library-changes/:id/approve  { until? }      LibraryChangeDetail; 409 when the
  *        request is decided or replaced already, stale (for a delete, the item changed or is gone
  *        already), a create whose name is taken now, or the apply failed
- *        (applyError is then set on the row and it stays pending)
+ *        (applyError is then set on the row and it stays pending). The body may be left out (grants
+ *        what was asked). `until` (LibraryChangeApproveSchema) is for an SSH access request: it
+ *        grants the access for that time instead of the one asked for, and is judged as the Tools
+ *        tab's timer is: 400 for a bad value, 404 for a card or plan that is not the owner's own, 409
+ *        for one already done or cancelled. On any other kind it answers 409.
  *   POST /api/v1/library-changes/:id/reject  { note? }        LibraryChangeDetail; 409 when decided
  *   POST /api/v1/library-changes/:id/restore                  LibraryChangeDetail: a withdrawn SSH
  *        access request is pending again (the owner's Undo); 409 unless it is withdrawn, while the
@@ -256,6 +261,11 @@ export type GitChangeFields = v.InferOutput<typeof GitChangeFieldsSchema>;
 export const SshAccessSnapshotSchema = v.object({
   kind: v.nullable(v.picklist(sshAccessKinds)),
   expiresAt: v.nullable(v.string()),
+  // how long that access lasts and its level (SshAccess.ts); null with kind null (no access). A
+  // request stored before they were kept has them recovered from the grant it saw (migration 111);
+  // null beside a kind means that grant is gone, and expiresAt (null: not hours) is all that is known
+  until: v.nullable(SshUntilSchema),
+  level: v.nullable(LevelSchema),
 });
 export type SshAccessSnapshot = v.InferOutput<typeof SshAccessSnapshotSchema>;
 
@@ -277,6 +287,10 @@ export const SshAccessChangeFieldsSchema = v.object({
   hours: v.nullable(v.number()),
   // what the layer gives: observe (ssh_probe only) or admin (ssh too)
   level: LevelSchema,
+  // Set when the owner approved it for a different time than `until` (the approval's own `until`,
+  // POST /library-changes/:id/approve): the layer lasts this long. Absent while it waits, and when it
+  // was approved as asked (or approved before the owner could change it).
+  grantedUntil: v.optional(SshUntilSchema),
   atRequest: SshAccessStandingSchema,
   // until when the asking call waits for the owner in the chat (ISO), then the request is the
   // Inbox's alone; null for a session no one talks to directly, whose request goes to the Inbox at once
@@ -450,6 +464,15 @@ export const LibraryChangeQuerySchema = v.object({
 });
 
 export const NOTE_MAX_LENGTH = 2000;
+
+// The body of POST /library-changes/:id/approve, which may be left out. `until` is taken from an SSH
+// access request only: the access is granted for it instead of what the agent asked. It is judged as
+// a request's is (SshUntilSchema; a card or plan must be the owner's own and open).
+export const LibraryChangeApproveSchema = v.strictObject(
+  { until: v.optional(SshUntilSchema) },
+  objectMessage,
+);
+export type LibraryChangeApproval = v.InferOutput<typeof LibraryChangeApproveSchema>;
 
 // The owner's reason for a rejection; empty or only whitespace is no note.
 export const LibraryChangeRejectSchema = v.object({

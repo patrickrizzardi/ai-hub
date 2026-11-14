@@ -28,7 +28,10 @@ export type Holding =
   | { readonly kind: 'waits'; readonly until: WaitsUntil };
 
 /** A snapshot as it holds at `now`: a grant whose time has passed is no access, whatever the read says. */
-export const holdingOf = (snapshot: SshAccessSnapshot, now: number): Holding => {
+export const holdingOf = (
+  snapshot: Pick<SshAccessSnapshot, 'kind' | 'expiresAt'>,
+  now: number,
+): Holding => {
   if (snapshot.kind === null) {
     return { kind: 'none' };
   }

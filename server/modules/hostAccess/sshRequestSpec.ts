@@ -45,6 +45,10 @@ const requestLabel = (
   return `${access} with no time limit`;
 };
 
+// What the layer lasts: what the owner changed it to on approval, else what the agent asked for.
+const grantedUntilOf = (fields: SshAccessChangeFields): SshUntil =>
+  fields.grantedUntil ?? fields.until;
+
 const refuse = (message: string): LibraryError => new LibraryError(message, 'conflict');
 
 // A card or plan the request names, as the library's refusals say it: another user's or a missing one is
@@ -103,13 +107,14 @@ export const sshRequestSpec = {
   /*
    * Why approving, or restoring, the request is refused now, or null: the agent is gone, may not ask
    * (the owner switched it off), SSH is switched off for the user, the user has no server, or the card
-   * or plan it asks until is gone or finished.
+   * or plan it asks until is gone or finished. The owner may approve it for another `until` (withGranted),
+   * which is what the layer then gets and what the card or plan check is made on.
    */
   refusal: async (userId: number, fields: SshAccessChangeFields): Promise<string | null> => {
     const standing = requestRefusalText(await requestStanding(userId, fields.agentId));
     if (standing !== null) return standing;
     try {
-      await findUntilTarget(userId, fields.until);
+      await findUntilTarget(userId, grantedUntilOf(fields));
       return null;
     } catch (error) {
       if (error instanceof HostAccessError && error.kind !== 'failed') return `${error.message}.`;
@@ -137,13 +142,31 @@ export const sshRequestSpec = {
   ): Promise<number> => {
     const refusal = await sshRequestSpec.refusal(userId, fields);
     if (refusal !== null) throw refuse(refusal);
-    await targetOf(userId, fields.until, transaction);
+    await targetOf(userId, grantedUntilOf(fields), transaction);
     return writeLayerIn(
       userId,
       fields.agentId,
-      { until: fields.until, level: fields.level },
+      { until: grantedUntilOf(fields), level: fields.level },
       transaction,
     );
+  },
+
+  /*
+   * The request as the owner approves it for `until` (the approval's own, LibraryChange.ts
+   * LibraryChangeApproveSchema): the same request with `grantedUntil` set, or the request itself when
+   * `until` is what was asked. The card or plan it names is checked as a request's is, so another
+   * user's, or a missing one, is 'notFound' and a finished one 'conflict', before anything else about
+   * the approval is judged. A card or plan is locked (FOR SHARE) in the approval's transaction.
+   */
+  withGranted: async (
+    userId: number,
+    fields: SshAccessChangeFields,
+    until: SshUntil,
+    transaction: Transaction,
+  ): Promise<SshAccessChangeFields> => {
+    await targetOf(userId, until, transaction);
+    if (Bun.deepEquals(until, fields.until)) return fields;
+    return { ...fields, grantedUntil: until };
   },
 
   // After the commit: the layer, and the one it ended, to the user's open clients.

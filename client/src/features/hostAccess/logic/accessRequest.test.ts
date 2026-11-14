@@ -16,10 +16,12 @@ const standing = (
   effective: SshAccessStanding['effective'],
   base: SshAccessStanding['base'],
 ): SshAccessStanding => ({ effective, base });
-const nothing = { kind: null, expiresAt: null } as const;
+const nothing = { kind: null, expiresAt: null, until: null, level: null } as const;
 const base = (hours: number | null): SshAccessStanding['base'] => ({
   kind: 'base',
   expiresAt: hours === null ? null : at(hours),
+  until: hours === null ? { kind: 'none' } : { kind: 'hours', hours },
+  level: 'admin',
 });
 
 // Bug: the card says "returns to X" when X ends first, or hides what the agent holds now, so the owner approves blind. Tier: Medium (state shown before a permission decision).
@@ -58,7 +60,12 @@ test('a base that ends before the temporary access ends leaves nothing to return
 });
 
 test('a layer already running is temporary and returns to the base; a lapsed grant reads as none', () => {
-  const layer = { kind: 'layer', expiresAt: at(1) } as const;
+  const layer = {
+    kind: 'layer',
+    expiresAt: at(1),
+    until: { kind: 'hours', hours: 1 },
+    level: 'admin',
+  } as const;
   const swap = accessSwap(standing(layer, base(null)), until(2), now);
   expect(swap).toMatchObject({ nowIsTemporary: true, nowReturns: { kind: 'base' } });
   expect(accessSwap(standing(base(-1), nothing), until(2), now).now).toEqual({ kind: 'none' });

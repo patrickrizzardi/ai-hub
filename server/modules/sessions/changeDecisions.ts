@@ -82,8 +82,12 @@ const tell = (userId: number, change: LibraryChangeDetail): void => {
   });
 };
 
-export const approveAndTell = async (userId: number, id: number): Promise<LibraryChangeDetail> => {
-  const change = await approveChange(userId, id).catch(async (error: unknown) => {
+export const approveAndTell = async (
+  userId: number,
+  id: number,
+  body: unknown,
+): Promise<LibraryChangeDetail> => {
+  const change = await approveChange(userId, id, body).catch(async (error: unknown) => {
     // an access request the hub refused to approve is logged as an event; it stays pending
     if (error instanceof LibraryError) await afterSshApprovalRefused(userId, id, error.message);
     throw error;

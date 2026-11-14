@@ -1,5 +1,5 @@
 import type { LibraryChangeDetail } from '../../../shared/validation/LibraryChange';
-import { hoursOfUntil, untilOfHours } from '../../../shared/validation/SshAccess';
+import { untilOfHours } from '../../../shared/validation/SshAccess';
 import type { SshUntil } from '../../../shared/validation/SshAccess';
 import { HubToolError } from '../claude/tools/contract';
 import type { HubCaller, HubOps } from '../claude/tools/contract';
@@ -65,8 +65,14 @@ export const eventOf = (
   sessionId: change.proposerSessionId,
   agentId: change.proposerAgentId,
   requestId: change.id,
-  accessHours: hoursOfUntil(change.proposed.until),
+  accessUntil: change.proposed.until,
+  accessLevel: change.proposed.level,
+  accessAskedUntil: null,
 });
+
+// Whether the owner approved it for another time than the agent asked for (POST .../approve { until })
+export const changedByOwner = (change: SshChange): boolean =>
+  change.status === 'approved' && change.proposed.grantedUntil !== undefined;
 
 // The decision as the agent is told it: for an approval, with when the access it wrote ends.
 export const decisionOf = async (
@@ -77,6 +83,7 @@ export const decisionOf = async (
     changeId: change.id,
     name: change.proposed.name,
     layer: null,
+    asked: null,
     note: change.decisionNote,
     replacedById: change.replacedById,
   };
@@ -86,6 +93,7 @@ export const decisionOf = async (
       ...base,
       status: 'approved',
       layer: layer === null ? null : { until: layer.until, endsAt: layer.expiresAt },
+      asked: changedByOwner(change) ? change.proposed.until : null,
     };
   }
   if (
@@ -176,7 +184,9 @@ export const sshAccessRequestOps = (
         agentId,
         eventKind: 'requested',
         requestId: changeId,
-        accessHours: hoursOfUntil(until),
+        accessUntil: until,
+        accessLevel: level,
+        accessAskedUntil: null,
         grantId: null,
         reason: entry.reason,
       });

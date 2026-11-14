@@ -12,7 +12,8 @@ import { idParam } from './params';
  * /library-changes: the owner's Inbox of library changes agents proposed (shared/validation/
  * LibraryChange.ts has the shapes; modules/library/changes.ts the rules). The list and the detail
  * read; approve applies the change and reject declines it, each answering with the request whole,
- * which the client swaps into its state. A request that cannot be decided (decided already, stale,
+ * which the client swaps into its state. Approve takes an optional body, { until } for an SSH access
+ * request (shared/validation/LibraryChange.ts). A request that cannot be decided (decided already, stale,
  * a name taken, an apply that failed) answers 409 with the reason to show; another user's request
  * answers 404 like a missing one. A decision also tells the proposing session (modules/sessions/
  * changeDecisions.ts), without waiting on it.
@@ -29,7 +30,7 @@ export const registerLibraryChangeRoutes = (api: RouteGroup): void => {
   api.post(
     '/library-changes/:id/approve',
     async (ctx: AuthedContext): Promise<LibraryChangeDetail> =>
-      approveAndTell(ctx.state.userId, idParam(ctx)),
+      approveAndTell(ctx.state.userId, idParam(ctx), ctx.request.body),
   );
 
   // the owner's Undo of a withdrawal: the request is pending again

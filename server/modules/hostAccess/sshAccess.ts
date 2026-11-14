@@ -298,8 +298,13 @@ export const standingOf = async (
   );
   const snapshotOf = (row: AccessRow | undefined): SshAccessStanding['base'] =>
     row === undefined
-      ? { kind: null, expiresAt: null }
-      : { kind: row.kind, expiresAt: row.expiresAt === null ? null : row.expiresAt.toISOString() };
+      ? { kind: null, expiresAt: null, until: null, level: null }
+      : {
+          kind: row.kind,
+          expiresAt: row.expiresAt === null ? null : row.expiresAt.toISOString(),
+          until: untilOf(row),
+          level: row.level,
+        };
   const base = live.find((row) => row.kind === 'base');
   return {
     effective: snapshotOf(live.find((row) => row.kind === 'layer') ?? base),
