@@ -80,6 +80,19 @@ profile, so a plain `docker compose up`, a worktree's stack and the tests never 
    set the editors open only through Caddy. Do not put `COMPOSE_PROFILES=lan` in `.env`: worktrees
    copy it, and their stacks would then try to take port 443 too.
 
+   Two more `.env` lines set who may use server access to ssh to internal addresses; both are
+   empty (unset) by default, and compose passes them to the `server` service:
+
+   ```sh
+   HUB_ADMIN_USER_ID=1
+   HUB_SELF_ADDRESSES=203.0.113.7
+   ```
+
+   `HUB_ADMIN_USER_ID` is the one user id that may ssh to internal addresses (private ranges, the
+   hub's own host); everyone else is blocked from those. `HUB_SELF_ADDRESSES` is the hub's own public
+   IP addresses, as a comma list, added to the block list for everyone except the hub admin. **IP
+   addresses only: a host name there stops the hub at start.**
+
 4. **Start it, the first time against Let's Encrypt's staging service**, which has no rate limits
    and issues certificates no browser trusts:
 
