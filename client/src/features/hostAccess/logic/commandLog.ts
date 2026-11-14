@@ -5,9 +5,13 @@ import type {
   HostCommandSummary,
 } from '@shared/validation/HostCommand';
 
+import type { SshUntil } from '@shared/validation/SshUntil';
+
 import { assertNever } from '@/lib/assertNever';
 
+import { accessWords } from './accessRequest';
 import { neutraliseTerminalText } from './terminal';
+import { untilWords } from './until';
 
 /** The log's filters; 'any' leaves one off. Applied to the rows read so far: the hub's list takes only a page cursor. */
 export interface CommandFilters {
@@ -78,42 +82,49 @@ export const eventWords: Record<HostCommandEventKind, string> = {
   refused: 'not granted',
 };
 
-/** "for 4 hours" or "with no limit": the time an access request asked for. */
-const spanOf = (hours: number | null): string => {
-  if (hours === null) {
-    return 'with no limit';
-  }
-  return `for ${hours} ${hours === 1 ? 'hour' : 'hours'}`;
-};
+/** "for 4 hours", "with no limit", "until card #12 is done": the time an access event is about; unknown when it was never kept. */
+const spanOf = (until: SshUntil | null): string =>
+  until === null ? 'for a time that was not kept' : untilWords(until);
+
+/** "SSH admin access", or "SSH access" for an event written before the level was kept. */
+const accessOf = (level: HostCommandSummary['accessLevel']): string =>
+  level === null ? 'SSH access' : accessWords(level);
 
 /**
  * The sentence an access event row says, in two parts: the bold lead and what follows. The agent is
  * the one that asked, whatever the event; the owner decides. The agent's reason, the owner's note
- * or the cause comes from `reason`, neutralised like every text a server or agent supplied.
+ * or the cause comes from `reason`, neutralised like every text a server or agent supplied. An
+ * approval the owner changed says what was granted and what the agent asked for.
  */
 export const eventSentence = (
   row: HostCommandSummary,
   agent: string,
 ): { readonly lead: string; readonly rest: string } => {
-  const span = spanOf(row.accessHours);
+  const span = spanOf(row.accessUntil);
+  const access = accessOf(row.accessLevel);
   const reason = neutraliseTerminalText(row.reason ?? '');
   const quoted = reason === '' ? '' : `: “${reason}”`;
   switch (row.eventKind) {
     case 'requested':
-      return { lead: 'Asked', rest: ` for SSH access ${span}${quoted}` };
+      return { lead: 'Asked', rest: ` for ${access} ${span}${quoted}` };
     case 'replaced':
-      return { lead: 'Replaced', rest: ` its request for SSH access ${span} with a newer one.` };
-    case 'approved':
-      return { lead: 'Approved', rest: ` SSH access ${span} for ${agent}${quoted}` };
+      return { lead: 'Replaced', rest: ` its request for ${access} ${span} with a newer one.` };
+    case 'approved': {
+      const asked =
+        row.accessAskedUntil === null
+          ? ''
+          : ` (it asked for access ${spanOf(row.accessAskedUntil)})`;
+      return { lead: 'Approved', rest: ` ${access} ${span} for ${agent}${asked}${quoted}` };
+    }
     case 'rejected':
       return {
         lead: 'Rejected',
-        rest: ` ${agent}’s request for SSH access ${span}.${reason === '' ? ' No note.' : ` Note: “${reason}”`}`,
+        rest: ` ${agent}’s request for ${access} ${span}.${reason === '' ? ' No note.' : ` Note: “${reason}”`}`,
       };
     case 'withdrawn':
-      return { lead: 'Withdrawn', rest: ` ${agent}’s request for SSH access ${span}${quoted}` };
+      return { lead: 'Withdrawn', rest: ` ${agent}’s request for ${access} ${span}${quoted}` };
     case 'refused':
-      return { lead: 'Not granted', rest: ` SSH access ${span} for ${agent}${quoted}` };
+      return { lead: 'Not granted', rest: ` ${access} ${span} for ${agent}${quoted}` };
     case null:
       return { lead: '', rest: '' };
     default:

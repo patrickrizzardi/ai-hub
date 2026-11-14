@@ -18,7 +18,9 @@ import {
   accessWords,
   approveEffect,
   approveLabel,
+  askedInsteadWords,
   chatWaitUntil,
+  grantedUntilOf,
 } from '../logic/accessRequest';
 import { endsLabel } from '../logic/grantClock';
 import { untilWords } from '../logic/until';
@@ -93,15 +95,16 @@ const FoldedState = ({
   const at = request.decidedAt ?? request.createdAt;
   if (status === 'approved') {
     const decided = Date.parse(at);
+    const granted = grantedUntilOf(proposed);
+    const asked = askedInsteadWords(proposed);
     const ends =
-      proposed.until.kind === 'hours'
-        ? endsLabel(decided + proposed.until.hours * 3_600_000, now)
-        : null;
+      granted.kind === 'hours' ? endsLabel(decided + granted.hours * 3_600_000, now) : null;
     return (
       <FoldedCard request={request} mark="✓" word="Approved" tone="ok" at={at}>
         <>
           You granted {accessWords(proposed.level)}
-          {` ${untilWords(proposed.until)}`}
+          {` ${untilWords(granted)}`}
+          {asked === null ? '' : ` (it asked for ${asked})`}
           {ends === null ? '' : `, ends ${ends}`}
           {proposed.atRequest.base.kind === null
             ? ', then no access again. '

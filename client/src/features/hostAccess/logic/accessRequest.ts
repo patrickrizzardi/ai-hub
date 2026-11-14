@@ -1,4 +1,4 @@
-import type { SshUntil } from '@shared/validation/SshAccess';
+import type { SshUntil } from '@shared/validation/SshUntil';
 
 import type { SshAccess, SshAccessLevel } from '../api/types';
 import { timeLeftLabel } from './grantClock';
@@ -7,6 +7,7 @@ import { untilWords, waitsOn, waitsTarget } from './until';
 
 import type {
   LibraryChangeDetail,
+  SshAccessChangeFields,
   SshAccessSnapshot,
   SshAccessStanding,
 } from '@shared/validation/LibraryChange';
@@ -19,44 +20,60 @@ export const isAccessRequest = (detail: LibraryChangeDetail): detail is AccessRe
 
 const HOUR = 3_600_000;
 
-/** What an agent holds at a moment, as a grant clock reads it. */
+/** What an agent holds at a moment, as a grant clock reads it. `level` is null when it was not kept. */
 export type Holding =
   | { readonly kind: 'none' }
-  | { readonly kind: 'noLimit' }
-  | { readonly kind: 'timed'; readonly endsAt: number; readonly msLeft: number }
-  /** Until a board card or plan is done: only a live grant row says so; a snapshot (a request's "now") has no card. */
-  | { readonly kind: 'waits'; readonly until: WaitsUntil };
+  | { readonly kind: 'noLimit'; readonly level: SshAccessLevel | null }
+  | {
+      readonly kind: 'timed';
+      readonly level: SshAccessLevel | null;
+      readonly endsAt: number;
+      readonly msLeft: number;
+    }
+  /** Until a board card or plan is done: the snapshot's or the grant's `until` names which. */
+  | {
+      readonly kind: 'waits';
+      readonly level: SshAccessLevel | null;
+      readonly until: WaitsUntil;
+    }
+  /** Access whose length was not kept: the grant it was read from is gone, and no time says otherwise. */
+  | { readonly kind: 'unknown'; readonly level: SshAccessLevel | null };
 
-/** A snapshot as it holds at `now`: a grant whose time has passed is no access, whatever the read says. */
+/**
+ * A snapshot or grant as it holds at `now`: a grant whose time has passed is no access, whatever the
+ * read says. Its `until` says how it lasts; an hours grant ends at `expiresAt`. A snapshot with
+ * access but no `until` (its grant was gone when the request was stored) is timed when `expiresAt`
+ * is known and unknown otherwise, never "no limit". O(1).
+ */
 export const holdingOf = (
-  snapshot: Pick<SshAccessSnapshot, 'kind' | 'expiresAt'>,
+  snapshot: Pick<SshAccessSnapshot, 'kind' | 'expiresAt' | 'until' | 'level'>,
   now: number,
 ): Holding => {
-  if (snapshot.kind === null) {
+  const { kind, expiresAt, until, level } = snapshot;
+  if (kind === null) {
     return { kind: 'none' };
   }
-  if (snapshot.expiresAt === null) {
-    return { kind: 'noLimit' };
+  if (until !== null && waitsOn(until)) {
+    return { kind: 'waits', level, until };
   }
-  const endsAt = Date.parse(snapshot.expiresAt);
-  return endsAt <= now ? { kind: 'none' } : { kind: 'timed', endsAt, msLeft: endsAt - now };
+  if (until?.kind === 'none') {
+    return { kind: 'noLimit', level };
+  }
+  if (expiresAt === null) {
+    return { kind: 'unknown', level };
+  }
+  const endsAt = Date.parse(expiresAt);
+  return endsAt <= now ? { kind: 'none' } : { kind: 'timed', level, endsAt, msLeft: endsAt - now };
 };
 
 /** A live grant row as it holds at `now`: a revoked or lapsed one, or none, is no access. */
-export const holdingOfAccess = (access: SshAccess | null, now: number): Holding => {
-  if (access === null || access.revokedAt !== null) {
-    return { kind: 'none' };
-  }
-  if (waitsOn(access.until)) {
-    return { kind: 'waits', until: access.until };
-  }
-  return holdingOf({ kind: access.kind, expiresAt: access.expiresAt }, now);
-};
+export const holdingOfAccess = (access: SshAccess | null, now: number): Holding =>
+  access === null || access.revokedAt !== null ? { kind: 'none' } : holdingOf(access, now);
 
-/** When access ends: at a time (ms), never, or when a card or plan is done (not known from the clock). */
-type End = number | 'noLimit' | 'waits';
+/** When access ends: at a time (ms), never, or not known from the clock (a card or plan is done, or the length was not kept). */
+type End = number | 'noLimit' | 'offClock';
 
-/** How far into the future a holding reaches in ms; infinite for no limit, null when only a card or plan says. */
+/** How far into the future a holding reaches in ms; infinite for no limit, null when the clock does not say. */
 const reach = (holding: Holding, now: number): number | null => {
   if (holding.kind === 'none') {
     return 0;
@@ -64,9 +81,16 @@ const reach = (holding: Holding, now: number): number | null => {
   if (holding.kind === 'noLimit') {
     return Number.POSITIVE_INFINITY;
   }
-  return holding.kind === 'waits' ? null : holding.endsAt - now;
+  return holding.kind === 'timed' ? holding.endsAt - now : null;
 };
 
+/** When a holding ends, as `returnsTo` compares it with the access underneath. */
+const endOf = (holding: Exclude<Holding, { kind: 'none' }>): End => {
+  if (holding.kind === 'noLimit') {
+    return 'noLimit';
+  }
+  return holding.kind === 'timed' ? holding.endsAt : 'offClock';
+};
 /** Which way approving moves the agent: it holds access for longer (more), for less time (less), or the same. */
 export type Direction = 'more' | 'less' | 'same';
 
@@ -96,7 +120,7 @@ const returnsTo = (base: Holding, end: End): Returns => {
   if (base.kind === 'none') {
     return { kind: 'none' };
   }
-  if (base.kind === 'timed' && (end === 'noLimit' || (end !== 'waits' && base.endsAt < end))) {
+  if (base.kind === 'timed' && (end === 'noLimit' || (end !== 'offClock' && base.endsAt < end))) {
     return { kind: 'baseEndsFirst', endsAt: base.endsAt };
   }
   return { kind: 'base', holding: base };
@@ -105,10 +129,10 @@ const returnsTo = (base: Holding, end: End): Returns => {
 /** What a running layer returns to when it ends: the base underneath, if that is still there by then. */
 export const layerReturns = (layer: SshAccess, base: SshAccess | null, now: number): Returns => {
   const end = ((): End => {
-    if (waitsOn(layer.until)) {
-      return 'waits';
+    if (layer.until.kind === 'none') {
+      return 'noLimit';
     }
-    return layer.expiresAt === null ? 'noLimit' : Date.parse(layer.expiresAt);
+    return layer.expiresAt === null ? 'offClock' : Date.parse(layer.expiresAt);
   })();
   return returnsTo(holdingOfAccess(base, now), end);
 };
@@ -150,21 +174,19 @@ export const accessSwap = (
     if (until.kind === 'hours') {
       return now + until.hours * HOUR;
     }
-    return until.kind === 'none' ? 'noLimit' : 'waits';
+    return until.kind === 'none' ? 'noLimit' : 'offClock';
   })();
   const requestedReach = ((): number | null => {
     if (end === 'noLimit') {
       return Number.POSITIVE_INFINITY;
     }
-    return end === 'waits' ? null : end - now;
+    return end === 'offClock' ? null : end - now;
   })();
   const nowIsTemporary = standing.effective.kind === 'layer' && current.kind !== 'none';
   return {
     now: current,
     nowIsTemporary,
-    nowReturns: nowIsTemporary
-      ? returnsTo(base, current.kind === 'timed' ? current.endsAt : 'noLimit')
-      : null,
+    nowReturns: nowIsTemporary ? returnsTo(base, endOf(current)) : null,
     endsAt: typeof end === 'number' ? end : null,
     direction: directionOf(requestedReach, reach(current, now)),
     returns: returnsTo(base, end),
@@ -208,16 +230,32 @@ const directionWords: Record<Direction, string> = {
 /** The direction mark's words: a shape and a word, never colour alone. */
 export const directionText = (direction: Direction): string => directionWords[direction];
 
-/** What an agent holds, in a few words for a list row. */
+const holdingLength = (holding: Exclude<Holding, { kind: 'none' }>): string => {
+  if (holding.kind === 'waits') {
+    return `until ${waitsTarget(holding.until)} is done`;
+  }
+  if (holding.kind === 'unknown') {
+    return 'length unknown';
+  }
+  return holding.kind === 'noLimit' ? 'standing' : timeLeftLabel(holding.msLeft);
+};
+
+/** What an agent holds, in a few words for a list row: "no access", "observe, 2 h left", "admin, standing". */
 export const holdingWord = (holding: Holding): string => {
   if (holding.kind === 'none') {
     return 'no access';
   }
-  if (holding.kind === 'waits') {
-    return `until ${waitsTarget(holding.until)} is done`;
-  }
-  return holding.kind === 'noLimit' ? 'standing' : timeLeftLabel(holding.msLeft);
+  const length = holdingLength(holding);
+  return holding.level === null ? length : `${holding.level}, ${length}`;
 };
+
+/** What the owner granted: the time they set on approving, else what the request asked for. */
+export const grantedUntilOf = (proposed: SshAccessChangeFields): SshUntil =>
+  proposed.grantedUntil ?? proposed.until;
+
+/** For an approval the owner changed: what the agent asked for, as "access for 4 hours"; null when granted as asked. */
+export const askedInsteadWords = (proposed: SshAccessChangeFields): string | null =>
+  proposed.grantedUntil === undefined ? null : `access ${untilWords(proposed.until)}`;
 
 /** What the chat waits for: the time the waiting call stops, as a clock time, or null for no wait. */
 export const chatWaitUntil = (request: AccessRequest): number | null =>

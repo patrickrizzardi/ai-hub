@@ -34,18 +34,24 @@ const HoldingLine = ({
   if (holding.kind === 'none') {
     return <span className="font-mono text-meta text-dim">No access</span>;
   }
+  const level = holding.level === null ? '' : `${holding.level} · `;
   if (holding.kind === 'noLimit') {
-    return <span className="font-mono text-meta text-dim">Standing · no limit</span>;
+    return <span className="font-mono text-meta text-dim">{level}Standing · no limit</span>;
+  }
+  if (holding.kind === 'unknown') {
+    return <span className="font-mono text-meta text-dim">{level}How long: unknown</span>;
   }
   if (holding.kind === 'waits') {
     return (
       <span className="font-mono text-meta leading-[1.4] text-dim">
+        {level}
         <b className="font-medium text-fg">Until {waitsTarget(holding.until)} is done</b>
       </span>
     );
   }
   return (
     <span className="font-mono text-meta leading-[1.4] text-dim">
+      {level}
       <b className="font-medium text-fg">{timeLeftLabel(holding.msLeft)}</b> · ends{' '}
       {endsLabel(holding.endsAt, now)}
     </span>
@@ -57,9 +63,10 @@ const baseEnd = (holding: Extract<Returns, { kind: 'base' }>['holding'], now: nu
   if (holding.kind === 'noLimit') {
     return 'no limit';
   }
-  return holding.kind === 'waits'
-    ? `until ${waitsTarget(holding.until)} is done`
-    : `ends ${endsLabel(holding.endsAt, now)}`;
+  if (holding.kind === 'waits') {
+    return `until ${waitsTarget(holding.until)} is done`;
+  }
+  return holding.kind === 'unknown' ? 'length unknown' : `ends ${endsLabel(holding.endsAt, now)}`;
 };
 
 /** "then returns to …": what the agent holds again when the temporary access ends. */

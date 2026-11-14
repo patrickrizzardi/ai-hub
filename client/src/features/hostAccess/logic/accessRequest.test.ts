@@ -1,11 +1,19 @@
 import { expect, test } from 'bun:test';
 
-import type { SshAccessStanding } from '@shared/validation/LibraryChange';
+import type { SshAccessChangeFields, SshAccessStanding } from '@shared/validation/LibraryChange';
 
 import type { SshUntil } from '@shared/validation/SshAccess';
 import { untilOfHours } from '@shared/validation/SshAccess';
 
-import { accessSwap, approveEffect, approveLabel } from './accessRequest';
+import {
+  accessSwap,
+  approveEffect,
+  approveLabel,
+  askedInsteadWords,
+  grantedUntilOf,
+  holdingOf,
+  holdingWord,
+} from './accessRequest';
 
 const until = (hours: number | null): SshUntil => untilOfHours(hours);
 const HOUR = 3_600_000;
@@ -94,4 +102,83 @@ test('a request until a card or plan is done reads as that, over no access and o
   expect(overTimer.returns).toMatchObject({ kind: 'base' });
   expect(overTimer.direction).toBe('same');
   expect(accessSwap(standing(base(null), base(null)), card, now).direction).toBe('less');
+});
+
+// Bug: a request's "Now" read "no limit" from expiresAt === null, so a card- or plan-timed grant showed as standing access. Tier: Medium (state shown before a permission decision).
+test('holdingOf reads how a snapshot lasts from its until, not from expiresAt', () => {
+  const card: SshUntil = { kind: 'task', taskId: 12 };
+  const plan: SshUntil = { kind: 'plan', planId: 7 };
+  expect(holdingOf({ kind: 'layer', expiresAt: null, until: card, level: 'observe' }, now)).toEqual(
+    { kind: 'waits', level: 'observe', until: card },
+  );
+  expect(holdingOf({ kind: 'layer', expiresAt: null, until: plan, level: 'admin' }, now)).toEqual({
+    kind: 'waits',
+    level: 'admin',
+    until: plan,
+  });
+  expect(holdingOf(base(null), now)).toEqual({ kind: 'noLimit', level: 'admin' });
+  expect(holdingOf(base(2), now)).toEqual({
+    kind: 'timed',
+    level: 'admin',
+    endsAt: now + 2 * HOUR,
+    msLeft: 2 * HOUR,
+  });
+  expect(holdingOf(base(-1), now)).toEqual({ kind: 'none' });
+  expect(holdingOf(nothing, now)).toEqual({ kind: 'none' });
+});
+
+test('access whose grant is gone is timed by its expiresAt, else unknown, never no limit', () => {
+  expect(holdingOf({ kind: 'base', expiresAt: at(3), until: null, level: null }, now)).toEqual({
+    kind: 'timed',
+    level: null,
+    endsAt: now + 3 * HOUR,
+    msLeft: 3 * HOUR,
+  });
+  const unknown = holdingOf({ kind: 'base', expiresAt: null, until: null, level: null }, now);
+  expect(unknown).toEqual({ kind: 'unknown', level: null });
+  expect(holdingWord(unknown)).toBe('length unknown');
+  // an unclocked holding settles direction only against no limit, and does not end a base first
+  const swap = accessSwap(
+    standing(
+      { kind: 'base', expiresAt: null, until: null, level: null },
+      { kind: 'base', expiresAt: null, until: null, level: null },
+    ),
+    until(4),
+    now,
+  );
+  expect(swap).toMatchObject({ now: { kind: 'unknown' }, direction: 'same' });
+});
+
+test('holdingWord says the level and how long the holding lasts', () => {
+  expect(holdingWord(holdingOf(base(null), now))).toBe('admin, standing');
+  expect(
+    holdingWord(
+      holdingOf(
+        { kind: 'layer', expiresAt: null, until: { kind: 'task', taskId: 12 }, level: 'observe' },
+        now,
+      ),
+    ),
+  ).toBe('observe, until card #12 is done');
+  expect(holdingWord({ kind: 'none' })).toBe('no access');
+});
+
+test('a layer on a card returns to a timed base without calling the base ended first', () => {
+  const layer = {
+    kind: 'layer',
+    expiresAt: null,
+    until: { kind: 'task', taskId: 12 },
+    level: 'admin',
+  } as const;
+  const swap = accessSwap(standing(layer, base(1)), until(4), now);
+  expect(swap).toMatchObject({ nowIsTemporary: true, nowReturns: { kind: 'base' } });
+});
+
+// Bug: a decided request showed what was asked, not what the owner changed it to. Tier: Low (display).
+test('a decided request reads what was granted, and what was asked when the owner changed it', () => {
+  const proposed = { until: until(4) } as SshAccessChangeFields;
+  expect(grantedUntilOf(proposed)).toEqual(until(4));
+  expect(askedInsteadWords(proposed)).toBeNull();
+  const changed = { until: until(4), grantedUntil: until(2) } as SshAccessChangeFields;
+  expect(grantedUntilOf(changed)).toEqual(until(2));
+  expect(askedInsteadWords(changed)).toBe('access for 4 hours');
 });
