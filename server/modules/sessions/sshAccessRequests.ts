@@ -141,7 +141,7 @@ export const sshAccessRequestOps = (
   };
 
   return {
-    sshAccessRequest: async ({ hours, reason, signal }) => {
+    sshAccessRequest: async ({ hours, level = 'admin', reason, signal }) => {
       const refusal = requestRefusalText(await requestStanding(userId, agentId));
       if (refusal !== null) {
         throw new HubToolError(`your request was refused, so nothing was asked: ${refusal}`);
@@ -150,7 +150,7 @@ export const sshAccessRequestOps = (
       const chatUntil = direct ? new Date(Date.now() + limits.waitMs).toISOString() : null;
       const { entry, replaced } = await proposeChange(
         { userId, agentId, sessionId },
-        { kind: 'sshAccess', targetId: null, fields: { agentId, hours, chatUntil }, reason },
+        { kind: 'sshAccess', targetId: null, fields: { agentId, hours, level, chatUntil }, reason },
       ).catch((error: unknown) => {
         throw asToolError(error);
       });

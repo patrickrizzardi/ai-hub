@@ -63,8 +63,9 @@ export const claudeTools = [
  * attachedHubTools by naming them in the agent's own tool list, and every other one by the agent's
  * org chart lines alone, where a name in the tool list grants nothing; share_image (see
  * alwaysOnHubTools) and the five note tools are the exception to both: every agent has them.
- * ssh (a command on one of the user's own servers; server/modules/claude/tools/ssh.ts) is granted by a
- * third way: the user's per-agent SSH access (sshAccessHubTools), never by the tool list or the org
+ * ssh (a command on one of the user's own servers; server/modules/claude/tools/ssh.ts) and ssh_probe
+ * (a fixed probe on one; sshProbe.ts) are granted by a third way: the user's per-agent SSH access
+ * (sshAccessHubTools), never by the tool list or the org
  * chart lines, so the tool list cannot name it (AgentToolsSchema). ssh_access_request (an agent asks
  * the owner for SSH access) is every agent's by default and off only by the owner's per-agent switch,
  * the user's SSH switch or having no server (sshRequestHubTools), likewise never named in a tool list.
@@ -146,6 +147,7 @@ export const hubTools = [
   'mcp__hub__share_image',
   'mcp__hub__ssh',
   'mcp__hub__ssh_access_request',
+  'mcp__hub__ssh_probe',
   'mcp__hub__stop_agent',
   'mcp__hub__submit_aar',
   'mcp__hub__submit_verdict',
@@ -277,12 +279,20 @@ export const alwaysOnHubTools = [
 ] as const satisfies ReadonlyArray<HubToolName>;
 
 /*
- * The hub tool the user's per-agent SSH access grants (shared/validation/SshAccess.ts,
- * server/modules/hostAccess/sshAccess.ts): the agent has it only while its access is live. It is not
- * attachable: the tool list cannot name it (AgentToolsSchema refuses it, so an agent's write_agent
- * proposal cannot either), the catalog leaves it out, and every call checks the access again.
+ * The hub tools the user's per-agent SSH access grants (shared/validation/SshAccess.ts,
+ * server/modules/hostAccess/sshAccess.ts): the agent has them only while its access is live, and which
+ * ones by its level: observe gives ssh_probe, admin gives ssh_probe and ssh. They are not attachable:
+ * the tool list cannot name them (AgentToolsSchema refuses it, so an agent's write_agent proposal
+ * cannot either), the catalog leaves them out, and every call checks the access and its level again.
  */
-export const sshAccessHubTools = ['mcp__hub__ssh'] as const satisfies ReadonlyArray<HubToolName>;
+export const sshObserveHubTools = [
+  'mcp__hub__ssh_probe',
+] as const satisfies ReadonlyArray<HubToolName>;
+export const sshAdminHubTools = [
+  'mcp__hub__ssh_probe',
+  'mcp__hub__ssh',
+] as const satisfies ReadonlyArray<HubToolName>;
+export const sshAccessHubTools = sshAdminHubTools;
 
 export type SshAccessHubToolName = (typeof sshAccessHubTools)[number];
 
@@ -340,18 +350,19 @@ export const isSshRequestHubTool = (name: string): name is SshRequestHubToolName
   (sshRequestHubTools as ReadonlyArray<string>).includes(name);
 
 // The refusal when a tool list names one of the SSH tools: shown to the owner by a save and to the
-// agent by a write_agent proposal. The bare names `ssh` and `ssh_access_request` are the ones an agent
+// agent by a write_agent proposal. The bare names `ssh`, `ssh_probe` and `ssh_access_request` are the ones an agent
 // calls them by.
 export const isSshToolName = (name: string): boolean =>
   isSshAccessHubTool(name) ||
   isSshRequestHubTool(name) ||
   name === 'ssh' ||
+  name === 'ssh_probe' ||
   name === 'ssh_access_request';
 
 export const sshToolInListMessage = (name: string): string =>
   isSshRequestHubTool(name) || name === 'ssh_access_request'
     ? `${name} cannot be in a tool list: every agent may ask for SSH access unless the owner switches it off for that agent on its Tools tab, which an agent's request cannot change`
-    : `${name} cannot be in a tool list: the ssh tool comes only from the user's SSH access for the agent, which an agent's request cannot change`;
+    : `${name} cannot be in a tool list: the ssh tools come only from the user's SSH access for the agent, which an agent's request cannot change`;
 
 /** How a hub tool reaches an agent; each hub tool has exactly one path. */
 export type HubToolGrantPath =

@@ -5,7 +5,8 @@ import { boardScopes, watchKinds } from './Board';
 import { RoleDeleteImpactSchema } from './RoleImpact';
 import { GithubUrlSchema } from './Project';
 import { RuleTriggerSchema } from './Rule';
-import { sshAccessKinds } from './SshAccess';
+import { LevelSchema, sshAccessKinds } from './SshAccess';
+import type { SshAccessLevel } from './SshAccess';
 
 /*
  * A library change request (libraryChanges, migrations 50, 51, 53, 56 and 57; server/modules/library/
@@ -241,7 +242,7 @@ export type GitChangeFields = v.InferOutput<typeof GitChangeFieldsSchema>;
 /*
  * An agent's request for SSH access (server/modules/hostAccess/sshRequestSpec.ts; migration 106;
  * the tool is ssh_access_request). It is only ever a create: approving it writes the agent's SSH
- * access layer (SshAccess.ts), for `hours` from the approval (null: no time limit), and the
+ * access layer (SshAccess.ts) at `level`, for `hours` from the approval (null: no time limit), and the
  * request's targetId is then the layer's id. `name` is the request in one line ("SSH access for 4
  * hours"). `atRequest` is the agent's standing access when it asked; the same shape is the detail's
  * `current` while the request is pending, the standing access now.
@@ -268,6 +269,8 @@ export const SshAccessChangeFieldsSchema = v.object({
   agentName: v.string(),
   // 1 to 720, or null for no time limit
   hours: v.nullable(v.number()),
+  // what the layer gives: observe (ssh_probe only) or admin (ssh too)
+  level: LevelSchema,
   atRequest: SshAccessStandingSchema,
   // until when the asking call waits for the owner in the chat (ISO), then the request is the
   // Inbox's alone; null for a session no one talks to directly, whose request goes to the Inbox at once
@@ -493,7 +496,7 @@ export type LibraryChangeProposal = { targetId: number | null; reason: string } 
   | {
       kind: 'sshAccess';
       targetId: null;
-      fields: { agentId: number; hours: number | null; chatUntil: string | null };
+      fields: { agentId: number; hours: number | null; level: SshAccessLevel; chatUntil: string | null };
     }
 );
 

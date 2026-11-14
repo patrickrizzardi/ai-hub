@@ -5,11 +5,12 @@ import Agent from '../../database/models/Agent';
 import { SshAccessPutSchema } from '../../../shared/validation/SshAccess';
 import type {
   SshAccessKind,
+  SshAccessLevel,
   SshAccessState,
   SshAccessView,
 } from '../../../shared/validation/SshAccess';
 import type { SshAccessStanding } from '../../../shared/validation/LibraryChange';
-import { sshAccessHubTools } from '../../../shared/validation/Claude';
+import { sshAdminHubTools, sshObserveHubTools } from '../../../shared/validation/Claude';
 import type { SshAccessHubToolName } from '../../../shared/validation/Claude';
 import { publishRowUpdated } from '../library/rowUpdated';
 import { attempt, HostAccessError, parseInput } from './errors';
@@ -34,18 +35,20 @@ interface AccessRow {
   id: string;
   agentId: string;
   kind: SshAccessKind;
+  level: SshAccessLevel;
   expiresAt: Date | null;
   createdAt: Date;
   revokedAt: Date | null;
 }
 
-const COLUMNS = `"id", "agentId", "kind", "expiresAt", "createdAt", "revokedAt"`;
+const COLUMNS = `"id", "agentId", "kind", "level", "expiresAt", "createdAt", "revokedAt"`;
 const LIVE = `"revokedAt" IS NULL AND ("expiresAt" IS NULL OR "expiresAt" > now())`;
 
 const viewOf = (row: AccessRow): SshAccessView => ({
   id: Number(row.id),
   agentId: Number(row.agentId),
   kind: row.kind,
+  level: row.level,
   expiresAt: row.expiresAt === null ? null : row.expiresAt.toISOString(),
   createdAt: row.createdAt.toISOString(),
   revokedAt: row.revokedAt === null ? null : row.revokedAt.toISOString(),
@@ -95,36 +98,54 @@ export const readAccess = async (
   });
 
 /*
- * Writes the agent's SSH access of this kind for `hours` (1 to 720; null for no limit) in the
- * caller's transaction: the new live row, which ends the live one of the kind if there is one (a
- * replace). The agent must be the user's own (the table's key refuses another's). Nothing is pushed:
+ * Writes the agent's SSH access of this kind at `level` for `hours` (1 to 720; null for no limit) in
+ * the caller's transaction: the new live row, which ends the live one of the kind if there is one (a
+ * replace). A `level` left out keeps the level of the live row it replaces, and is refused ('invalid'
+ * naming `level`) when there is none: a level is chosen once, when the access is first given. The agent must be the user's own (the table's key refuses another's). Nothing is pushed:
  * the caller pushes `ended` and `created` once its transaction has committed (publish). An unrevoked
  * row that ran out of time ended at its time, not now.
  */
 const writeAccess = async (
-  grant: { userId: number; agentId: number; kind: SshAccessKind; hours: number | null },
+  grant: {
+    userId: number;
+    agentId: number;
+    kind: SshAccessKind;
+    hours: number | null;
+    level: SshAccessLevel | undefined;
+  },
   transaction: Transaction,
 ): Promise<{ ended: Array<AccessRow>; created: AccessRow }> => {
   const { userId, agentId, kind, hours } = grant;
   await lockAgent(agentId, transaction);
-  const ended = await sequelize.query<AccessRow>(
+  const ended = await sequelize.query<AccessRow & { wasLive: boolean }>(
     `UPDATE "sshAccess" SET "revokedAt" = LEAST(now(), COALESCE("expiresAt", now()))
       WHERE "userId" = $1 AND "agentId" = $2 AND "kind" = $3 AND "revokedAt" IS NULL
-      RETURNING ${COLUMNS}`,
+      RETURNING ${COLUMNS}, ("expiresAt" IS NULL OR "expiresAt" > now()) AS "wasLive"`,
     { bind: [userId, agentId, kind], type: QueryTypes.SELECT, transaction },
   );
+  const level = grant.level ?? ended.find((row) => row.wasLive)?.level;
+  if (level === undefined) {
+    throw new HostAccessError('Invalid input', 'invalid', {
+      issues: [
+        {
+          path: 'level',
+          message: `Required when the agent has no live ${kind} SSH access: observe or admin`,
+        },
+      ],
+    });
+  }
   const [created] = await sequelize.query<AccessRow>(
-    `INSERT INTO "sshAccess" ("userId", "agentId", "kind", "expiresAt")
-     VALUES ($1, $2, $3, CASE WHEN $4::int IS NULL THEN NULL ELSE now() + $4::int * interval '1 hour' END)
+    `INSERT INTO "sshAccess" ("userId", "agentId", "kind", "level", "expiresAt")
+     VALUES ($1, $2, $3, $4, CASE WHEN $5::int IS NULL THEN NULL ELSE now() + $5::int * interval '1 hour' END)
      RETURNING ${COLUMNS}`,
-    { bind: [userId, agentId, kind, hours], type: QueryTypes.SELECT, transaction },
+    { bind: [userId, agentId, kind, level, hours], type: QueryTypes.SELECT, transaction },
   );
   if (created === undefined) throw new Error('The insert of an SSH access row returned no row');
-  return { ended, created };
+  return { ended: ended.map(({ wasLive: _wasLive, ...row }) => row), created };
 };
 
 /*
- * An approved access request's layer: the agent's SSH access layer for `hours` from now, in the
+ * An approved access request's layer: the agent's SSH access layer at `level` for `hours` from now, in the
  * approval's transaction, replacing any live layer and keeping the base. Answers the new row's id;
  * pushLayer announces it after the commit. Throws on a database error (the approval rolls back).
  */
@@ -132,9 +153,12 @@ export const writeLayerIn = async (
   userId: number,
   agentId: number,
   hours: number | null,
+  level: SshAccessLevel,
   transaction: Transaction,
 ): Promise<number> =>
-  Number((await writeAccess({ userId, agentId, kind: 'layer', hours }, transaction)).created.id);
+  Number(
+    (await writeAccess({ userId, agentId, kind: 'layer', hours, level }, transaction)).created.id,
+  );
 
 /*
  * Announces the layer an approval wrote (its id), and first the layer it ended, if the agent had
@@ -156,10 +180,11 @@ export const pushLayer = async (userId: number, layerId: number): Promise<void> 
 };
 
 /*
- * Grants the agent SSH access of this kind for `hours` (1 to 720; null for no limit): the new live
- * row, which ends the live one of the kind if there is one (a replace). The ended row is pushed
- * first, then the new one. `input` is SshAccessPutSchema's body, so a bad `hours` is 'invalid' naming
- * the field.
+ * Grants the agent SSH access of this kind at a level for `hours` (1 to 720; null for no limit): the
+ * new live row, which ends the live one of the kind if there is one (a replace, which is also how a
+ * level is flipped). The ended row is pushed first, then the new one. `input` is SshAccessPutSchema's
+ * body, so a bad `hours` or `level` is 'invalid' naming the field; a level left out keeps the live
+ * row's.
  */
 export const replaceAccess = async (
   userId: number,
@@ -169,11 +194,11 @@ export const replaceAccess = async (
 ): Promise<HostAccessResult<SshAccessView>> => {
   const parsed = parseInput(SshAccessPutSchema, input);
   if (!parsed.ok) return parsed;
-  const { hours } = parsed.value;
+  const { hours, level } = parsed.value;
   return attempt(async () => {
     await ownAgentOrThrow(userId, agentId);
     const { ended, created } = await sequelize.transaction(async (transaction) =>
-      writeAccess({ userId, agentId, kind, hours }, transaction),
+      writeAccess({ userId, agentId, kind, hours, level }, transaction),
     );
     publish(userId, [...ended, created]);
     return viewOf(created);
@@ -250,12 +275,18 @@ export const standingOf = async (
   };
 };
 
-// The hub tools the agent's SSH access gives: the ssh tool while the agent has effective access.
+/*
+ * The hub tools the agent's SSH access gives: ssh_probe at observe, ssh_probe and ssh at admin, none
+ * without effective access. The tool op checks the level again on every call (hubSsh.ts).
+ */
 export const sshToolsFor = async (
   userId: number,
   agentId: number,
-): Promise<Array<SshAccessHubToolName>> =>
-  (await effectiveAccess(userId, agentId)) === null ? [] : [...sshAccessHubTools];
+): Promise<Array<SshAccessHubToolName>> => {
+  const access = await effectiveAccess(userId, agentId);
+  if (access === null) return [];
+  return access.level === 'admin' ? [...sshAdminHubTools] : [...sshObserveHubTools];
+};
 
 // One of the user's own access rows by id, live or ended (the layer an approved request wrote), or
 // null. Throws on a database error.

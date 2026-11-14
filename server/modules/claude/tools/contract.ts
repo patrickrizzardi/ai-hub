@@ -32,6 +32,7 @@ import type { RuleAttributes } from '../../../../shared/validation/Rule';
 import type { RunErrorKind, RunOutcome } from '../../../../shared/validation/Run';
 import type { SessionPause } from '../../../../shared/validation/Session';
 import type { SessionImage } from '../../../../shared/validation/SessionImage';
+import type { SshAccessLevel } from '../../../../shared/validation/SshAccess';
 import type { TurnTokens } from '../usage';
 
 /*
@@ -457,7 +458,7 @@ export interface ServicesOps {
 }
 
 /*
- * What the ssh tool's operation answers (sessions/hubSsh.ts): the command's streams as scrubbed of the
+ * What the ssh and ssh_probe tools' operations answer (sessions/hubSsh.ts): the command's streams as scrubbed of the
  * user's secret values, its exit code (null when the hub ended it because an output passed its
  * cap), and whether either stream was cut. logNote says when the log row could not be closed.
  */
@@ -635,10 +636,21 @@ export interface HubOps
     timeoutSeconds?: number | undefined;
     signal: AbortSignal | undefined;
   }) => Promise<SshAnswer>;
+  // the ssh_probe tool: one probe of the registry (hostAccess/probes.ts) on one of the user's
+  // servers, refused unless the agent's SSH access is live at either level (sessions/hubSsh.ts)
+  sshProbe: (input: {
+    server: string;
+    probe: string;
+    args?: Record<string, string | number> | undefined;
+    timeoutSeconds?: number | undefined;
+    signal: AbortSignal | undefined;
+  }) => Promise<SshAnswer>;
   // the ssh_access_request tool: asks the owner for SSH access for the agent's own sake
   // (sessions/sshAccessRequests.ts); `signal` is the call's abort
   sshAccessRequest: (input: {
     hours: number | null;
+    // left out: admin
+    level?: SshAccessLevel | undefined;
     reason: string;
     signal: AbortSignal | undefined;
   }) => Promise<SshRequestAnswer>;
@@ -701,6 +713,7 @@ export type OpsMadeElsewhere =
   | 'git'
   | 'services'
   | 'ssh'
+  | 'sshProbe'
   | 'sshAccessRequest'
   | keyof NoteOps
   | keyof NoteCleanupOps;

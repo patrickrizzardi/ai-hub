@@ -2,11 +2,12 @@ import type { Transaction } from 'sequelize';
 import * as v from 'valibot';
 import Agent from '../../database/models/Agent';
 import { SshAccessChangeFieldsSchema } from '../../../shared/validation/LibraryChange';
+import type { SshAccessLevel } from '../../../shared/validation/SshAccess';
 import type {
   SshAccessChangeFields,
   SshAccessStanding,
 } from '../../../shared/validation/LibraryChange';
-import { SshAccessPutSchema } from '../../../shared/validation/SshAccess';
+import { LevelSchema, SshAccessPutSchema } from '../../../shared/validation/SshAccess';
 import { LibraryError } from '../library/errors';
 import { pushLayer, standingOf, writeLayerIn } from './sshAccess';
 import { requestRefusalText, requestStanding } from './sshRequestAvailability';
@@ -18,12 +19,14 @@ import { requestRefusalText, requestStanding } from './sshRequestAvailability';
  * create_only): nothing exists until the owner approves, which writes the agent's SSH access layer
  * (sshAccess.ts) in the approval's own transaction, so the layer and the request's status never
  * disagree. The request names the agent that asks (the proposer: the hub sets it from the run, an
- * agent never names another), and the hours it asks for.
+ * agent never names another), the hours it asks for and the level (observe or admin).
  */
 
-const hoursLabel = (hours: number | null): string => {
-  if (hours === null) return 'SSH access with no time limit';
-  return `SSH access for ${hours} ${hours === 1 ? 'hour' : 'hours'}`;
+// "SSH access for 4 hours" for admin, "SSH observe access for 4 hours" for observe
+const requestLabel = (hours: number | null, level: SshAccessLevel): string => {
+  const access = level === 'admin' ? 'SSH access' : `SSH ${level} access`;
+  if (hours === null) return `${access} with no time limit`;
+  return `${access} for ${hours} ${hours === 1 ? 'hour' : 'hours'}`;
 };
 
 const refuse = (message: string): LibraryError => new LibraryError(message, 'conflict');
@@ -40,14 +43,16 @@ export const sshRequestSpec = {
     transaction: Transaction,
   ): Promise<SshAccessChangeFields> => {
     const { hours } = v.parse(SshAccessPutSchema, { hours: given['hours'] });
+    const level = v.parse(LevelSchema, given['level']);
     const agentId = v.parse(v.pipe(v.number(), v.integer(), v.minValue(1)), given['agentId']);
     const agent = await Agent.findOne({ where: { id: agentId, userId }, transaction });
     if (agent === null) throw new LibraryError('Your agent no longer exists', 'notFound');
     return {
-      name: hoursLabel(hours),
+      name: requestLabel(hours, level),
       agentId,
       agentName: agent.name,
       hours,
+      level,
       atRequest: await standingOf(userId, agentId, transaction),
       chatUntil: v.parse(v.nullable(v.pipe(v.string(), v.isoTimestamp())), given['chatUntil']),
     };
@@ -86,7 +91,7 @@ export const sshRequestSpec = {
   ): Promise<number> => {
     const refusal = await sshRequestSpec.refusal(userId, fields);
     if (refusal !== null) throw refuse(refusal);
-    return writeLayerIn(userId, fields.agentId, fields.hours, transaction);
+    return writeLayerIn(userId, fields.agentId, fields.hours, fields.level, transaction);
   },
 
   // After the commit: the layer, and the one it ended, to the user's open clients.
