@@ -2,7 +2,8 @@ import type { Decision } from '../../../shared/validation/Board';
 import { PROMPT_TAGS } from '../claude/promptTags';
 import { questionText, reportText } from '../claude/tools/agentReportText';
 import { endSentence } from '../claude/tools/contract';
-import type { AgentReport, AskedQuestion } from '../claude/tools/contract';
+import type { AgentReport, AskedQuestion, SshAnswer } from '../claude/tools/contract';
+import { sshAnswerText } from '../claude/tools/ssh';
 
 /*
  * The messages the hub itself sends an agent, each one delimited block that says it is the hub's
@@ -425,3 +426,46 @@ export const sshAccessDecisionMessage = (decision: SshAccessDecision): string =>
       ? [`The user's note:\n${decision.note}`]
       : []),
   );
+
+// The most of a command the message repeats: enough to tell the job, never the whole script.
+const JOB_COMMAND_SHOWN_CHARACTERS = 200;
+
+export interface SshJobEnd {
+  jobId: string;
+  serverName: string;
+  // the command as the log stored it (scrubbed), null when the row no longer has one
+  command: string | null;
+  // the job's result as the log stored it, or why there is none
+  outcome: { kind: 'ended'; answer: SshAnswer } | { kind: 'lost'; reason: string };
+}
+
+/*
+ * The end of a detached ssh job (sessions/sshJobs.ts): its exit code and output, the same text the
+ * attached call answers with, or why the hub has no result. Delivered to the session that started
+ * it, whenever it ends, also when that session's access to SSH has ended meanwhile. The output is
+ * the server's: it is inside the block, so it cannot end it (hubBlock).
+ */
+export const sshJobEndMessage = (end: SshJobEnd): string => {
+  const command =
+    end.command === null
+      ? []
+      : [
+          `Command: ${
+            end.command.length > JOB_COMMAND_SHOWN_CHARACTERS
+              ? `${end.command.slice(0, JOB_COMMAND_SHOWN_CHARACTERS)}…`
+              : end.command
+          }`,
+        ];
+  if (end.outcome.kind === 'lost') {
+    return hubBlock(
+      `Your detached ssh job ${end.jobId} on server "${end.serverName}" has no result. This message is from the hub, not from the user.`,
+      ...command,
+      end.outcome.reason,
+    );
+  }
+  return hubBlock(
+    `Your detached ssh job ${end.jobId} on server "${end.serverName}" has ended. This message is from the hub, not from the user.`,
+    ...command,
+    sshAnswerText(end.outcome.answer),
+  );
+};

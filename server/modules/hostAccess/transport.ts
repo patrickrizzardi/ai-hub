@@ -19,7 +19,11 @@
  *  - `run` caps each of stdout and stderr at `maxBytes` while reading, not after: past it the
  *    process is stopped, `truncated` is true and `exitCode` is -1 (the hub ended it, so there is no
  *    exit code of the command's own). `timeoutMs` bounds the whole call, connecting included.
- *  - `detachedJobId` asks for a run that outlives its connection; a connector that cannot do that
+ *  - `detachedJobId` (a UUID the caller made) asks for a run that outlives its connection: the
+ *    connector starts the command on the server, answers when it is started (exit code 0; any other
+ *    code means nothing was started) with no output of the command's, and the command's result is
+ *    read later with ordinary runs of detachedJob.ts's commands. `timeoutMs` then bounds only the
+ *    starting, `maxBytes` is what the job keeps of each stream. A connector that cannot do that
  *    answers `refused`, never an attached run in its place.
  */
 

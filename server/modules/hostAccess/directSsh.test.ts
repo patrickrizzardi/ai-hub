@@ -388,14 +388,17 @@ describe('the errors a run returns', () => {
     },
   );
 
-  // Bug caught: detached runs silently run attached.
-  test('a detached run is refused until it is built', async () => {
+  // Bug caught: a job id that is not the hub's own UUID reaching a path on the server.
+  test('a detached run with a job id that is not a UUID is refused', async () => {
     const result = await adminConnector().run(
       fixtures.target(),
       { shell: 'true' },
-      { timeoutMs: 900, maxBytes: 100, detachedJobId: 'j1', signal: new AbortController().signal },
+      { timeoutMs: 900, maxBytes: 100, detachedJobId: '../j1', signal: new AbortController().signal },
     );
-    expect(errorOf(result)).toEqual({ kind: 'refused', detail: 'detached runs are not built yet' });
+    expect(errorOf(result)).toEqual({
+      kind: 'refused',
+      detail: 'a detached job id must be a lowercase UUID',
+    });
   });
 });
 

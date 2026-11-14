@@ -9,6 +9,7 @@ import {
   finishCommand,
   interruptRunning,
   listCommands,
+  pendingDetachedCommands,
 } from '../modules/hostAccess/audit';
 import type { BeginCommandInput } from '../modules/hostAccess/audit';
 import { setRowUpdatePublisher } from '../modules/library/rowUpdated';
@@ -424,15 +425,46 @@ describe('a row that ended never changes', () => {
   // Bug caught: a detached run's result being refused after the hub restarted, so the result of a
   // command that did run is never recorded.
   test('a detachedPending row can still be finished', async () => {
-    const id = await begin({ detached: true });
-    await sequelize.query(
-      `UPDATE "hostCommands" SET "status" = 'detachedPending' WHERE "id" = $1`,
-      {
-        bind: [id],
-      },
-    );
+    const id = await begin({ detached: true, jobId: crypto.randomUUID() });
+    expect((await stored(id)).status).toBe('detachedPending');
     expect((await finishCommand(id, { exitCode: 0, output: 'late' })).ok).toBe(true);
     expect((await stored(id)).status).toBe('done');
+  });
+
+  // Bug caught: a detached run logged as running, so a restart marks it interrupted and its result
+  // is never collected; or a detached row nobody can collect (no job id) or a job id on a command
+  // that is not detached; or a pending row the collector does not find.
+  test('a detached command is begun pending with its job id, and found until it ends', async () => {
+    const jobId = crypto.randomUUID();
+    const id = await begin({ detached: true, jobId });
+    expect(await stored(id)).toMatchObject({ status: 'detachedPending' });
+    const pending = await pendingDetachedCommands();
+    expect(pending.ok ? pending.value.find((row) => row.id === id) : null).toMatchObject({
+      userId: owner,
+      serverId: owned.server,
+      jobId,
+      command: 'uptime',
+    });
+    await finishCommand(id, { exitCode: 0, output: 'done' });
+    const after = await pendingDetachedCommands();
+    expect(after.ok && after.value.some((row) => row.id === id)).toBe(false);
+    const before = await countRows();
+    for (const fields of [{ detached: true }, { detached: false, jobId: crypto.randomUUID() }]) {
+      const refused = await beginCommand({
+        userId: owner,
+        sessionId: null,
+        agentId: null,
+        level: 'admin',
+        serverId: owned.server,
+        grantId: owned.grant,
+        probe: null,
+        command: 'uptime',
+        reason: null,
+        ...fields,
+      });
+      expect(refused.ok ? null : refused.error.kind).toBe('invalid');
+    }
+    expect(await countRows()).toBe(before);
   });
 });
 
@@ -441,13 +473,7 @@ describe('interruptRunning', () => {
   // run (which goes on without the hub) or rewrites a command that finished.
   test('marks only running rows interrupted', async () => {
     const running = await begin();
-    const detached = await begin({ detached: true });
-    await sequelize.query(
-      `UPDATE "hostCommands" SET "status" = 'detachedPending' WHERE "id" = $1`,
-      {
-        bind: [detached],
-      },
-    );
+    const detached = await begin({ detached: true, jobId: crypto.randomUUID() });
     const done = await begin();
     await finishCommand(done, { exitCode: 0, output: 'ok' });
 

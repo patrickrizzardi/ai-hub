@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { isJobId, launchCommand } from './detachedJob';
 import { checkTarget } from './serverTarget';
 import type { PinnedHostKey } from './serverTarget';
 import { quoteArgv } from './shellQuote';
@@ -255,7 +256,9 @@ const refused = (detail: string): Result<never> => failed({ kind: 'refused', det
 // The command line to send, or why the request is refused before anything connects.
 const requestProblem = (command: ServerCommand, options: RunOptions): Result<string> => {
   if (options.signal.aborted) return failed({ kind: 'cancelled' });
-  if (options.detachedJobId !== undefined) return refused('detached runs are not built yet');
+  if (options.detachedJobId !== undefined && !isJobId(options.detachedJobId)) {
+    return refused('a detached job id must be a lowercase UUID');
+  }
   if (!Number.isInteger(options.timeoutMs) || options.timeoutMs <= 0) {
     return refused('timeoutMs must be a positive whole number');
   }
@@ -266,7 +269,12 @@ const requestProblem = (command: ServerCommand, options: RunOptions): Result<str
   if (('argv' in command && command.argv.length === 0) || commandLine.trim() === '') {
     return refused('a command is needed; an empty one would open a shell');
   }
-  return succeeded(commandLine);
+  // a detached run is the launcher: it returns once the job is started on its own (detachedJob.ts)
+  return succeeded(
+    options.detachedJobId === undefined
+      ? commandLine
+      : launchCommand(options.detachedJobId, commandLine, options.maxBytes),
+  );
 };
 
 export const createDirectSsh = ({

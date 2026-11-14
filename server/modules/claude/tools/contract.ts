@@ -460,6 +460,8 @@ export interface ServicesOps {
  * What the ssh tool's operation answers (sessions/hubSsh.ts): the command's streams as scrubbed of the
  * user's secret values, its exit code (null when the hub ended it because an output passed its
  * cap), and whether either stream was cut. logNote says when the log row could not be closed.
+ * A detached run answers at once, before the command has ended: detachedJobId is its job id and the
+ * rest is empty; every other answer has null there.
  */
 export interface SshAnswer {
   exitCode: number | null;
@@ -467,6 +469,7 @@ export interface SshAnswer {
   stderr: string;
   truncated: boolean;
   logNote: string | null;
+  detachedJobId: string | null;
 }
 
 // What the ssh_access_request op answers (sessions/sshAccessRequests.ts): the text the agent reads;
@@ -633,6 +636,8 @@ export interface HubOps
     server: string;
     command: string;
     timeoutSeconds?: number | undefined;
+    // start the command so it outlives the call and the hub, and answer with its job id
+    detached?: boolean | undefined;
     signal: AbortSignal | undefined;
   }) => Promise<SshAnswer>;
   // the ssh_access_request tool: asks the owner for SSH access for the agent's own sake

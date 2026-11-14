@@ -32,6 +32,11 @@ import type { HostAccessResult } from './errors';
  * running row, which interruptRunning marks interrupted when the next one starts. A row that has
  * ended never changes again.
  *
+ * A detached command (ssh tool, card #427) is written detachedPending with its `jobId`, the name of
+ * its job folder on the server: it outlives the hub that started it, so a restart leaves it as it
+ * is, and whichever hub is running collects its result later (pendingDetachedCommands) and closes
+ * it with finishCommand or failCommand like any other.
+ *
  * Nothing raw is stored or returned. Each text (the probe, the command, the reason, the output, an
  * error) is scrubbed of the secret values the hub holds for the row's user (secrets/redact.ts),
  * through a redactor loaded afresh for every write, so a value saved a moment ago is already
@@ -72,6 +77,8 @@ const BeginInputSchema = v.pipe(
     command: v.nullable(TextSchema),
     reason: v.nullable(TextSchema),
     detached: v.boolean(),
+    // the job's name on the server: set exactly when the command is detached
+    jobId: v.optional(v.nullable(v.pipe(v.string(), v.uuid())), null),
   }),
   v.forward(
     v.check(
@@ -79,6 +86,13 @@ const BeginInputSchema = v.pipe(
       'An observe command needs its probe, an admin command its command',
     ),
     ['level'],
+  ),
+  v.forward(
+    v.check(
+      (input) => input.detached === (input.jobId !== null),
+      'A detached command needs its jobId, and any other has none',
+    ),
+    ['jobId'],
   ),
 );
 
@@ -226,7 +240,8 @@ export const capUtf8Bytes = (
 };
 
 /*
- * Writes the row for a command about to run, status running, and answers its id. The command, the
+ * Writes the row for a command about to run, status running (detachedPending for a detached one),
+ * and answers its id. The command, the
  * probe and the reason are stored scrubbed. Call it before anything runs: a command that could not
  * be logged must not run, so a refusal here is the caller's reason not to start. Announces the row
  * to the user's clients.
@@ -239,8 +254,9 @@ export const beginCommand = async (input: BeginCommandInput): Promise<HostAccess
     const redactor = await loadRedactor(row.userId);
     const [inserted] = await sequelize.query<HostCommandRow>(
       `INSERT INTO "hostCommands" ("userId", "sessionId", "agentId", "level", "serverId",
-         "grantId", "probe", "command", "reason", "detached", "status")
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'running')
+         "grantId", "probe", "command", "reason", "detached", "jobId", "status")
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
+         CASE WHEN $10 THEN 'detachedPending' ELSE 'running' END)
        RETURNING ${VIEW_COLUMNS}`,
       {
         bind: [
@@ -254,6 +270,7 @@ export const beginCommand = async (input: BeginCommandInput): Promise<HostAccess
           scrubbedOrNull(redactor, row.command),
           scrubbedOrNull(redactor, row.reason),
           row.detached,
+          row.jobId,
         ],
         type: QueryTypes.SELECT,
       },
@@ -418,7 +435,7 @@ export const failCommand = async (
 /*
  * For the start of the hub: every command still running was cut off by the last process, which is
  * gone, so it is marked interrupted. A detachedPending row is left: its run goes on without the
- * hub. Answers how many rows it closed. Announces nothing: no client is connected yet, and each
+ * hub, and the collector (pendingDetachedCommands) closes it. Answers how many rows it closed. Announces nothing: no client is connected yet, and each
  * reloads the log over GET when it connects.
  */
 export const interruptRunning = async (): Promise<HostAccessResult<number>> =>
@@ -475,4 +492,49 @@ export const findCommand = async (
     );
     if (row === undefined) throw noSuchCommand();
     return shownView(await loadRedactor(userId), viewOf(row));
+  });
+
+// A detached command whose result has not been collected (status detachedPending), as the collector
+// needs it. `command` is the stored, scrubbed text.
+export interface PendingDetachedCommand {
+  id: number;
+  userId: number;
+  sessionId: string | null;
+  agentId: number | null;
+  serverId: number | null;
+  jobId: string;
+  command: string | null;
+}
+
+/*
+ * Every detached command still waiting for its result, oldest first, whatever its user: the hub
+ * collects for all of them. O(n) rows, served by the partial index of migration 107.
+ */
+export const pendingDetachedCommands = async (): Promise<
+  HostAccessResult<Array<PendingDetachedCommand>>
+> =>
+  attempt(async () => {
+    const rows = await sequelize.query<{
+      id: string;
+      userId: string;
+      sessionId: string | null;
+      agentId: string | null;
+      serverId: string | null;
+      jobId: string;
+      command: string | null;
+    }>(
+      `SELECT "id", "userId", "sessionId", "agentId", "serverId", "jobId", "command"
+         FROM "hostCommands" WHERE "status" = 'detachedPending' AND "jobId" IS NOT NULL
+        ORDER BY "id"`,
+      { type: QueryTypes.SELECT },
+    );
+    return rows.map((row) => ({
+      id: Number(row.id),
+      userId: Number(row.userId),
+      sessionId: row.sessionId,
+      agentId: optionalNumber(row.agentId),
+      serverId: optionalNumber(row.serverId),
+      jobId: row.jobId,
+      command: row.command,
+    }));
   });
