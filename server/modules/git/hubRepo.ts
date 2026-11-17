@@ -24,8 +24,9 @@ import { nulList } from './repoGitInspect';
  * those), on the same hardened path (repoGitRun.ts): its default branch, the project's shared
  * folder checked out of it, a merge of a branch into a branch of it with no work tree (a project
  * with no GitHub repository lands its work that way), the paths two commits differ by, a commit of
- * a folder's files, and an import of refs from another repository on this disk that the hub has
- * checked first.
+ * a folder's files, a commit of file changes on a parent (commitChanges: writes and deletions, no ref
+ * moves) with a compare-and-set move of a branch to it (advanceBranch), which the rules sync uses,
+ * and an import of refs from another repository on this disk that the hub has checked first.
  *
  * The default branch: for a project on GitHub, the branch GitHub's HEAD names, read with
  * `ls-remote --symref` on each fetch and kept as the symbolic ref refs/remotes/origin/HEAD, which is
