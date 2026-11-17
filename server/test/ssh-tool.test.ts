@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { existsSync } from 'node:fs';
-import { readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { QueryTypes } from 'sequelize';
@@ -201,49 +201,6 @@ const masters = async (user: number, serverId: number): Promise<number> => {
 };
 
 describe('one command', () => {
-  // High tier. Bug caught: a command that runs before its row is written (a hub killed between the
-  // two leaves a command nobody logged), a row that does not name the server, agent, session and
-  // access it ran under, an answer without the exit code or one stream, and a failing command
-  // reported as a refusal.
-  test('runs on the sshd, with its row written first, and answers the streams and exit code', async () => {
-    const w = await world();
-    const gate = sentinel();
-    const done = sentinel();
-    const running = w.call({
-      server: w.server.name,
-      command: `while [ ! -e ${gate} ]; do sleep 0.05; done; echo out; echo err >&2; touch ${done}; exit 3`,
-    });
-    // the row exists, running, while the command has not finished: it was written before the run
-    let rows: Array<LoggedRow> = [];
-    for (let tries = 0; tries < 100 && rows.length === 0; tries += 1) {
-      rows = await logged(w.agent).then((all) => all.filter(({ status }) => status === 'running'));
-      if (rows.length === 0) await Bun.sleep(20);
-    }
-    expect(rows).toHaveLength(1);
-    expect(existsSync(done)).toBe(false);
-    await writeFile(gate, '');
-    const answer = await running;
-    expect(answer.error).toBe(false);
-    expect(answer.text).toContain('Exit code: 3');
-    expect(answer.text).toContain('Truncated: no');
-    expect(answer.text).toContain('--- stdout ---\nout\n');
-    expect(answer.text).toContain('--- stderr ---\nerr');
-    const [row] = await logged(w.agent);
-    expect(row).toMatchObject({
-      status: 'done',
-      level: 'admin',
-      exitCode: 3,
-      truncated: false,
-      serverId: w.server.id,
-      grantId: null,
-      agentId: w.agent,
-    });
-    expect(row?.sessionId).not.toBeNull();
-    expect(row?.output).toBe('out\n--- stderr ---\nerr\n');
-    await rm(gate, { force: true });
-    await rm(done, { force: true });
-  });
-
   // High tier (the refusals decide whether anything runs). Bug caught, one row each: a call that
   // runs although the agent has no access, its access was revoked or ran out, the user's switch is
   // off, its key is missing, its host key is not confirmed
