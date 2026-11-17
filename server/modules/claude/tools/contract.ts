@@ -18,6 +18,7 @@ import type { AarOps } from './aarOps';
 import type { PlanEditOps } from './planEditOps';
 import type { PlanReadOps } from './planReadOps';
 import type { ReconOps } from './reconOps';
+import type { SshOps } from './sshOps';
 import type { ExecutionOps } from './executionOps';
 import type { NoteCleanupOps, NoteOps } from './noteOps';
 import type { OwnerQuestionOps } from './ownerQuestionOps';
@@ -51,6 +52,8 @@ export interface HubCaller {
   userId: number;
   sessionId: string;
 }
+
+export type { SshAnswer, SshRequestAnswer } from './sshOps';
 
 export class HubToolError extends Error {
   override readonly name = 'HubToolError';
@@ -456,29 +459,9 @@ export interface ServicesOps {
   }) => Promise<StartResult>;
 }
 
-/*
- * What the ssh tool's operation answers (sessions/hubSsh.ts): the command's streams as scrubbed of the
- * user's secret values, its exit code (null when the hub ended it because an output passed its
- * cap), and whether either stream was cut. logNote says when the log row could not be closed.
- */
-export interface SshAnswer {
-  exitCode: number | null;
-  stdout: string;
-  stderr: string;
-  truncated: boolean;
-  logNote: string | null;
-}
-
-// What the ssh_access_request op answers (sessions/sshAccessRequests.ts): the text the agent reads;
-// `decided` when the decision came back in this call, `submitted` when it did not (the Inbox's).
-export interface SshRequestAnswer {
-  changeId: number;
-  state: 'decided' | 'submitted';
-  text: string;
-}
-
 export interface HubOps
   extends
+    SshOps,
     ExecutionOps,
     AarOps,
     PlanEditOps,
@@ -627,21 +610,6 @@ export interface HubOps
   git: GitOps;
   // the Services tools (ServicesOps above)
   services: ServicesOps;
-  // the ssh tool: one command on one of the user's servers, refused unless the agent's SSH access is
-  // live (sessions/hubSsh.ts); `signal` is the call's abort
-  ssh: (input: {
-    server: string;
-    command: string;
-    timeoutSeconds?: number | undefined;
-    signal: AbortSignal | undefined;
-  }) => Promise<SshAnswer>;
-  // the ssh_access_request tool: asks the owner for SSH access for the agent's own sake
-  // (sessions/sshAccessRequests.ts); `signal` is the call's abort
-  sshAccessRequest: (input: {
-    hours: number | null;
-    reason: string;
-    signal: AbortSignal | undefined;
-  }) => Promise<SshRequestAnswer>;
 }
 
 // The ops sessions/hubOps.ts leaves to the files that make them: the dispatchable agents
@@ -701,6 +669,7 @@ export type OpsMadeElsewhere =
   | 'git'
   | 'services'
   | 'ssh'
+  | 'sshProbe'
   | 'sshAccessRequest'
   | keyof NoteOps
   | keyof NoteCleanupOps;

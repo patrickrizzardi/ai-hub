@@ -1,4 +1,6 @@
 import type { LibraryChangeDetail } from '../../../shared/validation/LibraryChange';
+import { untilOfHours } from '../../../shared/validation/SshAccess';
+import type { SshUntil } from '../../../shared/validation/SshAccess';
 import { HubToolError } from '../claude/tools/contract';
 import type { HubCaller, HubOps } from '../claude/tools/contract';
 import type { HubToolLimits } from '../claude/tools/settings';
@@ -63,8 +65,14 @@ export const eventOf = (
   sessionId: change.proposerSessionId,
   agentId: change.proposerAgentId,
   requestId: change.id,
-  accessHours: change.proposed.hours,
+  accessUntil: change.proposed.until,
+  accessLevel: change.proposed.level,
+  accessAskedUntil: null,
 });
+
+// Whether the owner approved it for another time than the agent asked for (POST .../approve { until })
+export const changedByOwner = (change: SshChange): boolean =>
+  change.status === 'approved' && change.proposed.grantedUntil !== undefined;
 
 // The decision as the agent is told it: for an approval, with when the access it wrote ends.
 export const decisionOf = async (
@@ -74,13 +82,19 @@ export const decisionOf = async (
   const base = {
     changeId: change.id,
     name: change.proposed.name,
-    layerEnds: null,
+    layer: null,
+    asked: null,
     note: change.decisionNote,
     replacedById: change.replacedById,
   };
   if (change.status === 'approved') {
     const layer = change.targetId === null ? null : await findAccessRow(userId, change.targetId);
-    return { ...base, status: 'approved', layerEnds: layer?.expiresAt ?? null };
+    return {
+      ...base,
+      status: 'approved',
+      layer: layer === null ? null : { until: layer.until, endsAt: layer.expiresAt },
+      asked: changedByOwner(change) ? change.proposed.until : null,
+    };
   }
   if (
     change.status === 'rejected' ||
@@ -94,6 +108,14 @@ export const decisionOf = async (
 
 export const asSshChange = (change: LibraryChangeDetail): SshChange | null =>
   change.kind === 'sshAccess' ? change : null;
+
+// How long the tool asked for: until, or the older hours; exactly one of them.
+const askedUntil = (until: SshUntil | undefined, hours: number | null | undefined): SshUntil => {
+  if ((until === undefined) === (hours === undefined)) {
+    throw new HubToolError('give until, or the older hours, and not both and not neither');
+  }
+  return until ?? untilOfHours(hours ?? null);
+};
 
 const submittedText = (changeId: number, replaced: Array<number>): string =>
   `Submitted as request ${changeId} for the owner's decision: it waits in their Inbox until they decide or you replace it, and never expires. You do not wait for it: carry on with what you can do without SSH access. The decision reaches you later as a message from the hub.${
@@ -141,7 +163,8 @@ export const sshAccessRequestOps = (
   };
 
   return {
-    sshAccessRequest: async ({ hours, reason, signal }) => {
+    sshAccessRequest: async ({ hours, until: untilAsked, level = 'admin', reason, signal }) => {
+      const until = askedUntil(untilAsked, hours);
       const refusal = requestRefusalText(await requestStanding(userId, agentId));
       if (refusal !== null) {
         throw new HubToolError(`your request was refused, so nothing was asked: ${refusal}`);
@@ -150,7 +173,7 @@ export const sshAccessRequestOps = (
       const chatUntil = direct ? new Date(Date.now() + limits.waitMs).toISOString() : null;
       const { entry, replaced } = await proposeChange(
         { userId, agentId, sessionId },
-        { kind: 'sshAccess', targetId: null, fields: { agentId, hours, chatUntil }, reason },
+        { kind: 'sshAccess', targetId: null, fields: { agentId, until, level, chatUntil }, reason },
       ).catch((error: unknown) => {
         throw asToolError(error);
       });
@@ -161,7 +184,9 @@ export const sshAccessRequestOps = (
         agentId,
         eventKind: 'requested',
         requestId: changeId,
-        accessHours: hours,
+        accessUntil: until,
+        accessLevel: level,
+        accessAskedUntil: null,
         grantId: null,
         reason: entry.reason,
       });

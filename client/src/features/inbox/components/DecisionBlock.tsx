@@ -5,7 +5,13 @@ import { Badge } from '@/components/ui/Badge';
 import { FieldNone } from '@/components/ui/FieldTable';
 
 import type { AccessRequest } from '../../hostAccess/logic/accessRequest';
+import {
+  accessWords,
+  askedInsteadWords,
+  grantedUntilOf,
+} from '../../hostAccess/logic/accessRequest';
 import { endsLabel } from '../../hostAccess/logic/grantClock';
+import { untilWords } from '../../hostAccess/logic/until';
 import { kindWord, proposerName } from '../logic/present';
 import type { Answered } from '../logic/waiting';
 import { askerName, cardRef, statusWord } from '../logic/waiting';
@@ -73,15 +79,23 @@ interface DecisionBlockProps {
 
 /** What an approval gave: the hours from the approval, and that the agent returns to what it held. */
 const ApprovedAccess = ({ detail }: { readonly detail: AccessRequest }): ReactElement => {
-  const { hours, agentName, atRequest } = detail.proposed;
-  const span = hours === null ? 'with no limit' : `for ${hours} ${hours === 1 ? 'hour' : 'hours'}`;
+  const { agentName, atRequest, level } = detail.proposed;
+  const granted = grantedUntilOf(detail.proposed);
+  const asked = askedInsteadWords(detail.proposed);
+  const span = untilWords(granted);
   const decided = detail.decidedAt === null ? null : Date.parse(detail.decidedAt);
   const ends =
-    hours === null || decided === null ? null : endsLabel(decided + hours * 3_600_000, decided);
+    granted.kind !== 'hours' || decided === null
+      ? null
+      : endsLabel(decided + granted.hours * 3_600_000, decided);
   return (
     <>
-      {agentName} holds <b className="font-medium text-fg">SSH access {span}</b>
-      {ends === null ? '' : `, ending ${ends}`}.{' '}
+      {agentName} holds{' '}
+      <b className="font-medium text-fg">
+        {accessWords(level)} {span}
+      </b>
+      {ends === null ? '' : `, ending ${ends}`}
+      {asked === null ? '' : ` (it asked for ${asked})`}.{' '}
       {atRequest.base.kind === null
         ? 'Then it has no access again.'
         : 'Then it returns to its base access.'}

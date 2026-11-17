@@ -1,5 +1,7 @@
 import type { HostKeyFetchView, ServerView } from '@shared/validation/Server';
-import type { SshAccessState, SshAccessView } from '@shared/validation/SshAccess';
+import type { SshAccessLevel, SshAccessState, SshAccessView } from '@shared/validation/SshAccess';
+
+export type { SshAccessLevel };
 
 /*
  * The shared shapes the server-access screens use, under the names they read best by. Dates are
