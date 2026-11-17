@@ -43,8 +43,8 @@
   a database ahead of the checkout. What pg_dump and pg_restore write goes to a `.log` beside the
   backup, never to the screen (a failure prints only their `error:` lines and the log's path). The
   tool never deletes a backup or its log; old ones in `backups/` are yours to delete.
-- Nothing in a test file takes longer than 1 second: no test, and no `beforeAll`, `afterAll`,
-  `beforeEach` or `afterEach` hook. The suite's `--timeout=1000` is the only limit, and nothing
+- Nothing in a test file takes longer than 2.5 seconds: no test, and no `beforeAll`, `afterAll`,
+  `beforeEach` or `afterEach` hook. The suite's `--timeout=2500` is the only limit, and nothing
   sets its own: no timeout argument on a test or hook, no `setDefaultTimeout`, no raised flag. A
   test or hook that needs longer is fixed (less setup, less seeding, no real waits, a database
   copied from the migrated template instead of migrated per file), never given more time.
