@@ -566,49 +566,73 @@ describe('a detached command', () => {
     return jobId;
   };
 
-  // High tier (data integrity, state machine). Bug caught: a detached command that dies with the
-  // connection or the hub; an answer that waits for the command; a row that does not show it
-  // pending, or that a restart marks interrupted; a result that is not collected afterwards, or is
-  // collected with the wrong exit code, streams or log row; a job folder left on the server.
-  test('outlives the connection and a hub restart, and its result is delivered and logged', async () => {
-    const w = await world();
-    const messages = await inboxOf(w.sessionId);
-    const gate = sentinel();
-    const answer = await w.call({
-      server: w.server.name,
-      command: `while [ ! -e ${gate} ]; do sleep 0.05; done; echo out; echo err >&2; exit 3`,
-      detached: true,
-    });
-    expect(answer.error).toBe(false);
-    expect(answer.text).not.toContain('Exit code');
-    const jobId = jobIdOf(answer);
-    expect(await detachedRows(w.agent)).toMatchObject([
-      { status: 'detachedPending', exitCode: null, serverId: w.server.id, level: 'admin' },
-    ]);
+  // One detached command is followed through a hub restart in three tests that share it, so each
+  // stays inside the test time limit: the world and its first connection are made in the hooks, not
+  // in a test. A failure of the first leaves the others without their command.
+  describe('across a hub restart', () => {
+    let w: World;
+    let messages: Array<string>;
+    let gate = '';
+    let jobId = '';
 
-    await restartHub();
-    expect((await detachedRows(w.agent))[0]?.status).toBe('detachedPending');
-    const { collectDetachedJobs } = await import('../modules/sessions/sshJobs');
-    // still running: nothing is closed or sent
-    expect(await collectDetachedJobs()).toBe(0);
-    expect(messages).toEqual([]);
-
-    await writeFile(gate, '');
-    await collectUntil(messages);
-    expect(messages).toHaveLength(1);
-    expect(messages[0]).toContain(jobId);
-    expect(messages[0]).toContain('Exit code: 3');
-    expect(messages[0]).toContain('--- stdout ---\nout\n');
-    expect(messages[0]).toContain('--- stderr ---\nerr');
-    expect(await detachedRows(w.agent)).toMatchObject([
-      { status: 'done', exitCode: 3, output: 'out\n--- stderr ---\nerr\n', truncated: false },
-    ]);
-    const left = await w.call({
-      server: w.server.name,
-      command: 'ls "$HOME/.cache/chief-hub-jobs"',
+    beforeAll(async () => {
+      w = await world();
+      messages = await inboxOf(w.sessionId);
+      // the first connection to the server is the slow one; the tests then find it open
+      expect((await w.call({ server: w.server.name, command: 'true' })).error).toBe(false);
     });
-    expect(left.text).not.toContain(jobId);
-    await rm(gate, { force: true });
+
+    afterAll(async () => {
+      await rm(gate, { force: true });
+    });
+
+    // High tier (data integrity, state machine). Bug caught: an answer that waits for the command,
+    // or a row that does not show it pending.
+    test('is answered at once with its job, and its row is pending', async () => {
+      gate = sentinel();
+      const answer = await w.call({
+        server: w.server.name,
+        command: `while [ ! -e ${gate} ]; do sleep 0.05; done; echo out; echo err >&2; exit 3`,
+        detached: true,
+      });
+      expect(answer.error).toBe(false);
+      expect(answer.text).not.toContain('Exit code');
+      jobId = jobIdOf(answer);
+      expect(await detachedRows(w.agent)).toMatchObject([
+        { status: 'detachedPending', exitCode: null, serverId: w.server.id, level: 'admin' },
+      ]);
+    });
+
+    // High tier (state machine). Bug caught: a detached command that dies with the connection or
+    // the hub, or a row that a restart marks interrupted.
+    test('is still running, and its row pending, after the hub restarts', async () => {
+      await restartHub();
+      expect((await detachedRows(w.agent))[0]?.status).toBe('detachedPending');
+      const { collectDetachedJobs } = await import('../modules/sessions/sshJobs');
+      // still running: nothing is closed or sent
+      expect(await collectDetachedJobs()).toBe(0);
+      expect(messages).toEqual([]);
+    });
+
+    // High tier (data integrity). Bug caught: a result that is not collected after a restart, or is
+    // collected with the wrong exit code, streams or log row; a job folder left on the server.
+    test('has its result delivered and logged once it ends, and its folder removed', async () => {
+      await writeFile(gate, '');
+      await collectUntil(messages);
+      expect(messages).toHaveLength(1);
+      expect(messages[0]).toContain(jobId);
+      expect(messages[0]).toContain('Exit code: 3');
+      expect(messages[0]).toContain('--- stdout ---\nout\n');
+      expect(messages[0]).toContain('--- stderr ---\nerr');
+      expect(await detachedRows(w.agent)).toMatchObject([
+        { status: 'done', exitCode: 3, output: 'out\n--- stderr ---\nerr\n', truncated: false },
+      ]);
+      const left = await w.call({
+        server: w.server.name,
+        command: 'ls "$HOME/.cache/chief-hub-jobs"',
+      });
+      expect(left.text).not.toContain(jobId);
+    });
   });
 
   // High tier (authorization). Bug caught: a result that is dropped, or a collection that is
