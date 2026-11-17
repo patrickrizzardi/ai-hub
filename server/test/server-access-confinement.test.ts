@@ -88,6 +88,23 @@ test('the socket answers outside the sandbox and is out of reach inside it', asy
       'clients=0; for program in ssh ssh-agent ssh-add scp sftp; do command -v "$program" > /dev/null 2>&1 && clients=$((clients + 1)); done; echo "clients on PATH: $clients" >> "$out"',
       'ssh -V > /dev/null 2>&1; echo "ssh run: $?" >> "$out"',
       'cat /proc/[0-9]*/cmdline 2>/dev/null | tr "\\0" " " | grep -c "ssh-agent" >> "$out"; true',
+      // DIAG (temporary): what the count above saw. Every process whose comm is exactly
+      // `ssh-agent`, plus every one whose cmdline mentions it (the count above is by cmdline)
+      'diag="$(pwd)/diag"',
+      'echo "pid-ns: $(readlink /proc/self/ns/pid)" >> "$diag"',
+      'echo "pid 1 comm: $(cat /proc/1/comm)" >> "$diag"',
+      'for proc in /proc/[0-9]*; do',
+      '  comm="$(cat "$proc/comm" 2>/dev/null)"',
+      '  cmdline="$(tr "\\0" " " < "$proc/cmdline" 2>/dev/null)"',
+      '  case "$cmdline" in *ssh-agent*) mentions=1 ;; *) mentions=0 ;; esac',
+      '  if [ "$comm" = "ssh-agent" ] || [ "$mentions" = 1 ]; then',
+      '    echo "== ${proc#/proc/} comm-is-ssh-agent=$([ "$comm" = "ssh-agent" ] && echo 1 || echo 0) cmdline-mentions=$mentions" >> "$diag"',
+      '    grep -E "^(Name|State|PPid|NSpid|NStgid):" "$proc/status" >> "$diag" 2>&1',
+      '    echo "cmdline: $cmdline" >> "$diag"',
+      '    echo "exe: $(readlink "$proc/exe" 2>&1)" >> "$diag"',
+      '  fi',
+      'done',
+      'true',
     ].join('\n'),
   );
   await chmod(standIn, 0o755);
@@ -100,6 +117,11 @@ test('the socket answers outside the sandbox and is out of reach inside it', asy
   });
   await new Promise((resolve) => child.on('exit', resolve));
   const lines = (await readFile(join(scratch, 'out'), 'utf8')).trim().split('\n');
+  if (lines.at(-1) !== '0') {
+    console.error(
+      `DIAG ssh-agent in the sandbox:\n${await readFile(join(scratch, 'diag'), 'utf8')}`,
+    );
+  }
   // no such path (test -e: 1), no such folder (ls: 2), no connection (1); the hub's ssh is not
   // there (test -x: 1) nor its folder (ls: 2), no ssh program on PATH (0), `ssh` is not found
   // (127); no ssh-agent process (0)
