@@ -44,7 +44,7 @@ beforeAll(async () => {
   admin = await h.newUser();
   ordinary = await h.newUser();
   for (const user of [admin, ordinary]) accounts.set(user, await h.newAccount(user));
-  restoreEnv = setEnv({ HUB_ADMIN_USER_ID: String(admin) });
+  restoreEnv = setEnv({ HUB_ADMIN_USER_ID: String(admin), HUB_SELF_ADDRESSES: '' });
 });
 
 // its own hook, so the sshd's start has a time of its own

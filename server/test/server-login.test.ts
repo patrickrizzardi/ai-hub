@@ -36,7 +36,7 @@ beforeAll(async () => {
   h = await startHarness();
   admin = await h.newUser();
   ordinary = await h.newUser();
-  restoreEnv = setEnv({ HUB_ADMIN_USER_ID: String(admin) });
+  restoreEnv = setEnv({ HUB_ADMIN_USER_ID: String(admin), HUB_SELF_ADDRESSES: '' });
 });
 
 // its own hook, so the sshd's start has a time of its own
