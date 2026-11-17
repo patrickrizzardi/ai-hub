@@ -122,3 +122,36 @@ test('New in the Library section makes a rule in the project', async () => {
   const list = await screen.findByRole('listbox', { name: 'Rules' });
   expect(await within(list).findByText('release-notes')).toBeDefined();
 });
+
+// Medium tier (the project rules page). Catches: a rules page that does not tell the owner project
+// rules sync with the repo's .claude/rules folder (so a rules-sync pull request, or a conflict card
+// in the Inbox, comes as a surprise), on the list or on a project with no rules yet; and the text
+// leaking onto the runbooks list.
+test('the project rules page says rules sync with the repo, and the runbooks list does not', async () => {
+  const server = fakeProjectsServer(projectSeed());
+  const user = userEvent.setup({ delay: null });
+  render(<ProjectsHarness transport={server.transport} entry="/projects/1/library" />);
+
+  const note = await screen.findByText(
+    /Project rules also sync with the repo's \.claude\/rules folder/,
+  );
+  expect(note.textContent).toContain('one rules-sync pull request');
+  expect(note.textContent).toContain('a direct commit when the project has no GitHub repository');
+  expect(note.textContent).toContain('rules added there show up here');
+  expect(note.textContent).toContain('a conflict card appears in your Inbox');
+
+  await user.click(screen.getByRole('radio', { name: /Runbooks/ }));
+  await screen.findByRole('list', { name: 'Runbooks' });
+  expect(screen.queryByText(/\.claude\/rules/)).toBeNull();
+
+  await user.click(
+    within(screen.getByRole('list', { name: 'Projects' })).getByRole('link', { name: /scratch/ }),
+  );
+  await user.click(await screen.findByRole('radio', { name: /Rules/ }));
+  expect(await screen.findByRole('heading', { name: 'No rules in scratch yet' })).toBeDefined();
+  expect(
+    screen.getByText(
+      /It is also written to the repo's \.claude\/rules folder, and rules already there are imported/,
+    ),
+  ).toBeDefined();
+});
