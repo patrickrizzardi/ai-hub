@@ -1,0 +1,568 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { join } from 'node:path';
+import Rule from '../../database/models/Rules';
+import RuleSyncFile from '../../database/models/RuleSyncFile';
+import type { RuleSyncFileAttributes } from '../../database/models/RuleSyncFile';
+import RuleSyncProject from '../../database/models/RuleSyncProject';
+import type { FileChange } from '../git/hubRepo';
+import { REMOTE_HEAD } from '../git/hubRepo';
+import { repoGit } from '../git/repoGit';
+import { hasPath } from '../git/repoGitRun';
+import { deleteRule, saveRule, updateRule } from '../library/rules';
+import { shownText } from '../worktrees/errors';
+import { repoPath } from '../worktrees/paths';
+import { unpublishedDefault } from '../worktrees/project';
+import type { RepoProject } from '../worktrees/project';
+import { cardAnswer, closeCard, conflictCard, fileCard, unimportableCard } from './conflicts';
+import { commitToDefault, openSyncBranch, publishToGithub } from './publish';
+import type { OpenBranch, SyncBase } from './publish';
+import { readRuleFiles, RulesFolderTooBig } from './repoFiles';
+import type { RepoRuleFile } from './repoFiles';
+import { canonRuleFile, freeRulePath, renderRuleFile } from './ruleFile';
+import type { RuleFileFields } from './ruleFile';
+import { threeWay } from './threeWay';
+
+/*
+ * One sync pass of a project's rules with its repository's `.claude/rules/` (card #463): import,
+ * then export, under the project's lock (worktrees/lock.ts; the caller holds it). It runs after
+ * every fetch or refresh of the project (worktrees/shared.ts refreshShared) and, in the background,
+ * after a project rule is written (trigger.ts). It is idempotent: a pass that fails part way is
+ * simply run again, and a pass with nothing to do reads git and the database and writes nothing.
+ *
+ * Per path (a rule's file, `.claude/rules/<slug>.md`, whose path is the rule's identity once synced)
+ * three canonical texts are compared (threeWay.ts): the file the hub would write now (H), the file at
+ * the default branch tip (F), and what the two last agreed on (L, ruleSyncFiles.syncedText). A change
+ * only the repository made is imported into the hub; a change only the hub made is exported; a
+ * change on both sides is a conflict the owner decides on an Inbox card (conflicts.ts). Deletions
+ * are imported before creations, so a renamed file's old rule frees its name for the new one.
+ *
+ * Export builds the files the repository should have, from the hub's rules, and writes only the
+ * paths where that differs from what the repository has (compared canonically, so a rule file with
+ * no frontmatter is never rewritten): onto the open rules-sync branch while its pull request is
+ * open, else onto a new branch (publish.ts). L moves only when the default branch holds the content:
+ * never when a pull request is sent, or the next import would take the old file back into the hub.
+ * For a project with no GitHub repository the commit is the default branch, so L moves at once.
+ * A path with an open conflict or an unimportable file is left as the default branch has it.
+ */
+
+const passScope = new AsyncLocalStorage<true>();
+
+// Whether the caller is inside a pass: a write the pass itself makes asks for no new pass.
+export const insideSyncPass = (): boolean => passScope.getStore() === true;
+
+interface PathState {
+  path: string;
+  record: RuleSyncFile | null;
+  // the project's rule at the path now
+  rule: Rule | null;
+  // the file at the default branch tip
+  file: RepoRuleFile | null;
+  // why the file cannot be imported; null when it can, or there is none
+  invalid: string | null;
+  canon: { text: string; fields: RuleFileFields } | null;
+  hub: string | null;
+}
+
+interface Pass {
+  project: RepoProject;
+  userId: number;
+  projectId: number;
+  base: SyncBase;
+  files: Map<string, RepoRuleFile>;
+}
+
+const NO_CONFLICT = {
+  conflictKind: null,
+  conflictTaskId: null,
+  conflictHubText: null,
+  conflictFileText: null,
+  conflictWithdrawn: false,
+} as const;
+
+const rawOf = (file: RepoRuleFile | null): string | null =>
+  file === null || 'unreadable' in file ? null : file.text;
+
+const lastOf = (state: PathState): string | null => state.record?.syncedText ?? null;
+
+const saveRecord = async (
+  pass: Pass,
+  state: PathState,
+  patch: Partial<RuleSyncFileAttributes>,
+): Promise<void> => {
+  if (state.record === null) {
+    state.record = await RuleSyncFile.create({
+      userId: pass.userId,
+      projectId: pass.projectId,
+      path: state.path,
+      ...patch,
+    });
+  } else {
+    await state.record.update(patch);
+  }
+};
+
+// The file the hub writes for a rule, in canonical form.
+export const hubTextOf = (rule: Rule, path: string): string => {
+  const rendered = renderRuleFile(rule);
+  const canon = canonRuleFile(rendered, path);
+  return canon.ok ? canon.text : rendered;
+};
+
+const baseOf = async (project: RepoProject): Promise<SyncBase | null> => {
+  const repoDir = repoPath(project.id);
+  if (!(await hasPath(join(repoDir, 'HEAD')))) return null;
+  const held = await unpublishedDefault(project);
+  if (project.github !== null && held === null) {
+    const [branch, tip] = await Promise.all([
+      repoGit.remoteDefault(repoDir),
+      repoGit.tipOf(repoDir, REMOTE_HEAD),
+    ]);
+    return branch === null || tip === null ? null : { branch, tip, onGithub: true };
+  }
+  const branch = held?.branch ?? (await repoGit.localDefault(repoDir));
+  if (branch === null) return null;
+  const tip = await repoGit.tipOf(repoDir, `refs/heads/${branch}`);
+  return tip === null ? null : { branch, tip, onGithub: false };
+};
+
+// The path states: every record, every file at the default tip, and a new path for each project rule
+// no record names (its record is made here, so the path is kept once chosen).
+const statesOf = async (
+  pass: Pass,
+  records: Array<RuleSyncFile>,
+  rules: Array<Rule>,
+): Promise<Array<PathState>> => {
+  const ruleById = new Map(rules.map((rule) => [rule.id, rule]));
+  const states = new Map<string, PathState>();
+  const stateAt = (path: string): PathState => {
+    const existing = states.get(path);
+    if (existing !== undefined) return existing;
+    const made: PathState = {
+      path,
+      record: null,
+      rule: null,
+      file: pass.files.get(path) ?? null,
+      invalid: null,
+      canon: null,
+      hub: null,
+    };
+    states.set(path, made);
+    return made;
+  };
+  const named = new Set<number>();
+  for (const record of records) {
+    const state = stateAt(record.path);
+    state.record = record;
+    state.rule = record.ruleId === null ? null : (ruleById.get(record.ruleId) ?? null);
+    if (state.rule !== null) named.add(state.rule.id);
+  }
+  // a rule with no path yet: its file's name, free of every path a record or a new rule has; a
+  // file already there with no record is paired with it by the three-way table
+  const taken = new Set(records.map((record) => record.path));
+  for (const rule of [...rules].sort((a, b) => a.id - b.id)) {
+    if (named.has(rule.id)) continue;
+    const path = freeRulePath(rule.name, taken);
+    taken.add(path);
+    const state = stateAt(path);
+    state.rule = rule;
+    await saveRecord(pass, state, { ruleId: rule.id });
+  }
+  for (const path of pass.files.keys()) stateAt(path);
+  for (const state of states.values()) {
+    if (state.file !== null) {
+      if ('unreadable' in state.file) state.invalid = state.file.unreadable;
+      else {
+        const canon = canonRuleFile(state.file.text, state.path);
+        if (canon.ok) state.canon = canon;
+        else state.invalid = canon.reason;
+      }
+    }
+    state.hub = state.rule === null ? null : hubTextOf(state.rule, state.path);
+  }
+  return [...states.values()].sort((a, b) => a.path.localeCompare(b.path));
+};
+
+type Act = 'none' | 'import' | 'adopt' | 'drop';
+
+interface Resolution {
+  act: Act;
+  // the path is left as the default branch has it
+  hold: boolean;
+}
+
+// Ends the path's open question: its card is closed (done once the owner decided, cancelled when
+// nothing is waiting on an answer any more) and the record forgets it.
+const retireCard = async (pass: Pass, state: PathState, why: string): Promise<void> => {
+  const { record } = state;
+  if (record === null || record.conflictKind === null) return;
+  const answer = await cardAnswer(pass.userId, record.conflictTaskId);
+  if (answer.state === 'waiting')
+    await closeCard(pass.userId, record.conflictTaskId, why, 'cancelled');
+  else if (answer.state !== 'withdrawn') {
+    await closeCard(
+      pass.userId,
+      record.conflictTaskId,
+      'The sync took the owner’s answer in',
+      'done',
+    );
+  }
+  await saveRecord(pass, state, NO_CONFLICT);
+};
+
+// Files a question's card unless the record already holds it for these texts.
+const askOwner = async (
+  pass: Pass,
+  state: PathState,
+  kind: 'conflict' | 'unimportable',
+  shown: { hub: string | null; file: string | null },
+  card: { title: string; notes: string; reason: string },
+): Promise<void> => {
+  const { record } = state;
+  const sameQuestion =
+    record?.conflictKind === kind &&
+    record.conflictHubText === shown.hub &&
+    record.conflictFileText === shown.file;
+  if (sameQuestion) {
+    // an unimportable file's card, once answered, is closed and not asked again for these texts
+    if (kind === 'unimportable' && !record.conflictWithdrawn) {
+      const answer = await cardAnswer(pass.userId, record.conflictTaskId);
+      if (answer.state === 'approved' || answer.state === 'rejected') {
+        await closeCard(pass.userId, record.conflictTaskId, 'Closed by the owner', 'done');
+      }
+      if (answer.state !== 'waiting') await saveRecord(pass, state, { conflictWithdrawn: true });
+    }
+    return;
+  }
+  await retireCard(pass, state, 'The question changed; a new card replaces this one');
+  const taskId = await fileCard(pass.userId, pass.projectId, card);
+  await saveRecord(pass, state, {
+    conflictKind: kind,
+    conflictTaskId: taskId,
+    conflictHubText: shown.hub,
+    conflictFileText: shown.file,
+    conflictWithdrawn: false,
+  });
+};
+
+const askUnimportable = async (pass: Pass, state: PathState, why: string): Promise<void> => {
+  const fileText = rawOf(state.file);
+  await askOwner(
+    pass,
+    state,
+    'unimportable',
+    { hub: null, file: fileText ?? why },
+    unimportableCard({
+      path: state.path,
+      why,
+      fileText,
+    }),
+  );
+};
+
+const labelOf = (state: PathState): string => state.rule?.name ?? state.path;
+
+/*
+ * What to do with one path this pass: the three-way outcome, with the owner's open question about
+ * the path settled first. O(1) database reads per path with a question, none for the rest.
+ */
+const resolve = async (pass: Pass, state: PathState): Promise<Resolution> => {
+  if (state.invalid !== null) {
+    await askUnimportable(pass, state, state.invalid);
+    return { act: 'none', hold: true };
+  }
+  const fileText = state.canon?.text ?? null;
+  let outcome = threeWay({ hub: state.hub, file: fileText, last: lastOf(state) });
+  const { record } = state;
+  if (record?.conflictKind === 'unimportable' && state.file === null) {
+    await retireCard(pass, state, 'The file is gone');
+  }
+  if (record?.conflictKind === 'conflict') {
+    if (outcome !== 'conflict') {
+      await retireCard(pass, state, 'The hub and the repository no longer differ on this');
+    } else if (record.conflictHubText !== state.hub || record.conflictFileText !== fileText) {
+      // the texts moved on since the owner was asked: whatever they answered was about others
+      await retireCard(
+        pass,
+        state,
+        'The rule changed since this was asked; a new card replaces it',
+      );
+    } else if (record.conflictWithdrawn) {
+      return { act: 'none', hold: true };
+    } else {
+      const answer = await cardAnswer(pass.userId, record.conflictTaskId);
+      if (answer.state === 'waiting') return { act: 'none', hold: true };
+      if (answer.state === 'withdrawn') {
+        await saveRecord(pass, state, { conflictWithdrawn: true });
+        return { act: 'none', hold: true };
+      }
+      await retireCard(pass, state, 'Decided');
+      if (answer.state === 'rejected') return { act: 'import', hold: false };
+      // approved: the repository's text counts as agreed, so the hub's version is what differs
+      await saveRecord(pass, state, { syncedText: fileText });
+      outcome = threeWay({ hub: state.hub, file: fileText, last: fileText });
+    }
+  }
+  switch (outcome) {
+    case 'conflict': {
+      const card = conflictCard({
+        path: state.path,
+        label: labelOf(state),
+        hubText: state.hub,
+        fileText,
+        defaultBranch: pass.base.branch,
+      });
+      await askOwner(pass, state, 'conflict', { hub: state.hub, file: fileText }, card);
+      return { act: 'none', hold: true };
+    }
+    case 'drop':
+      return { act: 'drop', hold: false };
+    case 'import':
+      return { act: 'import', hold: false };
+    case 'adopt':
+      return { act: 'adopt', hold: false };
+    case 'idle':
+    case 'export':
+      return { act: 'none', hold: false };
+  }
+};
+
+// Takes the file's rule into the hub (a null file deletes the hub's rule). Answers why not.
+const importFile = async (pass: Pass, state: PathState): Promise<string | null> => {
+  try {
+    await passScope.run(true, async () => {
+      if (state.canon === null) {
+        if (state.rule !== null) await deleteRule(pass.userId, state.rule.id);
+        await saveRecord(pass, state, { ruleId: null, syncedText: null });
+        return;
+      }
+      const input = { ...state.canon.fields, roleIds: [], projectId: pass.projectId };
+      const saved =
+        state.rule === null
+          ? await saveRule(pass.userId, input)
+          : await updateRule(pass.userId, state.rule.id, input);
+      await saveRecord(pass, state, { ruleId: saved.id, syncedText: state.canon.text });
+    });
+    return null;
+  } catch (error) {
+    const why = shownText(error) ?? (error instanceof Error ? error.message : 'unknown error');
+    return why;
+  }
+};
+
+interface Wanted {
+  // the text the repository should have at the path; null: no file
+  text: string | null;
+  hold: boolean;
+}
+
+// Whether two file texts are the same file: canonically when both read, else byte for byte.
+const sameFile = (a: string | null, b: string | null, path: string): boolean => {
+  if (a === b) return true;
+  if (a === null || b === null) return false;
+  const [canonA, canonB] = [canonRuleFile(a, path), canonRuleFile(b, path)];
+  return canonA.ok && canonB.ok && canonA.text === canonB.text;
+};
+
+// The files to write so the repository holds what `wanted` says, judged against `basis` (the open
+// branch's files, or the default branch's); a path to leave as the default branch has it is
+// restored to that when the basis differs.
+const changesFor = (
+  wanted: Map<string, Wanted>,
+  basis: Map<string, RepoRuleFile>,
+  base: Map<string, RepoRuleFile>,
+): Array<FileChange> => {
+  const changes: Array<FileChange> = [];
+  for (const [path, want] of wanted) {
+    const have = rawOf(basis.get(path) ?? null);
+    if (want.hold) {
+      const baseText = rawOf(base.get(path) ?? null);
+      if (have !== baseText) changes.push({ path, text: baseText });
+      continue;
+    }
+    if (sameFile(have, want.text, path)) continue;
+    // writing back what the default branch holds keeps its exact bytes
+    const baseText = rawOf(base.get(path) ?? null);
+    changes.push({
+      path,
+      text: baseText !== null && sameFile(baseText, want.text, path) ? baseText : want.text,
+    });
+  }
+  return changes;
+};
+
+/*
+ * Runs one pass for a project; its caller holds the project's lock. Never throws: what goes wrong
+ * is logged and the next pass runs again. Answers true when it moved the project's default branch
+ * (a project with no GitHub repository), so the caller moves the shared folder.
+ */
+export const syncProjectRules = async (project: RepoProject): Promise<boolean> => {
+  if (insideSyncPass()) return false;
+  try {
+    return await run(project);
+  } catch (error) {
+    const shown = shownText(error);
+    console.warn(`Rules sync of project ${project.id} failed (${shown ?? 'unexpected error'})`);
+    if (shown === null) console.error(error);
+    return false;
+  }
+};
+
+const run = async (project: RepoProject): Promise<boolean> => {
+  if (!project.hubCheckout) {
+    console.warn(
+      `Rules sync of project ${project.id} skipped: its folder is not the hub's checkout`,
+    );
+    return false;
+  }
+  const base = await baseOf(project);
+  if (base === null) {
+    console.warn(`Rules sync of project ${project.id} skipped: it has no default branch yet`);
+    return false;
+  }
+  const repoDir = repoPath(project.id);
+  const { userId } = project;
+  const [records, rules, storedBranch] = await Promise.all([
+    RuleSyncFile.findAll({ where: { projectId: project.id, userId } }),
+    Rule.findAll({ where: { projectId: project.id, userId } }),
+    RuleSyncProject.findByPk(project.id),
+  ]);
+  let files: Map<string, RepoRuleFile>;
+  try {
+    files = await readRuleFiles(repoDir, base.tip);
+  } catch (error) {
+    if (!(error instanceof RulesFolderTooBig)) throw error;
+    console.warn(`Rules sync of project ${project.id} skipped: ${error.message}`);
+    return false;
+  }
+  if (records.length === 0 && rules.length === 0 && files.size === 0 && storedBranch === null) {
+    return false;
+  }
+  const pass: Pass = { project, userId, projectId: project.id, base, files };
+  return passScope.run(true, async () => exchange(pass, records, rules));
+};
+
+const exchange = async (
+  pass: Pass,
+  records: Array<RuleSyncFile>,
+  rules: Array<Rule>,
+): Promise<boolean> => {
+  const states = await statesOf(pass, records, rules);
+  const resolved = new Map<string, Resolution>();
+  for (const state of states) resolved.set(state.path, await resolve(pass, state));
+
+  // imports: deletions first, so a name is free for the file that takes it
+  const imports = states.filter((state) => resolved.get(state.path)?.act === 'import');
+  const ordered = [
+    ...imports.filter((state) => state.canon === null),
+    ...imports.filter((state) => state.canon !== null),
+  ];
+  for (const state of ordered) {
+    const why = await importFile(pass, state);
+    if (why === null) {
+      if (state.record?.conflictKind === 'unimportable') await retireCard(pass, state, 'Imported');
+      continue;
+    }
+    console.warn(`Rules sync of project ${pass.projectId} cannot import ${state.path}: ${why}`);
+    await askUnimportable(pass, state, why);
+    resolved.set(state.path, { act: 'none', hold: true });
+  }
+  for (const state of states) {
+    const { act } = resolved.get(state.path) ?? { act: 'none' };
+    if (act === 'adopt') await saveRecord(pass, state, { syncedText: state.canon?.text ?? null });
+  }
+
+  // what the repository should hold now
+  const wanted = new Map<string, Wanted>();
+  for (const state of states) {
+    const resolution = resolved.get(state.path) ?? { act: 'none', hold: false };
+    if (resolution.hold) {
+      wanted.set(state.path, { text: null, hold: true });
+    } else if (resolution.act === 'import' || resolution.act === 'adopt') {
+      wanted.set(state.path, { text: state.canon?.text ?? null, hold: false });
+    } else {
+      wanted.set(state.path, { text: state.hub, hold: false });
+    }
+  }
+  const sent = await exportChanges(pass, wanted);
+
+  await tidyRecords(pass, states, resolved);
+  return sent;
+};
+
+// A record whose rule is gone from the project forgets it, and one with nothing left to remember
+// (no rule, no agreed text, no open question) is removed. Read again: the export may have moved texts.
+const tidyRecords = async (
+  pass: Pass,
+  states: Array<PathState>,
+  resolved: Map<string, Resolution>,
+): Promise<void> => {
+  const stateAt = new Map(states.map((state) => [state.path, state]));
+  const records = await RuleSyncFile.findAll({ where: { projectId: pass.projectId } });
+  for (const record of records) {
+    const state = stateAt.get(record.path);
+    const imported = resolved.get(record.path)?.act === 'import';
+    let { ruleId } = record;
+    if (ruleId !== null && state !== undefined && state.rule === null && !imported) {
+      await record.update({ ruleId: null });
+      ruleId = null;
+    }
+    if (ruleId === null && record.syncedText === null && record.conflictKind === null) {
+      await record.destroy();
+    }
+  }
+};
+
+// Sends what differs (publish.ts); true when the default branch itself moved.
+const exportChanges = async (pass: Pass, wanted: Map<string, Wanted>): Promise<boolean> => {
+  const { project, base } = pass;
+  const repoDir = repoPath(pass.projectId);
+  let open: OpenBranch | null = null;
+  let basis = pass.files;
+  if (base.onGithub) {
+    try {
+      open = await openSyncBranch(project);
+    } catch (error) {
+      console.warn(
+        `Rules sync of project ${pass.projectId} cannot read its pull request (${shownText(error) ?? 'unexpected error'})`,
+      );
+      return false;
+    }
+    if (open !== null) basis = await readRuleFiles(repoDir, open.tip);
+    // a file only the open branch holds, which nothing wants, is removed
+    for (const path of basis.keys()) {
+      if (!wanted.has(path)) wanted.set(path, { text: null, hold: false });
+    }
+  }
+  const changes = changesFor(wanted, basis, pass.files);
+  if (changes.length === 0) return false;
+  try {
+    if (base.onGithub) {
+      await publishToGithub(project, base, open, changes);
+      return false;
+    }
+    if (!(await commitToDefault(project, base, changes))) {
+      console.warn(
+        `Rules sync of project ${pass.projectId}: the default branch moved; retrying next pass`,
+      );
+      return false;
+    }
+  } catch (error) {
+    console.warn(
+      `Rules sync of project ${pass.projectId} could not send its changes (${shownText(error) ?? 'unexpected error'})`,
+    );
+    if (shownText(error) === null) console.error(error);
+    return false;
+  }
+  // the default branch now holds them: agreed
+  for (const { path, text } of changes) {
+    const record = await RuleSyncFile.findOne({ where: { projectId: pass.projectId, path } });
+    if (record !== null)
+      await record.update({ syncedText: text === null ? null : canonOf(text, path) });
+  }
+  return true;
+};
+
+const canonOf = (text: string, path: string): string => {
+  const canon = canonRuleFile(text, path);
+  return canon.ok ? canon.text : text;
+};
