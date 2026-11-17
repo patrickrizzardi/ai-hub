@@ -6,6 +6,7 @@ import { hasPath } from '../git/repoGitRun';
 import { isWorkspacePath } from '../projects/workspace';
 import { repoPath } from './paths';
 import { unpublishedDefault } from './project';
+import { syncProjectRules } from '../rulesSync/sync';
 import type { RepoProject } from './project';
 
 /*
@@ -26,6 +27,9 @@ import type { RepoProject } from './project';
  * made, and for every project at the hub's start (refreshAllShared, main.ts). A project not on the
  * layout yet is left alone: its folder is whatever an agent left there, and only the conversion
  * step turns it over (projects/convert.ts).
+ *
+ * Every refresh also runs the project's rules sync (rulesSync/sync.ts), which may move the default
+ * branch of a project with no GitHub repository, after which the folder follows.
  *
  * The hub runs git only on the hub repository and the checkout's metadata inside it, never on a
  * `.git` an agent could have written: the folder's own `.git` is a file git wrote and nobody reads,
@@ -103,5 +107,15 @@ export const refreshShared = async (project: RepoProject): Promise<void> => {
     await syncShared(project);
   } catch (error) {
     console.error(`Refreshing the shared folder of project ${project.id} failed`, error);
+  }
+  // every refresh is followed by the project's rules sync (rulesSync/sync.ts); a pass that committed
+  // to the default branch has moved it again
+  try {
+    if (await syncProjectRules(project)) await syncShared(project);
+  } catch (error) {
+    console.error(
+      `Refreshing the shared folder of project ${project.id} after a rules sync failed`,
+      error,
+    );
   }
 };

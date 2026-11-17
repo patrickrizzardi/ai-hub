@@ -2,6 +2,7 @@ import { YinzerFlow, httpStatusCode } from 'yinzerflow';
 import type { Context } from 'yinzerflow';
 import type { ErrorResponseBody } from '../../shared/validation/ErrorResponse';
 import { watchLiveAgents } from '../modules/library/agentStatus';
+import { watchProjectRules } from '../modules/rulesSync/trigger';
 import { setHubRowUpdatePublisher, setRowUpdatePublisher } from '../modules/library/rowUpdated';
 import { watchTaskBoard } from '../modules/sessions/boardWake';
 import { watchSshAccessEnds } from '../modules/sessions/sshAccessBoardEnds';
@@ -145,5 +146,7 @@ export const createApp = async (options: AppOptions = {}): Promise<YinzerFlow> =
   watchTaskBoard();
   // and the SSH access that ends with a card or plan
   watchSshAccessEnds();
+  // and the sync of a project's rules with its repository after each rule write
+  watchProjectRules();
   return app;
 };

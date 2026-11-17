@@ -72,7 +72,11 @@ const descriptionFrom = (body: string): string => {
   for (const line of body.split('\n')) {
     const marker = FENCE.exec(line)?.[1];
     if (fence !== null) {
-      if (marker !== undefined && marker.startsWith(fence.charAt(0)) && marker.length >= fence.length) {
+      if (
+        marker !== undefined &&
+        marker.startsWith(fence.charAt(0)) &&
+        marker.length >= fence.length
+      ) {
         fence = null;
       }
       continue;
@@ -163,7 +167,8 @@ export const parseRuleFile = (text: string, path: string): ParsedRuleFile => {
   });
   if (!checked.success) {
     const issues = checked.issues.map(
-      (issue) => `${issue.path?.map((step) => String(step.key)).join('.') ?? 'rule'}: ${issue.message}`,
+      (issue) =>
+        `${issue.path?.map((step) => String(step.key)).join('.') ?? 'rule'}: ${issue.message}`,
     );
     return { ok: false, reason: issues.join('; ') };
   }

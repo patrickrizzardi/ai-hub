@@ -455,11 +455,10 @@ export const commitChanges = async (
     const tree = await bare(repoDir, ['write-tree'], { ...scope, writes: true });
     const treeSha = tree.stdout.toString('utf8').trim();
     if (!tree.ok || !isSha(treeSha)) fail(`write-tree in ${repoDir}`, tree);
-    const made = await bare(
-      repoDir,
-      ['commit-tree', treeSha, '-p', parent, '-m', message],
-      { by, writes: true },
-    );
+    const made = await bare(repoDir, ['commit-tree', treeSha, '-p', parent, '-m', message], {
+      by,
+      writes: true,
+    });
     const head = made.stdout.toString('utf8').trim();
     if (!made.ok || !isSha(head)) fail(`commit-tree in ${repoDir}`, made);
     return head;

@@ -31,7 +31,9 @@ const fenced = (text: string, language: string): string => {
   const longest = Math.max(2, ...[...text.matchAll(/`+/g)].map((run) => run[0].length));
   const fence = '`'.repeat(longest + 1);
   const shown =
-    text.length > SHOWN_MAX ? `${text.slice(0, SHOWN_MAX)}\n... (cut: ${text.length} characters)` : text;
+    text.length > SHOWN_MAX
+      ? `${text.slice(0, SHOWN_MAX)}\n... (cut: ${text.length} characters)`
+      : text;
   return `${fence}${language}\n${shown}\n${fence}`;
 };
 
