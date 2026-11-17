@@ -64,9 +64,9 @@ const step: Step = {
       );
       expect(await insertFile(q, { path: 'README.md' })).toBe('ruleSyncFiles_path_check');
       expect(await insertFile(q, { path: '../x.txt' })).toBe('ruleSyncFiles_path_check');
-      expect(await insertFile(q, { path: '.claude/rules/c.md', projectId: fixture.otherProject })).toBe(
-        'ruleSyncFiles_project_fkey',
-      );
+      expect(
+        await insertFile(q, { path: '.claude/rules/c.md', projectId: fixture.otherProject }),
+      ).toBe('ruleSyncFiles_project_fkey');
       expect(await insertFile(q, { path: '.claude/rules/d.md', conflictWithdrawn: true })).toBe(
         'ruleSyncFiles_conflict_check',
       );
@@ -84,10 +84,10 @@ const step: Step = {
       await q.rows(`DELETE FROM "rules" WHERE "id" = $1`, [fixture.rule]);
       await q.rows(`DELETE FROM "tasks" WHERE "id" = $1`, [fixture.task]);
       expect(
-        await q.one(
-          `SELECT "ruleId" FROM "ruleSyncFiles" WHERE "projectId" = $1 AND "path" = $2`,
-          [fixture.project, PATH],
-        ),
+        await q.one(`SELECT "ruleId" FROM "ruleSyncFiles" WHERE "projectId" = $1 AND "path" = $2`, [
+          fixture.project,
+          PATH,
+        ]),
       ).toEqual({ ruleId: null });
       expect(
         await q.one(

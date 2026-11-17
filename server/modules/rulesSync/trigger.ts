@@ -4,8 +4,8 @@ import { fetchRepo } from '../worktrees/fetch';
 import { shownText } from '../worktrees/errors';
 import { withProjectLock } from '../worktrees/lock';
 import { asGithub, gitTokenOf, repoProjectFrom } from '../worktrees/project';
-import { refreshShared } from '../worktrees/shared';
-import { insideSyncPass } from './sync';
+import { afterRefresh, refreshShared } from '../worktrees/shared';
+import { insideSyncPass, syncProjectRules } from './sync';
 
 /*
  * The background sync after a project rule is written (library/ruleWrites.ts): the save's own
@@ -44,7 +44,9 @@ export const requestRulesSync = (userId: number, projectId: number): void => {
   });
 };
 
-// Registers the sync with the library's project rule writes (the app does this once, as it starts).
+// Registers the sync with the library's project rule writes and with every refresh of a shared folder
+// (the app does this once, as it starts).
 export const watchProjectRules = (): void => {
   onProjectRuleWrite(requestRulesSync);
+  afterRefresh(syncProjectRules);
 };

@@ -41,6 +41,29 @@ export interface OpenBranch {
 
 const COMMIT_SUBJECT = 'chore(rules): sync project rules from the hub';
 
+// Whether the stored branch's pull request is still open, and its number as GitHub has it (null while
+// it was never made: the branch was pushed, then the pull request failed).
+const pullState = async (
+  token: string,
+  slug: string,
+  stored: RuleSyncProject,
+): Promise<{ open: boolean; prNumber: number | null }> => {
+  try {
+    const pull =
+      stored.prNumber === null
+        ? await ownPull(token, slug, stored.branch, null)
+        : await readPull(token, slug, stored.prNumber);
+    if (pull === null) return { open: true, prNumber: null };
+    return {
+      open: pull.state === 'open' && !pull.merged && pull.headRef === stored.branch,
+      prNumber: pull.number,
+    };
+  } catch (error) {
+    if (!(error instanceof GithubError && error.kind === 'notFound')) throw error;
+    return { open: false, prNumber: stored.prNumber };
+  }
+};
+
 // The branch and pull request a project's earlier changes are waiting on, or null when there is
 // none still open (the stored row is then taken away). Reads GitHub for the pull request's state.
 export const openSyncBranch = async (project: RepoProject): Promise<OpenBranch | null> => {
@@ -52,30 +75,13 @@ export const openSyncBranch = async (project: RepoProject): Promise<OpenBranch |
   }
   const { slug } = project.github;
   const token = await gitTokenOf(project.userId);
-  let open: boolean;
-  let prNumber = stored.prNumber;
-  try {
-    const pull =
-      prNumber === null
-        ? await ownPull(token, slug, stored.branch, null)
-        : await readPull(token, slug, prNumber);
-    if (pull === null) {
-      // pushed, but the pull request was never made
-      open = true;
-    } else {
-      prNumber = pull.number;
-      open = pull.state === 'open' && !pull.merged && pull.headRef === stored.branch;
-    }
-  } catch (error) {
-    if (!(error instanceof GithubError && error.kind === 'notFound')) throw error;
-    open = false;
-  }
-  const tip = open ? await repoGit.remoteTip(repoPath(project.id), stored.branch) : null;
-  if (!open || tip === null) {
+  const state = await pullState(token, slug, stored);
+  const tip = state.open ? await repoGit.remoteTip(repoPath(project.id), stored.branch) : null;
+  if (tip === null) {
     await stored.destroy();
     return null;
   }
-  return { branch: stored.branch, tip, prNumber };
+  return { branch: stored.branch, tip, prNumber: state.prNumber };
 };
 
 const bodyOf = (paths: ReadonlyArray<string>): string =>
@@ -149,7 +155,7 @@ export const publishToGithub = async (
         body,
       },
     );
-    number = created.number;
+    ({ number } = created);
     await RuleSyncProject.update({ prNumber: number }, { where: { projectId: project.id } });
   } else {
     await githubApi.request(token, 'PATCH', `/repos/${slug}/pulls/${number}`, { body });

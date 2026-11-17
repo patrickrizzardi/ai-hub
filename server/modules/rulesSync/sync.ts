@@ -21,6 +21,7 @@ import type { RepoRuleFile } from './repoFiles';
 import { canonRuleFile, freeRulePath, renderRuleFile } from './ruleFile';
 import type { RuleFileFields } from './ruleFile';
 import { threeWay } from './threeWay';
+import type { Outcome } from './threeWay';
 
 /*
  * One sync pass of a project's rules with its repository's `.claude/rules/` (card #463): import,
@@ -190,15 +191,24 @@ interface Resolution {
   hold: boolean;
 }
 
+// What each outcome but a conflict does with the path (export is done by the export half of the pass).
+const RESOLUTION_OF: Record<Exclude<Outcome, 'conflict'>, Resolution> = {
+  drop: { act: 'drop', hold: false },
+  import: { act: 'import', hold: false },
+  adopt: { act: 'adopt', hold: false },
+  idle: { act: 'none', hold: false },
+  export: { act: 'none', hold: false },
+};
+
 // Ends the path's open question: its card is closed (done once the owner decided, cancelled when
 // nothing is waiting on an answer any more) and the record forgets it.
 const retireCard = async (pass: Pass, state: PathState, why: string): Promise<void> => {
   const { record } = state;
   if (record === null || record.conflictKind === null) return;
   const answer = await cardAnswer(pass.userId, record.conflictTaskId);
-  if (answer.state === 'waiting')
+  if (answer.state === 'waiting') {
     await closeCard(pass.userId, record.conflictTaskId, why, 'cancelled');
-  else if (answer.state !== 'withdrawn') {
+  } else if (answer.state !== 'withdrawn') {
     await closeCard(
       pass.userId,
       record.conflictTaskId,
@@ -209,13 +219,18 @@ const retireCard = async (pass: Pass, state: PathState, why: string): Promise<vo
   await saveRecord(pass, state, NO_CONFLICT);
 };
 
+interface Question {
+  kind: 'conflict' | 'unimportable';
+  // the texts the question is about: the same texts are not asked twice
+  shown: { hub: string | null; file: string | null };
+  card: { title: string; notes: string; reason: string };
+}
+
 // Files a question's card unless the record already holds it for these texts.
 const askOwner = async (
   pass: Pass,
   state: PathState,
-  kind: 'conflict' | 'unimportable',
-  shown: { hub: string | null; file: string | null },
-  card: { title: string; notes: string; reason: string },
+  { kind, shown, card }: Question,
 ): Promise<void> => {
   const { record } = state;
   const sameQuestion =
@@ -246,20 +261,47 @@ const askOwner = async (
 
 const askUnimportable = async (pass: Pass, state: PathState, why: string): Promise<void> => {
   const fileText = rawOf(state.file);
-  await askOwner(
-    pass,
-    state,
-    'unimportable',
-    { hub: null, file: fileText ?? why },
-    unimportableCard({
-      path: state.path,
-      why,
-      fileText,
-    }),
-  );
+  await askOwner(pass, state, {
+    kind: 'unimportable',
+    shown: { hub: null, file: fileText ?? why },
+    card: unimportableCard({ path: state.path, why, fileText }),
+  });
 };
 
 const labelOf = (state: PathState): string => state.rule?.name ?? state.path;
+
+// Where the path's open conflict card leaves it: a resolution when the owner has not answered (or
+// answered Reject), else the outcome to go on with, recomputed once an Approve is taken in.
+const settleConflictCard = async (
+  pass: Pass,
+  state: PathState,
+  outcome: Outcome,
+): Promise<{ resolution: Resolution } | { outcome: Outcome }> => {
+  const { record } = state;
+  const fileText = state.canon?.text ?? null;
+  if (record === null) return { outcome };
+  if (outcome !== 'conflict') {
+    await retireCard(pass, state, 'The hub and the repository no longer differ on this');
+    return { outcome };
+  }
+  if (record.conflictHubText !== state.hub || record.conflictFileText !== fileText) {
+    // the texts moved on since the owner was asked: whatever they answered was about others
+    await retireCard(pass, state, 'The rule changed since this was asked; a new card replaces it');
+    return { outcome };
+  }
+  if (record.conflictWithdrawn) return { resolution: { act: 'none', hold: true } };
+  const answer = await cardAnswer(pass.userId, record.conflictTaskId);
+  if (answer.state === 'waiting') return { resolution: { act: 'none', hold: true } };
+  if (answer.state === 'withdrawn') {
+    await saveRecord(pass, state, { conflictWithdrawn: true });
+    return { resolution: { act: 'none', hold: true } };
+  }
+  await retireCard(pass, state, 'Decided');
+  if (answer.state === 'rejected') return { resolution: { act: 'import', hold: false } };
+  // approved: the repository's text counts as agreed, so the hub's version is what differs
+  await saveRecord(pass, state, { syncedText: fileText });
+  return { outcome: threeWay({ hub: state.hub, file: fileText, last: fileText }) };
+};
 
 /*
  * What to do with one path this pass: the three-way outcome, with the owner's open question about
@@ -277,53 +319,24 @@ const resolve = async (pass: Pass, state: PathState): Promise<Resolution> => {
     await retireCard(pass, state, 'The file is gone');
   }
   if (record?.conflictKind === 'conflict') {
-    if (outcome !== 'conflict') {
-      await retireCard(pass, state, 'The hub and the repository no longer differ on this');
-    } else if (record.conflictHubText !== state.hub || record.conflictFileText !== fileText) {
-      // the texts moved on since the owner was asked: whatever they answered was about others
-      await retireCard(
-        pass,
-        state,
-        'The rule changed since this was asked; a new card replaces it',
-      );
-    } else if (record.conflictWithdrawn) {
-      return { act: 'none', hold: true };
-    } else {
-      const answer = await cardAnswer(pass.userId, record.conflictTaskId);
-      if (answer.state === 'waiting') return { act: 'none', hold: true };
-      if (answer.state === 'withdrawn') {
-        await saveRecord(pass, state, { conflictWithdrawn: true });
-        return { act: 'none', hold: true };
-      }
-      await retireCard(pass, state, 'Decided');
-      if (answer.state === 'rejected') return { act: 'import', hold: false };
-      // approved: the repository's text counts as agreed, so the hub's version is what differs
-      await saveRecord(pass, state, { syncedText: fileText });
-      outcome = threeWay({ hub: state.hub, file: fileText, last: fileText });
-    }
+    const settled = await settleConflictCard(pass, state, outcome);
+    if ('resolution' in settled) return settled.resolution;
+    ({ outcome } = settled);
   }
-  switch (outcome) {
-    case 'conflict': {
-      const card = conflictCard({
-        path: state.path,
-        label: labelOf(state),
-        hubText: state.hub,
-        fileText,
-        defaultBranch: pass.base.branch,
-      });
-      await askOwner(pass, state, 'conflict', { hub: state.hub, file: fileText }, card);
-      return { act: 'none', hold: true };
-    }
-    case 'drop':
-      return { act: 'drop', hold: false };
-    case 'import':
-      return { act: 'import', hold: false };
-    case 'adopt':
-      return { act: 'adopt', hold: false };
-    case 'idle':
-    case 'export':
-      return { act: 'none', hold: false };
-  }
+  if (outcome !== 'conflict') return RESOLUTION_OF[outcome];
+  const card = conflictCard({
+    path: state.path,
+    label: labelOf(state),
+    hubText: state.hub,
+    fileText,
+    defaultBranch: pass.base.branch,
+  });
+  await askOwner(pass, state, {
+    kind: 'conflict',
+    shown: { hub: state.hub, file: fileText },
+    card,
+  });
+  return { act: 'none', hold: true };
 };
 
 // Takes the file's rule into the hub (a null file deletes the hub's rule). Answers why not.
@@ -390,6 +403,21 @@ const changesFor = (
   return changes;
 };
 
+// The default branch's rule files, or null (said in the log) when the folder is too big to read.
+const readFilesOrSkip = async (
+  projectId: number,
+  repoDir: string,
+  tip: string,
+): Promise<Map<string, RepoRuleFile> | null> => {
+  try {
+    return await readRuleFiles(repoDir, tip);
+  } catch (error) {
+    if (!(error instanceof RulesFolderTooBig)) throw error;
+    console.warn(`Rules sync of project ${projectId} skipped: ${error.message}`);
+    return null;
+  }
+};
+
 /*
  * Runs one pass for a project; its caller holds the project's lock. Never throws: what goes wrong
  * is logged and the next pass runs again. Answers true when it moved the project's default branch
@@ -426,14 +454,8 @@ const run = async (project: RepoProject): Promise<boolean> => {
     Rule.findAll({ where: { projectId: project.id, userId } }),
     RuleSyncProject.findByPk(project.id),
   ]);
-  let files: Map<string, RepoRuleFile>;
-  try {
-    files = await readRuleFiles(repoDir, base.tip);
-  } catch (error) {
-    if (!(error instanceof RulesFolderTooBig)) throw error;
-    console.warn(`Rules sync of project ${project.id} skipped: ${error.message}`);
-    return false;
-  }
+  const files = await readFilesOrSkip(project.id, repoDir, base.tip);
+  if (files === null) return false;
   if (records.length === 0 && rules.length === 0 && files.size === 0 && storedBranch === null) {
     return false;
   }
@@ -556,8 +578,9 @@ const exportChanges = async (pass: Pass, wanted: Map<string, Wanted>): Promise<b
   // the default branch now holds them: agreed
   for (const { path, text } of changes) {
     const record = await RuleSyncFile.findOne({ where: { projectId: pass.projectId, path } });
-    if (record !== null)
+    if (record !== null) {
       await record.update({ syncedText: text === null ? null : canonOf(text, path) });
+    }
   }
   return true;
 };

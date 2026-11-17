@@ -6,7 +6,6 @@ import { hasPath } from '../git/repoGitRun';
 import { isWorkspacePath } from '../projects/workspace';
 import { repoPath } from './paths';
 import { unpublishedDefault } from './project';
-import { syncProjectRules } from '../rulesSync/sync';
 import type { RepoProject } from './project';
 
 /*
@@ -28,8 +27,10 @@ import type { RepoProject } from './project';
  * layout yet is left alone: its folder is whatever an agent left there, and only the conversion
  * step turns it over (projects/convert.ts).
  *
- * Every refresh also runs the project's rules sync (rulesSync/sync.ts), which may move the default
- * branch of a project with no GitHub repository, after which the folder follows.
+ * Every refresh is followed by the hook set with afterRefresh: the rules sync (rulesSync/trigger.ts),
+ * a registry rather than an import because the sync files board cards, which read this module. The
+ * hook answers true when it moved the default branch (a project with no GitHub repository), after
+ * which the folder follows.
  *
  * The hub runs git only on the hub repository and the checkout's metadata inside it, never on a
  * `.git` an agent could have written: the folder's own `.git` is a file git wrote and nobody reads,
@@ -102,16 +103,24 @@ export const syncShared = async (project: RepoProject): Promise<void> => {
   await repoGit.addDetached(repoDir, workspacePath, tip);
 };
 
+type AfterRefresh = (project: RepoProject) => Promise<boolean>;
+
+let afterRefreshHook: AfterRefresh | null = null;
+
+// Sets the one hook that runs after every refresh (the app does this once, as it starts).
+export const afterRefresh = (hook: AfterRefresh): void => {
+  afterRefreshHook = hook;
+};
+
 export const refreshShared = async (project: RepoProject): Promise<void> => {
   try {
     await syncShared(project);
   } catch (error) {
     console.error(`Refreshing the shared folder of project ${project.id} failed`, error);
   }
-  // every refresh is followed by the project's rules sync (rulesSync/sync.ts); a pass that committed
-  // to the default branch has moved it again
+  // a hook that committed to the default branch has moved it again
   try {
-    if (await syncProjectRules(project)) await syncShared(project);
+    if ((await afterRefreshHook?.(project)) === true) await syncShared(project);
   } catch (error) {
     console.error(
       `Refreshing the shared folder of project ${project.id} after a rules sync failed`,

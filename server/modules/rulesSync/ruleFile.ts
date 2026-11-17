@@ -123,15 +123,21 @@ const triggerOf = (
   return { by: triggerBy.ALWAYS };
 };
 
-const mappingOf = (frontmatter: string): Record<string, unknown> | { refusal: string } => {
-  if (frontmatter.trim() === '') return {};
-  let parsed: unknown;
+// A wrapper, so a document with a `refusal` key is not taken for a refusal.
+const parseYaml = (text: string): { document: unknown } | { refusal: string } => {
   try {
-    parsed = Bun.YAML.parse(frontmatter);
+    return { document: Bun.YAML.parse(text) };
   } catch (error) {
     const why = error instanceof Error ? error.message : 'unreadable';
     return { refusal: `the frontmatter is not valid YAML (${why})` };
   }
+};
+
+const mappingOf = (frontmatter: string): Record<string, unknown> | { refusal: string } => {
+  if (frontmatter.trim() === '') return {};
+  const result = parseYaml(frontmatter);
+  if ('refusal' in result) return result;
+  const parsed = result.document;
   if (parsed === null || parsed === undefined) return {};
   if (typeof parsed !== 'object' || Array.isArray(parsed)) {
     return { refusal: 'the frontmatter is not a mapping of fields' };
