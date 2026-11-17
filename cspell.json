@@ -29,6 +29,8 @@
     "bwrap", // bubblewrap's binary name (confine.ts, compose.yml)
     "nohup", // the POSIX command a detached ssh job falls back to without setsid (hostAccess/detachedJob.ts)
     "dind", // the services daemon and its image, docker:dind-rootless (services-host/, compose.yml)
+    "journalctl", // the systemd journal reader the unit-logs probe runs (hostAccess/probes.ts)
+    "tlnp", // the flags of the ss command the ports probe runs (hostAccess/probes.ts)
     "fusermount",
     "keyctl",
     "netns",

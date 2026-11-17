@@ -1,4 +1,8 @@
+import type { SshUntil } from '@shared/validation/SshAccess';
+
 import type { SshAccess } from '../api/types';
+import type { WaitsUntil } from './until';
+import { waitsOn } from './until';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -19,6 +23,8 @@ export type GrantClock =
   | { readonly kind: 'none' }
   /** A grant with no end; the user revokes it. */
   | { readonly kind: 'noLimit' }
+  /** A grant that ends when a board card or plan is done or cancelled; the hub ends it, not the clock. */
+  | { readonly kind: 'waits'; readonly until: WaitsUntil }
   | {
       readonly kind: 'timed';
       readonly msLeft: number;
@@ -58,6 +64,9 @@ const tickStrip = (totalMs: number, leftMs: number, perTickMs: number): Array<Ti
 export const grantClock = (access: SshAccess | null, now: number): GrantClock => {
   if (access === null || access.revokedAt !== null) {
     return { kind: 'none' };
+  }
+  if (waitsOn(access.until)) {
+    return { kind: 'waits', until: access.until };
   }
   if (access.expiresAt === null) {
     return { kind: 'noLimit' };
@@ -109,4 +118,23 @@ export const endsLabel = (at: number, now: number): string => {
   }
   const month = date.toLocaleString('en-GB', { month: 'short' });
   return `${clock} on ${date.getDate()} ${month}`;
+};
+
+/**
+ * The `until` to send when a live grant flips level, so the new grant ends as near as possible where
+ * the old one would have. The hub restarts an hours timer on a flip, so the whole hours left are sent
+ * (at least 1, at most 720; rounded down, so a flip never lengthens the access); a card or plan is
+ * sent again as it was; no limit stays no limit. A clock with no grant sends no limit. O(1).
+ */
+export const untilToKeep = (clock: GrantClock): SshUntil => {
+  if (clock.kind === 'waits') {
+    return clock.until;
+  }
+  if (clock.kind !== 'timed') {
+    return { kind: 'none' };
+  }
+  return {
+    kind: 'hours',
+    hours: Math.min(MAX_GRANT_HOURS, Math.max(1, Math.floor(clock.msLeft / HOUR))),
+  };
 };

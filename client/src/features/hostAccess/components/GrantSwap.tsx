@@ -1,10 +1,14 @@
 import type { ReactElement } from 'react';
 
+import type { SshUntil } from '@shared/validation/SshAccess';
+
 import { cx } from '@/lib/cx';
 
 import type { AccessSwap, Direction, Holding, Returns } from '../logic/accessRequest';
 import { directionText } from '../logic/accessRequest';
 import { endsLabel, timeLeftLabel } from '../logic/grantClock';
+import { waitsTarget } from '../logic/until';
+import { EditTimer } from './EditTimer';
 
 /** More access than now is the one direction that spends amber; the word carries it, never colour alone. */
 export const DirectionMark = ({ direction }: { readonly direction: Direction }): ReactElement => (
@@ -31,15 +35,39 @@ const HoldingLine = ({
   if (holding.kind === 'none') {
     return <span className="font-mono text-meta text-dim">No access</span>;
   }
+  const level = holding.level === null ? '' : `${holding.level} · `;
   if (holding.kind === 'noLimit') {
-    return <span className="font-mono text-meta text-dim">Standing · no limit</span>;
+    return <span className="font-mono text-meta text-dim">{level}Standing · no limit</span>;
+  }
+  if (holding.kind === 'unknown') {
+    return <span className="font-mono text-meta text-dim">{level}How long: unknown</span>;
+  }
+  if (holding.kind === 'waits') {
+    return (
+      <span className="font-mono text-meta leading-[1.4] text-dim">
+        {level}
+        <b className="font-medium text-fg">Until {waitsTarget(holding.until)} is done</b>
+      </span>
+    );
   }
   return (
     <span className="font-mono text-meta leading-[1.4] text-dim">
+      {level}
       <b className="font-medium text-fg">{timeLeftLabel(holding.msLeft)}</b> · ends{' '}
       {endsLabel(holding.endsAt, now)}
     </span>
   );
+};
+
+/** How the access underneath ends, for the "then returns to" line. */
+const baseEnd = (holding: Extract<Returns, { kind: 'base' }>['holding'], now: number): string => {
+  if (holding.kind === 'noLimit') {
+    return 'no limit';
+  }
+  if (holding.kind === 'waits') {
+    return `until ${waitsTarget(holding.until)} is done`;
+  }
+  return holding.kind === 'unknown' ? 'length unknown' : `ends ${endsLabel(holding.endsAt, now)}`;
 };
 
 /** "then returns to …": what the agent holds again when the temporary access ends. */
@@ -64,10 +92,7 @@ export const ReturnsLine = ({
   return (
     <span className="border-t border-dashed border-line-strong pt-[5px] text-small leading-[1.4] text-prose">
       then returns to <b className="font-medium text-fg">its base access</b> (
-      {returns.holding.kind === 'noLimit'
-        ? 'no limit'
-        : `ends ${endsLabel(returns.holding.endsAt, now)}`}
-      )
+      {baseEnd(returns.holding, now)})
     </span>
   );
 };
@@ -88,6 +113,66 @@ const RequestedTicks = ({ hours }: { readonly hours: number }): ReactElement => 
   );
 };
 
+/** The timer text of the "If you approve" half with the owner's "Edit" beside it. */
+const TimerLine = ({
+  action,
+  children,
+}: {
+  readonly action: ReactElement | null;
+  readonly children: ReactElement;
+}): ReactElement => (
+  <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+    {children}
+    {action}
+  </div>
+);
+
+/** What approving makes: a clock of hours with its ticks, no limit, or a wait on a card or plan. */
+const RequestedEnd = ({
+  until,
+  endsAt,
+  now,
+  action,
+}: {
+  readonly until: SshUntil;
+  readonly endsAt: number | null;
+  readonly now: number;
+  /** Beside the timer text: the owner's "Edit" of it, when they can change it. */
+  readonly action: ReactElement | null;
+}): ReactElement => {
+  if (until.kind === 'hours' && endsAt !== null) {
+    return (
+      <>
+        <TimerLine action={action}>
+          <span className="font-mono text-meta leading-[1.4] text-dim">
+            <b className="font-medium text-fg">
+              For {until.hours} {until.hours === 1 ? 'hour' : 'hours'}
+            </b>{' '}
+            · ends {endsLabel(endsAt, now)} if approved now
+          </span>
+        </TimerLine>
+        <RequestedTicks hours={until.hours} />
+      </>
+    );
+  }
+  if (until.kind === 'task' || until.kind === 'plan') {
+    return (
+      <TimerLine action={action}>
+        <span className="font-mono text-meta leading-[1.4] text-dim">
+          <b className="font-medium text-fg">Until {waitsTarget(until)} is done</b> · or cancelled
+        </span>
+      </TimerLine>
+    );
+  }
+  return (
+    <TimerLine action={action}>
+      <span className="font-mono text-meta leading-[1.4] text-warn">
+        <b className="font-medium">No limit</b> · until you revoke it
+      </span>
+    </TimerLine>
+  );
+};
+
 /**
  * The grant swap (4a): what the agent holds now, an arrow with which way approving moves it, and
  * what approving makes, with the grant clock it would start and what it returns to afterwards.
@@ -96,12 +181,20 @@ const RequestedTicks = ({ hours }: { readonly hours: number }): ReactElement => 
  */
 export const GrantSwap = ({
   swap,
-  hours,
+  until,
   now,
+  edit = null,
 }: {
   readonly swap: AccessSwap;
-  readonly hours: number | null;
+  /** What approving makes: the timer asked for, or the owner's edit of it. */
+  readonly until: SshUntil;
   readonly now: number;
+  /** The owner can change the timer of a request waiting on them: whether it is changed, and how. */
+  readonly edit?: {
+    readonly edited: boolean;
+    readonly onEdit: (until: SshUntil) => void;
+    readonly onRestore: () => void;
+  } | null;
 }): ReactElement => (
   <div
     role="group"
@@ -126,21 +219,22 @@ export const GrantSwap = ({
     </div>
     <div className="grid min-w-0 content-start gap-[5px] bg-surface-2 px-[11px] py-[9px]">
       <span className="text-meta leading-none font-medium text-dim">If you approve</span>
-      {hours === null || swap.endsAt === null ? (
-        <span className="font-mono text-meta leading-[1.4] text-warn">
-          <b className="font-medium">No limit</b> · until you revoke it
-        </span>
-      ) : (
-        <>
-          <span className="font-mono text-meta leading-[1.4] text-dim">
-            <b className="font-medium text-fg">
-              For {hours} {hours === 1 ? 'hour' : 'hours'}
-            </b>{' '}
-            · ends {endsLabel(swap.endsAt, now)} if approved now
-          </span>
-          <RequestedTicks hours={hours} />
-        </>
-      )}
+      <RequestedEnd
+        until={until}
+        endsAt={swap.endsAt}
+        now={now}
+        action={
+          edit === null ? null : (
+            <EditTimer
+              until={until}
+              edited={edit.edited}
+              now={now}
+              onEdit={edit.onEdit}
+              onRestore={edit.onRestore}
+            />
+          )
+        }
+      />
       <ReturnsLine returns={swap.returns} now={now} />
     </div>
   </div>

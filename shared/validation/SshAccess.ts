@@ -1,10 +1,20 @@
 import * as v from 'valibot';
+import { hostCommandLevels } from './HostCommand';
+import type { HostCommandLevel } from './HostCommand';
 import { objectMessage } from './Secret';
+import { hoursSchema, SshUntilSchema, untilOfHours } from './SshUntil';
+
+export * from './SshUntil';
 
 /*
  * Per-agent SSH access (server/modules/hostAccess/sshAccess.ts, migration 105): what lets an agent
- * have the `ssh` hub tool (server/modules/claude/tools/ssh.ts). Everything here is the signed-in
+ * have the `ssh_probe` and `ssh` hub tools (server/modules/claude/tools/sshProbe.ts, ssh.ts). Everything here is the signed-in
  * user's own; another user's agent answers 404 as one that does not exist.
+ *
+ * Every row has a level (migration 108): `observe` gives the agent ssh_probe only, which runs the hub's
+ * fixed probes (server/modules/hostAccess/probes.ts) and no free command; `admin` gives ssh_probe and
+ * the free `ssh` tool. A row that predates the level is admin. The level of the agent's effective row
+ * (below) is read again on every call, so flipping it takes effect at once.
  *
  * Two kinds of grant, at most one live of each per agent:
  *   base   the Tools tab's tick and timer (the routes below)
@@ -17,14 +27,29 @@ import { objectMessage } from './Secret';
  * the base while a layer runs ends the base for good: the layer runs to its own end and then
  * there is no access. Nothing relies on a timer: clients compare expiresAt with their clock.
  *
+ * How long a grant lasts is its `until` (migration 109), one of four:
+ *   { kind: 'hours', hours }   1 to 720 hours from the grant (expiresAt says when)
+ *   { kind: 'none' }           no time limit
+ *   { kind: 'task', taskId }   until that board card is done or cancelled
+ *   { kind: 'plan', planId }   until that board plan is done or cancelled
+ * The card or plan must be the user's own: another user's, and one that does not exist, answer 404.
+ * One that is already done or cancelled answers 409 (the grant would end at once). The database
+ * ends a grant of a card or plan in the same transaction that moves it to done or cancelled
+ * (revokedAt set), so reopening it never restores the access: a new grant is needed. expiresAt is
+ * null for every kind but hours.
+ *
  * GET    /api/v1/agents/:id/ssh-access        SshAccessState: the live base and the live layer,
- *                                             each null when there is none
+ *                                             each null when there is none, each with its level
  * PUT    /api/v1/agents/:id/ssh-access        SshAccessPut -> the new live base SshAccess; a live
- *                                             base is replaced (ended)
+ *                                             base is replaced (ended). `level` is required when
+ *                                             there is no live base; left out it keeps the live
+ *                                             base's level. Flipping the level is this one call
+ *                                             (send the hours again, the timer restarts)
  * DELETE /api/v1/agents/:id/ssh-access        the revoked base SshAccess; 404 when there is no
  *                                             live base
  * DELETE /api/v1/agents/:id/ssh-access/layer  the revoked layer SshAccess; 404 when there is none
- * 400 for a bad body, naming the field in `issues` (path `hours`).
+ * 400 for a bad body, naming the field in `issues` (path `until`, `until.hours`, `hours` or `level`).
+ * 404 for a card or plan that is not the user's own; 409 for one that is done or cancelled.
  *
  * A grant that is made, replaced or revoked reaches the user's open clients as a rowUpdated message
  * of kind sshAccess carrying the SshAccess row (RowUpdated.ts), the ended row first and the new one
@@ -35,37 +60,49 @@ import { objectMessage } from './Secret';
 export const sshAccessKinds = ['base', 'layer'] as const;
 export type SshAccessKind = (typeof sshAccessKinds)[number];
 
-export const SSH_ACCESS_MIN_HOURS = 1;
-export const SSH_ACCESS_MAX_HOURS = 720;
+// the same two words as the command log's levels (HostCommand.ts): a probe is logged at observe
+export const sshAccessLevels = hostCommandLevels;
+export type SshAccessLevel = HostCommandLevel;
+export const LevelSchema = v.picklist(sshAccessLevels, 'Must be observe or admin');
 
-// PUT /api/v1/agents/:id/ssh-access. `hours` is required: a whole number of hours from 1 to 720,
-// or null for no time limit.
-export const SshAccessPutSchema = v.strictObject(
-  {
-    hours: v.nullable(
-      v.pipe(
-        v.number('Must be a number of hours, or null for no limit'),
-        v.integer('Must be a whole number of hours'),
-        v.minValue(
-          SSH_ACCESS_MIN_HOURS,
-          `Must be from ${SSH_ACCESS_MIN_HOURS} to ${SSH_ACCESS_MAX_HOURS}`,
-        ),
-        v.maxValue(
-          SSH_ACCESS_MAX_HOURS,
-          `Must be from ${SSH_ACCESS_MIN_HOURS} to ${SSH_ACCESS_MAX_HOURS}`,
-        ),
-      ),
+/*
+ * The body of PUT /api/v1/agents/:id/ssh-access (and what a request tool is given): `until` (above)
+ * and an optional `level`, which may be left out only when the agent has a live base, whose level
+ * is then kept (the route answers a 400 naming `level` when there is none). The older `hours` (1
+ * to 720, or null for no limit) is still taken in place of `until`; give exactly one of them. The
+ * parsed value always carries `until`.
+ */
+export const SshAccessPutSchema = v.pipe(
+  v.strictObject(
+    {
+      level: v.optional(LevelSchema),
+      until: v.optional(SshUntilSchema),
+      hours: v.optional(v.nullable(hoursSchema('Must be a number of hours, or null for no limit'))),
+    },
+    objectMessage,
+  ),
+  v.forward(
+    v.check(
+      ({ until, hours }) => (until === undefined) !== (hours === undefined),
+      'Give until (or the older hours), not both and not neither',
     ),
-  },
-  objectMessage,
+    ['until'],
+  ),
+  v.transform(({ level, until, hours }) => ({
+    ...(level === undefined ? {} : { level }),
+    until: until ?? untilOfHours(hours ?? null),
+  })),
 );
-export type SshAccessPut = v.InferOutput<typeof SshAccessPutSchema>;
+// what a caller sends; the parsed value (SshAccessPutSchema's output) always has `until`
+export type SshAccessPut = v.InferInput<typeof SshAccessPutSchema>;
 
 export const SshAccessViewSchema = v.object({
   id: v.number(),
   agentId: v.number(),
   kind: v.picklist(sshAccessKinds),
-  // null: no time limit
+  level: LevelSchema,
+  until: SshUntilSchema,
+  // when an `until` of hours ends; null for every other kind (no limit, a card, a plan)
   expiresAt: v.nullable(v.string()),
   createdAt: v.string(),
   // null while the row has not been revoked or replaced
@@ -81,9 +118,9 @@ export type SshAccessState = v.InferOutput<typeof SshAccessStateSchema>;
 
 /*
  * Access requests: an agent asks for the `ssh` tool with the tool ssh_access_request (hours 1 to
- * 720 or null for no limit, and a reason), and the owner approves or rejects it in the chat or the
+ * 720 or null for no limit, an optional level (observe or admin, default admin) and a reason), and the owner approves or rejects it in the chat or the
  * Inbox. The request is a library change of kind sshAccess (LibraryChange.ts); approving it writes
- * the agent's `layer` (above) for the hours it asked for, over the base, which is kept. The
+ * the agent's `layer` (above) at the level it asked for, for the hours it asked for, over the base, which is kept. The
  * request's own routes are the library-changes routes; the ones below are the owner's switch.
  *
  * Every agent may ask unless the owner switched it off for that agent (an owner-only setting, not

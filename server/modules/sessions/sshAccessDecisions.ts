@@ -1,5 +1,6 @@
 import LibraryChange from '../../database/models/LibraryChange';
 import type {
+  SshAccessChangeFields,
   LibraryChangeDetail,
   LibraryChangeEntry,
 } from '../../../shared/validation/LibraryChange';
@@ -52,10 +53,15 @@ export const afterSshDecision = async (
   const change = asSshChange(detail);
   if (change === null || (change.status !== 'approved' && change.status !== 'rejected')) return;
   try {
+    const { grantedUntil } = change.proposed;
     await logEvent({
       ...eventOf(change),
       userId,
       eventKind: change.status,
+      // an approval is logged with what it granted, and what was asked when the owner changed it
+      ...(change.status === 'approved' && grantedUntil !== undefined
+        ? { accessUntil: grantedUntil, accessAskedUntil: change.proposed.until }
+        : {}),
       grantId: change.status === 'approved' ? change.targetId : null,
       reason: change.status === 'approved' ? change.reason : change.decisionNote,
     });
@@ -82,14 +88,16 @@ export const afterSshApprovalRefused = async (
   try {
     const row = await LibraryChange.findOne({ where: { id, userId, kind: 'sshAccess' } });
     if (row === null || row.status !== 'pending') return;
-    const proposed = row.proposed as { hours?: number | null };
+    const proposed = row.proposed as SshAccessChangeFields;
     await logEvent({
       userId,
       sessionId: row.proposerSessionId,
       agentId: row.proposerAgentId,
       eventKind: 'refused',
       requestId: row.id,
-      accessHours: proposed.hours ?? null,
+      accessUntil: proposed.until,
+      accessLevel: proposed.level,
+      accessAskedUntil: null,
       grantId: null,
       reason: message,
     });

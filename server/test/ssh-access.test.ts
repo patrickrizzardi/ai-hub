@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import * as v from 'valibot';
 import { AgentInputSchema, AgentUpdateSchema } from '../../shared/validation/Agent';
 import { SshAccessStateSchema, SshAccessViewSchema } from '../../shared/validation/SshAccess';
-import type { SshAccessKind } from '../../shared/validation/SshAccess';
+import type { SshAccessKind, SshAccessLevel } from '../../shared/validation/SshAccess';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
 
@@ -45,15 +45,23 @@ const state = async (
 
 // Nothing writes a layer through a route yet (the access request tool does, later): the module's own
 // door is what that tool will call.
-const grantLayer = async (agent: number, hours: number | null = 1): Promise<number> => {
+const grantLayer = async (
+  agent: number,
+  hours: number | null = 1,
+  level: SshAccessLevel = 'admin',
+): Promise<number> => {
   const { replaceAccess } = await import('../modules/hostAccess/sshAccess');
-  const granted = await replaceAccess(owner, agent, 'layer', { hours });
+  const granted = await replaceAccess(owner, agent, 'layer', { hours, level });
   if (!granted.ok) throw granted.error;
   return granted.value.id;
 };
 
-const grantBase = async (agent: number, hours: number | null = 1): Promise<number> => {
-  const response = await h.api(owner, 'PUT', accessPath(agent), { hours });
+const grantBase = async (
+  agent: number,
+  hours: number | null = 1,
+  level: SshAccessLevel = 'admin',
+): Promise<number> => {
+  const response = await h.api(owner, 'PUT', accessPath(agent), { hours, level });
   expect(response.status).toBe(200);
   return v.parse(SshAccessViewSchema, response.json).id;
 };
@@ -175,10 +183,10 @@ describe('the access routes', () => {
     expect((await h.api(owner, 'DELETE', `${accessPath(agent)}/layer`)).status).toBe(404);
 
     const before = Date.now();
-    const granted = await h.api(owner, 'PUT', accessPath(agent), { hours: 2 });
+    const granted = await h.api(owner, 'PUT', accessPath(agent), { hours: 2, level: 'admin' });
     expect(granted.status).toBe(200);
     const row = v.parse(SshAccessViewSchema, granted.json);
-    expect(row).toMatchObject({ agentId: agent, kind: 'base', revokedAt: null });
+    expect(row).toMatchObject({ agentId: agent, kind: 'base', level: 'admin', revokedAt: null });
     // two hours from now, by the database's clock, within the minute the test took
     expect(Date.parse(row.expiresAt ?? '') - before).toBeGreaterThan(2 * 3_600_000 - 60_000);
     expect(Date.parse(row.expiresAt ?? '') - before).toBeLessThan(2 * 3_600_000 + 60_000);
@@ -191,11 +199,15 @@ describe('the access routes', () => {
     expect(noLimit.id).not.toBe(row.id);
     expect(await state(owner, agent)).toEqual({ base: noLimit.id, layer: null });
 
-    for (const body of [{ hours: 0 }, { hours: 721 }, { hours: 1.5 }, { hours: '3' }, {}]) {
+    for (const body of [{ hours: 0 }, { hours: 721 }, { hours: 1.5 }, { hours: '3' }]) {
       const refused = await h.api(owner, 'PUT', accessPath(agent), body);
       expect(refused.status).toBe(400);
       expect(refused.json.issues.map((issue: { path: string }) => issue.path)).toEqual(['hours']);
     }
+    // neither until nor hours is a 400 naming until
+    const neither = await h.api(owner, 'PUT', accessPath(agent), {});
+    expect(neither.status).toBe(400);
+    expect(neither.json.issues.map((issue: { path: string }) => issue.path)).toEqual(['until']);
     expect((await h.api(owner, 'PUT', accessPath(agent), { hours: 720 })).status).toBe(200);
     expect((await h.api(owner, 'PUT', accessPath(agent), { hours: 1 })).status).toBe(200);
 
@@ -213,10 +225,10 @@ describe('the access routes', () => {
   // is someone else's.
   test("another user's agent answers 404 on every route, as one that does not exist", async () => {
     const theirs = await newAgent(stranger);
-    await h.api(stranger, 'PUT', accessPath(theirs), { hours: 1 });
+    await h.api(stranger, 'PUT', accessPath(theirs), { hours: 1, level: 'admin' });
     for (const [method, path, body] of [
       ['GET', accessPath(theirs), undefined],
-      ['PUT', accessPath(theirs), { hours: 1 }],
+      ['PUT', accessPath(theirs), { hours: 1, level: 'admin' }],
       ['DELETE', accessPath(theirs), undefined],
       ['DELETE', `${accessPath(theirs)}/layer`, undefined],
     ] as const) {
@@ -226,6 +238,97 @@ describe('the access routes', () => {
     }
     // and their access is as it was
     expect((await state(stranger, theirs)).base).not.toBeNull();
+  });
+});
+
+describe('the level of an access row', () => {
+  // High tier (authorization: the level decides whether an agent may run free commands). Bug caught:
+  // a first grant with no level that is stored as some default; a level outside observe and admin
+  // accepted; a PUT that leaves the level out resetting a live base's level (it must keep it); a flip
+  // that answers less than the full row or leaves two live bases; a GET or a layer row without its
+  // level.
+  test('PUT names the level on create, keeps it when left out and flips it in one call', async () => {
+    const agent = await newAgent();
+    for (const body of [{ hours: 1 }, { hours: 1, level: 'root' }, { hours: 1, level: null }]) {
+      const refused = await h.api(owner, 'PUT', accessPath(agent), body);
+      expect(refused.status).toBe(400);
+      expect(refused.json.issues.map((issue: { path: string }) => issue.path)).toEqual(['level']);
+    }
+    expect(await state(owner, agent)).toEqual({ base: null, layer: null });
+
+    const observe = v.parse(
+      SshAccessViewSchema,
+      (await h.api(owner, 'PUT', accessPath(agent), { hours: 2, level: 'observe' })).json,
+    );
+    expect(observe).toMatchObject({ kind: 'base', level: 'observe', revokedAt: null });
+
+    const kept = v.parse(
+      SshAccessViewSchema,
+      (await h.api(owner, 'PUT', accessPath(agent), { hours: 5 })).json,
+    );
+    expect(kept).toMatchObject({ kind: 'base', level: 'observe' });
+    expect(kept.id).not.toBe(observe.id);
+
+    const flipped = await h.api(owner, 'PUT', accessPath(agent), { hours: null, level: 'admin' });
+    expect(flipped.status).toBe(200);
+    const admin = v.parse(SshAccessViewSchema, flipped.json);
+    expect(admin).toMatchObject({
+      agentId: agent,
+      kind: 'base',
+      level: 'admin',
+      expiresAt: null,
+      revokedAt: null,
+    });
+    const stateNow = v.parse(
+      SshAccessStateSchema,
+      (await h.api(owner, 'GET', accessPath(agent))).json,
+    );
+    expect(stateNow).toEqual({ base: admin, layer: null });
+
+    await grantLayer(agent, 1, 'observe');
+    expect(
+      v.parse(SshAccessStateSchema, (await h.api(owner, 'GET', accessPath(agent))).json),
+    ).toMatchObject({ base: { level: 'admin' }, layer: { level: 'observe' } });
+  });
+
+  // High tier. Bug caught: an expired base whose level a later level-less PUT inherits (a level is
+  // kept only from a live base).
+  test('a level left out is refused when the base ran out', async () => {
+    const agent = await newAgent();
+    await expire(await grantBase(agent, 1, 'admin'));
+    const refused = await h.api(owner, 'PUT', accessPath(agent), { hours: 1 });
+    expect(refused.status).toBe(400);
+    expect(refused.json.issues.map((issue: { path: string }) => issue.path)).toEqual(['level']);
+  });
+});
+
+describe('the tools a level gives', () => {
+  const tools = async (agent: number): Promise<Array<string>> => {
+    const { grantedHubTools } = await import('../modules/org/reach');
+    return (await grantedHubTools(owner, agent))
+      .filter((name) => name.startsWith('mcp__hub__ssh'))
+      .toSorted();
+  };
+
+  // High tier (authorization). Bug caught: ssh served at observe, or ssh_probe missing at admin.
+  test('observe gets ssh_probe only and admin both', async () => {
+    const agent = await newAgent();
+    expect(await tools(agent)).toEqual([]);
+    await grantBase(agent, 1, 'observe');
+    expect(await tools(agent)).toEqual(['mcp__hub__ssh_probe']);
+    await grantBase(agent, 1, 'admin');
+    expect(await tools(agent)).toEqual(['mcp__hub__ssh', 'mcp__hub__ssh_probe']);
+  });
+
+  // High tier. Bug caught: the level of the base used while a layer of another level runs (the
+  // effective row decides), or not returning to the base's level when the layer ends.
+  test('the effective row decides the level', async () => {
+    const agent = await newAgent();
+    await grantBase(agent, 1, 'admin');
+    await grantLayer(agent, 1, 'observe');
+    expect(await tools(agent)).toEqual(['mcp__hub__ssh_probe']);
+    await h.api(owner, 'DELETE', `${accessPath(agent)}/layer`);
+    expect(await tools(agent)).toEqual(['mcp__hub__ssh', 'mcp__hub__ssh_probe']);
   });
 });
 
@@ -271,7 +374,7 @@ describe('the ssh tool as the agent has it', () => {
       excludedRuleIds: [],
       excludedRunbookIds: [],
     };
-    for (const name of ['mcp__hub__ssh', 'ssh']) {
+    for (const name of ['mcp__hub__ssh', 'ssh', 'mcp__hub__ssh_probe', 'ssh_probe']) {
       const saved = await h.api(owner, 'PUT', `${api}/agents/${agent}`, {
         ...base,
         tools: ['Read', name],
