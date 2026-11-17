@@ -1,5 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { join } from 'node:path';
+import type { Transaction } from 'sequelize';
+import { sequelize } from '../../database/models';
 import Rule from '../../database/models/Rules';
 import RuleSyncFile from '../../database/models/RuleSyncFile';
 import type { RuleSyncFileAttributes } from '../../database/models/RuleSyncFile';
@@ -89,16 +91,16 @@ const saveRecord = async (
   pass: Pass,
   state: PathState,
   patch: Partial<RuleSyncFileAttributes>,
+  transaction?: Transaction,
 ): Promise<void> => {
+  const options = transaction === undefined ? {} : { transaction };
   if (state.record === null) {
-    state.record = await RuleSyncFile.create({
-      userId: pass.userId,
-      projectId: pass.projectId,
-      path: state.path,
-      ...patch,
-    });
+    state.record = await RuleSyncFile.create(
+      { userId: pass.userId, projectId: pass.projectId, path: state.path, ...patch },
+      options,
+    );
   } else {
-    await state.record.update(patch);
+    await state.record.update(patch, options);
   }
 };
 
@@ -339,24 +341,36 @@ const resolve = async (pass: Pass, state: PathState): Promise<Resolution> => {
   return { act: 'none', hold: true };
 };
 
-// Takes the file's rule into the hub (a null file deletes the hub's rule). Answers why not.
+// Takes the file's rule into the hub (a null file deletes the hub's rule). Answers why not. The
+// rule's write and the record naming it commit together: a rule saved with no record naming it
+// would be given a second path, and a second file, at the next pass.
 const importFile = async (pass: Pass, state: PathState): Promise<string | null> => {
+  const recordBefore = state.record;
   try {
     await passScope.run(true, async () => {
-      if (state.canon === null) {
-        if (state.rule !== null) await deleteRule(pass.userId, state.rule.id);
-        await saveRecord(pass, state, { ruleId: null, syncedText: null });
-        return;
-      }
-      const input = { ...state.canon.fields, roleIds: [], projectId: pass.projectId };
-      const saved =
-        state.rule === null
-          ? await saveRule(pass.userId, input)
-          : await updateRule(pass.userId, state.rule.id, input);
-      await saveRecord(pass, state, { ruleId: saved.id, syncedText: state.canon.text });
+      await sequelize.transaction(async (transaction) => {
+        if (state.canon === null) {
+          if (state.rule !== null) await deleteRule(pass.userId, state.rule.id, transaction);
+          await saveRecord(pass, state, { ruleId: null, syncedText: null }, transaction);
+          return;
+        }
+        const input = { ...state.canon.fields, roleIds: [], projectId: pass.projectId };
+        const saved =
+          state.rule === null
+            ? await saveRule(pass.userId, input, transaction)
+            : await updateRule(pass.userId, state.rule.id, input, transaction);
+        await saveRecord(
+          pass,
+          state,
+          { ruleId: saved.id, syncedText: state.canon.text },
+          transaction,
+        );
+      });
     });
     return null;
   } catch (error) {
+    // a record made inside the rolled-back transaction does not exist
+    state.record = recordBefore;
     const why = shownText(error) ?? (error instanceof Error ? error.message : 'unknown error');
     return why;
   }
