@@ -7,7 +7,7 @@ import type {
 } from '@shared/validation/UsageCards';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, expect, test } from 'bun:test';
+import { afterEach, beforeEach, expect, setSystemTime, test } from 'bun:test';
 
 import {
   agentRow,
@@ -21,7 +21,16 @@ import {
   usageTransport,
 } from './usageTestKit';
 
-afterEach(cleanup);
+// The panels count weekly windows back from now, and the fixtures' account resets on Mondays, so the
+// definition change falls in the week the assertions read only while now is in the fixtures' week.
+beforeEach(() => {
+  setSystemTime(new Date('2026-11-13T15:00:00.000Z'));
+});
+
+afterEach(() => {
+  setSystemTime();
+  cleanup();
+});
 
 /*
  * The Quality tab's flow, with the network mocked at the HTTP boundary: the injected fetch answers
