@@ -1,8 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { existsSync } from 'node:fs';
-import { readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { readdir, readFile } from 'node:fs/promises';
 import { QueryTypes } from 'sequelize';
 import * as v from 'valibot';
 import { ServerViewSchema } from '../../shared/validation/Server';
@@ -203,8 +200,36 @@ const logged = async (agent: number): Promise<Array<LoggedRow>> => {
   );
 };
 
-// A path a command of ours would create: proof the command ran, or that it did not.
-const sentinel = (): string => join(tmpdir(), `ssh-tool-${crypto.randomUUID()}`);
+// A path on the SERVER that a command of ours would create: proof the command ran, or that it did
+// not. This process never reads or writes it: with the compose sshd-test service the server is
+// another container, and its /tmp is not ours (see onServer).
+const sentinel = (): string => `/tmp/ssh-tool-${crypto.randomUUID()}`;
+
+// A world of its own whose connection is kept open, used only to look at and change the server's
+// files, so a check never rides on the agent a test refuses or revokes.
+let control: World;
+
+// its own hook, so the first connection has a time limit of its own
+beforeAll(async () => {
+  control = await world();
+  expect((await control.call({ server: control.server.name, command: 'true' })).error).toBe(false);
+});
+
+// Runs a command on the server and returns its answer. Whatever a test needs the server to see, or
+// to find not done, goes through this and never through this process's own filesystem: the sshd is
+// not always a process of ours that shares our /tmp.
+const onServer = async (command: string): Promise<Called> =>
+  control.call({ server: control.server.name, command });
+
+const existsOnServer = async (path: string): Promise<boolean> => {
+  const answer = await onServer(
+    `if [ -e ${path} ]; then echo SERVER-HAS; else echo SERVER-LACKS; fi`,
+  );
+  expect(answer.error).toBe(false);
+  const has = answer.text.includes('SERVER-HAS\n');
+  expect(has || answer.text.includes('SERVER-LACKS\n')).toBe(true);
+  return has;
+};
 
 // The ssh masters the hub holds open for one server: HostKeyAlias is in each one's argv.
 const masters = async (user: number, serverId: number): Promise<number> => {
@@ -275,7 +300,7 @@ describe('one command', () => {
       expect(refused.text).toContain('ran nothing');
       // a non-admin is never shown the address a name resolved to
       expect(refused.text).not.toMatch(/127\.0\.0\.1|::1/);
-      expect(existsSync(touched)).toBe(false);
+      expect(await existsOnServer(touched)).toBe(false);
       expect(await logged(w.agent)).toEqual([]);
     },
   );
@@ -300,7 +325,7 @@ describe('the observe level and its probes', () => {
     expect(refused.error).toBe(true);
     expect(refused.text).toContain('observe level');
     expect(refused.text).toContain('ran nothing');
-    expect(existsSync(touched)).toBe(false);
+    expect(await existsOnServer(touched)).toBe(false);
     expect(await logged(w.agent)).toEqual([]);
   });
 
@@ -330,7 +355,7 @@ describe('the observe level and its probes', () => {
       expect(refused.error).toBe(true);
       expect(refused.text).toMatch(reason);
       expect(refused.text).toContain('ran nothing');
-      expect(existsSync(touched)).toBe(false);
+      expect(await existsOnServer(touched)).toBe(false);
       expect(await logged(w.agent)).toEqual([]);
     },
   );
@@ -413,7 +438,7 @@ describe('the observe level and its probes', () => {
       expect(refused.error).toBe(true);
       expect(refused.text).toMatch(reason);
       expect(refused.text).toContain('ran nothing');
-      expect(existsSync(touched)).toBe(false);
+      expect(await existsOnServer(touched)).toBe(false);
       expect(await logged(w.agent)).toEqual([]);
     },
   );
@@ -700,7 +725,7 @@ describe('a detached command', () => {
     });
 
     afterAll(async () => {
-      await rm(gate, { force: true });
+      await onServer(`rm -f ${gate}`);
     });
 
     // High tier (data integrity, state machine). Bug caught: an answer that waits for the command,
@@ -734,7 +759,7 @@ describe('a detached command', () => {
     // High tier (data integrity). Bug caught: a result that is not collected after a restart, or is
     // collected with the wrong exit code, streams or log row; a job folder left on the server.
     test('has its result delivered and logged once it ends, and its folder removed', async () => {
-      await writeFile(gate, '');
+      expect((await onServer(`touch ${gate}`)).error).toBe(false);
       await collectUntil(messages);
       expect(messages).toHaveLength(1);
       expect(messages[0]).toContain(jobId);
