@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { mkdir } from 'node:fs/promises';
 import { git, startFakeGithub, startGitHost } from './fakeGithub';
 import type { FakeGithub, GitHost } from './fakeGithub';
@@ -13,7 +13,7 @@ import type { Harness } from './harness';
  */
 
 const SLUG = 'octo/rules';
-const PULL = 7;
+const FIRST_PULL = 7;
 
 let h: Harness;
 let host: GitHost;
@@ -59,25 +59,39 @@ describe('a project on GitHub', () => {
     await repoGit.ensureRepo(repoPath(project.id));
     expect(await fetchProject(user, project.id)).toBe(true);
 
-    let head = '';
-    let merged = false;
+    // each pull request the hub opens gets its own number, branch and state, as on GitHub
+    const pulls = new Map<number, { head: string; merged: boolean }>();
+    const routePull = (number: number): void => {
+      api.route('PATCH', `/repos/${SLUG}/pulls/${number}`, { body: { number } });
+      api.route('GET', `/repos/${SLUG}/pulls/${number}`, () => {
+        const pull = pulls.get(number);
+        return {
+          body: {
+            number,
+            state: pull?.merged === true ? 'closed' : 'open',
+            merged: pull?.merged === true,
+            head: { ref: pull?.head ?? '' },
+            base: { ref: 'main' },
+          },
+        };
+      });
+    };
     api.route('POST', `/repos/${SLUG}/pulls`, (body) => {
-      head = (body as { head: string }).head;
+      const number = FIRST_PULL + pulls.size;
+      pulls.set(number, { head: (body as { head: string }).head, merged: false });
+      routePull(number);
       return {
         status: 201,
-        body: { number: PULL, html_url: `https://github.com/${SLUG}/pull/${PULL}` },
+        body: { number, html_url: `https://github.com/${SLUG}/pull/${number}` },
       };
     });
-    api.route('PATCH', `/repos/${SLUG}/pulls/${PULL}`, { body: { number: PULL } });
-    api.route('GET', `/repos/${SLUG}/pulls/${PULL}`, () => ({
-      body: {
-        number: PULL,
-        state: merged ? 'closed' : 'open',
-        merged,
-        head: { ref: head },
-        base: { ref: 'main' },
-      },
-    }));
+    const headOf = (number: number): string => pulls.get(number)?.head ?? '';
+    // the sync runs in the background and logs a failure instead of throwing: any such log fails the test
+    const logs = [spyOn(console, 'warn'), spyOn(console, 'error')];
+    const syncFailures = (): Array<string> =>
+      logs
+        .flatMap((spy) => spy.mock.calls.map((call) => String(call[0])))
+        .filter((line) => line.startsWith('Rules sync'));
     const settle = async (): Promise<void> => withProjectLock(project.id, async () => undefined);
     const posts = (): number =>
       api.requests.filter((request) => request.method === 'POST' && request.path.endsWith('/pulls'))
@@ -93,6 +107,8 @@ describe('a project on GitHub', () => {
     expect(made.status).toBe(201);
     await settle();
     expect(posts()).toBe(1);
+    expect(syncFailures()).toEqual([]);
+    const head = headOf(FIRST_PULL);
     const opened = api.requests.find((request) => request.method === 'POST');
     expect(opened?.body).toMatchObject({
       title: '[main] chore(rules): sync project rules from the hub',
@@ -119,10 +135,14 @@ describe('a project on GitHub', () => {
     expect(await git(bare, ['rev-list', '--count', `main..${head}`])).toBe('2');
     expect(await git(bare, ['show', `${head}:.claude/rules/be-kind.md`])).toContain('two');
     expect(api.requests.some((request) => request.method === 'PATCH')).toBe(true);
+    expect(syncFailures()).toEqual([]);
+    expect((await RuleSyncProject.findByPk(project.id))?.prNumber).toBe(FIRST_PULL);
 
     // the owner merges on GitHub: the content is taken in as agreed, and nothing is sent again
     await git(bare, ['update-ref', 'refs/heads/main', head]);
-    merged = true;
+    const first = pulls.get(FIRST_PULL);
+    if (first === undefined) throw new Error('the first pull request was never opened');
+    first.merged = true;
     expect(await fetchProject(user, project.id)).toBe(true);
     expect(posts()).toBe(1);
     expect(await RuleSyncProject.count({ where: { projectId: project.id } })).toBe(0);
@@ -142,7 +162,14 @@ describe('a project on GitHub', () => {
     });
     await settle();
     expect(posts()).toBe(2);
-    expect(await git(bare, ['rev-parse', 'main'])).toBe(await git(bare, ['rev-parse', 'main']));
+    expect(syncFailures()).toEqual([]);
+    const second = pulls.get(FIRST_PULL + 1);
+    expect(second?.head).toMatch(/^hub\/rules-sync-\d+$/);
+    expect(second?.head).not.toBe(head);
+    expect(await git(bare, ['show', `${second?.head}:.claude/rules/be-kind.md`])).toContain(
+      'three',
+    );
+    expect((await RuleSyncProject.findByPk(project.id))?.prNumber).toBe(FIRST_PULL + 1);
     expect(await git(bare, ['show', 'main:.claude/rules/be-kind.md'])).toContain('two');
   });
 });
