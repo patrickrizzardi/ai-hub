@@ -31,11 +31,68 @@ afterAll(async () => {
   await api.stop();
 });
 
+// Sequential steps of one project's story, one test each so every step keeps to the per-test limit.
+interface World {
+  bare: string;
+  user: number;
+  projectId: number;
+  ruleId: number;
+  fetch: () => Promise<boolean>;
+  models: {
+    RuleSyncFile: typeof import('../database/models/RuleSyncFile').default;
+    RuleSyncProject: typeof import('../database/models/RuleSyncProject').default;
+  };
+  settle: () => Promise<void>;
+}
+
+let world: World;
+// each pull request the hub opens gets its own number, branch and state, as on GitHub
+const pulls = new Map<number, { head: string; merged: boolean }>();
+
+const routePull = (number: number): void => {
+  api.route('PATCH', `/repos/${SLUG}/pulls/${number}`, { body: { number } });
+  api.route('GET', `/repos/${SLUG}/pulls/${number}`, () => {
+    const pull = pulls.get(number);
+    return {
+      body: {
+        number,
+        state: pull?.merged === true ? 'closed' : 'open',
+        merged: pull?.merged === true,
+        head: { ref: pull?.head ?? '' },
+        base: { ref: 'main' },
+      },
+    };
+  });
+};
+
+const headOf = (number: number): string => pulls.get(number)?.head ?? '';
+
+const posts = (): number =>
+  api.requests.filter((request) => request.method === 'POST' && request.path.endsWith('/pulls'))
+    .length;
+
+// The sync runs in the background and logs a failure instead of throwing: any such log fails the test.
+let spies: Array<{ mock: { calls: Array<Array<unknown>> }; mockRestore: () => void }> = [];
+const syncFailures = (): Array<string> =>
+  spies
+    .flatMap((spy) => spy.mock.calls.map((call) => String(call[0])))
+    .filter((line) => line.startsWith('Rules sync'));
+
+const saveRule = async (content: string): Promise<void> => {
+  const answer = await h.api(world.user, 'PUT', `/api/v1/rules/${world.ruleId}`, {
+    name: 'Be Kind',
+    description: 'D',
+    content,
+    trigger: { by: 'ALWAYS' },
+    roleIds: [],
+    projectId: world.projectId,
+  });
+  expect(answer.status).toBe(200);
+  await world.settle();
+};
+
 describe('a project on GitHub', () => {
-  // Bug caught: a save pushed to the default branch, one pull request per save, a merged pull
-  // request sent again (or its content reverted by the import), a pull request not opened into the
-  // default branch with the documented title.
-  test('saves collect in one pull request; a merged one is taken in and not sent again', async () => {
+  beforeAll(async () => {
     const { default: Project } = await import('../database/models/Project');
     const { default: RuleSyncFile } = await import('../database/models/RuleSyncFile');
     const { default: RuleSyncProject } = await import('../database/models/RuleSyncProject');
@@ -58,24 +115,6 @@ describe('a project on GitHub', () => {
     await mkdir(reposRoot(), { recursive: true });
     await repoGit.ensureRepo(repoPath(project.id));
     expect(await fetchProject(user, project.id)).toBe(true);
-
-    // each pull request the hub opens gets its own number, branch and state, as on GitHub
-    const pulls = new Map<number, { head: string; merged: boolean }>();
-    const routePull = (number: number): void => {
-      api.route('PATCH', `/repos/${SLUG}/pulls/${number}`, { body: { number } });
-      api.route('GET', `/repos/${SLUG}/pulls/${number}`, () => {
-        const pull = pulls.get(number);
-        return {
-          body: {
-            number,
-            state: pull?.merged === true ? 'closed' : 'open',
-            merged: pull?.merged === true,
-            head: { ref: pull?.head ?? '' },
-            base: { ref: 'main' },
-          },
-        };
-      });
-    };
     api.route('POST', `/repos/${SLUG}/pulls`, (body) => {
       const number = FIRST_PULL + pulls.size;
       pulls.set(number, { head: (body as { head: string }).head, merged: false });
@@ -85,91 +124,101 @@ describe('a project on GitHub', () => {
         body: { number, html_url: `https://github.com/${SLUG}/pull/${number}` },
       };
     });
-    const headOf = (number: number): string => pulls.get(number)?.head ?? '';
-    // the sync runs in the background and logs a failure instead of throwing: any such log fails the test
-    const logs = [spyOn(console, 'warn'), spyOn(console, 'error')];
-    const syncFailures = (): Array<string> =>
-      logs
-        .flatMap((spy) => spy.mock.calls.map((call) => String(call[0])))
-        .filter((line) => line.startsWith('Rules sync'));
-    const settle = async (): Promise<void> => withProjectLock(project.id, async () => undefined);
-    const posts = (): number =>
-      api.requests.filter((request) => request.method === 'POST' && request.path.endsWith('/pulls'))
-        .length;
+    spies = [spyOn(console, 'warn'), spyOn(console, 'error')];
+    world = {
+      bare,
+      user,
+      projectId: project.id,
+      ruleId: 0,
+      fetch: async () => fetchProject(user, project.id),
+      models: { RuleSyncFile, RuleSyncProject },
+      settle: async () => withProjectLock(project.id, async () => undefined),
+    };
+  });
 
-    const made = await h.api(user, 'POST', '/api/v1/rules', {
+  afterAll(() => {
+    for (const spy of spies) spy.mockRestore();
+  });
+
+  // Bug caught: a save pushed to the default branch, a pull request not opened into the default
+  // branch with the documented title, one that is not read back as open.
+  test('the first save opens a pull request from a hub branch and leaves the default branch alone', async () => {
+    const made = await h.api(world.user, 'POST', '/api/v1/rules', {
       name: 'Be Kind',
       description: 'D',
       content: 'one',
       trigger: { by: 'ALWAYS' },
-      projectId: project.id,
+      projectId: world.projectId,
     });
     expect(made.status).toBe(201);
-    await settle();
-    expect(posts()).toBe(1);
+    world.ruleId = made.json.id;
+    await world.settle();
     expect(syncFailures()).toEqual([]);
-    const head = headOf(FIRST_PULL);
+    expect(posts()).toBe(1);
     const opened = api.requests.find((request) => request.method === 'POST');
     expect(opened?.body).toMatchObject({
       title: '[main] chore(rules): sync project rules from the hub',
       base: 'main',
     });
+    const head = headOf(FIRST_PULL);
     expect(head).toMatch(/^hub\/rules-sync-\d+$/);
-    // the default branch is untouched; the branch holds the file
-    expect(await git(bare, ['ls-tree', '-r', '--name-only', 'main'])).toBe('README.md');
-    expect(await git(bare, ['show', `${head}:.claude/rules/be-kind.md`])).toBe(
+    expect(await git(world.bare, ['ls-tree', '-r', '--name-only', 'main'])).toBe('README.md');
+    expect(await git(world.bare, ['show', `${head}:.claude/rules/be-kind.md`])).toBe(
       '---\nname: Be Kind\ndescription: D\n---\n\none',
     );
+    expect((await world.models.RuleSyncProject.findByPk(world.projectId))?.prNumber).toBe(
+      FIRST_PULL,
+    );
+  });
 
-    // a second save lands on the same branch and pull request
-    await h.api(user, 'PUT', `/api/v1/rules/${made.json.id}`, {
-      name: 'Be Kind',
-      description: 'D',
-      content: 'two',
-      trigger: { by: 'ALWAYS' },
-      roleIds: [],
-      projectId: project.id,
-    });
-    await settle();
-    expect(posts()).toBe(1);
-    expect(await git(bare, ['rev-list', '--count', `main..${head}`])).toBe('2');
-    expect(await git(bare, ['show', `${head}:.claude/rules/be-kind.md`])).toContain('two');
-    expect(api.requests.some((request) => request.method === 'PATCH')).toBe(true);
+  // Bug caught: one pull request per save (exit test: several saves land in one open pull request).
+  test('a second save adds a commit to the same branch and pull request', async () => {
+    const head = headOf(FIRST_PULL);
+    await saveRule('two');
     expect(syncFailures()).toEqual([]);
-    expect((await RuleSyncProject.findByPk(project.id))?.prNumber).toBe(FIRST_PULL);
+    expect(posts()).toBe(1);
+    expect(await git(world.bare, ['rev-list', '--count', `main..${head}`])).toBe('2');
+    expect(await git(world.bare, ['show', `${head}:.claude/rules/be-kind.md`])).toContain('two');
+    expect(api.requests.some((request) => request.method === 'PATCH')).toBe(true);
+    expect((await world.models.RuleSyncProject.findByPk(world.projectId))?.prNumber).toBe(
+      FIRST_PULL,
+    );
+  });
 
-    // the owner merges on GitHub: the content is taken in as agreed, and nothing is sent again
-    await git(bare, ['update-ref', 'refs/heads/main', head]);
+  // Bug caught: a merged pull request sent again, or its content reverted by the import.
+  test('a merged pull request is taken in and not sent again', async () => {
+    await git(world.bare, ['update-ref', 'refs/heads/main', headOf(FIRST_PULL)]);
     const first = pulls.get(FIRST_PULL);
     if (first === undefined) throw new Error('the first pull request was never opened');
     first.merged = true;
-    expect(await fetchProject(user, project.id)).toBe(true);
+    expect(await world.fetch()).toBe(true);
     expect(posts()).toBe(1);
-    expect(await RuleSyncProject.count({ where: { projectId: project.id } })).toBe(0);
-    const record = await RuleSyncFile.findOne({ where: { projectId: project.id } });
-    expect(record?.syncedText).toContain('two');
-    expect(await fetchProject(user, project.id)).toBe(true);
-    expect(posts()).toBe(1);
-
-    // the next save starts a new branch and pull request
-    await h.api(user, 'PUT', `/api/v1/rules/${made.json.id}`, {
-      name: 'Be Kind',
-      description: 'D',
-      content: 'three',
-      trigger: { by: 'ALWAYS' },
-      roleIds: [],
-      projectId: project.id,
+    expect(
+      await world.models.RuleSyncProject.count({ where: { projectId: world.projectId } }),
+    ).toBe(0);
+    const record = await world.models.RuleSyncFile.findOne({
+      where: { projectId: world.projectId },
     });
-    await settle();
-    expect(posts()).toBe(2);
+    expect(record?.syncedText).toContain('two');
+    expect(await world.fetch()).toBe(true);
+    expect(posts()).toBe(1);
     expect(syncFailures()).toEqual([]);
+  });
+
+  // Bug caught: the save after a merge added to the merged branch, or opened no pull request.
+  test('the next save after the merge starts a new branch and pull request', async () => {
+    await saveRule('three');
+    expect(syncFailures()).toEqual([]);
+    expect(posts()).toBe(2);
     const second = pulls.get(FIRST_PULL + 1);
     expect(second?.head).toMatch(/^hub\/rules-sync-\d+$/);
-    expect(second?.head).not.toBe(head);
-    expect(await git(bare, ['show', `${second?.head}:.claude/rules/be-kind.md`])).toContain(
+    expect(second?.head).not.toBe(headOf(FIRST_PULL));
+    expect(await git(world.bare, ['show', `${second?.head}:.claude/rules/be-kind.md`])).toContain(
       'three',
     );
-    expect((await RuleSyncProject.findByPk(project.id))?.prNumber).toBe(FIRST_PULL + 1);
-    expect(await git(bare, ['show', 'main:.claude/rules/be-kind.md'])).toContain('two');
+    expect((await world.models.RuleSyncProject.findByPk(world.projectId))?.prNumber).toBe(
+      FIRST_PULL + 1,
+    );
+    expect(await git(world.bare, ['show', 'main:.claude/rules/be-kind.md'])).toContain('two');
   });
 });
