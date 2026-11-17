@@ -431,8 +431,10 @@ export const commitChanges = async (
     if (!read.ok) fail(`read-tree in ${repoDir}`, read);
     for (const [at, { path, text }] of changes.entries()) {
       if (text === null) {
+        // update-index insists on a work tree, though it never touches one
         const removed = await bare(repoDir, ['update-index', '--force-remove', '--', path], {
           ...scope,
+          workTree: scratch,
           writes: true,
         });
         if (!removed.ok) fail(`update-index --force-remove in ${repoDir}`, removed);
