@@ -17,6 +17,7 @@ import { endChatHolds } from './modules/library/changes';
 import { endOpenQuestions } from './modules/sessions/ownerQuestions';
 import { restorePauses } from './modules/sessions/pause';
 import { reconcileRuns } from './modules/sessions/runLog';
+import { startDetachedCollection } from './modules/sessions/sshJobs';
 import { activeKeyring } from './modules/secrets/crypto';
 import { startServicesReconcile } from './modules/services/services';
 import { startToolCallCapture } from './modules/usageStats/toolCapture';
@@ -68,7 +69,8 @@ if (movedRequests > 0) {
   console.warn(`Moved ${movedRequests} SSH access request(s) from a chat to the Inbox`);
 }
 // and the host commands those runs had going: their processes are gone, so no result will come
-// (modules/hostAccess/audit.ts). A detached run's row is left. A failure is logged; the rows
+// (modules/hostAccess/audit.ts). A detached run's row is left: its result is collected once the app
+// is up (startDetachedCollection below). A failure is logged; the rows
 // are marked at the next start
 const interrupted = await interruptRunning();
 if (!interrupted.ok) {
@@ -120,6 +122,9 @@ await startEditorProxy();
 stopEditorsOnSignals();
 // and every server connection (ssh-agent, master) ended with it (modules/hostAccess/serverConnector.ts)
 closeServerConnectionsOnSignals();
+// and the results of the detached ssh runs the last hub process started, sent to their sessions as
+// they end, now and every few seconds (modules/sessions/sshJobs.ts)
+startDetachedCollection();
 // the bytes of chat images, a chunk going up and an image coming down, on a listener of their own
 // that the client's dev server forwards /api/v1/media to (modules/images/media.ts)
 await startMediaListener();

@@ -15,6 +15,7 @@ export interface SshAnswer {
   stderr: string;
   truncated: boolean;
   logNote: string | null;
+  detachedJobId: string | null; // a detached run's job id: answered before it ends, the rest empty
 }
 
 // What the ssh_access_request op answers (sessions/sshAccessRequests.ts): the text the agent reads;
@@ -32,6 +33,8 @@ export interface SshOps {
     server: string;
     command: string;
     timeoutSeconds?: number | undefined;
+    // admin level only (the ssh tool alone has it): start the command so it outlives the call
+    detached?: boolean | undefined;
     signal: AbortSignal | undefined;
   }) => Promise<SshAnswer>;
   // the ssh_probe tool: one probe of the registry (hostAccess/probes.ts) on one of the user's
