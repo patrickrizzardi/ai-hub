@@ -1,6 +1,7 @@
 import Server from '../../database/models/Server';
 import { SSH_DEFAULT_TIMEOUT_SECONDS, SSH_STREAM_MAX_BYTES } from '../hostAccess/sshLimits';
 import { beginCommand, failCommand, finishCommand } from '../hostAccess/audit';
+import { markJobStarted, markJobStarting, newJobId } from '../hostAccess/detachedJob';
 import { vetServerAddress } from '../hostAccess/serverAddress';
 import { serverConnector } from '../hostAccess/serverConnector';
 import { markHostKeyChanged } from '../hostAccess/serverHostKey';
@@ -35,7 +36,8 @@ import { loadRedactor } from '../secrets/userRedactor';
  * not be logged does not run, and the connector's run closes the row: finishCommand, or failCommand
  * when it could not run. What the agent is answered is what the log stored, scrubbed of the secret
  * values the hub holds for the user: the row's own scrub is the authority, the answer's is the
- * same redactor over each stream.
+ * same redactor over each stream. With `detached` the command is started to outlive the connection
+ * and the call answers with a job id (startDetached).
  */
 
 // Between standard output and standard error in the one text a log row holds.
@@ -47,7 +49,7 @@ const refuse = (toolName: ToolName, reason: string): HubToolError =>
   new HubToolError(`${toolName} is refused, so it ran nothing: ${reason}`);
 
 // What a failed connect or run is told to the agent as.
-const transportText = (error: TransportError, serverName: string): string => {
+export const transportText = (error: TransportError, serverName: string): string => {
   if (error.kind === 'hostKeyChanged') {
     return `server "${serverName}" presented a different host key (${error.fingerprint}) from the one the user confirmed, so the connection was refused. The user must look at the server's host key and confirm it again`;
   }
@@ -74,10 +76,98 @@ const usableOrRefuse = async (
   }
 };
 
-const combined = (stdout: string, stderr: string): string =>
+export const combined = (stdout: string, stderr: string): string =>
   stderr === ''
     ? stdout
     : `${stdout}${stdout.endsWith('\n') || stdout === '' ? '' : '\n'}${STDERR_MARKER}\n${stderr}`;
+
+/*
+ * The detached path of the call (card #427), after the same checks as the attached one: the command
+ * is logged detachedPending with a job id the hub makes, then started so that it outlives the
+ * connection (hostAccess/detachedJob.ts), and the call answers with the job id at once. The result is
+ * collected later (sshJobs.ts). The collector is kept from the job until the start has ended
+ * (markJobStarting), since the job's folder is not on the server before. An error that leaves the
+ * outcome of the start unknown (the time ran out, or the call was stopped, while the launcher ran)
+ * leaves the row pending for the collector to settle, finding the job or finding none; any other
+ * closes it as failed.
+ */
+const startDetached = async (
+  who: { userId: number; sessionId: string; agentId: number },
+  call: {
+    server: Server;
+    target: ServerTarget;
+    command: string;
+    seconds: number;
+    signal: AbortSignal | undefined;
+  },
+): Promise<SshAnswer> => {
+  const { userId, sessionId, agentId } = who;
+  const { server, target, command } = call;
+  const jobId = newJobId();
+  markJobStarting(jobId);
+  try {
+    const begun = await beginCommand({
+      userId,
+      sessionId,
+      agentId,
+      level: 'admin',
+      serverId: server.id,
+      grantId: null,
+      probe: null,
+      command,
+      reason: null,
+      detached: true,
+      jobId,
+    });
+    if (!begun.ok) {
+      throw refuse('ssh', 'the command could not be written to the server command log');
+    }
+    const commandId = begun.value;
+    const ran = await serverConnector().run(
+      target,
+      { shell: command },
+      {
+        timeoutMs: call.seconds * 1000,
+        maxBytes: SSH_STREAM_MAX_BYTES,
+        detachedJobId: jobId,
+        signal: call.signal ?? new AbortController().signal,
+      },
+    );
+    const failure = async (text: string): Promise<HubToolError> => {
+      const stored = await failCommand(commandId, text);
+      return new HubToolError(
+        `ssh failed: ${stored.ok ? stored.value.output : text}${stored.ok ? '' : ' (the log row could not be closed)'}`,
+      );
+    };
+    if (!ran.ok) {
+      if (ran.error.kind === 'hostKeyChanged') await markHostKeyChanged(userId, server.id);
+      const text = transportText(ran.error, server.name);
+      if (ran.error.kind === 'timeout' || ran.error.kind === 'cancelled') {
+        throw new HubToolError(
+          `ssh could not confirm that the detached job started: ${text}. If it did start, its result still reaches you as a hub message (job ${jobId}); if it did not, the server command log shows the job as failed shortly.`,
+        );
+      }
+      throw await failure(text);
+    }
+    const { exitCode, stdout, stderr, truncated } = ran.value;
+    if (exitCode !== 0 || truncated) {
+      const why = stderr.trim() === '' ? stdout.trim() : stderr.trim();
+      throw await failure(
+        `the detached job could not be started (exit code ${truncated ? 'none' : exitCode}): ${why}`,
+      );
+    }
+    return {
+      exitCode: null,
+      stdout: '',
+      stderr: '',
+      truncated: false,
+      logNote: null,
+      detachedJobId: jobId,
+    };
+  } finally {
+    markJobStarted(jobId);
+  }
+};
 
 /*
  * The user's server by name with everything its use needs checked (steps 3 to 5 above): the refusal
@@ -114,7 +204,7 @@ const resolveServer = async (
 
 // What one call runs: its tool, how it is logged and what is handed to the server.
 type Call =
-  | { toolName: 'ssh'; command: string }
+  | { toolName: 'ssh'; command: string; detached: boolean }
   | { toolName: 'ssh_probe'; probeLabel: string; argv: Array<string> };
 
 const serverCommandOf = (call: Call): ServerCommand =>
@@ -154,6 +244,24 @@ export const sshOps = (
       );
     }
     const { server, target, address } = await resolveServer(toolName, userId, serverName);
+
+    // a detached run is the free ssh tool's alone, which the admin check above has already let
+    // through: no probe call can reach this branch
+    if (call.toolName === 'ssh' && call.detached) {
+      return startDetached(
+        { userId, sessionId, agentId },
+        {
+          server,
+          target: { ...target, address },
+          command: call.command,
+          seconds: Math.min(
+            timeoutSeconds ?? SSH_DEFAULT_TIMEOUT_SECONDS,
+            Math.floor(limits.waitMs / 1000),
+          ),
+          signal,
+        },
+      );
+    }
 
     const begun = await beginCommand(
       call.toolName === 'ssh'
@@ -223,12 +331,18 @@ export const sshOps = (
       stderr: shownStderr,
       truncated,
       logNote: logged.ok ? null : 'Note: the server command log row could not be closed.',
+      detachedJobId: null,
     };
   };
 
   return {
-    ssh: async ({ server, command, timeoutSeconds, signal }) =>
-      runCall({ toolName: 'ssh', command }, server, timeoutSeconds, signal),
+    ssh: async ({ server, command, timeoutSeconds, detached, signal }) =>
+      runCall(
+        { toolName: 'ssh', command, detached: detached === true },
+        server,
+        timeoutSeconds,
+        signal,
+      ),
 
     sshProbe: async ({ server, probe, args, timeoutSeconds, signal }) => {
       const planned = planProbe(probe, args);

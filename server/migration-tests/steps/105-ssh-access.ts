@@ -231,7 +231,11 @@ const step: Step = {
         `SELECT count(*)::int AS "n" FROM "pg_constraint" WHERE "conname" IN ('hostCommands_server_fkey', 'hostCommands_grant_fkey')`,
       ),
     ).toBe(0);
-    expect(await db.count('SELECT count(*)::int AS "n" FROM "hostCommands"')).toBe(2);
+    expect(
+      await db.count('SELECT count(*)::int AS "n" FROM "hostCommands" WHERE "userId" = $1', [
+        fixture.user,
+      ]),
+    ).toBe(2);
   },
 };
 
