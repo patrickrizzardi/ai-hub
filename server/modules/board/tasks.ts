@@ -36,7 +36,7 @@ import {
   queueIfReady,
   taskConflict,
 } from './write';
-import type { Write } from './write';
+import type { Actor, Write } from './write';
 
 /*
  * Creating a card and editing its fields (status changes are moves.ts). Both run in the board's
@@ -181,7 +181,7 @@ export const linkPlannedTask = async (
 // body can set either.
 export const insertTask = async (
   write: Write,
-  actor: MoveActor,
+  actor: Actor,
   input: TaskCreate,
   filedBy?: {
     planSessionId?: number | undefined;

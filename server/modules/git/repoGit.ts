@@ -677,6 +677,8 @@ export const createRepoGit = (options: RepoGitOptions = {}): RepoGit => {
     checkoutTip: hubRepo.checkoutTip,
     changedPaths: hubRepo.changedPaths,
     mergeInto: hubRepo.mergeInto,
+    commitChanges: hubRepo.commitChanges,
+    advanceBranch: hubRepo.advanceBranch,
     commitFolder: hubRepo.commitFolder,
     refsUnder: hubRepo.refsUnder,
     countBeyond: hubRepo.countBeyond,

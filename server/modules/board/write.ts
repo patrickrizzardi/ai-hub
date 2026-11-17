@@ -47,7 +47,7 @@ export interface Answer {
   note: string | null;
 }
 
-type Actor = MoveActor | { kind: 'hub' };
+export type Actor = MoveActor | { kind: 'hub' };
 
 // What a watcher of a card is woken by: a status change, as made, who made it and why, and the
 // session that held the card before it (its acceptedSessionId); or the card flagged because a card
