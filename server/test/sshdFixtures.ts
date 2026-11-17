@@ -22,6 +22,9 @@ export interface SshdFixtures {
   // a valid host key line that is not the service's
   otherHostKey: string;
   users: { observe: string; admin: string; denied: string };
+  // the uid the admin account logs in as: the sshd's own account, which is the test process's uid
+  // only for the native sshd (the compose service's account has a uid of its own)
+  adminUid: number;
   // a target for the service; each call gets a server of its own, so no two tests share a connection
   target(overrides?: Partial<ServerTarget>): ServerTarget;
 }
@@ -43,12 +46,16 @@ const OTHER_HOST_KEY =
 let nextServerId = 1;
 
 const fixturesOf = (
-  base: Pick<SshdFixtures, 'keys' | 'hostKey' | 'users'> & { address: string; port: number },
+  base: Pick<SshdFixtures, 'keys' | 'hostKey' | 'users' | 'adminUid'> & {
+    address: string;
+    port: number;
+  },
 ): SshdFixtures => ({
   keys: base.keys,
   hostKey: base.hostKey,
   otherHostKey: OTHER_HOST_KEY,
   users: base.users,
+  adminUid: base.adminUid,
   target: (overrides = {}) => {
     const serverId = nextServerId++;
     return {
@@ -69,7 +76,11 @@ export const loadSshdFixtures = async (): Promise<SshdFixtures> => {
   const folder = Bun.env['SSHD_TEST_FIXTURES'];
   if (folder === undefined || folder === '') {
     const sshd = await nativeSshd();
+    // the native sshd runs as the user running the tests
+    const testUid = process.getuid?.();
+    if (testUid === undefined) throw new Error('the uid of the test process is not known here');
     return fixturesOf({
+      adminUid: testUid,
       keys: sshd.keys,
       hostKey: sshd.hostKey,
       users: { observe: sshd.user, admin: sshd.user, denied: sshd.deniedUser },
@@ -84,6 +95,12 @@ export const loadSshdFixtures = async (): Promise<SshdFixtures> => {
     denied: Bun.env['SSHD_TEST_DENIED_USER'] ?? 'denied',
   };
   const hostKey = (await read('host_key')).trim();
+  const adminUid = Number((await read('admin_uid')).trim());
+  if (!Number.isInteger(adminUid)) {
+    throw new Error(
+      `${join(folder, 'admin_uid')} does not hold a uid: rebuild the sshd-test service`,
+    );
+  }
   const address = needed('SSHD_TEST_HOST');
   const port = Number(needed('SSHD_TEST_PORT'));
   return fixturesOf({
@@ -94,6 +111,7 @@ export const loadSshdFixtures = async (): Promise<SshdFixtures> => {
     },
     hostKey,
     users,
+    adminUid,
     address,
     port,
   });

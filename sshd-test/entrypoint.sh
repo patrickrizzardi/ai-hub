@@ -20,6 +20,10 @@ chmod 644 /etc/ssh/authorized_keys/*
 # the host key as a pinned `<type> <base64>` line, the target's hostKey in the tests
 cut -d ' ' -f 1,2 /etc/ssh/ssh_host_ed25519_key.pub >"$fixtures/host_key"
 chmod 644 "$fixtures/host_key"
+# the uid the admin account logs in as: the container's own, which is not the tests' uid (the server
+# container's user has another one); what `id -u` answers over the login
+id -u admin >"$fixtures/admin_uid"
+chmod 644 "$fixtures/admin_uid"
 touch "$fixtures/ready"
 
 exec /usr/sbin/sshd -D -e -f /etc/ssh/sshd_config.test

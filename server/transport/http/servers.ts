@@ -2,6 +2,8 @@ import { httpStatusCode } from 'yinzerflow';
 import type { RouteGroup } from 'yinzerflow';
 import type {
   HostKeyFetchView,
+  ServerHostKeyConfirmView,
+  ServerKeySetView,
   ServerView,
   SshSettingsView,
 } from '../../../shared/validation/Server';
@@ -11,10 +13,10 @@ import {
   deleteServer,
   findServer,
   listServers,
-  setServerKey,
   updateServer,
 } from '../../modules/hostAccess/servers';
-import { confirmHostKey, fetchHostKey } from '../../modules/hostAccess/serverHostKey';
+import { fetchHostKey } from '../../modules/hostAccess/serverHostKey';
+import { confirmAndConnect, setKeyAndConnect } from '../../modules/hostAccess/serverLogin';
 import { findSshSettings } from '../../modules/hostAccess/sshSwitch';
 import { changeSshSwitch } from '../../modules/sessions/sshAccessDecisions';
 import type { AuthedContext } from '../hooks/auth';
@@ -52,8 +54,15 @@ export const registerServerRoutes = (api: RouteGroup): void => {
     context.response.setStatusCode(httpStatusCode.noContent);
   });
 
-  api.put('/servers/:id/key', async (context: AuthedContext): Promise<ServerView> =>
-    setServerKey(context.state.userId, idParam(context), context.request.body),
+  // seals the key, then logs in once or offers the host key (hostAccess/serverLogin.ts); the login
+  // has its own time limit (the connector's), nothing here aborts it earlier
+  api.put('/servers/:id/key', async (context: AuthedContext): Promise<ServerKeySetView> =>
+    setKeyAndConnect(
+      context.state.userId,
+      idParam(context),
+      context.request.body,
+      new AbortController().signal,
+    ),
   );
 
   api.delete('/servers/:id/key', async (context: AuthedContext): Promise<ServerView> =>
@@ -67,13 +76,15 @@ export const registerServerRoutes = (api: RouteGroup): void => {
       fetchHostKey(context.state.userId, idParam(context), new AbortController().signal),
   );
 
-  api.post('/servers/:id/host-key/confirm', async (context: AuthedContext): Promise<ServerView> =>
-    confirmHostKey(
-      context.state.userId,
-      idParam(context),
-      context.request.body,
-      new AbortController().signal,
-    ),
+  api.post(
+    '/servers/:id/host-key/confirm',
+    async (context: AuthedContext): Promise<ServerHostKeyConfirmView> =>
+      confirmAndConnect(
+        context.state.userId,
+        idParam(context),
+        context.request.body,
+        new AbortController().signal,
+      ),
   );
 
   api.get('/server-settings', async (context: AuthedContext): Promise<SshSettingsView> =>

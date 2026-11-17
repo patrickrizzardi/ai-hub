@@ -10,7 +10,7 @@ import { describeFailure } from '@/lib/failure';
 
 import { footAlert } from '../../secrets/components/dialogParts';
 import { useCreateServer, useSetServerKey, useUpdateServer } from '../api/queries';
-import type { ServerRow } from '../api/types';
+import type { KeySetResult, ServerRow } from '../api/types';
 import { fieldRefusal } from '../logic/refusals';
 import type { ServerDraft, ServerField, ServerProblems } from '../logic/serverForm';
 import {
@@ -22,6 +22,7 @@ import {
   withProblem,
 } from '../logic/serverForm';
 import { FieldError, FieldHint } from './FieldNote';
+import { KeyConnectStage } from './KeyConnectStage';
 import { KeyField } from './KeyField';
 
 const fieldLabels: Record<ServerField, string> = {
@@ -74,9 +75,9 @@ const keyHintFor = (stored: ServerRow | null, sshUser: string): string => {
   return `${stored.name} has no key yet, so agents can’t connect. Paste the private key for ${sshUser}; after saving you see only its fingerprint.`;
 };
 
-const submitLabelFor = (saving: boolean, stored: ServerRow | null): string => {
+const submitLabelFor = (saving: boolean, stored: ServerRow | null, connecting: boolean): string => {
   if (saving) {
-    return 'Saving…';
+    return connecting ? 'Saving and connecting…' : 'Saving…';
   }
   return stored === null ? 'Add server' : 'Save server';
 };
@@ -88,7 +89,9 @@ const submitLabelFor = (saving: boolean, stored: ServerRow | null): string => {
  * field they name. A new server is created first and its key sent second (the one PUT that the
  * Secrets page sends too): if the key is refused the server stays saved and the dialog turns into
  * that server's edit, so a retry never creates it twice. `focusKey` opens on the key field, for
- * "Set key". `onSaved` tells the page which server was saved and whether its key was.
+ * "Set key". `onSaved` tells the page which server was saved and whether its key was. A key sent
+ * also connects: the dialog then stays open on what came back (the login, or the host key to
+ * confirm: KeyConnectStage); without a key it closes on save.
  */
 export const ServerDialog = ({
   server,
@@ -110,6 +113,7 @@ export const ServerDialog = ({
   const [problems, setProblems] = useState<ServerProblems>({});
   const [failure, setFailure] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [keyResult, setKeyResult] = useState<KeySetResult | null>(null);
   const body = useRef<HTMLDivElement>(null);
   const edit = (field: ServerField, value: string): void => {
     setDraft((held) => ({ ...held, [field]: value }));
@@ -150,7 +154,10 @@ export const ServerDialog = ({
     const keyText = draft.privateKey.trim() === '' ? null : draft.privateKey;
     if (keyText !== null) {
       try {
-        target = await setKey.mutateAsync({ id: target.id, privateKey: keyText });
+        const keySet = await setKey.mutateAsync({ id: target.id, privateKey: keyText });
+        target = keySet;
+        setKeyResult(keySet);
+        setDraft((held) => ({ ...held, privateKey: '' }));
       } catch (error) {
         const { message } = describeFailure(error);
         setProblems(withProblem({}, 'privateKey', message));
@@ -160,14 +167,17 @@ export const ServerDialog = ({
       }
     }
     onSaved(target, keyText !== null);
-    onClose();
+    setSaving(false);
+    if (keyText === null) {
+      onClose();
+    }
   };
 
   const listed = serverFields.filter((field) => problems[field] !== undefined);
   const adding = stored === null;
   const keyHint = keyHintFor(stored, draft.sshUser);
   const keyLabel = keyLabelFor(stored);
-  const submitLabel = submitLabelFor(saving, stored);
+  const submitLabel = submitLabelFor(saving, stored, draft.privateKey.trim() !== '');
   return (
     <Dialog
       open
@@ -181,18 +191,24 @@ export const ServerDialog = ({
       focusFirstField
       focusOn={(root) => (focusKey ? root.querySelector<HTMLElement>('textarea') : null)}
       footer={
-        <>
-          <Button variant="secondary" disabled={saving} onClick={onClose}>
-            Cancel
-          </Button>
-          <Button disabled={saving} onClick={() => inBackground(save())}>
-            {submitLabel}
-          </Button>
-        </>
+        keyResult === null ? (
+          <>
+            <Button variant="secondary" disabled={saving} onClick={onClose}>
+              Cancel
+            </Button>
+            <Button disabled={saving} onClick={() => inBackground(save())}>
+              {submitLabel}
+            </Button>
+          </>
+        ) : (
+          <Button onClick={onClose}>Close</Button>
+        )
       }
       notice={footAlert(failure)}
     >
+      {keyResult === null ? null : <KeyConnectStage result={keyResult} />}
       <div
+        hidden={keyResult !== null}
         ref={body}
         className="grid gap-3.5"
         role="form"

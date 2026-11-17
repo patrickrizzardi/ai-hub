@@ -15,13 +15,17 @@ import { objectMessage } from './Secret';
  * POST   /api/v1/servers/:id/host-key/fetch   no body -> HostKeyFetchView: the host key the server
  *        presents, through the address policy; pins nothing and leaves the server unchanged. 400
  *        blockedAddress; 409 notConfigured; 502 unreachable or refused; 504 timeout
- * POST   /api/v1/servers/:id/host-key/confirm HostKeyConfirm -> ServerView, now pinned and confirmed:
- *        the key is fetched again and pinned only when its fingerprint equals the one sent, else 409
- *        hostKeyMismatch and nothing changes. Clears hostKeyChangedAt
+ * POST   /api/v1/servers/:id/host-key/confirm HostKeyConfirm -> ServerHostKeyConfirmView: the
+ *        ServerView, now pinned and confirmed, and `connection`, the one login that follows
+ *        ("Confirm and connect"). The key is fetched again and pinned only when its fingerprint
+ *        equals the one sent, else 409 hostKeyMismatch and nothing changes. Clears hostKeyChangedAt
  * DELETE /api/v1/servers/:id                204, the server and its key gone
- * PUT    /api/v1/servers/:id/key            ServerKeyInput -> ServerView. The one call that sets
- *        or replaces the private key; Settings › Toolchains › SSH and the Credentials page both
- *        send it. 400 keyUnreadable, keyEncrypted or keyTypeUnsupported
+ * PUT    /api/v1/servers/:id/key            ServerKeyInput -> ServerKeySetView. The one call that
+ *        sets or replaces the private key; Settings › Toolchains › SSH and the Credentials page both
+ *        send it. 400 keyUnreadable, keyEncrypted or keyTypeUnsupported. The key is saved first and
+ *        stays saved whatever follows. With the host key confirmed it then logs in once
+ *        (`connection`); with none confirmed it fetches the host key (`hostKeyOffer`) for the
+ *        person to confirm
  * DELETE /api/v1/servers/:id/key            ServerView with no key
  * GET    /api/v1/server-settings            SshSettingsView
  * PATCH  /api/v1/server-settings            SshSettingsPatch -> SshSettingsView; turning SSH off
@@ -195,6 +199,42 @@ export const HostKeyFetchViewSchema = v.object({
 });
 export type HostKeyFetchView = v.InferOutput<typeof HostKeyFetchViewSchema>;
 
+/*
+ * The one login that "Set key" and "Confirm and connect" make: through the hub's connector, under
+ * the address policy and the pinned host key, as the ssh tool does, running `id -u`. ok true: the
+ * login worked as `uid`; `root` is uid === 0 and is advice only (a root login is best avoided), it
+ * never blocks. ok false names why in `kind`, with a `message` written to be shown. A failed login
+ * never undoes the saved key or the pinned host key.
+ *   refused        the server answered and said no (the key is not accepted, or the login ran no
+ *                  command); `message` has its words
+ *   unreachable    nothing answered, or the host could not be resolved
+ *   hostKeyChanged the server presents a different host key from the pinned one; the confirmation is
+ *                  withdrawn (hostKeyConfirmedAt null) until the person confirms again
+ *   blockedAddress the address policy refuses the server's address
+ *   timeout        the server did not answer in time
+ *   notConfigured  the server cannot be logged in to as set up (SSH is switched off, the stored key
+ *                  cannot be opened, there is no key, the server was edited meanwhile)
+ */
+export const serverConnectionFailureKinds = [
+  'refused',
+  'unreachable',
+  'hostKeyChanged',
+  'blockedAddress',
+  'timeout',
+  'notConfigured',
+] as const;
+export type ServerConnectionFailureKind = (typeof serverConnectionFailureKinds)[number];
+
+export const ServerConnectionSchema = v.variant('ok', [
+  v.object({ ok: v.literal(true), uid: v.number(), root: v.boolean() }),
+  v.object({
+    ok: v.literal(false),
+    kind: v.picklist(serverConnectionFailureKinds),
+    message: v.string(),
+  }),
+]);
+export type ServerConnection = v.InferOutput<typeof ServerConnectionSchema>;
+
 // PATCH /api/v1/server-settings
 export const SshSettingsPatchSchema = v.strictObject(
   { sshEnabled: v.boolean('Must be true or false') },
@@ -208,8 +248,8 @@ export type SshSettingsPatch = v.InferOutput<typeof SshSettingsPatchSchema>;
  * no key. hostKey is the pinned host key line, null until confirmed; the hub connects only while
  * hostKeyConfirmedAt is set. hostKeyChangedAt is set when a connection found a different key from the
  * pinned one: the old pin stays in hostKey, hostKeyConfirmedAt is null, and nothing connects until
- * a confirm clears hostKeyChangedAt. loginUid is the uid the login lands as, null until a
- * connection test has run.
+ * a confirm clears hostKeyChangedAt. loginUid is the uid the login lands as and loginUidCheckedAt when
+ * it was read: both null until a login has worked (PUT key, host-key/confirm).
  */
 export const ServerViewSchema = v.object({
   id: v.number(),
@@ -229,6 +269,28 @@ export const ServerViewSchema = v.object({
   updatedAt: v.string(),
 });
 export type ServerView = v.InferOutput<typeof ServerViewSchema>;
+
+/*
+ * PUT /servers/:id/key answers the ServerView (the key now set) and one of:
+ *  - `connection`, when the host key was confirmed: the login that followed, or why it failed;
+ *  - `hostKeyOffer`, when it was not: the host key the server presents now, for the person to
+ *    confirm (POST host-key/confirm with its fingerprint). If it could not be fetched, `connection`
+ *    is the failure (blockedAddress, unreachable, refused, timeout, notConfigured) instead.
+ * The other is null.
+ */
+export const ServerKeySetViewSchema = v.object({
+  ...ServerViewSchema.entries,
+  connection: v.nullable(ServerConnectionSchema),
+  hostKeyOffer: v.nullable(HostKeyFetchViewSchema),
+});
+export type ServerKeySetView = v.InferOutput<typeof ServerKeySetViewSchema>;
+
+// POST /servers/:id/host-key/confirm: the ServerView after the pin, and the login that followed.
+export const ServerHostKeyConfirmViewSchema = v.object({
+  ...ServerViewSchema.entries,
+  connection: ServerConnectionSchema,
+});
+export type ServerHostKeyConfirmView = v.InferOutput<typeof ServerHostKeyConfirmViewSchema>;
 
 export const SshSettingsViewSchema = v.object({
   sshEnabled: v.boolean(),

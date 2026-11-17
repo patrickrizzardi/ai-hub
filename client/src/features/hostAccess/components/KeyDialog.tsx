@@ -6,14 +6,17 @@ import { Dialog } from '@/components/ui/Dialog';
 import { describeFailure } from '@/lib/failure';
 
 import { useSetServerKey } from '../api/queries';
-import type { ServerRow } from '../api/types';
+import type { KeySetResult, ServerRow } from '../api/types';
 import { keyProblem } from '../logic/serverForm';
+import { KeyConnectStage } from './KeyConnectStage';
 import { KeyField } from './KeyField';
 
 /**
  * Set or replace a server's key from Settings › Secrets › Server access (2). It sends the same
  * call as the key field of the SSH entry's server dialog, so both places show the same state. The
- * key is write-only: it is checked as it is left, sent once, and dropped with the dialog.
+ * call also connects: the dialog stays open on what came back (the login, or the host key to
+ * confirm: KeyConnectStage). The key is write-only: it is checked as it is left, sent once, and
+ * dropped with the dialog.
  */
 export const KeyDialog = ({
   server,
@@ -27,10 +30,12 @@ export const KeyDialog = ({
   const setKey = useSetServerKey();
   const [privateKey, setPrivateKey] = useState('');
   const [problem, setProblem] = useState<string | undefined>(undefined);
-  const replacing = server.hasKey;
+  const [result, setResult] = useState<KeySetResult | null>(null);
+  // fixed at open: the key this call sets turns hasKey on, which must not rename the dialog
+  const [replacing] = useState(server.hasKey);
   let submitLabel = replacing ? 'Replace key' : 'Set key';
   if (setKey.isPending) {
-    submitLabel = 'Saving…';
+    submitLabel = 'Setting key and connecting…';
   }
   const save = (): void => {
     const found = privateKey.trim() === '' ? 'Paste the private key.' : keyProblem(privateKey);
@@ -43,7 +48,8 @@ export const KeyDialog = ({
       {
         onSuccess: (saved) => {
           onSaved(saved);
-          onClose();
+          setResult(saved);
+          setPrivateKey('');
         },
         onError: (error) => setProblem(describeFailure(error).message),
       },
@@ -61,17 +67,22 @@ export const KeyDialog = ({
       busy={setKey.isPending}
       focusFirstField
       footer={
-        <>
-          <Button variant="secondary" disabled={setKey.isPending} onClick={onClose}>
-            Cancel
-          </Button>
-          <Button disabled={setKey.isPending} onClick={save}>
-            {submitLabel}
-          </Button>
-        </>
+        result === null ? (
+          <>
+            <Button variant="secondary" disabled={setKey.isPending} onClick={onClose}>
+              Cancel
+            </Button>
+            <Button disabled={setKey.isPending} onClick={save}>
+              {submitLabel}
+            </Button>
+          </>
+        ) : (
+          <Button onClick={onClose}>Close</Button>
+        )
       }
     >
-      {server.keyFingerprint === null ? null : (
+      {result === null ? null : <KeyConnectStage result={result} />}
+      {result !== null || server.keyFingerprint === null ? null : (
         <p className="m-0 text-ui text-prose">
           Current:{' '}
           <span className="font-mono text-small [overflow-wrap:anywhere]">
@@ -79,17 +90,19 @@ export const KeyDialog = ({
           </span>
         </p>
       )}
-      <KeyField
-        label={replacing ? 'New private key' : 'Private key'}
-        value={privateKey}
-        onValueChange={(value) => {
-          setPrivateKey(value);
-          setProblem(undefined);
-        }}
-        onBlur={() => setProblem(keyProblem(privateKey) ?? undefined)}
-        problem={problem}
-        hint="Paste the private key; the hub keeps it sealed and never shows it again."
-      />
+      {result === null ? (
+        <KeyField
+          label={replacing ? 'New private key' : 'Private key'}
+          value={privateKey}
+          onValueChange={(value) => {
+            setPrivateKey(value);
+            setProblem(undefined);
+          }}
+          onBlur={() => setProblem(keyProblem(privateKey) ?? undefined)}
+          problem={problem}
+          hint="Paste the private key; the hub keeps it sealed and never shows it again. Setting it also connects."
+        />
+      ) : null}
     </Dialog>
   );
 };

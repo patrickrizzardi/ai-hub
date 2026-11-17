@@ -21,8 +21,23 @@ import type { SshUntil } from '@shared/validation/SshAccess';
 
 import type { ApiError } from '../../library/api/http';
 import { useRequest } from '../../library/api/http';
-import { dropServer, hostKeys, swapServer, swapSshAccess, swapSshSettings } from './cache';
-import type { HostKeyOffer, ServerRow, SshAccess, SshAccessLevel, SshAccessLive } from './types';
+import {
+  dropServer,
+  hostKeys,
+  serverRowOf,
+  swapServer,
+  swapSshAccess,
+  swapSshSettings,
+} from './cache';
+import type {
+  HostKeyConfirmResult,
+  HostKeyOffer,
+  KeySetResult,
+  ServerRow,
+  SshAccess,
+  SshAccessLevel,
+  SshAccessLive,
+} from './types';
 
 /*
  * Every server-access read and write. Paths follow server/transport/http/servers.ts, host.ts and the
@@ -95,12 +110,14 @@ export const useDeleteServer = (): UseMutationResult<undefined, ApiError, number
 };
 
 /**
- * Sets or replaces a server's private key: the one call both Settings › Toolchains › SSH and
- * Settings › Secrets › Server access send. `gcTime: 0` so the finished mutation, whose variables
- * hold the key text, leaves memory when the dialog that made it unmounts (as the secrets do).
+ * Sets or replaces a server's private key and connects: the one call both Settings › Toolchains ›
+ * SSH and Settings › Secrets › Server access send. The key is saved first; the answer then holds
+ * the login (host key confirmed) or the host key to confirm, and a failed login is an answer, not
+ * an error. `gcTime: 0` so the finished mutation, whose variables hold the key text, leaves memory
+ * when the dialog that made it unmounts (as the secrets do).
  */
 export const useSetServerKey = (): UseMutationResult<
-  ServerRow,
+  KeySetResult,
   ApiError,
   { readonly id: number } & ServerKeyInput
 > => {
@@ -108,8 +125,8 @@ export const useSetServerKey = (): UseMutationResult<
   const client = useQueryClient();
   return useMutation({
     mutationFn: async ({ id, privateKey }) =>
-      request<ServerRow>('PUT', `/servers/${id}/key`, { privateKey }),
-    onSuccess: (server) => swapServer(client, server),
+      request<KeySetResult>('PUT', `/servers/${id}/key`, { privateKey }),
+    onSuccess: (result) => swapServer(client, serverRowOf(result)),
     gcTime: 0,
   });
 };
@@ -124,14 +141,19 @@ export const useFetchHostKey = (
   });
 };
 
-/** Pins the host key the user compared; 409 `hostKeyMismatch` when it changed since the fetch. */
-export const useConfirmHostKey = (id: number): UseMutationResult<ServerRow, ApiError, string> => {
+/**
+ * Pins the host key the user compared, then logs in once (the answer's `connection`); 409
+ * `hostKeyMismatch` when it changed since the fetch.
+ */
+export const useConfirmHostKey = (
+  id: number,
+): UseMutationResult<HostKeyConfirmResult, ApiError, string> => {
   const request = useRequest();
   const client = useQueryClient();
   return useMutation({
     mutationFn: async (fingerprint) =>
-      request<ServerRow>('POST', `/servers/${id}/host-key/confirm`, { fingerprint }),
-    onSuccess: (server) => swapServer(client, server),
+      request<HostKeyConfirmResult>('POST', `/servers/${id}/host-key/confirm`, { fingerprint }),
+    onSuccess: (result) => swapServer(client, serverRowOf(result)),
   });
 };
 
