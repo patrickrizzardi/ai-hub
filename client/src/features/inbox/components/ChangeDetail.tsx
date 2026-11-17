@@ -19,6 +19,8 @@ import {
 } from '../../hostAccess/logic/accessRequest';
 import { useSession } from '../../sessions/api/queries';
 import { AccessRequestBody } from './AccessRequestBody';
+import type { UntilDraft } from '../../hostAccess/components/useUntilDraft';
+import { useUntilDraft } from '../../hostAccess/components/useUntilDraft';
 import { useChange, useDecideChange } from '../api/queries';
 import { textChange } from '../logic/changedFields';
 import {
@@ -46,20 +48,25 @@ const operationTone: Record<LibraryChangeDetail['operation'], BadgeTone> = {
 };
 
 /** The solid button: Delete for a delete, the exact grant for an SSH access request, else Approve. */
-const approveWordOf = (detail: LibraryChangeDetail): string => {
+const approveWordOf = (detail: LibraryChangeDetail, draft: UntilDraft): string => {
   if (isAccessRequest(detail)) {
-    return approveLabel(detail.proposed.until, detail.proposed.level);
+    return approveLabel(draft.edited ?? detail.proposed.until, detail.proposed.level);
   }
   return detail.operation === 'delete' ? 'Delete' : 'Approve';
 };
 
 /** The line beside the buttons: why Approve is off, or what approving does. */
-const hintOf = (detail: LibraryChangeDetail): string => {
+const hintOf = (detail: LibraryChangeDetail, draft: UntilDraft): string => {
   if (detail.stale) {
     return staleHint(detail);
   }
   if (isAccessRequest(detail) && detail.current !== null) {
-    return `${approveEffect(accessSwap(detail.current, detail.proposed.until, Date.now()), detail.proposed.until, detail.proposed.level)}`;
+    const until = draft.edited ?? detail.proposed.until;
+    return approveEffect(
+      accessSwap(detail.current, until, Date.now()),
+      until,
+      detail.proposed.level,
+    );
   }
   return idleHint(detail);
 };
@@ -141,12 +148,18 @@ interface ChangeDetailProps {
  * What the request changes, by its kind: a delete what it takes away, an org chart change its edits
  * and what they do (OrgChange.tsx), any other its changed fields.
  */
-const WhatChanges = ({ detail }: { readonly detail: LibraryChangeDetail }): ReactElement | null => {
+const WhatChanges = ({
+  detail,
+  draft,
+}: {
+  readonly detail: LibraryChangeDetail;
+  readonly draft: UntilDraft;
+}): ReactElement | null => {
   if (detail.operation === 'delete') {
     return <DeleteImpact detail={detail} />;
   }
   if (isAccessRequest(detail)) {
-    return <AccessRequestBody detail={detail} />;
+    return <AccessRequestBody detail={detail} draft={draft} />;
   }
   return detail.kind === 'org' ? <OrgChange detail={detail} /> : <ChangeFields detail={detail} />;
 };
@@ -166,6 +179,7 @@ export const ChangeDetail = ({
 }: ChangeDetailProps): ReactElement => {
   const query = useChange(id);
   const decide = useDecideChange();
+  const draft = useUntilDraft(query.data?.status);
   const [rejecting, setRejecting] = useState(false);
   const [note, setNote] = useState('');
   const [fresh, setFresh] = useState<Fresh>(null);
@@ -221,7 +235,12 @@ export const ChangeDetail = ({
   const run = (how: 'approve' | 'reject'): void => {
     setProblem(null);
     decide.mutate(
-      { id, how, ...(how === 'reject' && trimmed !== '' ? { note: trimmed } : {}) },
+      {
+        id,
+        how,
+        ...(how === 'reject' && trimmed !== '' ? { note: trimmed } : {}),
+        ...(how === 'approve' && draft.edited !== undefined ? { until: draft.edited } : {}),
+      },
       {
         onSuccess: () => settle(how === 'approve' ? 'applied' : 'sent'),
         onError: (error) => setProblem(error.message),
@@ -269,7 +288,7 @@ export const ChangeDetail = ({
         <Section title={`Reason from ${who}`} label="Reason">
           <Quote>{detail.reason}</Quote>
         </Section>
-        <WhatChanges detail={detail} />
+        <WhatChanges detail={detail} draft={draft} />
         {detail.kind === 'git' ? <GitRequest detail={detail} /> : null}
         {detail.kind === 'git' ||
         detail.kind === 'sshAccess' ||
@@ -288,9 +307,9 @@ export const ChangeDetail = ({
         <DetailFooter
           proposer={who}
           approveOff={detail.stale}
-          approveWord={approveWordOf(detail)}
+          approveWord={approveWordOf(detail, draft)}
           destructive={detail.operation === 'delete'}
-          hint={hintOf(detail)}
+          hint={hintOf(detail, draft)}
           busy={decide.isPending}
           rejecting={rejecting}
           note={note}

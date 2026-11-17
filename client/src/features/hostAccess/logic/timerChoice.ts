@@ -22,6 +22,19 @@ export const defaultChoice: TimerChoice = {
   planId: null,
 };
 
+/** The picker's choice that shows an `until`: the inverse of `untilOf`, so an edit opens on what is set. O(1). */
+export const choiceOf = (until: SshUntil): TimerChoice => {
+  if (until.kind === 'hours') {
+    return { ...defaultChoice, mode: 'hours', hoursText: String(until.hours) };
+  }
+  if (until.kind === 'task') {
+    return { ...defaultChoice, mode: 'task', taskId: until.taskId };
+  }
+  return until.kind === 'plan'
+    ? { ...defaultChoice, mode: 'plan', planId: until.planId }
+    : { ...defaultChoice, mode: 'noLimit' };
+};
+
 /** The `until` a choice sends, or null while it is not complete (bad hours, no card or plan picked). */
 export const untilOf = (choice: TimerChoice): SshUntil | null => {
   if (choice.mode === 'noLimit') {

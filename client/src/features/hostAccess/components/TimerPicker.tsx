@@ -93,6 +93,7 @@ export const TimerPicker = ({
   pending,
   now,
   onApply,
+  asLink = false,
 }: {
   readonly trigger: string;
   readonly choice: TimerChoice;
@@ -100,6 +101,8 @@ export const TimerPicker = ({
   readonly pending: boolean;
   readonly now: number;
   readonly onApply: (choice: TimerChoice) => void;
+  /** The trigger is a text link beside a timer shown elsewhere (an access request's "Edit"), not a button. */
+  readonly asLink?: boolean;
 }): ReactElement => {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(choice);
@@ -128,15 +131,26 @@ export const TimerPicker = ({
       }}
     >
       <RadixPopover.Trigger asChild>
-        <Button
-          variant="secondary"
-          size="sm"
-          aria-label={`Timer: ${trigger}`}
-          disabled={pending}
-          className="max-sm:min-h-11"
-        >
-          {trigger} ▾
-        </Button>
+        {asLink ? (
+          <button
+            type="button"
+            aria-label="Edit the timer"
+            disabled={pending}
+            className="cursor-pointer border-0 bg-transparent p-0 text-small text-acc underline decoration-acc-dash underline-offset-2 max-sm:min-h-11"
+          >
+            {trigger}
+          </button>
+        ) : (
+          <Button
+            variant="secondary"
+            size="sm"
+            aria-label={`Timer: ${trigger}`}
+            disabled={pending}
+            className="max-sm:min-h-11"
+          >
+            {trigger} ▾
+          </Button>
+        )}
       </RadixPopover.Trigger>
       <RadixPopover.Portal>
         <RadixPopover.Content

@@ -25,6 +25,7 @@ import {
 import { endsLabel } from '../logic/grantClock';
 import { untilWords } from '../logic/until';
 import { GrantSwap } from './GrantSwap';
+import { useUntilDraft } from './useUntilDraft';
 
 const cardLook = 'ml-6 grid min-w-0 rounded-control border max-sm:ml-0';
 const headLook =
@@ -186,6 +187,7 @@ export const AccessRequestCard = ({
   const decide = useDecideChange();
   const [rejecting, setRejecting] = useState(false);
   const [note, setNote] = useState('');
+  const draft = useUntilDraft(request.status);
   const waitUntil = chatWaitUntil(request);
   // a request whose chat wait has run out reads as moved to the Inbox, whatever the last read said
   const inChat = request.inChat && (waitUntil === null || waitUntil > now);
@@ -193,11 +195,17 @@ export const AccessRequestCard = ({
     return <FoldedState request={request} now={now} />;
   }
   const { proposed, current } = request;
-  const swap = current === null ? null : accessSwap(current, proposed.until, now);
+  const until = draft.edited ?? proposed.until;
+  const swap = current === null ? null : accessSwap(current, until, now);
   const run = (how: 'approve' | 'reject'): void => {
     const trimmed = note.trim();
     decide.mutate(
-      { id: request.id, how, ...(how === 'reject' && trimmed !== '' ? { note: trimmed } : {}) },
+      {
+        id: request.id,
+        how,
+        ...(how === 'reject' && trimmed !== '' ? { note: trimmed } : {}),
+        ...(how === 'approve' && draft.edited !== undefined ? { until: draft.edited } : {}),
+      },
       {
         onSuccess: (detail) => {
           if (detail.kind === 'sshAccess') {
@@ -222,7 +230,7 @@ export const AccessRequestCard = ({
     if (rejecting) {
       return `${proposed.agentName} reads the note and carries on without the access.`;
     }
-    const effect = swap === null ? '' : approveEffect(swap, proposed.until, proposed.level);
+    const effect = swap === null ? '' : approveEffect(swap, until, proposed.level);
     return `${effect} You can revoke it any time on ${proposed.agentName}’s Tools tab.${wait}`;
   };
   return (
@@ -262,7 +270,16 @@ export const AccessRequestCard = ({
       ) : null}
       {!rejecting && swap !== null ? (
         <div className="grid gap-2.5 px-3 pt-2.5 pb-3">
-          <GrantSwap swap={swap} until={proposed.until} now={now} />
+          <GrantSwap
+            swap={swap}
+            until={until}
+            now={now}
+            edit={{
+              edited: draft.edited !== undefined,
+              onEdit: draft.edit,
+              onRestore: draft.restore,
+            }}
+          />
         </div>
       ) : null}
       <div className="flex flex-wrap items-center gap-2.5 border-t border-line px-3 py-2.5 max-sm:[&_button]:min-h-11">
@@ -297,7 +314,7 @@ export const AccessRequestCard = ({
               Reject
             </Button>
             <Button disabled={busy || request.stale} onClick={() => run('approve')}>
-              {approving ? 'Approving…' : approveLabel(proposed.until, proposed.level)}
+              {approving ? 'Approving…' : approveLabel(until, proposed.level)}
             </Button>
           </>
         )}

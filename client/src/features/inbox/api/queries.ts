@@ -2,6 +2,7 @@ import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { TaskView } from '@shared/validation/Board';
 import type { LibraryChangeDetail, LibraryChangeEntry } from '@shared/validation/LibraryChange';
+import type { SshUntil } from '@shared/validation/SshAccess';
 
 import { useOpenCleanups } from '../../notes/api/cleanups';
 import { libraryKeys } from '@/features/library/api/cache';
@@ -67,11 +68,25 @@ export const usePendingCount = (): number => {
   );
 };
 
+/** The body of a decision: a rejection carries its note, an approval the owner's edited timer; an approval as asked has none. */
+const decisionBody = (
+  how: Decision['how'],
+  note: string | undefined,
+  until: SshUntil | undefined,
+): { note: string | undefined } | { until: SshUntil } | undefined => {
+  if (how === 'reject') {
+    return { note };
+  }
+  return until === undefined ? undefined : { until };
+};
+
 export interface Decision {
   readonly id: number;
   readonly how: 'approve' | 'reject';
   /** The owner's reason, sent with a rejection. */
   readonly note?: string;
+  /** The timer the owner set on approving an SSH access request; left out, the hub grants what was asked. */
+  readonly until?: SshUntil;
 }
 
 /**
@@ -83,11 +98,11 @@ export const useDecideChange = (): UseMutationResult<LibraryChangeDetail, ApiErr
   const request = useRequest();
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, how, note }) =>
+    mutationFn: async ({ id, how, note, until }) =>
       request<LibraryChangeDetail>(
         'POST',
         `/library-changes/${id}/${how}`,
-        how === 'reject' ? { note } : undefined,
+        decisionBody(how, note, until),
       ),
     onSuccess: (detail) => {
       swapChange(client, detail);
