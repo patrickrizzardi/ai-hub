@@ -105,12 +105,9 @@ const setKey = async (
 const stored = async (server: { user: number; id: number }) =>
   v.parse(ServerViewSchema, (await h.api(server.user, 'GET', `${api}/servers/${server.id}`)).json);
 
-// The uid the sshd's admin account logs in as: the sshd runs as the user running the tests.
-const adminUid = (): number => {
-  const uid = process.getuid?.();
-  if (uid === undefined) throw new Error('the uid of the test process is not known here');
-  return uid;
-};
+// The uid the sshd's admin account logs in as: the sshd's own, not the test process's (the compose
+// sshd-test service's account has a uid of its own).
+const adminUid = (): number => fixtures.adminUid;
 
 // The real connector, with the output of `id -u` replaced by `uid` once the real login has run.
 const rootAnswer = async (uid: string): Promise<{ restore: () => void }> => {
