@@ -13,9 +13,19 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useDecideChange } from '../../inbox/api/queries';
 import { swapAccessRequest } from '../api/cache';
 import type { AccessRequest } from '../logic/accessRequest';
-import { accessSwap, approveEffect, approveLabel, chatWaitUntil } from '../logic/accessRequest';
+import {
+  accessSwap,
+  accessWords,
+  approveEffect,
+  approveLabel,
+  askedInsteadWords,
+  chatWaitUntil,
+  grantedUntilOf,
+} from '../logic/accessRequest';
 import { endsLabel } from '../logic/grantClock';
+import { untilWords } from '../logic/until';
 import { GrantSwap } from './GrantSwap';
+import { useUntilDraft } from './useUntilDraft';
 
 const cardLook = 'ml-6 grid min-w-0 rounded-control border max-sm:ml-0';
 const headLook =
@@ -62,7 +72,7 @@ const FoldedCard = ({
         {word}
       </span>
       <span className={fromLook}>{request.proposed.agentName} asked</span>
-      <span className="ml-auto text-dim">SSH access</span>
+      <span className="ml-auto text-dim">{accessWords(request.proposed.level)}</span>
       <time dateTime={at} className="font-mono text-micro tracking-normal text-dim normal-case">
         {clock(at)}
       </time>
@@ -86,15 +96,16 @@ const FoldedState = ({
   const at = request.decidedAt ?? request.createdAt;
   if (status === 'approved') {
     const decided = Date.parse(at);
+    const granted = grantedUntilOf(proposed);
+    const asked = askedInsteadWords(proposed);
     const ends =
-      proposed.hours === null ? null : endsLabel(decided + proposed.hours * 3_600_000, now);
+      granted.kind === 'hours' ? endsLabel(decided + granted.hours * 3_600_000, now) : null;
     return (
       <FoldedCard request={request} mark="✓" word="Approved" tone="ok" at={at}>
         <>
-          You granted SSH access
-          {proposed.hours === null
-            ? ' with no limit'
-            : ` for ${proposed.hours} ${proposed.hours === 1 ? 'hour' : 'hours'}`}
+          You granted {accessWords(proposed.level)}
+          {` ${untilWords(granted)}`}
+          {asked === null ? '' : ` (it asked for ${asked})`}
           {ends === null ? '' : `, ends ${ends}`}
           {proposed.atRequest.base.kind === null
             ? ', then no access again. '
@@ -176,6 +187,7 @@ export const AccessRequestCard = ({
   const decide = useDecideChange();
   const [rejecting, setRejecting] = useState(false);
   const [note, setNote] = useState('');
+  const draft = useUntilDraft(request.status);
   const waitUntil = chatWaitUntil(request);
   // a request whose chat wait has run out reads as moved to the Inbox, whatever the last read said
   const inChat = request.inChat && (waitUntil === null || waitUntil > now);
@@ -183,11 +195,17 @@ export const AccessRequestCard = ({
     return <FoldedState request={request} now={now} />;
   }
   const { proposed, current } = request;
-  const swap = current === null ? null : accessSwap(current, proposed.hours, now);
+  const until = draft.edited ?? proposed.until;
+  const swap = current === null ? null : accessSwap(current, until, now);
   const run = (how: 'approve' | 'reject'): void => {
     const trimmed = note.trim();
     decide.mutate(
-      { id: request.id, how, ...(how === 'reject' && trimmed !== '' ? { note: trimmed } : {}) },
+      {
+        id: request.id,
+        how,
+        ...(how === 'reject' && trimmed !== '' ? { note: trimmed } : {}),
+        ...(how === 'approve' && draft.edited !== undefined ? { until: draft.edited } : {}),
+      },
       {
         onSuccess: (detail) => {
           if (detail.kind === 'sshAccess') {
@@ -212,7 +230,7 @@ export const AccessRequestCard = ({
     if (rejecting) {
       return `${proposed.agentName} reads the note and carries on without the access.`;
     }
-    const effect = swap === null ? '' : approveEffect(swap, proposed.hours);
+    const effect = swap === null ? '' : approveEffect(swap, until, proposed.level);
     return `${effect} You can revoke it any time on ${proposed.agentName}’s Tools tab.${wait}`;
   };
   return (
@@ -227,7 +245,7 @@ export const AccessRequestCard = ({
           Waiting on you
         </span>
         <span className={fromLook}>{proposed.agentName} asks</span>
-        <span className="ml-auto text-dim">SSH access</span>
+        <span className="ml-auto text-dim">{accessWords(proposed.level)}</span>
       </div>
       <h4 className="m-0 px-3 pt-2 text-body leading-[1.45] font-medium text-fg">
         {proposed.name}
@@ -252,7 +270,16 @@ export const AccessRequestCard = ({
       ) : null}
       {!rejecting && swap !== null ? (
         <div className="grid gap-2.5 px-3 pt-2.5 pb-3">
-          <GrantSwap swap={swap} hours={proposed.hours} now={now} />
+          <GrantSwap
+            swap={swap}
+            until={until}
+            now={now}
+            edit={{
+              edited: draft.edited !== undefined,
+              onEdit: draft.edit,
+              onRestore: draft.restore,
+            }}
+          />
         </div>
       ) : null}
       <div className="flex flex-wrap items-center gap-2.5 border-t border-line px-3 py-2.5 max-sm:[&_button]:min-h-11">
@@ -287,7 +314,7 @@ export const AccessRequestCard = ({
               Reject
             </Button>
             <Button disabled={busy || request.stale} onClick={() => run('approve')}>
-              {approving ? 'Approving…' : approveLabel(proposed.hours)}
+              {approving ? 'Approving…' : approveLabel(until, proposed.level)}
             </Button>
           </>
         )}

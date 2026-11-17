@@ -5,7 +5,9 @@ import { boardScopes, watchKinds } from './Board';
 import { RoleDeleteImpactSchema } from './RoleImpact';
 import { GithubUrlSchema } from './Project';
 import { RuleTriggerSchema } from './Rule';
-import { sshAccessKinds } from './SshAccess';
+import { objectMessage } from './Secret';
+import { LevelSchema, SshUntilSchema, sshAccessKinds } from './SshAccess';
+import type { SshAccessLevel, SshUntil } from './SshAccess';
 
 /*
  * A library change request (libraryChanges, migrations 50, 51, 53, 56 and 57; server/modules/library/
@@ -42,10 +44,14 @@ import { sshAccessKinds } from './SshAccess';
  *        status defaults to pending, decided is approved, rejected, replaced and withdrawn together;
  *        a request that waits only in its asking session's chat (inChat) is not listed
  *   GET  /api/v1/library-changes/:id                          LibraryChangeDetail
- *   POST /api/v1/library-changes/:id/approve                  LibraryChangeDetail; 409 when the
+ *   POST /api/v1/library-changes/:id/approve  { until? }      LibraryChangeDetail; 409 when the
  *        request is decided or replaced already, stale (for a delete, the item changed or is gone
  *        already), a create whose name is taken now, or the apply failed
- *        (applyError is then set on the row and it stays pending)
+ *        (applyError is then set on the row and it stays pending). The body may be left out (grants
+ *        what was asked). `until` (LibraryChangeApproveSchema) is for an SSH access request: it
+ *        grants the access for that time instead of the one asked for, and is judged as the Tools
+ *        tab's timer is: 400 for a bad value, 404 for a card or plan that is not the owner's own, 409
+ *        for one already done or cancelled. On any other kind it answers 409.
  *   POST /api/v1/library-changes/:id/reject  { note? }        LibraryChangeDetail; 409 when decided
  *   POST /api/v1/library-changes/:id/restore                  LibraryChangeDetail: a withdrawn SSH
  *        access request is pending again (the owner's Undo); 409 unless it is withdrawn, while the
@@ -241,7 +247,9 @@ export type GitChangeFields = v.InferOutput<typeof GitChangeFieldsSchema>;
 /*
  * An agent's request for SSH access (server/modules/hostAccess/sshRequestSpec.ts; migration 106;
  * the tool is ssh_access_request). It is only ever a create: approving it writes the agent's SSH
- * access layer (SshAccess.ts), for `hours` from the approval (null: no time limit), and the
+ * access layer (SshAccess.ts) at `level`, for `until` (hours counted from the approval, no limit, or
+ * until a board card or plan is done or cancelled; approval checks the card or plan is the user's own and
+ * still open), and the
  * request's targetId is then the layer's id. `name` is the request in one line ("SSH access for 4
  * hours"). `atRequest` is the agent's standing access when it asked; the same shape is the detail's
  * `current` while the request is pending, the standing access now.
@@ -253,6 +261,11 @@ export type GitChangeFields = v.InferOutput<typeof GitChangeFieldsSchema>;
 export const SshAccessSnapshotSchema = v.object({
   kind: v.nullable(v.picklist(sshAccessKinds)),
   expiresAt: v.nullable(v.string()),
+  // how long that access lasts and its level (SshAccess.ts); null with kind null (no access). A
+  // request stored before they were kept has them recovered from the grant it saw (migration 111);
+  // null beside a kind means that grant is gone, and expiresAt (null: not hours) is all that is known
+  until: v.nullable(SshUntilSchema),
+  level: v.nullable(LevelSchema),
 });
 export type SshAccessSnapshot = v.InferOutput<typeof SshAccessSnapshotSchema>;
 
@@ -266,8 +279,18 @@ export const SshAccessChangeFieldsSchema = v.object({
   name: v.string(),
   agentId: v.number(),
   agentName: v.string(),
-  // 1 to 720, or null for no time limit
+  // how long the layer lasts: SshAccess.ts SshUntil
+  until: SshUntilSchema,
+  // The hours of an `until` of hours, null for every other kind. Kept only until the client reads
+  // `until` (its request card still reads this); the client update of the same pull request removes
+  // it. A stored request holds both, written together.
   hours: v.nullable(v.number()),
+  // what the layer gives: observe (ssh_probe only) or admin (ssh too)
+  level: LevelSchema,
+  // Set when the owner approved it for a different time than `until` (the approval's own `until`,
+  // POST /library-changes/:id/approve): the layer lasts this long. Absent while it waits, and when it
+  // was approved as asked (or approved before the owner could change it).
+  grantedUntil: v.optional(SshUntilSchema),
   atRequest: SshAccessStandingSchema,
   // until when the asking call waits for the owner in the chat (ISO), then the request is the
   // Inbox's alone; null for a session no one talks to directly, whose request goes to the Inbox at once
@@ -442,6 +465,15 @@ export const LibraryChangeQuerySchema = v.object({
 
 export const NOTE_MAX_LENGTH = 2000;
 
+// The body of POST /library-changes/:id/approve, which may be left out. `until` is taken from an SSH
+// access request only: the access is granted for it instead of what the agent asked. It is judged as
+// a request's is (SshUntilSchema; a card or plan must be the owner's own and open).
+export const LibraryChangeApproveSchema = v.strictObject(
+  { until: v.optional(SshUntilSchema) },
+  objectMessage,
+);
+export type LibraryChangeApproval = v.InferOutput<typeof LibraryChangeApproveSchema>;
+
 // The owner's reason for a rejection; empty or only whitespace is no note.
 export const LibraryChangeRejectSchema = v.object({
   note: v.optional(
@@ -489,11 +521,16 @@ export type LibraryChangeProposal = { targetId: number | null; reason: string } 
   | { kind: 'org'; targetId: null; fields: Pick<OrgProposedFields, 'edits'> }
   // a git action, whole, as the hub's git tools build it (worktrees/gated.ts)
   | { kind: 'git'; targetId: null; fields: GitChangeFields }
-  // an SSH access request: the agent and the hours; the hub fills in the rest
+  // an SSH access request: the agent and how long; the hub fills in the rest
   | {
       kind: 'sshAccess';
       targetId: null;
-      fields: { agentId: number; hours: number | null; chatUntil: string | null };
+      fields: {
+        agentId: number;
+        until: SshUntil;
+        level: SshAccessLevel;
+        chatUntil: string | null;
+      };
     }
 );
 

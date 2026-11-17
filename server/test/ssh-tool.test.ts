@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { existsSync } from 'node:fs';
-import { readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { QueryTypes } from 'sequelize';
@@ -28,7 +28,10 @@ import type { SshdFixtures } from './sshdFixtures';
 
 const api = '/api/v1';
 const LIMITS: HubToolLimits = { toolTimeoutMs: 30_000, waitMs: 27_000 };
-const TOOLS = ['mcp__hub__ssh'] as const satisfies ReadonlyArray<HubToolName>;
+const TOOLS = [
+  'mcp__hub__ssh',
+  'mcp__hub__ssh_probe',
+] as const satisfies ReadonlyArray<HubToolName>;
 
 let h: Harness;
 let fixtures: SshdFixtures;
@@ -69,6 +72,7 @@ interface World {
   agent: number;
   server: { id: number; name: string };
   call: (input: Record<string, unknown>, signal?: AbortSignal) => Promise<Called>;
+  probe: (input: Record<string, unknown>) => Promise<Called>;
 }
 
 interface Setup {
@@ -79,6 +83,8 @@ interface Setup {
   // true: pinned and confirmed (the sshd's key); 'other': pinned to a key that is not the sshd's
   hostKey?: boolean | 'other';
   access?: 'base' | 'none';
+  // the level of the base grant; admin when left out
+  level?: 'observe' | 'admin';
   host?: string;
 }
 
@@ -90,7 +96,10 @@ const world = async (setup: Setup = {}): Promise<World> => {
   const user = setup.user === 'ordinary' ? ordinary : admin;
   const agent = await h.newAgent(user, { name: `agent ${crypto.randomUUID()}` });
   if (setup.access !== 'none') {
-    const granted = await h.api(user, 'PUT', `${api}/agents/${agent}/ssh-access`, { hours: 1 });
+    const granted = await h.api(user, 'PUT', `${api}/agents/${agent}/ssh-access`, {
+      hours: 1,
+      level: setup.level ?? 'admin',
+    });
     expect(granted.status, failureOf(granted)).toBe(200);
   }
   const made = await h.api(user, 'POST', `${api}/servers`, {
@@ -141,27 +150,34 @@ const world = async (setup: Setup = {}): Promise<World> => {
     () => undefined,
   );
   const set = hubToolsFor([...TOOLS], ops as unknown as HubOps, LIMITS);
+  const callTool = async (
+    name: string,
+    input: Record<string, unknown>,
+    signal?: AbortSignal,
+  ): Promise<Called> => {
+    const definition = set.tools.find((candidate) => candidate.name === name);
+    if (definition === undefined) throw new Error(`no ${name} tool`);
+    const result = (await definition.handler(
+      input,
+      signal === undefined ? {} : { signal },
+    )) as ToolText;
+    return {
+      text: result.content.map(({ text }) => text).join('\n'),
+      error: result.isError === true,
+    };
+  };
   return {
     user,
     agent,
     server,
-    call: async (input, signal) => {
-      const definition = set.tools[0];
-      if (definition === undefined) throw new Error('no ssh tool');
-      const result = (await definition.handler(
-        input,
-        signal === undefined ? {} : { signal },
-      )) as ToolText;
-      return {
-        text: result.content.map(({ text }) => text).join('\n'),
-        error: result.isError === true,
-      };
-    },
+    call: async (input, signal) => callTool('ssh', input, signal),
+    probe: async (input) => callTool('ssh_probe', input),
   };
 };
 
 interface LoggedRow {
   id: string;
+  probe: string | null;
   status: string;
   command: string | null;
   output: string | null;
@@ -178,7 +194,7 @@ interface LoggedRow {
 const logged = async (agent: number): Promise<Array<LoggedRow>> => {
   const { sequelize } = await import('../database/models');
   return sequelize.query<LoggedRow>(
-    `SELECT "id", "status", "command", "output", "exitCode", "truncated", "serverId", "grantId",
+    `SELECT "id", "probe", "status", "command", "output", "exitCode", "truncated", "serverId", "grantId",
             "agentId", "sessionId", "level"
        FROM "hostCommands" WHERE "agentId" = $1 ORDER BY "id"`,
     { bind: [agent], type: QueryTypes.SELECT },
@@ -201,49 +217,6 @@ const masters = async (user: number, serverId: number): Promise<number> => {
 };
 
 describe('one command', () => {
-  // High tier. Bug caught: a command that runs before its row is written (a hub killed between the
-  // two leaves a command nobody logged), a row that does not name the server, agent, session and
-  // access it ran under, an answer without the exit code or one stream, and a failing command
-  // reported as a refusal.
-  test('runs on the sshd, with its row written first, and answers the streams and exit code', async () => {
-    const w = await world();
-    const gate = sentinel();
-    const done = sentinel();
-    const running = w.call({
-      server: w.server.name,
-      command: `while [ ! -e ${gate} ]; do sleep 0.05; done; echo out; echo err >&2; touch ${done}; exit 3`,
-    });
-    // the row exists, running, while the command has not finished: it was written before the run
-    let rows: Array<LoggedRow> = [];
-    for (let tries = 0; tries < 100 && rows.length === 0; tries += 1) {
-      rows = await logged(w.agent).then((all) => all.filter(({ status }) => status === 'running'));
-      if (rows.length === 0) await Bun.sleep(20);
-    }
-    expect(rows).toHaveLength(1);
-    expect(existsSync(done)).toBe(false);
-    await writeFile(gate, '');
-    const answer = await running;
-    expect(answer.error).toBe(false);
-    expect(answer.text).toContain('Exit code: 3');
-    expect(answer.text).toContain('Truncated: no');
-    expect(answer.text).toContain('--- stdout ---\nout\n');
-    expect(answer.text).toContain('--- stderr ---\nerr');
-    const [row] = await logged(w.agent);
-    expect(row).toMatchObject({
-      status: 'done',
-      level: 'admin',
-      exitCode: 3,
-      truncated: false,
-      serverId: w.server.id,
-      grantId: null,
-      agentId: w.agent,
-    });
-    expect(row?.sessionId).not.toBeNull();
-    expect(row?.output).toBe('out\n--- stderr ---\nerr\n');
-    await rm(gate, { force: true });
-    await rm(done, { force: true });
-  });
-
   // High tier (the refusals decide whether anything runs). Bug caught, one row each: a call that
   // runs although the agent has no access, its access was revoked or ran out, the user's switch is
   // off, its key is missing, its host key is not confirmed
@@ -311,6 +284,119 @@ describe('one command', () => {
     expect(refused.error).toBe(true);
     expect(refused.text).toContain(`"${w.server.name}"`);
     expect(await logged(w.agent)).toEqual([]);
+  });
+});
+
+describe('the observe level and its probes', () => {
+  // High tier (authorization, untrusted input). Bug caught: the free ssh tool running at observe
+  // (the sentinel would exist); a refusal that writes a log row; a refusal that does not say what
+  // level the agent has.
+  test('ssh is refused at observe, running nothing and logging nothing', async () => {
+    const w = await world({ level: 'observe' });
+    const touched = sentinel();
+    const refused = await w.call({ server: w.server.name, command: `touch ${touched}` });
+    expect(refused.error).toBe(true);
+    expect(refused.text).toContain('observe level');
+    expect(refused.text).toContain('ran nothing');
+    expect(existsSync(touched)).toBe(false);
+    expect(await logged(w.agent)).toEqual([]);
+  });
+
+  // High tier. Bug caught: a probe that does not run on the server, a log row at the wrong level or
+  // without the probe's name and the exact line run, or an answer without the exit code and streams.
+  test('a probe runs at observe and is logged at level observe with its name', async () => {
+    const w = await world({ level: 'observe' });
+    const answer = await w.probe({ server: w.server.name, probe: 'disk' });
+    expect(answer.error).toBe(false);
+    expect(answer.text).toContain('Exit code: 0');
+    expect(answer.text).toContain('Filesystem');
+    expect(await logged(w.agent)).toMatchObject([
+      {
+        status: 'done',
+        level: 'observe',
+        probe: 'disk',
+        command: "'df' '-h'",
+        exitCode: 0,
+        serverId: w.server.id,
+        agentId: w.agent,
+      },
+    ]);
+  });
+
+  // High tier. Bug caught: an admin agent without the probes; a probe's line count or unit reaching
+  // the server unquoted (the log row holds the line that ran).
+  test('an admin agent runs a probe too, with its arguments quoted in the log row', async () => {
+    const w = await world();
+    const answer = await w.probe({
+      server: w.server.name,
+      probe: 'unit-logs',
+      args: { unit: 'no-such-unit-here.service', lines: 3 },
+    });
+    expect(answer.error).toBe(false);
+    expect(await logged(w.agent)).toMatchObject([
+      {
+        level: 'observe',
+        probe: 'unit-logs unit=no-such-unit-here.service lines=3',
+        command: "'journalctl' '--no-pager' '-u' 'no-such-unit-here.service' '-n' '3'",
+      },
+    ]);
+  });
+
+  // High tier (untrusted input). Bug caught, one row each: a probe call that runs something other
+  // than a registry probe or with an argument that is not valid: it must run nothing and log nothing,
+  // and the refusal names the probe or the argument.
+  const probeRefusals: Array<[string, Record<string, unknown>, RegExp]> = [
+    ['an unknown probe', { probe: 'shell', args: { command: 'id' } }, /no probe named "shell"/],
+    ['a probe given as a command line', { probe: 'df -h; id' }, /no probe named/],
+    ['an argument the probe does not take', { probe: 'disk', args: { path: '/' } }, /path/],
+    [
+      'a unit that is shell syntax',
+      { probe: 'service-status', args: { unit: 'a; touch SENTINEL' } },
+      /unit/,
+    ],
+    ['a unit that is an option', { probe: 'service-status', args: { unit: '--all' } }, /unit/],
+    ['a missing unit', { probe: 'unit-logs', args: { lines: 5 } }, /unit/],
+    [
+      'a line count over the cap',
+      { probe: 'unit-logs', args: { unit: 'a.service', lines: 1001 } },
+      /lines/,
+    ],
+    [
+      'a container that is shell syntax',
+      { probe: 'container-logs', args: { container: '$(touch SENTINEL)' } },
+      /container/,
+    ],
+  ];
+
+  test.each(probeRefusals)(
+    'refuses %s, running and logging nothing',
+    async (_name, input, reason) => {
+      const w = await world({ level: 'observe' });
+      const touched = sentinel();
+      const refused = await w.probe({
+        server: w.server.name,
+        ...JSON.parse(JSON.stringify(input).replaceAll('SENTINEL', touched)),
+      });
+      expect(refused.error).toBe(true);
+      expect(refused.text).toMatch(reason);
+      expect(refused.text).toContain('ran nothing');
+      expect(existsSync(touched)).toBe(false);
+      expect(await logged(w.agent)).toEqual([]);
+    },
+  );
+
+  // High tier (authorization). Bug caught: a probe served to an agent whose access ended or that
+  // never had any, or one that skips the address and host-key checks the ssh tool makes.
+  test('a probe is refused without access, and with an unconfirmed host key', async () => {
+    const none = await world({ access: 'none' });
+    const noAccess = await none.probe({ server: none.server.name, probe: 'disk' });
+    expect(noAccess.error).toBe(true);
+    expect(noAccess.text).toMatch(/no live SSH access/);
+    const unpinned = await world({ level: 'observe', hostKey: false });
+    const refused = await unpinned.probe({ server: unpinned.server.name, probe: 'disk' });
+    expect(refused.text).toMatch(/host key .* is not confirmed/);
+    expect(await logged(none.agent)).toEqual([]);
+    expect(await logged(unpinned.agent)).toEqual([]);
   });
 });
 

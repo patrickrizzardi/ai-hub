@@ -4,12 +4,14 @@ import * as v from 'valibot';
 import { sequelize } from '../../database/models';
 import LibraryChange from '../../database/models/LibraryChange';
 import {
+  LibraryChangeApproveSchema,
   LibraryChangeQuerySchema,
   LibraryChangeReasonSchema,
   LibraryChangeRejectSchema,
   readableChangeFields,
 } from '../../../shared/validation/LibraryChange';
 import type {
+  LibraryChangeApproval,
   LibraryChangeDetail,
   LibraryChangeEntry,
   LibraryChangeFields,
@@ -516,10 +518,47 @@ const applyOf = async (
   return spec.apply(userId, change.targetId, change.proposed, transaction);
 };
 
-export const approveChange = async (userId: number, id: number): Promise<LibraryChangeDetail> => {
+/*
+ * The request as this approval decides it: itself, or for an approval with a body of its own (an
+ * `until`, SSH access only) the request the kind's `approvedWith` makes of it. A body that asks for
+ * something a kind does not take is a 'conflict', so an approval never silently ignores what the owner
+ * asked for.
+ */
+const approvedAs = async (
+  userId: number,
+  change: LibraryChange,
+  approval: LibraryChangeApproval,
+  transaction: Transaction,
+): Promise<LibraryChangeFields> => {
+  const { approvedWith } = specs[change.kind];
+  if (approval.until === undefined) return change.proposed;
+  if (approvedWith === undefined) {
+    throw conflict(`A ${change.kind} request is approved as it is: it takes no \`until\`.`);
+  }
+  return approvedWith(userId, change.proposed, approval, transaction);
+};
+
+export const approveChange = async (
+  userId: number,
+  id: number,
+  body: unknown,
+): Promise<LibraryChangeDetail> => {
+  // a POST with no body approves it as asked
+  const approval = v.parse(
+    LibraryChangeApproveSchema,
+    typeof body === 'object' && body !== null ? body : {},
+  );
   try {
     const { kind, targetId } = await sequelize.transaction(async (transaction) => {
-      const change = await pendingChange(userId, id, transaction);
+      const pending = await pendingChange(userId, id, transaction);
+      const change: Decidable = {
+        id: pending.id,
+        kind: pending.kind,
+        operation: pending.operation,
+        targetId: pending.targetId,
+        base: pending.base,
+        proposed: await approvedAs(userId, pending, approval, transaction),
+      };
       if (change.operation === 'delete' && change.kind === 'agent') {
         // the chart lock before the agent's row, the order every chart write takes them in
         await holdChartLock(userId, transaction);
@@ -543,6 +582,8 @@ export const approveChange = async (userId: number, id: number): Promise<Library
           targetId: applied,
           applyError: null,
           inChat: false,
+          // an SSH access request approved for another time keeps what was granted
+          ...(change.proposed === pending.proposed ? {} : { proposed: change.proposed }),
         },
         { where: { id, userId }, transaction },
       );

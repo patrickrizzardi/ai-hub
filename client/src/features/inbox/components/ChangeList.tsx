@@ -14,6 +14,7 @@ import { useNow } from '@/lib/clock';
 
 import {
   accessSwap,
+  accessWords,
   directionText,
   holdingWord,
   isAccessRequest,
@@ -66,10 +67,12 @@ const AccessRowStatus = ({ entry }: { readonly entry: LibraryChangeEntry }): Rea
   if (request === null || request.current === null || entry.status !== 'pending') {
     return <span>SSH access</span>;
   }
-  const swap = accessSwap(request.current, request.proposed.hours, now);
+  const swap = accessSwap(request.current, request.proposed.until, now);
   return (
     <>
-      <span>SSH access · now {holdingWord(swap.now)}</span>
+      <span>
+        {accessWords(request.proposed.level)} · now {holdingWord(swap.now)}
+      </span>
       <Mark tone={swap.direction === 'more' ? 'warn' : 'dim'}>{directionText(swap.direction)}</Mark>
     </>
   );

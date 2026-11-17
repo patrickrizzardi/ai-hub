@@ -9,6 +9,7 @@ import Rule from '../../database/models/Rules';
 import Runbook from '../../database/models/Runbook';
 import { AgentInputSchema, AgentUpdateSchema } from '../../../shared/validation/Agent';
 import type {
+  LibraryChangeApproval,
   AgentChangeFields,
   GitChangeFields,
   LibraryChangeFields,
@@ -130,6 +131,14 @@ export interface KindSpec {
   // whether a new request replaces the proposer's pending ones of this kind whatever they ask for,
   // not only one of the same name: an agent has one SSH access request at a time
   replacesAny?: boolean;
+  // the request as the owner approves it with a body of its own (an SSH access request: for another
+  // time); the kinds that have none leave it out and are refused a body that asks for one
+  approvedWith?: (
+    userId: number,
+    proposed: LibraryChangeFields,
+    approval: LibraryChangeApproval,
+    transaction: Transaction,
+  ) => Promise<LibraryChangeFields>;
   // whether a new request starts in the chat of the session that asked, not in the Inbox
   startsInChat?: (proposed: LibraryChangeFields) => boolean;
 }
@@ -516,6 +525,10 @@ export const specs: Record<LibraryChangeKind, KindSpec> = {
       sshRequestSpec.refusal(userId, proposed as SshAccessChangeFields),
     standing: async (userId, proposed) =>
       sshRequestSpec.standing(userId, proposed as SshAccessChangeFields),
+    approvedWith: async (userId, proposed, { until }, transaction) =>
+      until === undefined
+        ? proposed
+        : sshRequestSpec.withGranted(userId, proposed as SshAccessChangeFields, until, transaction),
     replacesAny: true,
     startsInChat: (proposed) => sshRequestSpec.startsInChat(proposed as SshAccessChangeFields),
   },

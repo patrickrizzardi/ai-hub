@@ -4,6 +4,7 @@ import type { ErrorResponseBody } from '../../shared/validation/ErrorResponse';
 import { watchLiveAgents } from '../modules/library/agentStatus';
 import { setHubRowUpdatePublisher, setRowUpdatePublisher } from '../modules/library/rowUpdated';
 import { watchTaskBoard } from '../modules/sessions/boardWake';
+import { watchSshAccessEnds } from '../modules/sessions/sshAccessBoardEnds';
 import { setFollowDispatched, setHubAttach } from '../modules/sessions/dispatch';
 import { watchSessions } from '../modules/sessions/sessions';
 import { trustedProxy } from './clientAddress';
@@ -142,5 +143,7 @@ export const createApp = async (options: AppOptions = {}): Promise<YinzerFlow> =
   watchSessions();
   // and the task board's watches and its end-of-task gate
   watchTaskBoard();
+  // and the SSH access that ends with a card or plan
+  watchSshAccessEnds();
   return app;
 };
