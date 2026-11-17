@@ -87,7 +87,7 @@ test('the socket answers outside the sandbox and is out of reach inside it', asy
       `ls '${sshBinDir()}' > /dev/null 2>&1; echo "client folder: $?" >> "$out"`,
       'clients=0; for program in ssh ssh-agent ssh-add scp sftp; do command -v "$program" > /dev/null 2>&1 && clients=$((clients + 1)); done; echo "clients on PATH: $clients" >> "$out"',
       'ssh -V > /dev/null 2>&1; echo "ssh run: $?" >> "$out"',
-      'cat /proc/[0-9]*/cmdline 2>/dev/null | tr "\\0" " " | grep -c "ssh-agent" >> "$out"; true',
+      'cat /proc/[0-9]*/comm 2>/dev/null | grep -cx ssh-agent >> "$out"; true',
     ].join('\n'),
   );
   await chmod(standIn, 0o755);
