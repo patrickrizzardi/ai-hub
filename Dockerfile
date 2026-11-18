@@ -56,12 +56,15 @@ COPY docker/imagemagick-policy.xml /etc/ImageMagick-7/policy.xml
 RUN --mount=type=bind,source=docker/imagemagick-policy-check.sh,target=/policy-check.sh \
   sh /policy-check.sh
 
-# LLVM 18 for builds against llvm-sys 181 (LLVM_SYS_181_PREFIX=/usr/lib/llvm-18): Debian 13's own
+# LLVM 18 for builds against llvm-sys 181: Debian 13's own
 # llvm-18-dev, clang-18 and libpolly-18-dev, which link libtinfo.so.6 (the image has no libtinfo5,
 # which LLVM's release archives need). The dev packages bring the static link's -lz -lzstd -ltinfo
 # -lxml2 and libz3 (`llvm-config --link-static --system-libs`) and libstdc++.so
-# (libstdc++-14-dev, clang-18's dependency); the image's gcc has no g++, so it had none. Adds about
-# 757 MB installed, 122 MB to download.
+# (libstdc++-14-dev, clang-18's dependency); the image's gcc has no g++, so it had none. Adds 757 MiB
+# installed (37 packages, the Installed-Size of trixie's Packages index) and 122 MiB to download.
+# LLVM_SYS_181_PREFIX=/usr/lib/llvm-18 is not an ENV here: an agent's environment holds only the
+# hub's PATH and HOME (modules/claude/settings.ts cliEnv), so the Rust toolchain's launch sets it
+# (modules/toolchains/definitions/rust.ts).
 RUN apt-get update \
   && apt-get install -y --no-install-recommends \
     llvm-18-dev clang-18 libpolly-18-dev zlib1g-dev libzstd-dev libncurses-dev libxml2-dev \
