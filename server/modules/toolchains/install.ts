@@ -464,23 +464,37 @@ export const createInstaller = ({
             await prepareArchive({ definition, archive, index, stage, limits: unpackLimits }),
           );
         }
-        for (const { part, pinned } of parts) {
-          mergeInto(part, path, definition.label);
-          added.push(pinned);
+        // what the merges put in the install: a failure after the first merge (two archives that
+        // collide, a tree that fails its check, a pin that cannot be written) takes it out again,
+        // since files in the install that no pin lists are refused as already there at every retry
+        const created: Array<string> = [];
+        try {
+          for (const { part, pinned } of parts) {
+            mergeInto(part, path, definition.label, created);
+            added.push(pinned);
+          }
+          checkTree(path, definition.label, {
+            ...STRICT_TREE,
+            hardLinks: release.some(({ kind }) => kind === 'appimage'),
+          });
+          const completed: Pin = {
+            ...pin,
+            archives: [...pin.archives, ...added],
+            diskBytes: freezeTree(path),
+          };
+          const next = `${pinPath(path)}.next`;
+          writeFileSync(next, `${JSON.stringify(completed, null, 2)}\n`, { mode: 0o444 });
+          renameSync(next, pinPath(path));
+          return { ...existing, pin: completed };
+        } catch (error) {
+          // the folders the merges entered were frozen by freezeTree, and a folder cannot lose an entry read-only
+          for (const merged of created.reverse()) {
+            chmodSync(dirname(merged), 0o755);
+            await forceRemove(merged);
+          }
+          await forceRemove(`${pinPath(path)}.next`);
+          throw error;
         }
-        checkTree(path, definition.label, {
-          ...STRICT_TREE,
-          hardLinks: release.some(({ kind }) => kind === 'appimage'),
-        });
-        const completed: Pin = {
-          ...pin,
-          archives: [...pin.archives, ...added],
-          diskBytes: freezeTree(path),
-        };
-        const next = `${pinPath(path)}.next`;
-        writeFileSync(next, `${JSON.stringify(completed, null, 2)}\n`, { mode: 0o444 });
-        renameSync(next, pinPath(path));
-        return { ...existing, pin: completed };
       } finally {
         freezeTree(path);
         chmodSync(path, 0o555);

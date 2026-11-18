@@ -223,7 +223,13 @@ export const checkTree = (
  * or into it, so each folder the merge moves or enters gets its owner's write bit; freezeTree takes
  * every write bit off afterwards.
  */
-export const mergeInto = (from: string, into: string, label: string): void => {
+export const mergeInto = (
+  from: string,
+  into: string,
+  label: string,
+  // when given, gets every path in `into` that the merge created, so a caller can undo it
+  created?: Array<string>,
+): void => {
   const refused: Array<string> = [];
   const merge = (source: string, target: string): void => {
     for (const entry of readdirSync(source)) {
@@ -234,6 +240,7 @@ export const mergeInto = (from: string, into: string, label: string): void => {
       if (theirStats === null) {
         if (ourStats.isDirectory()) chmodSync(ours, ownerWritable(ourStats.mode));
         renameSync(ours, theirs);
+        created?.push(theirs);
       } else if (ourStats.isDirectory() && theirStats.isDirectory()) {
         chmodSync(ours, ownerWritable(ourStats.mode));
         chmodSync(theirs, ownerWritable(theirStats.mode));

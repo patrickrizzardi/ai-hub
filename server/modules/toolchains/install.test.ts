@@ -393,6 +393,37 @@ describe('an install made before its definition carried another archive', () => 
   );
 });
 
+// Bug caught (High, data integrity of the cache): archives that collide when merged left the first
+// one's files in the install with no pin entry, so every later launch refused them as already there
+// and the install could never gain clippy or rustfmt.
+test('a merge that fails midway takes back what it merged, so the next launch can complete', async () => {
+  serveRust('1.99.1');
+  const completing = rustOf();
+  const { requires: _requires, ...withoutRequires } = completing;
+  const before: ToolchainDefinition = {
+    ...withoutRequires,
+    release: async (version, get) => (await completing.release(version, get)).slice(0, 3),
+  };
+  const old = await createInstaller({ root }).install(before, '1.99.1');
+  const colliding: ToolchainDefinition = {
+    ...completing,
+    release: async (version, get) => {
+      const archives = await completing.release(version, get);
+      return [...archives.slice(0, 3), archives[3] as Archive, archives[3] as Archive];
+    },
+  };
+
+  const refused = await createInstaller({ root }).install(colliding, '1.99.1');
+  expect(refused.pin.archives.length).toBe(3);
+  expect(existsSync(join(old.path, 'bin', 'cargo-clippy'))).toBe(false);
+  expect(lstatSync(old.path).mode & 0o777).toBe(0o555);
+
+  const completed = await createInstaller({ root }).install(completing, '1.99.1');
+  expect(completed.pin.archives.length).toBe(6);
+  expect(readFileSync(join(completed.path, 'bin', 'cargo-clippy'), 'utf8')).toBe('#!clippy');
+  expect(stagingEntries()).toEqual([]);
+});
+
 describe('an unverifiable download', () => {
   /*
    * Bug caught, one per row (High): an archive installed although its hash differs from the
