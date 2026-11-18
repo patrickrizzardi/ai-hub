@@ -1,7 +1,12 @@
+import { QueryTypes } from 'sequelize';
+import { sequelize } from '../../database/models';
 import RuleSyncProject from '../../database/models/RuleSyncProject';
+import { waitsForOwner } from '../../../shared/validation/Project';
 import { GithubError, githubApi } from '../github/client';
 import type { FileChange } from '../git/hubRepo';
 import { repoGit } from '../git/repoGit';
+import { proposeChange } from '../library/changes';
+import { mergeBranchHeld, requestFields } from '../worktrees/gated';
 import { ownPull, readPull } from '../worktrees/github';
 import { repoPath } from '../worktrees/paths';
 import { gitTokenOf } from '../worktrees/project';
@@ -18,11 +23,21 @@ import { ownerIdentity } from '../worktrees/ownerChanges';
  * commit on its tip, so several saves land in one pull request; once it is merged or closed, or
  * there is none, the next change starts a new branch from the default branch's tip.
  *
- * A project with no GitHub repository: a commit straight onto the hub repository's default branch,
- * moved only while it is still where the pass read it.
+ * A project with no GitHub repository: the same, with the hub repository in GitHub's place. The
+ * changes are one commit on a branch `hub/rules-sync-<unix ms>` of the hub repository, and a request
+ * to merge it into the default branch, which is the request any merge into the base branch is: the
+ * project's merge switch (shared/validation/Project.ts waitsForOwner) decides whether it runs at
+ * once or waits in the owner's Inbox as a git request (worktrees/gated.ts localMerge with no
+ * worktree, mergeBranchHeld). The branch is kept (ruleSyncProjects, prNumber null) while its request
+ * waits; later changes are one more commit on its tip and replace the request (an earlier request of
+ * the hub's, for the same branch, is replaced like an agent's); once it is merged, or the owner
+ * rejected the request, the next change starts a new branch from the default branch's tip.
  *
- * Both commits are by the owner. Nothing here waits for an owner approval: the owner's own save is
- * the approval.
+ * A project given a GitHub repository that is still empty keeps its default branch in the hub
+ * repository until the first push (project.ts unpublishedDefault); its changes are committed straight
+ * onto it (commitToDefault), moved only while it is still where the pass read it.
+ *
+ * Every commit is by the owner.
  */
 
 export interface SyncBase {
@@ -30,6 +45,7 @@ export interface SyncBase {
   branch: string;
   tip: string;
   // true: GitHub's default branch (changes go by pull request); false: the hub repository's own
+  // (a project with no GitHub repository, or one whose default branch is not published yet)
   onGithub: boolean;
 }
 
@@ -64,15 +80,58 @@ const pullState = async (
   }
 };
 
+// The decision on the merge request filed for `branch` in a project, its newest one; null when none
+// was filed (a pass that stopped between the commit and the request).
+const requestStatusOf = async (project: RepoProject, branch: string): Promise<string | null> => {
+  const [row] = await sequelize.query<{ status: string }>(
+    `SELECT "status" FROM "libraryChanges"
+     WHERE "userId" = :userId AND "kind" = 'git' AND "proposed"->>'action' = 'localMerge'
+       AND ("proposed"->>'projectId')::bigint = :projectId AND "proposed"->>'branch' = :branch
+     ORDER BY "id" DESC LIMIT 1`,
+    {
+      replacements: { userId: project.userId, projectId: project.id, branch },
+      type: QueryTypes.SELECT,
+    },
+  );
+  return row?.status ?? null;
+};
+
+/*
+ * The branch of a project with no GitHub repository that its earlier changes are waiting on, or null
+ * when there is none (the stored row is then taken away): gone, merged into the default branch, or
+ * its request rejected (the branch is then deleted, while it is still where it was). One whose
+ * request is pending, or was never filed, is still open: the next change goes on its tip, and files
+ * the request again. O(1) git runs and one query.
+ */
+const openLocalBranch = async (
+  project: RepoProject,
+  stored: RuleSyncProject,
+  base: SyncBase,
+): Promise<OpenBranch | null> => {
+  const repoDir = repoPath(project.id);
+  const tip = await repoGit.tipOf(repoDir, `refs/heads/${stored.branch}`);
+  if (tip !== null) {
+    const merged = await repoGit.isAncestor(repoDir, tip, base.tip);
+    const status = merged ? null : await requestStatusOf(project, stored.branch);
+    if (!merged && (status === null || status === 'pending')) {
+      return { branch: stored.branch, tip, prNumber: null };
+    }
+    await repoGit.deleteBranchAt(repoDir, stored.branch, tip);
+  }
+  await stored.destroy();
+  return null;
+};
+
 // The branch and pull request a project's earlier changes are waiting on, or null when there is
-// none still open (the stored row is then taken away). Reads GitHub for the pull request's state.
-export const openSyncBranch = async (project: RepoProject): Promise<OpenBranch | null> => {
+// none still open (the stored row is then taken away). Reads GitHub for the pull request's state; a
+// project with no GitHub repository, its own branch and request.
+export const openSyncBranch = async (
+  project: RepoProject,
+  base: SyncBase,
+): Promise<OpenBranch | null> => {
   const stored = await RuleSyncProject.findByPk(project.id);
   if (stored === null) return null;
-  if (project.github === null) {
-    await stored.destroy();
-    return null;
-  }
+  if (project.github === null) return openLocalBranch(project, stored, base);
   const { slug } = project.github;
   const token = await gitTokenOf(project.userId);
   const state = await pullState(token, slug, stored);
@@ -170,9 +229,77 @@ export const publishToGithub = async (
   return 'sent';
 };
 
+export type Requested = 'requested' | 'merged' | 'deferred';
+
+/*
+ * Sends `changes` (never empty) to a project with no GitHub repository: a commit on the open branch's
+ * tip, or on a new branch from the default tip, and then the request to merge it. With the
+ * project's merge switch on, the request waits in the owner's Inbox ('requested'; the branch's
+ * earlier request is replaced); with it off the merge runs now, as git_merge's does ('merged', the
+ * default branch has the changes). The pass's lock is held, so the merge runs through
+ * mergeBranchHeld, the code the approval runs. A branch that moved or exists already leaves nothing
+ * recorded ('deferred'): the next pass sends the same changes again. O(changes) git runs.
+ */
+export const publishToHubRepo = async (
+  project: RepoProject,
+  base: SyncBase,
+  open: OpenBranch | null,
+  changes: Array<FileChange>,
+): Promise<Requested> => {
+  const repoDir = repoPath(project.id);
+  const commit = await repoGit.commitChanges(repoDir, {
+    parent: open?.tip ?? base.tip,
+    changes,
+    by: await ownerIdentity(project.userId),
+    message: messageOf(changes),
+  });
+  const branch = open?.branch ?? `hub/rules-sync-${Date.now()}`;
+  const moved =
+    open === null
+      ? await repoGit.createBranch(repoDir, branch, commit)
+      : await repoGit.advanceBranch(repoDir, branch, commit, open.tip);
+  if (!moved) {
+    console.warn(
+      `Rules sync of project ${project.id}: the branch ${branch} moved; retrying next pass`,
+    );
+    return 'deferred';
+  }
+  await RuleSyncProject.upsert({
+    projectId: project.id,
+    userId: project.userId,
+    branch,
+    prNumber: null,
+  });
+  const { paths } = await repoGit.changedPaths(repoDir, base.tip, commit);
+  const fields = requestFields(project, 'localMerge', {
+    name: `Merge ${branch} into ${base.branch} in ${project.name}`,
+    branch,
+    commit,
+    base: base.branch,
+    detail: `Merges the hub's project rules sync, up to ${commit.slice(0, 7)}, into ${base.branch} in the hub's repository for ${project.name} (a fast-forward when it can, else a merge commit), then moves the project's shared folder to it. Changed files: ${paths.join(', ')}. If the branch has moved on by the time this is approved, the approval is refused and the request stays pending; the next rule save replaces it.`,
+  });
+  if (!waitsForOwner(project.gitApprovals, fields)) {
+    await mergeBranchHeld(project, fields);
+    // the branch is merged and gone: nothing waits on it
+    await RuleSyncProject.destroy({ where: { projectId: project.id } });
+    return 'merged';
+  }
+  await proposeChange(
+    { userId: project.userId, agentId: null, sessionId: null },
+    {
+      kind: 'git',
+      targetId: null,
+      reason: `The hub asks to merge the project rules it syncs from the hub (${paths.length} ${paths.length === 1 ? 'file' : 'files'}) into ${base.branch}.`,
+      fields,
+    },
+  );
+  return 'requested';
+};
+
 /*
  * Commits `changes` (never empty) straight onto the hub repository's default branch of a project
- * with no GitHub repository, moved only while it is still at the tip the pass read. False when it
+ * given a GitHub repository whose default branch is not published yet, moved only while it is still
+ * at the tip the pass read. False when it
  * had moved on: nothing is changed, and the next pass reads the new tip.
  */
 export const commitToDefault = async (

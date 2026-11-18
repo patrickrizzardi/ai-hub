@@ -25,7 +25,8 @@ import { nulList } from './repoGitInspect';
  * folder checked out of it, a merge of a branch into a branch of it with no work tree (a project
  * with no GitHub repository lands its work that way), the paths two commits differ by, a commit of
  * a folder's files, a commit of file changes on a parent (commitChanges: writes and deletions, no ref
- * moves) with a compare-and-set move of a branch to it (advanceBranch), which the rules sync uses,
+ * moves) with compare-and-set moves of a branch (advanceBranch, createBranch, deleteBranchAt), which
+ * the rules sync uses,
  * and an import of refs from another repository on this disk that the hub has checked first.
  *
  * The default branch: for a project on GitHub, the branch GitHub's HEAD names, read with
@@ -293,6 +294,10 @@ export interface HubRepoGit {
   // refs/heads/<branch> moved from `from` to `to` only while it is still at `from`; false when
   // it had moved on
   advanceBranch: (repoDir: string, branch: string, to: string, from: string) => Promise<boolean>;
+  // refs/heads/<branch> made at `at` only while no such branch exists; false when there is one
+  createBranch: (repoDir: string, branch: string, at: string) => Promise<boolean>;
+  // refs/heads/<branch> deleted only while it is still at `at`; false when it had moved on or is gone
+  deleteBranchAt: (repoDir: string, branch: string, at: string) => Promise<boolean>;
   // a folder's files as the first commit of a new branch, through an index of the hub's own
   commitFolder: (
     repoDir: string,
@@ -483,6 +488,24 @@ export const advanceBranch = async (
     writes: true,
   });
   return moved.ok;
+};
+
+// Makes refs/heads/<branch> at `at`, which git does only while the branch does not exist.
+export const createBranch = async (repoDir: string, branch: string, at: string): Promise<boolean> =>
+  advanceBranch(repoDir, branch, at, ZERO_SHA);
+
+// Deletes refs/heads/<branch>, which git does only while the branch is still at `at`.
+export const deleteBranchAt = async (
+  repoDir: string,
+  branch: string,
+  at: string,
+): Promise<boolean> => {
+  if (!isBranchName(branch)) throw new Error(`${branch} is not a branch name the hub accepts`);
+  if (!isSha(at)) throw new Error('deleteBranchAt takes a 40-hex sha');
+  const deleted = await bare(repoDir, ['update-ref', '-d', `refs/heads/${branch}`, at], {
+    writes: true,
+  });
+  return deleted.ok;
 };
 
 /*

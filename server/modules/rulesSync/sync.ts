@@ -16,7 +16,7 @@ import { repoPath } from '../worktrees/paths';
 import { unpublishedDefault } from '../worktrees/project';
 import type { RepoProject } from '../worktrees/project';
 import { cardAnswer, closeCard, conflictCard, fileCard, unimportableCard } from './conflicts';
-import { commitToDefault, openSyncBranch, publishToGithub } from './publish';
+import { commitToDefault, openSyncBranch, publishToGithub, publishToHubRepo } from './publish';
 import type { OpenBranch, SyncBase } from './publish';
 import { readRuleFiles, RulesFolderTooBig } from './repoFiles';
 import type { RepoRuleFile } from './repoFiles';
@@ -44,7 +44,10 @@ import type { Outcome } from './threeWay';
  * no frontmatter is never rewritten): onto the open rules-sync branch while its pull request is
  * open, else onto a new branch (publish.ts). L moves only when the default branch holds the content:
  * never when a pull request is sent, or the next import would take the old file back into the hub.
- * For a project with no GitHub repository the commit is the default branch, so L moves at once.
+ * A project with no GitHub repository sends them the same way, to a branch of the hub repository and
+ * a request to merge it, the one every merge into the base branch is: it runs at once when the
+ * project's merge switch is off (L then moves at once, where the default branch has the content),
+ * else it waits in the owner's Inbox, and L moves in the first pass after the owner approves it.
  * A path with an open conflict or an unimportable file is left as the default branch has it.
  */
 
@@ -435,7 +438,8 @@ const readFilesOrSkip = async (
 /*
  * Runs one pass for a project; its caller holds the project's lock. Never throws: what goes wrong
  * is logged and the next pass runs again. Answers true when it moved the project's default branch
- * (a project with no GitHub repository), so the caller moves the shared folder.
+ * (a merge that ran at once, or a project whose default branch is not published yet), so the caller
+ * moves the shared folder.
  */
 export const syncProjectRules = async (project: RepoProject): Promise<boolean> => {
   if (insideSyncPass()) return false;
@@ -554,12 +558,15 @@ const exportChanges = async (pass: Pass, wanted: Map<string, Wanted>): Promise<b
   const repoDir = repoPath(pass.projectId);
   let open: OpenBranch | null = null;
   let basis = pass.files;
-  if (base.onGithub) {
+  // the changes wait on a branch: GitHub's pull request, or the merge request of a project with no
+  // GitHub repository
+  const onBranch = base.onGithub || project.github === null;
+  if (onBranch) {
     try {
-      open = await openSyncBranch(project);
+      open = await openSyncBranch(project, base);
     } catch (error) {
       console.warn(
-        `Rules sync of project ${pass.projectId} cannot read its pull request (${shownText(error) ?? 'unexpected error'})`,
+        `Rules sync of project ${pass.projectId} cannot read its open branch (${shownText(error) ?? 'unexpected error'})`,
       );
       return false;
     }
@@ -576,6 +583,13 @@ const exportChanges = async (pass: Pass, wanted: Map<string, Wanted>): Promise<b
       await publishToGithub(project, base, open, changes);
       return false;
     }
+    if (project.github === null) {
+      // a request that waits, or that deferred, changes no default branch: L moves in the first pass
+      // that finds the content there
+      if ((await publishToHubRepo(project, base, open, changes)) !== 'merged') return false;
+      await agreeOnLanded(pass, changes);
+      return true;
+    }
     if (!(await commitToDefault(project, base, changes))) {
       console.warn(
         `Rules sync of project ${pass.projectId}: the default branch moved; retrying next pass`,
@@ -590,13 +604,29 @@ const exportChanges = async (pass: Pass, wanted: Map<string, Wanted>): Promise<b
     return false;
   }
   // the default branch now holds them: agreed
-  for (const { path, text } of changes) {
-    const record = await RuleSyncFile.findOne({ where: { projectId: pass.projectId, path } });
-    if (record !== null) {
-      await record.update({ syncedText: text === null ? null : canonOf(text, path) });
-    }
-  }
+  for (const { path, text } of changes) await agree(pass, path, text);
   return true;
+};
+
+const agree = async (pass: Pass, path: string, text: string | null): Promise<void> => {
+  const record = await RuleSyncFile.findOne({ where: { projectId: pass.projectId, path } });
+  if (record !== null) {
+    await record.update({ syncedText: text === null ? null : canonOf(text, path) });
+  }
+};
+
+// After a merge that ran at once: the changes the default branch holds as sent are agreed. A merge
+// commit can have combined them with the default branch's own edits, which are not what was sent and
+// are agreed by the next pass, as an approved request's are.
+const agreeOnLanded = async (pass: Pass, changes: Array<FileChange>): Promise<void> => {
+  const repoDir = repoPath(pass.projectId);
+  const tip = await repoGit.tipOf(repoDir, `refs/heads/${pass.base.branch}`);
+  if (tip === null) return;
+  const landed = await readFilesOrSkip(pass.projectId, repoDir, tip);
+  if (landed === null) return;
+  for (const { path, text } of changes) {
+    if (sameFile(rawOf(landed.get(path) ?? null), text, path)) await agree(pass, path, text);
+  }
 };
 
 const canonOf = (text: string, path: string): string => {

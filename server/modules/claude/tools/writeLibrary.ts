@@ -44,7 +44,7 @@ const projectItem = (what: string, mirror = ''): string =>
 
 // What the hub does with a project rule beyond the hub (rulesSync/), told to write_rule only.
 const RULE_MIRROR =
-  " The hub also writes a project rule to the project's repository as a file in .claude/rules/, through a pull request it opens (a direct commit for a project with no GitHub repository), so Claude Code users without the hub get it, and it imports rules found in that folder. Never edit .claude/rules yourself: change the rule here.";
+  " The hub also writes a project rule to the project's repository as a file in .claude/rules/, through a pull request it opens (a request to merge it into the base branch for a project with no GitHub repository, which waits for the owner when the project's merge switch is on), so Claude Code users without the hub get it, and it imports rules found in that folder. Never edit .claude/rules yourself: change the rule here.";
 
 // What to do when one agent must not get what a broad role would hand it.
 const EXCLUDE =

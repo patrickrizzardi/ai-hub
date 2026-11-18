@@ -4,9 +4,12 @@ import { commitToBranch, startHarness } from './harness';
 import type { Harness } from './harness';
 
 /*
- * The rules sync of a project with no GitHub repository (rulesSync/), on a real hub repository:
- * the owner's save is the approval, so the hub commits straight onto the default branch.
- * High tier (data integrity: a sync that reverts a side, loops, or deletes a rule it should not).
+ * The rules sync of a project with no GitHub repository (rulesSync/), on a real hub repository: its
+ * changes go to a branch of the hub repository and a request to merge it, the one any merge into the
+ * base branch is. With the project's merge switch off the merge runs at once; with it on the request
+ * waits in the owner's Inbox and nothing lands until the owner approves.
+ * High tier (data integrity: a sync that reverts a side, loops, or deletes a rule it should not, or
+ * lands on the default branch without the owner's approval).
  */
 
 let h: Harness;
@@ -31,6 +34,9 @@ const modules = async () => {
   const { default: Rule } = await import('../database/models/Rules');
   const { default: Task } = await import('../database/models/Task');
   const { default: RuleSyncFile } = await import('../database/models/RuleSyncFile');
+  const { default: RuleSyncProject } = await import('../database/models/RuleSyncProject');
+  const { default: LibraryChange } = await import('../database/models/LibraryChange');
+  const { default: Project } = await import('../database/models/Project');
   return {
     repoGit,
     repoPath,
@@ -40,15 +46,27 @@ const modules = async () => {
     readRuleFiles,
     Rule,
     RuleSyncFile,
+    RuleSyncProject,
+    LibraryChange,
+    Project,
     Task,
   };
+};
+
+// Turns the project's switch for merges (shared/validation/Project.ts gitApprovals.merge) on or off.
+const setMergeSwitch = async (projectId: number, on: boolean): Promise<void> => {
+  const m = await modules();
+  const row = await m.Project.findByPk(projectId);
+  await row?.update({ gitApprovals: { ...row.gitApprovals, merge: on } });
 };
 
 // Each describe below is one project's story told in steps, one test each, so no step goes near the
 // suite's per-test limit (a project's git work is sequential and adds up). A step builds on the one
 // before it, as the steps of rules-sync-github.test.ts do.
 
-const ruleFilePath = (name: string): string => `.claude/rules/${name.toLowerCase()}.md`;
+// the file a rule of this name is given: its name in lower case, words joined by dashes
+const ruleFilePath = (name: string): string =>
+  `.claude/rules/${name.toLowerCase().replaceAll(' ', '-')}.md`;
 const ruleFileText = (name: string, content: string): string =>
   `---\nname: ${name}\ndescription: D\n---\n\n${content}\n`;
 
@@ -66,6 +84,7 @@ describe('a project with no GitHub repository: files in the repository', () => {
   test('imports files with and without frontmatter and strips the frontmatter from the content', async () => {
     const m = await modules();
     project = await h.newHubProject(user, 'Import');
+    await setMergeSwitch(project.id, false);
     repo = m.repoPath(project.id);
     const realFileText = await Bun.file(
       join(import.meta.dir, 'fixtures', 'running-checks.md'),
@@ -113,11 +132,13 @@ describe('a project with no GitHub repository: saving a rule in the hub', () => 
     return m.readRuleFiles(repo, tip);
   };
 
-  // Bug caught: a hub save that never reaches the repository, or a glob rule written without its
-  // `paths:` header.
-  test('a rule save is committed to the default branch with its glob frontmatter', async () => {
+  // Bug caught: a hub save that never reaches the repository, a glob rule written without its
+  // `paths:` header, a merge with the switch off that waits for the owner anyway or leaves the sync
+  // branch behind, or one that does not record the content as synced.
+  test('a rule save is merged at once with its glob frontmatter, asking nobody', async () => {
     const m = await modules();
     const project = await h.newHubProject(user, 'Export');
+    await setMergeSwitch(project.id, false);
     projectId = project.id;
     repo = m.repoPath(project.id);
     const created = await h.api(user, 'POST', '/api/v1/rules', {
@@ -129,9 +150,15 @@ describe('a project with no GitHub repository: saving a rule in the hub', () => 
     });
     expect(created.status).toBe(201);
     ruleId = created.json.id as number;
-    expect((await settle()).get('.claude/rules/be-kind.md')).toEqual({
-      text: '---\nname: Be Kind\ndescription: Applies when writing text\npaths:\n  - src/**/*.ts\n---\n\nBe kind.\n',
-    });
+    const files = await settle();
+    const text =
+      '---\nname: Be Kind\ndescription: Applies when writing text\npaths:\n  - src/**/*.ts\n---\n\nBe kind.\n';
+    expect(files.get('.claude/rules/be-kind.md')).toEqual({ text });
+    expect(await m.LibraryChange.count({ where: { userId: user, kind: 'git' } })).toBe(0);
+    expect((await m.repoGit.refsUnder(repo, 'refs/heads/hub/')).size).toBe(0);
+    expect(await m.RuleSyncProject.count({ where: { projectId } })).toBe(0);
+    const record = await m.RuleSyncFile.findOne({ where: { projectId } });
+    expect(record?.syncedText).toBe(text);
   });
 
   // Bug caught: a second save read as a conflict because the sync's memory did not move with its
@@ -171,6 +198,7 @@ describe('a project with no GitHub repository: saving a rule in the hub', () => 
   test('a RELEVANCE rule is written with the trigger header and its description', async () => {
     const m = await modules();
     const project = await h.newHubProject(user, 'Relevance');
+    await setMergeSwitch(project.id, false);
     projectId = project.id;
     repo = m.repoPath(project.id);
     const created = await h.api(user, 'POST', '/api/v1/rules', {
@@ -225,6 +253,7 @@ describe('a project with no GitHub repository: a rule changed on both sides', ()
   test('files added in the repository are imported as rules', async () => {
     const m = await modules();
     const project = await h.newHubProject(user, 'Conflicts');
+    await setMergeSwitch(project.id, false);
     projectId = project.id;
     repo = m.repoPath(project.id);
     const row = await m.repoProjectOf(user, project.id);
@@ -342,5 +371,152 @@ describe('a project with no GitHub repository: a rule changed on both sides', ()
     }
     await refresh();
     expect(await m.RuleSyncFile.count({ where: { projectId } })).toBe(0);
+  });
+});
+
+// One project with the merge switch on (a new project's default), taken through the owner's Inbox:
+// the request is the one a git_merge files, so nothing lands on the default branch until it is approved.
+describe('a project with no GitHub repository: the merge switch on', () => {
+  let projectId = 0;
+  let repo = '';
+  let refresh: () => Promise<void> = async () => undefined;
+  let firstBranch = '';
+  let firstRequest = 0;
+  const saved = new Map<string, string>();
+
+  const settle = async (): Promise<void> => {
+    const m = await modules();
+    await m.withProjectLock(projectId, async () => undefined);
+  };
+  const saveRule = async (name: string): Promise<void> => {
+    const created = await h.api(user, 'POST', '/api/v1/rules', {
+      name,
+      description: 'D',
+      content: `${name} text`,
+      trigger: { by: 'ALWAYS' },
+      projectId,
+    });
+    expect(created.status).toBe(201);
+    saved.set(name, ruleFileText(name, `${name} text`));
+    await settle();
+  };
+  const requests = async (status?: string) => {
+    const m = await modules();
+    return (await m.LibraryChange.findAll({ where: { userId: user, kind: 'git' } })).filter(
+      (change) => status === undefined || change.status === status,
+    );
+  };
+  const mainFiles = async () => {
+    const m = await modules();
+    return m.readRuleFiles(repo, (await m.repoGit.tipOf(repo, 'refs/heads/main')) ?? '');
+  };
+  const syncedOf = async (name: string): Promise<string | null | undefined> => {
+    const m = await modules();
+    return (await m.RuleSyncFile.findOne({ where: { projectId, path: ruleFilePath(name) } }))
+      ?.syncedText;
+  };
+
+  // Bug caught: a sync that lands on the default branch without the owner, files no request, or
+  // moves the synced text before the default branch has the content (the next import would then
+  // take the old file back into the hub).
+  test('a save files one merge request and leaves the default branch and synced text alone', async () => {
+    const m = await modules();
+    const project = await h.newHubProject(user, 'Asked');
+    projectId = project.id;
+    repo = m.repoPath(project.id);
+    const row = await m.repoProjectOf(user, project.id);
+    refresh = async () => m.withProjectLock(project.id, async () => m.refreshShared(row));
+    const mainBefore = await m.repoGit.tipOf(repo, 'refs/heads/main');
+    await saveRule('Asked One');
+    expect(await m.repoGit.tipOf(repo, 'refs/heads/main')).toBe(mainBefore);
+    expect((await mainFiles()).size).toBe(0);
+    const pending = await requests('pending');
+    expect(pending).toHaveLength(1);
+    const [request] = pending;
+    expect(request).toMatchObject({ proposerAgentId: null, proposerSessionId: null });
+    const asked = request?.proposed as { action: string; branch: string; worktreeId: unknown };
+    expect(asked.action).toBe('localMerge');
+    expect(asked.worktreeId).toBeNull();
+    firstBranch = asked.branch;
+    firstRequest = request?.id ?? 0;
+    expect(firstBranch).toMatch(/^hub\/rules-sync-\d+$/);
+    expect((await m.RuleSyncProject.findByPk(projectId))?.branch).toBe(firstBranch);
+    const onBranch = await m.repoGit.tipOf(repo, `refs/heads/${firstBranch}`);
+    expect((await m.readRuleFiles(repo, onBranch ?? '')).get(ruleFilePath('Asked One'))).toEqual({
+      text: saved.get('Asked One') ?? '',
+    });
+    expect(await syncedOf('Asked One')).toBeNull();
+  });
+
+  // Bug caught: one request filed per save (the owner asked about every keystroke of a rule), or a
+  // second branch for the second save.
+  test('a second save adds to the same branch and replaces the one request', async () => {
+    const m = await modules();
+    const mainBefore = await m.repoGit.tipOf(repo, 'refs/heads/main');
+    await saveRule('Asked Two');
+    expect(await m.repoGit.tipOf(repo, 'refs/heads/main')).toBe(mainBefore);
+    const pending = await requests('pending');
+    expect(pending).toHaveLength(1);
+    expect(pending[0]?.id).not.toBe(firstRequest);
+    expect((pending[0]?.proposed as { branch: string }).branch).toBe(firstBranch);
+    expect((await requests('replaced')).map((change) => change.id)).toEqual([firstRequest]);
+    expect((await m.repoGit.refsUnder(repo, 'refs/heads/hub/')).size).toBe(1);
+    const files = await m.readRuleFiles(
+      repo,
+      (await m.repoGit.tipOf(repo, `refs/heads/${firstBranch}`)) ?? '',
+    );
+    expect([...files.keys()].toSorted()).toEqual(
+      ['Asked One', 'Asked Two'].map(ruleFilePath).toSorted(),
+    );
+    // a pass with nothing new files nothing
+    await refresh();
+    expect(await requests('pending')).toHaveLength(1);
+    expect(await requests()).toHaveLength(2);
+    expect(await syncedOf('Asked Two')).toBeNull();
+  });
+
+  // Bug caught: an approval that does not land the content, leaves the sync branch behind, or that
+  // the next pass answers by sending the content again.
+  test('approving lands both rules on the default branch and the next pass records them synced', async () => {
+    const m = await modules();
+    const [pending] = await requests('pending');
+    const approved = await h.api(user, 'POST', `/api/v1/library-changes/${pending?.id}/approve`);
+    expect(approved.status).toBe(200);
+    const files = await mainFiles();
+    for (const [name, text] of saved) {
+      expect(files.get(ruleFilePath(name))).toEqual({ text });
+    }
+    expect((await m.repoGit.refsUnder(repo, 'refs/heads/hub/')).size).toBe(0);
+    const mainAfter = await m.repoGit.tipOf(repo, 'refs/heads/main');
+    await refresh();
+    for (const [name, text] of saved) expect(await syncedOf(name)).toBe(text);
+    expect(await m.repoGit.tipOf(repo, 'refs/heads/main')).toBe(mainAfter);
+    expect(await requests('pending')).toHaveLength(0);
+    expect(await m.RuleSyncProject.count({ where: { projectId } })).toBe(0);
+  });
+
+  // Bug caught: a rejected request that keeps collecting later saves on a branch nobody will merge,
+  // so the rule never reaches the repository.
+  test('after a rejection the next save starts a new branch and asks again', async () => {
+    const m = await modules();
+    await saveRule('Asked Three');
+    const [asked] = await requests('pending');
+    const thirdBranch = (asked?.proposed as { branch: string }).branch;
+    expect(thirdBranch).not.toBe(firstBranch);
+    const rejected = await h.api(user, 'POST', `/api/v1/library-changes/${asked?.id}/reject`, {});
+    expect(rejected.status).toBe(200);
+    const mainBefore = await m.repoGit.tipOf(repo, 'refs/heads/main');
+    await saveRule('Asked Four');
+    const [again] = await requests('pending');
+    const fourthBranch = (again?.proposed as { branch: string }).branch;
+    expect(fourthBranch).not.toBe(thirdBranch);
+    expect(await m.repoGit.tipOf(repo, 'refs/heads/main')).toBe(mainBefore);
+    // the rejected branch is gone and the new one holds only what the default branch lacks: both
+    // rules, since Asked Three was never merged
+    const refs = await m.repoGit.refsUnder(repo, 'refs/heads/hub/');
+    expect([...refs.keys()]).toEqual([`refs/heads/${fourthBranch}`]);
+    const files = await m.readRuleFiles(repo, [...refs.values()][0] ?? '');
+    expect(files.has(ruleFilePath('Asked Three'))).toBe(true);
+    expect(files.has(ruleFilePath('Asked Four'))).toBe(true);
   });
 });

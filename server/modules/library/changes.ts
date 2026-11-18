@@ -80,16 +80,27 @@ import { publishRowUpdated } from './rowUpdated';
 
 export const MAX_PENDING_PER_AGENT = 25;
 
-// The proposing session and its agent, both the user's, fixed by the hub op from the run.
+/*
+ * The proposing session and its agent, both the user's, fixed by the hub op from the run; both null
+ * for a request the hub files itself (rulesSync/publish.ts): no agent is told, its requests replace
+ * each other like an agent's, and the per-agent cap does not apply.
+ */
 export interface Proposer {
   userId: number;
-  agentId: number;
-  sessionId: string;
+  agentId: number | null;
+  sessionId: string | null;
 }
 
-// Holds the proposing agent's row for the transaction: its proposals, the replacing of its earlier
-// ones and the cap on them run one at a time.
+// Holds the proposer's row (the user's, for the hub's own) so its proposals, replacements and cap run one at a time.
 const holdProposer = async (proposer: Proposer, transaction: Transaction): Promise<void> => {
+  if (proposer.agentId === null) {
+    await sequelize.query(`SELECT "id" FROM "users" WHERE "id" = :userId FOR NO KEY UPDATE`, {
+      replacements: { userId: proposer.userId },
+      type: QueryTypes.SELECT,
+      transaction,
+    });
+    return;
+  }
   const held = await sequelize.query(
     `SELECT "id" FROM "agents" WHERE "id" = :agentId AND "userId" = :userId FOR NO KEY UPDATE`,
     {
@@ -121,7 +132,8 @@ const predecessorsOf = async (
   (
     await sequelize.query<{ id: number }>(
       `SELECT "id" FROM "libraryChanges"
-       WHERE "userId" = :userId AND "proposerAgentId" = :agentId AND "status" = 'pending'
+       WHERE "userId" = :userId AND "proposerAgentId" IS NOT DISTINCT FROM :agentId::bigint
+         AND "status" = 'pending'
          AND "kind" = :kind AND "operation" = :operation AND (CASE WHEN :targetId::bigint IS NOT NULL
            THEN "targetId" = :targetId::bigint
            WHEN :name::text IS NULL THEN true
@@ -149,6 +161,7 @@ const checkCap = async (
   replacing: number,
   transaction: Transaction,
 ): Promise<void> => {
+  if (proposer.agentId === null) return;
   const pending =
     (await LibraryChange.count({
       where: { userId: proposer.userId, proposerAgentId: proposer.agentId, status: 'pending' },
