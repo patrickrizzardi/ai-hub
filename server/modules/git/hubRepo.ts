@@ -24,8 +24,10 @@ import { nulList } from './repoGitInspect';
  * those), on the same hardened path (repoGitRun.ts): its default branch, the project's shared
  * folder checked out of it, a merge of a branch into a branch of it with no work tree (a project
  * with no GitHub repository lands its work that way), the paths two commits differ by, a commit of
- * a folder's files, and an import of refs from another repository on this disk that the hub has
- * checked first.
+ * a folder's files, a commit of file changes on a parent (commitChanges: writes and deletions, no ref
+ * moves) with compare-and-set moves of a branch (advanceBranch, createBranch, deleteBranchAt), which
+ * the rules sync uses,
+ * and an import of refs from another repository on this disk that the hub has checked first.
  *
  * The default branch: for a project on GitHub, the branch GitHub's HEAD names, read with
  * `ls-remote --symref` on each fetch and kept as the symbolic ref refs/remotes/origin/HEAD, which is
@@ -283,6 +285,19 @@ export interface HubRepoGit {
     repoDir: string,
     input: { branch: string; from: string; by: Identity; message: string },
   ) => Promise<MergeIntoResult>;
+  // a commit of `parent`'s tree with these files written or (null) deleted, made through an index
+  // of the hub's own; no ref moves
+  commitChanges: (
+    repoDir: string,
+    input: { parent: string; changes: Array<FileChange>; by: Identity; message: string },
+  ) => Promise<string>;
+  // refs/heads/<branch> moved from `from` to `to` only while it is still at `from`; false when
+  // it had moved on
+  advanceBranch: (repoDir: string, branch: string, to: string, from: string) => Promise<boolean>;
+  // refs/heads/<branch> made at `at` only while no such branch exists; false when there is one
+  createBranch: (repoDir: string, branch: string, at: string) => Promise<boolean>;
+  // refs/heads/<branch> deleted only while it is still at `at`; false when it had moved on or is gone
+  deleteBranchAt: (repoDir: string, branch: string, at: string) => Promise<boolean>;
   // a folder's files as the first commit of a new branch, through an index of the hub's own
   commitFolder: (
     repoDir: string,
@@ -383,6 +398,115 @@ export const mergeInto = async (
 };
 
 const ZERO_SHA = '0'.repeat(40);
+
+// One file of a commit made by commitChanges: its text, or null to delete it.
+export interface FileChange {
+  path: string;
+  text: string | null;
+}
+
+const isPlainPath = (path: string): boolean =>
+  path !== '' &&
+  !path.includes('\0') &&
+  path.split('/').every((part) => part !== '' && part !== '.' && part !== '..' && part !== '.git');
+
+/*
+ * A commit by `by` whose tree is `parent`'s with each change applied (a text written as a regular
+ * file, null removing the file), made with plumbing through an index of the hub's own: read-tree of
+ * the parent, one blob per text (hashed from a scratch file, so no filter or attribute applies),
+ * update-index, write-tree, commit-tree. No ref moves; the caller moves one (advanceBranch) or
+ * pushes the commit. Paths must be plain relative paths with no .. or .git part. O(changes) git
+ * runs, O(total text) memory.
+ */
+export const commitChanges = async (
+  repoDir: string,
+  {
+    parent,
+    changes,
+    by,
+    message,
+  }: { parent: string; changes: Array<FileChange>; by: Identity; message: string },
+): Promise<string> => {
+  if (!isSha(parent)) throw new Error('commitChanges takes a 40-hex parent sha');
+  const badPath = changes.find(({ path }) => !isPlainPath(path));
+  if (badPath !== undefined) throw new Error(`commitChanges refuses the path ${badPath.path}`);
+  const scratch = await mkdtemp(join(tmpdir(), 'hub-changes-'));
+  try {
+    const scope = { indexFile: join(scratch, 'index') };
+    const read = await bare(repoDir, ['read-tree', parent], { ...scope, writes: true });
+    if (!read.ok) fail(`read-tree in ${repoDir}`, read);
+    for (const [at, { path, text }] of changes.entries()) {
+      if (text === null) {
+        // update-index insists on a work tree, though it never touches one
+        const removed = await bare(repoDir, ['update-index', '--force-remove', '--', path], {
+          ...scope,
+          workTree: scratch,
+          writes: true,
+        });
+        if (!removed.ok) fail(`update-index --force-remove in ${repoDir}`, removed);
+        continue;
+      }
+      const file = join(scratch, `blob-${at}`);
+      await writeFile(file, text);
+      const hashed = await bare(repoDir, ['hash-object', '-w', '--no-filters', '--', file], {
+        writes: true,
+      });
+      const blob = hashed.stdout.toString('utf8').trim();
+      if (!hashed.ok || !isSha(blob)) fail(`hash-object in ${repoDir}`, hashed);
+      const added = await bare(
+        repoDir,
+        ['update-index', '--add', '--cacheinfo', `100644,${blob},${path}`],
+        { ...scope, writes: true },
+      );
+      if (!added.ok) fail(`update-index --add in ${repoDir}`, added);
+    }
+    const tree = await bare(repoDir, ['write-tree'], { ...scope, writes: true });
+    const treeSha = tree.stdout.toString('utf8').trim();
+    if (!tree.ok || !isSha(treeSha)) fail(`write-tree in ${repoDir}`, tree);
+    const made = await bare(repoDir, ['commit-tree', treeSha, '-p', parent, '-m', message], {
+      by,
+      writes: true,
+    });
+    const head = made.stdout.toString('utf8').trim();
+    if (!made.ok || !isSha(head)) fail(`commit-tree in ${repoDir}`, made);
+    return head;
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
+  }
+};
+
+// Moves refs/heads/<branch> from `from` to `to`, which git does only while the branch is at `from`.
+export const advanceBranch = async (
+  repoDir: string,
+  branch: string,
+  to: string,
+  from: string,
+): Promise<boolean> => {
+  if (!isBranchName(branch)) throw new Error(`${branch} is not a branch name the hub accepts`);
+  if (!isSha(to) || !isSha(from)) throw new Error('advanceBranch takes two 40-hex shas');
+  const moved = await bare(repoDir, ['update-ref', `refs/heads/${branch}`, to, from], {
+    writes: true,
+  });
+  return moved.ok;
+};
+
+// Makes refs/heads/<branch> at `at`, which git does only while the branch does not exist.
+export const createBranch = async (repoDir: string, branch: string, at: string): Promise<boolean> =>
+  advanceBranch(repoDir, branch, at, ZERO_SHA);
+
+// Deletes refs/heads/<branch>, which git does only while the branch is still at `at`.
+export const deleteBranchAt = async (
+  repoDir: string,
+  branch: string,
+  at: string,
+): Promise<boolean> => {
+  if (!isBranchName(branch)) throw new Error(`${branch} is not a branch name the hub accepts`);
+  if (!isSha(at)) throw new Error('deleteBranchAt takes a 40-hex sha');
+  const deleted = await bare(repoDir, ['update-ref', '-d', `refs/heads/${branch}`, at], {
+    writes: true,
+  });
+  return deleted.ok;
+};
 
 /*
  * Commits every file of `folder` (git's own .git entries and anything its .gitignore files or

@@ -222,6 +222,9 @@ const GlobalNote = ({ kind }: { readonly kind: Kind }): ReactElement => (
       Library
     </Link>
     .
+    {kind === 'rules'
+      ? " Project rules also sync with the repo's .claude/rules folder: each save is sent there (in one rules-sync pull request, or a merge request when the project has no GitHub repository), and rules added there show up here. If both sides change a rule, a conflict card appears in your Inbox."
+      : null}
   </p>
 );
 
@@ -332,7 +335,11 @@ export const ProjectLibrary = ({
         <EmptyState
           className="flex-1"
           title={`No ${kind} in ${project.name} yet`}
-          description={`A ${singular[kind]} made here reaches every session in ${project.name}, whichever agent runs it, and no session anywhere else.`}
+          description={`A ${singular[kind]} made here reaches every session in ${project.name}, whichever agent runs it, and no session anywhere else.${
+            kind === 'rules'
+              ? " It is also written to the repo's .claude/rules folder, and rules already there are imported."
+              : ''
+          }`}
           action={<NewItem kind={kind} project={project} variant="primary" />}
         />
       ) : (

@@ -1,8 +1,9 @@
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { checksumIn, sha256 } from '../definition';
 import type { Archive, ToolchainDefinition } from '../definition';
 
-// cspell:words libc rustc rustup
+// cspell:words libc rustc rustup sccache musl
 
 /*
  * Rust, from static.rust-lang.org, fetched per component and never through rustup or the
@@ -22,9 +23,25 @@ import type { Archive, ToolchainDefinition } from '../definition';
  *
  * A real `cargo build` on the gnu target links with the image's gcc and libc6-dev.
  *
+ * sccache, Mozilla's compiler cache, is carried inside this definition as a fourth archive, not as a
+ * toolchain of its own: it is on only where Rust is, so it needs no pick, no version of its own to
+ * choose and no Settings row, and the Rust install is the one thing a launch waits for. Its version is
+ * pinned here (SCCACHE_VERSION); its release is the musl build (static, so it needs nothing of the
+ * image) from github.com/mozilla/sccache, whose `.sha256` beside it holds the bare digest. An
+ * install made before sccache was carried has no `bin/sccache` (`requires` below): the installer adds
+ * the archive to it in place at the next launch, so an existing install gains sccache with no step
+ * of the owner's. Until it has, a launch sets neither RUSTC_WRAPPER nor SCCACHE_DIR.
+ *
  * In a launch: CARGO_HOME in the cache, so the registry index and the crates are not downloaded
  * again for every launch, with its bin (`cargo install`) on PATH. Build output (`target/`) is the
- * project's.
+ * project's. With sccache: RUSTC_WRAPPER is the install's sccache and SCCACHE_DIR a folder of the
+ * cache, which for a writable launch is the project's (/toolchains/.cache/<projectId>/rust), so
+ * one compiler cache serves every worktree and session of the project and outlives each worktree.
+ * CARGO_INCREMENTAL is left alone: sccache skips a crate cargo compiles incrementally (the workspace's
+ * own) and caches the rest (the registry crates, the bulk of a fresh build); the workspace's own
+ * crates did not hit across worktrees with it set to 0 either, since a path dependency's hash
+ * holds its path, so setting it would only cost incremental rebuilds (measured with Rust 1.99.1 and
+ * sccache 0.19.0: git log --grep=sccache).
  */
 
 const TARGET = 'x86_64-unknown-linux-gnu';
@@ -36,25 +53,56 @@ const COMPONENTS: ReadonlyArray<{ archive: string; folder: string }> = [
   { archive: 'rust-std', folder: `rust-std-${TARGET}` },
 ];
 
+// The sccache release carried in every Rust install, a version of github.com/mozilla/sccache
+export const SCCACHE_VERSION = '0.19.0';
+
+const SCCACHE_TOP = `sccache-v${SCCACHE_VERSION}-x86_64-unknown-linux-musl`;
+
+const BARE_DIGEST = /^[0-9a-f]{64}$/;
+
+// The digest in sccache's `.sha256`, which holds the 64 hex digits alone, no file name.
+const sccacheDigest = (sums: string, url: string): string => {
+  const digest = sums.trim().toLowerCase();
+  if (BARE_DIGEST.test(digest)) return digest;
+  return checksumIn(sums, `${SCCACHE_TOP}.tar.gz`, `sccache ${SCCACHE_VERSION}'s ${url}.sha256`);
+};
+
 export const createRustDefinition = ({
   dist,
+  site,
+  assets,
 }: {
   // where the archives and the channel manifests are: https://static.rust-lang.org/dist
   dist: string;
+  // where sccache's release downloads are: https://github.com
+  site: string;
+  // where a release download redirects to: https://release-assets.githubusercontent.com
+  assets: string;
 }): ToolchainDefinition => ({
   name: 'rust',
   label: 'Rust',
   vendor: 'static.rust-lang.org',
-  origins: [new URL(dist).origin],
+  origins: [new URL(dist).origin, new URL(site).origin, new URL(assets).origin],
   versionPattern: /^[0-9]+\.[0-9]+\.[0-9]+$/,
   versionSource: {
     url: (version) => `${dist}/channel-rust-${version}.toml`,
     method: 'HEAD',
     listed: () => [],
   },
-  release: async (version, get) =>
-    Promise.all(
-      COMPONENTS.map(async ({ archive, folder }): Promise<Archive> => {
+  release: async (version, get) => {
+    const sccacheUrl = `${site}/mozilla/sccache/releases/download/v${SCCACHE_VERSION}/${SCCACHE_TOP}.tar.gz`;
+    const sccache = async (): Promise<Archive> => ({
+      url: sccacheUrl,
+      checksum: sha256(sccacheDigest(await get.text(`${sccacheUrl}.sha256`), sccacheUrl)),
+      bytes: null,
+      kind: 'tar.gz',
+      strip: 1,
+      member: null,
+      into: 'bin',
+      drop: ['bin/LICENSE', 'bin/README.md'],
+    });
+    return Promise.all([
+      ...COMPONENTS.map(async ({ archive, folder }): Promise<Archive> => {
         const top = `${archive}-${version}-${TARGET}`;
         const file = `${top}.tar.gz`;
         const url = `${dist}/${file}`;
@@ -71,20 +119,35 @@ export const createRustDefinition = ({
           drop: ['manifest.in'],
         };
       }),
-    ),
+      sccache(),
+    ]);
+  },
+  requires: ['bin/sccache'],
   binDirs: ['bin'],
   versionedPrograms: [
     { name: 'rustc', path: 'bin/rustc' },
     { name: 'cargo', path: 'bin/cargo' },
   ],
-  environment: ({ cache }) => {
+  environment: ({ install, cache }) => {
     const cargoHome = join(cache, 'cargo');
-    return { env: { CARGO_HOME: cargoHome }, path: [join(cargoHome, 'bin')] };
+    const sccache = join(install, 'bin', 'sccache');
+    const withSccache = existsSync(sccache);
+    return {
+      env: {
+        CARGO_HOME: cargoHome,
+        ...(withSccache ? { RUSTC_WRAPPER: sccache, SCCACHE_DIR: join(cache, 'sccache') } : {}),
+      },
+      path: [join(cargoHome, 'bin')],
+    };
   },
   cacheHolds:
-    'CARGO_HOME: the registry index, the downloaded crates, and what `cargo install` builds, whose bin folder is on PATH',
+    "CARGO_HOME: the registry index, the downloaded crates, and what `cargo install` builds, whose bin folder is on PATH; and sccache's compiler cache (SCCACHE_DIR), shared by every worktree and session of the project",
   launchNote:
-    "Build output stays in the project's own target/. To build with a version other than the newest, name its rustc as well as its cargo: `RUSTC=rustc-<version> cargo-<version> build`.",
+    "Build output stays in the project's own target/. cargo runs rustc through sccache (RUSTC_WRAPPER), whose cache is shared across the project's worktrees, so a fresh worktree's first build reuses the dependencies any of them compiled; `sccache --show-stats` shows the hits. If `sccache` is not on PATH, the hub could not add it to this Rust yet (a vendor that was down) and tries again at the next launch. To build with a version other than the newest, name its rustc as well as its cargo: `RUSTC=rustc-<version> cargo-<version> build`.",
 });
 
-export const rust = createRustDefinition({ dist: 'https://static.rust-lang.org/dist' });
+export const rust = createRustDefinition({
+  dist: 'https://static.rust-lang.org/dist',
+  site: 'https://github.com',
+  assets: 'https://release-assets.githubusercontent.com',
+});

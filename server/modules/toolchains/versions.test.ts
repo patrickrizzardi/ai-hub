@@ -141,7 +141,12 @@ describe("each vendor's list", () => {
     ],
     [
       "Rust's channel manifest per version",
-      () => createRustDefinition({ dist: `${vendor.origin}/dist` }),
+      () =>
+        createRustDefinition({
+          dist: `${vendor.origin}/dist`,
+          site: vendor.origin,
+          assets: vendor.origin,
+        }),
       { '/dist/channel-rust-1.99.1.toml': () => new Response('[pkg.rust]') },
       ['1.99.1'],
       ['1.999.0'],

@@ -169,13 +169,25 @@ export const exists = async (path: string): Promise<boolean> =>
 
 // What a session is told once its new worktree is where it works: after worktree_create, or as
 // the first message of a session dispatch_agent started in one (sessions/dispatch.ts).
+const landsText = (project: RepoProject, row: Worktree): string =>
+  project.github === null
+    ? `git_commit commits it and git_merge lands it on ${row.baseBranch}`
+    : 'the git tools commit and push it';
+
 export const worktreeReadyText = (project: RepoProject, row: Worktree): string => {
-  const lands =
-    project.github === null
-      ? `git_commit commits it and git_merge lands it on ${row.baseBranch}`
-      : 'the git tools commit and push it';
+  const lands = landsText(project, row);
   return `Your worktree on the branch ${row.branch} (from ${row.baseBranch}) is ready at ${row.path}, and from this message on you work in it: your files there, git status, diff and log read it, and ${lands}. Its dependencies are not installed: run the project's install (bun install, npm install or the like) before you build or test.`;
 };
+
+// What a session is told when it took over a replaced session's worktree (sessions/worktreeHandoff.ts):
+// the same folder, uncommitted changes and untracked and ignored files (a build cache, installed
+// dependencies) kept.
+export const worktreeTakenOverText = (
+  project: RepoProject,
+  row: Worktree,
+  replacedSessionId: string,
+): string =>
+  `You took over the worktree of session ${replacedSessionId}, which no longer holds it: the branch ${row.branch} (from ${row.baseBranch}) at ${row.path}, as it was left, uncommitted changes and untracked and ignored files (a build cache such as target/, installed dependencies such as node_modules/) included. From this message on you work in it: your files there, git status, diff and log read it, and ${landsText(project, row)}.`;
 
 // Who an agent's commits are by: its name, with characters git refuses in a name taken out, and a
 // stable address per agent on a domain that receives no mail.

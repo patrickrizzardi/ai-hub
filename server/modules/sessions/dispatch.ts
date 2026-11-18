@@ -19,7 +19,7 @@ import { LibraryError } from '../library/errors';
 import { unwrapNote } from '../notes/errors';
 import { resolveLaunchProject } from '../projects/launch';
 import { sessionPlace } from './sessionPlace';
-import { makeChildWorktree } from './childWorktree';
+import { checkChildStart, makeChildPlace } from './childStart';
 import type { ChildWorktree } from './childWorktree';
 import { scratchPath } from '../projects/workspace';
 import { hubSettings } from '../settings/hubSettings';
@@ -67,7 +67,8 @@ import type { Delivery, OnSent, StartTurn } from './turns';
  * turn starts where the session was last moved to; while the session has a live git worktree in that
  * project, the turn runs in the worktree instead (sessionPlace.ts), and a worktree made or removed
  * mid-run moves the session at once (moveSession). A new session in a project may be started in a
- * worktree made for it before its first turn (DispatchInput.worktree, childWorktree.ts). The launch
+ * worktree made for it before its first turn (DispatchInput.worktree, childWorktree.ts), or in the worktree of an idle session it replaces
+ * (DispatchInput.replacesSessionId, worktreeHandoff.ts), both through childStart.ts. The launch
  * is checked again, so a project detached from the agent since, or a deleted agent or project, refuses it. A message for a session whose turn is
  * still running goes into that turn (turns.ts).
  *
@@ -204,6 +205,9 @@ export type DispatchInput = DispatchTarget & {
   newSessionId?: string;
   // a new session in a project only: the git worktree it starts in (see startSession)
   worktree?: ChildWorktree;
+  // a new session in a project only: the session whose worktree it takes over, folder and branch
+  // as they are (worktreeHandoff.ts); never together with worktree
+  replacesSessionId?: string;
   // true sends the message without running the relevance picker (relevance.ts)
   skipRelevance?: boolean;
   // true stops the running turn and delivers the message at once (see the header)
@@ -435,6 +439,7 @@ const startSession = async (
     fromSessionId,
     attach,
     worktree,
+    replacesSessionId,
   }: DispatchInput & { agentId: number; projectId: number | null },
   runner: Runner,
   picker: RulePicker,
@@ -442,12 +447,7 @@ const startSession = async (
   const agent = await findAgent(userId, agentId);
   const id = newSessionId ?? crypto.randomUUID();
   const noProject = projectId === null;
-  if (worktree !== undefined && (noProject || mode === 'consult')) {
-    throw new LibraryError(
-      'A worktree is made only for a new session in a project, never one with no project or a consultant.',
-      'conflict',
-    );
-  }
+  await checkChildStart({ userId, projectId, mode }, { worktree, replacesSessionId });
   const launched = noProject
     ? { cwd: scratchPath(id), gitDir: undefined }
     : await resolveLaunchProject(userId, agent.id, projectId);
@@ -492,9 +492,9 @@ const startSession = async (
     mode,
   });
   const made =
-    worktree === undefined || projectId === null
+    projectId === null
       ? null
-      : await makeChildWorktree({ userId, sessionId: id, projectId }, worktree);
+      : await makeChildPlace({ userId, sessionId: id, projectId }, { worktree, replacesSessionId });
   const { cwd, gitDir } = made ?? launched;
   const text = made === null ? given : `${given}\n\n${made.note}`;
   const options = buildRunOptions(agent, cwd, title, {
