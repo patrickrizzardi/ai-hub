@@ -13,6 +13,7 @@ import type { HubSuggestionView } from '../../../../shared/validation/HubSuggest
 import type { LessonView } from '../../../../shared/validation/Lesson';
 import type { PlanSessionView, PlanStep } from '../../../../shared/validation/PlanSession';
 import type { Revised } from '../../planning/revise';
+import type { Handoff } from '../../sessions/replacementHandoff';
 import type { AgentBoard, AgentTaskDetail, BoardFilter } from '../../board/agentReads';
 import type { AarOps } from './aarOps';
 import type { PlanEditOps } from './planEditOps';
@@ -71,6 +72,8 @@ export type DispatchRequest =
       worktree?: { branch: string; base?: string | undefined };
       // takes over the worktree of this session of the caller's, in the same project (sessions/worktreeHandoff.ts)
       replacesSessionId?: string;
+      // what the replaced session left, required with replacesSessionId (sessions/replacementHandoff.ts)
+      handoff?: Handoff;
     }
   | { sessionId: string; text: string; interrupt: boolean; approve: boolean };
 
