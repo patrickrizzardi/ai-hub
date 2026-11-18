@@ -296,7 +296,14 @@ const addArchive = async ({
   const folder = join(part, archive.into);
   mkdirSync(folder, { recursive: true, mode: 0o755 });
   const unpackInto = UNPACKERS[archive.kind];
-  await unpackInto({ archive: served, file, bytes, into: folder, label: definition.label, limits });
+  await unpackInto({
+    archive: served,
+    file,
+    bytes,
+    into: folder,
+    label: definition.label,
+    limits: { ...limits, ms: Math.max(limits.ms, archive.unpackMs ?? 0) },
+  });
   await forceRemove(file);
   // checked before the drop paths are deleted, so deleting one cannot follow a link out; a symlink
   // the definition drops is not judged, since it is deleted before anything reads it

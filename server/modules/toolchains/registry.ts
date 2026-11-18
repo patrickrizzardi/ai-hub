@@ -5,6 +5,7 @@ import { blender } from './definitions/blender';
 import { ffmpeg } from './definitions/ffmpeg';
 import { go } from './definitions/go';
 import { inkscape } from './definitions/inkscape';
+import { llvm } from './definitions/llvm';
 import { node } from './definitions/node';
 import { playwright } from './definitions/playwright';
 import { python } from './definitions/python';
@@ -36,6 +37,7 @@ const catalog: ReadonlyArray<ToolchainDefinition> = [
   ffmpeg,
   blender,
   inkscape,
+  llvm,
 ];
 
 export const TOOLCHAIN_NAME = /^[a-z][a-z0-9-]{0,31}$/;

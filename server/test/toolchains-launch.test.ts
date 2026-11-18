@@ -1,12 +1,21 @@
 import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from 'bun:test';
 import * as sdk from '@anthropic-ai/claude-agent-sdk';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { chmod, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import type { RunOptions, startTurn } from '../modules/claude/execute';
 import type { ToolchainDefinition } from '../modules/toolchains/definition';
 import { createGoDefinition } from '../modules/toolchains/definitions/go';
+import { createLlvmDefinition } from '../modules/toolchains/definitions/llvm';
 import { createNodeDefinition } from '../modules/toolchains/definitions/node';
 import { createPythonDefinition } from '../modules/toolchains/definitions/python';
 import { createRustDefinition, SCCACHE_VERSION } from '../modules/toolchains/definitions/rust';
@@ -14,12 +23,12 @@ import { ToolchainsError } from '../modules/toolchains/errors';
 import type { Registry } from '../modules/toolchains/registry';
 import type { Toolchains } from '../modules/toolchains/toolchains';
 import { setEnv } from './envVars';
-import { sha256Of, startFakeVendor, tarball } from './fakeVendor';
+import { sha256Of, startFakeVendor, tarball, xzball } from './fakeVendor';
 import type { FakeVendor } from './fakeVendor';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
 
-// cspell:words GOFLAGS GOTOOLCHAIN modcacherw sccache RUSTC
+// cspell:words GOFLAGS GOTOOLCHAIN modcacherw sccache RUSTC llvm clang tinfo
 
 /*
  * What an agent's sandbox gets of its project's toolchains (toolchains/launch.ts, claude/confine.ts,
@@ -611,6 +620,63 @@ describe("a launch's layout for Rust", () => {
       undefined,
       undefined,
     ]);
+  });
+});
+
+describe("a launch's layout for LLVM", () => {
+  // Bug caught: LLVM_SYS_181_PREFIX unset or pointing anywhere but the install's root (llvm-sys
+  // 181 cannot find bin/llvm-config, the Yinz stall this exists to end); the opt-18 alias missing,
+  // absolute (it breaks where the install is mounted) or not made beside `opt`; clang-18, the
+  // archive's own file, made over by an alias; the variable or the bin folder leaking into a launch
+  // that does not pick LLVM. Real installer and a fake vendor serving a stand-in archive; needs no
+  // sandbox, launchLayout being what the sandbox is built from.
+  test('gives LLVM_SYS_181_PREFIX and the clang-18 and opt-18 names to LLVM, and nothing without it', async () => {
+    const { launchLayout } = await import('../modules/toolchains/launch');
+    const { projectCachePath } = await import('../modules/toolchains/paths');
+    const version = '18.1.8';
+    const file = `clang+llvm-${version}-x86_64-linux-gnu-ubuntu-18.04.tar.xz`;
+    const archive = xzball(file.replace('.tar.xz', ''), {
+      'bin/clang-18': program('clang version 18'),
+      'bin/clang': { link: 'clang-18' },
+      'bin/opt': program('LLVM version 18'),
+      'bin/llvm-config': program('18.1.8'),
+    });
+    vendor.routes.set(
+      `/llvm/llvm-project/releases/download/llvmorg-${version}/${encodeURIComponent(file)}`,
+      () => new Response(archive),
+    );
+    const llvmDef = createLlvmDefinition({
+      hosts: { site: vendor.origin, assets: vendor.origin },
+      releases: { [version]: { file, sha256: sha256Of(archive), bytes: archive.length } },
+    });
+    await ctx.states.install(llvmDef, version);
+    const install = join(root, 'llvm', version);
+    const mountedOf = (definition: ToolchainDefinition, at: string, atVersion: string) => ({
+      definition,
+      versions: [{ version: atVersion, install: at }],
+      projectCache: projectCachePath(root, world.crab, definition.name),
+    });
+    const withLlvm = launchLayout(
+      { mounted: [mountedOf(llvmDef, install, version)], missing: [], release: () => {} },
+      '/home/agent',
+    );
+    const withoutLlvm = launchLayout(
+      {
+        mounted: [mountedOf(nodeDef, join(root, 'node', '26.13.0'), '26.13.0')],
+        missing: [],
+        release: () => {},
+      },
+      '/home/agent',
+    );
+    expect(withLlvm.env['LLVM_SYS_181_PREFIX']).toBe(install);
+    expect(withLlvm.path).toContain(join(install, 'bin'));
+    expect(readlinkSync(join(install, 'bin', 'opt-18'))).toBe('opt');
+    expect(readlinkSync(join(install, 'bin', 'clang'))).toBe('clang-18');
+    for (const name of ['clang-18', 'opt-18', 'opt', 'llvm-config']) {
+      expect(spawnSync(join(install, 'bin', name)).stdout.toString()).not.toBe('');
+    }
+    expect(withoutLlvm.env['LLVM_SYS_181_PREFIX']).toBeUndefined();
+    expect(withoutLlvm.path.some((dir) => dir.startsWith(install))).toBe(false);
   });
 });
 
