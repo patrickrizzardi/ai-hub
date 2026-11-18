@@ -2863,7 +2863,52 @@ describe('a replacement dispatch taking over the worktree of the session it repl
     expect([run.options.cwd, run.options.readOnlyProject]).toEqual([before.path, undefined]);
     expect(run.prompt).toContain(`You took over the worktree of session ${old}`);
     expect(await Bun.file(`${before.path}/target/x`).text()).toBe('cached build');
+    // Bug caught: the old session, sent work after the takeover, running in the folder it handed
+    // over (a cwd kept from its first run) with it writable, beside the session that now holds it.
+    const oldRunsBefore = runs.filter((candidate) => candidate.sessionId === old).length;
+    dispatched(await call('dispatch_agent', { sessionId: old, text: 'old again' }));
+    const again = await until(
+      () => runs.filter((candidate) => candidate.sessionId === old)[oldRunsBefore],
+    );
+    expect(again.options.cwd).not.toBe(before.path);
+    expect(again.options.readOnlyProject).toBe(true);
     for (const gate of ['ho-new', 'ho-ok']) release(gate);
+  });
+
+  // High tier (a race that gives one folder to two writers). Bug caught: a message to the old
+  // session landing between the takeover's idle check and its write, so a run starts in the folder
+  // the new session now holds. Either order is right: the takeover refused with a run going, or the
+  // old session's run in the shared folder; never an old run in the handed-over folder.
+  test('a message to the old session racing the takeover never runs it in the handed-over folder', async () => {
+    const world = await handoffWorld('ho-race');
+    const { coder, gamma, call } = world;
+    const old = await idleCoderWithWorktree(world, 'ho-race-old');
+    const [row] = await liveRows(gamma);
+    if (row === undefined) throw new Error('the old session has no worktree row');
+    const oldRunsBefore = runs.filter((candidate) => candidate.sessionId === old).length;
+    const [sent, takeover] = await Promise.all([
+      call('dispatch_agent', { sessionId: old, text: 'GATE ho-race-again' }),
+      call('dispatch_agent', {
+        agentId: coder,
+        projectId: gamma,
+        text: 'GATE ho-race-new',
+        replacesSessionId: old,
+      }),
+    ]);
+    expect(sent.isError).not.toBe(true);
+    const [after] = await liveRows(gamma);
+    if (takeover.isError === true) {
+      expect(after?.sessionId).toBe(old);
+    } else {
+      expect(after?.sessionId).not.toBe(old);
+      await until(() => runs.filter((candidate) => candidate.sessionId === old)[oldRunsBefore]);
+      for (const oldRun of runs
+        .filter((candidate) => candidate.sessionId === old)
+        .slice(oldRunsBefore)) {
+        expect(oldRun.options.cwd).not.toBe(row.path);
+      }
+    }
+    for (const gate of ['ho-race-again', 'ho-race-new', 'ho-race']) release(gate);
   });
 
   // High tier. Bug caught: a refusal that leaves a new session or moves the worktree, or a
