@@ -20,7 +20,7 @@ import { UNPACK_LIMITS, UNPACKERS } from './unpack';
 import type { UnpackLimits } from './unpack';
 import { discard, vendorFetch, vendorGet } from './vendor';
 
-// cspell:words pycache rustc sccache unsquashfs
+// cspell:words pycache rustc sccache unsquashfs clippy rustfmt
 
 /*
  * Installing one version of a toolchain into the cache (docs/toolchains.md, "Installing"), and
@@ -58,10 +58,11 @@ import { discard, vendorFetch, vendorGet } from './vendor';
  * interrupted one leaves only a staging folder, which sweepStaging deletes at the next start. A
  * volume that fills up fails it as noDiskSpace, wherever the write that found it was.
  *
- * An install made before its definition carried one more archive (Rust's sccache) is completed, not
+ * An install made before its definition carried more archives (Rust's sccache, clippy, rustfmt) is completed, not
  * replaced, at the next install request, which every launch makes: when it lacks a file the
  * definition's `requires` names, the archives its pin does not list are downloaded, verified and
- * unpacked like any other, merged into the install in place, and the pin rewritten with them. A
+ * unpacked like any other (all of them before the first is merged), merged into the install in place,
+ * and the pin rewritten with them. A
  * running session that mounts the install keeps every file it had. When that fails, the install
  * as it was is answered (and the failure logged), so a vendor that is down never takes away a
  * toolchain that works; the next launch tries again.
@@ -269,23 +270,22 @@ const download = async (
 /*
  * Downloads one archive of a release (number `index`) into the staging folder `stage`, unpacks it
  * into an empty folder of its own there, so nothing an earlier archive left can steer where tar
- * writes, checks that folder alone, and merges it into `tree`. Answers what the pin records of it.
+ * writes, checks that folder alone and deletes its drop paths. Answers that folder and what the pin
+ * records of it; nothing is merged, so a failure here leaves the install untouched.
  */
-const addArchive = async ({
+const prepareArchive = async ({
   definition,
   archive,
   index,
   stage,
-  tree,
   limits,
 }: {
   definition: ToolchainDefinition;
   archive: Archive;
   index: number;
   stage: string;
-  tree: string;
   limits: UnpackLimits;
-}): Promise<Pin['archives'][number]> => {
+}): Promise<{ part: string; pinned: Pin['archives'][number] }> => {
   const file = join(stage, `archive-${index}.${archive.kind}`);
   const { bytes, url } = await download(definition, archive, file);
   // from here on the archive is the address that served it, which is the one a refusal names
@@ -305,14 +305,26 @@ const addArchive = async ({
     dropped: new Set(archive.drop.map((path) => normalize(path))),
   });
   for (const path of archive.drop) await forceRemove(join(part, path));
-  mergeInto(part, tree, definition.label);
-  await forceRemove(part);
   return {
-    url,
-    algorithm: archive.checksum.algorithm,
-    digest: archive.checksum.hex,
-    bytes,
+    part,
+    pinned: {
+      url,
+      algorithm: archive.checksum.algorithm,
+      digest: archive.checksum.hex,
+      bytes,
+    },
   };
+};
+
+// prepareArchive, then the merge of its folder into `tree`. Answers what the pin records of it.
+const addArchive = async ({
+  tree,
+  ...preparing
+}: Parameters<typeof prepareArchive>[0] & { tree: string }): Promise<Pin['archives'][number]> => {
+  const { part, pinned } = await prepareArchive(preparing);
+  mergeInto(part, tree, preparing.definition.label);
+  await forceRemove(part);
+  return pinned;
 };
 
 /*
@@ -443,17 +455,18 @@ export const createInstaller = ({
       const added: Pin['archives'] = [];
       chmodSync(path, 0o755);
       try {
+        // every archive is downloaded and checked before the first is merged: one that fails after
+        // another was merged would leave that one's files in the install with no pin entry, and
+        // the next attempt would then refuse them as files already there
+        const parts: Array<{ part: string; pinned: Pin['archives'][number] }> = [];
         for (const [index, archive] of missing.entries()) {
-          added.push(
-            await addArchive({
-              definition,
-              archive,
-              index,
-              stage,
-              tree: path,
-              limits: unpackLimits,
-            }),
+          parts.push(
+            await prepareArchive({ definition, archive, index, stage, limits: unpackLimits }),
           );
+        }
+        for (const { part, pinned } of parts) {
+          mergeInto(part, path, definition.label);
+          added.push(pinned);
         }
         checkTree(path, definition.label, {
           ...STRICT_TREE,
