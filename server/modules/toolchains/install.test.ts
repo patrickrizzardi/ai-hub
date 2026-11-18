@@ -162,10 +162,10 @@ const serveGo = (
   to.routes.set(`/go/${filename}`, () => new Response(archive));
 };
 
-type RustComponent = 'rustc' | 'cargo' | 'rust-std';
+type RustComponent = 'rustc' | 'cargo' | 'rust-std' | 'clippy' | 'rustfmt';
 
 /*
- * A Rust release on the fake: three component archives laid out as static.rust-lang.org lays them.
+ * A Rust release on the fake: five component archives laid out as static.rust-lang.org lays them.
  * `extra` adds entries to a component's own folder, by path relative to it (so relative to the
  * install, once unpacked).
  */
@@ -178,6 +178,9 @@ const serveRust = (
     rustc: ['rustc', { 'bin/rustc': '#!rustc', [`lib/rustlib/${target}/bin/rust-lld`]: 'lld' }],
     cargo: ['cargo', { 'bin/cargo': '#!cargo' }],
     'rust-std': [`rust-std-${target}`, { [`lib/rustlib/${target}/lib/libstd.rlib`]: 'std' }],
+    // the folders are `clippy-preview` and `rustfmt-preview` in the real archives (checked against 1.99.1)
+    clippy: ['clippy-preview', { 'bin/cargo-clippy': '#!clippy', 'bin/clippy-driver': '#!driver' }],
+    rustfmt: ['rustfmt-preview', { 'bin/rustfmt': '#!rustfmt', 'bin/cargo-fmt': '#!fmt' }],
   };
   for (const [name, [folder, files]] of Object.entries(components)) {
     const top = `${name}-${version}-${target}`;
@@ -265,7 +268,7 @@ describe('a good install', () => {
       [],
     ],
     [
-      'Rust as three components and sccache, each with its .sha256',
+      'Rust as five components and sccache, each with its .sha256',
       rustOf,
       '1.99.1',
       () => serveRust('1.99.1'),
@@ -275,8 +278,22 @@ describe('a good install', () => {
         'lib/rustlib/x86_64-unknown-linux-gnu/bin/rust-lld',
         'lib/rustlib/x86_64-unknown-linux-gnu/lib/libstd.rlib',
         'bin/sccache',
+        'bin/cargo-clippy',
+        'bin/clippy-driver',
+        'bin/rustfmt',
+        'bin/cargo-fmt',
       ],
-      ['manifest.in', 'install.sh', 'components', 'rustc', 'cargo', 'bin/LICENSE', 'bin/README.md'],
+      [
+        'manifest.in',
+        'install.sh',
+        'components',
+        'rustc',
+        'cargo',
+        'clippy-preview',
+        'rustfmt-preview',
+        'bin/LICENSE',
+        'bin/README.md',
+      ],
     ],
     [
       "Python from a release's SHA256SUMS",
@@ -298,7 +315,7 @@ describe('a good install', () => {
     expect(lstatSync(join(installed.path, present[0] ?? '')).mode & 0o222).toBe(0);
     const again = createInstaller({ root }).installed(definition, version);
     expect(again?.pin).toEqual(installed.pin);
-    expect(installed.pin.archives.length).toBe(definition.name === 'rust' ? 4 : 1);
+    expect(installed.pin.archives.length).toBe(definition.name === 'rust' ? 6 : 1);
     for (const archive of installed.pin.archives) {
       expect(archive.algorithm).toBe('sha256');
       expect(archive.digest).toMatch(/^[0-9a-f]{64}$/);
@@ -310,45 +327,70 @@ describe('a good install', () => {
 });
 
 describe('an install made before its definition carried another archive', () => {
-  // Bug caught (High, data integrity of the cache): a Rust install made before sccache was carried
-  // stays without bin/sccache for good, since an install in the cache is answered as it is, so an
-  // existing project never gets the shared compiler cache until the owner removes the files.
-  test('gains the missing archive in place, verified, pinned and read-only, and a bad digest leaves it as it was', async () => {
-    serveRust('1.99.1');
-    const completing = rustOf();
-    // Rust as the hub shipped it before sccache: three archives, and nothing required of an install
-    const { requires: _requires, ...withoutRequires } = completing;
-    const before: ToolchainDefinition = {
-      ...withoutRequires,
-      release: async (version, get) => (await completing.release(version, get)).slice(0, 3),
-    };
-    const old = await createInstaller({ root }).install(before, '1.99.1');
-    expect(existsSync(join(old.path, 'bin', 'sccache'))).toBe(false);
-    expect(old.pin.archives.length).toBe(3);
+  // Bug caught (High, data integrity of the cache): a Rust install made before sccache, or before
+  // clippy and rustfmt, were carried stays without them for good, since an install in the cache is
+  // answered as it is, so an existing project never gets them until the owner removes the files.
+  // Each row is an install as an earlier hub shipped it: the archive indexes it held (the release
+  // lists rustc, cargo, rust-std, clippy, rustfmt, sccache), and the archive whose route then serves
+  // bytes its .sha256 does not name.
+  test.each<[string, number[], string]>([
+    [
+      'before sccache: rustc, cargo and rust-std only',
+      [0, 1, 2],
+      `/mozilla/sccache/releases/download/v${SCCACHE_VERSION}/sccache-v${SCCACHE_VERSION}-x86_64-unknown-linux-musl.tar.gz`,
+    ],
+    [
+      'before clippy and rustfmt: with sccache',
+      [0, 1, 2, 5],
+      '/dist/rustfmt-1.99.1-x86_64-unknown-linux-gnu.tar.gz',
+    ],
+  ])(
+    'gains the missing archives in place, verified, pinned and read-only, and a bad digest leaves it as it was, %s',
+    async (_name, held, tamperedRoute) => {
+      serveRust('1.99.1');
+      const completing = rustOf();
+      // nothing required of an install, as it was before the files were carried
+      const { requires: _requires, ...withoutRequires } = completing;
+      const before: ToolchainDefinition = {
+        ...withoutRequires,
+        release: async (version, get) => {
+          const archives = await completing.release(version, get);
+          return held.map((index) => archives[index] as Archive);
+        },
+      };
+      const old = await createInstaller({ root }).install(before, '1.99.1');
+      expect(existsSync(join(old.path, 'bin', 'cargo-clippy'))).toBe(false);
+      expect(existsSync(join(old.path, 'bin', 'rustfmt'))).toBe(false);
+      expect(old.pin.archives.length).toBe(held.length);
 
-    // the sccache download now serves other bytes than its .sha256 names
-    const sccacheTop = `sccache-v${SCCACHE_VERSION}-x86_64-unknown-linux-musl`;
-    const release = `/mozilla/sccache/releases/download/v${SCCACHE_VERSION}/${sccacheTop}.tar.gz`;
-    const served = vendor.routes.get(release);
-    vendor.routes.set(release, () => new Response(tarball(sccacheTop, { sccache: '#!other' })));
-    const refused = await createInstaller({ root }).install(completing, '1.99.1');
-    expect(refused.pin.archives.length).toBe(3);
-    expect(existsSync(join(old.path, 'bin', 'sccache'))).toBe(false);
-    expect(lstatSync(old.path).mode & 0o777).toBe(0o555);
+      // that download now serves other bytes than its .sha256 names
+      const served = vendor.routes.get(tamperedRoute);
+      vendor.routes.set(tamperedRoute, () => new Response(tarball('other', { x: 'other' })));
+      const refused = await createInstaller({ root }).install(completing, '1.99.1');
+      expect(refused.pin.archives.length).toBe(held.length);
+      expect(existsSync(join(old.path, 'bin', 'cargo-clippy'))).toBe(false);
+      expect(existsSync(join(old.path, 'bin', 'rustfmt'))).toBe(false);
+      expect(lstatSync(old.path).mode & 0o777).toBe(0o555);
 
-    if (served !== undefined) vendor.routes.set(release, served);
-    const completed = await createInstaller({ root }).install(completing, '1.99.1');
-    expect(readFileSync(join(completed.path, 'bin', 'sccache'), 'utf8')).toBe('#!sccache');
-    expect(existsSync(join(completed.path, 'bin', 'LICENSE'))).toBe(false);
-    expect(completed.pin.archives.length).toBe(4);
-    expect(completed.pin.installedAt).toBe(old.pin.installedAt);
-    expect(createInstaller({ root }).installed(completing, '1.99.1')?.pin).toEqual(completed.pin);
-    expect(lstatSync(completed.path).mode & 0o777).toBe(0o555);
-    expect(lstatSync(join(completed.path, 'bin')).mode & 0o222).toBe(0);
-    expect(lstatSync(join(completed.path, 'bin', 'sccache')).mode & 0o222).toBe(0);
-    expect(lstatSync(join(completed.path, '.install.json')).mode & 0o222).toBe(0);
-    expect(stagingEntries()).toEqual([]);
-  });
+      if (served !== undefined) vendor.routes.set(tamperedRoute, served);
+      const completed = await createInstaller({ root }).install(completing, '1.99.1');
+      expect(readFileSync(join(completed.path, 'bin', 'sccache'), 'utf8')).toBe('#!sccache');
+      expect(readFileSync(join(completed.path, 'bin', 'cargo-clippy'), 'utf8')).toBe('#!clippy');
+      expect(readFileSync(join(completed.path, 'bin', 'clippy-driver'), 'utf8')).toBe('#!driver');
+      expect(readFileSync(join(completed.path, 'bin', 'rustfmt'), 'utf8')).toBe('#!rustfmt');
+      expect(readFileSync(join(completed.path, 'bin', 'cargo-fmt'), 'utf8')).toBe('#!fmt');
+      expect(existsSync(join(completed.path, 'bin', 'LICENSE'))).toBe(false);
+      expect(existsSync(join(completed.path, 'manifest.in'))).toBe(false);
+      expect(completed.pin.archives.length).toBe(6);
+      expect(completed.pin.installedAt).toBe(old.pin.installedAt);
+      expect(createInstaller({ root }).installed(completing, '1.99.1')?.pin).toEqual(completed.pin);
+      expect(lstatSync(completed.path).mode & 0o777).toBe(0o555);
+      expect(lstatSync(join(completed.path, 'bin')).mode & 0o222).toBe(0);
+      expect(lstatSync(join(completed.path, 'bin', 'rustfmt')).mode & 0o222).toBe(0);
+      expect(lstatSync(join(completed.path, '.install.json')).mode & 0o222).toBe(0);
+      expect(stagingEntries()).toEqual([]);
+    },
+  );
 });
 
 describe('an unverifiable download', () => {
