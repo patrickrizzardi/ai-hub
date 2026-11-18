@@ -136,7 +136,7 @@ test('the project rules page says rules sync with the repo, and the runbooks lis
     /Project rules also sync with the repo's \.claude\/rules folder/,
   );
   expect(note.textContent).toContain('one rules-sync pull request');
-  expect(note.textContent).toContain('a direct commit when the project has no GitHub repository');
+  expect(note.textContent).toContain('a merge request when the project has no GitHub repository');
   expect(note.textContent).toContain('rules added there show up here');
   expect(note.textContent).toContain('a conflict card appears in your Inbox');
 

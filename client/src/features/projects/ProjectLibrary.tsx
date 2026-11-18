@@ -223,7 +223,7 @@ const GlobalNote = ({ kind }: { readonly kind: Kind }): ReactElement => (
     </Link>
     .
     {kind === 'rules'
-      ? " Project rules also sync with the repo's .claude/rules folder: each save is sent there (in one rules-sync pull request, or a direct commit when the project has no GitHub repository), and rules added there show up here. If both sides change a rule, a conflict card appears in your Inbox."
+      ? " Project rules also sync with the repo's .claude/rules folder: each save is sent there (in one rules-sync pull request, or a merge request when the project has no GitHub repository), and rules added there show up here. If both sides change a rule, a conflict card appears in your Inbox."
       : null}
   </p>
 );
