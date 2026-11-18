@@ -117,6 +117,8 @@ export interface HubContext extends HubCaller {
           title?: string;
           // the git worktree the new session starts in (dispatch.ts ChildWorktree)
           worktree?: { branch: string; base?: string | undefined };
+          // the session whose worktree the new one takes over (worktreeHandoff.ts)
+          replacesSessionId?: string;
         }
       | {
           userId: number;
@@ -342,6 +344,11 @@ const resolveRequest = async (caller: OrgCaller, request: DispatchRequest): Prom
     };
   }
   const seat = dispatchable(await delegateReach(caller.userId, caller.agentId), request.agentId);
+  // only a session the caller dispatched (and may still address) can hand its worktree over
+  const replaced =
+    request.replacesSessionId === undefined
+      ? null
+      : await addressable(caller, request.replacesSessionId, await lineage(caller));
   const { text, mode, title } = briefedStart(seat.backBrief, request.text);
   return {
     input: {
@@ -352,6 +359,7 @@ const resolveRequest = async (caller: OrgCaller, request: DispatchRequest): Prom
       mode,
       ...(title === undefined ? {} : { title }),
       ...(request.worktree === undefined ? {} : { worktree: request.worktree }),
+      ...(replaced === null ? {} : { replacesSessionId: replaced.sessionId }),
     },
     text,
     seat,
