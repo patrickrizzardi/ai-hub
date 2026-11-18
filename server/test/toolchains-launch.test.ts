@@ -574,7 +574,7 @@ describe('a launch of a project that picks Rust', () => {
 });
 
 describe("a launch's layout for Rust", () => {
-  // Bug caught: the wrapper and cache variables set for a launch with no Rust (cargo failing on a
+  // Bug caught: the wrapper, cache and LLVM prefix variables set for a launch with no Rust (cargo failing on a
   // wrapper that is not mounted), missing for one with it, or the cache inside a worktree (removing
   // the worktree removes it). Needs no sandbox: launchLayout is what the sandbox is built from.
   test('gives RUSTC_WRAPPER and the project cache to Rust, outside any worktree, and nothing without it', async () => {
@@ -596,10 +596,11 @@ describe("a launch's layout for Rust", () => {
       '/home/agent',
     );
     const sharedCache = join(root, '.cache', String(world.crab), 'rust', 'sccache');
-    expect([withRust.env['RUSTC_WRAPPER'], withRust.env['SCCACHE_DIR']]).toEqual([
-      join(rustInstall, 'bin', 'sccache'),
-      sharedCache,
-    ]);
+    expect([
+      withRust.env['RUSTC_WRAPPER'],
+      withRust.env['SCCACHE_DIR'],
+      withRust.env['LLVM_SYS_181_PREFIX'],
+    ]).toEqual([join(rustInstall, 'bin', 'sccache'), sharedCache, '/usr/lib/llvm-18']);
     // a worktree is under the workspaces folder, never under the toolchains volume
     const worktree = (await worktreeOf(world.crab)).cwd;
     expect(relative(worktree, sharedCache).startsWith('..')).toBe(true);
@@ -607,10 +608,11 @@ describe("a launch's layout for Rust", () => {
       path: join(root, '.cache', String(world.crab), 'rust'),
       readOnly: false,
     });
-    expect([withoutRust.env['RUSTC_WRAPPER'], withoutRust.env['SCCACHE_DIR']]).toEqual([
-      undefined,
-      undefined,
-    ]);
+    expect([
+      withoutRust.env['RUSTC_WRAPPER'],
+      withoutRust.env['SCCACHE_DIR'],
+      withoutRust.env['LLVM_SYS_181_PREFIX'],
+    ]).toEqual([undefined, undefined, undefined]);
   });
 });
 
