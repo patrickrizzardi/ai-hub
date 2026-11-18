@@ -705,9 +705,9 @@ describe("an agent's turn cap", () => {
         m.type === 'turnEnd' &&
         socket.received.filter((x) => x.type === 'turnEnd').indexOf(m) === 2,
     );
-    expect(
-      calls.filter((c) => c.session.id === sessionId).map((c) => c.options.maxTurns),
-    ).toEqual([200, 7, 50]);
+    expect(calls.filter((c) => c.session.id === sessionId).map((c) => c.options.maxTurns)).toEqual([
+      200, 7, 50,
+    ]);
     await socket.close();
   });
 });
