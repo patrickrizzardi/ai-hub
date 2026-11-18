@@ -229,6 +229,26 @@ export const publishToGithub = async (
   return 'sent';
 };
 
+// Takes back the move of a rules-sync branch to `commit` (a new branch is deleted, an open one put
+// back to `from`), only while the branch is still at `commit`; a failure is logged, since the
+// error being rethrown is the one that matters.
+const undoBranchMove = async (
+  project: RepoProject,
+  { branch, commit, from }: { branch: string; commit: string; from: string | null },
+): Promise<void> => {
+  const repoDir = repoPath(project.id);
+  try {
+    if (from === null) {
+      await repoGit.deleteBranchAt(repoDir, branch, commit);
+      await RuleSyncProject.destroy({ where: { projectId: project.id } });
+    } else {
+      await repoGit.advanceBranch(repoDir, branch, from, commit);
+    }
+  } catch (undoError) {
+    console.warn(`Rules sync of project ${project.id}: could not take back ${branch}`, undoError);
+  }
+};
+
 export type Requested = 'requested' | 'merged' | 'deferred';
 
 /*
@@ -264,36 +284,42 @@ export const publishToHubRepo = async (
     );
     return 'deferred';
   }
-  await RuleSyncProject.upsert({
-    projectId: project.id,
-    userId: project.userId,
-    branch,
-    prNumber: null,
-  });
-  const { paths } = await repoGit.changedPaths(repoDir, base.tip, commit);
-  const fields = requestFields(project, 'localMerge', {
-    name: `Merge ${branch} into ${base.branch} in ${project.name}`,
-    branch,
-    commit,
-    base: base.branch,
-    detail: `Merges the hub's project rules sync, up to ${commit.slice(0, 7)}, into ${base.branch} in the hub's repository for ${project.name} (a fast-forward when it can, else a merge commit), then moves the project's shared folder to it. Changed files: ${paths.join(', ')}. If the branch has moved on by the time this is approved, the approval is refused and the request stays pending; the next rule save replaces it.`,
-  });
-  if (!waitsForOwner(project.gitApprovals, fields)) {
-    await mergeBranchHeld(project, fields);
-    // the branch is merged and gone: nothing waits on it
-    await RuleSyncProject.destroy({ where: { projectId: project.id } });
-    return 'merged';
+  try {
+    await RuleSyncProject.upsert({
+      projectId: project.id,
+      userId: project.userId,
+      branch,
+      prNumber: null,
+    });
+    const { paths } = await repoGit.changedPaths(repoDir, base.tip, commit);
+    const fields = requestFields(project, 'localMerge', {
+      name: `Merge ${branch} into ${base.branch} in ${project.name}`,
+      branch,
+      commit,
+      base: base.branch,
+      detail: `Merges the hub's project rules sync, up to ${commit.slice(0, 7)}, into ${base.branch} in the hub's repository for ${project.name} (a fast-forward when it can, else a merge commit), then moves the project's shared folder to it. Changed files: ${paths.join(', ')}. If the branch has moved on by the time this is approved, the approval is refused and the request stays pending; the next rule save replaces it.`,
+    });
+    if (!waitsForOwner(project.gitApprovals, fields)) {
+      await mergeBranchHeld(project, fields);
+      // the branch is merged and gone: nothing waits on it
+      await RuleSyncProject.destroy({ where: { projectId: project.id } });
+      return 'merged';
+    }
+    await proposeChange(
+      { userId: project.userId, agentId: null, sessionId: null },
+      {
+        kind: 'git',
+        targetId: null,
+        reason: `The hub asks to merge the project rules it syncs from the hub (${paths.length} ${paths.length === 1 ? 'file' : 'files'}) into ${base.branch}.`,
+        fields,
+      },
+    );
+    return 'requested';
+  } catch (error) {
+    // the pass is one unit: what was sent is taken back, so the next pass sends the same changes again
+    await undoBranchMove(project, { branch, commit, from: open?.tip ?? null });
+    throw error;
   }
-  await proposeChange(
-    { userId: project.userId, agentId: null, sessionId: null },
-    {
-      kind: 'git',
-      targetId: null,
-      reason: `The hub asks to merge the project rules it syncs from the hub (${paths.length} ${paths.length === 1 ? 'file' : 'files'}) into ${base.branch}.`,
-      fields,
-    },
-  );
-  return 'requested';
 };
 
 /*

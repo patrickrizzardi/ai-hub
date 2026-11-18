@@ -80,20 +80,21 @@ import { publishRowUpdated } from './rowUpdated';
 
 export const MAX_PENDING_PER_AGENT = 25;
 
-/*
- * The proposing session and its agent, both the user's, fixed by the hub op from the run; both null
- * for a request the hub files itself (rulesSync/publish.ts): no agent is told, its requests replace
- * each other like an agent's, and the per-agent cap does not apply.
- */
+// The proposing session and its agent, both the user's, fixed by the hub op from the run; both null
+// for a request the hub files itself (rulesSync/publish.ts): no one is told, and no agent cap applies.
 export interface Proposer {
   userId: number;
   agentId: number | null;
   sessionId: string | null;
 }
 
-// Holds the proposer's row (the user's, for the hub's own) so its proposals, replacements and cap run one at a time.
+// The hub's own proposal runs under a project's lock while an approval holds its request's row and
+// waits for that lock: unbounded, they would wait on each other. It gives up after 3 s instead.
+const HUB_PROPOSAL_LOCK_WAIT_MS = 3000;
+// Holds the proposer's row (the user's, for the hub's) so its proposals, replacements and cap run in turn.
 const holdProposer = async (proposer: Proposer, transaction: Transaction): Promise<void> => {
   if (proposer.agentId === null) {
+    await sequelize.query(`SET LOCAL lock_timeout = ${HUB_PROPOSAL_LOCK_WAIT_MS}`, { transaction });
     await sequelize.query(`SELECT "id" FROM "users" WHERE "id" = :userId FOR NO KEY UPDATE`, {
       replacements: { userId: proposer.userId },
       type: QueryTypes.SELECT,
@@ -115,8 +116,7 @@ const holdProposer = async (proposer: Proposer, transaction: Transaction): Promi
 /*
  * The proposing agent's pending requests the new one replaces: those of the same operation for the
  * same item, by kind and targetId for an update or a delete, by kind and the name it asks for for a
- * create. Another agent's are
- * never among them. Read under the agent's lock (holdProposer), so there is at most one.
+ * create. Another agent's are never among them. Read under the agent's lock (holdProposer).
  */
 const predecessorsOf = async (
   proposer: Proposer,
