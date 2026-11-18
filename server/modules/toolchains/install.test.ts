@@ -32,7 +32,7 @@ import { createInkscapeDefinition } from './definitions/inkscape';
 import { createNodeDefinition } from './definitions/node';
 import { createPlaywrightDefinition } from './definitions/playwright';
 import { createPythonDefinition } from './definitions/python';
-import { createRustDefinition } from './definitions/rust';
+import { createRustDefinition, SCCACHE_VERSION } from './definitions/rust';
 import { ToolchainsError } from './errors';
 import type { ToolchainsErrorCode } from './errors';
 import { createInstaller } from './install';
@@ -103,7 +103,12 @@ afterAll(async () => {
 const nodeOf = (): ToolchainDefinition => createNodeDefinition({ dist: `${vendor.origin}/dist` });
 const goOf = (): ToolchainDefinition =>
   createGoDefinition({ site: vendor.origin, downloads: mirror.origin });
-const rustOf = (): ToolchainDefinition => createRustDefinition({ dist: `${vendor.origin}/dist` });
+const rustOf = (): ToolchainDefinition =>
+  createRustDefinition({
+    dist: `${vendor.origin}/dist`,
+    site: vendor.origin,
+    assets: vendor.origin,
+  });
 const pythonOf = (): ToolchainDefinition =>
   createPythonDefinition({ api: vendor.origin, site: vendor.origin, assets: mirror.origin });
 
@@ -189,6 +194,16 @@ const serveRust = (
       bytesOf(`${sha256Of(archive)}  ${top}.tar.gz\n`),
     );
   }
+  // sccache's GitHub release: its .sha256 holds the bare digest, with no file name
+  const sccacheTop = `sccache-v${SCCACHE_VERSION}-x86_64-unknown-linux-musl`;
+  const sccache = tarball(sccacheTop, {
+    sccache: '#!sccache',
+    LICENSE: 'license',
+    'README.md': 'readme',
+  });
+  const release = `/mozilla/sccache/releases/download/v${SCCACHE_VERSION}/${sccacheTop}.tar.gz`;
+  vendor.routes.set(release, () => new Response(sccache));
+  vendor.routes.set(`${release}.sha256`, () => bytesOf(sha256Of(sccache)));
 };
 
 // A python-build-standalone release on the fake: github.com's download paths redirect to the mirror.
@@ -250,7 +265,7 @@ describe('a good install', () => {
       [],
     ],
     [
-      'Rust as three components, each with its .sha256',
+      'Rust as three components and sccache, each with its .sha256',
       rustOf,
       '1.99.1',
       () => serveRust('1.99.1'),
@@ -259,8 +274,9 @@ describe('a good install', () => {
         'bin/cargo',
         'lib/rustlib/x86_64-unknown-linux-gnu/bin/rust-lld',
         'lib/rustlib/x86_64-unknown-linux-gnu/lib/libstd.rlib',
+        'bin/sccache',
       ],
-      ['manifest.in', 'install.sh', 'components', 'rustc', 'cargo'],
+      ['manifest.in', 'install.sh', 'components', 'rustc', 'cargo', 'bin/LICENSE', 'bin/README.md'],
     ],
     [
       "Python from a release's SHA256SUMS",
@@ -282,13 +298,55 @@ describe('a good install', () => {
     expect(lstatSync(join(installed.path, present[0] ?? '')).mode & 0o222).toBe(0);
     const again = createInstaller({ root }).installed(definition, version);
     expect(again?.pin).toEqual(installed.pin);
-    expect(installed.pin.archives.length).toBe(definition.name === 'rust' ? 3 : 1);
+    expect(installed.pin.archives.length).toBe(definition.name === 'rust' ? 4 : 1);
     for (const archive of installed.pin.archives) {
       expect(archive.algorithm).toBe('sha256');
       expect(archive.digest).toMatch(/^[0-9a-f]{64}$/);
     }
     // at least one block per file the row lists
     expect(installed.pin.diskBytes).toBeGreaterThanOrEqual(present.length * 512);
+    expect(stagingEntries()).toEqual([]);
+  });
+});
+
+describe('an install made before its definition carried another archive', () => {
+  // Bug caught (High, data integrity of the cache): a Rust install made before sccache was carried
+  // stays without bin/sccache for good, since an install in the cache is answered as it is, so an
+  // existing project never gets the shared compiler cache until the owner removes the files.
+  test('gains the missing archive in place, verified, pinned and read-only, and a bad digest leaves it as it was', async () => {
+    serveRust('1.99.1');
+    const completing = rustOf();
+    // Rust as the hub shipped it before sccache: three archives, and nothing required of an install
+    const { requires: _requires, ...withoutRequires } = completing;
+    const before: ToolchainDefinition = {
+      ...withoutRequires,
+      release: async (version, get) => (await completing.release(version, get)).slice(0, 3),
+    };
+    const old = await createInstaller({ root }).install(before, '1.99.1');
+    expect(existsSync(join(old.path, 'bin', 'sccache'))).toBe(false);
+    expect(old.pin.archives.length).toBe(3);
+
+    // the sccache download now serves other bytes than its .sha256 names
+    const sccacheTop = `sccache-v${SCCACHE_VERSION}-x86_64-unknown-linux-musl`;
+    const release = `/mozilla/sccache/releases/download/v${SCCACHE_VERSION}/${sccacheTop}.tar.gz`;
+    const served = vendor.routes.get(release);
+    vendor.routes.set(release, () => new Response(tarball(sccacheTop, { sccache: '#!other' })));
+    const refused = await createInstaller({ root }).install(completing, '1.99.1');
+    expect(refused.pin.archives.length).toBe(3);
+    expect(existsSync(join(old.path, 'bin', 'sccache'))).toBe(false);
+    expect(lstatSync(old.path).mode & 0o777).toBe(0o555);
+
+    if (served !== undefined) vendor.routes.set(release, served);
+    const completed = await createInstaller({ root }).install(completing, '1.99.1');
+    expect(readFileSync(join(completed.path, 'bin', 'sccache'), 'utf8')).toBe('#!sccache');
+    expect(existsSync(join(completed.path, 'bin', 'LICENSE'))).toBe(false);
+    expect(completed.pin.archives.length).toBe(4);
+    expect(completed.pin.installedAt).toBe(old.pin.installedAt);
+    expect(createInstaller({ root }).installed(completing, '1.99.1')?.pin).toEqual(completed.pin);
+    expect(lstatSync(completed.path).mode & 0o777).toBe(0o555);
+    expect(lstatSync(join(completed.path, 'bin')).mode & 0o222).toBe(0);
+    expect(lstatSync(join(completed.path, 'bin', 'sccache')).mode & 0o222).toBe(0);
+    expect(lstatSync(join(completed.path, '.install.json')).mode & 0o222).toBe(0);
     expect(stagingEntries()).toEqual([]);
   });
 });

@@ -195,6 +195,11 @@ export interface ToolchainDefinition {
   // the archives that make up one version, each with the checksum it must have. Throws
   // ToolchainsError unverifiable when the vendor publishes no checksum for an archive
   release: (version: string, get: VendorGet) => Promise<ReadonlyArray<Archive>>;
+  // files a current install of this definition holds, relative to the install, that an install made
+  // before the definition carried one more archive lacks. An install missing one gets the archives
+  // its pin does not list added in place at its next install request, which every launch makes; a
+  // definition whose archives never grew leaves it out
+  requires?: ReadonlyArray<string>;
   // the files the hub writes into the install beside the archives' (a launcher, a configuration
   // file); a definition with none leaves it out
   // (`install` is where the install will be mounted, which a file may need to name)
