@@ -1,6 +1,8 @@
 import { SQL } from 'bun';
 import { createHash, createHmac, pbkdf2Sync, randomBytes } from 'node:crypto';
 import {
+  ADMIN_CONNECT_POLL_MS,
+  ADMIN_CONNECT_WAIT_MS,
   ADMIN_LOCK_WAIT_SECONDS,
   ADMIN_WORK_MS,
   adminDeadline,
@@ -11,8 +13,9 @@ import {
   STARTING_CAP_MS,
 } from '../definition';
 import type { AdminTarget, DropGrant, Reversal, ServiceDefinition } from '../definition';
+import { reasonOf } from '../errors';
 
-// cspell:words NOBYPASSRLS NOCREATEROLE NOREPLICATION NOSUPERUSER rolsuper SASLprep
+// cspell:words authid NOBYPASSRLS NOCREATEROLE NOREPLICATION NOSUPERUSER rolsuper SASLprep
 
 /*
  * Postgres, one container per project. The official image's `postgres` superuser is the admin, and
@@ -70,34 +73,79 @@ export const scramVerifier = (
   return `SCRAM-SHA-256$${iterations}:${salt.toString('base64')}$${storedKey.toString('base64')}:${serverKey.toString('base64')}`;
 };
 
+// the SQLSTATE of an error from Bun's Postgres client, which it puts in errno
+const codeOf = (error: unknown): string | undefined =>
+  typeof error === 'object' && error !== null && 'errno' in error ? String(error.errno) : undefined;
+
+/*
+ * Whether an error from opening a connection means the server is not accepting connections yet:
+ * Bun's own connection codes (refused, closed before it was established, timed out), which is also
+ * what a port forwarder with nothing behind it yet gives, or Postgres's 57P03 (cannot_connect_now:
+ * starting up or in recovery). A wrong password or a missing database is not one, and fails at once.
+ */
+const notAcceptingYet = (error: unknown): boolean => {
+  const code = typeof error === 'object' && error !== null && 'code' in error ? error.code : '';
+  return (
+    String(code).startsWith('ERR_POSTGRES_CONNECTION') ||
+    codeOf(error) === '57P03' ||
+    /ECONNREFUSED|ECONNRESET/.test(reasonOf(error))
+  );
+};
+
+/*
+ * A connection to `database` as the admin, its lock and statement limits set. The first statement
+ * is what opens the connection, so a server that is not accepting connections yet (the published
+ * address reaching nothing, or the server starting up) fails there, before anything has run: that
+ * alone is tried again, with a new connection each time, every ADMIN_CONNECT_POLL_MS for up to
+ * admin.connectWaitMs (ADMIN_CONNECT_WAIT_MS), and ends with an error that names the last
+ * refusal and the time waited. Bun's client already retries a refused connection inside one
+ * attempt, up to its connectionTimeout, which is cut to the time left so the wait stays bounded. Any other failure, and every failure after the connection is open,
+ * throws at once. A server that answers the first try is not waited for.
+ * O(waited / ADMIN_CONNECT_POLL_MS) connection attempts, O(1) memory.
+ */
+const openAdmin = async (admin: AdminTarget, database: string): Promise<SQL> => {
+  const waitMs = admin.connectWaitMs ?? ADMIN_CONNECT_WAIT_MS;
+  const began = Date.now();
+  for (;;) {
+    const leftSeconds = Math.ceil((waitMs - (Date.now() - began)) / 1000);
+    const sql = new SQL({
+      adapter: 'postgres',
+      hostname: admin.host,
+      port: admin.port,
+      username: admin.user,
+      password: admin.password,
+      database,
+      max: 1,
+      connectionTimeout: Math.max(1, Math.min(10, leftSeconds)),
+    });
+    try {
+      // a statement waits at most this long for a lock (a session holding one on a database being
+      // dropped) and runs at most the work's whole deadline
+      await sql.unsafe(`SET lock_timeout = '${ADMIN_LOCK_WAIT_SECONDS}s'`);
+      await sql.unsafe(`SET statement_timeout = '${ADMIN_WORK_MS / 1000}s'`);
+      return sql;
+    } catch (error) {
+      await sql.close({ timeout: 0 });
+      if (!notAcceptingYet(error)) throw error;
+      const waitedMs = Date.now() - began;
+      if (waitedMs >= waitMs) {
+        throw new Error(
+          `Postgres did not accept connections for ${(waitedMs / 1000).toFixed(1)} s: ${reasonOf(error)}`,
+        );
+      }
+      await Bun.sleep(Math.min(ADMIN_CONNECT_POLL_MS, waitMs - waitedMs));
+    }
+  }
+};
+
 const withAdmin = async <T>(admin: AdminTarget, work: (sql: SQL) => Promise<T>): Promise<T> => {
-  const sql = new SQL({
-    adapter: 'postgres',
-    hostname: admin.host,
-    port: admin.port,
-    username: admin.user,
-    password: admin.password,
-    database: 'postgres',
-    max: 1,
-    connectionTimeout: 10,
-  });
-  const run = async (): Promise<T> => {
-    // a statement waits at most this long for a lock (a session holding one on a database being
-    // dropped) and runs at most the work's whole deadline
-    await sql.unsafe(`SET lock_timeout = '${ADMIN_LOCK_WAIT_SECONDS}s'`);
-    await sql.unsafe(`SET statement_timeout = '${ADMIN_WORK_MS / 1000}s'`);
-    return work(sql);
-  };
+  const sql = await openAdmin(admin, 'postgres');
   try {
-    return await adminDeadline('Postgres', run(), async () => sql.close({ timeout: 0 }));
+    return await adminDeadline('Postgres', work(sql), async () => sql.close({ timeout: 0 }));
   } finally {
     await sql.close({ timeout: 0 });
   }
 };
-
-// the SQLSTATE of an error from Bun's Postgres client, which it puts in errno
-const codeOf = (error: unknown): string | undefined =>
-  typeof error === 'object' && error !== null && 'errno' in error ? String(error.errno) : undefined;
 
 // an identifier the server reported, quoted whatever it holds
 const quoted = (name: string): string => `"${name.replaceAll('"', '""')}"`;
@@ -160,19 +208,8 @@ const inDatabase = async (
   database: string,
   work: (sql: SQL) => Promise<void>,
 ): Promise<void> => {
-  const sql = new SQL({
-    adapter: 'postgres',
-    hostname: admin.host,
-    port: admin.port,
-    username: admin.user,
-    password: admin.password,
-    database,
-    max: 1,
-    connectionTimeout: 10,
-  });
+  const sql = await openAdmin(admin, database);
   try {
-    await sql.unsafe(`SET lock_timeout = '${ADMIN_LOCK_WAIT_SECONDS}s'`);
-    await sql.unsafe(`SET statement_timeout = '${ADMIN_WORK_MS / 1000}s'`);
     await work(sql);
   } finally {
     await sql.close({ timeout: 0 });
@@ -238,6 +275,29 @@ const serveDatabase = async (
   await sql.unsafe(`ALTER DATABASE ${quoted(database)} OWNER TO ${quoted(user)}`);
 };
 
+// The advisory lock key that serializes role setup on one server (see withRoleSetupLock)
+const ROLE_SETUP_LOCK_KEY = 4_491_001;
+
+/*
+ * Runs `setup`, a provision's CREATE ROLE or ALTER ROLE, holding a server-wide advisory lock.
+ * Provisions of one project's user run side by side when several sessions launch at once (each
+ * makes its own session copy as the same user), and Postgres does not serialize two statements that
+ * write the same pg_authid row: concurrent ones fail with "tuple concurrently updated" or a unique
+ * violation on pg_authid_rolname_index, SQLSTATE XX000 and 23505, which the check-then-create above
+ * cannot see. The lock covers only the role statements, which take milliseconds, so the databases
+ * of concurrent provisions are still made side by side. The wait for it counts against lock_timeout
+ * (ADMIN_LOCK_WAIT_SECONDS), and it is released at once, or with the connection if that closes first.
+ */
+const withRoleSetupLock = async <T>(sql: SQL, setup: () => Promise<T>): Promise<T> => {
+  await sql.unsafe(`SELECT pg_advisory_lock(${ROLE_SETUP_LOCK_KEY})`);
+  try {
+    return await setup();
+  } finally {
+    // best effort: the lock goes with the connection, and a failure here must not hide setup's own
+    await sql.unsafe(`SELECT pg_advisory_unlock(${ROLE_SETUP_LOCK_KEY})`).catch(() => undefined);
+  }
+};
+
 export const postgres: ServiceDefinition = {
   name: 'postgres',
   label: 'Postgres',
@@ -300,23 +360,26 @@ export const postgres: ServiceDefinition = {
     passwordLiteral(grant.password);
     const password = `'${scramVerifier(grant.password)}'`;
     return withAdmin(admin, async (sql) => {
-      const [role] = await sql<
-        Array<{ found: number }>
-      >`SELECT 1 AS "found" FROM pg_roles WHERE rolname = ${grant.user}`;
-      let userCreated = false;
-      if (role === undefined) {
-        try {
-          await sql.unsafe(`CREATE ROLE "${grant.user}" ${ROLE_RIGHTS} PASSWORD ${password}`);
-          userCreated = true;
-        } catch (error) {
-          // 42710 duplicate_object: another provision created it since the check
-          if (codeOf(error) !== '42710') throw error;
+      const userCreated = await withRoleSetupLock(sql, async () => {
+        const [role] = await sql<
+          Array<{ found: number }>
+        >`SELECT 1 AS "found" FROM pg_roles WHERE rolname = ${grant.user}`;
+        let created = false;
+        if (role === undefined) {
+          try {
+            await sql.unsafe(`CREATE ROLE "${grant.user}" ${ROLE_RIGHTS} PASSWORD ${password}`);
+            created = true;
+          } catch (error) {
+            // 42710 duplicate_object: another provision created it since the check
+            if (codeOf(error) !== '42710') throw error;
+          }
         }
-      }
-      // brings the password and the rights up to date on a role that existed
-      if (!userCreated) {
-        await sql.unsafe(`ALTER ROLE "${grant.user}" ${ROLE_RIGHTS} PASSWORD ${password}`);
-      }
+        // brings the password and the rights up to date on a role that existed
+        if (!created) {
+          await sql.unsafe(`ALTER ROLE "${grant.user}" ${ROLE_RIGHTS} PASSWORD ${password}`);
+        }
+        return created;
+      });
       const databasesCreated: Array<string> = [];
       for (const database of grant.databases) {
         const owner = await ownerOf(sql, database);

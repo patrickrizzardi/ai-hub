@@ -210,7 +210,7 @@ export const createRuntimeEnv = (attachments: Attachments): RuntimeEnvs => {
       // a password that is missing is the attachment's own failure (attachmentBroken), not the copy's
       if (error instanceof ServicesError) throw error;
       throw new ServicesError(
-        `${definition.label} ${attachment.version} would not make this session's copies of its databases: ${plainCause(error)}. The turn did not start; the next one tries again.`,
+        `${definition.label} ${attachment.version} would not make this session's copies of its databases: ${plainCause(error)} (${scrub(reasonOf(error))}). The turn did not start; the next one tries again.`,
         'conflict',
         'sessionCopyFailed',
         { detail: scrub(reasonOf(error)) },
