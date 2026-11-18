@@ -5,9 +5,24 @@
  * and never one trunk. A line that cannot be routed comes back with `err` (a reason in words) and a
  * placeholder path; the caller decides whether that blocks an edit.
  *
- * Pure: boxes in, paths out. The design view uses it for seats; the running view and the projects
- * page reuse it for their session nodes.
+ * Pure: boxes in, paths out. The design view uses it for seats; the running view reuses it for its
+ * session nodes. What a route may not touch, and how that is checked
+ * quickly, is in collisions.ts.
  */
+
+import type { BoxIndex, Placed, Segment, Taken } from './collisions';
+import {
+  boxIndex,
+  hitsAnyBox,
+  near,
+  noneTaken,
+  overlapsTaken,
+  segmentHitsBox,
+  segmentsOverlap,
+  takeSegment,
+} from './collisions';
+
+export { segmentHitsBox, segmentsOverlap } from './collisions';
 
 export type Point = readonly [number, number];
 
@@ -49,11 +64,6 @@ export const GAP_MIN = 48;
 // first lane below a box, then the spacing between lanes
 const LANE0 = 9;
 const LANE_STEP = 8;
-// clearance a line keeps from a box, and how far apart parallel lines stay
-const CLEAR = 4;
-const SEP = 6;
-
-const near = (a: number, b: number, tolerance = 0.01): boolean => Math.abs(a - b) < tolerance;
 
 /** The path with consecutive duplicate points dropped. */
 export const cleanPath = (pts: ReadonlyArray<Point>): Array<Point> => {
@@ -71,8 +81,6 @@ export const cleanPath = (pts: ReadonlyArray<Point>): Array<Point> => {
   return out;
 };
 
-type Segment = readonly [Point, Point];
-
 /** The straight pieces of a path, each from one corner to the next. */
 export const segmentsOf = (pts: ReadonlyArray<Point>): Array<Segment> => {
   const clean = cleanPath(pts);
@@ -87,37 +95,6 @@ export const segmentsOf = (pts: ReadonlyArray<Point>): Array<Segment> => {
   return out;
 };
 
-const isHorizontal = (segment: Segment): boolean => near(segment[0][1], segment[1][1]);
-
-/** Whether the segment runs through the box grown by `margin` on every side. */
-export const segmentHitsBox = (segment: Segment, box: Box, margin: number): boolean => {
-  const [a, b] = segment;
-  const x1 = box.x - margin;
-  const x2 = box.x + box.w + margin;
-  const y1 = box.y - margin;
-  const y2 = box.y + box.h + margin;
-  if (isHorizontal(segment)) {
-    return a[1] > y1 && a[1] < y2 && Math.max(a[0], b[0]) > x1 && Math.min(a[0], b[0]) < x2;
-  }
-  return a[0] > x1 && a[0] < x2 && Math.max(a[1], b[1]) > y1 && Math.min(a[1], b[1]) < y2;
-};
-
-/** Whether two parallel segments, closer than `tolerance`, run alongside each other. */
-export const segmentsOverlap = (s: Segment, t: Segment, tolerance: number): boolean => {
-  const horizontal = isHorizontal(s);
-  if (horizontal !== isHorizontal(t)) {
-    return false;
-  }
-  const across = horizontal ? 1 : 0;
-  const along = horizontal ? 0 : 1;
-  if (Math.abs(s[0][across] - t[0][across]) > tolerance) {
-    return false;
-  }
-  const lo = Math.max(Math.min(s[0][along], s[1][along]), Math.min(t[0][along], t[1][along]));
-  const hi = Math.min(Math.max(s[0][along], s[1][along]), Math.max(t[0][along], t[1][along]));
-  return hi - lo > 1;
-};
-
 /** Where routing puts what it finds. */
 interface Sink {
   readonly lines: Array<RoutedLine>;
@@ -126,9 +103,9 @@ interface Sink {
 
 interface Context {
   readonly boxes: Readonly<Record<string, Box>>;
-  /** Every box with its id, in `boxes` order, so a check walks them without a lookup per segment. */
-  readonly all: ReadonlyArray<{ readonly id: string; readonly box: Box }>;
-  readonly taken: Array<Segment>;
+  readonly index: BoxIndex;
+  readonly edges: { readonly left: number; readonly right: number };
+  readonly taken: Taken;
 }
 
 const boxOf = (boxes: Readonly<Record<string, Box>>, id: string): Box => {
@@ -142,8 +119,7 @@ const boxOf = (boxes: Readonly<Record<string, Box>>, id: string): Box => {
 const clear = (ctx: Context, pts: ReadonlyArray<Point>, skip: ReadonlySet<string>): boolean =>
   segmentsOf(pts).every(
     (segment) =>
-      ctx.all.every(({ id, box }) => skip.has(id) || !segmentHitsBox(segment, box, CLEAR)) &&
-      ctx.taken.every((other) => !segmentsOverlap(segment, other, SEP)),
+      !hitsAnyBox(ctx.index, segment, (id) => skip.has(id)) && !overlapsTaken(ctx.taken, segment),
   );
 
 /*
@@ -161,17 +137,18 @@ const clearAtEnds = (
   const last = segments.length - 1;
   return segments.every(
     (segment, i) =>
-      ctx.all.every(
-        ({ id, box }) =>
-          (id === from && i === 0) ||
-          (id === to && i === last) ||
-          !segmentHitsBox(segment, box, CLEAR),
-      ) && ctx.taken.every((other) => !segmentsOverlap(segment, other, SEP)),
+      !hitsAnyBox(
+        ctx.index,
+        segment,
+        (id) => (id === from && i === 0) || (id === to && i === last),
+      ) && !overlapsTaken(ctx.taken, segment),
   );
 };
 
 const claim = (ctx: Context, pts: ReadonlyArray<Point>): void => {
-  ctx.taken.push(...segmentsOf(pts));
+  for (const segment of segmentsOf(pts)) {
+    takeSegment(ctx.taken, segment);
+  }
 };
 
 const centreX = (box: Box): number => box.x + box.w / 2;
@@ -284,9 +261,17 @@ const routeDelegates = (
       const { portX, targetX } = port;
       const err = `The delegate line from ${nameOf(parentId)} to ${nameOf(port.spec.to)} has no clear path: another seat or line is in the way.`;
       const ends = { from: parentId, to: port.spec.to, portX, targetX };
+      // Every shape below starts by dropping from the port at least LANE0. When a line already
+      // claimed runs alongside that drop, as it does when a session dispatched more lines than its
+      // edge has room for ports SEP apart, none of them can be clear, so none is tried: trying the
+      // several hundred of them for each such line is what made a large chart take seconds.
+      const portBlocked = overlapsTaken(ctx.taken, [
+        [portX, bottom],
+        [portX, bottom + LANE0],
+      ]);
       if (child.y - bottom < GAP_MIN) {
         // beside, overlapping in height, or above: round the outside of the chart is its own shape
-        const pts = outerDetour(ctx, ends);
+        const pts = portBlocked ? null : outerDetour(ctx, ends);
         if (pts !== null) {
           claim(ctx, pts);
           lines.push({ ...base, pts });
@@ -298,10 +283,11 @@ const routeDelegates = (
       }
       // below with room: the plain drop, else round the chart by a lane along its edge, else the
       // outer route (which can also climb back up to the target)
-      const pts =
-        firstClear(ctx, plainRoutes(port, bottom, child.y), skip) ??
-        firstClear(ctx, detourRoutes(ctx, { portX, bottom, targetX, top: child.y }), skip) ??
-        outerDetour(ctx, ends);
+      const pts = portBlocked
+        ? null
+        : (firstClear(ctx, plainRoutes(port, bottom, child.y), skip) ??
+          firstClear(ctx, detourRoutes(ctx, { portX, bottom, targetX, top: child.y }), skip) ??
+          outerDetour(ctx, ends));
       if (pts !== null) {
         claim(ctx, pts);
         lines.push({ ...base, pts });
@@ -336,9 +322,11 @@ interface Ends {
 }
 
 /** The outer edges of every box: the first lane beyond the chart runs 16px past them. */
-const chartEdges = (ctx: Context): { readonly left: number; readonly right: number } => ({
-  left: Math.min(...ctx.all.map(({ box }) => box.x)),
-  right: Math.max(...ctx.all.map(({ box }) => box.x + box.w)),
+const chartEdges = (
+  all: ReadonlyArray<Placed>,
+): { readonly left: number; readonly right: number } => ({
+  left: Math.min(...all.map(({ box }) => box.x)),
+  right: Math.max(...all.map(({ box }) => box.x + box.w)),
 });
 
 /** Where the lane beyond the chart's edge runs, `o` steps out from the first one. */
@@ -375,7 +363,7 @@ const placeholderOuterPath = (ctx: Context, ends: Ends): Array<Point> => {
   const from = boxOf(ctx.boxes, ends.from);
   const to = boxOf(ctx.boxes, ends.to);
   return outerPath(ends, from, to, {
-    x: laneX(chartEdges(ctx), 'l', 0),
+    x: laneX(ctx.edges, 'l', 0),
     y1: from.y + from.h + LANE0,
     y2: to.y - LANE0,
   });
@@ -389,7 +377,7 @@ const placeholderOuterPath = (ctx: Context, ends: Ends): Array<Point> => {
 const outerDetour = (ctx: Context, ends: Ends): Array<Point> | null => {
   const under = boxOf(ctx.boxes, ends.from);
   const target = boxOf(ctx.boxes, ends.to);
-  const edges = chartEdges(ctx);
+  const { edges } = ctx;
   let best: Array<Point> | null = null;
   let bestLength = Infinity;
   for (const side of ['l', 'r'] as const) {
@@ -432,7 +420,7 @@ const detourRoutes = function* (
   span: { portX: number; bottom: number; targetX: number; top: number },
 ): Generator<Array<Point>> {
   const { portX, bottom, targetX, top } = span;
-  const { left, right } = chartEdges(ctx);
+  const { left, right } = ctx.edges;
   const edges: Array<number> = [];
   for (let j = 0; j < 6; j += 1) {
     edges.push(left - 16 - LANE_STEP * j, right + 16 + LANE_STEP * j);
@@ -681,10 +669,12 @@ export const routeScene = (
   { delegates, consults, across = [] }: SceneLines,
   nameOf: (id: string) => string,
 ): Scene => {
+  const all = Object.entries(boxes).map(([id, box]) => ({ id, box }));
   const ctx: Context = {
     boxes,
-    all: Object.entries(boxes).map(([id, box]) => ({ id, box })),
-    taken: [],
+    index: boxIndex(all),
+    edges: chartEdges(all),
+    taken: noneTaken(),
   };
   const sink: Sink = { lines: [], errors: [] };
   routeDelegates(ctx, delegates, nameOf, sink);

@@ -16,8 +16,8 @@ import { RunningCanvas } from './RunningCanvas';
 import { RunningSide } from './RunningSide';
 import { ATTENTION } from './runStates';
 import { StateKey } from './StateKey';
-import type { Running } from './useRunning';
-import { useRunning } from './useRunning';
+import type { Running, RunningChart } from './useRunning';
+import { useRunning, useRunningChart } from './useRunning';
 
 interface RunningViewProps {
   readonly onViewChange: (view: OrgView) => void;
@@ -28,15 +28,17 @@ interface RunningViewProps {
 
 /**
  * The canvas, or the spinner and the error that stand in for it while the sessions load or fail
- * to.
+ * to; the spinner stays while their first chart is drawn.
  */
 const RunningBody = ({
   running,
+  chart,
   ...canvas
-}: Omit<ComponentProps<typeof RunningCanvas>, 'running'> & {
+}: Omit<ComponentProps<typeof RunningCanvas>, 'running' | 'chart'> & {
   readonly running: Running;
+  readonly chart: RunningChart;
 }): ReactElement => {
-  if (running.status === 'pending') {
+  if (running.status === 'pending' || chart.drawing) {
     return (
       <div className="grid h-full place-items-center">
         <Spinner label="Loading the sessions" />
@@ -57,7 +59,7 @@ const RunningBody = ({
       />
     );
   }
-  return <RunningCanvas running={running} {...canvas} />;
+  return <RunningCanvas running={running} chart={chart} {...canvas} />;
 };
 
 /**
@@ -72,6 +74,7 @@ export const RunningView = ({
   onSaveView,
 }: RunningViewProps): ReactElement => {
   const running = useRunning();
+  const chart = useRunningChart(running);
   const canvas = useRef<CanvasApi>(null);
   const [picked, setPicked] = useState<string | null>(null);
   const selectedId = picked !== null && running.sessions.has(picked) ? picked : null;
@@ -82,7 +85,7 @@ export const RunningView = ({
   // a row in the column flies the camera to its session; a click on the canvas already has it in view
   const jumpTo = (id: string): void => {
     setPicked(id);
-    const box = running.layout.boxes[id];
+    const box = chart.layout.boxes[id];
     if (box !== undefined) {
       canvas.current?.centreOn(box.x + NODE_W / 2, box.y + NODE_H / 2);
     }
@@ -113,6 +116,7 @@ export const RunningView = ({
           <div className="relative min-h-0 flex-1">
             <RunningBody
               running={running}
+              chart={chart}
               selectedId={selectedId}
               onSelect={setPicked}
               canvasRef={canvas}

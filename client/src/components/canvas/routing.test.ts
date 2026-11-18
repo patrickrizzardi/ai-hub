@@ -143,3 +143,22 @@ test('an across delegate leaves a side port and goes round the seat between its 
   expect(sceneFaults(scene)).toEqual([]);
   expect(scene.lines[0]?.kind).toBe('delegate');
 });
+
+// Bug: a session that dispatched more lines than its edge has room for ports SEP apart (the live
+// Running view had one with 94) either loses lines that have a clear path, when the router stops
+// searching for a port whose drop another line already runs beside, or draws a line through a seat
+// or along another line. Tier: High (geometry logic).
+test('a leader with more reports than ports keeps every other line and refuses the rest', () => {
+  const boxes: Record<string, Box> = { lead: { x: 2000, y: 0, w: 208, h: 88 } };
+  const delegates: Array<LineSpec> = [];
+  for (let i = 0; i < 40; i += 1) {
+    boxes[`r${i}`] = { x: i * 248, y: 256, w: 208, h: 88 };
+    delegates.push({ id: `d${i}`, from: 'lead', to: `r${i}` });
+  }
+  const scene = routeScene(boxes, { delegates, consults: [] }, names);
+  const routed = scene.lines.filter((line) => line.err === undefined);
+  // the ports sit 5 px apart, under SEP, so only one in two can drop clear of its neighbour
+  expect(routed).toHaveLength(20);
+  expect(scene.errors).toHaveLength(20);
+  expect(sceneFaults({ ...scene, lines: routed })).toEqual([]);
+});

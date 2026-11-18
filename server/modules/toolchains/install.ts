@@ -20,7 +20,7 @@ import { UNPACK_LIMITS, UNPACKERS } from './unpack';
 import type { UnpackLimits } from './unpack';
 import { discard, vendorFetch, vendorGet } from './vendor';
 
-// cspell:words pycache rustc unsquashfs
+// cspell:words pycache rustc sccache unsquashfs
 
 /*
  * Installing one version of a toolchain into the cache (docs/toolchains.md, "Installing"), and
@@ -57,6 +57,14 @@ import { discard, vendorFetch, vendorGet } from './vendor';
  * Any failure deletes the staging folder, so a refused install leaves nothing behind, and an
  * interrupted one leaves only a staging folder, which sweepStaging deletes at the next start. A
  * volume that fills up fails it as noDiskSpace, wherever the write that found it was.
+ *
+ * An install made before its definition carried one more archive (Rust's sccache) is completed, not
+ * replaced, at the next install request, which every launch makes: when it lacks a file the
+ * definition's `requires` names, the archives its pin does not list are downloaded, verified and
+ * unpacked like any other, merged into the install in place, and the pin rewritten with them. A
+ * running session that mounts the install keeps every file it had. When that fails, the install
+ * as it was is answered (and the failure logged), so a vendor that is down never takes away a
+ * toolchain that works; the next launch tries again.
  *
  * One install or removal at a time per (name, version) in this process: two callers asking for one
  * install share its download, and a removal waits for an install under way. A second process that
@@ -362,6 +370,18 @@ const writeInstallFiles = (
   }
 };
 
+// Refuses a release whose archive has no digest of the algorithm's length, and one whose paths leave
+// the install, before anything is downloaded.
+const checkRelease = (definition: ToolchainDefinition, archives: ReadonlyArray<Archive>): void => {
+  for (const { url, checksum } of archives) {
+    const { algorithm, hex } = checksum;
+    if (hex.length !== HEX_DIGITS[algorithm] || !/^[0-9a-f]+$/.test(hex)) {
+      throw unverifiable(`${url} has no ${algorithm} from ${definition.vendor}`);
+    }
+  }
+  checkArchives(archives);
+};
+
 export const createInstaller = ({
   root = toolchainsRoot(),
   unpackLimits = UNPACK_LIMITS,
@@ -395,6 +415,74 @@ export const createInstaller = ({
     return pin === null ? null : { name: definition.name, version, path, pin };
   };
 
+  /*
+   * Adds to an install the archives its pin does not list (by digest), in the order the release
+   * gives them, then rewrites the pin with them. Only the merge below touches the install, and each
+   * archive is downloaded, checked and unpacked in staging before it does; the install is writable
+   * only while it runs, and frozen again whether it ends or fails. Answers the install as it was
+   * when anything fails.
+   */
+  const completeInstall = async (
+    definition: ToolchainDefinition,
+    version: string,
+    existing: Installed,
+  ): Promise<Installed> => {
+    const { path, pin } = existing;
+    let missing: ReadonlyArray<Archive> = [];
+    mkdirSync(stagingPath(root), { recursive: true, mode: 0o755 });
+    const stage = await mkdtemp(join(stagingPath(root), `${definition.name}-${version}-`));
+    try {
+      const release = await definition.release(
+        version,
+        vendorGet(definition.label, definition.origins, METADATA_TIMEOUT_MS),
+      );
+      missing = release.filter(
+        ({ checksum }) => !pin.archives.some(({ digest }) => digest === checksum.hex),
+      );
+      checkRelease(definition, missing);
+      const added: Pin['archives'] = [];
+      chmodSync(path, 0o755);
+      try {
+        for (const [index, archive] of missing.entries()) {
+          added.push(
+            await addArchive({
+              definition,
+              archive,
+              index,
+              stage,
+              tree: path,
+              limits: unpackLimits,
+            }),
+          );
+        }
+        checkTree(path, definition.label, {
+          ...STRICT_TREE,
+          hardLinks: release.some(({ kind }) => kind === 'appimage'),
+        });
+        const completed: Pin = {
+          ...pin,
+          archives: [...pin.archives, ...added],
+          diskBytes: freezeTree(path),
+        };
+        const next = `${pinPath(path)}.next`;
+        writeFileSync(next, `${JSON.stringify(completed, null, 2)}\n`, { mode: 0o444 });
+        renameSync(next, pinPath(path));
+        return { ...existing, pin: completed };
+      } finally {
+        freezeTree(path);
+        chmodSync(path, 0o555);
+      }
+    } catch (error) {
+      console.error(
+        `Adding ${missing.length} missing archive(s) to ${definition.label} ${version} failed; it stays as it was`,
+        error,
+      );
+      return existing;
+    } finally {
+      await forceRemove(stage);
+    }
+  };
+
   const installNow = async (
     definition: ToolchainDefinition,
     version: string,
@@ -403,19 +491,14 @@ export const createInstaller = ({
     if (existing !== null) {
       // a crash between the rename and the chmod below leaves the root writable
       chmodSync(existing.path, 0o555);
-      return existing;
+      const lacks = definition.requires?.some((path) => !existsSync(join(existing.path, path)));
+      return lacks === true ? completeInstall(definition, version, existing) : existing;
     }
     const archives = await definition.release(
       version,
       vendorGet(definition.label, definition.origins, METADATA_TIMEOUT_MS),
     );
-    for (const { url, checksum } of archives) {
-      const { algorithm, hex } = checksum;
-      if (hex.length !== HEX_DIGITS[algorithm] || !/^[0-9a-f]+$/.test(hex)) {
-        throw unverifiable(`${url} has no ${algorithm} from ${definition.vendor}`);
-      }
-    }
-    checkArchives(archives);
+    checkRelease(definition, archives);
     mkdirSync(stagingPath(root), { recursive: true, mode: 0o755 });
     const stage = await mkdtemp(join(stagingPath(root), `${definition.name}-${version}-`));
     try {

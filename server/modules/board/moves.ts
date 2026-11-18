@@ -421,11 +421,12 @@ export const blockUnfinished = async (
  * caller's write, so it is the owner's to answer like any card waiting on them (GET /board/waiting,
  * the Inbox) and the answer wakes that session (askerOf, sessions/boardWake.ts). No agent rule
  * applies: the move is the hub's own on the agent's behalf, which is why it lives here and not
- * behind move_task.
+ * behind move_task. The hub files one on its own account too (actor kind 'hub', rulesSync/conflicts.ts):
+ * no session asked, so no session is woken by the answer.
  */
 export const fileForOwner = async (
   write: Write,
-  actor: Extract<MoveActor, { kind: 'agent' }>,
+  actor: Extract<MoveActor, { kind: 'agent' }> | { kind: 'hub' },
   task: Task,
   reason: string,
 ): Promise<void> => {

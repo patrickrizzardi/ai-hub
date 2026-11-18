@@ -2810,6 +2810,217 @@ describe('a dispatched agent started in a worktree of its own', () => {
   });
 });
 
+describe('a replacement dispatch taking over the worktree of the session it replaces', () => {
+  // The manager of setUp and a coder on two projects on the hub's layout (gamma and delta).
+  const handoffWorld = async (
+    gate: string,
+  ): Promise<{ w: World; coder: number; gamma: number; delta: number; call: Call }> => {
+    const w = await setUp();
+    const [gamma, delta] = await Promise.all([
+      h.newHubProject(w.user, `gamma ${gate}`),
+      h.newHubProject(w.user, `delta ${gate}`),
+    ]);
+    const coder = await h.newAgent(w.user, {
+      name: 'Coder',
+      tools: ['Read'],
+      projectIds: [gamma.id, delta.id],
+    });
+    await line(w.user, w.managerSeat, await seat(w.user, coder));
+    const manager = await startOwn(w.user, w.manager, w.alpha, `GATE ${gate}`);
+    return { w, coder, gamma: gamma.id, delta: delta.id, call: toolsOf(manager) };
+  };
+
+  // A coder of the manager's started in a worktree on feat/old, finished and idle.
+  const idleCoderWithWorktree = async (
+    { coder, gamma, call }: { coder: number; gamma: number; call: Call },
+    name: string,
+  ): Promise<string> => {
+    const { isBusy } = await import('../modules/sessions/turns');
+    const old = dispatched(
+      await call('dispatch_agent', {
+        agentId: coder,
+        projectId: gamma,
+        text: `GATE ${name}`,
+        worktree: { branch: 'feat/old' },
+      }),
+    );
+    await until(() => runs.find((run) => run.sessionId === old));
+    release(name);
+    await until(() => (isBusy(old) ? undefined : true));
+    return old;
+  };
+
+  const liveRows = async (
+    projectId: number,
+  ): Promise<Array<{ id: number; sessionId: string | null; path: string; branch: string }>> => {
+    const { default: Worktree } = await import('../database/models/Worktree');
+    return (
+      await Worktree.findAll({ where: { projectId, status: 'active' }, order: [['id', 'ASC']] })
+    ).map(({ id, sessionId, path, branch }) => ({ id, sessionId, path, branch }));
+  };
+
+  // High tier (data a session would lose: its build cache). Bug caught: the handoff checking the
+  // branch out again into a new folder (or refused as "already checked out"), so target/ and every
+  // other ignored file is gone for the new session; the old session still holding the worktree.
+  test('the new session runs in the same folder and branch with an ignored file kept, and the old one loses it', async () => {
+    const world = await handoffWorld('ho-ok');
+    const { coder, gamma, call } = world;
+    const old = await idleCoderWithWorktree(world, 'ho-old');
+    const [before] = await liveRows(gamma);
+    if (before === undefined) throw new Error('the old session has no worktree row');
+    expect(before.sessionId).toBe(old);
+    // an ignored build cache and the ignore file, neither committed
+    const { mkdir } = await import('node:fs/promises');
+    await mkdir(`${before.path}/target`);
+    await Bun.write(`${before.path}/.gitignore`, 'target/\n');
+    await Bun.write(`${before.path}/target/x`, 'cached build');
+
+    const fresh = dispatched(
+      await call('dispatch_agent', {
+        agentId: coder,
+        projectId: gamma,
+        text: 'GATE ho-new carry on',
+        replacesSessionId: old,
+      }),
+    );
+    const run = await until(() => runs.find((candidate) => candidate.sessionId === fresh));
+    const { liveWorktreeOf } = await import('../modules/worktrees/store');
+    const { placeOf } = await import('../modules/worktrees/store');
+    const { default: Session } = await import('../database/models/Session');
+    const oldSession = await Session.findOne({ where: { id: old } });
+    expect(await liveRows(gamma)).toEqual([{ ...before, sessionId: fresh }]);
+    expect((await liveWorktreeOf(world.w.user, old))?.id).toBeUndefined();
+    expect(await placeOf(world.w.user, { id: old, projectId: gamma })).toBeNull();
+    expect(oldSession?.projectId).toBe(gamma);
+    expect([run.options.cwd, run.options.readOnlyProject]).toEqual([before.path, undefined]);
+    expect(run.prompt).toContain(`You took over the worktree of session ${old}`);
+    expect(await Bun.file(`${before.path}/target/x`).text()).toBe('cached build');
+    // Bug caught: the old session, sent work after the takeover, running in the folder it handed
+    // over (a cwd kept from its first run) with it writable, beside the session that now holds it.
+    const oldRunsBefore = runs.filter((candidate) => candidate.sessionId === old).length;
+    dispatched(await call('dispatch_agent', { sessionId: old, text: 'old again' }));
+    const again = await until(
+      () => runs.filter((candidate) => candidate.sessionId === old)[oldRunsBefore],
+    );
+    expect(again.options.cwd).not.toBe(before.path);
+    expect(again.options.readOnlyProject).toBe(true);
+    for (const gate of ['ho-new', 'ho-ok']) release(gate);
+  });
+
+  // High tier (a race that gives one folder to two writers). Bug caught: a message to the old
+  // session landing between the takeover's idle check and its write, so a run starts in the folder
+  // the new session now holds. Either order is right: the takeover refused with a run going, or the
+  // old session's run in the shared folder; never an old run in the handed-over folder.
+  test('a message to the old session racing the takeover never runs it in the handed-over folder', async () => {
+    const world = await handoffWorld('ho-race');
+    const { coder, gamma, call } = world;
+    const old = await idleCoderWithWorktree(world, 'ho-race-old');
+    const [row] = await liveRows(gamma);
+    if (row === undefined) throw new Error('the old session has no worktree row');
+    const oldRunsBefore = runs.filter((candidate) => candidate.sessionId === old).length;
+    const [sent, takeover] = await Promise.all([
+      call('dispatch_agent', { sessionId: old, text: 'GATE ho-race-again' }),
+      call('dispatch_agent', {
+        agentId: coder,
+        projectId: gamma,
+        text: 'GATE ho-race-new',
+        replacesSessionId: old,
+      }),
+    ]);
+    expect(sent.isError).not.toBe(true);
+    const [after] = await liveRows(gamma);
+    if (takeover.isError === true) {
+      expect(after?.sessionId).toBe(old);
+    } else {
+      expect(after?.sessionId).not.toBe(old);
+      await until(() => runs.filter((candidate) => candidate.sessionId === old)[oldRunsBefore]);
+      for (const oldRun of runs
+        .filter((candidate) => candidate.sessionId === old)
+        .slice(oldRunsBefore)) {
+        expect(oldRun.options.cwd).not.toBe(row.path);
+      }
+    }
+    for (const gate of ['ho-race-again', 'ho-race-new', 'ho-race']) release(gate);
+  });
+
+  // High tier (one folder, two writers). Bug caught: placeOf for the old session started while the
+  // handoff holds the worktree, its read still showing the old sessionId (the write not yet
+  // committed), and its folder checks finishing after the hold is released, so it hands the old
+  // session the folder back. The row is left on the old session here to stand for that stale read.
+  test('a place lookup for the old session begun during the handoff never returns the folder', async () => {
+    const world = await handoffWorld('ho-stale');
+    const old = await idleCoderWithWorktree(world, 'ho-stale-old');
+    const [row] = await liveRows(world.gamma);
+    if (row === undefined) throw new Error('the old session has no worktree row');
+    const { holdForHandoff, placeOf } = await import('../modules/worktrees/store');
+    const releaseHold = holdForHandoff(row.id, old);
+    const lookup = placeOf(world.w.user, { id: old, projectId: world.gamma });
+    releaseHold();
+    expect(await lookup).toBeNull();
+    release('ho-stale');
+  });
+
+  // High tier. Bug caught: a refusal that leaves a new session or moves the worktree, or a
+  // handoff of a session that is not the caller's, in another project, still running, with no
+  // worktree, or asked for together with worktree or sessionId.
+  test.each<[string, string]>([
+    ['a session that is not yours', 'No such session'],
+    ['a session in another project', 'is not in the project the new agent works in'],
+    ['a session with a run going', 'has a run going'],
+    ['a session with no worktree', 'has no worktree'],
+    ['together with worktree', 'not both'],
+    ['together with sessionId', 'only for a new agent'],
+  ])('%s is refused with the reason and changes nothing', async (name, why) => {
+    const gate = `ho-no-${name.replaceAll(' ', '-')}`;
+    const world = await handoffWorld(gate);
+    const { w, coder, gamma, delta, call } = world;
+    const request: Record<string, unknown> = { agentId: coder, projectId: gamma };
+    let old: string;
+    if (name === 'a session that is not yours') {
+      // started by the owner, not by the manager
+      old = (await startOwn(w.user, coder, gamma, `GATE ${gate}-owner`)).sessionId;
+    } else if (name === 'a session with a run going') {
+      old = dispatched(
+        await call('dispatch_agent', {
+          agentId: coder,
+          projectId: gamma,
+          text: `GATE ${gate}-busy`,
+          worktree: { branch: 'feat/old' },
+        }),
+      );
+      await until(() => runs.find((run) => run.sessionId === old));
+    } else if (name === 'a session with no worktree') {
+      old = dispatched(
+        await call('dispatch_agent', { agentId: coder, projectId: gamma, text: `${gate} plain` }),
+      );
+      const { isBusy } = await import('../modules/sessions/turns');
+      await until(() => runs.find((run) => run.sessionId === old));
+      await until(() => (isBusy(old) ? undefined : true));
+    } else {
+      old = await idleCoderWithWorktree(world, `${gate}-old`);
+    }
+    if (name === 'a session in another project') request['projectId'] = delta;
+    if (name === 'together with worktree') request['worktree'] = { branch: 'feat/other' };
+    if (name === 'together with sessionId') {
+      delete request['agentId'];
+      delete request['projectId'];
+      request['sessionId'] = old;
+    }
+    const { default: Session } = await import('../database/models/Session');
+    const before = await Session.count({ where: { userId: w.user, agentId: coder } });
+    const rows = await liveRows(gamma);
+    const refused = await call('dispatch_agent', {
+      ...request,
+      text: `GATE ${gate}-new`,
+      replacesSessionId: old,
+    });
+    expect([refused.isError, textOf(refused)]).toEqual([true, expect.stringContaining(why)]);
+    expect(await Session.count({ where: { userId: w.user, agentId: coder } })).toBe(before);
+    expect(await liveRows(gamma)).toEqual(rows);
+    for (const open of [gate, `${gate}-owner`, `${gate}-busy`, `${gate}-new`]) release(open);
+  });
+});
+
 describe('getting the results back', () => {
   // Medium tier (the dispatch flow). Bug caught: dispatch blocking until the child finishes, two
   // children in two projects not running side by side or not both reported, a report missing the

@@ -69,6 +69,8 @@ export type DispatchRequest =
       projectId: number | null;
       text: string;
       worktree?: { branch: string; base?: string | undefined };
+      // takes over the worktree of this session of the caller's, in the same project (sessions/worktreeHandoff.ts)
+      replacesSessionId?: string;
     }
   | { sessionId: string; text: string; interrupt: boolean; approve: boolean };
 

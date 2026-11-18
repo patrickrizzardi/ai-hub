@@ -3,12 +3,13 @@ import * as sdk from '@anthropic-ai/claude-agent-sdk';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { chmod, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import type { RunOptions, startTurn } from '../modules/claude/execute';
 import type { ToolchainDefinition } from '../modules/toolchains/definition';
 import { createGoDefinition } from '../modules/toolchains/definitions/go';
 import { createNodeDefinition } from '../modules/toolchains/definitions/node';
 import { createPythonDefinition } from '../modules/toolchains/definitions/python';
+import { createRustDefinition, SCCACHE_VERSION } from '../modules/toolchains/definitions/rust';
 import { ToolchainsError } from '../modules/toolchains/errors';
 import type { Registry } from '../modules/toolchains/registry';
 import type { Toolchains } from '../modules/toolchains/toolchains';
@@ -18,7 +19,7 @@ import type { FakeVendor } from './fakeVendor';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
 
-// cspell:words GOFLAGS GOTOOLCHAIN modcacherw
+// cspell:words GOFLAGS GOTOOLCHAIN modcacherw sccache RUSTC
 
 /*
  * What an agent's sandbox gets of its project's toolchains (toolchains/launch.ts, claude/confine.ts,
@@ -127,8 +128,46 @@ const servePython = (): void => {
   vendor.routes.set(PYTHON_ARCHIVE, () => new Response(archive));
 };
 
+const RUST_VERSION = '1.99.1';
+
+/*
+ * A Rust release the fake serves, laid out as static.rust-lang.org and sccache's GitHub release lay
+ * theirs out: three components, each with its .sha256 line, and sccache's tarball with the bare
+ * digest its .sha256 holds. Every program prints its name.
+ */
+const serveRust = (): void => {
+  const target = 'x86_64-unknown-linux-gnu';
+  const components: Array<[string, string, string]> = [
+    ['rustc', 'rustc', 'bin/rustc'],
+    ['cargo', 'cargo', 'bin/cargo'],
+    ['rust-std', `rust-std-${target}`, `lib/rustlib/${target}/lib/libstd.rlib`],
+  ];
+  for (const [name, folder, path] of components) {
+    const top = `${name}-${RUST_VERSION}-${target}`;
+    const archive = tarball(top, {
+      [`${folder}/${path}`]: program(name),
+      [`${folder}/manifest.in`]: 'file:x\n',
+    });
+    vendor.routes.set(`/dist/${top}.tar.gz`, () => new Response(archive));
+    vendor.routes.set(
+      `/dist/${top}.tar.gz.sha256`,
+      () => new Response(`${sha256Of(archive)}  ${top}.tar.gz\n`),
+    );
+  }
+  const top = `sccache-v${SCCACHE_VERSION}-x86_64-unknown-linux-musl`;
+  const archive = tarball(top, {
+    sccache: program('sccache'),
+    LICENSE: 'license',
+    'README.md': 'readme',
+  });
+  const release = `/mozilla/sccache/releases/download/v${SCCACHE_VERSION}/${top}.tar.gz`;
+  vendor.routes.set(release, () => new Response(archive));
+  vendor.routes.set(`${release}.sha256`, () => new Response(sha256Of(archive)));
+};
+
 let nodeDef: ToolchainDefinition;
 let goDef: ToolchainDefinition;
+let rustDef: ToolchainDefinition;
 
 /*
  * A toolchain whose definition sets the confinement's own variables, past the registry's check
@@ -160,6 +199,8 @@ const world = {
   shopFolder: '',
   // picks Go; its cache holds a marker and a read-only folder from the start
   other: 0,
+  // picks Rust, and nothing else
+  crab: 0,
 };
 
 beforeAll(async () => {
@@ -172,9 +213,15 @@ beforeAll(async () => {
   vendor = startFakeVendor();
   for (const version of ['26.13.0', '22.1.0', '20.0.0']) serveNode(version);
   serveGo();
+  serveRust();
   servePython();
   nodeDef = createNodeDefinition({ dist: `${vendor.origin}/dist` });
   goDef = createGoDefinition({ site: vendor.origin, downloads: vendor.origin });
+  rustDef = createRustDefinition({
+    dist: `${vendor.origin}/dist`,
+    site: vendor.origin,
+    assets: vendor.origin,
+  });
   const { useToolchainsForTests, toolchains } = await import('../modules/toolchains/toolchains');
   const { createVersionChecker } = await import('../modules/toolchains/versions');
   const { createInstaller } = await import('../modules/toolchains/install');
@@ -183,6 +230,7 @@ beforeAll(async () => {
       nodeDef,
       createPythonDefinition({ api: vendor.origin, site: vendor.origin, assets: vendor.origin }),
       goDef,
+      rustDef,
       plantingDefinition(nodeDef),
     ]),
     checker: createVersionChecker(),
@@ -201,6 +249,7 @@ beforeAll(async () => {
   await Promise.all([
     ...['26.13.0', '22.1.0', '20.0.0'].map(async (version) => ctx.states.install(nodeDef, version)),
     ctx.states.install(goDef, GO_VERSION),
+    ctx.states.install(rustDef, RUST_VERSION),
     ctx.states.install(planting, '26.13.0'),
   ]);
   const { default: ToolchainSetting } = await import('../database/models/ToolchainSetting');
@@ -212,10 +261,11 @@ beforeAll(async () => {
     ['node', '23.0.0'],
     ['python', PYTHON_VERSION],
     ['go', GO_VERSION],
+    ['rust', RUST_VERSION],
     ['planting', '26.13.0'],
   ];
   await ToolchainSetting.bulkCreate(
-    ['node', 'python', 'go', 'planting'].map((toolchain) => ({ toolchain, enabled: true })),
+    ['node', 'python', 'go', 'rust', 'planting'].map((toolchain) => ({ toolchain, enabled: true })),
   );
   await ToolchainVersion.bulkCreate(
     allowed.map(([toolchain, version]) => ({ toolchain, version, verified: true })),
@@ -230,6 +280,7 @@ beforeAll(async () => {
   world.shop = shop.id;
   world.shopFolder = shop.workspacePath;
   world.other = (await h.newHubProject(world.user, 'Other')).id;
+  world.crab = (await h.newHubProject(world.user, 'Crab')).id;
   await ProjectToolchain.bulkCreate([
     { projectId: world.shop, toolchain: 'node', version: '26.13.0' },
     { projectId: world.shop, toolchain: 'node', version: '22.1.0' },
@@ -237,6 +288,7 @@ beforeAll(async () => {
     { projectId: world.shop, toolchain: 'go', version: GO_VERSION },
     { projectId: world.shop, toolchain: 'planting', version: '26.13.0' },
     { projectId: world.other, toolchain: 'go', version: GO_VERSION },
+    { projectId: world.crab, toolchain: 'rust', version: RUST_VERSION },
   ]);
   // the other project's cache as one of its launches would leave it: a file, and a folder Go's
   // module cache makes read-only
@@ -449,6 +501,12 @@ describe("a writable launch of a project's toolchains", () => {
       '1',
       'kept',
     ]);
+    // no Rust picked, so no compiler cache either
+    expect([
+      seen.env.has('RUSTC_WRAPPER'),
+      seen.env.has('SCCACHE_DIR'),
+      seen.env.has('CARGO_HOME'),
+    ]).toEqual([false, false, false]);
     expect([
       seen.env.get('HOME'),
       seen.env.get('HTTPS_PROXY'),
@@ -473,6 +531,86 @@ describe("a writable launch of a project's toolchains", () => {
       /- \*\*Python 3\.13\.18\+20261026\*\* could not be installed: .*sha256/,
     );
     expect(seen.prompt).toContain("we suggest you use the hub's git tools rather than git");
+  });
+});
+
+describe('a launch of a project that picks Rust', () => {
+  const probe = [
+    SAVE,
+    line('sccache', 'sccache'),
+    line('write', 'mkdir -p "$SCCACHE_DIR" && echo kept > "$SCCACHE_DIR/entry" && echo ok'),
+    line('read', 'cat "$SCCACHE_DIR/entry"'),
+  ].join('\n');
+
+  const launchInNewWorktree = async (): Promise<{ cwd: string; seen: Probed }> => {
+    const place = await worktreeOf(world.crab);
+    await launch(await newSession(world.crab), options(place.cwd, { gitDir: place.gitDir }), probe);
+    return { cwd: place.cwd, seen: await probed(place.cwd) };
+  };
+
+  // Bug caught: sccache not wired in (a fresh worktree compiles every dependency again, the stall
+  // this exists to end); its cache kept in the worktree, or per worktree or session, so removing the
+  // worktree removes it or no worktree shares it; the wrapper pointing at an install the sandbox
+  // does not mount; the cache folder not writable in the sandbox. Run through the real sandbox and
+  // the real installer, the sccache fixture a script that prints its name.
+  test("sets sccache as the wrapper and one cache outside the worktrees, shared by the project's worktrees", async () => {
+    const first = await launchInNewWorktree();
+    const second = await launchInNewWorktree();
+    const sharedCache = join(root, '.cache', String(world.crab), 'rust', 'sccache');
+    expect(first.cwd).not.toBe(second.cwd);
+    for (const { cwd, seen } of [first, second]) {
+      expect(seen.env.get('RUSTC_WRAPPER')).toBe(
+        join(root, 'rust', RUST_VERSION, 'bin', 'sccache'),
+      );
+      expect(seen.env.get('SCCACHE_DIR')).toBe(sharedCache);
+      expect(relative(cwd, sharedCache).startsWith('..')).toBe(true);
+      expect(seen.out.get('sccache')?.trim()).toBe('sccache');
+      expect(seen.out.get('write')?.trim()).toBe('ok');
+    }
+    // the second worktree sees what the first one cached
+    expect(second.seen.out.get('read')?.trim()).toBe('kept');
+    expect(existsSync(join(sharedCache, 'entry'))).toBe(true);
+  });
+});
+
+describe("a launch's layout for Rust", () => {
+  // Bug caught: the wrapper and cache variables set for a launch with no Rust (cargo failing on a
+  // wrapper that is not mounted), missing for one with it, or the cache inside a worktree (removing
+  // the worktree removes it). Needs no sandbox: launchLayout is what the sandbox is built from.
+  test('gives RUSTC_WRAPPER and the project cache to Rust, outside any worktree, and nothing without it', async () => {
+    const { launchLayout } = await import('../modules/toolchains/launch');
+    const { projectCachePath } = await import('../modules/toolchains/paths');
+    const rustInstall = join(root, 'rust', RUST_VERSION);
+    const nodeInstall = join(root, 'node', '26.13.0');
+    const mountedOf = (definition: ToolchainDefinition, install: string, version: string) => ({
+      definition,
+      versions: [{ version, install }],
+      projectCache: projectCachePath(root, world.crab, definition.name),
+    });
+    const withRust = launchLayout(
+      { mounted: [mountedOf(rustDef, rustInstall, RUST_VERSION)], missing: [], release: () => {} },
+      '/home/agent',
+    );
+    const withoutRust = launchLayout(
+      { mounted: [mountedOf(nodeDef, nodeInstall, '26.13.0')], missing: [], release: () => {} },
+      '/home/agent',
+    );
+    const sharedCache = join(root, '.cache', String(world.crab), 'rust', 'sccache');
+    expect([withRust.env['RUSTC_WRAPPER'], withRust.env['SCCACHE_DIR']]).toEqual([
+      join(rustInstall, 'bin', 'sccache'),
+      sharedCache,
+    ]);
+    // a worktree is under the workspaces folder, never under the toolchains volume
+    const worktree = (await worktreeOf(world.crab)).cwd;
+    expect(relative(worktree, sharedCache).startsWith('..')).toBe(true);
+    expect(withRust.binds).toContainEqual({
+      path: join(root, '.cache', String(world.crab), 'rust'),
+      readOnly: false,
+    });
+    expect([withoutRust.env['RUSTC_WRAPPER'], withoutRust.env['SCCACHE_DIR']]).toEqual([
+      undefined,
+      undefined,
+    ]);
   });
 });
 

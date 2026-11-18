@@ -6,6 +6,7 @@ import type { MapTone } from '@/components/canvas/Minimap';
 import { Canvas } from '@/components/canvas/Canvas';
 import type { DrawnPath } from '@/components/canvas/LineLayer';
 import { LineLayer } from '@/components/canvas/LineLayer';
+import type { Scene } from '@/components/canvas/routing';
 import { chipPoint, pathData } from '@/components/canvas/paths';
 import { Badge } from '@/components/ui/Badge';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -17,7 +18,7 @@ import { LineChip } from './LineChip';
 import { NODE_H, NODE_W } from './layout';
 import { ATTENTION } from './runStates';
 import { Age, SessionNode } from './SessionNode';
-import type { FlowItem, Running, RunningSession } from './useRunning';
+import type { FlowItem, Running, RunningChart, RunningSession } from './useRunning';
 import { pathTo } from './useRunning';
 import type { RunState } from './sessionTrees';
 import { isFinished, lineLabel } from './sessionTrees';
@@ -75,19 +76,19 @@ const lineOf = (
 const Chevrons = ({
   flows,
   running,
+  scene,
   onEnd,
 }: {
   readonly flows: ReadonlyArray<FlowItem>;
   readonly running: Running;
+  readonly scene: Scene;
   readonly onEnd: (key: number) => void;
 }): ReactElement => (
   <>
     {flows.map((flow) => {
       const found = lineOf(flow, running.sessions);
       const routed =
-        found === null
-          ? undefined
-          : running.scene.lines.find((line) => line.id === found.sessionId);
+        found === null ? undefined : scene.lines.find((line) => line.id === found.sessionId);
       if (found === null || routed === undefined || routed.err !== undefined) {
         return null;
       }
@@ -208,6 +209,7 @@ const TreeLabelView = ({
 
 interface RunningCanvasProps {
   readonly running: Running;
+  readonly chart: RunningChart;
   /** The session picked, whose path back to its lead is traced. */
   readonly selectedId: string | null;
   /** A node was clicked, or null for a click on empty canvas or Esc. */
@@ -224,13 +226,14 @@ interface RunningCanvasProps {
  */
 export const RunningCanvas = ({
   running,
+  chart: { layout, scene },
   selectedId,
   onSelect,
   canvasRef,
   savedView = null,
   onSaveView,
 }: RunningCanvasProps): ReactElement => {
-  const { layout, scene, sessions, flows, status } = running;
+  const { sessions, flows, status } = running;
   const ids = useMemo(() => [...sessions.keys()], [sessions]);
   const fresh = useArrivals(ids, status === 'ready');
   const path = pathTo(selectedId, sessions);
@@ -326,7 +329,7 @@ export const RunningCanvas = ({
           />
         );
       })}
-      <Chevrons flows={flows} running={running} onEnd={running.endFlow} />
+      <Chevrons flows={flows} running={running} scene={scene} onEnd={running.endFlow} />
     </Canvas>
   );
 };

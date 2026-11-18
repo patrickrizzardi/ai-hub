@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useDeferredValue, useMemo, useState } from 'react';
 
 import type { Scene } from '@/components/canvas/routing';
 import { routeScene } from '@/components/canvas/routing';
@@ -62,8 +62,6 @@ export interface Running {
   readonly trees: ReadonlyArray<ProjectTree>;
   readonly chiefs: ReadonlyArray<Chief>;
   readonly links: ReadonlyArray<Link>;
-  readonly layout: RunLayout;
-  readonly scene: Scene;
   readonly sessions: ReadonlyMap<string, RunningSession>;
   readonly projectName: (projectId: number | null) => string;
   readonly flows: ReadonlyArray<FlowItem>;
@@ -83,6 +81,32 @@ export interface RunningOptions {
    */
   readonly followProject?: number | null;
 }
+
+/** Where the Running canvas draws each session, and its lines routed round them. */
+export interface RunningChart {
+  readonly layout: RunLayout;
+  readonly scene: Scene;
+  /** The sessions are loaded and their first chart is still being drawn. */
+  readonly drawing: boolean;
+}
+
+const noLayout: RunLayout = { boxes: {}, labels: [], delegates: [], consults: [], across: [] };
+
+/**
+ * The Running canvas's boxes and lines, for the view that draws them; the Projects page reads the
+ * same sessions and draws none, so it never pays for the routing. The chart is drawn in a deferred
+ * render, so the page paints before a large chart's routing and nodes are done, and an update keeps
+ * the last chart on screen until the next one is ready. The scene is routed again only when the
+ * layout moves. The canvas reads only whether a line has a route, never the error's words, so they
+ * name no agent and a newly loaded agent name routes nothing again.
+ */
+export const useRunningChart = ({ trees, chiefs, links }: Running): RunningChart => {
+  const latest = useMemo(() => layoutTrees(trees, chiefs, links), [trees, chiefs, links]);
+  const layout = useDeferredValue(latest, noLayout);
+  const scene = useMemo(() => routeScene(layout.boxes, layout, () => 'a session'), [layout]);
+  const drawing = layout === noLayout && Object.keys(latest.boxes).length > 0;
+  return { layout, scene, drawing };
+};
 
 /** The sessions on the path from `id` back to the top of what it hangs off, itself included. */
 export const pathTo = (
@@ -276,11 +300,6 @@ export const useRunning = ({ followProject = null }: RunningOptions = {}): Runni
   const follow = useMemo(() => (followKey === '' ? noSessions : followKey.split(',')), [followKey]);
   useSessionSocket({ store: live, follow, onFlow: addFlow });
 
-  const layout = useMemo(() => layoutTrees(trees, chiefs, links), [trees, chiefs, links]);
-  const scene = useMemo(
-    () => routeScene(layout.boxes, layout, (id) => sessions.get(id)?.agentName ?? 'a session'),
-    [layout, sessions],
-  );
   const projectNames = useMemo(
     () => new Map((projects.data ?? []).map((project) => [project.id, project.name])),
     [projects.data],
@@ -305,8 +324,6 @@ export const useRunning = ({ followProject = null }: RunningOptions = {}): Runni
     trees,
     chiefs,
     links,
-    layout,
-    scene,
     sessions,
     projectName,
     // a flow whose line was never drawn has no animation to end it: drop it by age instead, so it

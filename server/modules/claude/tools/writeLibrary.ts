@@ -39,8 +39,12 @@ const ROLES = `${ROLE_MEANING} Keep roles narrow, and check with read_role who h
 
 // What a project rule or runbook is (library/agentLibrary.ts reachesSession, projectItems.ts), told
 // to write_rule and write_runbook, which set it.
-const projectItem = (what: string): string =>
-  `A ${what} can belong to one project (projectId; list_projects lists them): it then reaches every session that runs in that project, whichever agent runs it, and no other session, with no role or attachment; its trigger works as usual inside those sessions. Prefer a project ${what} to a global one when it only matters in one project. A project ${what} takes no roles (give roleIds [] with projectId when it has some), and no agent can have it in ruleIds, runbookIds or the excluded lists; an existing ${what} becomes a project ${what} only once no agent has it by hand or excludes it (propose that on those agents with write_agent first). The project must be one of the owner's. Deleting the project deletes its ${what}s. Names stay unique across global and project ${what}s.`;
+const projectItem = (what: string, mirror = ''): string =>
+  `A ${what} can belong to one project (projectId; list_projects lists them): it then reaches every session that runs in that project, whichever agent runs it, and no other session, with no role or attachment; its trigger works as usual inside those sessions. Prefer a project ${what} to a global one when it only matters in one project. A project ${what} takes no roles (give roleIds [] with projectId when it has some), and no agent can have it in ruleIds, runbookIds or the excluded lists; an existing ${what} becomes a project ${what} only once no agent has it by hand or excludes it (propose that on those agents with write_agent first). The project must be one of the owner's. Deleting the project deletes its ${what}s. Names stay unique across global and project ${what}s.${mirror}`;
+
+// What the hub does with a project rule beyond the hub (rulesSync/), told to write_rule only.
+const RULE_MIRROR =
+  " The hub also writes a project rule to the project's repository as a file in .claude/rules/, through a pull request it opens (a request to merge it into the base branch for a project with no GitHub repository, which waits for the owner when the project's merge switch is on), so Claude Code users without the hub get it, and it imports rules found in that folder. Never edit .claude/rules yourself: change the rule here.";
 
 // What to do when one agent must not get what a broad role would hand it.
 const EXCLUDE =
@@ -48,7 +52,7 @@ const EXCLUDE =
 
 export const WRITE_AGENT_DESCRIPTION = `Propose a new agent for the owner's library, or a change to one (give its agentId; read_agent lists them). ${APPROVAL} A new agent needs name, definition, defaultModel and defaultEffort. To delete an agent, use delete_agent. ${ROLES} A rule or runbook that belongs to a project (read_rule and read_runbook show its project) reaches the agent's sessions in that project by itself, and is refused in ruleIds, runbookIds and the excluded lists.`;
 
-export const WRITE_RULE_DESCRIPTION = `Propose a new rule for the owner's library, or a change to one (give its ruleId; read_rule lists them). ${APPROVAL} A new rule needs name, description, content and trigger, and a GLOB rule needs globs. Rule names are unique. To delete a rule, use delete_rule. ${projectItem('rule')} ${ROLES} ${EXCLUDE}`;
+export const WRITE_RULE_DESCRIPTION = `Propose a new rule for the owner's library, or a change to one (give its ruleId; read_rule lists them). ${APPROVAL} A new rule needs name, description, content and trigger, and a GLOB rule needs globs. Rule names are unique. To delete a rule, use delete_rule. ${projectItem('rule', RULE_MIRROR)} ${ROLES} ${EXCLUDE}`;
 
 export const WRITE_ROLE_DESCRIPTION = `Propose a new role for the owner's library, or a new name for one (give its roleId; read_role lists them). ${APPROVAL} A role has only a name, unique ignoring case; who holds it and what it carries are set with roleIds on write_agent, write_rule and write_runbook, once its id is known. ${ROLE_MEANING} To delete a role, use delete_role.`;
 
