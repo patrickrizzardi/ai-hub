@@ -21,6 +21,21 @@ import { RoleSummarySchema } from './Role';
 // An agent's roles, rules, runbooks and projects are join tables (AgentRole, AgentRule,
 // AgentRunbook, AgentProject), and its exclusions two more (AgentRuleExclusion,
 // AgentRunbookExclusion), so each link carries a foreign key.
+// The cap on one run's turns (the run fails with kind max_turns past it). Bounded on purpose: there
+// is no unlimited setting. The owner sets it per agent (agents.maxTurns, migration 113); an agent with
+// none runs with the default, the number every run had before the setting existed. The client and
+// the server read these same numbers.
+export const MAX_TURNS_MIN = 1;
+export const MAX_TURNS_MAX = 200;
+export const DEFAULT_MAX_TURNS = 50;
+
+export const MaxTurnsSchema = v.pipe(
+  v.number('The turn cap must be a whole number'),
+  v.integer(`The turn cap must be a whole number from ${MAX_TURNS_MIN} to ${MAX_TURNS_MAX}`),
+  v.minValue(MAX_TURNS_MIN, `The turn cap must be at least ${MAX_TURNS_MIN}`),
+  v.maxValue(MAX_TURNS_MAX, `The turn cap must be at most ${MAX_TURNS_MAX}`),
+);
+
 export const AgentSchema = v.object({
   id: v.number(),
   userId: v.number(),
@@ -47,6 +62,11 @@ export const AgentSchema = v.object({
   // agent usable as a verifier of finished cards (server/modules/board/verify.ts); null for an agent
   // that is no verifier. Set by the owner only, like the two above.
   verifierLens: v.nullable(v.string()),
+  // the most turns one run of the agent may take (migration 113), MAX_TURNS_MIN to MAX_TURNS_MAX;
+  // null runs with DEFAULT_MAX_TURNS. Set by the owner only, like the settings above: the library
+  // change requests an agent files (LibraryChange.ts AgentChangeFieldsSchema) leave it out, so an
+  // agent cannot raise its own cap.
+  maxTurns: v.nullable(MaxTurnsSchema),
   createdAt: v.date(),
   updatedAt: v.date(),
 });
@@ -115,6 +135,7 @@ const agentEntries = {
   defaultWatch: v.optional(v.picklist(watchKinds), 'task'),
   boardScope: v.optional(v.picklist(boardScopes), 'reach'),
   verifierLens: v.optional(v.nullable(VerifierLensSchema), null),
+  maxTurns: v.optional(v.nullable(MaxTurnsSchema), null),
 };
 
 // An update replaces the agent's whole set of roles, rules, runbooks, projects and exclusions, so
@@ -122,7 +143,7 @@ const agentEntries = {
 //
 // `description` is the one exception: left out it keeps the stored one (there is nothing to lose by
 // leaving a one-line summary alone), and null clears it. `defaultWatch` and `boardScope` are the
-// same: left out they keep the stored value, and so is `verifierLens`, where null clears it. A library change request carries both (an agent may
+// same: left out they keep the stored value, and so are `verifierLens`, where null clears it, and `maxTurns`, where null returns to the default. A library change request carries both (an agent may
 // propose widening its own boardScope, since nothing applies until the owner approves it).
 //
 // `boardGrants` is the agent's board edit access: the statuses whose cards it may move out of (its
@@ -135,6 +156,7 @@ const agentUpdateEntries = {
   defaultWatch: v.optional(v.picklist(watchKinds)),
   boardScope: v.optional(v.picklist(boardScopes)),
   verifierLens: v.optional(v.nullable(VerifierLensSchema)),
+  maxTurns: v.optional(v.nullable(MaxTurnsSchema)),
   boardGrants: v.optional(AgentBoardGrantsSchema),
   roleIds: IdListSchema,
   ruleIds: IdListSchema,
@@ -264,6 +286,7 @@ export type AgentCreationAttributes = Optional<
   | 'defaultWatch'
   | 'boardScope'
   | 'verifierLens'
+  | 'maxTurns'
   | 'createdAt'
   | 'updatedAt'
 >;

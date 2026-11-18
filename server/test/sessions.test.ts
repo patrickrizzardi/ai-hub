@@ -667,6 +667,51 @@ describe('the launch checks', () => {
   });
 });
 
+describe("an agent's turn cap", () => {
+  // High tier (the cap bounds how long a run goes on; owner-only data). Bug caught: a cap the
+  // owner saved that never reaches the turn's options (every agent runs 50), a cap read once and
+  // kept across a resume, an invalid cap (0, 201, 1.5, a string) stored, so a run is unbounded or
+  // never starts, a body that leaves the cap out clearing it, and null not returning to the default.
+  test('the saved cap reaches every turn, and an invalid one is refused', async () => {
+    const u = await setUpUser();
+    const body = agentBody('Helper', [u.projectId]);
+    const save = async (extra: object) =>
+      h.api(u.user, 'PUT', `/api/v1/agents/${u.agentId}`, { ...body, ...extra });
+
+    for (const invalid of [0, 201, 1.5, '50', -3]) {
+      const refused = await save({ maxTurns: invalid });
+      expect(refused.status).toBe(400);
+      expect(refused.text).toContain('turn cap');
+    }
+    expect((await h.api(u.user, 'GET', `/api/v1/agents/${u.agentId}`)).json.maxTurns).toBeNull();
+
+    expect((await save({ maxTurns: 200 })).json.maxTurns).toBe(200);
+    // a body that leaves the cap out keeps it
+    expect((await save({})).json.maxTurns).toBe(200);
+
+    const socket = await opened(h.connect(u.user));
+    const sessionId = await startSession(socket, u.agentId, u.projectId);
+    expect((await save({ maxTurns: 7 })).json.maxTurns).toBe(7);
+    socket.send({ type: 'send', sessionId, text: 'again' });
+    await socket.next(
+      (m) =>
+        m.type === 'turnEnd' &&
+        socket.received.filter((x) => x.type === 'turnEnd').indexOf(m) === 1,
+    );
+    expect((await save({ maxTurns: null })).json.maxTurns).toBeNull();
+    socket.send({ type: 'send', sessionId, text: 'and once more' });
+    await socket.next(
+      (m) =>
+        m.type === 'turnEnd' &&
+        socket.received.filter((x) => x.type === 'turnEnd').indexOf(m) === 2,
+    );
+    expect(
+      calls.filter((c) => c.session.id === sessionId).map((c) => c.options.maxTurns),
+    ).toEqual([200, 7, 50]);
+    await socket.close();
+  });
+});
+
 describe('a conversation over the session socket', () => {
   // Medium tier (the dispatch flow). Bug caught: events lost, reordered or missing their session
   // id on the way from the runner to the client, a session row written without its owner, agent,
@@ -710,6 +755,7 @@ describe('a conversation over the session socket', () => {
       systemPrompt: 'You are Helper.',
       title: 'hello',
       context: [],
+      maxTurns: 50,
     });
     expect(first?.options.cwd.startsWith(h.workspaceRoot)).toBe(true);
 
