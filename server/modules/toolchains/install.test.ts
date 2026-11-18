@@ -32,7 +32,7 @@ import { createInkscapeDefinition } from './definitions/inkscape';
 import { createNodeDefinition } from './definitions/node';
 import { createPlaywrightDefinition } from './definitions/playwright';
 import { createPythonDefinition } from './definitions/python';
-import { createRustDefinition } from './definitions/rust';
+import { createRustDefinition, SCCACHE_VERSION } from './definitions/rust';
 import { ToolchainsError } from './errors';
 import type { ToolchainsErrorCode } from './errors';
 import { createInstaller } from './install';
@@ -103,7 +103,12 @@ afterAll(async () => {
 const nodeOf = (): ToolchainDefinition => createNodeDefinition({ dist: `${vendor.origin}/dist` });
 const goOf = (): ToolchainDefinition =>
   createGoDefinition({ site: vendor.origin, downloads: mirror.origin });
-const rustOf = (): ToolchainDefinition => createRustDefinition({ dist: `${vendor.origin}/dist` });
+const rustOf = (): ToolchainDefinition =>
+  createRustDefinition({
+    dist: `${vendor.origin}/dist`,
+    site: vendor.origin,
+    assets: vendor.origin,
+  });
 const pythonOf = (): ToolchainDefinition =>
   createPythonDefinition({ api: vendor.origin, site: vendor.origin, assets: mirror.origin });
 
@@ -189,6 +194,16 @@ const serveRust = (
       bytesOf(`${sha256Of(archive)}  ${top}.tar.gz\n`),
     );
   }
+  // sccache's GitHub release: its .sha256 holds the bare digest, with no file name
+  const sccacheTop = `sccache-v${SCCACHE_VERSION}-x86_64-unknown-linux-musl`;
+  const sccache = tarball(sccacheTop, {
+    sccache: '#!sccache',
+    LICENSE: 'license',
+    'README.md': 'readme',
+  });
+  const release = `/mozilla/sccache/releases/download/v${SCCACHE_VERSION}/${sccacheTop}.tar.gz`;
+  vendor.routes.set(release, () => new Response(sccache));
+  vendor.routes.set(`${release}.sha256`, () => bytesOf(sha256Of(sccache)));
 };
 
 // A python-build-standalone release on the fake: github.com's download paths redirect to the mirror.
@@ -250,7 +265,7 @@ describe('a good install', () => {
       [],
     ],
     [
-      'Rust as three components, each with its .sha256',
+      'Rust as three components and sccache, each with its .sha256',
       rustOf,
       '1.99.1',
       () => serveRust('1.99.1'),
@@ -259,8 +274,9 @@ describe('a good install', () => {
         'bin/cargo',
         'lib/rustlib/x86_64-unknown-linux-gnu/bin/rust-lld',
         'lib/rustlib/x86_64-unknown-linux-gnu/lib/libstd.rlib',
+        'bin/sccache',
       ],
-      ['manifest.in', 'install.sh', 'components', 'rustc', 'cargo'],
+      ['manifest.in', 'install.sh', 'components', 'rustc', 'cargo', 'bin/LICENSE', 'bin/README.md'],
     ],
     [
       "Python from a release's SHA256SUMS",
@@ -282,7 +298,7 @@ describe('a good install', () => {
     expect(lstatSync(join(installed.path, present[0] ?? '')).mode & 0o222).toBe(0);
     const again = createInstaller({ root }).installed(definition, version);
     expect(again?.pin).toEqual(installed.pin);
-    expect(installed.pin.archives.length).toBe(definition.name === 'rust' ? 3 : 1);
+    expect(installed.pin.archives.length).toBe(definition.name === 'rust' ? 4 : 1);
     for (const archive of installed.pin.archives) {
       expect(archive.algorithm).toBe('sha256');
       expect(archive.digest).toMatch(/^[0-9a-f]{64}$/);
