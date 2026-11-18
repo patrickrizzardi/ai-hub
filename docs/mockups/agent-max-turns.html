@@ -1,0 +1,362 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Mockup · Agent editor · Max turns (card #438)</title>
+    <!--
+      Extends the Library agent editor's Identity tab (client/src/features/library/agent/IdentityTab.tsx).
+      Tokens are the hub's own (client/src/styles/index.css, Arc Graphite). Notes: agent-max-turns.md.
+      Every agent, role and definition shown is sample data.
+    -->
+    <style>
+      :root {
+        --bg: #0a0b0d; /* field well */
+        --region: #0c0d0f; /* work area: the editor body */
+        --rail: #0e1013; /* top bar, sidebar */
+        --surface: #111316;
+        --surface-2: #171a1e;
+        --hover: #1c2025;
+        --line: rgb(255 255 255 / 0.07);
+        --line-solid: #1f2328;
+        --fg: #eceef0;
+        --prose: #c3c8ce;
+        --dim: #8b9199;
+        --faint: #5d636b;
+        --acc: #4fd1ff;
+        --acc-soft: rgb(79 209 255 / 0.12);
+        --acc-edge: rgb(79 209 255 / 0.45);
+        --on-acc: #04131a;
+        --crit: #f2555a;
+        --f-body: 'Geist', 'Liberation Sans', Arial, system-ui, -apple-system, 'Segoe UI', sans-serif;
+        --f-mono: 'Geist Mono', 'DejaVu Sans Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+      }
+      * { box-sizing: border-box; }
+      body { margin: 0; background: #050607; color: var(--fg); font: 14px/1.5 var(--f-body); }
+      .sheet { padding: 28px 32px 60px; display: grid; gap: 40px; width: max-content; }
+      .sheet > header h1 { margin: 0 0 6px; font-size: 18px; font-weight: 600; }
+      .sheet > header p { margin: 0; color: var(--dim); font-size: 13px; max-width: 80ch; }
+      .state { display: grid; gap: 12px; }
+      .state > h2 { margin: 0; font-size: 16px; font-weight: 600; }
+      .state > h2 span { color: var(--dim); font-weight: 400; font-size: 13px; margin-left: 8px; }
+      .frames { display: flex; gap: 32px; align-items: flex-start; }
+      .cap { font: 12px/1.4 var(--f-mono); color: var(--dim); margin-bottom: 6px; }
+
+      /* ---------- desktop frame ---------- */
+      .desk { width: 1000px; height: 780px; display: grid; grid-template-rows: 44px 1fr; border: 1px solid var(--line-solid); background: var(--region); overflow: hidden; }
+      .top { background: var(--rail); border-bottom: 1px solid var(--line-solid); display: flex; align-items: center; gap: 18px; padding: 0 16px; font-size: 13px; color: var(--dim); }
+      .top .mark { width: 18px; height: 18px; border-radius: 3px; background: var(--acc); }
+      .top .on { color: var(--fg); box-shadow: inset 0 -2px 0 var(--acc); padding: 13px 0; }
+      .cols { display: grid; grid-template-columns: 220px 1fr; min-height: 0; }
+      .side { background: var(--rail); border-right: 1px solid var(--line-solid); padding: 12px 10px; display: grid; align-content: start; gap: 2px; font-size: 13px; }
+      .side .search { height: 32px; border-radius: 3px; background: var(--bg); box-shadow: inset 0 0 0 1px var(--line); color: var(--dim); font-size: 12.5px; padding: 0 10px; display: flex; align-items: center; margin-bottom: 8px; }
+      .side .row { padding: 8px 10px; border-radius: 3px; color: var(--prose); }
+      .side .row.sel { background: var(--hover); color: var(--fg); box-shadow: inset 2px 0 0 var(--acc); }
+      .side .grp { font-size: 11.5px; color: var(--dim); padding: 10px 10px 4px; }
+
+      /* ---------- the editor (EditorFrame), shared by both frames ---------- */
+      .ed { display: flex; flex-direction: column; min-height: 0; height: 100%; background: var(--region); }
+      .ed-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px 0; }
+      .ed-head h3 { margin: 0; font-size: 18px; line-height: 1.25; font-weight: 600; letter-spacing: -0.015em; }
+      .ed-head .sub { color: var(--dim); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .ed-head .tl { display: grid; gap: 6px; min-width: 0; }
+      .ed-head .st { display: flex; align-items: center; gap: 12px; flex: none; font-size: 12.5px; color: var(--dim); }
+      .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; margin-right: 6px; }
+      .tabs { margin-top: 12px; display: flex; gap: 2px; padding: 0 20px; border-bottom: 1px solid var(--line-solid); font-size: 13px; overflow: hidden; }
+      .tabs span { padding: 9px 10px; color: var(--dim); white-space: nowrap; }
+      .tabs span b { font: 11.5px var(--f-mono); color: var(--dim); margin-left: 6px; font-weight: 400; }
+      .tabs .on { color: var(--fg); background: var(--hover); box-shadow: inset 0 -2px 0 var(--acc); }
+      .body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 16px; padding: 18px 20px; overflow: hidden; }
+      .fields { display: grid; gap: 16px; }
+      .fld { display: grid; gap: 7px; align-content: start; }
+      .lbl { display: flex; align-items: center; gap: 10px; font-size: 12.5px; line-height: 1; font-weight: 500; color: var(--dim); }
+      .lbl .aside { margin-left: auto; font-size: 11.5px; font-weight: 400; }
+      .in { width: 100%; background: var(--bg); border: 0; border-radius: 3px; box-shadow: inset 0 0 0 1px var(--line); color: var(--fg); font: 14px/1.5 var(--f-body); padding: 9px 12px; }
+      .in.ta { min-height: 64px; color: var(--prose); }
+      .chips { display: flex; flex-wrap: wrap; gap: 6px; background: var(--bg); box-shadow: inset 0 0 0 1px var(--line); border-radius: 3px; padding: 7px 8px; }
+      .chip { font-size: 12px; padding: 4px 7px; border-radius: 2px; background: var(--surface-2); color: var(--prose); box-shadow: inset 0 0 0 1px var(--line); }
+      .seg { display: inline-flex; gap: 2px; flex-wrap: wrap; }
+      .seg span { padding: 6px 10px; font-size: 12.5px; line-height: 1; font-weight: 500; color: var(--dim); border-radius: 3px; }
+      .seg .on { background: var(--hover); color: var(--fg); }
+      .def { flex: 1; display: flex; flex-direction: column; gap: 7px; min-height: 0; }
+      .def .box { flex: 1; min-height: 80px; background: var(--bg); box-shadow: inset 0 0 0 1px var(--line); border-radius: 3px; padding: 9px 12px; font: 13px/1.55 var(--f-mono); color: var(--prose); overflow: hidden; }
+      .ghost { margin-left: auto; font-size: 12.5px; color: var(--dim); padding: 6px 10px; border-radius: 3px; }
+      .foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; border-top: 1px solid var(--line); padding: 12px 20px; }
+      .foot .note { flex: 1; font-size: 12.5px; color: var(--dim); display: flex; align-items: center; gap: 6px; }
+      .foot .note.bad { color: var(--crit); }
+      .btn { font: 500 13px/1 var(--f-body); padding: 10px 14px; border-radius: 3px; border: 0; }
+      .btn.sec { background: var(--surface-2); color: var(--fg); box-shadow: inset 0 0 0 1px var(--line); }
+      .btn.pri { background: var(--acc); color: var(--on-acc); }
+      .btn.pri[disabled] { opacity: 0.4; }
+      .btn.del { background: transparent; color: var(--dim); font-size: 12.5px; padding: 6px 10px; }
+
+      /* ---------- NEW: the Max turns field ---------- */
+      .new { position: relative; }
+      .new::before { content: 'new'; position: absolute; left: -46px; top: -1px; font: 11px/1 var(--f-mono); color: var(--acc); padding: 3px 5px; border: 1px dashed var(--acc-edge); border-radius: 2px; }
+      .turns { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+      .turns .in { width: 96px; min-height: 34px; font: 13px/1.2 var(--f-mono); padding: 8px 10px; }
+      .turns .unit { font-size: 12.5px; color: var(--dim); }
+      .turns .def-now { font-size: 12.5px; color: var(--prose); }
+      .in.focus { box-shadow: inset 0 0 0 1px var(--acc-edge); }
+      .in.bad, .in.bad.focus { box-shadow: inset 0 0 0 1px var(--crit); }
+      .caret { display: inline-block; width: 1px; height: 14px; background: var(--fg); vertical-align: -2px; margin-left: 1px; }
+      .help { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--prose); max-width: 62ch; }
+      .err { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--crit); display: flex; gap: 6px; align-items: flex-start; }
+      .err svg, .note svg { flex: none; margin-top: 2px; }
+
+      /* ---------- phone frame (400 px) ---------- */
+      .phone { width: 400px; height: 820px; border: 1px solid var(--line-solid); background: var(--region); overflow: hidden; display: grid; grid-template-rows: 48px 1fr; }
+      .phone .top { gap: 12px; }
+      .phone .ed-head { padding: 14px 16px 0; }
+      .phone .tabs { padding: 0 8px; }
+      .phone .body { padding: 16px; }
+      .phone .lbl { flex-wrap: wrap; row-gap: 4px; }
+      .phone .lbl .aside { margin-left: 0; flex-basis: 100%; }
+      .phone .turns .in { width: 120px; height: 44px; font-size: 16px; padding: 0 12px; }
+      .phone .seg span { padding: 0 12px; min-height: 44px; display: inline-flex; align-items: center; }
+      .phone .foot { padding: 10px 16px; flex-wrap: wrap; }
+      .phone .foot .note { flex-basis: 100%; }
+      .phone .btn { min-height: 44px; flex: 1; }
+      .phone .new::before { display: none; }
+      .tgt { font: 10.5px/1 var(--f-mono); color: var(--acc); border: 1px dashed var(--acc-edge); padding: 2px 4px; border-radius: 2px; white-space: nowrap; }
+
+      /* ---------- annotations ---------- */
+      .anno { width: 1432px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; font-size: 12.5px; color: var(--prose); }
+      .anno div { background: var(--rail); border: 1px solid var(--line-solid); border-radius: 3px; padding: 10px 12px; }
+      .anno b { color: var(--fg); font-weight: 600; }
+      .anno code { font: 12px var(--f-mono); color: var(--fg); }
+    </style>
+  </head>
+  <body>
+    <div class="sheet">
+      <header>
+        <h1>Agent editor · Identity tab · Max turns</h1>
+        <p>
+          One new field under Effort. Three states, each at desktop (1000 px editor shell) and 400 px.
+          The new field is Max turns, under Effort. All agents, roles and text are sample data.
+        </p>
+      </header>
+
+      <!-- ============================== STATE 1: UNSET ============================== -->
+      <section class="state" id="unset">
+        <h2>1 · Unset <span>field empty, hub default in force · nothing changed, so no save bar</span></h2>
+        <div class="frames">
+          <div>
+            <div class="cap">desktop · work area #0c0d0f · field well #0a0b0d</div>
+            <div class="desk">
+              <div class="top"><span class="mark"></span><span>Sessions</span><span>Board</span><span class="on">Library</span><span>Inbox</span><span>Usage</span></div>
+              <div class="cols">
+                <aside class="side">
+                  <div class="search">Search agents</div>
+                  <div class="grp">Live · 14</div>
+                  <div class="row">Chief of Staff</div>
+                  <div class="row">Chief Architect</div>
+                  <div class="row sel">Software Architect</div>
+                  <div class="row">Frontend Engineer</div>
+                  <div class="row">Backend Engineer</div>
+                  <div class="row">UI/UX Designer</div>
+                  <div class="row">Front End Fixer</div>
+                </aside>
+                <div class="ed">
+                  <div class="ed-head">
+                    <div class="tl"><h3>Software Architect</h3><div class="sub">Leads the apps and web team: owns its tactical plan, architecture and delivery</div></div>
+                    <div class="st"><span><span class="dot" style="background:#3ecf8e"></span>Saved</span><span class="btn del">Delete</span></div>
+                  </div>
+                  <div class="tabs"><span class="on">Identity</span><span>Tools<b>31</b></span><span>Rules<b>18</b></span><span>Runbooks<b>6</b></span><span>Projects<b>4</b></span><span>Board<b>3</b></span></div>
+                  <div class="body">
+                    <div class="fields">
+                      <div class="fld"><div class="lbl">Name</div><div class="in">Software Architect</div></div>
+                      <div class="fld"><div class="lbl">Description<span class="aside">what this agent is for, in one line</span></div><div class="in ta">Leads the apps and web team: owns its tactical plan, architecture and delivery</div></div>
+                      <div class="fld"><div class="lbl">Roles<span class="aside">pull in every rule and runbook with the same role</span></div><div class="chips"><span class="chip">leader</span><span class="chip">engineering</span><span class="chip">architect</span></div></div>
+                      <div class="fld"><div class="lbl">Default model</div><div class="seg"><span>haiku</span><span>sonnet</span><span class="on">opus</span><span>fable</span></div></div>
+                      <div class="fld"><div class="lbl">Effort</div><div class="seg"><span>low</span><span>medium</span><span class="on">high</span><span>xhigh</span><span>max</span></div></div>
+                      <div class="fld">
+                        <div class="lbl">Max turns<span class="aside">how many turns one run may take before the hub stops it</span></div>
+                        <div class="turns"><div class="in"></div><span class="unit">turns</span></div>
+                        <p class="help">A whole number from 1 to 200. Empty: the hub default, 50.</p>
+                      </div>
+                    </div>
+                    <div class="def"><div class="lbl">Definition<span style="font:11.5px var(--f-mono);font-weight:400">4.2k tokens</span><span class="ghost">Expand</span></div><div class="box">&lt;role&gt;<br />You lead the apps and web development team. You own its tactical plan, its architecture and its delivery…<br />&lt;/role&gt;</div></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div>
+            <div class="cap">400 px · same surfaces</div>
+            <div class="phone">
+              <div class="top"><span class="mark"></span><span class="on">Library</span><span>‹ Agents</span></div>
+              <div class="ed">
+                <div class="ed-head"><div class="tl"><h3>Software Architect</h3><div class="sub">Leads the apps and web team: owns its tactical…</div></div><div class="st"><span><span class="dot" style="background:#3ecf8e"></span>Saved</span></div></div>
+                <div class="tabs"><span class="on">Identity</span><span>Tools<b>31</b></span><span>Rules<b>18</b></span><span>Runbooks<b>6</b></span></div>
+                <div class="body">
+                  <div class="fields">
+                    <div class="fld"><div class="lbl">Default model</div><div class="seg"><span>haiku</span><span>sonnet</span><span class="on">opus</span><span>fable</span></div></div>
+                    <div class="fld"><div class="lbl">Effort</div><div class="seg"><span>low</span><span>medium</span><span class="on">high</span><span>xhigh</span><span>max</span></div></div>
+                    <div class="fld">
+                      <div class="lbl">Max turns<span class="aside">how many turns one run may take before the hub stops it</span></div>
+                      <div class="turns"><div class="in"></div><span class="unit">turns</span><span class="tgt">120×44</span></div>
+                      <p class="help">A whole number from 1 to 200. Empty: the hub default, 50.</p>
+                    </div>
+                  </div>
+                  <div class="def"><div class="lbl">Definition<span style="font:11.5px var(--f-mono);font-weight:400">4.2k tokens</span><span class="ghost">Expand</span></div><div class="box">&lt;role&gt;<br />You lead the apps and web development team…</div></div>
+                </div>
+              </div>
+            </div>
+            <div class="cap" style="margin-top:6px">scrolled to Default model; Name, Description, Roles sit above</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================== STATE 2: SET ============================== -->
+      <section class="state" id="set">
+        <h2>2 · Set <span>owner typed 120 · focus ring shown · save bar appears (existing)</span></h2>
+        <div class="frames">
+          <div>
+            <div class="cap">desktop · focus ring acc-edge on #0a0b0d = 3.00:1</div>
+            <div class="desk">
+              <div class="top"><span class="mark"></span><span>Sessions</span><span>Board</span><span class="on">Library</span><span>Inbox</span><span>Usage</span></div>
+              <div class="cols">
+                <aside class="side">
+                  <div class="search">Search agents</div>
+                  <div class="grp">Live · 14</div>
+                  <div class="row">Chief of Staff</div>
+                  <div class="row">Chief Architect</div>
+                  <div class="row sel">Software Architect</div>
+                  <div class="row">Frontend Engineer</div>
+                  <div class="row">Backend Engineer</div>
+                  <div class="row">UI/UX Designer</div>
+                  <div class="row">Front End Fixer</div>
+                </aside>
+                <div class="ed">
+                  <div class="ed-head">
+                    <div class="tl"><h3>Software Architect</h3><div class="sub">Leads the apps and web team: owns its tactical plan, architecture and delivery</div></div>
+                    <div class="st"><span><span class="dot" style="background:#f5a524"></span>Unsaved changes</span><span class="btn del">Delete</span></div>
+                  </div>
+                  <div class="tabs"><span class="on">Identity</span><span>Tools<b>31</b></span><span>Rules<b>18</b></span><span>Runbooks<b>6</b></span><span>Projects<b>4</b></span><span>Board<b>3</b></span></div>
+                  <div class="body">
+                    <div class="fields">
+                      <div class="fld"><div class="lbl">Name</div><div class="in">Software Architect</div></div>
+                      <div class="fld"><div class="lbl">Description<span class="aside">what this agent is for, in one line</span></div><div class="in ta">Leads the apps and web team: owns its tactical plan, architecture and delivery</div></div>
+                      <div class="fld"><div class="lbl">Roles<span class="aside">pull in every rule and runbook with the same role</span></div><div class="chips"><span class="chip">leader</span><span class="chip">engineering</span><span class="chip">architect</span></div></div>
+                      <div class="fld"><div class="lbl">Default model</div><div class="seg"><span>haiku</span><span>sonnet</span><span class="on">opus</span><span>fable</span></div></div>
+                      <div class="fld"><div class="lbl">Effort</div><div class="seg"><span>low</span><span>medium</span><span class="on">high</span><span>xhigh</span><span>max</span></div></div>
+                      <div class="fld">
+                        <div class="lbl">Max turns<span class="aside">how many turns one run may take before the hub stops it</span></div>
+                        <div class="turns"><div class="in focus">120<span class="caret"></span></div><span class="unit">turns</span></div>
+                        <p class="help">A whole number from 1 to 200. Empty: the hub default, 50.</p>
+                      </div>
+                    </div>
+                    <div class="def"><div class="lbl">Definition<span style="font:11.5px var(--f-mono);font-weight:400">4.2k tokens</span><span class="ghost">Expand</span></div><div class="box">&lt;role&gt;<br />You lead the apps and web development team. You own its tactical plan, its architecture and its delivery…<br />&lt;/role&gt;</div></div>
+                  </div>
+                  <div class="foot"><span class="note">Unsaved changes</span><button class="btn sec">Discard</button><button class="btn pri">Save</button></div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div>
+            <div class="cap">400 px · buttons 44 px tall</div>
+            <div class="phone">
+              <div class="top"><span class="mark"></span><span class="on">Library</span><span>‹ Agents</span></div>
+              <div class="ed">
+                <div class="ed-head"><div class="tl"><h3>Software Architect</h3><div class="sub">Leads the apps and web team: owns its tactical…</div></div><div class="st"><span><span class="dot" style="background:#f5a524"></span>Unsaved</span></div></div>
+                <div class="tabs"><span class="on">Identity</span><span>Tools<b>31</b></span><span>Rules<b>18</b></span><span>Runbooks<b>6</b></span></div>
+                <div class="body">
+                  <div class="fields">
+                    <div class="fld"><div class="lbl">Default model</div><div class="seg"><span>haiku</span><span>sonnet</span><span class="on">opus</span><span>fable</span></div></div>
+                    <div class="fld"><div class="lbl">Effort</div><div class="seg"><span>low</span><span>medium</span><span class="on">high</span><span>xhigh</span><span>max</span></div></div>
+                    <div class="fld">
+                      <div class="lbl">Max turns<span class="aside">how many turns one run may take before the hub stops it</span></div>
+                      <div class="turns"><div class="in focus" style="display:flex;align-items:center">120<span class="caret"></span></div><span class="unit">turns</span></div>
+                      <p class="help">A whole number from 1 to 200. Empty: the hub default, 50.</p>
+                    </div>
+                  </div>
+                  <div class="def"><div class="lbl">Definition<span style="font:11.5px var(--f-mono);font-weight:400">4.2k tokens</span><span class="ghost">Expand</span></div><div class="box">&lt;role&gt;<br />You lead the apps and web development team…</div></div>
+                </div>
+                <div class="foot"><span class="note">Unsaved changes</span><button class="btn sec">Discard</button><button class="btn pri">Save</button></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================== STATE 3: INVALID ============================== -->
+      <section class="state" id="invalid">
+        <h2>3 · Invalid <span>shown on blur · desktop: 250 (out of range) · 400 px: 12.5 (not a whole number) · same message for both</span></h2>
+        <div class="frames">
+          <div>
+            <div class="cap">desktop · error #f2555a on #0c0d0f = 5.76:1 · red edge on the well = 5.83:1</div>
+            <div class="desk">
+              <div class="top"><span class="mark"></span><span>Sessions</span><span>Board</span><span class="on">Library</span><span>Inbox</span><span>Usage</span></div>
+              <div class="cols">
+                <aside class="side">
+                  <div class="search">Search agents</div>
+                  <div class="grp">Live · 14</div>
+                  <div class="row">Chief of Staff</div>
+                  <div class="row">Chief Architect</div>
+                  <div class="row sel">Software Architect</div>
+                  <div class="row">Frontend Engineer</div>
+                  <div class="row">Backend Engineer</div>
+                  <div class="row">UI/UX Designer</div>
+                  <div class="row">Front End Fixer</div>
+                </aside>
+                <div class="ed">
+                  <div class="ed-head">
+                    <div class="tl"><h3>Software Architect</h3><div class="sub">Leads the apps and web team: owns its tactical plan, architecture and delivery</div></div>
+                    <div class="st"><span><span class="dot" style="background:#f5a524"></span>Unsaved changes</span><span class="btn del">Delete</span></div>
+                  </div>
+                  <div class="tabs"><span class="on">Identity</span><span>Tools<b>31</b></span><span>Rules<b>18</b></span><span>Runbooks<b>6</b></span><span>Projects<b>4</b></span><span>Board<b>3</b></span></div>
+                  <div class="body">
+                    <div class="fields">
+                      <div class="fld"><div class="lbl">Name</div><div class="in">Software Architect</div></div>
+                      <div class="fld"><div class="lbl">Description<span class="aside">what this agent is for, in one line</span></div><div class="in ta">Leads the apps and web team: owns its tactical plan, architecture and delivery</div></div>
+                      <div class="fld"><div class="lbl">Roles<span class="aside">pull in every rule and runbook with the same role</span></div><div class="chips"><span class="chip">leader</span><span class="chip">engineering</span><span class="chip">architect</span></div></div>
+                      <div class="fld"><div class="lbl">Default model</div><div class="seg"><span>haiku</span><span>sonnet</span><span class="on">opus</span><span>fable</span></div></div>
+                      <div class="fld"><div class="lbl">Effort</div><div class="seg"><span>low</span><span>medium</span><span class="on">high</span><span>xhigh</span><span>max</span></div></div>
+                      <div class="fld">
+                        <div class="lbl">Max turns<span class="aside">how many turns one run may take before the hub stops it</span></div>
+                        <div class="turns"><div class="in bad">250</div><span class="unit">turns</span></div>
+                        <p class="err"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6.5" /><path d="M8 4.8v3.6M8 11.1v.1" /></svg>Enter a whole number from 1 to 200, or leave it empty for the hub default, 50.</p>
+                      </div>
+                    </div>
+                    <div class="def"><div class="lbl">Definition<span style="font:11.5px var(--f-mono);font-weight:400">4.2k tokens</span><span class="ghost">Expand</span></div><div class="box">&lt;role&gt;<br />You lead the apps and web development team…</div></div>
+                  </div>
+                  <div class="foot"><span class="note bad"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6.5" /><path d="M8 4.8v3.6M8 11.1v.1" /></svg>Fix Max turns to save</span><button class="btn sec">Discard</button><button class="btn pri" disabled>Save</button></div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div>
+            <div class="cap">400 px · not a whole number</div>
+            <div class="phone">
+              <div class="top"><span class="mark"></span><span class="on">Library</span><span>‹ Agents</span></div>
+              <div class="ed">
+                <div class="ed-head"><div class="tl"><h3>Software Architect</h3><div class="sub">Leads the apps and web team: owns its tactical…</div></div><div class="st"><span><span class="dot" style="background:#f5a524"></span>Unsaved</span></div></div>
+                <div class="tabs"><span class="on">Identity</span><span>Tools<b>31</b></span><span>Rules<b>18</b></span><span>Runbooks<b>6</b></span></div>
+                <div class="body">
+                  <div class="fields">
+                    <div class="fld"><div class="lbl">Default model</div><div class="seg"><span>haiku</span><span>sonnet</span><span class="on">opus</span><span>fable</span></div></div>
+                    <div class="fld"><div class="lbl">Effort</div><div class="seg"><span>low</span><span>medium</span><span class="on">high</span><span>xhigh</span><span>max</span></div></div>
+                    <div class="fld">
+                      <div class="lbl">Max turns<span class="aside">how many turns one run may take before the hub stops it</span></div>
+                      <div class="turns"><div class="in bad" style="display:flex;align-items:center">12.5</div><span class="unit">turns</span></div>
+                      <p class="err"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6.5" /><path d="M8 4.8v3.6M8 11.1v.1" /></svg>Enter a whole number from 1 to 200, or leave it empty for the hub default, 50.</p>
+                    </div>
+                  </div>
+                  <div class="def"><div class="lbl">Definition<span style="font:11.5px var(--f-mono);font-weight:400">4.2k tokens</span><span class="ghost">Expand</span></div><div class="box">&lt;role&gt;…</div></div>
+                </div>
+                <div class="foot"><span class="note bad"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6.5" /><path d="M8 4.8v3.6M8 11.1v.1" /></svg>Fix Max turns to save</span><button class="btn sec">Discard</button><button class="btn pri" disabled>Save</button></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="anno">
+        <div><b>Input.</b> <code>TextInput</code>, <code>type="text"</code> + <code>inputMode="numeric"</code>, Geist Mono. 96 px desktop; 120×44 px and 16 px text at 400 px (as Settings' NumberEditor). Stored as integer or null; empty sends null.</div>
+        <div><b>Validation.</b> On blur; the error clears as soon as the value is valid again. Save is held while the value is refused, and the foot says why. Same pattern as the Verifier lens field.</div>
+        <div><b>n/a states.</b> Hover: TextInput has none. Disabled: owner always may edit. Loading/empty: the editor loads the agent as one. Saving/saved/save-failed: the existing save bar and SaveState.</div>
+      </section>
+    </div>
+  </body>
+</html>
