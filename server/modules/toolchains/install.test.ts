@@ -309,6 +309,48 @@ describe('a good install', () => {
   });
 });
 
+describe('an install made before its definition carried another archive', () => {
+  // Bug caught (High, data integrity of the cache): a Rust install made before sccache was carried
+  // stays without bin/sccache for good, since an install in the cache is answered as it is, so an
+  // existing project never gets the shared compiler cache until the owner removes the files.
+  test('gains the missing archive in place, verified, pinned and read-only, and a bad digest leaves it as it was', async () => {
+    serveRust('1.99.1');
+    const completing = rustOf();
+    // Rust as the hub shipped it before sccache: three archives, and nothing required of an install
+    const { requires: _requires, ...withoutRequires } = completing;
+    const before: ToolchainDefinition = {
+      ...withoutRequires,
+      release: async (version, get) => (await completing.release(version, get)).slice(0, 3),
+    };
+    const old = await createInstaller({ root }).install(before, '1.99.1');
+    expect(existsSync(join(old.path, 'bin', 'sccache'))).toBe(false);
+    expect(old.pin.archives.length).toBe(3);
+
+    // the sccache download now serves other bytes than its .sha256 names
+    const sccacheTop = `sccache-v${SCCACHE_VERSION}-x86_64-unknown-linux-musl`;
+    const release = `/mozilla/sccache/releases/download/v${SCCACHE_VERSION}/${sccacheTop}.tar.gz`;
+    const served = vendor.routes.get(release);
+    vendor.routes.set(release, () => new Response(tarball(sccacheTop, { sccache: '#!other' })));
+    const refused = await createInstaller({ root }).install(completing, '1.99.1');
+    expect(refused.pin.archives.length).toBe(3);
+    expect(existsSync(join(old.path, 'bin', 'sccache'))).toBe(false);
+    expect(lstatSync(old.path).mode & 0o777).toBe(0o555);
+
+    if (served !== undefined) vendor.routes.set(release, served);
+    const completed = await createInstaller({ root }).install(completing, '1.99.1');
+    expect(readFileSync(join(completed.path, 'bin', 'sccache'), 'utf8')).toBe('#!sccache');
+    expect(existsSync(join(completed.path, 'bin', 'LICENSE'))).toBe(false);
+    expect(completed.pin.archives.length).toBe(4);
+    expect(completed.pin.installedAt).toBe(old.pin.installedAt);
+    expect(createInstaller({ root }).installed(completing, '1.99.1')?.pin).toEqual(completed.pin);
+    expect(lstatSync(completed.path).mode & 0o777).toBe(0o555);
+    expect(lstatSync(join(completed.path, 'bin')).mode & 0o222).toBe(0);
+    expect(lstatSync(join(completed.path, 'bin', 'sccache')).mode & 0o222).toBe(0);
+    expect(lstatSync(join(completed.path, '.install.json')).mode & 0o222).toBe(0);
+    expect(stagingEntries()).toEqual([]);
+  });
+});
+
 describe('an unverifiable download', () => {
   /*
    * Bug caught, one per row (High): an archive installed although its hash differs from the

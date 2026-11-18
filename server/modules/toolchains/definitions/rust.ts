@@ -28,9 +28,9 @@ import type { Archive, ToolchainDefinition } from '../definition';
  * choose and no Settings row, and the Rust install is the one thing a launch waits for. Its version is
  * pinned here (SCCACHE_VERSION); its release is the musl build (static, so it needs nothing of the
  * image) from github.com/mozilla/sccache, whose `.sha256` beside it holds the bare digest. An
- * install made before sccache was carried has no `bin/sccache`: a launch then sets neither
- * RUSTC_WRAPPER nor SCCACHE_DIR, and "Remove files" in Settings makes the next launch install it
- * again with sccache.
+ * install made before sccache was carried has no `bin/sccache` (`requires` below): the installer adds
+ * the archive to it in place at the next launch, so an existing install gains sccache with no step
+ * of the owner's. Until it has, a launch sets neither RUSTC_WRAPPER nor SCCACHE_DIR.
  *
  * In a launch: CARGO_HOME in the cache, so the registry index and the crates are not downloaded
  * again for every launch, with its bin (`cargo install`) on PATH. Build output (`target/`) is the
@@ -122,6 +122,7 @@ export const createRustDefinition = ({
       sccache(),
     ]);
   },
+  requires: ['bin/sccache'],
   binDirs: ['bin'],
   versionedPrograms: [
     { name: 'rustc', path: 'bin/rustc' },
@@ -142,7 +143,7 @@ export const createRustDefinition = ({
   cacheHolds:
     "CARGO_HOME: the registry index, the downloaded crates, and what `cargo install` builds, whose bin folder is on PATH; and sccache's compiler cache (SCCACHE_DIR), shared by every worktree and session of the project",
   launchNote:
-    "Build output stays in the project's own target/. cargo runs rustc through sccache (RUSTC_WRAPPER), whose cache is shared across the project's worktrees, so a fresh worktree's first build reuses the dependencies any of them compiled; `sccache --show-stats` shows the hits. If `sccache` is not on PATH, this Rust was installed before the cache was added and the owner can remove its files in Settings to get it. To build with a version other than the newest, name its rustc as well as its cargo: `RUSTC=rustc-<version> cargo-<version> build`.",
+    "Build output stays in the project's own target/. cargo runs rustc through sccache (RUSTC_WRAPPER), whose cache is shared across the project's worktrees, so a fresh worktree's first build reuses the dependencies any of them compiled; `sccache --show-stats` shows the hits. If `sccache` is not on PATH, the hub could not add it to this Rust yet (a vendor that was down) and tries again at the next launch. To build with a version other than the newest, name its rustc as well as its cargo: `RUSTC=rustc-<version> cargo-<version> build`.",
 });
 
 export const rust = createRustDefinition({

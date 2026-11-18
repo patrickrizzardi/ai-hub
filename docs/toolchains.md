@@ -128,8 +128,9 @@ What a launch gets from each, from the findings' measured runs:
   project that does not pick Rust. sccache is carried inside the Rust definition as a fourth archive
   (a pinned release of github.com/mozilla/sccache, its `.sha256` a bare digest), not as a toolchain
   of its own: it needs no pick or Settings row and cannot be on without Rust. A Rust install made
-  before it was carried has no `bin/sccache`, and its launch sets neither variable until the owner
-  removes the install's files and the next launch installs it again. Each sandbox has its own network
+  before it was carried has no `bin/sccache`: the installer adds the archive to it in place at its
+  next launch (the definition's `requires`, "Installing" below), so it gains sccache with no step
+  of the owner's; its launch sets neither variable until it has. Each sandbox has its own network
   namespace, so each session runs its own sccache server; they share the disk cache safely (an entry
   is written to a temporary file and renamed, and a server that evicts only makes another's read a
   miss; 8 concurrent builds on a 5 MB cap gave no cache error). `CARGO_INCREMENTAL` is left alone:
@@ -479,7 +480,13 @@ in a fresh folder of its own.
 
 One install or removal of a version runs at a time in the hub's process: two callers asking for one
 version share its download, and a removal waits for an install under way. An install of a version
-already in place downloads nothing. A second process installing the same version at once loses the
+already in place downloads nothing, unless the definition's `requires` names a file the install
+lacks (Rust's `bin/sccache`, in an install made before sccache was carried): the release's archives
+that the pin does not list, by digest, are then downloaded, checked and unpacked as above, merged
+into the install in place, and the pin rewritten with them (`installedAt` kept). The install is
+writable only meanwhile, and a running session keeps every file it had. If that fails (the vendor is
+down, a digest does not match), the failure is logged, the install is answered as it was, and the
+next launch tries again, so a working toolchain is never lost to it. A second process installing the same version at once loses the
 rename and takes the winner's install.
 
 Removing a version moves its folder into staging, then deletes it, so it is gone from its path at

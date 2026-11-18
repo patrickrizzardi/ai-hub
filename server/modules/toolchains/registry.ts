@@ -117,6 +117,7 @@ export const createRegistry = (definitions: ReadonlyArray<ToolchainDefinition>):
     for (const { path } of definition.files?.('0', `/toolchains/${definition.name}/0`) ?? []) {
       checkMade(definition.name, 'file', path);
     }
+    for (const path of definition.requires ?? []) checkMade(definition.name, 'required file', path);
     for (const { path, target } of definition.aliases ?? []) {
       checkMade(definition.name, 'program alias', path);
       checkMade(definition.name, 'program alias target', target);
