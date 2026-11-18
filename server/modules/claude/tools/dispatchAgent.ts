@@ -13,7 +13,9 @@ import type { DispatchRequest, HubOps } from './contract';
  * transcript, toolEvents.ts); results come from wait_for_agents or as a hub message when
  * the run ends (sessions/reports.ts). `approve` answers a back brief (sessions/hubOps.ts); only an
  * approval may have empty text. `worktree` starts a new agent in a project in a git worktree of its
- * own, made before its first step (sessions/dispatch.ts makeChildWorktree).
+ * own, made before its first step (sessions/dispatch.ts makeChildWorktree). `replacesSessionId`
+ * starts a new agent in the worktree of an idle session the caller dispatched, the same folder and
+ * branch with its untracked and ignored files, which the old session loses (sessions/worktreeHandoff.ts).
  *
  * Not marked read-only: the CLI runs two calls of it from one message one after another. Each
  * answers within seconds, and the agents themselves run side by side either way.
@@ -24,6 +26,7 @@ export const DISPATCH_AGENT_DESCRIPTION = [
   "New agent: give agentId, projectId and text (list_agents shows the agents you may dispatch and their projects), or agentId and text with no projectId to start it with no project: it then works in a scratch folder of its own that is emptied after every run, so nothing it writes persists and it has no project's files to read. To continue an agent's session, give sessionId and text instead: only a session you started, while your seat still has a delegate line to its agent (any other answers 'No such session'); it runs in the project it is in now: the one it started in, unless an agent with the change_project tool has moved itself since. Continue the same session for follow-ups, corrections and more work on the same job: it keeps its memory of everything it did. Dispatch a fresh agent when that job is done or the agent's context has grown large: a fresh agent starts lean, so its text must hold everything it needs.",
   "Context size: the hub asks an agent to stop and reply with a short checklist once per session, the first time its context grows large (the hub's context size setting), and never again in that session, however many times you send to it. When a report comes from an agent whose context is large, it ends with a hub note giving its sessionId, its context size and the choice: send to that sessionId if the next job needs what it already holds, otherwise dispatch a fresh agent. A report that is the reply to that request says so: its closing reply is then the checklist and not necessarily the answer to your task, and the task may be unfinished.",
   "Where a new agent in a project works: without worktree, in the project's shared folder, which is read-only to every agent, so it can read the project but must create a git worktree of its own (worktree_create, if it has that tool) before it changes any file. With worktree, the hub first makes a git worktree for it on worktree.branch, from worktree.base or the project's default branch, the same way worktree_create does with the same refusals (the default, base or a protected branch, a branch another session's worktree is on, a name that clashes with an existing branch, a project not on the hub's repository yet), and the agent starts inside it, able to write at once; its first message says where it is. The worktree is the new agent's own, made only for a new agent in a project, never for a session you continue or an agent with no project; making it fetches from GitHub in a project on GitHub, so the call answers once that is done. When it cannot be made the dispatch is refused with the reason and no agent is started. The agent commits, pushes or merges its work with the git tools it has; you get no access to its worktree. Several agents can work at once, each in a worktree of its own, on different branches. Agents that hand work to each other through files, one writing notes or results that another reads, must share a branch (push and pick it up) or work in the same project: agents with no project each get a scratch folder of their own, so the reader never sees the writer's files, and each folder is emptied when its run ends.",
+  "Handing a worktree to a fresh agent: give replacesSessionId, the session of an agent you started that holds a git worktree, together with agentId, projectId and text. The new agent takes over that very worktree: the same folder and branch, uncommitted changes included, and with every untracked and ignored file kept, such as a build cache (a Rust target/) or installed dependencies (node_modules/), so it does not start from nothing. The old session loses the worktree at once: its next message runs in the project's read-only shared folder, so use this only when you are done with that session. The new agent's first message says it took over the worktree. It is refused, and no agent is started, when the session is not one you started, is in another project than projectId, has a run going (wait for it or stop it first), or has no worktree, and when given together with worktree or sessionId, or with no projectId.",
   "A closing reply is the agent's own claim, and anything it started in the background stops when its run ends, so check what matters.",
   'Some agents send a back brief before they start: their report says so. Approve it with sessionId and approve: true (text optional); send text without approve to add to the task instead.',
   "Never pass your own session id, or the session of an agent above you: they are waiting on you. A call that would start a run is refused when the hub's limit on running agents, or the agent's own cap (list_agents shows it), is reached; a message to an agent already running counts toward neither. Wait for some to finish, then dispatch the rest.",
@@ -77,6 +80,12 @@ const inputSchema = {
     .describe(
       "Only for a new agent with a projectId: start it in a git worktree of its own on this branch, made before its first step (see the description); left out, it starts in the project's read-only shared folder",
     ),
+  replacesSessionId: z
+    .string()
+    .optional()
+    .describe(
+      'Only for a new agent with a projectId: a session you dispatched in that project, idle, with a git worktree; the new agent takes over its worktree, folder and branch as they are, and the old session loses it (see the description). Not with worktree or sessionId',
+    ),
   interrupt: z.boolean().optional().describe(INTERRUPT_DESCRIPTION),
   approve: z
     .boolean()
@@ -88,6 +97,22 @@ const inputSchema = {
 
 type Input = { [K in keyof typeof inputSchema]: z.infer<(typeof inputSchema)[K]> };
 
+// Why replacesSessionId cannot go with the rest of a new agent's input, or null.
+const replacementRefusal = ({
+  projectId,
+  worktree,
+  replacesSessionId,
+}: Pick<Input, 'projectId' | 'worktree' | 'replacesSessionId'>): string | null => {
+  if (replacesSessionId === undefined) return null;
+  if (projectId === undefined) {
+    return 'replacesSessionId needs a projectId: an agent with no project has no worktree to take over.';
+  }
+  if (worktree !== undefined) {
+    return 'give either worktree (a new worktree) or replacesSessionId (the worktree of a session it replaces), not both.';
+  }
+  return null;
+};
+
 // The one request the input describes, or why it describes none.
 const requestOf = ({
   agentId,
@@ -95,6 +120,7 @@ const requestOf = ({
   sessionId,
   text,
   worktree,
+  replacesSessionId,
   interrupt = false,
   approve = false,
 }: Input): DispatchRequest | string => {
@@ -108,6 +134,9 @@ const requestOf = ({
     if (worktree !== undefined) {
       return 'worktree is only for a new agent; a session you continue keeps the folder it works in.';
     }
+    if (replacesSessionId !== undefined) {
+      return 'replacesSessionId is only for a new agent; a session you continue keeps the folder it works in.';
+    }
     return { sessionId, text, interrupt, approve };
   }
   if (agentId === undefined) {
@@ -118,11 +147,14 @@ const requestOf = ({
   if (worktree !== undefined && projectId === undefined) {
     return 'worktree needs a projectId: an agent with no project has no repository to make one in.';
   }
+  const replacement = replacementRefusal({ projectId, worktree, replacesSessionId });
+  if (replacement !== null) return replacement;
   return {
     agentId,
     projectId: projectId ?? null,
     text,
     ...(worktree === undefined ? {} : { worktree }),
+    ...(replacesSessionId === undefined ? {} : { replacesSessionId }),
   };
 };
 
