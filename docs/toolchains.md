@@ -1,6 +1,6 @@
 # Toolchains
 
-<!-- cspell:words llvm clang libtinfo ubuntu cgo cpython GOCACHE GOFLAGS GOPATH GOTOOLCHAIN libatomic libc modcacherw pycache rustc venv zstd chromium fontconfig libgbm libllvm mesa gallium liberationfonts dejavu libz BtbN ffprobe ffplay fribidi harfbuzz libaom libx shentsize shnum shoff Xvid libopenh EEVEE llvmpipe libegl libgl libice libsm squashfs unsquashfs AppRun AppImage appimage nluug dotsrc rwth freedif halifax magick MSVG MVG EPHEMERAL cdn sccache RUSTC -->
+<!-- cspell:words llvm clang libtinfo ubuntu Yinz lpthread ltinfo cgo cpython GOCACHE GOFLAGS GOPATH GOTOOLCHAIN libatomic libc modcacherw pycache rustc venv zstd chromium fontconfig libgbm libllvm mesa gallium liberationfonts dejavu libz BtbN ffprobe ffplay fribidi harfbuzz libaom libx shentsize shnum shoff Xvid libopenh EEVEE llvmpipe libegl libgl libice libsm squashfs unsquashfs AppRun AppImage appimage nluug dotsrc rwth freedif halifax magick MSVG MVG EPHEMERAL cdn sccache RUSTC -->
 
 Reader: an engineer building or changing the Toolchains feature (the sandbox's mounts and the
 settings and project screens are built on what is here), and the one who maintains it later.

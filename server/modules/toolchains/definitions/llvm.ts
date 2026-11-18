@@ -1,7 +1,7 @@
 import { pinnedRow, sha256 } from '../definition';
 import type { Archive, ToolchainDefinition } from '../definition';
 
-// cspell:words llvm clang opt-18 tinfo libLLVM Polly ubuntu rtti
+// cspell:words llvm clang opt-18 tinfo libtinfo llvmorg Yinz libLLVM Polly ubuntu rtti
 
 /*
  * LLVM 18, the official Linux x86_64 build from github.com/llvm/llvm-project's releases
