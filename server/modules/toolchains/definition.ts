@@ -106,9 +106,6 @@ export const sha256 = (hex: string): Checksum => ({ algorithm: 'sha256', hex });
  *    AppImage, of which only the squashfs behind the ELF runtime is unpacked (appimage.ts), by the
  *    image's `unsquashfs`, and the runtime is never run. An appimage has no leading folder to strip
  *    and unpacks whole: strip 0 and no member
- *  - unpackMs: a longer time than UNPACK_LIMITS.ms this one archive's unpack may take, or leave it
- *    out for the default. Only a raise: LLVM's 7.5 GB xz takes 80 to 100 s of CPU against the
- *    default's 120 s of wall time
  *  - strip: the leading path components dropped from every member (the archive's top folder)
  *  - member: the one folder of the archive to unpack, as it is named in the archive, or null for
  *    all of it (a Rust component unpacks only its component folder, leaving out its install.sh)
@@ -127,7 +124,6 @@ export interface Archive {
   mirrors?: ReadonlyArray<string>;
   checksum: Checksum;
   bytes: number | null;
-  unpackMs?: number;
   kind: ArchiveKind;
   strip: number;
   member: string | null;

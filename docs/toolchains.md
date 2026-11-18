@@ -1,6 +1,6 @@
 # Toolchains
 
-<!-- cspell:words llvm clang libtinfo ubuntu Yinz lpthread ltinfo cgo cpython GOCACHE GOFLAGS GOPATH GOTOOLCHAIN libatomic libc modcacherw pycache rustc venv zstd chromium fontconfig libgbm libllvm mesa gallium liberationfonts dejavu libz BtbN ffprobe ffplay fribidi harfbuzz libaom libx shentsize shnum shoff Xvid libopenh EEVEE llvmpipe libegl libgl libice libsm squashfs unsquashfs AppRun AppImage appimage nluug dotsrc rwth freedif halifax magick MSVG MVG EPHEMERAL cdn sccache RUSTC -->
+<!-- cspell:words cgo cpython GOCACHE GOFLAGS GOPATH GOTOOLCHAIN libatomic libc modcacherw pycache rustc venv zstd chromium fontconfig libgbm libllvm mesa gallium liberationfonts dejavu libz BtbN ffprobe ffplay fribidi harfbuzz libaom libx shentsize shnum shoff Xvid libopenh EEVEE llvmpipe libegl libgl libice libsm squashfs unsquashfs AppRun AppImage appimage nluug dotsrc rwth freedif halifax magick MSVG MVG EPHEMERAL cdn sccache RUSTC -->
 
 Reader: an engineer building or changing the Toolchains feature (the sandbox's mounts and the
 settings and project screens are built on what is here), and the one who maintains it later.
@@ -10,7 +10,7 @@ first, then Playwright, a browser kit, then ffmpeg, Blender and Inkscape. The hu
 vendor's official release, checks it against the vendor's checksum (or a digest the definition pins
 when the vendor publishes none we can use), unpacks it into a cache volume and keeps it there,
 read-only, one folder per version. Unlike a service there is nothing to start or provision; a
-toolchain is a sibling of Services, not a kind of service. A tenth toolchain is one definition file
+toolchain is a sibling of Services, not a kind of service. A ninth toolchain is one definition file
 and one registry line. Linux x86_64 with glibc is the only platform, since it is the hub's image's.
 
 Evidence for the choices below is in `.claude/spikes/toolchains-findings.md` and, for Playwright
@@ -51,7 +51,7 @@ image. Blender's libraries share Mesa with the Playwright layer, so the whole la
 
 The catalog is code: a registry (`server/modules/toolchains/registry.ts`) of definitions, one file
 per toolchain in `definitions/`, listed in the order the Settings page lists them: Node, Python,
-Go, Rust, Playwright, ffmpeg, Blender, Inkscape, LLVM. A definition (`definition.ts`) declares:
+Go, Rust, Playwright, ffmpeg, Blender, Inkscape. A definition (`definition.ts`) declares:
 
 - its catalog key (lowercase; also its folder name in the cache), its label, and its vendor as the
   owner reads it;
@@ -146,9 +146,6 @@ What a launch gets from each, from the findings' measured runs:
   which holds Mesa's compiled-shader cache (EEVEE's). Main program: `blender`.
 - **Inkscape:** `bin` on PATH, holding `inkscape`, a link to the install's `AppRun`. No variables
   (`AppRun` sets its own), nothing in its cache. Main program: `inkscape`.
-- **LLVM:** `bin` on PATH, holding `clang`, `clang-18`, `opt`, `opt-18` (a program alias to `opt`),
-  `llvm-config` and the rest. `LLVM_SYS_181_PREFIX` is the install's root. Nothing in its cache. Main
-  programs: `clang`, `opt` and `llvm-config`.
 
 ## Playwright
 
@@ -325,45 +322,6 @@ sha256 and the length. Install it through the hub once and render text (the prom
 command on an SVG with text): an AppImage that adds another absolute symlink is refused naming it, to
 be added to `DROPPED` with a reason, and a fontconfig that now reads relative paths is a reason to
 read `fonts.ts` again. A version with no row looks up as not found without a request.
-
-## LLVM
-
-The official Linux x86_64 build from `llvm/llvm-project`'s GitHub releases
-(`clang+llvm-18.1.8-x86_64-linux-gnu-ubuntu-18.04.tar.xz`, the newest 18.1.x with one): clang, `opt`,
-`llc`, lld, `llvm-config`, and the static LLVM libraries and headers a Rust crate links. It exists for
-Yinz, whose `llvm-sys` 181.x needs LLVM 18's development files. 1,044,930,068 bytes to download,
-7.5 GB (7,536,209,920 bytes) unpacked.
-
-```
-/toolchains/llvm/<version>/
-  bin/    clang  clang-18  clang++  opt  opt-18  llc  lld  llvm-config  ...
-  lib/    libLLVM*.a  libclang*.so  ...      include/  libexec/  share/
-```
-
-- **The checksum is pinned.** The release lists a `.sig` for the source tarballs only; the binary
-  archive has no `.sha256`, no signature and no GitHub digest (null). The row pins the sha256 and
-  length computed from the download, so it proves the download is the file that was compared when the
-  row was added.
-- **A version** is an 18.1.x with a row in `RELEASES` (`definitions/llvm.ts`), since the launch's
-  `LLVM_SYS_181_PREFIX` is llvm-sys 181's name for 18.1. A row for another 18.1.x needs that
-  release's archive name (18.1.7 and 18.1.4 have the Ubuntu 18.04 one; 18.1.5 and 18.1.6 have no
-  Linux x86_64 archive) and its sha256 computed the same way.
-- **`clang-18` is the archive's own file** (`clang` links to it), so only `opt-18` is a program alias,
-  a link to `opt`: an alias is made before the archive, which refuses a path the alias holds.
-- **A launch** sets `LLVM_SYS_181_PREFIX` to the install's root and nothing else: no `LD_*` (the
-  confinement's), no cache.
-- **Unpack time.** xz and tar need 80 to 100 s of CPU for 7.5 GB (5 to 6.5 minutes of wall time on a
-  loaded host), past the default 2 minutes, so the archive carries `unpackMs` (10 minutes), the one
-  archive that raises the limit. The first install runs about as long, behind the launch's 60 s wait.
-- **Size limits.** The download is under the 1 GiB cap (`MAX_ARCHIVE_BYTES`) only because the row
-  lists its length, which becomes the cap; the unpack is 7.2 times the download, under
-  `UNPACK_LIMITS.ratio` (10).
-- **The image lacks what the binaries and a static link want.** The binaries link `libtinfo.so.5`
-  (the image has `libtinfo.so.6`), so `clang`, `opt` and `llvm-config` do not start in the image
-  as it is. `llvm-config --link-static --system-libs` asks the linker for `-lrt -ldl -lpthread -lm
--lz -ltinfo`, and `--shared-mode` is `static`; the image has `libz.so.1` and `libtinfo.so.6` but
-  not the `libz.so` and `libtinfo.so` a link finds. The definition cannot supply them (no `LD_*`
-  and no image layer here): they are needs of the image's Dockerfile.
 
 ## ImageMagick
 

@@ -534,29 +534,6 @@ test.each<[string, UnpackLimits, string]>([
   expect(stagingEntries()).toEqual([]);
 });
 
-/*
- * Bug caught (High): an archive's own unpack time ignored (LLVM's 7.5 GB xz stopped at the default's
- * 2 minutes, so it could never install), or taken as a way to lower the limit for everyone else's.
- * The default is lowered to 1 ms, so only the raise lets the archive through.
- */
-test("an archive's unpackMs raises the unpack time for that archive alone", async () => {
-  const zeros = { 'lib/zeros': '\0'.repeat(1024 * 1024) };
-  serveNode('1.2.3', nodeArchive('1.2.3', zeros));
-  serveNode('1.2.4', nodeArchive('1.2.4', zeros));
-  const base = nodeOf();
-  const slowToUnpack: ToolchainDefinition = {
-    ...base,
-    release: async (version, get) =>
-      (await base.release(version, get)).map((archive) => ({ ...archive, unpackMs: 60_000 })),
-  };
-  const unpackLimits = { ...UNPACK_LIMITS, ms: 1 };
-
-  const installed = await createInstaller({ root, unpackLimits }).install(slowToUnpack, '1.2.3');
-  expect(existsSync(installed.path)).toBe(true);
-  const error = await refusal(createInstaller({ root, unpackLimits }).install(nodeOf(), '1.2.4'));
-  expect(error.message).toContain('took longer than 0.001 s to unpack');
-});
-
 describe('a hostile release of several archives', () => {
   /*
    * Bug caught, one per row (High): an archive written through a link an earlier archive of the
