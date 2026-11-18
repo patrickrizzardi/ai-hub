@@ -22,6 +22,7 @@ export default class Agent
   declare readonly defaultWatch: AgentAttributes['defaultWatch'];
   declare readonly boardScope: AgentAttributes['boardScope'];
   declare readonly verifierLens: string | null;
+  declare readonly continuePastContextLimit: AgentAttributes['continuePastContextLimit'];
   declare readonly createdAt: Date;
   declare readonly updatedAt: Date;
 }
@@ -96,6 +97,13 @@ Agent.init(
     verifierLens: {
       type: DataTypes.TEXT,
       allowNull: true,
+    },
+    // whether dispatch_agent may continue a session past the context limit (migration 114); the
+    // owner sets it
+    continuePastContextLimit: {
+      type: DataTypes.TEXT,
+      allowNull: false,
+      defaultValue: 'allowed',
     },
     createdAt: {
       allowNull: false,

@@ -9,6 +9,7 @@ import {
 import type { HubToolName } from '../../../shared/validation/Claude';
 import { boardHeldTools } from '../../../shared/validation/Board';
 import type { BoardScope, TaskStatus } from '../../../shared/validation/Board';
+import type { ContinuePastContextLimit } from '../../../shared/validation/Agent';
 import type { OrgLineKind } from '../../../shared/validation/Org';
 import type { SessionMode } from '../../../shared/validation/Session';
 import { toolsGrantedByLines } from '../../../shared/utils/orgChart';
@@ -355,7 +356,13 @@ export const grantedHubTools = async (
 };
 
 // A session the caller may address, with its seat and the session's mode.
-export type AddressedTarget = DelegateTarget & { mode: SessionMode };
+export type AddressedTarget = DelegateTarget & {
+  mode: SessionMode;
+  // the session's context has crossed the hub's limit (sessions.contextNudgedAt is set), and its
+  // agent's switch for continuing past it (contextLimit.ts); both come with the row already read
+  contextNudged: boolean;
+  continuePastContextLimit: ContinuePastContextLimit;
+};
 
 /*
  * A session the caller may address, with its seat: one the caller's own session started, along a
@@ -369,7 +376,8 @@ export const addressableTarget = async (
   targetId: string,
 ): Promise<AddressedTarget | null> => {
   const [row] = await sequelize.query<AddressedTarget>(
-    `SELECT "t"."agentId", "a"."name", "a"."description", "to"."maxRunning", "l"."backBrief", "l"."closingChecklist", "t"."mode"
+    `SELECT "t"."agentId", "a"."name", "a"."description", "to"."maxRunning", "l"."backBrief", "l"."closingChecklist", "t"."mode",
+       "t"."contextNudgedAt" IS NOT NULL AS "contextNudged", "a"."continuePastContextLimit"
      FROM "sessions" AS "t"
      JOIN "orgSeats" AS "to" ON "to"."agentId" = "t"."agentId" AND "to"."userId" = "t"."userId"
      JOIN "orgSeats" AS "from" ON "from"."agentId" = :callerAgentId AND "from"."userId" = "t"."userId"

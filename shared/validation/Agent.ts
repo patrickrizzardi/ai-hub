@@ -21,6 +21,13 @@ import { RoleSummarySchema } from './Role';
 // An agent's roles, rules, runbooks and projects are join tables (AgentRole, AgentRule,
 // AgentRunbook, AgentProject), and its exclusions two more (AgentRuleExclusion,
 // AgentRunbookExclusion), so each link carries a foreign key.
+// Whether a session of the agent whose context has crossed the hub's context limit may still be
+// sent to with dispatch_agent (agents.continuePastContextLimit, migration 114). 'allowed' is what
+// every agent had before the setting; 'refused' makes dispatch_agent refuse such a session and point
+// to a fresh agent. The owner sets it; no agent can (see AgentSchema).
+export const continuePastContextLimitValues = ['allowed', 'refused'] as const;
+export type ContinuePastContextLimit = (typeof continuePastContextLimitValues)[number];
+
 export const AgentSchema = v.object({
   id: v.number(),
   userId: v.number(),
@@ -47,6 +54,10 @@ export const AgentSchema = v.object({
   // agent usable as a verifier of finished cards (server/modules/board/verify.ts); null for an agent
   // that is no verifier. Set by the owner only, like the two above.
   verifierLens: v.nullable(v.string()),
+  // whether dispatch_agent may continue one of the agent's sessions past the context limit
+  // (migration 114). Set by the owner only, like the settings above: the library change requests an
+  // agent files (LibraryChange.ts AgentChangeFieldsSchema) leave it out.
+  continuePastContextLimit: v.picklist(continuePastContextLimitValues),
   createdAt: v.date(),
   updatedAt: v.date(),
 });
@@ -115,6 +126,7 @@ const agentEntries = {
   defaultWatch: v.optional(v.picklist(watchKinds), 'task'),
   boardScope: v.optional(v.picklist(boardScopes), 'reach'),
   verifierLens: v.optional(v.nullable(VerifierLensSchema), null),
+  continuePastContextLimit: v.optional(v.picklist(continuePastContextLimitValues), 'allowed'),
 };
 
 // An update replaces the agent's whole set of roles, rules, runbooks, projects and exclusions, so
@@ -135,6 +147,7 @@ const agentUpdateEntries = {
   defaultWatch: v.optional(v.picklist(watchKinds)),
   boardScope: v.optional(v.picklist(boardScopes)),
   verifierLens: v.optional(v.nullable(VerifierLensSchema)),
+  continuePastContextLimit: v.optional(v.picklist(continuePastContextLimitValues)),
   boardGrants: v.optional(AgentBoardGrantsSchema),
   roleIds: IdListSchema,
   ruleIds: IdListSchema,
@@ -264,6 +277,7 @@ export type AgentCreationAttributes = Optional<
   | 'defaultWatch'
   | 'boardScope'
   | 'verifierLens'
+  | 'continuePastContextLimit'
   | 'createdAt'
   | 'updatedAt'
 >;
