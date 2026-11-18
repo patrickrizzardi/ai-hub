@@ -7,7 +7,7 @@ import { withProjectLock } from '../worktrees/lock';
 import { repoPath } from '../worktrees/paths';
 import { repoProjectOf } from '../worktrees/project';
 import {
-  holdForRemoval,
+  holdForHandoff,
   isBeingRemoved,
   liveWorktreeOf,
   publishWorktree,
@@ -67,7 +67,7 @@ const handoffRow = async (
       `session ${replacedSessionId} has a run going; wait for it to finish (wait_for_agents) or stop it first.`,
     );
   }
-  return { row, release: holdForRemoval(row.id) };
+  return { row, release: holdForHandoff(row.id, replacedSessionId) };
 };
 
 export const checkHandoff = async ({

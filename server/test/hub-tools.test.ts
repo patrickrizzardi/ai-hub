@@ -2911,6 +2911,23 @@ describe('a replacement dispatch taking over the worktree of the session it repl
     for (const gate of ['ho-race-again', 'ho-race-new', 'ho-race']) release(gate);
   });
 
+  // High tier (one folder, two writers). Bug caught: placeOf for the old session started while the
+  // handoff holds the worktree, its read still showing the old sessionId (the write not yet
+  // committed), and its folder checks finishing after the hold is released, so it hands the old
+  // session the folder back. The row is left on the old session here to stand for that stale read.
+  test('a place lookup for the old session begun during the handoff never returns the folder', async () => {
+    const world = await handoffWorld('ho-stale');
+    const old = await idleCoderWithWorktree(world, 'ho-stale-old');
+    const [row] = await liveRows(world.gamma);
+    if (row === undefined) throw new Error('the old session has no worktree row');
+    const { holdForHandoff, placeOf } = await import('../modules/worktrees/store');
+    const releaseHold = holdForHandoff(row.id, old);
+    const lookup = placeOf(world.w.user, { id: old, projectId: world.gamma });
+    releaseHold();
+    expect(await lookup).toBeNull();
+    release('ho-stale');
+  });
+
   // High tier. Bug caught: a refusal that leaves a new session or moves the worktree, or a
   // handoff of a session that is not the caller's, in another project, still running, with no
   // worktree, or asked for together with worktree or sessionId.
