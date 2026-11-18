@@ -27,6 +27,11 @@ import type { RepoProject } from './project';
  * layout yet is left alone: its folder is whatever an agent left there, and only the conversion
  * step turns it over (projects/convert.ts).
  *
+ * Every refresh is followed by the hook set with afterRefresh: the rules sync (rulesSync/trigger.ts),
+ * a registry rather than an import because the sync files board cards, which read this module. The
+ * hook answers true when it moved the default branch (a project with no GitHub repository), after
+ * which the folder follows.
+ *
  * The hub runs git only on the hub repository and the checkout's metadata inside it, never on a
  * `.git` an agent could have written: the folder's own `.git` is a file git wrote and nobody reads,
  * since every run names the metadata outright (GIT_DIR, repoGitRun.ts).
@@ -98,10 +103,28 @@ export const syncShared = async (project: RepoProject): Promise<void> => {
   await repoGit.addDetached(repoDir, workspacePath, tip);
 };
 
+type AfterRefresh = (project: RepoProject) => Promise<boolean>;
+
+let afterRefreshHook: AfterRefresh | null = null;
+
+// Sets the one hook that runs after every refresh (the app does this once, as it starts).
+export const afterRefresh = (hook: AfterRefresh): void => {
+  afterRefreshHook = hook;
+};
+
 export const refreshShared = async (project: RepoProject): Promise<void> => {
   try {
     await syncShared(project);
   } catch (error) {
     console.error(`Refreshing the shared folder of project ${project.id} failed`, error);
+  }
+  // a hook that committed to the default branch has moved it again
+  try {
+    if ((await afterRefreshHook?.(project)) === true) await syncShared(project);
+  } catch (error) {
+    console.error(
+      `Refreshing the shared folder of project ${project.id} after a rules sync failed`,
+      error,
+    );
   }
 };

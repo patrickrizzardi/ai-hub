@@ -108,7 +108,7 @@ export const changesOf = async (userId: number, id: number): Promise<WorktreeCha
   (await viewOf(await workable(userId, id))).view;
 
 // Who the owner's commits are by: their name and address, with what git refuses in either taken out.
-const ownerIdentity = async (userId: number): Promise<Identity> => {
+export const ownerIdentity = async (userId: number): Promise<Identity> => {
   const user = await User.findByPk(userId, { attributes: ['name', 'email'] });
   const clean = (text: string): string => text.replaceAll(/[<>\n\r\0]/g, '').trim();
   return {

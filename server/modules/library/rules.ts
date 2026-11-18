@@ -10,6 +10,7 @@ import { findItemAgents } from './agents';
 import { LibraryError, nameTaken } from './errors';
 import { assertProjectItem } from './projectItems';
 import { assertRolesOwned } from './roles';
+import { tellProjectRuleWrite } from './ruleWrites';
 import { within } from './transaction';
 
 /*
@@ -129,6 +130,7 @@ export const saveRule = async (
       );
       const created = await Rule.create({ ...fields, userId }, { transaction });
       await replaceRoles(userId, created.id, roleIds, transaction);
+      tellProjectRuleWrite(transaction, userId, [fields.projectId]);
       return viewOfRule(created, transaction);
     });
   } catch (error) {
@@ -176,6 +178,8 @@ export const updateRule = async (
         throw new LibraryError('No such rule', 'notFound');
       }
       await replaceRoles(userId, id, roleIds, transaction);
+      // a rule moved into or out of a project changes both
+      tellProjectRuleWrite(transaction, userId, [current.projectId, updated.projectId]);
       return viewOfRule(updated, transaction);
     });
   } catch (error) {
@@ -189,11 +193,16 @@ export const deleteRule = async (
   id: number,
   transaction?: Transaction,
 ): Promise<void> => {
-  const removed = await Rule.destroy({
-    where: { id, userId },
-    ...(transaction === undefined ? {} : { transaction }),
+  await within(transaction, async (inner) => {
+    const current = await Rule.findOne({
+      attributes: ['projectId'],
+      where: { id, userId },
+      transaction: inner,
+    });
+    const removed = await Rule.destroy({ where: { id, userId }, transaction: inner });
+    if (removed === 0 || current === null) throw new LibraryError('No such rule', 'notFound');
+    tellProjectRuleWrite(inner, userId, [current.projectId]);
   });
-  if (removed === 0) throw new LibraryError('No such rule', 'notFound');
 };
 
 // The agents that get this rule, by hand or through a shared role they have not excluded, each

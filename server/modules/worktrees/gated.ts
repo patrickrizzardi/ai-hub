@@ -32,7 +32,8 @@ import { publishWorktree } from './store';
  * the branch on GitHub deleted after, when asked), opening an issue, removing a worktree that
  * holds uncommitted or unpushed work, and, in a project with no GitHub repository, merging a
  * worktree's branch into the default branch of the hub's own repository (localMerge, git_merge),
- * after which the project's shared folder is moved to the new tip (shared.ts). The GitHub actions
+ * after which the project's shared folder is moved to the new tip (shared.ts). The same request with
+ * no worktree (worktreeId null) merges a branch only the hub works in: the rules sync's (rulesSync/). The GitHub actions
  * refuse a project with no GitHub repository, and the local merge one on GitHub. Giving such a
  * project a GitHub repository (attachGithub, projects/attach.ts) is one too, and waits for the
  * owner whatever the project's switches, since it changes where the project's code goes
@@ -509,6 +510,21 @@ const worktreeRemove = async (userId: number, fields: GitChangeFields): Promise<
   };
 };
 
+// Merges the commit `from` into the hub repository's default branch, which must still be `target`
+// (as asked); conflicts are the result's, for the caller to word. The project's lock is held.
+const mergeIntoDefault = async (
+  repoDir: string,
+  { target, from, message }: { target: string; from: string; message: string },
+): Promise<Awaited<ReturnType<typeof repoGit.mergeInto>>> => {
+  const current = await repoGit.localDefault(repoDir);
+  if (current !== target) {
+    throw new WorktreeError(
+      `The project's default branch is now ${current ?? 'unset'}, not ${target} as asked; nothing was merged. Ask again.`,
+    );
+  }
+  return repoGit.mergeInto(repoDir, { branch: target, from, by: HUB_IDENTITY, message });
+};
+
 /*
  * Merges the worktree's branch, at the commit that was asked for, into the default branch of the
  * hub's repository (a project with no GitHub repository): a fast-forward when the default branch
@@ -518,6 +534,7 @@ const worktreeRemove = async (userId: number, fields: GitChangeFields): Promise<
  * A retry after a merge that landed finds the branch already in and carries on to the clean-up.
  */
 const localMerge = async (userId: number, fields: GitChangeFields): Promise<GitActionDone> => {
+  if (fields.worktreeId === null) return branchMerge(userId, fields);
   const row = await rowOf(userId, fields);
   const project = await repoProjectOf(userId, row.projectId);
   if (project.github !== null) {
@@ -537,16 +554,9 @@ const localMerge = async (userId: number, fields: GitChangeFields): Promise<GitA
   const repoDir = repoPath(project.id);
   const merged = await withProjectLock(project.id, async () => {
     const head = await headStill(row, fields.commit);
-    const current = await repoGit.localDefault(repoDir);
-    if (current !== target) {
-      throw new WorktreeError(
-        `The project's default branch is now ${current ?? 'unset'}, not ${target} as asked; nothing was merged. Ask again.`,
-      );
-    }
-    const result = await repoGit.mergeInto(repoDir, {
-      branch: target,
+    const result = await mergeIntoDefault(repoDir, {
+      target,
       from: head,
-      by: HUB_IDENTITY,
       message: `Merge ${row.branch} into ${target}`,
     });
     if (result.state === 'conflicts') {
@@ -568,6 +578,59 @@ const localMerge = async (userId: number, fields: GitChangeFields): Promise<GitA
   }[merged.state];
   const landed = { into: target, what: `Its branch was merged into ${target}` };
   return { targetId: row.id, text: `${how}. ${await cleanUpMerged(row, merged.head, landed)}` };
+};
+
+/*
+ * A localMerge request with no worktree (worktreeId null): a branch of the hub repository that no
+ * session works in, which only the hub makes (the rules sync's `hub/rules-sync-<ms>` branch,
+ * rulesSync/publish.ts). It is merged, at the commit that was asked for, into the default branch as
+ * a worktree's branch is (localMerge), then the branch is deleted (only while still at that commit)
+ * and the shared folder follows. The project's lock is held by the caller, so the rules sync can run
+ * it at once from inside its own pass when the project's merge switch is off.
+ */
+export const mergeBranchHeld = async (
+  project: RepoProject,
+  fields: GitChangeFields,
+): Promise<string> => {
+  const { branch, commit, base: target } = fields;
+  if (branch === null || commit === null || target === null) {
+    throw new Error('A merge with no worktree names its branch, its commit and its base');
+  }
+  const repoDir = repoPath(project.id);
+  const tip = await repoGit.tipOf(repoDir, `refs/heads/${branch}`);
+  if (tip === null) {
+    throw new WorktreeError(`The branch ${branch} is gone, so nothing was merged.`);
+  }
+  if (tip !== commit) {
+    throw new WorktreeError(
+      `The branch ${branch} has moved on from ${short(commit)} to ${short(tip)} since this was asked for, so it was not merged. A newer request replaces this one.`,
+    );
+  }
+  const result = await mergeIntoDefault(repoDir, {
+    target,
+    from: tip,
+    message: `Merge ${branch} into ${target}`,
+  });
+  if (result.state === 'conflicts') {
+    throw new WorktreeError(
+      `${branch} conflicts with ${target} in ${result.paths.length} ${result.paths.length === 1 ? 'file' : 'files'} (${result.paths.join(', ')}); nothing was merged.`,
+      result.paths.join(', '),
+    );
+  }
+  await repoGit.deleteBranchAt(repoDir, branch, tip);
+  await refreshShared(project);
+  return `Merged ${branch} (up to ${short(tip)}) into ${target}.`;
+};
+
+const branchMerge = async (userId: number, fields: GitChangeFields): Promise<GitActionDone> => {
+  const project = await repoProjectOf(userId, fields.projectId);
+  if (project.github !== null) {
+    throw new WorktreeError(
+      `The project ${project.name} is on GitHub: its work lands through a pull request (pr_create, then pr_merge), not git_merge.`,
+    );
+  }
+  const text = await withProjectLock(project.id, async () => mergeBranchHeld(project, fields));
+  return { targetId: project.id, text };
 };
 
 // Gives a project with no GitHub repository the one asked for (projects/attach.ts), which refuses,
