@@ -62,7 +62,7 @@ export const claudeTools = [
  * has one grant path (hubToolGrantPath; server/modules/org/reach.ts grantedHubTools): the ones in
  * attachedHubTools by naming them in the agent's own tool list, and every other one by the agent's
  * org chart lines alone, where a name in the tool list grants nothing; share_image (see
- * alwaysOnHubTools), hand_off and the five note tools are the exception to both: every agent has them.
+ * alwaysOnHubTools), forward_image, hand_off and the five note tools are the exception to both: every agent has them.
  * ssh (a command on one of the user's own servers; server/modules/claude/tools/ssh.ts) and ssh_probe
  * (a fixed probe on one; sshProbe.ts) are granted by a third way: the user's per-agent SSH access
  * (sshAccessHubTools), never by the tool list or the org
@@ -94,6 +94,7 @@ export const hubTools = [
   'mcp__hub__delete_runbook',
   'mcp__hub__dispatch_agent',
   'mcp__hub__edit_plan',
+  'mcp__hub__forward_image',
   'mcp__hub__git_attach_github',
   'mcp__hub__git_commit',
   'mcp__hub__git_diff',
@@ -262,18 +263,20 @@ export const attachedHubTools = [
 
 /*
  * The hub tools every agent has, whatever its tool list, its seat or its org lines say: share_image,
- * which shows the owner an image in the session's chat, hand_off, which hands the session's own work
+ * which shows the owner an image in the session's chat, forward_image, which passes an image in the
+ * session on to the agent that dispatched it or to the owner's main chat (sessions/hubForward.ts), hand_off, which hands the session's own work
  * to a fresh successor (sessions/hubHandOff.ts), and the note tools (create_note,
  * update_note, delete_note, read_note, list_notes), which keep notes the agent writes for itself
  * and for the agents its audience reaches (server/modules/notes/audience.ts). They are on the
  * agent's Tools tab for no one (the catalog, library/toolCatalog.ts, leaves them out) and no tool
  * list needs to name them: a list that still does stays valid and the name does nothing. Reach is
- * not widened: share_image only reads the session's own folders (images/share.ts), hand_off only moves the caller's own session's work, and a note tool
+ * not widened: share_image only reads the session's own folders (images/share.ts), forward_image only passes an image of the session's own up its own chain of dispatchers, hand_off only moves the caller's own session's work, and a note tool
  * only reads and writes the calling agent's own notes and the audience's.
  */
 export const alwaysOnHubTools = [
   'mcp__hub__create_note',
   'mcp__hub__delete_note',
+  'mcp__hub__forward_image',
   'mcp__hub__hand_off',
   'mcp__hub__list_notes',
   'mcp__hub__read_note',

@@ -15,7 +15,12 @@ import type { AgentReport } from '../claude/tools/contract';
  * (reportToWaits); a wait listens for it beside its report (awaitTakeBack).
  */
 
-type Inbox = (text: string, fromSessionId: string | null) => Promise<void>;
+// `imageIds`: images of the session waiting for this message (images/forward.ts), absent for none
+type Inbox = (
+  text: string,
+  fromSessionId: string | null,
+  imageIds?: Array<string>,
+) => Promise<void>;
 
 const inboxes = new Map<string, Inbox>();
 

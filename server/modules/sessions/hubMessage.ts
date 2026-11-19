@@ -127,6 +127,22 @@ export const questionMessage = (question: AskedQuestion): string =>
   );
 
 /*
+ * An image another session's agent forwarded with forward_image (hubForward.ts): the sender's
+ * agent name and session, which are the image's tag and live in the message so they stay when the
+ * sender's session is deleted, the new image's id (the one the receiver passes on), and a line on
+ * passing it on. The image rides in this message (images/forward.ts). The name is an agent
+ * definition's, written by the owner, and goes through hubBlock like any text put in a block.
+ */
+export const forwardedImageMessage = (
+  sender: { name: string; sessionId: string },
+  imageId: string,
+): string =>
+  hubBlock(
+    `The agent ${sender.name} (session ${sender.sessionId}) forwarded you an image (image ${imageId}), attached to this message. This message is from the hub, not from the user.`,
+    'To pass an image you hold, one you shared or one forwarded to you, on to the agent that dispatched you or to the owner\'s main chat, call forward_image with its imageId and to ("dispatcher" or "owner").',
+  );
+
+/*
  * The hand-over (handover.ts): the owner handed the receiver a session they started, with a note.
  * One block, the note inside it, so the receiver's transcript shows it as the hub's; the note is
  * all the receiver is told of what the session did before.

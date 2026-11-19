@@ -28,6 +28,8 @@ import { consultProject } from './consultProject';
 import { cardSentFor, understandingOp } from './hubBoard';
 import { consultMessage, questionMessage, wakeUpMessage } from './hubMessage';
 import { awaitTakeBack, setInbox } from './inbox';
+import { forwardOps } from './hubForward';
+import { toCaller } from './toCaller';
 import type { TakeBackWaiter } from './inbox';
 import {
   answerQuestion,
@@ -131,13 +133,19 @@ export interface HubContext extends HubCaller {
           skipRelevance: boolean;
           // the mode the session switches to before this message; absent is no change
           mode?: SessionMode;
+          imageIds?: Array<string>;
         },
     text: string,
     attach: (sessionId: string) => Emit,
     fromSessionId: string | null,
   ) => Promise<string>;
   // dispatch.ts's sendHubMessage for the caller's user, which reaches a session idle since a restart
-  hubMessage: (sessionId: string, text: string, fromSessionId: string | null) => Promise<void>;
+  hubMessage: (
+    sessionId: string,
+    text: string,
+    fromSessionId: string | null,
+    imageIds?: Array<string>,
+  ) => Promise<void>;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -441,16 +449,6 @@ export const reservePlaces = async (
   }
 };
 
-// A hub message into the caller's own session, sent by another session: the report of one it
-// dispatched (a wake-up), or a question one asks it; with no sender, the hub's own (a hand-over).
-const toCaller = async (ctx: HubContext, text: string, from: string | null): Promise<string> =>
-  ctx.dispatch(
-    { userId: ctx.userId, sessionId: ctx.sessionId, interrupt: false, skipRelevance: true },
-    text,
-    ctx.attach,
-    from,
-  );
-
 // Hands a resolved request to dispatch.ts under both limits, the session's report bound to the caller.
 const sendResolved = async (
   ctx: HubContext,
@@ -734,10 +732,11 @@ const createAnswer =
 
 export const createHubOps = (ctx: HubContext): Omit<HubOps, OpsMadeElsewhere> => {
   const caller: OrgCaller = { userId: ctx.userId, sessionId: ctx.sessionId, agentId: ctx.agentId };
-  setInbox(ctx.sessionId, async (text, fromSessionId) => {
-    await toCaller(ctx, text, fromSessionId);
+  setInbox(ctx.sessionId, async (text, fromSessionId, imageIds) => {
+    await toCaller(ctx, text, fromSessionId, imageIds);
   });
   return {
+    ...forwardOps(caller, ctx.hubMessage),
     dispatch: createDispatch(ctx, caller),
     consult: createConsult(ctx, caller),
     wait: createWait(caller, ctx.limits),
