@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { checksumIn, sha256 } from '../definition';
 import type { Archive, ToolchainDefinition } from '../definition';
 
-// cspell:words libc rustc rustup sccache musl
+// cspell:words libc rustc rustup sccache musl llvm Yinz
 
 /*
  * Rust, from static.rust-lang.org, fetched per component and never through rustup or the
@@ -21,7 +21,11 @@ import type { Archive, ToolchainDefinition } from '../definition';
  * cannot be a folder. It exists when its channel manifest, channel-rust-<version>.toml, does: a
  * HEAD answers 200 or 404, so the 943 KB manifest is never read.
  *
- * A real `cargo build` on the gnu target links with the image's gcc and libc6-dev.
+ * A real `cargo build` on the gnu target links with the image's gcc and libc6-dev. A crate that
+ * binds LLVM (llvm-sys 181, which Yinz builds against) finds the image's LLVM 18 (the Dockerfile's
+ * llvm-18-dev layer) through LLVM_SYS_181_PREFIX. A Dockerfile ENV would not reach the agent: the
+ * launch's environment is the SDK's `env` option, which holds only PATH and HOME of the hub's own
+ * (claude/settings.ts cliEnv), so the variable is set here, with Rust.
  *
  * sccache, Mozilla's compiler cache, is carried inside this definition as a fourth archive, not as a
  * toolchain of its own: it is on only where Rust is, so it needs no pick, no version of its own to
@@ -45,6 +49,9 @@ import type { Archive, ToolchainDefinition } from '../definition';
  */
 
 const TARGET = 'x86_64-unknown-linux-gnu';
+
+// Where Debian's llvm-18-dev puts LLVM 18 (bin/llvm-config inside it): the folder llvm-sys 181 looks in
+const LLVM_18_PREFIX = '/usr/lib/llvm-18';
 
 // the component's archive name and the folder inside it that is the component
 const COMPONENTS: ReadonlyArray<{ archive: string; folder: string }> = [
@@ -135,6 +142,7 @@ export const createRustDefinition = ({
     return {
       env: {
         CARGO_HOME: cargoHome,
+        LLVM_SYS_181_PREFIX: LLVM_18_PREFIX,
         ...(withSccache ? { RUSTC_WRAPPER: sccache, SCCACHE_DIR: join(cache, 'sccache') } : {}),
       },
       path: [join(cargoHome, 'bin')],
