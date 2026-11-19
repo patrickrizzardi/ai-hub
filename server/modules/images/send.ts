@@ -9,7 +9,9 @@ import { imageColumns, toImage } from './store';
 import type { ImageRow } from './store';
 
 /*
- * How a user's images go with a message (sessions/dispatch.ts, ws/sessions.ts `send`).
+ * How a user's images go with a message (sessions/dispatch.ts, ws/sessions.ts `send`), and a
+ * forwarded image with the hub message that carries it (images/forward.ts makes it unsent, the same
+ * way an upload waits, and dispatch claims it for that message).
  *
  * claimImages takes them for the message as it is accepted: each must be a finished upload of this
  * session and this user, not yet taken by another message, or the whole send is refused and none is
@@ -66,7 +68,7 @@ export const claimImages = async (
       `UPDATE "sessionImages"
        SET "messageId" = $1, "position" = array_position($4::uuid[], "id") - 1
        WHERE "id" = ANY($4::uuid[]) AND "sessionId" = $2 AND "userId" = $3
-         AND "source" = 'user' AND "messageId" IS NULL
+         AND "source" IN ('user', 'forward') AND "messageId" IS NULL
        RETURNING "id", "mime", "data"`,
       { bind: [id, sessionId, userId, ids], type: QueryTypes.SELECT, transaction },
     );

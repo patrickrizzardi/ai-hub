@@ -484,7 +484,7 @@ const pageImages = async (sessionId: string, rows: Array<Row>): Promise<PageImag
   for (const row of stored) {
     const image = toImage(row);
     found.byId.set(image.id, image);
-    if (image.source === 'user' && image.messageId !== null) {
+    if (image.source !== 'agent' && image.messageId !== null) {
       const list = found.byMessage.get(image.messageId) ?? [];
       list.push(image);
       found.byMessage.set(image.messageId, list);

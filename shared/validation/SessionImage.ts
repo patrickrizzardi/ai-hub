@@ -40,6 +40,11 @@ import * as v from 'valibot';
  * reads bodies as text would mangle them); the dev server proxies /api/v1/media to it, so the
  * browser sees one origin and its sign-in cookie, and an <img> can point at the image route.
  *
+ * A forwarded image (source `forward`, the forward_image tool) is stored in the receiving session
+ * with its own copy of the bytes, riding in the hub message that carries it (messageId set from the
+ * start), and shows up in this list, in `imageAdded` and under that message in the transcript like
+ * any other image; forwardedBySessionId and forwardedByAgentName say who sent it.
+ *
  * A finished upload is an image with messageId null until a `send` frame carries its id
  * (Socket.ts); the message then holds it, and the session's `imageAdded` reports it with its
  * messageId set.
@@ -63,7 +68,9 @@ export const SessionImageSchema = v.object({
   id: v.pipe(v.string(), v.uuid()),
   sessionId: v.pipe(v.string(), v.uuid()),
   // `user`: attached to a message by the owner. `agent`: shared by the session's agent.
-  source: v.picklist(['user', 'agent']),
+  // `forward`: passed to this session by another session's agent (forward_image); the three
+  // forwarded fields below say by whom.
+  source: v.picklist(['user', 'agent', 'forward']),
   // the file's name as the user's browser gave it; for an agent's image, the file name of `path`
   name: v.string(),
   mime: ImageMimeSchema,
@@ -75,6 +82,12 @@ export const SessionImageSchema = v.object({
   path: v.nullable(v.string()),
   // the transcript message it rides in; null while a user's image waits to be sent
   messageId: v.nullable(v.pipe(v.string(), v.uuid())),
+  // A forward only, null for any other image. The sender's session and agent name are text kept
+  // with the image, so the tag survives the sender's session being deleted; the original image
+  // is null once that one is deleted.
+  forwardedFromImageId: v.nullable(v.pipe(v.string(), v.uuid())),
+  forwardedBySessionId: v.nullable(v.string()),
+  forwardedByAgentName: v.nullable(v.string()),
   // ISO timestamp
   createdAt: v.string(),
 });

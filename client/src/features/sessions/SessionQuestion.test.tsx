@@ -8,11 +8,11 @@ import {
   fakeSessionsServer,
   rootId,
   sessionEntry,
-  sessionQuestion,
   SessionsHarness,
   stored,
   toolUseEntry,
 } from './testServer';
+import { sessionQuestion } from './sessionQuestionFixture';
 
 afterEach(cleanup);
 

@@ -81,6 +81,9 @@ const image = (
   height: 1,
   path: null,
   messageId,
+  forwardedFromImageId: null,
+  forwardedBySessionId: null,
+  forwardedByAgentName: null,
   createdAt,
 });
 

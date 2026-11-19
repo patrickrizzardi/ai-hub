@@ -58,6 +58,9 @@ const IMAGE_COLUMN_NAMES = [
   'height',
   'path',
   'messageId',
+  'forwardedFromImageId',
+  'forwardedBySessionId',
+  'forwardedByAgentName',
   'createdAt',
 ];
 
@@ -72,7 +75,7 @@ export const IMAGE_COLUMNS = imageColumns();
 export interface ImageRow {
   id: string;
   sessionId: string;
-  source: 'user' | 'agent';
+  source: 'user' | 'agent' | 'forward';
   name: string;
   mime: ImageMime;
   bytes: number;
@@ -80,6 +83,9 @@ export interface ImageRow {
   height: number;
   path: string | null;
   messageId: string | null;
+  forwardedFromImageId: string | null;
+  forwardedBySessionId: string | null;
+  forwardedByAgentName: string | null;
   createdAt: Date;
 }
 
@@ -94,6 +100,9 @@ export const toImage = (row: ImageRow): SessionImage => ({
   height: row.height,
   path: row.path,
   messageId: row.messageId,
+  forwardedFromImageId: row.forwardedFromImageId,
+  forwardedBySessionId: row.forwardedBySessionId,
+  forwardedByAgentName: row.forwardedByAgentName,
   createdAt: new Date(row.createdAt).toISOString(),
 });
 
@@ -456,8 +465,8 @@ export const storeAgentImage = async (input: {
   return toImage(row);
 };
 
-// Deletes uploads started before `now - ABANDONED_AFTER_MS`, and user images finished before then
-// that no message took; answers how many of each went.
+// Deletes uploads started before `now - ABANDONED_AFTER_MS`, and user images and forwards made
+// before then that no message took; answers how many of each went.
 export const sweepAbandoned = async (
   now: Date = new Date(),
 ): Promise<{ uploads: number; images: number }> => {
@@ -468,7 +477,8 @@ export const sweepAbandoned = async (
   );
   const images = await select<{ id: string }>(
     `DELETE FROM "sessionImages"
-     WHERE "source" = 'user' AND "messageId" IS NULL AND "createdAt" < $1 RETURNING "id"`,
+     WHERE "source" IN ('user', 'forward') AND "messageId" IS NULL AND "createdAt" < $1
+     RETURNING "id"`,
     [before],
   );
   return { uploads: uploads.length, images: images.length };
