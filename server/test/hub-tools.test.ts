@@ -5038,6 +5038,53 @@ describe('forwarding an image to the dispatcher or the owner', () => {
     release('fwr-m');
   });
 
+  // High tier (authorization). Bug caught: the owner's own upload in the caller's session (source
+  // user, still in the composer or already taken by a message) forwarded, which the card forbids: a
+  // caller passes on only what it shared or was sent. Its refusal must be the one of a missing id.
+  test('refuses an image the owner uploaded to the caller’s session, taken by a message or not', async () => {
+    const w = await setUp();
+    const { leadRun, askerRun } = await chain(w, 'fwu');
+    const { sequelize } = await import('../database/models');
+    const uploadIn = async (sessionId: string, messageId: string | null): Promise<string> => {
+      const id = crypto.randomUUID();
+      await sequelize.query(
+        `INSERT INTO "sessionImages"
+           ("id", "sessionId", "userId", "source", "name", "mime", "bytes", "width", "height", "data",
+            "messageId", "position")
+         VALUES ($1, $2, $3, 'user', 'upload.png', 'image/png', 15, 1, 1, $4, $5, $6)`,
+        {
+          bind: [
+            id,
+            sessionId,
+            w.user,
+            Buffer.from('forwarded-bytes'),
+            messageId,
+            messageId === null ? null : 0,
+          ],
+        },
+      );
+      return id;
+    };
+    const waiting = await uploadIn(askerRun.sessionId, null);
+    const taken = await uploadIn(askerRun.sessionId, crypto.randomUUID());
+    const refusals = new Set<string>();
+    for (const imageId of [waiting, taken, crypto.randomUUID()]) {
+      for (const to of ['dispatcher', 'owner']) {
+        const answer = await toolsOf(askerRun)('forward_image', { imageId, to });
+        expect(answer.isError).toBe(true);
+        expect(textOf(answer)).toStartWith('Forward refused: That image is not in your session.');
+        refusals.add(textOf(answer));
+      }
+    }
+    expect(refusals.size).toBe(1);
+    for (const sessionId of [leadRun.sessionId, askerRun.sessionId]) {
+      expect(await copiesIn(sessionId)).toEqual([]);
+    }
+    release('fwu-a');
+    release('fwu-l');
+    release('fwu-m');
+  });
+
   // High tier (authorization, and who sees what). Bug caught: "owner" delivered to the dispatcher
   // instead of the top of the chain (or the reverse); the sender's name and session lost from the
   // copy; the copy never taken by a message (the target's chat then never shows it); the original

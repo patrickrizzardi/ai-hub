@@ -15,10 +15,11 @@ import type { ImageRow } from './store';
  * at most 10 MB.
  *
  * Which image may be forwarded is decided in that same statement, so no check can go stale before
- * the copy: the original must be in the sender's own session and its user's, and in that session's
- * chat (an agent's image, a forward, or a user's image a message has taken; one still waiting in
- * the composer is not). Anything else, an unknown id and another session's or user's image alike,
- * gives null, which the caller answers the same way for all of them.
+ * the copy: the original must be in the sender's own session and its user's, and an image of the
+ * session's agent (source `agent`: one it shared) or one forwarded to it (source `forward`). The
+ * owner's own uploads (source `user`) are never forwarded: the card lets the caller pass on only
+ * what it shared or was sent. Anything else, an unknown id and another session's or an owner's
+ * upload alike, gives null, which the caller answers the same way for all of them.
  *
  * The copy waits unsent (messageId null) until the hub message that carries it takes it
  * (send.ts claimImages): a forward whose message is never handed over is deleted by
@@ -41,7 +42,7 @@ export const copyImageForForward = async (input: {
             "data", "id", "sessionId"::text, $3
      FROM "sessionImages"
      WHERE "id" = $4 AND "sessionId" = $5 AND "userId" = $6
-       AND ("source" <> 'user' OR "messageId" IS NOT NULL)
+       AND "source" IN ('agent', 'forward')
      RETURNING ${IMAGE_COLUMNS}`,
     {
       bind: [
