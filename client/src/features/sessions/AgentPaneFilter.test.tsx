@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, test } from 'bun:test';
 
 import type { SessionTreeEntry } from './api/types';
 import { AgentPane } from './components/AgentPane';
+import { HandOffProvider } from './handOffState';
 import { createLiveStore } from './logic/liveStore';
 import { fakeSessionsServer, HubHarness, rootId, sessionEntry } from './testServer';
 
@@ -104,19 +105,21 @@ const renderPane = (agents: ReadonlyArray<Agent>): RenderResult => {
   const noop = (): void => undefined;
   return render(
     <HubHarness transport={server.transport} entry={`/sessions?id=${rootId}`}>
-      <AgentPane
-        root={root}
-        tree={tree}
-        store={store}
-        agentName={(session) => nameById.get(session.id) ?? 'agent'}
-        selectedId={rootId}
-        onSelect={noop}
-        onSend={() => true}
-        onStop={noop}
-        onPause={noop}
-        onResume={noop}
-        onForceSend={noop}
-      />
+      <HandOffProvider>
+        <AgentPane
+          root={root}
+          tree={tree}
+          store={store}
+          agentName={(session) => nameById.get(session.id) ?? 'agent'}
+          selectedId={rootId}
+          onSelect={noop}
+          onSend={() => true}
+          onStop={noop}
+          onPause={noop}
+          onResume={noop}
+          onForceSend={noop}
+        />
+      </HandOffProvider>
     </HubHarness>,
   );
 };
