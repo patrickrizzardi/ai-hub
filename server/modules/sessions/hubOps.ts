@@ -40,6 +40,7 @@ import {
 import type { Question } from './questions';
 import { awaitReport, lastActivity, messageFlow, reportTo } from './reports';
 import type { ReportWaiter } from './reports';
+import type { Replaced } from './replacementHandoff';
 import { pauseOf } from './runState';
 import { markSessionWaiting, publishSessionUpdated } from './sessions';
 import { busyFor, isBusy, runningCount, runningSessionIds, runningTurn, sendInto } from './turns';
@@ -118,7 +119,7 @@ export interface HubContext extends HubCaller {
           // the git worktree the new session starts in (dispatch.ts ChildWorktree)
           worktree?: { branch: string; base?: string | undefined };
           // the session whose worktree the new one takes over (worktreeHandoff.ts)
-          replacesSessionId?: string;
+          replaces?: Replaced;
         }
       | {
           userId: number;
@@ -345,10 +346,19 @@ const resolveRequest = async (caller: OrgCaller, request: DispatchRequest): Prom
   }
   const seat = dispatchable(await delegateReach(caller.userId, caller.agentId), request.agentId);
   // only a session the caller dispatched (and may still address) can hand its worktree over
+  const { replacesSessionId, handoff } = request;
+  // the tool refuses either without the other; this guards a caller that skips the tool
+  if ((replacesSessionId === undefined) !== (handoff === undefined)) {
+    throw new HubToolError('A handoff goes with replacesSessionId, and a replacement needs one.');
+  }
   const replaced =
-    request.replacesSessionId === undefined
+    replacesSessionId === undefined || handoff === undefined
       ? null
-      : await addressable(caller, request.replacesSessionId, await lineage(caller));
+      : {
+          sessionId: (await addressable(caller, replacesSessionId, await lineage(caller)))
+            .sessionId,
+          handoff,
+        };
   const { text, mode, title } = briefedStart(seat.backBrief, request.text);
   return {
     input: {
@@ -359,7 +369,7 @@ const resolveRequest = async (caller: OrgCaller, request: DispatchRequest): Prom
       mode,
       ...(title === undefined ? {} : { title }),
       ...(request.worktree === undefined ? {} : { worktree: request.worktree }),
-      ...(replaced === null ? {} : { replacesSessionId: replaced.sessionId }),
+      ...(replaced === null ? {} : { replaces: replaced }),
     },
     text,
     seat,
