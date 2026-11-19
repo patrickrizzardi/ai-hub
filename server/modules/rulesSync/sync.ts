@@ -15,7 +15,14 @@ import { shownText } from '../worktrees/errors';
 import { repoPath } from '../worktrees/paths';
 import { unpublishedDefault } from '../worktrees/project';
 import type { RepoProject } from '../worktrees/project';
-import { cardAnswer, closeCard, conflictCard, fileCard, unimportableCard } from './conflicts';
+import {
+  cardAnswer,
+  closeCard,
+  conflictCard,
+  fileCard,
+  reportPublishFailure,
+  unimportableCard,
+} from './conflicts';
 import { commitToDefault, openSyncBranch, publishToGithub, publishToHubRepo } from './publish';
 import type { OpenBranch, SyncBase } from './publish';
 import { readRuleFiles, RulesFolderTooBig } from './repoFiles';
@@ -601,6 +608,7 @@ const exportChanges = async (pass: Pass, wanted: Map<string, Wanted>): Promise<b
       `Rules sync of project ${pass.projectId} could not send its changes (${shownText(error) ?? 'unexpected error'})`,
     );
     if (shownText(error) === null) console.error(error);
+    await reportPublishFailure(pass.userId, pass.projectId, shownText(error) ?? 'unexpected error');
     return false;
   }
   // the default branch now holds them: agreed
