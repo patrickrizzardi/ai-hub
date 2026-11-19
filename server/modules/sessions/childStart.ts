@@ -16,6 +16,13 @@ import { checkHandoff, takeOverWorktree } from './worktreeHandoff';
 export interface ChildStart {
   worktree?: ChildWorktree | undefined;
   replaces?: Replaced | undefined;
+  adopted?: Adopted | undefined;
+}
+
+// A hand-off's successor (handOff.ts): its row and worktree takeover are done, and `place` is the
+// worktree it was given, null for the project's shared folder.
+export interface Adopted {
+  place: ChildPlace | null;
 }
 
 // Before the new session's row exists: refuses an ask that cannot be met, so a refusal leaves no
@@ -42,12 +49,19 @@ export const checkChildStart = async (
   }
 };
 
+export interface ChildPlace {
+  cwd: string;
+  gitDir: string;
+  note: string;
+}
+
 // The folder, repository and first-message note of the worktree the new session starts in; null
 // when it asked for none.
 export const makeChildPlace = async (
   ids: { userId: number; sessionId: string; projectId: number },
-  { worktree, replaces }: ChildStart,
-): Promise<{ cwd: string; gitDir: string; note: string } | null> => {
+  { worktree, replaces, adopted }: ChildStart,
+): Promise<ChildPlace | null> => {
+  if (adopted !== undefined) return adopted.place;
   if (replaces !== undefined) {
     const taken = await takeOverWorktree(ids, replaces.sessionId);
     return { ...taken, note: `${taken.note}\n\n${handoffText(replaces.handoff)}` };

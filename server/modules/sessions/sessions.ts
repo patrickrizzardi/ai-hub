@@ -63,6 +63,7 @@ const toView = (
   projectId: session.projectId,
   noProject: session.noProject,
   retired: session.retired,
+  replacedBySessionId: session.replacedBySessionId,
   parentSessionId: session.parentSessionId,
   contextTokens: session.contextTokens,
   contextWindow: session.contextWindow,

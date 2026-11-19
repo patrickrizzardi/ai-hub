@@ -365,6 +365,12 @@ export const CONTEXT_NUDGE_TEXT = [
   "Leave out what the card, the plan or git already hold. A lead can paste lines 1 and 3 into a handoff's state, line 2 into remaining and line 4 into traps. Nothing else, and start no new work. This message is from the hub, not from the user.",
 ].join('\n');
 
+// Sent by requestHandOff (sessions/handOff.ts) to a session that should now hand its work to a
+// fresh successor with the hand_off tool.
+export const HAND_OFF_NOW_TEXT = hubBlock(
+  'Hand your work off now: call the hand_off tool with your state (branch, head SHA, pushed or not, uncommitted work, verified and unverified), what remains and the traps you know of, then stop. A fresh session takes over your worktree, the agents you dispatched, your open questions and your board cards, and carries on from your handoff. This message is from the hub, not from the user.',
+);
+
 export const RUN_NUDGE_MESSAGE = hubBlock(RUN_NUDGE_TEXT);
 export const CONTEXT_NUDGE_MESSAGE = hubBlock(CONTEXT_NUDGE_TEXT);
 

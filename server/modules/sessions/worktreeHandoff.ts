@@ -1,3 +1,4 @@
+import type { Transaction } from 'sequelize';
 import Session from '../../database/models/Session';
 import type Worktree from '../../database/models/Worktree';
 import { LibraryError } from '../library/errors';
@@ -40,6 +41,7 @@ const handoffRow = async (
   userId: number,
   replacedSessionId: string,
   projectId: number,
+  allowBusy: boolean,
 ): Promise<{ row: Worktree; release: () => void }> => {
   const replaced = await Session.findOne({ where: { id: replacedSessionId, userId } });
   if (replaced === null) throw new LibraryError('No such session', 'notFound');
@@ -62,7 +64,7 @@ const handoffRow = async (
   // session takes its own hold before its first await (sessionOrder.ts), so a run being prepared
   // in the worktree is seen here, and a run that begins later reads the hold (store.ts placeOf)
   // and works in the project's shared folder instead of a folder that is no longer its own.
-  if (isBusy(replacedSessionId) || heldCount(replacedSessionId) > 0) {
+  if (!allowBusy && (isBusy(replacedSessionId) || heldCount(replacedSessionId) > 0)) {
     throw refused(
       `session ${replacedSessionId} has a run going; wait for it to finish (wait_for_agents) or stop it first.`,
     );
@@ -79,31 +81,43 @@ export const checkHandoff = async ({
   replacedSessionId: string;
   projectId: number;
 }): Promise<void> => {
-  (await handoffRow(userId, replacedSessionId, projectId)).release();
+  (await handoffRow(userId, replacedSessionId, projectId, false)).release();
 };
 
+/*
+ * handOff.ts passes `transaction` and `allowBusy`: the worktree row is reassigned inside the
+ * hand-off's transaction (the row stays locked until it commits, and a failure leaves it where it
+ * was, and the new session's row is the caller's to roll back, never destroyed here), the session
+ * replaced may be mid-run (the run that calls hand_off is its own), and the worktree's push to the
+ * owner's clients is returned as `publish` for the caller to call once the transaction committed.
+ */
 export const takeOverWorktree = async (
   { userId, sessionId, projectId }: { userId: number; sessionId: string; projectId: number },
   replacedSessionId: string,
-): Promise<{ cwd: string; gitDir: string; note: string }> => {
+  { transaction, allowBusy = false }: { transaction?: Transaction; allowBusy?: boolean } = {},
+): Promise<{ cwd: string; gitDir: string; note: string; publish: () => void }> => {
   try {
     const project = await repoProjectOf(userId, projectId);
     return await withProjectLock(projectId, async () => {
-      const { row, release } = await handoffRow(userId, replacedSessionId, projectId);
+      const { row, release } = await handoffRow(userId, replacedSessionId, projectId, allowBusy);
       try {
-        await row.update({ sessionId });
+        await row.update({ sessionId }, { transaction: transaction ?? null });
       } finally {
         release();
       }
-      publishWorktree(row);
+      const publish = (): void => {
+        publishWorktree(row);
+      };
+      if (transaction === undefined) publish();
       return {
         cwd: row.path,
         gitDir: repoPath(row.projectId),
         note: worktreeMoveMessage(worktreeTakenOverText(project, row, replacedSessionId)),
+        publish,
       };
     });
   } catch (error) {
-    await Session.destroy({ where: { id: sessionId, userId } });
+    if (transaction === undefined) await Session.destroy({ where: { id: sessionId, userId } });
     const shown = error instanceof LibraryError ? null : shownText(error);
     if (shown !== null) throw refused(shown);
     throw error;

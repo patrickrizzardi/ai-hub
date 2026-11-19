@@ -91,6 +91,10 @@ export interface Dispatcher {
 
 const dispatchers = new Map<string, Dispatcher>();
 
+// The sessions handed off to a successor (handOff.ts), each with it: a report of one of them, made
+// when its last run settles after the hand-off, says so in place of its reply.
+const handedOff = new Map<string, string>();
+
 // The sessions whose latest run started in brief mode.
 const briefing = new Set<string>();
 
@@ -292,7 +296,10 @@ const howSettled = (report: AgentReport): SettledHow => {
   return isPaused(report.sessionId) ? 'paused' : 'normal';
 };
 
-const hand = (report: AgentReport): void => {
+const hand = (given: AgentReport): void => {
+  const successor = handedOff.get(given.sessionId);
+  const report =
+    successor === undefined ? given : { ...given, reply: `handed off to ${successor}` };
   // the dispatcher as the session settled; a wait that takes the report clears it
   const dispatcher = dispatchers.get(report.sessionId);
   const wakes = watchWakes.get(report.sessionId) ?? [];
@@ -328,6 +335,15 @@ onSettled((sessionId, busyMs) => {
 // The session's latest message came from this dispatcher; its next report is owed to it.
 export const reportTo = (sessionId: string, dispatcher: Dispatcher): void => {
   dispatchers.set(sessionId, dispatcher);
+};
+
+// The dispatcher the session's next report is owed to; undefined when it has none.
+export const dispatcherOf = (sessionId: string): Dispatcher | undefined =>
+  dispatchers.get(sessionId);
+
+// The session was handed off to this successor: its last report says so (see handedOff).
+export const markHandedOff = (sessionId: string, successorId: string): void => {
+  handedOff.set(sessionId, successorId);
 };
 
 // A run of the session is starting in this mode; every run notes its own.

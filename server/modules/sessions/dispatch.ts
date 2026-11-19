@@ -20,6 +20,8 @@ import { unwrapNote } from '../notes/errors';
 import { resolveLaunchProject } from '../projects/launch';
 import { sessionPlace } from './sessionPlace';
 import { checkChildStart, makeChildPlace } from './childStart';
+import type { Adopted } from './childStart';
+import { storeNewSession } from './newSession';
 import type { ChildWorktree } from './childWorktree';
 import type { Replaced } from './replacementHandoff';
 import { scratchPath } from '../projects/workspace';
@@ -110,12 +112,11 @@ import type { Delivery, OnSent, StartTurn } from './turns';
  * either, since the model never saw it: its own first message leads the new turn's, then what was
  * sent into it, then the interrupt's message (startInterrupted.ts). With no turn running, or one that ended before the cancel was sent, it is a plain send.
  *
- * An interrupt may have no text (an empty text): it has no message of its own, so the picker is not
- * asked and nothing is added after the carried messages. It stops the running step and starts the
- * next turn with the note and the messages the stopped turn had not delivered, exactly as above, and
- * only when there are some: with nothing to carry it is a stop alone (turnInterrupted, no turn
- * after it), and with no turn running it does nothing. This is how a client that already sent its
- * message mid-turn stops the step without sending the same text twice.
+ * An interrupt may have no text: it has no message of its own, so the picker is not asked and
+ * nothing is added after the carried messages. It stops the running step and starts the next turn
+ * with the note and the messages the stopped turn had not delivered, only when there are some: with
+ * nothing to carry it is a stop alone (turnInterrupted, no turn after it), and with no turn running
+ * it does nothing. This is how a client that already sent its message mid-turn stops the step.
  *
  * A message to a continued session may carry images uploaded to it (imageIds), and then may have no
  * text; they are claimed once every check has passed (images/send.ts) and travel beside its text
@@ -134,12 +135,11 @@ import type { Delivery, OnSent, StartTurn } from './turns';
  * included, and turns.ts holds it instead of delivering it, under the id onSent is told. An
  * interrupt still stops the running turn; the turn it would start is held like any message.
  *
- * fromSessionId names the session that sent the message, for one a session sends through its hub
- * tools (hubOps.ts): a dispatch, a report, a question. It is kept with the message to the row the
- * CLI stores for it (turns.ts), so a reloaded transcript says who sent it (transcript.ts); absent,
- * the message is the owner's or the hub's own. A turn an interrupt starts is one message of several
- * blocks, stored as one row, whose sender is the interrupt's, or with no text of its own, that of
- * the last message it carries.
+ * fromSessionId names the session that sent the message through its hub tools (hubOps.ts): a
+ * dispatch, a report, a question. It is kept with the message to the row the CLI stores for it
+ * (turns.ts), so a reloaded transcript says who sent it (transcript.ts); absent, the message is the
+ * owner's or the hub's own. A turn an interrupt starts is one message of several blocks, stored as
+ * one row, whose sender is the interrupt's, or with no text of its own, that of the last message.
  *
  * attach(sessionId) runs once every check has passed and before any event: it is how the caller
  * subscribes the connection to the session, and it returns where the events go. Turns keep running
@@ -193,8 +193,7 @@ export type DispatchInput = DispatchTarget & {
   text: string;
   // a new session only: the session whose agent dispatched it through the hub tools
   parentSessionId?: string;
-  // a new session: what it may do, absent is work; a continued session: the mode it switches to
-  // before this message, absent is no change
+  // a new session: what it may do, absent is work; a continued one: the mode it switches to
   mode?: SessionMode;
   // a new session only: its title, when it is not to be made from the first message (a consultant's)
   title?: string;
@@ -202,9 +201,10 @@ export type DispatchInput = DispatchTarget & {
   newSessionId?: string;
   // a new session in a project only: the git worktree it starts in (see startSession)
   worktree?: ChildWorktree;
-  // a new session in a project only: the session whose worktree it takes over, folder and branch
-  // as they are (worktreeHandoff.ts), with its dispatcher's handoff; never together with worktree
+  // a new session in a project only: the session whose worktree it takes over (worktreeHandoff.ts), with
+  // its dispatcher's handoff; never with worktree
   replaces?: Replaced;
+  adopted?: Adopted; // a new session only: its row exists (handOff.ts), so it is updated
   // a new session only: the card it was sent for (sessions.sentForTaskId); the caller checked it saw it
   sentForTaskId?: number;
   // true sends the message without running the relevance picker (relevance.ts)
@@ -440,6 +440,7 @@ const startSession = async (
     worktree,
     replaces,
     sentForTaskId,
+    adopted,
   }: DispatchInput & { agentId: number; projectId: number | null },
   runner: Runner,
   picker: RulePicker,
@@ -476,26 +477,28 @@ const startSession = async (
     rules: await loadRelevanceRules(agent, projectId),
     notes: await loadRelevanceNotes(agent, projectId),
   };
-  await Session.create({
-    id,
-    accountId,
-    userId,
-    agentId: agent.id,
-    projectId,
-    noProject,
-    title,
-    parentSessionId: parentSessionId ?? null,
-    sentForTaskId: sentForTaskId ?? null,
-    lineContext,
-    grantedHubTools: granted,
-    // the first prompt is built from the library as it stands, so that is what the agent has been told
-    deliveredLibrary: toDelivered(items),
-    mode,
-  });
+  await storeNewSession(
+    {
+      id,
+      accountId,
+      userId,
+      agentId: agent.id,
+      projectId,
+      noProject,
+      title,
+      parentSessionId: parentSessionId ?? null,
+      sentForTaskId: sentForTaskId ?? null,
+      lineContext,
+      grantedHubTools: granted,
+      deliveredLibrary: toDelivered(items),
+      mode,
+    },
+    adopted !== undefined,
+  );
   const made =
     projectId === null
       ? null
-      : await makeChildPlace({ userId, sessionId: id, projectId }, { worktree, replaces });
+      : await makeChildPlace({ userId, sessionId: id, projectId }, { worktree, replaces, adopted });
   const { cwd, gitDir } = made ?? launched;
   const text = made === null ? given : `${given}\n\n${made.note}`;
   const options = buildRunOptions(agent, cwd, title, {
@@ -679,14 +682,11 @@ export const dispatch = async (
     : startSession(input, runner, picker);
 
 // Where the events go of a run the hub starts or feeds for a session no connection ran in this
-// process (see the header); set by the transport.
+// process (see the header); set by the transport, and the hub's own attach (sessions/verifiers.ts).
 let hubAttach: (sessionId: string) => Emit = () => () => undefined;
-
 export const setHubAttach = (attach: (sessionId: string) => Emit): void => {
   hubAttach = attach;
 };
-
-// The hub's own attach, for a session the hub starts itself (sessions/verifiers.ts).
 export const hubAttachOf = (sessionId: string): Emit => hubAttach(sessionId);
 
 /*

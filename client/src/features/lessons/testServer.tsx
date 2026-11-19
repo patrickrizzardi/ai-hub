@@ -75,6 +75,7 @@ export const sessionRow = (
   verifiesTaskId: null,
   noProject: over.projectId === null,
   retired: false,
+  replacedBySessionId: null,
   pinnedAccountId: null,
   accountId: 1,
   accountName: 'Claude',

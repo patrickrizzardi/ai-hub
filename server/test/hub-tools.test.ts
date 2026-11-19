@@ -4696,3 +4696,166 @@ describe('a session with no project', () => {
     release('np-s');
   });
 });
+
+describe('handing a session off to a successor', () => {
+  const handoff = {
+    state: 'branch feat/old at abc1234, pushed; tests green',
+    remaining: 'wire the settings page',
+    traps: 'the fixture clock is frozen',
+  };
+
+  // High tier (data integrity: ownership of work, run in one transaction). Bug caught: any one
+  // transfer left on the old session (a child still reporting to it, a question nobody can answer,
+  // a watch or held card, the worktree), the successor not starting from the handoff, the old
+  // session not retired and pointing at the successor, or a child stopped by the hand-off.
+  test('the successor owns the child, its open question, the watch, the held card and the worktree', async () => {
+    const w = await setUp();
+    const gamma = await h.newHubProject(w.user, 'gamma ho-all');
+    const asker = await h.newAgent(w.user, {
+      name: 'Asker',
+      tools: ['Read', 'mcp__hub__ask_agent'],
+      projectIds: [gamma.id],
+    });
+    const lead = await h.newAgent(w.user, {
+      name: 'Lead',
+      tools: ['Read', 'mcp__hub__answer_agent', 'mcp__hub__ask_agent', ...HUB_TOOLS],
+      projectIds: [gamma.id],
+    });
+    const leadSeat = await seat(w.user, lead);
+    await line(w.user, w.managerSeat, leadSeat);
+    await line(w.user, leadSeat, await seat(w.user, asker));
+    const manager = await startOwn(w.user, w.manager, w.alpha, 'GATE ho-m');
+    const old = dispatched(
+      await toolsOf(manager)('dispatch_agent', {
+        agentId: lead,
+        projectId: gamma.id,
+        text: 'GATE ho-old',
+        worktree: { branch: 'feat/old' },
+      }),
+    );
+    const oldRun = await until(() => runs.find((run) => run.sessionId === old));
+    const child = dispatched(
+      await toolsOf(oldRun)('dispatch_agent', {
+        agentId: asker,
+        projectId: gamma.id,
+        text: 'GATE ho-child',
+      }),
+    );
+    const childRun = await until(() => runs.find((run) => run.sessionId === child));
+    const asking = toolsOf(childRun)('ask_agent', { text: 'Which branch?' });
+    const { questionsFor } = await import('../modules/sessions/questions');
+    await until(() => (questionsFor(old).length > 0 ? true : undefined));
+    const { sequelize } = await import('../database/models');
+    const [[card]] = (await sequelize.query(
+      `INSERT INTO "tasks" ("userId", "title", "status", "acceptedSessionId")
+       VALUES (:user, 'held', 'inProgress', :old) RETURNING "id"`,
+      { replacements: { user: w.user, old } },
+    )) as unknown as [Array<{ id: number }>];
+    await sequelize.query(
+      `INSERT INTO "taskWatches" ("userId", "watcherSessionId", "targetKind", "targetId")
+       VALUES (:user, :old, 'task', :card)`,
+      { replacements: { user: w.user, old, card: card?.id } },
+    );
+
+    const { handOffSession } = await import('../modules/sessions/handOff');
+    const view = await handOffSession(w.user, old, handoff);
+
+    const { default: Session } = await import('../database/models/Session');
+    const { handoffText } = await import('../modules/sessions/replacementHandoff');
+    const [oldRow, successor, childRow] = await Promise.all([
+      Session.findByPk(old),
+      Session.findByPk(view.id),
+      Session.findByPk(child),
+    ]);
+    expect([view.id === old, view.replacedBySessionId]).toEqual([false, null]);
+    expect([
+      successor?.agentId,
+      successor?.projectId,
+      successor?.mode,
+      successor?.parentSessionId,
+    ]).toEqual([lead, gamma.id, 'work', manager.sessionId]);
+    expect([oldRow?.retired, oldRow?.replacedBySessionId]).toEqual([true, view.id]);
+    expect(childRow?.parentSessionId).toBe(view.id);
+    const firstRun = await until(() => runs.find((run) => run.sessionId === view.id));
+    expect(firstRun.prompt).toContain(handoffText(handoff));
+    expect(firstRun.prompt).toContain(`You took over the worktree of session ${old}`);
+    const { liveWorktreeOf } = await import('../modules/worktrees/store');
+    expect((await liveWorktreeOf(w.user, view.id))?.branch).toBe('feat/old');
+    const owned = async (table: string, column: string): Promise<Array<string>> =>
+      (
+        await sequelize.query(
+          `SELECT "${column}" AS "owner" FROM "${table}" WHERE "userId" = :user`,
+          {
+            replacements: { user: w.user },
+            type: 'SELECT',
+          },
+        )
+      ).map((row) => (row as { owner: string }).owner);
+    expect(await owned('taskWatches', 'watcherSessionId')).toEqual([view.id]);
+    expect(await owned('tasks', 'acceptedSessionId')).toEqual([view.id]);
+
+    // the question is the successor's to answer, and the child was never stopped
+    const [question] = questionsFor(view.id);
+    expect(questionsFor(old)).toEqual([]);
+    expect(childRun.cancelled).toBe(false);
+    const answered = await toolsOf(firstRun)('answer_agent', {
+      questionId: question?.id ?? '',
+      text: 'Use dev.',
+    });
+    expect(textOf(answered)).toBe('Answer delivered; the agent carries on with it.');
+    expect(textOf(await asking)).toBe('Use dev.');
+
+    // the child's closing reply goes to the successor
+    release('ho-child');
+    await until(() =>
+      runs.find((run) => run.sessionId === view.id && run.prompt.includes(`Session ${child}`)),
+    );
+    expect(oldRun.sent.join('\n')).not.toContain('done: GATE ho-child');
+
+    // the old id answers "handed off", to a wait and in its own last report to its dispatcher
+    expect(textOf(await toolsOf(manager)('wait_for_agents', { sessionIds: [old] }))).toContain(
+      `handed off to ${view.id}`,
+    );
+    release('ho-old');
+    await until(() =>
+      manager.sent.join('\n').includes(`handed off to ${view.id}`) ? true : undefined,
+    );
+    release('ho-m');
+  });
+
+  // High tier (authorization and state machine). Bug caught: a session handed off by someone else,
+  // twice, retired, a consultant, or in a wait_for_agents, each with its reason named.
+  test.each([
+    ['one in a wait_for_agents', 'wait_for_agents'],
+    ['a retired one', 'is retired'],
+    ['a consult session', 'consult session cannot'],
+    ['another user’s session', 'No such session'],
+  ])('it refuses %s, naming the reason', async (name, reason) => {
+    const w = await setUp();
+    const run = await startOwn(w.user, w.manager, w.alpha, `ho-refuse ${name}`);
+    const { default: Session } = await import('../database/models/Session');
+    const { handOffSession } = await import('../modules/sessions/handOff');
+    const { markWaiting } = await import('../modules/sessions/runState');
+    let userId = w.user;
+    if (name === 'a retired one')
+      await Session.update({ retired: true }, { where: { id: run.sessionId } });
+    if (name === 'a consult session')
+      await Session.update({ mode: 'consult' }, { where: { id: run.sessionId } });
+    if (name === 'one in a wait_for_agents') markWaiting(run.sessionId, 'agents');
+    if (name === 'another user’s session') userId = await h.newUser();
+    await expect(handOffSession(userId, run.sessionId, handoff)).rejects.toThrow(reason);
+    expect((await Session.findByPk(run.sessionId))?.replacedBySessionId).toBeNull();
+    expect(await Session.count({ where: { userId } })).toBe(userId === w.user ? 1 : 0);
+  });
+
+  // Medium tier. Bug caught: the hand-off-now request not reaching the session as a hub message.
+  test('requestHandOff sends the session the hand-off-now message', async () => {
+    const w = await setUp();
+    const run = await startOwn(w.user, w.manager, w.alpha, 'GATE ho-req');
+    const { requestHandOff } = await import('../modules/sessions/handOff');
+    const { HAND_OFF_NOW_TEXT } = await import('../modules/sessions/hubMessage');
+    await requestHandOff(w.user, run.sessionId);
+    await until(() => (run.sent.includes(HAND_OFF_NOW_TEXT) ? true : undefined));
+    release('ho-req');
+  });
+});

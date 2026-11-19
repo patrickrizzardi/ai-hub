@@ -75,6 +75,7 @@ export const sessionEntry = (
   handedTo: null,
   verifiesTaskId: null,
   retired: false,
+  replacedBySessionId: null,
   noProject: false,
   pinnedAccountId: null,
   accountId: 1,

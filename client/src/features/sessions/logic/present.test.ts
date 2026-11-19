@@ -28,6 +28,7 @@ const session = (id: number, parent: number | null, title: string): SessionView 
   verifiesTaskId: null,
   noProject: false,
   retired: false,
+  replacedBySessionId: null,
   pinnedAccountId: null,
   accountId: 1,
   accountName: 'Claude',
