@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/Button';
 import { Composer } from '@/components/ui/Composer';
 import { InlineNotice } from '@/components/ui/InlineNotice';
 import { PanelHeader } from '@/components/ui/Panel';
+import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { StatusDot } from '@/components/ui/StatusDot';
 import { clamp } from '@/lib/clamp';
 import { useNow } from '@/lib/clock';
@@ -17,6 +18,8 @@ import { formatUsdMicros } from '@/lib/duration';
 
 import type { SessionTreeEntry, SessionView } from '../api/types';
 import type { QueuedItem } from '../logic/live';
+import type { AgentFilter } from '../logic/filterTree';
+import { filterTree, hasMatch, readFilter, visibleNodes, writeFilter } from '../logic/filterTree';
 import type { LiveStore } from '../logic/liveStore';
 import { useLiveSession } from '../logic/liveStore';
 import { clockOf, contextLabel, contextOf, treeNodes } from '../logic/present';
@@ -112,6 +115,29 @@ const SplitGrip = ({
   );
 };
 
+const filterSegments: ReadonlyArray<{
+  readonly value: AgentFilter;
+  readonly label: string;
+  readonly tip?: string;
+}> = [
+  { value: 'all', label: 'All' },
+  {
+    value: 'running',
+    label: 'Running',
+    tip: 'Not settled yet: working, waiting for an answer or approval, pausing or paused.',
+  },
+  {
+    value: 'done',
+    label: 'Done',
+    tip: 'No longer working: finished, failed, stopped, interrupted or stalled.',
+  },
+];
+
+const emptyFilterLines = {
+  running: 'Nothing is running. Choose All to see every agent.',
+  done: 'Nothing has finished yet. Choose All to see every agent.',
+} as const;
+
 const Note = ({ children }: { readonly children: string }): ReactElement => (
   <div className="flex-none border-t border-line px-3 py-3 text-ui text-dim">{children}</div>
 );
@@ -197,6 +223,7 @@ export const AgentPane = ({
   const now = useNow();
   const [drafts, setDrafts] = useState<Readonly<Record<string, string>>>({});
   const [split, setSplit] = useState(splitDefault);
+  const [filter, setFilter] = useState<AgentFilter>(readFilter);
   const halves = useRef<HTMLDivElement>(null);
   const [first] = tree;
   const selected = tree.find((entry) => entry.id === selectedId) ?? first;
@@ -205,7 +232,11 @@ export const AgentPane = ({
     return <></>;
   }
 
-  const nodes: ReadonlyArray<AgentNode> = treeNodes(tree, now, agentName, (id) => store.get()[id]);
+  const roles = filterTree(tree, filter);
+  const nodes: ReadonlyArray<AgentNode> = visibleNodes(
+    treeNodes(tree, now, agentName, (id) => store.get()[id]),
+    roles,
+  );
   const running = tree.filter((entry) => entry.state !== 'idle' && !entry.asking).length;
   const asking = tree.filter((entry) => entry.asking).length;
   const isRoot = selected.id === root.id;
@@ -227,9 +258,24 @@ export const AgentPane = ({
           </span>
         }
       />
+      <div className="px-4 pb-2">
+        <SegmentedControl
+          aria-label="Show agents"
+          look="segments"
+          segments={filterSegments}
+          value={filter}
+          onValueChange={(next) => {
+            setFilter(next);
+            writeFilter(next);
+          }}
+        />
+      </div>
       <div ref={halves} className="flex min-h-0 flex-1 flex-col">
         <div className="min-h-0 flex-none overflow-auto" style={{ flexBasis: `${split}%` }}>
           <AgentTree nodes={nodes} selectedId={selected.id} onSelect={onSelect} />
+          {filter !== 'all' && !hasMatch(roles) ? (
+            <p className="px-4 py-3 text-ui text-dim">{emptyFilterLines[filter]}</p>
+          ) : null}
         </div>
         <SplitGrip split={split} onSplit={setSplit} container={halves} />
         <div className="flex min-h-0 flex-1 flex-col">
