@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 
 import type { SessionView } from '../api/types';
-import { contextLabel, previewOf, treeNodes } from './present';
+import { contextLabel, previewOf, stepLine, treeNodes } from './present';
 
 const uuid = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
@@ -92,4 +92,37 @@ test('treeNodes draws each agent under the one that dispatched it, whatever orde
     'Rule Reviewer',
     'Backend Engineer',
   ]);
+});
+
+// Bug: a paused session is idle with an outcome, so its step line read "Done · 6m ago" while it was only paused. Tier: High (a formatter the filter's rows rest on).
+test.each([
+  ['paused reads Paused, not its outcome', { pause: 'paused' as const }, '⏸ Paused'],
+  [
+    'paused with no outcome still reads Paused',
+    { pause: 'paused' as const, lastOutcome: null },
+    '⏸ Paused',
+  ],
+  [
+    'asking wins over paused',
+    { pause: 'paused' as const, asking: true },
+    '? Asked a question, waiting for an answer',
+  ],
+  [
+    'asking Chief wins over paused',
+    { pause: 'paused' as const, askingOwner: true },
+    '? Asked you a question, waiting for your answer',
+  ],
+  [
+    'a back brief waiting for approval wins over paused',
+    { pause: 'paused' as const, mode: 'brief' as const },
+    '⏸ Back brief ready, waiting for approval',
+  ],
+  [
+    'pausing keeps the running line',
+    { pause: 'pausing' as const, state: 'running' as const },
+    '▸ Working',
+  ],
+  ['not paused reads its outcome', { lastOutcome: 'stopped' as const }, 'Stopped'],
+])('stepLine: %s', (_, change, line) => {
+  expect(stepLine({ ...session(1, null, 'Agent'), ...change }, 0, undefined, 0)).toBe(line);
 });

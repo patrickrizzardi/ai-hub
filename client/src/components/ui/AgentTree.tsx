@@ -17,6 +17,11 @@ export interface AgentNode {
   readonly step: string;
   /** "3:41". */
   readonly elapsed: string;
+  /**
+   * An ancestor of a row the panel's filter keeps, shown only so the tree holds together: dimmed,
+   * its name alone, still selectable.
+   */
+  readonly context?: boolean;
 }
 
 /**
@@ -35,26 +40,40 @@ export const AgentTree = ({
 }): ReactElement => (
   <div className="min-h-0 py-1.5">
     <ListBox aria-label="Agents">
-      {nodes.map((node) => (
-        <ListItem
-          key={node.id}
-          depth={node.depth}
-          dimmed={node.status === 'done'}
-          selected={node.id === selectedId}
-          onSelect={() => onSelect(node.id)}
-          leading={<AgentStatusMark status={node.status} />}
-          title={
-            <>
-              <b className="mr-2 font-semibold">{node.name}</b>
-              <span className="font-normal text-dim">{node.task}</span>
-            </>
-          }
-          trailing={node.elapsed}
-          meta={
-            <span className={cx('font-mono text-small', stepTones[node.status])}>{node.step}</span>
-          }
-        />
-      ))}
+      {nodes.map((node) =>
+        node.context === true ? (
+          <ListItem
+            key={node.id}
+            depth={node.depth}
+            dimmed
+            selected={node.id === selectedId}
+            onSelect={() => onSelect(node.id)}
+            leading={<AgentStatusMark status={node.status} />}
+            title={<b className="font-semibold">{node.name}</b>}
+          />
+        ) : (
+          <ListItem
+            key={node.id}
+            depth={node.depth}
+            dimmed={node.status === 'done'}
+            selected={node.id === selectedId}
+            onSelect={() => onSelect(node.id)}
+            leading={<AgentStatusMark status={node.status} />}
+            title={
+              <>
+                <b className="mr-2 font-semibold">{node.name}</b>
+                <span className="font-normal text-dim">{node.task}</span>
+              </>
+            }
+            trailing={node.elapsed}
+            meta={
+              <span className={cx('font-mono text-small', stepTones[node.status])}>
+                {node.step}
+              </span>
+            }
+          />
+        ),
+      )}
     </ListBox>
   </div>
 );
