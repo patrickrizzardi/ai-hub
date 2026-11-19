@@ -108,8 +108,7 @@ import type { Delivery, OnSent, StartTurn } from './turns';
  * turn with no note, anything left undelivered ahead of it in the same first message. A turn stopped
  * before its agent was spawned (it waited for its services) gets no note and no turnInterrupted
  * either, since the model never saw it: its own first message leads the new turn's, then what was
- * sent into it, then the interrupt's message (startInterrupted.ts). With no turn
- * running, or one that ended before the cancel was sent, it is a plain send.
+ * sent into it, then the interrupt's message (startInterrupted.ts). With no turn running, or one that ended before the cancel was sent, it is a plain send.
  *
  * An interrupt may have no text (an empty text): it has no message of its own, so the picker is not
  * asked and nothing is added after the carried messages. It stops the running step and starts the
