@@ -43,7 +43,7 @@ const backBriefText = (sessionId: string): string =>
 
 // The hub's note on a session whose context is large: the figure, the choice it leaves the
 // dispatcher, and, when the reply it is reading answers the hub's context nudge, that the reply is
-// the checklist that nudge asked for. The nudge itself goes once per session (claude/execute.ts), so
+// the wrap-up that nudge asked for. The nudge itself goes once per session (claude/execute.ts), so
 // the figure is stated on every report, not only the first.
 export const contextNoteText = (
   sessionId: string,
@@ -54,7 +54,7 @@ export const contextNoteText = (
     'If the next job needs what it already holds, send to this sessionId; otherwise dispatch a fresh agent, whose text must hold everything it needs.',
     ...(nudged
       ? [
-          'During this run the hub asked it to stop and reply with a short checklist because its context had grown large (the hub asks once per session, so sending to this sessionId again will not repeat it). The closing reply above is that checklist, not necessarily the answer to your task, and the task may be unfinished.',
+          'During this run the hub asked it to hand its work off with hand_off because its context had grown large (the hub asks once per session, so sending to this sessionId again will not repeat it). If it did, the session was handed off and its work, the agents it dispatched included, now belongs to its successor; if it replied instead, the closing reply above is a wrap-up and not necessarily the answer to your task, and the task may be unfinished.',
         ]
       : []),
   ].join(' ');
