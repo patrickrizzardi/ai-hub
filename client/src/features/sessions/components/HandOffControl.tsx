@@ -44,6 +44,14 @@ export const HandOffControl = ({
   chipText,
 }: HandOffControlProps): ReactElement => {
   const [open, setOpen] = useState(false);
+  // after Hand off is confirmed focus returns to the button, whose tip would cover a refusal
+  // shown just below it; the tip stays shut until the pointer or focus leaves the button
+  const [tipOpen, setTipOpen] = useState(false);
+  const [tipQuiet, setTipQuiet] = useState(false);
+  const endQuietTip = (): void => {
+    setTipQuiet(false);
+    setTipOpen(false);
+  };
   const since = useHandingOffSince(session);
   const now = useNow();
   if (since !== null) {
@@ -67,12 +75,16 @@ export const HandOffControl = ({
   return (
     <RadixPopover.Root open={open} onOpenChange={setOpen}>
       <Tooltip
+        open={tipOpen && !tipQuiet}
+        onOpenChange={setTipOpen}
         content={`Start a fresh ${agentName} session that carries on this work from a note this one writes. Its agents, questions, cards and worktree move over, and this session is retired.`}
       >
         <RadixPopover.Trigger asChild>
           <Button
             variant="secondary"
             size="sm"
+            onBlur={endQuietTip}
+            onPointerLeave={endQuietTip}
             {...(request.pending ? { 'aria-disabled': true, className: 'opacity-40' } : {})}
           >
             Hand off
@@ -119,6 +131,7 @@ export const HandOffControl = ({
               data-confirm=""
               onClick={() => {
                 setOpen(false);
+                setTipQuiet(true);
                 request.send();
               }}
             >
@@ -131,7 +144,26 @@ export const HandOffControl = ({
   );
 };
 
-/** The hub's refusal, or the request's failure, under the chips with Try again. */
+/**
+ * The hub's refusals the owner can act on, by the fixed 409 message the hub sends
+ * (server/modules/sessions/handOff.ts refusalOf), each with the mockup's wording.
+ */
+const knownRefusals: Readonly<Record<string, { readonly line: string; readonly why: string }>> = {
+  'This session is retired.': {
+    line: 'Can’t hand off a retired session.',
+    why: 'Bring it back first, then hand it off.',
+  },
+  'A consult session cannot be handed off.': {
+    line: 'Can’t hand off a consult session.',
+    why: 'It answers one question and ends; ask a new one instead.',
+  },
+};
+
+/**
+ * The hub's refusal, or the request's failure, under the chips. A refusal that waiting or retrying
+ * cannot change (retired, consult) is an amber notice with the reason; anything else is the red
+ * "didn't finish" notice with the hub's words and Try again.
+ */
 export const HandOffFailure = ({
   refusal,
   onRetry,
@@ -140,24 +172,42 @@ export const HandOffFailure = ({
   readonly refusal: string;
   readonly onRetry: () => void;
   readonly className?: string;
-}): ReactElement => (
-  <div
-    role="alert"
-    className={`flex items-start gap-2.5 rounded-control bg-crit-wash px-3 py-[9px] text-ui leading-[1.45] text-fg ring-1 ring-crit-edge ring-inset ${className}`}
-  >
-    <span aria-hidden="true" className="font-mono font-semibold text-crit">
-      ✕
-    </span>
-    <span>
-      <b className="font-semibold">Hand-off didn’t finish.</b> {refusal}
-    </span>
-    <span className="ml-auto flex flex-none gap-1.5">
-      <Button variant="secondary" size="sm" onClick={onRetry}>
-        Try again
-      </Button>
-    </span>
-  </div>
-);
+}): ReactElement => {
+  const known = knownRefusals[refusal];
+  if (known !== undefined) {
+    return (
+      <div
+        role="status"
+        className={`flex items-start gap-2.5 rounded-control bg-warn-wash px-3 py-[9px] text-ui leading-[1.45] text-fg ring-1 ring-warn-hair ring-inset ${className}`}
+      >
+        <span aria-hidden="true" className="font-mono font-semibold text-warn">
+          !
+        </span>
+        <span>
+          <b className="font-semibold">{known.line}</b> {known.why}
+        </span>
+      </div>
+    );
+  }
+  return (
+    <div
+      role="alert"
+      className={`flex items-start gap-2.5 rounded-control bg-crit-wash px-3 py-[9px] text-ui leading-[1.45] text-fg ring-1 ring-crit-edge ring-inset ${className}`}
+    >
+      <span aria-hidden="true" className="font-mono font-semibold text-crit">
+        ✕
+      </span>
+      <span>
+        <b className="font-semibold">Hand-off didn’t finish.</b> {refusal}
+      </span>
+      <span className="ml-auto flex flex-none gap-1.5">
+        <Button variant="secondary" size="sm" onClick={onRetry}>
+          Try again
+        </Button>
+      </span>
+    </div>
+  );
+};
 
 /** The notice under a new session's header: it began as a hand-off from `earlierId`'s session. */
 export const HandedOffNotice = ({

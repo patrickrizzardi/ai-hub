@@ -16,6 +16,9 @@ interface TooltipProps {
   readonly side?: 'top' | 'right' | 'bottom' | 'left';
   /** Where the tip sits along its side of the trigger: centred, or flush with its start or end. */
   readonly align?: 'start' | 'center' | 'end';
+  /** Held shut or open by the caller; leave out (with `onOpenChange`) to open on hover and focus. */
+  readonly open?: boolean;
+  readonly onOpenChange?: (open: boolean) => void;
 }
 
 export const Tooltip = ({
@@ -23,8 +26,13 @@ export const Tooltip = ({
   children,
   side = 'top',
   align = 'center',
+  open,
+  onOpenChange,
 }: TooltipProps): ReactElement => (
-  <RadixTooltip.Root>
+  <RadixTooltip.Root
+    {...(open === undefined ? {} : { open })}
+    {...(onOpenChange === undefined ? {} : { onOpenChange })}
+  >
     <RadixTooltip.Trigger asChild>{children}</RadixTooltip.Trigger>
     <RadixTooltip.Portal>
       <RadixTooltip.Content
