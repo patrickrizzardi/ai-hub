@@ -67,7 +67,14 @@ export const plainCause = (error: unknown): string => {
   ) {
     return `the server did not finish within ${ADMIN_WORK_MS / 1000} seconds`;
   }
-  if (/ECONNREFUSED|ECONNRESET|connection (?:refused|closed|terminated)|ETIMEDOUT/i.test(text)) {
+  // Bun's Postgres client words a refused connection "Failed to connect" and puts the cause in its code
+  const code = typeof error === 'object' && error !== null && 'code' in error ? error.code : '';
+  if (
+    /ECONNREFUSED|ECONNRESET|connection (?:refused|closed|terminated)|ETIMEDOUT|Failed to connect|did not accept connections/i.test(
+      text,
+    ) ||
+    /^ERR_(?:POSTGRES|MYSQL)_CONNECTION/.test(String(code))
+  ) {
     return 'the hub lost its connection to the server';
   }
   return 'the server refused the statement';

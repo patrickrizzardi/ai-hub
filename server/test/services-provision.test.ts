@@ -1,8 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 import { SQL } from 'bun';
+import type { Socket, TCPSocketListener } from 'bun';
 import { createHash, createHmac } from 'node:crypto';
 import { serverConfig, withAdmin } from '../database/admin';
 import { generatePassword, passwordLiteral } from '../modules/services/definition';
+import { plainCause } from '../modules/services/errors';
 import type { AdminTarget, ProjectGrant } from '../modules/services/definition';
 import { dragonfly } from '../modules/services/definitions/dragonfly';
 import {
@@ -65,6 +67,70 @@ const loginWorks = async (grant: ProjectGrant, database: string): Promise<boolea
   }
 };
 
+// A TCP address in front of the compose Postgres that refuses every connection until
+// `opensAfterMs` has passed (a published port whose server is not up behind it yet), then passes
+// them through; with null it never opens.
+const gateTo = async (
+  target: { host: string; port: number },
+  opensAfterMs: number | null,
+): Promise<{ port: number; stop: () => void }> => {
+  interface Link {
+    upstream: Socket | null;
+    queued: Array<Uint8Array>;
+  }
+  const listen = (port: number): TCPSocketListener<Link> =>
+    Bun.listen<Link>({
+      hostname: '127.0.0.1',
+      port,
+      socket: {
+        open: async (client) => {
+          client.data = { upstream: null, queued: [] };
+          const link = client.data;
+          link.upstream = await Bun.connect({
+            hostname: target.host,
+            port: target.port,
+            socket: {
+              data: (_upstream, chunk) => {
+                client.write(chunk);
+              },
+              close: () => {
+                client.end();
+              },
+            },
+          });
+          for (const chunk of link.queued) link.upstream.write(chunk);
+        },
+        data: (client, chunk) => {
+          const link = client.data as Link | undefined;
+          if (link === undefined) return;
+          if (link.upstream === null) link.queued.push(chunk);
+          else link.upstream.write(chunk);
+        },
+        close: (client) => {
+          (client.data as Link | undefined)?.upstream?.end();
+        },
+      },
+    });
+  // a free port, held by nothing until the gate opens
+  const reserved = listen(0);
+  const { port } = reserved;
+  reserved.stop(true);
+  let open: TCPSocketListener<Link> | null = null;
+  const timer =
+    opensAfterMs === null
+      ? null
+      : setTimeout(() => {
+          open = listen(port);
+        }, opensAfterMs);
+  return {
+    port,
+    stop: () => {
+      if (timer !== null) clearTimeout(timer);
+      (open as TCPSocketListener<Link> | null)?.stop(true);
+    },
+  };
+};
+
 describe('Postgres provisioning', () => {
   // High tier (idempotence and the wiped-volume path). Bug caught: a second provision that fails on
   // what the first made (duplicate role or database) or makes it again; a fresh server (a wiped
@@ -91,6 +157,70 @@ describe('Postgres provisioning', () => {
       userCreated: false,
       databasesCreated: [`${user}_b`],
     });
+  });
+
+  // High tier (concurrent session launches of one project). Bug caught: sessions launching together
+  // each provision their own copy as the same user; the role's CREATE and ALTER raced and failed with
+  // "tuple concurrently updated" or a unique violation on pg_authid_rolname_index, so the launch
+  // reported that the server would not make the session's copies (10 of 12 failed before the lock).
+  test('provisions of one user side by side all succeed', async () => {
+    const user = scratchName();
+    const password = generatePassword();
+    const results = await Promise.allSettled(
+      Array.from({ length: 12 }, async (_, copy) =>
+        postgres.provision(admin(), { user, password, databases: [`${user}_s${copy}`] }),
+      ),
+    );
+    expect(
+      results.map((result) => (result.status === 'fulfilled' ? 'made' : String(result.reason))),
+    ).toEqual(Array.from({ length: 12 }, () => 'made'));
+    expect(await loginWorks({ user, password, databases: [] }, `${user}_s11`)).toBe(true);
+  });
+
+  // High tier (a launch right after the instance reports healthy). Bug caught: the first admin
+  // connection of a launch made while the published address still reaches nothing (the health check
+  // runs inside the container) failing at once, "Failed to connect", and the launch with it.
+  test('a server that accepts connections only after the first tries is waited for', async () => {
+    const gate = await gateTo(admin(), 800);
+    try {
+      const user = scratchName();
+      const began = Date.now();
+      const report = await postgres.provision(
+        { ...admin(), host: '127.0.0.1', port: gate.port },
+        { user, password: generatePassword(), databases: [user] },
+      );
+      expect([report, Date.now() - began >= 700]).toEqual([
+        { userCreated: true, databasesCreated: [user] },
+        true,
+      ]);
+    } finally {
+      gate.stop();
+    }
+  });
+
+  // High tier (the wait is bounded and says why). Bug caught: a wait that never ends, or ends with
+  // an error that does not name the refusal and the time waited.
+  test('a server that never accepts connections fails after the wait, naming the cause and time', async () => {
+    const gate = await gateTo(admin(), null);
+    try {
+      const began = Date.now();
+      const error = await postgres
+        .provision(
+          { ...admin(), host: '127.0.0.1', port: gate.port, connectWaitMs: 1000 },
+          { user: scratchName(), password: generatePassword(), databases: [] },
+        )
+        .then(
+          () => null,
+          (thrown: unknown) => thrown as Error,
+        );
+      expect(error?.message).toMatch(
+        /^Postgres did not accept connections for 1\.\d s: Failed to connect$/,
+      );
+      expect(plainCause(error)).toBe('the hub lost its connection to the server');
+      expect(Date.now() - began).toBeLessThan(2000);
+    } finally {
+      gate.stop();
+    }
   });
 
   // High tier. Bug caught: a provision on every start that keeps the old password (the attachment's
