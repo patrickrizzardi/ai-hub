@@ -21,6 +21,7 @@ import { resolveLaunchProject } from '../projects/launch';
 import { sessionPlace } from './sessionPlace';
 import { checkChildStart, makeChildPlace } from './childStart';
 import type { ChildWorktree } from './childWorktree';
+import type { Replaced } from './replacementHandoff';
 import { scratchPath } from '../projects/workspace';
 import { hubSettings } from '../settings/hubSettings';
 import { haikuPicker } from '../relevance/haikuPicker';
@@ -203,8 +204,8 @@ export type DispatchInput = DispatchTarget & {
   // a new session in a project only: the git worktree it starts in (see startSession)
   worktree?: ChildWorktree;
   // a new session in a project only: the session whose worktree it takes over, folder and branch
-  // as they are (worktreeHandoff.ts); never together with worktree
-  replacesSessionId?: string;
+  // as they are (worktreeHandoff.ts), with its dispatcher's handoff; never together with worktree
+  replaces?: Replaced;
   // a new session only: the card it was sent for (sessions.sentForTaskId); the caller checked it saw it
   sentForTaskId?: number;
   // true sends the message without running the relevance picker (relevance.ts)
@@ -438,7 +439,7 @@ const startSession = async (
     fromSessionId,
     attach,
     worktree,
-    replacesSessionId,
+    replaces,
     sentForTaskId,
   }: DispatchInput & { agentId: number; projectId: number | null },
   runner: Runner,
@@ -447,7 +448,7 @@ const startSession = async (
   const agent = await findAgent(userId, agentId);
   const id = newSessionId ?? crypto.randomUUID();
   const noProject = projectId === null;
-  await checkChildStart({ userId, projectId, mode }, { worktree, replacesSessionId });
+  await checkChildStart({ userId, projectId, mode }, { worktree, replaces });
   const launched = noProject
     ? { cwd: scratchPath(id), gitDir: undefined }
     : await resolveLaunchProject(userId, agent.id, projectId);
@@ -495,7 +496,7 @@ const startSession = async (
   const made =
     projectId === null
       ? null
-      : await makeChildPlace({ userId, sessionId: id, projectId }, { worktree, replacesSessionId });
+      : await makeChildPlace({ userId, sessionId: id, projectId }, { worktree, replaces });
   const { cwd, gitDir } = made ?? launched;
   const text = made === null ? given : `${given}\n\n${made.note}`;
   const options = buildRunOptions(agent, cwd, title, {

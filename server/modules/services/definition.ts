@@ -37,6 +37,9 @@ export interface AdminTarget {
   user: string;
   password: string;
   version: string;
+  // how long opening the connection waits for a server that is not accepting them yet
+  // (ADMIN_CONNECT_WAIT_MS when unset); only a test sets it
+  connectWaitMs?: number;
 }
 
 /*
@@ -270,6 +273,17 @@ export interface ServiceDefinition {
  */
 export const ADMIN_WORK_MS = 30_000;
 export const ADMIN_LOCK_WAIT_SECONDS = 5;
+
+/*
+ * How long opening an admin connection keeps trying while the server does not accept connections
+ * on the address the hub uses, and how long it waits between tries. The container's health check
+ * runs inside the container, so `healthy` does not prove that the published address (the services
+ * host's port forwarder) already reaches the server; the wait is on that address itself. A server
+ * that answers at the first try costs nothing. Separate from ADMIN_WORK_MS, which starts once the
+ * connection is open.
+ */
+export const ADMIN_CONNECT_WAIT_MS = 60_000;
+export const ADMIN_CONNECT_POLL_MS = 500;
 
 /*
  * Runs one admin connection's work within ADMIN_WORK_MS, closing the connection when the time runs

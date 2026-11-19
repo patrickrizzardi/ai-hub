@@ -1,3 +1,4 @@
+import { DEFAULT_MAX_TURNS } from '../../../shared/validation/Agent';
 import type { AgentView } from '../../../shared/validation/Agent';
 import { isHubTool } from '../../../shared/validation/Claude';
 import type { LineContextBlock } from '../../../shared/validation/ContextBreakdown';
@@ -68,6 +69,8 @@ export const buildRunOptions = (
   return {
     model: agent.defaultModel,
     effort: agent.defaultEffort,
+    // the owner's cap for this agent; it overrides defaultSettings.maxTurns in spawnCli
+    maxTurns: agent.maxTurns ?? DEFAULT_MAX_TURNS,
     tools: [
       ...agent.tools.filter((name) => !isHubTool(name)),
       ...(hubTools === null || consult ? [] : hubTools.names),

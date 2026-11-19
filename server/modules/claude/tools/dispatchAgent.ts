@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { CHILD_SESSION_META } from '../toolEvents';
 import { failure, toolText } from './contract';
 import type { DispatchRequest, HubOps } from './contract';
+import { HANDOFF_FIELD_MAX, parseHandoff } from '../../sessions/replacementHandoff';
+import type { Handoff } from '../../sessions/replacementHandoff';
 
 /*
  * dispatch_agent: start an agent on a task in one of its projects, or with no project (no projectId:
@@ -16,6 +18,9 @@ import type { DispatchRequest, HubOps } from './contract';
  * own, made before its first step (sessions/dispatch.ts makeChildWorktree). `replacesSessionId`
  * starts a new agent in the worktree of an idle session the caller dispatched, the same folder and
  * branch with its untracked and ignored files, which the old session loses (sessions/worktreeHandoff.ts).
+ * `handoff` (state, remaining, traps) goes with it and only with it: required for a replacement,
+ * refused otherwise, checked the way plan_answer checks its text fields (sessions/replacementHandoff.ts)
+ * and added to the new session's first message (sessions/childStart.ts).
  *
  * Not marked read-only: the CLI runs two calls of it from one message one after another. Each
  * answers within seconds, and the agents themselves run side by side either way.
@@ -24,10 +29,11 @@ import type { DispatchRequest, HubOps } from './contract';
 export const DISPATCH_AGENT_DESCRIPTION = [
   "Start one of your agents on a task, or send a message to an agent you already started. It answers at once with the agent's session id while the agent works on its own. Get the result with wait_for_agents, or carry on with other work: when the agent finishes and you are not waiting on it, the hub sends you its closing reply in a message marked <hub-message>.",
   "New agent: give agentId, projectId and text (list_agents shows the agents you may dispatch and their projects), or agentId and text with no projectId to start it with no project: it then works in a scratch folder of its own that is emptied after every run, so nothing it writes persists and it has no project's files to read. To continue an agent's session, give sessionId and text instead: only a session you started, while your seat still has a delegate line to its agent (any other answers 'No such session'); it runs in the project it is in now: the one it started in, unless an agent with the change_project tool has moved itself since. Continue the same session for follow-ups, corrections and more work on the same job: it keeps its memory of everything it did. Dispatch a fresh agent when that job is done or the agent's context has grown large: a fresh agent starts lean, so its text must hold everything it needs.",
-  "A new agent is a different agent from the one a board card is assigned to, so it cannot see the card by default: when you send it for a card, give taskId, the card's number. The new agent then reads that card with read_task (and nothing else of the board that its own agent does not see). Never put a card number only in text and expect the agent to see it.",
+  "A new agent is a different agent from the one a board card is assigned to, so it cannot see the card by default: when you send it for a card, give taskId, the card's number. The new agent then reads that card with read_task (and nothing else of the board that its own agent does not see). Never put a card number only in text and expect the agent to see it. taskId is refused with 'Card not found', and no agent is started, when the card is not one you see; it is refused together with sessionId (a session you continue keeps the card it was sent for); it does not assign the card or let the agent change it.",
   "Context size: the hub asks an agent to stop and reply with a short checklist once per session, the first time its context grows large (the hub's context size setting), and never again in that session, however many times you send to it. When a report comes from an agent whose context is large, it ends with a hub note giving its sessionId, its context size and the choice: send to that sessionId if the next job needs what it already holds, otherwise dispatch a fresh agent. A report that is the reply to that request says so: its closing reply is then the checklist and not necessarily the answer to your task, and the task may be unfinished.",
   "Where a new agent in a project works: without worktree, in the project's shared folder, which is read-only to every agent, so it can read the project but must create a git worktree of its own (worktree_create, if it has that tool) before it changes any file. With worktree, the hub first makes a git worktree for it on worktree.branch, from worktree.base or the project's default branch, the same way worktree_create does with the same refusals (the default, base or a protected branch, a branch another session's worktree is on, a name that clashes with an existing branch, a project not on the hub's repository yet), and the agent starts inside it, able to write at once; its first message says where it is. The worktree is the new agent's own, made only for a new agent in a project, never for a session you continue or an agent with no project; making it fetches from GitHub in a project on GitHub, so the call answers once that is done. When it cannot be made the dispatch is refused with the reason and no agent is started. The agent commits, pushes or merges its work with the git tools it has; you get no access to its worktree. Several agents can work at once, each in a worktree of its own, on different branches. Agents that hand work to each other through files, one writing notes or results that another reads, must share a branch (push and pick it up) or work in the same project: agents with no project each get a scratch folder of their own, so the reader never sees the writer's files, and each folder is emptied when its run ends.",
   "Handing a worktree to a fresh agent: give replacesSessionId, the session of an agent you started that holds a git worktree, together with agentId, projectId and text. The new agent takes over that very worktree: the same folder and branch, uncommitted changes included, and with every untracked and ignored file kept, such as a build cache (a Rust target/) or installed dependencies (node_modules/), so it does not start from nothing. The old session loses the worktree at once: its next message runs in the project's read-only shared folder, so use this only when you are done with that session. The new agent's first message says it took over the worktree. It is refused, and no agent is started, when the session is not one you started, is in another project than projectId, has a run going (wait for it or stop it first), or has no worktree, and when given together with worktree or sessionId, or with no projectId.",
+  `A replacement also needs handoff, what the new agent must know that the worktree does not show: state, remaining and traps, each a non-empty text of up to ${HANDOFF_FIELD_MAX} characters. state is the branch, the head SHA, whether it is pushed, the uncommitted work, and what is verified and what is not; remaining is the work left to do; traps are the pitfalls already hit or known. They reach the new agent's first message as three labelled sections after your text, which is kept as you wrote it. A replacement without handoff, or with a field that is missing, empty or over its limit, is refused naming the field (such as handoff.traps), and handoff is refused without replacesSessionId: a normal dispatch takes none.`,
   "A closing reply is the agent's own claim, and anything it started in the background stops when its run ends, so check what matters.",
   'Some agents send a back brief before they start: their report says so. Approve it with sessionId and approve: true (text optional); send text without approve to add to the task instead.',
   "Never pass your own session id, or the session of an agent above you: they are waiting on you. A call that would start a run is refused when the hub's limit on running agents, or the agent's own cap (list_agents shows it), is reached; a message to an agent already running counts toward neither. Wait for some to finish, then dispatch the rest.",
@@ -95,6 +101,29 @@ const inputSchema = {
     .describe(
       "Only for a new agent: the number of the board card you are sending it for (read_board lists them). The new agent's own session then sees that card, and only that card (not its dependencies, siblings or plan), so it can read_task it. Allowed only for a card you see yourself; any other number, including another owner's, is refused with 'Card not found', and no agent is started. It does not assign the card or let the agent change it. Left out, the new agent sees only what its own agent sees on the board. Not with sessionId: a session you continue keeps the card it was sent for",
     ),
+  handoff: z
+    .strictObject({
+      state: z
+        .string()
+        .optional()
+        .describe(
+          `The branch, the head SHA, whether it is pushed, the uncommitted work, and what is verified and what is not. Required, 1 to ${HANDOFF_FIELD_MAX} characters`,
+        ),
+      remaining: z
+        .string()
+        .optional()
+        .describe(`The work left to do. Required, 1 to ${HANDOFF_FIELD_MAX} characters`),
+      traps: z
+        .string()
+        .optional()
+        .describe(
+          `The pitfalls already hit or known. Required, 1 to ${HANDOFF_FIELD_MAX} characters`,
+        ),
+    })
+    .optional()
+    .describe(
+      "What the replacing agent must know, with replacesSessionId: required with it, refused without it (see the description). It is added to the new agent's first message; your text is kept as it is",
+    ),
   interrupt: z.boolean().optional().describe(INTERRUPT_DESCRIPTION),
   approve: z
     .boolean()
@@ -106,20 +135,29 @@ const inputSchema = {
 
 type Input = { [K in keyof typeof inputSchema]: z.infer<(typeof inputSchema)[K]> };
 
-// Why replacesSessionId cannot go with the rest of a new agent's input, or null.
-const replacementRefusal = ({
+const HANDOFF_ONLY_WITH_REPLACEMENT =
+  'handoff is only for a replacement (with replacesSessionId): a normal dispatch takes none, so put what the agent needs in text.';
+
+// What a new agent's replacesSessionId and handoff add to its request, or why they cannot go with
+// the rest of its input. A replacement needs a handoff and nothing else takes one.
+const replacementOf = ({
   projectId,
   worktree,
   replacesSessionId,
-}: Pick<Input, 'projectId' | 'worktree' | 'replacesSessionId'>): string | null => {
-  if (replacesSessionId === undefined) return null;
+  handoff,
+}: Pick<Input, 'projectId' | 'worktree' | 'replacesSessionId' | 'handoff'>):
+  { replacesSessionId?: string; handoff?: Handoff } | string => {
+  if (replacesSessionId === undefined) {
+    return handoff === undefined ? {} : HANDOFF_ONLY_WITH_REPLACEMENT;
+  }
   if (projectId === undefined) {
     return 'replacesSessionId needs a projectId: an agent with no project has no worktree to take over.';
   }
   if (worktree !== undefined) {
     return 'give either worktree (a new worktree) or replacesSessionId (the worktree of a session it replaces), not both.';
   }
-  return null;
+  const checked = parseHandoff(handoff);
+  return 'refused' in checked ? checked.refused : { replacesSessionId, handoff: checked.handoff };
 };
 
 // Why a field that only a new agent takes cannot go with a sessionId, or null.
@@ -149,6 +187,7 @@ const requestOf = ({
   worktree,
   replacesSessionId,
   taskId,
+  handoff,
   interrupt = false,
   approve = false,
 }: Input): DispatchRequest | string => {
@@ -161,6 +200,7 @@ const requestOf = ({
     }
     const newOnly = newAgentOnlyRefusal({ worktree, replacesSessionId, taskId });
     if (newOnly !== null) return newOnly;
+    if (handoff !== undefined) return HANDOFF_ONLY_WITH_REPLACEMENT;
     return { sessionId, text, interrupt, approve };
   }
   if (agentId === undefined) {
@@ -171,14 +211,14 @@ const requestOf = ({
   if (worktree !== undefined && projectId === undefined) {
     return 'worktree needs a projectId: an agent with no project has no repository to make one in.';
   }
-  const replacement = replacementRefusal({ projectId, worktree, replacesSessionId });
-  if (replacement !== null) return replacement;
+  const replacement = replacementOf({ projectId, worktree, replacesSessionId, handoff });
+  if (typeof replacement === 'string') return replacement;
   return {
     agentId,
     projectId: projectId ?? null,
     text,
     ...(worktree === undefined ? {} : { worktree }),
-    ...(replacesSessionId === undefined ? {} : { replacesSessionId }),
+    ...replacement,
     ...(taskId === undefined ? {} : { taskId }),
   };
 };

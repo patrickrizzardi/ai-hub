@@ -355,8 +355,15 @@ export const WAKE_UP_FIXED_TEXT = hubBlock(WAKE_UP_INTRO, WAKE_UP_GUIDANCE);
 export const RUN_NUDGE_TEXT =
   'This run has been going for a long time. Finish the step you are on, then stop and reply with a short checklist: the items you have done and the items you have not done. Nothing else, and start no new work. This message is from the hub, not from the user.';
 
-export const CONTEXT_NUDGE_TEXT =
-  'Your context has grown large. Finish the step you are on, then stop and reply with a short checklist: the items you have done and the items you have not done, so a fresh agent can carry on from it. Nothing else, and start no new work. This message is from the hub, not from the user.';
+export const CONTEXT_NUDGE_TEXT = [
+  'Your context has grown large. Finish the step you are on, then stop and reply with a short checklist so a fresh agent can carry on, one line per item, in this order:',
+  '1. State: branch, head SHA, pushed or not, uncommitted work.',
+  '2. Not done: the work that remains.',
+  '3. Verified vs unverified: what you ran and saw pass, and what you have not checked.',
+  '4. Traps: pitfalls you hit or know of that the next agent must avoid.',
+  '5. Done: what is finished, in a few words.',
+  "Leave out what the card, the plan or git already hold. A lead can paste lines 1 and 3 into a handoff's state, line 2 into remaining and line 4 into traps. Nothing else, and start no new work. This message is from the hub, not from the user.",
+].join('\n');
 
 export const RUN_NUDGE_MESSAGE = hubBlock(RUN_NUDGE_TEXT);
 export const CONTEXT_NUDGE_MESSAGE = hubBlock(CONTEXT_NUDGE_TEXT);

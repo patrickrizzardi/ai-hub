@@ -62,6 +62,8 @@ test('editing and saving an agent sends the whole body and shows the saved row',
     boardGrants: [],
     // no lens in the box is sent as null, which the server reads as no lens
     verifierLens: null,
+    // an empty Max turns box is sent as null, which the server reads as the hub default
+    maxTurns: null,
   });
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Save' })).toBeNull());
 });
@@ -368,6 +370,7 @@ test('from an empty library, create an agent, then delete it through the confirm
     excludedRunbookIds: [],
     defaultWatch: 'task',
     boardScope: 'reach',
+    maxTurns: null,
   });
   expect(screen.getByRole('option', { name: /scout/ })).toBeDefined();
 

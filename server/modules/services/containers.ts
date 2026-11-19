@@ -169,17 +169,30 @@ export interface StillStarting {
 }
 
 /*
+ * Whether a running container that is not healthy yet is still coming up, so the wait goes on
+ * past the window: its health check is `starting`, or the daemon reports no health state although
+ * the container was made with a check (healthStartPeriodMs is set), which is the daemon not having
+ * started it yet, not a service that failed. A container with no check at all can never turn
+ * healthy, and so is not waited for.
+ */
+const stillComingUp = (container: ContainerState): boolean =>
+  container.status === 'running' &&
+  (container.health === 'starting' ||
+    (container.health === 'none' && container.healthStartPeriodMs !== null));
+
+/*
  * Waits for the container's health check, polling every pollMs; throws saying why when it fails,
  * and with the signal's reason once the signal aborts (the caller's deadline, or the module
  * closing), so no poll outlives its start.
  *
  * `began` is the clock reading the start began at. Within `windowMs` of it a container that is
  * running with its health check `starting` is simply waited for. Past it, one still running with
- * its check `starting` is a service doing legitimate start-up work (a database replaying its log
- * after a crash): the wait goes on, calls `stillStarting` at most every reportMs, and ends only
+ * its check `starting` (or with no health state yet, stillComingUp) is a service doing legitimate
+ * start-up work (a database replaying its log after a crash): the wait goes on, calls `stillStarting` at most every reportMs, and ends only
  * when the check passes, the daemon reports the container unhealthy, exited or restarting, or the
  * caller's deadline (the cap, start.ts) aborts. Past the window, a container in any other state
- * (running with no health check) fails the wait as it would have at the window's end.
+ * (one that is not running, or runs with no health check) fails the wait, naming its status and
+ * health as the daemon last reported them.
  */
 export const waitHealthy = async (
   daemon: Daemon,
@@ -209,8 +222,10 @@ export const waitHealthy = async (
     if (container.status === 'restarting') throw new Error('Its container keeps restarting');
     const waitedMs = clock.now() - timing.began;
     if (waitedMs >= timing.windowMs) {
-      if (container.status !== 'running' || container.health !== 'starting') {
-        throw new Error(`It was not healthy after ${timing.windowMs / 1000} s`);
+      if (!stillComingUp(container)) {
+        throw new Error(
+          `It was not healthy after ${timing.windowMs / 1000} s (its container is ${container.status}, health ${container.health})`,
+        );
       }
       if (clock.now() - reportedAt >= timing.reportMs) {
         reportedAt = clock.now();

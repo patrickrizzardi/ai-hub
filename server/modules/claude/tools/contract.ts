@@ -13,6 +13,7 @@ import type { HubSuggestionView } from '../../../../shared/validation/HubSuggest
 import type { LessonView } from '../../../../shared/validation/Lesson';
 import type { PlanSessionView, PlanStep } from '../../../../shared/validation/PlanSession';
 import type { Revised } from '../../planning/revise';
+import type { Handoff } from '../../sessions/replacementHandoff';
 import type { AgentBoard, AgentTaskDetail, BoardFilter } from '../../board/agentReads';
 import type { AarOps } from './aarOps';
 import type { PlanEditOps } from './planEditOps';
@@ -73,6 +74,8 @@ export type DispatchRequest =
       replacesSessionId?: string;
       // the card the new agent is sent for: it sees that one card (board/visibility.ts)
       taskId?: number;
+      // what the replaced session left, required with replacesSessionId (sessions/replacementHandoff.ts)
+      handoff?: Handoff;
     }
   | { sessionId: string; text: string; interrupt: boolean; approve: boolean };
 
@@ -172,6 +175,8 @@ export interface DispatchTargetEntry {
   notReady: Array<{ projectId: number; name: string }>;
   // the seat's cap on running sessions of this agent; null is no cap
   maxRunning: number | null;
+  // the most turns one run of the agent may take: the owner's cap for it, else the default of 50
+  maxTurns: number;
   // the agent starts in brief mode and reports a back brief first
   backBrief: boolean;
 }
