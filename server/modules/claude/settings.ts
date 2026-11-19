@@ -1,4 +1,5 @@
 import type { Options } from '@anthropic-ai/claude-agent-sdk';
+import { DEFAULT_MAX_TURNS } from '../../../shared/validation/Agent';
 
 /*
  * ProjectSettings: the long-lasting, project-wide knobs. Set once, overridden rarely.
@@ -56,7 +57,7 @@ export const agentCliSettings = {
 } satisfies Exclude<NonNullable<ProjectSettings['settings']>, string>;
 
 export const defaultSettings: ProjectSettings = {
-  maxTurns: 50,
+  maxTurns: DEFAULT_MAX_TURNS,
   // summarized makes thinking deltas actually carry text
   thinking: { type: 'adaptive', display: 'summarized' },
   // no filesystem settings: the hub, not the host's ~/.claude, decides what a session sees

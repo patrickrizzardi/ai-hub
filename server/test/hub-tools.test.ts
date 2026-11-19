@@ -1282,6 +1282,7 @@ describe('which hub tools an agent is served', () => {
   test('list_agents lists the agents dispatch accepts, with the projects it launches in', async () => {
     const w = await setUp();
     const { default: Project } = await import('../database/models/Project');
+    const { default: Agent } = await import('../database/models/Agent');
     const { delegateReach } = await import('../modules/org/reach');
     const cloning = await Project.create({
       userId: w.user,
@@ -1302,6 +1303,7 @@ describe('which hub tools an agent is served', () => {
       await line(w.user, w.managerSeat, await seat(w.user, created.json.id as number));
     };
     await attached('Half', [w.alpha, cloning.id], 'Triages incoming bugs');
+    await Agent.update({ maxTurns: 120 }, { where: { userId: w.user, name: 'Half' } });
     await attached('Bare', []);
 
     const manager = await startOwn(w.user, w.manager, w.alpha, 'list agents');
@@ -1314,12 +1316,15 @@ describe('which hub tools an agent is served', () => {
     const entry = (name: string): string =>
       listed.find((text) => text.startsWith(`- ${name} `)) ?? '';
     expect(entry('Worker')).toEndWith(
-      `projects: alpha (projectId ${w.alpha}), beta (projectId ${w.beta})`,
+      `projects: alpha (projectId ${w.alpha}), beta (projectId ${w.beta}); turn cap 50`,
     );
     expect(entry('Half')).toContain(
       `Triages incoming bugs; projects: alpha (projectId ${w.alpha}); not ready, so dispatch_agent refuses them: cloning (projectId ${cloning.id})`,
     );
     expect(entry('Bare')).toContain('dispatch it with no projectId');
+    // the owner's cap, else the default of 50
+    expect(entry('Bare')).toContain('turn cap 50');
+    expect(entry('Half')).toContain('turn cap 120');
     expect(entry('Bare')).toStartWith(`- Bare (agentId `);
     expect(entry('Bare')).not.toContain('null');
   });
@@ -1646,6 +1651,33 @@ describe('library changes wait for the owner', () => {
       },
     ],
   ];
+
+  // High tier (owner-only data). Bug caught: an agent raising a cap through a library change
+  // request (write_agent given a maxTurns it has no field for), or an approved update to the agent
+  // clearing the cap the owner set.
+  test("a change request cannot set or clear an agent's turn cap", async () => {
+    const w = await setUp();
+    const { call } = await writer(w);
+    const saved = await h.api(w.user, 'PUT', `/api/v1/agents/${w.worker}`, {
+      ...agentBody('Worker', ['Read'], [w.alpha, w.beta]),
+      maxTurns: 120,
+    });
+    expect(saved.json.maxTurns).toBe(120);
+
+    const id = changeId(
+      await call('write_agent', {
+        agentId: w.worker,
+        reason: 'more room',
+        definition: 'You are careful.',
+        maxTurns: 200,
+      }),
+    );
+    const approved = await decide(w.user, id, 'approve');
+    expect(approved.status).toBe(200);
+    expect(approved.json.proposed).not.toHaveProperty('maxTurns');
+    const after = await h.api(w.user, 'GET', `/api/v1/agents/${w.worker}`);
+    expect([after.json.definition, after.json.maxTurns]).toEqual(['You are careful.', 120]);
+  });
 
   // High tier (data integrity: what an approval writes into the library). Bug caught, one row per
   // kind and operation: a proposal applied when the tool is called (before the owner decides);

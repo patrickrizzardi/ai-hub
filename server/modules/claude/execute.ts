@@ -85,7 +85,8 @@ interface LiveSession extends SessionRef {
  * blocks in front of both and sends the three as one system prompt.
  * title is the session's title. Given one, the CLI does not spend an API call of its own per turn
  * on generating a title.
- * plugins, mcpServers and hooks are optional and simply absent when unused.
+ * plugins, mcpServers and hooks are optional and simply absent when unused. maxTurns is the cap on
+ * the run's turns; absent, spawnCli's defaultSettings.maxTurns applies.
  * hubTools are the hub's own tools this turn's agent gets (tools/index.ts), already bound to the
  * calling session, with the timeout the CLI is to put on each call; startTurn serves them to the
  * CLI as the in-process server `hub`. Their names must also be in `tools`, which is what lets the
@@ -95,7 +96,7 @@ interface LiveSession extends SessionRef {
  * hub's checkout: the repository it is checked out of, mounted read-only beside it in the sandbox.
  */
 export type RunOptions = Required<Pick<Options, 'model' | 'effort' | 'cwd' | 'title'>> &
-  Pick<Options, 'plugins' | 'mcpServers' | 'hooks'> & {
+  Pick<Options, 'plugins' | 'mcpServers' | 'hooks' | 'maxTurns'> & {
     // a plain list only (no preset), because startTurn() mirrors it into allowedTools
     tools: Array<string>;
     hubTools?: HubToolSet;

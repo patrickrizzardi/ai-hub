@@ -2,7 +2,14 @@ import { expect, test } from 'bun:test';
 
 import type { Agent } from '../api/types';
 import type { AgentDraft, GroupKind } from './agentDraft';
-import { draftFromAgent, rebaseEdit, toggleItem } from './agentDraft';
+import {
+  draftFromAgent,
+  isNewAgentDirty,
+  newAgentDraft,
+  parseMaxTurns,
+  rebaseEdit,
+  toggleItem,
+} from './agentDraft';
 
 const draft = (ruleIds: Array<number>, excludedRuleIds: Array<number>): AgentDraft => ({
   name: 'executor',
@@ -21,6 +28,7 @@ const draft = (ruleIds: Array<number>, excludedRuleIds: Array<number>): AgentDra
   boardScope: 'reach',
   boardGrants: [],
   verifierLens: '',
+  maxTurns: '',
 });
 
 // Bug: unticking a role-linked rule detaches it instead of excluding it (the role brings it straight back), or leaves it both attached and excluded, which the server refuses. Tier: High (reducer behind every agent save).
@@ -114,4 +122,28 @@ test.each<[string, Partial<AgentDraft>, Partial<AgentDraft>, Partial<AgentDraft>
     ...expected,
   });
   expect(rebased.dropped).toEqual(dropped);
+});
+
+// Bug: a Max turns text the server refuses is sent, or a blank one is sent as 0 instead of null (the hub default). Tier: High (parser of untrusted input).
+test.each<[string, string, number | null | 'invalid']>([
+  ['empty is the hub default', '', null],
+  ['blank is the hub default', '   ', null],
+  ['lowest', '1', 1],
+  ['highest, padded', ' 200 ', 200],
+  ['zero', '0', 'invalid'],
+  ['over the range', '250', 'invalid'],
+  ['decimal', '12.5', 'invalid'],
+  ['exponent', '1e2', 'invalid'],
+  ['negative', '-5', 'invalid'],
+  ['words', 'ten', 'invalid'],
+])('parseMaxTurns: %s', (_name, text, expected) => {
+  const parsed = parseMaxTurns(text);
+  expect(parsed.valid ? parsed.value : 'invalid').toBe(expected);
+});
+
+// Bug: Max turns on a new agent never counts as an edit, so the draft is dropped on switching away. Tier: High (draft state).
+test('a typed Max turns makes a new agent draft dirty, and padding does not', () => {
+  const blank = newAgentDraft();
+  expect(isNewAgentDirty({ ...blank, maxTurns: '40' })).toBe(true);
+  expect(isNewAgentDirty({ ...blank, maxTurns: '  ' })).toBe(false);
 });
