@@ -2,7 +2,7 @@ import type { SessionMode } from '../../../shared/validation/Session';
 import { LibraryError } from '../library/errors';
 import { makeChildWorktree } from './childWorktree';
 import type { ChildWorktree } from './childWorktree';
-import { handoffText } from './replacementHandoff';
+import { DISPATCHER_HANDOFF_HEADER, handoffText } from './replacementHandoff';
 import type { Replaced } from './replacementHandoff';
 import { checkHandoff, takeOverWorktree } from './worktreeHandoff';
 
@@ -64,7 +64,10 @@ export const makeChildPlace = async (
   if (adopted !== undefined) return adopted.place;
   if (replaces !== undefined) {
     const taken = await takeOverWorktree(ids, replaces.sessionId);
-    return { ...taken, note: `${taken.note}\n\n${handoffText(replaces.handoff)}` };
+    return {
+      ...taken,
+      note: `${taken.note}\n\n${handoffText(replaces.handoff, DISPATCHER_HANDOFF_HEADER)}`,
+    };
   }
   if (worktree !== undefined) return makeChildWorktree(ids, worktree);
   return null;

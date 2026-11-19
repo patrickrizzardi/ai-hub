@@ -4761,7 +4761,8 @@ describe('handing a session off to a successor', () => {
     const view = await handOffSession(w.user, old, handoff);
 
     const { default: Session } = await import('../database/models/Session');
-    const { handoffText } = await import('../modules/sessions/replacementHandoff');
+    const { handoffText, PREDECESSOR_HANDOFF_HEADER } =
+      await import('../modules/sessions/replacementHandoff');
     const [oldRow, successor, childRow] = await Promise.all([
       Session.findByPk(old),
       Session.findByPk(view.id),
@@ -4777,7 +4778,8 @@ describe('handing a session off to a successor', () => {
     expect([oldRow?.retired, oldRow?.replacedBySessionId]).toEqual([true, view.id]);
     expect(childRow?.parentSessionId).toBe(view.id);
     const firstRun = await until(() => runs.find((run) => run.sessionId === view.id));
-    expect(firstRun.prompt).toContain(handoffText(handoff));
+    expect(firstRun.prompt).toContain(handoffText(handoff, PREDECESSOR_HANDOFF_HEADER));
+    expect(firstRun.prompt).not.toContain('Handoff from the agent that dispatched you');
     expect(firstRun.prompt).toContain(`You took over the worktree of session ${old}`);
     const { liveWorktreeOf } = await import('../modules/worktrees/store');
     expect((await liveWorktreeOf(w.user, view.id))?.branch).toBe('feat/old');
@@ -4871,11 +4873,14 @@ describe('handing a session off to a successor', () => {
     const [, successorId] = /^Handed off to session (\S+)\./.exec(textOf(result)) ?? [];
     expect(result.isError).toBeUndefined();
     expect(successorId).toBeString();
-    const { handoffText } = await import('../modules/sessions/replacementHandoff');
+    const { handoffText, PREDECESSOR_HANDOFF_HEADER } =
+      await import('../modules/sessions/replacementHandoff');
     const firstRun = await until(() =>
       runs.find((candidate) => candidate.sessionId === successorId),
     );
-    expect(firstRun.prompt).toContain(handoffText(handoff));
+    expect(firstRun.prompt).toContain(handoffText(handoff, PREDECESSOR_HANDOFF_HEADER));
+    expect(firstRun.prompt).toContain('Handoff from the session you replace (your own predecessor');
+    expect(firstRun.prompt).not.toContain('Handoff from the agent that dispatched you');
     // the step ends on its own, after the answer; the stub's cancel is the turn's
     await until(() => (run.cancelled ? true : undefined));
     const { default: Session } = await import('../database/models/Session');

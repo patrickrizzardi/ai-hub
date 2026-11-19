@@ -11,7 +11,7 @@ import { moveHandovers, receiverDispatcher } from './handover';
 import { HAND_OFF_NOW_TEXT, questionMessage } from './hubMessage';
 import { markDelivered, moveQuestions } from './questions';
 import { dispatcherOf, markHandedOff, reportTo } from './reports';
-import { HandoffSchema, handoffText } from './replacementHandoff';
+import { HandoffSchema, PREDECESSOR_HANDOFF_HEADER, handoffText } from './replacementHandoff';
 import type { Handoff } from './replacementHandoff';
 import { isWaitingFor } from './runState';
 import {
@@ -144,9 +144,13 @@ const transfer = async (old: Session, userId: number, handoff: Handoff): Promise
       place:
         taken === null
           ? null
-          : { cwd: taken.cwd, gitDir: taken.gitDir, note: handoffText(handoff) },
+          : {
+              cwd: taken.cwd,
+              gitDir: taken.gitDir,
+              note: handoffText(handoff, PREDECESSOR_HANDOFF_HEADER),
+            },
       // the first message: the worktree's note, then the handoff (childStart.ts, the same order)
-      firstMessage: taken === null ? handoffText(handoff) : taken.note,
+      firstMessage: taken === null ? handoffText(handoff, PREDECESSOR_HANDOFF_HEADER) : taken.note,
       publishWorktree: taken === null ? (): void => undefined : taken.publish,
     };
   });
