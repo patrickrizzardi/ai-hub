@@ -588,6 +588,9 @@ export const sessionImage = (id: string, over: Partial<SessionImage> = {}): Sess
   height: 900,
   path: '.claude/shots/board-before-1440.png',
   messageId: null,
+  forwardedFromImageId: null,
+  forwardedBySessionId: null,
+  forwardedByAgentName: null,
   createdAt: stamp,
   ...over,
 });
@@ -638,24 +641,6 @@ const imageRoutes = (
     return undefined;
   };
 };
-
-/** A question an agent asked, as the hub stores it, open unless `over` says otherwise. */
-export const sessionQuestion = (
-  id: string,
-  over: Partial<SessionQuestionView> = {},
-): SessionQuestionView => ({
-  id,
-  sessionId: rootId,
-  agentName: 'planner',
-  kind: 'choice',
-  text: 'Where should the job queue for verifier runs live?',
-  options: ['Postgres, a jobs table claimed with SKIP LOCKED', 'Redis streams'],
-  state: 'open',
-  answer: null,
-  createdAt: stamp,
-  closedAt: null,
-  ...over,
-});
 
 /**
  * The question routes (shared/validation/SessionQuestion.ts) over `held`: a session's list, and an

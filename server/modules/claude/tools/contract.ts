@@ -56,6 +56,19 @@ export interface HubCaller {
 
 export type { SshAnswer, SshRequestAnswer } from './sshOps';
 
+// Where forward_image sends an image: the session that dispatched the caller, or the owner's main
+// chat, the top of the caller's chain of dispatchers.
+export type ForwardTarget = 'dispatcher' | 'owner';
+
+// What forward_image did: the session the image went to, its agent's name, and the id the image
+// has there (the copy's, not the original's).
+export interface ForwardedImage {
+  to: ForwardTarget;
+  sessionId: string;
+  agentName: string;
+  imageId: string;
+}
+
 export class HubToolError extends Error {
   override readonly name = 'HubToolError';
 }
@@ -526,6 +539,10 @@ export interface HubOps
   // copies an image file inside the caller's own working directory into its session's chat and
   // answers the stored image (sessions/hubImages.ts)
   shareImage: (path: string) => Promise<SessionImage>;
+  // copies an image of the caller's own session to the session that dispatched it, or to the owner's
+  // main chat at the top of its chain, as a hub message, and answers where it went
+  // (sessions/hubForward.ts)
+  forwardImage: (imageId: string, to: ForwardTarget) => Promise<ForwardedImage>;
   // hands the caller's own session's work to a fresh successor, answers its session id, and ends the
   // caller's step; a refusal (a conflict of handOff.ts) is a HubToolError (sessions/hubHandOff.ts)
   handOff: (handoff: Handoff) => Promise<{ sessionId: string }>;

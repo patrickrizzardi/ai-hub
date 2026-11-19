@@ -30,6 +30,7 @@ import { haikuPicker } from '../relevance/haikuPicker';
 import type { RulePicker } from '../relevance/picker';
 import { loadRedactor } from '../secrets/userRedactor';
 import { accountForNewSession } from './account';
+import { hubAttachOf } from './hubAttach';
 import { opsMadeElsewhere } from './hubOpsElsewhere';
 import { createHubOps } from './hubOps';
 import type { HubContext } from './hubOps';
@@ -46,6 +47,7 @@ import { ownedSession, publishSessionUpdated } from './sessions';
 import { inSessionOrder } from './sessionOrder';
 import { deliver, runningTurn, sendInto, stopTurn } from './turns';
 import type { Delivery, OnSent, StartTurn } from './turns';
+export { hubAttachOf, setHubAttach } from './hubAttach';
 
 /*
  * A user's message to an agent: one turn of one of the user's agents, inside one of that agent's
@@ -386,7 +388,8 @@ const hubToolsOf = async (
         picker,
       ),
     // oxlint-disable-next-line typescript/no-use-before-define -- defined below with dispatch, and only called later, at run time
-    hubMessage: async (to, text, fromSessionId) => sendHubMessage(userId, to, text, fromSessionId),
+    hubMessage: async (to, text, fromSessionId, imageIds = []) =>
+      deliverHubMessage(userId, to, { text, fromSessionId, imageIds }),
   });
   return hubToolsFor(
     granted,
@@ -681,29 +684,24 @@ export const dispatch = async (
     ? continueSession(input, runner, picker)
     : startSession(input, runner, picker);
 
-// Where the events go of a run the hub starts or feeds for a session no connection ran in this
-// process (see the header); set by the transport, and the hub's own attach (sessions/verifiers.ts).
-let hubAttach: (sessionId: string) => Emit = () => () => undefined;
-export const setHubAttach = (attach: (sessionId: string) => Emit): void => {
-  hubAttach = attach;
-};
-export const hubAttachOf = (sessionId: string): Emit => hubAttach(sessionId);
-
 /*
  * A hub message into the user's session, sent by another session or with null by the hub itself
  * (see the header). Either way it goes as a wake-up does: into the running run, else starting one,
  * held while the session is paused, and taking no place under the width limit or the seat's cap.
  * Resolves once the message is handed over; rejects as dispatch does, for a session that is gone.
+ * `imageIds` are images of the session that wait for a message to take them (a forward,
+ * images/forward.ts); they travel with the message through either path, as an owner's upload does,
+ * which deliverHubMessage takes; sendHubMessage is it with none.
  */
-export const sendHubMessage = async (
+export const deliverHubMessage = async (
   userId: number,
   sessionId: string,
-  text: string,
-  fromSessionId: string | null,
+  message: { text: string; fromSessionId: string | null; imageIds: Array<string> },
 ): Promise<void> => {
+  const { text, fromSessionId, imageIds } = message;
   const inbox = inboxOf(sessionId);
   if (inbox !== undefined) {
-    await inbox(text, fromSessionId);
+    await inbox(text, fromSessionId, imageIds);
     return;
   }
   await dispatch({
@@ -712,7 +710,8 @@ export const sendHubMessage = async (
     text,
     skipRelevance: true,
     interrupt: false,
-    attach: hubAttach,
+    attach: hubAttachOf,
+    imageIds,
     ...(fromSessionId === null ? {} : { fromSessionId }),
   });
 };
@@ -735,7 +734,7 @@ export const moveSession = (userId: number, sessionId: string, text: string): vo
         text,
         interrupt: true,
         skipRelevance: true,
-        attach: hubAttach,
+        attach: hubAttachOf,
       }).then(() => undefined)
     : sendHubMessage(userId, sessionId, text, null);
   sent.catch((error: unknown) => {
@@ -743,8 +742,9 @@ export const moveSession = (userId: number, sessionId: string, text: string): vo
   });
 };
 
-// Stops the session's running turn, if it has one; the session must be the user's.
-export const cancelTurn = async (userId: number, sessionId: string): Promise<void> => {
-  const session = await ownedSession(userId, sessionId);
-  runningTurn(session.id)?.cancel();
-};
+export const sendHubMessage = async (
+  userId: number,
+  sessionId: string,
+  text: string,
+  fromSessionId: string | null,
+): Promise<void> => deliverHubMessage(userId, sessionId, { text, fromSessionId, imageIds: [] });

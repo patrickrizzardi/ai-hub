@@ -98,8 +98,8 @@ export const Conversation = ({
   const images = useSessionImages(session.id);
   const [seen, markSeen] = useSeenImages(session.id);
   const listed = images.data ?? [];
-  // your own images are seen as you post them; an agent's wait for you to open them
-  const unseen = listed.some((image) => image.source === 'agent' && !seen.has(image.id));
+  // your own images are seen as you post them; an agent's or a forward's wait for you to open them
+  const unseen = listed.some((image) => image.source !== 'user' && !seen.has(image.id));
   const jumpRef = useRef<((image: SessionImage) => boolean) | null>(null);
   const onJump = useCallback((image: SessionImage) => {
     jumpRef.current?.(image);
