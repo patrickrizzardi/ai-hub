@@ -46,12 +46,15 @@ export type ForwardSend = (
 ) => Promise<void>;
 
 const NOT_IN_SESSION =
-  'That image is not in your session. Forward an image you shared with share_image, one the owner attached to a message to you, or one forwarded to you, by its imageId.';
+  'That image is not in your session. Forward an image you shared with share_image or one forwarded to you, by its imageId.';
 
 const refuse = (message: string): HubToolError => new HubToolError(message);
 
 // The top of the session's parent chain: where the owner's main chat for it is (see the header).
 // O(depth) queries; a chain longer than its row count is a loop, which the hub never makes.
+// A parent link always names an existing session of the same user (sessions_parent_fkey, migration
+// 23: a deleted parent sets the link to null), so a missing parent here means it was deleted since
+// the link was read: refused by name, not answered with the session below it as the owner's chat.
 const ownerChatOf = async (userId: number, session: Session): Promise<string> => {
   const seen = new Set<string>();
   let top = session;
@@ -59,7 +62,11 @@ const ownerChatOf = async (userId: number, session: Session): Promise<string> =>
     if (seen.has(top.id)) throw new Error(`Session ${top.id} is in a loop of parent sessions`);
     seen.add(top.id);
     const parent = await Session.findOne({ where: { id: top.parentSessionId, userId } });
-    if (parent === null) break;
+    if (parent === null) {
+      throw refuse(
+        `Session ${top.parentSessionId} dispatched this chain and was deleted just now, so the owner's chat cannot be found. Try again.`,
+      );
+    }
     top = parent;
   }
   return top.id;
