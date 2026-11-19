@@ -1078,6 +1078,25 @@ describe('a session sent for a card', () => {
   test('it still cannot move the card it sees', async () => {
     const moved = moves.moveTask(w.user, actorOf(w.stranger), sentCard.id, { to: 'cancelled' });
     expect(await attempt(moved)).toBe('refused');
+    const accepted = moves.acceptTask(w.user, actorOf(w.stranger), sentCard.id);
+    expect(await attempt(accepted)).toBe('refused');
+    const edited = tasks.updateTaskAsAgent(w.user, actorOf(w.stranger), sentCard.id, {
+      fields: { title: 'mine' },
+      todos: {},
+    });
+    expect(await attempt(edited)).toBe('refused');
+  });
+
+  // Bug caught: a watch the sent-for session may set (it sees the card) never waking it, because the
+  // wake filtered watchers by what their agent sees, not what their session sees.
+  test('the wake sees the card for the session sent for it only', async () => {
+    const { sightsOf } = await import('../modules/board/watches');
+    const sights = await sightsOf(w.user, [
+      { sessionId: sentSession, agentId: w.stranger.id },
+      { sessionId: otherSession, agentId: w.stranger.id },
+    ]);
+    expect(sights.get(sentSession)?.has(sentCard.id)).toBe(true);
+    expect(sights.get(otherSession)?.has(sentCard.id)).toBe(false);
   });
 
   test("another user's card never reaches a session: the database refuses the link", async () => {

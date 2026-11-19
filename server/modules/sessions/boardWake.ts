@@ -173,13 +173,7 @@ const wake = async (
     change.kind === 'moved' && change.answers !== null ? [{ change, ...change.answers }] : [],
   );
   if (all.length === 0 && answers.length === 0) return new Map();
-  const [sights, names] = await Promise.all([
-    sightsOf(
-      userId,
-      all.map((watcher) => watcher.agentId),
-    ),
-    agentNames(userId, changes),
-  ]);
+  const [sights, names] = await Promise.all([sightsOf(userId, all), agentNames(userId, changes)]);
   const lines = new Map<string, Array<BoardWakeLine>>();
   for (const change of changes) {
     const { actor } = change;
@@ -187,7 +181,7 @@ const wake = async (
       if (actor.kind === 'agent' && actor.sessionId === watcher.sessionId) continue;
       // the asker is sent the answer below, not a second message for the same move
       if (answers.some((a) => a.change === change && a.sessionId === watcher.sessionId)) continue;
-      if (sights.get(watcher.agentId)?.has(change.taskId) !== true) continue;
+      if (sights.get(watcher.sessionId)?.has(change.taskId) !== true) continue;
       const own = lines.get(watcher.sessionId) ?? [];
       own.push(lineOf(change, watcher, byText(change, names)));
       lines.set(watcher.sessionId, own);
