@@ -42,9 +42,14 @@ const useHandOffs = (): HandOffs => {
  * When the hub accepted this session's hand-off, while it is still being handed off; null when no
  * hand-off is on the way, or the session's row already names its successor.
  */
-export const useHandingOffSince = (session: SessionView): number | null => {
+export const useHandingOffSince = (session: SessionView): number | null =>
+  useHandingOffSinceOf()(session);
+
+/** `useHandingOffSince` for several sessions at once, such as the rows of the Agents panel. */
+export const useHandingOffSinceOf = (): ((session: SessionView) => number | null) => {
   const { acceptedAt } = useHandOffs();
-  return session.replacedBySessionId === null ? (acceptedAt.get(session.id) ?? null) : null;
+  return (session) =>
+    session.replacedBySessionId === null ? (acceptedAt.get(session.id) ?? null) : null;
 };
 
 export interface HandOffRequest {

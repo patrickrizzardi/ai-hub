@@ -66,12 +66,7 @@ test('treeNodes draws each agent under the one that dispatched it, whatever orde
     session(3, 2, 'Rule Author'),
     session(4, 1, 'Backend Engineer'),
   ];
-  const nodes = treeNodes(
-    rows,
-    0,
-    (row) => row.title ?? '',
-    () => undefined,
-  );
+  const nodes = treeNodes(rows, 0, (row) => row.title ?? '', { liveOf: () => undefined });
   expect(nodes.map((node) => [node.task, node.depth])).toEqual([
     ['Software Architect', 0],
     ['Library Architect', 1],
@@ -83,7 +78,7 @@ test('treeNodes draws each agent under the one that dispatched it, whatever orde
     [...rows, session(5, 2, 'Rule Reviewer')],
     0,
     (row) => row.title ?? '',
-    () => undefined,
+    { liveOf: () => undefined },
   );
   expect(lateChild.map((node) => node.task)).toEqual([
     'Software Architect',
@@ -91,5 +86,31 @@ test('treeNodes draws each agent under the one that dispatched it, whatever orde
     'Rule Author',
     'Rule Reviewer',
     'Backend Engineer',
+  ]);
+});
+
+// Tier: Low (what the Agents panel shows for a hand-off); the mockup draws both rows.
+test('treeNodes shows a handing-off row, and a handed-off row with its successor right under it', () => {
+  const rows = [
+    session(1, null, 'Software Architect'),
+    session(2, 1, 'Backend Engineer'),
+    session(3, 1, 'Library Architect'),
+    session(4, 1, 'Backend Engineer, fresh'),
+  ];
+  const old = rows[1];
+  const successor = rows[3];
+  if (old === undefined || successor === undefined) {
+    throw new Error('rows missing');
+  }
+  rows[1] = { ...old, replacedBySessionId: successor.id };
+  const nodes = treeNodes(rows, 60_000, (row) => row.title ?? '', {
+    liveOf: () => undefined,
+    handingOffSince: (row) => (row.id === rows[2]?.id ? 24_000 : null),
+  });
+  expect(nodes.map((node) => [node.task, node.status, node.step])).toEqual([
+    ['Software Architect', 'done', 'Done'],
+    ['Backend Engineer', 'done', 'Handed off · continued below'],
+    ['Backend Engineer, fresh', 'done', 'Done'],
+    ['Library Architect', 'running', '⇢ Handing off · writing its note · 0:36'],
   ]);
 });

@@ -146,12 +146,56 @@ const drawOrder = (
   const drawn: Array<{ readonly entry: SessionView; readonly depth: number }> = [];
   const place = (entry: SessionView, depth: number): void => {
     drawn.push({ entry, depth });
-    for (const child of childrenOf.get(entry.id) ?? []) {
+    const children = childrenOf.get(entry.id) ?? [];
+    // a handed-off child is followed at once by its successor, not by the siblings that came between
+    const placeWithSuccessors = (child: SessionView): void => {
       place(child, depth + 1);
+      const successor = children.find((other) => other.id === child.replacedBySessionId);
+      if (successor !== undefined) {
+        placeWithSuccessors(successor);
+      }
+    };
+    for (const child of children) {
+      if (!children.some((other) => other.replacedBySessionId === child.id)) {
+        placeWithSuccessors(child);
+      }
     }
   };
   place(root, 0);
   return drawn;
+};
+
+/** What a tree row looks up about a session beyond its view. */
+export interface TreeLookups {
+  readonly liveOf: (id: string) => LiveSession | undefined;
+  /** When the hub accepted this session's hand-off while it is still on its way; else null. */
+  readonly handingOffSince?: (session: SessionView) => number | null;
+}
+
+/** A row's status and step line: a hand-off in progress, or finished, takes over from the run's. */
+const statusAndStep = (
+  entry: SessionView,
+  now: number,
+  {
+    live,
+    runningChildren,
+    handOffStart,
+  }: {
+    readonly live: LiveSession | undefined;
+    readonly runningChildren: number;
+    readonly handOffStart: number | null;
+  },
+): { readonly status: AgentStatus; readonly step: string } => {
+  if (entry.replacedBySessionId !== null) {
+    return { status: 'done', step: 'Handed off · continued below' };
+  }
+  if (handOffStart !== null) {
+    return {
+      status: 'running',
+      step: `⇢ Handing off · writing its note · ${formatElapsed(now - handOffStart)}`,
+    };
+  }
+  return { status: agentStatus(entry), step: stepLine(entry, now, live, runningChildren) };
 };
 
 /** The tree's rows, each under its parent, with each one's depth below the session the pane is rooted at. */
@@ -159,7 +203,7 @@ export const treeNodes = (
   tree: ReadonlyArray<SessionView>,
   now: number,
   nameOf: (session: SessionView) => string,
-  liveOf: (id: string) => LiveSession | undefined,
+  { liveOf, handingOffSince = () => null }: TreeLookups,
 ): Array<AgentNode> =>
   drawOrder(tree).map(({ entry, depth }) => {
     const runningChildren = tree.filter(
@@ -170,8 +214,11 @@ export const treeNodes = (
       depth: Math.min(depth, 2) as 0 | 1 | 2,
       name: nameOf(entry),
       task: entry.title ?? 'Untitled session',
-      status: agentStatus(entry),
-      step: stepLine(entry, now, liveOf(entry.id), runningChildren),
+      ...statusAndStep(entry, now, {
+        live: liveOf(entry.id),
+        runningChildren,
+        handOffStart: handingOffSince(entry),
+      }),
       elapsed: clockOf(entry, now),
     };
   });

@@ -19,7 +19,7 @@ import type { SessionTreeEntry, SessionView } from '../api/types';
 import type { QueuedItem } from '../logic/live';
 import type { LiveStore } from '../logic/liveStore';
 import { useLiveSession } from '../logic/liveStore';
-import { useHandOffRequest } from '../handOffState';
+import { useHandingOffSinceOf, useHandOffRequest } from '../handOffState';
 import { clockOf, contextLabel, contextOf, treeNodes } from '../logic/present';
 import { HandOffControl, HandOffFailure } from './HandOffControl';
 import { PauseControls } from './PauseControls';
@@ -213,11 +213,15 @@ export const AgentPane = ({
   const selected = tree.find((entry) => entry.id === selectedId) ?? first;
   const live = useLiveSession(store, selected?.id ?? null);
   const handOff = useHandOffRequest(selected ?? root);
+  const handingOffSince = useHandingOffSinceOf();
   if (selected === undefined) {
     return <></>;
   }
 
-  const nodes: ReadonlyArray<AgentNode> = treeNodes(tree, now, agentName, (id) => store.get()[id]);
+  const nodes: ReadonlyArray<AgentNode> = treeNodes(tree, now, agentName, {
+    liveOf: (id) => store.get()[id],
+    handingOffSince,
+  });
   const running = tree.filter((entry) => entry.state !== 'idle' && !entry.asking).length;
   const asking = tree.filter((entry) => entry.asking).length;
   const isRoot = selected.id === root.id;
