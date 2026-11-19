@@ -143,6 +143,22 @@ export const answerQuestion = (id: string, answererId: string, text: string): bo
   return true;
 };
 
+// The questions open for `from` are open for `to` from now on (a hand-off, handOff.ts): the same
+// question, so its asker's call goes on waiting and `to` answers it. They go back to open, since
+// `to` has read none of them; the moved questions are returned. A wait of `to` listening for
+// questions (untilAsked) is woken, as for a new one.
+export const moveQuestions = (from: string, to: string): Array<Question> => {
+  const moved: Array<Question> = [];
+  for (const { question } of questions.values()) {
+    if (question.answererId !== from) continue;
+    question.answererId = to;
+    question.state = 'open';
+    moved.push(question);
+  }
+  if (moved.length > 0) for (const wake of [...(listeners.get(to) ?? [])]) wake();
+  return moved;
+};
+
 // The asker stopped waiting (its cap ran out, or its run ended), or the owner took the asker back
 // from the session asked (handover.ts): the question is gone. false when it was not open, because it
 // had been answered.

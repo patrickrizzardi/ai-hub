@@ -60,7 +60,7 @@ export const markWaiting = (sessionId: string, reason: WaitReason): (() => void)
 
 const isWaiting = (sessionId: string): boolean => waits.has(sessionId);
 
-const isWaitingFor = (sessionId: string, reason: WaitReason): boolean =>
+export const isWaitingFor = (sessionId: string, reason: WaitReason): boolean =>
   waits.get(sessionId)?.has(reason) === true;
 
 // A session's runs, summed up from the runs table.

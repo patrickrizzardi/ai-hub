@@ -22,6 +22,7 @@ import { LibraryError } from '../library/errors';
 import { addressableTarget, consultReach, delegateReach } from '../org/reach';
 import type { AddressedTarget, DelegateReach, DelegateTarget } from '../org/reach';
 import { hubSettings } from '../settings/hubSettings';
+import { refuseHandedOff } from './handedOff';
 import { briefedSend, briefedStart } from './backBrief';
 import { consultProject } from './consultProject';
 import { cardSentFor, understandingOp } from './hubBoard';
@@ -183,6 +184,7 @@ const addressable = async (
   if (above.has(canonical)) throw deadlock();
   const seat = await reachable(caller, canonical);
   if (seat === null) throw notFound();
+  await refuseHandedOff(canonical);
   return { sessionId: canonical, seat };
 };
 

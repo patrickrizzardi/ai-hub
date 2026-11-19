@@ -32,6 +32,7 @@ export default class Session
   declare readonly handedOver: boolean;
   declare readonly noProject: boolean;
   declare readonly retired: boolean;
+  declare readonly replacedBySessionId: string | null;
   declare readonly contextNudgedAt: Date | null;
   declare readonly createdAt: Date;
   declare readonly updatedAt: Date;
@@ -151,6 +152,12 @@ Session.init(
       type: DataTypes.BOOLEAN,
       allowNull: false,
       defaultValue: false,
+    },
+    // The session that took over when this one was handed off (migration 117,
+    // sessions/handOff.ts); same user, enforced by a composite foreign key.
+    replacedBySessionId: {
+      type: DataTypes.UUID,
+      allowNull: true,
     },
     // When the hub first asked the agent to wrap up because its context had grown large (migration
     // 61, claude/execute.ts); null until it has. The nudge is sent at most once per session.

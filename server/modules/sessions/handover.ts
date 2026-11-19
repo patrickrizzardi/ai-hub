@@ -103,7 +103,7 @@ const toReceiver = (
   });
 };
 
-const receiverDispatcher = (userId: number, receiverId: string): Dispatcher => ({
+export const receiverDispatcher = (userId: number, receiverId: string): Dispatcher => ({
   to: receiverId,
   wake: (report) => {
     toReceiver(userId, receiverId, wakeUpMessage(report), report.sessionId);
@@ -118,6 +118,23 @@ onTurnEnd(({ sessionId, userId }) => {
   const receiverId = handed.get(sessionId);
   if (receiverId !== undefined) reportTo(sessionId, receiverDispatcher(userId, receiverId));
 });
+
+// A session was handed off to its successor (handOff.ts): the hand-overs to it are to the successor
+// now, and the session's own hand-over to a receiver is its successor's. The stored rows were moved
+// by the same transaction, so restoreHandovers rebuilds exactly this.
+export const moveHandovers = (userId: number, fromId: string, toId: string): void => {
+  for (const [sessionId, receiverId] of [...handed]) {
+    if (receiverId === fromId) {
+      handed.set(sessionId, toId);
+      reportTo(sessionId, receiverDispatcher(userId, toId));
+    }
+  }
+  const own = handed.get(fromId);
+  if (own === undefined) return;
+  handed.delete(fromId);
+  handed.set(toId, own);
+  reportTo(toId, receiverDispatcher(userId, own));
+};
 
 // Loads every stored hand-over before the hub answers anything (main.ts); how many it found.
 export const restoreHandovers = async (): Promise<number> => {
