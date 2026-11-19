@@ -55,6 +55,10 @@ export const stepLine = (
   if (session.mode === 'brief' && session.state === 'idle' && session.lastOutcome === 'finished') {
     return '⏸ Back brief ready, waiting for approval';
   }
+  // a paused session is idle with an outcome, which would read "Done · 6m ago"
+  if (session.pause === 'paused') {
+    return '⏸ Paused';
+  }
   if (session.state === 'waiting') {
     return runningChildren > 0
       ? `▸ Waiting on ${runningChildren} ${runningChildren === 1 ? 'agent' : 'agents'}`

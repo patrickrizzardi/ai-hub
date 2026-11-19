@@ -526,6 +526,9 @@ export interface HubOps
   // copies an image file inside the caller's own working directory into its session's chat and
   // answers the stored image (sessions/hubImages.ts)
   shareImage: (path: string) => Promise<SessionImage>;
+  // hands the caller's own session's work to a fresh successor, answers its session id, and ends the
+  // caller's step; a refusal (a conflict of handOff.ts) is a HubToolError (sessions/hubHandOff.ts)
+  handOff: (handoff: Handoff) => Promise<{ sessionId: string }>;
   // records a change to the caller's user's library as a request for the owner's approval and
   // answers with its id at once, and the id of the caller's earlier pending request for the same
   // item it replaced (null when none); nothing is applied until the owner approves it
@@ -644,6 +647,7 @@ export type OpsMadeElsewhere =
   | 'libraryProjects'
   | 'changeProject'
   | 'shareImage'
+  | 'handOff'
   | 'askOwner'
   | 'proposeLibraryChange'
   | 'proposeLibraryDelete'
