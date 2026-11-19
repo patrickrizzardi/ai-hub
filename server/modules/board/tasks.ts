@@ -422,8 +422,9 @@ export const updateTaskAsAgent = async (
     // A cardDone trigger may wait only on a card the agent sees, or its firing would say whether an
     // unseen card is done. The other kinds name no card.
     const { trigger } = changes.fields;
-    if (trigger?.kind === 'cardDone')
+    if (trigger?.kind === 'cardDone') {
       await assertSees(userId, actor.agentId, trigger.taskId, actor.sessionId);
+    }
     if (changes.fields.notes !== undefined) {
       if (changes.version === undefined) {
         throw new BoardError(

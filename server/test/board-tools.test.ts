@@ -752,3 +752,59 @@ describe('the retired create_plan tool', () => {
     expect(stored?.tools).toEqual(['Grep', 'Read', 'mcp__hub__create_task']);
   });
 });
+
+describe('dispatch_agent taskId', () => {
+  // High tier (authorization). Bug caught: a worker dispatched for a card its lead made finding
+  // "Card not found"; taskId granting a card the dispatcher cannot see (another owner's included),
+  // or more than that one card; a dispatch with no taskId changed.
+  const made = async (title: string): Promise<number> =>
+    Number(
+      /#(\d+)/.exec(textOf(await w.lead('create_task', { title, projectId: w.project })))?.[1],
+    );
+
+  const dispatchWorker = async (extra: Record<string, unknown>, text: string): Promise<ToolText> =>
+    w.lead('dispatch_agent', { agentId: w.workerId, projectId: w.project, text, ...extra });
+
+  const workerOf = async (result: ToolText): Promise<Call> => {
+    const sessionId = /^sessionId: (\S+)$/m.exec(textOf(result))?.[1] ?? '';
+    return toolsOf((await untilRun((candidate) => candidate.sessionId === sessionId)).options);
+  };
+
+  test('the worker sent for a card reads it, and nothing else of the lead', async () => {
+    const [card, sibling] = [await made('Sent for'), await made('Sibling')];
+    const plain = await workerOf(await dispatchWorker({}, 'no card given'));
+    expect(textOf(await plain('read_task', { id: card }))).toContain('Card not found');
+    const sent = await workerOf(await dispatchWorker({ taskId: card }, 'card given'));
+    expect(textOf(await sent('read_task', { id: card }))).toContain('Sent for');
+    const refused = await sent('read_task', { id: sibling });
+    expect(refused.isError).toBe(true);
+    expect(textOf(refused)).toContain('Card not found');
+  });
+
+  test('a card the dispatcher cannot see, or another owner has, is refused', async () => {
+    const { default: Task } = await import('../database/models/Task');
+    const { default: Session } = await import('../database/models/Session');
+    const unseen = (await Task.create({ userId: w.user, title: 'Unseen' })).id;
+    const other = await h.newUser();
+    const theirs = (await Task.create({ userId: other, title: 'Theirs' })).id;
+    const before = await Session.count({ where: { userId: w.user } });
+    for (const taskId of [unseen, theirs, 999_999_999]) {
+      const refused = await dispatchWorker({ taskId }, 'refused');
+      expect(refused.isError).toBe(true);
+      expect(textOf(refused)).toContain('Card not found');
+    }
+    expect(await Session.count({ where: { userId: w.user } })).toBe(before);
+  });
+
+  test('taskId is only for a new agent', async () => {
+    const card = await made('Continued');
+    const session = /^sessionId: (\S+)$/m.exec(textOf(await dispatchWorker({}, 'start')))?.[1];
+    const refused = await w.lead('dispatch_agent', {
+      sessionId: session,
+      text: 'more',
+      taskId: card,
+    });
+    expect(refused.isError).toBe(true);
+    expect(textOf(refused)).toContain('taskId is only for a new agent');
+  });
+});
