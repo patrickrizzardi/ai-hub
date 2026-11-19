@@ -20,7 +20,14 @@ import { cx } from '@/lib/cx';
 import { imageUrl } from '../api/uploads';
 import { formatBytes } from '../logic/upload';
 import type { ImageFilter, ViewerAction, ViewerState } from '../logic/viewer';
-import { groupImages, keyAction, viewerStep, withImage } from '../logic/viewer';
+import {
+  groupImages,
+  groupSenderName,
+  imageSenderName,
+  keyAction,
+  viewerStep,
+  withImage,
+} from '../logic/viewer';
 
 /*
  * The session's one image viewer (docs/mockups/chat-images.html, parts 3 to 6): the lightbox an
@@ -87,7 +94,7 @@ const Who = ({
   ) : (
     <span className="flex items-center gap-2 text-small leading-none font-semibold whitespace-nowrap text-fg">
       <Ring />
-      {agentName}
+      {imageSenderName(image, agentName)}
     </span>
   );
 
@@ -412,7 +419,7 @@ const GridView = ({
           <section
             key={group.key}
             className="grid gap-2"
-            aria-label={`Images from ${group.source === 'user' ? 'you' : agentName}`}
+            aria-label={`Images from ${group.source === 'user' ? 'you' : groupSenderName(group, agentName)}`}
           >
             <div className="flex items-center gap-2 text-small leading-none font-medium text-dim">
               {group.source === 'user' ? (
@@ -420,7 +427,7 @@ const GridView = ({
               ) : (
                 <>
                   <Ring small />
-                  {agentName}
+                  {groupSenderName(group, agentName)}
                 </>
               )}
               <time dateTime={group.createdAt} className="font-mono text-micro text-faint">

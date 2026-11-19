@@ -103,6 +103,12 @@ interface AssembleInput {
   readonly active: boolean;
   /** The agent name of a session that sent a message here; a session not known reads as "Agent". */
   readonly senderName: (sessionId: string) => string;
+  /**
+   * The session's images forwarded by another agent (source `forward`). A forward's message shows
+   * live before the transcript holds it, with no images of its own, so it takes the ones whose
+   * messageId is its id.
+   */
+  readonly forwards?: ReadonlyArray<SessionImage>;
 }
 
 const youTip = 'You sent this message.';
@@ -178,7 +184,11 @@ const storedAtom = (
   };
 };
 
-const liveAtoms = (live: LiveSession, senderName: (sessionId: string) => string): Array<Atom> =>
+const liveAtoms = (
+  live: LiveSession,
+  senderName: (sessionId: string) => string,
+  forwards: ReadonlyArray<SessionImage>,
+): Array<Atom> =>
   live.items.flatMap((item): Array<Atom> => {
     const base = { key: item.key, ms: null };
     switch (item.kind) {
@@ -190,7 +200,11 @@ const liveAtoms = (live: LiveSession, senderName: (sessionId: string) => string)
             body: {
               kind: 'user',
               text: item.text,
-              images: item.images ?? [],
+              images:
+                item.images ??
+                (item.id === undefined
+                  ? []
+                  : forwards.filter((image) => image.messageId === item.id)),
               ...senderOf({ from: item.from, interrupted: false }, senderName),
               undelivered: item.undelivered === true,
             },
@@ -426,12 +440,13 @@ export const assembleTranscript = ({
   questions,
   active,
   senderName,
+  forwards = [],
 }: AssembleInput): Array<Entry> => {
   // each call is shown once, merged from what the transcript and the live stream both know
   const calls = mergedToolCalls(messages, live);
   const held = new Set(messages.flatMap((entry) => (entry.type === 'toolUse' ? [entry.id] : [])));
   const stored = messages.flatMap((message) => storedAtom(message, calls, senderName) ?? []);
-  const fresh = liveAtoms(live, senderName).flatMap((atom): Array<Atom> => {
+  const fresh = liveAtoms(live, senderName, forwards).flatMap((atom): Array<Atom> => {
     if (atom.body.kind !== 'tool') {
       return [atom];
     }

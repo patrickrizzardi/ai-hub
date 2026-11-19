@@ -496,7 +496,8 @@ const onTurnEvent = (
 
 const onEvent = (s: LiveSession, event: SessionEvent, at: number): LiveSession => {
   if (event.type === 'imageAdded') {
-    // a user's images already show on their message; only an agent's is a new part of the turn
+    // a user's or a forwarded image belongs to its message (a forward's is attached in
+    // assembleTranscript); only an agent's is a new part of the turn
     return event.image.source === 'agent'
       ? withItem(s, (key, turn) => ({ kind: 'image', key, turn, image: event.image }))
       : s;

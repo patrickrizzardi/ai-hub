@@ -10,6 +10,7 @@ import { useNow } from '@/lib/clock';
 import { cx } from '@/lib/cx';
 import { formatElapsed } from '@/lib/duration';
 
+import { useSessionImages } from '../api/images';
 import { useTranscript } from '../api/queries';
 import { useSessionQuestions } from '../api/questions';
 import type { SessionTreeEntry, SessionView } from '../api/types';
@@ -127,6 +128,7 @@ export const SessionStream = ({
   const transcript = useTranscript(session.id, awaitsSettle(live));
   const active = session.state !== 'idle' || live.open;
   const questions = useSessionQuestions(session.id);
+  const sessionImages = useSessionImages(session.id);
   const entries = useMemo(
     () =>
       assembleTranscript({
@@ -135,12 +137,22 @@ export const SessionStream = ({
         children: tree.filter((entry) => entry.parentSessionId === session.id),
         questions: questions.data ?? [],
         active,
+        forwards: (sessionImages.data ?? []).filter((image) => image.source === 'forward'),
         senderName: (sessionId) => {
           const sender = tree.find((entry) => entry.id === sessionId);
           return sender === undefined ? 'Agent' : agentName(sender);
         },
       }),
-    [transcript.data, live, tree, session.id, questions.data, active, agentName],
+    [
+      transcript.data,
+      live,
+      tree,
+      session.id,
+      questions.data,
+      sessionImages.data,
+      active,
+      agentName,
+    ],
   );
   const stepTool = useMemo(
     () => openTool(toolCalls(transcript.data?.messages ?? [], live), active),

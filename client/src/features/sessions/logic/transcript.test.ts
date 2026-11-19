@@ -302,3 +302,51 @@ test('stored thinking is a thinking part with no time, and thinking seen live sh
   });
   expect(shape(settled)).toEqual(['user:You', ['thinking', 'final']]);
 });
+
+// Bug: a forwarded image shows under its hub message only after the page reloads, since the live
+// message carries no images. Tier: Medium (assembly of live items with the session's images).
+test('a live hub message takes the forwarded images whose messageId is its id', () => {
+  const forward = {
+    id: '11111111-1111-4111-8111-111111111111',
+    sessionId: 's1',
+    source: 'forward',
+    name: 'chart.png',
+    mime: 'image/png',
+    bytes: 1,
+    width: 1,
+    height: 1,
+    path: null,
+    messageId: 'm-hub',
+    forwardedFromImageId: null,
+    forwardedBySessionId: 'boss',
+    forwardedByAgentName: 'conductor',
+    createdAt: '2026-10-30T12:02:00Z',
+  } as const;
+  const live: LiveSession = {
+    ...emptyLive,
+    items: [
+      {
+        kind: 'user',
+        key: 'u',
+        turn: 0,
+        text: 'conductor forwarded chart.png',
+        at: 0,
+        id: 'm-hub',
+        from: { kind: 'hub' },
+      },
+      { kind: 'user', key: 'v', turn: 0, text: 'other', at: 0, id: 'm-other' },
+    ],
+  };
+  const entries = assembleTranscript({
+    messages: [],
+    live,
+    children: [],
+    questions: [],
+    active: true,
+    senderName,
+    forwards: [forward],
+  });
+  expect(entries.map((entry) => (entry.kind === 'user' ? entry.images.length : -1))).toEqual([
+    1, 0,
+  ]);
+});

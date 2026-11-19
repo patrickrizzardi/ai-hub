@@ -3,7 +3,7 @@ import { expect, test } from 'bun:test';
 import type { SessionImage } from '@shared/validation/SessionImage';
 
 import type { ViewerAction, ViewerState } from './viewer';
-import { groupImages, viewerStep } from './viewer';
+import { groupImages, groupSenderName, viewerStep } from './viewer';
 
 const lightbox: ViewerState = { view: 'lightbox', index: 1, filter: 'all', fromGrid: false };
 
@@ -67,9 +67,10 @@ test.each<{ name: string; from: ViewerState | null; action: ViewerAction; to: Vi
 
 const image = (
   id: string,
-  source: 'user' | 'agent',
+  source: 'user' | 'agent' | 'forward',
   messageId: string | null,
   createdAt: string,
+  forwardedByAgentName: string | null = null,
 ): SessionImage => ({
   id,
   sessionId: 's',
@@ -83,7 +84,7 @@ const image = (
   messageId,
   forwardedFromImageId: null,
   forwardedBySessionId: null,
-  forwardedByAgentName: null,
+  forwardedByAgentName,
   createdAt,
 });
 
@@ -104,4 +105,28 @@ test('the grid groups by message and sender, keeping each image’s place in the
     );
   expect(shape('all')).toEqual([['a0', 'b1'], ['c2', 'd3'], ['e4']]);
   expect(shape('you')).toEqual([['a0', 'b1'], ['e4']]);
+});
+
+// Bug: a forwarded image is filed under You, or under the session's own agent, or two forwarding
+// agents' images within a minute share one heading. Tier: High (the grouping feeds the viewer's index).
+test('a forward belongs to the Agents filter and is grouped and named by the agent that sent it', () => {
+  const images = [
+    image('a', 'user', 'm1', '2026-11-08T21:40:00Z'),
+    image('b', 'forward', 'm2', '2026-11-08T21:41:00Z', 'Tess'),
+    image('c', 'forward', 'm3', '2026-11-08T21:41:10Z', 'Rex'),
+    image('d', 'agent', 'm4', '2026-11-08T21:50:00Z'),
+  ];
+  const shape = (filter: 'all' | 'you' | 'agents'): Array<Array<string>> =>
+    groupImages(images, filter).map((group) =>
+      group.images.map((held) => `${held.image.id}${held.index}`),
+    );
+  expect(shape('all')).toEqual([['a0'], ['b1'], ['c2'], ['d3']]);
+  expect(shape('you')).toEqual([['a0']]);
+  expect(shape('agents')).toEqual([['b1'], ['c2'], ['d3']]);
+  expect(groupImages(images, 'all').map((group) => groupSenderName(group, 'Mia'))).toEqual([
+    'Mia',
+    'Tess',
+    'Rex',
+    'Mia',
+  ]);
 });

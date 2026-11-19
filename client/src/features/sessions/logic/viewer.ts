@@ -112,10 +112,20 @@ export const keyAction = (key: string): ViewerAction | null => {
 export interface ImageGroup {
   readonly key: string;
   readonly source: SessionImage['source'];
+  /** The sending agent of a forward's group; null for any other. */
+  readonly forwardedByAgentName: string | null;
   readonly createdAt: string;
   /** Each image with its place among every image of the session, which the viewer opens at. */
   readonly images: ReadonlyArray<{ readonly image: SessionImage; readonly index: number }>;
 }
+
+/** Who an image is from: the session's own agent's name for its image, the sender's for a forward. */
+export const imageSenderName = (image: SessionImage, agentName: string): string =>
+  image.source === 'forward' ? (image.forwardedByAgentName ?? 'Agent') : agentName;
+
+/** Who a group's images are from, as `imageSenderName` says for one image. */
+export const groupSenderName = (group: ImageGroup, agentName: string): string =>
+  group.source === 'forward' ? (group.forwardedByAgentName ?? 'Agent') : agentName;
 
 const sameMinute = (a: string, b: string): boolean =>
   Math.floor(Date.parse(a) / 60_000) === Math.floor(Date.parse(b) / 60_000);
@@ -133,7 +143,7 @@ export const groupImages = (
   let previous: SessionImage | null = null;
   for (const [index, image] of images.entries()) {
     const kept =
-      filter === 'all' || (filter === 'you' ? image.source === 'user' : image.source === 'agent');
+      filter === 'all' || (filter === 'you' ? image.source === 'user' : image.source !== 'user');
     if (!kept) {
       previous = null;
       continue;
@@ -142,6 +152,7 @@ export const groupImages = (
     const together =
       previous !== null &&
       previous.source === image.source &&
+      previous.forwardedByAgentName === image.forwardedByAgentName &&
       ((image.messageId !== null && previous.messageId === image.messageId) ||
         sameMinute(previous.createdAt, image.createdAt));
     if (together && group !== undefined) {
@@ -150,6 +161,7 @@ export const groupImages = (
       groups.push({
         key: image.id,
         source: image.source,
+        forwardedByAgentName: image.forwardedByAgentName,
         createdAt: image.createdAt,
         images: [{ image, index }],
       });
