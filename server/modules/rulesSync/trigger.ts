@@ -5,6 +5,7 @@ import { shownText } from '../worktrees/errors';
 import { withProjectLock } from '../worktrees/lock';
 import { asGithub, gitTokenOf, repoProjectFrom } from '../worktrees/project';
 import { afterRefresh, refreshShared } from '../worktrees/shared';
+import { reportPublishFailure } from './conflicts';
 import { insideSyncPass, syncProjectRules } from './sync';
 
 /*
@@ -36,11 +37,12 @@ export const requestRulesSync = (userId: number, projectId: number): void => {
   withProjectLock(projectId, async () => {
     waiting.delete(projectId);
     await syncAfterWrite(userId, projectId);
-  }).catch((error: unknown) => {
+  }).catch(async (error: unknown) => {
     console.warn(
       `Rules sync after a rule write in project ${projectId} failed (${shownText(error) ?? 'unexpected error'})`,
     );
     if (shownText(error) === null) console.error(error);
+    return reportPublishFailure(userId, projectId, shownText(error) ?? 'unexpected error');
   });
 };
 
