@@ -1282,6 +1282,7 @@ describe('which hub tools an agent is served', () => {
   test('list_agents lists the agents dispatch accepts, with the projects it launches in', async () => {
     const w = await setUp();
     const { default: Project } = await import('../database/models/Project');
+    const { default: Agent } = await import('../database/models/Agent');
     const { delegateReach } = await import('../modules/org/reach');
     const cloning = await Project.create({
       userId: w.user,
@@ -1302,6 +1303,7 @@ describe('which hub tools an agent is served', () => {
       await line(w.user, w.managerSeat, await seat(w.user, created.json.id as number));
     };
     await attached('Half', [w.alpha, cloning.id], 'Triages incoming bugs');
+    await Agent.update({ maxTurns: 120 }, { where: { userId: w.user, name: 'Half' } });
     await attached('Bare', []);
 
     const manager = await startOwn(w.user, w.manager, w.alpha, 'list agents');
@@ -1314,12 +1316,15 @@ describe('which hub tools an agent is served', () => {
     const entry = (name: string): string =>
       listed.find((text) => text.startsWith(`- ${name} `)) ?? '';
     expect(entry('Worker')).toEndWith(
-      `projects: alpha (projectId ${w.alpha}), beta (projectId ${w.beta})`,
+      `projects: alpha (projectId ${w.alpha}), beta (projectId ${w.beta}); turn cap 50`,
     );
     expect(entry('Half')).toContain(
       `Triages incoming bugs; projects: alpha (projectId ${w.alpha}); not ready, so dispatch_agent refuses them: cloning (projectId ${cloning.id})`,
     );
     expect(entry('Bare')).toContain('dispatch it with no projectId');
+    // the owner's cap, else the default of 50
+    expect(entry('Bare')).toContain('turn cap 50');
+    expect(entry('Half')).toContain('turn cap 120');
     expect(entry('Bare')).toStartWith(`- Bare (agentId `);
     expect(entry('Bare')).not.toContain('null');
   });
@@ -1646,6 +1651,33 @@ describe('library changes wait for the owner', () => {
       },
     ],
   ];
+
+  // High tier (owner-only data). Bug caught: an agent raising a cap through a library change
+  // request (write_agent given a maxTurns it has no field for), or an approved update to the agent
+  // clearing the cap the owner set.
+  test("a change request cannot set or clear an agent's turn cap", async () => {
+    const w = await setUp();
+    const { call } = await writer(w);
+    const saved = await h.api(w.user, 'PUT', `/api/v1/agents/${w.worker}`, {
+      ...agentBody('Worker', ['Read'], [w.alpha, w.beta]),
+      maxTurns: 120,
+    });
+    expect(saved.json.maxTurns).toBe(120);
+
+    const id = changeId(
+      await call('write_agent', {
+        agentId: w.worker,
+        reason: 'more room',
+        definition: 'You are careful.',
+        maxTurns: 200,
+      }),
+    );
+    const approved = await decide(w.user, id, 'approve');
+    expect(approved.status).toBe(200);
+    expect(approved.json.proposed).not.toHaveProperty('maxTurns');
+    const after = await h.api(w.user, 'GET', `/api/v1/agents/${w.worker}`);
+    expect([after.json.definition, after.json.maxTurns]).toEqual(['You are careful.', 120]);
+  });
 
   // High tier (data integrity: what an approval writes into the library). Bug caught, one row per
   // kind and operation: a proposal applied when the tool is called (before the owner decides);
@@ -2798,6 +2830,13 @@ describe('a replacement dispatch taking over the worktree of the session it repl
     return { w, coder, gamma: gamma.id, delta: delta.id, call: toolsOf(manager) };
   };
 
+  // What a replacement dispatch must carry beside its text (sessions/replacementHandoff.ts).
+  const handoff = {
+    state: 'branch feat/old at abc1234, pushed; no uncommitted work; tests green, lint unverified',
+    remaining: 'wire the settings page to the new endpoint',
+    traps: 'the fixture clock is frozen; never raise a test timeout',
+  };
+
   // A coder of the manager's started in a worktree on feat/old, finished and idle.
   const idleCoderWithWorktree = async (
     { coder, gamma, call }: { coder: number; gamma: number; call: Call },
@@ -2849,6 +2888,7 @@ describe('a replacement dispatch taking over the worktree of the session it repl
         projectId: gamma,
         text: 'GATE ho-new carry on',
         replacesSessionId: old,
+        handoff,
       }),
     );
     const run = await until(() => runs.find((candidate) => candidate.sessionId === fresh));
@@ -2862,6 +2902,18 @@ describe('a replacement dispatch taking over the worktree of the session it repl
     expect(oldSession?.projectId).toBe(gamma);
     expect([run.options.cwd, run.options.readOnlyProject]).toEqual([before.path, undefined]);
     expect(run.prompt).toContain(`You took over the worktree of session ${old}`);
+    // the brief as given, then the takeover note, then the three labelled sections
+    expect(run.prompt.startsWith('GATE ho-new carry on\n\n')).toBe(true);
+    const sections = [
+      'Handoff from the agent that dispatched you',
+      `State (branch, head SHA, pushed or not, uncommitted work, verified and unverified):\n${handoff.state}`,
+      `Remaining (the work left to do):\n${handoff.remaining}`,
+      `Traps (pitfalls already hit or known):\n${handoff.traps}`,
+    ];
+    for (const section of sections) expect(run.prompt).toContain(section);
+    expect(run.prompt.indexOf(`You took over the worktree`)).toBeLessThan(
+      run.prompt.indexOf(sections[0] ?? ''),
+    );
     expect(await Bun.file(`${before.path}/target/x`).text()).toBe('cached build');
     // Bug caught: the old session, sent work after the takeover, running in the folder it handed
     // over (a cwd kept from its first run) with it writable, beside the session that now holds it.
@@ -2893,6 +2945,7 @@ describe('a replacement dispatch taking over the worktree of the session it repl
         projectId: gamma,
         text: 'GATE ho-race-new',
         replacesSessionId: old,
+        handoff,
       }),
     ]);
     expect(sent.isError).not.toBe(true);
@@ -2981,11 +3034,76 @@ describe('a replacement dispatch taking over the worktree of the session it repl
       ...request,
       text: `GATE ${gate}-new`,
       replacesSessionId: old,
+      handoff,
     });
     expect([refused.isError, textOf(refused)]).toEqual([true, expect.stringContaining(why)]);
     expect(await Session.count({ where: { userId: w.user, agentId: coder } })).toBe(before);
     expect(await liveRows(gamma)).toEqual(rows);
     for (const open of [gate, `${gate}-owner`, `${gate}-busy`, `${gate}-new`]) release(open);
+  });
+
+  // High tier (input crossing the tool boundary). Bug caught: a replacement started with no handoff
+  // or one with an empty or over-long field, so the new agent lacks what the old one knew; or the
+  // refusal not naming the field to fix. The cap is plan_answer's Text cap (4000). Refused before
+  // anything is looked up, so the session named in replacesSessionId need not exist.
+  const tooLong = 'x'.repeat(4001);
+  const full = { state: 'branch b at abc, pushed', remaining: 'finish it', traps: 'none yet' };
+  test.each<[string, Record<string, unknown> | undefined, string]>([
+    ['no handoff', undefined, 'handoff'],
+    ['state missing', { remaining: full.remaining, traps: full.traps }, 'handoff.state'],
+    ['state empty', { ...full, state: '' }, 'handoff.state'],
+    ['remaining missing', { state: full.state, traps: full.traps }, 'handoff.remaining'],
+    ['remaining blank', { ...full, remaining: '  \n ' }, 'handoff.remaining'],
+    ['traps missing', { state: full.state, remaining: full.remaining }, 'handoff.traps'],
+    ['traps empty', { ...full, traps: '' }, 'handoff.traps'],
+    ['traps over the cap', { ...full, traps: tooLong }, 'handoff.traps'],
+    ['an unknown field', { ...full, extra: 'x' }, 'extra'],
+  ])('a replacement with %s is refused naming %s', async (_name, given, field) => {
+    const gate = `hf-${_name.replaceAll(' ', '-')}`;
+    const { coder, gamma, call } = await handoffWorld(gate);
+    const refused = await call('dispatch_agent', {
+      agentId: coder,
+      projectId: gamma,
+      text: `GATE ${gate}-new`,
+      replacesSessionId: 'no-such-session',
+      ...(given === undefined ? {} : { handoff: given }),
+    });
+    expect([refused.isError, textOf(refused)]).toEqual([true, expect.stringContaining(field)]);
+    expect(runs.some((run) => run.prompt.includes(`GATE ${gate}-new`))).toBe(false);
+    release(gate);
+  });
+
+  // Medium tier (the dispatch contract). Bug caught: a handoff accepted where nothing is replaced
+  // (it would be dropped silently), or a normal dispatch changed: its first message must be its
+  // text and nothing more.
+  test('a handoff without replacesSessionId is refused, and a normal dispatch is unchanged', async () => {
+    const { coder, gamma, call } = await handoffWorld('hf-normal');
+    for (const extra of [{}, { worktree: { branch: 'feat/hf-normal' } }]) {
+      const refused = await call('dispatch_agent', {
+        agentId: coder,
+        projectId: gamma,
+        text: 'GATE hf-normal-refused',
+        handoff: full,
+        ...extra,
+      });
+      expect([refused.isError, textOf(refused)]).toEqual([
+        true,
+        expect.stringContaining('handoff is only for a replacement'),
+      ]);
+    }
+    const plain = dispatched(
+      await call('dispatch_agent', {
+        agentId: coder,
+        projectId: gamma,
+        text: 'GATE hf-normal-new',
+      }),
+    );
+    const run = await until(() => runs.find((candidate) => candidate.sessionId === plain));
+    expect(run.prompt).toBe('GATE hf-normal-new');
+    expect(runs.some((candidate) => candidate.prompt.includes('GATE hf-normal-refused'))).toBe(
+      false,
+    );
+    for (const gate of ['hf-normal', 'hf-normal-new']) release(gate);
   });
 });
 

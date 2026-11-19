@@ -134,7 +134,10 @@ second for the check's probes, which would fill any short tail) and the admin pa
 It is held in the hub's memory and arrives like any change: in the answer of a GET, and as a "row
 updated" message about every five seconds while the wait lasts; it is gone with the start, which a
 restart of the hub also ends. A container the daemon reports unhealthy, exited or restarting, or one
-still `starting` at the 10 minutes, fails the start as before; the last two say so in the failure's
+still `starting` at the 10 minutes, fails the start as before (a running container the daemon reports
+with no health state, though it was made with a check, is waited for like one still `starting`; a
+container that has no check, or is not running, fails at the 60 seconds with its status and health in
+the reason); the last two say so in the failure's
 first line in words the Services page reads (`startFailureReasons` in
 `shared/validation/Services.ts`). A stop of an instance that shows a recovery does not wait for the
 start's lock: it ends the start at once (its callers get "It was stopped while it was starting"),
@@ -148,7 +151,14 @@ with its admin password, before it starts. That password is in no other place, a
 directory keeps the one it was made with, so the old container is renamed aside, the new one made,
 and only then the old one removed; a start cut short part-way leaves the password in one of the
 two, and the next start finishes the job (`containers.ts` `replaceContainer`, `settleReplacement`).
-A wipe or a removal takes a container left aside with the instance's own. Concurrent callers share one
+A wipe or a removal takes a container left aside with the instance's own. The health check runs inside the container, so `healthy` does not prove that the published address
+reaches the server: every Postgres admin connection (`definitions/postgres.ts` `openAdmin`) retries
+a refused or closed-before-established connection, and only that, every 0.5 s for up to 60 seconds
+(`ADMIN_CONNECT_WAIT_MS`), and then fails naming the last refusal and the time waited; a server that
+answers at once is not waited for. A provision's CREATE ROLE and ALTER ROLE run under a server-wide
+advisory lock, since sessions of one project that launch together provision the same user side by
+side, and Postgres fails concurrent writes to one role (tested: 10 of 12 failed without it).
+Concurrent callers share one
 start, guarded by a lock per instance. A failed start throws an error that carries the log lines and says whether the instance is still
 there (`instanceKept`: false only when a first attach removed the instance it had made, so the lines
 are nowhere else),

@@ -1,6 +1,6 @@
 # Toolchains
 
-<!-- cspell:words cgo cpython GOCACHE GOFLAGS GOPATH GOTOOLCHAIN libatomic libc modcacherw pycache rustc venv zstd chromium fontconfig libgbm libllvm mesa gallium liberationfonts dejavu libz BtbN ffprobe ffplay fribidi harfbuzz libaom libx shentsize shnum shoff Xvid libopenh EEVEE llvmpipe libegl libgl libice libsm squashfs unsquashfs AppRun AppImage appimage nluug dotsrc rwth freedif halifax magick MSVG MVG EPHEMERAL cdn sccache RUSTC clippy rustfmt -->
+<!-- cspell:words cgo cpython GOCACHE GOFLAGS GOPATH GOTOOLCHAIN libatomic libc modcacherw pycache rustc venv zstd chromium fontconfig libgbm libllvm mesa gallium liberationfonts dejavu libz BtbN ffprobe ffplay fribidi harfbuzz libaom libx shentsize shnum shoff Xvid libopenh EEVEE llvmpipe libegl libgl libice libsm squashfs unsquashfs AppRun AppImage appimage nluug dotsrc rwth freedif halifax magick MSVG MVG EPHEMERAL cdn sccache RUSTC clippy rustfmt llvm -->
 
 Reader: an engineer building or changing the Toolchains feature (the sandbox's mounts and the
 settings and project screens are built on what is here), and the one who maintains it later.
@@ -122,7 +122,8 @@ What a launch gets from each, from the findings' measured runs:
   launch's scratch or a worktree cannot be deleted; `GOTOOLCHAIN=local`, so a `go.mod` asking for a
   newer Go does not make Go download one. Main program: `go`.
 - **Rust:** `bin` on PATH; `CARGO_HOME` in the cache, with its `bin` on PATH. `target/` is the
-  project's. Main programs: `rustc` and `cargo`; `clippy` (`cargo clippy`, `clippy-driver`) and `rustfmt` (`cargo fmt`, `rustfmt`) come with the install as components. Also `RUSTC_WRAPPER`, the install's `bin/sccache`,
+  project's. Main programs: `rustc` and `cargo`; `clippy` (`cargo clippy`, `clippy-driver`) and `rustfmt` (`cargo fmt`, `rustfmt`) come with the install as components. `LLVM_SYS_181_PREFIX=/usr/lib/llvm-18`, the image's
+  LLVM 18 (the Dockerfile's `llvm-18-dev` layer), for crates built on `llvm-sys` 181. Also `RUSTC_WRAPPER`, the install's `bin/sccache`,
   and `SCCACHE_DIR`, `<cache>/sccache`: in a writable launch the project's cache, so one compiler
   cache serves every worktree and session of the project and outlives each worktree; off for a
   project that does not pick Rust. sccache is carried inside the Rust definition as a sixth archive

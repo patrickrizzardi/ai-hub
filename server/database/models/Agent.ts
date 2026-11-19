@@ -22,6 +22,7 @@ export default class Agent
   declare readonly defaultWatch: AgentAttributes['defaultWatch'];
   declare readonly boardScope: AgentAttributes['boardScope'];
   declare readonly verifierLens: string | null;
+  declare readonly maxTurns: number | null;
   declare readonly createdAt: Date;
   declare readonly updatedAt: Date;
 }
@@ -95,6 +96,11 @@ Agent.init(
     // what makes the agent a verifier (migration 82); the owner sets it
     verifierLens: {
       type: DataTypes.TEXT,
+      allowNull: true,
+    },
+    // the most turns one run may take (migration 113); the owner sets it, null is the default
+    maxTurns: {
+      type: DataTypes.INTEGER,
       allowNull: true,
     },
     createdAt: {
