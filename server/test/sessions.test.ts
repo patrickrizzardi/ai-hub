@@ -14,7 +14,7 @@ import { withRules } from '../modules/claude/context/relevanceRules';
 import type { RunOptions, SessionRef, startTurn, TurnPrompt } from '../modules/claude/execute';
 import { composeSystemPrompt } from '../modules/claude/platformPrompt';
 import { PickFailure } from '../modules/relevance/picker';
-import { wakeUpMessage } from '../modules/sessions/hubMessage';
+import { HAND_OFF_NOW_TEXT, wakeUpMessage } from '../modules/sessions/hubMessage';
 import { INTERRUPT_NOTE_BLOCK } from '../modules/sessions/interruptNote';
 import type { IndexedRule, PickAnswer, RulePicker } from '../modules/relevance/picker';
 import { renderHeader, renderRule } from '../../shared/utils/libraryText';
@@ -2773,6 +2773,65 @@ describe('renaming and retiring a session', () => {
         socket.received.filter((x) => x.type === 'turnEnd').indexOf(m) === 1,
     );
     expect([(await view()).retired, (await view()).title]).toEqual([false, 'Billing export fix']);
+  });
+});
+
+describe('asking a session to hand off', () => {
+  let owner: { user: number; projectId: number; agentId: number };
+  let other: number;
+  let socket: SocketClient;
+
+  beforeAll(async () => {
+    owner = await setUpUser();
+    other = (await setUpUser()).user;
+    socket = await opened(h.connect(owner.user));
+  });
+
+  afterAll(async () => {
+    await socket.close();
+  });
+
+  const handOffPath = (sessionId: string): string => `/api/v1/sessions/${sessionId}/hand-off`;
+
+  // Medium tier (an endpoint), with the authorization negative. Bug caught: a route that answers
+  // without sending the hub's hand-off message, answers something other than the old session's
+  // view (no successor exists yet), lets another user ask for a session that is not theirs, or
+  // answers a retired or already handed-off session with anything but a 409 and its reason.
+  test('sends the hand-off message and answers the session, refuses a stranger and a session that cannot hand off', async () => {
+    const sessionId = await startSession(socket, owner.agentId, owner.projectId);
+    const callsBefore = calls.length;
+
+    const asked = await h.api(owner.user, 'POST', handOffPath(sessionId));
+    expect(asked.status).toBe(200);
+    const view = v.parse(SessionViewSchema, asked.json);
+    expect([view.id, view.retired, view.replacedBySessionId]).toEqual([sessionId, false, null]);
+    expect(
+      calls
+        .slice(callsBefore)
+        .some(
+          (call) => call.session.id === sessionId && newestText(call.prompt) === HAND_OFF_NOW_TEXT,
+        ),
+    ).toBe(true);
+
+    const callsAfterAsk = calls.length;
+    const stranger = await h.api(other, 'POST', handOffPath(sessionId));
+    expect(stranger.status).toBe(404);
+    expect(calls.length).toBe(callsAfterAsk);
+
+    const retiredId = await startSession(socket, owner.agentId, owner.projectId);
+    await h.api(owner.user, 'PATCH', `/api/v1/sessions/${retiredId}`, { retired: true });
+    const retired = await h.api(owner.user, 'POST', handOffPath(retiredId));
+    expect([retired.status, retired.json.error]).toEqual([409, 'This session is retired.']);
+
+    const handedOffId = await startSession(socket, owner.agentId, owner.projectId);
+    const successorId = await startSession(socket, owner.agentId, owner.projectId);
+    const { default: Session } = await import('../database/models/Session');
+    await Session.update({ replacedBySessionId: successorId }, { where: { id: handedOffId } });
+    const handedOff = await h.api(owner.user, 'POST', handOffPath(handedOffId));
+    expect([handedOff.status, handedOff.json.error]).toEqual([
+      409,
+      `This session was already handed off to ${successorId}.`,
+    ]);
   });
 });
 

@@ -10,6 +10,7 @@ import {
   handOverSession,
   takeBackSession,
 } from '../../modules/sessions/handover';
+import { requestHandOff } from '../../modules/sessions/handOff';
 import { editSession } from '../../modules/sessions/sessionEdit';
 import { pinSessionAccount } from '../../modules/sessions/sessionAccount';
 import { findSessionRequests } from '../../modules/sessions/requests';
@@ -40,7 +41,10 @@ import type { AuthedContext } from '../hooks/auth';
 // (modules/sessions/sessionContext.ts). /sessions/:id/handover hands a session the user started to
 // one of their agents' sessions (POST) and takes it back (DELETE), each answering the session's
 // view, and /sessions/:id/handover-receivers lists the sessions it may go to
-// (modules/sessions/handover.ts). PATCH /sessions/:id/account pins the session (and everything
+// (modules/sessions/handover.ts). POST /sessions/:id/hand-off asks the session to hand its work to a
+// successor (modules/sessions/handOff.ts requestHandOff) and answers the session's own view, as no
+// successor exists yet: it arrives later as the session's row updated with replacedBySessionId, over
+// the websocket. PATCH /sessions/:id/account pins the session (and everything
 // below it with no pin of its own) to one of the user's Claude accounts, or with null takes the pin
 // off, answering the session's view (modules/sessions/sessionAccount.ts,
 // shared/validation/Session.ts SessionAccountBodySchema).
@@ -92,6 +96,12 @@ export const registerSessionRoutes = (api: RouteGroup): void => {
   api.delete('/sessions/:id/handover', async (ctx: AuthedContext): Promise<SessionView> =>
     takeBackSession(ctx.state.userId, ctx.request.params?.['id'] ?? ''),
   );
+
+  api.post('/sessions/:id/hand-off', async (ctx: AuthedContext): Promise<SessionView> => {
+    const sessionId = ctx.request.params?.['id'] ?? '';
+    await requestHandOff(ctx.state.userId, sessionId);
+    return findSession(ctx.state.userId, sessionId);
+  });
 
   api.get(
     '/sessions/:id/handover-receivers',
