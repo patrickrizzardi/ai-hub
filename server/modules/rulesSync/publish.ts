@@ -6,12 +6,13 @@ import { GithubError, githubApi } from '../github/client';
 import type { FileChange } from '../git/hubRepo';
 import { repoGit } from '../git/repoGit';
 import { proposeChange } from '../library/changes';
+import { HUB_IDENTITY } from '../worktrees/lifecycle';
 import { mergeBranchHeld, requestFields } from '../worktrees/gated';
 import { ownPull, readPull } from '../worktrees/github';
 import { repoPath } from '../worktrees/paths';
 import { gitTokenOf } from '../worktrees/project';
 import type { RepoProject } from '../worktrees/project';
-import { ownerIdentity } from '../worktrees/ownerChanges';
+import { reportPublishFailure } from './conflicts';
 
 /*
  * How the rules sync gets its changes into the repository (sync.ts decides what they are).
@@ -37,7 +38,8 @@ import { ownerIdentity } from '../worktrees/ownerChanges';
  * repository until the first push (project.ts unpublishedDefault); its changes are committed straight
  * onto it (commitToDefault), moved only while it is still where the pass read it.
  *
- * Every commit is by the owner.
+ * Every commit is by the hub (HUB_IDENTITY): GitHub refuses a push whose commits carry the owner's
+ * private email (GH007).
  */
 
 export interface SyncBase {
@@ -182,7 +184,7 @@ export const publishToGithub = async (
   const commit = await repoGit.commitChanges(repoDir, {
     parent: open?.tip ?? base.tip,
     changes,
-    by: await ownerIdentity(project.userId),
+    by: HUB_IDENTITY,
     message: messageOf(changes),
   });
   const branch = open?.branch ?? `hub/rules-sync-${Date.now()}`;
@@ -190,6 +192,11 @@ export const publishToGithub = async (
   if (pushed.state === 'rejected') {
     console.warn(
       `Rules sync of project ${project.id}: GitHub rejected ${branch} (${pushed.reason})`,
+    );
+    await reportPublishFailure(
+      project.userId,
+      project.id,
+      `GitHub rejected ${branch}: ${pushed.reason}`,
     );
     return 'deferred';
   }
@@ -270,7 +277,7 @@ export const publishToHubRepo = async (
   const commit = await repoGit.commitChanges(repoDir, {
     parent: open?.tip ?? base.tip,
     changes,
-    by: await ownerIdentity(project.userId),
+    by: HUB_IDENTITY,
     message: messageOf(changes),
   });
   const branch = open?.branch ?? `hub/rules-sync-${Date.now()}`;
@@ -337,7 +344,7 @@ export const commitToDefault = async (
   const commit = await repoGit.commitChanges(repoDir, {
     parent: base.tip,
     changes,
-    by: await ownerIdentity(project.userId),
+    by: HUB_IDENTITY,
     message: messageOf(changes),
   });
   return repoGit.advanceBranch(repoDir, base.branch, commit, base.tip);

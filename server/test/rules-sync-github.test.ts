@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
-import { mkdir } from 'node:fs/promises';
+import { chmod, mkdir, writeFile } from 'node:fs/promises';
 import { git, startFakeGithub, startGitHost } from './fakeGithub';
 import type { FakeGithub, GitHost } from './fakeGithub';
 import { startHarness, TEST_GITHUB_TOKEN } from './harness';
@@ -169,6 +169,10 @@ describe('a project on GitHub', () => {
     expect((await world.models.RuleSyncProject.findByPk(world.projectId))?.prNumber).toBe(
       FIRST_PULL,
     );
+    // Bug caught: the sync commit carried the owner's private email, which GitHub refuses (GH007).
+    expect(await git(world.bare, ['log', '-1', '--format=%ae|%ce', head])).toBe(
+      'hub@noreply.ai-hub.invalid|hub@noreply.ai-hub.invalid',
+    );
   });
 
   // Bug caught: one pull request per save (exit test: several saves land in one open pull request).
@@ -220,5 +224,21 @@ describe('a project on GitHub', () => {
       FIRST_PULL + 1,
     );
     expect(await git(world.bare, ['show', 'main:.claude/rules/be-kind.md'])).toContain('two');
+  });
+
+  // Bug caught: a push GitHub rejects only reached the log; or filed a card on every pass (each
+  // fetch runs one).
+  test('a rejected push files one owner card across two passes', async () => {
+    const hook = `${world.bare}/hooks/pre-receive`;
+    await writeFile(hook, '#!/bin/sh\necho "GH007 email privacy" >&2\nexit 1\n');
+    await chmod(hook, 0o755);
+    const { default: Task } = await import('../database/models/Task');
+    const title = 'Rules sync cannot publish project rules';
+    await saveRule('four');
+    await world.fetch();
+    const cards = await Task.findAll({ where: { projectId: world.projectId, title } });
+    expect(cards.map((card) => [card.status, card.blockedBy, card.assignedAgentId])).toEqual([
+      ['blocked', 'patrick', null],
+    ]);
   });
 });

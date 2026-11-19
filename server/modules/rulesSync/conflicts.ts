@@ -1,3 +1,6 @@
+import { Op } from 'sequelize';
+import Task from '../../database/models/Task';
+import { shownText } from '../worktrees/errors';
 import { closeFiled, fileForOwner, ownerDecision } from '../board/moves';
 import { insertTask } from '../board/tasks';
 import { inBoardTransaction } from '../board/write';
@@ -120,4 +123,43 @@ export const closeCard = async (
 ): Promise<void> => {
   if (taskId === null) return;
   await inBoardTransaction(userId, async (write) => closeFiled(write, taskId, note, to));
+};
+
+export const PUBLISH_FAILED_TITLE = 'Rules sync cannot publish project rules';
+
+/*
+ * Tells the owner the sync cannot publish a project's rules: one card in the Inbox (the same
+ * unassigned, blocked-on-owner card as the conflicts), filed only while the project has no open card
+ * with this title, so the sync's every pass (each fetch runs one) does not file another. Never
+ * throws: a failure here is logged, because the callers are failure paths already.
+ */
+export const reportPublishFailure = async (
+  userId: number,
+  projectId: number,
+  why: string,
+): Promise<void> => {
+  try {
+    const open = await Task.findOne({
+      where: {
+        userId,
+        projectId,
+        title: PUBLISH_FAILED_TITLE,
+        status: { [Op.notIn]: ['done', 'cancelled'] },
+      },
+    });
+    if (open !== null) return;
+    await fileCard(userId, projectId, {
+      title: PUBLISH_FAILED_TITLE,
+      reason: `The hub cannot publish this project's rules to its repository: ${why}`,
+      notes: [
+        `The rules sync could not publish the project's rules to its repository: ${why}`,
+        'The sync tries again on every pass. Fix the cause, then close this card.',
+      ].join('\n\n'),
+    });
+  } catch (error) {
+    console.warn(
+      `Rules sync of project ${projectId}: could not file the publish failure card (${shownText(error) ?? 'unexpected error'})`,
+    );
+    if (shownText(error) === null) console.error(error);
+  }
 };
