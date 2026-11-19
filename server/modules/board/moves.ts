@@ -285,7 +285,7 @@ const performMove = async (
       if (request.inChat === true && (task.status !== 'blocked' || task.blockedBy !== 'patrick')) {
         throw await taskConflict(write, task, 'The card no longer waits on the owner');
       }
-      if (actor.kind === 'agent') await assertSees(userId, actor.agentId, taskId);
+      if (actor.kind === 'agent') await assertSees(userId, actor.agentId, taskId, actor.sessionId);
       await assertVersion(write, task, request.version);
       await assertMoveAllowed(write, actor, task, { to: request.to, via: request.via });
       const from = task.status;

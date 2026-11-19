@@ -24,7 +24,7 @@ import type { AddressedTarget, DelegateReach, DelegateTarget } from '../org/reac
 import { hubSettings } from '../settings/hubSettings';
 import { briefedSend, briefedStart } from './backBrief';
 import { consultProject } from './consultProject';
-import { understandingOp } from './hubBoard';
+import { cardSentFor, understandingOp } from './hubBoard';
 import { consultMessage, questionMessage, wakeUpMessage } from './hubMessage';
 import { awaitTakeBack, setInbox } from './inbox';
 import type { TakeBackWaiter } from './inbox';
@@ -119,6 +119,8 @@ export interface HubContext extends HubCaller {
           worktree?: { branch: string; base?: string | undefined };
           // the session whose worktree the new one takes over (worktreeHandoff.ts)
           replacesSessionId?: string;
+          // the card the session is sent for (sessions.sentForTaskId), checked against the caller's sight
+          sentForTaskId?: number;
         }
       | {
           userId: number;
@@ -349,6 +351,7 @@ const resolveRequest = async (caller: OrgCaller, request: DispatchRequest): Prom
     request.replacesSessionId === undefined
       ? null
       : await addressable(caller, request.replacesSessionId, await lineage(caller));
+  const sentFor = request.taskId === undefined ? null : await cardSentFor(caller, request.taskId);
   const { text, mode, title } = briefedStart(seat.backBrief, request.text);
   return {
     input: {
@@ -360,6 +363,7 @@ const resolveRequest = async (caller: OrgCaller, request: DispatchRequest): Prom
       ...(title === undefined ? {} : { title }),
       ...(request.worktree === undefined ? {} : { worktree: request.worktree }),
       ...(replaced === null ? {} : { replacesSessionId: replaced.sessionId }),
+      ...(sentFor === null ? {} : { sentForTaskId: sentFor }),
     },
     text,
     seat,

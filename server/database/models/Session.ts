@@ -21,6 +21,7 @@ export default class Session
   declare readonly projectId: number | null;
   declare readonly title: string | null;
   declare readonly parentSessionId: string | null;
+  declare readonly sentForTaskId: number | null;
   declare readonly contextTokens: number | null;
   declare readonly contextWindow: number | null;
   declare readonly lineContext: Array<LineContextBlock>;
@@ -77,6 +78,12 @@ Session.init(
     // The dispatching session (migration 23): same user, enforced by a composite foreign key.
     parentSessionId: {
       type: DataTypes.UUID,
+      allowNull: true,
+    },
+    // The card the session was dispatched for (migration 116): the one card it sees besides its
+    // agent's own (board/visibility.ts). Same user, enforced by a composite foreign key.
+    sentForTaskId: {
+      type: DataTypes.BIGINT,
       allowNull: true,
     },
     // Written after every finished response from the SDK's context reading; null until the first.

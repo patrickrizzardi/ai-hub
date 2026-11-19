@@ -405,12 +405,12 @@ export const updateTaskAsAgent = async (
   // project
   let prepared: PreparedFileTrigger | null = null;
   if (changes.fields.trigger?.kind === 'fileChange') {
-    await assertSees(userId, actor.agentId, taskId);
+    await assertSees(userId, actor.agentId, taskId, actor.sessionId);
     prepared = await prepareFileTrigger(userId, taskId, changes.fields);
   }
   const result = await inBoardTransaction(userId, async (write) => {
     const task = await lockTask(write, taskId);
-    await assertSees(userId, actor.agentId, taskId);
+    await assertSees(userId, actor.agentId, taskId, actor.sessionId);
     await assertMayEdit(write, actor, task);
     const { assignedAgentId, dependsOn, planId } = changes.fields;
     if (planId !== undefined && planId !== task.planId) await assertNotHeld(write, task);
@@ -422,7 +422,8 @@ export const updateTaskAsAgent = async (
     // A cardDone trigger may wait only on a card the agent sees, or its firing would say whether an
     // unseen card is done. The other kinds name no card.
     const { trigger } = changes.fields;
-    if (trigger?.kind === 'cardDone') await assertSees(userId, actor.agentId, trigger.taskId);
+    if (trigger?.kind === 'cardDone')
+      await assertSees(userId, actor.agentId, trigger.taskId, actor.sessionId);
     if (changes.fields.notes !== undefined) {
       if (changes.version === undefined) {
         throw new BoardError(

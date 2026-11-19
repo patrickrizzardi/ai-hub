@@ -59,7 +59,7 @@ export const watchAs = async (
   sessionId: string,
   target: WatchTarget,
 ): Promise<boolean> => {
-  if (target.kind === 'task') await assertSees(userId, agentId, target.id);
+  if (target.kind === 'task') await assertSees(userId, agentId, target.id, sessionId);
   else if ((await BoardPlan.count({ where: { id: target.id, userId } })) === 0) {
     throw new BoardError('Plan not found', 'notFound');
   }

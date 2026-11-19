@@ -58,6 +58,10 @@ export const SessionSchema = v.object({
   // The session whose agent dispatched this one through the hub's dispatch tool (migration 23);
   // null for a session the user started, and once that session is deleted.
   parentSessionId: v.nullable(v.pipe(v.string(), v.uuid())),
+  // The card dispatch_agent's taskId sent this session for (migration 116): the one card the board
+  // shows it besides its agent's own (server/modules/board/visibility.ts). Never sent to a client
+  // (SessionViewSchema below leaves it out); null for every other session.
+  sentForTaskId: v.nullable(v.pipe(v.number(), v.integer(), v.minValue(1))),
   // Context fill after the latest response: tokens in use, and the model's window size.
   contextTokens: v.nullable(v.pipe(v.number(), v.integer(), v.minValue(0))),
   contextWindow: v.nullable(v.pipe(v.number(), v.integer(), v.minValue(0))),
@@ -110,6 +114,7 @@ export type SessionCreationAttributes = Optional<
   | 'projectId'
   | 'title'
   | 'parentSessionId'
+  | 'sentForTaskId'
   | 'contextTokens'
   | 'contextWindow'
   | 'lineContext'
@@ -227,6 +232,7 @@ export const SessionViewSchema = v.object({
     'lineContext',
     'grantedHubTools',
     'deliveredLibrary',
+    'sentForTaskId',
     'paused',
     'handedOver',
     'contextNudgedAt',
