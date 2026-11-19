@@ -4942,3 +4942,183 @@ describe('handing a session off to a successor', () => {
     expect(CONTEXT_NUDGE_TEXT).not.toContain('Not done:');
   });
 });
+
+describe('forwarding an image to the dispatcher or the owner', () => {
+  // The chain under test: Manager (started by the owner) dispatches Lead, which dispatches Asker.
+  // `tag` makes the gate names of each test its own: a run is found by its text.
+  const chain = async (w: World, tag: string) => {
+    const lead = await extraAgent(w, 'Lead', ['Read', ...HUB_TOOLS]);
+    const asker = await extraAgent(w, 'Asker', ['Read']);
+    const leadSeat = await seat(w.user, lead);
+    await line(w.user, w.managerSeat, leadSeat);
+    await line(w.user, leadSeat, await seat(w.user, asker));
+    const manager = await startOwn(w.user, w.manager, w.alpha, `GATE ${tag}-m`);
+    const leadId = dispatched(
+      await toolsOf(manager)('dispatch_agent', {
+        agentId: lead,
+        projectId: w.alpha,
+        text: `GATE ${tag}-l`,
+      }),
+    );
+    const leadRun = await until(() => runs.find((run) => run.sessionId === leadId));
+    const askerId = dispatched(
+      await toolsOf(leadRun)('dispatch_agent', {
+        agentId: asker,
+        projectId: w.alpha,
+        text: `GATE ${tag}-a`,
+      }),
+    );
+    const askerRun = await until(() => runs.find((run) => run.sessionId === askerId));
+    return { manager, leadRun, askerRun };
+  };
+
+  // An image the session shared, stored as share_image stores it.
+  const imageIn = async (user: number, sessionId: string): Promise<string> => {
+    const { storeAgentImage } = await import('../modules/images/store');
+    const image = await storeAgentImage({
+      sessionId,
+      userId: user,
+      name: 'shot.png',
+      path: 'shot.png',
+      mime: 'image/png',
+      width: 1,
+      height: 1,
+      data: Buffer.from('forwarded-bytes'),
+    });
+    return image.id;
+  };
+
+  const copiesIn = async (sessionId: string) => {
+    const { sequelize } = await import('../database/models');
+    const { QueryTypes } = await import('sequelize');
+    return sequelize.query<{
+      id: string;
+      source: string;
+      messageId: string | null;
+      forwardedFromImageId: string;
+      forwardedBySessionId: string;
+      forwardedByAgentName: string;
+    }>(`SELECT * FROM "sessionImages" WHERE "sessionId" = $1 AND "source" = 'forward'`, {
+      bind: [sessionId],
+      type: QueryTypes.SELECT,
+    });
+  };
+
+  // High tier (authorization: which session's images leave it, and where they may go). Bug caught:
+  // an image of another session (or one that does not exist) forwarded, or told apart from the
+  // other by its refusal (an existence leak); a session nobody dispatched, or the owner's own chat,
+  // given a target; a refusal that still left a copy in some session.
+  test('refuses an image not in the caller’s session without telling it from a missing one, and a target that does not exist', async () => {
+    const w = await setUp();
+    const { manager, leadRun, askerRun } = await chain(w, 'fwr');
+    const managerImage = await imageIn(w.user, manager.sessionId);
+    const leadImage = await imageIn(w.user, leadRun.sessionId);
+    const forward = async (run: Run, imageId: string, to: string): Promise<string> =>
+      textOf(await toolsOf(run)('forward_image', { imageId, to }));
+    const notInSession = (text: string): void => {
+      expect(text).toStartWith('Forward refused: That image is not in your session.');
+    };
+    const [fromParent, fromGrandparent, missing, notAnId] = [
+      await forward(askerRun, leadImage, 'dispatcher'),
+      await forward(askerRun, managerImage, 'owner'),
+      await forward(askerRun, crypto.randomUUID(), 'dispatcher'),
+      await forward(askerRun, 'not-an-id', 'dispatcher'),
+    ];
+    for (const text of [fromParent, fromGrandparent, missing, notAnId]) notInSession(text);
+    expect(new Set([fromParent, fromGrandparent, missing, notAnId]).size).toBe(1);
+
+    // no dispatcher: the owner started the manager's session, which is the owner's chat
+    expect(await forward(manager, managerImage, 'dispatcher')).toContain('No agent dispatched you');
+    expect(await forward(manager, managerImage, 'owner')).toContain("You are the owner's chat");
+    for (const sessionId of [manager.sessionId, leadRun.sessionId, askerRun.sessionId]) {
+      expect(await copiesIn(sessionId)).toEqual([]);
+    }
+    release('fwr-a');
+    release('fwr-l');
+    release('fwr-m');
+  });
+
+  // High tier (authorization, and who sees what). Bug caught: "owner" delivered to the dispatcher
+  // instead of the top of the chain (or the reverse); the sender's name and session lost from the
+  // copy; the copy never taken by a message (the target's chat then never shows it); the original
+  // moved instead of copied; the target's message not naming the sender.
+  test('"dispatcher" delivers to the session that dispatched the caller and "owner" to the top of its chain', async () => {
+    const w = await setUp();
+    const { manager, leadRun, askerRun } = await chain(w, 'fwd');
+    const original = await imageIn(w.user, askerRun.sessionId);
+
+    const toLead = await toolsOf(askerRun)('forward_image', {
+      imageId: original,
+      to: 'dispatcher',
+    });
+    expect(toLead.isError).toBeUndefined();
+    const [leadCopy] = await copiesIn(leadRun.sessionId);
+    expect(leadCopy).toMatchObject({
+      forwardedFromImageId: original,
+      forwardedBySessionId: askerRun.sessionId,
+      forwardedByAgentName: 'Asker',
+    });
+    expect(leadCopy?.messageId).not.toBeNull();
+    expect(textOf(toLead)).toContain(`session ${leadRun.sessionId} (Lead)`);
+    expect(textOf(toLead)).toContain(`image ${leadCopy?.id} there`);
+    const [leadMessage] = await until(() => (leadRun.sent.length > 0 ? leadRun.sent : undefined));
+    expect(leadMessage).toContain(`The agent Asker (session ${askerRun.sessionId}) forwarded you`);
+    expect(leadMessage).toContain(`image ${leadCopy?.id}`);
+    expect(await copiesIn(manager.sessionId)).toEqual([]);
+
+    // the receiver passes the copy on, by the id its message named: to the owner's chat, which is
+    // the top of the chain, past the asker's own dispatcher
+    const toOwner = await toolsOf(askerRun)('forward_image', { imageId: original, to: 'owner' });
+    expect(textOf(toOwner)).toContain(`session ${manager.sessionId} (Manager)`);
+    expect(await copiesIn(manager.sessionId)).toHaveLength(1);
+    const passedOn = await toolsOf(leadRun)('forward_image', {
+      imageId: leadCopy?.id ?? '',
+      to: 'owner',
+    });
+    expect(passedOn.isError).toBeUndefined();
+    const atManager = await copiesIn(manager.sessionId);
+    expect(atManager.map((copy) => copy.forwardedBySessionId).toSorted()).toEqual(
+      [askerRun.sessionId, leadRun.sessionId].toSorted(),
+    );
+    // the original stays where it was
+    expect(await copiesIn(askerRun.sessionId)).toEqual([]);
+    release('fwd-a');
+    release('fwd-l');
+    release('fwd-m');
+  });
+
+  // Medium tier (the wait flow). Bug caught: a forward ending the dispatcher's wait_for_agents early
+  // (its answer then read as a report), or the wait's answer carrying the image message, or the
+  // message lost until the wait ends: a dispatcher in a wait gets the message into its running run
+  // at once, the wait goes on, and the wait's answer is the child's report alone.
+  test('a dispatcher inside wait_for_agents has the forward in its running run, and the wait goes on', async () => {
+    const w = await setUp();
+    const { leadRun, askerRun } = await chain(w, 'fww');
+    const original = await imageIn(w.user, askerRun.sessionId);
+    const stateOf = async (sessionId: string): Promise<string> =>
+      (await h.api(w.user, 'GET', `/api/v1/sessions/${sessionId}`)).json.state as string;
+    const waiting = toolsOf(leadRun)('wait_for_agents', { sessionIds: [askerRun.sessionId] });
+    let answered = false;
+    void waiting.then(() => {
+      answered = true;
+    });
+    while ((await stateOf(leadRun.sessionId)) !== 'waiting') await Bun.sleep(2);
+
+    await toolsOf(askerRun)('forward_image', { imageId: original, to: 'dispatcher' });
+    const [message] = await until(() => (leadRun.sent.length > 0 ? leadRun.sent : undefined));
+    expect(message).toContain('forwarded you an image');
+    // a round trip through the hub after the message, then the wait still has not answered
+    await h.api(w.user, 'GET', '/api/v1/health');
+    expect(answered).toBe(false);
+    expect(await stateOf(leadRun.sessionId)).toBe('waiting');
+
+    release('fww-a');
+    const answer = textOf(await waiting);
+    expect(answer).toContain(`Session ${askerRun.sessionId}: finished.`);
+    expect(answer).not.toContain('forwarded you an image');
+    expect(leadRun.sent).toHaveLength(1);
+    expect(runs.filter((run) => run.sessionId === leadRun.sessionId)).toHaveLength(1);
+    release('fww-l');
+    release('fww-m');
+  });
+});
