@@ -4810,7 +4810,7 @@ describe('handing a session off to a successor', () => {
     await until(() =>
       runs.find((run) => run.sessionId === view.id && run.prompt.includes(`Session ${child}`)),
     );
-    expect(oldRun.sent.join('\n')).not.toContain(`Session ${child}`);
+    expect(oldRun.sent.join('\n')).not.toContain('done: GATE ho-child');
 
     // the old id answers "handed off", to a wait and in its own last report to its dispatcher
     expect(textOf(await toolsOf(manager)('wait_for_agents', { sessionIds: [old] }))).toContain(

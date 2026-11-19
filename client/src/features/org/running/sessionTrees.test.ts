@@ -33,6 +33,7 @@ const session = (
   verifiesTaskId: null,
   noProject: false,
   retired: false,
+  replacedBySessionId: null,
   pinnedAccountId: null,
   accountId: 1,
   accountName: 'Claude',

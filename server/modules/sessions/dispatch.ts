@@ -135,12 +135,11 @@ import type { Delivery, OnSent, StartTurn } from './turns';
  * included, and turns.ts holds it instead of delivering it, under the id onSent is told. An
  * interrupt still stops the running turn; the turn it would start is held like any message.
  *
- * fromSessionId names the session that sent the message, for one a session sends through its hub
- * tools (hubOps.ts): a dispatch, a report, a question. It is kept with the message to the row the
- * CLI stores for it (turns.ts), so a reloaded transcript says who sent it (transcript.ts); absent,
- * the message is the owner's or the hub's own. A turn an interrupt starts is one message of several
- * blocks, stored as one row, whose sender is the interrupt's, or with no text of its own, that of
- * the last message it carries.
+ * fromSessionId names the session that sent the message through its hub tools (hubOps.ts): a
+ * dispatch, a report, a question. It is kept with the message to the row the CLI stores for it
+ * (turns.ts), so a reloaded transcript says who sent it (transcript.ts); absent, the message is the
+ * owner's or the hub's own. A turn an interrupt starts is one message of several blocks, stored as
+ * one row, whose sender is the interrupt's, or with no text of its own, that of the last message.
  *
  * attach(sessionId) runs once every check has passed and before any event: it is how the caller
  * subscribes the connection to the session, and it returns where the events go. Turns keep running
@@ -205,8 +204,7 @@ export type DispatchInput = DispatchTarget & {
   // a new session in a project only: the session whose worktree it takes over (worktreeHandoff.ts), with
   // its dispatcher's handoff; never with worktree
   replaces?: Replaced;
-  // a new session only: its row exists (handOff.ts), so it is updated, not created (newSession.ts)
-  adopted?: Adopted;
+  adopted?: Adopted; // a new session only: its row exists (handOff.ts), so it is updated
   // a new session only: the card it was sent for (sessions.sentForTaskId); the caller checked it saw it
   sentForTaskId?: number;
   // true sends the message without running the relevance picker (relevance.ts)
@@ -492,7 +490,6 @@ const startSession = async (
       sentForTaskId: sentForTaskId ?? null,
       lineContext,
       grantedHubTools: granted,
-      // the first prompt is built from the library as it stands, so that is what the agent has been told
       deliveredLibrary: toDelivered(items),
       mode,
     },
@@ -685,14 +682,11 @@ export const dispatch = async (
     : startSession(input, runner, picker);
 
 // Where the events go of a run the hub starts or feeds for a session no connection ran in this
-// process (see the header); set by the transport.
+// process (see the header); set by the transport, and the hub's own attach (sessions/verifiers.ts).
 let hubAttach: (sessionId: string) => Emit = () => () => undefined;
-
 export const setHubAttach = (attach: (sessionId: string) => Emit): void => {
   hubAttach = attach;
 };
-
-// The hub's own attach, for a session the hub starts itself (sessions/verifiers.ts).
 export const hubAttachOf = (sessionId: string): Emit => hubAttach(sessionId);
 
 /*
