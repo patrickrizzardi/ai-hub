@@ -48,8 +48,8 @@ import { compareVersions } from './versionOrder';
  * the launch.
  */
 
-// Long enough for Go, Node.js or Python (63 to 77 MB) at about 2 MB/s, or Rust's three archives
-// (206 MB) at about 4 MB/s, unpacking included; short enough that a project's first turn after a
+// Long enough for Go, Node.js or Python (63 to 77 MB) at about 2 MB/s, or Rust's five archives
+// (216 MB) at about 4 MB/s, unpacking included; short enough that a project's first turn after a
 // pick does not sit for minutes behind a slow vendor.
 export const INSTALL_WAIT_MS = 60_000;
 

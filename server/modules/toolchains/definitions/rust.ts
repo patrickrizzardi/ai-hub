@@ -3,18 +3,20 @@ import { join } from 'node:path';
 import { checksumIn, sha256 } from '../definition';
 import type { Archive, ToolchainDefinition } from '../definition';
 
-// cspell:words libc rustc rustup sccache musl llvm Yinz
+// cspell:words libc rustc rustup sccache musl clippy rustfmt librustc llvm Yinz
 
 /*
  * Rust, from static.rust-lang.org, fetched per component and never through rustup or the
- * installer's install.sh: rustc, cargo and the standard library for the host target
- * (rust-std-x86_64-unknown-linux-gnu), about 206 MB in all where the combined installer is 397 MB.
- * Each component's .tar.gz has `<component>-<version>-x86_64-unknown-linux-gnu/` at the top, with
- * the component's own folder inside it (`rustc/`, `cargo/`, `rust-std-x86_64-unknown-linux-gnu/`)
- * holding bin, lib and share; only that folder is unpacked, its contents at the install's root, so
- * the three merge into one prefix and rustc finds its sysroot from its own path. The three share no
- * file but each component's manifest.in, which is dropped after each one (checked against 1.99.1 on
- * 2026-11-05). Every archive has a `.sha256` beside it, from the same host: integrity only; the
+ * installer's install.sh: rustc, cargo, the standard library for the host target
+ * (rust-std-x86_64-unknown-linux-gnu), clippy and rustfmt, about 216 MB in all where the combined
+ * installer is 397 MB. Each component's .tar.gz has `<component>-<version>-x86_64-unknown-linux-gnu/`
+ * at the top, with the component's own folder inside it (`rustc/`, `cargo/`,
+ * `rust-std-x86_64-unknown-linux-gnu/`, `clippy-preview/`, `rustfmt-preview/`) holding bin, lib and
+ * share; only that folder is unpacked, its contents at the install's root, so the five merge into
+ * one prefix and rustc finds its sysroot from its own path (clippy-driver, rustfmt and cargo-fmt
+ * find librustc_driver in the rustc component's lib the same way). The five share no file but each
+ * component's manifest.in, which is dropped after each one (checked against 1.99.1 on 2026-11-18;
+ * the first three on 2026-11-05). Every archive has a `.sha256` beside it, from the same host: integrity only; the
  * `.asc` signatures are not checked (.claude/spikes/toolchains-findings.md §3).
  *
  * A version is a numbered stable release, 1.99.1; a channel name (stable, beta, nightly) moves and
@@ -27,14 +29,15 @@ import type { Archive, ToolchainDefinition } from '../definition';
  * launch's environment is the SDK's `env` option, which holds only PATH and HOME of the hub's own
  * (claude/settings.ts cliEnv), so the variable is set here, with Rust.
  *
- * sccache, Mozilla's compiler cache, is carried inside this definition as a fourth archive, not as a
+ * sccache, Mozilla's compiler cache, is carried inside this definition as a sixth archive, not as a
  * toolchain of its own: it is on only where Rust is, so it needs no pick, no version of its own to
  * choose and no Settings row, and the Rust install is the one thing a launch waits for. Its version is
  * pinned here (SCCACHE_VERSION); its release is the musl build (static, so it needs nothing of the
  * image) from github.com/mozilla/sccache, whose `.sha256` beside it holds the bare digest. An
- * install made before sccache was carried has no `bin/sccache` (`requires` below): the installer adds
- * the archive to it in place at the next launch, so an existing install gains sccache with no step
- * of the owner's. Until it has, a launch sets neither RUSTC_WRAPPER nor SCCACHE_DIR.
+ * install made before sccache, clippy or rustfmt was carried lacks their programs (`requires` below):
+ * the installer adds the missing archives to it in place at the next launch, so an existing install
+ * gains them with no step of the owner's. Until sccache is there, a launch sets neither
+ * RUSTC_WRAPPER nor SCCACHE_DIR.
  *
  * In a launch: CARGO_HOME in the cache, so the registry index and the crates are not downloaded
  * again for every launch, with its bin (`cargo install`) on PATH. Build output (`target/`) is the
@@ -58,6 +61,8 @@ const COMPONENTS: ReadonlyArray<{ archive: string; folder: string }> = [
   { archive: 'rustc', folder: 'rustc' },
   { archive: 'cargo', folder: 'cargo' },
   { archive: 'rust-std', folder: `rust-std-${TARGET}` },
+  { archive: 'clippy', folder: 'clippy-preview' },
+  { archive: 'rustfmt', folder: 'rustfmt-preview' },
 ];
 
 // The sccache release carried in every Rust install, a version of github.com/mozilla/sccache
@@ -129,7 +134,13 @@ export const createRustDefinition = ({
       sccache(),
     ]);
   },
-  requires: ['bin/sccache'],
+  requires: [
+    'bin/sccache',
+    'bin/cargo-clippy',
+    'bin/clippy-driver',
+    'bin/rustfmt',
+    'bin/cargo-fmt',
+  ],
   binDirs: ['bin'],
   versionedPrograms: [
     { name: 'rustc', path: 'bin/rustc' },
@@ -151,7 +162,7 @@ export const createRustDefinition = ({
   cacheHolds:
     "CARGO_HOME: the registry index, the downloaded crates, and what `cargo install` builds, whose bin folder is on PATH; and sccache's compiler cache (SCCACHE_DIR), shared by every worktree and session of the project",
   launchNote:
-    "Build output stays in the project's own target/. cargo runs rustc through sccache (RUSTC_WRAPPER), whose cache is shared across the project's worktrees, so a fresh worktree's first build reuses the dependencies any of them compiled; `sccache --show-stats` shows the hits. If `sccache` is not on PATH, the hub could not add it to this Rust yet (a vendor that was down) and tries again at the next launch. To build with a version other than the newest, name its rustc as well as its cargo: `RUSTC=rustc-<version> cargo-<version> build`.",
+    "clippy and rustfmt are installed: `cargo clippy`, `cargo fmt`. Build output stays in the project's own target/. cargo runs rustc through sccache (RUSTC_WRAPPER), whose cache is shared across the project's worktrees, so a fresh worktree's first build reuses the dependencies any of them compiled; `sccache --show-stats` shows the hits. If `sccache` is not on PATH, the hub could not add it to this Rust yet (a vendor that was down) and tries again at the next launch. To build with a version other than the newest, name its rustc as well as its cargo: `RUSTC=rustc-<version> cargo-<version> build`.",
 });
 
 export const rust = createRustDefinition({

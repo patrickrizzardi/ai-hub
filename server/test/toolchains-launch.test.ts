@@ -132,7 +132,7 @@ const RUST_VERSION = '1.99.1';
 
 /*
  * A Rust release the fake serves, laid out as static.rust-lang.org and sccache's GitHub release lay
- * theirs out: three components, each with its .sha256 line, and sccache's tarball with the bare
+ * theirs out: five components, each with its .sha256 line, and sccache's tarball with the bare
  * digest its .sha256 holds. Every program prints its name.
  */
 const serveRust = (): void => {
@@ -141,6 +141,8 @@ const serveRust = (): void => {
     ['rustc', 'rustc', 'bin/rustc'],
     ['cargo', 'cargo', 'bin/cargo'],
     ['rust-std', `rust-std-${target}`, `lib/rustlib/${target}/lib/libstd.rlib`],
+    ['clippy', 'clippy-preview', 'bin/cargo-clippy'],
+    ['rustfmt', 'rustfmt-preview', 'bin/rustfmt'],
   ];
   for (const [name, folder, path] of components) {
     const top = `${name}-${RUST_VERSION}-${target}`;
