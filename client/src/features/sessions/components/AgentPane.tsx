@@ -19,7 +19,9 @@ import type { SessionTreeEntry, SessionView } from '../api/types';
 import type { QueuedItem } from '../logic/live';
 import type { LiveStore } from '../logic/liveStore';
 import { useLiveSession } from '../logic/liveStore';
+import { useHandOffRequest } from '../handOffState';
 import { clockOf, contextLabel, contextOf, treeNodes } from '../logic/present';
+import { HandOffControl, HandOffFailure } from './HandOffControl';
 import { PauseControls } from './PauseControls';
 import { SessionStream } from './SessionStream';
 
@@ -50,6 +52,15 @@ const pathTo = (tree: ReadonlyArray<SessionTreeEntry>, id: string): Array<Sessio
   }
   return path;
 };
+
+/** How many sessions below `id`, at any depth, have a run open: what a hand-off carries over. */
+const runningBelow = (tree: ReadonlyArray<SessionTreeEntry>, id: string): number =>
+  tree.filter(
+    (entry) =>
+      entry.id !== id &&
+      entry.state !== 'idle' &&
+      pathTo(tree, entry.id).some((above) => above.id === id),
+  ).length;
 
 /** The tree's share of the pane: half by default, and never so small either half disappears. */
 const splitDefault = 50;
@@ -201,6 +212,7 @@ export const AgentPane = ({
   const [first] = tree;
   const selected = tree.find((entry) => entry.id === selectedId) ?? first;
   const live = useLiveSession(store, selected?.id ?? null);
+  const handOff = useHandOffRequest(selected ?? root);
   if (selected === undefined) {
     return <></>;
   }
@@ -241,9 +253,25 @@ export const AgentPane = ({
               }))}
               action={
                 isRoot ? undefined : (
-                  <Button variant="ghost" size="sm" onClick={() => setParams({ id: selected.id })}>
-                    Open full ›
-                  </Button>
+                  <>
+                    {selected.replacedBySessionId === null ? (
+                      <HandOffControl
+                        session={selected}
+                        agentName={agentName(selected)}
+                        contextText={context === null ? null : contextLabel(context)}
+                        agentsRunning={runningBelow(tree, selected.id)}
+                        request={handOff}
+                        chipText="Handing off"
+                      />
+                    ) : null}
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setParams({ id: selected.id })}
+                    >
+                      Open full ›
+                    </Button>
+                  </>
                 )
               }
             />
@@ -262,6 +290,11 @@ export const AgentPane = ({
               runs <b className="font-medium text-fg">{selected.runCount}</b>
             </span>
           </div>
+          {handOff.refusal === null || isRoot ? null : (
+            <div className="flex-none px-4 pt-3">
+              <HandOffFailure refusal={handOff.refusal} onRetry={handOff.send} />
+            </div>
+          )}
           {isRoot ? (
             <div className="min-h-0 flex-1 overflow-auto px-4 pt-4">
               <InlineNotice boxed>

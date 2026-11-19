@@ -6,11 +6,14 @@ import { Button } from '@/components/ui/Button';
 import { Tooltip } from '@/components/ui/Tooltip';
 
 import type { SessionView } from '../api/types';
+import { HAND_OFF_HOLD_TIP } from './HandOffControl';
 import { HandoverDialog } from './HandoverDialog';
 
 /** Who can hand a session over: the user, on one they started themselves and have not handed over. */
 export const canHandOver = (session: SessionView): boolean =>
-  session.parentSessionId === null && session.handedTo === null;
+  session.parentSessionId === null &&
+  session.handedTo === null &&
+  session.replacedBySessionId === null;
 
 interface HandoverControlsProps {
   readonly session: SessionView;
@@ -21,6 +24,8 @@ interface HandoverControlsProps {
   /** Take back was pressed; the header owns the request, so it can show a refusal. */
   readonly onTakeBack: () => void;
   readonly takingBack: boolean;
+  /** A hand-off is on its way: giving the session to another agent waits for it. */
+  readonly held?: boolean;
 }
 
 /**
@@ -34,6 +39,7 @@ export const HandoverControls = ({
   known,
   onTakeBack,
   takingBack,
+  held = false,
 }: HandoverControlsProps): ReactElement | null => {
   const [open, setOpen] = useState(false);
   // a hand-over that lands closes the dialog: its row says so, whether or not a callback of the
@@ -75,8 +81,23 @@ export const HandoverControls = ({
   }
   return (
     <>
-      <Tooltip content="Give this session to an agent above it in the org chart. It reports to that agent from now on. You can take it back any time.">
-        <Button variant="secondary" size="sm" onClick={() => setOpen(true)}>
+      <Tooltip
+        content={
+          held
+            ? HAND_OFF_HOLD_TIP
+            : 'Give this session to an agent above it in the org chart. It reports to that agent from now on. You can take it back any time.'
+        }
+      >
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={() => {
+            if (!held) {
+              setOpen(true);
+            }
+          }}
+          {...(held ? { 'aria-disabled': true, className: 'opacity-40' } : {})}
+        >
           Hand to…
         </Button>
       </Tooltip>

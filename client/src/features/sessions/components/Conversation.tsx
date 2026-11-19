@@ -13,10 +13,13 @@ import { useSeenImages, useSessionImages } from '../api/images';
 import type { SessionTreeEntry, SessionView } from '../api/types';
 import type { LiveStore } from '../logic/liveStore';
 import { useLiveSession } from '../logic/liveStore';
+import { contextLabel, contextOf } from '../logic/present';
 import { readyImages, sendHold } from '../logic/upload';
+import { useHandingOffSince } from '../handOffState';
 import { useAttachments } from '../useAttachments';
 import type { SessionActions } from '../useSessionActions';
 import { AttachmentChips } from './AttachmentChips';
+import { ContinuedIn, HAND_OFF_HOLD_NOTE, HandedOffNotice } from './HandOffControl';
 import { ImagesButton } from './ImagesButton';
 import { ImageViewerProvider } from './ImageViewer';
 import { PauseControls } from './PauseControls';
@@ -38,6 +41,9 @@ interface ConversationProps {
   readonly known: ReadonlyArray<SessionView>;
   readonly selectedAgentId: string;
   readonly onSelectAgent: (id: string) => void;
+  /** Set on the switch to a successor: the session it replaced, which the notice links back to. */
+  readonly handedOffFrom: string | null;
+  readonly onDismissHandedOff: () => void;
 }
 
 /** Whether a drag carries files, as opposed to text or a link. */
@@ -60,16 +66,21 @@ export const Conversation = ({
   known,
   selectedAgentId,
   onSelectAgent,
+  handedOffFrom,
+  onDismissHandedOff,
 }: ConversationProps): ReactElement => {
   const [drafts, setDrafts] = useState<Readonly<Record<string, string>>>({});
   const live = useLiveSession(store, session.id);
   const name = agentName(session);
   const draft = drafts[session.id] ?? '';
+  const handingOff = useHandingOffSince(session) !== null;
+  const fill = contextOf(session, live);
   const below = tree.filter((entry) => entry.id !== session.id && entry.state !== 'idle').length;
 
   const attachments = useAttachments();
   const box = attachments.of(session.id);
   const hold = sendHold(box);
+  const blockedReason = handingOff ? HAND_OFF_HOLD_NOTE : hold;
   const [overflow, setOverflow] = useState<string | null>(null);
   const attach = (files: ReadonlyArray<File>): void =>
     setOverflow(attachments.add(session.id, files));
@@ -148,10 +159,18 @@ export const Conversation = ({
           live={session.state !== 'idle' || live.open}
           handedToName={handedToName}
           known={known}
+          contextText={fill === null ? null : contextLabel(fill)}
           {...(listed.length === 0
             ? {}
             : { images: <ImagesButton count={listed.length} unseen={unseen} /> })}
         />
+        {handedOffFrom === null ? null : (
+          <HandedOffNotice
+            agentName={name}
+            earlierId={handedOffFrom}
+            onDismiss={onDismissHandedOff}
+          />
+        )}
         <SessionStream
           key={session.id}
           session={session}
@@ -173,64 +192,72 @@ export const Conversation = ({
             </div>
           ),
         )}
-        <Composer
-          label={`Message ${name}`}
-          placeholder={`Message ${name}. It reaches the running turn without stopping it.`}
-          value={draft}
-          onValueChange={(next) => setDrafts({ ...drafts, [session.id]: next })}
-          onSend={() => {
-            if (hold !== null) {
-              return;
+        {session.replacedBySessionId === null ? (
+          <Composer
+            label={`Message ${name}`}
+            placeholder={
+              handingOff
+                ? HAND_OFF_HOLD_NOTE
+                : `Message ${name}. It reaches the running turn without stopping it.`
             }
-            if (actions.send(session.id, draft, readyImages(box))) {
-              attachments.take(session.id);
-              setOverflow(null);
-              setDrafts({ ...drafts, [session.id]: '' });
+            value={draft}
+            onValueChange={(next) => setDrafts({ ...drafts, [session.id]: next })}
+            onSend={() => {
+              if (blockedReason !== null) {
+                return;
+              }
+              if (actions.send(session.id, draft, readyImages(box))) {
+                attachments.take(session.id);
+                setOverflow(null);
+                setDrafts({ ...drafts, [session.id]: '' });
+              }
+            }}
+            attach={{ onFiles: attach, accept: IMAGE_MIMES.join(',') }}
+            attachments={
+              box.length === 0 ? null : (
+                <AttachmentChips
+                  attachments={box}
+                  onRemove={(key) => attachments.remove(session.id, key)}
+                  onRetry={(key) => attachments.retry(session.id, key)}
+                />
+              )
             }
-          }}
-          attach={{ onFiles: attach, accept: IMAGE_MIMES.join(',') }}
-          attachments={
-            box.length === 0 ? null : (
-              <AttachmentChips
-                attachments={box}
-                onRemove={(key) => attachments.remove(session.id, key)}
-                onRetry={(key) => attachments.retry(session.id, key)}
-              />
+            hasAttachments={readyImages(box).length > 0}
+            {...(blockedReason === null ? {} : { blockedReason })}
+            {...(box.some(
+              (attachment) =>
+                attachment.phase.kind === 'uploading' || attachment.phase.kind === 'queued',
             )
-          }
-          hasAttachments={readyImages(box).length > 0}
-          {...(hold === null ? {} : { blockedReason: hold })}
-          {...(box.some(
-            (attachment) =>
-              attachment.phase.kind === 'uploading' || attachment.phase.kind === 'queued',
-          )
-            ? { sendLabel: 'Uploading…' }
-            : {})}
-          dropping={dropping}
-          dropDetail="PNG, JPG, GIF or WebP, up to 10 MB each"
-          {...(actions.busy(session.id) ? { onStop: () => actions.stop(session.id) } : {})}
-          actions={
-            <PauseControls
-              session={session}
-              active={session.state !== 'idle' || live.open}
-              onPause={() => actions.pause(session.id)}
-              onResume={() => actions.resume(session.id)}
-              size="md"
-            />
-          }
-          chips={
-            <>
-              <Badge tone="accent">{name}</Badge>
-              {agent === undefined ? null : (
-                <>
-                  <Badge>{agent.defaultModel}</Badge>
-                  <Badge>effort {agent.defaultEffort}</Badge>
-                </>
-              )}
-              <Badge>{projectName}</Badge>
-            </>
-          }
-        />
+              ? { sendLabel: 'Uploading…' }
+              : {})}
+            dropping={dropping}
+            dropDetail="PNG, JPG, GIF or WebP, up to 10 MB each"
+            {...(actions.busy(session.id) ? { onStop: () => actions.stop(session.id) } : {})}
+            actions={
+              <PauseControls
+                session={session}
+                active={session.state !== 'idle' || live.open}
+                onPause={() => actions.pause(session.id)}
+                onResume={() => actions.resume(session.id)}
+                size="md"
+              />
+            }
+            chips={
+              <>
+                <Badge tone="accent">{name}</Badge>
+                {agent === undefined ? null : (
+                  <>
+                    <Badge>{agent.defaultModel}</Badge>
+                    <Badge>effort {agent.defaultEffort}</Badge>
+                  </>
+                )}
+                <Badge>{projectName}</Badge>
+              </>
+            }
+          />
+        ) : (
+          <ContinuedIn successorId={session.replacedBySessionId} />
+        )}
       </div>
     </ImageViewerProvider>
   );

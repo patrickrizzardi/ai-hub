@@ -20,6 +20,8 @@ import type { SessionRow } from './logic/sessionList';
 import { rowOf, sessionColumns } from './logic/sessionList';
 import type { ProjectChoice } from './logic/startSession';
 import { NO_PROJECT } from './logic/startSession';
+import { HandOffProvider } from './handOffState';
+import { useFollowHandOff } from './useFollowHandOff';
 import { useOpenSession } from './useOpenSession';
 import { useSessionActions } from './useSessionActions';
 
@@ -242,6 +244,8 @@ export const SessionsPage = ({ projectId, talk, onTalked }: SessionsPageProps): 
     }
   };
 
+  const handOff = useFollowHandOff(session, selectedId);
+
   // pressing New session with a draft already open keeps that draft
   const startDraft = (): void => {
     if (draft === null) {
@@ -311,56 +315,60 @@ export const SessionsPage = ({ projectId, talk, onTalked }: SessionsPageProps): 
         known={names.known}
         selectedAgentId={selectedAgentId}
         onSelectAgent={pick}
+        handedOffFrom={handOff.handedOffFrom}
+        onDismissHandedOff={handOff.dismiss}
       />
     );
   };
 
   return (
-    <Regions columns={columnsOf(projectId)} className="max-lg:h-auto max-lg:grid-cols-1">
-      <Panel tone="rail" aria-label="Sessions" className="max-lg:max-h-[50vh]">
-        <SessionList
-          rows={rows}
-          status={sessions.status}
-          errorMessage={sessions.error?.message ?? ''}
-          onRetry={sessions.refetch}
-          selectedId={selectedId}
-          onSelect={(id) => {
-            setDraft(null);
-            setParams({ id });
-          }}
-          drafting={draft !== null}
-          onNew={startDraft}
-          liveContext={
-            selectedId !== null && live.context !== null
-              ? { id: selectedId, context: live.context }
-              : null
-          }
-        />
-      </Panel>
-      <Panel
-        ref={middleRegion}
-        aria-label={draft === null ? 'Conversation' : 'New session'}
-        className="max-lg:h-[760px]"
-      >
-        {middle()}
-      </Panel>
-      <Panel tone="rail" aria-label="Agents" className="max-lg:h-[760px]">
-        {session === undefined || entries === undefined ? null : (
-          <AgentPane
-            root={session}
-            tree={entries}
-            store={store}
-            agentName={names.agentName}
-            selectedId={selectedAgentId}
-            onSelect={pick}
-            onSend={actions.send}
-            onStop={actions.stop}
-            onPause={actions.pause}
-            onResume={actions.resume}
-            onForceSend={actions.forceSend}
+    <HandOffProvider>
+      <Regions columns={columnsOf(projectId)} className="max-lg:h-auto max-lg:grid-cols-1">
+        <Panel tone="rail" aria-label="Sessions" className="max-lg:max-h-[50vh]">
+          <SessionList
+            rows={rows}
+            status={sessions.status}
+            errorMessage={sessions.error?.message ?? ''}
+            onRetry={sessions.refetch}
+            selectedId={selectedId}
+            onSelect={(id) => {
+              setDraft(null);
+              setParams({ id });
+            }}
+            drafting={draft !== null}
+            onNew={startDraft}
+            liveContext={
+              selectedId !== null && live.context !== null
+                ? { id: selectedId, context: live.context }
+                : null
+            }
           />
-        )}
-      </Panel>
-    </Regions>
+        </Panel>
+        <Panel
+          ref={middleRegion}
+          aria-label={draft === null ? 'Conversation' : 'New session'}
+          className="max-lg:h-[760px]"
+        >
+          {middle()}
+        </Panel>
+        <Panel tone="rail" aria-label="Agents" className="max-lg:h-[760px]">
+          {session === undefined || entries === undefined ? null : (
+            <AgentPane
+              root={session}
+              tree={entries}
+              store={store}
+              agentName={names.agentName}
+              selectedId={selectedAgentId}
+              onSelect={pick}
+              onSend={actions.send}
+              onStop={actions.stop}
+              onPause={actions.pause}
+              onResume={actions.resume}
+              onForceSend={actions.forceSend}
+            />
+          )}
+        </Panel>
+      </Regions>
+    </HandOffProvider>
   );
 };

@@ -9,6 +9,8 @@ import { StatusDot } from '@/components/ui/StatusDot';
 import type { Agent } from '../../library/api/types';
 import { useEditSession, useTakeBack } from '../api/queries';
 import type { SessionView } from '../api/types';
+import { useHandingOffSince, useHandOffRequest } from '../handOffState';
+import { HandOffControl, HandOffFailure } from './HandOffControl';
 import { HandoverControls } from './HandoverControls';
 import { SessionAccountPicker } from './SessionAccountPicker';
 import { SessionEditControls } from './SessionEditControls';
@@ -27,6 +29,8 @@ interface SessionHeaderProps {
   readonly known: ReadonlyArray<SessionView>;
   /** First among the header's buttons, before Rename: the session's Images button. */
   readonly images?: ReactNode;
+  /** The session's context fill as the Agents pane shows it, for the Hand off confirm. */
+  readonly contextText: string | null;
 }
 
 /**
@@ -44,9 +48,12 @@ export const SessionHeader = ({
   handedToName,
   known,
   images,
+  contextText,
 }: SessionHeaderProps): ReactElement => {
   const takeBack = useTakeBack();
   const edit = useEditSession();
+  const handOff = useHandOffRequest(session);
+  const handingOff = useHandingOffSince(session) !== null;
   return (
     <>
       <PanelHeader
@@ -68,6 +75,7 @@ export const SessionHeader = ({
         )}
         <SessionAccountPicker session={session} />
         {session.retired ? <Badge>Retired</Badge> : null}
+        {session.replacedBySessionId === null ? null : <Badge>Handed off</Badge>}
         {session.askingOwner ? (
           // the agent stopped on a question to you: this replaces the running badge
           <span className="inline-flex items-center gap-1.5 rounded-chip border border-acc-hair bg-acc-wash px-1.5 py-1 font-mono text-micro leading-none font-medium whitespace-nowrap text-acc">
@@ -93,16 +101,33 @@ export const SessionHeader = ({
             onEdit={async (change) => edit.mutateAsync({ sessionId: session.id, ...change })}
             pending={edit.isPending}
             error={edit.error}
+            held={handingOff}
           />
+          {session.replacedBySessionId === null ? (
+            <HandOffControl
+              session={session}
+              agentName={agentName}
+              contextText={contextText}
+              agentsRunning={agentsRunning}
+              request={handOff}
+              chipText="Handing off · writing its note"
+            />
+          ) : null}
           <HandoverControls
             session={session}
             handedToName={handedToName}
             known={known}
             onTakeBack={() => takeBack.mutate(session.id)}
             takingBack={takeBack.isPending}
+            held={handingOff}
           />
         </span>
       </div>
+      {handOff.refusal === null ? null : (
+        <div className="flex-none px-4 py-3">
+          <HandOffFailure refusal={handOff.refusal} onRetry={handOff.send} />
+        </div>
+      )}
       {takeBack.error === null ? null : (
         <div className="flex-none px-4 pb-3">
           <InlineNotice tone="warn" boxed>

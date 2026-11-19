@@ -183,6 +183,22 @@ export const useTakeBack = (): UseMutationResult<SessionView, ApiError, string> 
   });
 };
 
+/**
+ * Asks a session to hand its work off (POST /sessions/:id/hand-off, no body). The answer is the
+ * session's own row, still with no `replacedBySessionId`: the successor does not exist yet, and
+ * arrives later as the session's pushed row. The answer is swapped into the caches as for a
+ * hand-over. A 409 carries the hub's reason, for the owner to read.
+ */
+export const useRequestHandOff = (): UseMutationResult<SessionView, ApiError, string> => {
+  const request = useRequest();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (sessionId) =>
+      request<SessionView>('POST', `/sessions/${sessionId}/hand-off`),
+    onSuccess: (session) => swapSessionView(client, session),
+  });
+};
+
 export interface SessionEdit {
   readonly sessionId: string;
   readonly title?: string;
