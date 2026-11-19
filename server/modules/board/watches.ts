@@ -59,7 +59,7 @@ export const watchAs = async (
   sessionId: string,
   target: WatchTarget,
 ): Promise<boolean> => {
-  if (target.kind === 'task') await assertSees(userId, agentId, target.id);
+  if (target.kind === 'task') await assertSees(userId, agentId, target.id, sessionId);
   else if ((await BoardPlan.count({ where: { id: target.id, userId } })) === 0) {
     throw new BoardError('Plan not found', 'notFound');
   }
@@ -206,12 +206,18 @@ export const planWatchers = async (userId: number, planId: number): Promise<Arra
     )
   ).map((row) => row.sessionId);
 
-// Whether each of the agents sees the card, by agent id; read once per agent per call.
+// The cards each watching session sees, by session id; read once per session per call. Per session,
+// not per agent: a session sent for a card (dispatch_agent's taskId) sees it and the agent's other
+// sessions do not, so a watch it was allowed to set would otherwise never wake it.
 export const sightsOf = async (
   userId: number,
-  agentIds: ReadonlyArray<number>,
-): Promise<Map<number, ReadonlySet<number>>> => {
-  const unique = [...new Set(agentIds)];
-  const sights = await Promise.all(unique.map(async (agentId) => sightOf(userId, agentId)));
-  return new Map(unique.map((agentId, index) => [agentId, sights[index]?.ids ?? new Set()]));
+  watchers: ReadonlyArray<Pick<Watcher, 'sessionId' | 'agentId'>>,
+): Promise<Map<string, ReadonlySet<number>>> => {
+  const unique = [...new Map(watchers.map((watcher) => [watcher.sessionId, watcher])).values()];
+  const sights = await Promise.all(
+    unique.map(async ({ agentId, sessionId }) => sightOf(userId, agentId, sessionId)),
+  );
+  return new Map(
+    unique.map(({ sessionId }, index) => [sessionId, sights[index]?.ids ?? new Set()]),
+  );
 };

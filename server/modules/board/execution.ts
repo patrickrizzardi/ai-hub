@@ -198,7 +198,7 @@ export const recordUnderstanding = async (
 ): Promise<{ id: number; title: string }> =>
   inBoardTransaction(userId, async (write) => {
     const task = await lockTask(write, taskId);
-    await assertSees(userId, actor.agentId, taskId);
+    await assertSees(userId, actor.agentId, taskId, actor.sessionId);
     if (task.status !== 'inProgress' || task.assignedAgentId !== actor.agentId) {
       throw await taskConflict(
         write,

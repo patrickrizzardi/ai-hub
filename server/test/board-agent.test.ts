@@ -1022,3 +1022,90 @@ describe('another user', () => {
     expect(await attempt(edited)).toBe('notFound');
   });
 });
+
+describe('a session sent for a card', () => {
+  // High tier (authorization). Bug caught: a worker dispatched for a card its lead holds finding
+  // "Card not found" (visibility was per agent, never per session); the grant reaching more than the
+  // one card (its dependency, a sibling card of the same assignee), another session of the same agent,
+  // or another user's card.
+  const sentCard: { id: number; sibling: number; dependency: number } = {
+    id: 0,
+    sibling: 0,
+    dependency: 0,
+  };
+  let sentSession = '';
+  let otherSession = '';
+
+  beforeAll(async () => {
+    const { default: Session } = await import('../database/models/Session');
+    const { default: Task } = await import('../database/models/Task');
+    sentCard.dependency = (await cardAt('inReview', w.otherLead)).id;
+    sentCard.id = (await cardAt('queued', w.lead, { dependsOn: [sentCard.dependency] })).id;
+    sentCard.sibling = (await cardAt('queued', w.lead)).id;
+    const [session] = await Session.findAll({ where: { id: w.stranger.session } });
+    sentSession = w.stranger.session;
+    otherSession = crypto.randomUUID();
+    await Session.create({
+      id: otherSession,
+      accountId: session?.accountId ?? 0,
+      userId: w.user,
+      agentId: w.stranger.id,
+    });
+    await Session.update({ sentForTaskId: sentCard.id }, { where: { id: sentSession } });
+    expect(await Task.count({ where: { id: sentCard.id } })).toBe(1);
+  });
+
+  const readAs = async (cardId: number, session: string | undefined) =>
+    attempt(reads.readTaskAs(w.user, w.stranger.id, cardId, session));
+
+  test('the session reads its card; without the session the same agent finds nothing', async () => {
+    expect(await readAs(sentCard.id, sentSession)).toBe('allowed');
+    expect(await readAs(sentCard.id, undefined)).toBe('notFound');
+    expect(await readAs(sentCard.id, otherSession)).toBe('notFound');
+    const board = await reads.readBoardAs(w.user, w.stranger.id, {}, sentSession);
+    expect(board.tasks.map((task) => task.id)).toContain(sentCard.id);
+  });
+
+  test('it sees that card only: not its dependency, its sibling or their titles', async () => {
+    expect(await readAs(sentCard.sibling, sentSession)).toBe('notFound');
+    expect(await readAs(sentCard.dependency, sentSession)).toBe('notFound');
+    const detail = await reads.readTaskAs(w.user, w.stranger.id, sentCard.id, sentSession);
+    expect(detail.dependencies).toEqual([
+      { id: sentCard.dependency, status: 'inReview', title: null },
+    ]);
+  });
+
+  test('it still cannot move the card it sees', async () => {
+    const moved = moves.moveTask(w.user, actorOf(w.stranger), sentCard.id, { to: 'cancelled' });
+    expect(await attempt(moved)).toBe('refused');
+    const accepted = moves.acceptTask(w.user, actorOf(w.stranger), sentCard.id);
+    expect(await attempt(accepted)).toBe('refused');
+    const edited = tasks.updateTaskAsAgent(w.user, actorOf(w.stranger), sentCard.id, {
+      fields: { title: 'mine' },
+      todos: {},
+    });
+    expect(await attempt(edited)).toBe('refused');
+  });
+
+  // Bug caught: a watch the sent-for session may set (it sees the card) never waking it, because the
+  // wake filtered watchers by what their agent sees, not what their session sees.
+  test('the wake sees the card for the session sent for it only', async () => {
+    const { sightsOf } = await import('../modules/board/watches');
+    const sights = await sightsOf(w.user, [
+      { sessionId: sentSession, agentId: w.stranger.id },
+      { sessionId: otherSession, agentId: w.stranger.id },
+    ]);
+    expect(sights.get(sentSession)?.has(sentCard.id)).toBe(true);
+    expect(sights.get(otherSession)?.has(sentCard.id)).toBe(false);
+  });
+
+  test("another user's card never reaches a session: the database refuses the link", async () => {
+    const { default: Session } = await import('../database/models/Session');
+    const other = await h.newUser();
+    const theirs = await tasks.createTask(other, owner, { title: 'theirs' });
+    await expect(
+      Session.update({ sentForTaskId: theirs.id }, { where: { id: otherSession } }),
+    ).rejects.toThrow();
+    expect(await readAs(theirs.id, otherSession)).toBe('notFound');
+  });
+});

@@ -52,8 +52,9 @@ export const readBoardAs = async (
   userId: number,
   agentId: number,
   filter: BoardFilter,
+  sessionId?: string,
 ): Promise<AgentBoard> => {
-  const sight = await sightOf(userId, agentId);
+  const sight = await sightOf(userId, agentId, sessionId);
   const scope: WhereOptions = {
     userId,
     ...(filter.projectId === undefined
@@ -114,8 +115,9 @@ export const readTaskAs = async (
   userId: number,
   agentId: number,
   taskId: number,
+  sessionId?: string,
 ): Promise<AgentTaskDetail> => {
-  const sight = await assertSees(userId, agentId, taskId);
+  const sight = await assertSees(userId, agentId, taskId, sessionId);
   const row = await Task.findOne({ where: { id: taskId, userId } });
   if (row === null) throw new BoardError('Card not found', 'notFound');
   const task = await viewOfTask(userId, row);

@@ -29,6 +29,7 @@ import type { Handoff } from '../../sessions/replacementHandoff';
 export const DISPATCH_AGENT_DESCRIPTION = [
   "Start one of your agents on a task, or send a message to an agent you already started. It answers at once with the agent's session id while the agent works on its own. Get the result with wait_for_agents, or carry on with other work: when the agent finishes and you are not waiting on it, the hub sends you its closing reply in a message marked <hub-message>.",
   "New agent: give agentId, projectId and text (list_agents shows the agents you may dispatch and their projects), or agentId and text with no projectId to start it with no project: it then works in a scratch folder of its own that is emptied after every run, so nothing it writes persists and it has no project's files to read. To continue an agent's session, give sessionId and text instead: only a session you started, while your seat still has a delegate line to its agent (any other answers 'No such session'); it runs in the project it is in now: the one it started in, unless an agent with the change_project tool has moved itself since. Continue the same session for follow-ups, corrections and more work on the same job: it keeps its memory of everything it did. Dispatch a fresh agent when that job is done or the agent's context has grown large: a fresh agent starts lean, so its text must hold everything it needs.",
+  "A new agent is a different agent from the one a board card is assigned to, so it cannot see the card by default: when you send it for a card, give taskId, the card's number. The new agent then reads that card with read_task (and nothing else of the board that its own agent does not see). Never put a card number only in text and expect the agent to see it. taskId is refused with 'Card not found', and no agent is started, when the card is not one you see; it is refused together with sessionId (a session you continue keeps the card it was sent for); it does not assign the card or let the agent change it.",
   "Context size: the hub asks an agent to stop and reply with a short checklist once per session, the first time its context grows large (the hub's context size setting), and never again in that session, however many times you send to it. When a report comes from an agent whose context is large, it ends with a hub note giving its sessionId, its context size and the choice: send to that sessionId if the next job needs what it already holds, otherwise dispatch a fresh agent. A report that is the reply to that request says so: its closing reply is then the checklist and not necessarily the answer to your task, and the task may be unfinished.",
   "Where a new agent in a project works: without worktree, in the project's shared folder, which is read-only to every agent, so it can read the project but must create a git worktree of its own (worktree_create, if it has that tool) before it changes any file. With worktree, the hub first makes a git worktree for it on worktree.branch, from worktree.base or the project's default branch, the same way worktree_create does with the same refusals (the default, base or a protected branch, a branch another session's worktree is on, a name that clashes with an existing branch, a project not on the hub's repository yet), and the agent starts inside it, able to write at once; its first message says where it is. The worktree is the new agent's own, made only for a new agent in a project, never for a session you continue or an agent with no project; making it fetches from GitHub in a project on GitHub, so the call answers once that is done. When it cannot be made the dispatch is refused with the reason and no agent is started. The agent commits, pushes or merges its work with the git tools it has; you get no access to its worktree. Several agents can work at once, each in a worktree of its own, on different branches. Agents that hand work to each other through files, one writing notes or results that another reads, must share a branch (push and pick it up) or work in the same project: agents with no project each get a scratch folder of their own, so the reader never sees the writer's files, and each folder is emptied when its run ends.",
   "Handing a worktree to a fresh agent: give replacesSessionId, the session of an agent you started that holds a git worktree, together with agentId, projectId and text. The new agent takes over that very worktree: the same folder and branch, uncommitted changes included, and with every untracked and ignored file kept, such as a build cache (a Rust target/) or installed dependencies (node_modules/), so it does not start from nothing. The old session loses the worktree at once: its next message runs in the project's read-only shared folder, so use this only when you are done with that session. The new agent's first message says it took over the worktree. It is refused, and no agent is started, when the session is not one you started, is in another project than projectId, has a run going (wait for it or stop it first), or has no worktree, and when given together with worktree or sessionId, or with no projectId.",
@@ -92,6 +93,14 @@ const inputSchema = {
     .describe(
       'Only for a new agent with a projectId: a session you dispatched in that project, idle, with a git worktree; the new agent takes over its worktree, folder and branch as they are, and the old session loses it (see the description). Not with worktree or sessionId',
     ),
+  taskId: z
+    .number()
+    .int()
+    .positive()
+    .optional()
+    .describe(
+      "Only for a new agent: the number of the board card you are sending it for (read_board lists them). The new agent's own session then sees that card, and only that card (not its dependencies, siblings or plan), so it can read_task it. Allowed only for a card you see yourself; any other number, including another owner's, is refused with 'Card not found', and no agent is started. It does not assign the card or let the agent change it. Left out, the new agent sees only what its own agent sees on the board. Not with sessionId: a session you continue keeps the card it was sent for",
+    ),
   handoff: z
     .strictObject({
       state: z
@@ -151,6 +160,24 @@ const replacementOf = ({
   return 'refused' in checked ? checked.refused : { replacesSessionId, handoff: checked.handoff };
 };
 
+// Why a field that only a new agent takes cannot go with a sessionId, or null.
+const newAgentOnlyRefusal = ({
+  worktree,
+  replacesSessionId,
+  taskId,
+}: Pick<Input, 'worktree' | 'replacesSessionId' | 'taskId'>): string | null => {
+  if (worktree !== undefined) {
+    return 'worktree is only for a new agent; a session you continue keeps the folder it works in.';
+  }
+  if (replacesSessionId !== undefined) {
+    return 'replacesSessionId is only for a new agent; a session you continue keeps the folder it works in.';
+  }
+  if (taskId !== undefined) {
+    return 'taskId is only for a new agent; a session you continue keeps the card it was sent for.';
+  }
+  return null;
+};
+
 // The one request the input describes, or why it describes none.
 const requestOf = ({
   agentId,
@@ -159,6 +186,7 @@ const requestOf = ({
   text,
   worktree,
   replacesSessionId,
+  taskId,
   handoff,
   interrupt = false,
   approve = false,
@@ -170,12 +198,8 @@ const requestOf = ({
     if (agentId !== undefined || projectId !== undefined) {
       return 'give either agentId, with or without projectId (a new agent), or sessionId (an agent you started), not both.';
     }
-    if (worktree !== undefined) {
-      return 'worktree is only for a new agent; a session you continue keeps the folder it works in.';
-    }
-    if (replacesSessionId !== undefined) {
-      return 'replacesSessionId is only for a new agent; a session you continue keeps the folder it works in.';
-    }
+    const newOnly = newAgentOnlyRefusal({ worktree, replacesSessionId, taskId });
+    if (newOnly !== null) return newOnly;
     if (handoff !== undefined) return HANDOFF_ONLY_WITH_REPLACEMENT;
     return { sessionId, text, interrupt, approve };
   }
@@ -195,6 +219,7 @@ const requestOf = ({
     text,
     ...(worktree === undefined ? {} : { worktree }),
     ...replacement,
+    ...(taskId === undefined ? {} : { taskId }),
   };
 };
 

@@ -67,29 +67,26 @@ import type { Delivery, OnSent, StartTurn } from './turns';
  * attached to that agent or to no project. The row is read again each time a turn is prepared, so a
  * turn starts where the session was last moved to; while the session has a live git worktree in that
  * project, the turn runs in the worktree instead (sessionPlace.ts), and a worktree made or removed
- * mid-run moves the session at once (moveSession). A new session in a project may be started in a
- * worktree made for it before its first turn (DispatchInput.worktree, childWorktree.ts), or in the worktree of an idle session it replaces
- * (DispatchInput.replacesSessionId, worktreeHandoff.ts), both through childStart.ts. The launch
- * is checked again, so a project detached from the agent since, or a deleted agent or project, refuses it. A message for a session whose turn is
- * still running goes into that turn (turns.ts).
+ * mid-run moves the session at once (moveSession). A new session in a project may be started in a worktree made for it before its
+ * first turn (DispatchInput.worktree, childWorktree.ts), or in the worktree of an idle session it replaces
+ * (DispatchInput.replacesSessionId, worktreeHandoff.ts), both through childStart.ts. The launch is checked again, so a project
+ * detached from the agent since, or a deleted agent or project, refuses it. A message for a session whose turn is still running
+ * goes into that turn (turns.ts).
  *
  * A new session may also name no project (projectId null): it is stored with projectId null and
  * noProject true (migration 45), and every run of it works in the session's scratch folder
- * (projects/workspace.ts) under the same sandbox a project gets (claude/confine.ts), on the account
- * its tree's pins or the user's default name (account.ts). Any of the user's agents may be started that way; no attachment is checked, since
- * there is no project to attach. Its resume checks only that the agent still exists. A session
- * whose projectId is null without the flag is an orphan, its project deleted, and is refused as
- * before: nothing ever runs one in a scratch folder. The folder is made, empty, as each run starts
- * and removed when that run closes, whatever its outcome, unless another run of the session is
- * already in the registry by then (turns.ts runningTurn); the removal takes the folder off its path
- * at once and deletes it in the background, so a next run that starts right away gets a fresh one.
- * What the session said lives in the database (claude/sessionStore.ts), so nothing is lost.
+ * (projects/workspace.ts) under the same sandbox a project gets (claude/confine.ts), on the account its tree's pins or the user's
+ * default name (account.ts). Any of the user's agents may be started that way; no attachment is checked, since there is no
+ * project to attach. Its resume checks only that the agent still exists. A session whose projectId is null without the flag is an
+ * orphan, its project deleted, and is refused as before: nothing ever runs one in a scratch folder. The folder is made, empty, as
+ * each run starts and removed when that run closes, whatever its outcome, unless another run of the session is already in the
+ * registry by then (turns.ts runningTurn); the removal takes the folder off its path at once and deletes it in the background, so
+ * a next run that starts right away gets a fresh one. What the session said lives in the database
+ * (claude/sessionStore.ts), so nothing is lost.
  *
- * Before a message is handed over, the hub asks the relevance picker which of the agent's
- * RELEVANCE rules it calls for and appends the ones the session has not been sent (relevance.ts):
- * one path for a message that starts a turn and one that goes into a running turn. A session's
- * messages are handed over one at a time, in the order they arrived (sessionOrder.ts), while a
- * running turn carries on untouched.
+ * Before a message is handed over, the hub asks the relevance picker which of the agent's RELEVANCE rules it calls for and appends the ones
+ * the session has not been sent (relevance.ts): one path for a message that starts a turn and one that goes into a running turn. A
+ * session's messages are handed over one at a time, in the order they arrived (sessionOrder.ts), while a running turn carries on untouched.
  *
  * A message sent with `interrupt` does not wait for the running turn's next tool boundary. In the
  * session's order like any other message, once the session is known to be the user's:
@@ -111,8 +108,7 @@ import type { Delivery, OnSent, StartTurn } from './turns';
  * turn with no note, anything left undelivered ahead of it in the same first message. A turn stopped
  * before its agent was spawned (it waited for its services) gets no note and no turnInterrupted
  * either, since the model never saw it: its own first message leads the new turn's, then what was
- * sent into it, then the interrupt's message (startInterrupted.ts). With no turn
- * running, or one that ended before the cancel was sent, it is a plain send.
+ * sent into it, then the interrupt's message (startInterrupted.ts). With no turn running, or one that ended before the cancel was sent, it is a plain send.
  *
  * An interrupt may have no text (an empty text): it has no message of its own, so the picker is not
  * asked and nothing is added after the carried messages. It stops the running step and starts the
@@ -209,6 +205,8 @@ export type DispatchInput = DispatchTarget & {
   // a new session in a project only: the session whose worktree it takes over, folder and branch
   // as they are (worktreeHandoff.ts), with its dispatcher's handoff; never together with worktree
   replaces?: Replaced;
+  // a new session only: the card it was sent for (sessions.sentForTaskId); the caller checked it saw it
+  sentForTaskId?: number;
   // true sends the message without running the relevance picker (relevance.ts)
   skipRelevance?: boolean;
   // true stops the running turn and delivers the message at once (see the header)
@@ -441,6 +439,7 @@ const startSession = async (
     attach,
     worktree,
     replaces,
+    sentForTaskId,
   }: DispatchInput & { agentId: number; projectId: number | null },
   runner: Runner,
   picker: RulePicker,
@@ -486,6 +485,7 @@ const startSession = async (
     noProject,
     title,
     parentSessionId: parentSessionId ?? null,
+    sentForTaskId: sentForTaskId ?? null,
     lineContext,
     grantedHubTools: granted,
     // the first prompt is built from the library as it stands, so that is what the agent has been told

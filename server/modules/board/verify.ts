@@ -373,7 +373,7 @@ export const escalateTask = async (
     userId,
     async (write) => {
       const locked = await lockTask(write, taskId);
-      await assertSees(userId, agentId, taskId);
+      await assertSees(userId, agentId, taskId, actor.sessionId);
       if (locked.status !== 'blocked' || locked.blockedBy !== 'lead') {
         throw await taskConflict(
           write,

@@ -1,6 +1,7 @@
 import { Op } from 'sequelize';
 import Agent from '../../database/models/Agent';
 import BoardGrant from '../../database/models/BoardGrant';
+import Session from '../../database/models/Session';
 import Task from '../../database/models/Task';
 import TaskDependency from '../../database/models/TaskDependency';
 import TaskEvent from '../../database/models/TaskEvent';
@@ -16,6 +17,11 @@ import { BoardError } from './errors';
  *  - the cards in a status it holds a boardGrants row on;
  *  - the cards it created itself (the contract is silent: without this a card an agent creates,
  *    which starts unassigned in backlog, would vanish from its own view the moment it exists).
+ *  - for a call made by a session (`sessionId`), the one card the session was dispatched for
+ *    (sessions.sentForTaskId, set only from dispatch_agent's taskId, which the dispatcher had to see
+ *    itself). A worker is not the card's assignee, so without this it could not read the card it was
+ *    sent for. It is that card only: not its dependencies, siblings or plan, and not for any other
+ *    session of the same agent.
  * A card outside that answers "Card not found", the same as a card that does not exist or belongs to
  * someone else, so an agent cannot probe the board for what it may not see.
  *
@@ -33,12 +39,32 @@ export interface Sighted {
   ids: ReadonlySet<number>;
 }
 
-export const sightOf = async (userId: number, agentId: number): Promise<Sighted> => {
-  const [agent, reach, grants, cards] = await Promise.all([
+// The card the session was dispatched for, or null. The session must be the agent's own, of this user.
+const sentForOf = async (
+  userId: number,
+  agentId: number,
+  sessionId: string | undefined,
+): Promise<number | null> =>
+  sessionId === undefined
+    ? null
+    : ((
+        await Session.findOne({
+          attributes: ['sentForTaskId'],
+          where: { id: sessionId, userId, agentId },
+        })
+      )?.sentForTaskId ?? null);
+
+export const sightOf = async (
+  userId: number,
+  agentId: number,
+  sessionId?: string,
+): Promise<Sighted> => {
+  const [agent, reach, grants, cards, sentFor] = await Promise.all([
     Agent.findOne({ attributes: ['boardScope'], where: { id: agentId, userId } }),
     delegateReach(userId, agentId),
     BoardGrant.findAll({ where: { userId, agentId } }),
     Task.findAll({ attributes: ['id', 'status', 'assignedAgentId'], where: { userId } }),
+    sentForOf(userId, agentId, sessionId),
   ]);
   const reports = new Set(reach.targets.map((target) => target.agentId));
   const granted = new Set(grants.map((grant) => grant.status));
@@ -57,6 +83,7 @@ export const sightOf = async (userId: number, agentId: number): Promise<Sighted>
     ...own,
     ...dependencies.map((dependency) => dependency.dependsOnId),
     ...created.map((event) => event.taskId),
+    ...(sentFor === null ? [] : [sentFor]),
     ...cards
       .filter(
         (card) =>
@@ -68,13 +95,14 @@ export const sightOf = async (userId: number, agentId: number): Promise<Sighted>
   return { reports, granted, ids };
 };
 
-// What the agent sees, or the not-found a missing card throws when `taskId` is not in it.
+// What the agent (as the session, when given) sees, or the not-found a missing card throws when `taskId` is not in it.
 export const assertSees = async (
   userId: number,
   agentId: number,
   taskId: number,
+  sessionId?: string,
 ): Promise<Sighted> => {
-  const sight = await sightOf(userId, agentId);
+  const sight = await sightOf(userId, agentId, sessionId);
   if (!sight.ids.has(taskId)) throw new BoardError('Card not found', 'notFound');
   return sight;
 };

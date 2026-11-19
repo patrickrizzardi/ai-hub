@@ -19,6 +19,7 @@ import { recordLesson, reviewableLessons, reviewLessonAsAgent } from '../board/l
 import { acceptTask, moveTask } from '../board/moves';
 import { createTask, updateTaskAsAgent } from '../board/tasks';
 import { escalateTask, submitVerdict } from '../board/verify';
+import { assertSees } from '../board/visibility';
 import { applyDefaultWatch, heldCards, unwatchAs, watchAs } from '../board/watches';
 import { HubToolError } from '../claude/tools/contract';
 import type { HubCaller, HubOps } from '../claude/tools/contract';
@@ -146,6 +147,23 @@ export const understandingOp =
       }
     });
 
+/*
+ * The card a new agent is sent for (dispatch_agent's taskId): only one the caller itself sees, as the
+ * session it is (so a worker sent for a card may send a fixer for it, and nothing more). A card it
+ * cannot see answers the same "Card not found" as read_task, whether it is another user's or missing.
+ */
+export const cardSentFor = async (
+  caller: { userId: number; agentId: number; sessionId: string },
+  taskId: number,
+): Promise<number> => {
+  try {
+    await assertSees(caller.userId, caller.agentId, taskId, caller.sessionId);
+  } catch (error) {
+    throw asToolError(error);
+  }
+  return taskId;
+};
+
 export const boardOps = (
   caller: Caller,
 ): Pick<
@@ -173,9 +191,13 @@ export const boardOps = (
   const actor = { kind: 'agent', agentId, sessionId } as const;
   return {
     boardRead: async (filter) =>
-      guarded(caller, 'mcp__hub__read_board', async () => readBoardAs(userId, agentId, filter)),
+      guarded(caller, 'mcp__hub__read_board', async () =>
+        readBoardAs(userId, agentId, filter, sessionId),
+      ),
     taskRead: async (id) =>
-      guarded(caller, 'mcp__hub__read_task', async () => readTaskAs(userId, agentId, id)),
+      guarded(caller, 'mcp__hub__read_task', async () =>
+        readTaskAs(userId, agentId, id, sessionId),
+      ),
     planRead: async (id) =>
       guarded(caller, 'mcp__hub__read_plan', async () => readPlanAs(userId, agentId, id)),
     taskAccept: async (id) =>

@@ -244,6 +244,6 @@ export const assertMayDepend = async (
     }
   }
   if (dependsOn.length === 0) return;
-  const { ids } = await sightOf(write.userId, agentId);
+  const { ids } = await sightOf(write.userId, agentId, actor.sessionId);
   if (dependsOn.some((id) => !ids.has(id))) throw new BoardError('Card not found', 'notFound');
 };

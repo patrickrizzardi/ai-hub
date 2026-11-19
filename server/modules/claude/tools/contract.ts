@@ -72,6 +72,8 @@ export type DispatchRequest =
       worktree?: { branch: string; base?: string | undefined };
       // takes over the worktree of this session of the caller's, in the same project (sessions/worktreeHandoff.ts)
       replacesSessionId?: string;
+      // the card the new agent is sent for: it sees that one card (board/visibility.ts)
+      taskId?: number;
       // what the replaced session left, required with replacesSessionId (sessions/replacementHandoff.ts)
       handoff?: Handoff;
     }
