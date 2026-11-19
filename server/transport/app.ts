@@ -7,6 +7,8 @@ import { setHubRowUpdatePublisher, setRowUpdatePublisher } from '../modules/libr
 import { watchTaskBoard } from '../modules/sessions/boardWake';
 import { watchSshAccessEnds } from '../modules/sessions/sshAccessBoardEnds';
 import { setFollowDispatched, setHubAttach } from '../modules/sessions/dispatch';
+import { handOffSession } from '../modules/sessions/handOff';
+import { setHandOffSession } from '../modules/sessions/hubHandOff';
 import { watchSessions } from '../modules/sessions/sessions';
 import { trustedProxy } from './clientAddress';
 import { isExpectedError, toErrorResponse } from './errors';
@@ -138,6 +140,8 @@ export const createApp = async (options: AppOptions = {}): Promise<YinzerFlow> =
   setHubAttach((sessionId) => sessionEmit(app, sessionId));
   // a session an agent dispatches is followed by whoever follows that agent's session
   setFollowDispatched(followDispatched);
+  // a session an agent hands off with hand_off (see sessions/hubHandOff.ts for why it is set here)
+  setHandOffSession(handOffSession);
   // an agent going live or idle is pushed the same way
   watchLiveAgents();
   // and a session whose run opens or closes

@@ -4761,7 +4761,8 @@ describe('handing a session off to a successor', () => {
     const view = await handOffSession(w.user, old, handoff);
 
     const { default: Session } = await import('../database/models/Session');
-    const { handoffText } = await import('../modules/sessions/replacementHandoff');
+    const { handoffText, PREDECESSOR_HANDOFF_HEADER } =
+      await import('../modules/sessions/replacementHandoff');
     const [oldRow, successor, childRow] = await Promise.all([
       Session.findByPk(old),
       Session.findByPk(view.id),
@@ -4777,7 +4778,8 @@ describe('handing a session off to a successor', () => {
     expect([oldRow?.retired, oldRow?.replacedBySessionId]).toEqual([true, view.id]);
     expect(childRow?.parentSessionId).toBe(view.id);
     const firstRun = await until(() => runs.find((run) => run.sessionId === view.id));
-    expect(firstRun.prompt).toContain(handoffText(handoff));
+    expect(firstRun.prompt).toContain(handoffText(handoff, PREDECESSOR_HANDOFF_HEADER));
+    expect(firstRun.prompt).not.toContain('Handoff from the agent that dispatched you');
     expect(firstRun.prompt).toContain(`You took over the worktree of session ${old}`);
     const { liveWorktreeOf } = await import('../modules/worktrees/store');
     expect((await liveWorktreeOf(w.user, view.id))?.branch).toBe('feat/old');
@@ -4857,5 +4859,86 @@ describe('handing a session off to a successor', () => {
     await requestHandOff(w.user, run.sessionId);
     await until(() => (run.sent.includes(HAND_OFF_NOW_TEXT) ? true : undefined));
     release('ho-req');
+  });
+
+  // High tier (data integrity, state machine). Bug caught: hand_off not served to an agent whose
+  // tool list and seat name no hub tool, the successor's id not answered, the successor not started
+  // from the handoff, the old session left running or brought back (a message to the retired id
+  // restarts it), or the call's own run not stopped.
+  test('hand_off hands the caller over, answers the successor and ends the caller’s step', async () => {
+    const w = await setUp();
+    const bare = await extraAgent(w, 'Bare', ['Read']);
+    const run = await startOwn(w.user, bare, w.alpha, 'GATE ho-tool');
+    const result = await toolsOf(run)('hand_off', handoff);
+    const [, successorId] = /^Handed off to session (\S+)\./.exec(textOf(result)) ?? [];
+    expect(result.isError).toBeUndefined();
+    expect(successorId).toBeString();
+    const { handoffText, PREDECESSOR_HANDOFF_HEADER } =
+      await import('../modules/sessions/replacementHandoff');
+    const firstRun = await until(() =>
+      runs.find((candidate) => candidate.sessionId === successorId),
+    );
+    expect(firstRun.prompt).toContain(handoffText(handoff, PREDECESSOR_HANDOFF_HEADER));
+    expect(firstRun.prompt).toContain('Handoff from the session you replace (your own predecessor');
+    expect(firstRun.prompt).not.toContain('Handoff from the agent that dispatched you');
+    // the step ends on its own, after the answer; the stub's cancel is the turn's
+    await until(() => (run.cancelled ? true : undefined));
+    const { default: Session } = await import('../database/models/Session');
+    const [oldRow, successor] = await Promise.all([
+      Session.findByPk(run.sessionId),
+      Session.findByPk(successorId),
+    ]);
+    expect([oldRow?.retired, oldRow?.replacedBySessionId]).toEqual([true, successorId ?? null]);
+    expect([successor?.agentId, successor?.projectId]).toEqual([bare, w.alpha]);
+    // the old session was not restarted by the step's end
+    expect(runs.filter((candidate) => candidate.sessionId === run.sessionId)).toHaveLength(1);
+    release('ho-tool');
+  });
+
+  // High tier (untrusted input). Bug caught: a missing, empty, blank, over-long or unknown field
+  // handed off with a half-made successor, or refused without naming the field.
+  test.each([
+    ['a missing traps', { state: 'a', remaining: 'b' }, 'traps: '],
+    ['an empty remaining', { state: 'a', remaining: '', traps: 'c' }, 'remaining: '],
+    ['a blank state', { state: '   ', remaining: 'b', traps: 'c' }, 'state: '],
+    ['an over-long traps', { state: 'a', remaining: 'b', traps: 'x'.repeat(100_000) }, 'traps: '],
+  ])('hand_off refuses %s naming the field and hands nothing off', async (name, input, field) => {
+    const w = await setUp();
+    const run = await startOwn(w.user, w.manager, w.alpha, `GATE ho-bad ${name}`);
+    const result = await toolsOf(run)('hand_off', input);
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toStartWith(`Hand-off refused: ${field}`);
+    const { default: Session } = await import('../database/models/Session');
+    expect(await Session.count({ where: { userId: w.user } })).toBe(1);
+    expect(run.cancelled).toBe(false);
+    release(`ho-bad`);
+  });
+
+  // High tier (state machine). Bug caught: a conflict of the hand-off thrown past the tool instead
+  // of read by the agent, or the step ended for a refusal that handed nothing off.
+  test('hand_off reads a refusal of the hand-off as a tool error and keeps the step running', async () => {
+    const w = await setUp();
+    const run = await startOwn(w.user, w.manager, w.alpha, 'GATE ho-wait');
+    const { markWaiting } = await import('../modules/sessions/runState');
+    markWaiting(run.sessionId, 'agents');
+    const result = await toolsOf(run)('hand_off', handoff);
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toStartWith('Hand-off refused: ');
+    expect(textOf(result)).toContain('wait_for_agents');
+    await Bun.sleep(10);
+    expect(run.cancelled).toBe(false);
+    release('ho-wait');
+  });
+
+  // Medium tier. Bug caught: the context nudge still asking for a checklist reply, not naming the
+  // hand_off tool or the three fields it takes.
+  test('the context nudge tells the agent to call hand_off, not to reply with a checklist', async () => {
+    const { CONTEXT_NUDGE_TEXT } = await import('../modules/sessions/hubMessage');
+    expect(CONTEXT_NUDGE_TEXT).toContain(
+      'call the hand_off tool instead of replying with a checklist',
+    );
+    for (const field of ['state:', 'remaining:', 'traps:'])
+      expect(CONTEXT_NUDGE_TEXT).toContain(field);
+    expect(CONTEXT_NUDGE_TEXT).not.toContain('Not done:');
   });
 });

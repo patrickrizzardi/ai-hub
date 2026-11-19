@@ -38,11 +38,18 @@ export const parseHandoff = (given: unknown): { handoff: Handoff } | { refused: 
   return { refused: issuesText(result.issues) };
 };
 
-// The sections the new session's first message ends with. The text is the dispatcher's, not the
-// hub's, so it is labelled as the dispatcher's and left outside the hub's own message block.
-export const handoffText = ({ state, remaining, traps }: Handoff): string =>
+// The headers of the handoff text: whose words it is depends on who wrote it. A replacement
+// dispatch's is the dispatcher's; a hand-off's (handOff.ts) is the successor's own predecessor's.
+export const DISPATCHER_HANDOFF_HEADER =
+  'Handoff from the agent that dispatched you, about the session you replace (its words, not the hub’s):';
+export const PREDECESSOR_HANDOFF_HEADER =
+  'Handoff from the session you replace (your own predecessor; its words, not the hub’s):';
+
+// The sections the new session's first message ends with. The text is another session's, not the
+// hub's, so it is labelled with its writer (`header`) and left outside the hub's own message block.
+export const handoffText = ({ state, remaining, traps }: Handoff, header: string): string =>
   [
-    'Handoff from the agent that dispatched you, about the session you replace (its words, not the hub’s):',
+    header,
     `State (branch, head SHA, pushed or not, uncommitted work, verified and unverified):\n${state}`,
     `Remaining (the work left to do):\n${remaining}`,
     `Traps (pitfalls already hit or known):\n${traps}`,

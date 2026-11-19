@@ -373,14 +373,8 @@ describe('the context size nudge', () => {
     const log = spyOn(console, 'log').mockImplementation(() => undefined);
     try {
       const nudge = hubMessages.CONTEXT_NUDGE_MESSAGE;
-      // it asks for the checklist in this order: state, not done, verified vs unverified, traps, done
-      const headings = [
-        '1. State:',
-        '2. Not done:',
-        '3. Verified vs unverified:',
-        '4. Traps:',
-        '5. Done:',
-      ];
+      // it asks for the hand_off fields in this order: state, remaining, traps
+      const headings = ['1. state:', '2. remaining:', '3. traps:'];
       const headingPositions = headings.map((heading) => nudge.indexOf(heading));
       expect(headingPositions.every((position) => position > -1)).toBe(true);
       expect(headingPositions).toEqual(headingPositions.toSorted((left, right) => left - right));
