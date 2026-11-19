@@ -1,0 +1,399 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Mockup · Hand off a session to a fresh one (card #515)</title>
+<!--
+  Extends the session page: chat header (SessionHeader.tsx) and Agents panel (AgentPane.tsx),
+  drawn with #512's filter row (feat/agents-panel-filter) in place.
+  Tokens are the hub's own (client/src/styles/index.css, Arc Graphite). Notes: hand-off-button.md.
+  Every agent name, task, time and figure shown is sample data.
+-->
+<style>
+:root{--bg:#0a0b0d;--region:#0c0d0f;--rail:#0e1013;--surface:#111316;--surface-2:#171a1e;--hover:#1c2025;--line:rgb(255 255 255/.07);--line-solid:#1f2328;--line-strong:rgb(255 255 255/.14);--fg:#eceef0;--prose:#c3c8ce;--dim:#8b9199;--faint:#5d636b;--acc:#4fd1ff;--acc-2:#9fe6ff;--acc-soft:rgb(79 209 255/.12);--acc-hair:rgb(79 209 255/.16);--acc-tint:rgb(79 209 255/.09);--acc-dash:rgb(79 209 255/.35);--on-acc:#04131a;--ok:#3ecf8e;--ok-soft:rgb(62 207 142/.1);--warn:#f5a524;--warn-soft:rgb(245 165 36/.12);--warn-hair:rgb(245 165 36/.3);--warn-wash:rgb(245 165 36/.08);--crit:#f2555a;--crit-edge:rgb(242 85 90/.35);--crit-wash:rgb(242 85 90/.07);--tip:#20252b;
+--f-body:'Geist','Liberation Sans',Arial,system-ui,sans-serif;--f-mono:'Geist Mono','DejaVu Sans Mono',ui-monospace,monospace}
+*{box-sizing:border-box}
+body{margin:0;background:#050607;color:var(--fg);font:14px/1.5 var(--f-body)}
+.sheet{padding:28px 32px 56px;display:grid;gap:40px;width:max-content}
+.sheet>header h1{margin:0 0 6px;font-size:18px;font-weight:600}
+.sheet>header p{margin:0;color:var(--dim);font-size:13px;max-width:120ch}
+.state{display:grid;gap:12px}.state>h2{margin:0;font-size:16px;font-weight:600}.state>h2 span{color:var(--dim);font-weight:400;font-size:13px;margin-left:8px}
+.frames{display:flex;gap:28px;align-items:flex-start;flex-wrap:wrap;max-width:1440px}
+figure{margin:0}figcaption{font:12px/1.4 var(--f-mono);color:var(--dim);margin-bottom:6px;max-width:640px}
+.spec{font:11.5px/1.4 var(--f-mono);color:var(--faint);margin-top:6px;max-width:640px}
+.spec b{color:var(--dim);font-weight:500}
+
+/* ---------- page shell (1440 frame) ---------- */
+.page{width:1440px;height:820px;display:grid;grid-template-columns:280px minmax(0,1fr) 540px;border:1px solid var(--line-solid);background:var(--region);overflow:hidden}
+.top{grid-column:1/-1;height:44px;background:var(--rail);border-bottom:1px solid var(--line-solid);display:flex;align-items:center;gap:22px;padding:0 16px;font-size:13px;color:var(--dim)}
+.top .mk{width:16px;height:16px;border-radius:3px;background:var(--acc)}.top .on{color:var(--fg)}
+.page{grid-template-rows:44px minmax(0,1fr)}
+.list{background:var(--rail);border-right:1px solid var(--line-solid);padding:12px 8px;display:grid;align-content:start;gap:2px}
+.li{padding:8px 10px;border-radius:3px;font-size:13px;display:grid;gap:2px}
+.li small{font:11.5px var(--f-mono);color:var(--dim)}
+.li.sel{background:var(--hover);box-shadow:inset 2px 0 0 var(--acc);border-radius:0 3px 3px 0}
+.center{display:flex;flex-direction:column;min-width:0;background:var(--region)}
+.right{background:var(--rail);border-left:1px solid var(--line-solid);display:flex;flex-direction:column;min-width:0}
+
+/* ---------- SessionHeader ---------- */
+.sh{background:var(--region);position:relative}
+.sh-top{display:flex;align-items:center;justify-content:space-between;padding:16px 16px 10px}
+.sh-top h3{margin:0;font-size:17px;font-weight:600;line-height:1.25}
+.runs{font:12px var(--f-mono);color:var(--dim)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:0 16px 12px;border-bottom:1px solid var(--line)}
+.badge{display:inline-flex;align-items:center;gap:6px;border-radius:2px;padding:5px 8px;font:500 11.5px/1 var(--f-mono);white-space:nowrap;background:var(--surface-2);color:var(--dim);box-shadow:inset 0 0 0 1px var(--line)}
+.badge.acc{background:var(--acc-soft);color:var(--acc);box-shadow:none}
+.badge.ok{background:var(--ok-soft);color:var(--ok);box-shadow:none}
+.badge.warn{background:var(--warn-soft);color:var(--warn);box-shadow:none}
+.tools{margin-left:auto;display:flex;flex-wrap:wrap;gap:6px;align-items:center;position:relative}
+.btn{font:500 12.5px/1 var(--f-body);border:0;border-radius:3px;padding:7px 10px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;min-height:28px}
+.btn.sec{background:var(--surface-2);color:var(--fg);box-shadow:inset 0 0 0 1px var(--line)}
+.btn.sec.hov{background:var(--hover)}
+.btn.ghost{background:transparent;color:var(--dim)}
+.btn.pri{background:var(--acc);color:var(--on-acc)}
+.btn.md{font-size:13.5px;padding:9px 14px;min-height:36px}
+.btn.held{opacity:.4;cursor:default}
+.foc{outline:2px solid var(--acc);outline-offset:1px}
+.new{outline:1px dashed var(--acc-dash);outline-offset:3px}
+.ico{width:13px;height:13px;flex:none}
+
+/* handing-off chip (status) */
+.hchip{display:inline-flex;align-items:center;gap:7px;border-radius:2px;padding:6px 9px;background:var(--acc-soft);color:var(--acc);font:500 12px/1 var(--f-body);white-space:nowrap}
+.hchip .t{font-family:var(--f-mono);color:var(--acc-2)}
+.spin{animation:s .8s linear infinite}@keyframes s{to{transform:rotate(360deg)}}
+.pulse{animation:p 2s ease-in-out infinite}@keyframes p{50%{opacity:.35}}
+@media (prefers-reduced-motion:reduce){.spin,.pulse{animation:none}}
+
+/* InlineNotice boxed */
+.notice{margin:0 16px 12px;display:flex;gap:10px;align-items:flex-start;border-radius:3px;padding:9px 12px;font-size:13px;line-height:1.45}
+.notice.warn{background:var(--warn-wash);box-shadow:inset 0 0 0 1px var(--warn-hair);color:var(--fg)}
+.notice.warn .ic{color:var(--warn)}
+.notice.crit{background:var(--crit-wash);box-shadow:inset 0 0 0 1px var(--crit-edge);color:var(--fg)}
+.notice.crit .ic{color:var(--crit)}
+.notice.neu{background:var(--surface);box-shadow:inset 0 0 0 1px var(--line);color:var(--fg)}
+.notice.acc{background:var(--acc-tint);box-shadow:inset 0 0 0 1px var(--acc-hair);color:var(--fg)}
+.notice .ic{font:600 13px/1.45 var(--f-mono);flex:none}
+.notice .act{margin-left:auto;display:flex;gap:6px;flex:none}
+.notice b{font-weight:600}
+.notice a{color:var(--acc);text-decoration:underline;text-decoration-color:var(--acc-dash);text-underline-offset:3px}
+
+/* tooltip + popover (floating: shadow allowed) */
+.tipbox{position:absolute;z-index:6;width:300px;border-radius:3px;background:var(--tip);padding:8px 10px;font-size:12.5px;line-height:1.45;color:var(--fg);box-shadow:inset 0 0 0 1px var(--line),0 8px 24px rgb(0 0 0/.45)}
+.pop{position:absolute;z-index:7;width:360px;border-radius:3px;background:var(--surface-2);box-shadow:inset 0 0 0 1px var(--line-strong),0 12px 32px rgb(0 0 0/.55);padding:14px 14px 12px;display:grid;gap:10px;text-align:left}
+.pop h4{margin:0;font-size:14px;font-weight:600;line-height:1.3}
+.pop p{margin:0;font-size:13px;line-height:1.5;color:var(--prose)}
+.pop ul{margin:0;padding-left:18px;font-size:13px;line-height:1.5;color:var(--prose)}
+.pop .ctx{font:12px var(--f-mono);color:var(--dim)}.pop .ctx b{color:var(--warn);font-weight:500}
+.pop .row-b{display:flex;gap:8px;justify-content:flex-end;padding-top:2px}
+.pop .perm{font-size:12.5px;color:var(--dim)}
+
+/* chat body */
+.chat{flex:1;min-height:0;overflow:hidden;padding:18px 24px;display:grid;align-content:end;gap:14px;max-width:820px;width:100%;margin:0 auto}
+.who{font:600 12.5px var(--f-body);color:var(--fg);margin-bottom:3px}
+.narr{font-size:13px;color:var(--prose);line-height:1.55}
+.narr.sm{font-size:12.5px;color:var(--dim)}
+.evt{font:12px/1.4 var(--f-mono);color:var(--dim);display:flex;gap:8px;align-items:center}
+.evt .k{color:var(--acc-2)}
+.me{justify-self:end;max-width:70%;background:var(--acc-tint);box-shadow:inset 0 0 0 1px var(--acc-hair);border-radius:3px;padding:9px 12px;font-size:13.5px}
+.comp{border-top:1px solid var(--line);padding:12px 16px 14px;background:var(--region)}
+.comp .box{border-radius:3px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line-strong);padding:10px 12px;min-height:64px;font-size:13.5px;color:var(--dim);display:flex;justify-content:space-between;align-items:flex-end;gap:10px}
+.comp.held .box{background:var(--region);box-shadow:inset 0 0 0 1px var(--line)}
+/* the old session's foot: replaces the composer */
+.cont{border-top:1px solid var(--line-solid);background:var(--rail);padding:14px 16px;display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.cont .txt{flex:1;min-width:220px;font-size:13px;line-height:1.5;color:var(--prose)}
+.cont .txt b{color:var(--fg);font-weight:600}
+
+/* ---------- Agents panel (from #512) ---------- */
+.pane{background:var(--rail);border:1px solid var(--line-solid);display:flex;flex-direction:column;position:relative}
+.right .pane,.pane.in{border:0}
+.ph{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 16px 10px}
+.ph h2{margin:0;font-size:13px;line-height:1.2;font-weight:500;color:var(--dim)}
+.acts{display:flex;gap:6px}
+.pb{display:inline-flex;align-items:center;gap:6px;border-radius:2px;padding:5px 9px;font-size:12px;line-height:1;font-weight:500;white-space:nowrap}
+.pb.ok{background:var(--ok-soft);color:var(--ok)}.pb.warn{background:var(--warn-soft);color:var(--warn)}
+.filt{padding:0 16px 8px}.segs{display:inline-flex;gap:2px}
+.seg{border:0;border-radius:3px;padding:6px 10px;font:500 12.5px/1 var(--f-body);background:transparent;color:var(--dim)}
+.seg.on{background:var(--hover);color:var(--fg)}
+.tree{padding:6px 0;border-top:1px solid var(--line)}
+.row{margin-right:8px;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;column-gap:10px;row-gap:5px;border-radius:3px;padding:9px 10px;position:relative}
+.row.d0{margin-left:8px}.row.d1{margin-left:26px}.row.d2{margin-left:44px}
+.row.d1::before,.row.d2::before{content:'';position:absolute;top:-4px;left:-10px;height:22px;width:8px;border-left:1px solid var(--line-solid);border-bottom:1px solid var(--line-solid);border-bottom-left-radius:3px}
+.row.sel{border-top-left-radius:0;border-bottom-left-radius:0;background:var(--hover);box-shadow:inset 2px 0 0 var(--acc)}
+.row.dim{opacity:.55}
+.lead{display:grid;place-items:center;width:12px;height:12px}
+.title{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:14px;line-height:1.2;font-weight:500}
+.title b{font-weight:600;margin-right:8px}.task{color:var(--dim);font-weight:400}
+.clock{justify-self:end;font:11.5px/1 var(--f-mono);color:var(--dim)}
+.step{grid-column:2/-1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font:12px/1.25 var(--f-mono)}
+.t-run{color:var(--acc-2)}.t-wait{color:var(--warn)}.t-done{color:var(--faint)}.t-fail{color:var(--crit)}.t-hand{color:var(--acc)}
+.dot{display:inline-block;border-radius:9999px;width:7px;height:7px}.dot.sm{width:6px;height:6px}
+.dot.ok{background:var(--ok)}.dot.warn{background:var(--warn)}.dot.crit{background:var(--crit)}.dot.acc{background:var(--acc)}
+.grip{height:10px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);display:grid;place-items:center}.grip span{width:32px;height:3px;border-radius:2px;background:var(--line-solid)}
+.crumb{padding:12px 16px 6px;font-size:13px;display:flex;gap:6px;align-items:center;position:relative}.crumb .dimtxt{color:var(--dim)}.crumb .sep{color:var(--faint)}
+.crumb .ca{margin-left:auto;display:flex;gap:4px;align-items:center;position:relative}
+.meta{padding:0 16px 12px;border-bottom:1px solid var(--line);font:12px var(--f-mono);color:var(--dim)}.meta b{color:var(--fg);font-weight:500}.meta b.hi{color:var(--warn)}
+.pane .notice{margin:10px 16px 0}
+.stream{padding:14px 16px;display:grid;gap:8px;flex:1;min-height:60px}
+.pfoot{border-top:1px solid var(--line);padding:10px 12px}
+.pfoot .box{border-radius:3px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line-strong);padding:9px 10px;font-size:13px;color:var(--dim);min-height:44px}
+.pnote{border-top:1px solid var(--line);padding:12px 16px;font-size:13px;color:var(--dim)}
+
+/* measurement labels */
+.m{font:10.5px/1 var(--f-mono);color:#c7a6ff;background:rgb(199 166 255/.1);border-radius:2px;padding:2px 4px;white-space:nowrap}
+.mabs{position:absolute;z-index:8}
+.vals{font:11px/1.5 var(--f-mono);color:var(--faint);margin-top:6px;max-width:640px}
+
+/* phone frames */
+.phone{width:400px;border:1px solid var(--line-solid);background:var(--region);overflow:hidden;position:relative}
+.phone .sh-top{padding:14px 14px 8px}.phone .chips{padding:0 14px 12px}
+.phone .tools{margin-left:0;width:100%}
+.phone .chat{padding:14px}
+.phone .pop{position:static;width:auto;margin:0 14px 12px}
+</style></head><body><main class="sheet">
+
+<header><h1>Hand off · start a fresh session that carries on the work (card #515)</h1>
+<p>One <b>Hand off</b> button in two places: the chat header, and the selected agent in the Agents panel (drawn with #512’s All / Running / Done row in place). It asks once in a small popover, shows “Handing off” with a live timer while the agent writes its note, then the chat moves to the new session. The old session keeps a “Continued in →” bar where its message box was. Refusals show in the existing inline notice. Hand off is not <i>Hand to…</i>: Hand to… gives this session to another agent; Hand off swaps it for a fresh session of the same agent. All names, times and figures are sample data. Dashed cyan outline = new element (mockup marker only, not built). Purple labels = measurements.</p></header>
+
+<!-- ================= 1. Placement ================= -->
+<section class="state"><h2>1 · Where the button sits <span>session page, 1440 px · Software Architect’s chat open, Backend Engineer selected in the panel</span></h2>
+<figure><figcaption>1a · Default. Header: Hand off sits after Retire, before Hand to…. Panel: Hand off sits beside “Open full ›” on the selected agent.</figcaption>
+<div class="page">
+ <div class="top"><span class="mk"></span><span>Hub</span><span class="on">Sessions</span><span>Board</span><span>Library</span><span>Org chart</span><span>Usage</span><span>Settings</span></div>
+ <aside class="list">
+  <div class="li"><span>Route Chief’s requests</span><small>Chief of Staff · 14m</small></div>
+  <div class="li sel"><span>Build the hand-off button (#515)</span><small>Software Architect · 2m</small></div>
+  <div class="li"><span>Weekly usage export for the VPM Solutions account and its two projects</span><small>Backend Engineer · 1h</small></div>
+  <div class="li"><span>Org chart minimap</span><small>Frontend Engineer · 3h</small></div>
+ </aside>
+ <section class="center">
+  <div class="sh">
+   <div class="sh-top"><h3>Build the hand-off button (#515)</h3><span class="runs">14 runs</span></div>
+   <div class="chips">
+    <span class="badge acc">Software Architect</span><span class="badge">ai-hub</span><span class="badge">opus · high</span><span class="badge">Account: Personal</span>
+    <span class="badge ok"><span class="dot ok sm pulse"></span>2 agents running</span>
+    <span class="tools"><button class="btn sec">Images</button><button class="btn sec">Rename</button><button class="btn sec">Retire</button><button class="btn sec new">Hand off</button><button class="btn sec">Hand to…</button></span>
+   </div>
+  </div>
+  <div class="chat">
+   <div><div class="who">Software Architect</div><div class="narr sm">Dispatched the Backend Engineer on the hand-off route and the Frontend Engineer on the header button. Reading the route while they work.</div></div>
+   <div class="evt"><span class="k">▸ dispatch</span> Backend Engineer · Wire requestHandOff into the sessions routes</div>
+   <div class="evt"><span class="k">▸ dispatch</span> Frontend Engineer · Hand off button in SessionHeader</div>
+   <div class="me">How close is the Backend Engineer to done?</div>
+   <div><div class="who">Software Architect</div><div class="narr">It has the route and the refusals in place and is on the tests. I’ll report when both are green.</div></div>
+  </div>
+  <div class="comp"><div class="box"><span>Message Software Architect…</span><button class="btn pri">Send</button></div></div>
+ </section>
+ <aside class="right"><section class="pane in" aria-label="Agents">
+  <header class="ph"><h2>Agents</h2><span class="acts"><span class="pb ok"><span class="dot ok sm pulse"></span>2 running</span></span></header>
+  <div class="filt"><div class="segs" role="radiogroup" aria-label="Show agents"><button class="seg on">All</button><button class="seg">Running</button><button class="seg">Done</button></div></div>
+  <div class="tree">
+   <div class="row d0"><span class="lead"><svg class="spin" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke-width="2.5"><circle cx="12" cy="12" r="9" stroke="#1f2328"/><path d="M12 3a9 9 0 0 1 9 9" stroke="#4fd1ff" stroke-linecap="round"/></svg></span><span class="title"><b>Software Architect</b><span class="task">Build the hand-off button (#515)</span></span><span class="clock">2:14</span><span class="step t-run">▸ Reading server/modules/sessions/handOff.ts</span></div>
+   <div class="row d1 sel"><span class="lead"><svg class="spin" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke-width="2.5"><circle cx="12" cy="12" r="9" stroke="#1f2328"/><path d="M12 3a9 9 0 0 1 9 9" stroke="#4fd1ff" stroke-linecap="round"/></svg></span><span class="title"><b>Backend Engineer</b><span class="task">Wire requestHandOff into the sessions routes</span></span><span class="clock">31:40</span><span class="step t-run">▸ bun run test server/modules/sessions</span></div>
+   <div class="row d1"><span class="lead"><svg class="spin" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke-width="2.5"><circle cx="12" cy="12" r="9" stroke="#1f2328"/><path d="M12 3a9 9 0 0 1 9 9" stroke="#4fd1ff" stroke-linecap="round"/></svg></span><span class="title"><b>Frontend Engineer</b><span class="task">Hand off button in SessionHeader</span></span><span class="clock">6:02</span><span class="step t-run">▸ Editing SessionHeader.tsx</span></div>
+   <div class="row d1 dim"><span class="lead"><span class="dot ok"></span></span><span class="title"><b>UI/UX Designer</b><span class="task">Mockup: hand-off button</span></span><span class="clock">40m ago</span><span class="step t-done">Done · 40m ago</span></div>
+  </div>
+  <div class="grip"><span></span></div>
+  <div class="crumb"><span class="dimtxt">Software Architect</span><span class="sep">›</span><b>Backend Engineer</b><span class="ca"><button class="btn sec new">Hand off</button><button class="btn ghost">Open full ›</button></span></div>
+  <div class="meta">31:40 &nbsp; context <b class="hi">87% · 174k / 200k</b> &nbsp; cost <b>$6.12</b> &nbsp; runs <b>9</b></div>
+  <div class="stream"><div class="evt"><span class="k">▸ bash</span> bun run test server/modules/sessions</div><div class="narr sm">Two of the refusal tests fail on the consult case; fixing the guard order.</div></div>
+  <div class="pfoot"><div class="box">Message Backend Engineer directly. It reaches the running turn without stopping it.</div></div>
+ </section></aside>
+</div></figure>
+<div class="vals">Surfaces: work area #0c0d0f · rail #0e1013 · button #171a1e (fg #eceef0 15.01:1) · selected row #1c2025. Context 87% shown amber (#f5a524 on #0e1013, 9.34:1) as the meters already turn amber from 80%: the usual reason to hand off.</div>
+</section>
+
+<!-- ================= 2. Hover, focus, confirm ================= -->
+<section class="state"><h2>2 · Hover, focus and the confirm <span>one popover, anchored to whichever button opened it</span></h2><div class="frames">
+<figure><figcaption>2a · Hover: tooltip says what it does and how it differs from Hand to…</figcaption>
+<div class="pane" style="width:640px;background:var(--region);height:170px"><div class="sh">
+ <div class="sh-top"><h3>Build the hand-off button (#515)</h3><span class="runs">14 runs</span></div>
+ <div class="chips"><span class="badge acc">Software Architect</span><span class="badge">ai-hub</span><span class="tools"><button class="btn sec">Rename</button><button class="btn sec">Retire</button><button class="btn sec hov">Hand off</button><button class="btn sec">Hand to…</button>
+ <div class="tipbox" style="right:60px;top:38px">Start a fresh Software Architect session that carries on this work from a note this one writes. Its agents, questions, cards and worktree move over, and this session is retired.</div></span></div>
+</div></div></figure>
+
+<figure><figcaption>2b · Click (or Enter/Space): confirm popover. Focus starts on “Hand off”.</figcaption>
+<div class="pane" style="width:640px;background:var(--region);height:330px"><div class="sh">
+ <div class="sh-top"><h3>Build the hand-off button (#515)</h3><span class="runs">14 runs</span></div>
+ <div class="chips"><span class="badge acc">Software Architect</span><span class="badge">ai-hub</span><span class="tools"><button class="btn sec">Rename</button><button class="btn sec">Retire</button><button class="btn sec hov" aria-expanded="true">Hand off</button><button class="btn sec">Hand to…</button>
+ <div class="pop new" role="dialog" aria-labelledby="h2b" style="right:0;top:38px">
+  <h4 id="h2b">Hand off Software Architect to a fresh session?</h4>
+  <p>It writes a hand-off note (about a minute), then a new Software Architect session picks up from that note. Its 2 running agents, open questions, cards and worktree move to the new session, and this one is retired.</p>
+  <div class="ctx">context <b>87% · 174k / 200k</b></div>
+  <p class="perm">This can’t be undone. The transcript stays readable here.</p>
+  <div class="row-b"><button class="btn ghost md">Cancel</button><button class="btn pri md foc">Hand off</button></div>
+ </div></span></div>
+</div></div>
+<div class="spec"><b>Focus on accent:</b> 2 px #4fd1ff ring, 1 px offset onto the popover’s #171a1e (9.89:1). Popover text #c3c8ce on #171a1e 10.37:1; muted #8b9199 5.49:1. Escape or Cancel closes and returns focus to the button.</div></figure>
+
+<figure><figcaption>2c · Keyboard focus on the header button (work area surface)</figcaption>
+<div class="pane" style="width:640px;background:var(--region);height:100px"><div class="sh">
+ <div class="chips" style="padding-top:16px"><span class="badge acc">Software Architect</span><span class="tools"><button class="btn sec">Rename</button><button class="btn sec">Retire</button><button class="btn sec foc">Hand off</button><button class="btn sec">Hand to…</button></span></div></div></div>
+<div class="spec">Ring #4fd1ff on #0c0d0f 11.01:1.</div></figure>
+
+<figure><figcaption>2d · Keyboard focus on the panel button (rail surface)</figcaption>
+<div class="pane" style="width:540px;height:100px">
+ <div class="crumb" style="padding-top:20px"><span class="dimtxt">Software Architect</span><span class="sep">›</span><b>Backend Engineer</b><span class="ca"><button class="btn sec foc">Hand off</button><button class="btn ghost">Open full ›</button></span></div></div>
+<div class="spec">Ring #4fd1ff on #0e1013 10.79:1. From the panel, the popover opens under this button with the same text, naming the selected agent.</div></figure>
+</div></section>
+
+<!-- ================= 3. Handing off ================= -->
+<section class="state"><h2>3 · Handing off <span>while the agent writes its note · up to about a minute</span></h2><div class="frames">
+<figure><figcaption>3a · Header: the button becomes a live status chip with elapsed time. The message box is held.</figcaption>
+<div class="pane" style="width:820px;background:var(--region);height:430px;display:flex;flex-direction:column"><div class="sh">
+ <div class="sh-top"><h3>Build the hand-off button (#515)</h3><span class="runs">15 runs</span></div>
+ <div class="chips"><span class="badge acc">Software Architect</span><span class="badge">ai-hub</span><span class="badge ok"><span class="dot ok sm pulse"></span>2 agents running</span>
+ <span class="tools"><button class="btn sec">Rename</button><button class="btn sec held" aria-disabled="true">Retire</button><span class="hchip new" role="status" aria-live="polite"><svg class="spin ico" viewBox="0 0 24 24" fill="none" stroke-width="2.5"><circle cx="12" cy="12" r="9" stroke="rgb(79 209 255/.25)"/><path d="M12 3a9 9 0 0 1 9 9" stroke="#4fd1ff" stroke-linecap="round"/></svg>Handing off · writing its note <span class="t">0:24</span></span><button class="btn sec held" aria-disabled="true">Hand to…</button></span></div></div>
+ <div class="chat" style="max-width:none">
+  <div class="evt" style="color:var(--faint)">Hub · 14:31 · Chief asked this session to hand off</div>
+  <div><div class="who">Software Architect</div><div class="narr sm">Writing my hand-off note: the route is in review, the header button is half built, and the consult refusal still has a failing test.</div></div>
+  <div class="evt"><span class="k">▸ hand_off</span> writing note · state, remaining, traps</div>
+ </div>
+ <div class="comp held"><div class="box"><span>Handing off. Message the new session once it opens.</span><button class="btn pri held" aria-disabled="true">Send</button></div></div>
+</div>
+<div class="spec"><b>Chip:</b> #4fd1ff on acc-soft over #0c0d0f, 8.94:1; timer #9fe6ff. Retire and Hand to… are held (aria-disabled, 40% opacity, tooltip “Wait for the hand-off to finish.”). Stop stays live in the composer if a turn runs; see notes, open question 2.</div></figure>
+
+<figure><figcaption>3b · Panel: the selected agent’s row and the button both say it</figcaption>
+<div class="pane" style="width:540px">
+ <header class="ph"><h2>Agents</h2><span class="acts"><span class="pb ok"><span class="dot ok sm pulse"></span>2 running</span></span></header>
+ <div class="filt"><div class="segs"><button class="seg on">All</button><button class="seg">Running</button><button class="seg">Done</button></div></div>
+ <div class="tree">
+  <div class="row d0"><span class="lead"><svg class="spin" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke-width="2.5"><circle cx="12" cy="12" r="9" stroke="#1f2328"/><path d="M12 3a9 9 0 0 1 9 9" stroke="#4fd1ff" stroke-linecap="round"/></svg></span><span class="title"><b>Software Architect</b><span class="task">Build the hand-off button (#515)</span></span><span class="clock">2:40</span><span class="step t-run">▸ Reading server/modules/sessions/handOff.ts</span></div>
+  <div class="row d1 sel"><span class="lead"><svg class="spin" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke-width="2.5"><circle cx="12" cy="12" r="9" stroke="#1f2328"/><path d="M12 3a9 9 0 0 1 9 9" stroke="#4fd1ff" stroke-linecap="round"/></svg></span><span class="title"><b>Backend Engineer</b><span class="task">Wire requestHandOff into the sessions routes</span></span><span class="clock">32:05</span><span class="step t-hand">⇢ Handing off · writing its note · 0:24</span></div>
+  <div class="row d1"><span class="lead"><svg class="spin" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke-width="2.5"><circle cx="12" cy="12" r="9" stroke="#1f2328"/><path d="M12 3a9 9 0 0 1 9 9" stroke="#4fd1ff" stroke-linecap="round"/></svg></span><span class="title"><b>Frontend Engineer</b><span class="task">Hand off button in SessionHeader</span></span><span class="clock">6:27</span><span class="step t-run">▸ Editing SessionHeader.tsx</span></div>
+ </div>
+ <div class="grip"><span></span></div>
+ <div class="crumb"><span class="dimtxt">Software Architect</span><span class="sep">›</span><b>Backend Engineer</b><span class="ca"><span class="hchip new" role="status"><svg class="spin ico" viewBox="0 0 24 24" fill="none" stroke-width="2.5"><circle cx="12" cy="12" r="9" stroke="rgb(79 209 255/.25)"/><path d="M12 3a9 9 0 0 1 9 9" stroke="#4fd1ff" stroke-linecap="round"/></svg>Handing off <span class="t">0:24</span></span><button class="btn ghost">Open full ›</button></span></div>
+ <div class="meta">32:05 &nbsp; context <b class="hi">88% · 176k / 200k</b> &nbsp; cost <b>$6.20</b> &nbsp; runs <b>10</b></div>
+ <div class="stream"><div class="evt"><span class="k">▸ hand_off</span> writing note · state, remaining, traps</div></div>
+ <div class="pfoot"><div class="box" style="background:var(--rail);box-shadow:inset 0 0 0 1px var(--line)">Handing off. Message the new session once it opens.</div></div>
+</div>
+<div class="spec">Step line #4fd1ff on #1c2025 (selected) 9.27:1. Under #512’s Running filter this row stays (it is running).</div></figure>
+
+<figure><figcaption>3c · It did not finish (error): the button comes back with the reason</figcaption>
+<div class="pane" style="width:640px;background:var(--region)"><div class="sh">
+ <div class="sh-top"><h3>Build the hand-off button (#515)</h3><span class="runs">15 runs</span></div>
+ <div class="chips"><span class="badge acc">Software Architect</span><span class="badge">ai-hub</span><span class="tools"><button class="btn sec">Rename</button><button class="btn sec">Retire</button><button class="btn sec">Hand off</button><button class="btn sec">Hand to…</button></span></div>
+ <div class="notice crit" role="alert" style="margin-top:12px"><span class="ic">✕</span><span><b>Hand-off didn’t finish.</b> Software Architect ended its turn without writing its note, so nothing moved and this session carries on.</span><span class="act"><button class="btn sec">Try again</button></span></div>
+</div></div>
+<div class="spec">Text #eceef0 on crit-wash 15.75:1; icon #f2555a 5.43:1. Stays until Try again, another Hand off, or leaving the session. Wording is the client’s; if #513 returns its own reason, that text goes after “Hand-off didn’t finish.”</div></figure>
+</div></section>
+
+<!-- ================= 4. Switch + Continued in ================= -->
+<section class="state"><h2>4 · The switch <span>replacedBySessionId arrives → the chat opens the new session; the old one points to it</span></h2><div class="frames">
+<figure><figcaption>4a · The new session, right after the switch (address now ?id= the successor)</figcaption>
+<div class="pane" style="width:820px;background:var(--region);height:420px;display:flex;flex-direction:column"><div class="sh">
+ <div class="sh-top"><h3>Build the hand-off button (#515)</h3><span class="runs">1 run</span></div>
+ <div class="chips"><span class="badge acc">Software Architect</span><span class="badge">ai-hub</span><span class="badge">opus · high</span><span class="badge ok"><span class="dot ok sm pulse"></span>2 agents running</span>
+ <span class="tools"><button class="btn sec">Rename</button><button class="btn sec">Retire</button><button class="btn sec">Hand off</button><button class="btn sec">Hand to…</button></span></div></div>
+ <div class="notice acc new" role="status" style="margin-top:12px"><span class="ic" style="color:var(--acc)">⇢</span><span><b>Handed off.</b> This is the new Software Architect session. It started from the note the earlier one wrote; the earlier session is retired. <a href="#4b">Open the earlier session</a></span><span class="act"><button class="btn ghost" aria-label="Dismiss" style="padding:6px 8px">✕</button></span></div>
+ <div class="chat" style="max-width:none">
+  <div class="evt"><span class="k">▸ read_note</span> Hand-off · Build the hand-off button (#515)</div>
+  <div><div class="who">Software Architect</div><div class="narr">Picked up from the hand-off note. The Backend Engineer is fixing the consult refusal test; the Frontend Engineer is on the header button. Reading the route while they work.</div></div>
+ </div>
+ <div class="comp"><div class="box"><span>Message Software Architect…</span><button class="btn pri">Send</button></div></div>
+</div>
+<div class="spec">Notice text #eceef0 on acc-tint 13.57:1; link #4fd1ff 8.9:1, underlined. Shown once, on the switch only, until dismissed or the session is left. The context meter in the top bar drops to the new session’s figure.</div></figure>
+
+<figure id="4b"><figcaption>4b · The old session afterwards: “Continued in →” takes the message box’s place</figcaption>
+<div class="pane" style="width:820px;background:var(--region);height:420px;display:flex;flex-direction:column"><div class="sh">
+ <div class="sh-top"><h3>Build the hand-off button (#515)</h3><span class="runs">15 runs</span></div>
+ <div class="chips"><span class="badge acc">Software Architect</span><span class="badge">ai-hub</span><span class="badge">Retired</span><span class="badge">Handed off 14:32</span>
+ <span class="tools"><button class="btn sec">Rename</button></span></div></div>
+ <div class="chat" style="max-width:none">
+  <div><div class="who">Software Architect</div><div class="narr sm">Writing my hand-off note: the route is in review, the header button is half built, and the consult refusal still has a failing test.</div></div>
+  <div class="evt"><span class="k">▸ hand_off</span> note written · 1,840 tokens</div>
+  <div class="evt" style="color:var(--faint)">Hub · 14:32 · Handed off to a new session. 2 agents, 1 card and the worktree feat/515-hand-off-button moved over.</div>
+ </div>
+ <div class="cont new"><span class="txt"><b>This session was handed off at 14:32.</b> Its work goes on in the new Software Architect session; this transcript stays here to read.</span><button class="btn pri md">Continued in →</button></div>
+</div>
+<div class="spec"><b>Dominant action</b> on this screen: the one accent button. #04131a on #4fd1ff 10.69:1; bar text #c3c8ce on #0e1013 11.32:1. Bar height 64 px desktop, not sticky over the transcript (it is the foot, as the composer was). No message box: typing here would wake a retired session beside its successor.</div></figure>
+
+<figure><figcaption>4c · Panel after the switch: the old row dims, the new one appears right under it and is selected</figcaption>
+<div class="pane" style="width:540px">
+ <header class="ph"><h2>Agents</h2><span class="acts"><span class="pb ok"><span class="dot ok sm pulse"></span>2 running</span></span></header>
+ <div class="filt"><div class="segs"><button class="seg on">All</button><button class="seg">Running</button><button class="seg">Done</button></div></div>
+ <div class="tree">
+  <div class="row d0"><span class="lead"><svg class="spin" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke-width="2.5"><circle cx="12" cy="12" r="9" stroke="#1f2328"/><path d="M12 3a9 9 0 0 1 9 9" stroke="#4fd1ff" stroke-linecap="round"/></svg></span><span class="title"><b>Software Architect</b><span class="task">Build the hand-off button (#515)</span></span><span class="clock">3:31</span><span class="step t-run">▸ Waiting on 2 agents</span></div>
+  <div class="row d1 dim"><span class="lead"><span class="dot ok"></span></span><span class="title"><b>Backend Engineer</b><span class="task">Wire requestHandOff into the sessions routes</span></span><span class="clock">1m ago</span><span class="step t-done">Handed off · continued below</span></div>
+  <div class="row d1 sel"><span class="lead"><svg class="spin" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke-width="2.5"><circle cx="12" cy="12" r="9" stroke="#1f2328"/><path d="M12 3a9 9 0 0 1 9 9" stroke="#4fd1ff" stroke-linecap="round"/></svg></span><span class="title"><b>Backend Engineer</b><span class="task">Wire requestHandOff into the sessions routes</span></span><span class="clock">0:48</span><span class="step t-run">▸ Reading its hand-off note</span></div>
+  <div class="row d1"><span class="lead"><svg class="spin" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke-width="2.5"><circle cx="12" cy="12" r="9" stroke="#1f2328"/><path d="M12 3a9 9 0 0 1 9 9" stroke="#4fd1ff" stroke-linecap="round"/></svg></span><span class="title"><b>Frontend Engineer</b><span class="task">Hand off button in SessionHeader</span></span><span class="clock">7:18</span><span class="step t-run">▸ Editing SessionHeader.tsx</span></div>
+ </div>
+ <div class="grip"><span></span></div>
+ <div class="crumb"><span class="dimtxt">Software Architect</span><span class="sep">›</span><b>Backend Engineer</b><span class="ca"><button class="btn sec">Hand off</button><button class="btn ghost">Open full ›</button></span></div>
+ <div class="meta">0:48 &nbsp; context <b>9% · 18k / 200k</b> &nbsp; cost <b>$0.21</b> &nbsp; runs <b>1</b></div>
+ <div class="stream"><div class="evt"><span class="k">▸ read_note</span> Hand-off · Wire requestHandOff into the sessions routes</div></div>
+ <div class="pfoot"><div class="box">Message Backend Engineer directly. It reaches the running turn without stopping it.</div></div>
+</div>
+<div class="spec">Old row: Done look (dimmed, green dot) with step “Handed off · continued below”. Under #512’s filter it lists under Done; the successor under Running. Selecting the old row shows its transcript with the same “Continued in →” bar in the pane foot.</div></figure>
+</div></section>
+
+<!-- ================= 5. Refusals ================= -->
+<section class="state"><h2>5 · Refusals, inline <span>the hub refuses; its reason shows under the chips, as Take back’s refusal does today</span></h2><div class="frames">
+<figure><figcaption>5a · Session retired</figcaption>
+<div class="pane" style="width:640px;background:var(--region)"><div class="sh">
+ <div class="chips" style="padding-top:16px"><span class="badge acc">Software Architect</span><span class="badge">Retired</span><span class="tools"><button class="btn sec">Rename</button><button class="btn sec">Bring back</button><button class="btn sec">Hand off</button></span></div>
+ <div class="notice warn new" role="status" style="margin-top:12px"><span class="ic">!</span><span><b>Can’t hand off a retired session.</b> Bring it back first, then hand it off.</span></div></div></div></figure>
+
+<figure><figcaption>5b · Consult session</figcaption>
+<div class="pane" style="width:640px;background:var(--region)"><div class="sh">
+ <div class="chips" style="padding-top:16px"><span class="badge acc">Marketing Director</span><span class="badge">consult</span><span class="tools"><button class="btn sec">Rename</button><button class="btn sec">Retire</button><button class="btn sec">Hand off</button></span></div>
+ <div class="notice warn new" role="status" style="margin-top:12px"><span class="ic">!</span><span><b>Can’t hand off a consult session.</b> It answers one question and ends; ask a new one instead.</span></div></div></div></figure>
+
+<figure><figcaption>5c · Waiting on its agents</figcaption>
+<div class="pane" style="width:640px;background:var(--region)"><div class="sh">
+ <div class="chips" style="padding-top:16px"><span class="badge acc">Software Architect</span><span class="badge ok"><span class="dot ok sm pulse"></span>2 agents running</span><span class="tools"><button class="btn sec">Rename</button><button class="btn sec">Retire</button><button class="btn sec">Hand off</button></span></div>
+ <div class="notice warn new" role="status" style="margin-top:12px"><span class="ic">!</span><span><b>Can’t hand off while it waits on its agents.</b> Software Architect is waiting on 2 agents it dispatched. Try again once they report back.</span></div></div></div>
+<div class="spec">Notice text #eceef0 on warn-wash 14.98:1; “!” #f5a524 8.54:1. Each stays until the next Hand off press or leaving the session.</div></figure>
+
+<figure><figcaption>5d · The same refusal in the panel, under the selected agent’s figures</figcaption>
+<div class="pane" style="width:540px">
+ <div class="crumb"><span class="dimtxt">Software Architect</span><span class="sep">›</span><b>Backend Engineer</b><span class="ca"><button class="btn sec">Hand off</button><button class="btn ghost">Open full ›</button></span></div>
+ <div class="meta">31:40 &nbsp; context <b class="hi">87% · 174k / 200k</b> &nbsp; cost <b>$6.12</b> &nbsp; runs <b>9</b></div>
+ <div class="notice warn new" role="status"><span class="ic">!</span><span><b>Can’t hand off while it waits on its agents.</b> Backend Engineer is waiting on 1 agent it dispatched. Try again once it reports back.</span></div>
+ <div class="stream" style="min-height:40px"></div>
+</div></figure>
+</div></section>
+
+<!-- ================= 6. Phone ================= -->
+<section class="state"><h2>6 · Phone, 400 px <span>header tools wrap to their own line; the popover becomes an inline block under them</span></h2><div class="frames">
+<figure><figcaption>6a · Header, default + confirm open</figcaption>
+<div class="phone">
+ <div class="sh"><div class="sh-top"><h3>Build the hand-off button (#515)</h3><span class="runs">14 runs</span></div>
+ <div class="chips"><span class="badge acc">Software Architect</span><span class="badge">ai-hub</span><span class="badge ok"><span class="dot ok sm pulse"></span>2 agents running</span>
+ <span class="tools" style="position:relative"><button class="btn sec" style="min-height:36px">Rename</button><button class="btn sec" style="min-height:36px">Retire</button><button class="btn sec hov new" style="min-height:36px" aria-expanded="true">Hand off</button><button class="btn sec" style="min-height:36px">Hand to…</button><span class="m">36 px tall</span></span></div></div>
+ <div class="pop new" role="dialog" aria-labelledby="h6a" style="margin-top:12px">
+  <h4 id="h6a">Hand off Software Architect to a fresh session?</h4>
+  <p>It writes a hand-off note (about a minute), then a new Software Architect session picks up from that note. Its 2 running agents, open questions, cards and worktree move to the new session, and this one is retired.</p>
+  <div class="ctx">context <b>87% · 174k / 200k</b></div>
+  <p class="perm">This can’t be undone. The transcript stays readable here.</p>
+  <div class="row-b"><button class="btn ghost md" style="min-height:44px">Cancel</button><button class="btn pri md" style="min-height:44px">Hand off</button></div>
+  <span class="m" style="justify-self:end">buttons 44 px tall</span>
+ </div>
+</div></figure>
+
+<figure><figcaption>6b · Handing off, then the old session’s foot</figcaption>
+<div class="phone">
+ <div class="sh"><div class="chips" style="padding-top:14px"><span class="badge acc">Software Architect</span><span class="tools"><button class="btn sec" style="min-height:36px">Rename</button><span class="hchip" role="status" style="min-height:36px"><svg class="spin ico" viewBox="0 0 24 24" fill="none" stroke-width="2.5"><circle cx="12" cy="12" r="9" stroke="rgb(79 209 255/.25)"/><path d="M12 3a9 9 0 0 1 9 9" stroke="#4fd1ff" stroke-linecap="round"/></svg>Handing off · writing its note <span class="t">0:24</span></span></span></div></div>
+ <div class="comp held"><div class="box" style="min-height:52px"><span>Handing off. Message the new session once it opens.</span></div></div>
+ <div style="height:14px;background:#050607"></div>
+ <div class="sh"><div class="chips" style="padding-top:14px"><span class="badge acc">Software Architect</span><span class="badge">Retired</span><span class="badge">Handed off 14:32</span></div></div>
+ <div class="chat"><div class="evt" style="color:var(--faint)">Hub · 14:32 · Handed off to a new session.</div></div>
+ <div class="cont"><span class="txt"><b>This session was handed off at 14:32.</b> Its work goes on in the new Software Architect session.</span><button class="btn pri md" style="min-height:44px;width:100%;justify-content:center">Continued in →</button><span class="m">44 px tall · full width</span></div>
+</div></figure>
+
+<figure><figcaption>6c · Agents panel, full width, with a refusal</figcaption>
+<div class="phone" style="background:var(--rail)">
+ <header class="ph"><h2>Agents</h2><span class="acts"><span class="pb ok"><span class="dot ok sm pulse"></span>2 running</span></span></header>
+ <div class="filt"><div class="segs"><button class="seg on">All</button><button class="seg">Running</button><button class="seg">Done</button></div></div>
+ <div class="tree">
+  <div class="row d0"><span class="lead"><span class="dot acc"></span></span><span class="title"><b>Software Architect</b><span class="task">Build the hand-off button (#515)</span></span><span class="clock">2:14</span><span class="step t-run">▸ Reading server/modules/sessions/handOff.ts</span></div>
+  <div class="row d1 sel"><span class="lead"><span class="dot acc"></span></span><span class="title"><b>Backend Engineer</b><span class="task">Wire requestHandOff into the sessions routes</span></span><span class="clock">31:40</span><span class="step t-run">▸ Waiting on 1 agent</span></div>
+ </div>
+ <div class="grip"><span></span></div>
+ <div class="crumb" style="flex-wrap:wrap"><span class="dimtxt">Software Architect</span><span class="sep">›</span><b>Backend Engineer</b><span class="ca"><button class="btn sec" style="min-height:36px">Hand off</button><button class="btn ghost" style="min-height:36px">Open full ›</button></span></div>
+ <div class="meta">31:40 &nbsp; context <b class="hi">87%</b> &nbsp; cost <b>$6.12</b></div>
+ <div class="notice warn" role="status"><span class="ic">!</span><span><b>Can’t hand off while it waits on its agents.</b> Backend Engineer is waiting on 1 agent it dispatched. Try again once it reports back.</span></div>
+ <div style="height:14px"></div>
+</div>
+<div class="spec">No page-level sideways scroll at 400 px; long task text ellipsises inside its row as today.</div></figure>
+</div></section>
+
+</main></body></html>
