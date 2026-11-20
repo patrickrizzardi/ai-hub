@@ -24,6 +24,7 @@ import type { AddressedTarget, DelegateReach, DelegateTarget } from '../org/reac
 import { hubSettings } from '../settings/hubSettings';
 import { refuseHandedOff } from './handedOff';
 import { briefedSend, briefedStart } from './backBrief';
+import { contextLimitRefusal } from './contextLimit';
 import { consultProject } from './consultProject';
 import { cardSentFor, understandingOp } from './hubBoard';
 import { consultMessage, questionMessage, wakeUpMessage } from './hubMessage';
@@ -270,6 +271,8 @@ interface Resolved {
 const resolveRequest = async (caller: OrgCaller, request: DispatchRequest): Promise<Resolved> => {
   if ('sessionId' in request) {
     const { sessionId, seat } = await addressable(caller, request.sessionId, await lineage(caller));
+    const refusal = await contextLimitRefusal({ sessionId, ...seat });
+    if (refusal !== null) throw new HubToolError(refusal);
     const { text, mode } = briefedSend(sessionId, seat.mode, request);
     return {
       input: {

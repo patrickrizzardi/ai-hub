@@ -1,0 +1,1292 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Settings: context-limit refusal and Max turns (card #460)</title>
+    <style>
+      /* Tokens: client/src/styles/index.css, as they are. No new colour. */
+      :root {
+        --bg: #0a0b0d;
+        --region: #0c0d0f;
+        --rail: #0e1013;
+        --panel: #131619;
+        --surface: #111316;
+        --surface-2: #171a1e;
+        --hover: #1c2025;
+        --line: rgb(255 255 255 / 0.07);
+        --line-strong: rgb(255 255 255 / 0.14);
+        --fg: #eceef0;
+        --prose: #c3c8ce;
+        --dim: #8b9199;
+        --acc: #4fd1ff;
+        --acc-2: #9fe6ff;
+        --acc-edge: rgb(79 209 255 / 0.45);
+        --acc-wash: rgb(79 209 255 / 0.05);
+        --on-acc: #04131a;
+        --warn: #f5a524;
+        --warn-soft: rgb(245 165 36 / 0.12);
+        --crit: #f2555a;
+        --mono: 'Geist Mono', ui-monospace, 'DejaVu Sans Mono', monospace;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--fg);
+        font-family: 'Geist', 'Liberation Sans', Arial, sans-serif;
+        font-size: 14px;
+        line-height: 1.5;
+      }
+      .mono {
+        font-family: var(--mono);
+      }
+      button {
+        font-family: inherit;
+      }
+      button:focus-visible,
+      input:focus-visible,
+      .ring {
+        outline: 2px solid var(--acc);
+        outline-offset: 1px;
+      }
+
+      /* ---------- mockup chrome (not part of the design) ---------- */
+      .sheet {
+        padding: 28px 32px 64px;
+        display: flex;
+        flex-direction: column;
+        gap: 36px;
+      }
+      .intro {
+        max-width: 1120px;
+        margin: 0 auto;
+        width: 100%;
+        font-size: 13px;
+        color: var(--prose);
+      }
+      .intro h1 {
+        margin: 0 0 6px;
+        font-size: 18px;
+        line-height: 1.25;
+        color: var(--fg);
+      }
+      .intro p {
+        margin: 0 0 4px;
+        max-width: 78ch;
+      }
+      .state {
+        max-width: 1120px;
+        width: 100%;
+        margin: 0 auto;
+      }
+      .tag {
+        display: flex;
+        align-items: baseline;
+        gap: 10px;
+        margin: 0 0 10px;
+        font-size: 12.5px;
+        color: var(--dim);
+      }
+      .tag b {
+        font-size: 11px;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--acc);
+        font-weight: 600;
+      }
+      .tag span.what {
+        color: var(--prose);
+      }
+      .anno {
+        margin: 8px 0 0;
+        font-size: 12px;
+        color: var(--dim);
+        font-family: var(--mono);
+      }
+      .phones {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 32px;
+        max-width: 1120px;
+        width: 100%;
+        margin: 0 auto;
+      }
+      .phone {
+        width: 400px;
+        background: var(--region);
+        border: 1px solid var(--line-strong);
+        border-radius: 6px;
+        overflow: hidden;
+      }
+      .size {
+        font-family: var(--mono);
+        font-size: 10.5px;
+        color: var(--acc-2);
+        background: rgb(79 209 255 / 0.08);
+        padding: 1px 4px;
+        border-radius: 2px;
+        margin-left: 6px;
+        white-space: nowrap;
+      }
+      .new-mark {
+        display: inline-block;
+        margin-left: 8px;
+        padding: 2px 5px;
+        border-radius: 2px;
+        font-size: 10.5px;
+        font-weight: 600;
+        line-height: 1;
+        color: var(--acc);
+        box-shadow: inset 0 0 0 1px var(--acc-edge);
+        vertical-align: 2px;
+      }
+
+      /* ---------- the page, as it is built ---------- */
+      .page {
+        background: var(--region);
+        border: 1px solid var(--line-strong);
+        border-radius: 6px;
+        padding: 28px 32px 32px;
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+      }
+      .page-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: 12px 32px;
+      }
+      .page-head h2 {
+        margin: 0;
+        font-size: 18px;
+        line-height: 1.25;
+        font-weight: 600;
+      }
+      .page-head p {
+        margin: 6px 0 0;
+        font-size: 13px;
+        color: var(--dim);
+      }
+      .counts {
+        display: flex;
+        gap: 16px;
+        font-size: 12.5px;
+        color: var(--dim);
+        white-space: nowrap;
+      }
+      .unsaved {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        color: var(--warn);
+      }
+      .unsaved i {
+        width: 7px;
+        height: 7px;
+        border-radius: 9999px;
+        background: var(--warn);
+      }
+      .key {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px 10px;
+        padding: 10px 12px;
+        border-radius: 3px;
+        background: var(--bg);
+        box-shadow: inset 0 0 0 1px var(--line);
+        font-size: 12.5px;
+        color: var(--dim);
+      }
+      .key > span {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+      }
+
+      .badge {
+        display: inline-block;
+        padding: 3px 6px;
+        border-radius: 2px;
+        font-size: 11px;
+        font-weight: 500;
+        line-height: 1;
+      }
+      .b-stored {
+        color: var(--fg);
+        background: var(--hover);
+        box-shadow: inset 0 0 0 1px var(--line-strong);
+      }
+      .b-env {
+        color: var(--warn);
+        background: var(--warn-soft);
+      }
+      .b-default {
+        color: var(--dim);
+        background: var(--surface-2);
+      }
+
+      .ledger {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 3px;
+        overflow: hidden;
+      }
+      .cols {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 132px 228px 168px;
+        gap: 0 24px;
+        align-items: start;
+      }
+      .colhead {
+        height: 30px;
+        align-items: center;
+        padding: 0 16px;
+        font-size: 11px;
+        font-weight: 500;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--dim);
+      }
+      .group {
+        display: flex;
+        align-items: center;
+        height: 34px;
+        padding: 0 16px;
+        background: var(--surface);
+        border-top: 1px solid var(--line);
+        font-size: 12.5px;
+        font-weight: 600;
+        color: var(--prose);
+      }
+      .row {
+        padding: 14px 16px;
+        border-top: 1px solid var(--line);
+      }
+      .row.editing {
+        background: var(--acc-wash);
+        box-shadow: inset 2px 0 0 var(--acc);
+      }
+      .row.new {
+        position: relative;
+      }
+      .label {
+        font-size: 13.5px;
+        font-weight: 500;
+        line-height: 1.4;
+      }
+      .desc {
+        margin-top: 3px;
+        font-size: 12.5px;
+        line-height: 1.5;
+        color: var(--dim);
+      }
+      .force {
+        font-size: 15px;
+        font-weight: 500;
+        line-height: 1.4;
+      }
+      .force-sub {
+        font-size: 12px;
+        color: var(--dim);
+      }
+      .src-sub {
+        margin-top: 5px;
+        font-size: 12px;
+        color: var(--dim);
+      }
+      .actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: 8px;
+      }
+      .btn {
+        font-size: 12.5px;
+        font-weight: 500;
+        line-height: 1;
+        padding: 7px 12px;
+        border: 0;
+        border-radius: 3px;
+        cursor: pointer;
+      }
+      .btn-secondary {
+        background: var(--surface-2);
+        color: var(--fg);
+        box-shadow: inset 0 0 0 1px var(--line);
+      }
+      .btn-ghost {
+        background: transparent;
+        color: var(--dim);
+      }
+      .btn-primary {
+        background: var(--acc);
+        color: var(--on-acc);
+        padding: 7px 14px;
+      }
+      .btn[aria-disabled='true'] {
+        opacity: 0.5;
+        cursor: default;
+      }
+      .rowstate {
+        font-size: 12.5px;
+        font-weight: 500;
+        line-height: 28px;
+        color: var(--acc);
+      }
+      .rowstate.crit {
+        color: var(--crit);
+      }
+
+      .strip {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-start;
+        gap: 12px 20px;
+        margin-top: 14px;
+        padding-top: 14px;
+        border-top: 1px solid var(--line);
+      }
+      .strip.center {
+        align-items: center;
+      }
+      .seg {
+        display: inline-flex;
+        gap: 2px;
+        padding: 3px;
+        border-radius: 3px;
+        background: var(--bg);
+        box-shadow: inset 0 0 0 1px var(--line);
+      }
+      .seg button {
+        font-size: 12.5px;
+        font-weight: 500;
+        line-height: 1;
+        padding: 6px 14px;
+        border: 0;
+        border-radius: 1px;
+        background: transparent;
+        color: var(--dim);
+      }
+      .seg button[aria-checked='true'] {
+        background: var(--hover);
+        color: var(--fg);
+      }
+      .field {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .field-line {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .field label,
+      .unit {
+        font-size: 12.5px;
+        color: var(--dim);
+      }
+      .input {
+        width: 120px;
+        background: var(--bg);
+        color: var(--fg);
+        border: 0;
+        border-radius: 3px;
+        box-shadow: inset 0 0 0 1px var(--acc-edge);
+        padding: 8px 12px;
+        font-family: var(--mono);
+        font-size: 14px;
+        line-height: 1.4;
+      }
+      .input[aria-invalid='true'] {
+        box-shadow: inset 0 0 0 1px var(--crit);
+      }
+      .error {
+        font-size: 12.5px;
+        line-height: 1.4;
+        color: var(--crit);
+        display: flex;
+        gap: 6px;
+        align-items: baseline;
+      }
+      .hint {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        font-size: 12.5px;
+        line-height: 1.4;
+        color: var(--prose);
+      }
+      .hint .rule {
+        font-size: 12px;
+        color: var(--dim);
+      }
+      .strip-btns {
+        margin-left: auto;
+        display: flex;
+        gap: 8px;
+      }
+
+      /* ---------- the same ledger, stacked (narrow table, phone) ---------- */
+      .phone .bar {
+        height: 44px;
+        background: var(--rail);
+        border-bottom: 1px solid #1f2328;
+        display: flex;
+        align-items: center;
+        padding: 0 16px;
+        font-size: 13px;
+        font-weight: 500;
+        color: var(--dim);
+        gap: 6px;
+      }
+      .phone .body {
+        padding: 20px 16px 28px;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
+      .stack {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 8px 12px;
+        align-items: baseline;
+      }
+      .stack .desc {
+        grid-column: 1 / -1;
+        margin-top: 0;
+      }
+      .stack .srcline {
+        grid-column: 1 / -1;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px 8px;
+        font-size: 12px;
+        color: var(--dim);
+      }
+      .stack .pbtns {
+        grid-column: 1 / -1;
+        display: flex;
+        gap: 8px;
+      }
+      .pbtn {
+        min-height: 44px;
+        font-size: 13px;
+        flex: 1;
+      }
+      .phone .strip {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 8px;
+        margin-top: 10px;
+        padding-top: 12px;
+      }
+      .phone .seg {
+        display: flex;
+        width: 100%;
+      }
+      .phone .seg button {
+        flex: 1;
+        min-height: 44px;
+        font-size: 13px;
+      }
+      .phone .field-line {
+        flex-wrap: wrap;
+      }
+      .phone .field label {
+        width: 100%;
+      }
+      .phone .input {
+        width: 140px;
+        height: 44px;
+        font-size: 16px;
+        padding: 0 12px;
+      }
+      .phone .strip-btns {
+        margin: 4px 0 0;
+      }
+      .phone .strip-btns .btn {
+        flex: 1;
+        min-height: 44px;
+        font-size: 13px;
+      }
+      .phone .strip-btns .btn-ghost {
+        background: var(--surface-2);
+        color: var(--fg);
+        box-shadow: inset 0 0 0 1px var(--line);
+      }
+      .sr {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+      }
+    </style>
+  </head>
+  <body>
+    <div class="sheet">
+      <div class="intro">
+        <h1>Settings: two new rows (card #460)</h1>
+        <p>
+          The Settings page as built, with two rows added to <b>Timeouts and nudges</b>:
+          <b>Max turns</b> (a number) and <b>Refuse continuing workers past the context limit</b>
+          (on or off), the latter directly under <b>Nudge a large context</b>. Both use the
+          existing ledger row, editor strip, Save and Cancel. The other groups (Capacity, Prompt
+          cache, Worktrees, Agent notes, Board) are unchanged and not drawn.
+        </p>
+        <p>
+          New rows carry a <span class="new-mark">NEW</span> marker in this mockup only; it is not
+          built. Cyan size labels are annotations.
+        </p>
+      </div>
+
+      <!-- ============ STATE 1: DEFAULT ============ -->
+      <section class="state" id="default">
+        <div class="tag">
+          <b>1 · Default</b
+          ><span class="what">Desktop 1120 px. Nothing stored: Max turns 50, refusal Off.</span>
+        </div>
+        <div class="page">
+          <div class="page-head">
+            <div>
+              <h2>Settings</h2>
+              <p>
+                Hub-wide limits every agent runs under. A saved change applies the next time the
+                hub uses the setting.
+              </p>
+            </div>
+            <div class="counts" role="status">
+              <span>0 stored · 0 from environment · 11 default</span>
+            </div>
+          </div>
+          <div class="key">
+            <span>The value in force is the first one set:</span>
+            <span><span class="badge b-stored">Stored</span>saved on this page</span>
+            <span aria-hidden="true">›</span>
+            <span><span class="badge b-env">Environment</span>the hub's configuration</span>
+            <span aria-hidden="true">›</span>
+            <span><span class="badge b-default">Default</span>built in</span>
+          </div>
+
+          <div class="ledger" role="table" aria-label="Hub settings">
+            <div class="cols colhead" role="row" style="display: grid">
+              <span role="columnheader">Setting</span><span role="columnheader">In force</span
+              ><span role="columnheader">Source</span
+              ><span role="columnheader"><span class="sr">Actions</span></span>
+            </div>
+            <div role="rowgroup">
+              <div class="group" role="row"><span role="rowheader">Timeouts and nudges</span></div>
+
+              <div class="row" role="row">
+                <div class="cols">
+                  <div role="cell">
+                    <div class="label">Longest tool wait</div>
+                    <div class="desc">
+                      The longest one hub tool call may take. A wait on other agents, or a question
+                      to one, returns 3 seconds before this.
+                    </div>
+                  </div>
+                  <div role="cell">
+                    <div class="force mono">1,800 <span class="force-sub">s</span></div>
+                    <div class="force-sub">30 min</div>
+                  </div>
+                  <div role="cell">
+                    <span class="badge b-default">Default</span>
+                    <div class="src-sub">Built in</div>
+                  </div>
+                  <div role="cell" class="actions">
+                    <button class="btn btn-secondary">Edit</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="row" role="row">
+                <div class="cols">
+                  <div role="cell">
+                    <div class="label">Nudge a long run</div>
+                    <div class="desc">
+                      After a run has been active this long, the hub asks the agent once to finish
+                      its step and report. Time spent waiting on other agents does not count.
+                    </div>
+                  </div>
+                  <div role="cell">
+                    <div class="force mono">1,800 <span class="force-sub">s</span></div>
+                    <div class="force-sub">30 min</div>
+                  </div>
+                  <div role="cell">
+                    <span class="badge b-default">Default</span>
+                    <div class="src-sub">Built in</div>
+                  </div>
+                  <div role="cell" class="actions">
+                    <button class="btn btn-secondary">Edit</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="row" role="row">
+                <div class="cols">
+                  <div role="cell">
+                    <div class="label">Stop a stalled run</div>
+                    <div class="desc">
+                      How long a run may send nothing, with no tool call open, before the hub stops
+                      it.
+                    </div>
+                  </div>
+                  <div role="cell">
+                    <div class="force mono">600 <span class="force-sub">s</span></div>
+                    <div class="force-sub">10 min</div>
+                  </div>
+                  <div role="cell">
+                    <span class="badge b-default">Default</span>
+                    <div class="src-sub">Built in</div>
+                  </div>
+                  <div role="cell" class="actions">
+                    <button class="btn btn-secondary">Edit</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- NEW: Max turns -->
+              <div class="row new" role="row" aria-label="Max turns" data-new="max-turns">
+                <div class="cols">
+                  <div role="cell">
+                    <div class="label">Max turns<span class="new-mark">NEW</span></div>
+                    <div class="desc">
+                      The most turns one run may take, for every agent. A run that reaches it is
+                      stopped and fails with max_turns.
+                    </div>
+                  </div>
+                  <div role="cell">
+                    <div class="force mono">50</div>
+                    <div class="force-sub">turns</div>
+                  </div>
+                  <div role="cell">
+                    <span class="badge b-default">Default</span>
+                    <div class="src-sub">Built in</div>
+                  </div>
+                  <div role="cell" class="actions">
+                    <button class="btn btn-secondary ring" aria-label="Edit Max turns">Edit</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="row" role="row">
+                <div class="cols">
+                  <div role="cell">
+                    <div class="label">Nudge a large context</div>
+                    <div class="desc">
+                      At this context size, the hub asks the agent, once per session, to finish its
+                      step and report.
+                    </div>
+                  </div>
+                  <div role="cell">
+                    <div class="force mono">300,000</div>
+                    <div class="force-sub">tokens</div>
+                  </div>
+                  <div role="cell">
+                    <span class="badge b-default">Default</span>
+                    <div class="src-sub">Built in</div>
+                  </div>
+                  <div role="cell" class="actions">
+                    <button class="btn btn-secondary">Edit</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- NEW: refusal -->
+              <div
+                class="row new"
+                role="row"
+                aria-label="Refuse continuing workers past the context limit"
+                data-new="refusal"
+              >
+                <div class="cols">
+                  <div role="cell">
+                    <div class="label">
+                      Refuse continuing workers past the context limit<span class="new-mark"
+                        >NEW</span
+                      >
+                    </div>
+                    <div class="desc">
+                      When on, a worker's session (its agent dispatches no one) that has passed the
+                      Nudge a large context size can't be continued: a dispatch to it is refused,
+                      and the dispatcher is told to start a fresh agent instead. A lead's session
+                      (its agent has delegate lines in the org chart) still continues. When off,
+                      both continue.
+                    </div>
+                  </div>
+                  <div role="cell">
+                    <div class="force">Off</div>
+                  </div>
+                  <div role="cell">
+                    <span class="badge b-default">Default</span>
+                    <div class="src-sub">Built in</div>
+                  </div>
+                  <div role="cell" class="actions">
+                    <button
+                      class="btn btn-secondary"
+                      aria-label="Edit Refuse continuing workers past the context limit"
+                    >
+                      Edit
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <p class="anno">
+          Focus ring shown on "Edit Max turns": 2 px #4fd1ff, offset 1 px, on #131619 (panel).
+          Surfaces: region #0c0d0f · ledger #131619 · group head #111316 · editing row #131619 +
+          5% #4fd1ff.
+        </p>
+      </section>
+
+      <!-- ============ STATE 2: STORED ============ -->
+      <section class="state" id="stored">
+        <div class="tag">
+          <b>2 · Stored value</b
+          ><span class="what"
+            >Both saved on this page: Max turns 80, refusal On. Use default is back on each.</span
+          >
+        </div>
+        <div class="ledger" role="table" aria-label="Hub settings, stored">
+          <div class="group" role="row"><span role="rowheader">Timeouts and nudges</span></div>
+          <div class="row" role="row" style="color: var(--dim); font-size: 12.5px; padding: 8px 16px">
+            … Longest tool wait, Nudge a long run, Stop a stalled run as above …
+          </div>
+          <div class="row" role="row" aria-label="Max turns">
+            <div class="cols">
+              <div role="cell">
+                <div class="label">Max turns</div>
+                <div class="desc">
+                  The most turns one run may take, for every agent. A run that reaches it is
+                  stopped and fails with max_turns.
+                </div>
+              </div>
+              <div role="cell">
+                <div class="force mono">80</div>
+                <div class="force-sub">turns</div>
+              </div>
+              <div role="cell">
+                <span class="badge b-stored">Stored</span>
+                <div class="src-sub">Saved here · built-in <span class="mono">50</span></div>
+              </div>
+              <div role="cell" class="actions">
+                <button class="btn btn-ghost">Use default</button
+                ><button class="btn btn-secondary">Edit</button>
+              </div>
+            </div>
+          </div>
+          <div class="row" role="row">
+            <div class="cols">
+              <div role="cell">
+                <div class="label">Nudge a large context</div>
+                <div class="desc">
+                  At this context size, the hub asks the agent, once per session, to finish its
+                  step and report.
+                </div>
+              </div>
+              <div role="cell">
+                <div class="force mono">300,000</div>
+                <div class="force-sub">tokens</div>
+              </div>
+              <div role="cell">
+                <span class="badge b-default">Default</span>
+                <div class="src-sub">Built in</div>
+              </div>
+              <div role="cell" class="actions">
+                <button class="btn btn-secondary">Edit</button>
+              </div>
+            </div>
+          </div>
+          <div class="row" role="row" aria-label="Refuse continuing workers past the context limit">
+            <div class="cols">
+              <div role="cell">
+                <div class="label">Refuse continuing workers past the context limit</div>
+                <div class="desc">
+                  When on, a worker's session (its agent dispatches no one) that has passed the
+                  Nudge a large context size can't be continued: a dispatch to it is refused, and
+                  the dispatcher is told to start a fresh agent instead. A lead's session (its agent
+                  has delegate lines in the org chart) still continues. When off, both continue.
+                </div>
+              </div>
+              <div role="cell">
+                <div class="force">On</div>
+              </div>
+              <div role="cell">
+                <span class="badge b-stored">Stored</span>
+                <div class="src-sub">Saved here · built-in Off</div>
+              </div>
+              <div role="cell" class="actions">
+                <button class="btn btn-ghost ring">Use default</button
+                ><button class="btn btn-secondary">Edit</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <p class="anno">
+          Focus ring shown on a ghost button ("Use default"), same surface. Use default acts at
+          once, as on every other row.
+        </p>
+      </section>
+
+      <!-- ============ STATE 3: EDITING ============ -->
+      <section class="state" id="editing">
+        <div class="tag">
+          <b>3 · Editing</b
+          ><span class="what"
+            >Both strips open with a change typed or picked. Header counts "2 edits not saved".
+            Nothing reaches the hub until Save.</span
+          >
+        </div>
+        <div class="page" style="padding: 18px 20px 20px; gap: 12px">
+          <div class="page-head">
+            <div><h2 style="font-size: 15px">Settings</h2></div>
+            <div class="counts" role="status">
+              <span class="unsaved"><i aria-hidden="true"></i>2 edits not saved</span>
+              <span>0 stored · 0 from environment · 11 default</span>
+            </div>
+          </div>
+          <div class="ledger" role="table" aria-label="Hub settings, editing">
+            <div class="group" role="row"><span role="rowheader">Timeouts and nudges</span></div>
+            <div class="row editing" role="row" aria-label="Max turns">
+              <div class="cols">
+                <div role="cell">
+                  <div class="label">Max turns</div>
+                  <div class="desc">
+                    The most turns one run may take, for every agent. A run that reaches it is
+                    stopped and fails with max_turns.
+                  </div>
+                </div>
+                <div role="cell">
+                  <div class="force mono">50</div>
+                  <div class="force-sub">turns</div>
+                </div>
+                <div role="cell">
+                  <span class="badge b-default">Default</span>
+                  <div class="src-sub">Built in</div>
+                </div>
+                <div role="cell" class="actions"><span class="rowstate">Editing</span></div>
+              </div>
+              <div class="strip center">
+                <div class="field">
+                  <div class="field-line">
+                    <label for="e-mt">Stop after</label>
+                    <input
+                      id="e-mt"
+                      class="input ring"
+                      inputmode="numeric"
+                      value="120"
+                      aria-describedby="e-mt-hint"
+                    />
+                    <span class="unit">turns</span>
+                  </div>
+                </div>
+                <div class="hint" id="e-mt-hint">
+                  <span
+                    ><span class="mono">50</span> →
+                    <span class="mono" style="color: var(--fg); font-weight: 500">120</span> ·
+                    stored here once saved</span
+                  >
+                  <span class="rule">Allowed 1 to 200</span>
+                </div>
+                <div class="strip-btns">
+                  <button class="btn btn-ghost">Cancel</button
+                  ><button class="btn btn-primary">Save</button>
+                </div>
+              </div>
+            </div>
+            <div class="row" role="row" style="color: var(--dim); font-size: 12.5px; padding: 8px 16px">
+              … Nudge a large context, unchanged …
+            </div>
+            <div
+              class="row editing"
+              role="row"
+              aria-label="Refuse continuing workers past the context limit"
+            >
+              <div class="cols">
+                <div role="cell">
+                  <div class="label">Refuse continuing workers past the context limit</div>
+                  <div class="desc">
+                    When on, a worker's session (its agent dispatches no one) that has passed the
+                    Nudge a large context size can't be continued: a dispatch to it is refused, and
+                    the dispatcher is told to start a fresh agent instead. A lead's session (its
+                    agent has delegate lines in the org chart) still continues. When off, both
+                    continue.
+                  </div>
+                </div>
+                <div role="cell"><div class="force">Off</div></div>
+                <div role="cell">
+                  <span class="badge b-default">Default</span>
+                  <div class="src-sub">Built in</div>
+                </div>
+                <div role="cell" class="actions"><span class="rowstate">Editing</span></div>
+              </div>
+              <div class="strip center">
+                <div
+                  class="seg"
+                  role="radiogroup"
+                  aria-label="Refuse continuing workers past the context limit"
+                >
+                  <button role="radio" aria-checked="true" class="ring" style="padding: 6px 14px">
+                    On</button
+                  ><button role="radio" aria-checked="false">Off</button>
+                </div>
+                <div class="hint">
+                  <span
+                    >Off → <span style="color: var(--fg); font-weight: 500">On</span> · stored here
+                    once saved</span
+                  >
+                  <span class="rule">On refuses workers only; leads still continue</span>
+                </div>
+                <div class="strip-btns">
+                  <button class="btn btn-ghost">Cancel</button
+                  ><button class="btn btn-primary">Save</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <p class="anno">
+          Focus rings shown on the field (on the editing wash) and on the chosen segment (#1c2025
+          inside the #0a0b0d well). Opening a strip puts focus on its first control. One solid
+          button per strip: Save.
+        </p>
+      </section>
+
+      <!-- ============ STATE 4: ERROR ============ -->
+      <section class="state" id="error">
+        <div class="tag">
+          <b>4 · Invalid number</b
+          ><span class="what"
+            >Save sent 250; the hub refused it. What was typed stays, the row says Not saved, In
+            force is unchanged.</span
+          >
+        </div>
+        <div class="ledger" role="table" aria-label="Hub settings, error">
+          <div class="group" role="row"><span role="rowheader">Timeouts and nudges</span></div>
+          <div class="row editing" role="row" aria-label="Max turns">
+            <div class="cols">
+              <div role="cell">
+                <div class="label">Max turns</div>
+                <div class="desc">
+                  The most turns one run may take, for every agent. A run that reaches it is
+                  stopped and fails with max_turns.
+                </div>
+              </div>
+              <div role="cell">
+                <div class="force mono">50</div>
+                <div class="force-sub">turns</div>
+              </div>
+              <div role="cell">
+                <span class="badge b-default">Default</span>
+                <div class="src-sub">Built in</div>
+              </div>
+              <div role="cell" class="actions"><span class="rowstate crit">Not saved</span></div>
+            </div>
+            <div class="strip">
+              <div class="field">
+                <div class="field-line">
+                  <label for="x-mt">Stop after</label>
+                  <input
+                    id="x-mt"
+                    class="input"
+                    inputmode="numeric"
+                    value="250"
+                    aria-invalid="true"
+                    aria-describedby="x-mt-err x-mt-hint"
+                  />
+                  <span class="unit">turns</span>
+                </div>
+                <div class="error" id="x-mt-err" role="alert">
+                  Must be a whole number from 1 to 200
+                </div>
+              </div>
+              <div class="hint" id="x-mt-hint" style="padding-top: 8px">
+                <span>Still in force: <span class="mono">50</span></span>
+                <span class="rule">Allowed 1 to 200</span>
+              </div>
+              <div class="strip-btns">
+                <button class="btn btn-ghost">Cancel</button
+                ><button class="btn btn-primary">Save</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <p class="anno">
+          Error text #f2555a on the editing row; field edge 1 px #f2555a. The words are the hub's
+          own refusal (shared/validation/HubSettings.ts), so no new copy. The on/off row has no
+          error state: both choices are valid.
+        </p>
+      </section>
+
+      <!-- ============ STATE 5: SAVING ============ -->
+      <section class="state" id="saving">
+        <div class="tag">
+          <b>5 · Saving</b
+          ><span class="what"
+            >Save pressed, the PATCH is on its way. Controls keep focus but read as unavailable
+            (aria-disabled, field read-only). The answer closes the strip and moves In force.</span
+          >
+        </div>
+        <div class="ledger" role="table" aria-label="Hub settings, saving">
+          <div class="group" role="row"><span role="rowheader">Timeouts and nudges</span></div>
+          <div class="row editing" role="row" aria-label="Max turns">
+            <div class="cols">
+              <div role="cell">
+                <div class="label">Max turns</div>
+                <div class="desc">
+                  The most turns one run may take, for every agent. A run that reaches it is
+                  stopped and fails with max_turns.
+                </div>
+              </div>
+              <div role="cell">
+                <div class="force mono">50</div>
+                <div class="force-sub">turns</div>
+              </div>
+              <div role="cell">
+                <span class="badge b-default">Default</span>
+                <div class="src-sub">Built in</div>
+              </div>
+              <div role="cell" class="actions"><span class="rowstate">Editing</span></div>
+            </div>
+            <div class="strip center">
+              <div class="field">
+                <div class="field-line">
+                  <label for="s-mt">Stop after</label>
+                  <input
+                    id="s-mt"
+                    class="input"
+                    inputmode="numeric"
+                    value="120"
+                    readonly
+                    aria-disabled="true"
+                  />
+                  <span class="unit">turns</span>
+                </div>
+              </div>
+              <div class="hint">
+                <span
+                  ><span class="mono">50</span> →
+                  <span class="mono" style="color: var(--fg); font-weight: 500">120</span> · stored
+                  here once saved</span
+                >
+                <span class="rule">Allowed 1 to 200</span>
+              </div>
+              <div class="strip-btns">
+                <button class="btn btn-ghost" aria-disabled="true">Cancel</button
+                ><button class="btn btn-primary ring" aria-disabled="true">Save</button>
+              </div>
+            </div>
+          </div>
+          <div
+            class="row editing"
+            role="row"
+            aria-label="Refuse continuing workers past the context limit"
+          >
+            <div class="cols">
+              <div role="cell">
+                <div class="label">Refuse continuing workers past the context limit</div>
+                <div class="desc">
+                  When on, a worker's session (its agent dispatches no one) that has passed the
+                  Nudge a large context size can't be continued: a dispatch to it is refused, and
+                  the dispatcher is told to start a fresh agent instead. A lead's session (its agent
+                  has delegate lines in the org chart) still continues. When off, both continue.
+                </div>
+              </div>
+              <div role="cell"><div class="force">Off</div></div>
+              <div role="cell">
+                <span class="badge b-default">Default</span>
+                <div class="src-sub">Built in</div>
+              </div>
+              <div role="cell" class="actions"><span class="rowstate">Editing</span></div>
+            </div>
+            <div class="strip center">
+              <div
+                class="seg"
+                role="radiogroup"
+                aria-label="Refuse continuing workers past the context limit"
+                style="opacity: 0.5"
+              >
+                <button role="radio" aria-checked="true" aria-disabled="true">On</button
+                ><button role="radio" aria-checked="false" aria-disabled="true">Off</button>
+              </div>
+              <div class="hint">
+                <span
+                  >Off → <span style="color: var(--fg); font-weight: 500">On</span> · stored here
+                  once saved</span
+                >
+                <span class="rule">On refuses workers only; leads still continue</span>
+              </div>
+              <div class="strip-btns">
+                <button class="btn btn-ghost" aria-disabled="true">Cancel</button
+                ><button class="btn btn-primary" aria-disabled="true">Save</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <p class="anno">
+          Focus ring on the solid accent surface (Save, #4fd1ff): the ring is the same cyan, so it
+          shows by its 1 px offset gap against the row. Unavailable controls at 50% opacity, as
+          the Button component draws aria-disabled.
+        </p>
+      </section>
+
+      <!-- ============ PHONE FRAMES ============ -->
+      <section class="state">
+        <div class="tag">
+          <b>Phone · 400 px</b
+          ><span class="what"
+            >The ledger stacks below 48rem of table width, as built. Left: default and stored.
+            Right: editing and error.</span
+          >
+        </div>
+        <div class="phones" style="margin: 0">
+          <div class="phone">
+            <div class="bar">Settings</div>
+            <div class="body">
+              <div class="ledger">
+                <div class="group" style="border-top: 0; padding: 0 14px">Timeouts and nudges</div>
+                <div class="row" style="padding: 14px">
+                  <div class="stack">
+                    <div class="label">Max turns</div>
+                    <div class="force mono" style="text-align: right">50</div>
+                    <div class="desc">
+                      The most turns one run may take, for every agent. A run that reaches it is
+                      stopped and fails with max_turns.
+                    </div>
+                    <div class="srcline">
+                      <span class="badge b-default">Default</span><span>Built in · turns</span>
+                    </div>
+                    <div class="pbtns" style="justify-content: flex-end">
+                      <button class="btn btn-secondary pbtn" style="flex: 0 0 auto; min-width: 64px">
+                        Edit</button
+                      ><span class="size">64×44</span>
+                    </div>
+                  </div>
+                </div>
+                <div class="row" style="padding: 14px">
+                  <div class="stack">
+                    <div class="label">Refuse continuing workers past the context limit</div>
+                    <div class="force" style="text-align: right">On</div>
+                    <div class="desc">
+                      When on, a worker's session (its agent dispatches no one) that has passed the
+                      Nudge a large context size can't be continued: a dispatch to it is refused,
+                      and the dispatcher is told to start a fresh agent instead. A lead's session
+                      (its agent has delegate lines in the org chart) still continues. When off,
+                      both continue.
+                    </div>
+                    <div class="srcline">
+                      <span class="badge b-stored">Stored</span><span>Saved here · built-in Off</span>
+                    </div>
+                    <div class="pbtns">
+                      <button
+                        class="btn btn-ghost pbtn"
+                        style="box-shadow: inset 0 0 0 1px var(--line)"
+                      >
+                        Use default</button
+                      ><button class="btn btn-secondary pbtn">Edit</button>
+                    </div>
+                    <div style="grid-column: 1/-1"><span class="size" style="margin: 0">each 44 px tall</span></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="phone">
+            <div class="bar">Settings</div>
+            <div class="body">
+              <div class="ledger">
+                <div class="group" style="border-top: 0; padding: 0 14px">Timeouts and nudges</div>
+                <div class="row editing" style="padding: 14px">
+                  <div class="stack">
+                    <div class="label">Max turns</div>
+                    <div class="force mono" style="text-align: right">50</div>
+                    <div class="desc">
+                      The most turns one run may take, for every agent. A run that reaches it is
+                      stopped and fails with max_turns.
+                    </div>
+                    <div class="srcline">
+                      <span class="badge b-default">Default</span><span>Built in · turns</span>
+                      <span class="rowstate crit" style="margin-left: auto; line-height: 1.4"
+                        >Not saved</span
+                      >
+                    </div>
+                  </div>
+                  <div class="strip">
+                    <div class="field">
+                      <div class="field-line">
+                        <label for="p-mt">Stop after</label>
+                        <input
+                          id="p-mt"
+                          class="input"
+                          inputmode="numeric"
+                          value="250"
+                          aria-invalid="true"
+                        /><span class="unit">turns</span><span class="size">140×44, 16 px</span>
+                      </div>
+                      <div class="error" role="alert">Must be a whole number from 1 to 200</div>
+                    </div>
+                    <div class="hint">
+                      <span>Still in force: <span class="mono">50</span></span>
+                      <span class="rule">Allowed 1 to 200</span>
+                    </div>
+                    <div class="strip-btns">
+                      <button class="btn btn-ghost">Cancel</button
+                      ><button class="btn btn-primary">Save</button>
+                    </div>
+                  </div>
+                </div>
+                <div class="row editing" style="padding: 14px">
+                  <div class="stack">
+                    <div class="label">Refuse continuing workers past the context limit</div>
+                    <div class="force" style="text-align: right">Off</div>
+                    <div class="desc">
+                      When on, a worker's session (its agent dispatches no one) that has passed the
+                      Nudge a large context size can't be continued: a dispatch to it is refused,
+                      and the dispatcher is told to start a fresh agent instead. A lead's session
+                      (its agent has delegate lines in the org chart) still continues. When off,
+                      both continue.
+                    </div>
+                    <div class="srcline">
+                      <span class="badge b-default">Default</span><span>Built in</span>
+                    </div>
+                  </div>
+                  <div class="strip">
+                    <div class="seg" role="radiogroup" aria-label="Refuse continuing workers past the context limit">
+                      <button role="radio" aria-checked="true" class="ring">On</button
+                      ><button role="radio" aria-checked="false">Off</button>
+                    </div>
+                    <div class="hint">
+                      <span
+                        >Off → <span style="color: var(--fg); font-weight: 500">On</span> · stored
+                        here once saved</span
+                      >
+                      <span class="rule">On refuses workers only; leads still continue</span>
+                    </div>
+                    <div class="strip-btns">
+                      <button class="btn btn-ghost">Cancel</button
+                      ><button class="btn btn-primary">Save</button>
+                    </div>
+                    <span class="size" style="margin: 0; align-self: flex-start"
+                      >segments, Cancel, Save: 44 px tall</span
+                    >
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </body>
+</html>

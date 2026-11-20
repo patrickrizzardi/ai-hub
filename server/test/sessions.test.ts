@@ -577,7 +577,7 @@ describe("one user's session, reached by another", () => {
     const agent = await h.api(b.user, 'GET', `/api/v1/agents/${b.agentId}`);
     const forgedAgent = { ...agent.json, userId: b.user, ruleIds, runbookIds };
     // B's agent with A's ids, in a session that names A's project
-    const forged = buildRunOptions(forgedAgent, h.workspaceRoot, 't', {
+    const forged = await buildRunOptions(forgedAgent, h.workspaceRoot, 't', {
       hubTools: null,
       lineContext: [],
       mode: 'work',
@@ -587,7 +587,7 @@ describe("one user's session, reached by another", () => {
     expect(forged.hooks).toBeUndefined();
     // the same ids are injected for their owner, so the empty list above is the filter's doing
     const ownAgent = { ...agent.json, userId: a.user, ruleIds, runbookIds };
-    const own = buildRunOptions(ownAgent, h.workspaceRoot, 't', {
+    const own = await buildRunOptions(ownAgent, h.workspaceRoot, 't', {
       hubTools: null,
       lineContext: [],
       mode: 'work',
@@ -667,48 +667,41 @@ describe('the launch checks', () => {
   });
 });
 
-describe("an agent's turn cap", () => {
-  // High tier (the cap bounds how long a run goes on; owner-only data). Bug caught: a cap the
-  // owner saved that never reaches the turn's options (every agent runs 50), a cap read once and
-  // kept across a resume, an invalid cap (0, 201, 1.5, a string) stored, so a run is unbounded or
-  // never starts, a body that leaves the cap out clearing it, and null not returning to the default.
-  test('the saved cap reaches every turn, and an invalid one is refused', async () => {
+describe("the hub's Max turns", () => {
+  // High tier (the cap bounds how long a run goes on). Bug caught: a stored Max turns that never
+  // reaches the turn's options (every run takes 50), a value read once and kept across a resume, a
+  // cleared value not returning to the default of 50, or an agent save still taking a cap of its own.
+  test('every turn runs with the stored value, 50 when none is stored', async () => {
     const u = await setUpUser();
-    const body = agentBody('Helper', [u.projectId]);
-    const save = async (extra: object) =>
-      h.api(u.user, 'PUT', `/api/v1/agents/${u.agentId}`, { ...body, ...extra });
+    const setMaxTurns = async (maxTurns: number | null) =>
+      h.api(u.user, 'PATCH', '/api/v1/settings', { maxTurns });
+    const nextTurnEnd = async (socket: SocketClient, index: number) =>
+      socket.next(
+        (m) =>
+          m.type === 'turnEnd' &&
+          socket.received.filter((x) => x.type === 'turnEnd').indexOf(m) === index,
+      );
 
-    for (const invalid of [0, 201, 1.5, '50', -3]) {
-      const refused = await save({ maxTurns: invalid });
-      expect(refused.status).toBe(400);
-      expect(refused.text).toContain('turn cap');
-    }
-    expect((await h.api(u.user, 'GET', `/api/v1/agents/${u.agentId}`)).json.maxTurns).toBeNull();
-
-    expect((await save({ maxTurns: 200 })).json.maxTurns).toBe(200);
-    // a body that leaves the cap out keeps it
-    expect((await save({})).json.maxTurns).toBe(200);
-
+    expect((await setMaxTurns(200)).status).toBe(200);
     const socket = await opened(h.connect(u.user));
     const sessionId = await startSession(socket, u.agentId, u.projectId);
-    expect((await save({ maxTurns: 7 })).json.maxTurns).toBe(7);
+    expect((await setMaxTurns(7)).status).toBe(200);
     socket.send({ type: 'send', sessionId, text: 'again' });
-    await socket.next(
-      (m) =>
-        m.type === 'turnEnd' &&
-        socket.received.filter((x) => x.type === 'turnEnd').indexOf(m) === 1,
-    );
-    expect((await save({ maxTurns: null })).json.maxTurns).toBeNull();
+    await nextTurnEnd(socket, 1);
+    expect((await setMaxTurns(null)).json.maxTurns).toMatchObject({ value: 50, stored: null });
     socket.send({ type: 'send', sessionId, text: 'and once more' });
-    await socket.next(
-      (m) =>
-        m.type === 'turnEnd' &&
-        socket.received.filter((x) => x.type === 'turnEnd').indexOf(m) === 2,
-    );
+    await nextTurnEnd(socket, 2);
     expect(calls.filter((c) => c.session.id === sessionId).map((c) => c.options.maxTurns)).toEqual([
       200, 7, 50,
     ]);
     await socket.close();
+
+    // the agent has no cap of its own: its body and its stored row carry none
+    const saved = await h.api(u.user, 'PUT', `/api/v1/agents/${u.agentId}`, {
+      ...agentBody('Helper', [u.projectId]),
+      maxTurns: 7,
+    });
+    expect(saved.json).not.toHaveProperty('maxTurns');
   });
 });
 

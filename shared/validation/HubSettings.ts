@@ -34,6 +34,18 @@ import type { DependencyGate } from './Board';
  *                      that project only (server/modules/notes/budget.ts; migration 97). 0 is
  *                      no limit: no agent has an always-on budget
  *
+ * maxTurns            the most turns one run of any agent may take (the CLI's maxTurns). A run that reaches it fails with
+ *                      kind max_turns. The nudges above only ask the agent to stop; this is the one
+ *                      hard stop on a run that loops, so it has no off value (migration 120; it
+ *                      replaced the per-agent cap of migration 113). The bounds are #438's
+ *
+ * refuseContextLimitWorkers  on or off, off by default: when on, dispatch_agent refuses to continue
+ *                      a session at or over contextNudgeTokens whose agent dispatches no one (a
+ *                      worker, by the org chart), and a lead's session continues. A toggle, not a
+ *                      number, so it sits beside the choice settings (hubToggleSpecs) and follows
+ *                      the same order: stored, environment, default. Only the setting lives here;
+ *                      the refusal reads it from hubSettings()
+ *
  * taskDependencyGate  the status a card must be at or past for a card that depends on it to be
  *                      accepted: done, inReview or needsReview (Board.ts meetsGate). It is a
  *                      choice, not a number, so it sits beside the numeric settings
@@ -114,6 +126,13 @@ export const hubSettingSpecs = {
     max: 200_000,
     zeroAllowed: true,
   },
+  maxTurns: {
+    env: 'HUB_MAX_TURNS',
+    fallback: 50,
+    min: 1,
+    max: 200,
+    zeroAllowed: false,
+  },
 } as const satisfies Record<string, SettingSpec>;
 
 // The settings that pick one of a list instead of a number. Same sources and order as the numeric
@@ -130,6 +149,19 @@ export const hubChoiceSpecs = {
 >;
 
 export type HubChoiceName = keyof typeof hubChoiceSpecs;
+
+// The settings that are on or off. Same sources and order as the others; an environment value is
+// 'true' or 'false' (any case), and anything else is ignored with a warning.
+export const hubToggleSpecs = {
+  refuseContextLimitWorkers: {
+    env: 'HUB_REFUSE_WORKERS_PAST_CONTEXT',
+    fallback: false,
+  },
+} as const satisfies Record<string, { env: string; fallback: boolean }>;
+
+export type HubToggleName = keyof typeof hubToggleSpecs;
+
+export const hubToggleNames = Object.keys(hubToggleSpecs) as Array<HubToggleName>;
 
 export const hubChoiceNames = Object.keys(hubChoiceSpecs) as Array<HubChoiceName>;
 
@@ -169,7 +201,9 @@ export const HubSettingsPatchSchema = v.strictObject({
   cacheMissTokens: v.optional(v.nullable(settingValue('cacheMissTokens'))),
   worktreeIdleDays: v.optional(v.nullable(settingValue('worktreeIdleDays'))),
   noteBudgetTokens: v.optional(v.nullable(settingValue('noteBudgetTokens'))),
+  maxTurns: v.optional(v.nullable(settingValue('maxTurns'))),
   taskDependencyGate: v.optional(v.nullable(v.picklist(dependencyGates))),
+  refuseContextLimitWorkers: v.optional(v.nullable(v.boolean())),
 });
 
 export type HubSettingsPatch = v.InferOutput<typeof HubSettingsPatchSchema>;
@@ -194,6 +228,14 @@ export const HubChoiceSettingSchema = v.object({
   fallback: v.picklist(dependencyGates),
 });
 
+// A toggle setting as GET and PATCH return it, in the numeric settings' shape with a boolean value.
+export const HubToggleSettingSchema = v.object({
+  value: v.boolean(),
+  source: v.picklist(['stored', 'environment', 'default']),
+  stored: v.nullable(v.boolean()),
+  fallback: v.boolean(),
+});
+
 // GET /api/v1/settings and the answer to a PATCH: every setting, and when the row last changed.
 export const HubSettingsSchema = v.object({
   maxRunningSessions: HubSettingSchema,
@@ -204,14 +246,18 @@ export const HubSettingsSchema = v.object({
   cacheMissTokens: HubSettingSchema,
   worktreeIdleDays: HubSettingSchema,
   noteBudgetTokens: HubSettingSchema,
+  maxTurns: HubSettingSchema,
   taskDependencyGate: HubChoiceSettingSchema,
+  refuseContextLimitWorkers: HubToggleSettingSchema,
   updatedAt: v.string(),
 });
 
 export type HubSetting = v.InferOutput<typeof HubSettingSchema>;
 export type HubChoiceSetting = v.InferOutput<typeof HubChoiceSettingSchema>;
+export type HubToggleSetting = v.InferOutput<typeof HubToggleSettingSchema>;
 export type HubSettingsView = v.InferOutput<typeof HubSettingsSchema>;
 
 // The values in force, the shape everything in the hub that needs a setting reads.
 export type HubSettingValues = Record<HubSettingName, number> &
-  Record<HubChoiceName, DependencyGate>;
+  Record<HubChoiceName, DependencyGate> &
+  Record<HubToggleName, boolean>;

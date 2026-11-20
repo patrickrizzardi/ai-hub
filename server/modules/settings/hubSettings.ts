@@ -6,6 +6,8 @@ import {
   hubChoiceSpecs,
   hubSettingNames,
   hubSettingSpecs,
+  hubToggleNames,
+  hubToggleSpecs,
   HubSettingsPatchSchema,
   isAllowedValue,
 } from '../../../shared/validation/HubSettings';
@@ -16,6 +18,8 @@ import type {
   HubSetting,
   HubSettingName,
   HubSettingValues,
+  HubToggleName,
+  HubToggleSetting,
   HubSettingsView,
 } from '../../../shared/validation/HubSettings';
 
@@ -33,14 +37,18 @@ import type {
  * the cache to expire or listen for changes. The environment is read on every call, so a test or an
  * operator changing a variable sees it at once.
  *
- * A choice setting (taskDependencyGate) follows the same order with its option list as the bounds.
+ * A choice setting (taskDependencyGate) follows the same order with its option list as the bounds;
+ * a toggle (refuseContextLimitWorkers) the same, with 'true' or 'false' as the only values.
  *
  * Transport: HTTP only (transport/http/settings.ts). A PATCH returns the full settings, which the
  * client swaps into its state; no websocket message is sent, because nothing changes the settings
  * behind a client's back, and a client reloads them over GET on page load and on reconnect.
  */
 
-type Row = Pick<HubSettingsAttributes, HubSettingName | HubChoiceName | 'updatedAt'>;
+type Row = Pick<
+  HubSettingsAttributes,
+  HubSettingName | HubChoiceName | HubToggleName | 'updatedAt'
+>;
 
 // The row as last read or written; a write replaces it once the update is done.
 let cached: Promise<Row> | null = null;
@@ -134,11 +142,37 @@ const choiceOf = (name: HubChoiceName, row: Row): HubChoiceSetting => {
   };
 };
 
+// A toggle's value in the environment: 'true' or 'false' in any case; null when unset, empty or
+// anything else (ignored with a warning).
+const toggleFromEnvironment = (name: HubToggleName): boolean | null => {
+  const variable = hubToggleSpecs[name].env;
+  const raw = Bun.env[variable]?.trim().toLowerCase() ?? '';
+  if (raw === '') return null;
+  if (raw === 'true') return true;
+  if (raw === 'false') return false;
+  warnOnce(`${variable}=${raw}`, `${variable}=${raw} is not true or false for ${name}; ignored`);
+  return null;
+};
+
+const toggleOf = (name: HubToggleName, row: Row): HubToggleSetting => {
+  const env = toggleFromEnvironment(name);
+  const fallback = env ?? hubToggleSpecs[name].fallback;
+  const stored = row[name];
+  if (stored !== null) return { value: stored, source: 'stored', stored, fallback };
+  return {
+    value: fallback,
+    source: env === null ? 'default' : 'environment',
+    stored: null,
+    fallback,
+  };
+};
+
 const viewOf = (row: Row): HubSettingsView => {
   const entries = hubSettingNames.map((name) => [name, settingOf(name, row)] as const);
   return {
     ...(Object.fromEntries(entries) as Record<HubSettingName, HubSetting>),
     taskDependencyGate: choiceOf('taskDependencyGate', row),
+    refuseContextLimitWorkers: toggleOf('refuseContextLimitWorkers', row),
     updatedAt: row.updatedAt.toISOString(),
   };
 };
@@ -150,6 +184,7 @@ export const hubSettings = async (): Promise<HubSettingValues> => {
   return {
     ...(Object.fromEntries(entries) as Record<HubSettingName, number>),
     taskDependencyGate: choiceOf('taskDependencyGate', row).value,
+    refuseContextLimitWorkers: toggleOf('refuseContextLimitWorkers', row).value,
   };
 };
 
@@ -160,7 +195,8 @@ export const findHubSettings = async (): Promise<HubSettingsView> => viewOf(awai
 let writes: Promise<unknown> = Promise.resolve();
 
 type Changes = Partial<Record<HubSettingName, number | null>> &
-  Partial<Record<HubChoiceName, DependencyGate | null>>;
+  Partial<Record<HubChoiceName, DependencyGate | null>> &
+  Partial<Record<HubToggleName, boolean | null>>;
 
 const write = async (changes: Changes): Promise<Row> => {
   cached = null;
@@ -183,7 +219,7 @@ const write = async (changes: Changes): Promise<Row> => {
 export const updateHubSettings = async (input: unknown): Promise<HubSettingsView> => {
   const patch = v.parse(HubSettingsPatchSchema, input);
   const changes = Object.fromEntries(
-    [...hubSettingNames, ...hubChoiceNames].flatMap((name) =>
+    [...hubSettingNames, ...hubChoiceNames, ...hubToggleNames].flatMap((name) =>
       patch[name] === undefined ? [] : [[name, patch[name]]],
     ),
   ) as Changes;

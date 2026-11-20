@@ -1,11 +1,5 @@
 import type { boardScopes, TaskStatus, watchKinds } from '@shared/validation/Board';
-import {
-  DEFAULT_MAX_TURNS,
-  MAX_TURNS_MAX,
-  MAX_TURNS_MIN,
-  MaxTurnsSchema,
-  VerifierLensSchema,
-} from '@shared/validation/Agent';
+import { VerifierLensSchema } from '@shared/validation/Agent';
 import { claudeEffort, claudeModel } from '@shared/validation/Claude';
 import * as v from 'valibot';
 
@@ -39,8 +33,6 @@ export interface AgentDraft {
   readonly boardGrants: ReadonlyArray<TaskStatus>;
   /** What the verifier lens box holds; an empty or blank one is saved as null (`lensBody`). */
   readonly verifierLens: string;
-  /** What the Max turns box holds; an empty or blank one is saved as null (`parseMaxTurns`). */
-  readonly maxTurns: string;
 }
 
 export const draftFromAgent = (agent: Agent): AgentDraft => ({
@@ -60,7 +52,6 @@ export const draftFromAgent = (agent: Agent): AgentDraft => ({
   boardScope: agent.boardScope,
   boardGrants: agent.boardGrants,
   verifierLens: agent.verifierLens ?? '',
-  maxTurns: agent.maxTurns === null ? '' : String(agent.maxTurns),
 });
 
 /**
@@ -84,7 +75,6 @@ export const newAgentDraft = (): AgentDraft => ({
   boardScope: 'reach',
   boardGrants: [],
   verifierLens: '',
-  maxTurns: '',
 });
 
 /** The description as the save sends it: trimmed, and null for none. */
@@ -102,38 +92,6 @@ export const lensProblem = (lens: string): string | null => {
   }
   const check = v.safeParse(VerifierLensSchema, body);
   return check.success ? null : check.issues[0].message;
-};
-
-/** The one message for any Max turns text the server would refuse: out of range or not whole. */
-export const MAX_TURNS_PROBLEM = `Enter a whole number from ${MAX_TURNS_MIN} to ${MAX_TURNS_MAX}, or leave it empty for the hub default, ${DEFAULT_MAX_TURNS}.`;
-
-export type MaxTurnsParse =
-  | { readonly valid: true; readonly value: number | null }
-  | { readonly valid: false; readonly problem: string };
-
-/**
- * The Max turns text as the save sends it: null for an empty or blank box (the hub default),
- * otherwise the whole number the shared schema accepts. Anything else names its problem.
- */
-export const parseMaxTurns = (text: string): MaxTurnsParse => {
-  const trimmed = text.trim();
-  if (trimmed === '') {
-    return { valid: true, value: null };
-  }
-  // digits only: Number() would also take '1e2', '0x10' and '12.0'
-  if (!/^\d+$/.test(trimmed)) {
-    return { valid: false, problem: MAX_TURNS_PROBLEM };
-  }
-  const check = v.safeParse(MaxTurnsSchema, Number(trimmed));
-  return check.success
-    ? { valid: true, value: check.output }
-    : { valid: false, problem: MAX_TURNS_PROBLEM };
-};
-
-/** Why the server would refuse the Max turns the box holds; null if it would not. */
-export const maxTurnsProblem = (text: string): string | null => {
-  const parsed = parseMaxTurns(text);
-  return parsed.valid ? null : parsed.problem;
 };
 
 const sameSet = <Value>(a: ReadonlyArray<Value>, b: ReadonlyArray<Value>): boolean =>
@@ -155,8 +113,7 @@ const isSameDraft = (a: AgentDraft, b: AgentDraft): boolean =>
   a.defaultWatch === b.defaultWatch &&
   a.boardScope === b.boardScope &&
   sameSet(a.boardGrants, b.boardGrants) &&
-  lensBody(a.verifierLens) === lensBody(b.verifierLens) &&
-  a.maxTurns.trim() === b.maxTurns.trim();
+  lensBody(a.verifierLens) === lensBody(b.verifierLens);
 
 /** True when a new agent's draft differs from the blank one. */
 export const isNewAgentDirty = (draft: AgentDraft): boolean => !isSameDraft(draft, newAgentDraft());
@@ -250,7 +207,6 @@ export const rebaseEdit = (edit: AgentEdit, agent: Agent): AgentEdit => {
       edit.draft.verifierLens,
       saved.verifierLens,
     ),
-    maxTurns: scalar('maxTurns', 'max turns', edit.draft.maxTurns, saved.maxTurns),
   };
   // an item cannot be both attached by hand and excluded: the saved agent's side stays
   const settle = (

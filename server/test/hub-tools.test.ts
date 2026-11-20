@@ -22,6 +22,7 @@ import { TranscriptSchema } from '../../shared/validation/Transcript';
 import type { Sender } from '../../shared/validation/Transcript';
 import type { SessionMode, SessionView } from '../../shared/validation/Session';
 import * as v from 'valibot';
+import Session from '../database/models/Session';
 import { startHarness } from './harness';
 import type { Harness, SocketClient } from './harness';
 import { textOf as messageText } from '../modules/claude/turnInput';
@@ -211,6 +212,7 @@ afterAll(async () => {
 afterEach(async () => {
   delete Bun.env['HUB_MAX_RUNNING_SESSIONS'];
   delete Bun.env['HUB_TOOL_TIMEOUT_SECONDS'];
+  delete Bun.env['HUB_REFUSE_WORKERS_PAST_CONTEXT'];
   const open = [...ownerSockets.values()];
   ownerSockets.clear();
   await Promise.all(open.map(async (socket) => socket.close()));
@@ -1283,7 +1285,6 @@ describe('which hub tools an agent is served', () => {
   test('list_agents lists the agents dispatch accepts, with the projects it launches in', async () => {
     const w = await setUp();
     const { default: Project } = await import('../database/models/Project');
-    const { default: Agent } = await import('../database/models/Agent');
     const { delegateReach } = await import('../modules/org/reach');
     const cloning = await Project.create({
       userId: w.user,
@@ -1304,7 +1305,6 @@ describe('which hub tools an agent is served', () => {
       await line(w.user, w.managerSeat, await seat(w.user, created.json.id as number));
     };
     await attached('Half', [w.alpha, cloning.id], 'Triages incoming bugs');
-    await Agent.update({ maxTurns: 120 }, { where: { userId: w.user, name: 'Half' } });
     await attached('Bare', []);
 
     const manager = await startOwn(w.user, w.manager, w.alpha, 'list agents');
@@ -1317,15 +1317,14 @@ describe('which hub tools an agent is served', () => {
     const entry = (name: string): string =>
       listed.find((text) => text.startsWith(`- ${name} `)) ?? '';
     expect(entry('Worker')).toEndWith(
-      `projects: alpha (projectId ${w.alpha}), beta (projectId ${w.beta}); turn cap 50`,
+      `projects: alpha (projectId ${w.alpha}), beta (projectId ${w.beta})`,
     );
     expect(entry('Half')).toContain(
       `Triages incoming bugs; projects: alpha (projectId ${w.alpha}); not ready, so dispatch_agent refuses them: cloning (projectId ${cloning.id})`,
     );
     expect(entry('Bare')).toContain('dispatch it with no projectId');
-    // the owner's cap, else the default of 50
-    expect(entry('Bare')).toContain('turn cap 50');
-    expect(entry('Half')).toContain('turn cap 120');
+    // the turn cap is the hub's one setting, so no entry carries one
+    expect(listed.join('\n')).not.toContain('turn cap');
     expect(entry('Bare')).toStartWith(`- Bare (agentId `);
     expect(entry('Bare')).not.toContain('null');
   });
@@ -1652,33 +1651,6 @@ describe('library changes wait for the owner', () => {
       },
     ],
   ];
-
-  // High tier (owner-only data). Bug caught: an agent raising a cap through a library change
-  // request (write_agent given a maxTurns it has no field for), or an approved update to the agent
-  // clearing the cap the owner set.
-  test("a change request cannot set or clear an agent's turn cap", async () => {
-    const w = await setUp();
-    const { call } = await writer(w);
-    const saved = await h.api(w.user, 'PUT', `/api/v1/agents/${w.worker}`, {
-      ...agentBody('Worker', ['Read'], [w.alpha, w.beta]),
-      maxTurns: 120,
-    });
-    expect(saved.json.maxTurns).toBe(120);
-
-    const id = changeId(
-      await call('write_agent', {
-        agentId: w.worker,
-        reason: 'more room',
-        definition: 'You are careful.',
-        maxTurns: 200,
-      }),
-    );
-    const approved = await decide(w.user, id, 'approve');
-    expect(approved.status).toBe(200);
-    expect(approved.json.proposed).not.toHaveProperty('maxTurns');
-    const after = await h.api(w.user, 'GET', `/api/v1/agents/${w.worker}`);
-    expect([after.json.definition, after.json.maxTurns]).toEqual(['You are careful.', 120]);
-  });
 
   // High tier (data integrity: what an approval writes into the library). Bug caught, one row per
   // kind and operation: a proposal applied when the tool is called (before the owner decides);
@@ -5582,5 +5554,83 @@ describe('forwarding an image to the dispatcher or the owner', () => {
     expect(runs.filter((run) => run.sessionId === leadRun.sessionId)).toHaveLength(1);
     release('fww-l');
     release('fww-m');
+  });
+});
+
+describe('continuing a session past the context limit', () => {
+  // High tier (authorization of a send, set by the hub setting and the org chart). Bug caught, one
+  // row each: a worker's nudged session continued with the setting on (the refusal missing, or
+  // without the last checklist or the fresh-agent text); a lead's session refused, because the
+  // refusal read a role tag or the seat's own leader instead of the seat's own delegate lines; a
+  // session refused with the setting off.
+  const FRESH_AGENT_TEXT = 'dispatch a fresh agent: carry forward state, not done and traps';
+
+  // The manager with a worker and a lead (a seat with a delegate line of its own) it dispatched, both
+  // finished and both past the context nudge.
+  const nudgedWorkerAndLead = async (name: string) => {
+    const w = await setUp();
+    const lead = await extraAgent(w, 'Lead', ['Read']);
+    const tester = await extraAgent(w, 'Tester', ['Read']);
+    const leadSeat = await seat(w.user, lead);
+    // the lower line first: a seat with a leader cannot take on a seat with none (the level rule)
+    await line(w.user, leadSeat, await seat(w.user, tester));
+    await line(w.user, w.managerSeat, leadSeat);
+    const call = toolsOf(await startOwn(w.user, w.manager, w.alpha, `GATE ${name}-m`));
+    const dispatchAndFinish = async (agentId: number, text: string): Promise<string> => {
+      const sessionId = dispatched(
+        await call('dispatch_agent', { agentId, projectId: w.alpha, text }),
+      );
+      // already idle when the wait starts, or finished while it waits
+      expect(textOf(await call('wait_for_agents', { sessionIds: [sessionId] }))).toMatch(
+        /finished|idle/,
+      );
+      await Session.update({ contextNudgedAt: new Date() }, { where: { id: sessionId } });
+      return sessionId;
+    };
+    const workerSession = await dispatchAndFinish(w.worker, `${name} worker job`);
+    const leadSession = await dispatchAndFinish(lead, `${name} lead job`);
+    return { call, workerSession, leadSession, release: () => release(`${name}-m`) };
+  };
+
+  test('with the setting on, a worker past the limit is refused with its last checklist and the fresh-agent text', async () => {
+    Bun.env['HUB_REFUSE_WORKERS_PAST_CONTEXT'] = 'true';
+    const { call, workerSession, release: releaseManager } = await nudgedWorkerAndLead('ctxw');
+    const refused = await call('dispatch_agent', { sessionId: workerSession, text: 'more' });
+    expect(refused.isError).toBe(true);
+    expect(textOf(refused)).toContain(`session ${workerSession} is over the context limit`);
+    expect(textOf(refused)).toContain('Its last checklist:\ndone: ctxw worker job');
+    expect(textOf(refused)).toContain(FRESH_AGENT_TEXT);
+    // refused before anything was sent: no second run of the worker
+    expect(runs.filter((run) => run.sessionId === workerSession)).toHaveLength(1);
+    releaseManager();
+  });
+
+  test("with the setting on, a lead's session past the limit continues", async () => {
+    Bun.env['HUB_REFUSE_WORKERS_PAST_CONTEXT'] = 'true';
+    const { call, leadSession, release: releaseManager } = await nudgedWorkerAndLead('ctxl');
+    const sent = await call('dispatch_agent', { sessionId: leadSession, text: 'ctxl again' });
+    expect(sent.isError).toBeFalsy();
+    await until(() =>
+      runs.find((run) => run.sessionId === leadSession && run.prompt === 'ctxl again'),
+    );
+    releaseManager();
+  });
+
+  test('with the setting off, both a worker and a lead past the limit continue', async () => {
+    const {
+      call,
+      workerSession,
+      leadSession,
+      release: releaseManager,
+    } = await nudgedWorkerAndLead('ctxo');
+    for (const [sessionId, text] of [
+      [workerSession, 'ctxo worker again'],
+      [leadSession, 'ctxo lead again'],
+    ] as const) {
+      const sent = await call('dispatch_agent', { sessionId, text });
+      expect([text, sent.isError]).toEqual([text, undefined]);
+      await until(() => runs.find((run) => run.sessionId === sessionId && run.prompt === text));
+    }
+    releaseManager();
   });
 });

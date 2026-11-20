@@ -2,7 +2,7 @@ import type { ReactElement } from 'react';
 import { Link } from 'react-router';
 
 import type { HubSetting, HubSettingsView } from '@shared/validation/HubSettings';
-import { hubChoiceNames, hubSettingNames } from '@shared/validation/HubSettings';
+import { hubChoiceNames, hubSettingNames, hubToggleNames } from '@shared/validation/HubSettings';
 
 import { Badge } from '@/components/ui/Badge';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -12,6 +12,7 @@ import { useSettings } from './api/queries';
 import { ChoiceSetting } from './components/ChoiceSetting';
 import { ledgerColumns, ledgerTable, ledgerWide, sourceTones } from './components/LedgerRow';
 import { NumberSetting } from './components/NumberSetting';
+import { ToggleSetting } from './components/ToggleSetting';
 import { settingGroups } from './logic/settingsText';
 import { isUnsaved, useSettingDrafts } from './useSettingEditor';
 
@@ -47,7 +48,7 @@ const SourceKey = (): ReactElement => (
   </div>
 );
 
-const everySetting = [...hubSettingNames, ...hubChoiceNames];
+const everySetting = [...hubSettingNames, ...hubChoiceNames, ...hubToggleNames];
 
 /** How many settings each source supplies. */
 const sourceCounts = (view: HubSettingsView): Record<HubSetting['source'], number> => {
@@ -142,6 +143,9 @@ export const SettingsPage = (): ReactElement => {
             ))}
             {group.choices.map((name) => (
               <ChoiceSetting key={name} name={name} setting={view[name]} drafts={drafts} />
+            ))}
+            {group.toggles.map((name) => (
+              <ToggleSetting key={name} name={name} setting={view[name]} drafts={drafts} />
             ))}
           </div>
         ))}

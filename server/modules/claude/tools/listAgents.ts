@@ -11,7 +11,7 @@ import type { DispatchTargetEntry, HubOps } from './contract';
  */
 
 export const LIST_AGENTS_DESCRIPTION =
-  'List the agents you may dispatch with dispatch_agent: for each, its agentId, its name, a one-line description of what the agent is for, the projects you can start it in (projectId and name), and any project attached to it that is not ready yet (still being cloned, failed, or its folder gone), which dispatch_agent refuses, and its turn cap: the most turns one run of it may take, set per agent by the owner (50 when the owner set none). A run that reaches it fails with kind max_turns, so size a brief to fit the cap of the agent you give it to. An agent with no project listed can still be started with no projectId. Takes no input; call it before dispatching to get the agentId and projectId to pass.';
+  'List the agents you may dispatch with dispatch_agent: for each, its agentId, its name, a one-line description of what the agent is for, the projects you can start it in (projectId and name), and any project attached to it that is not ready yet (still being cloned, failed, or its folder gone), which dispatch_agent refuses. An agent with no project listed can still be started with no projectId. Takes no input; call it before dispatching to get the agentId and projectId to pass.';
 
 const projectsText = (projects: DispatchTargetEntry['projects']): string =>
   projects.map(({ projectId, name }) => `${name} (projectId ${projectId})`).join(', ');
@@ -25,7 +25,6 @@ const entryText = (entry: DispatchTargetEntry): string => {
       ? []
       : [`not ready, so dispatch_agent refuses them: ${projectsText(entry.notReady)}`]),
     ...(entry.backBrief ? ['it sends a back brief for your approval before it starts'] : []),
-    `turn cap ${entry.maxTurns}`,
     ...(entry.maxRunning === null ? [] : [`at most ${entry.maxRunning} of it run at once`]),
   ];
   const described = entry.description === null ? '' : `${entry.description}; `;

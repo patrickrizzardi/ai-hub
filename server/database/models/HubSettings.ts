@@ -1,12 +1,18 @@
 import { DataTypes, Model } from 'sequelize';
 import { sequelize } from '.';
-import type { HubChoiceName, HubSettingName } from '../../../shared/validation/HubSettings';
+import type {
+  HubChoiceName,
+  HubSettingName,
+  HubToggleName,
+} from '../../../shared/validation/HubSettings';
 
 // The hub's one settings row (migration 24; cacheMissTokens from migration 33, taskDependencyGate from 51,
-// worktreeIdleDays from 71, noteBudgetTokens from 97): a nullable column
+// worktreeIdleDays from 71, noteBudgetTokens from 97, maxTurns and
+// refuseContextLimitWorkers from 120): a nullable column
 // per setting, null when not stored.
 export type HubSettingsAttributes = Record<HubSettingName, number | null> &
-  Record<HubChoiceName, string | null> & {
+  Record<HubChoiceName, string | null> &
+  Record<HubToggleName, boolean | null> & {
     id: number;
     updatedAt: Date;
   };
@@ -24,7 +30,9 @@ export default class HubSettings
   declare readonly cacheMissTokens: number | null;
   declare readonly worktreeIdleDays: number | null;
   declare readonly noteBudgetTokens: number | null;
+  declare readonly maxTurns: number | null;
   declare readonly taskDependencyGate: string | null;
+  declare readonly refuseContextLimitWorkers: boolean | null;
   declare readonly updatedAt: Date;
 }
 
@@ -41,7 +49,9 @@ HubSettings.init(
     cacheMissTokens: { ...setting },
     worktreeIdleDays: { ...setting },
     noteBudgetTokens: { ...setting },
+    maxTurns: { ...setting },
     taskDependencyGate: { type: DataTypes.TEXT, allowNull: true },
+    refuseContextLimitWorkers: { type: DataTypes.BOOLEAN, allowNull: true },
     updatedAt: { type: DataTypes.DATE, allowNull: false },
   },
   {

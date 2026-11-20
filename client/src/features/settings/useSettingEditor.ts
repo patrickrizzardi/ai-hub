@@ -4,12 +4,13 @@ import type {
   HubChoiceName,
   HubSettingName,
   HubSettingsPatch,
+  HubToggleName,
 } from '@shared/validation/HubSettings';
 
 import { useUpdateSettings } from './api/queries';
 import { refusalText } from './logic/settingsText';
 
-export type SettingKey = HubSettingName | HubChoiceName;
+export type SettingKey = HubSettingName | HubChoiceName | HubToggleName;
 
 /** An editor that is open: the text in its field, and for a setting that has one, whether Off is picked. */
 export interface Draft {
@@ -54,7 +55,7 @@ export interface SettingEditor {
   /** Closes the editor and drops what was typed. */
   readonly cancel: () => void;
   /** Sends a PATCH naming only this setting; the editor closes once the hub has taken it. */
-  readonly save: (value: number | string) => void;
+  readonly save: (value: number | string | boolean) => void;
   /** Sends null for this setting at once: the stored value goes and the fallback applies. */
   readonly useDefault: () => void;
   /** The hub's reason when it refused the last request for this setting, else undefined. */
@@ -71,7 +72,7 @@ export interface SettingEditor {
 export const useSettingEditor = (name: SettingKey, shared: SettingDrafts): SettingEditor => {
   const update = useUpdateSettings();
 
-  const send = (value: number | string | null, onDone: () => void): void => {
+  const send = (value: number | string | boolean | null, onDone: () => void): void => {
     // the one key is this setting's name, which the union of names makes too wide for the patch type
     const patch = { [name]: value } as HubSettingsPatch;
     update.mutate(patch, { onSuccess: onDone });

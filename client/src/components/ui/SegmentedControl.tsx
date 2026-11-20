@@ -57,6 +57,11 @@ interface SegmentedControlProps<Value extends string> {
    * does not save it.
    */
   readonly activation?: 'automatic' | 'manual';
+  /**
+   * A save is on its way: the segments read as unavailable (aria-disabled, 50%) and ignore
+   * choices, yet keep focus, since a disabled button would drop it.
+   */
+  readonly busy?: boolean;
 }
 
 /** A card's name, with the check mark the chosen card draws after it. */
@@ -87,6 +92,7 @@ export const SegmentedControl = <Value extends string>({
   wide = false,
   className,
   activation = 'automatic',
+  busy = false,
   ...rest
 }: SegmentedControlProps<Value>): ReactElement => {
   const cards = look === 'cards';
@@ -105,6 +111,9 @@ export const SegmentedControl = <Value extends string>({
       return;
     }
     event.preventDefault();
+    if (busy) {
+      return;
+    }
     const chosen = segments.findIndex((segment) => segment.value === value);
     const index = manual ? (focused ?? chosen) : chosen;
     // from nothing chosen, forward lands on the first and backward on the last
@@ -150,6 +159,7 @@ export const SegmentedControl = <Value extends string>({
           cards: 'grid grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-2',
           rows: 'grid gap-1.5',
         }[look],
+        busy && 'opacity-50',
         className,
       )}
     >
@@ -164,6 +174,7 @@ export const SegmentedControl = <Value extends string>({
             type="button"
             role="radio"
             aria-checked={on}
+            aria-disabled={busy || undefined}
             disabled={segment.disabled}
             tabIndex={
               (
@@ -175,7 +186,11 @@ export const SegmentedControl = <Value extends string>({
                 : -1
             }
             onFocus={manual ? (): void => setFocused(index) : undefined}
-            onClick={() => onValueChange(segment.value)}
+            onClick={() => {
+              if (!busy) {
+                onValueChange(segment.value);
+              }
+            }}
             className={cx(
               framed && !tiles ? 'rounded-[1px]' : 'rounded-control',
               'border-0 disabled:cursor-not-allowed disabled:opacity-40',

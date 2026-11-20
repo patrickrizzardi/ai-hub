@@ -288,7 +288,6 @@ export const updateAgentWithGrants = async (
     defaultWatch,
     boardScope,
     verifierLens,
-    maxTurns,
     boardGrants,
     ...fields
   } = v.parse(AgentUpdateSchema, input);
@@ -303,8 +302,8 @@ export const updateAgentWithGrants = async (
   return within(outer, async (transaction) => {
     // The update comes first: it locks the agent row, so two saves of one agent run one after the
     // other and cannot interleave their delete and insert of the links.
-    // a description, defaultWatch, boardScope, verifierLens or maxTurns left out of the body is left
-    // as it is stored; a null description, verifierLens or maxTurns clears it
+    // a description, defaultWatch, boardScope or verifierLens left out of the body is left as it is
+    // stored; a null description or verifierLens clears it
     const [count, [updated]] = await Agent.update(
       {
         ...fields,
@@ -312,7 +311,6 @@ export const updateAgentWithGrants = async (
         ...(defaultWatch === undefined ? {} : { defaultWatch }),
         ...(boardScope === undefined ? {} : { boardScope }),
         ...(verifierLens === undefined ? {} : { verifierLens }),
-        ...(maxTurns === undefined ? {} : { maxTurns }),
       },
       { where: { id, userId }, returning: true, transaction },
     );

@@ -5,7 +5,7 @@ import { Badge } from '@/components/ui/Badge';
 import type { IconName } from '@/components/ui/Icon';
 import { Icon } from '@/components/ui/Icon';
 import { cx } from '@/lib/cx';
-import { hubChoiceNames, hubSettingNames } from '@shared/validation/HubSettings';
+import { hubChoiceNames, hubSettingNames, hubToggleNames } from '@shared/validation/HubSettings';
 
 import { useAccounts, useSecrets } from '../secrets/api/queries';
 import { useServiceInstances } from '../services/api/queries';
@@ -69,7 +69,7 @@ const SideItem = ({
 );
 
 /** How many settings the Limits page lists, beside its name. */
-const settingCount = hubSettingNames.length + hubChoiceNames.length;
+const settingCount = hubSettingNames.length + hubChoiceNames.length + hubToggleNames.length;
 
 /**
  * The amber count beside Secrets: the gaps and the values that are due, or nothing. Colour is not
