@@ -3717,6 +3717,179 @@ describe('pausing a dispatcher', () => {
   });
 });
 
+describe('pausing down the tree', () => {
+  const handoff = {
+    state: 'branch feat/cascade at abc1234',
+    remaining: 'nothing',
+    traps: 'none',
+  };
+
+  // A manager over a lead over a tester and a helper, each started with a gate so its run stays open.
+  const tree = async (name: string) => {
+    const w = await setUp();
+    const lead = await extraAgent(w, 'Lead', ['Read', ...HUB_TOOLS]);
+    const tester = await extraAgent(w, 'Tester', ['Read']);
+    const helper = await extraAgent(w, 'Helper', ['Read']);
+    const leadSeat = await seat(w.user, lead);
+    await line(w.user, leadSeat, await seat(w.user, tester));
+    await line(w.user, leadSeat, await seat(w.user, helper));
+    await line(w.user, w.managerSeat, leadSeat);
+    const manager = await startOwn(w.user, w.manager, w.alpha, `GATE ${name}-m`);
+    const managerCall = toolsOf(manager);
+    const leadId = dispatched(
+      await managerCall('dispatch_agent', {
+        agentId: lead,
+        projectId: w.alpha,
+        text: `GATE ${name}-l`,
+      }),
+    );
+    const leadRun = await until(() => runs.find((run) => run.sessionId === leadId));
+    return {
+      w,
+      lead,
+      tester,
+      helper,
+      manager,
+      managerCall,
+      leadId,
+      leadRun,
+      leadCall: toolsOf(leadRun),
+    };
+  };
+
+  const runsOf = (sessionId: string): Array<Run> =>
+    runs.filter((run) => run.sessionId === sessionId);
+
+  // High tier (state machine over stored markers; which sessions a resume wakes). Bug caught: a
+  // pause that stops at the first level, or lists a session it did not pause; a session paused on
+  // its own woken by the root's resume (or left paused with its marker); a held message below lost
+  // or not starting its run on the root's resume; a session below resumed while still held by
+  // another root.
+  test('pauses every session below at any depth and lists it; the resume wakes only what the pause held', async () => {
+    const t = await tree('cas');
+    const testerId = dispatched(
+      await t.leadCall('dispatch_agent', {
+        agentId: t.tester,
+        projectId: t.w.alpha,
+        text: 'GATE cas-t',
+      }),
+    );
+    const helperId = dispatched(
+      await t.leadCall('dispatch_agent', {
+        agentId: t.helper,
+        projectId: t.w.alpha,
+        text: 'GATE cas-h',
+      }),
+    );
+    // the helper is paused on its own, before the manager pauses the lead
+    expect(textOf(await t.leadCall('pause_agent', { sessionId: helperId }))).toStartWith(
+      `Session ${helperId}: pausing.`,
+    );
+    const paused = textOf(await t.managerCall('pause_agent', { sessionId: t.leadId }));
+    expect(paused).toStartWith(`Session ${t.leadId}: pausing.`);
+    expect(paused).toEndWith(`Also paused, below it:\n- ${testerId}: pausing`);
+    expect(paused).not.toContain(helperId);
+    // a message for the tester while it is pausing waits, and its report waits for the lead
+    await t.leadCall('dispatch_agent', { sessionId: testerId, text: 'second' });
+    release('cas-t');
+    release('cas-h');
+    await until(() => (runsOf(testerId)[0]?.finished ? true : undefined));
+    expect(textOf(await t.managerCall('agent_status', { sessionIds: [t.leadId] }))).toContain(
+      ', pausing:',
+    );
+    expect(runsOf(testerId)).toHaveLength(1);
+
+    release('cas-l');
+    await until(() => (t.leadRun.finished ? true : undefined));
+    const resumed = textOf(await t.managerCall('resume_agent', { sessionId: t.leadId }));
+    expect(resumed).toContain(
+      `Also resumed, below it:\n- ${testerId}: resumed; its 1 message started a new run.`,
+    );
+    expect(resumed).not.toContain(helperId);
+    const second = await until(() => runsOf(testerId)[1]);
+    expect(second.prompt).toBe('second');
+    // the helper is still paused on its own: a message to it waits
+    await t.leadCall('dispatch_agent', { sessionId: helperId, text: 'still held' });
+    await h.api(t.w.user, 'GET', '/api/v1/health');
+    expect(runsOf(helperId)).toHaveLength(1);
+    expect(textOf(await t.leadCall('agent_status', { sessionIds: [helperId] }))).toContain(
+      ', paused:',
+    );
+    release('cas-m');
+  });
+
+  // High tier (state machine; the redeploy case). Bug caught: a session dispatched while its
+  // dispatcher is paused starting a run; its first message dropped; the root's resume not starting
+  // it; the dispatch answer silent about it.
+  test('a session dispatched under a paused agent is created paused and starts when the root resumes', async () => {
+    const t = await tree('cdp');
+    expect(textOf(await t.managerCall('pause_agent', { sessionId: t.leadId }))).toStartWith(
+      `Session ${t.leadId}: pausing.`,
+    );
+    const answer = textOf(
+      await t.leadCall('dispatch_agent', {
+        agentId: t.tester,
+        projectId: t.w.alpha,
+        text: 'born paused',
+      }),
+    );
+    const bornId = /^sessionId: (\S+)\nThis agent was created paused/.exec(answer)?.[1] ?? '';
+    expect(bornId).not.toBe('');
+    await h.api(t.w.user, 'GET', '/api/v1/health');
+    expect(runsOf(bornId)).toHaveLength(0);
+    const { default: Session } = await import('../database/models/Session');
+    const row = await Session.findByPk(bornId);
+    expect([row?.paused, row?.pausedBy]).toEqual([true, t.leadId]);
+
+    release('cdp-l');
+    await until(() => (t.leadRun.finished ? true : undefined));
+    expect(textOf(await t.managerCall('resume_agent', { sessionId: t.leadId }))).toContain(
+      `- ${bornId}: resumed; its 1 message started a new run.`,
+    );
+    expect((await until(() => runsOf(bornId)[0])).prompt).toBe('born paused');
+    release('cdp-m');
+  });
+
+  // High tier (data integrity: ownership of a pause). Bug caught: the successor of a paused session
+  // running, or not paused under the same root; the sessions the old session's pause held left
+  // marked with the retired id, so a resume aimed at the successor wakes nothing.
+  test('a hand-off moves the marker to the successor, which is paused too', async () => {
+    const t = await tree('cho');
+    const testerId = dispatched(
+      await t.leadCall('dispatch_agent', {
+        agentId: t.tester,
+        projectId: t.w.alpha,
+        text: 'GATE cho-t',
+      }),
+    );
+    await t.managerCall('pause_agent', { sessionId: t.leadId });
+    const { handOffSession } = await import('../modules/sessions/handOff');
+    const successor = await handOffSession(t.w.user, t.leadId, handoff);
+    const { default: Session } = await import('../database/models/Session');
+    const [tester, successorRow] = await Promise.all([
+      Session.findByPk(testerId),
+      Session.findByPk(successor.id),
+    ]);
+    expect([tester?.pausedBy, successorRow?.paused, successorRow?.pausedBy]).toEqual([
+      successor.id,
+      true,
+      null,
+    ]);
+    await h.api(t.w.user, 'GET', '/api/v1/health');
+    expect(runsOf(successor.id)).toHaveLength(0);
+
+    release('cho-t');
+    release('cho-l');
+    const resumed = textOf(await t.managerCall('resume_agent', { sessionId: successor.id }));
+    expect(resumed).toContain(
+      `Session ${successor.id}: resumed; the 1 message that waited for it started a new run.`,
+    );
+    expect(resumed).toContain(`- ${testerId}: resumed;`);
+    expect((await Session.findByPk(testerId))?.pausedBy).toBeNull();
+    release('cho-m');
+  });
+});
+
 describe('who sent a message, after a reload', () => {
   const at = (second: number): string => `2026-10-31T06:00:0${second}.000Z`;
 

@@ -45,9 +45,12 @@ import { buildRunOptions } from './runOptions';
 import type { Emit } from './noting';
 import { ownedSession, publishSessionUpdated } from './sessions';
 import { inSessionOrder } from './sessionOrder';
-import { deliver, runningTurn, sendInto, stopTurn } from './turns';
+import { followDispatched } from './followDispatched';
+import { heldByPausedParent } from './pause';
+import { deliver, holdDeliveries, runningTurn, sendInto, stopTurn } from './turns';
 import type { Delivery, OnSent, StartTurn } from './turns';
 export { hubAttachOf, setHubAttach } from './hubAttach';
+export { setFollowDispatched } from './followDispatched';
 
 /*
  * A user's message to an agent: one turn of one of the user's agents, inside one of that agent's
@@ -411,20 +414,6 @@ const hubToolsOf = async (
   );
 };
 
-/*
- * Joins every connection of the user that follows a session to a session it just dispatched, set by
- * the transport (transport/ws/sessions.ts) and a no-op until then. Called once the new session's
- * row exists and before its first event: the hub replays nothing, and a page can only subscribe once
- * the session's row has reached it, after its first events may have gone.
- */
-let followDispatched: (userId: number, parentId: string, childId: string) => void = () => undefined;
-
-export const setFollowDispatched = (
-  follow: (userId: number, parentId: string, childId: string) => void,
-): void => {
-  followDispatched = follow;
-};
-
 const startSession = async (
   {
     userId,
@@ -480,6 +469,12 @@ const startSession = async (
     rules: await loadRelevanceRules(agent, projectId),
     notes: await loadRelevanceNotes(agent, projectId),
   };
+  // a session a paused one dispatches is created paused, under the same root (pause.ts), and its
+  // first message waits for the resume; an adopted row (hand-off) already carries its own pause
+  const pausedBy =
+    parentSessionId === undefined || adopted !== undefined
+      ? null
+      : await heldByPausedParent(userId, parentSessionId);
   await storeNewSession(
     {
       id,
@@ -495,9 +490,12 @@ const startSession = async (
       grantedHubTools: granted,
       deliveredLibrary: toDelivered(items),
       mode,
+      paused: pausedBy !== null,
+      pausedBy,
     },
     adopted !== undefined,
   );
+  if (pausedBy !== null) holdDeliveries(id);
   const made =
     projectId === null
       ? null

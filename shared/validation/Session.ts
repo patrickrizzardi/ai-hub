@@ -83,6 +83,10 @@ export const SessionSchema = v.object({
   // Set while the session is paused (migration 43, server/modules/sessions/pause.ts). Never sent to
   // a client as it is: a view carries `pause`, read from it (SessionViewSchema below).
   paused: v.boolean(),
+  // The session whose pause_agent cascade holds this one (migration 119,
+  // server/modules/sessions/pause.ts); null while it is paused on its own and while it is not paused.
+  // Never sent to a client.
+  pausedBy: v.nullable(v.pipe(v.string(), v.uuid())),
   // Set while the owner has handed the session to the session parentSessionId names (migration 44,
   // server/modules/sessions/handover.ts). Never sent to a client as it is: a view carries
   // `handedTo`, read from it (SessionViewSchema below).
@@ -126,6 +130,7 @@ export type SessionCreationAttributes = Optional<
   | 'deliveredLibrary'
   | 'mode'
   | 'paused'
+  | 'pausedBy'
   | 'handedOver'
   | 'noProject'
   | 'retired'
@@ -239,6 +244,7 @@ export const SessionViewSchema = v.object({
     'deliveredLibrary',
     'sentForTaskId',
     'paused',
+    'pausedBy',
     'handedOver',
     'contextNudgedAt',
     'createdAt',

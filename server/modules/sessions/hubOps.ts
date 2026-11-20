@@ -46,7 +46,8 @@ import type { ReportWaiter } from './reports';
 import type { Replaced } from './replacementHandoff';
 import { pauseOf } from './runState';
 import { markSessionWaiting, publishSessionUpdated } from './sessions';
-import { busyFor, isBusy, runningCount, runningSessionIds, runningTurn, sendInto } from './turns';
+import { reservePlaces } from './places';
+import { busyFor, isBusy, isPaused, runningTurn, sendInto } from './turns';
 
 /*
  * The hub operations behind the hub tools (claude/tools/), bound to the session whose agent calls
@@ -237,79 +238,6 @@ const consultable = ({ seated, targets }: DelegateReach, agentId: number): Deleg
   );
 };
 
-// Dispatches that will start a run and have not yet, per user (see the header).
-const starting = new Map<number, number>();
-
-// Synchronous from the count to the increment, so two dispatches cannot both take the last place.
-const reserveRun = (userId: number, maxRunningSessions: number): (() => void) => {
-  const inFlight = starting.get(userId) ?? 0;
-  const running = runningCount(userId) + inFlight;
-  if (running >= maxRunningSessions) {
-    throw new HubToolError(
-      `${running} of your agents are already running, the most allowed at once (${maxRunningSessions}). Wait for some to finish, then dispatch the rest.`,
-    );
-  }
-  starting.set(userId, inFlight + 1);
-  let released = false;
-  return () => {
-    if (released) return;
-    released = true;
-    const left = (starting.get(userId) ?? 1) - 1;
-    if (left === 0) starting.delete(userId);
-    else starting.set(userId, left);
-  };
-};
-
-// Dispatches of a seat's definition that will start a run and have not yet, by user and agent.
-const seatStarting = new Map<string, number>();
-// The tail of each seat's reservations, so one runs at a time (see reserveSeat).
-const seatLocks = new Map<string, Promise<void>>();
-
-const withSeatLock = async <T>(key: string, work: () => Promise<T>): Promise<T> => {
-  const result = (seatLocks.get(key) ?? Promise.resolve()).then(work);
-  const settled = (): void => undefined;
-  const tail: Promise<void> = result.then(settled, settled).then(() => {
-    if (seatLocks.get(key) === tail) seatLocks.delete(key);
-  });
-  seatLocks.set(key, tail);
-  return result;
-};
-
-/*
- * Takes a place under the seat's cap, or refuses when it is full. The running sessions and the
- * dispatches in flight are read together, before the one await, so a dispatch that moves from in
- * flight to running meanwhile is counted once; the lock keeps the next reservation of the seat
- * from reading until this one has counted itself in.
- */
-const reserveSeat = async (userId: number, seat: DelegateTarget): Promise<() => void> => {
-  const { maxRunning } = seat;
-  if (maxRunning === null) return (): void => undefined;
-  const key = `${userId}:${seat.agentId}`;
-  return withSeatLock(key, async () => {
-    const ids = runningSessionIds(userId);
-    const inFlight = seatStarting.get(key) ?? 0;
-    const running =
-      inFlight +
-      (ids.length === 0
-        ? 0
-        : await Session.count({ where: { userId, agentId: seat.agentId, id: ids } }));
-    if (running >= maxRunning) {
-      throw new HubToolError(
-        `${running} sessions of ${seat.name} are already running, the most its seat in the org chart allows at once (${maxRunning}). Wait for one to finish, then dispatch again.`,
-      );
-    }
-    seatStarting.set(key, (seatStarting.get(key) ?? 0) + 1);
-    let released = false;
-    return () => {
-      if (released) return;
-      released = true;
-      const left = (seatStarting.get(key) ?? 1) - 1;
-      if (left === 0) seatStarting.delete(key);
-      else seatStarting.set(key, left);
-    };
-  });
-};
-
 // Resolves after ms, or when one of the signals fires, whichever is first.
 export const timeOrAbort = async (
   ms: number,
@@ -430,30 +358,11 @@ const resolveConsult = async (caller: OrgCaller, request: ConsultRequest): Promi
   };
 };
 
-// A place under the seat's cap and the user's width limit, both or neither; the release frees both.
-export const reservePlaces = async (
-  userId: number,
-  seat: DelegateTarget,
-  maxRunningSessions: number,
-): Promise<() => void> => {
-  const releaseSeat = await reserveSeat(userId, seat);
-  try {
-    const releaseRun = reserveRun(userId, maxRunningSessions);
-    return () => {
-      releaseRun();
-      releaseSeat();
-    };
-  } catch (error) {
-    releaseSeat();
-    throw error;
-  }
-};
-
 // Hands a resolved request to dispatch.ts under both limits, the session's report bound to the caller.
 const sendResolved = async (
   ctx: HubContext,
   { input, text, seat, line }: Resolved,
-): Promise<{ sessionId: string }> => {
+): Promise<{ sessionId: string; paused: boolean }> => {
   // the hub's report of the dispatched session's work comes back to this caller
   const wakeCaller = {
     to: ctx.sessionId,
@@ -480,7 +389,8 @@ const sendResolved = async (
   try {
     const sessionId = await ctx.dispatch(input, text, attach, ctx.sessionId);
     messageFlow(ctx.userId, ctx.sessionId, sessionId, line);
-    return { sessionId };
+    // a new session made under a paused caller is created paused (pause.ts heldByPausedParent)
+    return { sessionId, paused: !('sessionId' in input) && isPaused(sessionId) };
   } catch (error) {
     if (error instanceof LibraryError) throw new HubToolError(error.message);
     throw error;

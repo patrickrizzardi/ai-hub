@@ -257,12 +257,12 @@ const CUSTOM: Record<
   mcp__hub__pause_agent: {
     category: 'hub',
     label: 'Org Pause',
-    description: 'Holds a dispatched agent after its current run',
+    description: 'Holds a dispatched agent and every agent below it after their current runs',
   },
   mcp__hub__resume_agent: {
     category: 'hub',
     label: 'Org Resume',
-    description: 'Lets a paused agent run again',
+    description: 'Lets a paused agent, and the agents below it that its pause held, run again',
   },
   mcp__hub__answer_agent: {
     category: 'hub',
