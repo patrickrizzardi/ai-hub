@@ -107,9 +107,11 @@ export const readPull = async (token: string, slug: string, number: number): Pro
   pullOf(await githubApi.request<PullAnswer>(token, 'GET', `/repos/${slug}/pulls/${number}`));
 
 /*
- * The newest pull request GitHub has with this branch of this repository as its head, open or
- * closed, or the recorded one when its head is still this branch. Null when there is none. Which
- * one belongs to a given worktree is worktrees/pull.ts's to decide: a branch name can be reused.
+ * The pull request GitHub has with this branch of this repository as its head: the recorded one
+ * when its head is still this branch, otherwise the newest open one, otherwise the newest closed
+ * one. An open one comes first so a newer closed pull request of the same head branch (into
+ * another base) cannot hide it. Null when there is none. Which one belongs to a given worktree is
+ * worktrees/pull.ts's to decide: a branch name can be reused.
  */
 export const ownPull = async (
   token: string,
@@ -129,8 +131,9 @@ export const ownPull = async (
   const found = await githubApi.request<Array<PullAnswer>>(
     token,
     'GET',
-    `/repos/${slug}/pulls?state=all&per_page=5&head=${encodeURIComponent(`${owner}:${branch}`)}`,
+    `/repos/${slug}/pulls?state=all&per_page=100&head=${encodeURIComponent(`${owner}:${branch}`)}`,
   );
-  const [newest] = found;
-  return newest === undefined ? null : pullOf(newest);
+  // GitHub lists newest first, and 100 is the most a page holds: a run of newer closed ones cannot push an open one off
+  const preferred = found.find((pull) => pull.state !== 'closed') ?? found[0];
+  return preferred === undefined ? null : pullOf(preferred);
 };
