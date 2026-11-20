@@ -3913,6 +3913,43 @@ describe('pausing down the tree', () => {
     release('rac-m');
   });
 
+  // High tier (state machine; a race between a resume and the owner's pause). Bug caught: the
+  // root's resume released a session below after the owner had paused it on its own, since the release
+  // was unconditional and wrote the session unpaused over the owner's pause, starting its held
+  // message. The owner's pause lands between the resume's read of its list and its release.
+  test("the owner's pause landing after the resume read its list keeps the session paused", async () => {
+    const t = await tree('rop');
+    const testerId = dispatched(
+      await t.leadCall('dispatch_agent', {
+        agentId: t.tester,
+        projectId: t.w.alpha,
+        text: 'GATE rop-t',
+      }),
+    );
+    await t.managerCall('pause_agent', { sessionId: t.leadId });
+    await t.leadCall('dispatch_agent', { sessionId: testerId, text: 'waits for the owner' });
+    release('rop-t');
+    release('rop-l');
+    await until(() => (runsOf(testerId)[0]?.finished ? true : undefined));
+    await until(() => (t.leadRun.finished ? true : undefined));
+    const { default: Session } = await import('../database/models/Session');
+    const { pauseSession, resumeHeld } = await import('../modules/sessions/pause');
+    const { heldCount } = await import('../modules/sessions/turns');
+    // what the resume of the lead read
+    const held = await Session.findAll({
+      where: { userId: t.w.user, paused: true, pausedBy: t.leadId },
+      attributes: ['id', 'agentId'],
+    });
+    expect(held.map(({ id }) => id)).toEqual([testerId]);
+    await pauseSession(t.w.user, testerId);
+    expect(await resumeHeld(t.w.user, t.leadId, held)).toEqual([]);
+    const row = await Session.findByPk(testerId);
+    expect([row?.paused, row?.pausedBy, heldCount(testerId)]).toEqual([true, null, 1]);
+    await h.api(t.w.user, 'GET', '/api/v1/health');
+    expect(runsOf(testerId)).toHaveLength(1);
+    release('rop-m');
+  });
+
   // High tier (data integrity: ownership of a pause). Bug caught: the successor of a paused session
   // running, or not paused under the same root; the sessions the old session's pause held left
   // marked with the retired id, so a resume aimed at the successor wakes nothing.

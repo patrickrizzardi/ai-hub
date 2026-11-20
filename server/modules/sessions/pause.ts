@@ -27,7 +27,8 @@ import type { Released } from './turns';
  * owner's pause, or the direct target of a pause_agent), the root's id for one a cascade paused. A
  * session already paused when the cascade reaches it is left as it is, its marker included. Resuming
  * a session resumes exactly the sessions below it whose `pausedBy` is its id, and clears the markers;
- * one paused on its own, or by another root, stays paused. A resume of any one session clears its
+ * one paused on its own, or by another root, stays paused, also when that pause lands while the
+ * resume is under way (resumeHeldBy). A resume of any one session clears its
  * own marker. The marker is stored because the hub restarts to be redeployed, and a paused
  * hierarchy must come back paused and resumable.
  *
@@ -164,6 +165,29 @@ export const resumeSession = async (
   return resumed;
 };
 
+/*
+ * Resumes a session below a resumed root, only while the root still holds it: the release is one
+ * conditional write, `pausedBy` equal to the root, inside the session's pause order, and its held
+ * messages are handed over only when that write changed the row. A pause of the session's own that
+ * lands after the resume read its list sets `pausedBy` to null (pauseSession), so the write finds no
+ * row, and the session stays paused with its messages waiting. Null then; otherwise what it held.
+ */
+const resumeHeldBy = async (
+  userId: number,
+  sessionId: string,
+  rootId: string,
+): Promise<Released | null> => {
+  const resumed = await inPauseOrder(sessionId, async () => {
+    const [changed] = await Session.update(
+      { paused: false, pausedBy: null },
+      { where: { id: sessionId, userId, pausedBy: rootId }, silent: true },
+    );
+    return changed === 0 ? null : releaseDeliveries(sessionId);
+  });
+  if (resumed !== null) publishSessionUpdated(userId, sessionId);
+  return resumed;
+};
+
 // Mirrors every stored pause before the hub answers anything (main.ts); how many it found.
 export const restorePauses = async (): Promise<number> => {
   const paused = await Session.findAll({ where: { paused: true }, attributes: ['id'] });
@@ -188,10 +212,13 @@ const uncappedSeat = (agentId: number | null): SeatCap => ({
  * messages would start a run takes its place under the user's width limit and its seat's cap first,
  * as the target's resume does (reservePlaces), and gives it back once resumed, since the run is then
  * counted as running; one that finds no place is left paused and held by the root, so a second
- * resume of the root tries it again. Anything else a resume does not touch.
+ * resume of the root tries it again. A session that is no longer held by the root when its turn
+ * comes (its owner paused it meanwhile) is left paused and not listed (resumeHeldBy). Anything else
+ * a resume does not touch.
  */
-const resumeHeld = async (
+export const resumeHeld = async (
   userId: number,
+  rootId: string,
   held: Array<{ id: string; agentId: number | null }>,
 ): Promise<Array<ResumedBelow>> => {
   const caps = await seatCapsOf(
@@ -217,8 +244,10 @@ const resumeHeld = async (
       }
     }
     try {
-      const { count, started } = await resumeSession(userId, id);
-      resumed.push({ sessionId: id, state: 'resumed', held: count, started });
+      const released = await resumeHeldBy(userId, id, rootId);
+      if (released !== null) {
+        resumed.push({ sessionId: id, state: 'resumed', held: released.count, started: released.started });
+      }
     } finally {
       release();
     }
@@ -257,7 +286,7 @@ export const pauseOps = (
       where: { userId: caller.userId, paused: true, pausedBy: id },
       attributes: ['id', 'agentId'],
     });
-    const below = await resumeHeld(caller.userId, held);
+    const below = await resumeHeld(caller.userId, id, held);
     return own.wasPaused
       ? { sessionId: id, state: 'resumed', held: own.count, started: own.started, below }
       : { sessionId: id, state: 'notPaused', below };
