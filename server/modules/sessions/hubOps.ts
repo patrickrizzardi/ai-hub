@@ -29,7 +29,7 @@ import { cardSentFor, understandingOp } from './hubBoard';
 import { consultMessage, questionMessage, wakeUpMessage } from './hubMessage';
 import { awaitTakeBack, setInbox } from './inbox';
 import { forwardOps } from './hubForward';
-import { toCaller } from './toCaller';
+import { toCaller, toLiveCaller } from './toCaller';
 import type { TakeBackWaiter } from './inbox';
 import {
   answerQuestion,
@@ -458,13 +458,13 @@ const sendResolved = async (
   const wakeCaller = {
     to: ctx.sessionId,
     wake: (report: AgentReport): void => {
-      toCaller(ctx, wakeUpMessage(report), report.sessionId).catch((error: unknown) => {
+      toLiveCaller(ctx, wakeUpMessage(report), report.sessionId).catch((error: unknown) => {
         console.error(`Waking session ${ctx.sessionId} with a report failed`, error);
       });
     },
   };
-  // This attach travels down into the dispatched session's hub tools, so what that one dispatches
-  // is attached through it too. Only its own session reports here; a grandchild's goes elsewhere.
+  // This attach travels down into the dispatched session's hub tools; only its own session reports
+  // here, bound again on each call (a wake after it reported); the wake finds the live caller itself.
   let bound: string | null = null;
   const attach = (sessionId: string): Emit => {
     bound ??= sessionId;

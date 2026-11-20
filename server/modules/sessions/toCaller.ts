@@ -1,4 +1,5 @@
 import type { HubContext } from './hubOps';
+import { liveEndOf } from './reports';
 
 /*
  * A hub message into the caller's own session, sent by another session: the report of one it
@@ -24,3 +25,12 @@ export const toCaller = async (
     ctx.attach,
     from,
   );
+
+// The same into the live end of the caller's hand-offs (reports.ts liveEndOf), which is the caller
+// itself when it was never handed off: a report owed to a session handed off since goes to its
+// successor, whichever hand-off the report's binding was made before.
+export const toLiveCaller = async (
+  ctx: HubContext,
+  text: string,
+  from: string | null,
+): Promise<string> => toCaller({ ...ctx, sessionId: liveEndOf(ctx.sessionId) }, text, from);

@@ -4825,6 +4825,112 @@ describe('handing a session off to a successor', () => {
     release('ho-m');
   });
 
+  // High tier (state machine: who is owed a report). Bug caught (Card #568): a child running at the
+  // hand-off whose closing report still went to the retired session. The trigger is the child's own
+  // tools: a report from a session it dispatched wakes it through the attach its dispatcher's
+  // dispatch gave it, which bound the child's report to that dispatcher again, so the hand-off's
+  // move to the successor was undone. A second hand-off (a chain old -> first -> second) must end
+  // at the live session, with neither earlier one hearing the report.
+  test('a running child that is woken by its own child still reports to the live end of the hand-offs', async () => {
+    const w = await setUp();
+    const [lead, middle] = await Promise.all(
+      ['Lead', 'Middle'].map(async (name) =>
+        h.newAgent(w.user, { name, tools: ['Read', ...HUB_TOOLS], projectIds: [w.alpha] }),
+      ),
+    );
+    const leadSeat = await seat(w.user, lead ?? 0);
+    const middleSeat = await seat(w.user, middle ?? 0);
+    await line(w.user, middleSeat, w.workerSeat);
+    await line(w.user, leadSeat, middleSeat);
+    await line(w.user, w.managerSeat, leadSeat);
+    const manager = await startOwn(w.user, w.manager, w.alpha, 'GATE ho2-m');
+    const old = dispatched(
+      await toolsOf(manager)('dispatch_agent', {
+        agentId: lead,
+        projectId: w.alpha,
+        text: 'GATE ho2-old',
+      }),
+    );
+    const oldRun = await until(() => runs.find((run) => run.sessionId === old));
+    const child = dispatched(
+      await toolsOf(oldRun)('dispatch_agent', {
+        agentId: middle,
+        projectId: w.alpha,
+        text: 'GATE ho2-child',
+      }),
+    );
+    const childRun = await until(() => runs.find((run) => run.sessionId === child));
+
+    const { handOffSession } = await import('../modules/sessions/handOff');
+    const first = await handOffSession(w.user, old, handoff);
+    // the running child dispatches below itself, and that session's report wakes the child
+    const leaf = dispatched(
+      await toolsOf(childRun)('dispatch_agent', {
+        agentId: w.worker,
+        projectId: w.alpha,
+        text: 'GATE ho2-leaf',
+      }),
+    );
+    release('ho2-leaf');
+    await until(() => (childRun.sent.join('\n').includes(`Session ${leaf}`) ? true : undefined));
+    const second = await handOffSession(w.user, first.id, handoff);
+
+    release('ho2-child');
+    const reported = (sessionId: string): boolean =>
+      runs.some((run) => run.sessionId === sessionId && run.prompt.includes(`Session ${child}`));
+    await until(() => (reported(second.id) ? true : undefined));
+    expect([
+      oldRun.sent.join('\n').includes(`Session ${child}`),
+      reported(old),
+      reported(first.id),
+    ]).toEqual([false, false, false]);
+    release('ho2-old');
+    release('ho2-m');
+  });
+
+  // High tier (state machine: who is owed a report). Bug caught (Card #568 fix round): a dispatched
+  // lead that dispatches its own child and ends its turn reports to its dispatcher at once, which
+  // clears the dispatcher; the child's report then wakes the lead through the attach its dispatcher's
+  // dispatch gave it, and that must bind the lead to its dispatcher again, or its next closing report
+  // is dropped.
+  test('a lead woken by its own child after it reported still reports to its dispatcher again', async () => {
+    const w = await setUp();
+    const lead = await h.newAgent(w.user, {
+      name: 'AsyncLead',
+      tools: ['Read', ...HUB_TOOLS],
+      projectIds: [w.alpha],
+    });
+    const leadSeat = await seat(w.user, lead);
+    await line(w.user, leadSeat, w.workerSeat);
+    await line(w.user, w.managerSeat, leadSeat);
+    const manager = await startOwn(w.user, w.manager, w.alpha, 'GATE al-m');
+    const child = dispatched(
+      await toolsOf(manager)('dispatch_agent', {
+        agentId: lead,
+        projectId: w.alpha,
+        text: 'GATE al-child',
+      }),
+    );
+    const childRun = await until(() => runs.find((run) => run.sessionId === child));
+    const leaf = dispatched(
+      await toolsOf(childRun)('dispatch_agent', {
+        agentId: w.worker,
+        projectId: w.alpha,
+        text: 'GATE al-leaf',
+      }),
+    );
+    const reportsOfChild = (): number =>
+      manager.sent.filter((text) => text.includes(`Session ${child}`)).length;
+    release('al-child');
+    await until(() => (reportsOfChild() === 1 ? true : undefined));
+    release('al-leaf');
+    await until(() =>
+      runs.find((run) => run.sessionId === child && run.prompt.includes(`Session ${leaf}`)),
+    );
+    await until(() => (reportsOfChild() === 2 ? true : undefined));
+    release('al-m');
+  });
+
   // High tier (authorization and state machine). Bug caught: a session handed off by someone else,
   // twice, retired, a consultant, or in a wait_for_agents, each with its reason named.
   test.each([

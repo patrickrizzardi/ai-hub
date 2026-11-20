@@ -346,6 +346,13 @@ export const markHandedOff = (sessionId: string, successorId: string): void => {
   handedOff.set(sessionId, successorId);
 };
 
+// The session a hand-off chain from this one ends at: itself when it was never handed off.
+export const liveEndOf = (sessionId: string): string => {
+  let live = sessionId;
+  for (let next = handedOff.get(live); next !== undefined; next = handedOff.get(live)) live = next;
+  return live;
+};
+
 // A run of the session is starting in this mode; every run notes its own.
 export const noteRunMode = (sessionId: string, mode: SessionMode): void => {
   if (mode === 'brief') briefing.add(sessionId);
