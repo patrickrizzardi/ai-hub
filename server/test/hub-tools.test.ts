@@ -3950,6 +3950,36 @@ describe('pausing down the tree', () => {
     release('rop-m');
   });
 
+  // High tier (data integrity: ownership of a pause). Bug caught: the cascade marking a session
+  // after its hand-off (the old row paused under the root's marker), so the old row, which the
+  // owner's message can still bring back, is held by a root that cannot reach it, and the successor
+  // is the only session below the root the pause lists.
+  test('the pause skips a session that was handed off and holds its successor', async () => {
+    const t = await tree('cha');
+    const testerId = dispatched(
+      await t.leadCall('dispatch_agent', {
+        agentId: t.tester,
+        projectId: t.w.alpha,
+        text: 'GATE cha-t',
+      }),
+    );
+    const { handOffSession } = await import('../modules/sessions/handOff');
+    const successor = await handOffSession(t.w.user, testerId, handoff);
+    const paused = textOf(await t.managerCall('pause_agent', { sessionId: t.leadId }));
+    expect(paused).toContain(`- ${successor.id}: `);
+    expect(paused).not.toContain(testerId);
+    const { default: Session } = await import('../database/models/Session');
+    const [retired, successorRow] = await Promise.all([
+      Session.findByPk(testerId),
+      Session.findByPk(successor.id),
+    ]);
+    expect([retired?.paused, retired?.pausedBy]).toEqual([false, null]);
+    expect([successorRow?.paused, successorRow?.pausedBy]).toEqual([true, t.leadId]);
+    release('cha-t');
+    release('cha-l');
+    release('cha-m');
+  });
+
   // High tier (data integrity: ownership of a pause). Bug caught: the successor of a paused session
   // running, or not paused under the same root; the sessions the old session's pause held left
   // marked with the retired id, so a resume aimed at the successor wakes nothing.

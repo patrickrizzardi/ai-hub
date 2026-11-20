@@ -97,11 +97,20 @@ export const pauseSession = async (
   return { already };
 };
 
-// The ids of the sessions whose parent is `parentId`, as the table holds them now.
+/*
+ * The ids of the sessions whose parent is `parentId`, as the table holds them now, the ones handed
+ * off left out. A handed-off session keeps its parent link and its own row, but its successor owns
+ * the work: it is the one the parent reaches, and a pause of the old row would only mark a session
+ * that is no longer worked with. It is not proven unable to run, since the owner's message to it
+ * brings it back (dispatch.ts), so it is left out of the walk instead of marked after the hand-off.
+ */
 const childIdsOf = async (userId: number, parentId: string): Promise<Array<string>> =>
-  (await Session.findAll({ attributes: ['id'], where: { userId, parentSessionId: parentId } })).map(
-    ({ id }) => id,
-  );
+  (
+    await Session.findAll({
+      attributes: ['id'],
+      where: { userId, parentSessionId: parentId, replacedBySessionId: null },
+    })
+  ).map(({ id }) => id);
 
 /*
  * Pauses every session below `rootId` that is not paused yet, held by the root (see the header);
