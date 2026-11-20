@@ -464,11 +464,12 @@ const sendResolved = async (
     },
   };
   // This attach travels down into the dispatched session's hub tools, so what that one dispatches
-  // is attached through it too. Only its own session reports here; a grandchild's goes elsewhere.
-  let bound: string | null = null;
+  // is attached through it too. Only the first call binds (the message this caller sent): a later
+  // one is the session's own tools, and must not undo a hand-off's move of its report to a successor.
+  let bound = false;
   const attach = (sessionId: string): Emit => {
-    bound ??= sessionId;
-    if (bound === sessionId) reportTo(sessionId, wakeCaller);
+    if (!bound) reportTo(sessionId, wakeCaller);
+    bound = true;
     return ctx.attach(sessionId);
   };
   const { maxRunningSessions } = await hubSettings();
