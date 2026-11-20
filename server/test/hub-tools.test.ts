@@ -5580,8 +5580,9 @@ describe('continuing a session past the context limit', () => {
       const sessionId = dispatched(
         await call('dispatch_agent', { agentId, projectId: w.alpha, text }),
       );
-      expect(textOf(await call('wait_for_agents', { sessionIds: [sessionId] }))).toContain(
-        'finished',
+      // already idle when the wait starts, or finished while it waits
+      expect(textOf(await call('wait_for_agents', { sessionIds: [sessionId] }))).toMatch(
+        /finished|idle/,
       );
       await Session.update({ contextNudgedAt: new Date() }, { where: { id: sessionId } });
       return sessionId;
@@ -5609,13 +5610,19 @@ describe('continuing a session past the context limit', () => {
     const { call, leadSession, release: releaseManager } = await nudgedWorkerAndLead('ctxl');
     const sent = await call('dispatch_agent', { sessionId: leadSession, text: 'ctxl again' });
     expect(sent.isError).toBeFalsy();
-    await until(() => runs.find((run) => run.sessionId === leadSession && run.prompt === 'ctxl again'));
+    await until(() =>
+      runs.find((run) => run.sessionId === leadSession && run.prompt === 'ctxl again'),
+    );
     releaseManager();
   });
 
   test('with the setting off, both a worker and a lead past the limit continue', async () => {
-    const { call, workerSession, leadSession, release: releaseManager } =
-      await nudgedWorkerAndLead('ctxo');
+    const {
+      call,
+      workerSession,
+      leadSession,
+      release: releaseManager,
+    } = await nudgedWorkerAndLead('ctxo');
     for (const [sessionId, text] of [
       [workerSession, 'ctxo worker again'],
       [leadSession, 'ctxo lead again'],
