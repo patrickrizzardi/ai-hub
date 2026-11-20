@@ -417,8 +417,9 @@ describe('what the org chart lets a dispatcher reach', () => {
     expect(textOf(await call('agent_status', { sessionIds: [leadSession] }))).toContain(
       ', pausing: it holds after this run',
     );
+    // the pause went down to the tester, which the resume wakes with it
     expect(textOf(await call('resume_agent', { sessionId: leadSession }))).toBe(
-      `Session ${leadSession}: resumed; no message was waiting for it.`,
+      `Session ${leadSession}: resumed; no message was waiting for it.\nAlso resumed, below it:\n- ${grandchild}: resumed; no message was waiting.`,
     );
 
     for (const target of [
