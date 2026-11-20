@@ -155,7 +155,9 @@ const captureStructure = async (query: Query): Promise<Structure> => {
        ORDER BY r."relname", i."indisprimary" DESC, ic."relname"`,
   );
   // with the firing state of the triggers that enforce each one, which live on both tables of a
-  // foreign key and which DISABLE TRIGGER ALL switches off
+  // foreign key and which DISABLE TRIGGER ALL switches off. NOT NULL (contype 'n') is left out:
+  // Postgres 18 stores it as a pg_constraint row too, but it is judged as the column's notNull,
+  // so keeping the row would count a dropped or relaxed column a second time.
   const constraintRows = await query<Constraint & { name: string }>(
     `SELECT r."relname" AS "table", c."conname" AS "name",
               pg_get_constraintdef(c."oid") AS "definition",
@@ -165,7 +167,7 @@ const captureStructure = async (query: Query): Promise<Structure> => {
                         WHERE t."tgconstraint" = c."oid"), '') AS "triggers"
        FROM "pg_constraint" AS c JOIN "pg_class" AS r ON r."oid" = c."conrelid"
          JOIN "pg_namespace" AS n ON n."oid" = r."relnamespace"
-       WHERE ${TABLE_FILTER}`,
+       WHERE ${TABLE_FILTER} AND c."contype" <> 'n'`,
   );
   const indexRows = await query<Definition & { name: string; valid: boolean }>(
     `SELECT r."relname" AS "table", ic."relname" AS "name",
