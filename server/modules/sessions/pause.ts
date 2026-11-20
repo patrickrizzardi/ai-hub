@@ -225,10 +225,6 @@ export const pauseOps = (
     const seat = await reachable(caller, sessionId);
     if (seat === null) throw notFound();
     const id = sessionId.toLowerCase();
-    const held = await Session.findAll({
-      where: { userId: caller.userId, paused: true, pausedBy: id },
-      attributes: ['id', 'agentId'],
-    });
     const starts = heldCount(id) > 0 && runningTurn(id) === undefined;
     const release = starts
       ? await reservePlaces(caller.userId, seat, (await hubSettings()).maxRunningSessions)
@@ -236,6 +232,12 @@ export const pauseOps = (
     // the place is given back before the sessions below take theirs: the run it started is then
     // counted as running
     const own = await resumeSession(caller.userId, id).finally(release);
+    // read after the target is resumed: a session created under it from here on is not paused, and
+    // one created paused before is in the list, so none is left held by a root that is resumed
+    const held = await Session.findAll({
+      where: { userId: caller.userId, paused: true, pausedBy: id },
+      attributes: ['id', 'agentId'],
+    });
     const below = await resumeHeld(caller.userId, held);
     return own.wasPaused
       ? { sessionId: id, state: 'resumed', held: own.count, started: own.started, below }
