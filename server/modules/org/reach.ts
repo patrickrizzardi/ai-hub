@@ -394,3 +394,26 @@ export const addressableTarget = async (
   );
   return row ?? null;
 };
+
+// What a run of a definition is held to: its name and its seat's cap on running sessions.
+export type SeatCap = Pick<DelegateTarget, 'agentId' | 'name' | 'maxRunning'>;
+
+/*
+ * The seat caps of the user's agents, by agent id: the cap of the agent's seat in the chart, null
+ * (no cap) for an agent with no seat. An agent that is not the user's, or does not exist, is left
+ * out. One query however many ids.
+ */
+export const seatCapsOf = async (
+  userId: number,
+  agentIds: ReadonlyArray<number>,
+): Promise<Map<number, SeatCap>> => {
+  if (agentIds.length === 0) return new Map();
+  const rows = await sequelize.query<SeatCap>(
+    `SELECT "a"."id" AS "agentId", "a"."name", "s"."maxRunning"
+     FROM "agents" AS "a"
+     LEFT JOIN "orgSeats" AS "s" ON "s"."agentId" = "a"."id" AND "s"."userId" = "a"."userId"
+     WHERE "a"."userId" = :userId AND "a"."id" IN (:agentIds)`,
+    { replacements: { userId, agentIds: [...agentIds] }, type: QueryTypes.SELECT },
+  );
+  return new Map(rows.map((row) => [row.agentId, row]));
+};

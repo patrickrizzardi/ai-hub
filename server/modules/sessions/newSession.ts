@@ -1,26 +1,39 @@
 import Session from '../../database/models/Session';
+import { sequelize } from '../../database/models';
 import type { SessionCreationAttributes } from '../../../shared/validation/Session';
+import { heldByPausedParent } from './pause';
 
 /*
  * Writes a new session's row as its first message is dispatched (dispatch.ts startSession): created,
  * or, for a session a hand-off already wrote with its transfers (handOff.ts), updated with what the
  * agent is served now (its first prompt is built from the library as it stands, so that is what it
- * has been told), which is all the rest of the row that dispatch works out. O(1) time and memory.
+ * has been told), which is all the rest of the row that dispatch works out. A new row's pause is
+ * decided from the parent's row, read under a row lock in the same transaction as the insert, so a
+ * pause of the parent writes before the child is read for the cascade or after it is created paused
+ * (pause.ts). Answers the pause marker the row was written with, null when it is not paused. O(1)
+ * time and memory.
  */
 export const storeNewSession = async (
-  row: SessionCreationAttributes &
+  row: Omit<SessionCreationAttributes, 'paused' | 'pausedBy'> &
     Required<
       Pick<SessionCreationAttributes, 'lineContext' | 'grantedHubTools' | 'deliveredLibrary'>
-    > & { id: string },
+    > & { id: string; userId: number },
   adopted: boolean,
-): Promise<void> => {
+): Promise<string | null> => {
   if (!adopted) {
-    await Session.create(row);
-    return;
+    return sequelize.transaction(async (transaction) => {
+      const pausedBy =
+        row.parentSessionId === null || row.parentSessionId === undefined
+          ? null
+          : await heldByPausedParent(row.userId, row.parentSessionId, transaction);
+      await Session.create({ ...row, paused: pausedBy !== null, pausedBy }, { transaction });
+      return pausedBy;
+    });
   }
   const { lineContext, grantedHubTools, deliveredLibrary, id } = row;
   await Session.update(
     { lineContext, grantedHubTools, deliveredLibrary },
     { where: { id }, silent: true },
   );
+  return null;
 };

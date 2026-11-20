@@ -8,6 +8,7 @@ import { liveWorktreeOf } from '../worktrees/store';
 import { sendHubMessage, dispatch, hubAttachOf } from './dispatch';
 import type { ChildPlace } from './childStart';
 import { moveHandovers, receiverDispatcher } from './handover';
+import { holdDeliveries } from './turns';
 import { HAND_OFF_NOW_TEXT, questionMessage } from './hubMessage';
 import { markDelivered, moveQuestions } from './questions';
 import { dispatcherOf, markHandedOff, reportTo } from './reports';
@@ -32,8 +33,10 @@ import { takeOverWorktree } from './worktreeHandoff';
  * so its library and org chart text are not told again), and moves: the worktree (worktreeHandoff.ts
  * takeOverWorktree, whose run need not be idle, as the run that hands off is the old session's own),
  * every child's parentSessionId (a session the owner handed over to the old one included), the
- * watches and the held cards (the successor's acceptedSessionId), and retires the old session with
- * replacedBySessionId. Anything that fails rolls the lot back. Only after the commit does the
+ * watches and the held cards (the successor's acceptedSessionId), the sessions its pause held (their
+ * pausedBy, pause.ts), and retires the old session with replacedBySessionId. A paused session's
+ * successor is created paused the same way (paused and pausedBy copied from the old row, read under a
+ * lock so a pause landing meanwhile waits for the commit), and holds its first message. Anything that fails rolls the lot back. Only after the commit does the
  * process's memory follow, each step synchronous: the old session's dispatcher is the successor's
  * (reports.ts), each child's pending report is owed to the successor (the way handover.ts does), the
  * hand-overs to the old session and its own are the successor's (handover.ts moveHandovers; a
@@ -83,6 +86,8 @@ const childIdsOf = async (userId: number, parentId: string): Promise<Array<strin
 
 interface Made {
   successorId: string;
+  // the old session was paused when the transfer was written; the successor is paused the same way
+  paused: boolean;
   childIds: Array<string>;
   place: ChildPlace | null;
   firstMessage: string;
@@ -94,6 +99,15 @@ const transfer = async (old: Session, userId: number, handoff: Handoff): Promise
   const successorId = crypto.randomUUID();
   const ids = { userId, sessionId: successorId, projectId: old.projectId ?? 0 };
   return sequelize.transaction(async (transaction) => {
+    // locked, so a pause landing meanwhile waits for the commit and finds the successor
+    const pauseNow = await Session.findOne({
+      where: { id: old.id, userId },
+      attributes: ['paused', 'pausedBy'],
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    });
+    const paused = pauseNow?.paused ?? old.paused;
+    const pausedBy = pauseNow?.pausedBy ?? null;
     await Session.create(
       {
         id: successorId,
@@ -111,8 +125,16 @@ const transfer = async (old: Session, userId: number, handoff: Handoff): Promise
         grantedHubTools: old.grantedHubTools,
         deliveredLibrary: old.deliveredLibrary,
         mode: old.mode,
+        paused,
+        pausedBy,
       },
       { transaction },
+    );
+    // the sessions the old session's pause held are held by its successor, so a resume aimed at the
+    // successor still finds them (pause.ts)
+    await Session.update(
+      { pausedBy: successorId },
+      { where: { userId, pausedBy: old.id }, transaction, silent: true },
     );
     const hasWorktree = old.projectId !== null && (await liveWorktreeOf(userId, old.id)) !== null;
     const taken = hasWorktree
@@ -140,6 +162,7 @@ const transfer = async (old: Session, userId: number, handoff: Handoff): Promise
     );
     return {
       successorId,
+      paused,
       childIds,
       place:
         taken === null
@@ -163,6 +186,8 @@ const followInMemory = (
   made: Made,
 ): Array<ReturnType<typeof moveQuestions>[number]> => {
   const { successorId, childIds } = made;
+  // before the successor's first message, which then waits for the resume (turns.ts)
+  if (made.paused) holdDeliveries(successorId);
   const dispatcher = dispatcherOf(old.id);
   if (dispatcher !== undefined) reportTo(successorId, dispatcher);
   for (const childId of childIds) {

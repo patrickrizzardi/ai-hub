@@ -417,8 +417,9 @@ describe('what the org chart lets a dispatcher reach', () => {
     expect(textOf(await call('agent_status', { sessionIds: [leadSession] }))).toContain(
       ', pausing: it holds after this run',
     );
+    // the pause went down to the tester, which the resume wakes with it
     expect(textOf(await call('resume_agent', { sessionId: leadSession }))).toBe(
-      `Session ${leadSession}: resumed; no message was waiting for it.`,
+      `Session ${leadSession}: resumed; no message was waiting for it.\nAlso resumed, below it:\n- ${grandchild}: resumed; no message was waiting.`,
     );
 
     for (const target of [
@@ -3714,6 +3715,314 @@ describe('pausing a dispatcher', () => {
     } finally {
       await socket.close();
     }
+  });
+});
+
+describe('pausing down the tree', () => {
+  const handoff = {
+    state: 'branch feat/cascade at abc1234',
+    remaining: 'nothing',
+    traps: 'none',
+  };
+
+  // A manager over a lead over a tester and a helper, each started with a gate so its run stays open.
+  const tree = async (name: string) => {
+    const w = await setUp();
+    const lead = await extraAgent(w, 'Lead', ['Read', ...HUB_TOOLS]);
+    const tester = await extraAgent(w, 'Tester', ['Read']);
+    const helper = await extraAgent(w, 'Helper', ['Read']);
+    const leadSeat = await seat(w.user, lead);
+    await line(w.user, leadSeat, await seat(w.user, tester));
+    await line(w.user, leadSeat, await seat(w.user, helper));
+    await line(w.user, w.managerSeat, leadSeat);
+    const manager = await startOwn(w.user, w.manager, w.alpha, `GATE ${name}-m`);
+    const managerCall = toolsOf(manager);
+    const leadId = dispatched(
+      await managerCall('dispatch_agent', {
+        agentId: lead,
+        projectId: w.alpha,
+        text: `GATE ${name}-l`,
+      }),
+    );
+    const leadRun = await until(() => runs.find((run) => run.sessionId === leadId));
+    return {
+      w,
+      lead,
+      tester,
+      helper,
+      manager,
+      managerCall,
+      leadId,
+      leadRun,
+      leadCall: toolsOf(leadRun),
+    };
+  };
+
+  const runsOf = (sessionId: string): Array<Run> =>
+    runs.filter((run) => run.sessionId === sessionId);
+
+  // High tier (state machine over stored markers; which sessions a resume wakes). Bug caught: a
+  // pause that stops at the first level, or lists a session it did not pause; a session paused on
+  // its own woken by the root's resume (or left paused with its marker); a held message below lost
+  // or not starting its run on the root's resume; a session below resumed while still held by
+  // another root.
+  test('pauses every session below at any depth and lists it; the resume wakes only what the pause held', async () => {
+    const t = await tree('cas');
+    const testerId = dispatched(
+      await t.leadCall('dispatch_agent', {
+        agentId: t.tester,
+        projectId: t.w.alpha,
+        text: 'GATE cas-t',
+      }),
+    );
+    const helperId = dispatched(
+      await t.leadCall('dispatch_agent', {
+        agentId: t.helper,
+        projectId: t.w.alpha,
+        text: 'GATE cas-h',
+      }),
+    );
+    // the helper is paused on its own, before the manager pauses the lead
+    expect(textOf(await t.leadCall('pause_agent', { sessionId: helperId }))).toStartWith(
+      `Session ${helperId}: pausing.`,
+    );
+    const paused = textOf(await t.managerCall('pause_agent', { sessionId: t.leadId }));
+    expect(paused).toStartWith(`Session ${t.leadId}: pausing.`);
+    expect(paused).toEndWith(`Also paused, below it:\n- ${testerId}: pausing`);
+    expect(paused).not.toContain(helperId);
+    // a message for the tester while it is pausing waits, and its report waits for the lead
+    await t.leadCall('dispatch_agent', { sessionId: testerId, text: 'second' });
+    release('cas-t');
+    release('cas-h');
+    await until(() => (runsOf(testerId)[0]?.finished ? true : undefined));
+    expect(textOf(await t.managerCall('agent_status', { sessionIds: [t.leadId] }))).toContain(
+      ', pausing:',
+    );
+    expect(runsOf(testerId)).toHaveLength(1);
+
+    release('cas-l');
+    await until(() => (t.leadRun.finished ? true : undefined));
+    const resumed = textOf(await t.managerCall('resume_agent', { sessionId: t.leadId }));
+    expect(resumed).toContain(
+      `Also resumed, below it:\n- ${testerId}: resumed; its 1 message started a new run.`,
+    );
+    expect(resumed).not.toContain(helperId);
+    const second = await until(() => runsOf(testerId)[1]);
+    expect(second.prompt).toBe('second');
+    // the helper is still paused on its own: a message to it waits
+    await t.leadCall('dispatch_agent', { sessionId: helperId, text: 'still held' });
+    await h.api(t.w.user, 'GET', '/api/v1/health');
+    expect(runsOf(helperId)).toHaveLength(1);
+    expect(textOf(await t.leadCall('agent_status', { sessionIds: [helperId] }))).toContain(
+      ', paused:',
+    );
+    release('cas-m');
+  });
+
+  // High tier (state machine; the redeploy case). Bug caught: a session dispatched while its
+  // dispatcher is paused starting a run; its first message dropped; the root's resume not starting
+  // it; the dispatch answer silent about it.
+  test('a session dispatched under a paused agent is created paused and starts when the root resumes', async () => {
+    const t = await tree('cdp');
+    expect(textOf(await t.managerCall('pause_agent', { sessionId: t.leadId }))).toStartWith(
+      `Session ${t.leadId}: pausing.`,
+    );
+    const answer = textOf(
+      await t.leadCall('dispatch_agent', {
+        agentId: t.tester,
+        projectId: t.w.alpha,
+        text: 'born paused',
+      }),
+    );
+    const bornId = /^sessionId: (\S+)\nThis agent was created paused/.exec(answer)?.[1] ?? '';
+    expect(bornId).not.toBe('');
+    await h.api(t.w.user, 'GET', '/api/v1/health');
+    expect(runsOf(bornId)).toHaveLength(0);
+    const { default: Session } = await import('../database/models/Session');
+    const row = await Session.findByPk(bornId);
+    expect([row?.paused, row?.pausedBy]).toEqual([true, t.leadId]);
+
+    release('cdp-l');
+    await until(() => (t.leadRun.finished ? true : undefined));
+    expect(textOf(await t.managerCall('resume_agent', { sessionId: t.leadId }))).toContain(
+      `- ${bornId}: resumed; its 1 message started a new run.`,
+    );
+    expect((await until(() => runsOf(bornId)[0])).prompt).toBe('born paused');
+    release('cdp-m');
+  });
+
+  // High tier (state machine; a race between a pause and a creation). Bug caught: a child created
+  // while its parent's pause write is in flight read the parent as not paused and was stored
+  // unpaused, after the cascade's last pass, so it ran and was killed mid-step by a restart drain.
+  // The parent's row is locked by a transaction of the test, the pause write waits behind it, and the
+  // dispatch is started after that: the child is created only once the pause has written.
+  test('a child created while its parent is being paused is born paused and resumes with the root', async () => {
+    const t = await tree('rac');
+    const { sequelize } = await import('../database/models');
+    const { default: Session } = await import('../database/models/Session');
+    const { Client } = await import('pg');
+    const { pauseSession } = await import('../modules/sessions/pause');
+    // the test pool holds three connections, all three in use while the two statements wait, so
+    // the waiting is watched over a connection of its own
+    const { host, port, username, password, database } = sequelize.config;
+    const watcher = new Client({
+      host,
+      port: Number(port),
+      user: username,
+      password: password ?? undefined,
+      database,
+    });
+    await watcher.connect();
+    const lockWaiters = async (count: number): Promise<void> => {
+      for (let tries = 0; ; tries += 1) {
+        const { rows } = await watcher.query<{ waiting: number }>(
+          `SELECT count(*)::int AS "waiting" FROM pg_stat_activity
+           WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+        );
+        if ((rows[0]?.waiting ?? 0) >= count) return;
+        if (tries > 1000) throw new Error(`fewer than ${count} statements wait on the row lock`);
+        await Bun.sleep(2);
+      }
+    };
+    const holder = await sequelize.transaction();
+    await Session.findOne({
+      where: { id: t.leadId },
+      attributes: ['id'],
+      transaction: holder,
+      lock: holder.LOCK.UPDATE,
+    });
+    const pausing = pauseSession(t.w.user, t.leadId);
+    await lockWaiters(1);
+    const dispatching = t.leadCall('dispatch_agent', {
+      agentId: t.tester,
+      projectId: t.w.alpha,
+      text: 'born in the race',
+    });
+    await lockWaiters(2);
+    await holder.commit();
+    await pausing;
+    const answer = textOf(await dispatching);
+    const bornId = /^sessionId: (\S+)\nThis agent was created paused/.exec(answer)?.[1] ?? '';
+    expect(bornId).not.toBe('');
+    const row = await Session.findByPk(bornId);
+    expect([row?.paused, row?.pausedBy]).toEqual([true, t.leadId]);
+    await watcher.end();
+    await h.api(t.w.user, 'GET', '/api/v1/health');
+    expect(runsOf(bornId)).toHaveLength(0);
+
+    release('rac-l');
+    await until(() => (t.leadRun.finished ? true : undefined));
+    expect(textOf(await t.managerCall('resume_agent', { sessionId: t.leadId }))).toContain(
+      `- ${bornId}: resumed; its 1 message started a new run.`,
+    );
+    expect((await until(() => runsOf(bornId)[0])).prompt).toBe('born in the race');
+    release('rac-m');
+  });
+
+  // High tier (state machine; a race between a resume and the owner's pause). Bug caught: the
+  // root's resume released a session below after the owner had paused it on its own, since the release
+  // was unconditional and wrote the session unpaused over the owner's pause, starting its held
+  // message. The owner's pause lands between the resume's read of its list and its release.
+  test("the owner's pause landing after the resume read its list keeps the session paused", async () => {
+    const t = await tree('rop');
+    const testerId = dispatched(
+      await t.leadCall('dispatch_agent', {
+        agentId: t.tester,
+        projectId: t.w.alpha,
+        text: 'GATE rop-t',
+      }),
+    );
+    await t.managerCall('pause_agent', { sessionId: t.leadId });
+    await t.leadCall('dispatch_agent', { sessionId: testerId, text: 'waits for the owner' });
+    release('rop-t');
+    release('rop-l');
+    await until(() => (runsOf(testerId)[0]?.finished ? true : undefined));
+    await until(() => (t.leadRun.finished ? true : undefined));
+    const { default: Session } = await import('../database/models/Session');
+    const { pauseSession, resumeHeld } = await import('../modules/sessions/pause');
+    const { heldCount } = await import('../modules/sessions/turns');
+    // what the resume of the lead read
+    const held = await Session.findAll({
+      where: { userId: t.w.user, paused: true, pausedBy: t.leadId },
+      attributes: ['id', 'agentId'],
+    });
+    expect(held.map(({ id }) => id)).toEqual([testerId]);
+    await pauseSession(t.w.user, testerId);
+    expect(await resumeHeld(t.w.user, t.leadId, held)).toEqual([]);
+    const row = await Session.findByPk(testerId);
+    expect([row?.paused, row?.pausedBy, heldCount(testerId)]).toEqual([true, null, 1]);
+    await h.api(t.w.user, 'GET', '/api/v1/health');
+    expect(runsOf(testerId)).toHaveLength(1);
+    release('rop-m');
+  });
+
+  // High tier (data integrity: ownership of a pause). Bug caught: the cascade marking a session
+  // after its hand-off (the old row paused under the root's marker), so the old row, which the
+  // owner's message can still bring back, is held by a root that cannot reach it, and the successor
+  // is the only session below the root the pause lists.
+  test('the pause skips a session that was handed off and holds its successor', async () => {
+    const t = await tree('cha');
+    const testerId = dispatched(
+      await t.leadCall('dispatch_agent', {
+        agentId: t.tester,
+        projectId: t.w.alpha,
+        text: 'GATE cha-t',
+      }),
+    );
+    const { handOffSession } = await import('../modules/sessions/handOff');
+    const successor = await handOffSession(t.w.user, testerId, handoff);
+    const paused = textOf(await t.managerCall('pause_agent', { sessionId: t.leadId }));
+    expect(paused).toContain(`- ${successor.id}: `);
+    expect(paused).not.toContain(testerId);
+    const { default: Session } = await import('../database/models/Session');
+    const [retired, successorRow] = await Promise.all([
+      Session.findByPk(testerId),
+      Session.findByPk(successor.id),
+    ]);
+    expect([retired?.paused, retired?.pausedBy]).toEqual([false, null]);
+    expect([successorRow?.paused, successorRow?.pausedBy]).toEqual([true, t.leadId]);
+    release('cha-t');
+    release('cha-l');
+    release('cha-m');
+  });
+
+  // High tier (data integrity: ownership of a pause). Bug caught: the successor of a paused session
+  // running, or not paused under the same root; the sessions the old session's pause held left
+  // marked with the retired id, so a resume aimed at the successor wakes nothing.
+  test('a hand-off moves the marker to the successor, which is paused too', async () => {
+    const t = await tree('cho');
+    const testerId = dispatched(
+      await t.leadCall('dispatch_agent', {
+        agentId: t.tester,
+        projectId: t.w.alpha,
+        text: 'GATE cho-t',
+      }),
+    );
+    await t.managerCall('pause_agent', { sessionId: t.leadId });
+    const { handOffSession } = await import('../modules/sessions/handOff');
+    const successor = await handOffSession(t.w.user, t.leadId, handoff);
+    const { default: Session } = await import('../database/models/Session');
+    const [tester, successorRow] = await Promise.all([
+      Session.findByPk(testerId),
+      Session.findByPk(successor.id),
+    ]);
+    expect([tester?.pausedBy, successorRow?.paused, successorRow?.pausedBy]).toEqual([
+      successor.id,
+      true,
+      null,
+    ]);
+    await h.api(t.w.user, 'GET', '/api/v1/health');
+    expect(runsOf(successor.id)).toHaveLength(0);
+
+    release('cho-t');
+    release('cho-l');
+    const resumed = textOf(await t.managerCall('resume_agent', { sessionId: successor.id }));
+    expect(resumed).toContain(
+      `Session ${successor.id}: resumed; the 1 message that waited for it started a new run.`,
+    );
+    expect(resumed).toContain(`- ${testerId}: resumed;`);
+    expect((await Session.findByPk(testerId))?.pausedBy).toBeNull();
+    release('cho-m');
   });
 });
 

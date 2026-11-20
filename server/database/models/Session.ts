@@ -29,6 +29,7 @@ export default class Session
   declare readonly deliveredLibrary: Array<LibraryItem> | null;
   declare readonly mode: SessionMode;
   declare readonly paused: boolean;
+  declare readonly pausedBy: string | null;
   declare readonly handedOver: boolean;
   declare readonly noProject: boolean;
   declare readonly retired: boolean;
@@ -131,6 +132,12 @@ Session.init(
       type: DataTypes.BOOLEAN,
       allowNull: false,
       defaultValue: false,
+    },
+    // The session whose pause_agent cascade holds this one (migration 119, sessions/pause.ts); null
+    // while the session is paused on its own, and while it is not paused. A view never shows it.
+    pausedBy: {
+      type: DataTypes.UUID,
+      allowNull: true,
     },
     // Set while the owner has handed the session to the session its parent names (migration 44,
     // sessions/handover.ts); a view reads its `handedTo` from it and never shows it as it is.

@@ -35,6 +35,9 @@ import type { RunErrorKind, RunOutcome } from '../../../../shared/validation/Run
 import type { SessionPause } from '../../../../shared/validation/Session';
 import type { SessionImage } from '../../../../shared/validation/SessionImage';
 import type { TurnTokens } from '../usage';
+import type { PauseOutcome, ResumeOutcome } from './pauseOutcome';
+
+export type { PausedBelow, PauseOutcome, ResumedBelow, ResumeOutcome } from './pauseOutcome';
 
 /*
  * What the hub tools need from the rest of the hub, and the shapes they answer with. The tools live
@@ -223,19 +226,6 @@ export type StopOutcome =
   | { sessionId: string; state: 'stopped'; report: AgentReport; below: Array<StoppedBelow> }
   // the stop was sent but the run had not ended by the time the call had to answer
   | { sessionId: string; state: 'stopping'; below: Array<StoppedBelow> };
-
-// A pause: whether the session was paused already, and whether its run is still going (pausing).
-export interface PauseOutcome {
-  sessionId: string;
-  pause: Exclude<SessionPause, 'none'>;
-  already: boolean;
-}
-
-// A resume: of a session that was not paused (nothing done), or how many held messages it handed
-// over and whether they started a new run (else they went into the run still going).
-export type ResumeOutcome =
-  | { sessionId: string; state: 'notPaused' }
-  | { sessionId: string; state: 'resumed'; held: number; started: boolean };
 
 // A seat of the caller's user's org chart, by its agent (view_org).
 export interface OrgSeatEntry {
@@ -493,10 +483,10 @@ export interface HubOps
     NoteOps,
     NoteCleanupOps {
   // starts the run and answers once the message is handed over, with the session it went to
-  dispatch: (request: DispatchRequest) => Promise<{ sessionId: string }>;
+  dispatch: (request: DispatchRequest) => Promise<{ sessionId: string; paused: boolean }>;
   // the same, for a read-only consultant run in the caller's project, or in a scratch folder of its
   // own when the caller has no project
-  consult: (request: ConsultRequest) => Promise<{ sessionId: string }>;
+  consult: (request: ConsultRequest) => Promise<{ sessionId: string; paused: boolean }>;
   wait: (
     sessionIds: Array<string>,
     until: 'all' | 'any',
