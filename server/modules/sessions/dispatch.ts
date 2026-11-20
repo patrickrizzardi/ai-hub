@@ -496,7 +496,7 @@ const startSession = async (
       : await makeChildPlace({ userId, sessionId: id, projectId }, { worktree, replaces, adopted });
   const { cwd, gitDir } = made ?? launched;
   const text = made === null ? given : `${given}\n\n${made.note}`;
-  const options = buildRunOptions(agent, cwd, title, {
+  const options = await buildRunOptions(agent, cwd, title, {
     hubTools,
     lineContext,
     mode,
@@ -607,7 +607,7 @@ const continueSession = async (
           sessionId: session.id,
           userId,
           // a session from before titles has none stored; it gets one made the same way, not saved
-          options: buildRunOptions(agent, place.cwd, session.title ?? sessionTitle(text), {
+          options: await buildRunOptions(agent, place.cwd, session.title ?? sessionTitle(text), {
             hubTools: consult
               ? null
               : await hubToolsOf(

@@ -191,8 +191,6 @@ export interface DispatchTargetEntry {
   notReady: Array<{ projectId: number; name: string }>;
   // the seat's cap on running sessions of this agent; null is no cap
   maxRunning: number | null;
-  // the most turns one run of the agent may take: the owner's cap for it, else the default of 50
-  maxTurns: number;
   // the agent starts in brief mode and reports a back brief first
   backBrief: boolean;
 }

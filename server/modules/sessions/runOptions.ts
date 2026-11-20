@@ -1,4 +1,3 @@
-import { DEFAULT_MAX_TURNS } from '../../../shared/validation/Agent';
 import type { AgentView } from '../../../shared/validation/Agent';
 import { isHubTool } from '../../../shared/validation/Claude';
 import type { LineContextBlock } from '../../../shared/validation/ContextBreakdown';
@@ -10,6 +9,7 @@ import type { RunOptions } from '../claude/execute';
 import { modeHooks } from '../claude/modeHook';
 import type { HubToolSet } from '../claude/tools';
 import { isWorkspacePath } from '../projects/workspace';
+import { hubSettings } from '../settings/hubSettings';
 import { recordRuleInjections } from './ruleInjections';
 
 /*
@@ -40,8 +40,11 @@ import { recordRuleInjections } from './ruleInjections';
  * turn gets the same hook, which refuses everything but those three, its hub tools included, while
  * its worktree or scratch folder stays writable and its hub tools stay served: the hook alone holds
  * it until its back brief is approved.
+ *
+ * Every run's turn cap is the hub's Max turns setting (settings/hubSettings.ts), read here for each
+ * turn, so a change applies to the next message of every session. No agent has a cap of its own.
  */
-export const buildRunOptions = (
+export const buildRunOptions = async (
   agent: AgentView,
   cwd: string,
   title: string,
@@ -61,7 +64,8 @@ export const buildRunOptions = (
     // checkout: the repository it is checked out of, mounted read-only beside it (claude/confine.ts)
     gitDir?: string | undefined;
   },
-): RunOptions => {
+): Promise<RunOptions> => {
+  const { maxTurns } = await hubSettings();
   const { runbooks, rules, notes } = rows;
   const globHooks = globRules(rules, cwd, recordRuleInjections);
   const consult = mode === 'consult';
@@ -69,8 +73,8 @@ export const buildRunOptions = (
   return {
     model: agent.defaultModel,
     effort: agent.defaultEffort,
-    // the owner's cap for this agent; it overrides defaultSettings.maxTurns in spawnCli
-    maxTurns: agent.maxTurns ?? DEFAULT_MAX_TURNS,
+    // overrides defaultSettings.maxTurns in spawnCli
+    maxTurns,
     tools: [
       ...agent.tools.filter((name) => !isHubTool(name)),
       ...(hubTools === null || consult ? [] : hubTools.names),

@@ -25,6 +25,8 @@ afterEach(() => {
   delete Bun.env['HUB_STALL_SECONDS'];
   delete Bun.env['HUB_RUN_NUDGE_SECONDS'];
   delete Bun.env['HUB_CACHE_MISS_TOKENS'];
+  delete Bun.env['HUB_MAX_TURNS'];
+  delete Bun.env['HUB_REFUSE_WORKERS_PAST_CONTEXT'];
 });
 
 describe('the bounds of each setting', () => {
@@ -57,6 +59,17 @@ describe('the bounds of each setting', () => {
     ['cacheMissTokens', -1, false],
     ['cacheMissTokens', 1_000_000, true],
     ['cacheMissTokens', 1_000_001, false],
+    ['maxTurns', 1, true],
+    ['maxTurns', 0, false],
+    ['maxTurns', 200, true],
+    ['maxTurns', 201, false],
+    ['maxTurns', 50.5, false],
+    ['maxTurns', null, true],
+    ['refuseContextLimitWorkers', true, true],
+    ['refuseContextLimitWorkers', false, true],
+    ['refuseContextLimitWorkers', null, true],
+    ['refuseContextLimitWorkers', 'on', false],
+    ['refuseContextLimitWorkers', 1, false],
     ['taskDependencyGate', 'needsReview', true],
     ['taskDependencyGate', 'inReview', true],
     ['taskDependencyGate', 'done', true],
@@ -173,6 +186,84 @@ describe('reading and changing the settings', () => {
       });
       expect(cleared.json.contextNudgeTokens.value).toBe(50_000);
       expect((await h.api(user, 'GET', '/api/v1/settings')).json.stallSeconds.value).toBe(120);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  // Medium tier. Bug caught: Max turns defaulting to anything but 50, the toggle defaulting to on,
+  // a toggle environment value of any other text counting as a value, the stored value not
+  // winning, or null not clearing the stored value.
+  test('Max turns defaults to 50 and the refusal toggle to off; each follows the same order', async () => {
+    const user = await h.newUser();
+    const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const fresh = (await h.api(user, 'GET', '/api/v1/settings')).json;
+      expect(fresh.maxTurns).toEqual({ value: 50, source: 'default', stored: null, fallback: 50 });
+      expect(fresh.refuseContextLimitWorkers).toEqual({
+        value: false,
+        source: 'default',
+        stored: null,
+        fallback: false,
+      });
+
+      Bun.env['HUB_MAX_TURNS'] = '80';
+      Bun.env['HUB_REFUSE_WORKERS_PAST_CONTEXT'] = 'TRUE';
+      const fromEnv = (await h.api(user, 'GET', '/api/v1/settings')).json;
+      expect(fromEnv.maxTurns).toEqual({
+        value: 80,
+        source: 'environment',
+        stored: null,
+        fallback: 80,
+      });
+      expect(fromEnv.refuseContextLimitWorkers.value).toBe(true);
+      expect(fromEnv.refuseContextLimitWorkers.source).toBe('environment');
+
+      // out of bounds, and not true or false: both ignored with a warning
+      Bun.env['HUB_MAX_TURNS'] = '0';
+      Bun.env['HUB_REFUSE_WORKERS_PAST_CONTEXT'] = 'yes';
+      const ignored = (await h.api(user, 'GET', '/api/v1/settings')).json;
+      expect(ignored.maxTurns.source).toBe('default');
+      expect(ignored.refuseContextLimitWorkers.source).toBe('default');
+      delete Bun.env['HUB_MAX_TURNS'];
+      delete Bun.env['HUB_REFUSE_WORKERS_PAST_CONTEXT'];
+
+      const patched = await h.api(user, 'PATCH', '/api/v1/settings', {
+        maxTurns: 120,
+        refuseContextLimitWorkers: true,
+      });
+      expect(patched.json.maxTurns).toEqual({
+        value: 120,
+        source: 'stored',
+        stored: 120,
+        fallback: 50,
+      });
+      expect(patched.json.refuseContextLimitWorkers).toEqual({
+        value: true,
+        source: 'stored',
+        stored: true,
+        fallback: false,
+      });
+      expect((await h.api(user, 'PATCH', '/api/v1/settings', { maxTurns: 0 })).status).toBe(400);
+      expect((await h.api(user, 'GET', '/api/v1/settings')).json.maxTurns.value).toBe(120);
+
+      // a stored false is a value, not "not set"
+      const off = await h.api(user, 'PATCH', '/api/v1/settings', {
+        refuseContextLimitWorkers: false,
+      });
+      expect(off.json.refuseContextLimitWorkers).toMatchObject({ value: false, stored: false });
+
+      const cleared = await h.api(user, 'PATCH', '/api/v1/settings', {
+        maxTurns: null,
+        refuseContextLimitWorkers: null,
+      });
+      expect(cleared.json.maxTurns).toEqual({
+        value: 50,
+        source: 'default',
+        stored: null,
+        fallback: 50,
+      });
+      expect(cleared.json.refuseContextLimitWorkers.source).toBe('default');
     } finally {
       warn.mockRestore();
     }
