@@ -17,7 +17,7 @@ export const storeNewSession = async (
   row: Omit<SessionCreationAttributes, 'paused' | 'pausedBy'> &
     Required<
       Pick<SessionCreationAttributes, 'lineContext' | 'grantedHubTools' | 'deliveredLibrary'>
-    > & { id: string },
+    > & { id: string; userId: number },
   adopted: boolean,
 ): Promise<string | null> => {
   if (!adopted) {

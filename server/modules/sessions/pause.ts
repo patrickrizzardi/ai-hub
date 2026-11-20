@@ -255,7 +255,12 @@ export const resumeHeld = async (
     try {
       const released = await resumeHeldBy(userId, id, rootId);
       if (released !== null) {
-        resumed.push({ sessionId: id, state: 'resumed', held: released.count, started: released.started });
+        resumed.push({
+          sessionId: id,
+          state: 'resumed',
+          held: released.count,
+          started: released.started,
+        });
       }
     } finally {
       release();

@@ -3865,7 +3865,13 @@ describe('pausing down the tree', () => {
     // the test pool holds three connections, all three in use while the two statements wait, so
     // the waiting is watched over a connection of its own
     const { host, port, username, password, database } = sequelize.config;
-    const watcher = new Client({ host, port: Number(port), user: username, password, database });
+    const watcher = new Client({
+      host,
+      port: Number(port),
+      user: username,
+      password: password ?? undefined,
+      database,
+    });
     await watcher.connect();
     const lockWaiters = async (count: number): Promise<void> => {
       for (let tries = 0; ; tries += 1) {
