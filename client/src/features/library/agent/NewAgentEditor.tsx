@@ -7,12 +7,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/Tabs';
 
 import { useCreateAgent } from '../api/queries';
 import type { AgentDraft, AgentEdit } from '../logic/agentDraft';
-import {
-  descriptionBody,
-  isNewAgentDirty,
-  newAgentDraft,
-  parseMaxTurns,
-} from '../logic/agentDraft';
+import { descriptionBody, isNewAgentDirty, newAgentDraft } from '../logic/agentDraft';
 import { useRoleOptions } from '../roles/useRoleOptions';
 import { IdentityTab } from './IdentityTab';
 
@@ -45,16 +40,11 @@ export const NewAgentEditor = ({
   const knownRoles = new Set(roles.map((role) => role.id));
   // a new agent has no grants or lens to send; they are set on its Board tab once it exists
   const { boardGrants: _noGrants, verifierLens: _noLens, ...newAgent } = draft;
-  const maxTurns = parseMaxTurns(draft.maxTurns);
   const onCreate = (): void => {
-    if (!maxTurns.valid) {
-      return;
-    }
     create.mutate(
       {
         ...newAgent,
         description: descriptionBody(draft.description),
-        maxTurns: maxTurns.value,
         // a role deleted while this draft was open is dropped rather than sent
         roleIds: draft.roleIds.filter((id) => knownRoles.has(id)),
       },
@@ -101,10 +91,7 @@ export const NewAgentEditor = ({
             >
               Discard
             </Button>
-            <Button
-              disabled={create.isPending || draft.name.trim() === '' || !maxTurns.valid}
-              onClick={onCreate}
-            >
+            <Button disabled={create.isPending || draft.name.trim() === ''} onClick={onCreate}>
               {create.isPending ? 'Creating…' : 'Create agent'}
             </Button>
           </>

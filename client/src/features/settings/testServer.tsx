@@ -9,12 +9,14 @@ import type {
   HubSetting,
   HubSettingName,
   HubSettingsView,
+  HubToggleSetting,
 } from '@shared/validation/HubSettings';
 import {
   hubChoiceSpecs,
   hubSettingNames,
   hubSettingSpecs,
   HubSettingsPatchSchema,
+  hubToggleSpecs,
 } from '@shared/validation/HubSettings';
 
 import type { Transport } from '../library/api/http';
@@ -50,7 +52,19 @@ const fresh = (): HubSettingsView => {
   ) as Record<HubSettingName, HubSetting>;
   const gate = hubChoiceSpecs.taskDependencyGate.fallback;
   const choice: HubChoiceSetting = { value: gate, source: 'default', stored: null, fallback: gate };
-  return { ...numeric, taskDependencyGate: choice, updatedAt: '2026-11-01T12:00:00.000Z' };
+  const refusal = hubToggleSpecs.refuseContextLimitWorkers.fallback;
+  const toggle: HubToggleSetting = {
+    value: refusal,
+    source: 'default',
+    stored: null,
+    fallback: refusal,
+  };
+  return {
+    ...numeric,
+    taskDependencyGate: choice,
+    refuseContextLimitWorkers: toggle,
+    updatedAt: '2026-11-01T12:00:00.000Z',
+  };
 };
 
 export interface SettingsServer {
@@ -85,7 +99,8 @@ export const fakeSettingsRoute = (): ((
     }
     const next = { ...settings } as Record<string, unknown>;
     for (const [name, value] of Object.entries(parsed.output)) {
-      const current = settings[name as keyof HubSettingsView] as HubSetting | HubChoiceSetting;
+      const current = settings[name as keyof HubSettingsView] as
+        HubSetting | HubChoiceSetting | HubToggleSetting;
       next[name] =
         value === null
           ? { ...current, value: current.fallback, source: 'default', stored: null }

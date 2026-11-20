@@ -32,8 +32,6 @@ import {
   isDraftDirty,
   lensBody,
   lensProblem,
-  maxTurnsProblem,
-  parseMaxTurns,
   isItemTicked,
   rebaseEdit,
   setMembers,
@@ -43,7 +41,7 @@ import { useRoleOptions } from '../roles/useRoleOptions';
 import { boardHeldTools } from '@shared/validation/Board';
 import { isLineGrantedHubTool } from '@shared/validation/Claude';
 import { BoardTab } from './BoardTab';
-import { AlertIcon, IdentityTab } from './IdentityTab';
+import { IdentityTab } from './IdentityTab';
 import { ProjectsTab } from './ProjectsTab';
 import { byName } from '../logic/libraryLists';
 import type { ProjectItemGroup } from './RoleItemsTab';
@@ -224,31 +222,20 @@ const ToolsTabTrigger = ({
     <TabsTrigger value="tools">Tools</TabsTrigger>
   );
 
-/** The foot's note: a failed save first, then what holds Save, else that there are changes. */
-const footNote = (error: string | null, blocker: string | null): ReactElement | string => {
-  if (error !== null) {
-    return (
-      <span role="alert" className="text-crit">
-        {error}
-      </span>
-    );
-  }
-  if (blocker !== null) {
-    return (
-      <span className="flex items-center gap-1.5 text-crit">
-        <AlertIcon />
-        {blocker}
-      </span>
-    );
-  }
-  return 'Unsaved changes';
-};
+/** The foot's note: a failed save first, else that there are changes. */
+const footNote = (error: string | null): ReactElement | string =>
+  error === null ? (
+    'Unsaved changes'
+  ) : (
+    <span role="alert" className="text-crit">
+      {error}
+    </span>
+  );
 
 /** The editor's foot while there is something to save or a save failed: the note and the buttons. */
 const saveBar = ({
   dirty,
   canSave,
-  blocker,
   pending,
   error,
   onDiscard,
@@ -257,8 +244,6 @@ const saveBar = ({
   readonly dirty: boolean;
   /** Dirty, and nothing in the draft the server would refuse (a lens the schema rejects). */
   readonly canSave: boolean;
-  /** What holds Save besides there being nothing to save, named for the foot note; null if nothing. */
-  readonly blocker: string | null;
   readonly pending: boolean;
   readonly error: string | null;
   readonly onDiscard: () => void;
@@ -266,7 +251,7 @@ const saveBar = ({
 }): { footNote?: ReactElement | string; footActions?: ReactElement } =>
   dirty || error !== null
     ? {
-        footNote: footNote(error, blocker),
+        footNote: footNote(error),
         footActions: (
           <>
             <Button variant="secondary" disabled={pending} onClick={onDiscard}>
@@ -320,8 +305,7 @@ const LoadedAgentEditor = ({
   const dirty = isDraftDirty(draft, agent);
   // the schema's own message, shown under the field, and the reason Save is held
   const lensError = lensProblem(draft.verifierLens);
-  const maxTurnsError = maxTurnsProblem(draft.maxTurns);
-  const canSave = dirty && lensError === null && maxTurnsError === null;
+  const canSave = dirty && lensError === null;
   const keep = (next: AgentDraft, droppedNow: ReadonlyArray<string>): void =>
     onDraftChange(
       isDraftDirty(next, agent) || droppedNow.length > 0
@@ -353,10 +337,6 @@ const LoadedAgentEditor = ({
   const dispatchOn = isToolOn(dispatchTool, draft.tools, agent.grantedHubTools, held);
   const knownRoles = new Set(roles.map((role) => role.id));
   const onSave = (): void => {
-    const maxTurns = parseMaxTurns(draft.maxTurns);
-    if (!maxTurns.valid) {
-      return;
-    }
     save.mutate(
       // a role deleted while this draft was open is dropped rather than sent
       {
@@ -372,7 +352,6 @@ const LoadedAgentEditor = ({
           ],
           description: descriptionBody(draft.description),
           verifierLens: lensBody(draft.verifierLens),
-          maxTurns: maxTurns.value,
           roleIds: draft.roleIds.filter((id) => knownRoles.has(id)),
         },
       },
@@ -421,7 +400,6 @@ const LoadedAgentEditor = ({
         {...saveBar({
           dirty,
           canSave,
-          blocker: maxTurnsError === null ? null : 'Fix Max turns to save',
           pending: save.isPending,
           error: save.isError ? save.error.message : null,
           onDiscard: () => onDraftChange(null),

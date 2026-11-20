@@ -1,4 +1,4 @@
-import type { HubChoiceName, HubSettingName } from '@shared/validation/HubSettings';
+import type { HubChoiceName, HubSettingName, HubToggleName } from '@shared/validation/HubSettings';
 import { hubSettingSpecs } from '@shared/validation/HubSettings';
 
 import type { ApiError } from '../../library/api/http';
@@ -59,6 +59,13 @@ export const settingTexts: Readonly<Record<HubSettingName, SettingText>> = {
     fieldLabel: 'Stop after',
     offPhrase: 'Off saves 0, so a quiet run is never stopped',
   },
+  maxTurns: {
+    label: 'Max turns',
+    description:
+      'The most turns one run may take, for every agent. A run that reaches it is stopped and fails with max_turns.',
+    unit: 'turns',
+    fieldLabel: 'Stop after',
+  },
   cacheMissTokens: {
     label: 'Tell the session about cache misses',
     description:
@@ -98,24 +105,40 @@ export const choiceTexts: Readonly<Record<HubChoiceName, ChoiceText>> = {
   },
 };
 
+export const toggleTexts: Readonly<Record<HubToggleName, ChoiceText>> = {
+  refuseContextLimitWorkers: {
+    label: 'Refuse continuing workers past the context limit',
+    description:
+      "When on, a worker's session (its agent dispatches no one) that has passed the Nudge a large context size can't be continued: a dispatch to it is refused, and the dispatcher is told to start a fresh agent instead. A lead's session (its agent has delegate lines in the org chart) still continues. When off, both continue.",
+  },
+};
+
 export interface SettingGroup {
   readonly title: string;
   readonly numbers: ReadonlyArray<HubSettingName>;
   readonly choices: ReadonlyArray<HubChoiceName>;
+  readonly toggles: ReadonlyArray<HubToggleName>;
 }
 
 /** The groups the ledger is split into, top to bottom; every setting sits in exactly one. */
 export const settingGroups: ReadonlyArray<SettingGroup> = [
-  { title: 'Capacity', numbers: ['maxRunningSessions'], choices: [] },
+  { title: 'Capacity', numbers: ['maxRunningSessions'], choices: [], toggles: [] },
   {
     title: 'Timeouts and nudges',
-    numbers: ['waitTimeoutSeconds', 'runNudgeSeconds', 'stallSeconds', 'contextNudgeTokens'],
+    numbers: [
+      'waitTimeoutSeconds',
+      'runNudgeSeconds',
+      'stallSeconds',
+      'maxTurns',
+      'contextNudgeTokens',
+    ],
     choices: [],
+    toggles: ['refuseContextLimitWorkers'],
   },
-  { title: 'Prompt cache', numbers: ['cacheMissTokens'], choices: [] },
-  { title: 'Worktrees', numbers: ['worktreeIdleDays'], choices: [] },
-  { title: 'Agent notes', numbers: ['noteBudgetTokens'], choices: [] },
-  { title: 'Board', numbers: [], choices: ['taskDependencyGate'] },
+  { title: 'Prompt cache', numbers: ['cacheMissTokens'], choices: [], toggles: [] },
+  { title: 'Worktrees', numbers: ['worktreeIdleDays'], choices: [], toggles: [] },
+  { title: 'Agent notes', numbers: ['noteBudgetTokens'], choices: [], toggles: [] },
+  { title: 'Board', numbers: [], choices: ['taskDependencyGate'], toggles: [] },
 ];
 
 /** A number with thousands separators: 86400 as "86,400". */

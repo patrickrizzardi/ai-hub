@@ -85,3 +85,66 @@ test("a refused value shows the hub's reason at the field, keeps what was typed 
   expect(within(row).getByRole('button', { name: 'Save' })).toBeDefined();
   expect(within(row).getByRole('button', { name: 'Cancel' })).toBeDefined();
 });
+
+// Bug: Max turns is missing from the page or accepts a number outside 1 to 200 without the hub's reason, or its refusal closes the editor. Tier: Medium (a user flow with a refusal).
+test('Max turns shows its default 50 and a number out of range is refused at the field with the hub reason', async () => {
+  const user = userEvent.setup({ delay: null });
+  const server = fakeSettingsServer();
+  render(<SettingsHarness transport={server.transport} />);
+
+  const row = await screen.findByRole('row', { name: 'Max turns' });
+  const { inForce, source } = cellsOf(row);
+  expect(within(inForce).getByText('50')).toBeDefined();
+  expect(within(source).getByText('Default')).toBeDefined();
+
+  await user.click(within(row).getByRole('button', { name: 'Edit Max turns' }));
+  expect(within(row).getByText('Allowed 1 to 200')).toBeDefined();
+  const field = within(row).getByRole('textbox', { name: 'Stop after' });
+  await user.clear(field);
+  await user.type(field, '250');
+  await user.click(within(row).getByRole('button', { name: 'Save' }));
+
+  const reason = await within(row).findByRole('alert');
+  expect(reason.textContent).toBe('Must be a whole number from 1 to 200');
+  expect((field as HTMLInputElement).value).toBe('250');
+  expect(within(inForce).getByText('50')).toBeDefined();
+
+  await user.clear(field);
+  await user.type(field, '80');
+  await user.click(within(row).getByRole('button', { name: 'Save' }));
+  await within(source).findByText('Stored');
+  expect(server.requests.at(-1)?.body).toEqual({ maxTurns: 80 });
+  expect(within(inForce).getByText('80')).toBeDefined();
+});
+
+// Bug: the refusal toggle saves on a click of On without Save, saves the wrong boolean, or the page counts omit it. Tier: Medium (a user flow that sets a hub-wide rule).
+test('the refuse-workers row is Off by default, picking On changes nothing until Save, and Save sends true', async () => {
+  const user = userEvent.setup({ delay: null });
+  const server = fakeSettingsServer();
+  render(<SettingsHarness transport={server.transport} />);
+
+  const label = 'Refuse continuing workers past the context limit';
+  const row = await screen.findByRole('row', { name: label });
+  const { inForce, source } = cellsOf(row);
+  expect(within(inForce).getByText('Off')).toBeDefined();
+  expect(within(source).getByText('Default')).toBeDefined();
+  // the page's counts include the toggle: 11 settings, all default
+  expect(screen.getByRole('status').textContent).toBe('0 stored · 0 from environment · 11 default');
+
+  await user.click(within(row).getByRole('button', { name: `Edit ${label}` }));
+  await user.click(within(row).getByRole('radio', { name: 'On' }));
+  expect(within(row).getByText('stored here once saved', { exact: false })).toBeDefined();
+  expect(screen.getByText('1 edit not saved')).toBeDefined();
+  expect(within(inForce).getByText('Off')).toBeDefined();
+  expect(server.requests.some((request) => request.method === 'PATCH')).toBe(false);
+
+  await user.click(within(row).getByRole('button', { name: 'Save' }));
+  await within(source).findByText('Stored');
+  expect(server.requests.at(-1)?.body).toEqual({ refuseContextLimitWorkers: true });
+  expect(within(inForce).getByText('On')).toBeDefined();
+  expect(screen.getByRole('status').textContent).toBe('1 stored · 0 from environment · 10 default');
+
+  await user.click(within(row).getByRole('button', { name: `Use default for ${label}` }));
+  await within(source).findByText('Default');
+  expect(server.requests.at(-1)?.body).toEqual({ refuseContextLimitWorkers: null });
+});
