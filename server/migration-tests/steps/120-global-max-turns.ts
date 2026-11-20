@@ -9,10 +9,10 @@ import type { Step } from '../step';
  * drop, the new settings must read as "not stored" so the environment or default applies, and the
  * down must bring the column back empty with 113's check.
  *
- * Dropped values (the live database's agents.maxTurns, read 2026-11-20 with
+ * Dropped values (the live database's agents.maxTurns, read with
  *   SELECT id, name, "maxTurns" FROM agents WHERE "maxTurns" IS NOT NULL):
- * 0 of 48 agents had maxTurns set; nothing dropped. The declarations below name the column because
- * the drop is a drop; the live data it meets holds no value.
+ * 0 of 48 agents had maxTurns set (live read 2026-11-20); nothing dropped. The declarations below
+ * name the column because the drop is a drop; the live data it meets holds no value.
  */
 
 const fixture = { capped: 0, uncapped: 0 };
