@@ -355,7 +355,14 @@ export const grantedHubTools = async (
 };
 
 // A session the caller may address, with its seat and the session's mode.
-export type AddressedTarget = DelegateTarget & { mode: SessionMode };
+export type AddressedTarget = DelegateTarget & {
+  mode: SessionMode;
+  // the session's context has crossed the hub's limit (sessions.contextNudgedAt is set)
+  contextNudged: boolean;
+  // the session's agent has a delegate line to another seat in the chart: it leads, so it is not a
+  // worker for the context limit refusal (sessions/contextLimit.ts)
+  leadsAgents: boolean;
+};
 
 /*
  * A session the caller may address, with its seat: one the caller's own session started, along a
@@ -369,7 +376,9 @@ export const addressableTarget = async (
   targetId: string,
 ): Promise<AddressedTarget | null> => {
   const [row] = await sequelize.query<AddressedTarget>(
-    `SELECT "t"."agentId", "a"."name", "a"."description", "to"."maxRunning", "l"."backBrief", "l"."closingChecklist", "t"."mode"
+    `SELECT "t"."agentId", "a"."name", "a"."description", "to"."maxRunning", "l"."backBrief", "l"."closingChecklist", "t"."mode",
+       "t"."contextNudgedAt" IS NOT NULL AS "contextNudged",
+       EXISTS (SELECT 1 FROM "orgLines" AS "own" WHERE "own"."fromSeatId" = "to"."id" AND "own"."kind" = 'delegate') AS "leadsAgents"
      FROM "sessions" AS "t"
      JOIN "orgSeats" AS "to" ON "to"."agentId" = "t"."agentId" AND "to"."userId" = "t"."userId"
      JOIN "orgSeats" AS "from" ON "from"."agentId" = :callerAgentId AND "from"."userId" = "t"."userId"
