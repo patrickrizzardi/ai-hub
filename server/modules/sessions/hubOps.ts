@@ -29,7 +29,7 @@ import { cardSentFor, understandingOp } from './hubBoard';
 import { consultMessage, questionMessage, wakeUpMessage } from './hubMessage';
 import { awaitTakeBack, setInbox } from './inbox';
 import { forwardOps } from './hubForward';
-import { toCaller } from './toCaller';
+import { toCaller, toLiveCaller } from './toCaller';
 import type { TakeBackWaiter } from './inbox';
 import {
   answerQuestion,
@@ -458,18 +458,17 @@ const sendResolved = async (
   const wakeCaller = {
     to: ctx.sessionId,
     wake: (report: AgentReport): void => {
-      toCaller(ctx, wakeUpMessage(report), report.sessionId).catch((error: unknown) => {
+      toLiveCaller(ctx, wakeUpMessage(report), report.sessionId).catch((error: unknown) => {
         console.error(`Waking session ${ctx.sessionId} with a report failed`, error);
       });
     },
   };
-  // This attach travels down into the dispatched session's hub tools, so what that one dispatches
-  // is attached through it too. Only the first call binds (the message this caller sent): a later
-  // one is the session's own tools, and must not undo a hand-off's move of its report to a successor.
-  let bound = false;
+  // This attach travels down into the dispatched session's hub tools; only its own session reports
+  // here, bound again on each call (a wake after it reported); the wake finds the live caller itself.
+  let bound: string | null = null;
   const attach = (sessionId: string): Emit => {
-    if (!bound) reportTo(sessionId, wakeCaller);
-    bound = true;
+    bound ??= sessionId;
+    if (bound === sessionId) reportTo(sessionId, wakeCaller);
     return ctx.attach(sessionId);
   };
   const { maxRunningSessions } = await hubSettings();

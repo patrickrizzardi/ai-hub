@@ -4888,6 +4888,49 @@ describe('handing a session off to a successor', () => {
     release('ho2-m');
   });
 
+  // High tier (state machine: who is owed a report). Bug caught (Card #568 fix round): a dispatched
+  // lead that dispatches its own child and ends its turn reports to its dispatcher at once, which
+  // clears the dispatcher; the child's report then wakes the lead through the attach its dispatcher's
+  // dispatch gave it, and that must bind the lead to its dispatcher again, or its next closing report
+  // is dropped.
+  test('a lead woken by its own child after it reported still reports to its dispatcher again', async () => {
+    const w = await setUp();
+    const lead = await h.newAgent(w.user, {
+      name: 'AsyncLead',
+      tools: ['Read', ...HUB_TOOLS],
+      projectIds: [w.alpha],
+    });
+    const leadSeat = await seat(w.user, lead);
+    await line(w.user, leadSeat, w.workerSeat);
+    await line(w.user, w.managerSeat, leadSeat);
+    const manager = await startOwn(w.user, w.manager, w.alpha, 'GATE al-m');
+    const child = dispatched(
+      await toolsOf(manager)('dispatch_agent', {
+        agentId: lead,
+        projectId: w.alpha,
+        text: 'GATE al-child',
+      }),
+    );
+    const childRun = await until(() => runs.find((run) => run.sessionId === child));
+    const leaf = dispatched(
+      await toolsOf(childRun)('dispatch_agent', {
+        agentId: w.worker,
+        projectId: w.alpha,
+        text: 'GATE al-leaf',
+      }),
+    );
+    const reportsOfChild = (): number =>
+      manager.sent.filter((text) => text.includes(`Session ${child}`)).length;
+    release('al-child');
+    await until(() => (reportsOfChild() === 1 ? true : undefined));
+    release('al-leaf');
+    await until(() =>
+      runs.find((run) => run.sessionId === child && run.prompt.includes(`Session ${leaf}`)),
+    );
+    await until(() => (reportsOfChild() === 2 ? true : undefined));
+    release('al-m');
+  });
+
   // High tier (authorization and state machine). Bug caught: a session handed off by someone else,
   // twice, retired, a consultant, or in a wait_for_agents, each with its reason named.
   test.each([
