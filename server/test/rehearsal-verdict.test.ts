@@ -172,6 +172,41 @@ const cases: Array<Case> = [
     {},
     { failures: ['t.id: made nullable (not declared)'] },
   ],
+  // Postgres 18 also stores NOT NULL as a pg_constraint row; the snapshot leaves those out, so the
+  // judge sees a NOT NULL column's loss once, through the column. These four rows pin that: the
+  // declared drop passes with no constraint failure, and the undeclared losses still fail.
+  [
+    'accepts a declared drop of a NOT NULL column, with no constraint failure',
+    after((s) => ({ tables: withColumn(s, 'v', undefined) })),
+    same,
+    { declares: { columns: { 't.v': 'unused' } } },
+    { failures: [], accepted: ['t.v: column dropped (declared: unused)'] },
+    { ...base, tables: withColumn(base, 'v', { type: 'text', notNull: true, default: null }) },
+  ],
+  [
+    'accepts a declared made-nullable column, with no constraint failure',
+    base,
+    same,
+    { declares: { columns: { 't.v': 'relaxed' } } },
+    { failures: [], accepted: ['t.v: made nullable (declared: relaxed)'] },
+    { ...base, tables: withColumn(base, 'v', { type: 'text', notNull: true, default: null }) },
+  ],
+  [
+    'fails an undeclared drop of a NOT NULL column',
+    after((s) => ({ tables: withColumn(s, 'v', undefined) })),
+    same,
+    {},
+    { failures: ['t.v: column dropped (not declared)'] },
+    { ...base, tables: withColumn(base, 'v', { type: 'text', notNull: true, default: null }) },
+  ],
+  [
+    'fails an undeclared NOT NULL removal on a NOT NULL column',
+    base,
+    same,
+    {},
+    { failures: ['t.v: made nullable (not declared)'] },
+    { ...base, tables: withColumn(base, 'v', { type: 'text', notNull: true, default: null }) },
+  ],
   [
     'fails a surviving column whose values changed',
     base,
