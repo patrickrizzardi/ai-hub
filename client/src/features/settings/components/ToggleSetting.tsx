@@ -63,6 +63,7 @@ export const ToggleSetting = ({
           <SegmentedControl
             framed
             wide
+            busy={editor.busy}
             aria-label={text.label}
             segments={[
               { value: 'on', label: 'On' },
